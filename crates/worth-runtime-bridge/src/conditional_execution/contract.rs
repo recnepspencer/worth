@@ -114,6 +114,7 @@ impl BridgeOwnedSignalRuntime {
         })?;
         // The conditional assembly selects its own topology and policy. Other
         // Bridge clones retain the lane they were originally admitted against.
+        bridge.live_subscriptions = Default::default();
         bridge.signal_runtime_key = crate::signal_runtime::fresh_signal_runtime_key();
         bridge.signal_runtime_custody =
             crate::signal_runtime::BridgeSignalRuntimeCustody::conditional(

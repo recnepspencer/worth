@@ -31,6 +31,10 @@ impl<F> BridgeSignalRecipeBinding<'_, F> {
         self.node
     }
 
+    pub fn live_subscription_target(&self) -> crate::facade::BridgeLiveSignalTarget {
+        crate::facade::BridgeLiveSignalTarget::new(self.owner.runtime_key, self.node)
+    }
+
     pub fn recipe(&self) -> &KeyedRecipe {
         &self.key
     }

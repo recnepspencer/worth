@@ -26,9 +26,4 @@ impl BridgeSubscriptionCounters {
         self.values
             .subscription_mixed_cause_authoritative_preview_rejection_count
     }
-
-    pub fn subscription_mixed_cause_delivery_window_plan_count(&self) -> usize {
-        self.values
-            .subscription_mixed_cause_delivery_window_plan_count
-    }
 }

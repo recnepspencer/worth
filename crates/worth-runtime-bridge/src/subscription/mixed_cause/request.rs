@@ -9,8 +9,8 @@ use crate::source::{
 };
 use crate::subscription::{
     BridgeSubscriptionCounters, BridgeSubscriptionMixedCauseOrderingRequestIdentity,
-    BridgeTemporalCauseRecord,
 };
+use crate::temporal::BridgeTemporalTruthViewBasis;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum BridgeMixedCauseOrderingLaneKind {
@@ -30,7 +30,8 @@ impl BridgeMixedCauseOrderingLaneKind {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum BridgeMixedCauseOrderingInput {
     TruthPatch(BridgeCommittedPatchEnvelope),
-    Temporal(BridgeTemporalCauseRecord),
+    Live(Arc<crate::facade::BridgeLiveDelivery>),
+    Temporal(BridgeMixedCauseTemporalInput),
     AsyncCompletion(AdmittedBridgeAsyncCompletion),
     AsyncDeniedCompletion(BridgeAsyncDeniedCompletion),
     AsyncClassifiedDeniedCompletion(BridgeAsyncClassifiedDeniedCompletion),
@@ -41,8 +42,9 @@ pub enum BridgeMixedCauseOrderingInput {
 impl BridgeMixedCauseOrderingInput {
     pub(crate) fn descriptor(&self) -> String {
         match self {
+            Self::Temporal(input) => input.source_identity(),
+            Self::Live(delivery) => live_source_identity(delivery),
             Self::TruthPatch(patch) => format!("truth-patch:{}", patch.digest().as_str()),
-            Self::Temporal(cause) => format!("temporal:{}", cause.digest()),
             Self::AsyncCompletion(completion) => {
                 format!("async-completion:{}", completion.digest())
             }
@@ -57,6 +59,54 @@ impl BridgeMixedCauseOrderingInput {
                 format!("async-revalidation:{}", lineage.digest())
             }
         }
+    }
+}
+
+/// The admitted wake basis and optional sealed patch for an M17 temporal cause.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct BridgeMixedCauseTemporalInput {
+    basis: Arc<crate::temporal::AdmittedBridgeTemporalBasis>,
+    patch: Option<crate::input::envelope::BridgeCommittedPatchDigest>,
+}
+
+impl BridgeMixedCauseTemporalInput {
+    pub fn time_only(basis: Arc<crate::temporal::AdmittedBridgeTemporalBasis>) -> Self {
+        Self { basis, patch: None }
+    }
+
+    pub fn with_truth_patch(mut self, patch: &BridgeCommittedPatchEnvelope) -> Option<Self> {
+        let truth = self.basis.truth_basis().basis();
+        let commit = match truth {
+            BridgeTemporalTruthViewBasis::Authoritative {
+                commit_identity, ..
+            }
+            | BridgeTemporalTruthViewBasis::BranchHead {
+                head_commit_identity: commit_identity,
+                ..
+            }
+            | BridgeTemporalTruthViewBasis::Historical {
+                pinned_commit_identity: commit_identity,
+                ..
+            } => commit_identity,
+            BridgeTemporalTruthViewBasis::CdcCursor { .. } => return None,
+        };
+        if truth.branch_identity() != patch.branch_identity()
+            || truth.snapshot_identity() != patch.snapshot_identity()
+            || commit != patch.commit_identity()
+        {
+            return None;
+        }
+        self.patch = Some(patch.digest().clone());
+        Some(self)
+    }
+
+    pub(super) fn has_truth_patch(&self) -> bool {
+        self.patch.is_some()
+    }
+
+    pub(super) fn source_identity(&self) -> String {
+        let patch = self.patch.as_ref().map_or("-", |digest| digest.as_str());
+        format!("temporal:{}:{patch}", self.basis.identity().as_str())
     }
 }
 
@@ -119,5 +169,19 @@ impl BridgeMixedCauseOrderingRequest {
 
     pub fn digest(&self) -> &str {
         self.digest.as_ref()
+    }
+}
+
+pub(super) fn live_source_identity(delivery: &crate::facade::BridgeLiveDelivery) -> String {
+    use crate::facade::BridgeLiveDeliveryCause;
+    match delivery.cause() {
+        BridgeLiveDeliveryCause::Relational(basis) => {
+            format!("relational-patch:{}:{}", basis.commit.0, basis.position.0)
+        }
+        BridgeLiveDeliveryCause::Signal(nodes) => format!(
+            "signal:{:?}:{}:{nodes:?}",
+            delivery.stream(),
+            delivery.sequence()
+        ),
     }
 }

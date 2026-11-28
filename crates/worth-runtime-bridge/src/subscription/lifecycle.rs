@@ -3,21 +3,18 @@ use crate::canonical_digest::canonical_digest;
 use std::sync::Arc;
 
 use super::{
-    AdmittedBridgeSubscription, BridgeRetainedSubscriptionBundle, BridgeSubscriptionCounters,
-    BridgeSubscriptionLifecycleIdentity,
+    AdmittedBridgeSubscription, BridgeSubscriptionCounters, BridgeSubscriptionLifecycleIdentity,
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum BridgeSubscriptionLifecycleStateKind {
     ActivationReady,
-    Deactivated,
 }
 
 impl BridgeSubscriptionLifecycleStateKind {
     pub const fn as_str(self) -> &'static str {
         match self {
             Self::ActivationReady => "activation_ready",
-            Self::Deactivated => "deactivated",
         }
     }
 }
@@ -84,106 +81,27 @@ impl BridgeSubscriptionLifecycleRecord {
 pub struct BridgeSubscriptionActivationReady {
     admitted: AdmittedBridgeSubscription,
     lifecycle_record: BridgeSubscriptionLifecycleRecord,
-    retained_bundle: BridgeRetainedSubscriptionBundle,
     counters: BridgeSubscriptionCounters,
     canonical_basis: Arc<str>,
     digest: Arc<str>,
 }
 
 impl BridgeSubscriptionActivationReady {
-    pub(crate) fn prepare(
-        registry_identity: &super::BridgeSubscriptionFamilyRegistryIdentity,
-        admitted: &AdmittedBridgeSubscription,
-    ) -> Self {
+    pub(crate) fn prepare(admitted: &AdmittedBridgeSubscription) -> Self {
         let lifecycle_record = BridgeSubscriptionLifecycleRecord::new(
             admitted,
             BridgeSubscriptionLifecycleStateKind::ActivationReady,
         );
-        let retained_bundle = BridgeRetainedSubscriptionBundle::new(
-            registry_identity.clone(),
-            admitted,
-            lifecycle_record.clone(),
-        );
         let canonical_basis = Arc::<str>::from(format!(
-            "bridge-subscription-activation-ready|admitted={}|lifecycle={}|bundle={}",
+            "bridge-subscription-activation-ready|admitted={}|lifecycle={}",
             admitted.admitted_subscription_identity().as_str(),
             lifecycle_record.lifecycle_identity().as_str(),
-            retained_bundle.digest(),
         ));
         let digest =
             canonical_digest(&canonical_basis).for_domain("bridge-subscription-activation-ready");
         Self {
             admitted: admitted.clone(),
             lifecycle_record,
-            retained_bundle,
-            counters: BridgeSubscriptionCounters::from_lifecycle_record(),
-            canonical_basis,
-            digest: Arc::from(digest),
-        }
-    }
-
-    pub(crate) fn deactivate(self) -> BridgeSubscriptionDeactivated {
-        BridgeSubscriptionDeactivated::from_activation_ready(self)
-    }
-
-    pub fn admitted(&self) -> &AdmittedBridgeSubscription {
-        &self.admitted
-    }
-
-    pub fn lifecycle_record(&self) -> &BridgeSubscriptionLifecycleRecord {
-        &self.lifecycle_record
-    }
-
-    pub fn retained_bundle(&self) -> &BridgeRetainedSubscriptionBundle {
-        &self.retained_bundle
-    }
-
-    pub fn counters(&self) -> &BridgeSubscriptionCounters {
-        &self.counters
-    }
-
-    pub fn canonical_basis(&self) -> &str {
-        self.canonical_basis.as_ref()
-    }
-
-    pub fn digest(&self) -> &str {
-        self.digest.as_ref()
-    }
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct BridgeSubscriptionDeactivated {
-    admitted: AdmittedBridgeSubscription,
-    lifecycle_record: BridgeSubscriptionLifecycleRecord,
-    retained_bundle: BridgeRetainedSubscriptionBundle,
-    counters: BridgeSubscriptionCounters,
-    canonical_basis: Arc<str>,
-    digest: Arc<str>,
-}
-
-impl BridgeSubscriptionDeactivated {
-    fn from_activation_ready(ready: BridgeSubscriptionActivationReady) -> Self {
-        let lifecycle_record = BridgeSubscriptionLifecycleRecord::new(
-            &ready.admitted,
-            BridgeSubscriptionLifecycleStateKind::Deactivated,
-        );
-        let retained_bundle = BridgeRetainedSubscriptionBundle::new(
-            ready.retained_bundle.registry_identity().clone(),
-            &ready.admitted,
-            lifecycle_record.clone(),
-        );
-        let canonical_basis = Arc::<str>::from(format!(
-            "bridge-subscription-deactivated|admitted={}|lifecycle={}|bundle={}",
-            ready.admitted.admitted_subscription_identity().as_str(),
-            lifecycle_record.lifecycle_identity().as_str(),
-            retained_bundle.digest(),
-        ));
-        let digest =
-            canonical_digest(&canonical_basis).for_domain("bridge-subscription-deactivated");
-        Self {
-            admitted: ready.admitted,
-            lifecycle_record,
-            retained_bundle,
             counters: BridgeSubscriptionCounters::from_lifecycle_record(),
             canonical_basis,
             digest: Arc::from(digest),
@@ -196,10 +114,6 @@ impl BridgeSubscriptionDeactivated {
 
     pub fn lifecycle_record(&self) -> &BridgeSubscriptionLifecycleRecord {
         &self.lifecycle_record
-    }
-
-    pub fn retained_bundle(&self) -> &BridgeRetainedSubscriptionBundle {
-        &self.retained_bundle
     }
 
     pub fn counters(&self) -> &BridgeSubscriptionCounters {

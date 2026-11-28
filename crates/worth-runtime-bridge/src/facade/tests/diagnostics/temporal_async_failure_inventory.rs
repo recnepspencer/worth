@@ -52,99 +52,6 @@ fn temporal_basis_denial_localizes_as_cross_branch_failure() {
 }
 
 #[test]
-fn historical_temporal_previous_value_gap_localizes_as_temporal_readiness_failure() {
-    let host_request = crate::policy::BridgeExecutionPolicyBaseline::operational()
-        .serial_request(worth_execution::CancellationToken::new(), None);
-    let resource_request = worth_execution::ExecutionRequest::serial(&host_request);
-
-    let runtime = runtime(BridgeRuntimePolicy::development());
-    let admitted = admitted_detail_subscription_in_runtime(&runtime, resource_request);
-    let temporal_basis = admitted_temporal_basis(BridgeTemporalTruthViewBasis::historical(
-        crate::truth_identity_fixtures::truth_branch_fixture("analysis"),
-        crate::truth_identity_fixtures::truth_commit_fixture("commit-historical"),
-        crate::truth_identity_fixtures::truth_snapshot_fixture("snapshot-a"),
-    ));
-    let temporal = runtime
-        .admit_temporal_subscription(
-            &admitted,
-            temporal_basis.clone(),
-            crate::facade::BridgeTemporalSubscriptionFamilyKind::HistoricalReplay,
-        )
-        .expect("historical temporal subscription should admit");
-    let historical_truth_basis = runtime
-        .admit_historical_truth_view_basis(temporal_basis.truth_basis())
-        .expect("historical truth basis should admit");
-    let retained = runtime.retain_historical_previous_value_evidence(
-        crate::truth_identity_fixtures::truth_branch_fixture("analysis"),
-        crate::truth_identity_fixtures::truth_snapshot_fixture("snapshot-a"),
-        vec![],
-    );
-    let rejection = runtime
-        .admit_historical_temporal_replay_basis(&temporal, &historical_truth_basis, retained)
-        .expect_err("missing previous value evidence should reject");
-
-    let localized = runtime
-        .localize_temporal_async_failure(
-            BridgeFailureLocalizationRequest::HistoricalTemporalReplayRejection(rejection),
-        )
-        .expect("historical temporal replay rejection should localize");
-
-    assert_eq!(
-        localized.failure_class(),
-        BridgeTemporalAsyncFailureClass::TemporalReadinessFailure
-    );
-    assert_eq!(
-        localized.subcode(),
-        BridgeTemporalAsyncFailureSubcode::TemporalReadinessPreviousValueMissing
-    );
-}
-
-#[test]
-fn duplicate_temporal_wake_localizes_as_duplicate_ordering_cause() {
-    let host_request = crate::policy::BridgeExecutionPolicyBaseline::operational()
-        .serial_request(worth_execution::CancellationToken::new(), None);
-    let resource_request = worth_execution::ExecutionRequest::serial(&host_request);
-
-    let runtime = runtime(BridgeRuntimePolicy::development());
-    let admitted = admitted_detail_subscription_in_runtime(&runtime, resource_request);
-    let temporal_basis = admitted_temporal_basis(BridgeTemporalTruthViewBasis::authoritative(
-        crate::truth_identity_fixtures::truth_branch_fixture("analysis"),
-        crate::truth_identity_fixtures::truth_commit_fixture("commit-a"),
-        crate::truth_identity_fixtures::truth_snapshot_fixture("snapshot-a"),
-    ));
-    let temporal = runtime
-        .admit_temporal_subscription(
-            &admitted,
-            temporal_basis,
-            crate::facade::BridgeTemporalSubscriptionFamilyKind::WakeDriven,
-        )
-        .expect("temporal subscription should admit");
-    let ready = runtime.prepare_temporal_subscription_activation(&temporal);
-    let request = runtime.prepare_temporal_wake_routing(&ready);
-    let first = runtime
-        .route_temporal_wake(&request, None)
-        .expect("first wake should route");
-    let rejection = runtime
-        .route_temporal_wake(&request, Some(&first))
-        .expect_err("duplicate wake should reject");
-
-    let localized = runtime
-        .localize_temporal_async_failure(
-            BridgeFailureLocalizationRequest::TemporalWakeRoutingRejection(rejection),
-        )
-        .expect("duplicate wake rejection should localize");
-
-    assert_eq!(
-        localized.failure_class(),
-        BridgeTemporalAsyncFailureClass::OrderingFailure
-    );
-    assert_eq!(
-        localized.subcode(),
-        BridgeTemporalAsyncFailureSubcode::OrderingDuplicateCause
-    );
-}
-
-#[test]
 fn preview_subscription_instance_mismatch_localizes_as_async_identity_failure() {
     let host_request = crate::policy::BridgeExecutionPolicyBaseline::operational()
         .serial_request(worth_execution::CancellationToken::new(), None);
@@ -209,13 +116,17 @@ fn payload_contract_mismatch_localizes_as_completion_envelope_failure() {
 #[test]
 fn duplicate_truth_patch_suppression_localizes_as_ordering_suppressed_cause() {
     let runtime = runtime(BridgeRuntimePolicy::development());
-    let truth_patch = committed_patch(
-        crate::truth_identity_fixtures::truth_branch_fixture("truth-main"),
-        crate::truth_identity_fixtures::truth_snapshot_fixture("snapshot-a"),
-        crate::truth_identity_fixtures::truth_commit_fixture("commit-a"),
-        crate::truth_identity_fixtures::truth_patch_fixture("patch-a"),
-    );
-    let ordering = runtime.order_mixed_causes(&BridgeMixedCauseOrderingRequest::new(
+    use crate::facade::{
+        CommittedPatchSource, RelationalCommittedPatchRequest, TruthCommitIdentity,
+    };
+    let request = crate::snapshot::test_serial_request();
+    let truth_patch = super::super::StaticSource
+        .load_committed_patch(
+            RelationalCommittedPatchRequest::new(TruthCommitIdentity::from_relational_commit_id(1)),
+            worth_execution::ExecutionRequest::serial(&request),
+        )
+        .unwrap();
+    let ordering = BridgeMixedCauseOrdering::order(&BridgeMixedCauseOrderingRequest::new(
         BridgeMixedCauseOrderingLaneKind::Authoritative,
         vec![
             BridgeMixedCauseOrderingInput::TruthPatch(truth_patch.clone()),

@@ -5,9 +5,7 @@ use crate::facade::{
     BridgeAsyncSourceDeclarationIdentity, BridgeAsyncSourceLegacyDeclarationIdentity,
     BridgePreviewActiveSubscription, BridgePreviewBranchBinding, BridgePreviewSessionHandle,
     BridgeSignalBranchIdentity, BridgeSubscriptionActivationReady, BridgeSubscriptionBasisRequest,
-    BridgeSubscriptionConsumerBackpressurePosture, BridgeSubscriptionConsumerContractFamily,
-    BridgeSubscriptionConsumerDiagnosticsRetention, BridgeSubscriptionConsumerPacingCapability,
-    BridgeSubscriptionDeliveryDensityPosture, BridgeSubscriptionDeliveryIntentClass,
+    BridgeSubscriptionDeliveryIntentClass, BridgeSubscriptionPreviewBasisBinding,
     LoweredBridgeAsyncSourceDeclaration, RuntimeBridge,
 };
 use crate::input::envelope::TruthBranchIdentity;
@@ -127,32 +125,10 @@ pub(crate) fn preview_active_subscription_with_basis(
         ),
         truth_snapshot_identity,
     );
-    let preview_basis = runtime.admit_subscription_preview_basis(&preview);
-    let cost_profile = runtime
-        .admit_subscription_delivery_cost_profile(
-            BridgeSubscriptionDeliveryDensityPosture::SparseMemberDelivery,
-            4,
-            4,
-            1,
-        )
-        .expect("cost profile should admit");
-    let consumer = runtime
-        .admit_subscription_consumer_contract(
-            BridgeSubscriptionConsumerContractFamily::CanonicalDelivery,
-            BridgeSubscriptionConsumerPacingCapability::Immediate,
-            BridgeSubscriptionConsumerBackpressurePosture::PacingOnly,
-            true,
-            BridgeSubscriptionConsumerDiagnosticsRetention::MinimalReference,
-        )
-        .expect("consumer contract should admit");
+    let preview_basis = BridgeSubscriptionPreviewBasisBinding::from_session(&preview);
     (
         preview,
-        runtime.activate_preview_subscription_delivery(
-            ready,
-            preview_basis,
-            cost_profile,
-            consumer,
-        ),
+        BridgePreviewActiveSubscription::bind(ready, preview_basis),
     )
 }
 

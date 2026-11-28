@@ -103,12 +103,12 @@ impl BridgeConditionalExecutionView<'_> {
             }
             _ => unreachable!("Bridge completion report retains exactly one outcome"),
         };
-        Ok(self
-            .bridge
-            .order_mixed_causes(&BridgeMixedCauseOrderingRequest::new(
+        Ok(BridgeMixedCauseOrdering::order(
+            &BridgeMixedCauseOrderingRequest::new(
                 BridgeMixedCauseOrderingLaneKind::Authoritative,
                 vec![input],
-            )))
+            ),
+        ))
     }
 
     pub(super) fn require_owned_async_request(

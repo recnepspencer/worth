@@ -1,369 +1,400 @@
-mod delivery_window;
-
-use super::support::*;
-use crate::facade::tests::source::support::{
-    admit_request_response_completion, denied_request_response_completion_with_displacing_identity,
-    request_response_revalidation_lineage,
-};
+use super::super::runtime;
 use crate::facade::{
-    BridgeAsyncCompletionSupersessionClassificationRequest, BridgeAsyncRequestTruthViewBasis,
-    BridgeMixedCauseAsyncResultCause, BridgeMixedCauseAsyncResultDisposition,
-    BridgeMixedCauseComparisonReasonKind, BridgeMixedCauseDeniedKind,
-    BridgeMixedCauseOrderFamilyKind, BridgeMixedCauseOrdering, BridgeMixedCauseOrderingInput,
-    BridgeMixedCauseOrderingLaneKind, BridgeMixedCauseOrderingRequest,
-    BridgeTemporalSubscriptionFamilyKind, RuntimeBridge,
+    BackpressurePosture, BridgeLiveAcknowledgementDenial, BridgeLiveDeliveryCause,
+    BridgeLiveMissedDeliveries, BridgeLiveSignalTarget, BridgeLiveSubscriptionOptions,
+    BridgeLiveSubscriptionRequest, BridgeLiveSubscriptionWake, BridgeMixedCauseOrderFamilyKind,
+    BridgeMixedCauseOrdering, BridgeMixedCauseOrderingInput, BridgeMixedCauseOrderingLaneKind,
+    BridgeMixedCauseOrderingRequest, BridgeRuntimePolicy, DeliveryCoalescing, RuntimeBridge,
+    TruthBranchIdentity, TruthCommitIdentity,
 };
-use worth_signal::facade::NodeId;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Mutex};
+use worth_execution::ExecutionRequest;
+use worth_signal::facade::{
+    Aspect, AspectMask, AspectVersion, ChangedRegion, EvaluationContext, KeyedRecipe,
+    NodeEvaluationResult, ObservationPolicy, PartitionSubscription, Recipe,
+};
 
-mod async_result;
+const VALUE: Aspect = Aspect::new(0);
+const OTHER: Aspect = Aspect::new(1);
+const FAMILY: &str = "live-observed-value";
+
+fn request(
+    target: BridgeLiveSignalTarget,
+    coalescing: DeliveryCoalescing,
+    backpressure: BackpressurePosture,
+) -> BridgeLiveSubscriptionRequest {
+    BridgeLiveSubscriptionRequest {
+        signal_targets: vec![target],
+        signal_policy: ObservationPolicy::meaningful_change(),
+        relational_branch: None,
+        delivery: BridgeLiveSubscriptionOptions {
+            coalescing,
+            backpressure,
+        },
+    }
+}
+
+fn version_recipe(
+    bridge: &RuntimeBridge,
+    value: Arc<AtomicU64>,
+) -> crate::facade::BridgeSignalRecipe<
+    impl for<'a> Fn(
+            &mut EvaluationContext<'a, ()>,
+        ) -> Result<AspectVersion, worth_signal::facade::SignalError>
+        + Sync
+        + use<>,
+> {
+    bridge
+        .register_signal_recipe(Recipe::new(
+            FAMILY,
+            (),
+            move |_: &mut EvaluationContext<'_, ()>| {
+                Ok(AspectVersion::from_updates([(
+                    VALUE,
+                    value.load(Ordering::Relaxed),
+                )]))
+            },
+        ))
+        .unwrap()
+}
+
+fn observer_count(bridge: &RuntimeBridge) -> usize {
+    bridge
+        .signal_runtime_custody
+        .with_runtime(|signal| signal.observation_summary().active_observer_count)
+        .unwrap()
+}
 
 #[test]
-fn runtime_orders_mixed_causes_canonically_across_shuffled_input_order() {
-    let host_request = crate::policy::BridgeExecutionPolicyBaseline::operational()
-        .serial_request(worth_execution::CancellationToken::new(), None);
-    let resource_request = worth_execution::ExecutionRequest::serial(&host_request);
+fn signal_commit_wakes_matching_policy_and_meaningful_change_cuts_off_equal_output() {
+    let bridge = runtime(BridgeRuntimePolicy::default());
+    let serial = crate::snapshot::test_serial_request();
+    let execution = ExecutionRequest::serial(&serial);
+    let value = Arc::new(AtomicU64::new(1));
+    let recipe = version_recipe(&bridge, value.clone());
+    let binding = bridge
+        .bind_signal_recipe(&recipe, KeyedRecipe::new(FAMILY, "a"))
+        .unwrap();
+    bridge.evaluate_signal_recipe(&binding, execution).unwrap();
 
-    let runtime = runtime(BridgeRuntimePolicy::development());
-    let truth_patch = committed_patch(
-        crate::truth_identity_fixtures::truth_branch_fixture("truth-main"),
-        crate::truth_identity_fixtures::truth_snapshot_fixture("snapshot-a"),
-        crate::truth_identity_fixtures::truth_commit_fixture("commit-a"),
-        crate::truth_identity_fixtures::truth_patch_fixture("patch-a"),
-    );
-    let truth_plus_time =
-        authoritative_truth_plus_time_cause(&runtime, &truth_patch, resource_request);
-    let time_only = authoritative_time_only_cause(&runtime, resource_request);
-    let async_completion = admit_request_response_completion(
-        &runtime,
-        NodeId::new(241, 0),
-        BridgeAsyncRequestTruthViewBasis::authoritative(
-            crate::truth_identity_fixtures::truth_branch_fixture("truth-main"),
-            crate::truth_identity_fixtures::truth_commit_fixture("commit-a"),
-            crate::truth_identity_fixtures::truth_snapshot_fixture("snapshot-a"),
-        ),
-        64,
-    )
-    .admitted_completion()
-    .expect("completion should admit")
-    .clone();
+    let wake = Arc::new(BridgeLiveSubscriptionWake::default());
+    let subscribe = |policy| {
+        bridge
+            .subscribe(BridgeLiveSubscriptionRequest {
+                signal_policy: policy,
+                ..request(
+                    binding.live_subscription_target(),
+                    DeliveryCoalescing::KeepLatest,
+                    BackpressurePosture::DropOldest,
+                )
+            })
+            .unwrap()
+    };
+    let meaningful = subscribe(ObservationPolicy::meaningful_change());
+    let recomputed = subscribe(ObservationPolicy::recomputed());
+    let visited = subscribe(ObservationPolicy::visited());
+    let meaningful_cursor = meaningful.add_consumer(Some(wake.clone())).unwrap();
+    let recomputed_cursor = recomputed.add_consumer(None).unwrap();
+    let visited_cursor = visited.add_consumer(None).unwrap();
+    let generation = wake.generation();
 
-    let first = runtime.order_mixed_causes(&BridgeMixedCauseOrderingRequest::new(
-        BridgeMixedCauseOrderingLaneKind::Authoritative,
-        vec![
-            BridgeMixedCauseOrderingInput::AsyncCompletion(async_completion.clone()),
-            BridgeMixedCauseOrderingInput::Temporal(time_only.clone()),
-            BridgeMixedCauseOrderingInput::TruthPatch(truth_patch.clone()),
-            BridgeMixedCauseOrderingInput::Temporal(truth_plus_time.clone()),
-        ],
-    ));
-    let second = runtime.order_mixed_causes(&BridgeMixedCauseOrderingRequest::new(
-        BridgeMixedCauseOrderingLaneKind::Authoritative,
-        vec![
-            BridgeMixedCauseOrderingInput::Temporal(truth_plus_time),
-            BridgeMixedCauseOrderingInput::TruthPatch(truth_patch),
-            BridgeMixedCauseOrderingInput::AsyncCompletion(async_completion),
-            BridgeMixedCauseOrderingInput::Temporal(time_only),
-        ],
-    ));
+    bridge
+        .invalidate_signal_recipe(&binding, VALUE, vec![])
+        .unwrap();
+    bridge.evaluate_signal_recipe(&binding, execution).unwrap();
+    assert_eq!(wake.generation(), generation);
+    assert!(meaningful_cursor.read().is_none());
+    assert_eq!(recomputed_cursor.read().unwrap().deliveries().len(), 1);
+    assert_eq!(visited_cursor.read().unwrap().deliveries().len(), 1);
 
-    assert_eq!(first.digest(), second.digest());
+    value.store(2, Ordering::Relaxed);
+    bridge
+        .invalidate_signal_recipe(&binding, VALUE, vec![])
+        .unwrap();
+    bridge.evaluate_signal_recipe(&binding, execution).unwrap();
+    assert_ne!(wake.generation(), generation);
     assert_eq!(
-        first
-            .ordered()
+        wake.wait_since(generation, std::time::Duration::ZERO),
+        Some(wake.generation())
+    );
+    let delivery = meaningful_cursor.read().unwrap();
+    assert_eq!(
+        delivery.deliveries()[0].cause(),
+        &BridgeLiveDeliveryCause::Signal(Box::new([binding.node()]))
+    );
+}
+
+#[test]
+fn partition_and_aspect_select_the_committed_signal_output() {
+    let bridge = runtime(BridgeRuntimePolicy::default());
+    let serial = crate::snapshot::test_serial_request();
+    let execution = ExecutionRequest::serial(&serial);
+    let change = Arc::new(Mutex::new(("a", AspectVersion::from_updates([(VALUE, 1)]))));
+    let output = change.clone();
+    let recipe = bridge
+        .register_signal_recipe(
+            Recipe::new(FAMILY, (), move |_: &mut EvaluationContext<'_, ()>| {
+                let (partition, version) = *output.lock().unwrap();
+                Ok(NodeEvaluationResult::from_version(version)
+                    .with_changed_region(ChangedRegion::new(partition)))
+            })
+            .partition_scopes([
+                PartitionSubscription::whole_partition("a"),
+                PartitionSubscription::whole_partition("b"),
+            ]),
+        )
+        .unwrap();
+    let binding = bridge
+        .bind_signal_recipe(&recipe, KeyedRecipe::new(FAMILY, "a"))
+        .unwrap();
+    bridge.evaluate_signal_recipe(&binding, execution).unwrap();
+    let target = binding.live_subscription_target().with_partition(
+        PartitionSubscription::whole_partition("a"),
+        AspectMask::from(VALUE),
+    );
+    let subscription = bridge
+        .subscribe(request(
+            target,
+            DeliveryCoalescing::KeepLatest,
+            BackpressurePosture::DropOldest,
+        ))
+        .unwrap();
+    let consumer = subscription.add_consumer(None).unwrap();
+
+    for (aspect, partition, version) in [(VALUE, "b", 2), (OTHER, "a", 3), (VALUE, "a", 4)] {
+        {
+            let mut change = change.lock().unwrap();
+            *change = (partition, change.1.with(aspect, version));
+        }
+        bridge
+            .invalidate_signal_recipe(&binding, aspect, vec![ChangedRegion::new(partition)])
+            .unwrap();
+        bridge.evaluate_signal_recipe(&binding, execution).unwrap();
+        assert_eq!(
+            consumer.read().is_some(),
+            version == 4,
+            "aspect {aspect:?}, partition {partition}"
+        );
+    }
+}
+
+#[test]
+fn slow_consumer_backpressure_is_bounded_and_fanout_shares_payloads() {
+    let bridge = runtime(BridgeRuntimePolicy::default());
+    let serial = crate::snapshot::test_serial_request();
+    let execution = ExecutionRequest::serial(&serial);
+    let value = Arc::new(AtomicU64::new(0));
+    let recipe = version_recipe(&bridge, value.clone());
+    let binding = bridge
+        .bind_signal_recipe(&recipe, KeyedRecipe::new(FAMILY, "a"))
+        .unwrap();
+
+    bridge.evaluate_signal_recipe(&binding, execution).unwrap();
+    for (coalescing, posture, expected, missed) in [
+        (
+            DeliveryCoalescing::KeepLatest,
+            BackpressurePosture::DropOldest,
+            &[3][..],
+            BridgeLiveMissedDeliveries {
+                coalesced: 2,
+                ..Default::default()
+            },
+        ),
+        (
+            DeliveryCoalescing::BoundedBatch(2),
+            BackpressurePosture::OverflowMarker,
+            &[3],
+            BridgeLiveMissedDeliveries {
+                overflowed: 2,
+                ..Default::default()
+            },
+        ),
+        (
+            DeliveryCoalescing::BoundedBatch(2),
+            BackpressurePosture::DropOldest,
+            &[2, 3],
+            BridgeLiveMissedDeliveries {
+                dropped_oldest: 1,
+                ..Default::default()
+            },
+        ),
+        (
+            DeliveryCoalescing::BoundedBatch(2),
+            BackpressurePosture::BlockOrReject,
+            &[1, 2],
+            BridgeLiveMissedDeliveries {
+                rejected: 1,
+                ..Default::default()
+            },
+        ),
+    ] {
+        let subscription = bridge
+            .subscribe(request(
+                binding.live_subscription_target(),
+                coalescing,
+                posture,
+            ))
+            .unwrap();
+        let fast = subscription.add_consumer(None).unwrap();
+        let slow = subscription.add_consumer(None).unwrap();
+        let mut fast_missed = None;
+
+        for _ in 0..3 {
+            value.fetch_add(1, Ordering::Relaxed);
+            bridge
+                .invalidate_signal_recipe(&binding, VALUE, vec![])
+                .unwrap();
+            bridge.evaluate_signal_recipe(&binding, execution).unwrap();
+            let batch = fast.read().unwrap();
+            fast_missed = Some(batch.missed());
+            if let Some(delivery) = batch.deliveries().last() {
+                assert!(slow
+                    .read()
+                    .unwrap()
+                    .deliveries()
+                    .iter()
+                    .any(|shared| Arc::ptr_eq(shared, delivery)));
+            }
+            assert_eq!(
+                slow.acknowledge(&batch),
+                Err(BridgeLiveAcknowledgementDenial::ForeignConsumer)
+            );
+            fast.acknowledge(&batch).unwrap();
+            assert!(fast.read().is_none());
+        }
+
+        let slow_batch = slow.read().unwrap();
+        let sequences: Vec<_> = slow_batch
+            .deliveries()
             .iter()
-            .map(|entry| entry.family_kind())
-            .collect::<Vec<_>>(),
-        vec![
-            BridgeMixedCauseOrderFamilyKind::TruthPatch,
-            BridgeMixedCauseOrderFamilyKind::TemporalTruthPlusTime,
-            BridgeMixedCauseOrderFamilyKind::AsyncCompletion,
-            BridgeMixedCauseOrderFamilyKind::TemporalTimeOnly,
-        ]
-    );
-    assert_eq!(
-        first.ordered()[0].comparison_evidence().reason_kind(),
-        BridgeMixedCauseComparisonReasonKind::RootAdmission
-    );
-    assert_eq!(
-        first.ordered()[1].comparison_evidence().reason_kind(),
-        BridgeMixedCauseComparisonReasonKind::PriorityClass
-    );
-    assert!(first.suppressed().is_empty());
-    assert!(first.denied().is_empty());
-    let transition = first
-        .async_result_transitions()
-        .first()
-        .expect("ordered completion should retain one async transition");
-    assert_eq!(
-        transition.disposition(),
-        BridgeMixedCauseAsyncResultDisposition::Ordered { ordinal: 2 }
-    );
+            .map(|entry| entry.sequence())
+            .collect();
+        assert_eq!(sequences, expected);
+        assert_eq!(slow_batch.missed(), missed);
+        assert_eq!(fast_missed.unwrap().rejected, missed.rejected);
+        assert_eq!(slow.read().unwrap().missed(), missed);
+        slow.acknowledge(&slow_batch).unwrap();
+        assert!(slow.read().is_none());
+
+        value.fetch_add(1, Ordering::Relaxed);
+        bridge
+            .invalidate_signal_recipe(&binding, VALUE, vec![])
+            .unwrap();
+        bridge.evaluate_signal_recipe(&binding, execution).unwrap();
+        assert_eq!(slow.read().unwrap().deliveries()[0].sequence(), 4);
+    }
+}
+
+#[test]
+fn mixed_live_causes_use_m17_order_independent_of_source_arrival_order() {
+    let bridge = runtime(BridgeRuntimePolicy::default());
+    let serial = crate::snapshot::test_serial_request();
+    let execution = ExecutionRequest::serial(&serial);
+    let recipe = version_recipe(&bridge, Arc::new(AtomicU64::new(1)));
+    let binding = bridge
+        .bind_signal_recipe(&recipe, KeyedRecipe::new(FAMILY, "a"))
+        .unwrap();
+
+    let request = BridgeLiveSubscriptionRequest {
+        relational_branch: Some(TruthBranchIdentity::from_relational_branch_id("analysis")),
+        ..request(
+            binding.live_subscription_target(),
+            DeliveryCoalescing::BoundedBatch(4),
+            BackpressurePosture::DropOldest,
+        )
+    };
+    let subscription = bridge.subscribe(request).unwrap();
+    let first = subscription.add_consumer(None).unwrap();
+    let second = subscription.add_consumer(None).unwrap();
+    bridge.evaluate_signal_recipe(&binding, execution).unwrap();
+    bridge
+        .route(
+            TruthCommitIdentity::from_relational_commit_id(40),
+            execution,
+        )
+        .unwrap();
+
+    let batch = first.read().unwrap();
     assert!(matches!(
-        transition.cause(),
-        BridgeMixedCauseAsyncResultCause::Completion(_)
+        batch.deliveries()[0].cause(),
+        BridgeLiveDeliveryCause::Signal(_)
     ));
+    let ordering = batch.order_causes(vec![]);
     assert_eq!(
-        first.counters().subscription_mixed_cause_ordering_count(),
-        1
+        ordering.ordered()[0].family_kind(),
+        BridgeMixedCauseOrderFamilyKind::TruthPatch
+    );
+    assert_eq!(
+        ordering.ordered()[1].family_kind(),
+        BridgeMixedCauseOrderFamilyKind::SignalObservation
+    );
+    let reverse = batch
+        .deliveries()
+        .iter()
+        .rev()
+        .cloned()
+        .map(BridgeMixedCauseOrderingInput::Live)
+        .collect();
+    assert_eq!(
+        ordering,
+        BridgeMixedCauseOrdering::order(&BridgeMixedCauseOrderingRequest::new(
+            BridgeMixedCauseOrderingLaneKind::Authoritative,
+            reverse,
+        ))
+    );
+    first.acknowledge(&batch).unwrap();
+    assert_eq!(first.acknowledged_resume_basis().unwrap().commit.0, 40);
+    assert!(second.acknowledged_resume_basis().is_none());
+    let second_batch = second.read().unwrap();
+    assert_eq!(second_batch.resume_basis(), batch.resume_basis());
+    second.acknowledge(&second_batch).unwrap();
+    assert_eq!(
+        second.acknowledged_resume_basis(),
+        first.acknowledged_resume_basis()
     );
 }
 
 #[test]
-fn runtime_suppresses_duplicate_mixed_cause_digests_explicitly() {
-    let runtime = runtime(BridgeRuntimePolicy::development());
-    let truth_patch = committed_patch(
-        crate::truth_identity_fixtures::truth_branch_fixture("truth-main"),
-        crate::truth_identity_fixtures::truth_snapshot_fixture("snapshot-a"),
-        crate::truth_identity_fixtures::truth_commit_fixture("commit-a"),
-        crate::truth_identity_fixtures::truth_patch_fixture("patch-a"),
-    );
+fn unsubscribe_and_last_bridge_drop_detach_the_native_listener() {
+    let bridge = runtime(BridgeRuntimePolicy::default());
+    let recipe = version_recipe(&bridge, Arc::new(AtomicU64::new(1)));
+    let binding = bridge
+        .bind_signal_recipe(&recipe, KeyedRecipe::new(FAMILY, "a"))
+        .unwrap();
+    let subscribe = || {
+        bridge
+            .subscribe(request(
+                binding.live_subscription_target(),
+                DeliveryCoalescing::KeepLatest,
+                BackpressurePosture::DropOldest,
+            ))
+            .unwrap()
+    };
+    let initial = observer_count(&bridge);
 
-    let ordering = runtime.order_mixed_causes(&BridgeMixedCauseOrderingRequest::new(
-        BridgeMixedCauseOrderingLaneKind::Authoritative,
-        vec![
-            BridgeMixedCauseOrderingInput::TruthPatch(truth_patch.clone()),
-            BridgeMixedCauseOrderingInput::TruthPatch(truth_patch),
-        ],
-    ));
+    let explicit = subscribe();
+    let implicit = subscribe();
+    let retained_custody = bridge.signal_runtime_custody.clone();
+    assert_eq!(observer_count(&bridge), initial + 2);
+    retained_custody
+        .with_runtime(|_| explicit.unsubscribe())
+        .unwrap();
+    assert_eq!(observer_count(&bridge), initial + 1);
 
-    assert_eq!(ordering.ordered().len(), 1);
-    assert_eq!(ordering.suppressed().len(), 1);
+    let wake = Arc::new(BridgeLiveSubscriptionWake::default());
+    let cursor = implicit.add_consumer(Some(wake.clone())).unwrap();
+    let generation = wake.generation();
+    let peer = bridge.clone();
+    drop(bridge);
+    assert!(!cursor.is_closed());
+    drop(peer);
+    assert!(cursor.is_closed());
+    assert_ne!(wake.generation(), generation);
     assert_eq!(
-        ordering
-            .suppressed()
-            .first()
-            .expect("suppression should exist")
-            .suppressed_kind(),
-        crate::facade::BridgeMixedCauseSuppressedKind::DuplicateDigest
+        retained_custody
+            .with_runtime(|runtime| runtime.observation_summary().active_observer_count)
+            .unwrap(),
+        initial
     );
-    assert_eq!(
-        ordering.suppressed()[0].comparison_evidence().reason_kind(),
-        BridgeMixedCauseComparisonReasonKind::DuplicateDigestSuppression
-    );
-
-    let async_completion = admit_request_response_completion(
-        &runtime,
-        NodeId::new(244, 0),
-        BridgeAsyncRequestTruthViewBasis::authoritative(
-            crate::truth_identity_fixtures::truth_branch_fixture("truth-main"),
-            crate::truth_identity_fixtures::truth_commit_fixture("commit-a"),
-            crate::truth_identity_fixtures::truth_snapshot_fixture("snapshot-a"),
-        ),
-        64,
-    )
-    .admitted_completion()
-    .expect("completion should admit")
-    .clone();
-    let async_ordering = runtime.order_mixed_causes(&BridgeMixedCauseOrderingRequest::new(
-        BridgeMixedCauseOrderingLaneKind::Authoritative,
-        vec![
-            BridgeMixedCauseOrderingInput::AsyncCompletion(async_completion.clone()),
-            BridgeMixedCauseOrderingInput::AsyncCompletion(async_completion),
-        ],
-    ));
-    assert_eq!(async_ordering.async_result_transitions().len(), 2);
-    assert_eq!(
-        async_ordering.async_result_transitions()[0].disposition(),
-        BridgeMixedCauseAsyncResultDisposition::Ordered { ordinal: 0 }
-    );
-    assert_eq!(
-        async_ordering.async_result_transitions()[1].disposition(),
-        BridgeMixedCauseAsyncResultDisposition::DuplicateSuppressed
-    );
-}
-
-#[test]
-fn runtime_denies_preview_local_causes_in_authoritative_mixed_window() {
-    let host_request = crate::policy::BridgeExecutionPolicyBaseline::operational()
-        .serial_request(worth_execution::CancellationToken::new(), None);
-    let resource_request = worth_execution::ExecutionRequest::serial(&host_request);
-
-    let runtime = runtime(BridgeRuntimePolicy::development());
-    let admitted = admitted_detail_subscription_in_runtime(&runtime, resource_request);
-    let preview_basis = admitted_preview_basis_for_truth(
-        &runtime,
-        "mixed-preview",
-        crate::truth_identity_fixtures::truth_branch_fixture("truth-preview"),
-        crate::truth_identity_fixtures::truth_snapshot_fixture("snapshot-a"),
-    );
-    let preview_temporal_basis =
-        admitted_temporal_basis(BridgeTemporalTruthViewBasis::authoritative(
-            crate::truth_identity_fixtures::truth_branch_fixture("truth-preview"),
-            crate::truth_identity_fixtures::truth_commit_fixture("commit-preview"),
-            crate::truth_identity_fixtures::truth_snapshot_fixture("snapshot-a"),
-        ));
-    let preview_temporal = runtime
-        .admit_preview_temporal_subscription(
-            &admitted,
-            &preview_basis,
-            preview_temporal_basis,
-            BridgeTemporalSubscriptionFamilyKind::WakeDriven,
-        )
-        .expect("preview temporal should admit");
-    let preview_ready = runtime.prepare_preview_temporal_subscription_activation(&preview_temporal);
-    let preview_request = runtime.prepare_preview_temporal_wake_routing(&preview_ready);
-    let preview_cause = runtime
-        .route_temporal_wake(&preview_request, None)
-        .expect("preview wake should route");
-
-    let ordering = runtime.order_mixed_causes(&BridgeMixedCauseOrderingRequest::new(
-        BridgeMixedCauseOrderingLaneKind::Authoritative,
-        vec![BridgeMixedCauseOrderingInput::Temporal(preview_cause)],
-    ));
-
-    assert!(ordering.ordered().is_empty());
-    assert_eq!(ordering.denied().len(), 1);
-    assert_eq!(
-        ordering.denied()[0].denied_kind(),
-        BridgeMixedCauseDeniedKind::AuthoritativePreviewCauseRejected
-    );
-    assert_eq!(
-        ordering.denied()[0].comparison_evidence().reason_kind(),
-        BridgeMixedCauseComparisonReasonKind::AuthoritativePreviewRejection
-    );
-}
-
-#[test]
-fn runtime_denies_stale_async_causes_and_non_deliverable_lineage() {
-    let runtime = runtime(BridgeRuntimePolicy::development());
-    let inputs = stale_and_revalidation_inputs(&runtime);
-    let ordering = runtime.order_mixed_causes(&BridgeMixedCauseOrderingRequest::new(
-        BridgeMixedCauseOrderingLaneKind::Authoritative,
-        inputs,
-    ));
-
-    assert!(ordering.ordered().is_empty());
-    assert_eq!(ordering.denied().len(), 2);
-    assert_eq!(
-        ordering.denied()[0].denied_kind(),
-        BridgeMixedCauseDeniedKind::AsyncStaleCauseRejected
-    );
-    assert_eq!(
-        ordering.denied()[1].denied_kind(),
-        BridgeMixedCauseDeniedKind::AsyncLineageNonDeliverable
-    );
-    assert_eq!(
-        ordering.denied()[0].comparison_evidence().reason_kind(),
-        BridgeMixedCauseComparisonReasonKind::AsyncStaleDenial
-    );
-    assert_eq!(
-        ordering.denied()[1].comparison_evidence().reason_kind(),
-        BridgeMixedCauseComparisonReasonKind::AsyncLineageNonDeliverable
-    );
-    assert_denied_async_transitions(&ordering);
-}
-
-fn stale_and_revalidation_inputs(runtime: &RuntimeBridge) -> Vec<BridgeMixedCauseOrderingInput> {
-    let original_basis = BridgeAsyncRequestTruthViewBasis::authoritative(
-        crate::truth_identity_fixtures::truth_branch_fixture("truth-main"),
-        crate::truth_identity_fixtures::truth_commit_fixture("commit-a"),
-        crate::truth_identity_fixtures::truth_snapshot_fixture("snapshot-a"),
-    );
-    let current_basis = BridgeAsyncRequestTruthViewBasis::authoritative(
-        crate::truth_identity_fixtures::truth_branch_fixture("truth-main"),
-        crate::truth_identity_fixtures::truth_commit_fixture("commit-b"),
-        crate::truth_identity_fixtures::truth_snapshot_fixture("snapshot-b"),
-    );
-    let (denied, displacing_request) = denied_request_response_completion_with_displacing_identity(
-        runtime,
-        NodeId::new(242, 0),
-        original_basis,
-        current_basis.clone(),
-    );
-    let classified = runtime
-        .classify_async_completion_supersession(
-            BridgeAsyncCompletionSupersessionClassificationRequest::request_response(
-                &denied,
-                current_basis.clone(),
-            )
-            .with_displacing_request_identity(&displacing_request),
-        )
-        .expect("classified denied completion should admit");
-    let lineage = request_response_revalidation_lineage(
-        runtime,
-        NodeId::new(243, 0),
-        BridgeAsyncRequestTruthViewBasis::authoritative(
-            crate::truth_identity_fixtures::truth_branch_fixture("truth-main"),
-            crate::truth_identity_fixtures::truth_commit_fixture("commit-a"),
-            crate::truth_identity_fixtures::truth_snapshot_fixture("snapshot-a"),
-        ),
-        current_basis,
-    );
-    vec![
-        BridgeMixedCauseOrderingInput::AsyncClassifiedDeniedCompletion(classified),
-        BridgeMixedCauseOrderingInput::AsyncRevalidationLineage(lineage),
-    ]
-}
-
-fn assert_denied_async_transitions(ordering: &BridgeMixedCauseOrdering) {
-    assert_eq!(ordering.async_result_transitions().len(), 2);
-    assert_eq!(
-        ordering.async_result_transitions()[0].disposition(),
-        BridgeMixedCauseAsyncResultDisposition::DeliveryDenied(
-            BridgeMixedCauseDeniedKind::AsyncStaleCauseRejected
-        )
-    );
-    assert!(matches!(
-        ordering.async_result_transitions()[0].cause(),
-        BridgeMixedCauseAsyncResultCause::ClassifiedDenied { .. }
-    ));
-    assert_eq!(
-        ordering.async_result_transitions()[1].disposition(),
-        BridgeMixedCauseAsyncResultDisposition::DeliveryDenied(
-            BridgeMixedCauseDeniedKind::AsyncLineageNonDeliverable
-        )
-    );
-    assert!(matches!(
-        ordering.async_result_transitions()[1].cause(),
-        BridgeMixedCauseAsyncResultCause::Revalidation(_)
-    ));
-}
-
-fn authoritative_time_only_cause(
-    runtime: &crate::facade::RuntimeBridge,
-    resource_request: worth_execution::ExecutionRequest<'_, '_>,
-) -> crate::facade::BridgeTemporalCauseRecord {
-    let admitted = admitted_detail_subscription_in_runtime(runtime, resource_request);
-    let temporal_basis = admitted_temporal_basis(BridgeTemporalTruthViewBasis::authoritative(
-        crate::truth_identity_fixtures::truth_branch_fixture("truth-main"),
-        crate::truth_identity_fixtures::truth_commit_fixture("commit-a"),
-        crate::truth_identity_fixtures::truth_snapshot_fixture("snapshot-a"),
-    ));
-    let temporal = runtime
-        .admit_temporal_subscription(
-            &admitted,
-            temporal_basis,
-            BridgeTemporalSubscriptionFamilyKind::WakeDriven,
-        )
-        .expect("temporal should admit");
-    let ready = runtime.prepare_temporal_subscription_activation(&temporal);
-    let request = runtime.prepare_temporal_wake_routing(&ready);
-    runtime
-        .route_temporal_wake(&request, None)
-        .expect("time-only cause should route")
-}
-
-fn authoritative_truth_plus_time_cause(
-    runtime: &crate::facade::RuntimeBridge,
-    truth_patch: &crate::facade::BridgeCommittedPatchEnvelope,
-    resource_request: worth_execution::ExecutionRequest<'_, '_>,
-) -> crate::facade::BridgeTemporalCauseRecord {
-    let admitted = admitted_detail_subscription_in_runtime(runtime, resource_request);
-    let temporal_basis = admitted_temporal_basis(BridgeTemporalTruthViewBasis::authoritative(
-        crate::truth_identity_fixtures::truth_branch_fixture("truth-main"),
-        crate::truth_identity_fixtures::truth_commit_fixture("commit-a"),
-        crate::truth_identity_fixtures::truth_snapshot_fixture("snapshot-a"),
-    ));
-    let temporal = runtime
-        .admit_temporal_subscription(
-            &admitted,
-            temporal_basis,
-            BridgeTemporalSubscriptionFamilyKind::WakeDriven,
-        )
-        .expect("temporal should admit");
-    let ready = runtime.prepare_temporal_subscription_activation(&temporal);
-    let request = runtime.prepare_temporal_wake_routing(&ready);
-    runtime
-        .route_temporal_wake_with_truth_patch(&request, truth_patch, None)
-        .expect("truth-plus-time cause should route")
 }

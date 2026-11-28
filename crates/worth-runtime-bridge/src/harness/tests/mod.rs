@@ -18,5 +18,4 @@ mod pricing_support;
 mod replay;
 mod routing;
 mod source;
-mod subscription_certification;
 mod support;

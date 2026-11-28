@@ -7,12 +7,7 @@ use crate::source::{
     BridgeAsyncForwardCausalityRejection, BridgeAsyncRequestIdentityRejection,
     BridgeAsyncWritebackCommitReport, BridgeAsyncWritebackRejection,
 };
-use crate::subscription::{
-    BridgeDeniedMixedCause, BridgeHistoricalTemporalReplayRejection,
-    BridgeSubscriptionPreviewLifecycleDiscardRejection,
-    BridgeSubscriptionPreviewLifecyclePromotionRejection, BridgeSubscriptionResumeBasisRejection,
-    BridgeSuppressedMixedCause, BridgeTemporalWakeRoutingRejection,
-};
+use crate::subscription::{BridgeDeniedMixedCause, BridgeSuppressedMixedCause};
 use crate::temporal::BridgeTemporalBasisDenial;
 
 use super::mapping_async::{
@@ -21,10 +16,8 @@ use super::mapping_async::{
     localize_async_writeback_commit_report, localize_classified_completion,
 };
 use super::mapping_subscription::{
-    localize_historical_temporal_replay_rejection, localize_mixed_cause_denial,
-    localize_mixed_cause_suppression, localize_policy_rejection, localize_preview_discard,
-    localize_preview_promotion, localize_resume_basis, localize_temporal_basis_denial,
-    localize_temporal_wake_routing_rejection,
+    localize_mixed_cause_denial, localize_mixed_cause_suppression, localize_policy_rejection,
+    localize_temporal_basis_denial,
 };
 use super::{
     BridgeFailureEvidenceAttachmentSet, BridgeTemporalAsyncFailureClass,
@@ -34,11 +27,6 @@ use super::{
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum BridgeFailureLocalizationRequest {
     TemporalBasisDenial(BridgeTemporalBasisDenial),
-    HistoricalTemporalReplayRejection(BridgeHistoricalTemporalReplayRejection),
-    TemporalWakeRoutingRejection(BridgeTemporalWakeRoutingRejection),
-    ResumeBasisRejection(BridgeSubscriptionResumeBasisRejection),
-    PreviewDiscardRejection(BridgeSubscriptionPreviewLifecycleDiscardRejection),
-    PreviewPromotionRejection(BridgeSubscriptionPreviewLifecyclePromotionRejection),
     MixedCauseDenied(BridgeDeniedMixedCause),
     MixedCauseSuppressed(BridgeSuppressedMixedCause),
     AsyncRequestIdentityRejection(BridgeAsyncRequestIdentityRejection),
@@ -105,21 +93,6 @@ impl BridgeLocalizedTemporalAsyncFailure {
         let (failure_class, subcode, attachments, detail) = match request {
             BridgeFailureLocalizationRequest::TemporalBasisDenial(denial) => {
                 localize_temporal_basis_denial(denial)
-            }
-            BridgeFailureLocalizationRequest::HistoricalTemporalReplayRejection(rejection) => {
-                localize_historical_temporal_replay_rejection(rejection)
-            }
-            BridgeFailureLocalizationRequest::TemporalWakeRoutingRejection(rejection) => {
-                localize_temporal_wake_routing_rejection(rejection)
-            }
-            BridgeFailureLocalizationRequest::ResumeBasisRejection(rejection) => {
-                localize_resume_basis(rejection)
-            }
-            BridgeFailureLocalizationRequest::PreviewDiscardRejection(rejection) => {
-                localize_preview_discard(rejection)
-            }
-            BridgeFailureLocalizationRequest::PreviewPromotionRejection(rejection) => {
-                localize_preview_promotion(rejection)
             }
             BridgeFailureLocalizationRequest::MixedCauseDenied(denied) => {
                 localize_mixed_cause_denial(denied)

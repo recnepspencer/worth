@@ -11,6 +11,10 @@ fn managed_request_lanes_share_installed_adapters_but_not_signal_or_basis_owners
 
     assert_ne!(installed.signal_runtime_key, first.signal_runtime_key);
     assert_ne!(first.signal_runtime_key, second.signal_runtime_key);
+    assert!(!Arc::ptr_eq(
+        &first.live_subscriptions,
+        &second.live_subscriptions
+    ));
     assert!(Arc::ptr_eq(
         &installed.snapshot_read_source,
         &first.snapshot_read_source

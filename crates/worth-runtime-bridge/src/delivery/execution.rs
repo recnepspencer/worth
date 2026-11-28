@@ -269,6 +269,9 @@ fn deliver_prepared_route_in_scope(
                 ),
             )
         })?;
+    runtime
+        .live_subscriptions
+        .publish_routed_patch(lowered.artifact());
     let result_summary = BridgeRouteResultSummary::new(
         BridgeRouteOutcomeReference::new(
             lowered.artifact().route_identity().clone(),
