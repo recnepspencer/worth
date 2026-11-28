@@ -3,12 +3,21 @@
 //! depends on an entity. Every read goes through the governed request owners;
 //! nothing here grants or widens disclosure.
 mod causal_timeline;
+pub(crate) mod entity_lineage;
+pub use entity_lineage::{
+    WorthQueryApplicationHistoryCaptureLimits, WorthQueryEntityLineage,
+    WorthQueryEntityLineageRead, WorthQueryEntityLineageRequest,
+};
 mod impact;
 mod record_history;
 mod referenced_by;
 mod reverse_read;
 mod source_provenance;
 mod workflow_audit;
+pub use crate::session::branch_divergence::{
+    DisclosedEntityBranchChange, WorthQueryPreviewBranchDivergence,
+    WorthQueryPreviewBranchDivergenceDenial,
+};
 pub use causal_timeline::{WorthQueryCausalTimeline, WorthQueryCausalTimelineDenial};
 pub use impact::{
     WorthQueryEntityImpact, WorthQueryImpactDependency, WorthQueryImpactRole,

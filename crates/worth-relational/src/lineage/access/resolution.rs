@@ -88,28 +88,38 @@ impl<'runtime> LineageAccess<'runtime> {
             &branches,
             None,
         )?;
-        Ok(self.resolve_historical_lineage_in_scope(
+        self.resolve_historical_lineage_in_scope(
+            execution,
             BranchScopedHistoricalResolutionRequest::from_request(request),
             HistoricalTraversalScope::AuthoringBranch,
-        ))
+        )
     }
 
     pub(super) fn resolve_historical_lineage_in_scope(
         &self,
+        execution: &worth_execution::ExecutionRequest<'_, '_>,
         request: BranchScopedHistoricalResolutionRequest,
         mut traversal_scope: HistoricalTraversalScope,
-    ) -> HistoricalLineageResolution {
-        let walk = super::historical_walk::walk_lineage(
-            &self.runtime.lineage,
-            &request,
-            &mut |lineage_ids| {
-                self.event_positions_for_sources(
-                    &request.branch_id,
-                    lineage_ids,
-                    &mut traversal_scope,
-                )
-            },
-        );
+    ) -> Result<HistoricalLineageResolution, crate::execution::RelationalExecutionDenialCause> {
+        let (walk, _) = execution.run_native_with_checkpoint(|context| {
+            super::historical_walk::walk_lineage(
+                &self.runtime.lineage,
+                &request,
+                &mut |lineage_ids| {
+                    self.event_positions_for_sources(
+                        &request.branch_id,
+                        lineage_ids,
+                        &mut traversal_scope,
+                    )
+                },
+                &mut |units| {
+                    context
+                        .checkpoint(units)
+                        .map_err(crate::execution::denial::kernel_stop)
+                },
+            )
+        })?;
+        let walk = walk?;
         let ancestry_work = match &traversal_scope {
             HistoricalTraversalScope::AuthoringBranch => (0, 0, 0),
             HistoricalTraversalScope::SelectedRootReachable(scope) => scope.ancestry_work(),
@@ -128,7 +138,7 @@ impl<'runtime> LineageAccess<'runtime> {
                 metrics.reachable_commit_parent_edge_visits,
                 metrics.reachable_commit_catalog_probes,
             );
-        resolved
+        Ok(resolved)
     }
 
     pub fn resolve_record_history(

@@ -223,6 +223,18 @@ fn home_lease<'a>(
 }
 
 pub fn open_directory_home(dir: PathBuf, tasks: &[TaskSeed], blocked_by: &[(u64, u64)]) -> Home {
+    open_inspection_home(
+        WorthQueryApplicationHomeLocation::Directory(dir),
+        tasks,
+        blocked_by,
+    )
+}
+
+pub(super) fn open_inspection_home(
+    location: WorthQueryApplicationHomeLocation,
+    tasks: &[TaskSeed],
+    blocked_by: &[(u64, u64)],
+) -> Home {
     let tasks = tasks.to_vec();
     let blocked_by = blocked_by.to_vec();
     let declaration = Schema::declaration().unwrap();
@@ -231,7 +243,7 @@ pub fn open_directory_home(dir: PathBuf, tasks: &[TaskSeed], blocked_by: &[(u64,
         .validated_program()
         .unwrap();
     let req = WorthQueryApplicationHomeRequest::new(
-        WorthQueryApplicationHomeLocation::Directory(dir),
+        location,
         validated,
         WorthQueryApplicationProgramRoster::new(),
         declaration,

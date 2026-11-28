@@ -44,3 +44,7 @@ pub use worth_signal::facade::{
 };
 
 pub use crate::domain_computation::primary_graph::application_runtime::WorthQuerySignalRuntimeDiagnosticsDenial;
+
+pub use crate::domain_computation::primary_graph::application_runtime::{
+    WorthQueryRetainedStorageDiagnostics, WorthQueryRetainedStorageDiagnosticsDenial,
+};

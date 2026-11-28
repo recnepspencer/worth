@@ -2418,6 +2418,33 @@ includes explicit `PATCH` transport for update semantics, with canonical request
 identity and mutation-response reconciliation proofs. This is the browser signal
 package surface, separate from the native query facades indexed above.
 
+## Home storage, topology and lineage inspection
+
+- Call `home.inspect_retained_storage()` to census resident authoritative
+  storage. It reports current, held, reclaimable and catalog bytes. The same
+  settled publication snapshot reports logical bytes summed per live branch
+  and unique physical bytes across those branch roots. Both sharing totals
+  exclude catalog bytes. Cold owner storage or unsettled publication can
+  refuse the census.
+  [Home diagnostics](../workspaces/worth-query/crates/worth-query-host/src/application_home/runtime_diagnostics.rs)
+- Use `connectivity::WorthQueryConnectivityRequest` with an installed query
+  that discloses a complete, direct self-relation slot and admits its row
+  presence, count and ordering influence. `inspect` reads the session head
+  and `inspect_at` reads a session snapshot. Neighbors, breadth-first order
+  and components describe the undirected graph induced by the query's
+  disclosed roots. Keep the result-set observation for vertex membership and
+  the vertex observations for adjacency revisions, including empty lists.
+  [Host connectivity](../workspaces/worth-query/crates/worth-query-host/src/session/connectivity.rs)
+- Use `audit::WorthQueryEntityLineageRequest` with a typed entity history
+  declaration and the subject and metadata grants. `resolve_at` selects
+  lineage through the pin's reachable ancestry. Resolved identities belong to
+  the disclosed subject cohort. `compare_preview_to_main` independently
+  admits both exact commits and reports added, modified and deleted entity
+  projections. For comparison, use an unfiltered subject read with flat
+  fields and declare their Preview influence. The comparison reflects changes
+  to selected entity generations and disclosed row values.
+  [Host audit](../workspaces/worth-query/crates/worth-query-host/src/audit/entity_lineage.rs)
+
 ## Platform diagnostic lineage readers
 
 Platform owners use Native's `immutable_lineage_node` for semantic immutable

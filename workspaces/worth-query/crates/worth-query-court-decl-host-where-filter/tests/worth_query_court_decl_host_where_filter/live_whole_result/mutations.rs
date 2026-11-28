@@ -2,8 +2,10 @@
 //! status toggle, optional `Due` set/clear, `BlockedBy` link/unlink,
 //! `Title`/`Notes` edit, `BoardGrant` status revoke/restore, and subscriber
 //! principal enable/disable.
+mod task_creation;
 use super::queries::date;
 use super::schema::*;
+use task_creation::create_task;
 use worth_foundational::facade::CanonicalDate;
 use worth_query_decl::facade::{
     application_operation::*, application_schema::*, authentication::*, *,
@@ -32,9 +34,11 @@ worth_query_structured_value_binding!(pub MutateInput for MutateLiveBoard { iden
 worth_query_structured_value_binding!(pub MutateResult for Mutated { identity: "live-whole-result.mutate.result.v1" });
 worth_query_structured_value_binding!(pub MutateDenial for Denied { identity: "live-whole-result.mutate.denial.v1" });
 worth_query_operation!(pub MutateLiveBoardOp for Schema, input MutateInput);
-worth_query_operation_reads!(MutateLiveBoardOp => [Contains, BlockedBy]);
-worth_query_operation_links!(MutateLiveBoardOp => [BlockedBy]);
-worth_query_operation_unlinks!(MutateLiveBoardOp => [BlockedBy]);
+worth_query_operation_reads!(MutateLiveBoardOp => [Contains, BlockedBy, Project, Task]);
+worth_query_operation_links!(MutateLiveBoardOp => [BlockedBy, Contains]);
+worth_query_operation_creates!(MutateLiveBoardOp => [Task]);
+worth_query_operation_deletes!(MutateLiveBoardOp => [Task]);
+worth_query_operation_unlinks!(MutateLiveBoardOp => [BlockedBy, Contains]);
 
 pub enum Plan {
     SetStatus(WorthQueryInvariantMutationTarget<Schema, Task>, String),
@@ -56,6 +60,11 @@ pub enum Plan {
     SetPrincipalStatus(
         WorthQueryInvariantMutationTarget<Schema, ExternalMapping>,
         WorthQueryPrincipalMappingStatus,
+    ),
+    CreateTask(WorthQueryInvariantMutationTarget<Schema, Project>),
+    DeleteTask(
+        WorthQueryInvariantMutationTarget<Schema, Project>,
+        WorthQueryInvariantMutationTarget<Schema, Task>,
     ),
     Noop,
 }
@@ -89,7 +98,14 @@ impl OperationHandler<Schema, MutateBinding> for MutateHandler {
         let project = reader.scope().clone();
         let plan = (|| -> Result<Option<Plan>, HandlerExecutionDenial> {
             reader.field(&project, ProjectKey::at("ProjectKey"))?;
+            if matches!(input.op, 8 | 9) {
+                reader
+                    .reader()
+                    .require_decision_entity(&project, Project::reference())
+                    .map_err(HandlerExecutionDenial::new)?;
+            }
             match input.op {
+                8 => Ok(Some(Plan::CreateTask(reader.mutation_target(&project)?))),
                 6 => {
                     let Some(grant) = reader.resolve_optional_entity(
                         GrantIdentity::at("GrantIdentity"),
@@ -194,6 +210,20 @@ impl OperationHandler<Schema, MutateBinding> for MutateHandler {
                                 input.text.clone(),
                             )))
                         }
+                        9 => {
+                            reader
+                                .reader()
+                                .require_decision_entity(&task, Task::reference())
+                                .map_err(HandlerExecutionDenial::new)?;
+                            reader
+                                .reader()
+                                .require_decision_relation(Contains::reference(), &project, &task)
+                                .map_err(HandlerExecutionDenial::new)?;
+                            Ok(Some(Plan::DeleteTask(
+                                reader.mutation_target(&project)?,
+                                reader.mutation_target(&task)?,
+                            )))
+                        }
                         _ => Ok(Some(Plan::Noop)),
                     }
                 }
@@ -288,6 +318,21 @@ impl OperationHandler<Schema, MutateBinding> for MutateHandler {
                         .write_field(&mapping, MappingStatus::at("MappingStatus"), status)
                         .map_err(HandlerExecutionDenial::new)
                 }),
+            Plan::CreateTask(project) => create_task(writer, &project, input),
+            Plan::DeleteTask(project, task) => (|| {
+                let project = writer
+                    .projected_entity(&project)
+                    .map_err(HandlerExecutionDenial::new)?;
+                let task = writer
+                    .projected_entity(&task)
+                    .map_err(HandlerExecutionDenial::new)?;
+                writer
+                    .unlink(Contains::reference(), &project, &task)
+                    .map_err(HandlerExecutionDenial::new)?;
+                writer
+                    .delete_entity(Task::reference(), &task)
+                    .map_err(HandlerExecutionDenial::new)
+            })(),
             Plan::Noop => Ok(()),
         };
         match effect {
@@ -307,6 +352,8 @@ impl worth_query_decl::facade::application_schema::fragment::Registration<Schema
         Ok(builder
             .operation(op.definition().no_external_effect().no_aftermath().finish())
             .operation_projection_work_budget(op, 64)
+            .operation_read_entity(op, Project::reference())
+            .operation_read_entity(op, Task::reference())
             .operation_read_field(op, ProjectKey::at("ProjectKey"))
             .operation_read_relation(op, Contains::reference())
             .operation_read_relation(op, BlockedBy::reference())
@@ -327,6 +374,11 @@ impl worth_query_decl::facade::application_schema::fragment::Registration<Schema
             .operation_write(op, MappingStatus::at("MappingStatus"))
             .operation_link(op, BlockedBy::reference())
             .operation_unlink(op, BlockedBy::reference())
+            .operation_create(op, Task::reference())
+            .operation_delete(op, Task::reference())
+            .operation_write(op, TaskKey::at("TaskKey"))
+            .operation_link(op, Contains::reference())
+            .operation_unlink(op, Contains::reference())
             .application_mutation_binding::<MutateBinding>())
     }
 }

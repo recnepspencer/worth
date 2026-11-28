@@ -1,4 +1,3 @@
-use worth_relational_contracts::internal_port::execution::monotonic_time::{elapsed_since, monotonic_now};
 use super::allocation_inventory::{
     RelationalAuthoritativeAllocationKind, RelationalAuthoritativeAllocationLocator,
     RelationalAuthoritativeAllocationObservation,
@@ -12,6 +11,9 @@ use crate::inspection::mvcc::sharing::inspection_denial::RelationalBranchSharing
 use crate::internal_port::inspection::mvcc::sharing::allocation_inventory::RelationalAuthoritativeAllocationLocatorOwnerPort as _;
 use crate::internal_port::inspection::mvcc::sharing::allocation_inventory::RelationalAuthoritativeAllocationObservationOwnerPort as _;
 use std::collections::{BTreeMap, BTreeSet};
+use worth_relational_contracts::internal_port::execution::monotonic_time::{
+    elapsed_since, monotonic_now,
+};
 #[cfg(test)]
 #[path = "sharing_accounting/byte_bound_overflow_tests.rs"]
 mod byte_bound_overflow_tests;
@@ -66,7 +68,7 @@ impl RelationalAuthoritativeAllocationAccounting {
         Ok(())
     }
 
-    pub(in crate::internal_port::inspection::mvcc) fn observe_root(
+    pub fn observe_root(
         &mut self,
         runtime_instance_id: u64,
         root: &RelationalBranchRoot,

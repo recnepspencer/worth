@@ -5,6 +5,8 @@ mod access;
 mod budget_refresh;
 mod dst;
 mod governance_and_durability;
+mod inspection_courts;
+mod inspection_queries;
 mod interleaving_and_custody;
 mod mid_poll_revocation;
 mod mutations;

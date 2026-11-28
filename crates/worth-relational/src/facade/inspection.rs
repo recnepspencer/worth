@@ -3,6 +3,9 @@ pub use crate::execution::phase_observation::{
     SymbolPreparationEvent,
 };
 pub use crate::history::retention::RelationalRetentionCostCounters;
+pub use crate::inspection::connectivity::{
+    SelectedConnectivity, SelectedConnectivityDenial, SelectedConnectivityRequest,
+};
 pub use crate::inspection::data::{
     CommitInspection, ConnectivityComponentSummary, ConnectivityInspectionBudget,
     ConnectivityInspectionRequest, ConnectivityInspectionSummary, GraphInspectionBudget,
@@ -26,7 +29,7 @@ pub use crate::inspection::mvcc::cost::{
 };
 pub use crate::inspection::mvcc::retained_storage::{
     RelationalRetainedStorageInspectionDenial, RelationalRetainedStorageObservation,
-    RelationalRetainedStorageWork,
+    RelationalRetainedStorageSharingObservation, RelationalRetainedStorageWork,
 };
 pub use crate::inspection::mvcc::sharing::{
     RelationalAuthoritativeAllocationKind, RelationalAuthoritativeAllocationLocator,

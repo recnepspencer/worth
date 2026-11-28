@@ -5,8 +5,7 @@ pub use name_observation_view::PersistentNameObservationView;
 pub use observation::RelationalLineageNodeRead;
 #[cfg(test)]
 mod aspect_history;
-#[cfg(test)]
-mod divergence;
+pub(crate) mod divergence;
 pub(crate) use worth_relational_lineage::internal_port::lineage::access::{
     event_demand, historical_walk, name_observation_view,
 };

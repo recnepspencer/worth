@@ -19,3 +19,16 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
         self.inner.materialize_signal_runtime_diagnostics()
     }
 }
+
+pub use worth_query_execution_query::facade::domain_computation::primary_graph::application_runtime::{
+    WorthQueryRetainedStorageDiagnostics, WorthQueryRetainedStorageDiagnosticsDenial,
+};
+impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema> {
+    pub fn inspect_retained_storage(
+        &self,
+        phase: &crate::facade::application_contribution::WorthQueryAdvancementPhase<'_>,
+    ) -> Result<WorthQueryRetainedStorageDiagnostics, WorthQueryRetainedStorageDiagnosticsDenial>
+    {
+        self.inner.inspect_retained_storage(phase)
+    }
+}

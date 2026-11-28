@@ -1,0 +1,90 @@
+//! Operator-only census of the installed Relational source.
+use super::WorthQueryPrimaryGraphApplicationRuntime;
+use crate::domain_computation::primary_graph::application_contribution::{
+    WorthQueryAdvancementDenial, WorthQueryAdvancementPhase,
+};
+use worth_query_execution_attempt::facade::ports::PrimaryGraphProviderInternalPort as _;
+use worth_query_installation::facade::ApplicationSchema;
+use worth_relational::facade::inspection::{
+    RelationalBranchSharingInspectionDenial, RelationalRetainedStorageInspectionDenial,
+    RelationalRetainedStorageSharingObservation,
+};
+
+/// Resident authoritative owner footprint at a settled publication epoch.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct WorthQueryRetainedStorageDiagnostics {
+    pub current_roots: usize,
+    pub held_roots: usize,
+    pub reclaimable_roots: usize,
+    pub catalog_artifacts: usize,
+    /// Unique allocations reachable from live branch heads.
+    pub current_root_authoritative_bytes: u64,
+    pub held_history_only_authoritative_bytes: u64,
+    pub reclaimable_only_authoritative_bytes: u64,
+    pub catalog_owner_footprint_bytes: u64,
+    pub authoritative_owner_footprint_bytes: u64,
+    /// The sum of the authoritative root bytes attributed to each live branch.
+    pub logical_current_root_authoritative_bytes: u64,
+    /// The deduplicated physical root allocation total over the same branches.
+    pub unique_current_root_authoritative_bytes: u64,
+}
+
+#[derive(Debug)]
+pub enum WorthQueryRetainedStorageDiagnosticsDenial {
+    Advancement(WorthQueryAdvancementDenial),
+    PublicationBusy,
+    InventoryUnavailable,
+    ByteBoundOverflow,
+}
+
+impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema> {
+    pub fn inspect_retained_storage(
+        &self,
+        phase: &WorthQueryAdvancementPhase<'_>,
+    ) -> Result<WorthQueryRetainedStorageDiagnostics, WorthQueryRetainedStorageDiagnosticsDenial>
+    {
+        use WorthQueryRetainedStorageDiagnosticsDenial as Denial;
+        let execution = phase
+            .checked_execution_request_for(&self.runtime.product_runtime)
+            .map_err(Denial::Advancement)?;
+        self.runtime
+            .primary_provider
+            .graph_ref()
+            .with_runtime(&execution, |runtime| {
+                runtime.observe_retained_storage_with_sharing()
+            })
+            .map(WorthQueryRetainedStorageDiagnostics::from_native)
+            .map_err(|cause| match cause {
+                RelationalRetainedStorageInspectionDenial::PublicationBusy => {
+                    Denial::PublicationBusy
+                }
+                RelationalRetainedStorageInspectionDenial::OwnerInventory(
+                    RelationalBranchSharingInspectionDenial::AuthoritativeByteBoundOverflow,
+                ) => Denial::ByteBoundOverflow,
+                RelationalRetainedStorageInspectionDenial::OwnerInventory(_) => {
+                    Denial::InventoryUnavailable
+                }
+            })
+    }
+}
+
+impl WorthQueryRetainedStorageDiagnostics {
+    fn from_native(observation: RelationalRetainedStorageSharingObservation) -> Self {
+        let retained = observation.retained;
+        Self {
+            current_roots: retained.current_roots,
+            held_roots: retained.held_roots,
+            reclaimable_roots: retained.reclaimable_roots,
+            catalog_artifacts: retained.catalog_artifacts,
+            current_root_authoritative_bytes: retained.current_root_authoritative_bytes,
+            held_history_only_authoritative_bytes: retained.held_history_only_authoritative_bytes,
+            reclaimable_only_authoritative_bytes: retained.reclaimable_only_authoritative_bytes,
+            catalog_owner_footprint_bytes: retained.catalog_owner_footprint_bytes,
+            authoritative_owner_footprint_bytes: retained.authoritative_owner_footprint_bytes,
+            logical_current_root_authoritative_bytes: observation
+                .logical_current_root_authoritative_bytes,
+            unique_current_root_authoritative_bytes: observation
+                .unique_current_root_authoritative_bytes,
+        }
+    }
+}

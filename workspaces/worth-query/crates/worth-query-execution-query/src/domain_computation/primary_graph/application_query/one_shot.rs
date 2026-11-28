@@ -5,6 +5,8 @@ use worth_query_declaration::facade::application_schema::ApplicationSchema;
 use worth_query_execution_runtime::facade::ports::AdvancementPhaseInternalPort as _;
 
 mod admitted;
+pub mod connectivity;
+pub mod entity_lineage;
 pub use admitted::map_selected_read_stop;
 pub use admitted::settle_admitted_read;
 pub mod history_capture;

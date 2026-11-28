@@ -11,11 +11,15 @@ use worth_query_declaration::facade::{
     application_schema::ApplicationOperationMarkerIdentity,
 };
 use worth_query_execution::facade::primary_graph::{
-    WorthQueryAdmittedApplicationCapabilityAccess, WorthQueryApplicationHistoryCaptureLimits,
-    WorthQueryApplicationHistoryDenial, WorthQueryApplicationHistoryPage,
-    WorthQueryApplicationHistoryPageLimits, WorthQuerySelectedProductOperation,
+    WorthQueryAdmittedApplicationCapabilityAccess, WorthQueryAdmittedApplicationHistoryCapture,
+    WorthQueryApplicationHistoryCaptureLimits, WorthQueryApplicationHistoryDenial,
+    WorthQueryApplicationHistoryPage, WorthQueryApplicationHistoryPageLimits,
+    WorthQuerySelectedProductOperation,
 };
-use worth_query_installation::facade::WorthQueryApplicationHistoryInstallationDenial;
+use worth_query_installation::facade::{
+    WorthQueryApplicationHistoryInstallationDenial, WorthQueryInstalledApplicationHistoryQuery,
+};
+mod entity_lineage;
 
 type ScopeEntity<S, I> = <<<I as ApplicationQueryIntent<S>>::Binding as ApplicationQueryBinding<
     S,
@@ -111,11 +115,6 @@ where
     {
         use WorthQueryApplicationRequestQueryDenial as Refused;
         use WorthQueryGovernedHistoryDenial as Denial;
-        let history = self
-            .application
-            .installed_schema()
-            .installed_history_query::<History>()
-            .map_err(Denial::Installation)?;
         let reader = HistoryReader {
             request: WorthQueryApplicationRequest {
                 application: self.application,
@@ -124,39 +123,13 @@ where
                 branch: self.branch,
             },
         };
+        let history = self.history_binding::<History>()?;
         let retained = self.retained.clone();
-        let subjects = self
-            .with_admitted_governed_query(
-                phase,
-                None,
-                read.capability(),
-                read.operation(),
-                read.input(),
-                |application, _binding, _external, plan| {
-                    let captured = reader
-                        .admit::<Intent::Binding, _, _, _>(phase, &metadata)
-                        .and_then(|metadata_access| {
-                            let execution = phase
-                                .checked_execution_request_for(application.product_runtime())
-                                .map_err(|cause| Denial::Request(Refused::ExecutionRequest(cause)))?;
-                            let capture = application
-                                .admit_governed_application_history_capture(
-                                    &execution,
-                                    &history,
-                                    plan,
-                                    metadata_access,
-                                    limits.capture,
-                                )
-                                .map_err(Denial::History)?;
-                            application
-                                .execute_application_history_capture(phase, capture)
-                                .map(|result| result.into_parts().1)
-                                .map_err(Denial::History)
-                        });
-                    Ok(captured)
-                },
-            )
-            .map_err(Denial::Request)??;
+        let subjects = self.with_admitted_history_capture(
+            phase, &reader, &history, &read, &metadata, limits.capture,
+            |application, capture| application.execute_application_history_capture(phase, capture)
+                .map(|result| result.into_parts().1),
+        )?;
         let application = reader.request.application;
         let truth = match retained.as_deref() {
             Some(observation) => application.select_application_read_observation(phase, observation),
@@ -200,6 +173,56 @@ where
         }
         Ok(WorthQueryGovernedHistoryCompleteness::PageLimitReached)
     }
+
+    fn history_binding<History>(&self) -> Result<WorthQueryInstalledApplicationHistoryQuery<Schema, History>, WorthQueryGovernedHistoryDenial>
+    where
+        History: ApplicationHistoryQueryBinding<Schema, SubjectRead = Intent::Binding>,
+    {
+        self.application.installed_schema().installed_history_query::<History>()
+            .map_err(WorthQueryGovernedHistoryDenial::Installation)
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn with_admitted_history_capture< History, RC, RO, RI, MC, MO, MI, T>(
+        self,
+        phase: &AdvancementPhase<'_>,
+        reader: &HistoryReader<'_, '_, '_, Schema>,
+        history: &WorthQueryInstalledApplicationHistoryQuery<Schema, History>,
+        read: &WorthQueryGovernedReadAccess<Schema, RC, RO, RI>,
+        metadata: &WorthQueryGovernedReadAccess<Schema, MC, MO, MI>,
+        limits: WorthQueryApplicationHistoryCaptureLimits,
+        execute: impl FnOnce(
+            &WorthQueryPrimaryGraphApplicationRuntime<Schema>,
+            WorthQueryAdmittedApplicationHistoryCapture<'_, Schema, History>,
+        ) -> Result<T, WorthQueryApplicationHistoryDenial>,
+    ) -> Result<T, WorthQueryGovernedHistoryDenial>
+    where
+        History: ApplicationHistoryQueryBinding<Schema, SubjectRead = Intent::Binding>,
+        RO: ApplicationOperationMarkerIdentity<Schema> + 'static,
+        RO::InputBinding: ApplicationStructuredValueBinding<Value = RI>,
+        RI: ApplicationCapabilityRequest<Schema, RC, Scope = ScopeEntity<Schema, Intent>> + Clone + 'static,
+        MO: ApplicationOperationMarkerIdentity<Schema> + 'static,
+        MO::InputBinding: ApplicationStructuredValueBinding<Value = MI>,
+        MI: ApplicationCapabilityRequest<Schema, MC, Scope = ScopeEntity<Schema, Intent>> + Clone + 'static,
+    {
+        use WorthQueryGovernedHistoryDenial as Denial;
+        self.with_admitted_governed_query(
+            phase, None, read.capability(), read.operation(), read.input(),
+            |application, _, _, plan| {
+                Ok((|| {
+                    let access = reader.admit::<Intent::Binding, _, _, _>(phase, metadata)?;
+                    let execution = phase
+                        .checked_execution_request_for(application.product_runtime())
+                        .map_err(|cause| Denial::Request(WorthQueryApplicationRequestQueryDenial::ExecutionRequest(cause)))?;
+                    let capture = application.admit_governed_application_history_capture(
+                        &execution, history, plan, access, limits,
+                    ).map_err(Denial::History)?;
+                    execute(application, capture).map_err(Denial::History)
+                })())
+            },
+        ).map_err(Denial::Request)?
+    }
+
 }
 
 /// The unpinned request every step of one governed history read admits

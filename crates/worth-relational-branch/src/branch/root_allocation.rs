@@ -93,7 +93,7 @@ impl RelationalBranchRoot {
         let mut observations = vec![self.metadata_allocation_observation()];
         observations.push(RelationalRootAuthoritativeAllocationObservation {
             kind: RelationalRootAuthoritativeAllocationKind::SchemaAuthority,
-            owner_id: self.schema_authority().allocation_id(),
+            owner_id: self.schema_authority().physical_allocation_id(),
             authoritative_bytes: self.schema_authority().authoritative_allocation_bytes(),
         });
         for node in self.regions.allocation_observations() {

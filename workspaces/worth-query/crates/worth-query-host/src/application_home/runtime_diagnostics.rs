@@ -22,3 +22,33 @@ impl<Schema: ApplicationSchema, Program> WorthQueryApplicationHome<Schema, Progr
             .materialize_signal_runtime_diagnostics()
     }
 }
+
+use worth_query_execution::facade::application_home_integration::{
+    WorthQueryRetainedStorageDiagnostics, WorthQueryRetainedStorageDiagnosticsDenial,
+};
+
+impl<Schema: ApplicationSchema, Program> WorthQueryApplicationHome<Schema, Program> {
+    /// Observe retained authoritative storage and live branch sharing. Load-free
+    /// inventory may refuse while publishing or when owner storage is cold.
+    pub fn inspect_retained_storage(
+        &self,
+    ) -> Result<WorthQueryRetainedStorageDiagnostics, WorthQueryRetainedStorageDiagnosticsDenial>
+    {
+        use worth_query_admission::facade::authenticated_principal::{
+            WorthQueryAdmissionClock, WorthQueryCancellationSource, WorthQueryRequestScope,
+        };
+        let scope = WorthQueryRequestScope::new(
+            None,
+            WorthQueryCancellationSource::new().token(),
+            WorthQueryAdmissionClock::system(),
+        );
+        let graph = self.primary_graph();
+        graph
+            .with_funded_application_advancement(
+                &scope,
+                worth_execution::ExecutionAllocationPolicy::SystemAllocation,
+                |phase| graph.inspect_retained_storage(&phase),
+            )
+            .map_err(WorthQueryRetainedStorageDiagnosticsDenial::Advancement)?
+    }
+}

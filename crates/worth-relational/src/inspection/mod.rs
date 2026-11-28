@@ -1,6 +1,6 @@
 mod access;
 mod commit;
-mod connectivity;
+pub(crate) mod connectivity;
 pub mod data;
 mod graph;
 mod historical;

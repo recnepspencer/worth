@@ -4,6 +4,12 @@ use worth_relational_contracts::internal_port::content::schema::RelationalConten
 use worth_relational_contracts::internal_port::schema::data::RelationalSchemaRegistryFieldsPort as _;
 
 impl RelationalBranchRootSchemaAuthority {
+    /// The retained root owns this allocation for the duration of an inventory.
+    /// Independent schema captures can reuse a logical allocation sequence.
+    pub(in crate::internal_port::branch) fn physical_allocation_id(&self) -> u64 {
+        self as *const Self as usize as u64
+    }
+
     pub fn authoritative_allocation_bytes(&self) -> u64 {
         *self.allocation_bytes.get_or_init(|| {
             let registry_bytes = registry_allocation_bytes(&self.registry);
