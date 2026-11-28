@@ -157,6 +157,7 @@ pub mod product;
 
 pub mod provider_session;
 
+pub mod graph_inspection;
 pub mod primary_graph;
 
 /// Convergence epochs: bounded iteration of a run toward a stable result, with

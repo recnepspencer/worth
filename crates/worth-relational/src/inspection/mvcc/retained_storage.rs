@@ -56,6 +56,16 @@ pub struct RelationalRetainedStorageObservation {
     pub authoritative_owner_footprint_bytes: u64,
 }
 
+/// Retention census and live branch sharing at one settled publication epoch.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RelationalRetainedStorageSharingObservation {
+    pub retained: RelationalRetainedStorageObservation,
+    /// Live branch heads counted once per branch, excluding the commit catalog.
+    pub logical_current_root_authoritative_bytes: u64,
+    /// Live branch heads deduplicated by allocation identity, excluding the commit catalog.
+    pub unique_current_root_authoritative_bytes: u64,
+}
+
 impl RelationalRuntime {
     /// Inspect live roots, retained-owner rows and the immutable catalog without
     /// loading cold payloads. PublicationBusy defers an in-flight/unsettled
@@ -68,18 +78,55 @@ impl RelationalRuntime {
         self.history
             .canonical_checkpoint_gate()
             .with_settled_publication_snapshot(|| {
-                inventory(self).map_err(RelationalRetainedStorageInspectionDenial::OwnerInventory)
+                let retired = self.history.retired_root_storage_inventory();
+                let current = self.history.current_root_storage_inventory();
+                inventory(self, &current, &retired)
+                    .map_err(RelationalRetainedStorageInspectionDenial::OwnerInventory)
             })
             .ok_or(RelationalRetainedStorageInspectionDenial::PublicationBusy)?
+    }
+
+    /// The load-free retention census plus a per-branch logical byte total.
+    pub fn observe_retained_storage_with_sharing(
+        &self,
+    ) -> Result<
+        RelationalRetainedStorageSharingObservation,
+        RelationalRetainedStorageInspectionDenial,
+    > {
+        use RelationalRetainedStorageInspectionDenial as Denial;
+        self.history
+            .canonical_checkpoint_gate()
+            .with_settled_publication_snapshot(|| {
+                // Capture retention eligibility before taking diagnostic root references.
+                let retired = self.history.retired_root_storage_inventory();
+                let current = self.history.current_root_storage_inventory();
+                let retained =
+                    inventory(self, &current, &retired).map_err(Denial::OwnerInventory)?;
+                let mut sharing = RelationalAuthoritativeAllocationAccounting::default();
+                for root in &current {
+                    sharing
+                        .observe_root(self.runtime_instance_id(), root)
+                        .map_err(Denial::OwnerInventory)?;
+                }
+                Ok(RelationalRetainedStorageSharingObservation {
+                    retained,
+                    logical_current_root_authoritative_bytes: sharing
+                        .logical_bytes()
+                        .map_err(Denial::OwnerInventory)?,
+                    unique_current_root_authoritative_bytes: sharing
+                        .unique_bytes()
+                        .map_err(Denial::OwnerInventory)?,
+                })
+            })
+            .ok_or(Denial::PublicationBusy)?
     }
 }
 
 fn inventory(
     runtime: &RelationalRuntime,
+    current: &[Arc<RelationalBranchRoot>],
+    retired: &[worth_relational_branch::internal_port::history::retention::RelationalRetiredRootStorageSnapshot],
 ) -> Result<RelationalRetainedStorageObservation, RelationalBranchSharingInspectionDenial> {
-    // Eligibility must precede ALL inspector-created root references.
-    let retired = runtime.history.retired_root_storage_inventory();
-    let current = runtime.history.current_root_storage_inventory();
     let catalog = runtime
         .history
         .commit_artifacts()
@@ -88,7 +135,7 @@ fn inventory(
         .collect::<BTreeMap<_, _>>();
     let mut accounting = RelationalAuthoritativeAllocationAccounting::profiled_census();
     let mut seen_roots = BTreeSet::new();
-    for root in &current {
+    for root in current {
         observe_root(runtime, root, &catalog, &mut seen_roots, &mut accounting)?;
     }
     let current_roots = seen_roots.len();

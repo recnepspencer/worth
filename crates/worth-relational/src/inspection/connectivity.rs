@@ -13,6 +13,8 @@ use super::access::{
 
 mod components;
 mod current;
+mod selected;
+pub use selected::{SelectedConnectivity, SelectedConnectivityDenial, SelectedConnectivityRequest};
 mod work;
 use work::ConnectivityWork;
 
@@ -134,8 +136,13 @@ impl<'runtime> InspectionAccess<'runtime> {
                     .insert(relation.source);
             }
 
-            let components = self.connectivity_components(
-                request, version_id, &entities, &adjacency, work, context,
+            let components = components::connectivity_components(
+                &request.budget,
+                request.include_members,
+                &entities,
+                &adjacency,
+                work,
+                context,
             )?;
             Ok(match components {
                 Ok((components, work)) => {

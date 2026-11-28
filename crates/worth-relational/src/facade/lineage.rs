@@ -1,5 +1,8 @@
 pub use crate::change_source::RelationalPersistentNameReadDenial;
 pub use crate::durability::naming::{PersistentNameDurabilityError, PersistentNameWireSection};
+pub use crate::lineage::access::divergence::{
+    classify_disclosed_branch_divergence, DisclosedEntityBranchChange,
+};
 pub use crate::lineage::access::{
     PersistentNameObservationView, RelationalLineageDiscoveryDenial, RelationalLineageNodeRead,
 };

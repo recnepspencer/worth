@@ -24,7 +24,7 @@ impl RelationalBranchRoot {
         }];
         entries.push(RelationalRootOwnerAllocationLedgerEntry {
             kind: RelationalRootAuthoritativeAllocationKind::SchemaAuthority,
-            owner_id: self.schema_authority.allocation_id(),
+            owner_id: self.schema_authority.physical_allocation_id(),
             authoritative_bytes: self.schema_authority.authoritative_allocation_bytes(),
         });
         entries.extend(

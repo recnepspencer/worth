@@ -266,12 +266,11 @@ pub mod ordered_index;
 /// Shared scope access grants and authenticated single-owner remote transport.
 pub mod shared_access;
 pub use crate::application_home::{
-    PreviewMode,
     discard_home, ApplicationHomeQueryRootDenial, HomeCustodyReadmissionDenial,
-    NoHomeProgramTransition, QueryHomeProgramActivationDenial, UnadmittedHomeQueryCustodyRefused,
-    UnadmittedHomeQueryService, WorldCompositionRetained, WorthQueryApplicationHome,
-    WorthQueryApplicationHomeCheckpoint, WorthQueryApplicationHomeCheckpointDenial,
-    WorthQueryApplicationHomeCheckpointInspection,
+    NoHomeProgramTransition, PreviewMode, QueryHomeProgramActivationDenial,
+    UnadmittedHomeQueryCustodyRefused, UnadmittedHomeQueryService, WorldCompositionRetained,
+    WorthQueryApplicationHome, WorthQueryApplicationHomeCheckpoint,
+    WorthQueryApplicationHomeCheckpointDenial, WorthQueryApplicationHomeCheckpointInspection,
     WorthQueryApplicationHomeCheckpointJournalObservation,
     WorthQueryApplicationHomeCheckpointLimits, WorthQueryApplicationHomeCloseOutcome,
     WorthQueryApplicationHomeClosePhase, WorthQueryApplicationHomeCloseRefused,
@@ -309,7 +308,6 @@ pub use worth_runtime_bridge::facade::{
     BridgePreviewActiveSubscription, BridgePreviewSessionHandle, BridgeSubscriptionActivationReady,
 };
 pub mod writeback;
-pub use writeback::QueryTruthWritebackAuthority;
 pub use crate::session::{
     WorthQueryAutoIdempotencyKey, WorthQueryHostSession, WorthQueryLocalSessionDenial,
     WorthQueryOwnedLiveSubscription, WorthQueryOwnedSession, WorthQueryOwnedSessionDenial,
@@ -340,6 +338,7 @@ pub use worth_query_installation::worth_query_conditional_node;
 pub use worth_query_macros::*;
 pub use worth_query_publication::facade as publication;
 pub use worth_query_publication::facade::application_entry;
+pub use writeback::QueryTruthWritebackAuthority;
 /// Relational data for a Home transition author, without owner authority.
 pub mod historical_cursor;
 pub mod home_program_transition;
@@ -385,3 +384,11 @@ pub use worth_runtime_bridge::facade::{
     BridgePolicyRejection, BridgeRuntimePosture,
 };
 pub use worth_runtime_world::facade::RuntimeWorldExecutionPlacement;
+
+pub use worth_query_execution::facade::application_home_integration::{
+    WorthQueryRetainedStorageDiagnostics, WorthQueryRetainedStorageDiagnosticsDenial,
+};
+
+pub mod connectivity {
+    pub use crate::session::connectivity::*;
+}

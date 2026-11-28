@@ -111,9 +111,9 @@ impl InspectionAccess<'_> {
             }
         }
 
-        let components = self.connectivity_components(
-            request,
-            self.runtime.current_version_id(),
+        let components = components::connectivity_components(
+            &request.budget,
+            request.include_members,
             &entities,
             &adjacency,
             work,

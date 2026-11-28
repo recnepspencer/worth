@@ -1,17 +1,27 @@
+#[cfg(test)]
 use std::collections::BTreeSet;
+#[cfg(test)]
 use worth_relational_contracts::internal_port::lineage::data::events::LineageEventRecordFieldsPort as _;
+#[cfg(test)]
 use worth_relational_contracts::internal_port::lineage::data::graph::assemble_lineage_divergence_summary;
+#[cfg(test)]
 use worth_relational_contracts::internal_port::lineage::data::graph::LineageDivergenceSummaryParts;
+#[cfg(test)]
 use worth_relational_contracts::internal_port::lineage::data::graph::LineageGraphDigestBasisOwnerPort as _;
+#[cfg(test)]
 use worth_relational_contracts::internal_port::lineage::data::graph::LineageGraphSnapshotOwnerPort as _;
+#[cfg(test)]
 use worth_relational_contracts::internal_port::lineage::data::graph::LineageNodeFieldsPort as _;
 
+#[cfg(test)]
 use crate::lineage::access::LineageAccess;
+#[cfg(test)]
 use crate::lineage::data::{
     LineageDivergenceMetrics, LineageDivergenceRequest, LineageDivergenceSummary,
     LineageGraphRequest,
 };
 
+#[cfg(test)]
 impl<'runtime> LineageAccess<'runtime> {
     pub fn divergence_between_branches(
         &self,
@@ -87,6 +97,7 @@ impl<'runtime> LineageAccess<'runtime> {
     }
 }
 
+#[cfg(test)]
 impl<'runtime> LineageAccess<'runtime> {
     pub fn graph(
         &self,
@@ -135,4 +146,34 @@ impl<'runtime> LineageAccess<'runtime> {
             ),
         )
     }
+}
+
+/// Change in a branch comparison of projected entity states.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum DisclosedEntityBranchChange {
+    Added(crate::identity::data::EntityId),
+    Modified(crate::identity::data::EntityId),
+    Deleted(crate::identity::data::EntityId),
+}
+
+/// Classify differences over endpoint projections that the caller has
+/// independently admitted. The maps carry exact generations, so a slot reused
+/// by a different entity is a deletion and an addition.
+pub fn classify_disclosed_branch_divergence<Value: PartialEq>(
+    base: &std::collections::BTreeMap<crate::identity::data::EntityId, Value>,
+    candidate: &std::collections::BTreeMap<crate::identity::data::EntityId, Value>,
+) -> Vec<DisclosedEntityBranchChange> {
+    use DisclosedEntityBranchChange as Change;
+    let base_changes = base
+        .iter()
+        .filter_map(|(entity, before)| match candidate.get(entity) {
+            None => Some(Change::Deleted(*entity)),
+            Some(after) if before != after => Some(Change::Modified(*entity)),
+            Some(_) => None,
+        });
+    let additions = candidate
+        .keys()
+        .filter(|entity| !base.contains_key(entity))
+        .map(|entity| Change::Added(*entity));
+    base_changes.chain(additions).collect()
 }

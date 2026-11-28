@@ -104,7 +104,8 @@ impl<'runtime> LineageAccess<'runtime> {
                 );
             return Ok(None);
         };
-        Ok(Some(self.resolve_historical_lineage_in_scope(
+        self.resolve_historical_lineage_in_scope(
+            execution,
             BranchScopedHistoricalResolutionRequest {
                 branch_id: observation.identity().branch_id().clone(),
                 lineage_id,
@@ -113,7 +114,8 @@ impl<'runtime> LineageAccess<'runtime> {
                 lineage_seed_event_visit_count,
             },
             HistoricalTraversalScope::SelectedRootReachable(reachable_scope),
-        )))
+        )
+        .map(Some)
     }
 
     /// Demands `lineage_id`'s paged events in scope and, when required,

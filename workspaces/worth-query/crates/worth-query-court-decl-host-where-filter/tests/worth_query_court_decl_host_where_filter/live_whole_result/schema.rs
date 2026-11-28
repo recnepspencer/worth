@@ -43,6 +43,7 @@ impl ApplicationSchemaContribution<Schema> for Contribution {
         super::access::AccessRegistration,
         super::mutations::Registered,
         super::queries::Registered,
+        super::inspection_queries::InspectionQueries,
     );
 }
 

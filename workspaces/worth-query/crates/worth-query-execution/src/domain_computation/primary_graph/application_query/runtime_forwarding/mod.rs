@@ -6,6 +6,12 @@ mod application_entry;
 mod authority_inventory;
 mod batch_and_live_reads;
 mod capability_eligibility;
+mod connectivity;
+mod entity_lineage;
+pub use connectivity::WorthQueryConnectivityRead;
+pub use entity_lineage::{
+    WorthQueryEntityLineage, WorthQueryEntityLineagePurpose, WorthQueryEntityLineageRead,
+};
 mod continuation_and_retained_history;
 mod correction_and_history_capture;
 mod derived_collection_pair_maintenance;

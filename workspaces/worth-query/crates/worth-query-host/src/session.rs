@@ -37,7 +37,9 @@ use crate::application_home::WorthQueryApplicationHome;
 
 mod authority_inventory;
 pub(crate) mod auto_key;
+pub(crate) mod branch_divergence;
 mod capability_eligibility;
+pub(crate) mod connectivity;
 mod domain_refusal;
 mod eligibility;
 mod execution;

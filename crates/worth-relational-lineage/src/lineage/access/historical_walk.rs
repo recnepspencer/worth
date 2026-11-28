@@ -1,4 +1,5 @@
 //! Ordered event traversal after the caller admits and pins the selected event scope.
+use crate::contracts::execution::denial_cause::RelationalExecutionDenialCause;
 use crate::contracts::history::data::coordinates::BranchId;
 use crate::contracts::identity::data::primitives::LineageId;
 use crate::contracts::lineage::data::events::LineageEventKind;
@@ -44,11 +45,14 @@ pub fn walk_lineage(
     lineage: &LineageSubsystem,
     request: &BranchScopedHistoricalResolutionRequest,
     positions_for_sources: &mut dyn FnMut(&BTreeSet<LineageId>) -> (BTreeSet<usize>, usize),
-) -> HistoricalLineageWalk {
+    checkpoint: &mut dyn FnMut(u64) -> Result<(), RelationalExecutionDenialCause>,
+) -> Result<HistoricalLineageWalk, RelationalExecutionDenialCause> {
+    checkpoint(1)?;
     let mut current = BTreeSet::from([request.lineage_id]);
     let mut reached = BTreeSet::from([request.lineage_id]);
     let (scheduled_event_positions, mut reachable_event_index_probe_count) =
         positions_for_sources(&current);
+    checkpoint(scheduled_event_positions.len() as u64)?;
     let mut scheduled_event_positions =
         schedule_event_positions(lineage, scheduled_event_positions);
     let mut visited_event_positions = BTreeSet::new();
@@ -56,6 +60,7 @@ pub fn walk_lineage(
     let mut event_visit_count = request.lineage_seed_event_visit_count;
 
     while let Some((event_id, position)) = scheduled_event_positions.first().copied() {
+        checkpoint(1)?;
         scheduled_event_positions.remove(&(event_id, position));
         if !visited_event_positions.insert(position) {
             continue;
@@ -64,6 +69,7 @@ pub fn walk_lineage(
         let event = lineage
                 .event(position)
                 .expect(/* Proof: Historical event demand pins the selected event pages before traversal; event-index entries are installed together with their published events. */ "lineage index references a published event");
+        checkpoint(event.sources().len() as u64)?;
         let source_matches = match event.kind() {
             LineageEventKind::Restore => event
                 .sources()
@@ -86,22 +92,24 @@ pub fn walk_lineage(
                 for source in event.sources() {
                     current.remove(source);
                 }
+                checkpoint(event.targets().len() as u64)?;
                 let new_targets = event.targets().iter().copied().collect::<BTreeSet<_>>();
                 current.extend(new_targets.iter().copied());
                 reached.extend(new_targets.iter().copied());
                 let (new_positions, index_probe_count) = positions_for_sources(&new_targets);
+                checkpoint(new_positions.len() as u64)?;
                 scheduled_event_positions.extend(schedule_event_positions(lineage, new_positions));
                 reachable_event_index_probe_count += index_probe_count;
             }
             LineageEventKind::Create | LineageEventKind::Retire => {}
         }
     }
-    HistoricalLineageWalk {
+    Ok(HistoricalLineageWalk {
         resolved: current,
         traversed_event_ids,
         event_visit_count,
         reachable_event_index_probe_count,
-    }
+    })
 }
 
 impl HistoricalLineageWalk {
