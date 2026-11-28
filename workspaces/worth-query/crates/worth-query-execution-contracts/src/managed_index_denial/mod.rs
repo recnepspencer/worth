@@ -44,3 +44,20 @@ impl From<WorthQueryManagedIndexStop> for WorthQueryManagedIndexWorkDenial {
         Self::Controlled(cause)
     }
 }
+
+use worth_relational::facade::indexes::InversePredicateTreeDenial;
+
+impl From<InversePredicateTreeDenial> for WorthQueryManagedIndexWorkDenial {
+    fn from(denial: InversePredicateTreeDenial) -> Self {
+        match denial {
+            InversePredicateTreeDenial::CapacityOverflow => {
+                WorthQueryManagedIndexStop::CapacityOverflow
+            }
+            InversePredicateTreeDenial::DuplicateSlot => WorthQueryManagedIndexStop::ForeignNode,
+            InversePredicateTreeDenial::Request(cause) => {
+                WorthQueryManagedIndexStop::Request(cause)
+            }
+        }
+        .into()
+    }
+}

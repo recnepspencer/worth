@@ -10,7 +10,7 @@ use std::{
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 struct Enclosure(i64, i64);
-impl Summary for Enclosure {
+impl PredicateSummary for Enclosure {
     fn merge(own: &Self, children: [Option<&Self>; 2]) -> Self {
         children
             .into_iter()
@@ -24,7 +24,10 @@ impl Drop for Receiver {
         self.1.fetch_add(1, AtomicOrdering::Relaxed);
     }
 }
-type Tree = PredicateTree<i64, Receiver, Enclosure>;
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+struct WatchSlot(u64);
+
+type Tree = InversePredicateTree<WatchSlot, i64, Receiver, Enclosure>;
 
 fn insert(tree: &mut Tree, slot: WatchSlot, probe: i64, drops: &Arc<AtomicUsize>) {
     let location = tree

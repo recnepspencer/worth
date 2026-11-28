@@ -1,4 +1,6 @@
+mod augmented_index;
 mod authored_retirement;
+
 mod authored_write_history;
 mod branch_basis_admission;
 mod cold_index_refresh;

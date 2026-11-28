@@ -8,8 +8,8 @@ use super::bounds::{
     prefix_watch_bounds_may_match_metered, WorthQueryOrderedPrefixOrder,
     WorthQueryOrderedSlotBounds, WorthQueryOrderedTextOrder,
 };
-use super::coord::WorthQueryStockIndexDenial;
 use super::key_field::WorthQueryOrderedTextKeyField;
+use super::WorthQueryStockIndexDenial;
 use super::{
     WorthQueryOrderedIndexAdapter, WorthQueryOrderedIndexDomain,
     WorthQueryOrderedIndexPredicateDomain, WorthQueryOrderedIndexSources,

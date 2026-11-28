@@ -8,24 +8,13 @@
 //!   watch with `-0.0` and polling with `+0.0` never mismatches parameter bytes).
 //! - Non-canonical `-0.0` wire bits (`0x8000_0000_0000_0000`) are refused on
 //!   decode with [`ValueCodecDenial::NonCanonical`].
-use super::{decode_coords, encode_coords, WorthQueryBox2DProbe, WorthQueryBox3DProbe};
+use super::{WorthQueryBox2DProbe, WorthQueryBox3DProbe};
 use worth_query_declaration::facade::application_schema::{
     BinaryValueDelegate, BinaryValueWriter, CanonicalF64, FiniteCanonicalF64, ValueCodecDenial,
     ValueDecodeAdmission, WorthBinaryWireField, WorthQueryDefaultValueBinding,
 };
 use worth_query_declaration::worth_query_value_binding;
-
-fn encode_finite_f64(bits: u64) -> Result<CanonicalF64, ValueCodecDenial> {
-    FiniteCanonicalF64::from_f64(f64::from_bits(bits))
-        .map(Into::into)
-        .ok_or(ValueCodecDenial::NonCanonical)
-}
-
-fn validate_decoded_f64(value: CanonicalF64) -> Result<u64, ValueCodecDenial> {
-    FiniteCanonicalF64::from_wire_bits(value.bits())
-        .map(FiniteCanonicalF64::bits)
-        .ok_or(ValueCodecDenial::NonCanonical)
-}
+use worth_relational::facade::indexes::{decode_f64_box, encode_f64_box};
 
 /// Stock 2D canonical-float bounding-box probe (`CanonicalF64` IEEE-754 bits).
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -126,24 +115,11 @@ impl BinaryValueDelegate for Box2DF64Codec {
     type Value = WorthQueryBox2DF64;
     const MAXIMUM_WIRE_BYTES: usize = 1 + 4 * CanonicalF64::WIRE_BYTES;
     fn encode(v: &Self::Value, w: &mut dyn BinaryValueWriter) -> Result<(), ValueCodecDenial> {
-        encode_coords(
-            &[
-                encode_finite_f64(v.min_x_bits)?,
-                encode_finite_f64(v.min_y_bits)?,
-                encode_finite_f64(v.max_x_bits)?,
-                encode_finite_f64(v.max_y_bits)?,
-            ],
-            w,
-        )
+        encode_f64_box(v.box_2d_bounds(), w)
     }
     fn admit(b: &[u8], a: &mut ValueDecodeAdmission<'_>) -> Result<Self::Value, ValueCodecDenial> {
-        let [min_x, min_y, max_x, max_y] = decode_coords(b, a, CanonicalF64(0))?;
-        Ok(WorthQueryBox2DF64 {
-            min_x_bits: validate_decoded_f64(min_x)?,
-            min_y_bits: validate_decoded_f64(min_y)?,
-            max_x_bits: validate_decoded_f64(max_x)?,
-            max_y_bits: validate_decoded_f64(max_y)?,
-        })
+        let (min, max) = decode_f64_box(b, a)?;
+        Ok(WorthQueryBox2DF64::new(min, max))
     }
 }
 impl WorthQueryDefaultValueBinding for WorthQueryBox2DF64 {
@@ -159,28 +135,11 @@ impl BinaryValueDelegate for Box3DF64Codec {
     type Value = WorthQueryBox3DF64;
     const MAXIMUM_WIRE_BYTES: usize = 1 + 6 * CanonicalF64::WIRE_BYTES;
     fn encode(v: &Self::Value, w: &mut dyn BinaryValueWriter) -> Result<(), ValueCodecDenial> {
-        encode_coords(
-            &[
-                encode_finite_f64(v.min_x_bits)?,
-                encode_finite_f64(v.min_y_bits)?,
-                encode_finite_f64(v.min_z_bits)?,
-                encode_finite_f64(v.max_x_bits)?,
-                encode_finite_f64(v.max_y_bits)?,
-                encode_finite_f64(v.max_z_bits)?,
-            ],
-            w,
-        )
+        encode_f64_box(v.box_3d_bounds(), w)
     }
     fn admit(b: &[u8], a: &mut ValueDecodeAdmission<'_>) -> Result<Self::Value, ValueCodecDenial> {
-        let [min_x, min_y, min_z, max_x, max_y, max_z] = decode_coords(b, a, CanonicalF64(0))?;
-        Ok(WorthQueryBox3DF64 {
-            min_x_bits: validate_decoded_f64(min_x)?,
-            min_y_bits: validate_decoded_f64(min_y)?,
-            min_z_bits: validate_decoded_f64(min_z)?,
-            max_x_bits: validate_decoded_f64(max_x)?,
-            max_y_bits: validate_decoded_f64(max_y)?,
-            max_z_bits: validate_decoded_f64(max_z)?,
-        })
+        let (min, max) = decode_f64_box(b, a)?;
+        Ok(WorthQueryBox3DF64::new(min, max))
     }
 }
 impl WorthQueryDefaultValueBinding for WorthQueryBox3DF64 {

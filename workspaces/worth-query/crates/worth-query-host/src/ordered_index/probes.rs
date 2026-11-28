@@ -5,7 +5,7 @@ pub use f64_probes::{
     WorthQueryBox2DF64, WorthQueryBox2DF64Binding, WorthQueryBox3DF64, WorthQueryBox3DF64Binding,
 };
 
-use super::coord::WorthQueryOrderedCoord;
+use super::WorthQueryOrderedCoord;
 use worth_query_declaration::facade::application_schema::{
     BinaryValueDelegate, BinaryValueWriter, ValueCodecDenial, ValueDecodeAdmission,
     WorthBinaryWireField, WorthQueryDefaultValueBinding,

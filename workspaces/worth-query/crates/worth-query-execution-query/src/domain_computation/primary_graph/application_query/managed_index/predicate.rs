@@ -1,7 +1,6 @@
 //! Inverse predicate algebra; topology and retained membership belong to Query.
 mod probe;
 mod root;
-mod tree;
 use super::{
     WorthQueryManagedIndexControl as Control, WorthQueryManagedIndexProbeValue as Probe,
     WorthQueryManagedIndexProvider, WorthQueryManagedIndexProviderStop as Stop,
@@ -11,22 +10,12 @@ pub use probe::RetainedPredicateProbe;
 pub use root::TypedPredicateFactory;
 pub use root::{PredicateFactory, PredicateRoot};
 use std::cmp::Ordering;
-pub use tree::WatchSlot;
 use worth_query_declaration::facade::{
     application_query::ApplicationManagedIndexBinding, application_schema::ApplicationSchema,
 };
+pub use worth_query_execution_attempt::facade::ports::WatchSlot;
 
-/// A qualified fixed-data release algebra, also used during requestless removal.
-/// Implementations must do bounded fixed-width operations only: no allocation,
-/// dynamic state, Probe/Source loans, SDK/Query reentry, I/O or panics. Configuration
-/// opts in to this contract; Clone alone does not qualify an implementation.
-pub trait WorthQueryManagedIndexPredicateSummary: Clone + Eq + Send + Sync + 'static {
-    fn merge(own: &Self, children: [Option<&Self>; 2]) -> Self;
-}
-
-impl WorthQueryManagedIndexPredicateSummary for () {
-    fn merge(_: &Self, _: [Option<&Self>; 2]) {}
-}
+pub use worth_relational::facade::indexes::PredicateSummary as WorthQueryManagedIndexPredicateSummary;
 
 /// Optional inverse routing for the same actual installed forward provider.
 /// Query owns the immutable admitted probes, their strict order, reachable

@@ -7,7 +7,6 @@ use super::super::{
 };
 use super::{
     probe::{storage, RetainedPredicateProbe},
-    tree::PredicateTree,
     WatchSlot,
 };
 use crate::domain_computation::primary_graph::source_facts::SourceFactsAllocation;
@@ -20,6 +19,7 @@ use worth_query_installation::facade::{
     WorthQueryInstalledApplicationValueBindingCatalog as Bindings,
     WorthQueryInstalledManagedIndex as Installed, WorthQueryInstalledManagedIndexParent as Parent,
 };
+use worth_relational::facade::indexes::InversePredicateTree;
 
 pub trait PredicateFactory: Send + Sync {
     fn admits(&self, parent: &Parent) -> bool;
@@ -73,7 +73,9 @@ struct TypedPredicateRoot<
     provider: Arc<P>,
     refinement: Option<super::super::refinement::RefinementCallbacks<S, I, P>>,
     bindings: Bindings,
-    tree: Mutex<PredicateTree<Arc<RetainedPredicateProbe>, (), P::PredicateSummary>>,
+    tree: Mutex<
+        InversePredicateTree<WatchSlot, Arc<RetainedPredicateProbe>, (), P::PredicateSummary>,
+    >,
     _allocation: Arc<SourceFactsAllocation>,
 }
 impl<S: ApplicationSchema, I: ApplicationManagedIndexBinding<S>, P: Provider<S, I>> PredicateFactory
@@ -98,7 +100,7 @@ impl<S: ApplicationSchema, I: ApplicationManagedIndexBinding<S>, P: Provider<S, 
             provider: self.provider.clone(),
             bindings: self.bindings.clone(),
             refinement: self.refinement,
-            tree: Mutex::new(PredicateTree::default()),
+            tree: Mutex::new(InversePredicateTree::default()),
             _allocation: allocation,
         }))
     }
@@ -150,7 +152,14 @@ impl<S: ApplicationSchema, I: ApplicationManagedIndexBinding<S>, P: Provider<S, 
                     Arc::clone(&probe),
                     (),
                     summary,
-                    control,
+                    |work| {
+                        if work == 0 {
+                            control.poll()?;
+                        } else {
+                            control.checkpoint(work)?;
+                        }
+                        Ok::<(), Denial>(())
+                    },
                     |_, other| {
                         let other = decode::<S, I>(other, control, session)?;
                         provider_result(
@@ -204,7 +213,7 @@ impl<S: ApplicationSchema, I: ApplicationManagedIndexBinding<S>, P: Provider<S, 
                         continue;
                     };
                     tree.visit(
-                        control,
+                        |work| control.checkpoint(work).map_err(Denial::from),
                         &mut |summary, extrema| {
                             let a = decode::<S, I>(extrema[0], control, session)?;
                             let b = decode::<S, I>(extrema[1], control, session)?;

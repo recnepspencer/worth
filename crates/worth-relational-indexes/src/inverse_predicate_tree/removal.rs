@@ -1,7 +1,7 @@
 //! Exact-slot removal requires no comparisons, Probe loans or new allocations.
 use super::*;
-impl<P, R, S: Summary> PredicateTree<P, R, S> {
-    pub fn remove(&mut self, id: WatchSlot) -> Option<Retired<P, R, S>> {
+impl<Id: Copy + Ord, P, R, S: PredicateSummary> InversePredicateTree<Id, P, R, S> {
+    pub fn remove(&mut self, id: Id) -> Option<RetiredPredicate<Id, P, R, S>> {
         let node = self.records.get(&id)?;
         let [left, right] = node.children;
         let next = match (left, right) {
@@ -38,7 +38,7 @@ impl<P, R, S: Summary> PredicateTree<P, R, S> {
             .remove(&id)
             .expect("unlinked actual record remains owned");
         self.rebalance(next);
-        Some(Retired {
+        Some(RetiredPredicate {
             empty_backing_custody: self
                 .records
                 .is_empty()

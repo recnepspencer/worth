@@ -6,8 +6,13 @@ use std::any::Any;
 pub struct PageInspection {
     pages: Vec<Arc<dyn Any + Send + Sync>>,
     pub references: usize,
+    branches: usize,
 }
 impl PageInspection {
+    /// Total branch references visited across the inspected roots.
+    pub fn branches(&self) -> usize {
+        self.branches
+    }
     pub fn distinct(&self) -> usize {
         self.pages.len()
     }
@@ -37,6 +42,7 @@ fn visit<Node: Send + Sync + 'static>(
             }
         }
         Entry::Branch { left, right } => {
+            inspection.branches += 1;
             visit(left, inspection);
             visit(right, inspection);
         }

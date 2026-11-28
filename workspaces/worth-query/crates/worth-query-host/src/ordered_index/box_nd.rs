@@ -3,7 +3,7 @@ macro_rules! impl_box_domain {
     (
         $Domain:ident,
         $ProbeTrait:ident,
-        $probe_fn:ident,
+        $probe_bounds:ident,
         $D:literal,
         [$(($min_key:ident, $min_member:ident)),+],
         [$(($max_key:ident, $max_member:ident)),+]
@@ -13,7 +13,7 @@ macro_rules! impl_box_domain {
         where
             S: worth_query_declaration::facade::application_schema::ApplicationSchema,
             I: worth_query_declaration::facade::application_query::ApplicationManagedIndexBinding<S>,
-            C: crate::ordered_index::coord::WorthQueryOrderedCoord,
+            C: crate::ordered_index::WorthQueryOrderedCoord,
             $($min_key: crate::ordered_index::key_field::WorthQueryOrderedKeyField<S, I, Value = C>,)+
             $($max_key: crate::ordered_index::key_field::WorthQueryOrderedKeyField<S, I, Value = C>,)+
         {
@@ -25,7 +25,7 @@ macro_rules! impl_box_domain {
             ) -> Result<
                 Option<([C; $D], [C; $D])>,
                 worth_query_execution::facade::primary_graph::WorthQueryManagedIndexProviderStop<
-                    crate::ordered_index::coord::WorthQueryStockIndexDenial,
+                    crate::ordered_index::WorthQueryStockIndexDenial,
                 >,
             > {
                 Ok(Some((
@@ -47,14 +47,14 @@ macro_rules! impl_box_domain {
         where
             S: worth_query_declaration::facade::application_schema::ApplicationSchema,
             I: worth_query_declaration::facade::application_query::ApplicationManagedIndexBinding<S>,
-            C: crate::ordered_index::coord::WorthQueryOrderedCoord,
+            C: crate::ordered_index::WorthQueryOrderedCoord,
             worth_query_execution::facade::primary_graph::WorthQueryManagedIndexProbeValue<S, I>:
                 $ProbeTrait<C>,
             $($min_key: crate::ordered_index::key_field::WorthQueryOrderedKeyField<S, I, Value = C>,)+
             $($max_key: crate::ordered_index::key_field::WorthQueryOrderedKeyField<S, I, Value = C>,)+
         {
-            type Summary = crate::ordered_index::coord::WorthQueryAxisEnvelope<C, $D>;
-            type Denial = crate::ordered_index::coord::WorthQueryStockIndexDenial;
+            type Summary = crate::ordered_index::WorthQueryAxisEnvelope<C, $D>;
+            type Denial = crate::ordered_index::WorthQueryStockIndexDenial;
             const IDENTITY: &'static str = I::PROVIDER;
             const VERSION: u32 = I::PROVIDER_VERSION;
 
@@ -70,7 +70,7 @@ macro_rules! impl_box_domain {
                 let left = self.read_bounds(&left, control)?;
                 let right = self.read_bounds(&right, control)?;
                 control.checkpoint(1)?;
-                Ok(crate::ordered_index::coord::WorthQueryAxisEnvelope::row_cmp(left, right))
+                Ok(self.bounds.compare_rows(left, right))
             }
 
             fn source_summary(
@@ -84,10 +84,7 @@ macro_rules! impl_box_domain {
             > {
                 let bounds = self.read_bounds(&row, control)?;
                 control.checkpoint(1)?;
-                Ok(crate::ordered_index::coord::WorthQueryAxisEnvelope::from_row_bounds(
-                    bounds,
-                    self.inclusion,
-                ))
+                Ok(self.bounds.envelope(bounds))
             }
 
             fn combine_summaries(
@@ -113,19 +110,9 @@ macro_rules! impl_box_domain {
                 worth_query_execution::facade::primary_graph::WorthQueryManagedIndexProviderStop<Self::Denial>,
             > {
                 control.checkpoint(1)?;
-                let (min, max) = probe.$probe_fn();
-                if !crate::ordered_index::coord::WorthQueryAxisEnvelope::bounds_valid(
-                    min,
-                    max,
-                    self.inclusion,
-                ) {
-                    return Err(
-                        worth_query_execution::facade::primary_graph::WorthQueryManagedIndexProviderStop::Domain(
-                            crate::ordered_index::coord::WorthQueryStockIndexDenial::InvalidProbeBounds,
-                        ),
-                    );
-                }
-                Ok(())
+                self.bounds.validate_probe($probe_bounds(probe)).map_err(
+                    worth_query_execution::facade::primary_graph::WorthQueryManagedIndexProviderStop::Domain
+                )
             }
 
             fn summary_may_match(
@@ -139,8 +126,7 @@ macro_rules! impl_box_domain {
                 worth_query_execution::facade::primary_graph::WorthQueryManagedIndexProviderStop<Self::Denial>,
             > {
                 control.checkpoint(1)?;
-                let (min, max) = probe.$probe_fn();
-                Ok(summary.may_overlap_bounds(min, max, self.inclusion))
+                Ok(self.bounds.may_overlap(*summary, $probe_bounds(probe)))
             }
 
             fn matches_source(
@@ -154,16 +140,7 @@ macro_rules! impl_box_domain {
             > {
                 let bounds = self.read_bounds(&row, control)?;
                 control.checkpoint(1)?;
-                let (p_min, p_max) = probe.$probe_fn();
-                Ok(bounds.is_some_and(|(r_min, r_max)| {
-                    crate::ordered_index::coord::WorthQueryAxisEnvelope::bounds_overlap(
-                        r_min,
-                        r_max,
-                        p_min,
-                        p_max,
-                        self.inclusion,
-                    )
-                }))
+                Ok(self.bounds.matches(bounds, $probe_bounds(probe)))
             }
         }
 
@@ -173,13 +150,13 @@ macro_rules! impl_box_domain {
         where
             S: worth_query_declaration::facade::application_schema::ApplicationSchema,
             I: worth_query_declaration::facade::application_query::ApplicationManagedIndexBinding<S>,
-            C: crate::ordered_index::coord::WorthQueryOrderedCoord,
+            C: crate::ordered_index::WorthQueryOrderedCoord,
             worth_query_execution::facade::primary_graph::WorthQueryManagedIndexProbeValue<S, I>:
                 $ProbeTrait<C>,
             $($min_key: crate::ordered_index::key_field::WorthQueryOrderedKeyField<S, I, Value = C>,)+
             $($max_key: crate::ordered_index::key_field::WorthQueryOrderedKeyField<S, I, Value = C>,)+
         {
-            type PredicateSummary = crate::ordered_index::coord::WorthQueryAxisEnvelope<C, $D>;
+            type PredicateSummary = crate::ordered_index::WorthQueryAxisEnvelope<C, $D>;
 
             fn compare_probes(
                 &self,
@@ -191,9 +168,9 @@ macro_rules! impl_box_domain {
                 worth_query_execution::facade::primary_graph::WorthQueryManagedIndexProviderStop<Self::Denial>,
             > {
                 control.checkpoint(1)?;
-                let (l_min, l_max) = left.$probe_fn();
-                let (r_min, r_max) = right.$probe_fn();
-                Ok(crate::ordered_index::coord::WorthQueryAxisEnvelope::lex_cmp(
+                let (l_min, l_max) = $probe_bounds(left);
+                let (r_min, r_max) = $probe_bounds(right);
+                Ok(crate::ordered_index::WorthQueryAxisEnvelope::lex_cmp(
                     l_min, l_max, r_min, r_max,
                 ))
             }
@@ -207,12 +184,7 @@ macro_rules! impl_box_domain {
                 worth_query_execution::facade::primary_graph::WorthQueryManagedIndexProviderStop<Self::Denial>,
             > {
                 control.checkpoint(1)?;
-                let (min, max) = probe.$probe_fn();
-                Ok(crate::ordered_index::coord::WorthQueryAxisEnvelope::from_bounds(
-                    min,
-                    max,
-                    self.inclusion,
-                ))
+                Ok(self.bounds.envelope(Some($probe_bounds(probe))))
             }
 
             fn predicate_region_may_match(
@@ -227,9 +199,7 @@ macro_rules! impl_box_domain {
             > {
                 let bounds = self.read_bounds(&row, control)?;
                 control.checkpoint(1)?;
-                Ok(bounds.is_some_and(|(r_min, r_max)| {
-                    summary.may_overlap_bounds(r_min, r_max, self.inclusion)
-                }))
+                Ok(bounds.is_some_and(|bounds| self.bounds.may_overlap(*summary, bounds)))
             }
         }
     };
