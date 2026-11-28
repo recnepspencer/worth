@@ -311,6 +311,11 @@ impl CourtroomWorld {
                 .unwrap(),
             (Some(_), Some(_)) => panic!("one installation capacity boundary per courtroom"),
         };
+        let summary_binding = schema
+            .installed_mutation_binding::<super::writeback_grant::SummaryBinding>()
+            .unwrap();
+        graph.install_handler(&summary_binding, super::writeback_grant::SummaryHandler)
+            .unwrap();
         seed::seed_graph(
             &mut graph,
             &principal_binding,
