@@ -60,7 +60,7 @@ pub use observation::{
     SignalObservationAdmissionDenial, SignalObservationCompletion, SignalObservationRequest,
     SignalObservationSession, SignalObservationSurface,
 };
-pub use observer::{RuntimeMaterializer, RuntimeObserver};
+pub use observer::{RuntimeMaterializer, RuntimeObserver, SignalRuntimeDiagnosticsSummary};
 #[allow(unused_imports)]
 pub use reconstructability::{
     temporal_replay_parity_report, BoundedJournalSegment, CheckpointBoundary,

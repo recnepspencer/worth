@@ -37,3 +37,10 @@ pub use worth_query_execution_attempt::facade::domain_computation::primary_graph
     WorthQueryBranchAdoptionStagePauseForTest,
 };
 pub use crate::domain_computation::primary_graph::query_obligations::history::QueryColdAdoptionReadmissionSummary;
+
+pub use worth_signal::facade::{
+    diagnostics::DiagnosticsLevel as SignalDiagnosticsTier, ParallelAdmissionPolicy,
+    SignalRuntimeDiagnosticsSummary, SignalRuntimePolicy,
+};
+
+pub use crate::domain_computation::primary_graph::application_runtime::WorthQuerySignalRuntimeDiagnosticsDenial;

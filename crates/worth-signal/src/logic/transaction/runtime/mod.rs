@@ -86,3 +86,5 @@ pub use state::{
     TEMPORAL_CERTIFICATION_BUNDLE_PARITY_SCHEMA_VERSION,
     TEMPORAL_CERTIFICATION_BUNDLE_SCHEMA_VERSION,
 };
+
+pub use state::SignalRuntimeDiagnosticsSummary;

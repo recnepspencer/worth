@@ -7,7 +7,7 @@ pub struct WorthQueryManagedTruthReadRequest {
     relational_basis: RelationalBranchBasisDescriptor,
     packet: SnapshotReadPacket,
     replay_mode: BridgeReplayMode,
-    diagnostics_tier: BridgeDiagnosticsTier,
+    diagnostics_tier: Option<BridgeDiagnosticsTier>,
     delivery_intent: BridgeDeliveryIntent,
     product_observation: Option<worth_runtime_world::facade::ProductBranchObservation>,
 }
@@ -21,7 +21,7 @@ impl WorthQueryManagedTruthReadRequest {
             relational_basis,
             packet,
             replay_mode: BridgeReplayMode::Disabled,
-            diagnostics_tier: BridgeDiagnosticsTier::Standard,
+            diagnostics_tier: None,
             delivery_intent: BridgeDeliveryIntent::PrepareSignalEvaluation,
             product_observation: None,
         }
@@ -35,7 +35,7 @@ impl WorthQueryManagedTruthReadRequest {
             relational_basis: product.relational_basis_descriptor().clone(),
             packet,
             replay_mode: BridgeReplayMode::Disabled,
-            diagnostics_tier: BridgeDiagnosticsTier::Standard,
+            diagnostics_tier: None,
             delivery_intent: BridgeDeliveryIntent::PrepareSignalEvaluation,
             product_observation: Some(product.observation().clone()),
         }
@@ -47,7 +47,7 @@ impl WorthQueryManagedTruthReadRequest {
     }
 
     pub fn with_diagnostics_tier(mut self, diagnostics_tier: BridgeDiagnosticsTier) -> Self {
-        self.diagnostics_tier = diagnostics_tier;
+        self.diagnostics_tier = Some(diagnostics_tier);
         self
     }
 
@@ -58,6 +58,7 @@ impl WorthQueryManagedTruthReadRequest {
 
     pub(crate) fn into_parts(
         self,
+        baseline: BridgeDiagnosticsTier,
     ) -> (
         RelationalBranchBasisDescriptor,
         SnapshotReadPacket,
@@ -70,7 +71,7 @@ impl WorthQueryManagedTruthReadRequest {
             self.relational_basis,
             self.packet,
             self.replay_mode,
-            self.diagnostics_tier,
+            self.diagnostics_tier.unwrap_or(baseline),
             self.delivery_intent,
             self.product_observation,
         )

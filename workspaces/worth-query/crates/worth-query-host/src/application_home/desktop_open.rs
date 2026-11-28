@@ -4,10 +4,8 @@ use std::num::NonZeroUsize;
 use std::path::PathBuf;
 
 use worth_foundational::facade::{
-    ApplicationBuildIdentity, DeterminismContract, ExecutionBudget, ExecutionPosture,
-    ExecutionRequestPolicy,
+    DeterminismContract, ExecutionBudget, ExecutionPosture, ExecutionRequestPolicy,
 };
-use worth_query_admission::facade::authenticated_principal::WorthQueryAdmissionClock;
 use worth_query_declaration::facade::{
     application_program::{
         ApplicationProgramAuthoring, ApplicationProgramDefinition, ApplicationProgramOutputsShape,
@@ -20,25 +18,18 @@ use worth_query_declaration::facade::{
 use worth_query_execution::facade::{
     application_contribution::{
         with_bootstrap_advancement, WorthQueryAdvancementDenial,
-        WorthQueryApplicationContributionTuple, WorthQueryBootstrapAdvancementPhase,
+        WorthQueryApplicationContributionTuple,
     },
-    application_installation::{
-        WorthQueryApplicationLimits, WorthQueryApplicationProgramRoots,
-        WorthQueryApplicationProgramRoster,
-    },
-    primary_graph::{
-        WorthQueryPrimaryGraphBootstrap, WorthQueryPrimaryGraphInstallationDenial,
-        WorthQueryRuntimeClock,
-    },
+    application_installation::WorthQueryApplicationProgramRoots,
+    primary_graph::WorthQueryRuntimeClock,
 };
-use worth_query_installation::facade::WorthQueryInstalledApplicationSchema;
 use worth_runtime_world::facade::RuntimeWorldBudgetDenial;
-use worth_store_application::{ApplicationHomeCheckpointLimits, ApplicationHomeCloseOutcome};
+use worth_store_application::ApplicationHomeCloseOutcome;
 
 use super::{
     WorthQueryApplicationHome, WorthQueryApplicationHomeCloseRefused,
     WorthQueryApplicationHomeLocation, WorthQueryApplicationHomeOpenRefused,
-    WorthQueryApplicationHomeRequest, WorthQueryHomeClosePolicyRefused,
+    WorthQueryApplicationHomeRequest, WorthQueryHomeClosePolicyRefused, WorthQueryHomeConfig,
 };
 
 /// Explicit finite work ceiling used by default Host bootstrap, session, and
@@ -62,150 +53,6 @@ pub const DEFAULT_HOST_EXECUTION_POLICY: ExecutionRequestPolicy = ExecutionReque
         Some(DEFAULT_HOST_EXECUTION_WORK_CEILING),
     ),
 );
-
-type InitialStateFn<'authoring, Schema> = Box<
-    dyn FnOnce(
-            &WorthQueryBootstrapAdvancementPhase<'_>,
-            &mut WorthQueryPrimaryGraphBootstrap<Schema>,
-            &WorthQueryInstalledApplicationSchema<Schema>,
-        ) -> Result<(), WorthQueryPrimaryGraphInstallationDenial>
-        + 'authoring,
->;
-
-/// Configuration for [`WorthQueryApplicationHome::open_directory`] and
-/// [`WorthQueryApplicationHome::open_memory`].
-pub struct WorthQueryHomeConfig<'authoring, Schema, Program>
-where
-    Schema: ApplicationSchemaComposition,
-    Program: ApplicationProgramDefinition<Schema>,
-    Program::Contributions: WorthQueryApplicationContributionTuple<Schema>,
-{
-    build: ApplicationBuildIdentity,
-    configuration:
-        <Program::Contributions as WorthQueryApplicationContributionTuple<Schema>>::Configuration,
-    clock: WorthQueryAdmissionClock,
-    execution_policy: ExecutionRequestPolicy,
-    limits: Option<WorthQueryApplicationLimits>,
-    checkpoint_limits: ApplicationHomeCheckpointLimits,
-    roster: WorthQueryApplicationProgramRoster<'authoring, Schema>,
-    authorization_time_source: Option<WorthQueryRuntimeClock>,
-    capability_calendar: Option<
-        std::sync::Arc<
-            dyn worth_query_execution::facade::primary_graph::WorthQueryCapabilityCalendar,
-        >,
-    >,
-    initial_state: InitialStateFn<'authoring, Schema>,
-}
-
-impl<'authoring, Schema, Program> WorthQueryHomeConfig<'authoring, Schema, Program>
-where
-    Schema: ApplicationSchemaComposition,
-    Program: ApplicationProgramDefinition<Schema>,
-    Program::Contributions: WorthQueryApplicationContributionTuple<Schema>,
-{
-    /// Starts a bounded serial desktop Home configuration with default
-    /// contribution configuration, system clock, and finite budgets.
-    pub fn desktop_default(build: ApplicationBuildIdentity) -> Self
-    where
-        <Program::Contributions as WorthQueryApplicationContributionTuple<Schema>>::Configuration:
-            Default,
-    {
-        Self::new(build, Default::default())
-    }
-
-    /// Starts a bounded serial Home configuration with an explicit contribution
-    /// configuration tuple.
-    pub fn new(
-        build: ApplicationBuildIdentity,
-        configuration: <Program::Contributions as WorthQueryApplicationContributionTuple<Schema>>::Configuration,
-    ) -> Self {
-        Self {
-            build,
-            configuration,
-            clock: WorthQueryAdmissionClock::system(),
-            execution_policy: DEFAULT_HOST_EXECUTION_POLICY,
-            limits: None,
-            checkpoint_limits: ApplicationHomeCheckpointLimits::default(),
-            roster: WorthQueryApplicationProgramRoster::new(),
-            authorization_time_source: None,
-            capability_calendar: None,
-            initial_state: Box::new(|_, _, _| Ok(())),
-        }
-    }
-
-    /// Replaces the admission clock used by default bounded limits.
-    pub fn with_clock(mut self, clock: WorthQueryAdmissionClock) -> Self {
-        self.clock = clock;
-        self
-    }
-
-    /// Replaces the bounded execution policy used during bootstrap open.
-    pub const fn with_execution_policy(mut self, policy: ExecutionRequestPolicy) -> Self {
-        self.execution_policy = policy;
-        self
-    }
-
-    /// Replaces the default bounded serial application limits.
-    pub fn with_limits(mut self, limits: WorthQueryApplicationLimits) -> Self {
-        self.limits = Some(limits);
-        self
-    }
-
-    /// Replaces the journal checkpoint thresholds.
-    pub const fn with_checkpoint_limits(
-        mut self,
-        checkpoint_limits: ApplicationHomeCheckpointLimits,
-    ) -> Self {
-        self.checkpoint_limits = checkpoint_limits;
-        self
-    }
-
-    /// Supplies additional rostered programs supported alongside `Program`.
-    pub fn with_roster(
-        mut self,
-        roster: WorthQueryApplicationProgramRoster<'authoring, Schema>,
-    ) -> Self {
-        self.roster = roster;
-        self
-    }
-
-    /// Supplies the trusted clock used when admitting and checking capabilities.
-    pub fn with_authorization_time_source(
-        mut self,
-        source: impl Into<WorthQueryRuntimeClock>,
-    ) -> Self {
-        self.authorization_time_source = Some(source.into());
-        self
-    }
-
-    /// Supplies the calendar local-date grant validity is read on (for example
-    /// `WorthQueryTimeZone::load_system()?`, or a fixed offset in tests). It
-    /// joins the Home's trusted time basis: grants compare the local civil
-    /// date of the one admission instant, never a caller-supplied date. A Home
-    /// that installs a local-date grant without a calendar refuses to open.
-    pub fn with_capability_calendar(
-        mut self,
-        calendar: impl worth_query_execution::facade::primary_graph::WorthQueryCapabilityCalendar,
-    ) -> Self {
-        self.capability_calendar = Some(std::sync::Arc::new(calendar));
-        self
-    }
-
-    /// Supplies the one-time initial state seeder invoked only when creating a
-    /// fresh Home (never replayed when reopening an existing Home).
-    pub fn with_initial_state(
-        mut self,
-        initial_state: impl FnOnce(
-                &WorthQueryBootstrapAdvancementPhase<'_>,
-                &mut WorthQueryPrimaryGraphBootstrap<Schema>,
-                &WorthQueryInstalledApplicationSchema<Schema>,
-            ) -> Result<(), WorthQueryPrimaryGraphInstallationDenial>
-            + 'authoring,
-    ) -> Self {
-        self.initial_state = Box::new(initial_state);
-        self
-    }
-}
 
 /// Exact typed refusal from [`WorthQueryApplicationHome::open_directory`] or
 /// [`WorthQueryApplicationHome::open_memory`], preserving any retained Home
@@ -303,7 +150,7 @@ where
 
     fn open_location<'authoring>(
         location: WorthQueryApplicationHomeLocation,
-        config: WorthQueryHomeConfig<'authoring, Schema, Program>,
+        mut config: WorthQueryHomeConfig<'authoring, Schema, Program>,
     ) -> Result<Self, WorthQueryDirectoryOpenDenial<Schema, Program>> {
         use WorthQueryDirectoryOpenDenial as Denial;
         let declaration = Schema::declaration().map_err(Denial::SchemaDeclaration)?;
@@ -312,13 +159,7 @@ where
             .validated_program()
             .map_err(Denial::ProgramValidation)?;
         let admission_clock = config.clock.clone();
-        let limits = match config.limits {
-            Some(limits) => limits,
-            None => WorthQueryApplicationLimits::bounded_serial(config.clock)
-                .with_execution_policy(config.execution_policy)
-                .install()
-                .map_err(Denial::Limits)?,
-        };
+        let limits = config.prepare_limits().map_err(Denial::Limits)?;
         let mut request = WorthQueryApplicationHomeRequest::new(
             location,
             program,

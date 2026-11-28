@@ -18,13 +18,14 @@ pub fn prepare_home_program_mappings<Schema: ApplicationSchema>(
 pub fn prepare_home_bridge_definition<Schema: ApplicationSchema>(
     schema: &WorthQueryInstalledApplicationSchema<Schema>,
     layout: &super::super::schema_layout::WorthQueryPrimaryGraphLayout,
+    policy: BridgeRuntimePolicy,
 ) -> Result<UnattachedRelationalBridgeBuilder, WorthQueryPrimaryGraphInstallationDenial> {
     let mut mappings = application_mappings(schema, layout)?;
     let first = mappings.next().ok_or_else(|| {
         bridge_denial("installed application schema has no bridge-readable fields")
     })?;
     let builder = RuntimeBridgeBuilder::new()
-        .with_policy(BridgeRuntimePolicy::operational())
+        .with_policy(policy)
         .with_signal_sink(WorthQueryApplicationGranularOnlySink)
         .register_source(SourceDeclaration::new(
             SourceDeclarationIdentity::from_stable_name("primary-application-source"),

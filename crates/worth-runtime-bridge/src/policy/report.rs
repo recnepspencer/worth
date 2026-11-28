@@ -2,7 +2,7 @@ use std::sync::Arc;
 
 use crate::canonical_digest::canonical_digest;
 
-use crate::facade::BridgeRequestKind;
+use crate::facade::{BridgeRequestKind, RuntimeBridge};
 use crate::routing::canonicalization::digest_string;
 
 use super::{
@@ -135,6 +135,7 @@ impl BridgePolicyProvenanceReportRow {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct BridgePolicyProvenanceReport {
+    runtime_posture: Option<super::BridgeRuntimePosture>,
     rows: Arc<[BridgePolicyProvenanceReportRow]>,
     canonical_basis: Arc<str>,
     digest: Arc<str>,
@@ -142,22 +143,48 @@ pub struct BridgePolicyProvenanceReport {
 
 impl BridgePolicyProvenanceReport {
     pub fn new(rows: Vec<BridgePolicyProvenanceReportRow>) -> Self {
+        Self::assemble(None, rows)
+    }
+
+    pub(crate) fn for_runtime(
+        posture: super::BridgeRuntimePosture,
+        row: BridgePolicyProvenanceReportRow,
+    ) -> Self {
+        Self::assemble(Some(posture), vec![row])
+    }
+
+    fn assemble(
+        runtime_posture: Option<super::BridgeRuntimePosture>,
+        rows: Vec<BridgePolicyProvenanceReportRow>,
+    ) -> Self {
         let rows = Arc::<[BridgePolicyProvenanceReportRow]>::from(rows);
-        let canonical_basis = Arc::<str>::from(format!(
+        let mut canonical_basis = format!(
             "bridge-policy-provenance-report|row-count:{}|row-digests:{}",
             rows.len(),
             rows.iter()
                 .map(BridgePolicyProvenanceReportRow::digest)
                 .collect::<Vec<_>>()
                 .join("|"),
-        ));
+        );
+        if let Some(posture) = runtime_posture {
+            use std::fmt::Write as _;
+            write!(&mut canonical_basis, "|runtime-posture:{posture:?}")
+                .expect("writing to a String is infallible");
+        }
+        let canonical_basis = Arc::<str>::from(canonical_basis);
         let digest =
             canonical_digest(&canonical_basis).for_domain("bridge-policy-provenance-report");
         Self {
+            runtime_posture,
             rows,
             canonical_basis,
             digest: Arc::from(digest),
         }
+    }
+
+    /// The installed posture when the report describes a runtime baseline.
+    pub fn runtime_posture(&self) -> Option<super::BridgeRuntimePosture> {
+        self.runtime_posture
     }
 
     pub fn rows(&self) -> &[BridgePolicyProvenanceReportRow] {
@@ -168,6 +195,42 @@ impl BridgePolicyProvenanceReport {
     }
     pub fn digest(&self) -> &str {
         self.digest.as_ref()
+    }
+}
+
+impl RuntimeBridge {
+    /// Materializes the installed runtime policy as a provenance report.
+    /// No truth-view request or replay artifacts are issued by this inspection.
+    pub fn runtime_policy_provenance_report(
+        &self,
+    ) -> Result<BridgePolicyProvenanceReport, super::BridgePolicyRejection> {
+        use super::{BridgePolicyDeclaration, BridgePolicyDeclarationIdentity};
+
+        let baseline = self.policy();
+        let execution = baseline.execution();
+        let posture = execution.posture();
+        let declaration = BridgePolicyDeclaration::new(
+            BridgePolicyDeclarationIdentity::admit_bridge_owned(format!(
+                "bridge-policy-declaration:runtime-baseline:{posture:?}"
+            )),
+            BridgeRequestKind::Authoritative,
+            execution.execution_class(),
+            baseline.diagnostics_tier(),
+            false,
+            baseline.record_route_artifacts(),
+        );
+        let contract = self.admit_policy_declaration(declaration)?;
+        let lowered = self.lower_admitted_policy(&contract);
+        let provenance = self.canonicalize_policy_provenance(&contract, &lowered);
+        let replay = self.replay_policy_bundle(&contract, &lowered, &provenance);
+        let row = self.summarize_policy_provenance_row(
+            "runtime baseline",
+            &contract,
+            &lowered,
+            &provenance,
+            &replay,
+        );
+        Ok(BridgePolicyProvenanceReport::for_runtime(posture, row))
     }
 }
 

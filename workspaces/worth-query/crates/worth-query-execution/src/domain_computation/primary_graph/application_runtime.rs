@@ -42,6 +42,8 @@ pub(in crate::domain_computation::primary_graph) use home_retirement::RetiringPr
 pub(in crate::domain_computation::primary_graph) mod installation;
 mod publication_entry;
 mod resource_support;
+mod runtime_diagnostics;
+pub use runtime_diagnostics::WorthQuerySignalRuntimeDiagnosticsDenial;
 
 /// Purpose-scoped application runtime published from one typed primary graph.
 /// Publishing consumes the raw execution root and its installation authority.

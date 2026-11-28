@@ -39,6 +39,15 @@ impl BridgeConditionalRuntimeBuilder {
             .map(Self::from_runtime)
     }
 
+    /// Builds the owned Signal runtime under the caller's validated policy request.
+    pub fn with_signal_policy(
+        bridge: RuntimeBridge,
+        policy: worth_signal::facade::SignalRuntimePolicy,
+    ) -> Result<Self, BridgeConditionalDenial> {
+        BridgeOwnedSignalRuntime::with_policy(bridge, Box::new(SignalGraph::new()), policy)
+            .map(Self::from_runtime)
+    }
+
     pub fn new(
         bridge: RuntimeBridge,
         graph: Box<SignalGraph>,

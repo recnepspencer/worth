@@ -72,6 +72,8 @@ pub struct WorthQueryPrimaryGraphBootstrap<Schema> {
     pub(super) value_bindings: worth_query_installation::facade::WorthQueryInstalledApplicationValueBindingCatalog,
     pub(super) graph: WorthQueryPrimaryGraph,
     pub(super) resource_support: super::provider::WorthQueryPrimaryGraphResourceSupport,
+    pub(super) bridge_policy: worth_runtime_bridge::facade::BridgeRuntimePolicy,
+    pub(super) signal_policy: Option<worth_signal::facade::SignalRuntimePolicy>,
     pub(super) product_world_resources:
         crate::domain_computation::execution_runtime::product_world::WorthQueryProductWorldResources,
     rows: Vec<WorthQueryPrincipalBootstrapRow>,

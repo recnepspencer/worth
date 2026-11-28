@@ -46,3 +46,56 @@ fn a_directory_home_reopens_its_stamped_commit_after_the_lot_has_expired() {
         home.close_clean().expect("Home closes");
     }
 }
+
+#[test]
+fn directory_home_reopen_reselects_bridge_and_signal_runtime_policy() {
+    use worth_query_host::facade::{
+        BridgeDiagnosticsTier, BridgeRuntimePosture, SignalDiagnosticsTier, SignalRuntimePolicy,
+        WorthQueryApplicationHome, WorthQueryHomeOpenDisposition,
+    };
+
+    let path = temp_home_path("runtime-policy");
+    let clock = controlled_at(at(2026, 11, 27, 1, 30));
+    let home = WorthQueryApplicationHome::open_directory(
+        &path,
+        super::program::config(Some(clock.clone()))
+            .with_runtime_posture(BridgeRuntimePosture::Development)
+            .with_diagnostics_tier(BridgeDiagnosticsTier::Minimal),
+    )
+    .expect("create Directory Home with configured Bridge");
+    let report = home.bridge_policy_provenance_report().unwrap();
+    assert_eq!(
+        report.runtime_posture(),
+        Some(BridgeRuntimePosture::Development)
+    );
+    assert_eq!(
+        report.rows()[0].diagnostics_tier(),
+        BridgeDiagnosticsTier::Minimal
+    );
+    home.close_clean().expect("checkpoint original Home");
+
+    let reopened = WorthQueryApplicationHome::open_directory(
+        &path,
+        super::program::config(Some(clock))
+            .with_signal_policy(SignalRuntimePolicy::forensic())
+            .with_runtime_posture(BridgeRuntimePosture::Forensic)
+            .with_diagnostics_tier(BridgeDiagnosticsTier::Exhaustive),
+    )
+    .expect("reopen under freshly installed runtime policy");
+    assert_eq!(
+        reopened.open_disposition(),
+        WorthQueryHomeOpenDisposition::Opened
+    );
+    let report = reopened.bridge_policy_provenance_report().unwrap();
+    assert_eq!(
+        report.runtime_posture(),
+        Some(BridgeRuntimePosture::Forensic)
+    );
+    assert_eq!(
+        report.rows()[0].diagnostics_tier(),
+        BridgeDiagnosticsTier::Exhaustive
+    );
+    let signal = reopened.materialize_signal_runtime_diagnostics().unwrap();
+    assert_eq!(signal.graph.profile, SignalDiagnosticsTier::Forensic);
+    reopened.close_clean().expect("retire reopened Home");
+}

@@ -55,13 +55,14 @@ impl<Schema: ApplicationSchemaComposition, Program> PreparedHomeNativeMeaning<Sc
                     self.schema.receipt.clone(),
                 )
                 .map_err(super::super::super::initial_schema_denial::map_initial_schema_installation_denial)?;
-            let metadata_authority = recovered
-                .begin_home_readmission_metadata()
-                .map_err(|cause| {
-                    existing_denial(format!(
-                        "Home readmission metadata authority unavailable: {cause:?}"
-                    ))
-                })?;
+            let metadata_authority =
+                recovered
+                    .begin_home_readmission_metadata()
+                    .map_err(|cause| {
+                        existing_denial(format!(
+                            "Home readmission metadata authority unavailable: {cause:?}"
+                        ))
+                    })?;
             use super::super::super::bootstrap::home_publication::readmission::{
                 inspect_native_completion, RecoveredBootstrapPublication,
             };
@@ -123,6 +124,7 @@ impl<Schema: ApplicationSchemaComposition, Program>
         super::super::super::managed_bridge::home_definition::prepare_home_bridge_definition(
             &self.state.installed,
             &self.schema.layout,
+            self.state.limits.bridge_policy,
         )
     }
     pub fn home_world_resources(

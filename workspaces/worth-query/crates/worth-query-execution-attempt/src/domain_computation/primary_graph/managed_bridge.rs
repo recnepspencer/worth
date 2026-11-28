@@ -143,17 +143,18 @@ pub fn install_application_bridge<Schema>(
     schema: &WorthQueryInstalledApplicationSchema<Schema>,
     layout: &super::schema_layout::WorthQueryPrimaryGraphLayout,
     source: RuntimeBridgeRelationalSource,
-    conditional_evaluation_budget: worth_signal::facade::runtime::SignalConditionalEvaluationBudget,
+    bridge_policy: BridgeRuntimePolicy,
+    signal_policy: worth_signal::facade::SignalRuntimePolicy,
 ) -> Result<WorthQueryApplicationBridgeInstallation, WorthQueryPrimaryGraphInstallationDenial>
 where
     Schema: ApplicationSchema,
 {
-    let ordinary = build_application_runtime_bridge(schema, layout, source)?;
-    let conditional = BridgeConditionalRuntimeBuilder::with_owned_signal_graph(
-        ordinary.clone(),
-        conditional_evaluation_budget,
-    )
-    .map_err(|error| bridge_denial(format!("{error:?}")).with_bridge_conditional_cause(error))?;
+    let ordinary = build_application_runtime_bridge(schema, layout, source, bridge_policy)?;
+    let conditional =
+        BridgeConditionalRuntimeBuilder::with_signal_policy(ordinary.clone(), signal_policy)
+            .map_err(|error| {
+                bridge_denial(format!("{error:?}")).with_bridge_conditional_cause(error)
+            })?;
     Ok(WorthQueryApplicationBridgeInstallation {
         ordinary,
         conditional,
@@ -164,11 +165,12 @@ pub(super) fn build_application_runtime_bridge<Schema>(
     schema: &WorthQueryInstalledApplicationSchema<Schema>,
     layout: &super::schema_layout::WorthQueryPrimaryGraphLayout,
     source: RuntimeBridgeRelationalSource,
+    policy: BridgeRuntimePolicy,
 ) -> Result<RuntimeBridge, WorthQueryPrimaryGraphInstallationDenial>
 where
     Schema: ApplicationSchema,
 {
-    home_definition::prepare_home_bridge_definition(schema, layout)?
+    home_definition::prepare_home_bridge_definition(schema, layout, policy)?
         .with_relational_source(source.clone())
         .with_truth_branch_head_source(source.clone())
         .with_source_adapter(source)
@@ -187,6 +189,7 @@ where
         schema,
         integration.layout_ref(),
         integration.source_owner_ref().bridge_source(),
+        BridgeRuntimePolicy::operational(),
     )
 }
 

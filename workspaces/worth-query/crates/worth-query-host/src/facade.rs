@@ -280,14 +280,14 @@ pub use crate::application_home::{
     WorthQueryApplicationHomeOpeningClosed, WorthQueryApplicationHomeRequest,
     WorthQueryApplicationHomeTransitionRequired, WorthQueryDirectoryOpenDenial,
     WorthQueryDirectoryOpenRetired, WorthQueryHomeClosePolicyRefused, WorthQueryHomeConfig,
-    WorthQueryHomeOpenDisposition,
-    WorthQueryHomeProgramTransition, WorthQueryHomeProgramTransitionDenial,
-    WorthQueryHomeProgramTransitionOpenPhase, WorthQueryHomeProgramTransitionOpenRefused,
-    WorthQueryHomeProgramTransitionPlan, WorthQueryHomeProgramTransitionStep,
-    WorthQueryHomeRetirement, WorthQueryHomeRetirementStop, WorthQueryPreviewAdoptDenial,
-    WorthQueryPreviewAdoptFailure, WorthQueryPreviewDiscardDenial, WorthQueryPreviewDiscardFailure,
-    WorthQueryPreviewFork, WorthQueryPreviewForkDenial, WorthQueryWorkflowHomeBindingRefused,
-    DEFAULT_HOST_EXECUTION_POLICY, DEFAULT_HOST_EXECUTION_WORK_CEILING,
+    WorthQueryHomeOpenDisposition, WorthQueryHomeProgramTransition,
+    WorthQueryHomeProgramTransitionDenial, WorthQueryHomeProgramTransitionOpenPhase,
+    WorthQueryHomeProgramTransitionOpenRefused, WorthQueryHomeProgramTransitionPlan,
+    WorthQueryHomeProgramTransitionStep, WorthQueryHomeRetirement, WorthQueryHomeRetirementStop,
+    WorthQueryPreviewAdoptDenial, WorthQueryPreviewAdoptFailure, WorthQueryPreviewDiscardDenial,
+    WorthQueryPreviewDiscardFailure, WorthQueryPreviewFork, WorthQueryPreviewForkDenial,
+    WorthQueryWorkflowHomeBindingRefused, DEFAULT_HOST_EXECUTION_POLICY,
+    DEFAULT_HOST_EXECUTION_WORK_CEILING,
 };
 /// Non-blocking owned-session calls and push commit notification for a Home.
 pub use crate::background::{
@@ -355,11 +355,9 @@ pub use crate::refusal_summary::{
 };
 /// Interactive custody of one source-only command or correction across frames.
 pub use crate::source_custody::{
-    WorthQueryAnySourceCompletion,
-    WorthQueryAnySourceCustody, WorthQueryAnySourceCustodyStep,
-    WorthQueryAnyTerminalSourceEvidence,
-    WorthQuerySourceCustody, WorthQuerySourceCustodyPending, WorthQuerySourceCustodyPhase,
-    WorthQuerySourceCustodyStep, WorthQuerySourceCustodyWithdrawal,
+    WorthQueryAnySourceCompletion, WorthQueryAnySourceCustody, WorthQueryAnySourceCustodyStep,
+    WorthQueryAnyTerminalSourceEvidence, WorthQuerySourceCustody, WorthQuerySourceCustodyPending,
+    WorthQuerySourceCustodyPhase, WorthQuerySourceCustodyStep, WorthQuerySourceCustodyWithdrawal,
 };
 pub mod temporal_contribution;
 pub use worth_foundational::facade::{CanonicalDigestId, DurableOwnerFamily};
@@ -369,3 +367,13 @@ pub use worth_runtime_world::facade::{
     RuntimeWorldBudgetDenial, RuntimeWorldBudgetResource, RuntimeWorldCloseDenial,
     RuntimeWorldServiceDenial,
 };
+
+pub use worth_query_execution::facade::application_home_integration::{
+    ParallelAdmissionPolicy, SignalDiagnosticsTier, SignalRuntimeDiagnosticsSummary,
+    SignalRuntimePolicy, WorthQuerySignalRuntimeDiagnosticsDenial,
+};
+pub use worth_runtime_bridge::facade::{
+    BridgeDiagnosticsTier, BridgePolicyProvenanceReport, BridgePolicyProvenanceReportRow,
+    BridgePolicyRejection, BridgeRuntimePosture,
+};
+pub use worth_runtime_world::facade::RuntimeWorldExecutionPlacement;

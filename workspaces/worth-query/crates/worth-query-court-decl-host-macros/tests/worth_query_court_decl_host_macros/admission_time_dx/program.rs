@@ -142,7 +142,7 @@ fn seed(
     Ok(())
 }
 
-fn config(
+pub(super) fn config(
     trusted_time: Option<impl Into<WorthQueryRuntimeClock>>,
 ) -> WorthQueryHomeConfig<'static, DatedSchema, DatedProgram> {
     let build = ApplicationBuildIdentity::parse("ad0117ed-0000-4000-8000-ad0117ed0000").unwrap();

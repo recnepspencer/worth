@@ -116,10 +116,12 @@ pub(in crate::domain_computation::primary_graph::application_installation::home_
         let ctx = &mut *custody;
         ctx.install_contributions(phase)?;
         ctx.prepare_services(phase)?;
-        let budget = ctx.conditional_budget();
         ctx.builder = Some(Box::new(
-            BridgeConditionalRuntimeBuilder::with_owned_signal_graph(ctx.ordinary.clone(), budget)
-                .map_err(|cause| D::Bridge(Box::new(cause)))?,
+            BridgeConditionalRuntimeBuilder::with_signal_policy(
+                ctx.ordinary.clone(),
+                ctx.signal_policy(),
+            )
+            .map_err(|cause| D::Bridge(Box::new(cause)))?,
         ));
         ctx.install_temporal_bindings(phase)?;
         let services = ctx.services.as_ref().expect("actual prepared services");

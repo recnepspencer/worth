@@ -1,5 +1,5 @@
-use worth_query_execution_query::facade::ports::ApplicationRuntimeCoreInternalPort as _;
 use std::collections::BTreeMap;
+use worth_query_execution_query::facade::ports::ApplicationRuntimeCoreInternalPort as _;
 
 use worth_query_admission::facade::resource_admission::WorthQueryAdmittedWorkflowResourcePlan;
 use worth_runtime_bridge::facade::SnapshotReadPacket;
@@ -164,4 +164,92 @@ pub fn hostile_product_twins<Schema: worth_query_installation::facade::Applicati
         substitute.observation_for_test()
     );
     (exact, substitute)
+}
+
+#[test]
+fn managed_truth_read_admission_carries_bridge_tier_into_the_materialized_plan() {
+    use worth_query_execution_query::facade::domain_computation::managed_run::admit_live_lower_execution_basis;
+    use worth_runtime_bridge::facade::{
+        BridgeDiagnosticsPolicyBaseline, BridgeDiagnosticsTier, BridgeRuntimePolicy,
+        RuntimeBridgeBuilder,
+    };
+
+    use worth_query_testkit_execution_primary_graph_application_attempt::domain_computation::managed_run::tests::causal_fixture::managed_run_mapping;
+
+    let serial = worth_query_testkit_execution_primary_graph_application_attempt::bridge_host_request::serial_request();
+    let request = worth_execution::ExecutionRequest::serial(&serial);
+    let world = installed_authorization_world(
+        true,
+        worth_query_admission::facade::authenticated_principal::WorthQueryAdmissionClock::system(),
+    );
+    let runtime = world.application.runtime_for_test();
+    let product_runtime = (*runtime).product_runtime_for_test();
+    let source = (*product_runtime).source_for_test();
+    let product = product_runtime
+        .admit_product_occurrence_for_test(world.application.current_world().occurrence_for_test())
+        .expect("the root product remains admitted");
+
+    for (baseline, request_override, expected) in [
+        (
+            BridgeDiagnosticsTier::Minimal,
+            None,
+            BridgeDiagnosticsTier::Minimal,
+        ),
+        (
+            BridgeDiagnosticsTier::Exhaustive,
+            None,
+            BridgeDiagnosticsTier::Exhaustive,
+        ),
+        (
+            BridgeDiagnosticsTier::Exhaustive,
+            Some(BridgeDiagnosticsTier::Standard),
+            BridgeDiagnosticsTier::Standard,
+        ),
+    ] {
+        let bridge = RuntimeBridgeBuilder::new()
+            .with_relational_source(source.clone())
+            .with_source_adapter(source.clone())
+            .with_signal_sink(UnusedSignalSink)
+            .register_mapping(managed_run_mapping())
+            .with_policy(
+                BridgeRuntimePolicy::operational()
+                    .with_diagnostics(BridgeDiagnosticsPolicyBaseline::for_tier(baseline)),
+            )
+            .build()
+            .expect("install Bridge against the same Native source");
+        let mut read = WorthQueryManagedTruthReadRequest::for_product(
+            &product,
+            SnapshotReadPacket::new(Vec::new()),
+        );
+        if let Some(tier) = request_override {
+            read = read.with_diagnostics_tier(tier);
+        }
+        let basis = admit_live_lower_execution_basis(
+            &bridge,
+            source,
+            "tier-observation",
+            "tier-observation-attempt",
+            1,
+            read,
+            request,
+        )
+        .unwrap_or_else(|denial| panic!("Bridge truth read refused: {}", denial.detail));
+        let planned = basis.bridge.observation().planned();
+        assert_eq!(planned.declaration().diagnostics_mode(), expected);
+    }
+}
+
+struct UnusedSignalSink;
+
+impl worth_runtime_bridge::facade::InvalidationSink for UnusedSignalSink {
+    fn deliver_invalidation(
+        &self,
+        _: worth_runtime_bridge::facade::BridgeSignalInvalidationDelivery,
+        _: worth_execution::ExecutionRequest<'_, '_>,
+    ) -> Result<
+        worth_runtime_bridge::facade::BridgeDeliveryReceipt,
+        worth_runtime_bridge::facade::SignalBridgeSinkError,
+    > {
+        panic!("admitting a truth read does not deliver invalidations")
+    }
 }

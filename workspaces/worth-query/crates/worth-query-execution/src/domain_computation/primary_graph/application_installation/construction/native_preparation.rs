@@ -109,9 +109,12 @@ where
         &producers,
     )
     .map_err(Denial::Graph)?;
+    let signal_policy = limits.signal_policy();
     let mut graph = graph
         .into_bootstrap(&runtime, &installed, limits.world)
         .map_err(Denial::Graph)?;
+    graph.bridge_policy = limits.bridge_policy;
+    graph.signal_policy = Some(signal_policy);
     graph.mutation_handlers = handlers;
     graph.resources = resources;
     graph.managed_indexes = managed_indexes;
