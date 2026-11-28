@@ -29,6 +29,10 @@ impl WorthQueryApplicationContribution<CapabilitySchema> for CapabilityContribut
         contacts: Self::Configuration,
         setup: &mut WorthQueryApplicationContributionSetup<'_, CapabilitySchema>,
     ) -> Result<(), WorthQueryPrimaryGraphInstallationDenial> {
+        use super::resources::{
+            definition::{HideAfterSupersessionResource, HideAfterTimeoutResource},
+            Clock, Producer, Resource,
+        };
         setup.handler::<SetRetentionBinding, _>(RetentionHandler(contacts.clone()))?;
         setup.handler::<super::workflow::bindings::GuardedBinding, _>(RetentionHandler(
             contacts.clone(),
@@ -42,8 +46,16 @@ impl WorthQueryApplicationContribution<CapabilitySchema> for CapabilityContribut
         setup.handler::<super::resources::grant_status::Binding, _>(
             super::resources::grant_status::Handler,
         )?;
-        setup.resource::<super::resources::Resource, _, super::resources::Clock, _>(
-            super::resources::Producer(contacts.resource.clone()),
+        setup.resource::<Resource, _, Clock, _>(
+            Producer(contacts.resource.clone()),
+            contacts.resource_clock.clone(),
+        )?;
+        setup.resource::<HideAfterTimeoutResource, _, Clock, _>(
+            Producer(contacts.resource.clone()),
+            contacts.resource_clock.clone(),
+        )?;
+        setup.resource::<HideAfterSupersessionResource, _, Clock, _>(
+            Producer(contacts.resource.clone()),
             contacts.resource_clock.clone(),
         )
     }

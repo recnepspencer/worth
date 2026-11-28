@@ -6,6 +6,7 @@ fn owned_request_response_preserves_every_native_policy_family_after_serde_round
     let duration_ns =
         portable::ResourcePolicyDuration::try_from(std::time::Duration::from_nanos(5)).unwrap();
     let mut authored = portable::AsyncResourcePolicies::default();
+    authored.retry.maximum_attempts = core::num::NonZeroU32::new(7).unwrap();
     authored.retry.backoff = portable::ResourceRetryBackoff::ExponentialBackoff {
         initial_delay: duration_ns,
         multiplier: 2,
@@ -51,6 +52,7 @@ fn owned_request_response_preserves_every_native_policy_family_after_serde_round
         retention: ResourceRetentionPolicyDeclaration::RetainAllTransitions,
         diagnostics: ResourceDiagnosticsPolicyDeclaration::RetainedOnly,
         replay: ResourceReplayPolicyDeclaration::IdenticalOnly,
+        retry_max_attempts: Some(7),
         retry_deterministic_jitter: Some(duration),
         cancellation_grace_period: Some(duration),
     };
@@ -68,6 +70,7 @@ fn owned_request_response_preserves_every_native_policy_family_after_serde_round
         .unwrap();
     assert_eq!(installed.lifecycle_policy(), policies.lifecycle);
     assert_eq!(installed.retry_policy(), &policies.retry);
+    assert_eq!(installed.retry_max_attempts(), Some(7));
     assert_eq!(installed.timeout_policy(), &policies.timeout);
     assert_eq!(installed.cancellation_policy(), &policies.cancellation);
     assert_eq!(installed.stale_after_policy(), &policies.stale_after);
@@ -102,4 +105,24 @@ fn missing_policy_section_uses_the_original_safe_owned_declaration() {
         BridgeOwnedAsyncRequestResponseDeclaration::from_description(description),
         BridgeOwnedAsyncRequestResponseDeclaration::new("resource:quote", 42, 64, 2, 3, 4)
     );
+}
+
+#[test]
+fn policy_section_without_maximum_attempts_uses_legacy_retry_limit() {
+    let declaration =
+        BridgeOwnedAsyncRequestResponseDeclaration::new("resource:quote", 42, 64, 2, 3, 4)
+            .with_resource_policies(BridgeOwnedAsyncResourcePolicies {
+                retry: ResourceRetryPolicyDeclaration::FixedDelay {
+                    delay: TemporalDuration::temporal_duration(5).unwrap(),
+                },
+                ..BridgeOwnedAsyncResourcePolicies::default()
+            });
+    let wire = serde_json::to_value(declaration.description()).unwrap();
+    assert!(wire["policies"].get("retry_max_attempts").is_none());
+    let installed = BridgeOwnedAsyncRequestResponseDeclaration::from_description(
+        serde_json::from_value(wire).unwrap(),
+    )
+    .signal_declaration(NodeId::new(0, 0))
+    .unwrap();
+    assert_eq!(installed.retry_max_attempts(), Some(2));
 }

@@ -1,5 +1,7 @@
 pub(crate) use worth_query_testkit_certification_operation::facade::certification::source_only::capability::resources::journeys::*;
 
+mod output_continuity;
+
 #[test]
 fn installed_resource_keeps_a_retained_result_separate_from_reused_ingress() {
     let host = published();

@@ -3,6 +3,7 @@ use super::*;
 use worth_query_execution_query::facade::ports::ApplicationRuntimeCoreInternalPort as _;
 use worth_query_execution_runtime::facade::ports::ProductBranchLeaseInternalPort as _;
 use worth_query_execution_runtime::facade::ports::ProductRuntimeBranchLifecycleInternalPort as _;
+use worth_signal::facade::branch::SignalOwnedAsyncManagedReport;
 
 fn finish_previous_provider<Schema, Binding>(
     execution: &ExecutionRequest<'_, '_>,
@@ -83,8 +84,7 @@ where
     if let Some(cause) = owner.refusal() {
         return Err(ResourceCause::Managed(cause));
     }
-    if let worth_signal::facade::branch::SignalOwnedAsyncManagedReport::Revalidation(report) =
-        owner.native_report()
+    if let SignalOwnedAsyncManagedReport::Revalidation(report) = owner.native_report()
         && report
             .admitted_revalidation()
             .is_some_and(|admitted| admitted.stale_after_ready_wake().is_some())
@@ -149,7 +149,7 @@ where
             completion: Some(_),
             ..
         } => {
-            return settle_result(runtime, execution, installed, row);
+            return completion::settle_result(runtime, execution, installed, row);
         }
         ResourceLifecycle::Released(_) => {
             row.finish_ingress_lane().map_err(ResourceCause::Storage)?;
@@ -208,7 +208,7 @@ where
         ensure_provider(runtime, execution, installed, row, effect_authority)?;
         match completion::receive(runtime, execution, installed, row, effect_authority)? {
             completion::Received::Committed => {
-                settle_result(runtime, execution, installed, row)?;
+                completion::settle_result(runtime, execution, installed, row)?;
             }
             completion::Received::None | completion::Received::EffectsIndeterminate => {}
         }
@@ -254,9 +254,21 @@ where
                         .advance_managed_owned_async_request_to_timeout(owner, reading.nanoseconds)
                 },
             )
-            .map_err(ResourceCause::Bridge)?
-            .map_err(ResourceCause::Managed)?;
-        occurrence.timeout = Some(timeout);
+            .map_err(ResourceCause::Bridge)?;
+        if let SignalOwnedAsyncManagedReport::Timeout(report) = owner.native_report()
+            && report.timed_out_request().is_some()
+            && source
+                .declaration
+                .resource_descriptor()
+                .is_some_and(|descriptor| {
+                    !descriptor
+                        .output_continuity_decision_plan()
+                        .preserves_previous_output_after_timeout()
+                })
+        {
+            occurrence.result = None;
+        }
+        occurrence.timeout = Some(timeout.map_err(ResourceCause::Managed)?);
     }
     if occurrence.recovery.is_some() {
         return Err(ResourceCause::RecoveryHandoffRequired);
@@ -321,23 +333,6 @@ where
     ensure_provider(runtime, execution, installed, row, None)
 }
 
-fn settle_result<Schema, Binding>(
-    runtime: &WorthQueryPrimaryGraphApplicationRuntime<Schema>,
-    execution: &ExecutionRequest<'_, '_>,
-    installed: &InstalledResourceBinding<Schema, Binding>,
-    row: &mut ResourceRowLease,
-) -> Result<(), ResourceCause>
-where
-    Schema: ApplicationSchema,
-    Binding: ApplicationResourceBinding<Schema>,
-{
-    close::drain_candidate(runtime, row)?;
-    close::close_provider(execution, installed, row)?;
-    let retain_stale_after = row.occurrence().recovery.is_none();
-    close::finish_native(runtime, row, retain_stale_after)?;
-    row.finish_ingress_lane().map_err(ResourceCause::Storage)
-}
-
 pub(in crate::domain_computation::primary_graph::application_resource) fn revalidate<
     Schema,
     Binding,
@@ -357,6 +352,7 @@ where
     }
     close::drain_candidate(runtime, row)?;
     finish_previous_provider(execution, installed, row)?;
+    let source = installed.storage.source(row.key());
     let occurrence = row.occurrence_mut();
     let ResourceLifecycle::Live { owner, .. } = &mut occurrence.lifecycle else {
         return Err(ResourceCause::Unavailable);
@@ -378,6 +374,17 @@ where
     if owner.request_handle() != before {
         occurrence.retry = None;
         occurrence.timeout = None;
+        if source
+            .declaration
+            .resource_descriptor()
+            .is_some_and(|descriptor| {
+                !descriptor
+                    .output_continuity_decision_plan()
+                    .preserves_previous_output_after_supersession()
+            })
+        {
+            occurrence.result = None;
+        }
     }
     use super::super::WorthQueryResourceRevalidation as Outcome;
     use worth_runtime_bridge::facade::BridgeOwnedAsyncManagedRevalidation as Native;

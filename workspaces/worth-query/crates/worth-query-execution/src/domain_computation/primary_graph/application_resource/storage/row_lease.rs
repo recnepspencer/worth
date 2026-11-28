@@ -74,10 +74,7 @@ impl ResourceRowLease {
             || !occurrence.provider_closed
             || occurrence.candidate.is_some()
             || occurrence.recovery.is_some()
-            || matches!(
-                occurrence.lifecycle,
-                super::super::occurrence::ResourceLifecycle::Live { .. }
-            )
+            || occurrence.lifecycle.requires_native_cleanup()
             || (occurrence.obligation.is_some()
                 && occurrence
                     .handoff
@@ -111,7 +108,7 @@ impl ResourceRowLease {
         if occurrence.ingress_lane.is_some()
             || !occurrence.provider_closed
             || occurrence.candidate.is_some()
-            || matches!(occurrence.lifecycle, ResourceLifecycle::Live { .. })
+            || occurrence.lifecycle.requires_native_cleanup()
         {
             return Err((self, ResourceStorageDenial::CleanupPending));
         }

@@ -48,6 +48,16 @@ pub(super) enum ResourceLifecycle {
     Released(BridgeOwnedAsyncReleasedResource),
 }
 
+impl ResourceLifecycle {
+    pub(super) fn requires_native_cleanup(&self) -> bool {
+        match self {
+            Self::Reserved { .. } => false,
+            Self::Live { .. } => true,
+            Self::Released(released) => released.stale_after_due_tick().is_some(),
+        }
+    }
+}
+
 /// The immutable buffered frame remains owned while result capacity or a
 /// Native handoff refuses. Actual queue admission is recorded separately from
 /// unverified ingress; cleanup retires only this row's successful enqueue.

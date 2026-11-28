@@ -78,6 +78,8 @@ pub struct BridgeOwnedAsyncResourcePolicies {
     pub diagnostics: ResourceDiagnosticsPolicyDeclaration,
     pub replay: ResourceReplayPolicyDeclaration,
     #[serde(skip_serializing_if = "Option::is_none")]
+    pub retry_max_attempts: Option<u32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub retry_deterministic_jitter: Option<TemporalDuration>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub cancellation_grace_period: Option<TemporalDuration>,
@@ -127,7 +129,12 @@ impl BridgeOwnedAsyncRequestResponseDeclaration {
             resource.retry_policy(),
             ResourceRetryPolicyDeclaration::Disabled
         ) {
-            resource = resource.with_retry_max_attempts(self.retry_max_attempts);
+            let maximum_attempts = self
+                .policies
+                .as_ref()
+                .and_then(|policies| policies.retry_max_attempts)
+                .unwrap_or(self.retry_max_attempts);
+            resource = resource.with_retry_max_attempts(maximum_attempts);
         }
         if self.process_local_retention && self.policies.is_none() {
             resource = resource

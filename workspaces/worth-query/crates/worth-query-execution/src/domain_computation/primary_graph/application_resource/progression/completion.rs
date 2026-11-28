@@ -13,6 +13,23 @@ pub(super) enum Received {
     EffectsIndeterminate,
 }
 
+pub(super) fn settle_result<Schema, Binding>(
+    runtime: &WorthQueryPrimaryGraphApplicationRuntime<Schema>,
+    execution: &ExecutionRequest<'_, '_>,
+    installed: &InstalledResourceBinding<Schema, Binding>,
+    row: &mut ResourceRowLease,
+) -> Result<(), ResourceCause>
+where
+    Schema: ApplicationSchema,
+    Binding: ApplicationResourceBinding<Schema>,
+{
+    close::drain_candidate(runtime, row)?;
+    close::close_provider(execution, installed, row)?;
+    let retain_stale_after = row.occurrence().recovery.is_none();
+    close::finish_native(runtime, row, retain_stale_after)?;
+    row.finish_ingress_lane().map_err(ResourceCause::Storage)
+}
+
 pub(super) fn receive<Schema, Binding>(
     runtime: &WorthQueryPrimaryGraphApplicationRuntime<Schema>,
     execution: &ExecutionRequest<'_, '_>,

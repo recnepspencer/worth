@@ -23,6 +23,7 @@ impl From<&portable::AsyncResourcePolicies> for BridgeOwnedAsyncResourcePolicies
             retention: retention(policies.retention),
             diagnostics: diagnostics(policies.diagnostics),
             replay: replay(policies.replay),
+            retry_max_attempts: Some(policies.retry.maximum_attempts.get()),
             retry_deterministic_jitter: policies.retry.deterministic_jitter.map(duration),
             cancellation_grace_period: policies.cancellation.grace_period.map(duration),
         }
