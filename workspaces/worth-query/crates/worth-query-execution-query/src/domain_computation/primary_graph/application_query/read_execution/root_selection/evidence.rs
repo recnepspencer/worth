@@ -85,26 +85,68 @@ impl RootPathSourceBuilder {
             )
             .map_err(|denial| source_denial(denial, entity_name))
     }
-    #[allow(clippy::too_many_arguments)]
-    pub fn observe_adjacency(
+    pub fn record_native_witness(
         &mut self,
         execution: &worth_execution::ExecutionRequest<'_, '_>,
-        projection: &VisibilityProjectionView,
-        anchor: EntityId,
-        relation_kind: worth_relational::facade::identity::KindId,
-        direction: worth_relational::facade::runtime::RelationalAdjacencyDirection,
+        graph: &WorthQueryPrimaryGraphLayout,
+        witness: &worth_relational::facade::runtime::QueryPlanWitness,
+        work: &mut RootSelectionWork<'_>,
         subject: &str,
-        work: &mut RootSelectionWork,
-    ) -> Result<
-        crate::domain_computation::primary_graph::application_query::observed_source::WorthQueryObservedAdjacencyRevision,
-        WorthQueryApplicationReadExecutionDenial,
-    >{
-        if !self.facts.has_adjacency(anchor, relation_kind, direction) {
+    ) -> Result<(), WorthQueryApplicationReadExecutionDenial> {
+        use crate::domain_computation::primary_graph::application_query::observed_source::WorthQueryObservedAdjacencyRevision;
+        let stop = |cause| relational_read_denial(cause, subject);
+        let unavailable = || {
+            read_execution_denial(
+                WorthQueryApplicationReadExecutionDenialKind::ProjectionUnavailable,
+                subject,
+            )
+        };
+        for entity in witness.entities() {
             work.charge_source_observation(subject)?;
+            self.observe_entity(execution, entity)?;
         }
-        self.facts
-            .observe_adjacency(execution, projection, anchor, relation_kind, direction)
-            .map_err(|denial| source_denial(denial, subject))
+        for (entity, kind, locator, native_revision) in witness.fields() {
+            work.charge_source_observation(subject)?;
+            let entity_name = graph.entity_name(kind).ok_or_else(unavailable)?;
+            let aspect = locator.aspect().aspect_key();
+            let [field] = locator.field_path().fields() else {
+                return Err(unavailable());
+            };
+            let contract_revision = graph
+                .aspect_contract(entity_name, aspect)
+                .ok_or_else(unavailable)?
+                .revision();
+            self.facts
+                .record_field(
+                    execution,
+                    WorthQueryObservedFieldRevision {
+                        entity,
+                        entity_name: entity_name.to_owned(),
+                        aspect: aspect.clone(),
+                        field: field.clone(),
+                        contract_revision,
+                        native_revision,
+                    },
+                )
+                .map_err(stop)?;
+        }
+        for adjacency in witness.adjacencies() {
+            work.charge_source_observation(subject)?;
+            self.facts
+                .record_adjacency(
+                    execution,
+                    WorthQueryObservedAdjacencyRevision {
+                        anchor: adjacency.anchor,
+                        relation_kind: adjacency.kind,
+                        direction: adjacency.direction,
+                        native_revision: adjacency.revision,
+                        comparison_work_limit: 1,
+                        endpoints: Vec::new(),
+                    },
+                )
+                .map_err(stop)?;
+        }
+        Ok(())
     }
     pub fn finish(
         self,

@@ -1,12 +1,9 @@
-use worth_query_installation::facade::{
-    WorthQueryInstalledGraphReadContract, WorthQueryInstalledGraphRelation,
-};
-
 use super::{
-    allocate_result_vector, order_collection, projection_denial, ResultTreeWork,
+    allocate_result_vector, projection_denial, AdmittedOrdering, ResultTreeRead, ResultTreeWork,
     WorthQueryApplicationProjectionNode, WorthQueryApplicationReadExecutionDenial,
 };
 use crate::domain_computation::primary_graph::application_query::projection::WorthQueryApplicationProjectedRelation;
+use worth_query_installation::facade::WorthQueryInstalledGraphRelation;
 
 #[allow(clippy::too_many_arguments)]
 pub fn distribute_relation_rows(
@@ -14,10 +11,12 @@ pub fn distribute_relation_rows(
     relation: &WorthQueryInstalledGraphRelation,
     counts: Vec<usize>,
     children: Vec<WorthQueryApplicationProjectionNode>,
-    contract: &WorthQueryInstalledGraphReadContract,
-    governance: &crate::domain_computation::primary_graph::application_query::disclosure::WorthQueryApplicationQueryGovernance,
+    ordering: Option<(
+        &AdmittedOrdering<'_>,
+        &ResultTreeRead<'_>,
+        &worth_execution::ExecutionRequest<'_, '_>,
+    )>,
     work: &mut ResultTreeWork,
-    already_ordered: bool,
 
     predicate_counts: Vec<usize>,
     predicate_sources: Vec<worth_relational::facade::identity::EntityId>,
@@ -37,14 +36,8 @@ pub fn distribute_relation_rows(
         let mut relation_predicate_sources =
             allocate_result_vector(predicate_count, relation.result_path())?;
         relation_predicate_sources.extend(predicate_sources.by_ref().take(predicate_count));
-        if !already_ordered {
-            order_collection(
-                contract,
-                governance,
-                relation.result_path(),
-                &mut rows,
-                work,
-            )?;
+        if let Some((ordering, read, execution)) = ordering {
+            ordering.order_rows(execution, read, &mut rows, work)?;
         }
         if rows.len() != count
             || relation_predicate_sources.len() != predicate_count

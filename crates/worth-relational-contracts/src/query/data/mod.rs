@@ -1,5 +1,6 @@
 pub mod canonical_digest;
 pub mod checked_fragment_reduction;
+pub mod collection_plan;
 pub mod fragment_reduction;
 pub mod index_access_parity;
 pub mod planned_packets;

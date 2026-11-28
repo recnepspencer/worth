@@ -1,12 +1,12 @@
 //! Chooses one keyset window of a selected root set before materialization,
 //! and optionally materializes its roots incrementally under an exact
 //! projected-byte ceiling so oversized rows refuse before decoding `QueryResult`.
-use super::bounded_ordering::{admitted_ordering, boundary_after, follows_boundary};
 use super::*;
 use crate::domain_computation::primary_graph::application_query::root_window::{
     compute_resume_anchor_proof, RootWindowAfter, WorthQueryApplicationRootWindow,
     WorthQueryApplicationRootWindowBoundary,
 };
+use worth_relational::facade::runtime::QueryPlanWitness;
 
 /// The roots of one window, their per-root boundaries, and the work spent choosing them.
 pub struct RootWindowSelection {
@@ -33,83 +33,81 @@ pub fn select_root_window(
     window: &WorthQueryApplicationRootWindow,
     interruption: super::super::ReadInterruption<'_>,
     spent: Option<&OneShotReadWorkObservation<'_>>,
-) -> Result<RootWindowSelection, WorthQueryApplicationReadExecutionDenial> {
+) -> Result<(RootWindowSelection, QueryPlanWitness), WorthQueryApplicationReadExecutionDenial> {
     let read = ResultTreeRead::committed(runtime, snapshot)
         .ok_or_else(|| projection_denial(contract.root_entity()))?;
     let mut work = ResultTreeWork::new(interruption, spent, *execution, None);
-    let mut keys = ordering_keys(
-        execution, &read, graph, contract, governance, root_ids, &mut work,
-    )?;
-    order_collection(contract, governance, "root", &mut keys, &mut work)?;
-    let ordering = admitted_ordering(contract, governance, "root")?;
-    if ordering.is_empty() && keys.len() >= 2 {
-        // No declared ordering: the total order is root identity alone, which
-        // the boundary search below relies on, whatever order selection used.
-        super::fallible_heap::sort_by(&mut keys, |left, right| {
-            work.charge_ordering_comparison("result-identity-tie-break")?;
-            Ok(left.entity_id().cmp(&right.entity_id()))
-        })?;
-    }
-    let (start, started_at_beginning, resume_anchor_proof) = match window.after_position() {
-        Some(RootWindowAfter::Boundary(boundary)) => (
-            first_following(
-                &keys,
-                |row, work| follows_boundary(row, boundary, &ordering, work),
-                &mut work,
-            )?,
-            false,
-            None,
-        ),
-        Some(RootWindowAfter::RootEntity { root, anchor_nonce }) => {
-            let anchor = keys
+    use worth_relational::facade::runtime::{KeysetCursor, QueryPageAfter, QueryPageWindow};
+    let ordering =
+        AdmittedOrdering::new(graph, contract, governance, "root", contract.root_entity())?;
+    let cursor = match window.after_position() {
+        Some(RootWindowAfter::Boundary(boundary)) => {
+            let values = ordering
+                .terms()
                 .iter()
-                .find(|row| row.entity_id() == *root)
-                .ok_or_else(|| {
-                    read_execution_denial(
-                        WorthQueryApplicationReadExecutionDenialKind::ContinuationBoundaryRejected,
-                        contract.root_entity(),
-                    )
-                })?;
-            let boundary = boundary_after(anchor, &ordering)?;
-            let proof = compute_resume_anchor_proof(
+                .map(|term| {
+                    boundary
+                        .ordering
+                        .iter()
+                        .find(|(slot, _)| slot.as_ref() == term.slot_type())
+                        .map(|(_, value)| value.clone())
+                        .ok_or_else(|| projection_denial(term.result_path()))
+                })
+                .collect::<Result<_, _>>()?;
+            Some(KeysetCursor {
+                values,
+                entity: boundary.root,
+            })
+        }
+        _ => None,
+    };
+    let (after, resume_anchor_proof) = match window.after_position() {
+        Some(RootWindowAfter::Boundary(_)) => (cursor.as_ref().map(QueryPageAfter::Cursor), None),
+        Some(RootWindowAfter::RootEntity { root, anchor_nonce }) => (
+            Some(QueryPageAfter::Entity(*root)),
+            Some(compute_resume_anchor_proof(
                 anchor_nonce,
                 *root,
                 snapshot.version_id(),
                 request_binding_digest,
-            );
-            (
-                first_following(
-                    &keys,
-                    |row, work| follows_boundary(row, &boundary, &ordering, work),
-                    &mut work,
-                )?,
-                false,
-                Some(proof),
-            )
-        }
-        None => (0, true, None),
+            )),
+        ),
+        None => (None, None),
     };
-    let end = start.saturating_add(window.width().get()).min(keys.len());
-    let page = keys.get(start..end).unwrap_or_default();
-    let has_more_after_width = end < keys.len();
-    let mut boundaries = Vec::with_capacity(page.len());
-    for row in page {
-        boundaries.push(boundary_after(row, &ordering)?);
-    }
-    let roots: Vec<EntityId> = page
-        .iter()
-        .map(WorthQueryApplicationProjectionNode::entity_id)
+    let page = ordering.execute(
+        execution,
+        &read,
+        root_ids,
+        Some(QueryPageWindow {
+            after,
+            page_width: window.width().get(),
+        }),
+        &mut work,
+    )?;
+    let roots = page.rows().map(|row| row.entity).collect();
+    let boundaries = page
+        .rows()
+        .map(|row| WorthQueryApplicationRootWindowBoundary {
+            ordering: ordering
+                .terms()
+                .iter()
+                .zip(&row.values)
+                .map(|(term, value)| (Arc::from(term.slot_type()), value.clone()))
+                .collect(),
+            root: row.entity,
+        })
         .collect();
-    Ok(RootWindowSelection {
+    let selection = RootWindowSelection {
         roots,
         boundaries,
-        has_more_after_width,
-        started_at_beginning,
+        has_more_after_width: page.has_more(),
+        started_at_beginning: window.after_position().is_none(),
         resume_anchor_proof,
         reads: std::mem::take(&mut work.reads),
         ordering_comparisons: work.ordering_comparisons,
         work_units: work.work_units,
-    })
+    };
+    Ok((selection, page.witness))
 }
 
 /// Materializes `window_selection.roots` one root at a time while enforcing
@@ -244,86 +242,4 @@ pub fn disclosed_node_bytes(
     governance: &crate::domain_computation::primary_graph::application_query::disclosure::WorthQueryApplicationQueryGovernance,
 ) -> usize {
     node.disclosed_retained_bytes(governance)
-}
-
-/// Each candidate root with only its admitted root ordering fields.
-fn ordering_keys(
-    execution: &worth_execution::ExecutionRequest<'_, '_>,
-    read: &ResultTreeRead<'_>,
-    graph: &crate::domain_computation::primary_graph::WorthQueryPrimaryGraphLayout,
-    contract: &WorthQueryInstalledGraphReadContract,
-    governance: &crate::domain_computation::primary_graph::application_query::disclosure::WorthQueryApplicationQueryGovernance,
-    root_ids: &[EntityId],
-    work: &mut ResultTreeWork,
-) -> Result<Vec<WorthQueryApplicationProjectionNode>, WorthQueryApplicationReadExecutionDenial> {
-    let fields = direct_projections(contract, governance, "root", work)?
-        .into_iter()
-        .filter(|field| {
-            contract.ordering().iter().any(|term| {
-                term.collection_path() == "root" && term.slot_type() == field.slot_type()
-            })
-        })
-        .collect::<Vec<_>>();
-    work.charge_projection(root_ids.len(), fields.len(), "root")?;
-    let scope = projection_scope(&fields);
-    let kind = graph
-        .entity_kind(contract.root_entity())
-        .ok_or_else(|| projection_denial(contract.root_entity()))?;
-    let mut keys = allocate_result_vector(root_ids.len(), "root")?;
-    for entity_id in root_ids {
-        work.checkpoint("root")?;
-        let projected = read
-            .projection
-            .entity_record_with_projection_scope(execution, *entity_id, scope.clone(), |record| {
-                work.reads.record_endpoint();
-                (record.kind_id() == kind && record.lifecycle() == RecordLifecycleState::Live).then(
-                    || {
-                        let projected = allocate_result_vector(fields.len(), "root")?;
-                        project_fields(
-                            execution,
-                            &read.projection,
-                            record,
-                            governance,
-                            &fields,
-                            projected,
-                            work,
-                        )
-                    },
-                )
-            })
-            .map_err(|cause| super::super::denial::relational_read_denial(cause, "root"))?
-            .ok_or_else(|| projection_denial("root"))??;
-        keys.push(WorthQueryApplicationProjectionNode::new(
-            *entity_id,
-            None,
-            false,
-            projected,
-            Vec::new(),
-        ));
-    }
-    Ok(keys)
-}
-
-/// The first index of sorted `rows` that `follows`, by binary search.
-fn first_following(
-    rows: &[WorthQueryApplicationProjectionNode],
-    mut follows: impl FnMut(
-        &WorthQueryApplicationProjectionNode,
-        &mut ResultTreeWork,
-    ) -> Result<bool, WorthQueryApplicationReadExecutionDenial>,
-    work: &mut ResultTreeWork,
-) -> Result<usize, WorthQueryApplicationReadExecutionDenial> {
-    let (mut low, mut high) = (0, rows.len());
-    while low < high {
-        let middle = low + (high - low) / 2;
-        let Some(row) = rows.get(middle) else {
-            break;
-        };
-        if follows(row, work)? {
-            high = middle;
-        } else {
-            low = middle + 1;
-        }
-    }
-    Ok(low)
 }

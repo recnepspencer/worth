@@ -58,7 +58,7 @@ pub fn attach_ordered_relation(
     }
     work.checkpoint(relation.result_path())?;
     let page = read
-        .committed_ordering
+        .committed_ordering()
         .ok_or_else(|| traversal_denial(relation.result_path()))?
         .execute_bounded_related_entity_ordered_lookup(
             lookup,
@@ -97,10 +97,8 @@ pub fn attach_ordered_relation(
         relation,
         vec![children.len()],
         children,
-        contract,
-        governance,
+        None,
         work,
-        true,
         vec![0],
         Vec::new(),
     )

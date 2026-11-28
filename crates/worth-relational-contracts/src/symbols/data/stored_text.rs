@@ -28,6 +28,10 @@ pub struct StoredSymbolText {
 const _: () = assert!(std::mem::size_of::<StoredSymbolText>() <= 2 * std::mem::size_of::<usize>());
 
 impl StoredSymbolText {
+    pub fn byte_len(&self) -> usize {
+        self.bytes.bytes().len()
+    }
+
     pub fn as_str(&self) -> &str {
         std::str::from_utf8(self.bytes.bytes()).expect(/* Proof: StoredText is constructed only from str/String or after UTF-8 admission; its private bytes cannot subsequently be mutated. */ "admitted UTF-8")
     }

@@ -177,6 +177,7 @@ pub(super) fn attach_relation_within_window_budget(
                         if batch.len() >= ADJACENCY_BATCH_SIZE {
                             flush_adjacency_batch(
                                 execution,
+                                read,
                                 projection,
                                 graph,
                                 governance,
@@ -202,6 +203,7 @@ pub(super) fn attach_relation_within_window_budget(
         if !batch.is_empty() {
             flush_adjacency_batch(
                 execution,
+                read,
                 projection,
                 graph,
                 governance,
@@ -268,15 +270,20 @@ pub(super) fn attach_relation_within_window_budget(
         relation.result_path(),
         work,
     )?;
+    let ordering = super::super::AdmittedOrdering::new(
+        graph,
+        contract,
+        governance,
+        relation.result_path(),
+        relation.child_entity(),
+    )?;
     distribute_relation_rows(
         parents,
         relation,
         counts,
         children,
-        contract,
-        governance,
+        Some((&ordering, read, execution)),
         work,
-        false,
         predicate_counts,
         predicate_sources,
     )
@@ -285,6 +292,7 @@ pub(super) fn attach_relation_within_window_budget(
 #[allow(clippy::too_many_arguments)]
 fn flush_adjacency_batch(
     execution: &worth_execution::ExecutionRequest<'_, '_>,
+    read: &super::super::ResultTreeRead<'_>,
     projection: &VisibilityProjectionView,
     graph: &crate::domain_computation::primary_graph::WorthQueryPrimaryGraphLayout,
     governance: &crate::domain_computation::primary_graph::application_query::disclosure::WorthQueryApplicationQueryGovernance,
@@ -355,7 +363,7 @@ fn flush_adjacency_batch(
     if has_predicate && !candidates.is_empty() {
         retain_matching_targets(
             execution,
-            projection,
+            read,
             graph,
             governance,
             parameters,

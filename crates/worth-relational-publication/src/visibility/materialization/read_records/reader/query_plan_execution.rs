@@ -1,4 +1,5 @@
 use worth_relational_branch::internal_port as branch;
+pub mod collection;
 pub mod explicit;
 pub mod scan;
 pub mod traversal;
@@ -36,7 +37,7 @@ type QueryReadResult =
 
 impl RelationalPinnedRead {
     /// Executes the pinned plan within the caller's request.
-    pub fn execute_query_plan(
+    fn execute_packet_plan(
         &self,
         plan: SnapshotPinnedQueryPlan,
         execution: &worth_execution::ExecutionRequest<'_, '_>,
@@ -57,16 +58,22 @@ impl RelationalPinnedRead {
         prepare: impl FnOnce(
             &SnapshotPinnedQueryPlan,
             &mut QueryPreparationBudget<'_, '_, '_>,
-        ) -> Result<Vec<PacketizedQueryWork>, worth_execution::MapKernelFailure<()>>,
+        )
+            -> Result<Vec<PacketizedQueryWork>, worth_execution::MapKernelFailure<()>>,
         execute: impl FnOnce(
             &SnapshotPinnedQueryPlan,
             Vec<PacketizedQueryWork>,
             Option<&ExecutionResourceLease<'_>>,
-        ) -> Result<(Vec<QueryWorkerFragment>, ExecutionReport), QueryReadExecutionStop>,
+        ) -> Result<
+            (Vec<QueryWorkerFragment>, ExecutionReport),
+            QueryReadExecutionStop,
+        >,
     ) -> QueryReadResult {
         let declared_bytes = declared_bytes(&plan.packet, candidate_regions)?;
         let (packets, preparation) =
-            prepare_query_packets(execution, lease, declared_bytes, |budget| prepare(&plan, budget))?;
+            prepare_query_packets(execution, lease, declared_bytes, |budget| {
+                prepare(&plan, budget)
+            })?;
         let metrics = PacketizedQueryMetrics::from_packets(&packets);
         record_query_packet_metrics(self.pinned_instrumentation(), &plan, &metrics);
         let remaining = lease
@@ -135,5 +142,39 @@ impl RelationalPinnedReadOwnerPort for RelationalPinnedRead {
         execution: &worth_execution::ExecutionRequest<'_, '_>,
     ) -> QueryReadResult {
         self.execute_query_plan_internal(plan, lease, execution)
+    }
+}
+
+/// Dispatches the packet and collection plan families at the exact pin.
+#[doc(hidden)]
+pub trait PinnedQueryPlan<Snapshot> {
+    type Output;
+    fn execute(
+        self,
+        read: &RelationalPinnedRead<Snapshot>,
+        execution: &worth_execution::ExecutionRequest<'_, '_>,
+    ) -> Self::Output;
+}
+
+impl<Snapshot> RelationalPinnedRead<Snapshot> {
+    /// Execute a plan supported by this exact pin.
+    pub fn execute_query_plan<P: PinnedQueryPlan<Snapshot>>(
+        &self,
+        plan: P,
+        execution: &worth_execution::ExecutionRequest<'_, '_>,
+    ) -> P::Output {
+        plan.execute(self, execution)
+    }
+}
+
+impl PinnedQueryPlan<branch::snapshots::data::SnapshotHandle> for SnapshotPinnedQueryPlan {
+    type Output = Result<Option<QueryLeasedReadOutcome>, QueryReadExecutionStop>;
+
+    fn execute(
+        self,
+        read: &RelationalPinnedRead,
+        execution: &worth_execution::ExecutionRequest<'_, '_>,
+    ) -> Self::Output {
+        read.execute_packet_plan(self, execution)
     }
 }

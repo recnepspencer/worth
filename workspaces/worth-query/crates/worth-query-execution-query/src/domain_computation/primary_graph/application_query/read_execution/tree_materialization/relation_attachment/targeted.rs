@@ -79,7 +79,7 @@ pub(super) fn attach_targeted_relation(
     let mut filtered_target = vec![target.child_entity_id];
     retain_matching_targets(
         execution,
-        projection,
+        read,
         graph,
         governance,
         parameters,
@@ -112,10 +112,8 @@ pub(super) fn attach_targeted_relation(
         relation,
         vec![1],
         children,
-        contract,
-        governance,
+        None,
         work,
-        true,
         vec![usize::from(relation.predicate().is_some())],
         relation
             .predicate()

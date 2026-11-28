@@ -18,6 +18,7 @@ pub struct TargetedCollectionChild {
 
 pub enum ResultTreeCollectionSelection {
     Complete,
+    RootWindow,
     Ordered(OrderedCollectionWindow),
     Targeted(TargetedCollectionChild),
 }
@@ -37,7 +38,9 @@ pub enum ActiveResultTreeCollectionSelection {
 impl ActiveResultTreeCollectionSelection {
     pub fn new(selection: ResultTreeCollectionSelection) -> Self {
         match selection {
-            ResultTreeCollectionSelection::Complete => Self::Complete,
+            ResultTreeCollectionSelection::Complete | ResultTreeCollectionSelection::RootWindow => {
+                Self::Complete
+            }
             ResultTreeCollectionSelection::Ordered(window) => {
                 Self::Ordered(ActiveOrderedCollectionWindow::new(window))
             }

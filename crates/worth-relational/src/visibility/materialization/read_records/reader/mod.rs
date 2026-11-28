@@ -1,3 +1,4 @@
+pub(crate) use worth_relational_publication::internal_port::visibility::materialization::read_records::reader::query_plan_execution::collection as collection_plan;
 pub use pinned_entity_metadata::{
     RelationalEntityMetadataPinDenial, RelationalPinnedEntityMetadata,
 };
