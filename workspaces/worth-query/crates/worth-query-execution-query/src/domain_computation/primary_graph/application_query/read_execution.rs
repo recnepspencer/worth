@@ -11,6 +11,7 @@ pub use interruption::ReadInterruption;
 mod kernel_capacity;
 mod kernel_outcome;
 pub mod live_target;
+mod native_query;
 mod pinning;
 pub mod prepared_pair;
 pub mod read_plan;
@@ -211,7 +212,11 @@ pub fn read_prepared_root_rows(
             roots,
             &selection.selected_predicate_sources,
             selection.root_path_source.as_ref(),
-            ResultTreeCollectionSelection::Complete,
+            if window.is_some() {
+                ResultTreeCollectionSelection::RootWindow
+            } else {
+                ResultTreeCollectionSelection::Complete
+            },
             interruption,
             spent,
             plan.material_source,

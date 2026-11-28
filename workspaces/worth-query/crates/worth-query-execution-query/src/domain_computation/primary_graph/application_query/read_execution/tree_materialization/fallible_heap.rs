@@ -36,26 +36,3 @@ fn sift<H: Heap>(heap: &mut H, mut root: usize, end: usize) -> Result<(), H::Err
         root = greater;
     }
 }
-pub fn sort_by<T, E>(
-    values: &mut [T],
-    compare: impl FnMut(&T, &T) -> Result<Ordering, E>,
-) -> Result<(), E> {
-    struct Slice<'a, T, F> {
-        values: &'a mut [T],
-        compare: F,
-    }
-    impl<T, E, F: FnMut(&T, &T) -> Result<Ordering, E>> Heap for Slice<'_, T, F> {
-        type Error = E;
-        fn len(&self) -> usize {
-            self.values.len()
-        }
-        fn compare(&mut self, l: usize, r: usize) -> Result<Ordering, E> {
-            (self.compare)(&self.values[l], &self.values[r])
-        }
-        fn swap(&mut self, l: usize, r: usize) -> Result<(), E> {
-            self.values.swap(l, r);
-            Ok(())
-        }
-    }
-    sort(&mut Slice { values, compare })
-}

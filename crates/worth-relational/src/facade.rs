@@ -170,6 +170,13 @@ pub mod runtime {
         RelationalRetainedCommitSnapshot, RelationalRetainedCommitSnapshotDenial,
         RelationalRetainedCommitSnapshotDenialKind,
     };
+    pub use crate::visibility::materialization::read_records::reader::collection_plan::{
+        KeysetCursor, QueryAdjacencyWitness, QueryCollectionOrdering, QueryCollectionScope,
+        QueryField, QueryFieldEquals, QueryOrderDirection, QueryOrderField, QueryPageAfter,
+        QueryPageWindow, QueryPlanDenial, QueryPlanWitness, QueryRelatedPolarity,
+        QueryRelatedPredicate, QueryRowPredicate, QueryWhereFilter, RelationalQueryPlan,
+        RelationalQueryPlanResult,
+    };
     pub use crate::visibility::materialization::read_records::{
         AdjacencyTruthReadLimitExceeded, BoundedAdjacencyTruthRead, BoundedEntityKindTruthRead,
         BoundedFrontierAdjacencyTruthRead, BoundedFrontierFieldEqualityTruthRead,
@@ -204,8 +211,8 @@ pub mod publication {
     };
     pub use crate::publication::data::{
         AuthoredRetirementRefusal, CoupledFreshWriter, CoupledProvenancePostponement,
-        PublicationDiagnosticsSnapshot, PublicationError,
-        PublicationObservationSnapshot, PublicationSettlementRepairError,
+        PublicationDiagnosticsSnapshot, PublicationError, PublicationObservationSnapshot,
+        PublicationSettlementRepairError,
     };
     pub use crate::publication::patch::data::{
         PatchDetail, PatchFragmentBudget, PatchOrdering, PatchPublicationMode, PatchStreamBatch,

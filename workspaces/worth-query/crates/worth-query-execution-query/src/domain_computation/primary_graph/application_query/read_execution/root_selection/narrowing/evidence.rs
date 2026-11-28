@@ -3,7 +3,6 @@
 //! Every merge scratch buffer, cloned field-revision/adjacency payload, and
 //! O(n log n) allocation-free unstable sort/dedup step is preflighted and
 //! charged through `SourceFactsAllocation` before allocating or cloning.
-use super::residual::{log2_ceil, try_vec_exact};
 use super::RootPathSourceBuilder;
 use crate::domain_computation::primary_graph::application_query::{
     observed_source::{
@@ -336,4 +335,15 @@ const fn direction_rank(direction: RelationalAdjacencyDirection) -> u8 {
         RelationalAdjacencyDirection::Outgoing => 0,
         RelationalAdjacencyDirection::Incoming => 1,
     }
+}
+
+fn log2_ceil(len: usize) -> u64 {
+    u64::from(usize::BITS - len.max(1).leading_zeros()) + 1
+}
+
+fn try_vec_exact<T>(len: usize) -> Result<Vec<T>, WorthQueryApplicationReadExecutionDenial> {
+    let mut vec = Vec::new();
+    vec.try_reserve_exact(len)
+        .map_err(|_| relational_read_denial(Cause::AllocationFailed, "source witness"))?;
+    Ok(vec)
 }

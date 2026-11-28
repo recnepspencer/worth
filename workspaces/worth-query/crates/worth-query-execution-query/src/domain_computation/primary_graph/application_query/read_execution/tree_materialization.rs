@@ -42,7 +42,7 @@ pub mod source_footprint;
 mod work;
 use fields::{direct_projections, project_fields, projection_scope};
 
-use bounded_ordering::order_collection;
+use bounded_ordering::AdmittedOrdering;
 use relation_attachment::{advance_omitted_relation, attach_relation};
 use work::ResultTreeWork;
 
@@ -159,6 +159,20 @@ fn materialize_projection_tree(
     let projection = &read.projection;
     let mut work = ResultTreeWork::new(interruption, spent, *execution, material_source);
     work.checkpoint("root")?;
+    let ordering = if matches!(
+        collection_selection,
+        ResultTreeCollectionSelection::RootWindow
+    ) {
+        None
+    } else {
+        Some(AdmittedOrdering::new(
+            graph,
+            contract,
+            governance,
+            "root",
+            contract.root_entity(),
+        )?)
+    };
     let mut collection_selection = ActiveResultTreeCollectionSelection::new(collection_selection);
     let mut rows = project_nodes(
         execution,
@@ -178,7 +192,9 @@ fn materialize_projection_tree(
     if rows.len() != root_ids.len() {
         return Err(projection_denial(contract.root_entity()));
     }
-    order_collection(contract, governance, "root", &mut rows, &mut work)?;
+    if let Some(ordering) = ordering {
+        ordering.order_rows(execution, read, &mut rows, &mut work)?;
+    }
     let source_footprints = source_footprint::collect_source_footprints(
         execution,
         projection,

@@ -1,5 +1,4 @@
 //! Immutable native custody independent of the installed runtime's borrow.
-use worth_relational_branch::internal_port::branch::root_snapshot_custody::VisibilityProjectionViewOwnerPort as _;
 use branch::history::retention::selected_snapshot::VisibilitySnapshotBasis;
 use branch::snapshots::data::SnapshotHandle;
 use branch::visibility::snapshot_states::resident_basis::ResidentVisibilitySnapshotBasis;
@@ -12,6 +11,7 @@ use contracts::symbols::data::string_interner::StringInterner;
 use contracts::transactions::data::outcomes::transaction_commit_error::TransactionCommitErrorOwnerPort as _;
 use std::{collections::BTreeMap, sync::Arc};
 use worth_relational_branch::internal_port as branch;
+use worth_relational_branch::internal_port::branch::root_snapshot_custody::VisibilityProjectionViewOwnerPort as _;
 use worth_relational_contracts::internal_port as contracts;
 use worth_relational_indexes::internal_port::indexes::access::selected_index::PinnedIndex;
 
@@ -36,7 +36,7 @@ pub use contracts::indexes::data::applied_candidate_qualification::RelationalApp
 /// pages. Cloning establishes another immutable observer; it copies
 /// neither rows nor an index. No runtime, request, or registry guard is retained.
 /// Snapshot-backed pins carry their handle. Observation-backed pins carry `()`;
-/// only snapshot-backed pins expose snapshot/plan doors, by type.
+/// only snapshot-backed pins expose snapshot and packet-plan doors.
 #[derive(Clone, Debug)]
 pub struct RelationalPinnedRead<Snapshot = SnapshotHandle> {
     pub(super) aggregate_naming: Option<LineageNamingBasisBinding>,
@@ -68,7 +68,7 @@ impl RelationalPinnedRead {
 impl<Snapshot> RelationalPinnedRead<Snapshot> {
     /// Restrict an exact read to physical projection custody. The returned pin
     /// retains its actual root and evidence basis, and exposes no operational
-    /// snapshot handle or snapshot query-plan execution door.
+    /// snapshot handle or packet-plan execution door.
     pub fn into_projection_read(self) -> RelationalPinnedRead<()> {
         let Self {
             aggregate_naming,

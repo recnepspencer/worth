@@ -324,3 +324,68 @@ fn assert_walks(
         Err(RelationalExecutionDenialCause::Cancelled)
     ));
 }
+
+#[test]
+fn collection_plan_sees_the_link_on_the_retracted_pin_only() {
+    use worth_relational::facade::runtime::{
+        QueryCollectionScope, QueryRelatedPolarity, QueryRelatedPredicate, QueryRowPredicate,
+        RelationalAdjacencyDirection, RelationalAppliedCandidateReadIdentity, RelationalPinnedRead,
+        RelationalQueryPlan,
+    };
+    let host = request();
+    let execution = &ExecutionRequest::serial(&host);
+    let world = World::new(execution, true, true);
+    let prior = linked_prior(&world, execution);
+    let output = output(&prior);
+    world
+        .prepare(
+            execution,
+            &assemble(|execution, candidate| {
+                let relation = link_of(execution, candidate, output);
+                candidate.append_publication(
+                    execution,
+                    preserve(&world, &prior),
+                    &none(),
+                    preserve_round(output, "unlink", Some(relation)),
+                )?;
+                let live = candidate.pin_source(execution)?;
+                let retracted = candidate.pin_chain(execution, 0)?;
+                let query = |pin: &RelationalPinnedRead<RelationalAppliedCandidateReadIdentity>| {
+                    pin.execute_query_plan(
+                        RelationalQueryPlan {
+                            scope: QueryCollectionScope {
+                                candidates: &[output],
+                                kind: KindId(1),
+                                predicate: QueryRowPredicate::default(),
+                                related: &[QueryRelatedPredicate {
+                                    relation_kind: LINK,
+                                    direction: RelationalAdjacencyDirection::Outgoing,
+                                    polarity: QueryRelatedPolarity::Exists,
+                                    target_kind: KindId(1),
+                                    target: QueryRowPredicate::default(),
+                                }],
+                            },
+                            ordering: None,
+                            window: None,
+                            admit_work: None,
+                        },
+                        execution,
+                    )
+                    .unwrap()
+                };
+                let after = query(&live);
+                let before = query(&retracted);
+                assert_eq!(after.rows().len(), 0);
+                assert_eq!(
+                    before.rows().map(|row| row.entity).collect::<Vec<_>>(),
+                    [output]
+                );
+                assert_ne!(
+                    after.witness.adjacencies().next().unwrap().revision,
+                    before.witness.adjacencies().next().unwrap().revision,
+                );
+                Ok(())
+            }),
+        )
+        .unwrap();
+}

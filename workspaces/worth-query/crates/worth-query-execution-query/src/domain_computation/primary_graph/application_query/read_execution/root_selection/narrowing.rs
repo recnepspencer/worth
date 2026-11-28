@@ -1,104 +1,119 @@
-//! Bounded narrowing of index-selected root candidates.
-//!
-//! Root selection first seeks candidates structurally: the exact scope root,
-//! its `where_equal` guard, or an installed root-path union. This stage then
-//! narrows those candidates in canonical identity order, first by root-entity
-//! `where_equal` predicates over a path union, then by the residual where
-//! filter. Every examined candidate's predicate and filter fields join the
-//! result-set evidence, including candidates the stage excludes, so a change
-//! to a filter-only field invalidates the result. Cost is
-//! O(candidates × (filter fields + expression work)); each step is charged to
-//! the request meter and every slice boundary is a cancellation safe point.
+//! Query admission and source custody for Native's collection predicates.
+use super::super::native_query;
 use super::{
-    evidence::RootPathSourceBuilder, BoundedRootSelection, OneShotReadWorkObservation, ReadPlan,
-    RootSelectionWork, WorthQueryApplicationReadExecutionDenial,
+    evidence::RootPathSourceBuilder, read_execution_denial, BoundedRootSelection,
+    OneShotReadWorkObservation, ReadPlan, RootSelectionWork,
+    WorthQueryApplicationReadExecutionDenial, WorthQueryApplicationReadExecutionDenialKind,
 };
-use worth_relational::facade::identity::EntityId;
-use worth_relational::facade::runtime::{RelationalPinnedRead, VisibilityProjectionView};
+use crate::domain_computation::primary_graph::{
+    source_facts::SourceFactsAllocation, WorthQueryPrimaryGraphLayout,
+};
+use worth_execution::ExecutionRequest;
+use worth_relational::facade::runtime::{
+    QueryCollectionScope, RelationalPinnedRead, RelationalQueryPlan,
+};
 
-mod equality;
+mod admission;
 mod evidence;
-mod related;
-mod residual;
 
-/// The subject every residual-filter safe point and charge reports.
-pub const WHERE_FILTER_SUBJECT: &str = "where_filter";
-
-/// The read projection and ports one narrowing pass runs against.
-pub struct NarrowingRead<'read, 'plan, 'exec, 'env, ReadIdentity> {
-    pub runtime: &'read RelationalPinnedRead<ReadIdentity>,
-    pub projection: &'read VisibilityProjectionView,
-    pub execution: &'read worth_execution::ExecutionRequest<'exec, 'env>,
-    pub graph: &'read crate::domain_computation::primary_graph::WorthQueryPrimaryGraphLayout,
-    pub plan: &'read ReadPlan<'plan>,
-}
-
-/// Whether an installed shape needs narrowing at all. Unfiltered exact-root
-/// and unguarded path selections return their selection untouched.
-fn narrows(plan: &ReadPlan<'_>) -> bool {
-    path_equality(plan)
-        || plan.contract.where_filter().is_some()
-        || !plan.contract.related_predicates().is_empty()
-}
-
-fn path_equality(plan: &ReadPlan<'_>) -> bool {
-    !plan.contract.root_paths().is_empty() && !plan.contract.predicates().is_empty()
-}
-
+/// Continue after structural selection on the very same immutable pin.
+#[allow(clippy::too_many_arguments)]
 pub fn narrow_selected_roots<ReadIdentity>(
-    read: &NarrowingRead<'_, '_, '_, '_, ReadIdentity>,
+    runtime: &RelationalPinnedRead<ReadIdentity>,
+    execution: &ExecutionRequest<'_, '_>,
+    graph: &WorthQueryPrimaryGraphLayout,
+    plan: &ReadPlan<'_>,
     mut selection: BoundedRootSelection,
     spent: Option<&OneShotReadWorkObservation<'_>>,
     interruption: super::super::ReadInterruption<'_>,
 ) -> Result<BoundedRootSelection, WorthQueryApplicationReadExecutionDenial> {
-    if !narrows(read.plan) {
+    let contract = plan.contract;
+    if contract.where_filter().is_none()
+        && contract.related_predicates().is_empty()
+        && (contract.root_paths().is_empty() || contract.predicates().is_empty())
+    {
         return Ok(selection);
     }
-    let mut work = RootSelectionWork::new(interruption, spent);
-    // The stage continues the root-selection meter rather than replacing it.
-    work.work_units = selection.work_units;
-    let mut evidence =
-        RootPathSourceBuilder::for_material_source(read.execution, read.plan.material_source)?;
-    let mut candidates = std::mem::take(&mut selection.candidates);
-    if path_equality(read.plan) {
-        candidates = equality::narrow(read, candidates, &mut evidence, &mut work)?;
-    }
-    if let Some(filter) = read.plan.contract.where_filter() {
-        candidates = residual::narrow(read, filter, candidates, &mut evidence, &mut work)?;
-    }
-    if !read.plan.contract.related_predicates().is_empty() {
-        candidates = related::narrow(read, candidates, &mut evidence, &mut work)?;
-    }
-    let merge_subject = if read.plan.contract.related_predicates().is_empty()
-        && read.plan.contract.where_filter().is_some()
-    {
-        WHERE_FILTER_SUBJECT
+    let subject = if contract.where_filter().is_some() {
+        "where_filter"
+    } else if let Some(related) = contract.related_predicates().first() {
+        related.relation()
     } else {
-        "narrowed selection evidence"
+        contract.predicates()[0].field().2
     };
-    selection.result_set_source = evidence::merge(
-        read.execution,
-        selection.result_set_source.take(),
-        evidence,
-        merge_subject,
+    let stop = |cause| super::super::relational_read_denial(cause, subject);
+    let mut work = RootSelectionWork::new(interruption, spent);
+    work.work_units = selection.work_units;
+    work.checkpoint(subject)?;
+    let kind = graph.entity_kind(contract.root_entity()).ok_or_else(|| {
+        read_execution_denial(
+            WorthQueryApplicationReadExecutionDenialKind::ProjectionUnavailable,
+            subject,
+        )
+    })?;
+    let admission = admission::PredicateAdmission { plan, graph };
+    let predicate = admission.root()?;
+    let related = contract
+        .related_predicates()
+        .iter()
+        .map(|term| admission.related(term))
+        .collect::<Result<Vec<_>, _>>()?;
+    let scope = QueryCollectionScope {
+        candidates: &selection.candidates,
+        kind,
+        predicate,
+        related: &related,
+    };
+    let result = native_query::execute(
+        subject,
+        |admit_work| {
+            runtime.execute_query_plan(
+                RelationalQueryPlan {
+                    scope,
+                    ordering: None,
+                    window: None,
+                    admit_work: Some(admit_work),
+                },
+                execution,
+            )
+        },
+        |units| {
+            work.checkpoint(subject)?;
+            work.charge_residual_filter(units, subject)
+        },
     )?;
-    retain_root_sources(&mut selection, &candidates);
+    selection.reads.record_fields(result.field_reads);
+    selection
+        .reads
+        .record_adjacencies(result.adjacency_lists, result.relation_reads);
+    if selection.result_set_source.is_some() {
+        let mut evidence =
+            RootPathSourceBuilder::for_material_source(execution, plan.material_source)?;
+        evidence.record_native_witness(execution, graph, &result.witness, &mut work, subject)?;
+        selection.result_set_source = evidence::merge(
+            execution,
+            selection.result_set_source.take(),
+            evidence,
+            subject,
+        )?;
+    }
+    let allocation = SourceFactsAllocation::open(execution).map_err(stop)?;
+    allocation
+        .claim_slice::<worth_relational::facade::identity::EntityId>(execution, result.rows().len())
+        .map_err(stop)?;
+    let mut candidates = Vec::new();
+    candidates.try_reserve_exact(result.rows().len()).map_err(|_| stop(worth_relational::facade::transactions::RelationalExecutionDenialCause::AllocationFailed))?;
+    candidates.extend(result.rows().map(|row| row.entity));
+    if let Some(sources) = selection.root_path_source.as_mut() {
+        sources.retain(|root, _| candidates.binary_search(root).is_ok());
+    }
     selection.candidates = candidates;
     selection.examined_candidates = selection
         .examined_candidates
-        .saturating_add(work.predicate_records_examined);
+        .saturating_add(result.examined_candidates);
     selection.predicate_work_units = selection
         .predicate_work_units
         .saturating_add(work.predicate_work_units);
-    selection.reads = selection.reads.combined(std::mem::take(&mut work.reads));
     selection.work_units = work.work_units;
     Ok(selection)
-}
-
-/// Per-root path evidence remains only for retained rows; excluded rows are
-/// covered by the result-set evidence.
-fn retain_root_sources(selection: &mut BoundedRootSelection, retained: &[EntityId]) {
-    if let Some(sources) = selection.root_path_source.as_mut() {
-        sources.retain(|root, _| retained.binary_search(root).is_ok());
-    }
 }

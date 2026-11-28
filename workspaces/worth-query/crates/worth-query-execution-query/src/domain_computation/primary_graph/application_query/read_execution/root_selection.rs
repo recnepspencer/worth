@@ -62,17 +62,11 @@ pub fn select_bounded_roots(
         spent,
         interruption,
     )?;
-    let projection = runtime
-        .project_snapshot(plan.snapshot)
-        .ok_or_else(|| plan.snapshot_unavailable_denial())?;
     narrowing::narrow_selected_roots(
-        &narrowing::NarrowingRead {
-            runtime,
-            projection: &projection,
-            execution,
-            graph,
-            plan,
-        },
+        runtime,
+        execution,
+        graph,
+        plan,
         selection,
         spent,
         interruption,
@@ -351,13 +345,10 @@ pub fn select_applied_source_root(
         ),
     }?;
     narrowing::narrow_selected_roots(
-        &narrowing::NarrowingRead {
-            runtime,
-            projection: &projection,
-            execution,
-            graph,
-            plan: permission,
-        },
+        runtime,
+        execution,
+        graph,
+        permission,
         selection,
         None,
         interruption,

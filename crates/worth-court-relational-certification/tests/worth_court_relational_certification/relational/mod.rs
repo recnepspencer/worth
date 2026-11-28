@@ -45,6 +45,7 @@ mod snapshot_retention;
 mod same_commit_relation_endpoints;
 
 mod commit_result_publication;
+mod pinned_query_collections;
 mod pinned_read_custody;
 mod pinned_read_publication;
 mod pinned_relation_aspects;

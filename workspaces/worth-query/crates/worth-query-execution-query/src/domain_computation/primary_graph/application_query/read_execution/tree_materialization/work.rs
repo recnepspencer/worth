@@ -213,15 +213,6 @@ impl<'a, 'request, 'authority> ResultTreeWork<'a, 'request, 'authority> {
         Ok(())
     }
 
-    pub fn charge_ordering_comparison(
-        &mut self,
-        subject: &str,
-    ) -> Result<(), WorthQueryApplicationReadExecutionDenial> {
-        self.charge_work(1, subject)?;
-        self.ordering_comparisons = self.ordering_comparisons.saturating_add(1);
-        Ok(())
-    }
-
     pub fn charge_ordered_index_entries(
         &mut self,
         examined: usize,
@@ -244,10 +235,12 @@ impl<'a, 'request, 'authority> ResultTreeWork<'a, 'request, 'authority> {
 
     pub fn charge_relation_predicate(
         &mut self,
+        units: usize,
         subject: &str,
     ) -> Result<(), WorthQueryApplicationReadExecutionDenial> {
-        self.charge_work(2, subject)?;
-        self.relation_predicate_work_units = self.relation_predicate_work_units.saturating_add(2);
+        self.charge_work(units, subject)?;
+        self.relation_predicate_work_units =
+            self.relation_predicate_work_units.saturating_add(units);
         Ok(())
     }
 

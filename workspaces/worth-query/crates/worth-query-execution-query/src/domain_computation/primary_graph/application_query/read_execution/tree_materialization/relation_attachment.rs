@@ -183,7 +183,7 @@ pub fn attach_relation(
     for target in targets.values_mut() {
         retain_matching_targets(
             execution,
-            projection,
+            read,
             graph,
             governance,
             parameters,
@@ -256,15 +256,20 @@ pub fn attach_relation(
         relation.result_path(),
         work,
     )?;
+    let ordering = super::AdmittedOrdering::new(
+        graph,
+        contract,
+        governance,
+        relation.result_path(),
+        relation.child_entity(),
+    )?;
     distribute_relation_rows(
         parents,
         relation,
         counts,
         children,
-        contract,
-        governance,
+        Some((&ordering, read, execution)),
         work,
-        false,
         predicate_counts,
         predicate_sources,
     )
