@@ -8,6 +8,7 @@
 
 #[path = "../../../../worth-query-testkit-document-retention/src/certification/application_graph/document_retention_model/schema/records.rs"]
 mod storage_model;
+use super::workflow::operation_authorization;
 pub use storage_model::*;
 use worth_query_decl::facade::authentication::*;
 use worth_query_host::facade::{declaration, primary_graph};
@@ -113,6 +114,10 @@ impl Registration<DocumentRetentionSchema> for Contracts {
                         .no_aftermath()
                         .finish(),
                 )
+                .operation_requires_ability(
+                    SetRetention::reference(),
+                    operation_authorization::owner_ability(),
+                )
                 .operation_projection_work_budget(SetRetention::reference(), 8)
                 .operation_read_field(
                     SetRetention::reference(),
@@ -214,6 +219,10 @@ worth_query_structured_value_binding!(pub SetRetentionInputBinding for SetRetent
     identity: "worth.query.certification.document-retention.set-input.v1"
 });
 worth_query_operation!(pub SetRetention for DocumentRetentionSchema, input SetRetentionInputBinding);
+impl worth_query_decl::facade::application_schema::OperationRequiresAbility<SetRetention>
+    for operation_authorization::ManageOwnedDocument
+{
+}
 
 impl primary_graph::WorthQueryApplicationProjection<DocumentRetentionSchema, DocumentRetentionQuery>
     for DocumentRetentionRow

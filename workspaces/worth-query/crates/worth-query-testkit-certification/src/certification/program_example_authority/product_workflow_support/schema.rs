@@ -12,6 +12,7 @@ use worth_query_host::facade::{
     worth_query_operation_emits, worth_query_portable_type, worth_query_structured_value_binding,
 };
 
+mod authorization;
 mod decision_reads;
 pub mod integrity;
 pub use integrity::TemporalIntegrity;
@@ -165,7 +166,7 @@ impl Registration<TemporalHostSchema> for Contracts {
                 )
                 .invariant(integrity::definition())
                 .application_query(temporal_intent_query_definition());
-            super::application_entry::declare(schema)
+            super::application_entry::declare(authorization::declare(schema))
         })
     }
 }

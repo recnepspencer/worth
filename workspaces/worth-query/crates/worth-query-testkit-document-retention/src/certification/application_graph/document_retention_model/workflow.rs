@@ -12,10 +12,14 @@ pub mod definition;
 pub mod governed_read;
 #[path = "workflow/grant_status.rs"]
 pub mod grant_status;
+#[path = "workflow/home_transition.rs"]
+pub mod home_transition;
 #[path = "workflow/join_replay_definition.rs"]
 pub mod join_replay_definition;
 #[path = "workflow/mutation.rs"]
 pub mod mutation;
+#[path = "workflow/operation_authorization.rs"]
+pub(crate) mod operation_authorization;
 #[path = "workflow/ordinary_run.rs"]
 pub mod ordinary_run;
 #[path = "workflow/program_adoption.rs"]
@@ -24,8 +28,6 @@ pub mod program_adoption;
 pub mod retry_definition;
 #[path = "workflow/review_requirement.rs"]
 pub mod review_requirement;
-#[path = "workflow/home_transition.rs"]
-pub mod home_transition;
 #[path = "workflow/runtime.rs"]
 pub mod runtime;
 #[path = "workflow/start_outcome.rs"]
@@ -98,6 +100,7 @@ pub fn declare(
 ) -> worth_query_host::facade::declaration::application_schema::ApplicationSchemaDeclarationBuilder<
     super::schema::DocumentRetentionSchema,
 > {
+    let schema = operation_authorization::declare(schema);
     governed_read::declare(advance::install_binding(mutation::install_binding(
         contract::install(grant_status::install_members(advance::install_members(
             declaration::install_members(review_requirement::declare(schema)),

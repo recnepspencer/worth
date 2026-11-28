@@ -1,5 +1,6 @@
 //! Real output-demand producer used by workflow assessment certification.
 
+use super::workflow::operation_authorization;
 pub use worth_query_host::facade::{
     application_contribution::{
         WorthQueryApplicationOutputDemand, WorthQueryApplicationProducerBinding,
@@ -89,6 +90,12 @@ worth_query_structured_value_binding!(pub RetentionAssessmentDenialBinding for R
     identity: "worth.query.certification.retention-assessment.denial.v1"
 });
 worth_query_operation!(pub PublishRetentionAssessment for DocumentRetentionSchema, input RetentionAssessmentInputBinding);
+impl
+    worth_query_decl::facade::application_schema::OperationRequiresAbility<
+        PublishRetentionAssessment,
+    > for operation_authorization::ManageOwnedDocument
+{
+}
 worth_query_operation_reads!(PublishRetentionAssessment => [Document]);
 
 pub struct RetentionAssessmentOutputs;
@@ -364,6 +371,10 @@ pub fn declare(
         .operation_read_field(
             PublishRetentionAssessment::reference(),
             DocumentRetentionField::at("DocumentRetentionField"),
+        )
+        .operation_requires_ability(
+            PublishRetentionAssessment::reference(),
+            operation_authorization::owner_ability(),
         )
         .application_mutation_binding::<RetentionAssessmentBinding>();
     ordinary::declare(schema)
