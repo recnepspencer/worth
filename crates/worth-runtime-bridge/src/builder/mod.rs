@@ -1,8 +1,8 @@
 use std::sync::Arc;
 
 use crate::adapter::{
-    BridgeSourceAdapter, CommittedPatchSource, ContinuityLineageSource, InvalidationSink,
-    SnapshotReadSource, SnapshotReaderPool, TruthBranchHeadSource, TruthWritebackAuthority,
+    BridgeSourceAdapter, CommittedPatchSource, InvalidationSink, SnapshotReadSource,
+    SnapshotReaderPool, TruthBranchHeadSource, TruthWritebackAuthority,
 };
 use crate::correspondence::{
     AdmittedSemanticDependencyRegistry, BridgeSemanticCorrespondenceRegistration,

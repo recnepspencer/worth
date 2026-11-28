@@ -80,17 +80,6 @@ fn foreign_last_drop_releases_signal_and_declarations_while_owner_is_alive() {
     let execution = worth_execution::ExecutionRequest::serial(&host_request);
 
     let lane = runtime(BridgeRuntimePolicy::development());
-    let _recipe = lane
-        .register_signal_recipe(worth_signal::facade::runtime::Recipe::new(
-            "drop-probe",
-            (),
-            |_: &mut worth_signal::facade::EvaluationContext<'_, ()>| {
-                Ok::<_, worth_signal::facade::SignalError>(
-                    worth_signal::facade::AspectVersion::from_updates([]),
-                )
-            },
-        ))
-        .unwrap();
     admit(&lane, execution)
         .finalize(BridgeExecutionBasisTerminalDisposition::Completed)
         .unwrap();

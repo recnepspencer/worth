@@ -1,5 +1,3 @@
-use sha2::{Digest, Sha256};
-
 use crate::error::{BridgeRouteError, BridgeRouteErrorKind};
 use crate::snapshot::TruthSnapshotIdentity;
 
@@ -121,6 +119,6 @@ pub(super) fn digest_basis(
 }
 
 pub(super) fn committed_patch_digest_from_basis(canonical_basis: &str) -> String {
-    let digest = Sha256::digest(canonical_basis.as_bytes());
-    format!("patch:sha256:{digest:x}")
+    let digest = crate::canonical_digest::canonical_digest(canonical_basis);
+    digest.for_domain("patch")
 }

@@ -8,7 +8,6 @@ fn runtime_maps_typed_authority_rejection_into_bridge_error_kind() {
             failure_class: BridgeWritebackFailureClass::StaleTruthBasis,
         },
     );
-    let lowered_policy = lowered_policy(&runtime);
     let declaration = writeback_declaration(
         BridgeWritebackDeclarationIdentity::admit_bridge_owned("writeback:typed-rejection"),
         BridgeRequestKind::Authoritative,
@@ -16,7 +15,7 @@ fn runtime_maps_typed_authority_rejection_into_bridge_error_kind() {
         "typed-rejection",
     );
     let contract = runtime
-        .admit_writeback_declaration(declaration, &lowered_policy)
+        .admit_writeback_declaration(declaration)
         .expect("writeback declaration should admit");
     let causality = causality_basis(
         BridgeWritebackCausalityIdentity::admit_bridge_owned("causality:typed-rejection"),
@@ -33,7 +32,7 @@ fn runtime_maps_typed_authority_rejection_into_bridge_error_kind() {
     );
     let idempotence = runtime.classify_writeback_idempotence(
         &effect,
-        &lowered_policy,
+        &contract,
         &truth_state_basis(&effect),
         BridgeWritebackIdempotenceIdentity::admit_bridge_owned("idempotence:typed-rejection"),
         BridgeWritebackIdempotenceClass::RequireSemanticNoopSuppression,
@@ -52,7 +51,6 @@ fn runtime_maps_authority_transport_failure_into_strategy_failed() {
         BridgeRuntimePolicy::default(),
         FailingWritebackAuthority,
     );
-    let lowered_policy = lowered_policy(&runtime);
     let declaration = writeback_declaration(
         BridgeWritebackDeclarationIdentity::admit_bridge_owned("writeback:transport-failure"),
         BridgeRequestKind::Authoritative,
@@ -60,7 +58,7 @@ fn runtime_maps_authority_transport_failure_into_strategy_failed() {
         "transport-failure",
     );
     let contract = runtime
-        .admit_writeback_declaration(declaration, &lowered_policy)
+        .admit_writeback_declaration(declaration)
         .expect("writeback declaration should admit");
     let causality = causality_basis(
         BridgeWritebackCausalityIdentity::admit_bridge_owned("causality:transport-failure"),
@@ -77,7 +75,7 @@ fn runtime_maps_authority_transport_failure_into_strategy_failed() {
     );
     let idempotence = runtime.classify_writeback_idempotence(
         &effect,
-        &lowered_policy,
+        &contract,
         &truth_state_basis(&effect),
         BridgeWritebackIdempotenceIdentity::admit_bridge_owned("idempotence:transport-failure"),
         BridgeWritebackIdempotenceClass::RequireSemanticNoopSuppression,
@@ -96,7 +94,6 @@ fn runtime_maps_authority_panic_into_strategy_panicked() {
         BridgeRuntimePolicy::default(),
         PanickingWritebackAuthority,
     );
-    let lowered_policy = lowered_policy(&runtime);
     let declaration = writeback_declaration(
         BridgeWritebackDeclarationIdentity::admit_bridge_owned("writeback:panic-failure"),
         BridgeRequestKind::Authoritative,
@@ -104,7 +101,7 @@ fn runtime_maps_authority_panic_into_strategy_panicked() {
         "panic-failure",
     );
     let contract = runtime
-        .admit_writeback_declaration(declaration, &lowered_policy)
+        .admit_writeback_declaration(declaration)
         .expect("writeback declaration should admit");
     let causality = causality_basis(
         BridgeWritebackCausalityIdentity::admit_bridge_owned("causality:panic-failure"),
@@ -121,7 +118,7 @@ fn runtime_maps_authority_panic_into_strategy_panicked() {
     );
     let idempotence = runtime.classify_writeback_idempotence(
         &effect,
-        &lowered_policy,
+        &contract,
         &truth_state_basis(&effect),
         BridgeWritebackIdempotenceIdentity::admit_bridge_owned("idempotence:panic-failure"),
         BridgeWritebackIdempotenceClass::RequireSemanticNoopSuppression,

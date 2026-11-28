@@ -3,12 +3,11 @@ use crate::canonical_digest::canonical_digest;
 use std::sync::Arc;
 
 use crate::facade::{
-    AdmittedBridgePolicyContract, AdmittedBridgeWritebackContract,
-    BridgeAsyncRequestTruthViewBasisKind, BridgeDerivedWritebackEffect,
-    BridgeWritebackAuthoritativeStateBasis, BridgeWritebackCausalityIdentity,
-    BridgeWritebackIdempotenceBasis, BridgeWritebackIdempotenceIdentity,
-    BridgeWritebackLoopPreventionReport, BridgeWritebackNativeCausalityInputs,
-    LoweredBridgeExecutionPolicy, RuntimeBridge,
+    AdmittedBridgeWritebackContract, BridgeAsyncRequestTruthViewBasisKind,
+    BridgeDerivedWritebackEffect, BridgeWritebackAuthoritativeStateBasis,
+    BridgeWritebackCausalityIdentity, BridgeWritebackIdempotenceBasis,
+    BridgeWritebackIdempotenceIdentity, BridgeWritebackLoopPreventionReport,
+    BridgeWritebackNativeCausalityInputs, RuntimeBridge,
 };
 use crate::identity::{AsyncWritebackStagedEffectIdentityTag, BridgeIdentity};
 use crate::routing::BridgeRouteIdentity;
@@ -26,8 +25,6 @@ pub struct StagedBridgeAsyncWritebackEffect {
     staged_effect_identity: BridgeAsyncWritebackStagedEffectIdentity,
     admitted: AdmittedBridgeAsyncWriteback,
     mapper_output: BridgeAsyncWritebackMapperOutput,
-    policy_contract: AdmittedBridgePolicyContract,
-    lowered_policy: LoweredBridgeExecutionPolicy,
     writeback_contract: AdmittedBridgeWritebackContract,
     causality: BridgeWritebackNativeCausalityInputs,
     effect: BridgeDerivedWritebackEffect,
@@ -43,30 +40,17 @@ impl StagedBridgeAsyncWritebackEffect {
     pub(crate) fn stage(
         runtime: &RuntimeBridge,
         admitted: &AdmittedBridgeAsyncWriteback,
-        scoped: bool,
     ) -> Result<Self, BridgeAsyncWritebackRejection> {
         let mapper_output = BridgeAsyncWritebackMapperOutput::map(admitted)?;
-        let policy_contract = runtime
-            .admit_policy_declaration(admitted.policy_declaration().clone())
+        let declaration = admitted.writeback_declaration().clone();
+        let writeback_contract = runtime
+            .admit_scoped_writeback_declaration(declaration)
             .map_err(|error| {
                 BridgeAsyncWritebackRejection::new(
-                    BridgeAsyncWritebackRejectionKind::PolicyAdmissionRejected,
-                    format!("{:?}: {}", error.kind(), error.detail()),
+                    BridgeAsyncWritebackRejectionKind::WritebackContractRejected,
+                    error.to_string(),
                 )
             })?;
-        let lowered_policy = runtime.lower_admitted_policy(&policy_contract);
-        let declaration = admitted.writeback_declaration().clone();
-        let writeback_contract = if scoped {
-            runtime.admit_scoped_writeback_declaration(declaration, &lowered_policy)
-        } else {
-            runtime.admit_writeback_declaration(declaration, &lowered_policy)
-        }
-        .map_err(|error| {
-            BridgeAsyncWritebackRejection::new(
-                BridgeAsyncWritebackRejectionKind::WritebackContractRejected,
-                error.to_string(),
-            )
-        })?;
         let truth_basis = admitted
             .request_identity()
             .basis_binding()
@@ -119,7 +103,7 @@ impl StagedBridgeAsyncWritebackEffect {
             BridgeWritebackAuthoritativeStateBasis::from_effect(&effect);
         let idempotence = runtime.classify_writeback_idempotence(
             &effect,
-            &lowered_policy,
+            &writeback_contract,
             &authoritative_state_basis,
             BridgeWritebackIdempotenceIdentity::admit_bridge_owned(format!(
                 "bridge-async-writeback-idempotence:{}",
@@ -130,10 +114,9 @@ impl StagedBridgeAsyncWritebackEffect {
         let loop_prevention =
             runtime.classify_writeback_loop_prevention(&effect, &idempotence, admitted.feedback());
         let canonical_basis = Arc::<str>::from(format!(
-            "bridge-async-writeback-staged-effect|admission={}|mapper-output={}|policy={}|writeback-contract={}|causality={}|effect={}|idempotence={}|loop-prevention={}",
+            "bridge-async-writeback-staged-effect|admission={}|mapper-output={}|writeback-contract={}|causality={}|effect={}|idempotence={}|loop-prevention={}",
             admitted.digest(),
             mapper_output.digest(),
-            policy_contract.digest(),
             writeback_contract.digest(),
             causality.digest(),
             effect.digest(),
@@ -148,8 +131,6 @@ impl StagedBridgeAsyncWritebackEffect {
             ),
             admitted: admitted.clone(),
             mapper_output,
-            policy_contract,
-            lowered_policy,
             writeback_contract,
             causality,
             effect,
@@ -172,14 +153,6 @@ impl StagedBridgeAsyncWritebackEffect {
 
     pub fn mapper_output(&self) -> &BridgeAsyncWritebackMapperOutput {
         &self.mapper_output
-    }
-
-    pub fn policy_contract(&self) -> &AdmittedBridgePolicyContract {
-        &self.policy_contract
-    }
-
-    pub fn lowered_policy(&self) -> &LoweredBridgeExecutionPolicy {
-        &self.lowered_policy
     }
 
     pub fn writeback_contract(&self) -> &AdmittedBridgeWritebackContract {

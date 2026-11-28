@@ -1,6 +1,8 @@
 use std::collections::{BTreeMap, VecDeque};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
 
+use crate::preview::{BridgePreviewSessionLivenessGuard, BridgePreviewSessionLivenessObserver};
+
 use super::{
     BackpressurePosture, BridgeLiveAcknowledgementDenial, BridgeLiveDelivery,
     BridgeLiveDeliveryBatch, BridgeLiveDeliveryCause, BridgeLiveMissedDeliveries,
@@ -11,6 +13,7 @@ use super::{
 pub(super) struct DeliveryWindow<Event> {
     stream: (u64, u64),
     options: BridgeLiveSubscriptionOptions,
+    preview: Option<BridgePreviewSessionLivenessObserver>,
     state: Mutex<WindowState<Event>>,
 }
 
@@ -44,6 +47,7 @@ impl<Event> DeliveryWindow<Event> {
         Self {
             stream,
             options,
+            preview: None,
             state: Mutex::new(WindowState {
                 closed: false,
                 next_consumer: 0,
@@ -66,6 +70,21 @@ impl<Event> DeliveryWindow<Event> {
             .collect()
     }
 
+    pub(super) fn with_preview(
+        mut self,
+        preview: Option<BridgePreviewSessionLivenessObserver>,
+    ) -> Self {
+        self.preview = preview;
+        self
+    }
+
+    fn admit_preview(&self) -> Option<Option<BridgePreviewSessionLivenessGuard<'_>>> {
+        match &self.preview {
+            Some(preview) => preview.admit_active_session().map(Some),
+            None => Some(None),
+        }
+    }
+
     fn state(&self) -> MutexGuard<'_, WindowState<Event>> {
         self.state.lock().unwrap_or_else(PoisonError::into_inner)
     }
@@ -74,6 +93,7 @@ impl<Event> DeliveryWindow<Event> {
         self: &Arc<Self>,
         wake: Option<Arc<BridgeLiveSubscriptionWake>>,
     ) -> Option<BridgeLiveSubscriptionConsumer<Event>> {
+        let _preview = self.admit_preview()?;
         let mut state = self.state();
         if state.closed {
             return None;
@@ -99,6 +119,9 @@ impl<Event> DeliveryWindow<Event> {
 
     /// O(consumers + discarded entries). Each event has one shared allocation.
     pub(super) fn publish(&self, cause: Event, basis: Option<BridgeLiveResumeBasis>) {
+        let Some(preview) = self.admit_preview() else {
+            return;
+        };
         let mut state = self.state();
         if state.closed {
             return;
@@ -139,6 +162,7 @@ impl<Event> DeliveryWindow<Event> {
         }
         let wakes = state.wakes();
         drop(state);
+        drop(preview);
         drop(discarded);
         wake_all(wakes);
     }
@@ -238,7 +262,7 @@ impl<Event> BridgeLiveSubscriptionConsumer<Event> {
     pub fn is_closed(&self) -> bool {
         self.window
             .upgrade()
-            .is_none_or(|window| window.state().closed)
+            .is_none_or(|window| window.admit_preview().is_none() || window.state().closed)
     }
 
     pub fn read(&self) -> Option<BridgeLiveDeliveryBatch<Event>> {
@@ -252,6 +276,7 @@ impl<Event> BridgeLiveSubscriptionConsumer<Event> {
 
     fn read_retained(&self, prefix: bool) -> Option<BridgeLiveDeliveryBatch<Event>> {
         let window = self.window.upgrade()?;
+        let _preview = window.admit_preview()?;
         let state = window.state();
         let cursor = state.consumers.get(&self.id)?;
         let missed = cursor.missed.since(cursor.acknowledged_missed);
@@ -290,6 +315,9 @@ impl<Event> BridgeLiveSubscriptionConsumer<Event> {
             .window
             .upgrade()
             .ok_or(BridgeLiveAcknowledgementDenial::Closed)?;
+        let _preview = window
+            .admit_preview()
+            .ok_or(BridgeLiveAcknowledgementDenial::Closed)?;
         let mut state = window.state();
         let cursor = state
             .consumers
@@ -309,6 +337,7 @@ impl<Event> BridgeLiveSubscriptionConsumer<Event> {
 
     pub fn acknowledged_resume_basis(&self) -> Option<BridgeLiveResumeBasis> {
         let window = self.window.upgrade()?;
+        let _preview = window.admit_preview()?;
         let state = window.state();
         state.consumers.get(&self.id)?.basis
     }

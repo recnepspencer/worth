@@ -1,7 +1,5 @@
 use std::sync::Arc;
 
-use sha2::{Digest, Sha256};
-
 use crate::identity::{BridgeIdentity, InvalidationTargetIdentityTag};
 use crate::mapping::CoarseRoutingMode;
 use crate::routing::surfaces::TruthDeltaSurfaceIdentity;
@@ -113,8 +111,8 @@ fn routing_mode_label(mode: CoarseRoutingMode) -> &'static str {
 }
 
 fn digest_value(kind: &str, basis: &str) -> Arc<str> {
-    let digest = Sha256::digest(basis.as_bytes());
-    format!("{kind}:sha256:{digest:x}").into()
+    let digest = crate::canonical_digest::canonical_digest(basis);
+    digest.for_domain(kind).into()
 }
 
 #[cfg(test)]

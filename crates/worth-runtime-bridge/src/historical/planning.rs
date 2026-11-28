@@ -28,24 +28,6 @@ impl RuntimeBridge {
         )
     }
 
-    pub(crate) fn plan_source_truth_view_packet(
-        &self,
-        declaration: HistoricalEvaluationDeclaration,
-        read_packet: SnapshotReadPacket,
-        execution: worth_execution::ExecutionRequest<'_, '_>,
-    ) -> Result<PlannedTruthViewPacket, BridgeDeliveryError> {
-        let native = self.native_history_source().filter(|source| {
-            self.source_adapter
-                .as_ref()
-                .and_then(|adapter| {
-                    (adapter.as_ref() as &dyn std::any::Any)
-                        .downcast_ref::<RuntimeBridgeRelationalSource>()
-                })
-                .is_some_and(|adapter| adapter.shares_observation_bindings(source))
-        });
-        self.plan_truth_view_packet_at_source(declaration, read_packet, native, execution)
-    }
-
     fn native_history_source(&self) -> Option<&RuntimeBridgeRelationalSource> {
         let snapshot = self.snapshot_read_source.as_ref() as &dyn std::any::Any;
         let committed = self.committed_patch_source.as_ref() as &dyn std::any::Any;

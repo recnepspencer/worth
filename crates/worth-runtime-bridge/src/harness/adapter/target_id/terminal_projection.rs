@@ -8,36 +8,6 @@ impl BridgeHarnessTargetId {
             Self::CommittedRoute { commit_identity } => {
                 commit_identity.canonical_label().to_owned()
             }
-            Self::SourceMaterialize {
-                declaration_identity,
-            } => format!("source-materialize:{}", declaration_identity.as_str()),
-            Self::SourceMaterializeBatch {
-                declaration_identity,
-            } => format!("source-materialize-batch:{}", declaration_identity.as_str()),
-            Self::SourceReplay {
-                declaration_identity,
-            } => format!("source-replay:{}", declaration_identity.as_str()),
-            Self::SourceRejectUnregistered {
-                declaration_identity,
-            } => format!(
-                "source-reject-unregistered:{}",
-                declaration_identity.as_str()
-            ),
-            Self::SourceRejectOpenSnapshot {
-                declaration_identity,
-            } => format!(
-                "source-reject-open-snapshot:{}",
-                declaration_identity.as_str()
-            ),
-            Self::SourceRejectSnapshotDrift {
-                declaration_identity,
-            } => format!(
-                "source-reject-snapshot-drift:{}",
-                declaration_identity.as_str()
-            ),
-            Self::PolicyProvenanceCertification => "policy-provenance-certify".to_owned(),
-            Self::PolicyRejectionCertification => "policy-rejection-certify".to_owned(),
-            Self::PolicyAmbientLeakCertification => "policy-ambient-leak-certify".to_owned(),
             Self::HistoricalCommit {
                 branch_identity,
                 commit_identity,

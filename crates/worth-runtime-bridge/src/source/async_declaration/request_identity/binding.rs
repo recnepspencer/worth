@@ -5,7 +5,6 @@ use std::sync::Arc;
 use crate::identity::{AsyncRequestBasisBindingIdentityTag, BridgeIdentity};
 
 use super::super::{
-    BridgeAsyncSignalLoweringFamilyKind, BridgeAsyncSourceDeclarationFamilyKind,
     BridgeAsyncSourceDeclarationIdentity, BridgeAsyncSourceLoweringIdentity,
     LoweredBridgeAsyncSourceDeclaration,
 };
@@ -19,8 +18,6 @@ pub struct ValidatedBridgeAsyncRequestBasisBinding {
     binding_identity: BridgeAsyncRequestBasisBindingIdentity,
     declaration_identity: BridgeAsyncSourceDeclarationIdentity,
     lowering_identity: BridgeAsyncSourceLoweringIdentity,
-    family_kind: BridgeAsyncSourceDeclarationFamilyKind,
-    lowering_family_kind: BridgeAsyncSignalLoweringFamilyKind,
     truth_view_basis: BridgeAsyncRequestTruthViewBasis,
     canonical_basis: Arc<str>,
     digest: Arc<str>,
@@ -32,11 +29,9 @@ impl ValidatedBridgeAsyncRequestBasisBinding {
         truth_view_basis: BridgeAsyncRequestTruthViewBasis,
     ) -> Self {
         let canonical_basis = Arc::<str>::from(format!(
-            "bridge-async-request-basis-binding|declaration={}|lowering={}|family={:?}|lowering-family={:?}|truth-view-basis={}|truth-view-kind={:?}",
+            "bridge-async-request-basis-binding|declaration={}|lowering={}|truth-view-basis={}|truth-view-kind={:?}",
             lowered.declaration_identity().as_str(),
             lowered.lowering_identity().as_str(),
-            lowered.family_kind(),
-            lowered.lowering_family_kind(),
             truth_view_basis.digest(),
             truth_view_basis.kind(),
         ));
@@ -47,8 +42,6 @@ impl ValidatedBridgeAsyncRequestBasisBinding {
             ),
             declaration_identity: lowered.declaration_identity().clone(),
             lowering_identity: lowered.lowering_identity().clone(),
-            family_kind: lowered.family_kind(),
-            lowering_family_kind: lowered.lowering_family_kind(),
             truth_view_basis,
             canonical_basis,
             digest: Arc::from(digest.for_domain("bridge-async-request-basis-binding")),
@@ -65,14 +58,6 @@ impl ValidatedBridgeAsyncRequestBasisBinding {
 
     pub fn lowering_identity(&self) -> &BridgeAsyncSourceLoweringIdentity {
         &self.lowering_identity
-    }
-
-    pub fn family_kind(&self) -> BridgeAsyncSourceDeclarationFamilyKind {
-        self.family_kind
-    }
-
-    pub fn lowering_family_kind(&self) -> BridgeAsyncSignalLoweringFamilyKind {
-        self.lowering_family_kind
     }
 
     pub fn truth_view_basis(&self) -> &BridgeAsyncRequestTruthViewBasis {

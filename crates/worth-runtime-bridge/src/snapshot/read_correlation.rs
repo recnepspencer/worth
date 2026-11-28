@@ -1,7 +1,5 @@
 use std::sync::Arc;
 
-use sha2::{Digest, Sha256};
-
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct SnapshotReadCorrelationId {
     value: Arc<str>,
@@ -9,9 +7,9 @@ pub struct SnapshotReadCorrelationId {
 
 impl SnapshotReadCorrelationId {
     pub(super) fn from_native_request_basis(canonical_basis: &str) -> Self {
-        let digest = Sha256::digest(canonical_basis.as_bytes());
+        let digest = crate::canonical_digest::canonical_digest(canonical_basis);
         Self {
-            value: Arc::from(format!("snapshot-read-correlation:sha256:{digest:x}")),
+            value: Arc::from(digest.for_domain("snapshot-read-correlation")),
         }
     }
 

@@ -19,20 +19,9 @@ impl RuntimeBridge {
         )
     }
 
-    /// Binds one lowered bridge async source declaration to one explicit
-    /// truth-view basis before any Signal request generation is admitted.
-    pub fn bind_async_request_basis(
-        &self,
-        lowered: &LoweredBridgeAsyncSourceDeclaration,
-        truth_view_basis: BridgeAsyncRequestTruthViewBasis,
-    ) -> ValidatedBridgeAsyncRequestBasisBinding {
-        let _ = self;
-        ValidatedBridgeAsyncRequestBasisBinding::bind(lowered, truth_view_basis)
-    }
-
     /// Admits one bridge-visible async request identity by binding the lowered
     /// bridge declaration to one authoritative Signal request generation.
-    pub fn admit_async_request_identity(
+    pub(crate) fn admit_async_request_identity(
         &self,
         request: BridgeAsyncRequestAdmissionRequest,
     ) -> Result<AdmittedBridgeAsyncRequestIdentity, BridgeAsyncRequestIdentityRejection> {

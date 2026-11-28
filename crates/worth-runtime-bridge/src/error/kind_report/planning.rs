@@ -86,16 +86,6 @@ impl BridgeErrorKind for BridgeBuildErrorKind {
 impl BridgeErrorKind for BridgeRouteErrorKind {
     fn report(&self) -> (DenialClass, Disposition, &'static str) {
         match self {
-            Self::EmptyBulkWorkloadRequest => (
-                InvalidInput,
-                CorrectInput,
-                "bridge.route.empty_bulk_workload_request",
-            ),
-            Self::RoutePolicyMismatch => (
-                InvalidInput,
-                CorrectInput,
-                "bridge.route.route_policy_mismatch",
-            ),
             Self::UnsupportedProducerEnvelope => (
                 InvalidInput,
                 CorrectInput,

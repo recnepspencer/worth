@@ -2,10 +2,7 @@ use super::retained_mapping_support::{
     binding_for, bridge_historical_evaluation_failure_reference, bridge_route_reference,
     query_observation_reference,
 };
-use super::{
-    registered_source, runtime_with_source_adapter, BridgeRuntimePolicy, BridgeSourceCapability,
-    BridgeTruthViewSelector, RejectingSourceAdapter, SnapshotReadPacket,
-};
+use super::{BridgeTruthViewSelector, SnapshotReadPacket};
 use crate::facade::{BridgeCausalEnvelopeAssemblyRequest, BridgeCausalEvidenceFamily};
 
 #[test]
@@ -14,35 +11,28 @@ fn causal_envelope_maps_historical_failure_by_exact_identity() {
         .serial_request(worth_execution::CancellationToken::new(), None);
     let execution = worth_execution::ExecutionRequest::serial(&serial_request);
 
-    let runtime =
-        runtime_with_source_adapter(BridgeRuntimePolicy::default(), RejectingSourceAdapter);
+    let runtime = super::retained_mapping_support::retained_runtime();
     let routed = runtime
         .route(
             crate::truth_identity_fixtures::truth_commit_fixture("commit-causal-history-failure"),
             execution,
         )
         .expect("route should succeed");
-    let contract = runtime
-        .admit_source(registered_source(
-            "source:analysis-history",
-            BridgeTruthViewSelector::historical_commit(
-                crate::truth_identity_fixtures::truth_branch_fixture("analysis"),
-                crate::truth_identity_fixtures::truth_commit_fixture("commit-a"),
-            ),
-            vec![
-                BridgeSourceCapability::SnapshotRead,
-                BridgeSourceCapability::HistoricalRead,
-                BridgeSourceCapability::BranchRead,
-                BridgeSourceCapability::ReplayContinuityRead,
-            ],
-        ))
-        .expect("source should admit");
-    assert!(
-        runtime
-            .materialize_source_packet(&contract, SnapshotReadPacket::new(vec![]), execution)
-            .is_err(),
-        "rejecting source adapter should record historical failure"
+    let declaration = crate::facade::HistoricalEvaluationDeclaration::new(
+        BridgeTruthViewSelector::branch_snapshot(
+            crate::truth_identity_fixtures::truth_branch_fixture("analysis"),
+            crate::truth_identity_fixtures::truth_snapshot_fixture("missing-snapshot"),
+        ),
+        crate::facade::BridgeReplayMode::Enabled,
+        crate::facade::BridgeDiagnosticsTier::Standard,
+        crate::facade::BridgeDeliveryIntent::PrepareSignalEvaluation,
     );
+    let planned = runtime
+        .plan_truth_view_packet(declaration, SnapshotReadPacket::new(vec![]), execution)
+        .unwrap();
+    assert!(runtime
+        .materialize_truth_view_observation(planned, execution)
+        .is_err());
     let historical_failure = runtime
         .diagnostics()
         .last_historical_evaluation_failure()

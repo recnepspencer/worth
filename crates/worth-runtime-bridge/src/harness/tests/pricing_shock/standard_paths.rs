@@ -203,15 +203,7 @@ fn historical_commit_reads_earlier_price_after_main_advances_twice() {
         truth.rubber_commit.clone(),
     )
     .with_read_packet(truth.rubber_read_packet());
-    let source = SourceDeclaration::new(
-        SourceDeclarationIdentity::from_stable_name("historical-rubber"),
-        historical.selector().clone(),
-        BridgeSourceCapabilitySet::new(vec![
-            BridgeSourceCapability::HistoricalRead,
-            BridgeSourceCapability::SnapshotRead,
-        ]),
-    );
-    let runtime = truth.runtime_with_historical_source(source.clone());
+    let runtime = truth.runtime(RecordingSignalBridgeSink::default());
     truth.publish_main_cost(execution, PricingMaterial::Rubber, 52);
     let planned = runtime
         .plan_truth_view_packet(
@@ -240,16 +232,6 @@ fn historical_commit_reads_earlier_price_after_main_advances_twice() {
         .unwrap();
     assert_eq!(read_cost(&earlier, execution), "40");
     assert_eq!(read_cost(&latest, execution), "63");
-    let contract = runtime
-        .admit_source(source)
-        .expect("Native supports historical reads");
-    let source_read = runtime
-        .materialize_source_packet(&contract, truth.rubber_read_packet(), execution)
-        .expect("source materialization must also open the earlier root");
-    let canonical_source = runtime.canonicalize_historical_evaluation_record(&source_read);
-    let source_eval = crate::facade::BridgeTruthViewEvaluation::new(source_read, canonical_source);
-    assert_eq!(read_cost(&source_eval, execution), "40");
-
     assert_eq!(
         runtime
             .replay_canonical_historical_evaluation_record(&record, execution)

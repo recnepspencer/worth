@@ -18,7 +18,6 @@ use super::{
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum BridgeAsyncWritebackNoopClass {
-    DuplicateCompletion,
     CanonicalNoop,
 }
 
@@ -131,30 +130,6 @@ impl BridgeAsyncCommittedWriteback {
 }
 
 impl BridgeAsyncNoopWriteback {
-    fn duplicate(
-        staged: &StagedBridgeAsyncWritebackEffect,
-        authoritative_artifact_digest: &Arc<str>,
-    ) -> Self {
-        Self {
-            noop_identity: BridgeAsyncNoopWritebackIdentity::admit_bridge_owned(format!(
-                "bridge-async-noop-writeback:{}",
-                noop_receipt_identity(
-                    staged.admitted().completion().completion_identity(),
-                    BridgeAsyncWritebackNoopClass::DuplicateCompletion,
-                )
-                .as_str()
-            )),
-            staged: staged.clone(),
-            noop_class: BridgeAsyncWritebackNoopClass::DuplicateCompletion,
-            receipt_identity: noop_receipt_identity(
-                staged.admitted().completion().completion_identity(),
-                BridgeAsyncWritebackNoopClass::DuplicateCompletion,
-            ),
-            authoritative_artifact_digest: Arc::clone(authoritative_artifact_digest),
-            counters: BridgeAsyncWritebackCounters::duplicate_noop(),
-        }
-    }
-
     fn canonical(
         staged: &StagedBridgeAsyncWritebackEffect,
         authoritative_artifact_digest: &str,
@@ -260,7 +235,7 @@ impl BridgeAsyncWritebackCommitReport {
     pub(crate) fn commit(
         runtime: &RuntimeBridge,
         staged: &StagedBridgeAsyncWritebackEffect,
-        authority: Option<&dyn crate::facade::TruthWritebackAuthority>,
+        authority: &dyn crate::facade::TruthWritebackAuthority,
     ) -> Self {
         let completion = staged.admitted().completion();
         if completion.request_identity().bridge_runtime_key() != runtime.signal_runtime_key {
@@ -300,16 +275,11 @@ impl BridgeAsyncWritebackCommitReport {
             }
             BridgeWritebackLoopDisposition::AllowAuthoritativeAttempt => {}
         }
-        if authority.is_none()
-            && let Some(digest) = retained_digest.as_ref()
-        {
-            return Self::Noop(BridgeAsyncNoopWriteback::duplicate(staged, digest));
-        }
         match runtime.dispatch_admitted_writeback(
             staged.writeback_contract(),
             staged.effect(),
             staged.loop_prevention(),
-            authority,
+            Some(authority),
             retained_digest.as_deref(),
         ) {
             Ok(receipt) => match receipt.outcome_class() {

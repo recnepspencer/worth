@@ -1,7 +1,5 @@
 use std::sync::Arc;
 
-use sha2::{Digest, Sha256};
-
 use crate::input::envelope::BridgeCommittedPatchEnvelope;
 use crate::routing::context::BridgeMappingContext;
 use crate::routing::eligibility::EligibleRouteEntry;
@@ -237,8 +235,8 @@ fn canonical_route_entry_basis(entry: &EligibleRouteEntry) -> String {
 }
 
 fn digest_value(kind: &str, basis: &str) -> Arc<str> {
-    let digest = Sha256::digest(basis.as_bytes());
-    format!("{kind}:sha256:{digest:x}").into()
+    let digest = crate::canonical_digest::canonical_digest(basis);
+    digest.for_domain(kind).into()
 }
 
 #[cfg(test)]

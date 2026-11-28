@@ -7,13 +7,11 @@ pub struct BridgeAsyncCompletionCounters {
     invalid_completion_envelope_rejection_count: usize,
     signal_completion_denial_count: usize,
     request_response_completion_count: usize,
-    subscription_backed_completion_count: usize,
     completion_rejection_count: usize,
     truth_basis_supersession_count: usize,
     branch_drift_supersession_count: usize,
     preview_basis_drift_supersession_count: usize,
     preview_discarded_supersession_count: usize,
-    subscription_instance_supersession_count: usize,
     signal_generation_supersession_count: usize,
 }
 
@@ -33,28 +31,11 @@ impl BridgeAsyncCompletionCounters {
         }
     }
 
-    pub(crate) fn admitted_subscription_backed() -> Self {
-        Self {
-            completion_admission_count: 1,
-            subscription_backed_completion_count: 1,
-            ..Self::default()
-        }
-    }
-
     pub(crate) fn denied_request_response() -> Self {
         Self {
             completion_denial_count: 1,
             signal_completion_denial_count: 1,
             request_response_completion_count: 1,
-            ..Self::default()
-        }
-    }
-
-    pub(crate) fn denied_subscription_backed() -> Self {
-        Self {
-            completion_denial_count: 1,
-            signal_completion_denial_count: 1,
-            subscription_backed_completion_count: 1,
             ..Self::default()
         }
     }
@@ -106,14 +87,6 @@ impl BridgeAsyncCompletionCounters {
         }
     }
 
-    pub(crate) fn classified_subscription_instance_supersession() -> Self {
-        Self {
-            completion_supersession_classification_count: 1,
-            subscription_instance_supersession_count: 1,
-            ..Self::default()
-        }
-    }
-
     pub(crate) fn classified_signal_generation_supersession() -> Self {
         Self {
             completion_supersession_classification_count: 1,
@@ -150,10 +123,6 @@ impl BridgeAsyncCompletionCounters {
         self.request_response_completion_count
     }
 
-    pub fn subscription_backed_completion_count(&self) -> usize {
-        self.subscription_backed_completion_count
-    }
-
     pub fn completion_rejection_count(&self) -> usize {
         self.completion_rejection_count
     }
@@ -172,10 +141,6 @@ impl BridgeAsyncCompletionCounters {
 
     pub fn preview_discarded_supersession_count(&self) -> usize {
         self.preview_discarded_supersession_count
-    }
-
-    pub fn subscription_instance_supersession_count(&self) -> usize {
-        self.subscription_instance_supersession_count
     }
 
     pub fn signal_generation_supersession_count(&self) -> usize {

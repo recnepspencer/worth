@@ -1,7 +1,5 @@
 use std::sync::Arc;
 
-use sha2::{Digest, Sha256};
-
 use crate::diagnostics::BridgeHistoricalMaterializationPath;
 use crate::identity::{BridgeIdentity, HistoricalEvaluationArtifactIdentityTag};
 
@@ -44,10 +42,10 @@ impl LoweredHistoricalEvaluationArtifact {
             commit_identity_basis.as_str(),
             observation.snapshot_identity().canonical_label(),
         ));
-        let digest = Sha256::digest(canonical_basis.as_bytes());
+        let digest = crate::canonical_digest::canonical_digest(&canonical_basis);
         Self {
             artifact_identity: LoweredHistoricalEvaluationArtifactIdentity::admit_bridge_owned(
-                format!("lowered-historical-evaluation-artifact:sha256:{digest:x}"),
+                digest.for_domain("lowered-historical-evaluation-artifact"),
             ),
             declaration_identity: observation
                 .planned()
@@ -61,9 +59,7 @@ impl LoweredHistoricalEvaluationArtifact {
             snapshot_identity: observation.snapshot_identity().clone(),
             materialization_path,
             canonical_basis,
-            digest: Arc::from(format!(
-                "lowered-historical-evaluation-artifact:sha256:{digest:x}"
-            )),
+            digest: Arc::from(digest.for_domain("lowered-historical-evaluation-artifact")),
         }
     }
 

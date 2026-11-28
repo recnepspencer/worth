@@ -8,9 +8,8 @@ use super::{
 use crate::diagnostics::BridgeDiagnosticsFacade;
 use crate::identity::BridgeIdentityEvidence;
 use retained_artifact_digest::{
-    bulk_planning_record_digest, continuity_record_digest,
     historical_evaluation_failure_record_digest, historical_evaluation_record_digest,
-    route_record_digest, source_failure_record_digest, source_materialization_record_digest,
+    route_record_digest,
 };
 
 pub(crate) fn retained_record_evidence_identity(
@@ -33,9 +32,6 @@ pub(crate) fn retained_record_evidence_identity(
             )?)
             .into())
         }
-        BridgeCausalEvidenceFamily::BridgeBulkPlanning => {
-            Ok(bulk_planning_record_digest(facade, reference_identity)?)
-        }
         BridgeCausalEvidenceFamily::BridgeRoute => {
             Ok(route_record_digest(facade, reference_identity)?)
         }
@@ -45,15 +41,10 @@ pub(crate) fn retained_record_evidence_identity(
         BridgeCausalEvidenceFamily::BridgeHistoricalEvaluationFailure => Ok(
             historical_evaluation_failure_record_digest(facade, reference_identity)?,
         ),
-        BridgeCausalEvidenceFamily::BridgeSourceMaterialization => Ok(
-            source_materialization_record_digest(facade, reference_identity)?,
-        ),
-        BridgeCausalEvidenceFamily::BridgeSourceFailure => {
-            Ok(source_failure_record_digest(facade, reference_identity)?)
-        }
-        BridgeCausalEvidenceFamily::BridgeContinuity => {
-            Ok(continuity_record_digest(facade, reference_identity)?)
-        }
+        BridgeCausalEvidenceFamily::BridgeBulkPlanning
+        | BridgeCausalEvidenceFamily::BridgeSourceMaterialization
+        | BridgeCausalEvidenceFamily::BridgeSourceFailure
+        | BridgeCausalEvidenceFamily::BridgeContinuity => Ok(None),
         BridgeCausalEvidenceFamily::QueryObservation
         | BridgeCausalEvidenceFamily::RelationalAuthority
         | BridgeCausalEvidenceFamily::SignalInvalidation

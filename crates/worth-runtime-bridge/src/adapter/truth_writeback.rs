@@ -1,7 +1,5 @@
 use std::sync::Arc;
 
-use sha2::{Digest, Sha256};
-
 use super::*;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -45,7 +43,7 @@ impl TruthWritebackRequest {
             idempotence.digest(),
             prior_commit.unwrap_or("none"),
         );
-        let digest = Sha256::digest(canonical_basis.as_bytes());
+        let digest = crate::canonical_digest::canonical_digest(&canonical_basis);
         Self {
             request_kind: contract
                 .validated_declaration()
@@ -59,7 +57,7 @@ impl TruthWritebackRequest {
             idempotence_digest: Arc::from(idempotence.digest()),
             idempotence_identity: idempotence.idempotence_identity().clone(),
             idempotence_class: idempotence.idempotence_class(),
-            digest: Arc::from(format!("truth-writeback-request:sha256:{digest:x}")),
+            digest: Arc::from(digest.for_domain("truth-writeback-request")),
         }
     }
 
@@ -162,8 +160,10 @@ impl TruthWritebackReceipt {
         Self::from_derived_authoritative_artifact(
             outcome,
             None,
-            Arc::from(crate::canonical_digest::canonical_digest(&commit.canonical_label())
-                .for_domain("truth-writeback-native-commit")),
+            Arc::from(
+                crate::canonical_digest::canonical_digest(&commit.canonical_label())
+                    .for_domain("truth-writeback-native-commit"),
+            ),
             request,
             None,
         )
@@ -198,7 +198,7 @@ impl TruthWritebackReceipt {
             authoritative_artifact_digest.as_ref(),
             prior_receipt.map_or("none", TruthWritebackReceipt::digest),
         ));
-        let digest = Sha256::digest(canonical_basis.as_bytes());
+        let digest = crate::canonical_digest::canonical_digest(&canonical_basis);
         Self {
             outcome_class,
             failure_class,
@@ -206,7 +206,7 @@ impl TruthWritebackReceipt {
             authoritative_artifact_digest,
             request_digest: Arc::from(request.digest().to_owned()),
             canonical_basis,
-            digest: Arc::from(format!("truth-writeback-receipt:sha256:{digest:x}")),
+            digest: Arc::from(digest.for_domain("truth-writeback-receipt")),
         }
     }
 
@@ -260,8 +260,6 @@ fn derive_writeback_receipt_authoritative_artifact_digest(
         request.idempotence_digest(),
         prior_receipt.map_or("none", TruthWritebackReceipt::digest),
     );
-    let digest = Sha256::digest(canonical_basis.as_bytes());
-    Arc::from(format!(
-        "truth-writeback-authoritative-artifact:sha256:{digest:x}"
-    ))
+    let digest = crate::canonical_digest::canonical_digest(&canonical_basis);
+    Arc::from(digest.for_domain("truth-writeback-authoritative-artifact"))
 }

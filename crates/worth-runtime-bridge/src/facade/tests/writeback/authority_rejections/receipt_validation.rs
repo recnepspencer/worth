@@ -6,7 +6,6 @@ fn runtime_rejects_receipt_with_mismatched_request_digest() {
         BridgeRuntimePolicy::default(),
         MismatchedReceiptWritebackAuthority::default(),
     );
-    let lowered_policy = lowered_policy(&runtime);
     let declaration = writeback_declaration(
         BridgeWritebackDeclarationIdentity::admit_bridge_owned("writeback:mismatched-receipt"),
         BridgeRequestKind::Authoritative,
@@ -14,7 +13,7 @@ fn runtime_rejects_receipt_with_mismatched_request_digest() {
         "mismatched-receipt",
     );
     let contract = runtime
-        .admit_writeback_declaration(declaration, &lowered_policy)
+        .admit_writeback_declaration(declaration)
         .expect("writeback declaration should admit");
     let causality = causality_basis(
         BridgeWritebackCausalityIdentity::admit_bridge_owned("causality:mismatched-receipt"),
@@ -31,7 +30,7 @@ fn runtime_rejects_receipt_with_mismatched_request_digest() {
     );
     let idempotence = runtime.classify_writeback_idempotence(
         &effect,
-        &lowered_policy,
+        &contract,
         &truth_state_basis(&effect),
         BridgeWritebackIdempotenceIdentity::admit_bridge_owned("idempotence:mismatched-receipt"),
         BridgeWritebackIdempotenceClass::RequireSemanticNoopSuppression,
@@ -56,7 +55,7 @@ fn runtime_rejects_receipt_with_mismatched_request_digest() {
     );
     let second_idempotence = runtime.classify_writeback_idempotence(
         &second_effect,
-        &lowered_policy,
+        &contract,
         &truth_state_basis(&second_effect),
         BridgeWritebackIdempotenceIdentity::admit_bridge_owned(
             "idempotence:mismatched-receipt:second",
@@ -77,7 +76,6 @@ fn runtime_rejects_rejected_receipt_without_failure_class() {
         BridgeRuntimePolicy::default(),
         MalformedRejectedReceiptWritebackAuthority,
     );
-    let lowered_policy = lowered_policy(&runtime);
     let declaration = writeback_declaration(
         BridgeWritebackDeclarationIdentity::admit_bridge_owned(
             "writeback:rejected-without-failure-class",
@@ -87,7 +85,7 @@ fn runtime_rejects_rejected_receipt_without_failure_class() {
         "rejected-without-failure-class",
     );
     let contract = runtime
-        .admit_writeback_declaration(declaration, &lowered_policy)
+        .admit_writeback_declaration(declaration)
         .expect("writeback declaration should admit");
     let causality = causality_basis(
         BridgeWritebackCausalityIdentity::admit_bridge_owned(
@@ -106,7 +104,7 @@ fn runtime_rejects_rejected_receipt_without_failure_class() {
     );
     let idempotence = runtime.classify_writeback_idempotence(
         &effect,
-        &lowered_policy,
+        &contract,
         &truth_state_basis(&effect),
         BridgeWritebackIdempotenceIdentity::admit_bridge_owned(
             "idempotence:rejected-without-failure-class",
@@ -127,7 +125,6 @@ fn runtime_rejects_successful_receipt_with_failure_class() {
         BridgeRuntimePolicy::default(),
         MalformedSuccessfulReceiptWritebackAuthority,
     );
-    let lowered_policy = lowered_policy(&runtime);
     let declaration = writeback_declaration(
         BridgeWritebackDeclarationIdentity::admit_bridge_owned(
             "writeback:success-with-failure-class",
@@ -137,7 +134,7 @@ fn runtime_rejects_successful_receipt_with_failure_class() {
         "success-with-failure-class",
     );
     let contract = runtime
-        .admit_writeback_declaration(declaration, &lowered_policy)
+        .admit_writeback_declaration(declaration)
         .expect("writeback declaration should admit");
     let causality = causality_basis(
         BridgeWritebackCausalityIdentity::admit_bridge_owned(
@@ -156,7 +153,7 @@ fn runtime_rejects_successful_receipt_with_failure_class() {
     );
     let idempotence = runtime.classify_writeback_idempotence(
         &effect,
-        &lowered_policy,
+        &contract,
         &truth_state_basis(&effect),
         BridgeWritebackIdempotenceIdentity::admit_bridge_owned(
             "idempotence:success-with-failure-class",

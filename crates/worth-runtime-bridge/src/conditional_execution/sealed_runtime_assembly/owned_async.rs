@@ -263,18 +263,6 @@ impl BridgeSealedRuntimeAssembly {
             .validate_owned_async_request_occurrence(request)
     }
 
-    pub fn order_owned_async_completion_report(
-        &self,
-        completion: &super::super::BridgeOwnedAsyncCompletionAdmission,
-    ) -> Result<
-        crate::facade::BridgeMixedCauseOrdering,
-        crate::facade::BridgeAsyncCompletionRejection,
-    > {
-        self.runtime
-            .execution_view()
-            .order_owned_async_completion_report(completion)
-    }
-
     pub fn owned_async_declaration_count(&self) -> usize {
         self.runtime
             .execution_view()

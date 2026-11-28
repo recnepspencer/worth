@@ -1,7 +1,5 @@
 use std::sync::Arc;
 
-use sha2::{Digest, Sha256};
-
 use crate::error::{BridgeBuildError, BridgeBuildErrorKind};
 use crate::identity::{BridgeIdentity, SourceContractIdentityTag};
 
@@ -23,16 +21,15 @@ impl AdmittedSourceContract {
             "admitted-source-contract|declaration={}",
             declaration.digest()
         ));
-        let digest = Sha256::digest(canonical_basis.as_bytes());
-        let contract_identity = SourceContractIdentity::admit_bridge_owned(format!(
-            "source-contract:sha256:{digest:x}"
-        ));
+        let digest = crate::canonical_digest::canonical_digest(&canonical_basis);
+        let contract_identity =
+            SourceContractIdentity::admit_bridge_owned(digest.for_domain("source-contract"));
 
         Self {
             declaration,
             contract_identity,
             canonical_basis,
-            digest: Arc::from(format!("source-contract:sha256:{digest:x}")),
+            digest: Arc::from(digest.for_domain("source-contract")),
         }
     }
 
@@ -109,12 +106,12 @@ impl AdmittedSourceRegistry {
                 .collect::<Vec<_>>()
                 .join(",")
         ));
-        let digest = Sha256::digest(canonical_basis.as_bytes());
+        let digest = crate::canonical_digest::canonical_digest(&canonical_basis);
 
         Ok(Self {
             contracts: Arc::from(contracts),
             canonical_basis,
-            digest: Arc::from(format!("admitted-source-registry:sha256:{digest:x}")),
+            digest: Arc::from(digest.for_domain("admitted-source-registry")),
         })
     }
 

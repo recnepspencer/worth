@@ -1,8 +1,4 @@
 mod completion;
-mod counters;
-mod declaration;
-mod digest_basis;
-mod family;
 mod lowering;
 mod rejection;
 mod request_identity;
@@ -26,17 +22,11 @@ pub use completion::{
     BridgeAsyncDeniedCompletionReceiptIdentity, BridgeAsyncEffectsIndeterminateCompletion,
     ValidatedBridgeAsyncCompletionEnvelope,
 };
-pub use counters::BridgeAsyncSourceDeclarationCounters;
-pub use declaration::{
-    BridgeAsyncSourceDeclarationDraft, BridgeAsyncSourceDeclarationIdentity,
-    BridgeAsyncSourceLegacyDeclarationIdentity, ValidatedBridgeAsyncSourceDeclaration,
+pub(crate) use lowering::OriginalLoweringStorage;
+pub use lowering::{
+    BridgeAsyncSourceDeclarationIdentity, BridgeAsyncSourceLoweringIdentity,
+    LoweredBridgeAsyncSourceDeclaration,
 };
-pub use family::{BridgeAsyncSignalLoweringFamilyKind, BridgeAsyncSourceDeclarationFamilyKind};
-pub(crate) use lowering::{
-    remap_async_node_declaration_to_live_graph, remap_resource_declaration_to_live_graph,
-    OriginalLoweringStorage,
-};
-pub use lowering::{BridgeAsyncSourceLoweringIdentity, LoweredBridgeAsyncSourceDeclaration};
 pub use rejection::{
     BridgeAsyncSourceDeclarationRejection, BridgeAsyncSourceDeclarationRejectionKind,
 };
@@ -44,25 +34,19 @@ pub(crate) use request_identity::admit_from_owned_signal_request;
 pub use request_identity::{
     AdmittedBridgeAsyncRequestIdentity, BridgeAsyncInFlightRequestIdentity,
     BridgeAsyncRequestAdmissionRequest, BridgeAsyncRequestBasisBindingIdentity,
-    BridgeAsyncRequestFamilyAdmission, BridgeAsyncRequestIdentity,
-    BridgeAsyncRequestIdentityCounters, BridgeAsyncRequestIdentityRejection,
-    BridgeAsyncRequestIdentityRejectionKind, BridgeAsyncRequestRuntimeIdentity,
-    BridgeAsyncRequestSubscriptionInstance, BridgeAsyncRequestSubscriptionInstanceIdentity,
-    BridgeAsyncRequestSubscriptionInstanceKind, BridgeAsyncRequestTruthViewBasis,
+    BridgeAsyncRequestIdentity, BridgeAsyncRequestIdentityCounters,
+    BridgeAsyncRequestIdentityRejection, BridgeAsyncRequestIdentityRejectionKind,
+    BridgeAsyncRequestRuntimeIdentity, BridgeAsyncRequestTruthViewBasis,
     BridgeAsyncRequestTruthViewBasisIdentity, BridgeAsyncRequestTruthViewBasisKind,
     ValidatedBridgeAsyncRequestBasisBinding,
 };
-pub(crate) use retry_revalidation::{
-    admit_owned_retry_lineage, admit_owned_revalidation_lineage, admit_retry_lineage,
-    admit_revalidation_lineage, validate_lineage_runtime,
-};
+pub(crate) use retry_revalidation::{admit_owned_retry_lineage, admit_owned_revalidation_lineage};
 pub use retry_revalidation::{
     BridgeAsyncForwardCausalityClass, BridgeAsyncForwardCausalityCounters,
     BridgeAsyncForwardCausalityIdentity, BridgeAsyncForwardCausalityReceipt,
     BridgeAsyncForwardCausalityReceiptIdentity, BridgeAsyncForwardCausalityRejection,
     BridgeAsyncForwardCausalityRejectionKind, BridgeAsyncRetryLineage,
-    BridgeAsyncRetryLineageRequest, BridgeAsyncRevalidationLineage,
-    BridgeAsyncRevalidationLineageRequest, BridgeAsyncRevalidationSignalReport,
+    BridgeAsyncRevalidationLineage,
 };
 pub use writeback::{
     AdmittedBridgeAsyncWriteback, BridgeAsyncCommittedWriteback, BridgeAsyncNoopWriteback,

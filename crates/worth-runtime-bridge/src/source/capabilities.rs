@@ -1,7 +1,5 @@
 use std::sync::Arc;
 
-use sha2::{Digest, Sha256};
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum BridgeSourceCapability {
     SnapshotRead,
@@ -31,12 +29,12 @@ impl BridgeSourceCapabilitySet {
                 .collect::<Vec<_>>()
                 .join(",")
         ));
-        let digest = Sha256::digest(canonical_basis.as_bytes());
+        let digest = crate::canonical_digest::canonical_digest(&canonical_basis);
 
         Self {
             capabilities: Arc::from(capabilities),
             canonical_basis,
-            digest: Arc::from(format!("source-capability-set:sha256:{digest:x}")),
+            digest: Arc::from(digest.for_domain("source-capability-set")),
         }
     }
 

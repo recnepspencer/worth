@@ -3,7 +3,6 @@ use super::support::*;
 #[test]
 fn runtime_rejects_authority_execution_when_no_writeback_authority_is_bound() {
     let runtime = runtime(BridgeRuntimePolicy::default());
-    let lowered_policy = lowered_policy(&runtime);
     let declaration = writeback_declaration(
         BridgeWritebackDeclarationIdentity::admit_bridge_owned("writeback:missing-authority"),
         BridgeRequestKind::Authoritative,
@@ -11,7 +10,7 @@ fn runtime_rejects_authority_execution_when_no_writeback_authority_is_bound() {
         "missing-authority",
     );
     let contract = runtime
-        .admit_writeback_declaration(declaration, &lowered_policy)
+        .admit_writeback_declaration(declaration)
         .expect("writeback declaration should admit");
     let effect = runtime.lower_writeback_effect(
         &contract,
@@ -27,7 +26,7 @@ fn runtime_rejects_authority_execution_when_no_writeback_authority_is_bound() {
     );
     let idempotence = runtime.classify_writeback_idempotence(
         &effect,
-        &lowered_policy,
+        &contract,
         &truth_state_basis(&effect),
         BridgeWritebackIdempotenceIdentity::admit_bridge_owned("idempotence:missing-authority"),
         BridgeWritebackIdempotenceClass::RequireSemanticNoopSuppression,
@@ -43,7 +42,6 @@ fn runtime_rejects_authority_execution_when_no_writeback_authority_is_bound() {
 #[test]
 fn runtime_classifies_matching_feedback_as_canonical_noop() {
     let runtime = runtime_with_writeback_authority(BridgeRuntimePolicy::default());
-    let lowered_policy = lowered_policy(&runtime);
     let declaration = writeback_declaration(
         BridgeWritebackDeclarationIdentity::admit_bridge_owned("writeback:loop-classification"),
         BridgeRequestKind::Authoritative,
@@ -51,7 +49,7 @@ fn runtime_classifies_matching_feedback_as_canonical_noop() {
         "loop-classification",
     );
     let contract = runtime
-        .admit_writeback_declaration(declaration, &lowered_policy)
+        .admit_writeback_declaration(declaration)
         .expect("writeback declaration should admit");
     let causality = causality_basis(
         BridgeWritebackCausalityIdentity::admit_bridge_owned("causality:loop-classification"),
@@ -68,7 +66,7 @@ fn runtime_classifies_matching_feedback_as_canonical_noop() {
     );
     let idempotence = runtime.classify_writeback_idempotence(
         &effect,
-        &lowered_policy,
+        &contract,
         &truth_state_basis(&effect),
         BridgeWritebackIdempotenceIdentity::admit_bridge_owned("idempotence:loop-classification"),
         BridgeWritebackIdempotenceClass::RequireSemanticNoopSuppression,
@@ -101,7 +99,6 @@ fn runtime_classifies_matching_feedback_as_canonical_noop() {
 #[test]
 fn runtime_suppresses_matching_feedback_before_authority_execution() {
     let runtime = runtime_with_writeback_authority(BridgeRuntimePolicy::default());
-    let lowered_policy = lowered_policy(&runtime);
     let declaration = writeback_declaration(
         BridgeWritebackDeclarationIdentity::admit_bridge_owned("writeback:feedback-suppression"),
         BridgeRequestKind::Authoritative,
@@ -109,7 +106,7 @@ fn runtime_suppresses_matching_feedback_before_authority_execution() {
         "feedback-suppression",
     );
     let contract = runtime
-        .admit_writeback_declaration(declaration, &lowered_policy)
+        .admit_writeback_declaration(declaration)
         .expect("writeback declaration should admit");
     let causality = causality_basis(
         BridgeWritebackCausalityIdentity::admit_bridge_owned("causality:feedback-suppression"),
@@ -126,7 +123,7 @@ fn runtime_suppresses_matching_feedback_before_authority_execution() {
     );
     let idempotence = runtime.classify_writeback_idempotence(
         &effect,
-        &lowered_policy,
+        &contract,
         &truth_state_basis(&effect),
         BridgeWritebackIdempotenceIdentity::admit_bridge_owned("idempotence:feedback-suppression"),
         BridgeWritebackIdempotenceClass::RequireSemanticNoopSuppression,
@@ -165,7 +162,6 @@ fn runtime_suppresses_matching_feedback_before_authority_execution() {
 #[test]
 fn runtime_rejects_different_effect_same_causality_feedback_as_unsafe() {
     let runtime = runtime_with_writeback_authority(BridgeRuntimePolicy::default());
-    let lowered_policy = lowered_policy(&runtime);
     let declaration = writeback_declaration(
         BridgeWritebackDeclarationIdentity::admit_bridge_owned("writeback:unsafe-feedback"),
         BridgeRequestKind::Authoritative,
@@ -173,7 +169,7 @@ fn runtime_rejects_different_effect_same_causality_feedback_as_unsafe() {
         "unsafe-feedback",
     );
     let contract = runtime
-        .admit_writeback_declaration(declaration, &lowered_policy)
+        .admit_writeback_declaration(declaration)
         .expect("writeback declaration should admit");
     let causality = causality_basis(
         BridgeWritebackCausalityIdentity::admit_bridge_owned("causality:unsafe-feedback"),
@@ -190,7 +186,7 @@ fn runtime_rejects_different_effect_same_causality_feedback_as_unsafe() {
     );
     let idempotence = runtime.classify_writeback_idempotence(
         &effect,
-        &lowered_policy,
+        &contract,
         &truth_state_basis(&effect),
         BridgeWritebackIdempotenceIdentity::admit_bridge_owned("idempotence:unsafe-feedback"),
         BridgeWritebackIdempotenceClass::RequireSemanticNoopSuppression,
@@ -224,7 +220,6 @@ fn runtime_rejects_different_effect_same_causality_feedback_as_unsafe() {
 #[test]
 fn runtime_rejects_matching_feedback_when_repeated_authority_attempts_are_required() {
     let runtime = runtime_with_writeback_authority(BridgeRuntimePolicy::default());
-    let lowered_policy = lowered_policy(&runtime);
     let declaration = writeback_declaration(
         BridgeWritebackDeclarationIdentity::admit_bridge_owned("writeback:contradictory-feedback"),
         BridgeRequestKind::Authoritative,
@@ -232,7 +227,7 @@ fn runtime_rejects_matching_feedback_when_repeated_authority_attempts_are_requir
         "contradictory-feedback",
     );
     let contract = runtime
-        .admit_writeback_declaration(declaration, &lowered_policy)
+        .admit_writeback_declaration(declaration)
         .expect("writeback declaration should admit");
     let causality = causality_basis(
         BridgeWritebackCausalityIdentity::admit_bridge_owned("causality:contradictory-feedback"),
@@ -249,7 +244,7 @@ fn runtime_rejects_matching_feedback_when_repeated_authority_attempts_are_requir
     );
     let idempotence = runtime.classify_writeback_idempotence(
         &effect,
-        &lowered_policy,
+        &contract,
         &truth_state_basis(&effect),
         BridgeWritebackIdempotenceIdentity::admit_bridge_owned(
             "idempotence:contradictory-feedback",

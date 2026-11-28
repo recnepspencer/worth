@@ -30,7 +30,9 @@ pub(super) fn bridge_envelopes_at_current_observation(
         CommittedPatchSource, RelationalCommittedPatchRequest, TruthCommitIdentity,
     };
 
-    let branch = runtime.history().historical_latest_commit()
+    let branch = runtime
+        .history()
+        .historical_latest_commit()
         .expect("Bridge publication fixture requires a committed branch")
         .branch_id
         .clone();
@@ -117,7 +119,6 @@ pub(super) fn runtime_bridge_for_envelope(
         .with_relational_source(source.clone())
         .with_truth_branch_head_source(source.clone())
         .with_signal_sink(TestSink)
-        .with_continuity_lineage_source(source)
         .register_mapping(exact_registration("lineage-publication-item-0", patch_item))
         .register_aspect_mapping(exact_aspect_registration(
             "lineage-publication-item-field-0",

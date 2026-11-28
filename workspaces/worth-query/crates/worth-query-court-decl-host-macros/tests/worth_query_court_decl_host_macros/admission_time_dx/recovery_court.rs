@@ -63,7 +63,7 @@ fn directory_home_reopen_reselects_bridge_and_signal_runtime_policy() {
             .with_diagnostics_tier(BridgeDiagnosticsTier::Minimal),
     )
     .expect("create Directory Home with configured Bridge");
-    let report = home.bridge_policy_provenance_report().unwrap();
+    let report = home.bridge_policy_provenance_report();
     assert_eq!(
         report.runtime_posture(),
         Some(BridgeRuntimePosture::Development)
@@ -86,7 +86,7 @@ fn directory_home_reopen_reselects_bridge_and_signal_runtime_policy() {
         reopened.open_disposition(),
         WorthQueryHomeOpenDisposition::Opened
     );
-    let report = reopened.bridge_policy_provenance_report().unwrap();
+    let report = reopened.bridge_policy_provenance_report();
     assert_eq!(
         report.runtime_posture(),
         Some(BridgeRuntimePosture::Forensic)

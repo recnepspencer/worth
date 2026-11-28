@@ -1,6 +1,5 @@
 use std::sync::Arc;
 
-use sha2::{Digest, Sha256};
 use worth_foundational::facade::{
     AspectContract, AspectContractRevision, AspectIdentity, AspectKey, ScalarAspectType,
 };
@@ -54,8 +53,11 @@ fn derived_snapshot_contract_identity(
     aspect_key: &AspectKey,
     scalar_type: ScalarAspectType,
 ) -> AspectIdentity {
-    let digest = Sha256::digest(format!("{}:{scalar_type:?}", aspect_key.as_str()).as_bytes());
+    let digest = crate::canonical_digest::canonical_digest(&format!(
+        "{}:{scalar_type:?}",
+        aspect_key.as_str()
+    ));
     let mut identity_seed = [0_u8; 8];
-    identity_seed.copy_from_slice(&digest[..8]);
+    identity_seed.copy_from_slice(&digest.into_bytes()[..8]);
     AspectIdentity(u64::from_be_bytes(identity_seed))
 }

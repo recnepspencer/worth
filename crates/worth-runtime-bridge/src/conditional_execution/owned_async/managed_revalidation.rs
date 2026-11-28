@@ -36,11 +36,7 @@ impl BridgeConditionalExecutionView<'_> {
             .bind_owned_async_basis(business.lowered(), signal_basis, truth_basis)
             .map_err(Denial::Request)?;
         let intent = worth_signal::facade::ResourceRevalidationIntent::with_expected_active(
-            business
-                .lowered()
-                .resource_descriptor()
-                .expect("the installed managed declaration retains its resource descriptor")
-                .node(),
+            business.lowered().descriptor().node(),
             owner.request_handle(),
         );
         let progress = bound

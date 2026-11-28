@@ -1,6 +1,5 @@
 use std::sync::Arc;
 
-use sha2::{Digest, Sha256};
 use worth_foundational::facade::{
     aspects, AspectContract, AspectFieldLocator, AspectLocator, AspectMask, AspectShape,
     LocatorAuthority, ProjectionMask,
@@ -113,10 +112,8 @@ fn snapshot_read_target_identity(
         "snapshot-read-target|contract={}|native-target={native_target_basis}",
         contract.canonical_basis()
     );
-    let digest = Sha256::digest(basis.as_bytes());
-    SnapshotReadTargetIdentity::admit_bridge_owned(format!(
-        "snapshot-read-target:sha256:{digest:x}"
-    ))
+    let digest = crate::canonical_digest::canonical_digest(&basis);
+    SnapshotReadTargetIdentity::admit_bridge_owned(digest.for_domain("snapshot-read-target"))
 }
 
 fn projection_contract_for_native_target(

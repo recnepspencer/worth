@@ -256,10 +256,7 @@ fn complete_signal_request(
 ) -> Result<BridgeExecutionBasisSignalTerminal, (BridgeExecutionBasisFinalizationFailureKind, String)>
 {
     let request = &basis.request;
-    let descriptor = request
-        .lowered()
-        .resource_descriptor()
-        .expect("managed execution declaration is request-response");
+    let descriptor = request.lowered().descriptor();
     let raw = RawCompletionEnvelope::new(
         request.request_handle().request_id(),
         request.request_handle().generation(),

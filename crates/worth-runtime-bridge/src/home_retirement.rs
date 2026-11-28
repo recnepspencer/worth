@@ -8,7 +8,6 @@ use crate::{
     policy::BridgeRuntimePolicy,
     relational_source::{RetiredRuntimeBridgeRelationalSource, RuntimeBridgeRelationalSource},
     source::AdmittedSourceRegistry,
-    subscription::FrozenSubscriptionFamilyRegistry,
 };
 pub use correspondence::RetiringWorldCorrespondence;
 use std::{any::Any, sync::Arc};
@@ -58,7 +57,6 @@ struct RetiredBridgeConfiguration {
     _sources: AdmittedSourceRegistry,
     _mappings: FrozenMappingRegistry,
     _aspects: FrozenAspectMappingRegistry,
-    _subscriptions: FrozenSubscriptionFamilyRegistry,
     _signal_key: u64,
     _signal: crate::signal_runtime::BridgeSignalRuntimeCustody,
     _lowering: worth_signal::facade::SignalAspectLoweringOwner,
@@ -76,10 +74,7 @@ impl RuntimeBridge {
         request
             .consult()
             .map_err(BridgeHomeRetirementDenial::Execution)?;
-        if self.snapshot_reader_pool.is_some()
-            || self.continuity_lineage_source.is_some()
-            || self.writeback_authority.is_some()
-        {
+        if self.snapshot_reader_pool.is_some() || self.writeback_authority.is_some() {
             return Err(BridgeHomeRetirementDenial::Unsupported);
         }
         validate_source(self.committed_patch_source.as_ref(), native)?;
@@ -112,13 +107,11 @@ impl RuntimeBridge {
             snapshot_reader_pool,
             signal_sink,
             truth_branch_head_source,
-            continuity_lineage_source,
             writeback_authority,
             source_registry,
             source_adapter,
             mapping_registry,
             aspect_registry,
-            subscription_family_registry,
             live_subscriptions,
             signal_runtime_key,
             signal_runtime_custody,
@@ -129,11 +122,7 @@ impl RuntimeBridge {
         } = self;
         drop(live_subscriptions);
         // Preflight establishes these contain no unknown operational payload.
-        drop((
-            snapshot_reader_pool,
-            continuity_lineage_source,
-            writeback_authority,
-        ));
+        drop((snapshot_reader_pool, writeback_authority));
         Ok(RetiringRuntimeBridge {
             sources: [
                 HomeBridgeSource::Erased(committed_patch_source),
@@ -154,7 +143,6 @@ impl RuntimeBridge {
                 _sources: source_registry,
                 _mappings: mapping_registry,
                 _aspects: aspect_registry,
-                _subscriptions: subscription_family_registry,
                 _signal_key: signal_runtime_key,
                 _signal: signal_runtime_custody,
                 _lowering: signal_aspect_lowering_owner,

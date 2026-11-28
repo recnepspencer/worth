@@ -3,34 +3,16 @@
 use std::sync::Arc;
 
 use crate::delivery::BridgeDeliveryReceipt;
-use crate::error::{
-    BridgeDeliveryError, BridgeDeliveryErrorKind, BridgeErrorContext, BridgeLineageSourceError,
-    BridgeLineageSourceErrorKind, BridgeMessageError,
-};
+use crate::error::{BridgeDeliveryErrorKind, BridgeMessageError};
 use crate::routing::BridgeSignalInvalidationDelivery;
-use crate::snapshot::{
-    AdmittedSnapshotContext, BridgeSnapshotContext, BridgeSnapshotToken, BridgeTruthViewKind,
-    MaterializedTruthViewObservation, TruthSnapshotIdentity, TruthSnapshotReader,
-};
-use crate::source::{
-    BridgeSourceCapabilitySet, MaterializedTruthViewPacketSet, PlannedSourceReadPacketSet,
-};
-use crate::{continuity, input};
+use crate::snapshot::{TruthSnapshotIdentity, TruthSnapshotReader};
+use crate::source::BridgeSourceCapabilitySet;
 
-mod continuity_lineage;
 mod signal_sink;
 mod source_materialization;
 mod truth_sources;
 mod truth_writeback;
 
-#[cfg(test)]
-mod tests;
-
-pub use continuity_lineage::{
-    BridgeHistoricalLineageAuthority, BridgeHistoricalLineageRequest,
-    BridgeHistoricalLineageTopology, BridgeHistoricalResolvedLineageIdentity,
-    BridgeHistoricalResolvedRecordIdentity, ContinuityLineageSource,
-};
 pub use signal_sink::{
     InvalidationSink, SignalBridgeSink, SignalBridgeSinkError, SignalBridgeSinkErrorKind,
 };

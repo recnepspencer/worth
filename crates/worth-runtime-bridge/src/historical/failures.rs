@@ -87,8 +87,7 @@ pub(crate) fn historical_failure_class_for_delivery_error(
         BridgeDeliveryErrorKind::SnapshotIdentityMismatch => {
             BridgeHistoricalEvaluationFailureClass::RejectedSnapshotMismatch
         }
-        BridgeDeliveryErrorKind::BulkDeliveryRejected
-        | BridgeDeliveryErrorKind::HistoricalPolicyRejected
+        BridgeDeliveryErrorKind::HistoricalPolicyRejected
         | BridgeDeliveryErrorKind::HistoricalCommitMismatch
         | BridgeDeliveryErrorKind::HistoricalSelectorMissingCommit
         | BridgeDeliveryErrorKind::InvalidWideningAdmission

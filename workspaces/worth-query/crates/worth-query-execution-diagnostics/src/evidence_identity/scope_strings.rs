@@ -71,7 +71,6 @@ pub(crate) fn evidence_scope_as_str(scope: WorthQueryEvidenceScope) -> &'static 
         WorthQueryEvidenceScope::ContinuationExecutionDigest => "continuation-execution-digest",
         WorthQueryEvidenceScope::ViewShapePlanDigest => "view-shape-plan-digest",
         WorthQueryEvidenceScope::BasisDigest => "basis-digest",
-        WorthQueryEvidenceScope::BridgeGroupedTruthViewDigest => "bridge-grouped-truth-view-digest",
         WorthQueryEvidenceScope::ReadGraphDigest => "read-graph-digest",
         WorthQueryEvidenceScope::SessionLabelIdentity => "session-label-identity",
         WorthQueryEvidenceScope::ResolvedSnapshotBasis => "resolved-snapshot-basis",

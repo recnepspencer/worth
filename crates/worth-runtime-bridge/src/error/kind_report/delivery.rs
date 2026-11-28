@@ -20,11 +20,6 @@ impl BridgeErrorKind for BridgeDeliveryErrorKind {
                 CorrectInput,
                 "bridge.delivery.invalid_widening_admission",
             ),
-            Self::BulkDeliveryRejected => (
-                ExternalEffect,
-                Escalate,
-                "bridge.delivery.bulk_delivery_rejected",
-            ),
             Self::HistoricalPolicyRejected => (
                 Authorization,
                 Reauthorize,

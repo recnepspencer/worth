@@ -8,18 +8,17 @@ pub(in crate::harness::tests::pricing_shock) use crate::error::BridgeDeliveryErr
 pub(in crate::harness::tests::pricing_shock) use crate::facade::{
     BridgeAspectRegistration, BridgeAspectRegistrationId, BridgeCommittedPatchItem,
     BridgeDiagnosticsTier, BridgeExecutionPolicyClass, BridgeFailureClass, BridgeMappingId,
-    BridgeMappingRegistration, BridgePolicyDeclaration, BridgePolicyDeclarationIdentity,
-    BridgePreviewBranchBinding, BridgePreviewSessionHandle, BridgeReplayErrorKind,
-    BridgeRequestKind, BridgeRuntimePolicy, BridgeSignalBranchIdentity, BridgeSourceCapability,
-    BridgeSourceCapabilitySet, BridgeStandardRouteError, BridgeTruthViewEvaluationRequest,
-    BridgeTruthViewSelector, BridgeWritebackCausalityIdentity, BridgeWritebackDeclaration,
-    BridgeWritebackDeclarationIdentity, BridgeWritebackEffectClass, BridgeWritebackEffectIdentity,
-    BridgeWritebackEffectIntent, BridgeWritebackFamilyKind, BridgeWritebackIdempotenceClass,
-    BridgeWritebackIdempotenceIdentity, BridgeWritebackRequestMode, BridgeWritebackStrategyClass,
-    CoarseRoutingMode, FineGrainedMatchStatus, MappingSelector, RuntimeBridge,
-    RuntimeBridgeBuilder, SignalInvalidationScope, SliceWideningPolicy, SubscriptionSliceKind,
-    TruthBranchIdentity, TruthCommitIdentity, TruthDeltaSurfaceKind, TruthPatchScope,
-    TruthSnapshotIdentity,
+    BridgeMappingRegistration, BridgePreviewBranchBinding, BridgePreviewSessionHandle,
+    BridgeReplayErrorKind, BridgeRequestKind, BridgeRuntimePolicy, BridgeSignalBranchIdentity,
+    BridgeSourceCapability, BridgeSourceCapabilitySet, BridgeStandardRouteError,
+    BridgeTruthViewEvaluationRequest, BridgeTruthViewSelector, BridgeWritebackCausalityIdentity,
+    BridgeWritebackDeclaration, BridgeWritebackDeclarationIdentity, BridgeWritebackEffectClass,
+    BridgeWritebackEffectIdentity, BridgeWritebackEffectIntent, BridgeWritebackFamilyKind,
+    BridgeWritebackIdempotenceClass, BridgeWritebackIdempotenceIdentity,
+    BridgeWritebackRequestMode, BridgeWritebackStrategyClass, CoarseRoutingMode,
+    FineGrainedMatchStatus, MappingSelector, RuntimeBridge, RuntimeBridgeBuilder,
+    SignalInvalidationScope, SliceWideningPolicy, SubscriptionSliceKind, TruthBranchIdentity,
+    TruthCommitIdentity, TruthDeltaSurfaceKind, TruthPatchScope, TruthSnapshotIdentity,
 };
 pub(in crate::harness::tests::pricing_shock) use crate::harness::fixtures::{
     BridgeHarnessFixture, RecordingSignalBridgeSink, RecordingTruthWritebackAuthority,
@@ -39,7 +38,6 @@ pub(in crate::harness::tests::pricing_shock) use worth_harness::facade::{
     ExecutionProfile, FeedStreamEventKind, FeedVolatilityRegime, ScenarioPlan,
 };
 
-mod capture;
 mod historical_portfolio;
 mod provenance_records;
 mod relational_provenance;
@@ -48,10 +46,12 @@ mod simulation;
 mod writeback_authority;
 mod writeback_capture;
 
-pub(in crate::harness::tests::pricing_shock) use capture::*;
 pub(in crate::harness::tests::pricing_shock) use historical_portfolio::*;
 pub(in crate::harness::tests::pricing_shock) use provenance_records::*;
 pub(in crate::harness::tests::pricing_shock) use route_and_runtime::RelationalPricing;
 pub(in crate::harness::tests::pricing_shock) use simulation::*;
 pub(in crate::harness::tests::pricing_shock) use writeback_authority::*;
 pub(in crate::harness::tests::pricing_shock) use writeback_capture::*;
+
+mod capture;
+pub(in crate::harness::tests::pricing_shock) use capture::*;

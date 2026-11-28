@@ -1,8 +1,6 @@
-use crate::canonical_digest::{canonical_digest, CanonicalDigest};
+use crate::canonical_digest::{canonical_digest, canonical_digest_parts};
 
 use std::sync::Arc;
-
-use sha2::{Digest, Sha256};
 
 use crate::identity::{BridgeIdentity, BridgeIdentityEvidence, WritebackCausalityIdentityTag};
 use crate::input::envelope::TruthCommitIdentity;
@@ -235,9 +233,7 @@ impl CausalityEvidenceDigestDomain {
 
 fn digest_native_causality_basis(domain: CausalityEvidenceDigestDomain, basis: &str) -> Arc<str> {
     let prefix = domain.prefix();
-    let mut hasher = Sha256::new();
-    hasher.update(prefix.as_bytes());
-    hasher.update(b"\0");
-    hasher.update(basis.as_bytes());
-    Arc::from(CanonicalDigest::finish(hasher).for_domain(prefix))
+    Arc::from(
+        canonical_digest_parts([prefix.as_bytes(), b"\0", basis.as_bytes()]).for_domain(prefix),
+    )
 }

@@ -5,6 +5,7 @@ use worth_relational::facade::publication::PatchStreamPosition;
 use worth_signal::facade::{ObservationPolicy, SignalError};
 
 use crate::input::envelope::TruthBranchIdentity;
+use crate::preview::BridgePreviewSessionLivenessObserver;
 use crate::routing::BridgeInvalidationArtifact;
 use crate::signal_runtime::BridgeSignalRuntimeCustody;
 
@@ -111,9 +112,29 @@ impl BridgeLiveSubscriptionEngine {
         signal: &BridgeSignalRuntimeCustody,
         request: BridgeLiveSubscriptionRequest,
     ) -> Result<BridgeLiveSubscription, SignalError> {
+        self.subscribe_inner(signal, request, None)
+    }
+
+    pub(crate) fn subscribe_preview(
+        self: &Arc<Self>,
+        signal: &BridgeSignalRuntimeCustody,
+        request: BridgeLiveSubscriptionRequest,
+        preview: BridgePreviewSessionLivenessObserver,
+    ) -> Result<BridgeLiveSubscription, SignalError> {
+        self.subscribe_inner(signal, request, Some(preview))
+    }
+
+    fn subscribe_inner(
+        self: &Arc<Self>,
+        signal: &BridgeSignalRuntimeCustody,
+        request: BridgeLiveSubscriptionRequest,
+        preview: Option<BridgePreviewSessionLivenessObserver>,
+    ) -> Result<BridgeLiveSubscription, SignalError> {
         Self::validate(signal.key(), &request)?;
         let id = self.allocate_id();
-        let window = Arc::new(DeliveryWindow::new((signal.key(), id), request.delivery));
+        let window = Arc::new(
+            DeliveryWindow::new((signal.key(), id), request.delivery).with_preview(preview),
+        );
         let observation = Self::observe_signal(signal, &window, &request)?;
         let mut registry = self.registry();
         if let Some(branch) = &request.relational_branch {

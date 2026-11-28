@@ -2,14 +2,12 @@ mod diagnostics;
 pub use diagnostics::*;
 
 pub use crate::adapter::{
-    BridgeHistoricalLineageAuthority, BridgeHistoricalLineageRequest,
-    BridgeHistoricalLineageTopology, BridgeHistoricalResolvedLineageIdentity,
-    BridgeHistoricalResolvedRecordIdentity, BridgeSourceAdapter, BridgeSourceBindingDenial,
-    CommittedPatchSource, ContinuityLineageSource, InvalidationSink, RelationalBridgeSource,
-    RelationalBridgeSourceError, RelationalBridgeSourceErrorTag, RelationalCommittedPatchRequest,
-    SignalBridgeSink, SignalBridgeSinkError, SignalBridgeSinkErrorKind, SnapshotReadSource,
-    SnapshotReaderPool, TruthBranchHeadSource, TruthWritebackAuthority,
-    TruthWritebackAuthorityError, TruthWritebackReceipt, TruthWritebackRequest,
+    BridgeSourceAdapter, BridgeSourceBindingDenial, CommittedPatchSource, InvalidationSink,
+    RelationalBridgeSource, RelationalBridgeSourceError, RelationalBridgeSourceErrorTag,
+    RelationalCommittedPatchRequest, SignalBridgeSink, SignalBridgeSinkError,
+    SignalBridgeSinkErrorKind, SnapshotReadSource, SnapshotReaderPool, TruthBranchHeadSource,
+    TruthWritebackAuthority, TruthWritebackAuthorityError, TruthWritebackReceipt,
+    TruthWritebackRequest,
 };
 pub use crate::builder::{RuntimeBridgeBuilder, UnattachedRelationalBridgeBuilder};
 pub use crate::conditional_execution::BridgeAuthoredProgrammeHandoffDenial;
@@ -74,15 +72,7 @@ pub use crate::conditional_execution::{
     BridgeTemporalCondition, RetiringBridgeAuthoredAssembly, BRIDGE_AUTHORED_SECTION_PROTOCOL,
     BRIDGE_AUTHORED_SECTION_VERSION, BRIDGE_PLANNED_DEFINITION_LEG_VERSION,
 };
-pub use crate::continuity::{
-    BridgeContinuityArtifact, BridgeContinuityAuthorityBasis, BridgeContinuityAuthorityKind,
-    BridgeContinuityClass, BridgeContinuityCounters, BridgeContinuityDigestBasisKind,
-    BridgeContinuityIdentity, BridgeContinuityOutcomeClass, BridgeContinuityRejectionClass,
-    BridgeEligibleContinuityRequestSet, BridgeHistoricalLineagePacket,
-    BridgeHistoricalLineagePacketEntry, BridgePlannedContinuityRequest,
-    BridgePlannedContinuityRequestSet, BridgeUnsupportedContinuityClass, PriorSubscriptionSlice,
-    ResolvedLineageContinuity, ResolvedLineageContinuitySet,
-};
+
 pub use crate::correspondence::{
     assemble_granular_invalidation_delivery, bind_performed_signal_invalidation,
     BridgeAdmittedTruthCommitIdentity, BridgeAdmittedTruthRecordIdentity,
@@ -105,11 +95,10 @@ pub use crate::delivery::{
     BridgeDeliveryReceipt, BridgePreparedDeliveryRequest, BridgeSignalEvaluationRequest,
 };
 pub use crate::error::{
-    BridgeBuildError, BridgeBuildErrorKind, BridgeContinuityError, BridgeContinuityErrorKind,
-    BridgeDeliveryError, BridgeDeliveryErrorKind, BridgeErrorContext, BridgeLineageSourceError,
-    BridgeLineageSourceErrorKind, BridgePatchTargetCoordinate, BridgeReplayError,
-    BridgeReplayErrorKind, BridgeRouteError, BridgeRouteErrorKind, BridgeSnapshotReadCoordinate,
-    BridgeWritebackError, BridgeWritebackErrorKind,
+    BridgeBuildError, BridgeBuildErrorKind, BridgeDeliveryError, BridgeDeliveryErrorKind,
+    BridgeErrorContext, BridgePatchTargetCoordinate, BridgeReplayError, BridgeReplayErrorKind,
+    BridgeRouteError, BridgeRouteErrorKind, BridgeSnapshotReadCoordinate, BridgeWritebackError,
+    BridgeWritebackErrorKind,
 };
 pub use crate::execution_basis::{
     BridgeBoundExecutionBasis, BridgeExecutionBasisCounters, BridgeExecutionBasisDenial,
@@ -159,15 +148,10 @@ pub use crate::mapping::{
 };
 pub use crate::policy::BridgeRequestKind;
 pub use crate::policy::{
-    AdmittedBridgePolicyContract, BridgeArtifactPolicyBaseline, BridgeDiagnosticsPolicyBaseline,
+    BridgeArtifactPolicyBaseline, BridgeDiagnosticsPolicyBaseline,
     BridgeDiagnosticsRetentionBudget, BridgeDiagnosticsTier, BridgeExecutionPolicyBaseline,
-    BridgeExecutionPolicyClass, BridgePolicyAuthorityInputs, BridgePolicyCounters,
-    BridgePolicyDeclaration, BridgePolicyDeclarationIdentity, BridgePolicyFieldKind,
-    BridgePolicyProvenanceEntry, BridgePolicyProvenanceRecord, BridgePolicyProvenanceReport,
-    BridgePolicyProvenanceReportRow, BridgePolicyRejection, BridgePolicyRejectionKind,
-    BridgePolicyRejectionStage, BridgePolicyReplayBundle, BridgePolicyResolution,
-    BridgePolicySourceClass, BridgeRoutePlanningPolicy, BridgeRuntimePolicy, BridgeRuntimePosture,
-    LoweredBridgeExecutionPolicy, ValidatedBridgePolicyDeclaration,
+    BridgeExecutionPolicyClass, BridgePolicyProvenanceReport, BridgePolicyProvenanceReportRow,
+    BridgeRuntimePolicy, BridgeRuntimePosture,
 };
 pub use crate::preview::{
     BridgePreviewBranchBinding, BridgePreviewSessionHandle, BridgePreviewSessionIdentity,
@@ -175,35 +159,15 @@ pub use crate::preview::{
     BridgeSignalBranchIdentity, FinishedBridgePreviewSession,
 };
 pub use crate::routing::{
-    AdmittedBridgeExecutionPlan, AdmittedPreparationPartitionSet, BridgeAdmissionProfileIdentity,
-    BridgeBulkDecisionLog, BridgeBulkDecisionRecord, BridgeBulkDecisionRecordKind,
-    BridgeBulkPlanningCounters, BridgeBulkPlanningFailure, BridgeBulkPlanningFailureKind,
-    BridgeBulkPlanningSummary, BridgeBulkResultSummary, BridgeBulkWorkloadPlan,
-    BridgeBulkWorkloadRequest, BridgeBulkWorkloadResult, BridgeBulkWorkloadSegment,
-    BridgeCanonicalBulkPlanRecord, BridgeCanonicalPlanningIdentity, BridgeExecutionCounts,
-    BridgeInvalidationArtifact, BridgeInvalidationIdentity, BridgeInvalidationReductionFamily,
-    BridgeInvalidationTarget, BridgeInvalidationTargetIdentity, BridgeLineageContext,
-    BridgeLocalityFootprint, BridgeLoweringPlanSummary, BridgeLoweringProvenance,
-    BridgeLoweringSummary, BridgeMappingContext, BridgeParallelAdmission,
-    BridgeParallelAdmissionClass, BridgeParallelAdmissionReason, BridgeParallelLegalityClass,
-    BridgeParallelLegalityDecision, BridgeParallelLegalityReason, BridgeParallelProfitabilityClass,
-    BridgeParallelProfitabilityDecision, BridgeParallelProfitabilityReason, BridgePlannedRoute,
-    BridgePlanningProvenance, BridgePlanningSummary, BridgePreparationMode,
-    BridgeRouteContractProof, BridgeRouteIdentity, BridgeRouteOutcomeReference, BridgeRouteResult,
-    BridgeRouteResultSummary, BridgeRouteSourceSummary, BridgeRoutingCounters,
-    BridgeRoutingSummary, BridgeSignalInvalidationDelivery, BridgeSubscriptionSlice,
-    BridgeSubscriptionSliceIdentity, BridgeWorkloadIdentity, BulkContinuityMemberIdentity,
-    BulkPacketRegionIdentity, BulkTruthViewMemberIdentity, BulkWorkloadSegmentIdentity,
-    CanonicalBridgeWorkloadRequest, CanonicalInvalidationTargets, CanonicalSubscriptionSlices,
-    ContinuityPacketIdentity, ContinuityRemapPacket, DisjointPacketRegionSet,
-    FineGrainedMatchOutcome, FineGrainedMatchStatus, InvalidationReductionPacket,
-    NormalizedBridgeWorkloadSummary, ParallelPreparationLegalityProof, PlannedBridgePacketSet,
-    ReducedBridgePublication, ReducedBridgeWorkloadArtifact, ReducedContinuityIdentity,
-    ReducedContinuityRemap, ReducedPublicationIdentity, ReducedRoutingTargetIdentity,
-    ReducedTruthViewIdentity, ReducedTruthViewMaterialization, ReducedWideningAggregation,
-    ReducedWideningIdentity, ReductionPacketIdentity, RoutingPacketIdentity,
-    TruthDeltaRoutingPacket, TruthViewMaterializationPacket, TruthViewPacketIdentity,
-    WideningAggregationPacket, WideningPacketIdentity, BRIDGE_CANONICAL_BULK_PLAN_RECORD_SCHEMA_V1,
+    BridgeExecutionCounts, BridgeInvalidationArtifact, BridgeInvalidationIdentity,
+    BridgeInvalidationTarget, BridgeInvalidationTargetIdentity, BridgeLoweringPlanSummary,
+    BridgeLoweringProvenance, BridgeLoweringSummary, BridgeMappingContext, BridgePlannedRoute,
+    BridgePlanningProvenance, BridgePlanningSummary, BridgeRouteContractProof, BridgeRouteIdentity,
+    BridgeRouteOutcomeReference, BridgeRouteResult, BridgeRouteResultSummary,
+    BridgeRouteSourceSummary, BridgeRoutingCounters, BridgeRoutingSummary,
+    BridgeSignalInvalidationDelivery, BridgeSubscriptionSlice, BridgeSubscriptionSliceIdentity,
+    CanonicalInvalidationTargets, CanonicalSubscriptionSlices, FineGrainedMatchOutcome,
+    FineGrainedMatchStatus,
 };
 pub use crate::snapshot::{
     AdmittedSnapshotContext, BridgeDeliveryIntent, BridgeReplayMode, BridgeSnapshotContext,
@@ -221,7 +185,6 @@ pub use crate::snapshot::{
     ValidatedTruthViewSelectorSet,
 };
 pub use crate::source::{
-    materialize_bridge_grouped_truth_view_from_projection, materialize_bridge_row_set,
     AdmittedBridgeAsyncCompletion, AdmittedBridgeAsyncRequestIdentity,
     AdmittedBridgeAsyncWriteback, AdmittedSourceContract, AdmittedSourceRegistry,
     BridgeAsyncClassifiedDeniedCompletion, BridgeAsyncCommittedWriteback,
@@ -241,19 +204,13 @@ pub use crate::source::{
     BridgeAsyncForwardCausalityReceiptIdentity, BridgeAsyncForwardCausalityRejection,
     BridgeAsyncForwardCausalityRejectionKind, BridgeAsyncInFlightRequestIdentity,
     BridgeAsyncNoopWriteback, BridgeAsyncRequestAdmissionRequest,
-    BridgeAsyncRequestBasisBindingIdentity, BridgeAsyncRequestFamilyAdmission,
-    BridgeAsyncRequestIdentity, BridgeAsyncRequestIdentityCounters,
-    BridgeAsyncRequestIdentityRejection, BridgeAsyncRequestIdentityRejectionKind,
-    BridgeAsyncRequestRuntimeIdentity, BridgeAsyncRequestSubscriptionInstance,
-    BridgeAsyncRequestSubscriptionInstanceIdentity, BridgeAsyncRequestSubscriptionInstanceKind,
+    BridgeAsyncRequestBasisBindingIdentity, BridgeAsyncRequestIdentity,
+    BridgeAsyncRequestIdentityCounters, BridgeAsyncRequestIdentityRejection,
+    BridgeAsyncRequestIdentityRejectionKind, BridgeAsyncRequestRuntimeIdentity,
     BridgeAsyncRequestTruthViewBasis, BridgeAsyncRequestTruthViewBasisIdentity,
-    BridgeAsyncRequestTruthViewBasisKind, BridgeAsyncRetryLineage, BridgeAsyncRetryLineageRequest,
-    BridgeAsyncRevalidationLineage, BridgeAsyncRevalidationLineageRequest,
-    BridgeAsyncRevalidationSignalReport, BridgeAsyncSignalLoweringFamilyKind,
-    BridgeAsyncSourceDeclarationCounters, BridgeAsyncSourceDeclarationDraft,
-    BridgeAsyncSourceDeclarationFamilyKind, BridgeAsyncSourceDeclarationIdentity,
-    BridgeAsyncSourceDeclarationRejection, BridgeAsyncSourceDeclarationRejectionKind,
-    BridgeAsyncSourceLegacyDeclarationIdentity, BridgeAsyncSourceLoweringIdentity,
+    BridgeAsyncRequestTruthViewBasisKind, BridgeAsyncRetryLineage, BridgeAsyncRevalidationLineage,
+    BridgeAsyncSourceDeclarationIdentity, BridgeAsyncSourceDeclarationRejection,
+    BridgeAsyncSourceDeclarationRejectionKind, BridgeAsyncSourceLoweringIdentity,
     BridgeAsyncWritebackAdmissionIdentity, BridgeAsyncWritebackAdmissionRequest,
     BridgeAsyncWritebackCausalityTransferReceipt,
     BridgeAsyncWritebackCausalityTransferReceiptIdentity, BridgeAsyncWritebackCommitReport,
@@ -261,28 +218,12 @@ pub use crate::source::{
     BridgeAsyncWritebackMapperOutputIdentity, BridgeAsyncWritebackNoopClass,
     BridgeAsyncWritebackReceiptIdentity, BridgeAsyncWritebackRejectedClass,
     BridgeAsyncWritebackRejectedReceipt, BridgeAsyncWritebackRejectedWriteback,
-    BridgeAsyncWritebackRejection, BridgeAsyncWritebackRejectionKind,
-    BridgeGroupedBindingValueFamily, BridgeGroupedLaneValue, BridgeGroupedMemberRow,
-    BridgeGroupedTruthViewArtifact, BridgeGroupedTruthViewDigest, BridgeGroupedTruthViewError,
-    BridgeMaterializedFieldIdentity, BridgeMaterializedFieldProjection,
-    BridgeMaterializedFieldValue, BridgeMaterializedRowArtifact, BridgeMaterializedRowSetArtifact,
-    BridgeMaterializedRowSetDigest, BridgeRowIdentity, BridgeRowSetMaterializationError,
-    BridgeSourceCapability, BridgeSourceCapabilitySet, GroupedProjectionMemberSource,
-    GroupedProjectionSource, LoweredBridgeAsyncSourceDeclaration, MaterializedTruthViewPacketSet,
-    PlannedSourceReadPacketSet, SourceDeclaration, SourceDeclarationIdentity, SourceFailureClass,
-    SourceFailureRecord, SourceFailureRecordIdentity, SourceMaterializationCounters,
-    SourceMaterializationRecord, SourceMaterializationRecordIdentity,
-    StagedBridgeAsyncWritebackEffect, ValidatedBridgeAsyncCompletionEnvelope,
-    ValidatedBridgeAsyncRequestBasisBinding, ValidatedBridgeAsyncSourceDeclaration,
-    ValidatedSourceDeclaration,
+    BridgeAsyncWritebackRejection, BridgeAsyncWritebackRejectionKind, BridgeSourceCapability,
+    BridgeSourceCapabilitySet, LoweredBridgeAsyncSourceDeclaration, SourceDeclaration,
+    SourceDeclarationIdentity, StagedBridgeAsyncWritebackEffect,
+    ValidatedBridgeAsyncCompletionEnvelope, ValidatedBridgeAsyncRequestBasisBinding,
 };
-pub use crate::temporal::{
-    AdmittedBridgeTemporalBasis, AdmittedBridgeTemporalSignalBasis,
-    AdmittedBridgeTemporalTruthViewBasis, AdmittedBridgeTemporalWakeEvidence,
-    BridgeTemporalBasisDenial, BridgeTemporalBasisIdentity, BridgeTemporalBasisKind,
-    BridgeTemporalCdcCursorIdentity, BridgeTemporalSignalBasis, BridgeTemporalSignalBasisDenial,
-    BridgeTemporalTruthBasisDenial, BridgeTemporalTruthViewBasis, BridgeTemporalWakeEvidence,
-};
+
 pub use worth_signal::facade::SignalConditionalDecisionClass as BridgeConditionalHistoryDecisionClass;
 
 pub use crate::conditional_execution::BridgePreparedConditionalReconstitution;

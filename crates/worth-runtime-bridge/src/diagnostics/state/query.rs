@@ -8,22 +8,8 @@ impl BridgeDiagnosticsState {
             .collect()
     }
 
-    pub(crate) fn bulk_records(&self) -> Vec<BridgeCanonicalBulkPlanRecord> {
-        self.bulk_records
-            .iter()
-            .map(|record| (**record).clone())
-            .collect()
-    }
-
     pub(crate) fn failure_records(&self) -> Vec<BridgeFailureRecord> {
         self.failure_records
-            .iter()
-            .map(|record| (**record).clone())
-            .collect()
-    }
-
-    pub(crate) fn continuity_records(&self) -> Vec<BridgeCanonicalContinuityRecord> {
-        self.continuity_records
             .iter()
             .map(|record| (**record).clone())
             .collect()
@@ -43,36 +29,12 @@ impl BridgeDiagnosticsState {
             .collect()
     }
 
-    pub(crate) fn source_materialization_records(&self) -> Vec<SourceMaterializationRecord> {
-        self.source_materialization_records
-            .iter()
-            .map(|record| (**record).clone())
-            .collect()
-    }
-
-    pub(crate) fn source_failure_records(&self) -> Vec<SourceFailureRecord> {
-        self.source_failure_records
-            .iter()
-            .map(|record| (**record).clone())
-            .collect()
-    }
-
     pub(crate) fn last_route_record(&self) -> Option<BridgeRouteRecord> {
         self.route_records.back().map(|record| (**record).clone())
     }
 
     pub(crate) fn last_failure_record(&self) -> Option<BridgeFailureRecord> {
         self.failure_records.back().map(|record| (**record).clone())
-    }
-
-    pub(crate) fn last_bulk_record(&self) -> Option<BridgeCanonicalBulkPlanRecord> {
-        self.bulk_records.back().map(|record| (**record).clone())
-    }
-
-    pub(crate) fn last_continuity_record(&self) -> Option<BridgeCanonicalContinuityRecord> {
-        self.continuity_records
-            .back()
-            .map(|record| (**record).clone())
     }
 
     pub(crate) fn last_historical_record(
@@ -87,18 +49,6 @@ impl BridgeDiagnosticsState {
         &self,
     ) -> Option<BridgeHistoricalEvaluationFailureRecord> {
         self.historical_failures
-            .back()
-            .map(|record| (**record).clone())
-    }
-
-    pub(crate) fn last_source_materialization_record(&self) -> Option<SourceMaterializationRecord> {
-        self.source_materialization_records
-            .back()
-            .map(|record| (**record).clone())
-    }
-
-    pub(crate) fn last_source_failure_record(&self) -> Option<SourceFailureRecord> {
-        self.source_failure_records
             .back()
             .map(|record| (**record).clone())
     }
@@ -133,26 +83,6 @@ impl BridgeDiagnosticsState {
             .map(|record| (*record).clone())
     }
 
-    pub(crate) fn continuity_record_for_route_identity(
-        &self,
-        route_identity: &BridgeRouteIdentity,
-    ) -> Option<BridgeCanonicalContinuityRecord> {
-        self.latest_continuity_by_route_identity
-            .get(route_identity)
-            .cloned()
-            .map(|record| (*record).clone())
-    }
-
-    pub(crate) fn bulk_record_for_workload_identity(
-        &self,
-        workload_identity: &BridgeWorkloadIdentity,
-    ) -> Option<BridgeCanonicalBulkPlanRecord> {
-        self.latest_bulk_by_workload_identity
-            .get(workload_identity.as_str())
-            .cloned()
-            .map(|record| (*record).clone())
-    }
-
     pub(crate) fn historical_record_for_record_identity(
         &self,
         record_identity: &BridgeHistoricalEvaluationRecordIdentity,
@@ -175,30 +105,10 @@ impl BridgeDiagnosticsState {
 
     pub(crate) fn historical_failure_for_declaration_identity(
         &self,
-        declaration_identity: &crate::policy::BridgePolicyDeclarationIdentity,
+        declaration_identity: &crate::snapshot::HistoricalEvaluationDeclarationIdentity,
     ) -> Option<BridgeHistoricalEvaluationFailureRecord> {
         self.latest_historical_failure_by_declaration_identity
             .get(declaration_identity.as_str())
-            .cloned()
-            .map(|record| (*record).clone())
-    }
-
-    pub(crate) fn source_materialization_record_for_identity(
-        &self,
-        record_identity: &crate::source::SourceMaterializationRecordIdentity,
-    ) -> Option<SourceMaterializationRecord> {
-        self.latest_source_materialization_by_record_identity
-            .get(record_identity.as_str())
-            .cloned()
-            .map(|record| (*record).clone())
-    }
-
-    pub(crate) fn source_failure_for_declaration_identity(
-        &self,
-        declaration_identity: &str,
-    ) -> Option<SourceFailureRecord> {
-        self.latest_source_failure_by_declaration_identity
-            .get(declaration_identity)
             .cloned()
             .map(|record| (*record).clone())
     }
@@ -208,16 +118,6 @@ impl BridgeDiagnosticsState {
         failure_identity: &BridgeHistoricalEvaluationFailureIdentity,
     ) -> Option<BridgeHistoricalEvaluationFailureRecord> {
         self.latest_historical_failure_by_failure_identity
-            .get(failure_identity.as_str())
-            .cloned()
-            .map(|record| (*record).clone())
-    }
-
-    pub(crate) fn source_failure_record_for_identity(
-        &self,
-        failure_identity: &crate::source::SourceFailureRecordIdentity,
-    ) -> Option<SourceFailureRecord> {
-        self.latest_source_failure_by_failure_identity
             .get(failure_identity.as_str())
             .cloned()
             .map(|record| (*record).clone())

@@ -2,6 +2,7 @@ mod artifacts;
 mod identities;
 mod plan;
 mod slice_support;
+mod slice_target_identity;
 mod slices;
 mod summaries;
 mod targets;

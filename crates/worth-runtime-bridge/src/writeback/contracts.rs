@@ -3,7 +3,7 @@ use std::sync::Arc;
 use crate::canonical_digest::canonical_digest;
 
 use crate::identity::{BridgeIdentity, WritebackContractIdentityTag};
-use crate::policy::LoweredBridgeExecutionPolicy;
+use crate::policy::BridgeRuntimePolicy;
 
 use super::ValidatedBridgeWritebackDeclaration;
 
@@ -49,7 +49,7 @@ impl AdmittedBridgeWritebackContract {
     pub(crate) fn new(
         validated_declaration: ValidatedBridgeWritebackDeclaration,
         authority_inputs: BridgeWritebackAuthorityInputs,
-        lowered_policy: &LoweredBridgeExecutionPolicy,
+        policy: &BridgeRuntimePolicy,
     ) -> Result<Self, crate::error::BridgeWritebackError> {
         if validated_declaration.declaration().request_mode()
             != crate::writeback::BridgeWritebackRequestMode::WritebackCapable
@@ -66,7 +66,15 @@ impl AdmittedBridgeWritebackContract {
             ));
         }
 
-        let lowered_policy_digest = Arc::<str>::from(lowered_policy.digest().to_owned());
+        let policy_basis = format!(
+            "bridge-writeback-policy|execution=deterministic-canonical|diagnostics={:?}|route-artifacts={}|replay-artifacts={}",
+            policy.diagnostics_tier(),
+            policy.record_route_artifacts(),
+            policy.allow_replay_artifacts(),
+        );
+        let lowered_policy_digest: Arc<str> = canonical_digest(&policy_basis)
+            .for_domain("bridge-writeback-policy")
+            .into();
         let canonical_basis = Arc::<str>::from(format!(
             "admitted-bridge-writeback-contract|declaration={}|validated={}|diagnostics:{:?}|replay:{}|lowered-policy={}",
             validated_declaration

@@ -1,7 +1,5 @@
 use std::sync::Arc;
 
-use super::BridgeAsyncSourceDeclarationCounters;
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum BridgeAsyncSourceDeclarationRejectionKind {
     SignalDeclarationRejected,
@@ -12,7 +10,6 @@ pub struct BridgeAsyncSourceDeclarationRejection {
     signal_cause: Option<Box<worth_signal::facade::SignalError>>,
     kind: BridgeAsyncSourceDeclarationRejectionKind,
     detail: Arc<str>,
-    counters: BridgeAsyncSourceDeclarationCounters,
 }
 
 impl BridgeAsyncSourceDeclarationRejection {
@@ -24,13 +21,16 @@ impl BridgeAsyncSourceDeclarationRejection {
             signal_cause: None,
             kind,
             detail: detail.into(),
-            counters: BridgeAsyncSourceDeclarationCounters::rejected(),
         }
     }
 
-    pub(super) fn with_signal_cause(mut self, cause: worth_signal::facade::SignalError) -> Self {
-        self.signal_cause = Some(Box::new(cause));
-        self
+    pub(crate) fn from_signal(cause: worth_signal::facade::SignalError) -> Self {
+        let mut rejection = Self::new(
+            BridgeAsyncSourceDeclarationRejectionKind::SignalDeclarationRejected,
+            cause.to_string(),
+        );
+        rejection.signal_cause = Some(Box::new(cause));
+        rejection
     }
 
     pub fn kind(&self) -> BridgeAsyncSourceDeclarationRejectionKind {
@@ -39,10 +39,6 @@ impl BridgeAsyncSourceDeclarationRejection {
 
     pub fn detail(&self) -> &str {
         self.detail.as_ref()
-    }
-
-    pub fn counters(&self) -> &BridgeAsyncSourceDeclarationCounters {
-        &self.counters
     }
 }
 

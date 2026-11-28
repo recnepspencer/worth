@@ -3,7 +3,7 @@ use super::WorthQueryPrimaryGraphApplicationRuntime;
 use worth_query_execution_attempt::facade::domain_computation::primary_graph::managed_bridge::conditional_execution::ConditionalExecutionOwner;
 use worth_query_execution_runtime::facade::ports::ProductRuntimeInternalPort as _;
 use worth_query_installation::facade::ApplicationSchema;
-use worth_runtime_bridge::facade::{BridgePolicyProvenanceReport, BridgePolicyRejection};
+use worth_runtime_bridge::facade::BridgePolicyProvenanceReport;
 use worth_runtime_world::facade::{RuntimeWorldBranchAdmissionDenial, RuntimeWorldServiceDenial};
 use worth_signal::facade::{
     branch::{ManagedSignalBranchReferenceAdmissionDenial, SignalBranchBasisObservationDenial},
@@ -20,9 +20,7 @@ pub enum WorthQuerySignalRuntimeDiagnosticsDenial {
 
 impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema> {
     /// Materializes policy provenance for the Bridge installed in this runtime.
-    pub fn bridge_policy_provenance_report(
-        &self,
-    ) -> Result<BridgePolicyProvenanceReport, BridgePolicyRejection> {
+    pub fn bridge_policy_provenance_report(&self) -> BridgePolicyProvenanceReport {
         self.runtime
             .bridge
             .ordinary()

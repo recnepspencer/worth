@@ -12,11 +12,11 @@ use worth_relational::facade::{
 
 use super::support::RelationalFixture;
 use crate::facade::{
-    BridgeAspectRegistration, BridgeAspectRegistrationId, BridgeContinuityAuthorityBasis,
-    BridgeLineageContext, BridgeMappingId, BridgeMappingRegistration, CoarseRoutingMode,
-    MappingSelector, RelationalBridgeObservationLease, SignalInvalidationScope,
-    SliceWideningPolicy, SnapshotReadContract, SubscriptionSliceKind, TruthBranchIdentity,
-    TruthCommitIdentity, TruthDeltaSurfaceKind, TruthPatchScope, TruthPatchTargetSelector,
+    BridgeAspectRegistration, BridgeAspectRegistrationId, BridgeMappingId,
+    BridgeMappingRegistration, CoarseRoutingMode, MappingSelector,
+    RelationalBridgeObservationLease, SignalInvalidationScope, SliceWideningPolicy,
+    SnapshotReadContract, SubscriptionSliceKind, TruthBranchIdentity, TruthCommitIdentity,
+    TruthDeltaSurfaceKind, TruthPatchScope, TruthPatchTargetSelector,
 };
 use crate::relational_source::relational_test_support::{
     aspect_key, changed_entities, entity_summary_struct_aspect, field_key, fork_branch,
@@ -183,13 +183,6 @@ impl ProfileTruth {
             kind,
             SliceWideningPolicy::Disallow,
         )
-    }
-
-    pub fn lineage_context(&self) -> BridgeLineageContext {
-        BridgeLineageContext::new(BridgeContinuityAuthorityBasis::new(
-            self.branch.clone(),
-            self.observation.snapshot_identity().clone(),
-        ))
     }
 }
 

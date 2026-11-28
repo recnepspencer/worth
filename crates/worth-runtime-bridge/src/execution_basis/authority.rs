@@ -1,7 +1,5 @@
 use std::sync::Arc;
 
-use sha2::{Digest, Sha256};
-
 use super::posture::{BridgeExecutionBasisPosture, BridgeExecutionPosture};
 use crate::input::envelope::BridgeAuthoritativeSourceProfile;
 use crate::snapshot::MaterializedTruthViewObservation;
@@ -78,11 +76,11 @@ impl BridgeBoundExecutionBasis {
             bridge_runtime_key = parts.bridge_runtime_key,
             ),
         };
-        let digest = Sha256::digest(canonical_basis.as_bytes());
+        let digest = crate::canonical_digest::canonical_digest(&canonical_basis);
         Self {
-            identity: BridgeExecutionBasisIdentity(Arc::from(format!(
-                "bridge-execution-basis:sha256:{digest:x}"
-            ))),
+            identity: BridgeExecutionBasisIdentity(Arc::from(
+                digest.for_domain("bridge-execution-basis"),
+            )),
             bridge_runtime_key: parts.bridge_runtime_key,
             managed_intent: parts.managed_intent,
             posture: parts.posture,

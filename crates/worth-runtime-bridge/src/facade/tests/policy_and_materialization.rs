@@ -337,7 +337,3 @@ fn runtime_lowers_identical_historical_requests_to_identical_artifacts() {
         ))
     );
 }
-
-mod source_declaration;
-mod source_invariance;
-mod source_packet_records;

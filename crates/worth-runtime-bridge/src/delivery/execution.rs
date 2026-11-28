@@ -2,13 +2,8 @@ use crate::diagnostics::BridgeRouteRecord;
 use crate::error::{BridgeDeliveryError, BridgeDeliveryErrorKind};
 use crate::facade::RuntimeBridge;
 use crate::routing::outcome::BridgeRouteOutcomeReference;
-use crate::routing::result::{
-    BridgeBulkResultSummary, BridgeBulkWorkloadResult, BridgeRouteResult, BridgeRouteResultSummary,
-};
-use crate::routing::{
-    BridgeBulkWorkloadPlan, BridgeExecutionCounts, BridgeParallelAdmissionClass,
-    BridgePlannedRoute, BridgeRouteSourceSummary,
-};
+use crate::routing::result::{BridgeRouteResult, BridgeRouteResultSummary};
+use crate::routing::{BridgeExecutionCounts, BridgePlannedRoute, BridgeRouteSourceSummary};
 use crate::snapshot::validate_snapshot_read_result_contract;
 
 use super::context::{delivery_context, reject_delivery};
@@ -22,76 +17,6 @@ pub(crate) fn deliver_planned_route(
 ) -> Result<BridgeRouteResult, BridgeDeliveryError> {
     let prepared = prepare_planned_route_for_delivery(route);
     deliver_prepared_route(runtime, prepared, request)
-}
-
-pub(crate) fn deliver_bulk_workload_plan(
-    runtime: &RuntimeBridge,
-    plan: BridgeBulkWorkloadPlan,
-    request: worth_execution::ExecutionRequest<'_, '_>,
-) -> Result<BridgeBulkWorkloadResult, BridgeDeliveryError> {
-    if plan.planned_routes().is_empty() {
-        return Err(BridgeDeliveryError::new(
-            BridgeDeliveryErrorKind::BulkDeliveryRejected,
-            "Bridge bulk delivery requires at least one planned route.",
-        ));
-    }
-
-    let execution_plan = plan.execution_plan();
-    validate_bulk_delivery_mode(execution_plan, execution_plan.selected_mode())?;
-
-    let route_results = request
-        .in_scope(|_| {
-            plan.planned_routes()
-                .iter()
-                .cloned()
-                .map(|route| {
-                    deliver_prepared_route(
-                        runtime,
-                        prepare_planned_route_for_delivery(route),
-                        request,
-                    )
-                })
-                .collect::<Result<Vec<_>, _>>()
-        })
-        .map_err(|denial| {
-            BridgeDeliveryError::new(
-                BridgeDeliveryErrorKind::ExecutionDenied(denial.into()),
-                "Bridge execution scope refused bulk delivery",
-            )
-        })??;
-    let delivered_target_count = route_results
-        .iter()
-        .map(|result| result.receipt().delivered_target_count())
-        .sum();
-    let summary = BridgeBulkResultSummary::new(
-        plan.workload_identity().clone(),
-        plan.canonical_planning_identity().clone(),
-        std::sync::Arc::from(execution_plan.digest().to_owned()),
-        std::sync::Arc::from(execution_plan.reduced_artifact().digest().to_owned()),
-        execution_plan.selected_mode(),
-        execution_plan.counters().clone(),
-        route_results.len(),
-        delivered_target_count,
-    );
-
-    Ok(BridgeBulkWorkloadResult::new(summary, route_results))
-}
-
-pub(crate) fn validate_bulk_delivery_mode(
-    execution_plan: &crate::routing::AdmittedBridgeExecutionPlan,
-    selected_mode: crate::routing::BridgePreparationMode,
-) -> Result<(), BridgeDeliveryError> {
-    if matches!(
-        execution_plan.parallel_admission().class(),
-        BridgeParallelAdmissionClass::ParallelPreparationRejected
-    ) && !matches!(selected_mode, crate::routing::BridgePreparationMode::Serial)
-    {
-        return Err(BridgeDeliveryError::new(
-            BridgeDeliveryErrorKind::BulkDeliveryRejected,
-            "Bridge bulk delivery refused a plan whose selected mode did not honor the rejected parallel-admission class.",
-        ));
-    }
-    Ok(())
 }
 
 pub(crate) fn prepare_planned_route_for_delivery(
@@ -293,10 +218,7 @@ fn deliver_prepared_route_in_scope(
         ),
         receipt.delivered_target_count(),
     );
-    if lowered
-        .route_scope()
-        .retains_route_record(runtime.policy().record_route_artifacts())
-    {
+    if runtime.policy().record_route_artifacts() {
         runtime.diagnostics.record_route(BridgeRouteRecord::new(
             lowered.artifact().route_identity().clone(),
             lowered.artifact().invalidation_identity().clone(),

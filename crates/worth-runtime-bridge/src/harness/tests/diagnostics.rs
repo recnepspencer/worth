@@ -1,9 +1,7 @@
-use super::diagnostics_continuity_source::DiagnosticsContinuityLineageSource;
 use super::support::build_runtime_with_aspects;
 use crate::facade::{
-    BridgeContinuityAuthorityBasis, BridgeDeliveryErrorKind, BridgeDeliveryIntent,
-    BridgeLineageContext, BridgeReplayMode, BridgeRouteRequest, BridgeTruthViewSelector,
-    HistoricalEvaluationDeclaration, SnapshotReadPacket,
+    BridgeDeliveryErrorKind, BridgeDeliveryIntent, BridgeReplayMode, BridgeRouteRequest,
+    BridgeTruthViewSelector, HistoricalEvaluationDeclaration, SnapshotReadPacket,
 };
 use crate::harness::fixtures::ProfileTruth;
 use crate::harness::fixtures::{NamedTruth, RecordingSignalBridgeSink};
@@ -141,74 +139,6 @@ fn bridge_route_record_captures_slice_counters_and_slice_entries() {
     assert_eq!(record.counters().planned_slice_match_count(), 1);
     assert_eq!(record.counters().slice_widening_count(), 0);
     assert_eq!(record.counters().slice_suppression_count(), 0);
-}
-#[test]
-fn bridge_diagnostics_retain_canonical_continuity_records() {
-    let serial_request = crate::policy::BridgeExecutionPolicyBaseline::operational()
-        .serial_request(worth_execution::CancellationToken::new(), None);
-    let execution = worth_execution::ExecutionRequest::serial(&serial_request);
-
-    let truth = ProfileTruth::new(execution);
-    let source = truth.native.source.clone();
-    let runtime = crate::facade::RuntimeBridge::builder()
-        .with_relational_source(source)
-        .with_signal_sink(RecordingSignalBridgeSink::default())
-        .with_continuity_lineage_source(DiagnosticsContinuityLineageSource)
-        .with_policy(
-            crate::facade::BridgeRuntimePolicy::development()
-                .with_route_record_limit(2)
-                .with_failure_record_limit(2),
-        )
-        .register_mapping(ProfileTruth::mapping())
-        .register_aspect_mapping(ProfileTruth::aspect_mapping())
-        .build()
-        .expect("bridge runtime with bounded diagnostics retention");
-
-    let route = runtime
-        .plan_committed_patch_with_mapping_context(
-            BridgeRouteRequest::for_commit(truth.commit.clone()),
-            crate::facade::BridgeMappingContext::default().with_lineage_context(
-                BridgeLineageContext::new(BridgeContinuityAuthorityBasis::new(
-                    crate::truth_identity_fixtures::truth_branch_fixture("main"),
-                    truth.observation.snapshot_identity().clone(),
-                )),
-            ),
-            execution,
-        )
-        .expect("route should plan");
-    let result = runtime
-        .deliver_invalidation(route, execution)
-        .expect("delivery should succeed");
-    let route_record = runtime
-        .diagnostics()
-        .route_record_for_route_identity(result.result_summary().route_identity())
-        .expect("route record should be retained");
-    let requests = runtime
-        .plan_continuity_requests(&route_record)
-        .expect("continuity requests should plan");
-    let packet = runtime
-        .plan_historical_lineage_packet(&requests, execution)
-        .expect("historical lineage packet should plan");
-    let resolved = runtime
-        .resolve_lineage_continuity(&packet)
-        .expect("continuity should resolve");
-    let artifact = runtime.lower_continuity_artifact(&resolved);
-    let canonical = runtime.canonicalize_continuity_record(&route_record, &requests, &artifact);
-
-    let retained = runtime.diagnostics().continuity_records();
-    assert_eq!(retained.len(), 1);
-    assert_eq!(
-        retained[0].continuity_artifact_identity(),
-        canonical.continuity_artifact_identity()
-    );
-    assert_eq!(
-        runtime
-            .diagnostics()
-            .last_canonical_continuity_record()
-            .expect("last continuity record")
-            .continuity_resolution_digest(),
-        canonical.continuity_resolution_digest()
-    );
 }
 
 #[test]

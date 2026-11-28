@@ -1,5 +1,0 @@
-error[E0451]: fields `truth_view_digest`, `basis_snapshot_identity`, `contract`, `members` and `digest` of struct `BridgeGroupedTruthViewArtifact` are private
- --> tests/ui/grouped_truth_view_artifact_fields_private.rs:4:40
-  |
-4 |     BridgeGroupedTruthViewArtifact { ..value }
-  |                                        ^^^^^ fields `truth_view_digest`, `basis_snapshot_identity`, `contract`, `members` and `digest` are private

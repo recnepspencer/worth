@@ -6,17 +6,13 @@ pub(in crate::harness::tests::pricing_shock) fn capture_pricing_writeback_bundle
 ) -> PricingWritebackBundle {
     let writeback_authority = RecordingTruthWritebackAuthority::default();
     let runtime = truth.writeback_runtime(policy, writeback_authority.clone());
-    let lowered_policy = pricing_lowered_policy(&runtime);
     let contract = runtime
-        .admit_writeback_declaration(
-            pricing_writeback_declaration(
-                "writeback:pricing-authority",
-                BridgeRequestKind::Authoritative,
-                BridgeWritebackRequestMode::WritebackCapable,
-                "pricing-authority",
-            ),
-            &lowered_policy,
-        )
+        .admit_writeback_declaration(pricing_writeback_declaration(
+            "writeback:pricing-authority",
+            BridgeRequestKind::Authoritative,
+            BridgeWritebackRequestMode::WritebackCapable,
+            "pricing-authority",
+        ))
         .expect("pricing writeback declaration should admit");
     let effect = runtime.lower_writeback_effect(
         &contract,
@@ -32,7 +28,7 @@ pub(in crate::harness::tests::pricing_shock) fn capture_pricing_writeback_bundle
     );
     let idempotence = runtime.classify_writeback_idempotence(
         &effect,
-        &lowered_policy,
+        &contract,
         &crate::facade::BridgeWritebackAuthoritativeStateBasis::from_effect(&effect),
         BridgeWritebackIdempotenceIdentity::admit_bridge_owned("idempotence:pricing-authority"),
         BridgeWritebackIdempotenceClass::RequireSemanticNoopSuppression,
@@ -56,55 +52,6 @@ pub(in crate::harness::tests::pricing_shock) fn capture_pricing_writeback_bundle
         shared_authoritative_artifact: commit_receipt.authoritative_artifact_digest()
             == noop_receipt.authoritative_artifact_digest(),
         authority_commit_count: writeback_authority.committed_causality_count(),
-    }
-}
-
-pub(in crate::harness::tests::pricing_shock) fn capture_pricing_workload_certification_bundle(
-    policy: BridgeRuntimePolicy,
-    preview_session_identity: BridgePreviewSessionIdentity,
-    resource_request: worth_execution::ExecutionRequest<'_, '_>,
-) -> PricingWorkloadCertificationBundle {
-    let scenario = generated_pricing_scenario();
-    let truth = RelationalPricing::reference(resource_request, &scenario, None);
-    capture_pricing_workload_certification_bundle_at_truth(
-        policy,
-        &truth,
-        preview_session_identity,
-        resource_request,
-    )
-}
-
-pub(in crate::harness::tests::pricing_shock) fn capture_pricing_workload_certification_bundle_at_truth(
-    policy: BridgeRuntimePolicy,
-    truth: &RelationalPricing,
-    preview_session_identity: BridgePreviewSessionIdentity,
-    resource_request: worth_execution::ExecutionRequest<'_, '_>,
-) -> PricingWorkloadCertificationBundle {
-    PricingWorkloadCertificationBundle {
-        matrix: capture_pricing_certification_matrix(
-            policy,
-            truth,
-            preview_session_identity,
-            resource_request,
-        ),
-        aspect: capture_pricing_aspect_bundle(policy, truth, resource_request),
-        discard: capture_pricing_discard_bundle(resource_request),
-        promotion: capture_pricing_promotion_bundle(resource_request),
-        fanout: capture_pricing_fanout_bundle(resource_request),
-        restart_replay: capture_pricing_restart_replay_bundle(policy, truth, resource_request),
-        restart_failure: capture_pricing_restart_failure_bundle(resource_request),
-        writeback: capture_pricing_writeback_bundle(policy, truth),
-        provenance: capture_pricing_historical_provenance_bundle(policy, resource_request),
-        portfolio: capture_pricing_portfolio_blast_radius_bundle(),
-        crisis: capture_pricing_crisis_bundle(),
-        strategy: capture_pricing_strategy_bundle(),
-        simulation: capture_pricing_simulation_suite(),
-        trust_attacks: capture_pricing_trust_attack_bundle(truth),
-        hostile_failure: capture_pricing_missing_snapshot_failure_bundle(
-            truth,
-            policy,
-            resource_request,
-        ),
     }
 }
 

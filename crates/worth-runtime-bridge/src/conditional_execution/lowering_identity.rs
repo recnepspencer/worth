@@ -1,5 +1,3 @@
-use sha2::{Digest, Sha256};
-
 use crate::correspondence::{BridgeCorrespondencePrecision, BridgeInstalledSemanticCorrespondence};
 
 pub(super) fn installed_lowering_identity(
@@ -27,8 +25,8 @@ pub(super) fn installed_lowering_identity(
         .into_iter()
         .map(|field| format!("{}:{field}", field.len()))
         .collect::<String>();
-    let digest = Sha256::digest(canonical_basis.as_bytes());
-    format!("bridge-conditional-lowering:sha256:{digest:x}")
+    let digest = crate::canonical_digest::canonical_digest(&canonical_basis);
+    digest.for_domain("bridge-conditional-lowering")
 }
 
 fn installed_target_basis(target: &crate::correspondence::InstalledCorrespondenceTarget) -> String {

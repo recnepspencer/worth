@@ -3,7 +3,6 @@ use worth_signal::facade::{
     ResourceRevalidationDenialClass, ResourceRevalidationReport, ResourceTimeoutReport,
 };
 
-use super::class::BridgeAsyncForwardCausalityClass;
 use super::classification::finalize_revalidation_lineage;
 use super::lineage::{BridgeAsyncRetryLineage, BridgeAsyncRevalidationLineage};
 use super::rejection::{
@@ -63,14 +62,12 @@ pub(crate) fn admit_owned_retry_lineage(
     finalize_retry_lineage(BridgeAsyncRetryLineageCandidate {
         prior,
         newer,
-        class: BridgeAsyncForwardCausalityClass::RetryAfterTimeout,
         retry_reason: scheduled.reason(),
         retry_ordinal: scheduled.retry_ordinal().get(),
         next_attempt: admitted_retry.admitted_request().attempt().get(),
         ready_wake: admitted_retry.ready_wake().id().get(),
         policy_digest: scheduled.policy_decision_digest().as_str(),
         timeout_trigger: timed_out.ready_wake().id().get().to_string(),
-        cancellation_trigger: "-".to_owned(),
     })
 }
 

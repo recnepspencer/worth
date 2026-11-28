@@ -1,9 +1,6 @@
 use std::sync::PoisonError;
 
-use crate::facade::{
-    BridgeAsyncSourceDeclarationDraft, BridgeAsyncSourceDeclarationRejection,
-    LoweredBridgeAsyncSourceDeclaration,
-};
+use crate::facade::{BridgeAsyncSourceDeclarationRejection, LoweredBridgeAsyncSourceDeclaration};
 
 use super::super::BridgeOwnedSignalRuntime;
 use super::BridgeOwnedAsyncRequestResponseDeclaration;
@@ -72,13 +69,10 @@ impl BridgeOwnedSignalRuntime {
         node: worth_signal::facade::NodeId,
     ) -> Result<LoweredBridgeAsyncSourceDeclaration, BridgeAsyncSourceDeclarationRejection> {
         let resource = declaration.signal_declaration(node)?;
-        let validated = self
-            .bridge
-            .validate_async_source_declaration(source_draft(declaration, &resource))?;
         self.signal_runtime_mut()
-            .declare_resource_node(resource.clone())
+            .declare_resource_node(resource)
             .map_err(signal_denial)?;
-        self.finish_owned_async_installation(&validated, resource)
+        self.finish_owned_async_installation(declaration, node)
     }
 
     fn install_keyed_owned_async(
@@ -92,7 +86,7 @@ impl BridgeOwnedSignalRuntime {
         ),
         BridgeAsyncSourceDeclarationRejection,
     > {
-        use worth_signal::facade::{AsyncNodeCapabilityDeclaration, Recipe, SignalError};
+        use worth_signal::facade::{Recipe, SignalError};
 
         let runtime = self.signal_runtime_mut();
         let key = key.signal_key();
@@ -103,58 +97,37 @@ impl BridgeOwnedSignalRuntime {
             .keyed(key.key)
             .declare_configured_async_capability(runtime, |node| {
                 declaration
-                    .signal_declaration(node)
-                    .map(AsyncNodeCapabilityDeclaration::from_legacy_resource_declaration)
+                    .signal_capability(node)
                     .map_err(|error| SignalError::invalid_input(error.detail()))
             })
             .map_err(signal_denial)?;
         let node = binding.node();
-        let resource = declaration.signal_declaration(node)?;
-        let validated = self
-            .bridge
-            .validate_async_source_declaration(source_draft(declaration, &resource))?;
-        let lowered = self.finish_owned_async_installation(&validated, resource)?;
+        let lowered = self.finish_owned_async_installation(declaration, node)?;
         Ok((node, lowered))
     }
 
     fn finish_owned_async_installation(
         &mut self,
-        validated: &crate::facade::ValidatedBridgeAsyncSourceDeclaration,
-        resource: worth_signal::facade::ResourceNodeDeclaration,
+        declaration: &BridgeOwnedAsyncRequestResponseDeclaration,
+        node: worth_signal::facade::NodeId,
     ) -> Result<LoweredBridgeAsyncSourceDeclaration, BridgeAsyncSourceDeclarationRejection> {
         let descriptor = self
             .signal_runtime_mut()
-            .resource_descriptor_for_node(resource.node())
+            .resource_descriptor_for_node(worth_signal::facade::ResourceNodeId::from_node(node))
             .cloned()
             .ok_or_else(|| {
                 signal_denial("owned Signal runtime lost its installed resource descriptor")
             })?;
-        Ok(
-            LoweredBridgeAsyncSourceDeclaration::from_request_response_parts(
-                validated, resource, descriptor,
-            ),
-        )
+        Ok(LoweredBridgeAsyncSourceDeclaration::from_installed(
+            declaration.identity.clone(),
+            descriptor,
+            None,
+        ))
     }
 
     pub fn owned_async_declaration_count(&self) -> usize {
         self.execution_view().owned_async_declaration_count()
     }
-}
-
-pub(super) fn source_draft(
-    declaration: &BridgeOwnedAsyncRequestResponseDeclaration,
-    resource: &worth_signal::facade::ResourceNodeDeclaration,
-) -> BridgeAsyncSourceDeclarationDraft {
-    BridgeAsyncSourceDeclarationDraft::request_response(
-        crate::facade::BridgeAsyncSourceDeclarationIdentity::admit_bridge_owned(
-            declaration.identity.clone(),
-        ),
-        crate::facade::BridgeAsyncSourceLegacyDeclarationIdentity::admit_bridge_owned(format!(
-            "owned-async-internal:{}",
-            declaration.identity
-        )),
-        resource.clone(),
-    )
 }
 
 fn signal_denial(error: impl std::fmt::Display) -> BridgeAsyncSourceDeclarationRejection {

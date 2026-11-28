@@ -4,34 +4,15 @@ use crate::diagnostics::history::{
 };
 use crate::diagnostics::BridgeDiagnosticsFacade;
 use crate::identity::BridgeIdentityEvidence;
-use crate::routing::{
-    BridgeBulkPlanningCounters, BridgeBulkPlanningFailure, BridgeCanonicalBulkPlanRecord,
-    BridgePreparationMode, BridgeWorkloadIdentity,
-};
 
 use super::super::digest_basis::retained_truth_label_part;
 use super::super::digest_basis::{
     compose_retained_causal_mapping_evidence_identity,
     compose_retained_causal_mapping_evidence_identity_for_basis,
-    retained_mapping_bridge_identity_part, retained_mapping_counter_part,
-    retained_mapping_evidence_part, retained_mapping_shape_part,
-    RetainedCausalMappingDigestArtifact, RetainedCausalMappingDigestBasis,
+    retained_mapping_bridge_identity_part, retained_mapping_evidence_part,
+    retained_mapping_shape_part, RetainedCausalMappingDigestArtifact,
+    RetainedCausalMappingDigestBasis,
 };
-
-pub(crate) fn bulk_planning_record_digest(
-    facade: &BridgeDiagnosticsFacade,
-    reference_identity: &BridgeIdentityEvidence,
-) -> Result<
-    Option<BridgeIdentityEvidence>,
-    crate::diagnostics::causal_envelope::BridgeCausalDigestRefusal,
-> {
-    facade
-        .bulk_record_for_workload_identity(&BridgeWorkloadIdentity::from_reference_evidence(
-            reference_identity.revalidate_bridge_retained_reference(),
-        ))
-        .map(|record| bulk_planning_digest(&record))
-        .transpose()
-}
 
 pub(crate) fn historical_evaluation_failure_record_digest(
     facade: &BridgeDiagnosticsFacade,
@@ -48,34 +29,6 @@ pub(crate) fn historical_evaluation_failure_record_digest(
         )
         .map(|record| historical_evaluation_failure_digest(&record))
         .transpose()
-}
-
-pub(crate) fn bulk_planning_digest(
-    record: &BridgeCanonicalBulkPlanRecord,
-) -> Result<BridgeIdentityEvidence, crate::diagnostics::causal_envelope::BridgeCausalDigestRefusal>
-{
-    let planning_failures_digest = bulk_planning_failures_digest(record.planning_failures())?;
-    let counters_digest = bulk_planning_counters_digest(record.counters())?;
-    compose_retained_causal_mapping_evidence_identity(
-        RetainedCausalMappingDigestArtifact::BulkPlanningRecord,
-        &[
-            retained_mapping_bridge_identity_part(record.workload_identity()),
-            retained_mapping_shape_part(record.schema_version()),
-            retained_mapping_bridge_identity_part(record.canonical_planning_identity()),
-            retained_mapping_bridge_identity_part(record.admission_profile_identity()),
-            retained_mapping_shape_part(preparation_mode_label(record.selected_mode())),
-            retained_mapping_evidence_part(counters_digest),
-            retained_mapping_counter_part(record.planning_failure_count()),
-            retained_mapping_evidence_part(planning_failures_digest),
-        ],
-    )
-}
-
-fn preparation_mode_label(value: BridgePreparationMode) -> &'static str {
-    match value {
-        BridgePreparationMode::Serial => "serial",
-        BridgePreparationMode::ParallelPreparation => "parallel-preparation",
-    }
 }
 
 pub(crate) fn historical_evaluation_failure_digest(
@@ -158,47 +111,5 @@ fn historical_evaluation_counters_digest(
     compose_retained_causal_mapping_evidence_identity_for_basis(
         RetainedCausalMappingDigestArtifact::HistoricalEvaluationCounters,
         &counter_basis,
-    )
-}
-
-fn bulk_planning_counters_digest(
-    counters: &BridgeBulkPlanningCounters,
-) -> Result<BridgeIdentityEvidence, crate::diagnostics::causal_envelope::BridgeCausalDigestRefusal>
-{
-    let counter_basis = RetainedCausalMappingDigestBasis::from_counter_usizes([
-        counters.bulk_workload_count(),
-        counters.bulk_routed_item_count(),
-        counters.bulk_normalized_workload_width(),
-        counters.bulk_packet_count(),
-        counters.bulk_packet_entry_count(),
-        counters.bulk_reduction_input_count(),
-        counters.bulk_reduction_output_count(),
-        counters.bulk_widening_count(),
-        counters.bulk_packet_queue_depth_peak(),
-        counters.bulk_reducer_input_buffer_peak(),
-        counters.bulk_replay_mismatch_count(),
-        counters.bulk_unsupported_path_count(),
-        counters.bulk_serial_required_count(),
-        counters.bulk_parallel_legal_count(),
-        counters.bulk_parallel_profitable_count(),
-        counters.bulk_parallel_preparation_admitted_count(),
-        counters.bulk_parallel_preparation_rejected_count(),
-        counters.bulk_parallel_serial_reduction_count(),
-    ]);
-    compose_retained_causal_mapping_evidence_identity_for_basis(
-        RetainedCausalMappingDigestArtifact::BulkPlanningCounters,
-        &counter_basis,
-    )
-}
-
-fn bulk_planning_failures_digest(
-    failures: &[BridgeBulkPlanningFailure],
-) -> Result<BridgeIdentityEvidence, crate::diagnostics::causal_envelope::BridgeCausalDigestRefusal>
-{
-    let failure_basis =
-        RetainedCausalMappingDigestBasis::from_bulk_planning_failure_records(failures)?;
-    compose_retained_causal_mapping_evidence_identity_for_basis(
-        RetainedCausalMappingDigestArtifact::BulkPlanningFailures,
-        &failure_basis,
     )
 }

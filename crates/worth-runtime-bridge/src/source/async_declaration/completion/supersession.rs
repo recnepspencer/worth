@@ -1,6 +1,6 @@
 use super::super::request_identity::{
-    AdmittedBridgeAsyncRequestIdentity, BridgeAsyncRequestSubscriptionInstance,
-    BridgeAsyncRequestTruthViewBasis, BridgeAsyncRequestTruthViewBasisKind,
+    AdmittedBridgeAsyncRequestIdentity, BridgeAsyncRequestTruthViewBasis,
+    BridgeAsyncRequestTruthViewBasisKind,
 };
 
 use super::{
@@ -47,24 +47,6 @@ fn validate_request(
             "bridge async completion supersession classification requires a stale or superseded denied completion",
         ));
     }
-    match (
-        denied_completion.request_identity().subscription_instance(),
-        request.current_subscription_instance(),
-    ) {
-        (Some(_), None) => {
-            return Err(BridgeAsyncCompletionSupersessionRejection::new(
-                BridgeAsyncCompletionSupersessionRejectionKind::MissingCurrentSubscriptionInstance,
-                "subscription-backed supersession classification requires the current subscription instance",
-            ));
-        }
-        (None, Some(_)) => {
-            return Err(BridgeAsyncCompletionSupersessionRejection::new(
-                BridgeAsyncCompletionSupersessionRejectionKind::UnexpectedCurrentSubscriptionInstance,
-                "request-response supersession classification must not receive a subscription instance",
-            ));
-        }
-        _ => {}
-    }
     if let Some(displacing) = request.displacing_request_identity() {
         validate_displacing_identity(denied_completion, displacing)?;
     }
@@ -86,14 +68,6 @@ fn classify_request(
     if preview_basis_drifted(original_basis, request.current_truth_view_basis()) {
         return Ok(BridgeAsyncCompletionSupersessionClass::PreviewBasisDrifted);
     }
-    if let Some(current_subscription_instance) = request.current_subscription_instance()
-        && subscription_instance_drifted(
-            denied_completion.request_identity().subscription_instance(),
-            current_subscription_instance,
-        )
-    {
-        return Ok(BridgeAsyncCompletionSupersessionClass::SubscriptionInstanceSuperseded);
-    }
     if branch_drifted(original_basis, request.current_truth_view_basis()) {
         return Ok(BridgeAsyncCompletionSupersessionClass::BranchDrifted);
     }
@@ -105,7 +79,7 @@ fn classify_request(
     }
     Err(BridgeAsyncCompletionSupersessionRejection::new(
         BridgeAsyncCompletionSupersessionRejectionKind::MissingDisplacingRequestIdentity,
-        "supersession classification requires an explicit displacing request identity when truth basis and subscription instance did not drift",
+        "supersession classification requires an explicit displacing request identity when truth basis did not drift",
     ))
 }
 
@@ -149,18 +123,7 @@ fn preview_basis_drifted(
     {
         return false;
     }
-    original.preview_session() != current.preview_session()
-        || original.preview_active_subscription_identity()
-            != current.preview_active_subscription_identity()
-        || original.preview_parent_truth_view_basis_digest()
-            != current.preview_parent_truth_view_basis_digest()
-}
-
-fn subscription_instance_drifted(
-    original: Option<&BridgeAsyncRequestSubscriptionInstance>,
-    current: &BridgeAsyncRequestSubscriptionInstance,
-) -> bool {
-    original.map(BridgeAsyncRequestSubscriptionInstance::digest) != Some(current.digest())
+    original.digest() != current.digest()
 }
 
 fn counters_for_class(
@@ -178,9 +141,6 @@ fn counters_for_class(
         }
         BridgeAsyncCompletionSupersessionClass::PreviewDiscarded => {
             BridgeAsyncCompletionCounters::classified_preview_discarded_supersession()
-        }
-        BridgeAsyncCompletionSupersessionClass::SubscriptionInstanceSuperseded => {
-            BridgeAsyncCompletionCounters::classified_subscription_instance_supersession()
         }
         BridgeAsyncCompletionSupersessionClass::SignalGenerationSuperseded => {
             BridgeAsyncCompletionCounters::classified_signal_generation_supersession()

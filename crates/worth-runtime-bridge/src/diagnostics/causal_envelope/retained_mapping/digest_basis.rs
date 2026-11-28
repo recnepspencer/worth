@@ -10,7 +10,6 @@ use worth_foundational::facade::{
 use worth_proof::TransitionOutcome;
 
 use crate::identity::{BridgeIdentity, BridgeIdentityEvidence};
-use crate::routing::BridgeBulkPlanningFailure;
 
 const RETAINED_CAUSAL_MAPPING_IDENTITY_DOMAIN: &str =
     "worth_runtime_bridge.causal_envelope.retained_mapping.identity";
@@ -18,39 +17,21 @@ const RETAINED_CAUSAL_MAPPING_IDENTITY_SCHEME: &str =
     "worth.runtime.bridge.retained-causal-mapping-identity.v1";
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) enum RetainedCausalMappingDigestArtifact {
-    BulkPlanningCounters,
-    BulkPlanningFailureRecord,
-    BulkPlanningFailures,
-    BulkPlanningRecord,
-    ContinuityRecord,
     HistoricalEvaluationCounters,
     HistoricalEvaluationFailureRecord,
     HistoricalEvaluationRecord,
     RouteRecord,
-    SourceFailureRecord,
-    SourceMaterializationRecord,
 }
 
 impl RetainedCausalMappingDigestArtifact {
     pub(crate) fn digest_domain(self) -> &'static str {
         match self {
-            Self::BulkPlanningCounters => "bridge-bulk-planning-counters",
-            Self::BulkPlanningFailureRecord => {
-                "bridge-causal-retained-bulk-planning-failure-record"
-            }
-            Self::BulkPlanningFailures => "bridge-bulk-planning-failures",
-            Self::BulkPlanningRecord => "bridge-causal-retained-bulk-planning-record",
-            Self::ContinuityRecord => "bridge-causal-retained-continuity-record",
             Self::HistoricalEvaluationCounters => "bridge-historical-evaluation-counters",
             Self::HistoricalEvaluationFailureRecord => {
                 "bridge-causal-retained-historical-evaluation-failure-record"
             }
             Self::HistoricalEvaluationRecord => "bridge-causal-retained-historical-record",
             Self::RouteRecord => "bridge-causal-retained-route-record",
-            Self::SourceFailureRecord => "bridge-causal-retained-source-failure-record",
-            Self::SourceMaterializationRecord => {
-                "bridge-causal-retained-source-materialization-record"
-            }
         }
     }
 }
@@ -71,21 +52,6 @@ impl RetainedCausalMappingDigestBasis {
         }
     }
 
-    pub(crate) fn from_bulk_planning_failure_records(
-        failures: &[BridgeBulkPlanningFailure],
-    ) -> Result<Self, crate::diagnostics::causal_envelope::BridgeCausalDigestRefusal> {
-        let entries = failures
-            .iter()
-            .map(|failure| {
-                bulk_planning_failure_evidence_identity(failure)
-                    .map(RetainedCausalMappingDigestBasisEntry::from_evidence)
-            })
-            .collect::<Result<Vec<_>, _>>()?;
-        Ok(Self {
-            entries: Arc::from(entries),
-        })
-    }
-
     fn entries(&self) -> &[RetainedCausalMappingDigestBasisEntry] {
         &self.entries
     }
@@ -100,12 +66,6 @@ impl RetainedCausalMappingDigestBasisEntry {
     fn from_counter(value: usize) -> Self {
         Self {
             part: retained_mapping_counter_part(value),
-        }
-    }
-
-    fn from_evidence(identity: BridgeIdentityEvidence) -> Self {
-        Self {
-            part: retained_mapping_evidence_part(identity),
         }
     }
 
@@ -141,21 +101,6 @@ impl RetainedCausalMappingIdentityPart {
             Self::Counter(_) => CanonicalBasisEntryKind::Value,
         }
     }
-}
-
-pub(crate) fn bulk_planning_failure_evidence_identity(
-    failure: &BridgeBulkPlanningFailure,
-) -> Result<BridgeIdentityEvidence, BridgeCausalDigestRefusal> {
-    use crate::routing::planning::planning_failure_kind_label;
-
-    compose_retained_causal_mapping_evidence_identity(
-        RetainedCausalMappingDigestArtifact::BulkPlanningFailureRecord,
-        &[
-            retained_mapping_shape_part(planning_failure_kind_label(failure.kind())),
-            retained_mapping_shape_part(failure.boundary()),
-            retained_mapping_shape_part(failure.detail()),
-        ],
-    )
 }
 
 pub(crate) fn retained_mapping_evidence_part(

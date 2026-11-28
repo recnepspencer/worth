@@ -1,6 +1,4 @@
-use crate::facade::{
-    BridgeAspectRegistration, BridgeLineageContext, BridgeMappingRegistration, BridgeRuntimePolicy,
-};
+use crate::facade::{BridgeAspectRegistration, BridgeMappingRegistration, BridgeRuntimePolicy};
 
 use super::ScenarioRelationalTruth;
 
@@ -8,12 +6,10 @@ use super::ScenarioRelationalTruth;
 pub struct BridgeHarnessFixture {
     policy: BridgeRuntimePolicy,
     relational_truth: Option<ScenarioRelationalTruth>,
-    ambiguous_lineage: bool,
     mappings: Vec<BridgeMappingRegistration>,
     aspect_mappings: Vec<BridgeAspectRegistration>,
     source_declarations: Vec<crate::source::SourceDeclaration>,
     source_adapter_capabilities: Option<crate::source::BridgeSourceCapabilitySet>,
-    lineage_context: Option<BridgeLineageContext>,
 }
 
 impl BridgeHarnessFixture {
@@ -21,12 +17,10 @@ impl BridgeHarnessFixture {
         Self {
             policy: BridgeRuntimePolicy::development(),
             relational_truth: None,
-            ambiguous_lineage: false,
             mappings,
             aspect_mappings: Vec::new(),
             source_declarations: Vec::new(),
             source_adapter_capabilities: None,
-            lineage_context: None,
         }
     }
 
@@ -43,15 +37,6 @@ impl BridgeHarnessFixture {
         self.relational_truth
             .as_ref()
             .map(|truth| &truth.first_commit)
-    }
-
-    pub fn with_ambiguous_lineage(mut self) -> Self {
-        self.ambiguous_lineage = true;
-        self
-    }
-
-    pub fn ambiguous_lineage(&self) -> bool {
-        self.ambiguous_lineage
     }
 
     pub fn with_policy(mut self, policy: BridgeRuntimePolicy) -> Self {
@@ -80,11 +65,6 @@ impl BridgeHarnessFixture {
         self
     }
 
-    pub fn with_lineage_context(mut self, lineage_context: BridgeLineageContext) -> Self {
-        self.lineage_context = Some(lineage_context);
-        self
-    }
-
     pub fn policy(&self) -> BridgeRuntimePolicy {
         self.policy
     }
@@ -103,9 +83,5 @@ impl BridgeHarnessFixture {
 
     pub fn source_adapter_capabilities(&self) -> Option<&crate::source::BridgeSourceCapabilitySet> {
         self.source_adapter_capabilities.as_ref()
-    }
-
-    pub fn lineage_context(&self) -> Option<&BridgeLineageContext> {
-        self.lineage_context.as_ref()
     }
 }

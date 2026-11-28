@@ -4,23 +4,15 @@ pub use crate::home_retirement::{
     BridgeHomeRetirementDenial, BridgeHomeRetirementProgress, RetiredRuntimeBridge,
     RetiringRuntimeBridge, RetiringWorldCorrespondence,
 };
-mod continuity_planning;
+mod construction;
 mod debug;
-mod diagnostics;
 mod execution_entries;
-mod historical_and_replay;
 use crate::signal_runtime::fresh_signal_runtime_key;
 mod home_program_mapping;
 pub use home_program_mapping::BridgeHomeProgramMappingDenial;
-mod policy;
-mod routing_and_bulk;
+mod routing;
 mod source;
-pub use source::{
-    BridgeAsyncWritebackOutcome, BridgeAsyncWritebackSubmission, BridgeSignalRecipe,
-    BridgeSignalRecipeAsyncAdmission, BridgeSignalRecipeBinding, BridgeSignalRecipeObservation,
-    BridgeSignalWake, PreparedBridgeAsyncWriteback,
-};
-mod promoted_temporal_basis;
+pub use source::PreparedBridgeAsyncWriteback;
 mod subscription;
 mod writeback;
 pub use writeback::{
@@ -39,13 +31,11 @@ pub struct RuntimeBridge {
     pub(crate) snapshot_reader_pool: Option<Arc<dyn SnapshotReaderPool>>,
     pub(crate) signal_sink: Arc<dyn InvalidationSink>,
     pub(crate) truth_branch_head_source: Option<Arc<dyn TruthBranchHeadSource>>,
-    pub(crate) continuity_lineage_source: Option<Arc<dyn ContinuityLineageSource>>,
     pub(crate) writeback_authority: Option<Arc<dyn TruthWritebackAuthority>>,
     pub(crate) source_registry: AdmittedSourceRegistry,
     pub(crate) source_adapter: Option<Arc<dyn BridgeSourceAdapter>>,
     pub(crate) mapping_registry: FrozenMappingRegistry,
     pub(crate) aspect_registry: FrozenAspectMappingRegistry,
-    pub(crate) subscription_family_registry: FrozenSubscriptionFamilyRegistry,
     pub(crate) live_subscriptions: Arc<crate::subscription::live::BridgeLiveSubscriptionEngine>,
     pub(crate) signal_runtime_key: u64,
     pub(crate) signal_runtime_custody: crate::signal_runtime::BridgeSignalRuntimeCustody,
@@ -67,10 +57,6 @@ impl std::fmt::Debug for RuntimeBridge {
                 &self.truth_branch_head_source.is_some(),
             )
             .field(
-                "has_continuity_lineage_source",
-                &self.continuity_lineage_source.is_some(),
-            )
-            .field(
                 "has_writeback_authority",
                 &self.writeback_authority.is_some(),
             )
@@ -82,10 +68,6 @@ impl std::fmt::Debug for RuntimeBridge {
             .field(
                 "source_contract_count",
                 &self.source_registry.contracts().len(),
-            )
-            .field(
-                "subscription_family_count",
-                &self.subscription_family_registry.registrations().len(),
             )
             .finish()
     }

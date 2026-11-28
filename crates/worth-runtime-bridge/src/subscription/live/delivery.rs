@@ -3,11 +3,6 @@ use std::sync::Arc;
 use worth_relational::facade::{history::CommitId, publication::PatchStreamPosition};
 use worth_signal::facade::NodeId;
 
-use crate::facade::{
-    BridgeMixedCauseOrdering, BridgeMixedCauseOrderingInput, BridgeMixedCauseOrderingLaneKind,
-    BridgeMixedCauseOrderingRequest,
-};
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum DeliveryCoalescing {
     /// Retain the latest cause. Superseded deliveries are counted as coalesced.
@@ -47,11 +42,7 @@ pub struct BridgeLiveDelivery<Event = BridgeLiveDeliveryCause> {
     pub(super) basis: Option<BridgeLiveResumeBasis>,
 }
 
-impl BridgeLiveDelivery {
-    pub(crate) fn stream(&self) -> (u64, u64) {
-        self.stream
-    }
-}
+impl BridgeLiveDelivery {}
 
 impl<Event> BridgeLiveDelivery<Event> {
     pub fn sequence(&self) -> u64 {
@@ -123,24 +114,5 @@ impl<Event> BridgeLiveDeliveryBatch<Event> {
     /// last acknowledged basis before acknowledging this batch.
     pub fn resume_basis(&self) -> Option<BridgeLiveResumeBasis> {
         self.resume_basis
-    }
-}
-
-impl BridgeLiveDeliveryBatch {
-    /// Orders this window's causes alongside admitted async or other causes using M17.
-    pub fn order_causes(
-        &self,
-        mut additional: Vec<BridgeMixedCauseOrderingInput>,
-    ) -> BridgeMixedCauseOrdering {
-        additional.extend(
-            self.entries
-                .iter()
-                .cloned()
-                .map(BridgeMixedCauseOrderingInput::Live),
-        );
-        BridgeMixedCauseOrdering::order(&BridgeMixedCauseOrderingRequest::new(
-            BridgeMixedCauseOrderingLaneKind::Authoritative,
-            additional,
-        ))
     }
 }

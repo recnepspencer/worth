@@ -46,7 +46,7 @@ impl BridgePreviewBranchBinding {
 #[derive(Debug)]
 pub struct BridgePreviewSessionHandle {
     liveness: BridgePreviewSessionLivenessOwner,
-    runtime_key: u64,
+    pub(crate) runtime_key: u64,
     branches: BridgePreviewBranchBinding,
     snapshot: TruthSnapshotIdentity,
     retained_source: Option<std::sync::Arc<crate::facade::RelationalBridgeObservationLease>>,
@@ -162,25 +162,6 @@ impl BridgePreviewSessionHandle {
 
     pub fn snapshot_identity(&self) -> &TruthSnapshotIdentity {
         &self.snapshot
-    }
-
-    /// Bind the specialist activation descriptor to this preview's exact basis.
-    pub fn activate_subscription(
-        &self,
-        ready: crate::facade::BridgeSubscriptionActivationReady,
-    ) -> Option<crate::facade::BridgePreviewActiveSubscription> {
-        let basis = ready.admitted().basis_binding();
-        if basis.snapshot_identity() != &self.snapshot
-            || basis
-                .branch_identity()
-                .is_some_and(|branch| branch != self.branches.relational())
-        {
-            return None;
-        }
-        Some(crate::facade::BridgePreviewActiveSubscription::bind(
-            ready,
-            crate::facade::BridgeSubscriptionPreviewBasisBinding::from_session(self),
-        ))
     }
 
     pub fn discard(self) {}

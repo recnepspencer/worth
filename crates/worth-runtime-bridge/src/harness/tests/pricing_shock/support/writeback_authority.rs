@@ -26,22 +26,6 @@ pub(in crate::harness::tests::pricing_shock) fn pricing_writeback_declaration(
     }
 }
 
-pub(in crate::harness::tests::pricing_shock) fn pricing_lowered_policy(
-    runtime: &RuntimeBridge,
-) -> crate::facade::LoweredBridgeExecutionPolicy {
-    let policy_contract = runtime
-        .admit_policy_declaration(BridgePolicyDeclaration::new(
-            BridgePolicyDeclarationIdentity::admit_bridge_owned("policy:pricing-writeback"),
-            BridgeRequestKind::Authoritative,
-            BridgeExecutionPolicyClass::DeterministicCanonical,
-            BridgeDiagnosticsTier::Standard,
-            true,
-            true,
-        ))
-        .expect("pricing writeback policy should admit");
-    runtime.lower_admitted_policy(&policy_contract)
-}
-
 pub(in crate::harness::tests::pricing_shock) fn pricing_writeback_causality_basis(
     identity: &str,
     truth_trigger_evidence_text: &str,

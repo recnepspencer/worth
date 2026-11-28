@@ -20,7 +20,6 @@ pub struct BridgeRoutingCounters {
     digest_input_bytes: usize,
     sort_input_width: usize,
     snapshot_identity_mismatch_count: usize,
-    route_replay_mismatch_count: usize,
 }
 
 impl CheapClone for BridgeRoutingCounters {}
@@ -109,10 +108,6 @@ impl BridgeRoutingCounters {
         self.snapshot_identity_mismatch_count
     }
 
-    pub fn route_replay_mismatch_count(&self) -> usize {
-        self.route_replay_mismatch_count
-    }
-
     pub(crate) fn with_mapping_lookup(mut self) -> Self {
         self.mapping_lookup_count += 1;
         self
@@ -189,11 +184,6 @@ impl BridgeRoutingCounters {
 
     pub(crate) fn with_snapshot_identity_mismatch(mut self) -> Self {
         self.snapshot_identity_mismatch_count += 1;
-        self
-    }
-
-    pub(crate) fn with_route_replay_mismatch(mut self) -> Self {
-        self.route_replay_mismatch_count += 1;
         self
     }
 }
