@@ -33,11 +33,12 @@ pub(super) fn collect(
     contract: &AggregateIdentityContractDeclaration,
     registry: &RelationalSchemaRegistry,
     member: Member,
+    endpoints: Option<&cohorts::scoped::EndpointAvailability<'_, '_>>,
     work: &mut funding::AggregateWork<'_, '_, '_, '_>,
 ) -> funding::BuildResult<StoredGroup> {
     work.retain(extent::seed())?;
     let seeds = BTreeSet::from([member]);
-    let mut groups = cohorts::member_groups(&seeds, view, contract, registry, None, work)?;
+    let mut groups = cohorts::member_groups(&seeds, view, contract, registry, endpoints, work)?;
     if groups.len() != 1 {
         return work.invalid(PlanDenial::InvalidPermutation);
     }
@@ -90,7 +91,7 @@ pub(super) fn in_custom_scope(
                 + extent::arc_backing::<ExecutionMemoryReservation>()
                 + contract.source.owned_bytes(),
         )?;
-        let group = collect(view, contract, registry, member, work)?;
+        let group = collect(view, contract, registry, member, None, work)?;
         Ok(StoredValue {
             contract: contract.clone(),
             identity: group.stored.record.identity,

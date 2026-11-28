@@ -63,6 +63,7 @@ impl<'state> StructuralStateView<'state> {
                 metadata.generation,
             ),
             kind_id: metadata.kind_id,
+            revision: metadata.effective_at,
         })
     }
 
@@ -129,6 +130,7 @@ impl<'state> StructuralStateView<'state> {
 
 #[derive(Debug, Clone)]
 pub struct VisibleEntityMetadata {
+    pub revision: crate::identity::data::VersionId,
     pub entity_id: crate::identity::data::EntityId,
     pub kind_id: crate::identity::data::KindId,
 }

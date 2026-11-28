@@ -1,7 +1,7 @@
-//! Complete logical cohorts consume their actual source before Native identity.
+//! Inspect a logical cohort and its physical support from one Native read.
 use super::*;
 use crate::domain_computation::primary_graph::{
-    aggregate_observation::{member_work::checkpoint_names, AggregateObservation},
+    aggregate_observation::AggregateObservation,
     invariant_projection::WorthQueryInvariantGraphComponent as Component,
 };
 use worth_query_declaration::facade::application_schema::ApplicationComponentSetRef;
@@ -38,9 +38,11 @@ impl<S: ApplicationSchema> Reader<'_, S> {
         {
             return Err(denied());
         }
-        // Preserve positive and empty physical support, not just equal endpoints.
-        let (native, allocation) =
-            self.read_logical_source(relation, member.key.clone(), Shape::Component)?;
+        let allocation =
+            crate::domain_computation::primary_graph::source_facts::SourceFactsAllocation::open(
+                self.execution,
+            )
+            .map_err(|cause| self.walk_stop(cause, set.name()))?;
         let pin = self
             .native
             .pin(self.snapshot, self.execution)
@@ -68,32 +70,18 @@ impl<S: ApplicationSchema> Reader<'_, S> {
                 set.name(),
                 &allocation,
             )?;
-            if aggregate.native().len() != native.data().endpoints().len() {
-                return Err(Denial::new(Kind::InvalidComponent, set.name()));
-            }
-            for (actual, expected) in aggregate.native().members().zip(native.data().endpoints()) {
-                let mut poll = || {
-                    AggregateObservation::checkpoint(context)
-                        .map_err(|cause| self.walk_stop(cause, set.name()))
-                };
-                poll()?;
-                checkpoint_names(actual, &mut poll)?;
-                checkpoint_names(expected, &mut poll)?;
-                if actual != expected {
-                    return Err(Denial::new(Kind::InvalidComponent, set.name()));
-                }
-            }
+            self.admit_aggregate_entities(&aggregate, context, set.name())?;
             let mut members = storage::vector(&execution, &allocation, aggregate.native().len())
                 .map_err(|cause| self.walk_stop(cause, set.name()))?;
             for key in aggregate.native().members() {
                 AggregateObservation::checkpoint(context)
                     .map_err(|cause| self.walk_stop(cause, set.name()))?;
-                members.push(Member::from_source(
+                members.push(Member::from_aggregate(
                     self,
                     key,
                     &from,
-                    &native,
-                    Some(&allocation),
+                    &aggregate,
+                    &allocation,
                 )?);
             }
             AggregateObservation::checkpoint(context)

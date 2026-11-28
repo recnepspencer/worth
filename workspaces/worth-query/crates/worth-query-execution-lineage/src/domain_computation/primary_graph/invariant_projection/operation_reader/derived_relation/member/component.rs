@@ -3,8 +3,7 @@ use super::*;
 use crate::domain_computation::primary_graph::{
     aggregate_identity::WorthQueryAggregateIdentity as Identity,
     aggregate_observation::AggregateObservation,
-    component_selection::ComponentSelection,
-    source_facts::{SourceFactReadDenial, SourceFactsBuilder},
+    component_selection::acquisition::observe_coupling, component_selection::ComponentSelection,
 };
 use worth_query_declaration::facade::application_schema::ApplicationComponentSetRef;
 use worth_query_installation::facade::WorthQueryOperationGraphReadScope;
@@ -111,16 +110,8 @@ impl<S: ApplicationSchema, O: ApplicationOperationMarkerIdentity<S>>
                     _ => None,
                 })
                 .ok_or_else(denied)?;
-            // The complete source proof/facts precede any aggregate acquisition.
+            self.admit_derived_sources(relation)?;
             let allocation = crate::domain_computation::primary_graph::source_facts::SourceFactsAllocation::open(self.reader.execution).map_err(|cause|self.reader.walk_stop(cause,set.name()))?;
-            allocation
-                .claim(
-                    self.reader.execution,
-                    (size_of::<PinnedDerivedRelationRead>() + 2 * size_of::<usize>()) as u64,
-                )
-                .map_err(|cause| self.reader.walk_stop(cause, set.name()))?;
-            let native =
-                Arc::new(self.read_derived_key(relation, member.key.clone(), Shape::Component)?);
             let pin=self.reader.native.pin(self.reader.snapshot, self.reader.execution).map_err(|cause|match cause {
                 worth_relational::facade::runtime::RelationalPinnedReadAdmissionDenial::Request(stop)=>self.reader.walk_stop(stop,set.name()),
                 _=>Denial::new(Kind::EndpointUnavailable,set.name()),
@@ -130,33 +121,25 @@ impl<S: ApplicationSchema, O: ApplicationOperationMarkerIdentity<S>>
                 if !layout.matches_native_definition(&pin,||AggregateObservation::checkpoint(context)).map_err(|cause|self.reader.walk_stop(cause,set.name()))? {return Err(denied());}
                 crate::domain_computation::primary_graph::component_selection::storage::aggregate::<Key>(&execution,&allocation,set.name()).map_err(|cause|self.reader.walk_stop(cause,set.name()))?;
                 let aggregate=self.reader.read_member_aggregate_identity(&pin,layout.member_kind,layout.definition,member.key.clone(),set.name(),&allocation)?;
-                if aggregate.native().len()!=native.data().endpoints().len() {return Err(Denial::new(Kind::InvalidComponent,set.name()));}
-                for (actual,expected) in aggregate.native().members().zip(native.data().endpoints()) {
-                    let mut poll=||AggregateObservation::checkpoint(context).map_err(|cause|self.reader.walk_stop(cause,set.name()));
-                    poll()?;
-                    crate::domain_computation::primary_graph::aggregate_observation::member_work::checkpoint_names(actual,&mut poll)?;
-                    crate::domain_computation::primary_graph::aggregate_observation::member_work::checkpoint_names(expected,&mut poll)?;
-                    if actual!=expected {return Err(Denial::new(Kind::InvalidComponent,set.name()));}
-                }
-                let projection=pin.project_read();
-                let mut facts=SourceFactsBuilder::default();
-                facts.protect(&execution,&allocation).map_err(|error|match error {
-                    SourceFactReadDenial::Execution(cause)=>self.reader.walk_stop(cause,set.name()),
-                    _=>Denial::new(Kind::EndpointUnavailable,set.name()),
-                })?;
-                for (entity,_) in native.data().entity_dependencies(){
-                    AggregateObservation::checkpoint(context).map_err(|cause|self.reader.walk_stop(cause,set.name()))?;
-                    facts.observe_entity(&execution,*entity).map_err(|cause|self.reader.walk_stop(cause,set.name()))?;
-                }
-                for probe in native.data().adjacency_dependencies(){
-                    AggregateObservation::checkpoint(context).map_err(|cause|self.reader.walk_stop(cause,set.name()))?;
-                    facts.observe_adjacency(&execution,&projection,probe.anchor,probe.relation,if probe.outgoing {RelationalAdjacencyDirection::Outgoing}else{RelationalAdjacencyDirection::Incoming}).map_err(|error|match error {
-                        SourceFactReadDenial::Execution(cause)=>self.reader.walk_stop(cause,set.name()),
-                        SourceFactReadDenial::WorkLimitExceeded=>Denial::new(Kind::WorkBudgetExceeded,set.name()),
-                        SourceFactReadDenial::Unavailable=>Denial::new(Kind::EndpointUnavailable,set.name()),
-                    })?;
-                }
-                let facts=facts.finish(&execution).map_err(|cause|self.reader.walk_stop(cause,set.name()))?;
+                let witness = aggregate.native().touched_witness()
+                    .ok_or_else(|| Denial::new(Kind::InvalidComponent, set.name()))?;
+                self.reader.admit_aggregate_entities(&aggregate, context, set.name())?;
+                let maximum_work_units = usize::try_from(aggregate.native().work_units()).ok()
+                    .and_then(|units| units.checked_add(1))
+                    .ok_or_else(|| self.reader.walk_stop(Cause::WorkCounterOverflow, set.name()))?;
+                self.record_derived_support(
+                    relation.name(),
+                    witness.touched_entities.iter().map(|&(entity, revision)| (entity, revision.kind)),
+                    witness.touched_adjacencies.iter().map(|&(anchor, direction, revision)| {
+                        (anchor, revision.relation_kind, match direction {
+                            RelationalAdjacencyDirection::Outgoing => Direction::Outgoing,
+                            RelationalAdjacencyDirection::Incoming => Direction::Incoming,
+                        })
+                    }),
+                    maximum_work_units,
+                )?;
+                let facts = observe_coupling(&execution, &allocation, &aggregate, context)
+                    .map_err(|stop| self.component_source_denial(stop, set.name()))?;
                 let mut aggregates=crate::domain_computation::primary_graph::component_selection::storage::vector(&execution,&allocation,1).map_err(|cause|self.reader.walk_stop(cause,set.name()))?;
                 aggregates.push(Arc::clone(&aggregate));
                 let mut source_facts=crate::domain_computation::primary_graph::component_selection::storage::vector(&execution,&allocation,1).map_err(|cause|self.reader.walk_stop(cause,set.name()))?;
@@ -186,12 +169,12 @@ impl<S: ApplicationSchema, O: ApplicationOperationMarkerIdentity<S>>
                     .execution
                     .check_live()
                     .map_err(|stop| self.reader.walk_stop(stop.into(), set.name()))?;
-                members.push(WorthQueryInvariantGraphMember::from_source(
+                members.push(WorthQueryInvariantGraphMember::from_aggregate(
                     self.reader,
                     key,
                     &from,
-                    &native,
-                    Some(&allocation),
+                    &aggregate,
+                    &allocation,
                 )?);
             }
             self.reader

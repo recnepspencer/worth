@@ -1,48 +1,45 @@
-//! Actual coupling revision reads after the caller admits the whole cohort.
+//! Lower the selected cohort's Native revision witness into Query source facts.
 use super::*;
 use crate::domain_computation::primary_graph::source_facts::{
-    SourceFactReadDenial, SourceFactsBuilder,
+    SourceFactReadDenial, SourceFactsAllocation, SourceFactsBuilder,
+    WorthQueryObservedAdjacencyRevision,
 };
-use worth_relational::facade::{
-    runtime::{RelationalAdjacencyDirection, RelationalPinnedRead},
-    transactions::RelationalExecutionDenialCause,
-};
-pub enum CouplingObservationDenial {
-    Execution(RelationalExecutionDenialCause),
-    Source(SourceFactReadDenial),
-}
-pub fn observe_coupling<Phase>(
+
+pub fn observe_coupling<Member>(
     execution: &worth_execution::ExecutionRequest<'_, '_>,
-    pin: &RelationalPinnedRead<Phase>,
-    allocation: &Arc<crate::domain_computation::primary_graph::source_facts::SourceFactsAllocation>,
-    layout: &ComponentSetLayout,
-    aggregate: &AggregateObservation,
+    allocation: &Arc<SourceFactsAllocation>,
+    aggregate: &AggregateObservation<Member>,
     context: &mut worth_execution::MapKernelContext<'_, '_>,
-) -> Result<SourceFacts, CouplingObservationDenial> {
-    let projection = pin.project_read();
+) -> Result<SourceFacts, SourceFactReadDenial> {
+    let witness = aggregate
+        .native()
+        .touched_witness()
+        .ok_or(SourceFactReadDenial::Unavailable)?;
     let mut facts = SourceFactsBuilder::default();
-    facts
-        .protect(execution, allocation)
-        .map_err(CouplingObservationDenial::Source)?;
-    for member in aggregate.native().members() {
-        AggregateObservation::checkpoint(context).map_err(CouplingObservationDenial::Execution)?;
+    facts.protect(execution, allocation)?;
+    for &(member, _) in &witness.touched_entities {
+        AggregateObservation::checkpoint(context).map_err(SourceFactReadDenial::Execution)?;
         facts
             .observe_entity(execution, member)
-            .map_err(CouplingObservationDenial::Execution)?;
-        for (_, kind) in layout.sources.iter() {
-            for direction in [
-                RelationalAdjacencyDirection::Outgoing,
-                RelationalAdjacencyDirection::Incoming,
-            ] {
-                AggregateObservation::checkpoint(context)
-                    .map_err(CouplingObservationDenial::Execution)?;
-                facts
-                    .observe_adjacency(execution, &projection, member, *kind, direction)
-                    .map_err(CouplingObservationDenial::Source)?;
-            }
-        }
+            .map_err(SourceFactReadDenial::Execution)?;
+    }
+    for &(anchor, direction, revision) in &witness.touched_adjacencies {
+        AggregateObservation::checkpoint(context).map_err(SourceFactReadDenial::Execution)?;
+        facts
+            .record_adjacency(
+                execution,
+                WorthQueryObservedAdjacencyRevision {
+                    anchor,
+                    relation_kind: revision.relation_kind,
+                    direction,
+                    native_revision: revision.revision,
+                    comparison_work_limit: 1,
+                    endpoints: Vec::new(),
+                },
+            )
+            .map_err(SourceFactReadDenial::Execution)?;
     }
     facts
         .finish(execution)
-        .map_err(CouplingObservationDenial::Execution)
+        .map_err(SourceFactReadDenial::Execution)
 }

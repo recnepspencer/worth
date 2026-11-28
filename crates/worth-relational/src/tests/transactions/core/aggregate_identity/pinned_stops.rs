@@ -2,7 +2,8 @@
 use super::fixtures::*;
 use crate::execution::RelationalExecutionDenialCause as Cause;
 use crate::facade::runtime::{
-    PinnedAggregateReadDenialKind as Denial, PinnedAggregateReadScope as Scope,
+    PinnedAggregateReadDenialKind as Denial, PinnedAggregateReadOptions,
+    PinnedAggregateReadScope as Scope,
 };
 use crate::tests::support::*;
 use std::cell::{Cell, RefCell};
@@ -11,6 +12,13 @@ use worth_execution::{CancellationSource, ExecutionRequest, LeaseRequest, Serial
 use worth_foundational::{
     DeterminismContract, ExecutionBudget, ExecutionPosture, ExecutionRequestPolicy,
 };
+
+fn witnessed(member: crate::facade::identity::EntityId) -> Scope<'static> {
+    Scope::new(KindId(2), member).with_options(PinnedAggregateReadOptions {
+        include_successor_walk_edges: true,
+        include_touched_revision_witness: true,
+    })
+}
 
 fn lease(
     work: u64,
@@ -63,10 +71,7 @@ fn local_read_limit_is_data_and_funded_retry_uses_the_same_accounted_or_unaccoun
                 context.poll().unwrap();
             }
             let denial = pin
-                .read_aggregate(
-                    &execution,
-                    Scope::new(KindId(2), member).with_work_limit(Some(100)),
-                )
+                .read_aggregate(&execution, witnessed(member).with_work_limit(Some(100)))
                 .unwrap_err();
             assert_eq!(denial.kind, Denial::WorkLimitExceeded);
             assert!(denial.reads.entity_records > 0 && denial.reads.adjacency_lists > 0);
@@ -77,10 +82,7 @@ fn local_read_limit_is_data_and_funded_retry_uses_the_same_accounted_or_unaccoun
                 context.poll().unwrap();
             }
             let funded = pin
-                .read_aggregate(
-                    &execution,
-                    Scope::new(KindId(2), member).with_work_limit(Some(100_000)),
-                )
+                .read_aggregate(&execution, witnessed(member).with_work_limit(Some(100_000)))
                 .unwrap();
             assert_eq!(funded.len(), 32);
             assert!(funded.work_units() > denial.work);
@@ -142,10 +144,7 @@ fn ignored_request_work_cancellation_and_memory_failures_still_stop_the_original
         };
         let outer = execution.run_native_with_checkpoint(|_| {
             let denial = pin
-                .read_aggregate(
-                    &execution,
-                    Scope::new(KindId(2), member).with_control(&control),
-                )
+                .read_aggregate(&execution, witnessed(member).with_control(&control))
                 .unwrap_err();
             captured.set(Some(denial));
             // Deliberately ignore the typed read refusal at this parent boundary.
@@ -228,7 +227,7 @@ fn external_nested_failure_cannot_be_hidden_by_a_simultaneous_local_read_limit()
         captured.set(Some(
             pin.read_aggregate(
                 &execution,
-                Scope::new(KindId(2), member)
+                witnessed(member)
                     .with_work_limit(Some(0))
                     .with_control(&control),
             )

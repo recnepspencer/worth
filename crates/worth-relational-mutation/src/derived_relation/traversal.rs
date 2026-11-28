@@ -156,6 +156,7 @@ impl<Port: SourceRead> BreadthFirstRead<Member> for DerivedFrontier<'_, Port> {
                 member.clone(),
                 self.read,
             )?;
+            self.read.record_successor(&member, data.endpoints())?;
             for endpoint in data.endpoints() {
                 self.read.checkpoint(1)?;
                 enqueue(self, endpoint.clone())?;

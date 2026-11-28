@@ -1,8 +1,9 @@
 //! Exact committed source, historical events and retained pure-read custody.
 use super::fixtures::*;
 use crate::facade::runtime::{
-    PinnedAggregateRead, PinnedAggregateReadDenialKind as Denial,
-    PinnedAggregateReadScope as Scope, RelationalPinnedRead,
+    PinnedAggregateRead, PinnedAggregateReadDenialKind as Denial, PinnedAggregateReadOptions,
+    PinnedAggregateReadScope as Scope, RelationEdgeStep, RelationalAdjacencyDirection as Direction,
+    RelationalPinnedRead,
 };
 use crate::facade::snapshots::SnapshotHandle;
 use crate::identity::data::EntityId;
@@ -37,6 +38,70 @@ fn events(
     read.lineage()
         .map(|event| (event.occurrence().0, event.kind(), event.from(), event.to()))
         .collect()
+}
+
+#[test]
+fn pinned_orbit_witness_rotates_to_canonical_successor_order() {
+    let host = crate::test_execution_policy::serial_request();
+    let execution = &ExecutionRequest::serial(&host);
+    let runtime = runtime();
+    let born = commit(execution, &runtime, "main", birth(&[2, 3, 1, 0]));
+    let ids = members(&born, 4);
+    let pin = pin(execution, &runtime, &born.snapshot);
+    assert!(read(&pin, execution, ids[0]).touched_witness().is_none());
+
+    let observed = pin
+        .read_aggregate(
+            execution,
+            Scope::new(KindId(2), ids[1]).with_options(PinnedAggregateReadOptions {
+                include_successor_walk_edges: true,
+                include_touched_revision_witness: true,
+            }),
+        )
+        .unwrap();
+    let witness = observed.touched_witness().unwrap();
+    let projection = pin.project_read();
+    let expected = [0, 2, 1, 3];
+    for (step, (from, to)) in witness.ordered_walk_edges.iter().zip(
+        expected
+            .into_iter()
+            .zip(expected.into_iter().cycle().skip(1)),
+    ) {
+        let RelationEdgeStep::Stored(step) = step else {
+            panic!("expected stored edge");
+        };
+        assert_eq!((step.source, step.target), (ids[from], ids[to]));
+        let edges = projection
+            .outgoing_relations_of_kind(execution, ids[from], KindId(2))
+            .unwrap();
+        assert_eq!(step.relation_id, edges[0].relation_id);
+    }
+    assert_eq!(witness.ordered_walk_edges.len(), ids.len());
+    assert_eq!(
+        witness
+            .touched_entities
+            .iter()
+            .map(|&(id, rev)| (id, rev.effective_at))
+            .collect::<Vec<_>>(),
+        ids.iter()
+            .map(|&id| (id, born.snapshot.version_id()))
+            .collect::<Vec<_>>()
+    );
+    assert_eq!(witness.touched_adjacencies.len(), ids.len());
+    for (&expected, &(id, direction, revision)) in ids.iter().zip(&witness.touched_adjacencies) {
+        assert_eq!(
+            (id, direction, revision.relation_kind),
+            (expected, Direction::Outgoing, KindId(2))
+        );
+        assert_eq!(
+            revision.revision,
+            projection
+                .bounded_adjacency_structural_revision(execution, id, KindId(2), direction, 1,)
+                .unwrap()
+                .revision()
+        );
+    }
+    release_test_commit_snapshot(&runtime, &born);
 }
 
 #[test]

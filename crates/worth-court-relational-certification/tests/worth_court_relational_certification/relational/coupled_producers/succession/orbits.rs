@@ -1,7 +1,12 @@
 //! The native walk and aggregate consume one chain-retracted orbit image.
 use super::*;
-use crate::relational::coupled_producers::fixture::orbit::{MEMBER, NEXT};
+use crate::relational::coupled_producers::fixture::orbit::{
+    AggregateGraph, AGGREGATE, MEMBER, NEXT,
+};
 use worth_foundational::facade::RelationDirection;
+use worth_relational::facade::runtime::{
+    PinnedAggregateReadOptions, RelationEdgeStep, RelationalAdjacencyDirection,
+};
 
 pub(super) fn seed_orbits(
     world: &World,
@@ -54,10 +59,20 @@ pub(super) fn seed_orbits(
 
 #[test]
 fn chain_orbits_restore_relinked_and_deleted_members_for_the_same_walk() {
+    assert_retracted_orbit(AggregateGraph::Orbit);
+}
+
+#[test]
+fn chain_derived_orbits_return_logical_successors_and_physical_support() {
+    assert_retracted_orbit(AggregateGraph::DerivedOrbit);
+}
+
+fn assert_retracted_orbit(graph: AggregateGraph) {
+    let derived = matches!(graph, AggregateGraph::DerivedOrbit);
     let host = request();
     let execution = &ExecutionRequest::serial(&host);
     for delete in [false, true] {
-        let world = World::with_orbit(execution);
+        let world = World::with_aggregate_graph(execution, graph);
         let [(a, a_next), (b, b_next)] = seed_orbits(&world, execution);
         world
             .prepare(
@@ -94,20 +109,26 @@ fn chain_orbits_restore_relinked_and_deleted_members_for_the_same_walk() {
                         &none(),
                         vec![change],
                     )?;
+                    let scope = || PinnedAggregateReadScope::for_definition(AGGREGATE, a).with_options(PinnedAggregateReadOptions {
+                        include_successor_walk_edges: true,
+                        include_touched_revision_witness: true,
+                    });
                     let raw = candidate.pin_source(execution)?;
                     let raw_group =
-                        raw.read_aggregate(execution, PinnedAggregateReadScope::new(NEXT, a));
+                        raw.read_aggregate(execution, scope());
                     if delete {
                         assert_eq!(
                             raw_group.unwrap_err().kind,
                             PinnedAggregateReadDenialKind::MemberUnavailable
                         );
                     } else {
-                        assert_eq!(raw_group.unwrap().len(), 2);
+                        let raw_group = raw_group.unwrap();
+                        assert_eq!(raw_group.len(), 2);
+                        assert_eq!(raw_group.touched_witness().unwrap().ordered_walk_edges.len(), 2);
                     }
                     let chain = candidate.pin_chain(execution, 0)?;
                     let group = chain
-                        .read_aggregate(execution, PinnedAggregateReadScope::new(NEXT, a))
+                        .read_aggregate(execution, scope())
                         .unwrap();
                     let walk = chain
                         .complete_relation_walk(
@@ -126,7 +147,38 @@ fn chain_orbits_restore_relinked_and_deleted_members_for_the_same_walk() {
                     assert_eq!(walk.relations()[0].relation_id, a_next);
                     assert_eq!(walk.relations()[0].target, a);
                     assert_eq!(walk.visits().len(), group.len());
-                    let bounds = PinnedAggregateReadScope::new(NEXT, a).with_work_limit(Some(0));
+                    let witness = group.touched_witness().unwrap();
+                    if derived {
+                        assert!(matches!(
+                            witness.ordered_walk_edges.as_slice(),
+                            [RelationEdgeStep::Derived { source, target }]
+                                if source.entity() == Some(a) && target.entity() == Some(a)
+                        ));
+                    } else {
+                        assert!(matches!(
+                            witness.ordered_walk_edges.as_slice(),
+                            [RelationEdgeStep::Stored(step)]
+                                if (step.source, step.target, step.relation_id) == (a, a, a_next)
+                        ));
+                        let lowered = group.successor_walk().unwrap();
+                        assert_eq!(lowered.visits(), walk.visits());
+                        assert_eq!(lowered.relations(), walk.relations());
+                    }
+                    assert!(matches!(
+                        witness.touched_entities.as_slice(),
+                        [(id, revision)] if *id == a && revision.kind == MEMBER
+                    ));
+                    let direction = RelationalAdjacencyDirection::Outgoing;
+                    let revision = chain.project_read().bounded_adjacency_structural_revision(
+                        execution, a, NEXT, direction, 1,
+                    ).unwrap().revision();
+                    assert!(revision.is_some());
+                    assert!(matches!(
+                        witness.touched_adjacencies.as_slice(),
+                        [(id, actual_direction, actual)] if *id == a && *actual_direction == direction
+                            && actual.relation_kind == NEXT && actual.revision == revision
+                    ));
+                    let bounds = scope().with_work_limit(Some(0));
                     assert_eq!(
                         chain.read_aggregate(execution, bounds).unwrap_err().kind,
                         PinnedAggregateReadDenialKind::WorkLimitExceeded

@@ -65,6 +65,41 @@ pub struct PinnedStructuralWalk {
     pub(super) _retention: Option<ExecutionMemoryReservation>,
 }
 
+pub trait PinnedStructuralWalkOwnerPort: Sized {
+    fn from_aggregate_orbit(
+        runtime_identity: u64,
+        entity_kind: KindId,
+        relation_kind: KindId,
+        visits: Vec<PinnedStructuralWalkVisit>,
+        relations: Vec<RelationalRelationMetadata>,
+    ) -> Self;
+}
+
+impl PinnedStructuralWalkOwnerPort for PinnedStructuralWalk {
+    /// Internal lowered view of a funded aggregate traversal. Its owning
+    /// aggregate retains the result reservation.
+    fn from_aggregate_orbit(
+        runtime_identity: u64,
+        entity_kind: KindId,
+        relation_kind: KindId,
+        visits: Vec<PinnedStructuralWalkVisit>,
+        relations: Vec<RelationalRelationMetadata>,
+    ) -> Self {
+        Self {
+            runtime_identity,
+            entity_kind,
+            relation_kind,
+            direction: RelationDirection::Forward,
+            root_count: 1,
+            visits,
+            relations,
+            reads: PinnedStructuralWalkReads::default(),
+            work: 0,
+            _retention: None,
+        }
+    }
+}
+
 impl PinnedStructuralWalk {
     #[cfg(test)]
     pub(crate) fn retained_memory(&self) -> Option<&ExecutionMemoryReservation> {

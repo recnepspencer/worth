@@ -4,11 +4,7 @@ use crate::storage::partition::AdjacencyDirection;
 
 use super::VisibilityProjectionView;
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum RelationalAdjacencyDirection {
-    Outgoing,
-    Incoming,
-}
+pub use worth_relational_contracts::internal_port::aggregate_identity::pinned_witness::RelationalAdjacencyDirection;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct AdjacencyStructuralRevision {

@@ -13,6 +13,7 @@ pub(super) struct AggregateWork<'a, 'scope, 'authority, 'memory> {
     context: &'a mut worth_execution::MapKernelContext<'scope, 'authority>,
     memory: Option<&'a mut worth_execution::ExecutionResultMemory<'memory>>,
     claimed: u64,
+    pub(super) witness: Option<super::pinned::witness::Capture>,
     read_checkpoint: &'a mut dyn FnMut(u64) -> BuildResult<()>,
     observations: Option<&'a mut AggregateReadObservations>,
 }
@@ -47,6 +48,14 @@ impl AggregateWork<'_, '_, '_, '_> {
             observations.acquired(acquisition)?;
         }
         Ok(())
+    }
+    pub(super) fn acquired_source(&mut self, acquisition: Acquisition) -> BuildResult<()> {
+        if self.witness.is_some()
+            && let Some(observations) = self.observations.as_mut()
+        {
+            observations.acquired_source(acquisition)?;
+        }
+        self.acquired(acquisition)
     }
     pub(super) fn retain(&mut self, bytes: u64) -> BuildResult<()> {
         self.checkpoint(1)?;
@@ -207,6 +216,7 @@ fn run_core<T: ChargedBytes>(
                 context,
                 memory: None,
                 claimed: 0,
+                witness: None,
                 read_checkpoint: &mut *checkpoint,
                 observations: observations.as_deref_mut(),
             };
@@ -233,6 +243,7 @@ fn run_core<T: ChargedBytes>(
                             context,
                             memory: Some(memory),
                             claimed: 0,
+                            witness: None,
                             read_checkpoint: &mut *checkpoint,
                             observations: observations.as_deref_mut(),
                         };

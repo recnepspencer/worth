@@ -85,7 +85,7 @@ impl<Schema: ApplicationSchema, Operation: ApplicationOperationMarkerIdentity<Sc
             let pin=self.component_pin(set.name())?;
             if !layout.matches_native_definition(&pin,||AggregateObservation::checkpoint(context)).map_err(|cause|self.reader.walk_stop(cause,set.name()))? { return Err(Denial::new(Kind::AggregateDefinitionUnavailable,set.name())); }
             let allocation=crate::domain_computation::primary_graph::source_facts::SourceFactsAllocation::open(&execution).map_err(|cause|self.reader.walk_stop(cause,set.name()))?;
-            let (aggregates,facts)=self.collect_component_selection::<Entity>(&scope,&layout,root,member.map(|m|m.entity_id),&pin,context,set.name(),&allocation)?;
+            let (aggregates,facts)=self.collect_component_selection(&scope,&layout,root,member.map(|m|m.entity_id),&pin,context,set.name(),&allocation)?;
             let mut answer=Vec::new();
             answer.try_reserve_exact(aggregates.len()).map_err(|_|self.reader.walk_stop(worth_relational::facade::transactions::RelationalExecutionDenialCause::AllocationFailed,set.name()))?;
             crate::domain_computation::primary_graph::component_selection::storage::body(&execution,&allocation).map_err(|cause|self.reader.walk_stop(cause,set.name()))?;

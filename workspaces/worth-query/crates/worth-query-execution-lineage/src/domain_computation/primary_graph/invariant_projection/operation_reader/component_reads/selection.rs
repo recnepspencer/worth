@@ -1,15 +1,13 @@
 //! Actual operation admission around the shared physical whole-cohort collector.
 use super::*;
 use crate::domain_computation::primary_graph::{
-    component_selection::acquisition::{
-        self, CohortSourceCapture, ComponentAcquisitionReader, CouplingObservationDenial,
-    },
+    component_selection::acquisition::{self, CohortSourceCapture, ComponentAcquisitionReader},
     root_path_selection::{RootPathOrientation, RootPathSelection},
 };
 impl<Schema: ApplicationSchema, Operation: ApplicationOperationMarkerIdentity<Schema>>
     WorthQueryApplicationOperationInvariantProjectionReader<'_, '_, Schema, Operation>
 {
-    pub(crate) fn collect_component_selection<Entity>(
+    pub(crate) fn collect_component_selection(
         &mut self,
         scope: &WorthQueryOperationComponentReadScope,
         layout: &ComponentSetLayout,
@@ -23,14 +21,13 @@ impl<Schema: ApplicationSchema, Operation: ApplicationOperationMarkerIdentity<Sc
         >,
     ) -> Result<(Vec<Arc<AggregateObservation>>, Vec<SourceFacts>), Denial> {
         let execution = *self.reader.execution;
-        let mut reader = OperationComponentAcquisition::<Schema, Operation, Entity> {
+        let mut reader = OperationComponentAcquisition::<Schema, Operation> {
             reader: self,
             allocation: Arc::clone(allocation),
             scope,
             layout,
             pin,
             subject,
-            _entity: std::marker::PhantomData,
         };
         let answer = acquisition::acquire(
             &mut reader,
@@ -46,7 +43,7 @@ impl<Schema: ApplicationSchema, Operation: ApplicationOperationMarkerIdentity<Sc
             .map_err(|cause| reader.native_denial(cause))
     }
 }
-struct OperationComponentAcquisition<'frame, 'reader, 'runtime, Schema, Operation, Entity> {
+struct OperationComponentAcquisition<'frame, 'reader, 'runtime, Schema, Operation> {
     allocation: Arc<crate::domain_computation::primary_graph::source_facts::SourceFactsAllocation>,
     reader: &'frame mut WorthQueryApplicationOperationInvariantProjectionReader<
         'reader,
@@ -58,11 +55,9 @@ struct OperationComponentAcquisition<'frame, 'reader, 'runtime, Schema, Operatio
     layout: &'frame ComponentSetLayout,
     pin: &'frame RelationalPinnedRead<()>,
     subject: &'frame str,
-    _entity: std::marker::PhantomData<Entity>,
 }
-impl<Schema: ApplicationSchema, Operation: ApplicationOperationMarkerIdentity<Schema>, Entity>
-    ComponentAcquisitionReader
-    for OperationComponentAcquisition<'_, '_, '_, Schema, Operation, Entity>
+impl<Schema: ApplicationSchema, Operation: ApplicationOperationMarkerIdentity<Schema>>
+    ComponentAcquisitionReader for OperationComponentAcquisition<'_, '_, '_, Schema, Operation>
 {
     type Error = Denial;
     fn paths(
@@ -98,27 +93,18 @@ impl<Schema: ApplicationSchema, Operation: ApplicationOperationMarkerIdentity<Sc
         body: &AggregateObservation,
         context: &mut worth_execution::MapKernelContext<'_, '_>,
     ) -> Result<SourceFacts, Denial> {
-        self.reader.reader.admit_component_members::<Entity>(
-            self.layout,
-            body,
-            context,
-            self.subject,
-        )?;
+        self.reader
+            .reader
+            .admit_aggregate_entities(body, context, self.subject)?;
         acquisition::observe_coupling(
             self.reader.reader.execution,
-            self.pin,
             &self.allocation,
-            self.layout,
             body,
             context,
         )
-        .map_err(|stop| match stop {
-            CouplingObservationDenial::Execution(cause) => self.native_denial(cause),
-            CouplingObservationDenial::Source(cause) => {
-                self.reader.component_source_denial(cause, self.subject)
-            }
-        })
+        .map_err(|stop| self.reader.component_source_denial(stop, self.subject))
     }
+
     fn native_denial(
         &mut self,
         cause: worth_relational::facade::transactions::RelationalExecutionDenialCause,

@@ -8,16 +8,14 @@ use crate::domain_computation::primary_graph::{
         read_execution::read_plan::ReadPlan,
     },
     component_selection::{
-        acquisition::{
-            self, CohortSourceCapture, ComponentAcquisitionReader, CouplingObservationDenial,
-        },
+        acquisition::{self, CohortSourceCapture, ComponentAcquisitionReader},
         ComponentSelection, ComponentSelectionSubject,
     },
     root_path_selection::{
         RootPathOrientation, RootPathReadBasis, RootPathSelection, RootPathSelectionRequest,
     },
     schema_layout::ComponentSetLayout,
-    source_facts::{SourceFacts, SourceFactsAllocation, SourceFactsBuilder},
+    source_facts::{SourceFactReadDenial, SourceFacts, SourceFactsAllocation, SourceFactsBuilder},
 };
 use std::{collections::BTreeMap, sync::Arc};
 use worth_query_declaration::facade::application_query::{
@@ -163,12 +161,13 @@ impl ComponentAcquisitionReader for QueryComponentAcquisition<'_, '_, '_, '_, '_
         body: &AggregateObservation,
         context: &mut worth_execution::MapKernelContext<'_, '_>,
     ) -> Result<SourceFacts, Self::Error> {
-        acquisition::observe_coupling(self.basis.execution,self.basis.runtime,&self.allocation,self.layout,body,context).map_err(|stop|match stop {
-            CouplingObservationDenial::Execution(cause)=>self.native_denial(cause),
-            CouplingObservationDenial::Source(crate::domain_computation::primary_graph::source_facts::SourceFactReadDenial::Execution(cause))=>self.native_denial(cause),
-            CouplingObservationDenial::Source(_)=>path_union::traversal_denial(self.plan.name),
-        })
+        acquisition::observe_coupling(self.basis.execution, &self.allocation, body, context)
+            .map_err(|stop| match stop {
+                SourceFactReadDenial::Execution(cause) => self.native_denial(cause),
+                _ => path_union::traversal_denial(self.plan.name),
+            })
     }
+
     fn native_denial(&mut self, cause: Cause) -> Self::Error {
         super::super::denial::relational_read_denial(cause, self.plan.name)
     }

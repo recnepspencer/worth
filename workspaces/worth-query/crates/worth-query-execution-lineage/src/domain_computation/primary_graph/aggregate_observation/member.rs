@@ -15,7 +15,11 @@ impl AggregateObservation<Key> {
         allocation: Option<&Arc<super::super::source_facts::SourceFactsAllocation>>,
     ) -> Result<Arc<Self>, PinnedAggregateReadDenial> {
         let scope = PinnedAggregateReadScope::for_member_definition(definition, member.clone())
-            .with_work_limit(maximum_work);
+            .with_work_limit(maximum_work)
+            .with_options(PinnedAggregateReadOptions {
+                include_successor_walk_edges: false,
+                include_touched_revision_witness: true,
+            });
         let native = pin.read_projected_aggregate(execution, scope)?;
         Ok(Arc::new(Self {
             key: AggregateKey::for_member(subject, carrier_kind, definition, member),

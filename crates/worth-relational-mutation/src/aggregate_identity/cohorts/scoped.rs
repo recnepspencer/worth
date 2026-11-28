@@ -2,9 +2,10 @@
 use super::*;
 
 pub(in crate::internal_port::aggregate_identity) struct EndpointAvailability<'view, 'state> {
-    pub(super) before: &'view InvariantStateView<'state>,
-    pub(super) has_entity_deletions: bool,
-    pub(super) mark_unavailable: &'view dyn Fn(EntityId),
+    pub(in crate::internal_port::aggregate_identity) before: &'view InvariantStateView<'state>,
+    pub(in crate::internal_port::aggregate_identity) has_entity_deletions: bool,
+    pub(in crate::internal_port::aggregate_identity) mark_unavailable:
+        Option<&'view dyn Fn(EntityId)>,
 }
 
 impl EndpointAvailability<'_, '_> {
@@ -18,7 +19,9 @@ impl EndpointAvailability<'_, '_> {
         if self.before.entity_metadata(entity).is_some() {
             return work.acquired(Acquisition::Entity);
         }
-        (self.mark_unavailable)(entity);
+        if let Some(mark) = self.mark_unavailable {
+            mark(entity);
+        }
         work.invalid(PlanDenial::MemberUnavailable)
     }
 }
@@ -41,7 +44,7 @@ pub(in crate::internal_port::aggregate_identity) fn collect(
     let endpoints = EndpointAvailability {
         before,
         has_entity_deletions,
-        mark_unavailable,
+        mark_unavailable: Some(mark_unavailable),
     };
     let mut prior = Discovered::default();
     let mut proposed = Discovered::default();
@@ -49,7 +52,9 @@ pub(in crate::internal_port::aggregate_identity) fn collect(
     let mut pending = vec![member.clone()];
     // A split needs the sibling fragments in the prior cohort. A merge needs
     // the other prior owners from the proposed cohort. Close over both images.
+    let mut selected_witness = None;
     while let Some(member) = pending.pop() {
+        let capture = work.witness.take();
         prior.discover(
             before,
             None,
@@ -59,6 +64,7 @@ pub(in crate::internal_port::aggregate_identity) fn collect(
             &mut pending,
             work,
         )?;
+        work.witness = capture;
         proposed.discover(
             after,
             Some(&endpoints),
@@ -68,7 +74,11 @@ pub(in crate::internal_port::aggregate_identity) fn collect(
             &mut pending,
             work,
         )?;
+        if let Some(capture) = work.witness.take() {
+            selected_witness = Some(capture);
+        }
     }
+    work.witness = selected_witness;
     if let ([old], [current]) = (prior.groups.as_slice(), proposed.groups.as_slice())
         && same_members(old, current, work)?
     {
@@ -87,7 +97,7 @@ pub(in crate::internal_port::aggregate_identity) fn collect(
     }
 }
 
-fn same_members(
+pub(in crate::internal_port::aggregate_identity) fn same_members(
     old: &BTreeSet<Member>,
     current: &BTreeSet<Member>,
     work: &mut AggregateWork<'_, '_, '_, '_>,

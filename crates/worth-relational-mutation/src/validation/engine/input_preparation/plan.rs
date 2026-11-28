@@ -197,6 +197,7 @@ pub mod tests {
         let value = VisibleEntityMetadata {
             entity_id: id,
             kind_id: KindId(2),
+            revision: VersionId(1),
         };
         let mut reads = 0;
         assert!(inputs

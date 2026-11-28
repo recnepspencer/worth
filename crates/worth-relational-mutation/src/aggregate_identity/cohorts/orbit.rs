@@ -1,5 +1,7 @@
 //! Walk the installed stored permutation under the original aggregate payer.
+use super::super::pinned::RelationEdgeStep;
 use super::*;
+use crate::contracts::validation::data::structural_read::StructuralRelationRecord;
 
 pub(super) struct OrbitRead<'a, 'state, 'work, 'scope, 'authority, 'memory> {
     pub(super) view: &'a InvariantStateView<'state>,
@@ -25,12 +27,15 @@ impl BreadthFirstRead for OrbitRead<'_, '_, '_, '_, '_, '_> {
         self.work.checkpoint(1)?;
         let metadata = self.view.entity_metadata(entity);
         if metadata.is_some() {
-            self.work.acquired(Acquisition::Entity)?;
+            self.work.acquired_source(Acquisition::Entity)?;
         }
-        if metadata.is_none_or(|entry| entry.kind_id != self.contract.member_kind) {
+        let Some(metadata) = metadata.filter(|entry| entry.kind_id == self.contract.member_kind)
+        else {
             return self.work.invalid(PlanDenial::InvalidPermutation);
-        }
-        let ids = outgoing(self.view, entity, self.work)?;
+        };
+        self.work.witness_entity(&metadata)?;
+        let kind_id = self.contract.source.orbit_relation().expect("stored orbit");
+        let ids = source_candidates(self.view, entity, kind_id, true, self.work)?;
         let mut edges = BTreeSet::new();
         for id in ids
             .into_iter()
@@ -40,7 +45,7 @@ impl BreadthFirstRead for OrbitRead<'_, '_, '_, '_, '_, '_> {
             let Some(edge) = self.view.relation_metadata(id) else {
                 continue;
             };
-            self.work.acquired(Acquisition::Relation)?;
+            self.work.acquired_source(Acquisition::Relation)?;
             if Some(edge.kind_id) == self.contract.source.orbit_relation() && edge.source == entity
             {
                 if let Some(endpoints) = self.endpoints {
@@ -58,6 +63,16 @@ impl BreadthFirstRead for OrbitRead<'_, '_, '_, '_, '_, '_> {
         if edges.len() != 1 {
             return self.work.invalid(PlanDenial::InvalidPermutation);
         }
-        enqueue(self, edges.first().expect("exactly one successor").1)
+        let &(relation_id, target) = edges.first().expect("exactly one successor");
+        if self.work.wants_successors() {
+            self.work
+                .successor(RelationEdgeStep::Stored(StructuralRelationRecord {
+                    relation_id,
+                    kind_id,
+                    source: entity,
+                    target,
+                }))?;
+        }
+        enqueue(self, target)
     }
 }

@@ -22,8 +22,22 @@ pub struct WorthQueryInvariantGraphMember<S, M> {
     pub(crate) carrier_name: Arc<str>,
     origin: super::super::projection_read_origin::ProjectionReadOrigin,
     cookie: u64,
-    _source: Option<Arc<PinnedDerivedRelationRead>>,
+    _source: Option<MemberSource>,
     _allocation: Option<Arc<SourceFactsAllocation>>,
+}
+
+#[derive(Clone)]
+enum MemberSource {
+    Derived {
+        _read: Arc<PinnedDerivedRelationRead>,
+    },
+    Aggregate {
+        _read: Arc<
+            crate::domain_computation::primary_graph::aggregate_observation::AggregateObservation<
+                Key,
+            >,
+        >,
+    },
 }
 
 impl<S, M> crate::ports::InvariantGraphMemberInternalPort for WorthQueryInvariantGraphMember<S, M> {
@@ -125,6 +139,46 @@ impl<S: ApplicationSchema, M> WorthQueryInvariantGraphMember<S, M> {
         source: &Arc<PinnedDerivedRelationRead>,
         allocation: Option<&Arc<SourceFactsAllocation>>,
     ) -> Result<Self, Denial> {
+        Self::from_observation(
+            reader,
+            key,
+            domain,
+            MemberSource::Derived {
+                _read: source.clone(),
+            },
+            allocation,
+        )
+    }
+
+    pub(crate) fn from_aggregate(
+        reader: &mut Reader<'_, S>,
+        key: &Key,
+        domain: &Domain,
+        source: &Arc<
+            crate::domain_computation::primary_graph::aggregate_observation::AggregateObservation<
+                Key,
+            >,
+        >,
+        allocation: &Arc<SourceFactsAllocation>,
+    ) -> Result<Self, Denial> {
+        Self::from_observation(
+            reader,
+            key,
+            domain,
+            MemberSource::Aggregate {
+                _read: source.clone(),
+            },
+            Some(allocation),
+        )
+    }
+
+    fn from_observation(
+        reader: &mut Reader<'_, S>,
+        key: &Key,
+        domain: &Domain,
+        source: MemberSource,
+        allocation: Option<&Arc<SourceFactsAllocation>>,
+    ) -> Result<Self, Denial> {
         let kind = match domain {
             Domain::Entity(kind) => *kind,
             Domain::Projected(domain) => domain.parts().carrier,
@@ -171,7 +225,7 @@ impl<S: ApplicationSchema, M> WorthQueryInvariantGraphMember<S, M> {
             carrier_name: name,
             origin: reader.native.origin(reader.snapshot).retained(),
             cookie: reader.authority_identity,
-            _source: Some(source.clone()),
+            _source: Some(source),
             _allocation: allocation.cloned(),
         })
     }

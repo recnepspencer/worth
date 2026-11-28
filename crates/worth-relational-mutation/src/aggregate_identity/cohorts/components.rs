@@ -20,10 +20,11 @@ pub(super) fn groups(
         let Some(metadata) = view.entity_metadata(seed) else {
             continue;
         };
-        work.acquired(Acquisition::Entity)?;
+        work.acquired_source(Acquisition::Entity)?;
         if metadata.kind_id != contract.member_kind {
             continue;
         }
+        work.witness_entity(&metadata)?;
         let members = walk_native_breadth_first(
             &[seed],
             &mut CouplingRead {
@@ -64,29 +65,55 @@ impl BreadthFirstRead for CouplingRead<'_, '_, '_, '_, '_, '_> {
         mut enqueue: impl FnMut(&mut Self, EntityId) -> BuildResult<()>,
     ) -> BuildResult<()> {
         for outgoing in [true, false] {
-            for id in adjacency(self.view, entity, outgoing, self.work)? {
-                self.work.checkpoint(1)?;
-                let Some(edge) = self.view.relation_metadata(id) else {
-                    continue;
-                };
-                self.work.acquired(Acquisition::Relation)?;
-                if !self.contract.source.contains_stored_relation(edge.kind_id) {
-                    continue;
-                }
-                let neighbor = if outgoing { edge.target } else { edge.source };
-                let Some(metadata) = self.view.entity_metadata(neighbor) else {
-                    if let Some(endpoints) = self.endpoints {
-                        endpoints.accept_absent(neighbor, self.work)?;
+            for &kind in self
+                .contract
+                .source
+                .stored_relations()
+                .expect("stored components")
+            {
+                for id in source_candidates(self.view, entity, kind, outgoing, self.work)? {
+                    if let Some(neighbor) = self.neighbor(id, entity, kind, outgoing)? {
+                        enqueue(self, neighbor)?;
                     }
-                    continue;
-                };
-                self.work.acquired(Acquisition::Entity)?;
-                if metadata.kind_id != self.contract.member_kind {
-                    return self.work.invalid(PlanDenial::InvalidComponentGraph);
                 }
-                enqueue(self, neighbor)?;
             }
         }
         Ok(())
+    }
+}
+
+impl CouplingRead<'_, '_, '_, '_, '_, '_> {
+    fn neighbor(
+        &mut self,
+        id: RelationId,
+        entity: EntityId,
+        kind: crate::contracts::identity::data::primitives::KindId,
+        outgoing: bool,
+    ) -> BuildResult<Option<EntityId>> {
+        self.work.checkpoint(1)?;
+        let Some(edge) = self.view.relation_metadata(id) else {
+            return Ok(None);
+        };
+        self.work.acquired_source(Acquisition::Relation)?;
+        let (anchor, neighbor) = if outgoing {
+            (edge.source, edge.target)
+        } else {
+            (edge.target, edge.source)
+        };
+        if edge.kind_id != kind || anchor != entity {
+            return Ok(None);
+        }
+        let Some(metadata) = self.view.entity_metadata(neighbor) else {
+            if let Some(endpoints) = self.endpoints {
+                endpoints.accept_absent(neighbor, self.work)?;
+            }
+            return Ok(None);
+        };
+        self.work.acquired_source(Acquisition::Entity)?;
+        if metadata.kind_id != self.contract.member_kind {
+            return self.work.invalid(PlanDenial::InvalidComponentGraph);
+        }
+        self.work.witness_entity(&metadata)?;
+        Ok(Some(neighbor))
     }
 }

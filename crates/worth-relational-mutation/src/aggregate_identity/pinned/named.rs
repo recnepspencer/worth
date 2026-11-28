@@ -44,6 +44,8 @@ pub(super) fn read(
         definition,
         identity: selected.identity,
         members,
+        witness: None,
+        walk: None,
         lineage: edges(selected.history.events, work)?,
     })
 }

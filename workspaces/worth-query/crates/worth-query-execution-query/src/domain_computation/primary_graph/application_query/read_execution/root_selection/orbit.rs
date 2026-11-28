@@ -5,15 +5,13 @@ use super::*;
 use crate::domain_computation::primary_graph::{
     aggregate_observation::AggregateQuery,
     application_query::observed_source::DeclaredOrbitSelection,
-    structural_walk::{StructuralWalkDependencies, StructuralWalkObservation, StructuralWalkQuery},
+    structural_walk::{StructuralWalkDependencies, StructuralWalkObservation},
     WorthQueryPrimaryGraphLayout,
 };
 use std::{collections::BTreeMap, sync::Arc};
 use worth_execution::ExecutionRequest;
-use worth_query_declaration::facade::application_query::RelationDirection;
 use worth_relational::facade::{
-    runtime::{PinnedStructuralWalkDenialKind as WalkDenial, RelationalPinnedRead},
-    transactions::RelationalExecutionDenialCause as Cause,
+    runtime::RelationalPinnedRead, transactions::RelationalExecutionDenialCause as Cause,
 };
 
 pub fn select(
@@ -59,42 +57,9 @@ pub fn select(
             },
             &interruption,
         )?;
-        let walk = StructuralWalkObservation::read(
-            runtime,
-            execution,
-            StructuralWalkQuery {
-                relation: subject,
-                roots: &[aggregate.native().anchor()],
-                entity_kind: relation.from,
-                relation_kind: relation.kind,
-                direction: RelationDirection::Forward,
-                maximum_work: None,
-                control: Some(&control),
-            },
-            context,
-        );
-        let (reads, units) = match &walk {
-            Ok(body) => (body.native().reads(), body.native().work_units()),
-            Err(stop) => (stop.reads, stop.work),
-        };
-        let charged = work.charge_native_source(reads.adjacency_lists, reads.relation_records, reads.entity_records, units, subject);
-        if let Some(stop) = interruption.denial() {
-            return Err(stop);
-        }
-        charged?;
-        let walk = walk.map_err(|stop| match stop.kind {
-            WalkDenial::Read(cause) => super::super::denial::relational_read_denial(cause, subject),
-            WalkDenial::WorkLimitExceeded | WalkDenial::DistanceOverflow => read_execution_denial(
-                WorthQueryApplicationReadExecutionDenialKind::WorkLimitExceeded,
-                subject,
-            ),
-            _ => traversal_denial(subject),
-        })?;
-        if walk.native().visits().len() != aggregate.native().len()
-            || walk.native().relations().len() != aggregate.native().len()
-        {
-            return Err(traversal_denial(subject));
-        }
+        let walk = StructuralWalkObservation::from_orbit(
+            Arc::clone(&aggregate), execution, context, Some(&control),
+        ).map_err(|cause| super::super::denial::relational_read_denial(cause, subject))?;
         let mut source = RootPathSourceBuilder::default();
         source.observe_entity(execution, plan.root)?;
         source.set_walks(
@@ -118,9 +83,6 @@ pub fn select(
             StructuralWalkObservation::checkpoint(context)
                 .map_err(|cause| super::super::denial::relational_read_denial(cause, subject))?;
             let entity = visit.entity.entity_id;
-            if !aggregate.native().contains(entity) {
-                return Err(traversal_denial(subject));
-            }
             candidates.push(entity);
             sources.insert(entity, Arc::clone(&source));
         }

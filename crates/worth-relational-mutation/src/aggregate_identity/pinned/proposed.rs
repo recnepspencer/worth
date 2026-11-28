@@ -58,28 +58,15 @@ pub(super) fn read_change(
     }
     let mut lineage = BTreeSet::new();
     if !assignment.born {
-        let mut prior_member = None;
-        for (member, (_, identity)) in &changed.prior_memberships {
-            work.checkpoint(1)?;
-            if *identity == assignment.identity {
-                prior_member = Some(member.clone());
-                break;
-            }
-        }
-        let Some(prior_member) = prior_member else {
+        work.checkpoint(1 + u64::from(changed.prior_rows.len().max(1).ilog2()))?;
+        let Some(row) = changed.prior_rows.get(&assignment.identity) else {
             return work.invalid(PlanDenial::InvalidStoredIdentity);
         };
         let (root, version) = before;
         let before = RelationalBranchRootState::new(std::sync::Arc::clone(root));
         let view = InvariantStateView::new(&before, version);
         let registry = root.schema_authority().registry();
-        let group =
-            super::super::stored_read::collect(&view, contract, registry, prior_member, work)?;
-        if group.stored.record.identity != assignment.identity {
-            return work.invalid(PlanDenial::InvalidStoredIdentity);
-        }
-        lineage =
-            super::super::stored_lineage::read(&view, &group.stored, contract, registry, work)?;
+        lineage = super::super::stored_lineage::read(&view, row, contract, registry, work)?;
     }
     for event in &changed.transition.lineage {
         work.checkpoint(1)?;
@@ -98,6 +85,8 @@ pub(super) fn read_change(
         definition: contract.definition,
         identity: assignment.identity,
         members,
+        witness: None,
+        walk: None,
         lineage,
     }))
 }
