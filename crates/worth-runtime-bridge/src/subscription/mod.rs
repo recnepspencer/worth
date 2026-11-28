@@ -1,6 +1,7 @@
 mod active_delivery;
 mod admission;
 mod basis;
+#[cfg(test)]
 mod certification;
 mod checkpoint;
 mod consumer_contract;
@@ -46,6 +47,7 @@ pub use basis::{
     BridgeSubscriptionBasisResolutionFailure, BridgeSubscriptionBasisResolutionFailureKind,
     ValidatedSubscriptionBasisBinding,
 };
+#[cfg(test)]
 pub use certification::{
     BridgeSubscriptionBundleField, BridgeSubscriptionBundleFieldState,
     BridgeSubscriptionCertificationAssemblyPlan, BridgeSubscriptionCertificationAssemblyRejection,

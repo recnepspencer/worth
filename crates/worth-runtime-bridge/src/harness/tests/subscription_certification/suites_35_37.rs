@@ -3,9 +3,8 @@ mod family_strategy_distinction;
 mod lane_matrix_audit;
 mod phase_17_sufficiency;
 
-use super::support::*;
 use crate::facade::{
-    BridgeRuntimePolicy, BridgeSubscriptionCertificationComparisonOutcome,
+    BridgeSubscriptionCertificationComparisonOutcome,
     BridgeSubscriptionCertificationFailureBoundary,
     BridgeSubscriptionReferenceWorkloadComponentIdSet,
     BridgeSubscriptionReferenceWorkloadFamilyKind,

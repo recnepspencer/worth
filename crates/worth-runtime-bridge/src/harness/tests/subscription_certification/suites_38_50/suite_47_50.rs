@@ -3,7 +3,6 @@ use crate::facade::{
     BridgeSubscriptionTemporalAsyncCertificationCloseoutSuiteId,
     BridgeSubscriptionTemporalAsyncCertificationSupportMatrixVerdict,
 };
-use crate::policy::BridgeRuntimePolicy;
 
 #[test]
 fn bridge_harness_subscription_suite_47_to_50_close_the_milestone() {
@@ -11,7 +10,7 @@ fn bridge_harness_subscription_suite_47_to_50_close_the_milestone() {
         .serial_request(worth_execution::CancellationToken::new(), None);
     let resource_request = worth_execution::ExecutionRequest::serial(&host_request);
 
-    let artifact = sealed_phase_18_closeout(BridgeRuntimePolicy::development(), resource_request);
+    let artifact = sealed_phase_18_closeout(resource_request);
     let rows = artifact.support_matrix().rows();
     assert!(rows.iter().any(|row| row.suite_id()
         == BridgeSubscriptionTemporalAsyncCertificationCloseoutSuiteId::Suite47DeniedContinuation));

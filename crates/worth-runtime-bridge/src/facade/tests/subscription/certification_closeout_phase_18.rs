@@ -1,6 +1,7 @@
 use super::support::*;
 use crate::facade::{
     BridgeSubscriptionCertificationFailureBoundary,
+    BridgeSubscriptionTemporalAsyncCertificationCloseoutArtifact,
     BridgeSubscriptionTemporalAsyncCertificationCloseoutSuiteId,
     BridgeSubscriptionTemporalAsyncCertificationSupportMatrixVerdict,
 };
@@ -11,15 +12,11 @@ fn phase_18_closeout_seals_all_required_suite_rows() {
         .serial_request(worth_execution::CancellationToken::new(), None);
     let resource_request = worth_execution::ExecutionRequest::serial(&host_request);
 
-    let runtime = runtime(BridgeRuntimePolicy::development());
-    let artifact = runtime
-        .seal_subscription_temporal_async_certification_closeout(temporal_async_closeout_request(
-            &runtime,
-            resource_request,
-        ))
-        .expect("phase 18 closeout should seal");
-    let matrix =
-        runtime.inspect_subscription_temporal_async_certification_support_matrix(&artifact);
+    let artifact = BridgeSubscriptionTemporalAsyncCertificationCloseoutArtifact::seal(
+        temporal_async_closeout_request(resource_request),
+    )
+    .expect("phase 18 closeout should seal");
+    let matrix = artifact.support_matrix();
 
     assert_eq!(
         matrix.rows().len(),
@@ -67,20 +64,14 @@ fn equivalent_closeout_inputs_produce_equal_digests() {
         .serial_request(worth_execution::CancellationToken::new(), None);
     let resource_request = worth_execution::ExecutionRequest::serial(&host_request);
 
-    let left_runtime = runtime(BridgeRuntimePolicy::development());
-    let right_runtime = runtime(BridgeRuntimePolicy::development());
-    let left = left_runtime
-        .seal_subscription_temporal_async_certification_closeout(temporal_async_closeout_request(
-            &left_runtime,
-            resource_request,
-        ))
-        .expect("left closeout should seal");
-    let right = right_runtime
-        .seal_subscription_temporal_async_certification_closeout(temporal_async_closeout_request(
-            &right_runtime,
-            resource_request,
-        ))
-        .expect("right closeout should seal");
+    let left = BridgeSubscriptionTemporalAsyncCertificationCloseoutArtifact::seal(
+        temporal_async_closeout_request(resource_request),
+    )
+    .expect("left closeout should seal");
+    let right = BridgeSubscriptionTemporalAsyncCertificationCloseoutArtifact::seal(
+        temporal_async_closeout_request(resource_request),
+    )
+    .expect("right closeout should seal");
 
     assert_eq!(left.digest(), right.digest());
     assert_eq!(
@@ -95,18 +86,14 @@ fn different_temporal_async_parity_bands_produce_unequal_closeout_digests() {
         .serial_request(worth_execution::CancellationToken::new(), None);
     let resource_request = worth_execution::ExecutionRequest::serial(&host_request);
 
-    let left_runtime = runtime(BridgeRuntimePolicy::development());
-    let right_runtime = runtime(BridgeRuntimePolicy::development());
-    let left = left_runtime
-        .seal_subscription_temporal_async_certification_closeout(
-            temporal_async_closeout_request_with_seed(&left_runtime, "left", resource_request),
-        )
-        .expect("left closeout should seal");
-    let right = right_runtime
-        .seal_subscription_temporal_async_certification_closeout(
-            temporal_async_closeout_request_with_seed(&right_runtime, "right", resource_request),
-        )
-        .expect("right closeout should seal");
+    let left = BridgeSubscriptionTemporalAsyncCertificationCloseoutArtifact::seal(
+        temporal_async_closeout_request_with_seed("left", resource_request),
+    )
+    .expect("left closeout should seal");
+    let right = BridgeSubscriptionTemporalAsyncCertificationCloseoutArtifact::seal(
+        temporal_async_closeout_request_with_seed("right", resource_request),
+    )
+    .expect("right closeout should seal");
 
     assert_ne!(left.digest(), right.digest());
     assert_ne!(
@@ -121,13 +108,10 @@ fn incomplete_temporal_async_parity_band_rejects_closeout() {
         .serial_request(worth_execution::CancellationToken::new(), None);
     let resource_request = worth_execution::ExecutionRequest::serial(&host_request);
 
-    let runtime = runtime(BridgeRuntimePolicy::development());
-    let rejection = runtime
-        .seal_subscription_temporal_async_certification_closeout(divergent_closeout_request(
-            &runtime,
-            resource_request,
-        ))
-        .expect_err("phase 18 closeout must reject incomplete parity band");
+    let rejection = BridgeSubscriptionTemporalAsyncCertificationCloseoutArtifact::seal(
+        divergent_closeout_request(resource_request),
+    )
+    .expect_err("phase 18 closeout must reject incomplete parity band");
 
     assert_eq!(
         rejection.rejection_kind(),
@@ -141,11 +125,9 @@ fn suite_48_support_matrix_row_binds_full_temporal_async_parity_band() {
         .serial_request(worth_execution::CancellationToken::new(), None);
     let resource_request = worth_execution::ExecutionRequest::serial(&host_request);
 
-    let runtime = runtime(BridgeRuntimePolicy::development());
-    let request = temporal_async_closeout_request(&runtime, resource_request);
+    let request = temporal_async_closeout_request(resource_request);
     let expected_band_digest = request.temporal_async_parity_band_digest();
-    let artifact = runtime
-        .seal_subscription_temporal_async_certification_closeout(request)
+    let artifact = BridgeSubscriptionTemporalAsyncCertificationCloseoutArtifact::seal(request)
         .expect("phase 18 closeout should seal");
     let suite_48 = artifact
         .support_matrix()

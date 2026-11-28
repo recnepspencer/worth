@@ -1,5 +1,4 @@
 use super::super::support::*;
-use crate::policy::BridgeRuntimePolicy;
 
 #[test]
 fn bridge_harness_subscription_suite_38_to_40_rows_are_present() {
@@ -7,7 +6,7 @@ fn bridge_harness_subscription_suite_38_to_40_rows_are_present() {
         .serial_request(worth_execution::CancellationToken::new(), None);
     let resource_request = worth_execution::ExecutionRequest::serial(&host_request);
 
-    let artifact = sealed_phase_18_closeout(BridgeRuntimePolicy::development(), resource_request);
+    let artifact = sealed_phase_18_closeout(resource_request);
     let rows = artifact.support_matrix().rows();
     assert!(rows
         .iter()

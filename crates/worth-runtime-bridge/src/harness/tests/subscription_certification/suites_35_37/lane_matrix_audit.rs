@@ -1,18 +1,20 @@
 use super::*;
+use crate::facade::{
+    BridgeSubscriptionReferenceWorkloadInspection,
+    BridgeSubscriptionReferenceWorkloadManifestDraft, BridgeSubscriptionReferenceWorkloadReport,
+};
 
 #[test]
 fn bridge_harness_subscription_suite_35_reference_workload_lanes_are_canonical_and_audited() {
-    let bridge = runtime(BridgeRuntimePolicy::development());
-    let manifest = bridge
-        .declare_subscription_reference_workload_manifest(
-            product_ids(),
-            component_ids(),
-            lane_ids(),
-        )
-        .expect("reference workload manifest should seal");
+    let manifest = BridgeSubscriptionReferenceWorkloadManifestDraft::new(
+        product_ids(),
+        component_ids(),
+        lane_ids(),
+    )
+    .seal()
+    .expect("reference workload manifest should seal");
 
-    let report = bridge
-        .run_subscription_reference_workload(&manifest, all_lane_requests())
+    let report = BridgeSubscriptionReferenceWorkloadReport::run(&manifest, all_lane_requests())
         .expect("reference workload should certify from emitted artifacts");
 
     assert_eq!(report.manifest_digest(), manifest.digest());
@@ -252,7 +254,8 @@ fn bridge_harness_subscription_suite_35_reference_workload_lanes_are_canonical_a
         comparison.outcome()
             == BridgeSubscriptionCertificationComparisonOutcome::IntentionallyDivergent
     }));
-    let inspection = bridge.inspect_subscription_reference_workload_certification(&report);
+    let inspection =
+        BridgeSubscriptionReferenceWorkloadInspection::from_reference_workload(&report);
     assert_eq!(
         inspection.reference_workload_report_digest(),
         report.digest()
@@ -308,12 +311,11 @@ fn bridge_harness_subscription_suite_35_reference_workload_lanes_are_canonical_a
     assert_eq!(inspection.host_log_dependency_count(), 0);
     assert_eq!(inspection.live_state_dependency_count(), 0);
 
-    let reordered = bridge
-        .run_subscription_reference_workload(&manifest, {
-            let mut requests = all_lane_requests();
-            requests.reverse();
-            requests
-        })
-        .expect("reference workload lane order should canonicalize");
+    let reordered = BridgeSubscriptionReferenceWorkloadReport::run(&manifest, {
+        let mut requests = all_lane_requests();
+        requests.reverse();
+        requests
+    })
+    .expect("reference workload lane order should canonicalize");
     assert_eq!(report.digest(), reordered.digest());
 }

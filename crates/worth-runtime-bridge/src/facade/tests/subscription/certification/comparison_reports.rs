@@ -1,3 +1,6 @@
+use crate::facade::{
+    BridgeSubscriptionCertificationComparisonPlan, BridgeSubscriptionCertificationComparisonReport,
+};
 mod expected_rejection;
 
 mod unexpected_counter_and_plan_rejections;
@@ -7,33 +10,22 @@ use crate::facade::BridgeSubscriptionSourceArtifactRole as SourceArtifactRole;
 
 #[test]
 fn certification_comparison_reports_semantic_equivalence_from_sealed_bundles() {
-    let host_request = crate::policy::BridgeExecutionPolicyBaseline::operational()
-        .serial_request(worth_execution::CancellationToken::new(), None);
-    let resource_request = worth_execution::ExecutionRequest::serial(&host_request);
-
-    let (runtime, _active) = active_detail_subscription(
-        BridgeSubscriptionDeliveryDensityPosture::SparseMemberDelivery,
-        resource_request,
-    );
     let left = sealed_certification_bundle(
-        &runtime,
         active_source_inputs(SourceArtifactRole::Stable, SourceArtifactRole::Stable),
         false,
     );
     let right = sealed_certification_bundle(
-        &runtime,
         active_source_inputs(SourceArtifactRole::Stable, SourceArtifactRole::Stable),
         false,
     );
-    let plan = runtime
-        .plan_subscription_certification_comparison(
-            crate::facade::BridgeSubscriptionCertificationComparisonRelationship::SemanticEquivalence,
-            None,
-            None,
-        )
-        .expect("semantic equivalence plan should admit");
+    let plan = BridgeSubscriptionCertificationComparisonPlan::admit(
+        crate::facade::BridgeSubscriptionCertificationComparisonRelationship::SemanticEquivalence,
+        None,
+        None,
+    )
+    .expect("semantic equivalence plan should admit");
 
-    let report = runtime.compare_subscription_certification_bundles(plan, &left, &right);
+    let report = BridgeSubscriptionCertificationComparisonReport::compare(plan, &left, &right);
 
     assert_eq!(left.digest(), right.digest());
     assert_eq!(report.left_bundle_digest(), left.digest());
@@ -50,33 +42,22 @@ fn certification_comparison_reports_semantic_equivalence_from_sealed_bundles() {
 
 #[test]
 fn certification_comparison_reports_diagnostics_only_variation() {
-    let host_request = crate::policy::BridgeExecutionPolicyBaseline::operational()
-        .serial_request(worth_execution::CancellationToken::new(), None);
-    let resource_request = worth_execution::ExecutionRequest::serial(&host_request);
-
-    let (runtime, _active) = active_detail_subscription(
-        BridgeSubscriptionDeliveryDensityPosture::SparseMemberDelivery,
-        resource_request,
-    );
     let left = sealed_certification_bundle(
-        &runtime,
         active_source_inputs(SourceArtifactRole::Stable, SourceArtifactRole::Stable),
         false,
     );
     let right = sealed_certification_bundle(
-        &runtime,
         active_source_inputs(SourceArtifactRole::Stable, SourceArtifactRole::Stable),
         true,
     );
-    let plan = runtime
-        .plan_subscription_certification_comparison(
+    let plan = BridgeSubscriptionCertificationComparisonPlan::admit(
             crate::facade::BridgeSubscriptionCertificationComparisonRelationship::DiagnosticsOnlyVariation,
             None,
             None,
         )
         .expect("diagnostics variation plan should admit");
 
-    let report = runtime.compare_subscription_certification_bundles(plan, &left, &right);
+    let report = BridgeSubscriptionCertificationComparisonReport::compare(plan, &left, &right);
 
     assert_eq!(
         left.semantic_digests().subscription_digest(),
@@ -152,33 +133,22 @@ fn certification_comparison_reports_diagnostics_only_variation() {
 
 #[test]
 fn certification_comparison_reports_intentional_strategy_divergence() {
-    let host_request = crate::policy::BridgeExecutionPolicyBaseline::operational()
-        .serial_request(worth_execution::CancellationToken::new(), None);
-    let resource_request = worth_execution::ExecutionRequest::serial(&host_request);
-
-    let (runtime, _active) = active_detail_subscription(
-        BridgeSubscriptionDeliveryDensityPosture::SparseMemberDelivery,
-        resource_request,
-    );
     let left = sealed_certification_bundle(
-        &runtime,
         active_source_inputs(SourceArtifactRole::Stable, SourceArtifactRole::Stable),
         false,
     );
     let right = sealed_certification_bundle(
-        &runtime,
         active_source_inputs(SourceArtifactRole::Stable, SourceArtifactRole::Divergent),
         false,
     );
-    let plan = runtime
-        .plan_subscription_certification_comparison(
-            crate::facade::BridgeSubscriptionCertificationComparisonRelationship::IntentionalDivergence,
-            None,
-            Some(crate::facade::BridgeSubscriptionCertificationDivergenceAxis::StrategyLowering),
-        )
-        .expect("intentional strategy divergence plan should admit");
+    let plan = BridgeSubscriptionCertificationComparisonPlan::admit(
+        crate::facade::BridgeSubscriptionCertificationComparisonRelationship::IntentionalDivergence,
+        None,
+        Some(crate::facade::BridgeSubscriptionCertificationDivergenceAxis::StrategyLowering),
+    )
+    .expect("intentional strategy divergence plan should admit");
 
-    let report = runtime.compare_subscription_certification_bundles(plan, &left, &right);
+    let report = BridgeSubscriptionCertificationComparisonReport::compare(plan, &left, &right);
 
     assert_eq!(
         report.outcome(),
@@ -194,14 +164,6 @@ fn certification_comparison_reports_intentional_strategy_divergence() {
 
 #[test]
 fn certification_comparison_reports_replay_mismatch_distinctly() {
-    let host_request = crate::policy::BridgeExecutionPolicyBaseline::operational()
-        .serial_request(worth_execution::CancellationToken::new(), None);
-    let resource_request = worth_execution::ExecutionRequest::serial(&host_request);
-
-    let (runtime, _active) = active_detail_subscription(
-        BridgeSubscriptionDeliveryDensityPosture::SparseMemberDelivery,
-        resource_request,
-    );
     let mut left_inputs =
         active_source_inputs(SourceArtifactRole::Stable, SourceArtifactRole::Stable);
     left_inputs.push(source_artifact(
@@ -214,17 +176,16 @@ fn certification_comparison_reports_replay_mismatch_distinctly() {
         crate::facade::BridgeSubscriptionSourceArtifactKind::RetainedReplay,
         SourceArtifactRole::Right,
     ));
-    let left = sealed_certification_bundle(&runtime, left_inputs, false);
-    let right = sealed_certification_bundle(&runtime, right_inputs, false);
-    let plan = runtime
-        .plan_subscription_certification_comparison(
-            crate::facade::BridgeSubscriptionCertificationComparisonRelationship::ReplayEquivalence,
-            None,
-            None,
-        )
-        .expect("replay equivalence plan should admit");
+    let left = sealed_certification_bundle(left_inputs, false);
+    let right = sealed_certification_bundle(right_inputs, false);
+    let plan = BridgeSubscriptionCertificationComparisonPlan::admit(
+        crate::facade::BridgeSubscriptionCertificationComparisonRelationship::ReplayEquivalence,
+        None,
+        None,
+    )
+    .expect("replay equivalence plan should admit");
 
-    let report = runtime.compare_subscription_certification_bundles(plan, &left, &right);
+    let report = BridgeSubscriptionCertificationComparisonReport::compare(plan, &left, &right);
 
     assert_eq!(
         report.outcome(),
@@ -239,14 +200,6 @@ fn certification_comparison_reports_replay_mismatch_distinctly() {
 
 #[test]
 fn certification_comparison_reports_residue_mismatch_distinctly() {
-    let host_request = crate::policy::BridgeExecutionPolicyBaseline::operational()
-        .serial_request(worth_execution::CancellationToken::new(), None);
-    let resource_request = worth_execution::ExecutionRequest::serial(&host_request);
-
-    let (runtime, _active) = active_detail_subscription(
-        BridgeSubscriptionDeliveryDensityPosture::SparseMemberDelivery,
-        resource_request,
-    );
     let mut left_inputs =
         active_source_inputs(SourceArtifactRole::Stable, SourceArtifactRole::Stable);
     left_inputs.push(source_artifact(
@@ -259,8 +212,8 @@ fn certification_comparison_reports_residue_mismatch_distinctly() {
         crate::facade::BridgeSubscriptionSourceArtifactKind::Preview,
         SourceArtifactRole::Right,
     ));
-    let left = sealed_certification_bundle(&runtime, left_inputs, false);
-    let right = sealed_certification_bundle(&runtime, right_inputs, false);
+    let left = sealed_certification_bundle(left_inputs, false);
+    let right = sealed_certification_bundle(right_inputs, false);
     for bundle in [&left, &right] {
         let preview_records = bundle
             .fields()
@@ -276,15 +229,14 @@ fn certification_comparison_reports_residue_mismatch_distinctly() {
             bundle.semantic_digests().residue_digest()
         );
     }
-    let plan = runtime
-        .plan_subscription_certification_comparison(
-            crate::facade::BridgeSubscriptionCertificationComparisonRelationship::ResidueAbsence,
-            None,
-            None,
-        )
-        .expect("residue absence plan should admit");
+    let plan = BridgeSubscriptionCertificationComparisonPlan::admit(
+        crate::facade::BridgeSubscriptionCertificationComparisonRelationship::ResidueAbsence,
+        None,
+        None,
+    )
+    .expect("residue absence plan should admit");
 
-    let report = runtime.compare_subscription_certification_bundles(plan, &left, &right);
+    let report = BridgeSubscriptionCertificationComparisonReport::compare(plan, &left, &right);
 
     assert_eq!(
         report.outcome(),
@@ -299,14 +251,6 @@ fn certification_comparison_reports_residue_mismatch_distinctly() {
 
 #[test]
 fn certification_comparison_localizes_failure_record_drift_before_counters() {
-    let host_request = crate::policy::BridgeExecutionPolicyBaseline::operational()
-        .serial_request(worth_execution::CancellationToken::new(), None);
-    let resource_request = worth_execution::ExecutionRequest::serial(&host_request);
-
-    let (runtime, _active) = active_detail_subscription(
-        BridgeSubscriptionDeliveryDensityPosture::SparseMemberDelivery,
-        resource_request,
-    );
     let left_inputs = active_source_inputs(SourceArtifactRole::Stable, SourceArtifactRole::Stable);
     let mut right_inputs =
         active_source_inputs(SourceArtifactRole::Stable, SourceArtifactRole::Stable);
@@ -314,10 +258,9 @@ fn certification_comparison_localizes_failure_record_drift_before_counters() {
         crate::facade::BridgeSubscriptionSourceArtifactKind::Failure,
         SourceArtifactRole::Hostile,
     ));
-    let left = sealed_certification_bundle(&runtime, left_inputs, false);
-    let right = sealed_certification_bundle(&runtime, right_inputs, false);
-    let plan = runtime
-        .plan_subscription_certification_comparison(
+    let left = sealed_certification_bundle(left_inputs, false);
+    let right = sealed_certification_bundle(right_inputs, false);
+    let plan = BridgeSubscriptionCertificationComparisonPlan::admit(
             crate::facade::BridgeSubscriptionCertificationComparisonRelationship::ExpectedRejection,
             Some(
                 crate::facade::BridgeSubscriptionCertificationFailureBoundary::MissingRequiredRetainedArtifact,
@@ -326,7 +269,7 @@ fn certification_comparison_localizes_failure_record_drift_before_counters() {
         )
         .expect("expected missing artifact comparison should admit");
 
-    let report = runtime.compare_subscription_certification_bundles(plan, &left, &right);
+    let report = BridgeSubscriptionCertificationComparisonReport::compare(plan, &left, &right);
 
     assert_eq!(
         report.outcome(),

@@ -1,8 +1,13 @@
-use super::support::*;
 use crate::facade::{
+    BridgeSubscriptionCertificationAssemblyPlan, BridgeSubscriptionCertificationBundleDraft,
+    BridgeSubscriptionCertificationComparisonPlan, BridgeSubscriptionCertificationComparisonReport,
+    BridgeSubscriptionCertificationCostProfile, BridgeSubscriptionCertificationInspection,
+    BridgeSubscriptionCertificationScratch, BridgeSubscriptionOfflineAuditBundleIndex,
+    BridgeSubscriptionOfflineAuditPlan, BridgeSubscriptionOfflineAuditReport,
     BridgeSubscriptionReferenceWorkloadComponentIdSet,
-    BridgeSubscriptionReferenceWorkloadLaneIdSet, BridgeSubscriptionReferenceWorkloadProductIdSet,
-    BridgeSubscriptionSourceArtifactRole as SourceArtifactRole, RuntimeBridge,
+    BridgeSubscriptionReferenceWorkloadLaneIdSet, BridgeSubscriptionReferenceWorkloadManifestDraft,
+    BridgeSubscriptionReferenceWorkloadProductIdSet, BridgeSubscriptionSourceArtifactIndex,
+    BridgeSubscriptionSourceArtifactRole as SourceArtifactRole,
 };
 
 fn product_ids() -> BridgeSubscriptionReferenceWorkloadProductIdSet {
@@ -27,33 +32,30 @@ fn lane_ids() -> BridgeSubscriptionReferenceWorkloadLaneIdSet {
 }
 
 fn sealed_certification_bundle(
-    runtime: &RuntimeBridge,
     source_inputs: Vec<crate::facade::BridgeSubscriptionSourceArtifactInput>,
     rich_diagnostics_admitted: bool,
 ) -> crate::facade::BridgeSubscriptionCertificationBundleSealed {
-    let manifest = runtime
-        .declare_subscription_reference_workload_manifest(
-            product_ids(),
-            component_ids(),
-            lane_ids(),
-        )
-        .expect("manifest should seal");
-    let index = runtime.build_subscription_certification_source_index(source_inputs);
-    let plan = runtime.plan_subscription_certification_bundle(&manifest, &index);
-    let cost_profile = runtime
-        .admit_subscription_certification_cost_profile(
-            crate::facade::BridgeSubscriptionCertificationDensityPosture::SparseCertificationWindow,
-            16,
-            16,
-            32,
-            rich_diagnostics_admitted,
-        )
-        .expect("sparse certification profile should admit");
-    let scratch = runtime.prepare_subscription_certification_scratch(&cost_profile);
-    let draft = runtime
-        .assemble_subscription_certification_bundle(plan, cost_profile, scratch)
+    let manifest = BridgeSubscriptionReferenceWorkloadManifestDraft::new(
+        product_ids(),
+        component_ids(),
+        lane_ids(),
+    )
+    .seal()
+    .expect("manifest should seal");
+    let index = BridgeSubscriptionSourceArtifactIndex::build(source_inputs);
+    let plan = BridgeSubscriptionCertificationAssemblyPlan::plan(&manifest, &index);
+    let cost_profile = BridgeSubscriptionCertificationCostProfile::admit(
+        crate::facade::BridgeSubscriptionCertificationDensityPosture::SparseCertificationWindow,
+        16,
+        16,
+        32,
+        rich_diagnostics_admitted,
+    )
+    .expect("sparse certification profile should admit");
+    let scratch = BridgeSubscriptionCertificationScratch::prepare(&cost_profile);
+    let draft = BridgeSubscriptionCertificationBundleDraft::assemble(plan, cost_profile, scratch)
         .expect("admitted certification bundle should assemble");
-    runtime.seal_subscription_certification_bundle(draft)
+    draft.seal()
 }
 
 fn active_source_inputs(
@@ -95,52 +97,39 @@ fn source_artifact(
 
 #[test]
 fn offline_audit_diagnoses_from_canonicalized_sealed_bundles_and_reports() {
-    let host_request = crate::policy::BridgeExecutionPolicyBaseline::operational()
-        .serial_request(worth_execution::CancellationToken::new(), None);
-    let resource_request = worth_execution::ExecutionRequest::serial(&host_request);
-
-    let (runtime, _active) = active_detail_subscription(
-        BridgeSubscriptionDeliveryDensityPosture::SparseMemberDelivery,
-        resource_request,
-    );
     let left = sealed_certification_bundle(
-        &runtime,
         active_source_inputs(SourceArtifactRole::Stable, SourceArtifactRole::Stable),
         false,
     );
     let right = sealed_certification_bundle(
-        &runtime,
         active_source_inputs(SourceArtifactRole::Divergent, SourceArtifactRole::Stable),
         false,
     );
-    let comparison_plan = runtime
-        .plan_subscription_certification_comparison(
-            crate::facade::BridgeSubscriptionCertificationComparisonRelationship::ExpectedRejection,
-            Some(crate::facade::BridgeSubscriptionCertificationFailureBoundary::RegistryDrift),
-            None,
-        )
-        .expect("expected rejection comparison plan should admit");
+    let comparison_plan = BridgeSubscriptionCertificationComparisonPlan::admit(
+        crate::facade::BridgeSubscriptionCertificationComparisonRelationship::ExpectedRejection,
+        Some(crate::facade::BridgeSubscriptionCertificationFailureBoundary::RegistryDrift),
+        None,
+    )
+    .expect("expected rejection comparison plan should admit");
     let comparison_report =
-        runtime.compare_subscription_certification_bundles(comparison_plan, &left, &right);
-    let bundle_index =
-        runtime.build_subscription_offline_audit_bundle_index(vec![&right, &left, &left]);
+        BridgeSubscriptionCertificationComparisonReport::compare(comparison_plan, &left, &right);
+    let bundle_index = BridgeSubscriptionOfflineAuditBundleIndex::build(vec![&right, &left, &left]);
 
-    let audit_plan = runtime
-        .plan_subscription_offline_audit(
-            &bundle_index,
-            vec![&comparison_report, &comparison_report],
-            false,
-            false,
-        )
-        .expect("offline audit plan should admit sealed bundle index and comparison reports");
+    let audit_plan = BridgeSubscriptionOfflineAuditPlan::admit(
+        &bundle_index,
+        vec![&comparison_report, &comparison_report],
+        false,
+        false,
+    )
+    .expect("offline audit plan should admit sealed bundle index and comparison reports");
     assert_eq!(
         audit_plan.comparison_report_count(),
         1,
         "audit planning must canonicalize duplicate comparison reports before summarizing outcomes"
     );
     assert_eq!(audit_plan.outcome_summary().expected_rejection_count(), 1);
-    let audit_report = runtime.audit_subscription_certification_bundle_offline(audit_plan);
-    let inspection = runtime.inspect_subscription_certification(&audit_report);
+    let audit_report = BridgeSubscriptionOfflineAuditReport::audit(audit_plan);
+    let inspection = BridgeSubscriptionCertificationInspection::from_offline_audit(&audit_report);
 
     assert_eq!(bundle_index.bundle_count(), 2);
     assert_eq!(
@@ -179,47 +168,44 @@ fn offline_audit_diagnoses_from_canonicalized_sealed_bundles_and_reports() {
 
 #[test]
 fn offline_audit_rejects_host_log_and_live_state_dependencies() {
-    let host_request = crate::policy::BridgeExecutionPolicyBaseline::operational()
-        .serial_request(worth_execution::CancellationToken::new(), None);
-    let resource_request = worth_execution::ExecutionRequest::serial(&host_request);
-
-    let (runtime, _active) = active_detail_subscription(
-        BridgeSubscriptionDeliveryDensityPosture::SparseMemberDelivery,
-        resource_request,
-    );
     let left = sealed_certification_bundle(
-        &runtime,
         active_source_inputs(SourceArtifactRole::Stable, SourceArtifactRole::Stable),
         false,
     );
     let right = sealed_certification_bundle(
-        &runtime,
         active_source_inputs(SourceArtifactRole::Stable, SourceArtifactRole::Stable),
         false,
     );
-    let comparison_plan = runtime
-        .plan_subscription_certification_comparison(
-            crate::facade::BridgeSubscriptionCertificationComparisonRelationship::SemanticEquivalence,
-            None,
-            None,
-        )
-        .expect("semantic equivalence comparison plan should admit");
+    let comparison_plan = BridgeSubscriptionCertificationComparisonPlan::admit(
+        crate::facade::BridgeSubscriptionCertificationComparisonRelationship::SemanticEquivalence,
+        None,
+        None,
+    )
+    .expect("semantic equivalence comparison plan should admit");
     let comparison_report =
-        runtime.compare_subscription_certification_bundles(comparison_plan, &left, &right);
-    let bundle_index = runtime.build_subscription_offline_audit_bundle_index(vec![&left, &right]);
+        BridgeSubscriptionCertificationComparisonReport::compare(comparison_plan, &left, &right);
+    let bundle_index = BridgeSubscriptionOfflineAuditBundleIndex::build(vec![&left, &right]);
 
-    let host_log_rejection = runtime
-        .plan_subscription_offline_audit(&bundle_index, vec![&comparison_report], true, false)
-        .expect_err("offline audit must reject host log dependencies");
+    let host_log_rejection = BridgeSubscriptionOfflineAuditPlan::admit(
+        &bundle_index,
+        vec![&comparison_report],
+        true,
+        false,
+    )
+    .expect_err("offline audit must reject host log dependencies");
     assert_eq!(
         host_log_rejection.rejection_kind(),
         crate::facade::BridgeSubscriptionOfflineAuditPlanRejectionKind::HostLogDependencyForbidden
     );
     assert_eq!(host_log_rejection.counters().host_log_dependency_count(), 1);
 
-    let live_state_rejection = runtime
-        .plan_subscription_offline_audit(&bundle_index, vec![&comparison_report], false, true)
-        .expect_err("offline audit must reject live runtime dependencies");
+    let live_state_rejection = BridgeSubscriptionOfflineAuditPlan::admit(
+        &bundle_index,
+        vec![&comparison_report],
+        false,
+        true,
+    )
+    .expect_err("offline audit must reject live runtime dependencies");
     assert_eq!(
         live_state_rejection.rejection_kind(),
         crate::facade::BridgeSubscriptionOfflineAuditPlanRejectionKind::LiveStateDependencyForbidden
@@ -234,33 +220,24 @@ fn offline_audit_rejects_host_log_and_live_state_dependencies() {
 
 #[test]
 fn offline_audit_requires_bundles_and_comparison_reports() {
-    let host_request = crate::policy::BridgeExecutionPolicyBaseline::operational()
-        .serial_request(worth_execution::CancellationToken::new(), None);
-    let resource_request = worth_execution::ExecutionRequest::serial(&host_request);
-
-    let (runtime, _active) = active_detail_subscription(
-        BridgeSubscriptionDeliveryDensityPosture::SparseMemberDelivery,
-        resource_request,
-    );
     let left = sealed_certification_bundle(
-        &runtime,
         active_source_inputs(SourceArtifactRole::Stable, SourceArtifactRole::Stable),
         false,
     );
-    let empty_index = runtime.build_subscription_offline_audit_bundle_index(Vec::new());
-    let populated_index = runtime.build_subscription_offline_audit_bundle_index(vec![&left]);
+    let empty_index = BridgeSubscriptionOfflineAuditBundleIndex::build(Vec::new());
+    let populated_index = BridgeSubscriptionOfflineAuditBundleIndex::build(vec![&left]);
 
-    let empty_index_rejection = runtime
-        .plan_subscription_offline_audit(&empty_index, Vec::new(), false, false)
-        .expect_err("offline audit requires emitted sealed bundles");
+    let empty_index_rejection =
+        BridgeSubscriptionOfflineAuditPlan::admit(&empty_index, Vec::new(), false, false)
+            .expect_err("offline audit requires emitted sealed bundles");
     assert_eq!(
         empty_index_rejection.rejection_kind(),
         crate::facade::BridgeSubscriptionOfflineAuditPlanRejectionKind::EmptyBundleIndex
     );
 
-    let missing_reports_rejection = runtime
-        .plan_subscription_offline_audit(&populated_index, Vec::new(), false, false)
-        .expect_err("offline audit requires comparison reports");
+    let missing_reports_rejection =
+        BridgeSubscriptionOfflineAuditPlan::admit(&populated_index, Vec::new(), false, false)
+            .expect_err("offline audit requires comparison reports");
     assert_eq!(
         missing_reports_rejection.rejection_kind(),
         crate::facade::BridgeSubscriptionOfflineAuditPlanRejectionKind::MissingComparisonReports

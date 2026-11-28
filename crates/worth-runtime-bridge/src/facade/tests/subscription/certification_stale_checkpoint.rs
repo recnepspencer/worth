@@ -1,10 +1,8 @@
-use super::support::*;
+use crate::facade::BridgeSubscriptionCertificationStaleCheckpointReport;
 
 #[test]
 fn certification_stale_checkpoint_report_is_not_replay_mismatch() {
-    let runtime = runtime(BridgeRuntimePolicy::development());
-
-    let report = runtime.certify_subscription_certification_stale_checkpoint();
+    let report = BridgeSubscriptionCertificationStaleCheckpointReport::certify();
 
     assert_ne!(report.fresh_bundle_digest(), report.stale_bundle_digest());
     assert_ne!(
