@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use sha2::{Digest, Sha256};
+use crate::canonical_digest::canonical_digest;
 
 use super::{
     AdmittedBridgePolicyContract, BridgePolicyDeclaration, BridgePolicyProvenanceRecord,
@@ -90,7 +90,7 @@ impl BridgePolicyCounters {
             substantive_illegality_count,
             authority_escape_count,
         ));
-        let digest = Sha256::digest(canonical_basis.as_bytes());
+        let digest = canonical_digest(&canonical_basis).for_domain("bridge-policy-counters");
         Self {
             declaration_count,
             declaration_width_count,
@@ -113,7 +113,7 @@ impl BridgePolicyCounters {
             substantive_illegality_count,
             authority_escape_count,
             canonical_basis,
-            digest: Arc::from(format!("bridge-policy-counters:sha256:{digest:x}")),
+            digest: Arc::from(digest),
         }
     }
 

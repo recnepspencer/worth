@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use sha2::{Digest, Sha256};
+use crate::canonical_digest::canonical_digest;
 
 use super::{BridgeSubscriptionBundleField, BridgeSubscriptionBundleFieldState};
 
@@ -54,7 +54,8 @@ impl BridgeSubscriptionCertificationCompletenessReport {
             unavailable_prior_artifact_field_count,
             unavailable_schema_divergent_field_count,
         ));
-        let digest = Sha256::digest(canonical_basis.as_bytes());
+        let digest = canonical_digest(&canonical_basis)
+            .for_domain("bridge-subscription-certification-completeness");
         Self {
             required_field_count,
             present_field_count,
@@ -63,9 +64,7 @@ impl BridgeSubscriptionCertificationCompletenessReport {
             unavailable_prior_artifact_field_count,
             unavailable_schema_divergent_field_count,
             canonical_basis,
-            digest: Arc::from(format!(
-                "bridge-subscription-certification-completeness:sha256:{digest:x}"
-            )),
+            digest: Arc::from(digest),
         }
     }
 

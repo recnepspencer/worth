@@ -1,7 +1,7 @@
 use std::cmp::Ordering;
 use std::sync::Arc;
 
-use sha2::{Digest, Sha256};
+use crate::canonical_digest::canonical_digest;
 
 use super::artifact_evidence::{
     BridgeSubscriptionSourceArtifactEvidence, BridgeSubscriptionSourceArtifactKind,
@@ -41,15 +41,14 @@ impl BridgeSubscriptionSourceArtifactRecord {
             input.artifact_identity,
             input.artifact_digest,
         ));
-        let digest = Sha256::digest(canonical_basis.as_bytes());
+        let digest =
+            canonical_digest(&canonical_basis).for_domain("bridge-subscription-source-artifact");
         Self {
             artifact_kind: input.artifact_kind,
             artifact_identity: input.artifact_identity,
             artifact_digest: input.artifact_digest,
             canonical_basis,
-            digest: Arc::from(format!(
-                "bridge-subscription-source-artifact:sha256:{digest:x}"
-            )),
+            digest: Arc::from(digest),
         }
     }
 

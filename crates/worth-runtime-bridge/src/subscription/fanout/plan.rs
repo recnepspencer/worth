@@ -1,6 +1,6 @@
-use std::sync::Arc;
+use crate::canonical_digest::canonical_digest;
 
-use sha2::{Digest, Sha256};
+use std::sync::Arc;
 
 use super::super::{
     BridgeActiveSubscription, BridgeActiveSubscriptionIdentity, BridgeSubscriptionConsumerContract,
@@ -49,14 +49,13 @@ impl BridgeSubscriptionFanoutPlanRejection {
             "bridge-subscription-fanout-plan-rejection|kind={}",
             rejection_kind.as_str()
         ));
-        let digest = Sha256::digest(canonical_basis.as_bytes());
+        let digest = canonical_digest(&canonical_basis)
+            .for_domain("bridge-subscription-fanout-plan-rejection");
         Self {
             rejection_kind,
             counters: BridgeSubscriptionCounters::from_fanout_plan_rejection(),
             canonical_basis,
-            digest: Arc::from(format!(
-                "bridge-subscription-fanout-plan-rejection:sha256:{digest:x}"
-            )),
+            digest: Arc::from(digest),
         }
     }
 
@@ -155,10 +154,10 @@ impl BridgeSubscriptionFanoutPlan {
             primary.consumer_contract_identity().as_str(),
             additional_basis,
         ));
-        let digest = Sha256::digest(canonical_basis.as_bytes());
+        let digest = canonical_digest(&canonical_basis);
         Ok(Self {
             fanout_plan_identity: BridgeSubscriptionFanoutPlanIdentity::admit_bridge_owned(
-                format!("bridge-subscription-fanout-plan-id:sha256:{digest:x}"),
+                digest.for_domain("bridge-subscription-fanout-plan-id"),
             ),
             active_subscription_identity: active_subscription
                 .active_subscription_identity()
@@ -174,7 +173,7 @@ impl BridgeSubscriptionFanoutPlan {
             additional_consumer_contract_identities: additional_consumer_contract_identities.into(),
             counters: BridgeSubscriptionCounters::from_fanout_plan_admission(),
             canonical_basis,
-            digest: Arc::from(format!("bridge-subscription-fanout-plan:sha256:{digest:x}")),
+            digest: Arc::from(digest.for_domain("bridge-subscription-fanout-plan")),
         })
     }
 

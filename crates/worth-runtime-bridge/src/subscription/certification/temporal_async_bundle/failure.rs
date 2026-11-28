@@ -1,6 +1,6 @@
-use std::sync::Arc;
+use crate::canonical_digest::canonical_digest;
 
-use sha2::{Digest, Sha256};
+use std::sync::Arc;
 
 use crate::diagnostics::BridgeTemporalAsyncOfflineDiagnosisBundleSealed;
 
@@ -36,24 +36,20 @@ impl BridgeTemporalAsyncCertificationFailureSection {
                 .collect::<Vec<_>>()
                 .join(","),
         );
-        let semantic_digest = Sha256::digest(semantic_basis.as_bytes());
-        let digest = Sha256::digest(
-            format!(
-                "{semantic_basis}|failure-bundle={}|bridge-owner=worth-runtime-bridge",
-                failure_bundle.digest(),
-            )
-            .as_bytes(),
-        );
+        let semantic_digest = canonical_digest(&semantic_basis)
+            .for_domain("bridge-temporal-async-certification-failure-section-semantic");
+        let digest = canonical_digest(&format!(
+            "{semantic_basis}|failure-bundle={}|bridge-owner=worth-runtime-bridge",
+            failure_bundle.digest(),
+        ));
         Self {
             bridge_owner: Arc::from("worth-runtime-bridge"),
             localized_failure_count: semantic_failure_rows.len(),
             semantic_failure_rows: semantic_failure_rows.into(),
-            semantic_digest: Arc::from(format!(
-                "bridge-temporal-async-certification-failure-section-semantic:sha256:{semantic_digest:x}"
-            )),
-            digest: Arc::from(format!(
-                "bridge-temporal-async-certification-failure-section:sha256:{digest:x}"
-            )),
+            semantic_digest: Arc::from(semantic_digest),
+            digest: Arc::from(
+                digest.for_domain("bridge-temporal-async-certification-failure-section"),
+            ),
         }
     }
 

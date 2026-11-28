@@ -1,6 +1,6 @@
-use std::sync::Arc;
+use crate::canonical_digest::canonical_digest;
 
-use sha2::{Digest, Sha256};
+use std::sync::Arc;
 
 use crate::subscription::{
     BridgeSubscriptionCounters, BridgeSubscriptionMixedCauseDeniedCauseIdentity,
@@ -172,11 +172,11 @@ impl BridgeMixedCauseOrdering {
                 .collect::<Vec<_>>()
                 .join(","),
         ));
-        let digest = Sha256::digest(canonical_basis.as_bytes());
+        let digest = canonical_digest(&canonical_basis);
 
         Self {
             ordering_identity: BridgeSubscriptionMixedCauseOrderingIdentity::admit_bridge_owned(
-                format!("bridge-mixed-cause-ordering-id:sha256:{digest:x}"),
+                digest.for_domain("bridge-mixed-cause-ordering-id"),
             ),
             lane_kind: request.lane_kind(),
             ordered,
@@ -185,7 +185,7 @@ impl BridgeMixedCauseOrdering {
             async_result_transitions,
             counters: BridgeSubscriptionCounters::from_mixed_cause_ordering(),
             canonical_basis,
-            digest: Arc::from(format!("bridge-mixed-cause-ordering:sha256:{digest:x}")),
+            digest: Arc::from(digest.for_domain("bridge-mixed-cause-ordering")),
         }
     }
 
@@ -231,12 +231,12 @@ impl BridgeOrderedMixedCause {
             "bridge-ordered-mixed-cause|family={:?}|source={}|digest={}|ordinal={order_ordinal}|comparison={}",
             candidate.family_kind, candidate.source_identity, candidate.source_digest, comparison_evidence.digest(),
         ));
-        let digest = Sha256::digest(canonical_basis.as_bytes());
+        let digest = canonical_digest(&canonical_basis);
         Self {
             ordered_cause_identity:
-                BridgeSubscriptionMixedCauseOrderedCauseIdentity::admit_bridge_owned(format!(
-                    "bridge-ordered-mixed-cause-id:sha256:{digest:x}"
-                )),
+                BridgeSubscriptionMixedCauseOrderedCauseIdentity::admit_bridge_owned(
+                    digest.for_domain("bridge-ordered-mixed-cause-id"),
+                ),
             family_kind: candidate.family_kind,
             source_identity: candidate.source_identity,
             source_digest: candidate.source_digest,
@@ -244,7 +244,7 @@ impl BridgeOrderedMixedCause {
             comparison_evidence,
             counters: BridgeSubscriptionCounters::from_mixed_cause_ordered(),
             canonical_basis,
-            digest: Arc::from(format!("bridge-ordered-mixed-cause:sha256:{digest:x}")),
+            digest: Arc::from(digest.for_domain("bridge-ordered-mixed-cause")),
         }
     }
 
@@ -288,12 +288,12 @@ impl BridgeSuppressedMixedCause {
             "bridge-suppressed-mixed-cause|family={:?}|source={}|digest={}|kind={:?}|suppressed-by={}|comparison={}",
             candidate.family_kind, candidate.source_identity, candidate.source_digest, suppressed_kind, suppressed_by_digest, comparison_evidence.digest(),
         ));
-        let digest = Sha256::digest(canonical_basis.as_bytes());
+        let digest = canonical_digest(&canonical_basis);
         Self {
             suppressed_cause_identity:
-                BridgeSubscriptionMixedCauseSuppressedCauseIdentity::admit_bridge_owned(format!(
-                    "bridge-suppressed-mixed-cause-id:sha256:{digest:x}"
-                )),
+                BridgeSubscriptionMixedCauseSuppressedCauseIdentity::admit_bridge_owned(
+                    digest.for_domain("bridge-suppressed-mixed-cause-id"),
+                ),
             family_kind: candidate.family_kind,
             source_identity: candidate.source_identity,
             source_digest: candidate.source_digest,
@@ -302,7 +302,7 @@ impl BridgeSuppressedMixedCause {
             comparison_evidence,
             counters: BridgeSubscriptionCounters::from_mixed_cause_duplicate_suppression(),
             canonical_basis,
-            digest: Arc::from(format!("bridge-suppressed-mixed-cause:sha256:{digest:x}")),
+            digest: Arc::from(digest.for_domain("bridge-suppressed-mixed-cause")),
         }
     }
 
@@ -347,12 +347,12 @@ impl BridgeDeniedMixedCause {
             denied_kind,
             comparison_evidence.digest(),
         ));
-        let digest = Sha256::digest(canonical_basis.as_bytes());
+        let digest = canonical_digest(&canonical_basis);
         Self {
             denied_cause_identity:
-                BridgeSubscriptionMixedCauseDeniedCauseIdentity::admit_bridge_owned(format!(
-                    "bridge-denied-mixed-cause-id:sha256:{digest:x}"
-                )),
+                BridgeSubscriptionMixedCauseDeniedCauseIdentity::admit_bridge_owned(
+                    digest.for_domain("bridge-denied-mixed-cause-id"),
+                ),
             family_kind: candidate.family_kind,
             source_identity: candidate.source_identity,
             source_digest: candidate.source_digest,
@@ -360,7 +360,7 @@ impl BridgeDeniedMixedCause {
             comparison_evidence,
             counters,
             canonical_basis,
-            digest: Arc::from(format!("bridge-denied-mixed-cause:sha256:{digest:x}")),
+            digest: Arc::from(digest.for_domain("bridge-denied-mixed-cause")),
         }
     }
 

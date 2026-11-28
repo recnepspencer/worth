@@ -1,6 +1,7 @@
+use crate::canonical_digest::canonical_digest;
+
 use std::sync::Arc;
 
-use sha2::{Digest, Sha256};
 use worth_foundational::facade::{AspectValue, ContractValidatedAspectValueView};
 
 use crate::identity::{AsyncWritebackMapperOutputIdentityTag, BridgeIdentity};
@@ -39,10 +40,10 @@ impl BridgeAsyncWritebackMapperOutput {
             admitted.effect_intent().digest(),
             admitted.effect_intent().patch_canonical_basis(),
         ));
-        let digest = Sha256::digest(canonical_basis.as_bytes());
+        let digest = canonical_digest(&canonical_basis);
         Ok(Self {
             mapper_output_identity: BridgeAsyncWritebackMapperOutputIdentity::admit_bridge_owned(
-                format!("bridge-async-writeback-mapper-output-id:sha256:{digest:x}"),
+                digest.for_domain("bridge-async-writeback-mapper-output-id"),
             ),
             admission_digest: Arc::from(admitted.digest().to_owned()),
             writeback_family: admitted.family(),
@@ -50,9 +51,7 @@ impl BridgeAsyncWritebackMapperOutput {
             effect_intent: admitted.effect_intent().clone(),
             counters: BridgeAsyncWritebackCounters::mapped(),
             canonical_basis,
-            digest: Arc::from(format!(
-                "bridge-async-writeback-mapper-output:sha256:{digest:x}"
-            )),
+            digest: Arc::from(digest.for_domain("bridge-async-writeback-mapper-output")),
         })
     }
 

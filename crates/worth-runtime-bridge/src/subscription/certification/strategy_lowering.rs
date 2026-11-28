@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use sha2::{Digest, Sha256};
+use crate::canonical_digest::canonical_digest;
 
 use super::{
     assemble_reference_bundle, reference_manifest, BridgeSubscriptionCertificationComparisonPlan,
@@ -69,7 +69,8 @@ impl BridgeSubscriptionCertificationStrategyLoweringReport {
             primary_failure_precedence_stage.as_str(),
             counters.digest(),
         ));
-        let digest = Sha256::digest(canonical_basis.as_bytes());
+        let digest = canonical_digest(&canonical_basis)
+            .for_domain("bridge-subscription-certification-strategy-lowering-report");
         Self {
             detail_bundle_digest: Arc::from(detail.digest()),
             collection_bundle_digest: Arc::from(collection.digest()),
@@ -79,9 +80,7 @@ impl BridgeSubscriptionCertificationStrategyLoweringReport {
             strategy_lowering_is_distinct_without_signal_rediscovery,
             counters,
             canonical_basis,
-            digest: Arc::from(format!(
-                "bridge-subscription-certification-strategy-lowering-report:sha256:{digest:x}"
-            )),
+            digest: Arc::from(digest),
         }
     }
 

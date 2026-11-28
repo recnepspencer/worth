@@ -14,14 +14,11 @@ use super::identity_assembly::assemble_admitted_request_identity;
 use super::rejection::{
     BridgeAsyncRequestIdentityRejection, BridgeAsyncRequestIdentityRejectionKind,
 };
-use super::state::{
-    live_async_declaration_for_lowering, live_resource_declaration_for_lowering,
-    BridgeSignalRuntime,
-};
 use super::subscription_instance::BridgeAsyncRequestSubscriptionInstance;
 use super::validation::{
     family_kind_mismatch, validate_request_response, validate_subscription_backed,
 };
+use crate::signal_runtime::{BridgeSignalRuntime, BridgeSignalState};
 
 impl BridgeAsyncRequestAdmissionRequest {
     pub fn request_response(
@@ -53,17 +50,17 @@ impl BridgeAsyncRequestAdmissionRequest {
 }
 
 impl AdmittedBridgeAsyncRequestIdentity {
-    pub fn admit(
+    pub(crate) fn admit(
         runtime_key: u64,
-        signal_runtime: &mut BridgeSignalRuntime,
+        state: &mut BridgeSignalState,
         request: BridgeAsyncRequestAdmissionRequest,
     ) -> Result<Self, BridgeAsyncRequestIdentityRejection> {
         match request.family_admission() {
             BridgeAsyncRequestFamilyAdmission::RequestResponse => {
-                admit_request_response(runtime_key, signal_runtime, request)
+                admit_request_response(runtime_key, state, request)
             }
             BridgeAsyncRequestFamilyAdmission::SubscriptionBacked { .. } => {
-                admit_subscription_backed(runtime_key, signal_runtime, request)
+                admit_subscription_backed(runtime_key, state, request)
             }
         }
     }
@@ -71,7 +68,7 @@ impl AdmittedBridgeAsyncRequestIdentity {
 
 fn admit_request_response(
     runtime_key: u64,
-    runtime: &mut BridgeSignalRuntime,
+    state: &mut BridgeSignalState,
     request: BridgeAsyncRequestAdmissionRequest,
 ) -> Result<AdmittedBridgeAsyncRequestIdentity, BridgeAsyncRequestIdentityRejection> {
     let declaration = request
@@ -86,11 +83,12 @@ fn admit_request_response(
     let lowered_node = descriptor.node().node().to_string();
     let payload_contract_digest = descriptor.payload_contract_digest().as_str().to_owned();
     let lowering = request.lowered().lowering_identity().as_str();
-    let declaration =
-        live_resource_declaration_for_lowering(runtime_key, runtime, lowering, &declaration)
-            .map_err(signal_request_rejected)?;
+    let node = state
+        .live_resource_node(lowering, &declaration)
+        .map_err(signal_request_rejected)?;
+    let runtime = state.runtime();
     let report = runtime
-        .admit_resource_request(ResourceRequestIntent::new(declaration.node()))
+        .admit_resource_request(ResourceRequestIntent::new(node))
         .map_err(signal_request_rejected)?;
     let in_flight = match admitted_in_flight(
         runtime,
@@ -116,7 +114,7 @@ fn admit_request_response(
 
 fn admit_subscription_backed(
     runtime_key: u64,
-    runtime: &mut BridgeSignalRuntime,
+    state: &mut BridgeSignalState,
     request: BridgeAsyncRequestAdmissionRequest,
 ) -> Result<AdmittedBridgeAsyncRequestIdentity, BridgeAsyncRequestIdentityRejection> {
     let declaration = request
@@ -131,10 +129,11 @@ fn admit_subscription_backed(
     let lowered_node = bundle.node().to_string();
     let payload_contract_digest = bundle.payload_contract_digest().as_str().to_owned();
     let lowering = request.lowered().lowering_identity().as_str();
-    let declaration =
-        live_async_declaration_for_lowering(runtime_key, runtime, lowering, &declaration)
-            .map_err(signal_request_rejected)?;
-    let capable = match runtime.async_capable_node(declaration.node()) {
+    let node = state
+        .live_async_node(lowering, &declaration)
+        .map_err(signal_request_rejected)?;
+    let runtime = state.runtime();
+    let capable = match runtime.async_capable_node(node) {
         Some(capable) => capable,
         None => {
             let denial = BridgeAsyncRequestIdentityRejection::new(
@@ -142,7 +141,7 @@ fn admit_subscription_backed(
             format!(
                 "signal runtime declared bridge async subscription-backed source `{}` but did not retain an attachable async capability handle for node {}",
                 request.lowered().declaration_identity().as_str(),
-                declaration.node(),
+                node,
             ),
             );
             return Err(denial);
@@ -160,7 +159,7 @@ fn admit_subscription_backed(
             format!(
                 "signal runtime blocked bridge async subscription-backed request identity `{}` for node {}",
                 request.lowered().declaration_identity().as_str(),
-                declaration.node(),
+                node,
             ),
             );
             return Err(denial);

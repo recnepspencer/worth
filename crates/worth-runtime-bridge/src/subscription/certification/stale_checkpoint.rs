@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use sha2::{Digest, Sha256};
+use crate::canonical_digest::canonical_digest;
 
 use super::{
     BridgeSubscriptionCertificationAssemblyPlan, BridgeSubscriptionCertificationBundleDraft,
@@ -89,7 +89,8 @@ impl BridgeSubscriptionCertificationStaleCheckpointReport {
             primary_failure_precedence_stage.as_str(),
             counters.digest(),
         ));
-        let digest = Sha256::digest(canonical_basis.as_bytes());
+        let digest = canonical_digest(&canonical_basis)
+            .for_domain("bridge-subscription-certification-stale-checkpoint-report");
         Self {
             fresh_bundle_digest: Arc::from(fresh.digest()),
             stale_bundle_digest: Arc::from(stale.digest()),
@@ -102,9 +103,7 @@ impl BridgeSubscriptionCertificationStaleCheckpointReport {
             suppressed_failure_boundary_count,
             counters,
             canonical_basis,
-            digest: Arc::from(format!(
-                "bridge-subscription-certification-stale-checkpoint-report:sha256:{digest:x}"
-            )),
+            digest: Arc::from(digest),
         }
     }
 

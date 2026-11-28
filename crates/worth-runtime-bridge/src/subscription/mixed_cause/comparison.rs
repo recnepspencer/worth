@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use sha2::{Digest, Sha256};
+use crate::canonical_digest::canonical_digest;
 
 use crate::input::envelope::BridgeCommittedPatchEnvelope;
 use crate::source::BridgeAsyncRequestTruthViewBasisKind;
@@ -95,7 +95,8 @@ impl BridgeMixedCauseComparisonEvidence {
                 .map(|candidate| candidate.source_identity.to_string())
                 .unwrap_or_else(|| "-".to_owned()),
         ));
-        let digest = Sha256::digest(canonical_basis.as_bytes());
+        let digest =
+            canonical_digest(&canonical_basis).for_domain("bridge-mixed-cause-comparison-evidence");
         Self {
             reason_kind,
             current_family_kind: current.family_kind,
@@ -103,9 +104,7 @@ impl BridgeMixedCauseComparisonEvidence {
             compared_family_kind: compared.map(|candidate| candidate.family_kind),
             compared_source_identity: compared.map(|candidate| candidate.source_identity.clone()),
             canonical_basis,
-            digest: Arc::from(format!(
-                "bridge-mixed-cause-comparison-evidence:sha256:{digest:x}"
-            )),
+            digest: Arc::from(digest),
         }
     }
 

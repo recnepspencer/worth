@@ -13,6 +13,14 @@ impl OrdinaryBridgeCustody {
             runtime: Some(runtime),
         }
     }
+    pub(super) fn take_signal_runtime(&self) -> Option<Box<Signal>> {
+        self.runtime
+            .as_ref()?
+            .signal_runtime_custody
+            .lock_state()
+            .runtime
+            .take()
+    }
     pub(in crate::conditional_execution) fn take(&mut self) -> Option<RuntimeBridge> {
         self.runtime.take()
     }
@@ -41,10 +49,10 @@ impl std::ops::DerefMut for OrdinaryBridgeCustody {
 }
 
 pub(in crate::conditional_execution) struct SignalRuntimeGuard<'a> {
-    guard: MutexGuard<'a, Option<Signal>>,
+    guard: MutexGuard<'a, crate::signal_runtime::BridgeSignalState>,
 }
 impl<'a> SignalRuntimeGuard<'a> {
-    pub(super) fn new(guard: MutexGuard<'a, Option<Signal>>) -> Self {
+    pub(super) fn new(guard: MutexGuard<'a, crate::signal_runtime::BridgeSignalState>) -> Self {
         Self { guard }
     }
 }
@@ -52,14 +60,16 @@ impl std::ops::Deref for SignalRuntimeGuard<'_> {
     type Target = Signal;
     fn deref(&self) -> &Self::Target {
         self.guard
-            .as_ref()
+            .runtime
+            .as_deref()
             .expect("stopped Signal grants no service")
     }
 }
 impl std::ops::DerefMut for SignalRuntimeGuard<'_> {
     fn deref_mut(&mut self) -> &mut Self::Target {
         self.guard
-            .as_mut()
+            .runtime
+            .as_deref_mut()
             .expect("stopped Signal grants no service")
     }
 }
@@ -90,12 +100,9 @@ impl super::BridgeOwnedSignalRuntime {
             .try_lock()
             .map_err(|_| Denial::Busy)?;
         let _retention = self.retention.try_home_stop_guard()?;
-        let _execution = self
-            .bridge
-            .execution_basis_reservations
-            .try_home_stop_guard()?;
-        let allocations = self
-            .bridge
+        let bridge = self.bridge.runtime.as_mut().ok_or(Denial::Unsupported)?;
+        let _execution = bridge.execution_basis_reservations.try_home_stop_guard()?;
+        let allocations = bridge
             .correspondence_allocations
             .try_read()
             .map_err(|_| Denial::Busy)?;
@@ -104,23 +111,29 @@ impl super::BridgeOwnedSignalRuntime {
             || !declarations.is_empty()
             || !clocks.is_empty()
             || !allocations.is_empty()
-            || !self
-                .bridge
-                .semantic_dependency_registry
-                .is_empty_for_home_stop()
+            || !bridge.semantic_dependency_registry.is_empty_for_home_stop()
             || self.baseline_semantic_dependency_count != 0
         {
             return Err(Denial::Unsupported);
         }
-        let slot = self.signal_runtime.get_mut().map_err(|_| {
-            Denial::Signal(worth_signal::facade::runtime::SignalOwnerStopDenial::Poisoned)
-        })?;
-        let runtime = slot.take().ok_or(Denial::Unsupported)?;
-        match runtime.try_prepare_initial_empty_stop(request) {
+        use std::sync::TryLockError;
+        let mut signal =
+            bridge
+                .signal_runtime_custody
+                .try_lock_state()
+                .map_err(|error| match error {
+                    TryLockError::WouldBlock => Denial::Busy,
+                    TryLockError::Poisoned(_) => Denial::Signal(
+                        worth_signal::facade::runtime::SignalOwnerStopDenial::Poisoned,
+                    ),
+                })?;
+        let mut runtime = signal.runtime.take().ok_or(Denial::Unsupported)?;
+        match (*runtime).try_prepare_initial_empty_stop(request) {
             Ok(prepared) => Ok(prepared),
             Err(refused) => {
                 let reason = refused.reason();
-                *slot = Some(refused.into_runtime());
+                *runtime = refused.into_runtime();
+                signal.runtime = Some(runtime);
                 Err(Denial::Signal(reason))
             }
         }
@@ -138,6 +151,6 @@ fn collect_owned_inline_type_sizes(census: &mut crate::inline_type_sizes::Census
     }
     {
         let mut owner = census.owner::<SignalRuntimeGuard<'static>>("crates/worth-runtime-bridge/src/conditional_execution/contract/home_retirement_slots.rs", "SignalRuntimeGuard", 128 * 1024);
-        owner.field::<MutexGuard<'static, Option<Signal>>>("guard");
+        owner.field::<MutexGuard<'static, crate::signal_runtime::BridgeSignalState>>("guard");
     }
 }

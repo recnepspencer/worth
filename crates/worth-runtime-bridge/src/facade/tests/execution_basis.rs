@@ -9,7 +9,6 @@ use crate::facade::{
     BridgeManagedExecutionPartialEffectPosture, BridgeManagedExecutionStepContract,
     BridgeManagedExecutionStepLimits, BridgeManagedQueueFailureKind, PlannedTruthViewPacket,
 };
-use crate::source::with_async_request_signal_runtime;
 use crate::truth_identity_fixtures::{truth_branch_fixture, truth_snapshot_fixture};
 use worth_signal::facade::{ResourceCancellationReason, ResourceInFlightStatus};
 
@@ -294,13 +293,15 @@ fn signal_status(
     runtime: &RuntimeBridge,
     handle: worth_signal::facade::ResourceRequestHandle,
 ) -> ResourceInFlightStatus {
-    with_async_request_signal_runtime(runtime.signal_runtime_key, |signal_runtime| {
-        signal_runtime
-            .in_flight_resource_request(handle)
-            .expect("managed Signal request should retain terminal lifecycle")
-            .status()
-    })
-    .expect("test runtime should stay on one thread")
+    runtime
+        .signal_runtime_custody
+        .with_runtime(|signal_runtime| {
+            signal_runtime
+                .in_flight_resource_request(handle)
+                .expect("managed Signal request should retain terminal lifecycle")
+                .status()
+        })
+        .expect("test runtime should stay on one thread")
 }
 
 fn planned_truth_view(

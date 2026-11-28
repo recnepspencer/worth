@@ -2,9 +2,7 @@
 
 use std::collections::BTreeSet;
 
-use worth_signal::facade::{
-    SignalAuthorizationPolicyDefinition, SignalAuthorizationPolicyIdentity,
-};
+use worth_signal::facade::SignalAuthorizationPolicyDefinition;
 
 use super::runtime::{lower_rule_contract, BridgeInstalledAuthorizationCorrespondence};
 use super::{
@@ -83,16 +81,23 @@ impl BridgeAuthorizationRuntime {
             }
         }
 
+        if batch.requests.is_empty() {
+            return Ok(Vec::new());
+        }
         let definitions = batch.requests.iter().map(|request| {
             SignalAuthorizationPolicyDefinition::new(
-                SignalAuthorizationPolicyIdentity::new(*request.correspondence.bytes()),
+                request.correspondence,
                 request.rules.iter().map(lower_rule_contract),
             )
         });
-        let graph_capability = self.graph.installed_graph_capability();
         let signal_policies = self
-            .graph
-            .install_authorization_policies(&graph_capability, definitions)
+            .signal
+            .install_on_graph(|graph| {
+                graph.install_authorization_policies(
+                    &graph.installed_graph_capability(),
+                    definitions,
+                )
+            })
             .map_err(|_| {
                 denial(
                     BridgeAuthorizationDenialKind::SignalInstallationRejected,

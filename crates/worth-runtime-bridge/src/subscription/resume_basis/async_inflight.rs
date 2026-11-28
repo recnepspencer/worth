@@ -1,6 +1,6 @@
-use std::sync::Arc;
+use crate::canonical_digest::canonical_digest;
 
-use sha2::{Digest, Sha256};
+use std::sync::Arc;
 
 use crate::input::envelope::TruthBranchIdentity;
 use crate::source::AdmittedBridgeAsyncRequestIdentity;
@@ -59,11 +59,11 @@ impl BridgeRetainedInflightAsyncResumeBasis {
                 .unwrap_or_else(|| "-".to_owned()),
             request_identity.attempt().get(),
         ));
-        let digest = Sha256::digest(canonical_basis.as_bytes());
+        let digest = canonical_digest(&canonical_basis);
         Self {
             retained_inflight_async_resume_basis_identity:
                 BridgeSubscriptionRetainedInflightAsyncResumeBasisIdentity::admit_bridge_owned(
-                    format!("bridge-retained-inflight-async-resume-basis-id:sha256:{digest:x}"),
+                    digest.for_domain("bridge-retained-inflight-async-resume-basis-id"),
                 ),
             request_identity: Arc::from(request_identity.request_identity().as_str().to_owned()),
             truth_view_basis_digest: Arc::from(truth_view_basis.digest().to_owned()),
@@ -73,9 +73,7 @@ impl BridgeRetainedInflightAsyncResumeBasis {
             retention_complete,
             counters: BridgeSubscriptionCounters::from_resume_inflight_async_basis(),
             canonical_basis,
-            digest: Arc::from(format!(
-                "bridge-retained-inflight-async-resume-basis:sha256:{digest:x}"
-            )),
+            digest: Arc::from(digest.for_domain("bridge-retained-inflight-async-resume-basis")),
         }
     }
 

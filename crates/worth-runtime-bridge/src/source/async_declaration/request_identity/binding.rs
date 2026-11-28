@@ -1,6 +1,6 @@
-use std::sync::Arc;
+use crate::canonical_digest::canonical_digest;
 
-use sha2::{Digest, Sha256};
+use std::sync::Arc;
 
 use crate::identity::{AsyncRequestBasisBindingIdentityTag, BridgeIdentity};
 
@@ -40,20 +40,18 @@ impl ValidatedBridgeAsyncRequestBasisBinding {
             truth_view_basis.digest(),
             truth_view_basis.kind(),
         ));
-        let digest = Sha256::digest(canonical_basis.as_bytes());
+        let digest = canonical_digest(&canonical_basis);
         Self {
-            binding_identity: BridgeAsyncRequestBasisBindingIdentity::admit_bridge_owned(format!(
-                "bridge-async-request-basis-binding-id:sha256:{digest:x}"
-            )),
+            binding_identity: BridgeAsyncRequestBasisBindingIdentity::admit_bridge_owned(
+                digest.for_domain("bridge-async-request-basis-binding-id"),
+            ),
             declaration_identity: lowered.declaration_identity().clone(),
             lowering_identity: lowered.lowering_identity().clone(),
             family_kind: lowered.family_kind(),
             lowering_family_kind: lowered.lowering_family_kind(),
             truth_view_basis,
             canonical_basis,
-            digest: Arc::from(format!(
-                "bridge-async-request-basis-binding:sha256:{digest:x}"
-            )),
+            digest: Arc::from(digest.for_domain("bridge-async-request-basis-binding")),
         }
     }
 

@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use sha2::{Digest, Sha256};
+use crate::canonical_digest::canonical_digest;
 
 use super::{
     BridgeSubscriptionBundleField, BridgeSubscriptionBundleFieldState,
@@ -128,7 +128,8 @@ impl BridgeSubscriptionCertificationBundleDraft {
             completeness_report.digest(),
             counters.digest(),
         ));
-        let digest = Sha256::digest(canonical_basis.as_bytes());
+        let digest = canonical_digest(&canonical_basis)
+            .for_domain("bridge-subscription-certification-bundle-draft");
         Ok(Self {
             schema_version: Arc::from(assembly_plan.bundle_schema_version()),
             digest_algorithm: Arc::from(assembly_plan.bundle_digest_algorithm()),
@@ -140,9 +141,7 @@ impl BridgeSubscriptionCertificationBundleDraft {
             completeness_report,
             counters,
             canonical_basis,
-            digest: Arc::from(format!(
-                "bridge-subscription-certification-bundle-draft:sha256:{digest:x}"
-            )),
+            digest: Arc::from(digest),
         })
     }
 
@@ -221,7 +220,8 @@ impl BridgeSubscriptionCertificationBundleDraft {
             "bridge-subscription-certification-bundle-sealed|draft={}",
             self.digest
         ));
-        let digest = Sha256::digest(canonical_basis.as_bytes());
+        let digest = canonical_digest(&canonical_basis)
+            .for_domain("bridge-subscription-certification-bundle-sealed");
         BridgeSubscriptionCertificationBundleSealed {
             schema_version: self.schema_version,
             digest_algorithm: self.digest_algorithm,
@@ -233,9 +233,7 @@ impl BridgeSubscriptionCertificationBundleDraft {
             completeness_report: self.completeness_report,
             counters: self.counters,
             canonical_basis,
-            digest: Arc::from(format!(
-                "bridge-subscription-certification-bundle-sealed:sha256:{digest:x}"
-            )),
+            digest: Arc::from(digest),
         }
     }
 

@@ -1,6 +1,6 @@
-use std::sync::Arc;
+use crate::canonical_digest::canonical_digest;
 
-use sha2::{Digest, Sha256};
+use std::sync::Arc;
 
 use super::{
     BridgeActiveSubscriptionIdentity, BridgeSubscriptionCheckpointIdentity,
@@ -43,10 +43,10 @@ impl BridgeSubscriptionResumePlan {
             admission.acknowledged_prefix_digest(),
             admission.duplicate_replay_policy_kind().as_str(),
         ));
-        let digest = Sha256::digest(canonical_basis.as_bytes());
+        let digest = canonical_digest(&canonical_basis);
         Self {
             resume_plan_identity: BridgeSubscriptionResumePlanIdentity::admit_bridge_owned(
-                format!("bridge-subscription-resume-plan-id:sha256:{digest:x}"),
+                digest.for_domain("bridge-subscription-resume-plan-id"),
             ),
             resume_admission_identity: admission.resume_admission_identity().clone(),
             checkpoint_identity: admission.checkpoint_identity().clone(),
@@ -61,7 +61,7 @@ impl BridgeSubscriptionResumePlan {
             duplicate_replay_policy_kind: admission.duplicate_replay_policy_kind(),
             counters: BridgeSubscriptionCounters::from_resume_plan(),
             canonical_basis,
-            digest: Arc::from(format!("bridge-subscription-resume-plan:sha256:{digest:x}")),
+            digest: Arc::from(digest.for_domain("bridge-subscription-resume-plan")),
         }
     }
 

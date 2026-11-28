@@ -1,6 +1,6 @@
-use std::sync::Arc;
+use crate::canonical_digest::canonical_digest;
 
-use sha2::{Digest, Sha256};
+use std::sync::Arc;
 
 use super::{
     BridgeSubscriptionConsumerContractIdentity, BridgeSubscriptionCounters,
@@ -100,14 +100,13 @@ impl BridgeSubscriptionConsumerContractRejection {
             "bridge-subscription-consumer-contract-rejection|kind={}",
             rejection_kind.as_str(),
         ));
-        let digest = Sha256::digest(canonical_basis.as_bytes());
+        let digest = canonical_digest(&canonical_basis)
+            .for_domain("bridge-subscription-consumer-contract-rejection");
         Self {
             rejection_kind,
             counters: BridgeSubscriptionCounters::from_consumer_contract_rejection(),
             canonical_basis,
-            digest: Arc::from(format!(
-                "bridge-subscription-consumer-contract-rejection:sha256:{digest:x}"
-            )),
+            digest: Arc::from(digest),
         }
     }
 
@@ -133,16 +132,14 @@ pub struct BridgeSubscriptionSharingEligibilityWitness {
 
 impl BridgeSubscriptionSharingEligibilityWitness {
     fn new(canonical_basis: Arc<str>) -> Self {
-        let digest = Sha256::digest(canonical_basis.as_bytes());
+        let digest = canonical_digest(&canonical_basis);
         Self {
             sharing_eligibility_identity:
-                BridgeSubscriptionSharingEligibilityIdentity::admit_bridge_owned(format!(
-                    "bridge-subscription-sharing-eligibility-id:sha256:{digest:x}"
-                )),
+                BridgeSubscriptionSharingEligibilityIdentity::admit_bridge_owned(
+                    digest.for_domain("bridge-subscription-sharing-eligibility-id"),
+                ),
             canonical_basis,
-            digest: Arc::from(format!(
-                "bridge-subscription-sharing-eligibility:sha256:{digest:x}"
-            )),
+            digest: Arc::from(digest.for_domain("bridge-subscription-sharing-eligibility")),
         }
     }
 
@@ -206,14 +203,14 @@ impl BridgeSubscriptionConsumerContract {
             coalescing_admitted,
             diagnostics_retention.as_str(),
         ));
-        let digest = Sha256::digest(canonical_basis.as_bytes());
+        let digest = canonical_digest(&canonical_basis);
         let sharing_eligibility =
             BridgeSubscriptionSharingEligibilityWitness::new(canonical_basis.clone());
         Ok(Self {
             consumer_contract_identity:
-                BridgeSubscriptionConsumerContractIdentity::admit_bridge_owned(format!(
-                    "bridge-subscription-consumer-contract-id:sha256:{digest:x}"
-                )),
+                BridgeSubscriptionConsumerContractIdentity::admit_bridge_owned(
+                    digest.for_domain("bridge-subscription-consumer-contract-id"),
+                ),
             family,
             pacing_capability,
             backpressure_posture,
@@ -222,9 +219,7 @@ impl BridgeSubscriptionConsumerContract {
             sharing_eligibility,
             counters: BridgeSubscriptionCounters::from_consumer_contract_admission(),
             canonical_basis,
-            digest: Arc::from(format!(
-                "bridge-subscription-consumer-contract:sha256:{digest:x}"
-            )),
+            digest: Arc::from(digest.for_domain("bridge-subscription-consumer-contract")),
         })
     }
 

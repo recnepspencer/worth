@@ -60,7 +60,7 @@ struct RetiredBridgeConfiguration {
     _aspects: FrozenAspectMappingRegistry,
     _subscriptions: FrozenSubscriptionFamilyRegistry,
     _signal_key: u64,
-    _signal: crate::source::BridgeSignalRuntimeCustody,
+    _signal: crate::signal_runtime::BridgeSignalRuntimeCustody,
     _lowering: worth_signal::facade::SignalAspectLoweringOwner,
     _reservations: Arc<crate::execution_basis::BridgeExecutionBasisReservationRegistry>,
     _correspondences: crate::correspondence::SharedCorrespondenceAllocationRegistry,

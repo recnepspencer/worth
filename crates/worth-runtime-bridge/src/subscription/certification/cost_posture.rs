@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use sha2::{Digest, Sha256};
+use crate::canonical_digest::canonical_digest;
 
 use super::{
     BridgeSubscriptionCertificationCostProfile,
@@ -104,7 +104,8 @@ impl BridgeSubscriptionCertificationCostPostureReport {
             repeated_scratch.digest(),
             counters.digest(),
         ));
-        let digest = Sha256::digest(canonical_basis.as_bytes());
+        let digest = canonical_digest(&canonical_basis)
+            .for_domain("bridge-subscription-certification-cost-posture-report");
         Self {
             sparse_cost_profile_digest: Arc::from(sparse_cost_profile.digest()),
             dense_cost_profile_digest: Arc::from(dense_cost_profile.digest()),
@@ -116,9 +117,7 @@ impl BridgeSubscriptionCertificationCostPostureReport {
             scratch_lifecycle_reuse_visible,
             counters,
             canonical_basis,
-            digest: Arc::from(format!(
-                "bridge-subscription-certification-cost-posture-report:sha256:{digest:x}"
-            )),
+            digest: Arc::from(digest),
         }
     }
 

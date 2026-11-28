@@ -1,6 +1,6 @@
-use std::sync::Arc;
+use crate::canonical_digest::canonical_digest;
 
-use sha2::{Digest, Sha256};
+use std::sync::Arc;
 
 use crate::subscription::{
     BridgePreviewActiveSubscription, BridgePreviewActiveSubscriptionIdentity,
@@ -131,15 +131,14 @@ impl BridgeSubscriptionPreviewLifecycleResidueEnvelopeRejection {
         let canonical_basis = format!(
             "bridge-subscription-preview-lifecycle-residue-envelope-rejection|kind=preview_work_trace_mismatch|context={rejection_context}"
         );
-        let digest = Sha256::digest(canonical_basis.as_bytes());
+        let digest = canonical_digest(&canonical_basis)
+            .for_domain("bridge-subscription-preview-lifecycle-residue-envelope-rejection");
         Self {
             rejection_kind:
                 BridgeSubscriptionPreviewLifecycleResidueEnvelopeRejectionKind::PreviewWorkTraceMismatch,
             rejection_context,
             counters: BridgeSubscriptionCounters::from_subscription_preview_lifecycle_residue_envelope(),
-            digest: Arc::from(format!(
-                "bridge-subscription-preview-lifecycle-residue-envelope-rejection:sha256:{digest:x}"
-            )),
+            digest: Arc::from(digest),
         }
     }
 
@@ -180,14 +179,13 @@ impl BridgeSubscriptionPreviewLifecycleResidueRecord {
             input.residue_count,
             input.evidence_digest.as_ref(),
         );
-        let digest = Sha256::digest(canonical_basis.as_bytes());
+        let digest = canonical_digest(&canonical_basis)
+            .for_domain("bridge-subscription-preview-lifecycle-residue-record");
         Self {
             kind: input.kind,
             residue_count: input.residue_count,
             evidence_digest: input.evidence_digest,
-            digest: Arc::from(format!(
-                "bridge-subscription-preview-lifecycle-residue-record:sha256:{digest:x}"
-            )),
+            digest: Arc::from(digest),
         }
     }
 
@@ -269,13 +267,11 @@ impl BridgeSubscriptionPreviewLifecycleResidueEnvelope {
             preview_work_trace.preview_work_trace_identity().as_str(),
             residue_digests,
         );
-        let digest = Sha256::digest(canonical_basis.as_bytes());
+        let digest = canonical_digest(&canonical_basis);
         Ok(Self {
             residue_envelope_identity:
                 BridgeSubscriptionPreviewLifecycleResidueEnvelopeIdentity::admit_bridge_owned(
-                    format!(
-                    "bridge-subscription-preview-lifecycle-residue-envelope-id:sha256:{digest:x}"
-                ),
+                    digest.for_domain("bridge-subscription-preview-lifecycle-residue-envelope-id"),
                 ),
             preview_active_subscription_identity: preview_active
                 .preview_active_subscription_identity()
@@ -288,9 +284,9 @@ impl BridgeSubscriptionPreviewLifecycleResidueEnvelope {
             residue_records: Arc::from(residue_records),
             counters:
                 BridgeSubscriptionCounters::from_subscription_preview_lifecycle_residue_envelope(),
-            digest: Arc::from(format!(
-                "bridge-subscription-preview-lifecycle-residue-envelope:sha256:{digest:x}"
-            )),
+            digest: Arc::from(
+                digest.for_domain("bridge-subscription-preview-lifecycle-residue-envelope"),
+            ),
         })
     }
 

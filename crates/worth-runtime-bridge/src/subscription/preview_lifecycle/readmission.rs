@@ -1,6 +1,6 @@
-use std::sync::Arc;
+use crate::canonical_digest::canonical_digest;
 
-use sha2::{Digest, Sha256};
+use std::sync::Arc;
 
 use super::BridgeSubscriptionPreviewLifecyclePromotion;
 use crate::subscription::{
@@ -52,7 +52,8 @@ impl BridgeSubscriptionAuthoritativePreviewReadmissionRejection {
         let canonical_basis = format!(
             "bridge-subscription-preview-authoritative-readmission-rejection|kind=promoted_subscription_mismatch|context={rejection_context}"
         );
-        let digest = Sha256::digest(canonical_basis.as_bytes());
+        let digest = canonical_digest(&canonical_basis)
+            .for_domain("bridge-subscription-preview-authoritative-readmission-rejection");
         Self {
             rejection_kind:
                 BridgeSubscriptionAuthoritativePreviewReadmissionRejectionKind::PromotedSubscriptionMismatch,
@@ -61,9 +62,7 @@ impl BridgeSubscriptionAuthoritativePreviewReadmissionRejection {
                 false,
                 false,
             ),
-            digest: Arc::from(format!(
-                "bridge-subscription-preview-authoritative-readmission-rejection:sha256:{digest:x}"
-            )),
+            digest: Arc::from(digest),
         }
     }
 
@@ -132,13 +131,11 @@ impl BridgeSubscriptionAuthoritativePreviewReadmission {
                 .lifecycle_identity()
                 .as_str(),
         );
-        let digest = Sha256::digest(canonical_basis.as_bytes());
+        let digest = canonical_digest(&canonical_basis);
         Ok(Self {
             readmission_identity:
                 BridgeSubscriptionPreviewAuthoritativeReadmissionIdentity::admit_bridge_owned(
-                    format!(
-                    "bridge-subscription-preview-authoritative-readmission-id:sha256:{digest:x}"
-                ),
+                    digest.for_domain("bridge-subscription-preview-authoritative-readmission-id"),
                 ),
             readmission_class,
             promotion_identity: Arc::from(promotion.promotion_identity().as_str()),
@@ -155,9 +152,9 @@ impl BridgeSubscriptionAuthoritativePreviewReadmission {
                 .clone(),
             counters:
                 BridgeSubscriptionCounters::from_subscription_preview_authoritative_readmission(),
-            digest: Arc::from(format!(
-                "bridge-subscription-preview-authoritative-readmission:sha256:{digest:x}"
-            )),
+            digest: Arc::from(
+                digest.for_domain("bridge-subscription-preview-authoritative-readmission"),
+            ),
         })
     }
 

@@ -1,6 +1,6 @@
-use std::sync::Arc;
+use crate::canonical_digest::canonical_digest;
 
-use sha2::{Digest, Sha256};
+use std::sync::Arc;
 
 use super::{BridgeSubscriptionSourceArtifactIndex, BridgeSubscriptionSourceArtifactKind};
 
@@ -91,19 +91,16 @@ impl BridgeSubscriptionCertificationSemanticSourceDigest {
             Some(artifact_kind) => source_artifact_index.artifact_kind_digest(artifact_kind),
             None => Arc::from("diagnostics-derived-from-cost-profile"),
         };
-        let digest = Sha256::digest(
-            format!(
+        let digest = canonical_digest(&format!(
                 "bridge-subscription-certification-semantic-source|kind={}|present={source_present}|basis={basis}",
                 source_kind.as_str(),
-            )
-            .as_bytes(),
-        );
+            ));
         Self {
             source_kind,
             source_present,
-            digest: Arc::from(format!(
-                "bridge-subscription-certification-semantic-source:sha256:{digest:x}"
-            )),
+            digest: Arc::from(
+                digest.for_domain("bridge-subscription-certification-semantic-source"),
+            ),
         }
     }
 
@@ -159,13 +156,12 @@ impl BridgeSubscriptionCertificationSemanticSourceDigestSet {
         let canonical_basis = Arc::<str>::from(format!(
             "bridge-subscription-certification-semantic-source-set|digests={digest_basis}"
         ));
-        let digest = Sha256::digest(canonical_basis.as_bytes());
+        let digest = canonical_digest(&canonical_basis)
+            .for_domain("bridge-subscription-certification-semantic-source-set");
         Self {
             digests,
             canonical_basis,
-            digest: Arc::from(format!(
-                "bridge-subscription-certification-semantic-source-set:sha256:{digest:x}"
-            )),
+            digest: Arc::from(digest),
         }
     }
 

@@ -1,6 +1,6 @@
-use std::sync::Arc;
+use crate::canonical_digest::canonical_digest;
 
-use sha2::{Digest, Sha256};
+use std::sync::Arc;
 
 use crate::facade::{
     BridgeExecutionPolicyClass, BridgePolicyDeclaration, BridgePolicyDeclarationIdentity,
@@ -182,9 +182,9 @@ impl AdmittedBridgeAsyncWriteback {
             request.effect_intent().effect_class(),
             request.current_authoritative_truth_view_basis().digest(),
         ));
-        let digest = Sha256::digest(canonical_basis.as_bytes());
+        let digest = canonical_digest(&canonical_basis);
         let admission_identity = BridgeAsyncWritebackAdmissionIdentity::admit_bridge_owned(
-            format!("bridge-async-writeback-admission-id:sha256:{digest:x}"),
+            digest.for_domain("bridge-async-writeback-admission-id"),
         );
         let writeback_declaration = BridgeWritebackDeclaration::writeback_capable(
             BridgeWritebackDeclarationIdentity::admit_bridge_owned(format!(
@@ -216,9 +216,7 @@ impl AdmittedBridgeAsyncWriteback {
             policy_declaration,
             counters: BridgeAsyncWritebackCounters::admitted(),
             canonical_basis,
-            digest: Arc::from(format!(
-                "bridge-async-writeback-admission:sha256:{digest:x}"
-            )),
+            digest: Arc::from(digest.for_domain("bridge-async-writeback-admission")),
         })
     }
 

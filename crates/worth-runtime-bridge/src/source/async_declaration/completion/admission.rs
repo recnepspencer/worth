@@ -1,6 +1,5 @@
 use worth_signal::facade::ResourceCompletionAdmissionReport;
 
-use super::super::request_identity::state::BridgeSignalRuntime;
 use super::super::{AdmittedBridgeAsyncRequestIdentity, BridgeAsyncRequestFamilyAdmission};
 use super::admitted::AdmittedBridgeAsyncCompletion;
 use super::completion::BridgeAsyncCompletionAdmissionReport;
@@ -8,6 +7,7 @@ use super::counters::BridgeAsyncCompletionCounters;
 use super::denied::BridgeAsyncDeniedCompletion;
 use super::envelope::ValidatedBridgeAsyncCompletionEnvelope;
 use super::rejection::{BridgeAsyncCompletionRejection, BridgeAsyncCompletionRejectionKind};
+use crate::signal_runtime::BridgeSignalRuntime;
 
 impl ValidatedBridgeAsyncCompletionEnvelope {
     pub fn admit(

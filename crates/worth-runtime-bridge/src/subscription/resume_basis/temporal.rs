@@ -1,6 +1,6 @@
-use std::sync::Arc;
+use crate::canonical_digest::canonical_digest;
 
-use sha2::{Digest, Sha256};
+use std::sync::Arc;
 
 use crate::input::envelope::TruthBranchIdentity;
 use crate::subscription::{
@@ -53,12 +53,12 @@ impl BridgeRetainedTemporalResumeBasis {
             wake_posture.as_str(),
             previous_value_evidence_digest.as_deref().unwrap_or("-"),
         ));
-        let digest = Sha256::digest(canonical_basis.as_bytes());
+        let digest = canonical_digest(&canonical_basis);
         Self {
             retained_temporal_resume_basis_identity:
-                BridgeSubscriptionRetainedTemporalResumeBasisIdentity::admit_bridge_owned(format!(
-                    "bridge-retained-temporal-resume-basis-id:sha256:{digest:x}"
-                )),
+                BridgeSubscriptionRetainedTemporalResumeBasisIdentity::admit_bridge_owned(
+                    digest.for_domain("bridge-retained-temporal-resume-basis-id"),
+                ),
             temporal_basis_identity: Arc::from(
                 admitted_temporal_basis.identity().as_str().to_owned(),
             ),
@@ -72,9 +72,7 @@ impl BridgeRetainedTemporalResumeBasis {
             retention_complete,
             counters: BridgeSubscriptionCounters::from_resume_temporal_basis(),
             canonical_basis,
-            digest: Arc::from(format!(
-                "bridge-retained-temporal-resume-basis:sha256:{digest:x}"
-            )),
+            digest: Arc::from(digest.for_domain("bridge-retained-temporal-resume-basis")),
         }
     }
 

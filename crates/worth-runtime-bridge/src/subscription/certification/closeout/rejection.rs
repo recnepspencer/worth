@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use sha2::{Digest, Sha256};
+use crate::canonical_digest::canonical_digest;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum BridgeSubscriptionTemporalAsyncCertificationCloseoutRejectionKind {
@@ -41,14 +41,13 @@ impl BridgeSubscriptionTemporalAsyncCertificationCloseoutRejection {
             "bridge-subscription-temporal-async-certification-closeout-rejection|kind={}|detail={detail}",
             rejection_kind.as_str(),
         ));
-        let digest = Sha256::digest(canonical_basis.as_bytes());
+        let digest = canonical_digest(&canonical_basis)
+            .for_domain("bridge-subscription-temporal-async-certification-closeout-rejection");
         Self {
             rejection_kind,
             detail,
             canonical_basis,
-            digest: Arc::from(format!(
-                "bridge-subscription-temporal-async-certification-closeout-rejection:sha256:{digest:x}"
-            )),
+            digest: Arc::from(digest),
         }
     }
 

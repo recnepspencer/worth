@@ -1,6 +1,6 @@
-use std::sync::Arc;
+use crate::canonical_digest::canonical_digest;
 
-use sha2::{Digest, Sha256};
+use std::sync::Arc;
 
 use crate::input::envelope::TruthBranchIdentity;
 use crate::preview::{
@@ -46,35 +46,33 @@ impl BridgeSubscriptionPreviewBasisBinding {
             "bridge-subscription-preview-basis|session={name:?}|incarnation={}|signal={signal:?}|parent={parent_digest}",
             session.incarnation(),
         ));
-        let digest = Sha256::digest(canonical_basis.as_bytes());
+        let digest = canonical_digest(&canonical_basis);
         Self {
             preview_basis_identity: BridgeSubscriptionPreviewBasisIdentity::admit_bridge_owned(
-                format!("bridge-subscription-preview-basis-id:sha256:{digest:x}"),
+                digest.for_domain("bridge-subscription-preview-basis-id"),
             ),
             preview_scope_identity: BridgeSubscriptionPreviewScopeIdentity::admit_bridge_owned(
-                format!("bridge-subscription-preview-scope-id:sha256:{digest:x}"),
+                digest.for_domain("bridge-subscription-preview-scope-id"),
             ),
             preview_parent_basis_identity:
                 BridgeSubscriptionPreviewParentBasisIdentity::admit_bridge_owned(format!(
                     "bridge-subscription-preview-parent-basis-id:sha256:{parent_digest}"
                 )),
             preview_lifecycle_identity:
-                BridgeSubscriptionPreviewLifecycleIdentity::admit_bridge_owned(format!(
-                    "bridge-subscription-preview-lifecycle-id:sha256:{digest:x}"
-                )),
+                BridgeSubscriptionPreviewLifecycleIdentity::admit_bridge_owned(
+                    digest.for_domain("bridge-subscription-preview-lifecycle-id"),
+                ),
             preview_residue_scope_identity:
-                BridgeSubscriptionPreviewResidueScopeIdentity::admit_bridge_owned(format!(
-                    "bridge-subscription-preview-residue-scope-id:sha256:{digest:x}"
-                )),
+                BridgeSubscriptionPreviewResidueScopeIdentity::admit_bridge_owned(
+                    digest.for_domain("bridge-subscription-preview-residue-scope-id"),
+                ),
             session,
             truth_branch_identity,
             truth_snapshot_identity,
             parent_truth_view_basis_digest: Arc::from(parent_digest),
             counters: BridgeSubscriptionCounters::from_subscription_preview_basis_admission(),
             canonical_basis,
-            digest: Arc::from(format!(
-                "bridge-subscription-preview-basis:sha256:{digest:x}"
-            )),
+            digest: Arc::from(digest.for_domain("bridge-subscription-preview-basis")),
         }
     }
 

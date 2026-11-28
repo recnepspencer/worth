@@ -1,6 +1,6 @@
-use std::sync::Arc;
+use crate::canonical_digest::canonical_digest;
 
-use sha2::{Digest, Sha256};
+use std::sync::Arc;
 
 use super::super::{
     BridgeSubscriptionBundleFieldState, BridgeSubscriptionCertificationAssemblyPlan,
@@ -93,18 +93,15 @@ pub(super) fn semantic_present_digest(
         .semantic_source_digests()
         .source_digest_for(source_kind);
     let digest_domain = field.digest_domain();
-    let digest = Sha256::digest(
-        format!(
-            "{digest_domain}|source-kind={}|source-present={}|source-digest={}",
-            source_kind.as_str(),
-            source_digest.source_present(),
-            source_digest.digest()
-        )
-        .as_bytes(),
-    );
-    Arc::from(format!(
-        "bridge-subscription-certification-{digest_domain}:sha256:{digest:x}"
-    ))
+    let digest = canonical_digest(&format!(
+        "{digest_domain}|source-kind={}|source-present={}|source-digest={}",
+        source_kind.as_str(),
+        source_digest.source_present(),
+        source_digest.digest()
+    ));
+    Arc::from(digest.for_domain(&format!(
+        "bridge-subscription-certification-{digest_domain}"
+    )))
 }
 
 pub(super) fn optional_semantic_field_state(
@@ -132,19 +129,16 @@ pub(super) fn semantic_field_state_digest(
         .semantic_source_digests()
         .source_digest_for(source_kind);
     let digest_domain = field.digest_domain();
-    let digest = Sha256::digest(
-        format!(
-            "{digest_domain}|field-state={}|source-kind={}|source-present={}|source-digest={}",
-            field_state.as_str(),
-            source_kind.as_str(),
-            source_digest.source_present(),
-            source_digest.digest()
-        )
-        .as_bytes(),
-    );
-    Arc::from(format!(
-        "bridge-subscription-certification-{digest_domain}:sha256:{digest:x}"
-    ))
+    let digest = canonical_digest(&format!(
+        "{digest_domain}|field-state={}|source-kind={}|source-present={}|source-digest={}",
+        field_state.as_str(),
+        source_kind.as_str(),
+        source_digest.source_present(),
+        source_digest.digest()
+    ));
+    Arc::from(digest.for_domain(&format!(
+        "bridge-subscription-certification-{digest_domain}"
+    )))
 }
 
 pub(super) fn semantic_diagnostics_digest(
@@ -157,17 +151,14 @@ pub(super) fn semantic_diagnostics_digest(
         .semantic_source_digests()
         .source_digest_for(source_kind);
     let digest_domain = field.digest_domain();
-    let digest = Sha256::digest(
-        format!(
-            "{digest_domain}|source-kind={}|source-present={}|source-digest={}|cost-profile={}",
-            source_kind.as_str(),
-            source_digest.source_present(),
-            source_digest.digest(),
-            cost_profile.digest(),
-        )
-        .as_bytes(),
-    );
-    Arc::from(format!(
-        "bridge-subscription-certification-{digest_domain}:sha256:{digest:x}"
-    ))
+    let digest = canonical_digest(&format!(
+        "{digest_domain}|source-kind={}|source-present={}|source-digest={}|cost-profile={}",
+        source_kind.as_str(),
+        source_digest.source_present(),
+        source_digest.digest(),
+        cost_profile.digest(),
+    ));
+    Arc::from(digest.for_domain(&format!(
+        "bridge-subscription-certification-{digest_domain}"
+    )))
 }

@@ -1,6 +1,6 @@
-use std::sync::Arc;
+use crate::canonical_digest::canonical_digest;
 
-use sha2::{Digest, Sha256};
+use std::sync::Arc;
 
 use crate::subscription::{
     BridgeSubscriptionCounters, BridgeSubscriptionFamilyRegistryIdentity,
@@ -127,20 +127,18 @@ impl AdmittedHistoricalTemporalReplayBasis {
             historical_truth_basis.historical_truth_basis_identity().as_str(),
             retained_previous_values.previous_value_evidence_identity().as_str(),
         ));
-        let digest = Sha256::digest(canonical_basis.as_bytes());
+        let digest = canonical_digest(&canonical_basis);
         Ok(Self {
             historical_temporal_replay_basis_identity:
                 BridgeSubscriptionHistoricalTemporalReplayBasisIdentity::admit_bridge_owned(
-                    format!("bridge-historical-temporal-replay-basis-id:sha256:{digest:x}"),
+                    digest.for_domain("bridge-historical-temporal-replay-basis-id"),
                 ),
             temporal_admission: temporal_admission.clone(),
             historical_truth_basis: historical_truth_basis.clone(),
             retained_previous_values,
             counters: BridgeSubscriptionCounters::from_historical_temporal_replay_basis_admission(),
             canonical_basis,
-            digest: Arc::from(format!(
-                "bridge-historical-temporal-replay-basis:sha256:{digest:x}"
-            )),
+            digest: Arc::from(digest.for_domain("bridge-historical-temporal-replay-basis")),
         })
     }
 
@@ -189,20 +187,18 @@ impl BridgeHistoricalTemporalSubscriptionReplayRequest {
                 .historical_temporal_replay_basis_identity()
                 .as_str(),
         ));
-        let digest = Sha256::digest(canonical_basis.as_bytes());
+        let digest = canonical_digest(&canonical_basis);
         Self {
             historical_temporal_replay_request_identity:
                 BridgeSubscriptionHistoricalTemporalReplayRequestIdentity::admit_bridge_owned(
-                    format!(
-                    "bridge-historical-temporal-subscription-replay-request-id:sha256:{digest:x}"
-                ),
+                    digest.for_domain("bridge-historical-temporal-subscription-replay-request-id"),
                 ),
             replay_basis: replay_basis.clone(),
             counters: BridgeSubscriptionCounters::from_historical_temporal_replay_basis_admission(),
             canonical_basis,
-            digest: Arc::from(format!(
-                "bridge-historical-temporal-subscription-replay-request:sha256:{digest:x}"
-            )),
+            digest: Arc::from(
+                digest.for_domain("bridge-historical-temporal-subscription-replay-request"),
+            ),
         }
     }
 
@@ -250,18 +246,16 @@ impl BridgeHistoricalTemporalReadiness {
                 .previous_value_evidence_identity()
                 .as_str(),
         ));
-        let digest = Sha256::digest(canonical_basis.as_bytes());
+        let digest = canonical_digest(&canonical_basis);
         Self {
             historical_temporal_readiness_identity:
-                BridgeSubscriptionHistoricalTemporalReadinessIdentity::admit_bridge_owned(format!(
-                    "bridge-historical-temporal-readiness-id:sha256:{digest:x}"
-                )),
+                BridgeSubscriptionHistoricalTemporalReadinessIdentity::admit_bridge_owned(
+                    digest.for_domain("bridge-historical-temporal-readiness-id"),
+                ),
             replay_request: replay_request.clone(),
             counters: BridgeSubscriptionCounters::from_historical_temporal_readiness(),
             canonical_basis,
-            digest: Arc::from(format!(
-                "bridge-historical-temporal-readiness:sha256:{digest:x}"
-            )),
+            digest: Arc::from(digest.for_domain("bridge-historical-temporal-readiness")),
         }
     }
 

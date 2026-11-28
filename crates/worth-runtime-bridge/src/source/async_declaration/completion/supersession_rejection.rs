@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use sha2::{Digest, Sha256};
+use crate::canonical_digest::canonical_digest;
 
 use super::BridgeAsyncCompletionCounters;
 
@@ -31,14 +31,13 @@ impl BridgeAsyncCompletionSupersessionRejection {
             "bridge-async-completion-supersession-rejection|kind={kind:?}|detail={}",
             detail.as_ref()
         );
-        let digest = Sha256::digest(canonical_basis.as_bytes());
+        let digest = canonical_digest(&canonical_basis)
+            .for_domain("bridge-async-completion-supersession-rejection");
         Self {
             kind,
             detail,
             counters: BridgeAsyncCompletionCounters::rejected(),
-            digest: Arc::from(format!(
-                "bridge-async-completion-supersession-rejection:sha256:{digest:x}"
-            )),
+            digest: Arc::from(digest),
         }
     }
 

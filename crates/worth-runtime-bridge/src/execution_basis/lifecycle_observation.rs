@@ -4,7 +4,7 @@ use worth_signal::facade::{
     ResourceInFlightStatus, ResourceQueuePressureObservation, ResourceRequestHandle,
 };
 
-use crate::source::{with_async_request_signal_runtime, BridgeSignalRuntimeCustody};
+use crate::signal_runtime::BridgeSignalRuntimeCustody;
 
 use super::reservation::{
     BridgeExecutionBasisReservationKey, BridgeExecutionBasisReservationRegistry,
@@ -13,12 +13,11 @@ use super::BridgeBoundExecutionBasis;
 
 #[derive(Clone)]
 pub struct BridgeExecutionBasisLifecycleObserver {
-    bridge_runtime_key: u64,
     request: ResourceRequestHandle,
     reservations: Arc<BridgeExecutionBasisReservationRegistry>,
     reservation: BridgeExecutionBasisReservationKey,
     // Keep a Bridge-owned runtime alive through the observer's last field drop.
-    _runtime_custody: Option<BridgeSignalRuntimeCustody>,
+    runtime_custody: BridgeSignalRuntimeCustody,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -57,11 +56,10 @@ impl BridgeBoundExecutionBasis {
             .expect("active bound execution basis retains its reservation");
         let (reservations, reservation) = reservation.observer_parts();
         BridgeExecutionBasisLifecycleObserver {
-            bridge_runtime_key: self.bridge_runtime_key,
             request: self.request.request_handle(),
             reservations,
             reservation,
-            _runtime_custody: self.request.lifecycle_observation_custody(),
+            runtime_custody: self.request.runtime_custody().clone(),
         }
     }
 }
@@ -74,8 +72,9 @@ impl BridgeExecutionBasisLifecycleObserver {
         BridgeExecutionBasisLifecycleObservationFailure,
     > {
         let reservation_active = self.reservations.contains(&self.reservation);
-        let (signal_status, managed_queue_pressure) =
-            with_async_request_signal_runtime(self.bridge_runtime_key, |runtime| {
+        let (signal_status, managed_queue_pressure) = self
+            .runtime_custody
+            .with_runtime(|runtime| {
                 runtime
                     .in_flight_resource_request(self.request)
                     .map(|request| {

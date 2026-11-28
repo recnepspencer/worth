@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use sha2::{Digest, Sha256};
+use crate::canonical_digest::canonical_digest;
 
 use crate::facade::BridgeRequestKind;
 use crate::identity::{BridgeIdentity, BridgeIdentityEvidence, WritebackDeclarationIdentityTag};
@@ -38,7 +38,8 @@ impl BridgeWritebackStrategyDescriptorBasis {
         let canonical_basis = Arc::<str>::from(format!(
             "bridge-writeback-strategy-descriptor|family:{family_kind:?}|effect:{effect_class:?}|strategy-class:{strategy_class:?}|idempotence:{idempotence_class:?}",
         ));
-        let digest = Sha256::digest(canonical_basis.as_bytes());
+        let digest =
+            canonical_digest(&canonical_basis).for_domain("bridge-writeback-strategy-descriptor");
 
         Self {
             family_kind,
@@ -46,9 +47,7 @@ impl BridgeWritebackStrategyDescriptorBasis {
             strategy_class,
             idempotence_class,
             canonical_basis,
-            digest: Arc::from(format!(
-                "bridge-writeback-strategy-descriptor:sha256:{digest:x}"
-            )),
+            digest: Arc::from(digest),
         }
     }
 
@@ -117,7 +116,7 @@ impl BridgeWritebackDeclaration {
                 .unwrap_or_else(|| "none".to_string()),
             strategy_descriptor_basis_digest,
         ));
-        let digest = Sha256::digest(canonical_basis.as_bytes());
+        let digest = canonical_digest(&canonical_basis).for_domain("bridge-writeback-declaration");
         Self {
             declaration_identity,
             request_kind,
@@ -128,7 +127,7 @@ impl BridgeWritebackDeclaration {
             strategy_descriptor_basis,
             idempotence_class,
             canonical_basis,
-            digest: Arc::from(format!("bridge-writeback-declaration:sha256:{digest:x}")),
+            digest: Arc::from(digest),
         }
     }
 

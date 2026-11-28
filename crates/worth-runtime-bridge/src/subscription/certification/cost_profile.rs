@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use sha2::{Digest, Sha256};
+use crate::canonical_digest::canonical_digest;
 
 use super::BridgeSubscriptionCertificationCounterSnapshot;
 
@@ -56,7 +56,8 @@ impl BridgeSubscriptionCertificationCostProfileRejection {
             "bridge-subscription-certification-cost-profile-rejection|kind={}",
             rejection_kind.as_str()
         ));
-        let digest = Sha256::digest(canonical_basis.as_bytes());
+        let digest = canonical_digest(&canonical_basis)
+            .for_domain("bridge-subscription-certification-cost-profile-rejection");
         Self {
             rejection_kind,
             counters: BridgeSubscriptionCertificationCounterSnapshot::from_cost_profile_rejection(
@@ -64,9 +65,7 @@ impl BridgeSubscriptionCertificationCostProfileRejection {
                     == BridgeSubscriptionCertificationCostProfileRejectionKind::OverBudgetPostureRejected,
             ),
             canonical_basis,
-            digest: Arc::from(format!(
-                "bridge-subscription-certification-cost-profile-rejection:sha256:{digest:x}"
-            )),
+            digest: Arc::from(digest),
         }
     }
 
@@ -134,7 +133,8 @@ impl BridgeSubscriptionCertificationCostProfile {
             scratch_capacity,
             rich_diagnostics_admitted,
         ));
-        let digest = Sha256::digest(canonical_basis.as_bytes());
+        let digest = canonical_digest(&canonical_basis)
+            .for_domain("bridge-subscription-certification-cost-profile");
         Ok(Self {
             density_posture,
             max_source_artifact_entries,
@@ -146,9 +146,7 @@ impl BridgeSubscriptionCertificationCostProfile {
                     == BridgeSubscriptionCertificationDensityPosture::DenseCertificationRebuild,
             ),
             canonical_basis,
-            digest: Arc::from(format!(
-                "bridge-subscription-certification-cost-profile:sha256:{digest:x}"
-            )),
+            digest: Arc::from(digest),
         })
     }
 

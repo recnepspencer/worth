@@ -1,6 +1,6 @@
-use std::sync::Arc;
+use crate::canonical_digest::canonical_digest;
 
-use sha2::{Digest, Sha256};
+use std::sync::Arc;
 
 use super::super::{
     BridgeActiveSubscription, BridgeActiveSubscriptionIdentity, BridgeAdmittedSubscriptionIdentity,
@@ -34,18 +34,16 @@ impl BridgeSubscriptionContinuationChild {
             child_slot,
             child_basis_digest.as_ref(),
         ));
-        let digest = Sha256::digest(canonical_basis.as_bytes());
+        let digest = canonical_digest(&canonical_basis);
         Self {
             continuation_child_identity:
-                BridgeSubscriptionContinuationChildIdentity::admit_bridge_owned(format!(
-                    "bridge-subscription-continuation-child-id:sha256:{digest:x}"
-                )),
+                BridgeSubscriptionContinuationChildIdentity::admit_bridge_owned(
+                    digest.for_domain("bridge-subscription-continuation-child-id"),
+                ),
             child_slot,
             child_basis_digest,
             canonical_basis,
-            digest: Arc::from(format!(
-                "bridge-subscription-continuation-child:sha256:{digest:x}"
-            )),
+            digest: Arc::from(digest.for_domain("bridge-subscription-continuation-child")),
         }
     }
 
@@ -190,11 +188,11 @@ impl BridgeSubscriptionContinuationDecision {
             candidate.locality_key(),
             child_basis,
         ));
-        let digest = Sha256::digest(canonical_basis.as_bytes());
+        let digest = canonical_digest(&canonical_basis);
         let continuation_decision_identity =
-            BridgeSubscriptionContinuationDecisionIdentity::admit_bridge_owned(format!(
-                "bridge-subscription-continuation-decision-id:sha256:{digest:x}"
-            ));
+            BridgeSubscriptionContinuationDecisionIdentity::admit_bridge_owned(
+                digest.for_domain("bridge-subscription-continuation-decision-id"),
+            );
         let children = candidate
             .child_basis_digests()
             .iter()
@@ -222,9 +220,7 @@ impl BridgeSubscriptionContinuationDecision {
             counters: BridgeSubscriptionCounters::from_continuation_decision(children.len()),
             children: children.into(),
             canonical_basis,
-            digest: Arc::from(format!(
-                "bridge-subscription-continuation-decision:sha256:{digest:x}"
-            )),
+            digest: Arc::from(digest.for_domain("bridge-subscription-continuation-decision")),
         })
     }
 

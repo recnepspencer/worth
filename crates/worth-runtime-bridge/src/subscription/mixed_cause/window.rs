@@ -1,6 +1,6 @@
-use std::sync::Arc;
+use crate::canonical_digest::canonical_digest;
 
-use sha2::{Digest, Sha256};
+use std::sync::Arc;
 
 use crate::subscription::{
     BridgeSubscriptionCounters, BridgeSubscriptionDeliveryFamily,
@@ -72,21 +72,19 @@ impl BridgeMixedCauseDeliveryWindowPlan {
                 .collect::<Vec<_>>()
                 .join(","),
         ));
-        let digest = Sha256::digest(canonical_basis.as_bytes());
+        let digest = canonical_digest(&canonical_basis);
         Ok(Self {
             delivery_window_identity:
-                BridgeSubscriptionMixedCauseDeliveryWindowIdentity::admit_bridge_owned(format!(
-                    "bridge-mixed-cause-delivery-window-id:sha256:{digest:x}"
-                )),
+                BridgeSubscriptionMixedCauseDeliveryWindowIdentity::admit_bridge_owned(
+                    digest.for_domain("bridge-mixed-cause-delivery-window-id"),
+                ),
             ordering_identity: Arc::from(ordering.ordering_identity().as_str().to_owned()),
             lane_kind: ordering.lane_kind(),
             delivery_family,
             ordered_causes,
             counters: BridgeSubscriptionCounters::from_mixed_cause_delivery_window_plan(),
             canonical_basis,
-            digest: Arc::from(format!(
-                "bridge-mixed-cause-delivery-window:sha256:{digest:x}"
-            )),
+            digest: Arc::from(digest.for_domain("bridge-mixed-cause-delivery-window")),
         })
     }
 

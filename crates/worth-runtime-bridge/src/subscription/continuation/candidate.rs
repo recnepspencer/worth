@@ -1,6 +1,6 @@
-use std::sync::Arc;
+use crate::canonical_digest::canonical_digest;
 
-use sha2::{Digest, Sha256};
+use std::sync::Arc;
 
 use super::super::{
     BridgeSubscriptionContinuationCandidateIdentity, BridgeSubscriptionContinuationIndexIdentity,
@@ -40,21 +40,19 @@ impl BridgeSubscriptionContinuationCandidate {
             input.locality_key(),
             child_basis,
         ));
-        let digest = Sha256::digest(canonical_basis.as_bytes());
+        let digest = canonical_digest(&canonical_basis);
         Self {
             continuation_candidate_identity:
-                BridgeSubscriptionContinuationCandidateIdentity::admit_bridge_owned(format!(
-                    "bridge-subscription-continuation-candidate-id:sha256:{digest:x}"
-                )),
+                BridgeSubscriptionContinuationCandidateIdentity::admit_bridge_owned(
+                    digest.for_domain("bridge-subscription-continuation-candidate-id"),
+                ),
             candidate_slot,
             continuation_kind: input.continuation_kind(),
             authority_digest: Arc::from(input.authority_digest().to_owned()),
             locality_key: Arc::from(input.locality_key().to_owned()),
             child_basis_digests: input.child_basis_digests().to_vec().into(),
             canonical_basis,
-            digest: Arc::from(format!(
-                "bridge-subscription-continuation-candidate:sha256:{digest:x}"
-            )),
+            digest: Arc::from(digest.for_domain("bridge-subscription-continuation-candidate")),
         }
     }
 

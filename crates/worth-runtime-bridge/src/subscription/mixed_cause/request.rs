@@ -1,6 +1,6 @@
-use std::sync::Arc;
+use crate::canonical_digest::canonical_digest;
 
-use sha2::{Digest, Sha256};
+use std::sync::Arc;
 
 use crate::input::envelope::BridgeCommittedPatchEnvelope;
 use crate::source::{
@@ -85,19 +85,17 @@ impl BridgeMixedCauseOrderingRequest {
             lane_kind.as_str(),
             descriptors.join(","),
         ));
-        let digest = Sha256::digest(canonical_basis.as_bytes());
+        let digest = canonical_digest(&canonical_basis);
         Self {
             ordering_request_identity:
-                BridgeSubscriptionMixedCauseOrderingRequestIdentity::admit_bridge_owned(format!(
-                    "bridge-mixed-cause-ordering-request-id:sha256:{digest:x}"
-                )),
+                BridgeSubscriptionMixedCauseOrderingRequestIdentity::admit_bridge_owned(
+                    digest.for_domain("bridge-mixed-cause-ordering-request-id"),
+                ),
             lane_kind,
             inputs,
             counters: BridgeSubscriptionCounters::from_mixed_cause_ordering_request(),
             canonical_basis,
-            digest: Arc::from(format!(
-                "bridge-mixed-cause-ordering-request:sha256:{digest:x}"
-            )),
+            digest: Arc::from(digest.for_domain("bridge-mixed-cause-ordering-request")),
         }
     }
 

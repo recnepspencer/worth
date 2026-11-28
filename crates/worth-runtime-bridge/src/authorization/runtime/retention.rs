@@ -1,12 +1,8 @@
 //! One correspondence retention predicate with optional before-work admission.
 
 use std::convert::Infallible;
-use std::sync::Arc;
 
-use super::{
-    lower_effect, BridgeAuthorizationDecisionEvidence, BridgeAuthorizationRuntime,
-    BridgeInstalledAuthorizationCorrespondence,
-};
+use super::{BridgeAuthorizationDecisionEvidence, BridgeAuthorizationRuntime};
 
 #[derive(Debug, Eq, PartialEq)]
 pub enum BridgeAuthorizationRetentionStop<Stop> {
@@ -14,9 +10,9 @@ pub enum BridgeAuthorizationRetentionStop<Stop> {
     AccountingOverflow,
 }
 
-enum RetentionStep<'a> {
+enum RetentionStep {
     Lookup(usize),
-    Selected(&'a BridgeInstalledAuthorizationCorrespondence),
+    Selected,
 }
 
 impl BridgeAuthorizationRuntime {
@@ -53,55 +49,21 @@ impl BridgeAuthorizationRuntime {
                 )
                 .map_err(Denial::Admission)
             }
-            RetentionStep::Selected(installed) => {
-                // Selected policy/evidence headers precede their three rule
-                // lengths. The installed Signal authority and all rule
-                // decisions remain checked by the unchanged predicate below.
-                admit(7, 0).map_err(Denial::Admission)?;
-                let compared_rules = installed
-                    .rules
-                    .len()
-                    .min(evidence.rule_decisions().len())
-                    .min(evidence.signal().rule_decisions().len());
-                // Signal policy and dependency digests, then five selected
-                // graph/authority/length axes before the per-rule decisions.
-                const FIXED_SELECTED_WORK: usize = 32 + 32 + 5;
-                let work = compared_rules
-                    .checked_mul(4)
-                    .and_then(|work| work.checked_add(FIXED_SELECTED_WORK))
-                    .ok_or(Denial::AccountingOverflow)?;
-                admit(
-                    u64::try_from(work).map_err(|_| Denial::AccountingOverflow)?,
-                    0,
-                )
-                .map_err(Denial::Admission)
-            }
+            // Signal compares graph identity, the policy digest, and authority.
+            RetentionStep::Selected => admit(1 + 32 + 1, 0).map_err(Denial::Admission),
         })
     }
 
     fn retains_with<Stop>(
         &self,
         evidence: &BridgeAuthorizationDecisionEvidence,
-        prepare: &mut impl FnMut(RetentionStep<'_>) -> Result<(), Stop>,
+        prepare: &mut impl FnMut(RetentionStep) -> Result<(), Stop>,
     ) -> Result<bool, Stop> {
         prepare(RetentionStep::Lookup(self.correspondences.len()))?;
         let Some(installed) = self.correspondences.get(&evidence.correspondence()) else {
             return Ok(false);
         };
-        prepare(RetentionStep::Selected(installed))?;
-        Ok(Arc::ptr_eq(&installed.authority, evidence.authority())
-            && installed.signal_policy.retains(evidence.signal())
-            && evidence.dependency_identity() == evidence.signal().dependency_identity()
-            && installed.rules.len() == evidence.rule_decisions().len()
-            && installed
-                .rules
-                .iter()
-                .zip(evidence.rule_decisions())
-                .zip(evidence.signal().rule_decisions())
-                .all(|((rule, decision), signal_decision)| {
-                    rule.effect() == decision.effect()
-                        && lower_effect(rule.effect()) == signal_decision.effect()
-                        && decision.matched() == signal_decision.matched()
-                }))
+        prepare(RetentionStep::Selected)?;
+        Ok(installed.signal_policy.retains(evidence.signal()))
     }
 }

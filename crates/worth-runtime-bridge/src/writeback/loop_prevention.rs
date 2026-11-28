@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use sha2::{Digest, Sha256};
+use crate::canonical_digest::canonical_digest;
 
 use crate::identity::{BridgeIdentity, WritebackLoopPreventionIdentityTag};
 
@@ -49,20 +49,19 @@ impl BridgeWritebackLoopPreventionReport {
                 .unwrap_or("none"),
             idempotence.digest(),
         ));
-        let digest = Sha256::digest(canonical_basis.as_bytes());
+        let digest =
+            canonical_digest(&canonical_basis).for_domain("bridge-writeback-loop-prevention");
 
         Self {
             loop_prevention_identity: BridgeWritebackLoopPreventionIdentity::admit_bridge_owned(
-                format!("bridge-writeback-loop-prevention:sha256:{digest:x}"),
+                digest.clone(),
             ),
             current_feedback_provenance,
             incoming_feedback_context,
             idempotence: idempotence.clone(),
             disposition,
             canonical_basis,
-            digest: Arc::from(format!(
-                "bridge-writeback-loop-prevention:sha256:{digest:x}"
-            )),
+            digest: Arc::from(digest),
         }
     }
 

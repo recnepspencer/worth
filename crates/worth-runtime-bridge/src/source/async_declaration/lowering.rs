@@ -7,12 +7,13 @@ use std::sync::Arc;
 pub(crate) use storage::OriginalLoweringStorage;
 use storage::{LoweredBridgeAsyncSourceDeclarationBody, LoweringBodyStorage};
 
-use sha2::{Digest, Sha256};
+use crate::canonical_digest::canonical_digest;
+use crate::signal_runtime::{new_signal_runtime, BridgeSignalRuntime};
 
 use crate::identity::{AsyncSourceLoweringIdentityTag, BridgeIdentity};
 use worth_signal::facade::{
     AsyncNodeCapabilityDeclaration, LoweredAsyncNodeCapabilityBundle, LoweredResourceDescriptor,
-    ResourceNodeDeclaration, ResourceNodeId, SignalGraph, SignalRuntime,
+    ResourceNodeDeclaration, ResourceNodeId,
 };
 
 use super::declaration::{
@@ -136,18 +137,19 @@ impl LoweredBridgeAsyncSourceDeclaration {
             descriptor.lowered_policy_bundle().registry_digest().as_str(),
             descriptor.lowered_policy_bundle().bundle_digest().as_str(),
         ));
-        let digest = Sha256::digest(canonical_basis.as_bytes());
+        let digest =
+            canonical_digest(&canonical_basis).for_domain("bridge-async-lowering-instance");
         Ok(Self {
             declaration_identity: BridgeAsyncSourceDeclarationIdentity::admit_bridge_owned(
                 format!("bridge-managed-execution-declaration:{instance_identity}"),
             ),
             family_kind: self.family_kind,
             lowering_family_kind: self.lowering_family_kind,
-            lowering_identity: BridgeAsyncSourceLoweringIdentity::admit_bridge_owned(format!(
-                "bridge-async-lowering-instance:sha256:{digest:x}"
-            )),
+            lowering_identity: BridgeAsyncSourceLoweringIdentity::admit_bridge_owned(
+                digest.clone(),
+            ),
             canonical_basis,
-            digest: Arc::from(format!("bridge-async-lowering-instance:sha256:{digest:x}")),
+            digest: Arc::from(digest),
             counters: BridgeAsyncSourceDeclarationCounters::request_response_lowered(),
             body: Arc::clone(&self.body),
         })
@@ -158,7 +160,7 @@ impl LoweredBridgeAsyncSourceDeclaration {
         declaration: &ResourceNodeDeclaration,
         storage: Option<OriginalLoweringStorage>,
     ) -> Result<Self, BridgeAsyncSourceDeclarationRejection> {
-        let mut runtime = signal_runtime();
+        let mut runtime = new_signal_runtime();
         let remapped = remap_resource_declaration_to_live_graph(&mut runtime, declaration);
         runtime
             .declare_resource_node(remapped.clone())
@@ -189,7 +191,7 @@ impl LoweredBridgeAsyncSourceDeclaration {
         declaration: &AsyncNodeCapabilityDeclaration,
         storage: Option<OriginalLoweringStorage>,
     ) -> Result<Self, BridgeAsyncSourceDeclarationRejection> {
-        let mut runtime = signal_runtime();
+        let mut runtime = new_signal_runtime();
         let remapped = remap_async_node_declaration_to_live_graph(&mut runtime, declaration);
         runtime
             .declare_async_node_capability(remapped.clone())
@@ -233,14 +235,8 @@ impl LoweredBridgeAsyncSourceDeclaration {
     }
 }
 
-fn signal_runtime() -> SignalRuntime<(), (), (), (), ()> {
-    SignalRuntime::builder(SignalGraph::new())
-        .with_kernel_defaults()
-        .build()
-}
-
 pub(crate) fn remap_resource_declaration_to_live_graph(
-    runtime: &mut SignalRuntime<(), (), (), (), ()>,
+    runtime: &mut BridgeSignalRuntime,
     declaration: &ResourceNodeDeclaration,
 ) -> ResourceNodeDeclaration {
     let live_node = ResourceNodeId::from_node(runtime.graph_mut().node().build());
@@ -285,7 +281,7 @@ pub(crate) fn remap_resource_declaration_to_live_graph(
 }
 
 pub(crate) fn remap_async_node_declaration_to_live_graph(
-    runtime: &mut SignalRuntime<(), (), (), (), ()>,
+    runtime: &mut BridgeSignalRuntime,
     declaration: &AsyncNodeCapabilityDeclaration,
 ) -> AsyncNodeCapabilityDeclaration {
     let remapped = remap_resource_declaration_to_live_graph(

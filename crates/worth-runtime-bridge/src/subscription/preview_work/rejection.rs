@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use sha2::{Digest, Sha256};
+use crate::canonical_digest::canonical_digest;
 
 use crate::subscription::BridgePreviewActiveSubscription;
 
@@ -43,14 +43,13 @@ impl BridgeSubscriptionPreviewWorkTraceRejection {
             rejection_kind.as_str(),
             rejection_context.as_ref(),
         ));
-        let digest = Sha256::digest(canonical_basis.as_bytes());
+        let digest = canonical_digest(&canonical_basis)
+            .for_domain("bridge-subscription-preview-work-trace-rejection");
         Self {
             rejection_kind,
             rejection_context,
             canonical_basis,
-            digest: Arc::from(format!(
-                "bridge-subscription-preview-work-trace-rejection:sha256:{digest:x}"
-            )),
+            digest: Arc::from(digest),
         }
     }
 

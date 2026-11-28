@@ -1,6 +1,6 @@
-use std::sync::Arc;
+use crate::canonical_digest::canonical_digest;
 
-use sha2::{Digest, Sha256};
+use std::sync::Arc;
 
 use crate::facade::RuntimeBridge;
 
@@ -75,7 +75,8 @@ impl BridgeSubscriptionAdmissionRejection {
                 .map(BridgeSubscriptionBasisResolutionFailureKind::as_str)
                 .unwrap_or("-"),
         ));
-        let digest = Sha256::digest(canonical_basis.as_bytes());
+        let digest = canonical_digest(&canonical_basis)
+            .for_domain("bridge-subscription-admission-rejection");
         Self {
             declaration_identity: declaration.declaration_identity().clone(),
             requested_family_kind: declaration.requested_family_kind(),
@@ -84,9 +85,7 @@ impl BridgeSubscriptionAdmissionRejection {
             basis_resolution_failure_kind,
             counters,
             canonical_basis,
-            digest: Arc::from(format!(
-                "bridge-subscription-admission-rejection:sha256:{digest:x}"
-            )),
+            digest: Arc::from(digest),
         }
     }
 
@@ -181,18 +180,18 @@ impl AdmittedBridgeSubscription {
             basis_binding.digest(),
             signal_strategy.digest(),
         ));
-        let digest = Sha256::digest(canonical_basis.as_bytes());
+        let digest = canonical_digest(&canonical_basis);
 
         Ok(Self {
             admitted_subscription_identity: BridgeAdmittedSubscriptionIdentity::admit_bridge_owned(
-                format!("bridge-admitted-subscription-id:sha256:{digest:x}"),
+                digest.for_domain("bridge-admitted-subscription-id"),
             ),
             declaration: declaration.clone(),
             basis_binding,
             signal_strategy,
             counters: BridgeSubscriptionCounters::from_admitted_subscription(),
             canonical_basis,
-            digest: Arc::from(format!("bridge-admitted-subscription:sha256:{digest:x}")),
+            digest: Arc::from(digest.for_domain("bridge-admitted-subscription")),
         })
     }
 

@@ -32,19 +32,15 @@ pub use declaration::{
     BridgeAsyncSourceLegacyDeclarationIdentity, ValidatedBridgeAsyncSourceDeclaration,
 };
 pub use family::{BridgeAsyncSignalLoweringFamilyKind, BridgeAsyncSourceDeclarationFamilyKind};
-pub(crate) use lowering::OriginalLoweringStorage;
+pub(crate) use lowering::{
+    remap_async_node_declaration_to_live_graph, remap_resource_declaration_to_live_graph,
+    OriginalLoweringStorage,
+};
 pub use lowering::{BridgeAsyncSourceLoweringIdentity, LoweredBridgeAsyncSourceDeclaration};
 pub use rejection::{
     BridgeAsyncSourceDeclarationRejection, BridgeAsyncSourceDeclarationRejectionKind,
 };
-#[cfg(test)]
-pub(crate) use request_identity::state::runtime_storage_for_test;
-pub(crate) use request_identity::state::{
-    with_signal_runtime as with_async_request_signal_runtime, BridgeSignalRuntime,
-};
-pub(crate) use request_identity::{
-    admit_from_owned_signal_request, BridgeSignalRuntimeCustody, SignalRuntimeThreadAffinityError,
-};
+pub(crate) use request_identity::admit_from_owned_signal_request;
 pub use request_identity::{
     AdmittedBridgeAsyncRequestIdentity, BridgeAsyncInFlightRequestIdentity,
     BridgeAsyncRequestAdmissionRequest, BridgeAsyncRequestBasisBindingIdentity,

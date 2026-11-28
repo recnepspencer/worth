@@ -1,6 +1,6 @@
-use std::sync::Arc;
+use crate::canonical_digest::canonical_digest;
 
-use sha2::{Digest, Sha256};
+use std::sync::Arc;
 
 use crate::subscription::{
     BridgeActiveSubscription, BridgeMixedCauseDeliveryWindowPlan, BridgeOrderedMixedCause,
@@ -28,14 +28,13 @@ impl BridgeSharedConsumerDeliveryPlanRejection {
         let canonical_basis = Arc::<str>::from(format!(
             "bridge-shared-consumer-delivery-plan-rejection|kind={rejection_kind:?}"
         ));
-        let digest = Sha256::digest(canonical_basis.as_bytes());
+        let digest = canonical_digest(&canonical_basis)
+            .for_domain("bridge-shared-consumer-delivery-plan-rejection");
         Self {
             rejection_kind,
             counters: BridgeSubscriptionCounters::from_shared_delivery_plan_rejection(),
             canonical_basis,
-            digest: Arc::from(format!(
-                "bridge-shared-consumer-delivery-plan-rejection:sha256:{digest:x}"
-            )),
+            digest: Arc::from(digest),
         }
     }
 
@@ -119,12 +118,12 @@ impl BridgeSharedConsumerDeliveryPlan {
                 .join(","),
             consumer_contract_identities.iter().map(|identity| identity.as_ref()).collect::<Vec<_>>().join(","),
         ));
-        let digest = Sha256::digest(canonical_basis.as_bytes());
+        let digest = canonical_digest(&canonical_basis);
         Ok(Self {
             shared_delivery_plan_identity:
-                BridgeSubscriptionSharedDeliveryPlanIdentity::admit_bridge_owned(format!(
-                    "bridge-shared-consumer-delivery-plan-id:sha256:{digest:x}"
-                )),
+                BridgeSubscriptionSharedDeliveryPlanIdentity::admit_bridge_owned(
+                    digest.for_domain("bridge-shared-consumer-delivery-plan-id"),
+                ),
             active_subscription_identity: Arc::from(
                 active_subscription
                     .active_subscription_identity()
@@ -157,9 +156,7 @@ impl BridgeSharedConsumerDeliveryPlan {
             consumer_contract_identities: consumer_contract_identities.into(),
             counters: BridgeSubscriptionCounters::from_shared_delivery_plan(),
             canonical_basis,
-            digest: Arc::from(format!(
-                "bridge-shared-consumer-delivery-plan:sha256:{digest:x}"
-            )),
+            digest: Arc::from(digest.for_domain("bridge-shared-consumer-delivery-plan")),
         })
     }
 

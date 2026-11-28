@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use sha2::{Digest, Sha256};
+use crate::canonical_digest::canonical_digest;
 
 use crate::identity::{BridgeIdentity, BridgeIdentityEvidence, WritebackIdempotenceIdentityTag};
 
@@ -48,12 +48,11 @@ impl BridgeWritebackAuthoritativeStateBasis {
     }
 
     fn from_native_basis(canonical_basis: String) -> Self {
-        let digest = Sha256::digest(canonical_basis.as_bytes());
+        let digest = canonical_digest(&canonical_basis)
+            .for_domain("bridge-writeback-authoritative-state-basis");
         Self {
             canonical_basis: Arc::from(canonical_basis),
-            digest: Arc::from(format!(
-                "bridge-writeback-authoritative-state-basis:sha256:{digest:x}"
-            )),
+            digest: Arc::from(digest),
         }
     }
 
@@ -103,7 +102,8 @@ impl BridgeWritebackIdempotenceBasis {
             effect.strategy_descriptor_basis().digest(),
             authoritative_state_digest.as_ref(),
         ));
-        let digest = Sha256::digest(canonical_basis.as_bytes());
+        let digest =
+            canonical_digest(&canonical_basis).for_domain("bridge-writeback-idempotence-basis");
 
         Self {
             idempotence_identity,
@@ -116,9 +116,7 @@ impl BridgeWritebackIdempotenceBasis {
             authoritative_state_digest,
             idempotence_class,
             canonical_basis,
-            digest: Arc::from(format!(
-                "bridge-writeback-idempotence-basis:sha256:{digest:x}"
-            )),
+            digest: Arc::from(digest),
         }
     }
 

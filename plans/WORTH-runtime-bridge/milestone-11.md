@@ -384,7 +384,6 @@ At minimum, Milestone 11 must distinguish these policy-source classes:
 - `RequestDeclared`
 - `TruthViewAdmitted`
 - `SourceCapabilityAdmitted`
-- `SpeculationLifecycleAdmitted`
 - `BridgeLowered`
 
 Rules:

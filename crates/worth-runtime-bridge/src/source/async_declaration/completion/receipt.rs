@@ -1,6 +1,6 @@
-use std::sync::Arc;
+use crate::canonical_digest::canonical_digest;
 
-use sha2::{Digest, Sha256};
+use std::sync::Arc;
 
 use crate::identity::{
     AsyncCompletionDenialReceiptIdentityTag, AsyncCompletionReceiptIdentityTag, BridgeIdentity,
@@ -29,15 +29,15 @@ impl BridgeAsyncCompletionReceipt {
         state: BridgeAsyncCompletionState,
         canonical_basis: Arc<str>,
     ) -> Self {
-        let digest = Sha256::digest(canonical_basis.as_bytes());
+        let digest = canonical_digest(&canonical_basis);
         Self {
-            receipt_identity: BridgeAsyncCompletionReceiptIdentity::admit_bridge_owned(format!(
-                "bridge-async-completion-receipt-id:sha256:{digest:x}"
-            )),
+            receipt_identity: BridgeAsyncCompletionReceiptIdentity::admit_bridge_owned(
+                digest.for_domain("bridge-async-completion-receipt-id"),
+            ),
             completion_identity: completion_identity.clone(),
             state,
             canonical_basis,
-            digest: Arc::from(format!("bridge-async-completion-receipt:sha256:{digest:x}")),
+            digest: Arc::from(digest.for_domain("bridge-async-completion-receipt")),
         }
     }
 
@@ -77,17 +77,15 @@ impl BridgeAsyncDeniedCompletionReceipt {
         state: BridgeAsyncCompletionState,
         canonical_basis: Arc<str>,
     ) -> Self {
-        let digest = Sha256::digest(canonical_basis.as_bytes());
+        let digest = canonical_digest(&canonical_basis);
         Self {
             receipt_identity: BridgeAsyncDeniedCompletionReceiptIdentity::admit_bridge_owned(
-                format!("bridge-async-denied-completion-receipt-id:sha256:{digest:x}"),
+                digest.for_domain("bridge-async-denied-completion-receipt-id"),
             ),
             denial_identity: denial_identity.clone(),
             state,
             canonical_basis,
-            digest: Arc::from(format!(
-                "bridge-async-denied-completion-receipt:sha256:{digest:x}"
-            )),
+            digest: Arc::from(digest.for_domain("bridge-async-denied-completion-receipt")),
         }
     }
 

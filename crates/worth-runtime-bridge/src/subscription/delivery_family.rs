@@ -1,6 +1,6 @@
-use std::sync::Arc;
+use crate::canonical_digest::canonical_digest;
 
-use sha2::{Digest, Sha256};
+use std::sync::Arc;
 
 use super::BridgeSubscriptionDeliveryFamilyIdentity;
 
@@ -37,16 +37,14 @@ impl BridgeSubscriptionDeliveryFamily {
             "bridge-subscription-delivery-family|kind={}",
             family_kind.as_str()
         ));
-        let digest = Sha256::digest(canonical_basis.as_bytes());
+        let digest = canonical_digest(&canonical_basis);
         Self {
             delivery_family_identity: BridgeSubscriptionDeliveryFamilyIdentity::admit_bridge_owned(
-                format!("bridge-subscription-delivery-family-id:sha256:{digest:x}"),
+                digest.for_domain("bridge-subscription-delivery-family-id"),
             ),
             family_kind,
             canonical_basis,
-            digest: Arc::from(format!(
-                "bridge-subscription-delivery-family:sha256:{digest:x}"
-            )),
+            digest: Arc::from(digest.for_domain("bridge-subscription-delivery-family")),
         }
     }
 

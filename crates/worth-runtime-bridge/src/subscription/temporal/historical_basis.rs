@@ -1,6 +1,7 @@
+use crate::canonical_digest::canonical_digest;
+
 use std::sync::Arc;
 
-use sha2::{Digest, Sha256};
 use worth_signal::facade::TemporalPreviousValueReference;
 
 use crate::input::envelope::TruthBranchIdentity;
@@ -45,14 +46,13 @@ impl BridgeHistoricalTruthBasisAdmissionRejection {
             truth_basis.basis().snapshot_identity().canonical_label(),
             truth_basis.basis().native_truth_locator(),
         ));
-        let digest = Sha256::digest(canonical_basis.as_bytes());
+        let digest = canonical_digest(&canonical_basis)
+            .for_domain("bridge-historical-truth-basis-admission-rejection");
         Self {
             rejection_kind,
             counters: BridgeSubscriptionCounters::from_historical_temporal_replay_rejection(),
             canonical_basis,
-            digest: Arc::from(format!(
-                "bridge-historical-truth-basis-admission-rejection:sha256:{digest:x}"
-            )),
+            digest: Arc::from(digest),
         }
     }
 
@@ -96,18 +96,16 @@ impl AdmittedBridgeHistoricalTruthViewBasis {
             "bridge-historical-truth-view-basis|temporal-truth-digest={:?}",
             truth_basis.canonical_digest().value().bytes(),
         ));
-        let digest = Sha256::digest(canonical_basis.as_bytes());
+        let digest = canonical_digest(&canonical_basis);
         Ok(Self {
             historical_truth_basis_identity:
-                BridgeSubscriptionHistoricalTruthBasisIdentity::admit_bridge_owned(format!(
-                    "bridge-historical-truth-view-basis-id:sha256:{digest:x}"
-                )),
+                BridgeSubscriptionHistoricalTruthBasisIdentity::admit_bridge_owned(
+                    digest.for_domain("bridge-historical-truth-view-basis-id"),
+                ),
             truth_basis: truth_basis.clone(),
             counters: BridgeSubscriptionCounters::from_historical_truth_basis_admission(),
             canonical_basis,
-            digest: Arc::from(format!(
-                "bridge-historical-truth-view-basis:sha256:{digest:x}"
-            )),
+            digest: Arc::from(digest.for_domain("bridge-historical-truth-view-basis")),
         })
     }
 
@@ -173,20 +171,18 @@ impl RetainedHistoricalPreviousValueEvidence {
             truth_snapshot_identity.canonical_label(),
             references.len(),
         ));
-        let digest = Sha256::digest(canonical_basis.as_bytes());
+        let digest = canonical_digest(&canonical_basis);
         Self {
             previous_value_evidence_identity:
                 BridgeSubscriptionHistoricalPreviousValueEvidenceIdentity::admit_bridge_owned(
-                    format!("bridge-historical-previous-value-evidence-id:sha256:{digest:x}"),
+                    digest.for_domain("bridge-historical-previous-value-evidence-id"),
                 ),
             truth_branch_identity,
             truth_snapshot_identity,
             references,
             counters: BridgeSubscriptionCounters::from_historical_previous_value_evidence(),
             canonical_basis,
-            digest: Arc::from(format!(
-                "bridge-historical-previous-value-evidence:sha256:{digest:x}"
-            )),
+            digest: Arc::from(digest.for_domain("bridge-historical-previous-value-evidence")),
         }
     }
 

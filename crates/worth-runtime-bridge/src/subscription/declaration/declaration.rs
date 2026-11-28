@@ -1,7 +1,7 @@
 use std::collections::BTreeSet;
 use std::sync::Arc;
 
-use sha2::{Digest, Sha256};
+use crate::canonical_digest::canonical_digest;
 
 use super::super::{
     BridgeSubscriptionCounters, BridgeSubscriptionDeclarationFamilyKind,
@@ -73,7 +73,8 @@ impl BridgeSubscriptionDeclaration {
             &normalized_slice_intents,
             family_registration,
         );
-        let digest = Sha256::digest(canonical_basis.as_bytes());
+        let digest =
+            canonical_digest(&canonical_basis).for_domain("bridge-subscription-declaration");
         Ok(Self {
             declaration_identity,
             requested_family_kind,
@@ -85,7 +86,7 @@ impl BridgeSubscriptionDeclaration {
                 declaration_deduplicated_slice_intent_count,
             ),
             canonical_basis,
-            digest: Arc::from(format!("bridge-subscription-declaration:sha256:{digest:x}")),
+            digest: Arc::from(digest),
         })
     }
 
@@ -239,8 +240,6 @@ fn declaration_identity_for_semantics(
         normalized_slice_intents,
         family_registration,
     );
-    let digest = Sha256::digest(basis.as_bytes());
-    BridgeSubscriptionDeclarationIdentity::admit_bridge_owned(format!(
-        "bridge-subscription-declaration-id:sha256:{digest:x}"
-    ))
+    let digest = canonical_digest(&basis).for_domain("bridge-subscription-declaration-id");
+    BridgeSubscriptionDeclarationIdentity::admit_bridge_owned(digest)
 }

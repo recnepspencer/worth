@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use sha2::{Digest, Sha256};
+use crate::canonical_digest::canonical_digest;
 
 use super::{
     BridgeSubscriptionCertificationCounterSnapshot, BridgeSubscriptionOfflineAuditOutcome,
@@ -31,7 +31,8 @@ impl BridgeSubscriptionCertificationInspection {
             counters.host_log_dependency_count(),
             counters.live_state_dependency_count(),
         ));
-        let digest = Sha256::digest(canonical_basis.as_bytes());
+        let digest = canonical_digest(&canonical_basis)
+            .for_domain("bridge-subscription-certification-inspection");
         Self {
             audit_report_digest: Arc::from(report.digest()),
             outcome: report.outcome(),
@@ -40,9 +41,7 @@ impl BridgeSubscriptionCertificationInspection {
             host_log_dependency_count: counters.host_log_dependency_count(),
             live_state_dependency_count: counters.live_state_dependency_count(),
             canonical_basis,
-            digest: Arc::from(format!(
-                "bridge-subscription-certification-inspection:sha256:{digest:x}"
-            )),
+            digest: Arc::from(digest),
         }
     }
 
@@ -131,7 +130,8 @@ impl BridgeSubscriptionReferenceWorkloadInspection {
             counters.host_log_dependency_count(),
             counters.live_state_dependency_count(),
         ));
-        let digest = Sha256::digest(canonical_basis.as_bytes());
+        let digest = canonical_digest(&canonical_basis)
+            .for_domain("bridge-subscription-reference-workload-inspection");
         Self {
             reference_workload_report_digest: Arc::from(report.digest()),
             manifest_digest: Arc::from(report.manifest_digest()),
@@ -146,9 +146,7 @@ impl BridgeSubscriptionReferenceWorkloadInspection {
             lane_report_digests,
             comparison_report_digests,
             canonical_basis,
-            digest: Arc::from(format!(
-                "bridge-subscription-reference-workload-inspection:sha256:{digest:x}"
-            )),
+            digest: Arc::from(digest),
         }
     }
 

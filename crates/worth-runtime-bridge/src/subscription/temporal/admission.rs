@@ -1,6 +1,6 @@
-use std::sync::Arc;
+use crate::canonical_digest::canonical_digest;
 
-use sha2::{Digest, Sha256};
+use std::sync::Arc;
 
 use crate::temporal::AdmittedBridgeTemporalBasis;
 
@@ -53,15 +53,14 @@ impl BridgeTemporalSubscriptionAdmissionRejection {
             temporal_basis.identity().as_str(),
             rejection_kind.as_str(),
         ));
-        let digest = Sha256::digest(canonical_basis.as_bytes());
+        let digest = canonical_digest(&canonical_basis)
+            .for_domain("bridge-temporal-subscription-admission-rejection");
         Self {
             rejection_kind,
             family_kind,
             counters: BridgeSubscriptionCounters::from_temporal_subscription_rejection(),
             canonical_basis,
-            digest: Arc::from(format!(
-                "bridge-temporal-subscription-admission-rejection:sha256:{digest:x}"
-            )),
+            digest: Arc::from(digest),
         }
     }
 
@@ -137,20 +136,18 @@ impl AdmittedTemporalBridgeSubscription {
             subscription_basis.basis_identity().as_str(),
             temporal_basis.identity().as_str(),
         ));
-        let digest = Sha256::digest(canonical_basis.as_bytes());
+        let digest = canonical_digest(&canonical_basis);
         Ok(Self {
             temporal_admission_identity:
-                BridgeSubscriptionTemporalAdmissionIdentity::admit_bridge_owned(format!(
-                    "bridge-temporal-subscription-admission-id:sha256:{digest:x}"
-                )),
+                BridgeSubscriptionTemporalAdmissionIdentity::admit_bridge_owned(
+                    digest.for_domain("bridge-temporal-subscription-admission-id"),
+                ),
             admitted: admitted.clone(),
             temporal_basis,
             family,
             counters: BridgeSubscriptionCounters::from_temporal_subscription_admission(),
             canonical_basis,
-            digest: Arc::from(format!(
-                "bridge-temporal-subscription-admission:sha256:{digest:x}"
-            )),
+            digest: Arc::from(digest.for_domain("bridge-temporal-subscription-admission")),
         })
     }
 

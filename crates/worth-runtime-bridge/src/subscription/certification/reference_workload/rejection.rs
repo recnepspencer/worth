@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use sha2::{Digest, Sha256};
+use crate::canonical_digest::canonical_digest;
 
 use crate::subscription::certification::BridgeSubscriptionReferenceWorkloadLaneKind;
 
@@ -54,15 +54,14 @@ impl BridgeSubscriptionReferenceWorkloadRejection {
                 .map(BridgeSubscriptionReferenceWorkloadLaneKind::as_str)
                 .unwrap_or("none"),
         ));
-        let digest = Sha256::digest(canonical_basis.as_bytes());
+        let digest = canonical_digest(&canonical_basis)
+            .for_domain("bridge-subscription-reference-workload-rejection");
         Self {
             rejection_kind,
             lane_kind,
             detail,
             canonical_basis,
-            digest: Arc::from(format!(
-                "bridge-subscription-reference-workload-rejection:sha256:{digest:x}"
-            )),
+            digest: Arc::from(digest),
         }
     }
 

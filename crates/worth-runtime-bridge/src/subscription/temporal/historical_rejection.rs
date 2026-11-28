@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use sha2::{Digest, Sha256};
+use crate::canonical_digest::canonical_digest;
 
 use crate::subscription::{
     BridgeSubscriptionCounters, BridgeSubscriptionHistoricalTemporalReplayBasisIdentity,
@@ -70,7 +70,8 @@ impl BridgeHistoricalTemporalReplayRejection {
             replay_basis_identity.map(|it| it.as_str()).unwrap_or("-"),
             rejection_kind.as_str(),
         ));
-        let digest = Sha256::digest(canonical_basis.as_bytes());
+        let digest = canonical_digest(&canonical_basis)
+            .for_domain("bridge-historical-temporal-replay-rejection");
         Self {
             rejection_kind,
             family_kind,
@@ -78,9 +79,7 @@ impl BridgeHistoricalTemporalReplayRejection {
             replay_basis_identity: replay_basis_identity.cloned(),
             counters: BridgeSubscriptionCounters::from_historical_temporal_replay_rejection(),
             canonical_basis,
-            digest: Arc::from(format!(
-                "bridge-historical-temporal-replay-rejection:sha256:{digest:x}"
-            )),
+            digest: Arc::from(digest),
         }
     }
 

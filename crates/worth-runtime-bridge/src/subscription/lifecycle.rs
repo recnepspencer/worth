@@ -1,6 +1,6 @@
-use std::sync::Arc;
+use crate::canonical_digest::canonical_digest;
 
-use sha2::{Digest, Sha256};
+use std::sync::Arc;
 
 use super::{
     AdmittedBridgeSubscription, BridgeRetainedSubscriptionBundle, BridgeSubscriptionCounters,
@@ -42,16 +42,16 @@ impl BridgeSubscriptionLifecycleRecord {
             admitted.admitted_subscription_identity().as_str(),
             state_kind.as_str(),
         ));
-        let digest = Sha256::digest(canonical_basis.as_bytes());
+        let digest = canonical_digest(&canonical_basis);
         Self {
-            lifecycle_identity: BridgeSubscriptionLifecycleIdentity::admit_bridge_owned(format!(
-                "bridge-subscription-lifecycle-id:sha256:{digest:x}"
-            )),
+            lifecycle_identity: BridgeSubscriptionLifecycleIdentity::admit_bridge_owned(
+                digest.for_domain("bridge-subscription-lifecycle-id"),
+            ),
             admitted_subscription_identity: admitted.admitted_subscription_identity().clone(),
             state_kind,
             counters: BridgeSubscriptionCounters::from_lifecycle_record(),
             canonical_basis,
-            digest: Arc::from(format!("bridge-subscription-lifecycle:sha256:{digest:x}")),
+            digest: Arc::from(digest.for_domain("bridge-subscription-lifecycle")),
         }
     }
 
@@ -110,16 +110,15 @@ impl BridgeSubscriptionActivationReady {
             lifecycle_record.lifecycle_identity().as_str(),
             retained_bundle.digest(),
         ));
-        let digest = Sha256::digest(canonical_basis.as_bytes());
+        let digest =
+            canonical_digest(&canonical_basis).for_domain("bridge-subscription-activation-ready");
         Self {
             admitted: admitted.clone(),
             lifecycle_record,
             retained_bundle,
             counters: BridgeSubscriptionCounters::from_lifecycle_record(),
             canonical_basis,
-            digest: Arc::from(format!(
-                "bridge-subscription-activation-ready:sha256:{digest:x}"
-            )),
+            digest: Arc::from(digest),
         }
     }
 
@@ -179,14 +178,15 @@ impl BridgeSubscriptionDeactivated {
             lifecycle_record.lifecycle_identity().as_str(),
             retained_bundle.digest(),
         ));
-        let digest = Sha256::digest(canonical_basis.as_bytes());
+        let digest =
+            canonical_digest(&canonical_basis).for_domain("bridge-subscription-deactivated");
         Self {
             admitted: ready.admitted,
             lifecycle_record,
             retained_bundle,
             counters: BridgeSubscriptionCounters::from_lifecycle_record(),
             canonical_basis,
-            digest: Arc::from(format!("bridge-subscription-deactivated:sha256:{digest:x}")),
+            digest: Arc::from(digest),
         }
     }
 

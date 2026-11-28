@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use sha2::{Digest, Sha256};
+use crate::canonical_digest::canonical_digest;
 
 use crate::identity::{BridgeIdentity, BridgeIdentityEvidence, WritebackEffectIdentityTag};
 use crate::writeback::{
@@ -60,7 +60,8 @@ impl BridgeDerivedWritebackEffect {
             causality.digest(),
             effect_intent.digest(),
         ));
-        let digest = Sha256::digest(canonical_basis.as_bytes());
+        let digest =
+            canonical_digest(&canonical_basis).for_domain("bridge-derived-writeback-effect");
         Self {
             effect_identity,
             contract_digest: Arc::from(contract.digest()),
@@ -72,7 +73,7 @@ impl BridgeDerivedWritebackEffect {
             effect_intent_digest: Arc::from(effect_intent.digest()),
             effect_intent,
             canonical_basis,
-            digest: Arc::from(format!("bridge-derived-writeback-effect:sha256:{digest:x}")),
+            digest: Arc::from(digest),
         }
     }
 

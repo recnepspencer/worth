@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use sha2::{Digest, Sha256};
+use crate::canonical_digest::canonical_digest;
 
 use super::{
     BridgeSubscriptionActivationReady, BridgeSubscriptionAdmissionRejection,
@@ -98,7 +98,8 @@ impl BridgeSubscriptionExplanation {
                 .map(super::BridgeSubscriptionBasisResolutionFailureKind::as_str)
                 .unwrap_or("-"),
         ));
-        let digest = Sha256::digest(canonical_basis.as_bytes());
+        let digest =
+            canonical_digest(&canonical_basis).for_domain("bridge-subscription-explanation");
         Self {
             declaration_identity: rejection.declaration_identity().clone(),
             requested_family_kind: rejection.requested_family_kind(),
@@ -113,7 +114,7 @@ impl BridgeSubscriptionExplanation {
             normalized_slice_intent_count: 0,
             counters: BridgeSubscriptionCounters::from_diagnostics_bundle(),
             canonical_basis,
-            digest: Arc::from(format!("bridge-subscription-explanation:sha256:{digest:x}")),
+            digest: Arc::from(digest),
         }
     }
 
@@ -131,7 +132,8 @@ impl BridgeSubscriptionExplanation {
         normalized_slice_intent_count: usize,
         canonical_basis: Arc<str>,
     ) -> Self {
-        let digest = Sha256::digest(canonical_basis.as_bytes());
+        let digest =
+            canonical_digest(&canonical_basis).for_domain("bridge-subscription-explanation");
         Self {
             declaration_identity,
             requested_family_kind,
@@ -146,7 +148,7 @@ impl BridgeSubscriptionExplanation {
             normalized_slice_intent_count,
             counters: BridgeSubscriptionCounters::from_diagnostics_bundle(),
             canonical_basis,
-            digest: Arc::from(format!("bridge-subscription-explanation:sha256:{digest:x}")),
+            digest: Arc::from(digest),
         }
     }
 

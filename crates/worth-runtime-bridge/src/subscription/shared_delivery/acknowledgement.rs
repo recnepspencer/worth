@@ -1,6 +1,6 @@
-use std::sync::Arc;
+use crate::canonical_digest::canonical_digest;
 
-use sha2::{Digest, Sha256};
+use std::sync::Arc;
 
 use crate::subscription::{
     BridgeSubscriptionCounters, BridgeSubscriptionSharedDeliveryAcknowledgementIdentity,
@@ -28,14 +28,13 @@ impl BridgeSharedDeliveryAcknowledgementFrontierRejection {
         let canonical_basis = Arc::<str>::from(format!(
             "bridge-shared-delivery-acknowledgement-frontier-rejection|kind={rejection_kind:?}"
         ));
-        let digest = Sha256::digest(canonical_basis.as_bytes());
+        let digest = canonical_digest(&canonical_basis)
+            .for_domain("bridge-shared-delivery-acknowledgement-frontier-rejection");
         Self {
             rejection_kind,
             counters: BridgeSubscriptionCounters::from_shared_delivery_acknowledgement_rejection(),
             canonical_basis,
-            digest: Arc::from(format!(
-                "bridge-shared-delivery-acknowledgement-frontier-rejection:sha256:{digest:x}"
-            )),
+            digest: Arc::from(digest),
         }
     }
 
@@ -94,10 +93,10 @@ impl BridgeSharedDeliveryAcknowledgementFrontier {
             .map(|cause| cause.digest())
             .collect::<Vec<_>>()
             .join(",");
-        let acknowledged_prefix_digest = Arc::<str>::from(format!(
-            "bridge-shared-delivery-acknowledged-prefix:sha256:{:x}",
-            Sha256::digest(prefix_basis.as_bytes())
-        ));
+        let acknowledged_prefix_digest = Arc::<str>::from(
+            canonical_digest(&prefix_basis)
+                .for_domain("bridge-shared-delivery-acknowledged-prefix"),
+        );
         let canonical_basis = Arc::<str>::from(format!(
             "bridge-shared-delivery-acknowledgement-frontier|bundle={}|projection={}|consumer={}|sequence={}|cause={}|prefix={}",
             bundle.shared_delivery_bundle_sealed_identity().as_str(),
@@ -107,11 +106,11 @@ impl BridgeSharedDeliveryAcknowledgementFrontier {
             acknowledged_ordered_cause_digest.digest(),
             acknowledged_prefix_digest.as_ref(),
         ));
-        let digest = Sha256::digest(canonical_basis.as_bytes());
+        let digest = canonical_digest(&canonical_basis);
         Ok(Self {
             shared_delivery_acknowledgement_identity:
                 BridgeSubscriptionSharedDeliveryAcknowledgementIdentity::admit_bridge_owned(
-                    format!("bridge-shared-delivery-acknowledgement-id:sha256:{digest:x}"),
+                    digest.for_domain("bridge-shared-delivery-acknowledgement-id"),
                 ),
             bundle_identity: Arc::from(
                 bundle
@@ -135,9 +134,7 @@ impl BridgeSharedDeliveryAcknowledgementFrontier {
             acknowledged_prefix_digest,
             counters: BridgeSubscriptionCounters::from_shared_delivery_acknowledgement(),
             canonical_basis,
-            digest: Arc::from(format!(
-                "bridge-shared-delivery-acknowledgement-frontier:sha256:{digest:x}"
-            )),
+            digest: Arc::from(digest.for_domain("bridge-shared-delivery-acknowledgement-frontier")),
         })
     }
 

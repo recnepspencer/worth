@@ -1,6 +1,6 @@
-use std::sync::Arc;
+use crate::canonical_digest::canonical_digest;
 
-use sha2::{Digest, Sha256};
+use std::sync::Arc;
 
 use super::super::{
     BridgeActiveSubscriptionIdentity, BridgeAdmittedSubscriptionIdentity,
@@ -55,12 +55,12 @@ impl BridgeSubscriptionRetainedDeliveryWindowSeed {
             sealed_window.diagnostics_reference().counter_digest(),
             replay_readiness_class.as_str(),
         ));
-        let digest = Sha256::digest(canonical_basis.as_bytes());
+        let digest = canonical_digest(&canonical_basis);
         Self {
             retained_delivery_window_seed_identity:
-                BridgeSubscriptionRetainedDeliveryWindowSeedIdentity::admit_bridge_owned(format!(
-                    "bridge-subscription-retained-delivery-window-seed-id:sha256:{digest:x}"
-                )),
+                BridgeSubscriptionRetainedDeliveryWindowSeedIdentity::admit_bridge_owned(
+                    digest.for_domain("bridge-subscription-retained-delivery-window-seed-id"),
+                ),
             active_subscription_identity: sealed_window.active_subscription_identity().clone(),
             admitted_subscription_identity: sealed_window.admitted_subscription_identity().clone(),
             delivery_family_identity: sealed_window
@@ -75,9 +75,9 @@ impl BridgeSubscriptionRetainedDeliveryWindowSeed {
             replay_readiness_class,
             counters: BridgeSubscriptionCounters::from_delivery_window_seed_retention(),
             canonical_basis,
-            digest: Arc::from(format!(
-                "bridge-subscription-retained-delivery-window-seed:sha256:{digest:x}"
-            )),
+            digest: Arc::from(
+                digest.for_domain("bridge-subscription-retained-delivery-window-seed"),
+            ),
         }
     }
 

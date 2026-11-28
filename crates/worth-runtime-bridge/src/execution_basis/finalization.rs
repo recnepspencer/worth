@@ -3,8 +3,6 @@ use worth_signal::facade::{
     ResourceLifecycleClass,
 };
 
-use crate::source::with_async_request_signal_runtime;
-
 use super::{
     BridgeBoundExecutionBasis, BridgeExecutionBasisIdentity, BridgeManagedExecutionIntentIdentity,
 };
@@ -199,41 +197,44 @@ pub(super) fn finalize_signal_request(
     (BridgeExecutionBasisSignalTerminal, bool),
     (BridgeExecutionBasisFinalizationFailureKind, String),
 > {
-    with_async_request_signal_runtime(basis.bridge_runtime_key, |runtime| {
-        if let Some(terminal) = existing_signal_terminal(runtime, basis) {
-            return Ok((terminal, false));
-        }
-        let terminal = match disposition {
-            BridgeExecutionBasisTerminalDisposition::Completed => {
-                complete_signal_request(runtime, basis)
+    basis
+        .request
+        .runtime_custody()
+        .with_runtime(|runtime| {
+            if let Some(terminal) = existing_signal_terminal(runtime, basis) {
+                return Ok((terminal, false));
             }
-            BridgeExecutionBasisTerminalDisposition::Yielded => {
-                cancel_signal_request(runtime, basis, ResourceCancellationReason::RuntimePolicy)
-            }
-            BridgeExecutionBasisTerminalDisposition::Cancelled => {
-                cancel_signal_request(runtime, basis, ResourceCancellationReason::HostRequested)
-            }
-            BridgeExecutionBasisTerminalDisposition::Abandoned => {
-                cancel_signal_request(runtime, basis, ResourceCancellationReason::RuntimePolicy)
-            }
-        }?;
-        Ok((terminal, true))
-    })
-    .map_err(|error| {
-        (
-            BridgeExecutionBasisFinalizationFailureKind::SignalRuntimeThreadAffinityViolation,
-            format!(
-                "bridge Signal runtime {} belongs to thread {:?}, not {:?}",
-                error.runtime_key(),
-                error.owner(),
-                error.current()
-            ),
-        )
-    })?
+            let terminal = match disposition {
+                BridgeExecutionBasisTerminalDisposition::Completed => {
+                    complete_signal_request(runtime, basis)
+                }
+                BridgeExecutionBasisTerminalDisposition::Yielded => {
+                    cancel_signal_request(runtime, basis, ResourceCancellationReason::RuntimePolicy)
+                }
+                BridgeExecutionBasisTerminalDisposition::Cancelled => {
+                    cancel_signal_request(runtime, basis, ResourceCancellationReason::HostRequested)
+                }
+                BridgeExecutionBasisTerminalDisposition::Abandoned => {
+                    cancel_signal_request(runtime, basis, ResourceCancellationReason::RuntimePolicy)
+                }
+            }?;
+            Ok((terminal, true))
+        })
+        .map_err(|error| {
+            (
+                BridgeExecutionBasisFinalizationFailureKind::SignalRuntimeThreadAffinityViolation,
+                format!(
+                    "bridge Signal runtime {} belongs to thread {:?}, not {:?}",
+                    error.runtime_key(),
+                    error.owner(),
+                    error.current()
+                ),
+            )
+        })?
 }
 
 fn existing_signal_terminal(
-    runtime: &mut crate::source::BridgeSignalRuntime,
+    runtime: &mut crate::signal_runtime::BridgeSignalRuntime,
     basis: &BridgeBoundExecutionBasis,
 ) -> Option<BridgeExecutionBasisSignalTerminal> {
     let status = runtime
@@ -250,7 +251,7 @@ fn existing_signal_terminal(
 }
 
 fn complete_signal_request(
-    runtime: &mut crate::source::BridgeSignalRuntime,
+    runtime: &mut crate::signal_runtime::BridgeSignalRuntime,
     basis: &BridgeBoundExecutionBasis,
 ) -> Result<BridgeExecutionBasisSignalTerminal, (BridgeExecutionBasisFinalizationFailureKind, String)>
 {
@@ -303,7 +304,7 @@ fn complete_signal_request(
 }
 
 fn cancel_signal_request(
-    runtime: &mut crate::source::BridgeSignalRuntime,
+    runtime: &mut crate::signal_runtime::BridgeSignalRuntime,
     basis: &BridgeBoundExecutionBasis,
     reason: ResourceCancellationReason,
 ) -> Result<BridgeExecutionBasisSignalTerminal, (BridgeExecutionBasisFinalizationFailureKind, String)>

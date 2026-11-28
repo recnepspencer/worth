@@ -5,7 +5,7 @@ mod kind_index_basis;
 
 use std::sync::Arc;
 
-use sha2::{Digest, Sha256};
+use crate::canonical_digest::canonical_digest;
 
 pub use artifact_evidence::{
     BridgeSubscriptionSourceArtifactEvidence, BridgeSubscriptionSourceArtifactKind,
@@ -35,7 +35,8 @@ impl BridgeSubscriptionSourceArtifactIndex {
         let records = materialize_source_artifact_records(inputs);
         let index_basis = BridgeSubscriptionSourceArtifactIndexBasis::from_records(&records);
         let canonical_basis = index_basis.canonical_basis();
-        let digest = Sha256::digest(canonical_basis.as_bytes());
+        let digest = canonical_digest(&canonical_basis)
+            .for_domain("bridge-subscription-source-artifact-index");
         Self {
             counters: BridgeSubscriptionCertificationCounterSnapshot::from_source_artifact_index(
                 records.len(),
@@ -43,9 +44,7 @@ impl BridgeSubscriptionSourceArtifactIndex {
             ),
             records,
             canonical_basis,
-            digest: Arc::from(format!(
-                "bridge-subscription-source-artifact-index:sha256:{digest:x}"
-            )),
+            digest: Arc::from(digest),
         }
     }
 

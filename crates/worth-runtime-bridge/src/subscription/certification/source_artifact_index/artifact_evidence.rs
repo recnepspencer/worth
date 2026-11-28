@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use sha2::{Digest, Sha256};
+use crate::canonical_digest::canonical_digest;
 
 use super::super::{
     BridgeSubscriptionReferenceWorkloadFamilyKind, BridgeSubscriptionReferenceWorkloadLaneKind,
@@ -192,10 +192,9 @@ impl BridgeSubscriptionSourceArtifactEvidence {
 
     pub(super) fn digest(&self) -> Arc<str> {
         let canonical_basis = self.canonical_digest_basis();
-        let digest = Sha256::digest(canonical_basis.as_bytes());
-        Arc::from(format!(
-            "bridge-subscription-source-artifact-evidence:sha256:{digest:x}"
-        ))
+        let digest = canonical_digest(&canonical_basis)
+            .for_domain("bridge-subscription-source-artifact-evidence");
+        Arc::from(digest)
     }
 
     fn canonical_identity_basis(&self) -> String {

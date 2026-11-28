@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use sha2::{Digest, Sha256};
+use crate::canonical_digest::canonical_digest;
 
 use super::super::{BridgeSubscriptionContinuationIndexIdentity, BridgeSubscriptionCounters};
 use super::BridgeSubscriptionContinuationIndex;
@@ -65,7 +65,8 @@ impl BridgeSubscriptionContinuationRejection {
             rejection_kind.as_str(),
             continuation_index.continuation_index_identity().as_str()
         ));
-        let digest = Sha256::digest(canonical_basis.as_bytes());
+        let digest = canonical_digest(&canonical_basis)
+            .for_domain("bridge-subscription-continuation-rejection");
         Self {
             rejection_kind,
             continuation_index_identity: continuation_index.continuation_index_identity().clone(),
@@ -77,9 +78,7 @@ impl BridgeSubscriptionContinuationRejection {
                 ),
             ),
             canonical_basis,
-            digest: Arc::from(format!(
-                "bridge-subscription-continuation-rejection:sha256:{digest:x}"
-            )),
+            digest: Arc::from(digest),
         }
     }
 

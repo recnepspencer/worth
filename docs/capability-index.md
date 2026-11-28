@@ -2497,7 +2497,9 @@ install its recipe with `register_mapped_signal_recipe`. Observe a bound recipe 
 `ChangedRegion` values, or capture prior Signal value evidence as part of an
 ordinary evaluation transaction with a live, ready wake. The same source
 runtime admits keyed and interior async capabilities and reports hierarchy
-cancellation.
+cancellation. To release a live async lowering on a long-lived Bridge, call
+`RuntimeBridge::unregister_async_source_declaration` after its active request
+settles. A later admission installs a fresh Signal node.
 
 Managed clocks accept a `BridgeTemporalCondition` and use Signal's initial
 schedule and interval regeneration. Owned request-response declarations can

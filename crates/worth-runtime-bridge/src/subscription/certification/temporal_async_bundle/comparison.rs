@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use sha2::{Digest, Sha256};
+use crate::canonical_digest::canonical_digest;
 
 use super::bundle::BridgeTemporalAsyncCertificationBundleSealed;
 
@@ -90,7 +90,8 @@ impl BridgeTemporalAsyncCertificationBundleComparison {
                 .collect::<Vec<_>>()
                 .join(","),
         );
-        let digest = Sha256::digest(canonical_basis.as_bytes());
+        let digest = canonical_digest(&canonical_basis)
+            .for_domain("bridge-temporal-async-certification-bundle-comparison");
         Self {
             outcome,
             left_digest: Arc::from(left.digest().to_owned()),
@@ -98,9 +99,7 @@ impl BridgeTemporalAsyncCertificationBundleComparison {
             left_semantic_digest: Arc::from(left.semantic_digest().to_owned()),
             right_semantic_digest: Arc::from(right.semantic_digest().to_owned()),
             mismatched_sections: mismatched_sections.into(),
-            digest: Arc::from(format!(
-                "bridge-temporal-async-certification-bundle-comparison:sha256:{digest:x}"
-            )),
+            digest: Arc::from(digest),
         }
     }
 

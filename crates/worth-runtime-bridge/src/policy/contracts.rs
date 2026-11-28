@@ -1,6 +1,6 @@
-use std::sync::Arc;
+use crate::canonical_digest::canonical_digest;
 
-use sha2::{Digest, Sha256};
+use std::sync::Arc;
 
 use crate::identity::{BridgeIdentity, PolicyContractIdentityTag};
 
@@ -142,11 +142,11 @@ impl AdmittedBridgePolicyContract {
             entries.len(),
             entry_basis,
         ));
-        let digest = Sha256::digest(canonical_basis.as_bytes());
+        let digest = canonical_digest(&canonical_basis);
         Self {
-            contract_identity: BridgePolicyContractIdentity::admit_bridge_owned(format!(
-                "bridge-policy-contract:sha256:{digest:x}"
-            )),
+            contract_identity: BridgePolicyContractIdentity::admit_bridge_owned(
+                digest.for_domain("bridge-policy-contract"),
+            ),
             validated_declaration: parts.validated_declaration,
             authority_inputs: parts.authority_inputs,
             resolved_execution_class: parts.resolved_execution_class,
@@ -155,7 +155,7 @@ impl AdmittedBridgePolicyContract {
             resolved_replay_artifacts: parts.resolved_replay_artifacts,
             resolution_entries: entries,
             canonical_basis,
-            digest: Arc::from(format!("admitted-bridge-policy-contract:sha256:{digest:x}")),
+            digest: Arc::from(digest.for_domain("admitted-bridge-policy-contract")),
         }
     }
 

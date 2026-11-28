@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use sha2::{Digest, Sha256};
+use crate::canonical_digest::canonical_digest;
 
 use super::{
     BridgeSubscriptionCertificationCounterSnapshot, BridgeSubscriptionOfflineAuditOutcomeSummary,
@@ -47,7 +47,8 @@ impl BridgeSubscriptionOfflineAuditReport {
             plan.outcome_summary().digest(),
             counters.digest(),
         ));
-        let digest = Sha256::digest(canonical_basis.as_bytes());
+        let digest = canonical_digest(&canonical_basis)
+            .for_domain("bridge-subscription-offline-audit-report");
         Self {
             outcome,
             bundle_index_digest: Arc::from(plan.bundle_index_digest()),
@@ -55,9 +56,7 @@ impl BridgeSubscriptionOfflineAuditReport {
             outcome_summary: plan.outcome_summary().clone(),
             counters,
             canonical_basis,
-            digest: Arc::from(format!(
-                "bridge-subscription-offline-audit-report:sha256:{digest:x}"
-            )),
+            digest: Arc::from(digest),
         }
     }
 

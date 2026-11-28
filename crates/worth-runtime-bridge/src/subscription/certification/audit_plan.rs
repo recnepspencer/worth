@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use sha2::{Digest, Sha256};
+use crate::canonical_digest::canonical_digest;
 
 use super::{
     BridgeSubscriptionCertificationBundleSealed, BridgeSubscriptionCertificationComparisonReport,
@@ -31,7 +31,8 @@ impl BridgeSubscriptionOfflineAuditBundleIndex {
         let canonical_basis = Arc::<str>::from(format!(
             "bridge-subscription-offline-audit-bundle-index|bundles={bundle_digest_basis}"
         ));
-        let digest = Sha256::digest(canonical_basis.as_bytes());
+        let digest = canonical_digest(&canonical_basis)
+            .for_domain("bridge-subscription-offline-audit-bundle-index");
         Self {
             counters:
                 BridgeSubscriptionCertificationCounterSnapshot::from_offline_audit_bundle_index(
@@ -39,9 +40,7 @@ impl BridgeSubscriptionOfflineAuditBundleIndex {
                 ),
             bundle_digests,
             canonical_basis,
-            digest: Arc::from(format!(
-                "bridge-subscription-offline-audit-bundle-index:sha256:{digest:x}"
-            )),
+            digest: Arc::from(digest),
         }
     }
 
@@ -99,14 +98,13 @@ impl BridgeSubscriptionOfflineAuditPlanRejection {
             rejection_kind.as_str(),
             counters.digest(),
         ));
-        let digest = Sha256::digest(canonical_basis.as_bytes());
+        let digest = canonical_digest(&canonical_basis)
+            .for_domain("bridge-subscription-offline-audit-plan-rejection");
         Self {
             rejection_kind,
             counters,
             canonical_basis,
-            digest: Arc::from(format!(
-                "bridge-subscription-offline-audit-plan-rejection:sha256:{digest:x}"
-            )),
+            digest: Arc::from(digest),
         }
     }
 
@@ -195,16 +193,15 @@ impl BridgeSubscriptionOfflineAuditPlan {
             outcome_summary.digest(),
             counters.digest(),
         ));
-        let digest = Sha256::digest(canonical_basis.as_bytes());
+        let digest =
+            canonical_digest(&canonical_basis).for_domain("bridge-subscription-offline-audit-plan");
         Ok(Self {
             bundle_index_digest: Arc::from(bundle_index.digest()),
             comparison_report_digests,
             outcome_summary,
             counters,
             canonical_basis,
-            digest: Arc::from(format!(
-                "bridge-subscription-offline-audit-plan:sha256:{digest:x}"
-            )),
+            digest: Arc::from(digest),
         })
     }
 

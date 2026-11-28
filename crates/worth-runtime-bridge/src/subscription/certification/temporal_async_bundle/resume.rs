@@ -1,6 +1,6 @@
-use std::sync::Arc;
+use crate::canonical_digest::canonical_digest;
 
-use sha2::{Digest, Sha256};
+use std::sync::Arc;
 
 use crate::subscription::{AdmittedBridgeSubscriptionResumeBasis, BridgeActiveSubscription};
 
@@ -61,10 +61,11 @@ impl BridgeTemporalAsyncCertificationResumeSection {
             inflight_async_resume_basis_digest,
             delivery_resume_basis_digest,
         );
-        let semantic_digest = Sha256::digest(semantic_basis.as_bytes());
-        let digest = Sha256::digest(
-            format!("{semantic_basis}|bridge-owner=worth-runtime-bridge").as_bytes(),
-        );
+        let semantic_digest = canonical_digest(&semantic_basis)
+            .for_domain("bridge-temporal-async-certification-resume-section-semantic");
+        let digest = canonical_digest(&format!(
+            "{semantic_basis}|bridge-owner=worth-runtime-bridge"
+        ));
         Ok(Self {
             bridge_owner: Arc::from("worth-runtime-bridge"),
             active_subscription_identity: Arc::from(
@@ -79,12 +80,10 @@ impl BridgeTemporalAsyncCertificationResumeSection {
                 inflight_async_resume_basis_digest.to_owned(),
             ),
             delivery_resume_basis_digest: Arc::from(delivery_resume_basis_digest.to_owned()),
-            semantic_digest: Arc::from(format!(
-                "bridge-temporal-async-certification-resume-section-semantic:sha256:{semantic_digest:x}"
-            )),
-            digest: Arc::from(format!(
-                "bridge-temporal-async-certification-resume-section:sha256:{digest:x}"
-            )),
+            semantic_digest: Arc::from(semantic_digest),
+            digest: Arc::from(
+                digest.for_domain("bridge-temporal-async-certification-resume-section"),
+            ),
         })
     }
 

@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use sha2::{Digest, Sha256};
+use crate::canonical_digest::canonical_digest;
 
 mod accessors;
 mod canonical_basis;
@@ -70,11 +70,11 @@ impl BridgeSubscriptionCounters {
 
     fn from_values(values: BridgeSubscriptionCounterValues) -> Self {
         let canonical_basis = subscription_counters_canonical_basis(&values);
-        let digest = Sha256::digest(canonical_basis.as_bytes());
+        let digest = canonical_digest(&canonical_basis).for_domain("bridge-subscription-counters");
         Self {
             values,
             canonical_basis,
-            digest: Arc::from(format!("bridge-subscription-counters:sha256:{digest:x}")),
+            digest: Arc::from(digest),
         }
     }
 }

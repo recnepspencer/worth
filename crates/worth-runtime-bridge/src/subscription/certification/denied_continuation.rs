@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use sha2::{Digest, Sha256};
+use crate::canonical_digest::canonical_digest;
 
 use super::{
     assemble_reference_bundle, reference_manifest, BridgeSubscriptionCertificationComparisonPlan,
@@ -68,7 +68,8 @@ impl BridgeSubscriptionCertificationDeniedContinuationReport {
             primary_failure_precedence_stage.as_str(),
             counters.digest(),
         ));
-        let digest = Sha256::digest(canonical_basis.as_bytes());
+        let digest = canonical_digest(&canonical_basis)
+            .for_domain("bridge-subscription-certification-denied-continuation-report");
         Self {
             admitted_bundle_digest: Arc::from(admitted.digest()),
             denied_bundle_digest: Arc::from(denied.digest()),
@@ -78,9 +79,7 @@ impl BridgeSubscriptionCertificationDeniedContinuationReport {
             denied_before_delivery_drift,
             counters,
             canonical_basis,
-            digest: Arc::from(format!(
-                "bridge-subscription-certification-denied-continuation-report:sha256:{digest:x}"
-            )),
+            digest: Arc::from(digest),
         }
     }
 

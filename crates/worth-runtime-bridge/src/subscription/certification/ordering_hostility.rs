@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use sha2::{Digest, Sha256};
+use crate::canonical_digest::canonical_digest;
 
 use super::{
     BridgeSubscriptionCertificationBundleDraft, BridgeSubscriptionCertificationBundleSealed,
@@ -107,7 +107,8 @@ impl BridgeSubscriptionCertificationOrderingHostilityReport {
             comparison.outcome().as_str(),
             counters.digest(),
         ));
-        let digest = Sha256::digest(canonical_basis.as_bytes());
+        let digest = canonical_digest(&canonical_basis)
+            .for_domain("bridge-subscription-certification-ordering-hostility-report");
         Self {
             control_source_artifact_index_digest: Arc::from(control_index.digest()),
             hostile_source_artifact_index_digest: Arc::from(hostile_index.digest()),
@@ -121,9 +122,7 @@ impl BridgeSubscriptionCertificationOrderingHostilityReport {
             field_order_preserved,
             counters,
             canonical_basis,
-            digest: Arc::from(format!(
-                "bridge-subscription-certification-ordering-hostility-report:sha256:{digest:x}"
-            )),
+            digest: Arc::from(digest),
         }
     }
 

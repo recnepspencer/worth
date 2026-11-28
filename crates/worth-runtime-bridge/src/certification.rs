@@ -22,15 +22,17 @@ pub fn reject_async_request_for_test(
     bridge: &RuntimeBridge,
     request: &AdmittedBridgeAsyncRequestIdentity,
 ) -> BridgeAsyncDeniedCompletion {
-    crate::source::with_async_request_signal_runtime(bridge.signal_runtime_key, |signal_runtime| {
-        signal_runtime
-            .reject_resource_request(
-                request.request_handle(),
-                ResourceRejectionReason::SemanticFailure,
-            )
-            .expect("certification rejection must reach the owning Signal request")
-    })
-    .expect("certification rejection must remain on the Bridge owner thread");
+    bridge
+        .signal_runtime_custody
+        .with_runtime(|signal_runtime| {
+            signal_runtime
+                .reject_resource_request(
+                    request.request_handle(),
+                    ResourceRejectionReason::SemanticFailure,
+                )
+                .expect("certification rejection must reach the owning Signal request")
+        })
+        .expect("certification rejection must remain on the Bridge owner thread");
     denied_completion(bridge, request)
 }
 
@@ -144,15 +146,17 @@ fn cancel_request(
     bridge: &RuntimeBridge,
     request: &AdmittedBridgeAsyncRequestIdentity,
 ) -> worth_signal::facade::ResourceCancellationReport {
-    crate::source::with_async_request_signal_runtime(bridge.signal_runtime_key, |signal_runtime| {
-        signal_runtime
-            .cancel_resource_request(
-                request.request_handle(),
-                ResourceCancellationReason::HostRequested,
-            )
-            .expect("certification cancellation must reach the owning Signal request")
-    })
-    .expect("certification cancellation must remain on the Bridge owner thread")
+    bridge
+        .signal_runtime_custody
+        .with_runtime(|signal_runtime| {
+            signal_runtime
+                .cancel_resource_request(
+                    request.request_handle(),
+                    ResourceCancellationReason::HostRequested,
+                )
+                .expect("certification cancellation must reach the owning Signal request")
+        })
+        .expect("certification cancellation must remain on the Bridge owner thread")
 }
 
 fn denied_completion(

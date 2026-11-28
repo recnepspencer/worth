@@ -1,6 +1,6 @@
-use std::sync::Arc;
+use crate::canonical_digest::canonical_digest;
 
-use sha2::{Digest, Sha256};
+use std::sync::Arc;
 
 use crate::subscription::{
     BridgeOrderedMixedCause, BridgeSubscriptionCounters, BridgeSubscriptionDeliveryFamilyKind,
@@ -34,14 +34,13 @@ impl BridgeSharedConsumerDeliveryProjectionRejection {
         let canonical_basis = Arc::<str>::from(format!(
             "bridge-shared-consumer-delivery-projection-rejection|kind={rejection_kind:?}"
         ));
-        let digest = Sha256::digest(canonical_basis.as_bytes());
+        let digest = canonical_digest(&canonical_basis)
+            .for_domain("bridge-shared-consumer-delivery-projection-rejection");
         Self {
             rejection_kind,
             counters: BridgeSubscriptionCounters::from_shared_delivery_projection_rejection(),
             canonical_basis,
-            digest: Arc::from(format!(
-                "bridge-shared-consumer-delivery-projection-rejection:sha256:{digest:x}"
-            )),
+            digest: Arc::from(digest),
         }
     }
 
@@ -111,12 +110,12 @@ impl BridgeSharedConsumerDeliveryProjection {
                 .collect::<Vec<_>>()
                 .join(","),
         ));
-        let digest = Sha256::digest(canonical_basis.as_bytes());
+        let digest = canonical_digest(&canonical_basis);
         Ok(Self {
             shared_delivery_projection_identity:
-                BridgeSubscriptionSharedDeliveryProjectionIdentity::admit_bridge_owned(format!(
-                    "bridge-shared-consumer-delivery-projection-id:sha256:{digest:x}"
-                )),
+                BridgeSubscriptionSharedDeliveryProjectionIdentity::admit_bridge_owned(
+                    digest.for_domain("bridge-shared-consumer-delivery-projection-id"),
+                ),
             bundle_identity: Arc::from(
                 bundle
                     .shared_delivery_bundle_sealed_identity()
@@ -129,9 +128,7 @@ impl BridgeSharedConsumerDeliveryProjection {
             ordered_causes: bundle.ordered_causes().to_vec().into(),
             counters: BridgeSubscriptionCounters::from_shared_delivery_projection(),
             canonical_basis,
-            digest: Arc::from(format!(
-                "bridge-shared-consumer-delivery-projection:sha256:{digest:x}"
-            )),
+            digest: Arc::from(digest.for_domain("bridge-shared-consumer-delivery-projection")),
         })
     }
 

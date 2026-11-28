@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use sha2::{Digest, Sha256};
+use crate::canonical_digest::canonical_digest;
 
 use super::{
     assemble_reference_bundle, precedence_stage_for_boundary, reference_manifest,
@@ -87,7 +87,8 @@ impl BridgeSubscriptionCertificationBundleInsufficiencyReport {
             primary_failure_precedence_stage.as_str(),
             counters.digest(),
         ));
-        let digest = Sha256::digest(canonical_basis.as_bytes());
+        let digest = canonical_digest(&canonical_basis)
+            .for_domain("bridge-subscription-certification-bundle-insufficiency-report");
         Self {
             complete_bundle_digest: Arc::from(complete.digest()),
             insufficient_bundle_digest: Arc::from(insufficient.digest()),
@@ -101,9 +102,7 @@ impl BridgeSubscriptionCertificationBundleInsufficiencyReport {
             insufficiency_is_primary_without_semantic_drift,
             counters,
             canonical_basis,
-            digest: Arc::from(format!(
-                "bridge-subscription-certification-bundle-insufficiency-report:sha256:{digest:x}"
-            )),
+            digest: Arc::from(digest),
         }
     }
 

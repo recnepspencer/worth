@@ -9,6 +9,7 @@ mod debug;
 mod diagnostics;
 mod execution_entries;
 mod historical_and_replay;
+use crate::signal_runtime::fresh_signal_runtime_key;
 mod home_program_mapping;
 pub use home_program_mapping::BridgeHomeProgramMappingDenial;
 mod policy;
@@ -41,7 +42,7 @@ pub struct RuntimeBridge {
     pub(crate) aspect_registry: FrozenAspectMappingRegistry,
     pub(crate) subscription_family_registry: FrozenSubscriptionFamilyRegistry,
     pub(crate) signal_runtime_key: u64,
-    pub(crate) signal_runtime_custody: crate::source::BridgeSignalRuntimeCustody,
+    pub(crate) signal_runtime_custody: crate::signal_runtime::BridgeSignalRuntimeCustody,
     pub(crate) signal_aspect_lowering_owner: worth_signal::facade::SignalAspectLoweringOwner,
     pub(crate) execution_basis_reservations:
         std::sync::Arc<crate::execution_basis::BridgeExecutionBasisReservationRegistry>,
@@ -94,9 +95,9 @@ impl RuntimeBridge {
     /// Signal ownership and execution-basis reservations.
     pub fn fork_managed_request_lane(&self) -> Self {
         let mut lane = self.clone();
-        lane.signal_runtime_key = historical_and_replay::fresh_signal_runtime_key();
+        lane.signal_runtime_key = fresh_signal_runtime_key();
         lane.signal_runtime_custody =
-            crate::source::BridgeSignalRuntimeCustody::new(lane.signal_runtime_key);
+            crate::signal_runtime::BridgeSignalRuntimeCustody::affine(lane.signal_runtime_key);
         lane.signal_aspect_lowering_owner =
             worth_signal::facade::SignalAspectLoweringOwner::fresh();
         lane.execution_basis_reservations = Default::default();

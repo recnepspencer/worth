@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use sha2::{Digest, Sha256};
+use crate::canonical_digest::canonical_digest;
 
 use super::BridgeSubscriptionBundleFieldState;
 
@@ -25,15 +25,14 @@ impl BridgeSubscriptionBundleField {
             "bridge-subscription-certification-bundle-field|name={field_name}|state={}|field-digest={field_digest}",
             field_state.as_str(),
         ));
-        let digest = Sha256::digest(canonical_basis.as_bytes());
+        let digest = canonical_digest(&canonical_basis)
+            .for_domain("bridge-subscription-certification-bundle-field");
         Self {
             field_name,
             field_state,
             field_digest,
             canonical_basis,
-            digest: Arc::from(format!(
-                "bridge-subscription-certification-bundle-field:sha256:{digest:x}"
-            )),
+            digest: Arc::from(digest),
         }
     }
 

@@ -1,7 +1,5 @@
 use worth_signal::facade::ResourceInFlightStatus;
 
-use crate::source::with_async_request_signal_runtime;
-
 use super::step_contract::BridgeManagedExecutionStepContractIdentity;
 use super::{
     queue_pressure::project_pressure_state, BridgeBoundExecutionBasis,
@@ -137,30 +135,31 @@ impl BridgeBoundExecutionBasis {
                 "atomic execution has no managed safe-point contract",
             )
         })?;
-        let report = with_async_request_signal_runtime(self.bridge_runtime_key, |runtime| {
-            runtime.observe_resource_safe_point(&managed.queue)
-        })
-        .map_err(|error| {
-            BridgeExecutionSafePointFailure::new(
-                BridgeExecutionSafePointFailureKind::SignalRuntimeThreadAffinityViolation,
-                format!(
-                    "bridge Signal runtime {} belongs to thread {:?}, not {:?}",
-                    error.runtime_key(),
-                    error.owner(),
-                    error.current()
-                ),
-            )
-        })?
-        .map_err(|denial| {
-            BridgeExecutionSafePointFailure::new(
-                BridgeExecutionSafePointFailureKind::SignalObservationDenied,
-                format!(
-                    "Signal denied safe-point observation for request {}: {:?}",
-                    denial.request_id().get(),
-                    denial.class()
-                ),
-            )
-        })?;
+        let report = self
+            .request
+            .runtime_custody()
+            .with_runtime(|runtime| runtime.observe_resource_safe_point(&managed.queue))
+            .map_err(|error| {
+                BridgeExecutionSafePointFailure::new(
+                    BridgeExecutionSafePointFailureKind::SignalRuntimeThreadAffinityViolation,
+                    format!(
+                        "bridge Signal runtime {} belongs to thread {:?}, not {:?}",
+                        error.runtime_key(),
+                        error.owner(),
+                        error.current()
+                    ),
+                )
+            })?
+            .map_err(|denial| {
+                BridgeExecutionSafePointFailure::new(
+                    BridgeExecutionSafePointFailureKind::SignalObservationDenied,
+                    format!(
+                        "Signal denied safe-point observation for request {}: {:?}",
+                        denial.request_id().get(),
+                        denial.class()
+                    ),
+                )
+            })?;
         if report.request() != self.request.request_handle() {
             return Err(BridgeExecutionSafePointFailure::new(
                 BridgeExecutionSafePointFailureKind::SignalRequestMismatch,

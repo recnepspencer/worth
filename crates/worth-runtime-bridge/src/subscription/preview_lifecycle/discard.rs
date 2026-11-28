@@ -1,7 +1,7 @@
+use crate::canonical_digest::canonical_digest;
+
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
-
-use sha2::{Digest, Sha256};
 
 use super::{
     BridgeSubscriptionPreviewLifecycleResidueEnvelope,
@@ -133,7 +133,8 @@ impl BridgeSubscriptionPreviewLifecycleDiscardRejection {
             rejection_kind.as_str(),
             rejection_context.canonical_basis(),
         );
-        let digest = Sha256::digest(canonical_basis.as_bytes());
+        let digest = canonical_digest(&canonical_basis)
+            .for_domain("bridge-subscription-preview-lifecycle-discard-rejection");
         Self {
             rejection_kind,
             rejection_context,
@@ -141,9 +142,7 @@ impl BridgeSubscriptionPreviewLifecycleDiscardRejection {
                 nonzero_residue,
                 residue_check_count,
             ),
-            digest: Arc::from(format!(
-                "bridge-subscription-preview-lifecycle-discard-rejection:sha256:{digest:x}"
-            )),
+            digest: Arc::from(digest),
         }
     }
 
@@ -289,12 +288,12 @@ impl BridgeSubscriptionPreviewLifecycleDiscardProof {
             record_digests,
             total_residue_count,
         );
-        let digest = Sha256::digest(canonical_basis.as_bytes());
+        let digest = canonical_digest(&canonical_basis);
         Ok(Self {
             proof_identity:
-                BridgeSubscriptionPreviewDiscardResidueProofIdentity::admit_bridge_owned(format!(
-                    "bridge-subscription-preview-lifecycle-discard-proof-id:sha256:{digest:x}"
-                )),
+                BridgeSubscriptionPreviewDiscardResidueProofIdentity::admit_bridge_owned(
+                    digest.for_domain("bridge-subscription-preview-lifecycle-discard-proof-id"),
+                ),
             preview_active_subscription_identity: preview_active
                 .preview_active_subscription_identity()
                 .clone(),
@@ -305,9 +304,9 @@ impl BridgeSubscriptionPreviewLifecycleDiscardProof {
             counters: BridgeSubscriptionCounters::from_subscription_preview_discard(
                 residue_check_count,
             ),
-            digest: Arc::from(format!(
-                "bridge-subscription-preview-lifecycle-discard-proof:sha256:{digest:x}"
-            )),
+            digest: Arc::from(
+                digest.for_domain("bridge-subscription-preview-lifecycle-discard-proof"),
+            ),
         })
     }
 

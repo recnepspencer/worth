@@ -1,6 +1,6 @@
-use std::sync::Arc;
+use crate::canonical_digest::canonical_digest;
 
-use sha2::{Digest, Sha256};
+use std::sync::Arc;
 
 use super::{BridgeSubscriptionCounters, BridgeSubscriptionDeliveryCostProfileIdentity};
 
@@ -56,7 +56,8 @@ impl BridgeSubscriptionDeliveryCostProfileRejection {
             "bridge-subscription-delivery-cost-profile-rejection|kind={}",
             rejection_kind.as_str(),
         ));
-        let digest = Sha256::digest(canonical_basis.as_bytes());
+        let digest = canonical_digest(&canonical_basis)
+            .for_domain("bridge-subscription-delivery-cost-profile-rejection");
         Self {
             rejection_kind,
             counters: BridgeSubscriptionCounters::from_delivery_cost_profile_rejection(matches!(
@@ -64,9 +65,7 @@ impl BridgeSubscriptionDeliveryCostProfileRejection {
                 BridgeSubscriptionDeliveryCostProfileRejectionKind::OverBudgetPostureRejected
             )),
             canonical_basis,
-            digest: Arc::from(format!(
-                "bridge-subscription-delivery-cost-profile-rejection:sha256:{digest:x}"
-            )),
+            digest: Arc::from(digest),
         }
     }
 
@@ -134,21 +133,19 @@ impl BridgeSubscriptionDeliveryCostProfile {
             max_coalesced_member_width,
             max_fanout_width,
         ));
-        let digest = Sha256::digest(canonical_basis.as_bytes());
+        let digest = canonical_digest(&canonical_basis);
         Ok(Self {
             cost_profile_identity:
-                BridgeSubscriptionDeliveryCostProfileIdentity::admit_bridge_owned(format!(
-                    "bridge-subscription-delivery-cost-profile-id:sha256:{digest:x}"
-                )),
+                BridgeSubscriptionDeliveryCostProfileIdentity::admit_bridge_owned(
+                    digest.for_domain("bridge-subscription-delivery-cost-profile-id"),
+                ),
             density_posture,
             max_member_count,
             max_coalesced_member_width,
             max_fanout_width,
             counters: BridgeSubscriptionCounters::from_delivery_cost_profile(density_posture),
             canonical_basis,
-            digest: Arc::from(format!(
-                "bridge-subscription-delivery-cost-profile:sha256:{digest:x}"
-            )),
+            digest: Arc::from(digest.for_domain("bridge-subscription-delivery-cost-profile")),
         })
     }
 

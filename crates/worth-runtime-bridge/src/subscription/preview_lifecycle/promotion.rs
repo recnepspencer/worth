@@ -1,7 +1,7 @@
+use crate::canonical_digest::canonical_digest;
+
 use std::collections::BTreeSet;
 use std::sync::Arc;
-
-use sha2::{Digest, Sha256};
 
 use super::{
     BridgeSubscriptionPreviewLifecycleResidueEnvelope,
@@ -60,7 +60,8 @@ impl BridgeSubscriptionPreviewLifecyclePromotionRejection {
             rejection_kind.as_str(),
             rejection_context.as_ref(),
         );
-        let digest = Sha256::digest(canonical_basis.as_bytes());
+        let digest = canonical_digest(&canonical_basis)
+            .for_domain("bridge-subscription-preview-lifecycle-promotion-rejection");
         let counters = BridgeSubscriptionCounters::from_subscription_preview_promotion_rejection(
             rejection_kind
                 == BridgeSubscriptionPreviewLifecyclePromotionRejectionKind::PreviewCrossedCompletion,
@@ -71,9 +72,7 @@ impl BridgeSubscriptionPreviewLifecyclePromotionRejection {
             rejection_kind,
             rejection_context,
             counters,
-            digest: Arc::from(format!(
-                "bridge-subscription-preview-lifecycle-promotion-rejection:sha256:{digest:x}"
-            )),
+            digest: Arc::from(digest),
         }
     }
 
@@ -222,12 +221,12 @@ impl BridgeSubscriptionPreviewLifecyclePromotion {
             preview_work_trace.preview_work_trace_identity().as_str(),
             residue_envelope.digest(),
         );
-        let digest = Sha256::digest(canonical_basis.as_bytes());
+        let digest = canonical_digest(&canonical_basis);
         Ok(Self {
             promotion_identity:
-                BridgeSubscriptionPreviewLifecyclePromotionIdentity::admit_bridge_owned(format!(
-                    "bridge-subscription-preview-lifecycle-promotion-id:sha256:{digest:x}"
-                )),
+                BridgeSubscriptionPreviewLifecyclePromotionIdentity::admit_bridge_owned(
+                    digest.for_domain("bridge-subscription-preview-lifecycle-promotion-id"),
+                ),
             preview_active_subscription_identity: preview_active
                 .preview_active_subscription_identity()
                 .clone(),
@@ -238,9 +237,7 @@ impl BridgeSubscriptionPreviewLifecyclePromotion {
             preview_work_trace_identity: preview_work_trace.preview_work_trace_identity().clone(),
             residue_envelope_digest: Arc::from(residue_envelope.digest()),
             counters: BridgeSubscriptionCounters::from_subscription_preview_promotion(),
-            digest: Arc::from(format!(
-                "bridge-subscription-preview-lifecycle-promotion:sha256:{digest:x}"
-            )),
+            digest: Arc::from(digest.for_domain("bridge-subscription-preview-lifecycle-promotion")),
         })
     }
 
