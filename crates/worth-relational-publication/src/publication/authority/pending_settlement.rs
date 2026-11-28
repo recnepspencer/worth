@@ -196,6 +196,7 @@ impl PublicationAuthority<'_> {
             result_owner,
         );
         binding.release_pending_settlement(record);
+        history.canonical_publication_routes.touch_listeners.publish(&positioned);
         completion
     }
 

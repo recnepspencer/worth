@@ -127,6 +127,11 @@ pub struct BridgeAuthoredBranchView<'a> {
     branch: MutexGuard<'a, Box<ReadmittedBranch>>,
 }
 impl BridgeReadmittedAuthoredAssembly {
+    /// Retain the facade of this installed authored programme.
+    pub fn serving_bridge(&self) -> crate::facade::RuntimeBridge {
+        self.program.bridge.clone()
+    }
+
     /// World borrows the same installed Bridge source; per-branch conditional
     /// projections remain owned by this assembly and its durable Signal owner.
     pub fn runtime_world_correspondence_port(

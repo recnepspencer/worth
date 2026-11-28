@@ -1,7 +1,6 @@
 //! Contributor installation keeps every advanced original in its refusal owner.
 use super::*;
 use worth_query_execution_attempt::facade::ports::PrimaryGraphProviderInternalPort as _;
-use worth_query_execution_lineage::facade::ports::PrimaryGraphIntegrationHandleInternalPort as _;
 use worth_query_execution_lineage::facade::ports::PrimaryGraphInternalPort as _;
 impl<S: ApplicationSchemaComposition, P> HomeProgramInstallationCustody<S, P> {
     pub(in crate::domain_computation::primary_graph::application_installation::home_preparation::source) fn install_contributions(
@@ -97,22 +96,18 @@ impl<S: ApplicationSchemaComposition, P> HomeProgramInstallationCustody<S, P> {
         self.core.clock = Some(authorization_clock);
         Ok(())
     }
-    pub(in crate::domain_computation::primary_graph::application_installation::home_preparation::source) fn install_temporal_bindings(
-        &mut self,
-        phase: &crate::domain_computation::primary_graph::WorthQueryBootstrapAdvancementPhase<'_>,
-    ) -> Result<(), D> {
+    pub(in crate::domain_computation::primary_graph::application_installation::home_preparation::source) fn install_temporal_bindings(&mut self) -> Result<(), D> {
         let meaning = self
             .meaning
             .as_ref()
             .expect("same installed runtime meaning");
         let services = self.services.as_ref().expect("same prepared services");
-        let cursor = services
-            .provider
-            .graph_ref()
-            .source_owner_ref()
-            .with_runtime(&phase.execution_request(), |runtime| {
-                runtime.publication().commit_touches().latest_position()
-            });
+        let cursor = self.ordinary.latest_touch_position().map_err(|cause| {
+            D::PrimaryGraph(crate::domain_computation::primary_graph::WorthQueryPrimaryGraphInstallationDenial::new(
+                crate::domain_computation::primary_graph::WorthQueryPrimaryGraphInstallationDenialKind::RuntimeBridgeRejected,
+                format!("native publication cursor: {cause:?}"),
+            ))
+        })?;
         self.operations = Some(crate::domain_computation::primary_graph::conditional_operation::install_pending_bindings(
             std::mem::take(&mut self.temporal_pending),
             self.builder.as_mut().expect("same authored programme builder"),

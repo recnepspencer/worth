@@ -229,14 +229,7 @@ fn cancel_provisional_request(request: &AdmittedBridgeAsyncRequestIdentity) -> R
                 .map(|_| ())
                 .ok_or_else(|| "Signal denied provisional readmission cancellation".to_owned())
         })
-        .map_err(|error| {
-            format!(
-                "bridge Signal runtime {} belongs to thread {:?}, not {:?}",
-                error.runtime_key(),
-                error.owner(),
-                error.current()
-            )
-        })?
+        .map_err(|error| error.to_string())?
 }
 
 mod denial_report;

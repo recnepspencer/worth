@@ -60,8 +60,7 @@ impl RuntimeBridge {
                 "conditional writeback requires native source custody",
             )
         })?;
-        let commit = (self.snapshot_read_source.as_ref() as &dyn std::any::Any)
-            .downcast_ref::<RuntimeBridgeRelationalSource>()
+        let commit = self.relational_source()
             .and_then(|source_adapter| {
                 source_adapter.writeback_snapshot_commit(lease.snapshot_identity())
             })

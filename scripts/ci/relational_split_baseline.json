@@ -919,6 +919,7 @@
     "facade::publication::CommitTouchEntities",
     "facade::publication::CommitTouchFeed",
     "facade::publication::CommitTouchInterest",
+    "facade::publication::CommitTouchPublication",
     "facade::publication::CommitTouchWindow",
     "facade::publication::CoupledFreshWriter",
     "facade::publication::CoupledProvenancePostponement",

@@ -2,32 +2,40 @@ use std::any::Any;
 use std::collections::BTreeSet;
 use std::sync::Arc;
 
+use worth_signal::facade::adapters::NodeContract;
 use worth_signal::facade::core::DependencyEdge;
 use worth_signal::facade::runtime::{mark_dirty_batch, ChangeBatch};
 use worth_signal::facade::{
-    Aspect, AspectMask, AspectVersion, ChangedRegion, KeyedRecipe, KeyedRecipeInstance,
-    NodeEvaluationResult, NodeId, NodeState, OutputEquivalencePolicy, PartitionSubscription,
-    Recipe, RecipeInstance, SignalError, SignalGraph, SignalRuntime, SignalRuntimePolicy,
+    Aspect, AspectMask, AspectVersion, ChangedRegion, NodeEvaluationResult, NodeId, NodeState,
+    OutputEquivalencePolicy, PartitionSubscription, SignalError, SignalGraph,
 };
 
 const INPUT: Aspect = Aspect::new(0);
 const OUTPUT: Aspect = Aspect::new(1);
-const FAMILY: &str = "relational-projection";
+use std::sync::{Mutex, PoisonError, Weak};
 
-type Runtime = SignalRuntime<(), (), (), ()>;
+mod registry;
+mod relational_scope;
+pub use registry::BridgeScopedRecipeOwner;
+pub(crate) use registry::ScopedRecipeRegistry;
+pub use relational_scope::BridgeRelationalRecipeScope;
 
 /// A disposable recipe family over externally observed, record-local facts.
-/// The host admits the source read and supplies its scopes and output equality.
 pub struct BridgeScopedRecipe {
-    runtime: Runtime,
-    recipe: RecipeInstance<(), ()>,
-    graph: Arc<()>,
+    graph: Weak<Mutex<RecipeGraph>>,
+    _registration: Option<registry::RecipeRegistration>,
+    _standalone: Option<Arc<Mutex<RecipeGraph>>>,
+    identity: Arc<()>,
+}
+
+struct RecipeGraph {
+    graph: SignalGraph,
     source: NodeId,
-    next_slot: usize,
+    nodes: Vec<NodeId>,
+    usable: bool,
 }
 
 pub struct BridgeScopedRecipeKey<Value> {
-    recipe: KeyedRecipe,
     node: NodeId,
     graph: Arc<()>,
     input: Option<BridgeScopedRecipeInput>,
@@ -97,35 +105,39 @@ impl BridgeScopedRecipeInvalidation {
 }
 
 impl BridgeScopedRecipe {
-    pub fn scope_interning_growth(&self, scopes: &[PartitionSubscription]) -> Option<usize> {
-        self.runtime.graph().scope_interning_growth(scopes)
+    /// Create a standalone projection graph for host-supplied invalidations.
+    /// Home-managed projections attach through RuntimeBridge.
+    pub fn new() -> Result<Self, SignalError> {
+        let graph = Arc::new(Mutex::new(RecipeGraph::new()?));
+        Ok(Self {
+            graph: Arc::downgrade(&graph),
+            _registration: None,
+            _standalone: Some(graph),
+            identity: Arc::new(()),
+        })
     }
 
-    pub fn new() -> Result<Self, SignalError> {
-        let mut runtime = SignalRuntime::builder(SignalGraph::new())
-            .with_kernel_defaults()
-            .runtime_policy(SignalRuntimePolicy::operational())
-            .build();
-        let source = runtime
-            .define(
-                Recipe::new("relational-scope", (), ()).produces(AspectMask::from_aspect(INPUT)),
-            )?
-            .keyed("source")
-            .publish_observed_output(&mut runtime, [], AspectVersion::default())?;
-        let mut definition = Recipe::new(FAMILY, (), ())
-            .reads(AspectMask::from_aspect(INPUT))
-            .produces(AspectMask::from_aspect(OUTPUT));
-        definition.contract = definition
-            .contract
-            .with_output_equivalence(&OutputEquivalencePolicy::ExactAspectVersion);
-        let recipe = runtime.define(definition)?;
-        Ok(Self {
-            runtime,
-            recipe,
-            graph: Arc::new(()),
-            source,
-            next_slot: 0,
-        })
+    fn with_graph<T>(
+        &self,
+        operation: impl FnOnce(&mut RecipeGraph) -> Result<T, SignalError>,
+    ) -> Result<T, SignalError> {
+        let graph = self
+            .graph
+            .upgrade()
+            .ok_or_else(|| SignalError::invalid_input("scoped recipe owner stopped"))?;
+        let mut graph = graph.lock().unwrap_or_else(PoisonError::into_inner);
+        if !graph.usable {
+            return Err(SignalError::invalid_input(
+                "scoped recipe requires a refresh",
+            ));
+        }
+        operation(&mut graph)
+    }
+
+    pub fn scope_interning_growth(&self, scopes: &[PartitionSubscription]) -> Option<usize> {
+        self.with_graph(|state| Ok(state.graph.scope_interning_growth(scopes)))
+            .ok()
+            .flatten()
     }
 
     pub fn insert<Value>(
@@ -134,20 +146,13 @@ impl BridgeScopedRecipe {
         input: Option<BridgeScopedRecipeInput>,
         output: Arc<Value>,
     ) -> Result<BridgeScopedRecipeKey<Value>, SignalError> {
-        let slot = self.next_slot;
-        self.next_slot = slot
-            .checked_add(1)
-            .ok_or_else(|| SignalError::invalid_input("scoped recipe key space exhausted"))?;
-        let instance: KeyedRecipeInstance<'_, (), ()> = self.recipe.keyed(slot.to_string());
-        let key = BridgeScopedRecipeKey {
-            recipe: instance.metadata(),
-            node: instance.node(&mut self.runtime),
-            graph: Arc::clone(&self.graph),
+        let node = self.with_graph(|state| state.insert(scopes))?;
+        Ok(BridgeScopedRecipeKey {
+            node,
+            graph: self.identity.clone(),
             input,
             output,
-        };
-        self.evaluate_key(&key, scopes, false)?;
-        Ok(key)
+        })
     }
 
     pub fn settle<Value>(
@@ -155,55 +160,21 @@ impl BridgeScopedRecipe {
         output: BridgeScopedRecipeOutput<'_, Value>,
         scopes: Vec<PartitionSubscription>,
     ) -> Result<Arc<Value>, SignalError> {
-        self.evaluate_key(output.key, scopes, output.replacement.is_none())?;
+        self.check_key(&output.key.graph)?;
+        self.with_graph(|state| {
+            state.evaluate(output.key.node, scopes, output.replacement.is_none())
+        })?;
         if let Some(value) = output.replacement {
             output.key.output = Arc::new(value);
         }
         Ok(Arc::clone(&output.key.output))
     }
 
-    fn evaluate_key<Value>(
-        &mut self,
-        key: &BridgeScopedRecipeKey<Value>,
-        scopes: Vec<PartitionSubscription>,
-        equivalent: bool,
-    ) -> Result<(), SignalError> {
-        let graph = self.runtime.graph();
-        if !Arc::ptr_eq(&key.graph, &self.graph) {
-            return Err(SignalError::invalid_input("foreign scoped recipe key"));
-        }
-        let prior = graph.node_aspect_version(key.node)?;
-        let version = if equivalent {
-            prior
-        } else {
-            let next = prior.get(OUTPUT).checked_add(1).ok_or_else(|| {
-                SignalError::invalid_input("scoped recipe output version exhausted")
-            })?;
-            prior.with(OUTPUT, next)
-        };
-        let source = self.source;
-        let observed = scopes
-            .into_iter()
-            .map(|scope| DependencyEdge::with_partition_scope(source, INPUT, scope));
-        self.recipe
-            .keyed(key.recipe.key.clone())
-            .publish_observed_output(
-                &mut self.runtime,
-                observed,
-                NodeEvaluationResult::from_version(version),
-            )?;
-        if !self.is_current(key) || self.runtime.graph().node_aspect_version(key.node)? != version {
-            return Err(SignalError::internal(
-                "scoped recipe did not settle its output",
-            ));
-        }
-        Ok(())
-    }
-
     pub fn is_current<Value>(&self, key: &BridgeScopedRecipeKey<Value>) -> bool {
-        let graph = self.runtime.graph();
-        Arc::ptr_eq(&key.graph, &self.graph)
-            && matches!(graph.get_state(key.node), Ok(NodeState::Clean))
+        self.check_key(&key.graph).is_ok()
+            && self
+                .with_graph(|state| state.graph.get_state(key.node))
+                .is_ok_and(|state| state == NodeState::Clean)
     }
 
     pub fn prepare(
@@ -212,35 +183,110 @@ impl BridgeScopedRecipe {
         maximum_work: usize,
     ) -> Result<(BridgeScopedRecipeInvalidation, usize), SignalError> {
         let mut remaining = maximum_work;
-        let targets = self.runtime.graph().scoped_recompute_targets(
-            self.source,
-            INPUT,
-            changes,
-            &mut |work| {
-                remaining = remaining.checked_sub(work).ok_or_else(|| {
-                    SignalError::invalid_input("scoped recipe invalidation work exhausted")
-                })?;
-                Ok(())
-            },
-        )?;
-        let graph = Arc::clone(&self.graph);
+        let targets = self.with_graph(|state| {
+            state
+                .graph
+                .scoped_recompute_targets(state.source, INPUT, changes, &mut |work| {
+                    remaining = remaining.checked_sub(work).ok_or_else(|| {
+                        SignalError::invalid_input("scoped recipe invalidation work exhausted")
+                    })?;
+                    Ok(())
+                })
+        })?;
         Ok((
-            BridgeScopedRecipeInvalidation { graph, targets },
+            BridgeScopedRecipeInvalidation {
+                graph: self.identity.clone(),
+                targets,
+            },
             maximum_work - remaining,
         ))
     }
 
     pub fn apply(&mut self, prepared: BridgeScopedRecipeInvalidation) -> Result<(), SignalError> {
-        if !Arc::ptr_eq(&prepared.graph, &self.graph) {
-            return Err(SignalError::invalid_input(
-                "foreign scoped recipe invalidation",
+        self.check_key(&prepared.graph)?;
+        self.with_graph(|state| state.invalidate(prepared.targets))
+    }
+
+    fn check_key(&self, identity: &Arc<()>) -> Result<(), SignalError> {
+        if Arc::ptr_eq(&self.identity, identity) {
+            Ok(())
+        } else {
+            Err(SignalError::invalid_input("foreign scoped recipe key"))
+        }
+    }
+}
+
+impl RecipeGraph {
+    fn new() -> Result<Self, SignalError> {
+        let mut graph = SignalGraph::for_observed_projections();
+        let source = graph
+            .node()
+            .produces_aspects(AspectMask::from_aspect(INPUT))
+            .build();
+        graph.publish_observed_projection(source, [], AspectVersion::default())?;
+        Ok(Self {
+            graph,
+            source,
+            nodes: Vec::new(),
+            usable: true,
+        })
+    }
+
+    fn insert(&mut self, scopes: Vec<PartitionSubscription>) -> Result<NodeId, SignalError> {
+        let node = self
+            .graph
+            .node()
+            .with_contract(
+                NodeContract::wildcard()
+                    .with_reads(AspectMask::from_aspect(INPUT))
+                    .with_produces(AspectMask::from_aspect(OUTPUT))
+                    .with_output_equivalence(&OutputEquivalencePolicy::ExactAspectVersion),
+            )
+            .build();
+        if let Err(error) = self.evaluate(node, scopes, false) {
+            self.graph.unregister_node(node)?;
+            return Err(error);
+        }
+        self.nodes.push(node);
+        Ok(node)
+    }
+
+    fn evaluate(
+        &mut self,
+        node: NodeId,
+        scopes: Vec<PartitionSubscription>,
+        equivalent: bool,
+    ) -> Result<(), SignalError> {
+        let prior = self.graph.node_aspect_version(node)?;
+        let version = if equivalent {
+            prior
+        } else {
+            let next = prior.get(OUTPUT).checked_add(1).ok_or_else(|| {
+                SignalError::invalid_input("scoped recipe output version exhausted")
+            })?;
+            prior.with(OUTPUT, next)
+        };
+        let observed = scopes
+            .into_iter()
+            .map(|scope| DependencyEdge::with_partition_scope(self.source, INPUT, scope));
+        self.graph.publish_observed_projection(
+            node,
+            observed,
+            NodeEvaluationResult::from_version(version),
+        )?;
+        if self.graph.get_state(node)? != NodeState::Clean
+            || self.graph.node_aspect_version(node)? != version
+        {
+            return Err(SignalError::internal(
+                "scoped recipe did not settle its output",
             ));
         }
-        if !prepared.targets.is_empty() {
-            let batch =
-                ChangeBatch::from_sources(prepared.targets.into_iter().map(|node| (node, OUTPUT)));
-            mark_dirty_batch(self.runtime.graph_mut(), &batch)?;
-        }
+        Ok(())
+    }
+
+    fn invalidate(&mut self, targets: impl IntoIterator<Item = NodeId>) -> Result<(), SignalError> {
+        let batch = ChangeBatch::from_sources(targets.into_iter().map(|node| (node, OUTPUT)));
+        mark_dirty_batch(&mut self.graph, &batch)?;
         Ok(())
     }
 }

@@ -111,8 +111,7 @@ impl RuntimeBridge {
                 cause.label(),
             )
         })?;
-        if let Some(source) = (self.snapshot_read_source.as_ref() as &dyn std::any::Any)
-            .downcast_ref::<crate::facade::RuntimeBridgeRelationalSource>()
+        if let Some(source) = self.relational_source()
             && !source
                 .snapshot_matches_branch(&preview.snapshot, preview.branches.relational())
                 .map_err(|error| {
@@ -132,7 +131,7 @@ impl RuntimeBridge {
         let preview = self.evaluate(
             BridgeTruthViewEvaluationRequest::for_branch_snapshot(
                 preview.branches.relational().clone(),
-                preview.snapshot.clone(),
+                preview.snapshot,
             )
             .with_read_packet(packet),
             execution,

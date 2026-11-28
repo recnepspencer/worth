@@ -14,7 +14,7 @@ use super::{
     BridgeInstalledConditionalLowering, BridgeOwnedConditionalInstallationRequest,
     BridgeOwnedSignalRuntime, BridgePreparedConditionalInstallationExtension,
 };
-use crate::facade::RuntimeWorldCorrespondencePort;
+use crate::facade::{RuntimeBridge, RuntimeWorldCorrespondencePort};
 
 /// One-time assembly of the Bridge sibling and the exact Signal owner ports
 /// issued while that sibling was sealed.
@@ -47,6 +47,11 @@ struct BridgeSealedOwnerAffinity {
 }
 
 impl BridgeSealedRuntimeAssembly {
+    /// Retain the ordinary facade for this same installed Signal owner.
+    pub fn serving_bridge(&self) -> RuntimeBridge {
+        self.runtime.bridge.clone()
+    }
+
     /// Borrows this exact sealed owner's conditional and managed-clock receiver.
     pub fn conditional_execution_view(&self) -> super::BridgeConditionalExecutionView<'_> {
         self.runtime.execution_view()

@@ -6,7 +6,7 @@ impl RuntimeBridge {
         diagnostic_sink: Arc<dyn worth_execution::report::DiagnosticSink>,
         committed_patch_source: Arc<dyn CommittedPatchSource>,
         snapshot_read_source: Arc<dyn SnapshotReadSource>,
-        signal_sink: Arc<dyn InvalidationSink>,
+        signal_sink: Option<Arc<dyn InvalidationSink>>,
         truth_branch_head_source: Option<Arc<dyn TruthBranchHeadSource>>,
         writeback_authority: Option<Arc<dyn TruthWritebackAuthority>>,
         snapshot_reader_pool: Option<Arc<dyn SnapshotReaderPool>>,

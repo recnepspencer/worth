@@ -10,7 +10,7 @@ use crate::{
     source::AdmittedSourceRegistry,
 };
 pub use correspondence::RetiringWorldCorrespondence;
-use std::{any::Any, sync::Arc};
+use std::sync::Arc;
 use worth_execution::ExecutionRequest;
 use worth_relational::facade::{
     change_source::RelationalRuntimeHandleAliasRetirementDenial, runtime::RelationalRuntime,
@@ -42,7 +42,7 @@ pub struct RetiredRuntimeBridge {
     _custody: RetiringRuntimeBridge,
 }
 enum HomeBridgeSource {
-    Erased(Arc<dyn Any + Send + Sync>),
+    Attached(Arc<RuntimeBridgeRelationalSource>),
     Source(RuntimeBridgeRelationalSource),
     Retired {
         _original: RetiredRuntimeBridgeRelationalSource,
@@ -53,7 +53,7 @@ struct RetiredBridgeConfiguration {
     _policy: BridgeRuntimePolicy,
     _diagnostics: BridgeDiagnosticsFacade,
     _profile: Option<crate::input::envelope::BridgeAuthoritativeSourceProfile>,
-    _sink: Arc<dyn InvalidationSink>,
+    _sink: Option<Arc<dyn InvalidationSink>>,
     _sources: AdmittedSourceRegistry,
     _mappings: FrozenMappingRegistry,
     _aspects: FrozenAspectMappingRegistry,
@@ -71,21 +71,53 @@ impl RuntimeBridge {
         native: &RelationalRuntime,
         request: &ExecutionRequest<'_, '_>,
     ) -> Result<(), BridgeHomeRetirementDenial> {
+        self.prepare_home_retirement_sources(native, request)
+            .map(drop)
+    }
+
+    fn prepare_home_retirement_sources(
+        &self,
+        native: &RelationalRuntime,
+        request: &ExecutionRequest<'_, '_>,
+    ) -> Result<[HomeBridgeSource; 4], BridgeHomeRetirementDenial> {
         request
             .consult()
             .map_err(BridgeHomeRetirementDenial::Execution)?;
         if self.snapshot_reader_pool.is_some() || self.writeback_authority.is_some() {
             return Err(BridgeHomeRetirementDenial::Unsupported);
         }
-        validate_source(self.committed_patch_source.as_ref(), native)?;
-        validate_source(self.snapshot_read_source.as_ref(), native)?;
-        if let Some(source) = self.truth_branch_head_source.as_ref() {
-            validate_source(source.as_ref(), native)?;
+        let sources = self.retirement_sources()?;
+        for source in &sources {
+            if let HomeBridgeSource::Attached(source) = source {
+                source
+                    .preflight_alias_retirement(native)
+                    .map_err(BridgeHomeRetirementDenial::NativeAlias)?;
+            }
         }
-        if let Some(source) = self.source_adapter.as_ref() {
-            validate_source(source.as_ref(), native)?;
-        }
-        Ok(())
+        Ok(sources)
+    }
+
+    fn retirement_sources(&self) -> Result<[HomeBridgeSource; 4], BridgeHomeRetirementDenial> {
+        use HomeBridgeSource::{Attached, LocalShareReleased};
+        let required = |source: Option<Arc<RuntimeBridgeRelationalSource>>| {
+            source
+                .map(Attached)
+                .ok_or(BridgeHomeRetirementDenial::Unsupported)
+        };
+        Ok([
+            required(self.committed_patch_source.clone().native_attachment())?,
+            required(self.relational_source())?,
+            self.truth_branch_head_source
+                .as_ref()
+                .map(|source| required(source.clone().native_attachment()))
+                .transpose()?
+                .unwrap_or(LocalShareReleased),
+            self.source_adapter
+                .as_ref()
+                .map(|source| required(source.clone().native_attachment()))
+                .transpose()?
+                .unwrap_or(LocalShareReleased),
+        ])
     }
 
     /// Preflight precedes extraction; a refusal returns this original Bridge.
@@ -95,9 +127,10 @@ impl RuntimeBridge {
         native: &RelationalRuntime,
         request: &ExecutionRequest<'_, '_>,
     ) -> Result<RetiringRuntimeBridge, (Self, BridgeHomeRetirementDenial)> {
-        if let Err(cause) = self.preflight_home_retirement(native, request) {
-            return Err((self, cause));
-        }
+        let sources = match self.prepare_home_retirement_sources(native, request) {
+            Ok(sources) => sources,
+            Err(cause) => return Err((self, cause)),
+        };
         let Self {
             policy,
             diagnostics,
@@ -121,19 +154,16 @@ impl RuntimeBridge {
             semantic_dependency_registry,
         } = self;
         drop(live_subscriptions);
+        drop((
+            committed_patch_source,
+            snapshot_read_source,
+            truth_branch_head_source,
+            source_adapter,
+        ));
         // Preflight establishes these contain no unknown operational payload.
         drop((snapshot_reader_pool, writeback_authority));
         Ok(RetiringRuntimeBridge {
-            sources: [
-                HomeBridgeSource::Erased(committed_patch_source),
-                HomeBridgeSource::Erased(snapshot_read_source),
-                truth_branch_head_source
-                    .map(|source| HomeBridgeSource::Erased(source))
-                    .unwrap_or(HomeBridgeSource::LocalShareReleased),
-                source_adapter
-                    .map(|source| HomeBridgeSource::Erased(source))
-                    .unwrap_or(HomeBridgeSource::LocalShareReleased),
-            ],
+            sources,
             cursor: 0,
             _allocation: RetiredBridgeConfiguration {
                 _policy: policy,
@@ -172,16 +202,15 @@ impl RetiringRuntimeBridge {
             HomeBridgeSource::Retired { .. } | HomeBridgeSource::LocalShareReleased => {
                 self.cursor += 1;
             }
-            HomeBridgeSource::Erased(source) => {
-                validate_source(source.as_ref(), native)?;
-                let HomeBridgeSource::Erased(source) =
+            HomeBridgeSource::Attached(source) => {
+                source
+                    .preflight_alias_retirement(native)
+                    .map_err(BridgeHomeRetirementDenial::NativeAlias)?;
+                let HomeBridgeSource::Attached(source) =
                     std::mem::replace(slot, HomeBridgeSource::LocalShareReleased)
                 else {
                     unreachable!()
                 };
-                let source = source
-                    .downcast::<RuntimeBridgeRelationalSource>()
-                    .unwrap_or_else(|_| unreachable!("same checked original source"));
                 if let Some(source) = Arc::into_inner(source) {
                     *slot = HomeBridgeSource::Source(source);
                 }
@@ -217,16 +246,6 @@ impl RetiredRuntimeBridge {
     }
 }
 
-fn validate_source(
-    value: &dyn Any,
-    native: &RelationalRuntime,
-) -> Result<(), BridgeHomeRetirementDenial> {
-    value
-        .downcast_ref::<RuntimeBridgeRelationalSource>()
-        .ok_or(BridgeHomeRetirementDenial::Unsupported)?
-        .preflight_alias_retirement(native)
-        .map_err(BridgeHomeRetirementDenial::NativeAlias)
-}
 #[cfg(test)]
 #[path = "home_retirement_inline_type_budget.rs"]
 pub(crate) mod inline_type_budget;

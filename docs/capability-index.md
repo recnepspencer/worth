@@ -2531,6 +2531,13 @@ Operational policy disables route record retention and replay by default.
 `RuntimeBridgeBuilder::with_conditional_retention_budget` sets the limits that
 the conditional owner uses at installation.
 
+Use `RuntimeBridge::subscribe_scoped_publications` for native publication
+wakes selected by `BridgeLiveTouchScope`, and `observe_scoped_touches_after`
+for a bounded read of the same coordinates. A gap requires a fresh snapshot.
+`scoped_recipe_owner` attaches managed projections to the installed Home's
+Signal custody and subscribes them to that branch's touch feed.
+[Native touch subscriptions](../crates/worth-runtime-bridge/README.md#native-touch-subscriptions-and-signal-custody)
+
 Pass the existing Relational and Signal branches in a `BridgePreviewBranchBinding`
 to `RuntimeBridge::begin_preview`. A live preview's `compare_to_main` materializes
 the selected main head and the pinned preview with the same read packet.

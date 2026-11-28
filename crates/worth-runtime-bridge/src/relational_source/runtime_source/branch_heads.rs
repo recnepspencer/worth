@@ -19,6 +19,10 @@ impl RuntimeBridgeRelationalSource {
 }
 
 impl TruthBranchHeadSource for RuntimeBridgeRelationalSource {
+    fn native_attachment(self: std::sync::Arc<Self>) -> Option<std::sync::Arc<Self>> {
+        Some(self)
+    }
+
     fn load_branch_head_patch(
         &self,
         branch_identity: &TruthBranchIdentity,

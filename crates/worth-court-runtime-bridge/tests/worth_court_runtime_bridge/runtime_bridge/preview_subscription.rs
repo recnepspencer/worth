@@ -5,6 +5,42 @@ use worth_runtime_bridge::facade::*;
 use worth_signal::facade::{ObservationPolicy, SignalGraph, SignalRuntime};
 
 #[test]
+fn serving_home_refuses_legacy_signal_operations_cleanly_before_and_after_drop() {
+    let owner = BridgeConditionalRuntimeBuilder::with_signal_policy(
+        source::runtime(),
+        worth_signal::facade::SignalRuntimePolicy::operational(),
+    )
+    .unwrap()
+    .seal()
+    .unwrap();
+    let bridge = owner.serving_bridge();
+    let serial = SerialRequest::from_memory(
+        SerialMemoryBudget::new(None),
+        CancellationSource::new().token(),
+        None,
+    );
+    let execution = ExecutionRequest::serial(&serial);
+    let denial = source::admit(&bridge, source::planned(&bridge, execution), execution)
+        .err()
+        .expect("a serving Home requires the installed Signal services");
+    assert_eq!(
+        denial.kind(),
+        BridgeExecutionBasisDenialKind::SignalDeclarationUnavailable
+    );
+    assert!(denial.detail().contains("require an unsealed runtime"));
+    std::thread::spawn(move || drop(owner)).join().unwrap();
+
+    let denial = source::admit(&bridge, source::planned(&bridge, execution), execution)
+        .err()
+        .expect("a serving facade cannot recreate its stopped Signal runtime");
+    assert_eq!(
+        denial.kind(),
+        BridgeExecutionBasisDenialKind::SignalDeclarationUnavailable
+    );
+    assert!(denial.detail().contains("Signal runtime is stopped"));
+}
+
+#[test]
 fn preview_subscription_closes_existing_consumers_when_the_preview_is_discarded() {
     let runtime = source::runtime();
     let signal = SignalRuntime::build_for::<()>(SignalGraph::new());

@@ -6,6 +6,10 @@ use crate::facade::{
 };
 
 impl BridgeSourceAdapter for RuntimeBridgeRelationalSource {
+    fn native_attachment(self: std::sync::Arc<Self>) -> Option<std::sync::Arc<Self>> {
+        Some(self)
+    }
+
     fn declared_capabilities(&self) -> BridgeSourceCapabilitySet {
         BridgeSourceCapabilitySet::new(vec![
             BridgeSourceCapability::SnapshotRead,

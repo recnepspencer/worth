@@ -159,7 +159,7 @@ fn attach<Schema: ApplicationSchemaComposition, Program>(
         state,
         bootstrap,
         services,
-        ordinary,
+        ordinary: _,
         installation: _,
         producers,
         conditionals,
@@ -169,7 +169,7 @@ fn attach<Schema: ApplicationSchemaComposition, Program>(
         operations,
         metadata_readmission_authority,
     } = *prepared;
-    Ok(assembly::HomeQueryPreparation {state,bootstrap,services,producers,conditionals,producer_routes,readiness_routes,definition_routes,operations,bridge:crate::domain_computation::primary_graph::managed_bridge::WorthQueryInstalledApplicationBridge::attach_authored_home_bridge(ordinary,assembly),metadata_readmission_authority})
+    Ok(assembly::HomeQueryPreparation {state,bootstrap,services,producers,conditionals,producer_routes,readiness_routes,definition_routes,operations,bridge:crate::domain_computation::primary_graph::managed_bridge::WorthQueryInstalledApplicationBridge::attach_authored_home_bridge(assembly),metadata_readmission_authority})
 }
 
 impl<Schema: ApplicationSchemaComposition, Program>

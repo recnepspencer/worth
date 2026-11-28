@@ -12,14 +12,14 @@ use worth_query_declaration::facade::application_program::ApplicationWorkflowRea
 use worth_query_declaration::facade::application_program::ApplicationWorkflowReadRoute;
 use worth_query_declaration::facade::application_program::ApplicationWorkflowSpec;
 use worth_query_execution_attempt::facade::ports::PrimaryGraphProviderInternalPort as _;
-use worth_query_execution_lineage::facade::ports::PrimaryGraphIntegrationHandleInternalPort as _;
 use worth_query_execution_query::facade::ports::ApplicationRuntimeCoreInternalPort as _;
 use worth_query_execution_runtime::facade::ports::AdvancementPhaseInternalPort as _;
 use worth_query_execution_runtime::facade::ports::ProductBranchLeaseInternalPort as _;
 use worth_query_installation::facade::ApplicationSchema;
 use worth_relational::facade::publication::PatchStreamPosition;
-use worth_relational::facade::publication::{
-    CommitTouchEntities, CommitTouchInterest, CommitTouchWindow,
+use worth_relational::facade::publication::{CommitTouchEntities, CommitTouchInterest};
+use worth_runtime_bridge::facade::{
+    BridgeLiveTouchDenial, BridgeLiveTouchScope, BridgeScopedTouchRequest,
 };
 /// Coarse invalidation of an immutable view. No mark refreshes its retained data or grants authority.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -67,7 +67,7 @@ impl<S: ApplicationSchema> WorthQuerySelectedProductOperation<'_, S> {
         let support = self.admit_history_interest::<W, B>(
             data, phase, vocabulary, principal, input, request, target,
         )?;
-        let execution = phase
+        phase
             .execution_request_for(self.application().inner.runtime.product_runtime_ref())
             .map_err(Denial::Phase)?;
         let source = self
@@ -76,27 +76,19 @@ impl<S: ApplicationSchema> WorthQuerySelectedProductOperation<'_, S> {
             .runtime
             .primary_provider_ref()
             .live_delivery_ref();
-        // Both cursors are native owner positions. A retired exact start position is a discontinuity.
+        // The product envelope owns lifecycle and delivery overflow. Bridge
+        // selects the scoped Native touches through the caller's read ceiling.
         let subscription = source
             .open(data.product().observation())
             .map_err(|_| Denial::SubscriptionCapacity)?;
         let cursor = subscription.cursor();
         let basis = data.product().relational_basis().observation();
-        let touches = match basis.commit_id() {
-            Some(commit) => self
-                .application()
-                .inner
-                .runtime
-                .primary_provider_ref()
-                .graph_ref()
-                .source_owner_ref()
-                .with_runtime(&execution, |runtime| {
-                    runtime.publication().commit_touches().position_of(commit)
-                })
-                .ok_or(Denial::Corrupt)
-                .map(Some)?,
-            None => None,
-        };
+        let bridge = self.application().inner.runtime.bridge_ref().ordinary();
+        let touches = basis
+            .commit_id()
+            .map(|commit| bridge.touch_position_of(commit))
+            .transpose()
+            .map_err(history_touch_denial)?;
         Ok(WorthQueryWorkflowHistorySubscription {
             target: target.clone(),
             support,
@@ -168,41 +160,35 @@ impl<S: ApplicationSchema> WorthQuerySelectedProductOperation<'_, S> {
         }
         let entities = interest.target.dependencies.elements();
         let basis = self.product().relational_basis().observation();
-        let batch = self
-            .application()
-            .inner
-            .runtime
-            .primary_provider_ref()
-            .graph_ref()
-            .source_owner_ref()
-            .with_runtime(&execution, |runtime| {
-                let feed = runtime.publication().commit_touches();
-                let through = match basis.commit_id() {
-                    Some(commit) => feed.position_of(commit).ok_or(Denial::Corrupt)?,
-                    None => PatchStreamPosition(0),
-                };
-                feed.touched_commits_after(
-                    &execution,
-                    CommitTouchWindow {
-                        branch: Some(basis.identity().branch_id()),
-                        after: interest.touches,
-                        through: Some(through),
-                        maximum_commits: 1,
-                        interest: CommitTouchInterest::Entities(CommitTouchEntities::Slice(
-                            entities,
-                        )),
-                    },
-                )
-                .map_err(|cause| {
-                    cause
-                        .as_request_denial()
-                        .map_or(Denial::Corrupt, Denial::Work)
-                })
-            })?;
-        interest.touches = batch.next_cursor;
+        let bridge = self.application().inner.runtime.bridge_ref().ordinary();
+        let through = basis
+            .commit_id()
+            .map(|commit| bridge.touch_position_of(commit))
+            .transpose()
+            .map_err(history_touch_denial)?
+            .unwrap_or(PatchStreamPosition(0));
+        let batch = bridge
+            .observe_scoped_touches_after(
+                &execution,
+                BridgeScopedTouchRequest {
+                    branch: basis.identity().branch_id(),
+                    after: interest.touches,
+                    through: Some(through),
+                    maximum_commits: 1,
+                    scope: BridgeLiveTouchScope::Scoped(CommitTouchInterest::Entities(
+                        CommitTouchEntities::Slice(entities),
+                    )),
+                },
+            )
+            .map_err(history_touch_denial)?;
+        if batch.window_gap {
+            interest.discontinuous = true;
+            return Ok(WorthQueryWorkflowHistoryMark::Overflow);
+        }
+        interest.touches = batch.through_position;
         interest.cursor = next;
         subscription.acknowledge_through(next);
-        if !batch.commits().is_empty() {
+        if !batch.matched_commits().is_empty() {
             Ok(WorthQueryWorkflowHistoryMark::Changed)
         } else if closed {
             Ok(WorthQueryWorkflowHistoryMark::Closed)
@@ -237,5 +223,14 @@ impl<S: ApplicationSchema> WorthQuerySelectedProductOperation<'_, S> {
 
         target.admit(self, data, phase, &binding, principal, input, request)?;
         Ok(*workflow.support_identity_bytes())
+    }
+}
+
+fn history_touch_denial(cause: BridgeLiveTouchDenial) -> Denial {
+    match cause {
+        BridgeLiveTouchDenial::Native(cause) => cause
+            .as_request_denial()
+            .map_or(Denial::Corrupt, Denial::Work),
+        _ => Denial::Corrupt,
     }
 }

@@ -187,3 +187,12 @@ mod publication_result;
 
 #[cfg(test)]
 mod partition_binding_tests;
+
+impl RuntimeBridgeRelationalSource {
+    pub(crate) fn with_commit_touches<T>(
+        &self,
+        observe: impl FnOnce(worth_relational::facade::publication::CommitTouchFeed<'_>) -> T,
+    ) -> T {
+        self.runtime.with_runtime(|runtime| observe(runtime.publication().commit_touches()))
+    }
+}
