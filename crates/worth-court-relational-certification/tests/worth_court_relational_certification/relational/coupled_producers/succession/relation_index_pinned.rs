@@ -20,10 +20,15 @@ use worth_testkit_relational::aspect_storage::{
     AspectSchemaFixture,
 };
 
-#[test]
-fn pinned_relation_field_lookup_observes_payload_revision_and_keeps_historical_bucket() {
-    let host = request();
-    let execution = &worth_execution::ExecutionRequest::serial(&host);
+fn registered_relation_index(
+    execution: &ExecutionRequest<'_, '_>,
+) -> (
+    RelationalRuntime,
+    CommitResult,
+    EntityId,
+    AspectFieldLocator,
+    DerivedIndexId,
+) {
     let runtime = AspectSchemaFixture::with_default_declared_aspects(
         CascadeDeletePolicy::CascadeDeleteRelations,
     )
@@ -64,14 +69,6 @@ fn pinned_relation_field_lookup_observes_payload_revision_and_keeps_historical_b
         )
         .unwrap();
     let created = transaction.commit(execution, &runtime).unwrap();
-    let edge = created
-        .changed_records
-        .iter()
-        .find_map(|record| match record {
-            RecordRef::Relation(edge) => Some(*edge),
-            _ => None,
-        })
-        .unwrap();
     let locator = aspect_field_locator(aspect_key("label"), field_key("label"));
     let index = runtime
         .index_authority()
@@ -86,6 +83,49 @@ fn pinned_relation_field_lookup_observes_payload_revision_and_keeps_historical_b
         })
         .unwrap()
         .index_id;
+    (runtime, created, source, locator, index)
+}
+
+#[test]
+fn pinned_relation_field_lookup_refuses_unbuilt_committed_generation() {
+    let host = request();
+    let execution = &ExecutionRequest::serial(&host);
+    let (runtime, created, source, locator, index) = registered_relation_index(execution);
+    let pin = runtime
+        .read_truth()
+        .pin_read_capability(&created.snapshot, &[index], execution)
+        .unwrap();
+    let key = AuthoritativeFieldComparisonKey::from_aspect_value(&string_aspect_value("first"));
+    let anchors = BTreeSet::from([source]);
+    let scope = RelationalRelationFieldLookup {
+        index,
+        kind: KindId(2),
+        locator: &locator,
+        key: &key,
+        direction: RelationDirection::Forward,
+        anchors: &anchors,
+    };
+
+    assert_eq!(
+        pin.lookup_relation_field(execution, scope, |_| Ok(()))
+            .unwrap_err(),
+        RelationalExecutionDenialCause::EquivalenceContractUnavailable,
+    );
+}
+
+#[test]
+fn pinned_relation_field_lookup_observes_payload_revision_and_keeps_historical_bucket() {
+    let host = request();
+    let execution = &worth_execution::ExecutionRequest::serial(&host);
+    let (runtime, created, source, locator, index) = registered_relation_index(execution);
+    let edge = created
+        .changed_records
+        .iter()
+        .find_map(|record| match record {
+            RecordRef::Relation(edge) => Some(*edge),
+            _ => None,
+        })
+        .unwrap();
     let branch_id = runtime.config().history.main_branch.clone();
     let build_request = |source_commit_id| DerivedIndexBuildRequest {
         source_commit_id,

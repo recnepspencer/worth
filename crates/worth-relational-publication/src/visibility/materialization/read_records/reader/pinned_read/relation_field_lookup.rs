@@ -54,8 +54,8 @@ impl RelationalRelationFieldMatches {
 }
 
 impl<Snapshot> RelationalPinnedRead<Snapshot> {
-    /// Seek a single value bucket, then verify only its candidates at this
-    /// exact root. An applied pin has no committed generation. Its fallback
+    /// Seek a single value bucket and verify its candidates at this exact root.
+    /// A committed pin requires the exact index generation. An applied pin
     /// evaluates the same comparison key on its own selected adjacency.
     pub fn lookup_relation_field(
         &self,
@@ -64,8 +64,8 @@ impl<Snapshot> RelationalPinnedRead<Snapshot> {
         mut admit: impl FnMut(usize) -> Result<(), Cause>,
     ) -> Result<RelationalRelationFieldMatches, Cause> {
         admit(1)?;
-        let projection = self.project_read();
         let generation = self.confirmed_relation_generation(&scope)?;
+        let projection = self.project_read();
         let (answer, _) = execution
             .run_native_with_checkpoint(|context| {
                 let locator_bytes = u64::try_from(scope.locator.owned_allocation_capacity_bytes())
@@ -112,7 +112,11 @@ impl<Snapshot> RelationalPinnedRead<Snapshot> {
             .ok_or(Cause::EquivalenceContractUnavailable)?;
         match &selected.definition.kind {
             DerivedIndexKind::RelationField { field_locator } if field_locator == scope.locator => {
-                Ok(selected.generation.as_ref())
+                selected
+                    .generation
+                    .as_ref()
+                    .map(Some)
+                    .ok_or(Cause::EquivalenceContractUnavailable)
             }
             _ => Err(Cause::EquivalenceContractUnavailable),
         }
