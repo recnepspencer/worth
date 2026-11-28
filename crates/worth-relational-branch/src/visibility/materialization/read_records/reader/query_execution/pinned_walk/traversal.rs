@@ -43,15 +43,16 @@ pub(super) fn execute(
     reads: &mut PinnedStructuralWalkReads,
     work: &mut usize,
     unavailable: &mut Option<EntityId>,
+    runtime_identity: u64,
     mut memory: memory::WalkMemory,
 ) -> Result<PinnedStructuralWalk, WalkStop> {
     let mut frontier = BreadthFirstFrontier::new();
     let mut visits = BTreeMap::new();
     let mut relations = BTreeMap::new();
     let mut roots = BTreeSet::new();
-    for root in scope.roots {
+    for root in scope.roots.iter() {
         checkpoint(context, scope, work, 1)?;
-        if !roots.contains(root) {
+        if !roots.contains(&root) {
             if scope
                 .budget
                 .is_some_and(|budget| roots.len() >= budget.maximum_nodes)
@@ -59,9 +60,10 @@ pub(super) fn execute(
                 return Err(WalkStop::BudgetExhausted(PinnedStructuralWalkLimit::Nodes));
             }
             memory.claim_scratch(memory::tree_entry::<EntityId, ()>()?)?;
-            roots.insert(*root);
+            roots.insert(root);
         }
     }
+    let root_count = roots.len();
     for root in roots {
         checkpoint(context, scope, work, 1)?;
         discover(
@@ -217,6 +219,11 @@ pub(super) fn execute(
         ordered_relations.push(relation);
     }
     Ok(PinnedStructuralWalk {
+        runtime_identity,
+        entity_kind: scope.entity_kind,
+        relation_kind: scope.relation_kind,
+        direction: scope.direction,
+        root_count,
         visits: ordered_visits,
         relations: ordered_relations,
         reads: *reads,

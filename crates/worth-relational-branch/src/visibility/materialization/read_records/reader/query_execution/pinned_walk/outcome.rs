@@ -1,9 +1,11 @@
 //! Lean visited facts and the reservation that remains with their backing.
 use crate::execution::RelationalExecutionDenialCause;
+use crate::identity::data::KindId;
 use crate::visibility::materialization::read_records::projection::{
     RelationalEntityMetadata, RelationalRelationMetadata,
 };
 use worth_execution::ExecutionMemoryReservation;
+use worth_foundational::facade::RelationDirection;
 
 /// Maximum admitted shortest-path depth and number of distinct reached nodes.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -50,6 +52,11 @@ pub struct PinnedStructuralWalkVisit {
 
 /// Complete canonical structural facts, retaining their original allocation backing.
 pub struct PinnedStructuralWalk {
+    pub(super) runtime_identity: u64,
+    pub(super) entity_kind: KindId,
+    pub(super) relation_kind: KindId,
+    pub(super) direction: RelationDirection,
+    pub(super) root_count: usize,
     pub(super) visits: Vec<PinnedStructuralWalkVisit>,
     pub(super) relations: Vec<RelationalRelationMetadata>,
     pub(super) reads: PinnedStructuralWalkReads,

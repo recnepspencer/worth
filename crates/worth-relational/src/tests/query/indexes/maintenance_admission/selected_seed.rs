@@ -67,13 +67,6 @@ fn request_paid_selected_field_refresh_leaves_unrelated_cold_index_unpublished()
         .read_published_generation_for_observation(execution, selected, &observation)
         .unwrap()
         .is_none());
-    // Genuine native bootstrap builds the authoring generation; the ordinary selector
-    // path then seeds this exact root on a fresh branch without a population scan.
-    assert!(runtime
-        .index_authority()
-        .build_for_basis(execution, request.clone(), &basis)
-        .failed_indexes
-        .is_empty());
     let fork = BranchId("selector-fork".into());
     let (_, fork_source) = runtime
         .observe_fork_source(&BranchId("main".into()))
@@ -82,15 +75,71 @@ fn request_paid_selected_field_refresh_leaves_unrelated_cold_index_unpublished()
         .fork_branch(execution, fork.clone(), fork_source)
         .unwrap();
     let (_, fork_basis) = runtime.observe_branch(forked.target_identity()).unwrap();
-    let mut fork_request = request;
-    fork_request.branch_id = fork;
-    let outcome = runtime
-        .index_authority()
-        .refresh_field_indexes_for_basis(fork_request, &fork_basis, None, budget(), execution)
-        .unwrap();
     let observation = fork_basis.observation();
-    assert_eq!(outcome.generations.len(), 1);
-    assert_eq!(outcome.generations[0].index_id, selected);
+    // This fork predates index bootstrap. Build only the authoring generation
+    // so the selected refresh must seed a stale fork from an authentic root.
+    assert!(runtime
+        .index_authority()
+        .build_for_basis(execution, request, &basis)
+        .failed_indexes
+        .is_empty());
+    assert!(runtime
+        .index_access()
+        .read_published_generation_for_observation(execution, selected, &observation)
+        .unwrap()
+        .is_none());
+    let selections = [selected; 12];
+
+    let cancelled = worth_execution::CancellationSource::new();
+    cancelled.cancel();
+    let stopped = worth_execution::SerialRequest::from_memory(
+        worth_execution::SerialMemoryBudget::new(None),
+        cancelled.token(),
+        None,
+    );
+    let err = runtime
+        .index_authority()
+        .ensure_selected_entity_field_indexes_for_basis(
+            &selections,
+            &fork_basis,
+            no_population,
+            &worth_execution::ExecutionRequest::serial(&stopped),
+        )
+        .unwrap_err();
+    assert!(matches!(
+        err.kind,
+        crate::indexes::data::DerivedIndexMaintenanceDenialKind::Execution(
+            crate::execution::RelationalExecutionDenialCause::Cancelled
+        )
+    ));
+    let err = runtime
+        .index_authority()
+        .ensure_selected_entity_field_indexes_for_basis(
+            &selections,
+            &fork_basis,
+            refused_budget,
+            execution,
+        )
+        .unwrap_err();
+    assert!(matches!(
+        err.kind,
+        crate::indexes::data::DerivedIndexMaintenanceDenialKind::WorkBudgetExceeded
+    ));
+    assert!(runtime
+        .index_access()
+        .read_published_generation_for_observation(execution, selected, &observation)
+        .unwrap()
+        .is_none());
+
+    runtime
+        .index_authority()
+        .ensure_selected_entity_field_indexes_for_basis(
+            &selections,
+            &fork_basis,
+            no_population,
+            execution,
+        )
+        .unwrap();
     assert!(runtime
         .index_access()
         .read_published_generation_for_observation(execution, selected, &observation)
@@ -101,10 +150,6 @@ fn request_paid_selected_field_refresh_leaves_unrelated_cold_index_unpublished()
         .read_published_generation_for_observation(execution, unrelated.index_id, &observation)
         .unwrap()
         .is_none());
-    assert_eq!(
-        outcome.work.cold_record_slots, 0,
-        "exact authoring generation seeds without population reconstruction"
-    );
     let admitted_warm = runtime
         .index_authority()
         .refresh_field_indexes_for_basis_admitted(

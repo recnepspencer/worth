@@ -110,7 +110,7 @@ impl<'runtime, Schema: ApplicationSchema>
                 Err(crate::domain_computation::primary_graph::resolution::admitted::AdmittedPrincipalResolutionStop::Index(
                     BoundedEntityFieldLookupDenialKind::ExactGenerationUnavailable,
                 )) => {
-                    ensure_selected_field_indexes_admitted(execution, relational, self.product().relational_basis(), [Some(layout.index_id), None])
+                    ensure_selected_field_indexes_admitted(execution, relational, self.product().relational_basis(), &[layout.index_id])
                     .map_err(|stop| match stop {
                         SelectedFieldIndexAdmissionStop::Admission(stop) => {
                             principal_admission_denial(stop, binding)

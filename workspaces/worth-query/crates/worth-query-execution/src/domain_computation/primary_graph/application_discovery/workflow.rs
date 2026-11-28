@@ -12,7 +12,6 @@ mod selection;
 mod subscription;
 mod target;
 pub use definition::WorthQueryWorkflowDefinitionRead;
-mod text;
 mod view;
 pub use admission::WorthQueryWorkflowReadDenial;
 

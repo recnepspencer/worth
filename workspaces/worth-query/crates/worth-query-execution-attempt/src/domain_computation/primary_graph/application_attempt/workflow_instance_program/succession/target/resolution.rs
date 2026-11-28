@@ -81,7 +81,7 @@ impl<
                         execution,
                         runtime,
                         basis,
-                        [Some(self.lease.layout.workflow().instance.identity_index_id)],
+                        &[self.lease.layout.workflow().instance.identity_index_id],
                     )
                     .map_err(|stop| match stop {
                         crate::domain_computation::primary_graph::index_currency::SelectedFieldIndexAdmissionStop::Admission(

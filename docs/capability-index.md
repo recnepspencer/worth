@@ -384,6 +384,13 @@ can preserve original request and Native causes without importing an internal cr
 The same facade exposes `CurrentProductReadDependencyDenial` and
 `RelationalPublicationReadDependencyDenial` for current-read publication refusals.
 
+A refused Query commit exposes its original structured fields through
+`WorthQueryApplicationCommitDenial::invariant_violation_fields()`. An
+`EntityAspectExclusion` carries the record, kind, group, requirement and active
+count. `PartitionIsolation` carries both partition IDs, both endpoint references,
+the relation kind, and the relation ID when issued; it is also available through
+`relation_law()`.
+
 Native platform owners read exact snapshot kind/aspect and retirement metadata
 through request-aware `read_*` operations. Post-publication optional proof
 sealing uses `pin_resident_entity_metadata`: it requires already accepted Head
@@ -397,6 +404,21 @@ admits its reached regions under the original request. `RelationalPinnedRead::sy
 returns an owned persistent snapshot of the meanings admitted so far. For a cold
 symbol, use `with_symbol_text(request, symbol, inspect)` to borrow its native
 text after admitting only the required page; preserve typed storage refusals.
+Use `observe_string_field_borrowed(value, request, inspect)` for logical
+field text in any storage form. Inline text borrows the input and symbol text
+borrows the exact pin's admitted dictionary page.
+
+A complete `PinnedStructuralWalk` exposes a canonical commitment and
+`remains_equal_on_pin(other, request)` to repeat its canonical scope and
+compare the complete facts under the original request. For installed
+EntityField indexes, `IndexAuthority::ensure_selected_entity_field_indexes_for_basis`
+deduplicates selections and refreshes stale generations from authentic native
+predecessors under the supplied maintenance budget.
+
+Native `WorkerIntentBatch` and `MutationIntent` expose
+`estimated_retained_bytes()` for retained-memory admission. The estimates
+include inline storage, spare capacity and reachable immutable backing.
+
 A commit's dictionary work is `O(|touched|)` persistent writes that share every
 existing text: reserving and publishing a record's client key copies no other
 key's text and materializes no dictionary (scaling court

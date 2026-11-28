@@ -82,7 +82,7 @@ where
                 execution,
                 runtime,
                 basis,
-                [Some(layout.lineage.identity_index_id)],
+                &[layout.lineage.identity_index_id],
             )
             .map_err(|stop| match stop {
                 crate::domain_computation::primary_graph::index_currency::SelectedFieldIndexAdmissionStop::Admission(

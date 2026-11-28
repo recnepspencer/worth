@@ -943,6 +943,7 @@
     "facade::read::PinnedStructuralWalkLimit",
     "facade::read::PinnedStructuralWalkScope",
     "facade::read::RelationalPinnedRead",
+    "facade::read::RelationalReadDenial",
     "facade::read::RelationalReadPort",
     "facade::read::VisibilityProjectionView",
     "facade::replay",

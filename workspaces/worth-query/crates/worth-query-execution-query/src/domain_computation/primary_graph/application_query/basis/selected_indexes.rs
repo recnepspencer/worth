@@ -12,7 +12,7 @@ use worth_relational::facade::transactions::RelationalExecutionDenialCause as Ca
 use super::super::WorthQueryApplicationQueryAdmissionDenial;
 use super::super::WorthQueryApplicationQueryAdmissionDenialKind;
 use crate::domain_computation::primary_graph::index_currency::{
-    ensure_selected_field_index_slice_admitted, SelectedFieldIndexAdmissionStop,
+    ensure_selected_field_indexes_admitted, SelectedFieldIndexAdmissionStop,
 };
 
 use crate::domain_computation::primary_graph::WorthQueryPrimaryGraph;
@@ -82,7 +82,7 @@ fn prepare_selected_basis<Schema, Query, Parameters, QueryResult, Scope>(
     // selected and checked by the existing World/session owner on each read.
     let retained_basis = basis.clone();
     native.with_runtime(graph, execution, || SelectedFieldIndexAdmissionStop::Admission(CompanionPreflightStop::ForeignCell), |runtime| {
-            ensure_selected_field_index_slice_admitted(execution, runtime, basis, &indexes)
+            ensure_selected_field_indexes_admitted(execution, runtime, basis, &indexes)
         })
         .map_err(|stop| match stop {
             SelectedFieldIndexAdmissionStop::Admission(CompanionPreflightStop::PreparationMemoryCounterOverflow) => {

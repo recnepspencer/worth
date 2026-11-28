@@ -137,7 +137,7 @@ impl WorthQueryWorkflowReadTarget {
                     .read_truth()
                     .pin_read_capability(snapshot, &[], &execution)
                     .map_err(Denial::PinnedRead)?;
-                if !super::text::inspect(
+                if !super::read::inspect_text(
                     runtime,
                     &execution,
                     &pin,

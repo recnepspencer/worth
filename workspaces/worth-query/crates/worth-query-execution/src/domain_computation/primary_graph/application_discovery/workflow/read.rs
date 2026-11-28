@@ -19,6 +19,14 @@ use worth_query_declaration::facade::application_program::ApplicationWorkflowRea
 use worth_query_declaration::facade::application_program::ApplicationWorkflowSpec;
 use worth_query_installation::facade::ApplicationSchema;
 
+use crate::domain_computation::primary_graph::application_attempt::observe_field_value_borrowed;
+use worth_foundational::facade::{AspectFieldLocator, AspectValue};
+use worth_relational::facade::{
+    identity::{EntityId, KindId},
+    read::RelationalReadDenial,
+    runtime::RelationalPinnedRead,
+};
+
 impl<Schema: ApplicationSchema> WorthQuerySelectedProductOperation<'_, Schema> {
     /// Authenticates fresh current read authority before inspecting the original target.
     /// `data` must be an explicitly selected retained observation of this same branch.
@@ -161,4 +169,41 @@ pub(super) fn project_record<Schema: ApplicationSchema>(
             observation,
         },
     }
+}
+
+pub(super) fn inspect_text<R>(
+    runtime: &worth_relational::facade::runtime::RelationalRuntime,
+    execution: &worth_execution::ExecutionRequest<'_, '_>,
+    pinned: &RelationalPinnedRead,
+    entity: EntityId,
+    kind: KindId,
+    field: &AspectFieldLocator,
+    inspect: impl FnOnce(Option<&str>) -> R,
+) -> Result<R, Denial> {
+    observe_field_value_borrowed(
+        runtime,
+        execution,
+        pinned.snapshot(),
+        entity,
+        kind,
+        field,
+        |value| match value {
+            Some(AspectValue::String(text)) => {
+                let mut inspect = Some(inspect);
+                let observed = pinned.observe_string_field_borrowed(text, execution, |text| {
+                    inspect.take().expect("one text observation")(Some(text))
+                });
+                match observed {
+                    Ok(value) => Ok(value),
+                    Err(RelationalReadDenial::SymbolUnavailable(_)) =>
+                        Ok(inspect.take().expect("missing text")(None)),
+                    Err(RelationalReadDenial::Execution(cause)) => Err(Denial::Relational(cause)),
+                    Err(RelationalReadDenial::StructuralWalkLimit) => Err(Denial::Corrupt),
+                }
+            }
+            _ => Ok(inspect(None)),
+        },
+    )
+    .map_err(Denial::Relational)?
+    .ok_or(Denial::Corrupt)?
 }

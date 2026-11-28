@@ -7,6 +7,8 @@ use crate::transactions::data::commit_log::CommitLog;
 
 use crate::transactions::data::outcomes::commit_conflict::CommitConflict;
 use crate::transactions::data::outcomes::commit_preparation::CommitPreparationError;
+use crate::transactions::data::outcomes::conflict_class::ConflictClass;
+use crate::validation::data::results::InvariantViolationFields;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum CommitExecutionDenialKind {
@@ -86,6 +88,20 @@ impl TransactionCommitError {
         Self::Publication {
             error,
             commit_log: CommitLog::new(),
+        }
+    }
+
+    /// The original invariant evidence from conflict or publication validation.
+    pub fn invariant_violation_fields(&self) -> Option<&InvariantViolationFields> {
+        match self {
+            Self::Conflict { error, .. } => match &error.class {
+                ConflictClass::InvariantViolation { fields, .. } => Some(fields),
+                _ => None,
+            },
+            Self::Publication { error, .. } => error
+                .invariant_violation()
+                .map(|violation| &violation.fields),
+            _ => None,
         }
     }
 
@@ -351,3 +367,7 @@ impl TransactionCommitErrorOwnerPort for TransactionCommitError {
         }
     }
 }
+
+#[cfg(test)]
+#[path = "transaction_commit_error/violation_fields_tests.rs"]
+mod violation_fields_tests;

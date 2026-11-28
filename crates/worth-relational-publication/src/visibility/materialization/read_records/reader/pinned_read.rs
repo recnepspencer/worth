@@ -122,6 +122,31 @@ impl<Snapshot> RelationalPinnedRead<Snapshot> {
         let symbols = self.symbols();
         Ok(inspect(symbols.retained_text(symbol)))
     }
+    /// Observe the string's logical text in this exact pin. Inline text
+    /// borrows the supplied value and symbols borrow the admitted dictionary page.
+    pub fn observe_string_field_borrowed<T>(
+        &self,
+        value: &worth_foundational::facade::InternedString,
+        request: &worth_execution::ExecutionRequest<'_, '_>,
+        inspect: impl FnOnce(&str) -> T,
+    ) -> Result<
+        T,
+        branch::visibility::materialization::read_records::read_request::RelationalReadDenial,
+    > {
+        use branch::visibility::materialization::read_records::read_request::{
+            checked, RelationalReadDenial,
+        };
+        use worth_foundational::facade::InternedString;
+        match value {
+            InternedString::Stored(text) => Ok(checked(request, || inspect(text.as_str()))?),
+            InternedString::Raw(text) => Ok(checked(request, || inspect(text.as_str()))?),
+            InternedString::Symbol(symbol) => self.with_symbol_text(request, *symbol, |text| {
+                text.map(|text| inspect(text.as_str()))
+                    .ok_or(RelationalReadDenial::SymbolUnavailable(*symbol))
+            })?,
+        }
+    }
+
     /// The semantic definition captured with this selected index.
     pub fn index_definition(&self, index: DerivedIndexId) -> Option<&DerivedIndexDefinition> {
         self.indexes

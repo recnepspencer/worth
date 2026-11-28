@@ -3,7 +3,9 @@ use worth_foundational::facade::RelationDirection;
 
 use crate::identity::data::{EntityId, KindId};
 
+mod commitment;
 pub mod complete;
+mod equality;
 pub mod memory;
 pub mod outcome;
 pub mod traversal;
@@ -16,7 +18,7 @@ pub use outcome::{
 
 /// Read constraints only; the pinned receiver and original request grant access.
 pub struct PinnedStructuralWalkScope<'input> {
-    roots: &'input [EntityId],
+    roots: WalkRoots<'input>,
     entity_kind: KindId,
     relation_kind: KindId,
     direction: RelationDirection,
@@ -28,6 +30,23 @@ pub struct PinnedStructuralWalkScope<'input> {
     observer: Option<&'input dyn Fn(PinnedWalkEventForTest)>,
 }
 
+enum WalkRoots<'a> {
+    Input(&'a [EntityId]),
+    Canonical(&'a [PinnedStructuralWalkVisit]),
+}
+
+impl WalkRoots<'_> {
+    fn iter(&self) -> impl Iterator<Item = EntityId> + '_ {
+        let (ids, visits) = match self {
+            Self::Input(ids) => (*ids, &[][..]),
+            Self::Canonical(visits) => (&[][..], *visits),
+        };
+        ids.iter()
+            .copied()
+            .chain(visits.iter().map(|visit| visit.entity.entity_id))
+    }
+}
+
 impl<'input> PinnedStructuralWalkScope<'input> {
     pub fn new(
         roots: &'input [EntityId],
@@ -36,7 +55,7 @@ impl<'input> PinnedStructuralWalkScope<'input> {
         direction: RelationDirection,
     ) -> Self {
         Self {
-            roots,
+            roots: WalkRoots::Input(roots),
             entity_kind,
             relation_kind,
             direction,

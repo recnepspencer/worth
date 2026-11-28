@@ -3,7 +3,9 @@
 //! program transition authority.
 
 mod backfill;
-mod backfill_memory;
+mod backfill_admission;
+mod backfill_construction;
+mod backfill_intents;
 mod config;
 mod open;
 mod outcome;

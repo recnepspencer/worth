@@ -7,10 +7,15 @@ fn assert_installation_cause(denial: &WorthQueryApplicationPreparationDenial, ex
         panic!("wrong seed publication phase: {denial:?}")
     };
     assert_cause(
-        denial.custom_invariant_denial().expect("original installed invariant cause"),
+        denial
+            .custom_invariant_denial()
+            .expect("original installed invariant cause"),
         expected,
     );
-    assert_eq!(denial.decode_invariant_refusal::<RefusalBinding>().unwrap(), *expected);
+    assert_eq!(
+        denial.decode_invariant_refusal::<RefusalBinding>().unwrap(),
+        *expected
+    );
 }
 
 fn assert_cause(denial: &InvariantViolationFields, expected: &Refusal) {
@@ -37,34 +42,40 @@ fn assert_cause(denial: &InvariantViolationFields, expected: &Refusal) {
         }
         _ => panic!("wrong typed outcome: {denial:?}"),
     }
-
 }
 #[test]
 fn installation_refuses_missing_required_case_and_preserves_custom_capacity_cause() {
-    use worth_relational::facade::transactions::{
-        ConflictClass, InvariantViolationFields, TransactionCommitError,
-    };
-
     let Err(WorthQueryApplicationPreparationDenial::Publication(missing)) =
         world::try_install_seed(None, None)
     else {
         panic!("missing required case must fail publication");
     };
-    let Some(TransactionCommitError::Conflict { error, .. }) = missing.native_commit_denial()
+    let fields = missing
+        .native_commit_denial()
+        .and_then(|error| error.invariant_violation_fields());
+    let Some(InvariantViolationFields::EntityAspectExclusion {
+        entity_id,
+        kind_id,
+        group_id,
+        required: true,
+        active_count: 0,
+    }) = fields
     else {
-        panic!("expected the original Native conflict: {missing:?}");
+        panic!("expected the original Native exclusion: {missing:?}");
     };
-    assert!(matches!(
-        &error.class,
-        ConflictClass::InvariantViolation {
-            fields: InvariantViolationFields::EntityAspectExclusion {
-                required: true,
-                active_count: 0,
-                ..
-            },
-            ..
-        }
-    ));
+    assert_eq!(entity_id.partition_value(), 0);
+    assert_ne!(kind_id.as_u32(), 0);
+    let declaration = Schema::declaration().unwrap();
+    let (_, contract, _, _) = declaration
+        .member_provenance()
+        .fragment_catalog()
+        .exclusive_groups()
+        .find(|(entity, _, required, _)| *entity == Record::reference().name() && *required)
+        .unwrap();
+    assert_eq!(
+        *group_id,
+        worth_foundational::facade::CanonicalDigestId::new(*contract).render_hex()
+    );
     let denial = match world::try_install_seed(None, Some(256)) {
         Err(denial) => denial,
         Ok(_) => panic!("custom capacity rule must refuse the seed"),

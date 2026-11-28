@@ -349,3 +349,41 @@ fn pinned_read_keeps_rows_and_generation_across_a_commit_and_discard() {
         VersionId(2)
     );
 }
+
+#[test]
+fn pinned_string_observation_borrows_inline_and_dictionary_backing() {
+    use worth_foundational::facade::{InternedString, StoredValueText};
+    use worth_relational::facade::read::RelationalReadDenial;
+
+    let host = serial_request();
+    let execution = ExecutionRequest::serial(&host);
+    let runtime = memory_runtime();
+    create_entity_outcome(&execution, &runtime, "borrowed text");
+    let pin = runtime
+        .read_truth()
+        .pin_read_capability(&snapshot_for_main(&runtime), &[], &execution)
+        .unwrap();
+
+    let raw = InternedString::Raw("raw text".to_owned());
+    let stored = InternedString::Stored(StoredValueText::new("stored text".to_owned()));
+    for value in [&raw, &stored] {
+        let original = value.raw_text().unwrap();
+        pin.observe_string_field_borrowed(value, &execution, |text| {
+            assert!(std::ptr::eq(text, original));
+        })
+        .unwrap();
+    }
+    let dictionary = pin.symbols();
+    let symbol = dictionary.symbol("borrowed text").unwrap();
+    pin.observe_string_field_borrowed(&InternedString::Symbol(symbol), &execution, |text| {
+        assert!(std::ptr::eq(text, dictionary.resolve(symbol).unwrap()));
+    })
+    .unwrap();
+    let missing = worth_relational::facade::symbols::Symbol(u32::MAX);
+    assert_eq!(
+        pin.observe_string_field_borrowed(&InternedString::Symbol(missing), &execution, |_| {
+            panic!("absent symbol cannot lend text")
+        }),
+        Err(RelationalReadDenial::SymbolUnavailable(missing))
+    );
+}

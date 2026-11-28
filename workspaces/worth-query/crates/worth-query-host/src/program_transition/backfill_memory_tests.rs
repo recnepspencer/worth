@@ -18,20 +18,18 @@ fn entity_backfill_bytes_covers_struct_tree_backing_containers_and_payloads() {
     let wide = make_fields(32, 8);
     let large = make_fields(1, 64 * 1024);
 
-    let b_small =
-        struct_attachment_retained_bytes(small.iter().map(|(k, v)| (Some(k), v))).unwrap();
-    let b_wide = struct_attachment_retained_bytes(wide.iter().map(|(k, v)| (Some(k), v))).unwrap();
-    let b_large =
-        struct_attachment_retained_bytes(large.iter().map(|(k, v)| (Some(k), v))).unwrap();
+    let b_small = struct_attachment_quote(small.iter().map(|(k, v)| (Some(k), v))).unwrap();
+    let b_wide = struct_attachment_quote(wide.iter().map(|(k, v)| (Some(k), v))).unwrap();
+    let b_large = struct_attachment_quote(large.iter().map(|(k, v)| (Some(k), v))).unwrap();
 
-    let exact_tree_32 = StructAspectValue::sorted_construction_storage_bytes(32).unwrap() as u64;
+    let exact_tree_32 = StructAspectValue::sorted_construction_storage_bytes(32).unwrap();
     assert!(b_wide >= exact_tree_32);
     assert!(b_wide > b_small * 10);
     assert!(b_large >= 64 * 1024);
 
     // First BTreeMap insertion covers a full B=6 leaf node (>= 11*(K+V)).
-    let single_node = btree_map_retained_bytes::<AspectFieldLocator, AspectValue>(1).unwrap();
-    let min_leaf = (11 * (size_of::<AspectFieldLocator>() + size_of::<AspectValue>())) as u64;
+    let single_node = btree_map_quote::<AspectFieldLocator, AspectValue>(1).unwrap();
+    let min_leaf = 11 * (size_of::<AspectFieldLocator>() + size_of::<AspectValue>());
     assert!(single_node >= min_leaf);
 
     // Pre-sized Vec container accounting is exact to `count * size_of::<T>()`.

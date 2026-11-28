@@ -1,12 +1,14 @@
 //! Invoke Native and retain only the complete body returned by that invocation.
 use super::*;
+use crate::domain_computation::primary_graph::application_attempt::WorthQuerySourceCurrentnessFailure as Failure;
 use worth_execution::ExecutionRequest;
 use worth_foundational::facade::RelationDirection;
 use worth_relational::facade::{
     identity::{EntityId, KindId},
+    read::RelationalReadDenial,
     runtime::{
         PinnedStructuralWalkDenial, PinnedStructuralWalkDenialKind, PinnedStructuralWalkScope,
-        RelationalPinnedRead,
+        RelationalPinnedRead, RelationalPinnedReadAdmissionDenial, RelationalRuntime,
     },
 };
 
@@ -150,7 +152,17 @@ impl StructuralWalkObservation {
         if let Some(control) = control {
             control()?;
         }
-        let commitment = super::commitment::derive(&query, &native, context, control)?;
+        let commitment = native.named_commitment_digest(
+            b"worth-query:complete-structural-source:v1",
+            query.relation(),
+            || {
+                Self::checkpoint(context)?;
+                if let Some(control) = control {
+                    control()?;
+                }
+                Ok::<_, Cause>(())
+            },
+        )?;
         Ok(Arc::new(Self {
             query,
             native,
@@ -162,3 +174,68 @@ impl StructuralWalkObservation {
 }
 
 mod court_doors_for_test;
+
+impl StructuralWalkObservation {
+    pub fn remains_equal(
+        &self,
+        runtime: &RelationalRuntime,
+        execution: &worth_execution::ExecutionRequest<'_, '_>,
+        snapshot: &SnapshotHandle,
+    ) -> Result<bool, Failure> {
+        let result = execution.run_native_with_checkpoint(|context| {
+            let pin = runtime
+                .read_truth()
+                .pin_read_capability(snapshot, &[], execution)
+                .map_err(|stop| match stop {
+                    RelationalPinnedReadAdmissionDenial::Request(stop) => Failure::Execution(stop),
+                    _ => Failure::Unavailable,
+                })?;
+            self.remains_equal_at(&pin, execution, context, None)
+        });
+        match result {
+            Ok((value, _)) => value,
+            Err(stop) => Err(Failure::Execution(stop.into())),
+        }
+    }
+
+    pub fn remains_equal_at(
+        &self,
+        pin: &RelationalPinnedRead,
+        execution: &worth_execution::ExecutionRequest<'_, '_>,
+        context: &mut MapKernelContext<'_, '_>,
+        control: Option<&dyn Fn() -> Result<(), Cause>>,
+    ) -> Result<bool, Failure> {
+        self.remains_equal_on_pin(pin, pin.snapshot().into(), execution, context, control)
+    }
+    pub fn remains_equal_on_pin<Phase>(
+        &self,
+        pin: &RelationalPinnedRead<Phase>,
+        origin: crate::domain_computation::primary_graph::projection_read_origin::ProjectionReadOriginRef<'_>,
+        execution: &worth_execution::ExecutionRequest<'_, '_>,
+        context: &mut MapKernelContext<'_, '_>,
+        control: Option<&dyn Fn() -> Result<(), Cause>>,
+    ) -> Result<bool, Failure> {
+        // The Query origin can name an applied image as well as a committed
+        // one. Equal owner-issued origins admit the immutable-source shortcut.
+        if self.source() == &origin {
+            for _ in 0..2 {
+                Self::checkpoint(context).map_err(Failure::Execution)?;
+                if let Some(control) = control {
+                    control().map_err(Failure::Execution)?;
+                }
+            }
+            return Ok(true);
+        }
+        let result = match control {
+            Some(control) => self
+                .native
+                .remains_equal_on_pin_with_control(pin, execution, control),
+            None => self.native.remains_equal_on_pin(pin, execution),
+        };
+        result.map_err(|denial| match denial {
+            RelationalReadDenial::Execution(cause) => Failure::Execution(cause),
+            RelationalReadDenial::StructuralWalkLimit => Failure::WorkBudgetExceeded,
+            RelationalReadDenial::SymbolUnavailable(_) => Failure::Unavailable,
+        })
+    }
+}
