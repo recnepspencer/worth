@@ -1,4 +1,5 @@
 mod allocation_attribution;
+mod augmented_index;
 pub(crate) mod checkpoint_stage;
 mod composed_world;
 mod durability_append_matrix;
