@@ -27,6 +27,8 @@ where
             fallback_comparator: self.fallback_comparator,
             runtime_policy: self.runtime_policy,
             maximum_stored_branch_snapshots: self.maximum_stored_branch_snapshots,
+            retired_temporal_wake_limit: self.retired_temporal_wake_limit,
+            resource_retention_budget: self.resource_retention_budget,
             tier_policies: self.tier_policies,
             _marker: PhantomData,
         }
@@ -46,6 +48,8 @@ where
             fallback_comparator: self.fallback_comparator,
             runtime_policy: self.runtime_policy,
             maximum_stored_branch_snapshots: self.maximum_stored_branch_snapshots,
+            retired_temporal_wake_limit: self.retired_temporal_wake_limit,
+            resource_retention_budget: self.resource_retention_budget,
             tier_policies: self.tier_policies,
             _marker: PhantomData,
         }
@@ -69,6 +73,8 @@ where
             fallback_comparator: self.fallback_comparator,
             runtime_policy: self.runtime_policy,
             maximum_stored_branch_snapshots: self.maximum_stored_branch_snapshots,
+            retired_temporal_wake_limit: self.retired_temporal_wake_limit,
+            resource_retention_budget: self.resource_retention_budget,
             tier_policies: self.tier_policies,
             _marker: PhantomData,
         }
@@ -88,6 +94,8 @@ where
             fallback_comparator: comparator,
             runtime_policy: self.runtime_policy,
             maximum_stored_branch_snapshots: self.maximum_stored_branch_snapshots,
+            retired_temporal_wake_limit: self.retired_temporal_wake_limit,
+            resource_retention_budget: self.resource_retention_budget,
             tier_policies: self.tier_policies,
             _marker: PhantomData,
         }
@@ -111,6 +119,8 @@ where
             fallback_comparator: self.fallback_comparator,
             runtime_policy: self.runtime_policy,
             maximum_stored_branch_snapshots: self.maximum_stored_branch_snapshots,
+            retired_temporal_wake_limit: self.retired_temporal_wake_limit,
+            resource_retention_budget: self.resource_retention_budget,
             tier_policies: self.tier_policies,
             _marker: PhantomData,
         }
@@ -133,6 +143,8 @@ where
             fallback_comparator: self.fallback_comparator,
             runtime_policy: self.runtime_policy,
             maximum_stored_branch_snapshots: self.maximum_stored_branch_snapshots,
+            retired_temporal_wake_limit: self.retired_temporal_wake_limit,
+            resource_retention_budget: self.resource_retention_budget,
             tier_policies: self.tier_policies,
             _marker: PhantomData,
         }
@@ -153,6 +165,8 @@ where
             fallback_comparator: self.fallback_comparator,
             runtime_policy: self.runtime_policy,
             maximum_stored_branch_snapshots: self.maximum_stored_branch_snapshots,
+            retired_temporal_wake_limit: self.retired_temporal_wake_limit,
+            resource_retention_budget: self.resource_retention_budget,
             tier_policies: Vec::new(),
             _marker: PhantomData,
         }
@@ -173,6 +187,8 @@ where
             fallback_comparator: self.fallback_comparator,
             runtime_policy: self.runtime_policy,
             maximum_stored_branch_snapshots: self.maximum_stored_branch_snapshots,
+            retired_temporal_wake_limit: self.retired_temporal_wake_limit,
+            resource_retention_budget: self.resource_retention_budget,
             tier_policies: self.tier_policies,
             _marker: PhantomData,
         }
@@ -193,6 +209,8 @@ where
             fallback_comparator: self.fallback_comparator,
             runtime_policy: self.runtime_policy,
             maximum_stored_branch_snapshots: self.maximum_stored_branch_snapshots,
+            retired_temporal_wake_limit: self.retired_temporal_wake_limit,
+            resource_retention_budget: self.resource_retention_budget,
             tier_policies: Vec::new(),
             _marker: PhantomData,
         }
@@ -210,6 +228,8 @@ where
             fallback_comparator: self.fallback_comparator,
             runtime_policy: self.runtime_policy,
             maximum_stored_branch_snapshots: self.maximum_stored_branch_snapshots,
+            retired_temporal_wake_limit: self.retired_temporal_wake_limit,
+            resource_retention_budget: self.resource_retention_budget,
             tier_policies: self.tier_policies,
             _marker: PhantomData,
         }

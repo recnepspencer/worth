@@ -239,12 +239,14 @@ stable names, and keyed computations use semantic family/key text. Interner
 ordinals, memo-only keys and cached results are absent. Readmission resolves
 the tier names through the fresh program's vocabulary.
 
-The current-format-only binary frame uses `WSIGAUTH`, protocol version 1, the
-aspect storage profile, a payload length and SHA-256 integrity. Integer fields
-are little-endian; strings are length-prefixed UTF-8. Unknown versions, mismatched
-profiles, invalid fields, changed checksums and incorrect lengths refuse with
-typed causes. Capture and byte admission use the original execution request's
-owned byte backing. The maximum frame size is 64 MiB.
+Authored sections use the shared Execution envelope at protocol version 2. The
+header contains the section magic, version, payload length and SHA-256 of the
+payload. The first payload field is the aspect storage profile, followed by the
+branch identity and section fields. Integers are little-endian and strings are
+length-prefixed UTF-8. Version 1 is retired. Unsupported versions, mismatched
+profiles, invalid fields, changed checksums and incorrect lengths have typed
+refusals. Capture and byte admission use the original execution request's owned
+byte backing. The maximum frame size is 64 MiB.
 
 `SignalAuthoredImage::readmit_bytes` admits descriptive bytes only. It grants no
 branch basis, lowering capability or publication permission. Installed condition

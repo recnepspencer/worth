@@ -5,6 +5,23 @@ use crate::data::temporal::{
 use super::TemporalRuntimeState;
 
 impl TemporalRuntimeState {
+    pub(in crate::logic::transaction::runtime) fn set_automatic_retention(
+        &mut self,
+        limit: Option<u32>,
+    ) {
+        self.automatic_retired_wake_limit = limit;
+    }
+
+    pub(super) fn retain_retired_wake(
+        &mut self,
+        receipt: &crate::data::temporal::RetiredTemporalWake,
+    ) {
+        self.retired_wakes.insert(receipt.id(), receipt.clone());
+        if let Some(limit) = self.automatic_retired_wake_limit {
+            self.compact_retired_wake_tail(limit, u32::MAX);
+        }
+    }
+
     pub(in crate::logic::transaction::runtime) fn retired_wake_storage_width_for_test(
         &self,
     ) -> usize {

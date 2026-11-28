@@ -173,8 +173,12 @@ fn authored_image_has_explicit_empty_payload_and_refuses_unknown_versions() {
         .unwrap();
     let bytes = image.as_bytes();
     assert_eq!(&bytes[..8], b"WSIGAUTH");
-    assert_eq!(&bytes[8..12], &1_u32.to_le_bytes());
-    assert_eq!(&bytes[16..24], &40_u64.to_le_bytes());
+    assert_eq!(&bytes[8..12], &2_u32.to_le_bytes());
+    assert_eq!(&bytes[12..20], &44_u64.to_le_bytes());
+    assert_eq!(
+        &bytes[52..56],
+        &(worth_signal::facade::MAX_ASPECTS as u32).to_le_bytes()
+    );
     assert_eq!(
         &bytes[88..],
         &[0; 8],
@@ -184,12 +188,20 @@ fn authored_image_has_explicit_empty_payload_and_refuses_unknown_versions() {
     assert_eq!(&bytes[72..80], &branch().owner().slot().get().to_le_bytes());
     assert_eq!(&bytes[80..88], &branch().ordinal().to_le_bytes());
     assert_eq!(image.branch(), branch());
-    let mut future = bytes.to_vec();
-    future[8..12].copy_from_slice(&2_u32.to_le_bytes());
-    assert!(
-        matches!(SignalAuthoredImage::readmit_bytes(&execution, &future),
-        Err(SignalAuthoredImageDenial::UnsupportedVersion(version)) if version.produced().get() == 2)
-    );
+    for unsupported in [1_u32, 3] {
+        let mut changed = bytes.to_vec();
+        changed[8..12].copy_from_slice(&unsupported.to_le_bytes());
+        assert!(
+            matches!(SignalAuthoredImage::readmit_bytes(&execution, &changed),
+            Err(SignalAuthoredImageDenial::UnsupportedVersion(version)) if version.produced().get() == unsupported)
+        );
+    }
+    let mut malformed = bytes.to_vec();
+    malformed[8..12].fill(0);
+    assert!(matches!(
+        SignalAuthoredImage::readmit_bytes(&execution, &malformed),
+        Err(SignalAuthoredImageDenial::Malformed)
+    ));
 }
 
 #[test]

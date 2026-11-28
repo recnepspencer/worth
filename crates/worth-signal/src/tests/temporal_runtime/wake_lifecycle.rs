@@ -247,3 +247,55 @@ fn retired_wake_expiry_is_opt_in_and_preserves_active_frontiers() {
         .retire_temporal_wake(wakes[0], TemporalWakeRetirementReason::Consumed)
         .is_err());
 }
+
+#[test]
+fn ordinary_wake_retirement_keeps_bounded_receipts_and_replay_evidence() {
+    const RETIREMENTS: usize = 2_048;
+    for declared_limit in [None, Some(3), Some(0)] {
+        let builder = SignalRuntime::builder(SignalGraph::new()).with_kernel_defaults();
+        let mut runtime = match declared_limit {
+            Some(limit) => builder.retired_temporal_wake_limit(limit).build(),
+            None => builder.build(),
+        };
+        let limit = declared_limit.unwrap_or(256) as usize;
+        let condition = TemporalCondition::after(1).unwrap();
+        let live = runtime
+            .schedule_temporal_wake(condition.clone(), ClockTick::new(1))
+            .unwrap();
+        let frontier = runtime.temporal_frontier_snapshot();
+
+        for _ in 0..RETIREMENTS {
+            let wake = runtime
+                .schedule_temporal_wake(condition.clone(), ClockTick::new(2))
+                .unwrap();
+            let receipt = runtime
+                .retire_temporal_wake(wake.id(), TemporalWakeRetirementReason::Cancelled)
+                .unwrap();
+            assert_eq!(receipt.id(), wake.id());
+        }
+
+        assert_eq!(runtime.temporal_frontier_snapshot(), frontier);
+        assert_eq!(
+            runtime.temporal_wake_summary().retired_count(),
+            RETIREMENTS as u64
+        );
+        let snapshot = runtime.capture_snapshot().unwrap();
+        let proof = snapshot.reconstructability_proof().unwrap().temporal;
+        assert_eq!(proof.retired_wake_count, limit as u64);
+        assert_eq!(
+            proof.expired_retired_wake_count,
+            (RETIREMENTS - limit) as u64
+        );
+        runtime
+            .retire_temporal_wake(live.id(), TemporalWakeRetirementReason::Cancelled)
+            .unwrap();
+        runtime.restore_snapshot(&snapshot).unwrap();
+        let restored = runtime
+            .capture_snapshot()
+            .unwrap()
+            .reconstructability_proof()
+            .unwrap()
+            .temporal;
+        assert!(temporal_replay_parity_report(&proof, &restored).parity);
+    }
+}

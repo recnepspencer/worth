@@ -9,11 +9,14 @@ use crate::diagnostics::recorder::DiagnosticsRecorder;
 use crate::logic::evaluation::{EvaluationVerdict, SuppressionReason};
 
 use super::super::types::{
-    EligibleTask, ExecutedTask, ExecutionPruneReason, ExecutionRecordId, ExecutionReport,
-    SemanticSegmentId, TaskExecutionOutcome, TaskExecutionRecord,
+    EligibleTask, ExecutionPruneReason, ExecutionRecordId, ExecutionReport, SemanticSegmentId,
+    TaskExecutionOutcome, TaskExecutionRecord,
 };
 
-#[allow(dead_code)]
+#[cfg(test)]
+use super::super::types::ExecutedTask;
+
+#[cfg(test)]
 pub(crate) fn classify_task_record(
     id: ExecutionRecordId,
     semantic_segment_id: SemanticSegmentId,

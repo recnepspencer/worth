@@ -65,5 +65,6 @@ impl ResourceRuntimeState {
         let retained = RetainedResourceRetryLineage::from_scheduled(node, scheduled);
         self.retained_retry_lineage_by_ordinal
             .insert(retained.retry_ordinal(), retained);
+        self.compact_automatic_retry_tail();
     }
 }

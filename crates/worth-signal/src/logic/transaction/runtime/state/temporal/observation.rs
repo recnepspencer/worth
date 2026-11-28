@@ -75,8 +75,8 @@ where
         self.temporal.wake_summary()
     }
 
-    /// Opt-in diagnostic receipt expiry. Active scheduled/ready wakes and their
-    /// owner frontiers are untouched; ordinary callers retain full history.
+    /// Expire additional exact receipts from the retired wake tail. Active
+    /// scheduled and ready wakes and their owner frontiers are unaffected.
     pub fn compact_retired_temporal_wake_tail(
         &mut self,
         retained_limit: u32,

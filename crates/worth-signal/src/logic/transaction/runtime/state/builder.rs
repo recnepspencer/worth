@@ -4,7 +4,7 @@ use crate::data::checkpoint::CheckpointBarrier;
 use crate::data::checkpoint_policy::CheckpointPolicy;
 use crate::data::comparator::VersionComparatorPolicy;
 use crate::data::graph::SignalGraph;
-use crate::data::resource::FrozenResourcePolicyRegistry;
+use crate::data::resource::{FrozenResourcePolicyRegistry, ResourceRetentionCompactionBudget};
 use crate::data::tier::TierPolicy;
 use crate::runtime_policy::SignalRuntimePolicy;
 use crate::schema::data::SignalSchemaRegistry;
@@ -43,6 +43,8 @@ pub struct SignalRuntimeBuilder<
     fallback_comparator: VersionComparatorPolicy,
     runtime_policy: SignalRuntimePolicy,
     maximum_stored_branch_snapshots: usize,
+    retired_temporal_wake_limit: u32,
+    resource_retention_budget: ResourceRetentionCompactionBudget,
     tier_policies: Vec<TierPolicy<T>>,
     _marker: PhantomData<fn(CheckpointState, ComparatorState, I, E, Ctx, T)>,
 }
@@ -77,6 +79,8 @@ where
             fallback_comparator: VersionComparatorPolicy::Exact,
             runtime_policy: SignalRuntimePolicy::default(),
             maximum_stored_branch_snapshots: DEFAULT_MAXIMUM_STORED_SIGNAL_BRANCH_SNAPSHOTS,
+            retired_temporal_wake_limit: 256,
+            resource_retention_budget: ResourceRetentionCompactionBudget::unbounded(),
             tier_policies: Vec::new(),
             _marker: PhantomData,
         }

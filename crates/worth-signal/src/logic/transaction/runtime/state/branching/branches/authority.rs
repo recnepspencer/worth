@@ -175,6 +175,11 @@ where
         }
     }
 
+    pub(super) fn disable_automatic_lifecycle_retention(&mut self) {
+        self.derived.resource.disable_automatic_retention();
+        self.derived.temporal.set_automatic_retention(None);
+    }
+
     pub(in crate::logic::transaction::runtime) fn new(
         authority: AuthorityState<T>,
         derived: Box<DerivedState<D, I>>,

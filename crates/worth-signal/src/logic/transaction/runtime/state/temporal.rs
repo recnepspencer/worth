@@ -41,6 +41,7 @@ pub(crate) struct TemporalRuntimeState {
     pub(super) retired_wakes:
         crate::data::persistent_ord_map::PersistentOrdMap<TemporalWakeId, RetiredTemporalWake>,
     pub(super) expired_retired_wakes: RetentionOmission,
+    automatic_retired_wake_limit: Option<u32>,
 }
 
 impl Default for TemporalRuntimeState {
@@ -58,6 +59,7 @@ impl Default for TemporalRuntimeState {
             owner_frontier: Default::default(),
             retired_wakes: Default::default(),
             expired_retired_wakes: Default::default(),
+            automatic_retired_wake_limit: None,
         }
     }
 }
@@ -77,6 +79,7 @@ impl TemporalRuntimeState {
             owner_frontier: self.owner_frontier.fork_persistent(),
             retired_wakes: self.retired_wakes.fork_persistent(),
             expired_retired_wakes: self.expired_retired_wakes,
+            automatic_retired_wake_limit: self.automatic_retired_wake_limit,
         }
     }
 }
@@ -97,6 +100,7 @@ impl TemporalRuntimeState {
             owner_frontier: self.owner_frontier.fork_storage_identity(),
             retired_wakes: self.retired_wakes.fork_storage_identity(),
             expired_retired_wakes: self.expired_retired_wakes,
+            automatic_retired_wake_limit: self.automatic_retired_wake_limit,
         }
     }
 

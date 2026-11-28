@@ -59,23 +59,6 @@ impl ResourceRuntimeState {
         self.latest_denied_completion_by_node.remove(&node);
     }
 
-    pub(in crate::logic::transaction::runtime::state::resource) fn rebuild_latest_denied_completion_for_node(
-        &mut self,
-        node: ResourceNodeId,
-    ) {
-        let replacement = self
-            .denied_completions
-            .values()
-            .filter(|denied| denied.node() == Some(node))
-            .max_by_key(|denied| denied.denial_id().get())
-            .copied();
-        if let Some(denied) = replacement {
-            self.latest_denied_completion_by_node.insert(node, denied);
-        } else {
-            self.latest_denied_completion_by_node.remove(&node);
-        }
-    }
-
     pub(in crate::logic::transaction::runtime::state::resource) fn scheduled_retry_for_node(
         &self,
         node: ResourceNodeId,
@@ -107,6 +90,7 @@ impl ResourceRuntimeState {
     ) {
         if self.in_flight_by_request.contains_key(&request_id) {
             self.terminal_in_flight_by_request.insert(request_id);
+            self.compact_automatic_lifecycle_tail(Some(request_id));
         }
     }
 

@@ -1,7 +1,7 @@
 use serde::Serialize;
 use sha2::{Digest, Sha256};
 
-/// Bounded evidence that exact diagnostic receipts left an opt-in retention tail.
+/// Bounded evidence that exact diagnostic receipts left a retention tail.
 /// It cannot reconstruct an omitted receipt or authorize a transition.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize)]
 pub(super) struct RetentionOmission {

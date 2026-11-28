@@ -233,8 +233,9 @@ fn verify_signal_definition_payload(
     for magic in [b"WSIGAUTH", b"WSIGCONF"] {
         let len = read_u64(p, &mut c)?;
         let blob = read_slice(p, &mut c, len)?;
-        let inner = verify_56b_frame(blob, magic)?;
-        out.update(&blob[..24]);
+        let (profile, inner) = verify_frame(blob, magic, 2)?.split_at_checked(4)?;
+        out.update(&blob[..20]);
+        out.update(profile);
         hash_replacing_identities(inner, home, sig_digests, out);
     }
     let cond_count = read_u64(p, &mut c)?;

@@ -1,9 +1,11 @@
 use std::sync::Arc;
 
+#[cfg(test)]
+use crate::branch::SignalBranchBasisReadmissionDenial;
 use crate::branch::{
     AdmittedSignalBranchBasis, ManagedSignalBranchReference,
     ManagedSignalBranchReferenceAdmissionDenial, SignalBranchBasisObservationDenial,
-    SignalBranchBasisReadmissionDenial, SignalBranchObservation,
+    SignalBranchObservation,
 };
 use crate::state::SignalBranchId;
 
@@ -60,10 +62,6 @@ where
         )
     }
 
-    #[allow(
-        dead_code,
-        reason = "Phase 4 basis port publishes this private owner seam"
-    )]
     pub(in crate::branch::owner_services) fn issue_managed_branch_reference(
         self: &Arc<Self>,
         basis: &AdmittedSignalBranchBasis,
@@ -126,10 +124,6 @@ where
         ))
     }
 
-    #[allow(
-        dead_code,
-        reason = "Phase 4 owner-service methods reuse this private admission seam"
-    )]
     pub(in crate::branch::owner_services) fn admit_managed_branch_reference(
         self: &Arc<Self>,
         reference: &ManagedSignalBranchReference,
@@ -195,10 +189,7 @@ where
         Ok(cell)
     }
 
-    #[allow(
-        dead_code,
-        reason = "Phase 4 basis observation publishes this checked-cell seam"
-    )]
+    #[cfg(test)]
     pub(in crate::branch::owner_services) fn observe_managed_branch_reference(
         self: &Arc<Self>,
         reference: &ManagedSignalBranchReference,
@@ -209,10 +200,7 @@ where
         cell.observe_exact(&admission)
     }
 
-    #[allow(
-        dead_code,
-        reason = "Phase 4 exact readmission consumes this checked-cell sub-step"
-    )]
+    #[cfg(test)]
     pub(in crate::branch::owner_services) fn observe_managed_reference_for_readmission(
         self: &Arc<Self>,
         reference: &ManagedSignalBranchReference,
@@ -225,7 +213,7 @@ where
             .map_err(|denial| map_observation_readmission_denial(denial, branch_id))
     }
 
-    #[allow(dead_code, reason = "Phase 4 basis operations consume this owner seam")]
+    #[cfg(test)]
     pub(in crate::branch::owner_services) fn observe_branch_exact(
         &self,
         admission: &SignalOwnerOperationAdmission<'_>,
@@ -238,6 +226,7 @@ where
     }
 }
 
+#[cfg(test)]
 fn map_managed_reference_observation_denial(
     denial: ManagedSignalBranchReferenceAdmissionDenial,
 ) -> SignalBranchBasisObservationDenial {
@@ -249,6 +238,7 @@ fn map_managed_reference_observation_denial(
     }
 }
 
+#[cfg(test)]
 fn map_managed_reference_readmission_denial(
     denial: ManagedSignalBranchReferenceAdmissionDenial,
 ) -> SignalBranchBasisReadmissionDenial {
@@ -260,6 +250,7 @@ fn map_managed_reference_readmission_denial(
     }
 }
 
+#[cfg(test)]
 fn map_observation_readmission_denial(
     denial: SignalBranchBasisObservationDenial,
     branch_id: SignalBranchId,

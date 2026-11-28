@@ -7,7 +7,7 @@ use sha2::{Digest, Sha256};
 use std::io::{self, Write};
 
 #[derive(Default)]
-struct LifecycleCompactionCounts {
+pub(super) struct LifecycleCompactionCounts {
     selected_terminal_count: u32,
     reclaimed_in_flight_count: u32,
     retained_history_write_count: u32,
@@ -56,7 +56,12 @@ impl ResourceRuntimeState {
         budget: ResourceRetentionCompactionBudget,
         mut telemetry: Option<&mut ResourceTelemetry>,
     ) -> ResourceLifecycleRetentionCompactionReport {
-        let selected = self.select_compaction_candidates(max_reclaimed);
+        let selected =
+            self.select_compaction_candidates(max_reclaimed as usize, |request, descriptor| {
+                let policy = descriptor.retention_decision_plan();
+                policy.retains_rich_history()
+                    || policy.permits_compaction_for_lifecycle(request.lifecycle())
+            });
         let mut counts = LifecycleCompactionCounts {
             selected_terminal_count: selected.len() as u32,
             ..LifecycleCompactionCounts::default()
@@ -111,33 +116,35 @@ impl ResourceRuntimeState {
         )
     }
 
-    fn select_compaction_candidates(&self, max_reclaimed: u32) -> Vec<ResourceRequestId> {
+    pub(super) fn select_compaction_candidates(
+        &self,
+        max_reclaimed: usize,
+        include: impl Fn(&InFlightResourceRequest, &LoweredResourceDescriptor) -> bool,
+    ) -> Vec<ResourceRequestId> {
+        if max_reclaimed == 0 {
+            return Vec::new();
+        }
         self.terminal_in_flight_by_request
             .iter()
             .copied()
             .filter(|request_id| !self.pending_retry_by_request.contains_key(request_id))
             .filter(|request_id| {
-                self.terminal_in_flight_record(*request_id)
-                    .and_then(|request| request.managed_queue())
-                    .is_none_or(ResourceManagedQueueState::is_empty)
-            })
-            .filter(|request_id| {
-                let Some(in_flight) = self.terminal_in_flight_record(*request_id) else {
+                let Some(request) = self.in_flight_by_request.get(request_id) else {
                     return false;
                 };
-                let Some(descriptor) = self.descriptor_for_node(in_flight.node()) else {
-                    return false;
-                };
-                descriptor.retention_decision_plan().retains_rich_history()
-                    || descriptor
-                        .retention_decision_plan()
-                        .permits_compaction_for_lifecycle(in_flight.lifecycle())
+                request.lifecycle().is_terminal()
+                    && request
+                        .managed_queue()
+                        .is_none_or(ResourceManagedQueueState::is_empty)
+                    && self
+                        .descriptor_for_node(request.node())
+                        .is_some_and(|descriptor| include(request, descriptor))
             })
-            .take(max_reclaimed as usize)
+            .take(max_reclaimed)
             .collect()
     }
 
-    fn compact_selected_terminal_records(
+    pub(super) fn compact_selected_terminal_records(
         &mut self,
         selected: &[ResourceRequestId],
         counts: &mut LifecycleCompactionCounts,
@@ -150,17 +157,14 @@ impl ResourceRuntimeState {
             let Some(descriptor) = self.descriptor_for_node(in_flight.node()).cloned() else {
                 continue;
             };
-            if descriptor.retention_decision_plan().retains_rich_history() {
-                self.retained_in_flight_history_by_request
-                    .insert(request_id, in_flight);
-                counts.retained_history_write_count =
-                    counts.retained_history_write_count.saturating_add(1);
-                continue;
-            }
             let Some(class) = Self::retention_availability_class_for_lifecycle(
                 &descriptor,
                 in_flight.lifecycle(),
             ) else {
+                self.retained_in_flight_history_by_request
+                    .insert(request_id, in_flight);
+                counts.retained_history_write_count =
+                    counts.retained_history_write_count.saturating_add(1);
                 continue;
             };
             self.pruned_in_flight_history_by_request.insert(
@@ -191,7 +195,7 @@ impl ResourceRuntimeState {
         }
     }
 
-    fn apply_retained_history_limit(
+    pub(super) fn apply_retained_history_limit(
         &mut self,
         retained_history_limit: Option<u32>,
         counts: &mut LifecycleCompactionCounts,
@@ -232,7 +236,7 @@ impl ResourceRuntimeState {
         }
     }
 
-    fn apply_denied_completion_limit(
+    pub(super) fn apply_denied_completion_limit(
         &mut self,
         retained_denied_completion_limit: Option<u32>,
         counts: &mut LifecycleCompactionCounts,
@@ -249,8 +253,12 @@ impl ResourceRuntimeState {
                     denial_id,
                     Self::pruned_denied_completion_availability(denied),
                 );
-                if let Some(node) = denied.node() {
-                    self.rebuild_latest_denied_completion_for_node(node);
+                // The selected denial is the oldest globally. Removing it
+                // cannot reveal an older retained observation for this node.
+                if let Some(node) = denied.node()
+                    && self.latest_denied_completion_for_node(node) == Some(denied)
+                {
+                    self.clear_latest_denied_completion_for_node(node);
                 }
             }
             counts.retained_denied_completion_pruned_count = counts
@@ -259,7 +267,7 @@ impl ResourceRuntimeState {
         }
     }
 
-    fn apply_retry_lineage_limit(
+    pub(super) fn apply_retry_lineage_limit(
         &mut self,
         retained_retry_lineage_limit: Option<u32>,
         counts: &mut LifecycleCompactionCounts,
