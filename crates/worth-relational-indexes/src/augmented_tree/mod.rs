@@ -131,6 +131,10 @@ mod tests {
     }
 
     #[test]
+    #[expect(
+        clippy::clone_on_copy,
+        reason = "exercise the Clone used by retained pages"
+    )]
     fn cloning_an_ordinary_node_copies_inline_summary_without_calling_domain_clone() {
         let node = AugmentedNode {
             source: 0usize,
