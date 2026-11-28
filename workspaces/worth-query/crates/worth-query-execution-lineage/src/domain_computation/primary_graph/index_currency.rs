@@ -4,12 +4,40 @@ use worth_relational::facade::runtime::RelationalRuntime;
 
 use super::WorthQueryPrimaryGraphIntegrationHandle;
 
-#[path = "index_currency/selected_field.rs"]
-pub mod selected_field;
-pub use selected_field::{
-    ensure_selected_field_index_slice_admitted, ensure_selected_field_indexes_admitted,
-    SelectedFieldIndexAdmissionStop,
+use worth_execution::ExecutionRequest;
+use worth_relational::facade::{
+    indexes::DerivedIndexMaintenanceDenialKind, mvcc::CompanionPreflightStop,
 };
+
+#[derive(Debug)]
+pub enum SelectedFieldIndexAdmissionStop {
+    Admission(CompanionPreflightStop),
+    Native,
+}
+
+/// Apply the ordinary Query maintenance policy to the native selected batch.
+pub fn ensure_selected_field_indexes_admitted(
+    execution: &ExecutionRequest<'_, '_>,
+    runtime: &RelationalRuntime,
+    basis: &AdmittedRelationalBranchBasis,
+    indexes: &[DerivedIndexId],
+) -> Result<(), SelectedFieldIndexAdmissionStop> {
+    use SelectedFieldIndexAdmissionStop as Stop;
+    runtime
+        .index_authority()
+        .ensure_selected_entity_field_indexes_for_basis(
+            indexes,
+            basis,
+            super::index_maintenance_budget::ordinary_index_maintenance_budget(),
+            execution,
+        )
+        .map_err(|denial| match denial.kind {
+            DerivedIndexMaintenanceDenialKind::Execution(cause) => {
+                Stop::Admission(CompanionPreflightStop::Execution(cause))
+            }
+            _ => Stop::Native,
+        })
+}
 
 #[derive(Debug)]
 pub enum WorthQueryPrimaryIndexCurrencyDenial {

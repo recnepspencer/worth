@@ -7,7 +7,7 @@ use super::{
     WorthQueryInvariantExecutionFailurePosture as Posture,
 };
 use worth_query_execution_contracts::facade::{
-    classify_relational_commit, commit_execution_kind, relational_invariant_fields,
+    classify_relational_commit, commit_execution_kind,
     RelationalCommitStop as Stop, WorthQueryProviderSessionDenialKind as Session,
 };
 use worth_relational::facade::{
@@ -42,7 +42,7 @@ impl Failure {
     ) -> Self {
         use worth_relational::facade::transactions::InvariantViolationFields::UniqueEntityField;
         let Some(UniqueEntityField { entity_kind_id, field_locator, value }) =
-            self.relational_commit_error().and_then(relational_invariant_fields)
+            self.relational_commit_error().and_then(TransactionCommitError::invariant_violation_fields)
         else {
             return self;
         };
@@ -109,7 +109,7 @@ fn classify_preparation(error: &TransactionCommitError) -> (Kind, Posture) {
     {
         return (Kind::ProposalIdentityExhausted, Posture::Exhausted);
     }
-    let kind = match relational_invariant_fields(error) {
+    let kind = match error.invariant_violation_fields() {
         Some(
             InvariantViolationFields::CustomInvariantViolation { .. }
             | InvariantViolationFields::CustomInvariantFailure { .. },

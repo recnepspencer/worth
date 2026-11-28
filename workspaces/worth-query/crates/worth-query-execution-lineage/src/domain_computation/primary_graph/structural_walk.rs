@@ -5,11 +5,9 @@ use worth_relational::facade::{
     runtime::PinnedStructuralWalk, snapshots::SnapshotHandle,
     transactions::RelationalExecutionDenialCause as Cause,
 };
-pub mod currentness;
 pub mod dependencies;
 pub mod support;
 pub use dependencies::StructuralWalkDependencies;
-pub mod commitment;
 pub mod key;
 pub mod memory;
 pub mod read;
@@ -52,20 +50,7 @@ impl StructuralWalkObservation {
                 return Ok(false);
             }
         }
-        for (a, b) in self.native.visits().iter().zip(other.native.visits()) {
-            poll()?;
-            if a != b {
-                return Ok(false);
-            }
-        }
-        for (a, b) in self.native.relations().iter().zip(other.native.relations()) {
-            poll()?;
-            if a != b {
-                return Ok(false);
-            }
-        }
-        poll()?;
-        Ok(true)
+        self.native.same_facts_with_poll(&other.native, poll)
     }
     pub fn key(&self) -> &StructuralWalkKey {
         &self.query

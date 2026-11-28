@@ -87,7 +87,7 @@ where
     // Keep it outside the locked callback on missing, foreign-Spec and refusal paths.
     let candidate = graph.integration_handle().with_runtime(&execution,|runtime| {
         let layout=graph.layout().workflow();
-        ensure_selected_field_indexes_admitted(&execution, runtime, data.product().relational_basis(), [Some(layout.instance.identity_index_id),None]).map_err(|stop| match stop {
+        ensure_selected_field_indexes_admitted(&execution, runtime, data.product().relational_basis(), &[layout.instance.identity_index_id]).map_err(|stop| match stop {
                 SelectedFieldIndexAdmissionStop::Admission(cause)=>Denial::Preparation(cause),
                 SelectedFieldIndexAdmissionStop::Native=>Denial::SelectedIndexUnavailable,
             })?;
@@ -114,7 +114,7 @@ where
             WorthQueryApplicationAdjacencyDirection::Outgoing,2).map_err(Denial::Execution)?.ok_or(Denial::BasisUnavailable)?;
         let [lineage]=lineages.as_slice() else { return Err(Denial::Corrupt); };
         let pinned=runtime.read_truth().pin_read_capability(snapshot,&[],&execution).map_err(Denial::PinnedRead)?;
-        let matches=super::text::inspect(runtime,&execution,&pinned,lineage.to,layout.lineage.entity_kind,&layout.lineage.spec,
+        let matches=super::read::inspect_text(runtime,&execution,&pinned,lineage.to,layout.lineage.entity_kind,&layout.lineage.spec,
             |value|value.filter(|value|!value.is_empty()).map(|value|value==Spec::IDENTITY.as_str()))?;
         match matches {
             Some(true)=>{},

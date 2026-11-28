@@ -12,7 +12,7 @@ use worth_relational::facade::{
         RelationalPublicationFailureKind,
     },
     transactions::{
-        CommitExecutionDenial, CommitExecutionDenialKind, ConflictClass, InvariantViolationFields,
+        CommitExecutionDenial, CommitExecutionDenialKind, InvariantViolationFields,
         TransactionCommitError,
     },
 };
@@ -55,21 +55,6 @@ pub fn classify_relational_commit(error: &TransactionCommitError) -> RelationalC
 pub fn commit_execution_kind(denial: CommitExecutionDenial) -> Result<Kind, Control> {
     let CommitExecutionDenialKind::Cause(cause) = denial.kind;
     relational_execution_kind(cause, denial.partition_identity)
-}
-
-pub fn relational_invariant_fields(
-    error: &TransactionCommitError,
-) -> Option<&InvariantViolationFields> {
-    match error {
-        TransactionCommitError::Conflict { error, .. } => match &error.class {
-            ConflictClass::InvariantViolation { fields, .. } => Some(fields),
-            _ => None,
-        },
-        TransactionCommitError::Publication { error, .. } => error
-            .invariant_violation()
-            .map(|violation| &violation.fields),
-        _ => None,
-    }
 }
 
 pub fn relational_branch_basis_kind(denial: &RelationalBranchBasisDenial) -> Kind {

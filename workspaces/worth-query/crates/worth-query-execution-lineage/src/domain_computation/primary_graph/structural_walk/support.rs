@@ -65,7 +65,7 @@ impl StructuralWalkObservation {
                 let right = right
                     .complete_relation_walk(execution, scope())
                     .map_err(support_stop)?;
-                Self::same_native(&left, &right, || {
+                left.same_facts_with_poll(&right, || {
                     Self::checkpoint(context).map_err(Failure::Execution)
                 })
             })

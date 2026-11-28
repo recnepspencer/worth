@@ -3,17 +3,14 @@ use super::*;
 use worth_query_execution_attempt::facade::ports::PrimaryGraphProviderInternalPort as _;
 use worth_query_execution_query::facade::ports::ApplicationRuntimeCoreInternalPort as _;
 use worth_query_execution_runtime::facade::ports::AdvancementPhaseInternalPort as _;
-pub use worth_relational::facade::inspection::{
-    RecordReservationObservation as WorthQueryRecordReservationObservation,
-    RecordReservationObservationDenial as WorthQueryRecordReservationObservationFailure,
-    RecordReservationReport as WorthQueryRecordReservationReport,
+use worth_relational::facade::inspection::{
+    RecordReservationObservation, RecordReservationObservationDenial,
 };
-pub use worth_relational::facade::transactions::RecordRef as WorthQueryReservedRecord;
 #[derive(Debug)]
 /// Exact phase or native diagnostic-backing refusal; no observer was issued.
 pub enum WorthQueryRecordReservationObservationDenial {
     ForeignPhase(WorthQueryForeignAdvancementPhase),
-    Observation(WorthQueryRecordReservationObservationFailure),
+    Observation(RecordReservationObservationDenial),
 }
 impl<Schema: worth_query_installation::facade::ApplicationSchema + 'static>
     WorthQueryPrimaryGraphApplicationRuntime<Schema>
@@ -28,7 +25,7 @@ impl<Schema: worth_query_installation::facade::ApplicationSchema + 'static>
         phase: &WorthQueryAdvancementPhase<'_>,
         maximum_records: usize,
         policy: worth_execution::ExecutionAllocationPolicy<'_, '_>,
-    ) -> Result<WorthQueryRecordReservationObservation, WorthQueryRecordReservationObservationDenial>
+    ) -> Result<RecordReservationObservation, WorthQueryRecordReservationObservationDenial>
     {
         let execution = phase
             .execution_request_for(self.inner.runtime.product_runtime_ref())

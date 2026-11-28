@@ -1,6 +1,5 @@
 //! One selected lineage exact lookup shared by metadata and instance enumeration.
 use super::admission::WorthQueryWorkflowReadDenial as Denial;
-use super::text;
 use crate::domain_computation::primary_graph::index_currency::ensure_selected_field_indexes_admitted;
 use crate::domain_computation::primary_graph::index_currency::SelectedFieldIndexAdmissionStop;
 use crate::domain_computation::primary_graph::workflow::schema::WorthQueryWorkflowLayout;
@@ -25,7 +24,7 @@ pub(super) fn lineage<Spec: ApplicationWorkflowSpec>(
         execution,
         runtime,
         basis,
-        [Some(layout.lineage.identity_index_id), None],
+        &[layout.lineage.identity_index_id],
     )
     .map_err(|stop| match stop {
         SelectedFieldIndexAdmissionStop::Admission(cause) => Denial::Preparation(cause),
@@ -66,7 +65,7 @@ pub(super) fn lineage<Spec: ApplicationWorkflowSpec>(
         .read_truth()
         .pin_read_capability(snapshot, &[], execution)
         .map_err(Denial::PinnedRead)?;
-    match text::inspect(
+    match super::read::inspect_text(
         runtime,
         execution,
         &pin,

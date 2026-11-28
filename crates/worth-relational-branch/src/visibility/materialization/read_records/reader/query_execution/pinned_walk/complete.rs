@@ -56,6 +56,7 @@ fn run(
         {
             return Err(PinnedStructuralWalkDenialKind::KindUnavailable.into());
         }
+        let runtime_identity = source.runtime_identity;
         let projection = VisibilityProjectionView::from_pinned(source);
         let memory = memory::WalkMemory::new(execution, context.has_accounting())?;
         traversal::execute(
@@ -66,6 +67,7 @@ fn run(
             &mut reads,
             &mut work,
             &mut endpoint,
+            runtime_identity,
             memory,
         )
     });

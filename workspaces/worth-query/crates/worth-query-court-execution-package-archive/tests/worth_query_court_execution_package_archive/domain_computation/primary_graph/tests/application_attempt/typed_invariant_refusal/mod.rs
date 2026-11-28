@@ -6,7 +6,7 @@ use worth_query_execution::facade::domain_computation::WorthQueryApplicationComm
 use worth_query_execution::facade::domain_computation::WorthQueryApplicationCommitOutcome;
 use worth_query_execution::facade::domain_computation::WorthQueryExecutionPlacementForTest;
 use worth_query_execution::facade::application_invariants::WorthQueryInvariantProjectionWork;
-use worth_relational::facade::inspection::RecordReservationReport as WorthQueryRecordReservationReport;
+use worth_relational::facade::inspection::RecordReservationReport;
 use worth_query_execution::facade::domain_computation::place_managed_computations_on_this_thread_for_test;
 use worth_query_execution::facade::domain_computation::WorthQueryProviderSessionControlStopKind;
 use crate::domain_computation::primary_graph::tests::application_attempt::typed_invariant_refusal::rule::OtherBinding;
@@ -23,7 +23,7 @@ pub struct Case {
     pub denial: WorthQueryApplicationCommitDenial,
     pub before: RelationalNativeCheckpoint,
     pub after: RelationalNativeCheckpoint,
-    pub reservations: WorthQueryRecordReservationReport,
+    pub reservations: RecordReservationReport,
     pub visits: Vec<u64>,
     pub reads: Vec<crate::domain_computation::primary_graph::tests::application_attempt::typed_invariant_refusal::rule::ReadSample>,
 }
@@ -368,3 +368,33 @@ pub mod rule;
 pub mod schema;
 #[path = "world/mod.rs"]
 pub mod world;
+
+#[test]
+fn record_reservation_observation_refuses_a_foreign_advancement() {
+    let install = || {
+        world::install(
+            Rule {
+                ordinal: 1,
+                cancellation: None,
+                visits: Default::default(),
+                reads: Default::default(),
+            },
+            Rule {
+                ordinal: 2,
+                cancellation: None,
+                visits: Default::default(),
+                reads: Default::default(),
+            },
+        )
+    };
+    let first = install();
+    let second = install();
+    first.application.with_host_advancement(|phase| {
+        let denied = second.application.observe_record_reservations(
+            &phase, 16, worth_execution::ExecutionAllocationPolicy::SystemAllocation,
+        );
+        assert!(matches!(denied, Err(
+            worth_query_execution::facade::primary_graph::WorthQueryRecordReservationObservationDenial::ForeignPhase(_)
+        )));
+    }).unwrap();
+}

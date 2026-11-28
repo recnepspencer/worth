@@ -152,7 +152,7 @@ impl<'runtime, Schema: ApplicationSchema>
             execution,
             relational,
             self.product().relational_basis(),
-            [Some(index), None],
+            &[index],
         )
         .map_err(|stop| match stop {
             SelectedFieldIndexAdmissionStop::Admission(stop) => {

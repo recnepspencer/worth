@@ -275,9 +275,7 @@ impl WorthQueryInvariantExecutionFailure {
     }
 
     pub fn invariant_violation_fields(&self) -> Option<&InvariantViolationFields> {
-        worth_query_execution_contracts::facade::relational_invariant_fields(
-            self.relational_commit_error()?,
-        )
+        self.relational_commit_error()?.invariant_violation_fields()
     }
 
     pub fn relational_commit_error(

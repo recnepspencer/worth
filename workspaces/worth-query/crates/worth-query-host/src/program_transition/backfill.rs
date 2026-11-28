@@ -2,7 +2,6 @@
 //! under cooperative work metering and strict pre-allocation retained-memory
 //! admission using fallible `Vec::try_reserve_exact` and unstable sorting.
 
-use std::collections::BTreeMap;
 use std::sync::Mutex;
 
 use worth_execution::{
@@ -10,9 +9,7 @@ use worth_execution::{
     WorkCeilingDenial,
 };
 use worth_foundational::facade::{
-    AspectContract, AspectFieldLocator, AspectKey, AspectShape, AspectValue,
-    AuthoritativeRecordAspectState, ContractValidationInput, FieldKey, PortableAspectContractBasis,
-    PortableAspectPatchOperation, PortableRecordAspectPatch, StructAspectValue,
+    AspectContract, AspectFieldLocator, AspectKey, AspectValue, AuthoritativeRecordAspectState,
 };
 use worth_query_declaration::facade::program_transition::{
     WorthQueryProgramTransitionDescriptor, WorthQueryProgramTransitionFieldDefault,
@@ -23,20 +20,17 @@ use worth_query_execution::facade::{
     },
     primary_graph::WorthQueryPrimaryGraphInstallationDenial,
 };
-use worth_relational::facade::{
-    identity::EntityId,
-    transactions::{
-        ApplyEntityAspectPatchIntent, AspectFieldPatch, EntityMutationIntent, MutationIntent,
-        UpdateEntityFieldsIntent, WorkerIntentBatch,
-    },
-};
+use worth_relational::facade::transactions::{MutationIntent, WorkerIntentBatch};
 
-use super::backfill_memory::{
-    batch_allocation_bytes, charge_work, contract_group_retained_bytes, count_batch_intents,
-    count_distinct_runs, entity_backfill_retained_bytes, planned_locator_and_value_bytes,
-    reserve_retained, retained_bytes_overflow, schema_denial, vec_backing_bytes,
+use super::backfill_admission::{
+    charge_work, reserve_retained, retain_native_bytes, retained_bytes_overflow, schema_denial,
     work_ceiling_denial,
 };
+use super::backfill_construction::{
+    batch_allocation_bytes, contract_group_retained_bytes, planned_locator_and_value_bytes,
+    row_construction_bytes, vec_backing_bytes,
+};
+use super::backfill_intents::push_entity_backfill_intents;
 
 const BATCH_NAME_PREFIX: &str = "transition-default-backfill:";
 
@@ -170,7 +164,9 @@ fn build_metered_backfill(
             &groups,
         )?;
         let header_bytes = batch_allocation_bytes(name_len, exact_intents)?;
-        reserve_retained(request, context, input.retained_memory, header_bytes)?;
+        let header = request
+            .reserve_retained_memory_in_stage(context, header_bytes)
+            .map_err(work_ceiling_denial)?;
 
         let mut batch_name = String::new();
         batch_name
@@ -186,18 +182,36 @@ fn build_metered_backfill(
             .try_reserve_exact(exact_intents)
             .map_err(|_| retained_bytes_overflow())?;
 
+        retain_native_bytes(
+            header,
+            input.retained_memory,
+            retained_backing_bytes::<WorkerIntentBatch>(batch.estimated_retained_bytes())?,
+        )?;
         for row in rows.records() {
             let field_count = defaults.len().max(1) as u64;
             charge_work(context, field_count)?;
             let row_bytes =
-                entity_backfill_retained_bytes(row.authoritative_aspect_state.as_ref(), &groups)?;
-            reserve_retained(request, context, input.retained_memory, row_bytes)?;
+                row_construction_bytes(row.authoritative_aspect_state.as_ref(), &groups)?;
+            let construction = request
+                .reserve_retained_memory_in_stage(context, row_bytes)
+                .map_err(work_ceiling_denial)?;
+            let before = batch.intents.len();
             batch = push_entity_backfill_intents(
                 batch,
                 row.entity_id,
                 row.authoritative_aspect_state.as_ref(),
                 &groups,
             )?;
+            let retained = batch.intents[before..]
+                .iter()
+                .try_fold(0_usize, |bytes, intent| {
+                    bytes
+                        .checked_add(retained_backing_bytes::<MutationIntent>(
+                            intent.estimated_retained_bytes(),
+                        )?)
+                        .ok_or_else(retained_bytes_overflow)
+                })?;
+            retain_native_bytes(construction, input.retained_memory, retained)?;
             backfilled_records = backfilled_records.saturating_add(1);
         }
         batches.push(batch);
@@ -302,96 +316,47 @@ fn resolve_aspect_groups(
     Ok(groups)
 }
 
-fn push_entity_backfill_intents(
-    mut batch: WorkerIntentBatch,
-    entity_id: EntityId,
-    aspect_state: Option<&AuthoritativeRecordAspectState>,
-    groups: &[AspectDefaultGroup],
-) -> Result<WorkerIntentBatch, WorthQueryPrimaryGraphInstallationDenial> {
-    let attach_count = groups
-        .iter()
-        .filter(|group| !aspect_state.is_some_and(|state| state.get(&group.aspect_key).is_some()))
-        .count();
-    let mut existing_aspect_fields: BTreeMap<AspectFieldLocator, AspectValue> = BTreeMap::new();
-    let mut attach_ops: Vec<PortableAspectPatchOperation> = Vec::new();
-    attach_ops
-        .try_reserve_exact(attach_count)
-        .map_err(|_| retained_bytes_overflow())?;
-
-    for group in groups {
-        let already_attached =
-            aspect_state.is_some_and(|state| state.get(&group.aspect_key).is_some());
-        if already_attached {
-            for (locator, value) in &group.locators {
-                existing_aspect_fields.insert(locator.clone(), value.clone());
-            }
-        } else {
-            attach_ops.push(build_set_whole_operation(group)?);
-        }
+// Inline elements of both vectors were admitted with their backing arrays.
+fn retained_backing_bytes<T>(
+    estimate: usize,
+) -> Result<usize, WorthQueryPrimaryGraphInstallationDenial> {
+    if estimate == usize::MAX {
+        return Err(retained_bytes_overflow());
     }
-
-    if !attach_ops.is_empty() {
-        let patch = ApplyEntityAspectPatchIntent {
-            mode: Default::default(),
-            entity_id,
-            aspect_patch: PortableRecordAspectPatch::new(attach_ops),
-        };
-        batch = batch.push(MutationIntent::Entity(
-            EntityMutationIntent::ApplyAspectPatch(patch),
-        ));
-    }
-    if !existing_aspect_fields.is_empty() {
-        let update = UpdateEntityFieldsIntent {
-            entity_id,
-            fields: AspectFieldPatch::new(existing_aspect_fields).into(),
-        };
-        batch = batch.push(MutationIntent::Entity(EntityMutationIntent::UpdateFields(
-            update,
-        )));
-    }
-    Ok(batch)
+    Ok(estimate - size_of::<T>())
 }
 
-fn build_set_whole_operation(
-    group: &AspectDefaultGroup,
-) -> Result<PortableAspectPatchOperation, WorthQueryPrimaryGraphInstallationDenial> {
-    let basis = PortableAspectContractBasis::from_contract(&group.contract);
-    let value = match group.contract.shape() {
-        AspectShape::Struct(_) => {
-            let mut entries: Vec<(FieldKey, AspectValue)> = Vec::new();
-            entries
-                .try_reserve_exact(group.locators.len())
-                .map_err(|_| retained_bytes_overflow())?;
-            for (locator, field_value) in &group.locators {
-                let [field_key] = locator.field_path().fields() else {
-                    return Err(schema_denial(format!(
-                        "nested struct default path `{:?}` is not supported for aspect attachment",
-                        locator.field_path()
-                    )));
-                };
-                entries.push((field_key.clone(), field_value.clone()));
-            }
-            entries.sort_unstable_by(|left, right| left.0.cmp(&right.0));
-            let struct_value = StructAspectValue::from_sorted_fields(entries.into_boxed_slice())
-                .map_err(|cause| {
-                    schema_denial(format!(
-                        "failed to construct struct aspect default for `{:?}`: {cause:?}",
-                        group.aspect_key
-                    ))
-                })?;
-            ContractValidationInput::Struct(struct_value)
+fn count_distinct_runs<T, K: Eq>(sorted: &[T], mut key: impl FnMut(&T) -> K) -> usize {
+    let mut count = 0usize;
+    let mut prev: Option<K> = None;
+    for item in sorted {
+        let current = key(item);
+        if prev.as_ref() != Some(&current) {
+            count += 1;
+            prev = Some(current);
         }
-        AspectShape::Scalar(_) | AspectShape::Opaque(_) | AspectShape::Reference(_) => {
-            if group.locators.len() != 1 {
-                return Err(schema_denial(format!(
-                    "scalar aspect `{:?}` received {} defaults",
-                    group.aspect_key,
-                    group.locators.len()
-                )));
+    }
+    count
+}
+
+fn count_batch_intents<'a>(
+    states: impl IntoIterator<Item = Option<&'a AuthoritativeRecordAspectState>>,
+    groups: &[AspectDefaultGroup],
+) -> Result<usize, WorthQueryPrimaryGraphInstallationDenial> {
+    let mut total = 0usize;
+    for state in states {
+        let mut has_attach = false;
+        let mut has_update = false;
+        for group in groups {
+            if state.is_some_and(|s| s.get(&group.aspect_key).is_some()) {
+                has_update = true;
+            } else {
+                has_attach = true;
             }
-            let (_, scalar) = &group.locators[0];
-            ContractValidationInput::Scalar(scalar.clone())
         }
-    };
-    Ok(PortableAspectPatchOperation::SetWhole { basis, value })
+        total = total
+            .checked_add(usize::from(has_attach) + usize::from(has_update))
+            .ok_or_else(retained_bytes_overflow)?;
+    }
+    Ok(total)
 }

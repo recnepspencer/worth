@@ -140,6 +140,15 @@ fn complete_walk_is_global_canonical_and_keeps_physical_cycle_edges() {
         .complete_relation_walk(&request, scope(&shuffled, RelationDirection::Forward))
         .unwrap();
     assert_eq!(all.visits(), twin.visits());
+    assert_eq!(
+        all.canonical_commitment_digest(),
+        twin.canonical_commitment_digest()
+    );
+    assert_ne!(
+        all.canonical_commitment_digest(),
+        reverse.canonical_commitment_digest()
+    );
+    assert!(all.remains_equal_on_pin(&pin, &request).unwrap());
     assert_eq!(all.relations(), twin.relations());
     assert_eq!(all.visits().len(), 7);
     assert_eq!(all.visits().last().unwrap().distance, 1);
@@ -177,6 +186,20 @@ fn pinned_walk_survives_owner_drop_and_excludes_later_entities() {
         .unwrap();
     assert_eq!(old.visits().len(), 2);
     assert_eq!(new.visits().len(), 3);
+    assert!(old.remains_equal_on_pin(&before, &request).unwrap());
+    assert!(!old.remains_equal_on_pin(&after, &request).unwrap());
+
+    let stop = old.remains_equal_on_pin_with_control(&after, &request, &|| {
+        Err(worth_relational::facade::transactions::RelationalExecutionDenialCause::Cancelled)
+    });
+    assert!(matches!(
+        stop,
+        Err(
+            worth_relational::facade::read::RelationalReadDenial::Execution(
+                worth_relational::facade::transactions::RelationalExecutionDenialCause::Cancelled
+            )
+        )
+    ));
 }
 
 fn create_entity_in_partition(

@@ -78,7 +78,7 @@ pub(super) fn unique_field_preparation_refused(
     } = error {
         return Some(Outcome::Denied(Commit::unique_field_index_unavailable(Stage::ProviderCommit)));
     }
-    if !matches!(worth_query_execution_contracts::facade::relational_invariant_fields(error),
+    if !matches!(error.invariant_violation_fields(),
         Some(InvariantViolationFields::UniqueEntityField { .. })) {
         return None;
     }

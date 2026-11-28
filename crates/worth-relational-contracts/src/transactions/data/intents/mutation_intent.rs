@@ -166,6 +166,18 @@ pub enum MutationIntent {
     Materialization(MaterializationMutationIntent),
 }
 
+impl MutationIntent {
+    /// Conservative retained size, including the inline intent and shared
+    /// immutable backing reachable from it. Saturates on size overflow.
+    pub fn estimated_retained_bytes(&self) -> usize {
+        std::mem::size_of::<Self>().saturating_add(self.retained_backing_bytes())
+    }
+
+    pub(crate) fn retained_backing_bytes(&self) -> usize {
+        usize::try_from(self.owned_allocation_capacity_bytes()).unwrap_or(usize::MAX)
+    }
+}
+
 impl MaterializationMutationIntent {
     fn owned_allocation_capacity_bytes(&self) -> u64 {
         match self {
@@ -205,16 +217,14 @@ impl CreateIntent {
                             * std::mem::size_of::<(EntityReference, EntityReference)>())
                             as u64,
                     )
-                    .saturating_add(
-                        intent
-                            .endpoints
-                            .iter()
-                            .map(|(source, target)| {
-                                entity_reference_bytes(source)
-                                    .saturating_add(entity_reference_bytes(target))
-                            })
-                            .sum(),
-                    )
+                    .saturating_add(intent.endpoints.iter().fold(
+                        0_u64,
+                        |bytes, (source, target)| {
+                            bytes
+                                .saturating_add(entity_reference_bytes(source))
+                                .saturating_add(entity_reference_bytes(target))
+                        },
+                    ))
                     .saturating_add(field_patch_vector_bytes(
                         &intent.field_patches,
                         intent.field_patches.capacity(),
@@ -272,19 +282,17 @@ fn entity_reference_bytes(reference: &EntityReference) -> u64 {
 }
 
 fn client_key_vector_bytes(values: &[ClientKey], capacity: usize) -> u64 {
-    (capacity * std::mem::size_of::<ClientKey>()) as u64
-        + values
-            .iter()
-            .map(ClientKey::owned_allocation_capacity_bytes)
-            .sum::<u64>()
+    values.iter().fold(
+        (capacity * std::mem::size_of::<ClientKey>()) as u64,
+        |bytes, key| bytes.saturating_add(key.owned_allocation_capacity_bytes()),
+    )
 }
 
 fn field_patch_vector_bytes(values: &[AspectFieldPatch], capacity: usize) -> u64 {
-    (capacity * std::mem::size_of::<AspectFieldPatch>()) as u64
-        + values
-            .iter()
-            .map(AspectFieldPatch::owned_allocation_capacity_bytes)
-            .sum::<u64>()
+    values.iter().fold(
+        (capacity * std::mem::size_of::<AspectFieldPatch>()) as u64,
+        |bytes, patch| bytes.saturating_add(patch.owned_allocation_capacity_bytes()),
+    )
 }
 
 /// Operations used by the Relational owners.

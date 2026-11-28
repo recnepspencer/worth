@@ -115,7 +115,7 @@ impl<Schema: ApplicationSchema> WorthQuerySelectedProductOperation<'_, Schema> {
                 let definition = match links.as_slice() {
                     [] => WorthQueryWorkflowDefinitionDiscovery::Retired,
                     [link] => {
-                        let content = super::text::inspect(
+                        let content = super::read::inspect_text(
                             runtime,
                             &execution,
                             &pinned,
