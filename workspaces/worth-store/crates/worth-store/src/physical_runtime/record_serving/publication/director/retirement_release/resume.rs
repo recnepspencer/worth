@@ -3,12 +3,12 @@ use crate::physical_runtime::durability::{
     PhysicalRootPublicationIdentity, RetiredArtifact, RetirementRecord,
 };
 use crate::physical_runtime::record_serving::{
-    RetirementCandidateRetryScope,
     planning::rebased_root::{
-        RetirementRootPlanningContext, plan_arena_forget, plan_retirement_release,
+        plan_arena_forget, plan_retirement_release, RetirementRootPlanningContext,
     },
+    RetirementCandidateRetryScope,
 };
-use crate::reclamation_plan_validator::{ReleaseBarrier, resume_release};
+use crate::reclamation_plan_validator::{resume_release, ReleaseBarrier};
 use worth_store_physical_format::RecordArtifactFile;
 
 mod evidence;
@@ -107,9 +107,23 @@ impl RecordPublicationDirector {
             if plan.publish_free_space || !plan.record_completion {
                 return Err(PhysicalRetirementDenial::WalPlan);
             }
-            state.progress = ReleaseProgress::RootPublished {
-                allocator_update: plan.admit_to_allocator,
-            };
+            #[cfg(any(test, feature = "certification-test-authority"))]
+            let allocator_update =
+                if crate::physical_runtime::barrier_trace::m9_force_resume_double_free() {
+                    true
+                } else {
+                    plan.admit_to_allocator
+                };
+            #[cfg(not(any(test, feature = "certification-test-authority")))]
+            let allocator_update = plan.admit_to_allocator;
+            #[cfg(any(test, feature = "certification-test-authority"))]
+            crate::physical_runtime::barrier_trace::record_physical_barrier(
+                crate::physical_runtime::barrier_trace::PhysicalBarrierEvent::RecoveryStage {
+                    stage: "fsroot_already_published".to_owned(),
+                    root_generation: source.generation(),
+                },
+            );
+            state.progress = ReleaseProgress::RootPublished { allocator_update };
             return Ok(());
         }
         if source.generation() != state.release.source_generation() {

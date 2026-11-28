@@ -70,6 +70,7 @@ where
     ordered.sort_by(|a, b| {
         (a.partition_id, a.domain, a.logical_key).cmp(&(b.partition_id, b.domain, b.logical_key))
     });
+    super::chunk_summary_gate::verify_borrowed_chunk_summary(&ordered, &descriptor.kind_summary)?;
     if compute_chunk_semantic_commitment_from_borrowed(&ordered) != descriptor.semantic_commitment {
         return Err(corrupt());
     }
@@ -309,6 +310,7 @@ where
     ordered.sort_by(|a, b| {
         (a.partition_id, a.domain, a.logical_key).cmp(&(b.partition_id, b.domain, b.logical_key))
     });
+    super::chunk_summary_gate::verify_borrowed_chunk_summary(&ordered, &descriptor.kind_summary)?;
     if compute_chunk_semantic_commitment_from_borrowed(&ordered) != descriptor.semantic_commitment {
         return Err(corrupt());
     }
@@ -371,6 +373,7 @@ where
     let flat_id = member_id(&flat_bytes);
     let updated = SealedChunkDescriptor {
         semantic_commitment: descriptor.semantic_commitment,
+        kind_summary: descriptor.kind_summary.clone(),
         min_key: descriptor.min_key.clone(),
         max_key: descriptor.max_key.clone(),
         chunk_member: flat_id,

@@ -3,12 +3,12 @@ use std::{num::NonZeroU64, sync::Arc};
 use worth_store_physical_format::{RecordArtifactFile, RecordFrameCoordinate};
 
 use super::{
-    FrameWritebackPort,
     candidate_frame_residency::{CandidateFrameSet, StoreCandidateFramePublicationSession},
     frame_loading::{
         CanonicalFrameReadSource, ExactFrameSourceExtent, FrameLoadFailure, LoadedPhysicalFrame,
     },
     frame_ports::RecordFramePorts,
+    FrameWritebackPort,
 };
 
 /// The single Store-private capability for ordinary serving-frame residency.
@@ -266,6 +266,21 @@ impl PhysicalResidencyWorkPort {
         self.access
             .frame_ports
             .certification_active_arena_generation(range)
+    }
+
+    #[cfg(feature = "certification-test-authority")]
+    pub(in crate::physical_runtime::record_serving) fn require_arena_frame_identity(
+        &self,
+        coordinate: RecordFrameCoordinate,
+        expected: worth_store_physical_format::ArenaExtentFrameIdentity,
+    ) -> Result<(), worth_store_buffer_pool::PhysicalResidencyDenial> {
+        let key = worth_store_buffer_pool::PhysicalFrameKey::new(
+            self.access.frame_ports.store_identity(),
+            coordinate,
+        );
+        self.access
+            .frame_ports
+            .require_arena_frame_identity(key, expected)
     }
 
     #[cfg(feature = "certification-test-authority")]

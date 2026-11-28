@@ -3,8 +3,8 @@ use super::arena_generation_ledger::{
 };
 use super::*;
 use crate::allocation_generation_guard::{
-    GuardIdentity, GuardRange, ReuseBarrier, active_generation, can_admit_for_reuse,
-    exceeds_seen_generations, frame_lookup_matches, ranges_overlap,
+    active_generation, can_admit_for_reuse, exceeds_seen_generations, frame_lookup_matches,
+    ranges_overlap, GuardIdentity, GuardRange, ReuseBarrier,
 };
 use crate::{ArenaReuseBarrier, WritebackFenceDrainDenial};
 use worth_store_physical_format::{
@@ -52,14 +52,29 @@ impl PhysicalResidencyPool {
             .filter_map(|coordinate| arena_range(*coordinate).map(guard_range))
             .collect();
         let seen = state.arena_generations.overlapping(freed);
+        #[cfg(any(test, feature = "certification-test-authority"))]
+        let skip_barrier = M9_SKIP_BARRIER_INCOMPLETE.with(std::cell::Cell::get);
+        #[cfg(not(any(test, feature = "certification-test-authority")))]
+        let skip_barrier = false;
+        #[cfg(any(test, feature = "certification-test-authority"))]
+        let skip_inflight = M10_SKIP_INFLIGHT_CHECK.with(std::cell::Cell::get);
+        #[cfg(not(any(test, feature = "certification-test-authority")))]
+        let skip_inflight = false;
+        let eff_barrier = if skip_barrier {
+            ReuseBarrier::CompletedRetirement
+        } else {
+            guard_barrier
+        };
+        let eff_inflight: &[GuardRange] = if skip_inflight { &[] } else { &in_flight };
         let admissible = can_admit_for_reuse(
             freed,
-            &in_flight,
-            guard_barrier,
+            eff_inflight,
+            eff_barrier,
             &seen,
             guard_generation(next),
         );
         if !admissible
+            && !skip_barrier
             && !matches!(
                 barrier,
                 ArenaReuseBarrier::CompletedRetirement | ArenaReuseBarrier::CheckpointCoveredCancel
@@ -91,7 +106,11 @@ impl PhysicalResidencyPool {
             Some(PhysicalResidencyDenial::ArtifactIdentityOccupied)
         } else {
             overlapping.iter().find_map(|coordinate| {
-                validate_drain_eviction(state.frames.get(coordinate).expect("occupied slot")).err()
+                let entry = state.frames.get(coordinate).expect("occupied slot");
+                if skip_inflight && entry.writeback_claimed {
+                    return None;
+                }
+                validate_drain_eviction(entry).err()
             })
         };
         if let Some(reason) = busy {
@@ -254,7 +273,11 @@ impl PhysicalResidencyPool {
             }
             _ => false,
         };
-        if matches {
+        #[cfg(any(test, feature = "certification-test-authority"))]
+        let skip_gen = M10_SKIP_STALE_GEN_CHECK.with(std::cell::Cell::get);
+        #[cfg(not(any(test, feature = "certification-test-authority")))]
+        let skip_gen = false;
+        if matches || skip_gen {
             Ok(())
         } else {
             Err(PoolInner::deny(
@@ -263,6 +286,28 @@ impl PhysicalResidencyPool {
             ))
         }
     }
+}
+
+#[cfg(any(test, feature = "certification-test-authority"))]
+thread_local! {
+    static M9_SKIP_BARRIER_INCOMPLETE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    static M10_SKIP_INFLIGHT_CHECK: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    static M10_SKIP_STALE_GEN_CHECK: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+#[cfg(any(test, feature = "certification-test-authority"))]
+pub fn certification_set_m9_skip_barrier_incomplete(skip: bool) {
+    M9_SKIP_BARRIER_INCOMPLETE.with(|c| c.set(skip));
+}
+
+#[cfg(any(test, feature = "certification-test-authority"))]
+pub fn certification_set_m10_skip_inflight_check(skip: bool) {
+    M10_SKIP_INFLIGHT_CHECK.with(|c| c.set(skip));
+}
+
+#[cfg(any(test, feature = "certification-test-authority"))]
+pub fn certification_set_m10_skip_stale_gen_check(skip: bool) {
+    M10_SKIP_STALE_GEN_CHECK.with(|c| c.set(skip));
 }
 
 fn validate_drain_eviction(entry: &FrameEntry) -> Result<(), PhysicalResidencyDenial> {

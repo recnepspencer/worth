@@ -45,3 +45,158 @@ crate_manifest = "docs/dx-reference/store_m4_spike/Cargo.toml"
 fixture = "docs/dx-reference/store_m4_spike/tests/ui/bounded_streaming_and_unauthenticated_summary.rs"
 expected_codes = ["E0599", "E0308"]
 law = "Bounded streaming & summary authority fence: ValueReader forbids unbounded materialization and cold skip refuses unauthenticated ChunkKindAdjacencySummary."
+
+# Real-crate external-dependency fences (`M4.6b`, release dependency graph).
+
+[[fences]]
+id = "m4.real.f1_head_view_aspect_history"
+milestone = "store-m4"
+phase = "M4.6b"
+crate_manifest = "docs/dx-reference/store_m4_spike/Cargo.toml"
+fixture = "docs/dx-reference/store_m4_spike/tests/real_ui/fail_f1_head_view_aspect_history.rs"
+expected_codes = ["E0599"]
+law = "Family 1 (real crate): VisibilityProjectionView forbids entity_aspect_history."
+
+[[fences]]
+id = "m4.real.f1_head_view_scan_history"
+milestone = "store-m4"
+phase = "M4.6b"
+crate_manifest = "docs/dx-reference/store_m4_spike/Cargo.toml"
+fixture = "docs/dx-reference/store_m4_spike/tests/real_ui/fail_f1_head_view_scan_history.rs"
+expected_codes = ["E0599"]
+law = "Family 1 (real crate): VisibilityProjectionView forbids scan_history."
+
+[[fences]]
+id = "m4.real.f1_residency_lease_private"
+milestone = "store-m4"
+phase = "M4.6b"
+crate_manifest = "docs/dx-reference/store_m4_spike/Cargo.toml"
+fixture = "docs/dx-reference/store_m4_spike/tests/real_ui/fail_f1_residency_lease_private.rs"
+expected_codes = ["E0451"]
+law = "Family 1 (real crate): external crates cannot construct RelationalResidencyLease bypassing admission."
+
+[[fences]]
+id = "m4.real.f2_borrowed_row_outlives_cursor"
+milestone = "store-m4"
+phase = "M4.6b"
+crate_manifest = "docs/dx-reference/store_m4_spike/Cargo.toml"
+fixture = "docs/dx-reference/store_m4_spike/tests/real_ui/fail_f2_borrowed_row_outlives_cursor.rs"
+expected_codes = ["E0505", "E0515"]
+law = "Family 2 (real crate): borrowed HistoricalCursor row view cannot outlive drop(cursor)."
+
+[[fences]]
+id = "m4.real.f2_value_window_outlives_reader"
+milestone = "store-m4"
+phase = "M4.6b"
+crate_manifest = "docs/dx-reference/store_m4_spike/Cargo.toml"
+fixture = "docs/dx-reference/store_m4_spike/tests/real_ui/fail_f2_value_window_outlives_reader.rs"
+expected_codes = ["E0505", "E0515"]
+law = "Family 2 (real crate): ValueReader window slice cannot outlive drop(reader)."
+
+[[fences]]
+id = "m4.real.f2_extent_generation_private_fields"
+milestone = "store-m4"
+phase = "M4.6b"
+crate_manifest = "docs/dx-reference/store_m4_spike/Cargo.toml"
+fixture = "docs/dx-reference/store_m4_spike/tests/real_ui/fail_f2_extent_generation_private_fields.rs"
+expected_codes = ["E0451"]
+law = "Family 2 (real crate): ExtentAllocationGeneration fields are private."
+
+[[fences]]
+id = "m4.real.f2_home_root_manifest_private_fields"
+milestone = "store-m4"
+phase = "M4.6b"
+crate_manifest = "docs/dx-reference/store_m4_spike/Cargo.toml"
+fixture = "docs/dx-reference/store_m4_spike/tests/real_ui/fail_f2_home_root_manifest_private_fields.rs"
+expected_codes = ["E0451"]
+law = "Family 2 (real crate): HomeRootManifest fields are private."
+
+[[fences]]
+id = "m4.real.f2_retained_basis_token_private_fields"
+milestone = "store-m4"
+phase = "M4.6b"
+crate_manifest = "docs/dx-reference/store_m4_spike/Cargo.toml"
+fixture = "docs/dx-reference/store_m4_spike/tests/real_ui/fail_f2_retained_basis_token_private_fields.rs"
+expected_codes = ["E0451"]
+law = "Family 2 (real crate): RetainedBasisToken fields are private."
+
+[[fences]]
+id = "m4.real.f2_pin_id_private_ctor"
+milestone = "store-m4"
+phase = "M4.6b"
+crate_manifest = "docs/dx-reference/store_m4_spike/Cargo.toml"
+fixture = "docs/dx-reference/store_m4_spike/tests/real_ui/fail_f2_pin_id_private_ctor.rs"
+expected_codes = ["E0451"]
+law = "Family 2 (real crate): PinId constructor is private."
+
+[[fences]]
+id = "m4.real.f2_root_pin_id_private_ctor"
+milestone = "store-m4"
+phase = "M4.6b"
+crate_manifest = "docs/dx-reference/store_m4_spike/Cargo.toml"
+fixture = "docs/dx-reference/store_m4_spike/tests/real_ui/fail_f2_root_pin_id_private_ctor.rs"
+expected_codes = ["E0451"]
+law = "Family 2 (real crate): RootPinId constructor is private."
+
+[[fences]]
+id = "m4.real.f3_retirement_removal_permit_sealed"
+milestone = "store-m4"
+phase = "M4.6b"
+crate_manifest = "docs/dx-reference/store_m4_spike/Cargo.toml"
+fixture = "docs/dx-reference/store_m4_spike/tests/real_ui/fail_f3_retirement_removal_permit_sealed.rs"
+expected_codes = ["E0432"]
+law = "Family 3 (real crate): RetirementRemovalPermit is crate-private inside worth-store."
+
+[[fences]]
+id = "m4.real.f3_root_protection_registry_sealed"
+milestone = "store-m4"
+phase = "M4.6b"
+crate_manifest = "docs/dx-reference/store_m4_spike/Cargo.toml"
+fixture = "docs/dx-reference/store_m4_spike/tests/real_ui/fail_f3_root_protection_registry_sealed.rs"
+expected_codes = ["E0432"]
+law = "Family 3 (real crate): RootProtectionRegistry is crate-private inside worth-store."
+
+[[fences]]
+id = "m4.real.f4_admitted_page_private_inner"
+milestone = "store-m4"
+phase = "M4.6b"
+crate_manifest = "docs/dx-reference/store_m4_spike/Cargo.toml"
+fixture = "docs/dx-reference/store_m4_spike/tests/real_ui/fail_f4_admitted_page_private_inner.rs"
+expected_codes = ["E0616"]
+law = "Family 4 (real crate): AdmittedQueryWindowPage inner rows are private."
+
+[[fences]]
+id = "m4.real.f4_chunk_summary_private_fields"
+milestone = "store-m4"
+phase = "M4.6b"
+crate_manifest = "docs/dx-reference/store_m4_spike/Cargo.toml"
+fixture = "docs/dx-reference/store_m4_spike/tests/real_ui/fail_f4_chunk_summary_private_fields.rs"
+expected_codes = ["E0451"]
+law = "Family 4 (real crate): ChunkKindAdjacencySummary fields are private."
+
+[[fences]]
+id = "m4.real.f4_cursor_unbounded_read_all"
+milestone = "store-m4"
+phase = "M4.6b"
+crate_manifest = "docs/dx-reference/store_m4_spike/Cargo.toml"
+fixture = "docs/dx-reference/store_m4_spike/tests/real_ui/fail_f4_cursor_unbounded_read_all.rs"
+expected_codes = ["E0599"]
+law = "Family 4 (real crate): HistoricalCursor forbids unbounded read_all_to_vec."
+
+[[fences]]
+id = "m4.real.f4_value_reader_unbounded_read_all"
+milestone = "store-m4"
+phase = "M4.6b"
+crate_manifest = "docs/dx-reference/store_m4_spike/Cargo.toml"
+fixture = "docs/dx-reference/store_m4_spike/tests/real_ui/fail_f4_value_reader_unbounded_read_all.rs"
+expected_codes = ["E0599"]
+law = "Family 4 (real crate): ValueReader forbids unbounded read_all_to_vec."
+
+[[fences]]
+id = "m4.real.f4_unauthenticated_summary_in_scan_chunks"
+milestone = "store-m4"
+phase = "M4.6b"
+crate_manifest = "docs/dx-reference/store_m4_spike/Cargo.toml"
+fixture = "docs/dx-reference/store_m4_spike/tests/real_ui/fail_f4_unauthenticated_summary_in_scan_chunks.rs"
+expected_codes = ["E0308"]
+law = "Family 4 (real crate): scan_chunks directly refuses unauthenticated ChunkKindAdjacencySummary."

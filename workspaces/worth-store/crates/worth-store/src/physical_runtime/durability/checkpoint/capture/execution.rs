@@ -115,8 +115,16 @@ pub(super) fn synchronize_capture_candidate(
 
 impl PhysicalCheckpointExecutionResult {
     pub(super) fn completed(publication: PhysicalCheckpointPublication) -> Self {
+        let obs = publication.completed_observation();
+        #[cfg(any(test, feature = "certification-test-authority"))]
+        crate::physical_runtime::barrier_trace::record_physical_barrier(
+            crate::physical_runtime::barrier_trace::PhysicalBarrierEvent::CheckpointSealed {
+                root_generation: obs.basis().source().root().generation(),
+                covered_end_lsn: obs.footer().binding_wal_cutoff_lsn_exclusive(),
+            },
+        );
         Self {
-            terminal: PhysicalCheckpointOutcome::Completed(publication.completed_observation()),
+            terminal: PhysicalCheckpointOutcome::Completed(obs),
             publication: Some(publication),
         }
     }

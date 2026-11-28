@@ -3,6 +3,11 @@
 
 mod allocation_generation_guard;
 mod physical_residency;
+#[cfg(any(test, feature = "certification-test-authority"))]
+pub use physical_residency::{
+    certification_set_m10_skip_inflight_check, certification_set_m10_skip_stale_gen_check,
+    certification_set_m9_skip_barrier_incomplete,
+};
 pub use physical_residency::{
     ArenaReuseBarrier, BufferPoolQueueDeclarationContext, BufferPoolQueueGroupingScope,
     BufferPoolQueueWriteDurability, BufferPoolReadQueueExecutionDeclaration,

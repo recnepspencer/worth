@@ -57,8 +57,19 @@ impl RecordPublicationDirector {
             receipt,
             &self.root_work,
         )?;
+        #[cfg(any(test, feature = "certification-test-authority"))]
+        let root_gen = release.candidate_generation();
         self.root_owner
             .advance_retirement_root(durable, self.format.declaration())?;
+        #[cfg(any(test, feature = "certification-test-authority"))]
+        crate::physical_runtime::barrier_trace::record_physical_barrier(
+            crate::physical_runtime::barrier_trace::PhysicalBarrierEvent::FreeSpaceRootPublished {
+                arena: 0,
+                offset: 0,
+                length: 0,
+                root_generation: root_gen,
+            },
+        );
         #[cfg(feature = "certification-test-authority")]
         self.pause_retirement_kill(4);
         Ok(())

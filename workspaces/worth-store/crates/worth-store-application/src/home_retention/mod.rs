@@ -94,6 +94,14 @@ impl DurableHomeRetention {
                 generation, position,
             ))
         };
+        #[cfg(any(test, feature = "certification-test-authority"))]
+        let product_map_root = if M4_OMIT_PRODUCT_MAP_ROOT.with(std::cell::Cell::get) {
+            PhysicalRootPointer::from_retention_owner(0, 0)
+        } else {
+            head("world.branches")?
+        };
+        #[cfg(not(any(test, feature = "certification-test-authority")))]
+        let product_map_root = head("world.branches")?;
         Ok(HomeRootManifest::seal(
             recorded.incarnation,
             generation,
@@ -101,11 +109,23 @@ impl DurableHomeRetention {
                 native_root: head(worth_store::physical_runtime::RELATIONAL_CANONICAL_COMMITS)?,
                 world_root: head("world.occurrences")?,
                 signal_root: head("signal.advances")?,
-                product_map_root: head("world.branches")?,
+                product_map_root,
             },
             recorded.program_digest,
         ))
     }
+}
+
+#[cfg(any(test, feature = "certification-test-authority"))]
+thread_local! {
+    static M4_OMIT_PRODUCT_MAP_ROOT: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// Certification-only M4 mutant toggle: omits `product_map_root` from real
+/// `DurableHomeRetention::manifest_of` frontier capture.
+#[cfg(any(test, feature = "certification-test-authority"))]
+pub fn certification_set_m4_omit_product_map_root(omit: bool) {
+    M4_OMIT_PRODUCT_MAP_ROOT.with(|c| c.set(omit));
 }
 
 impl RuntimeWorldRetentionPort for DurableHomeRetention {

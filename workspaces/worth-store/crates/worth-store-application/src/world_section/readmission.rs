@@ -287,6 +287,11 @@ where
     pub fn incarnation(&self) -> worth_foundational::facade::HomeIncarnation {
         self.home.incarnation()
     }
+    /// Durable whole-Home frontier retention port over this Home's Store pin table.
+    #[cfg(any(test, feature = "certification-test-authority"))]
+    pub fn frontier_retention(&self) -> crate::home_retention::DurableHomeRetention {
+        self.home.frontier_retention()
+    }
     /// Durable retained-basis historical cursor store over this Home's physical Store.
     pub fn historical_basis_store(
         &self,

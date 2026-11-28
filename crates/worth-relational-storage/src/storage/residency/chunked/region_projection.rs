@@ -182,6 +182,37 @@ impl<E> DomainPass<'_, E> {
                 .map(|slot| head_version(arena, *slot))
                 .collect::<Result<Vec<_>, _>>()
                 .map_err(RegionChunkCaptureError::Unavailable)?;
+            let mut claimed_head_kinds = Vec::new();
+            for v in heads.iter().flatten() {
+                if let Err(pos) = claimed_head_kinds.binary_search(&v.kind) {
+                    claimed_head_kinds.insert(pos, v.kind);
+                }
+            }
+            let mut claimed_adj_kinds = Vec::new();
+            if let Some(table) = adjacency {
+                for &slot in &slots {
+                    if let Some(set) = table.get(slot as usize) {
+                        for (rel_kind, _) in set.kind_memberships(AdjacencyKindBasis::Current) {
+                            if let Err(pos) = claimed_adj_kinds.binary_search(&rel_kind) {
+                                claimed_adj_kinds.insert(pos, rel_kind);
+                            }
+                        }
+                    }
+                }
+            }
+            #[cfg(any(test, debug_assertions))]
+            if let Some(omit) = super::sealing::m3_omit_head_kind() {
+                claimed_head_kinds.retain(|k| *k != omit);
+            }
+            #[cfg(any(test, debug_assertions))]
+            if let Some(omit) = super::sealing::m3_omit_adjacency_kind() {
+                claimed_adj_kinds.retain(|k| *k != omit);
+            }
+            let claimed = super::chunk_summary::ClaimedChunkSummaries::from_kinds(
+                claimed_head_kinds,
+                claimed_adj_kinds,
+                std::iter::empty(),
+            );
             let projections = slots.iter().zip(heads).map(|(&slot, head)| SlotProjection {
                 slot,
                 head,
@@ -204,7 +235,7 @@ impl<E> DomainPass<'_, E> {
                     domain_slots,
                     slot_range,
                     slots: Box::new(projections),
-                    claimed: None,
+                    claimed: Some(claimed),
                 },
                 &mut self.sink,
             ) {

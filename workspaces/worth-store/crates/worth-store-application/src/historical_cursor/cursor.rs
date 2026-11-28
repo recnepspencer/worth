@@ -301,3 +301,14 @@ impl<'a, Row> HistoricalCursor<'a, Row> {
         })
     }
 }
+
+#[cfg(feature = "certification-test-authority")]
+impl<Row> Drop for HistoricalCursor<'_, Row> {
+    fn drop(&mut self) {
+        worth_store::physical_runtime::certification::record_physical_barrier(
+            worth_store::physical_runtime::certification::PhysicalBarrierEvent::CursorLoanReleased {
+                commit_id: self.token.commit_id().0,
+            },
+        );
+    }
+}

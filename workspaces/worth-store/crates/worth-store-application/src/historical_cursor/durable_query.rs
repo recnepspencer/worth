@@ -286,8 +286,8 @@ impl DurableHistoricalBasisStore {
             &expected_query,
             supported_schema,
             false,
-            true,
-            true,
+            #[cfg(any(test, feature = "certification-test-authority"))]
+            super::chunk_summary_gate::HistoricalCursorCertificationMutant::None,
         )?;
         let state = self.inner.state.lock().unwrap_or_else(|e| e.into_inner());
         let entry = state.catalog.bases.get(&token.commit_id()).ok_or(
@@ -295,7 +295,13 @@ impl DurableHistoricalBasisStore {
                 commit_id: token.commit_id(),
             },
         )?;
-        validate_resumed_entry(entry, token, supported_schema)?;
+        validate_resumed_entry(
+            entry,
+            token,
+            supported_schema,
+            #[cfg(any(test, feature = "certification-test-authority"))]
+            super::chunk_summary_gate::HistoricalCursorCertificationMutant::None,
+        )?;
         self.admit_query_window_locked(entry, token.clone(), expected_binding, build_source)
     }
 

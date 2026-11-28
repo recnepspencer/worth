@@ -2,12 +2,13 @@
 //! (Store Milestone 4, Phase M4.4).
 
 use sha2::{Digest, Sha256};
-use worth_relational::facade::identity::PartitionId;
+use worth_relational::facade::identity::{KindId, PartitionId};
 use worth_relational::facade::storage::RelationalStorageSubject;
 use worth_runtime_world::facade::{CanonicalCursorKey, CanonicalKeyDomain, HistoricalReadDenial};
 
 use super::basis_manifest::{BasisManifestChildRef, RouteMaxKey, MAX_INDEX_SEPARATOR_BYTES};
 use super::chunk_format::{ChunkMemberId, SealedChunkDescriptor};
+use super::chunk_summary_gate::HistoricalChunkKindSummary;
 
 const MANIFEST_SEAL_DOMAIN: &[u8] = b"worth.historical.basis-manifest.v4";
 
@@ -48,6 +49,12 @@ pub(super) fn read_chunk_descriptor(
     r: &mut Reader<'_>,
 ) -> Result<SealedChunkDescriptor, HistoricalReadDenial> {
     let semantic_commitment = r.array::<32>()?;
+    let kind_count = r.bounded_count(4)?;
+    let mut kinds = Vec::with_capacity(kind_count);
+    for _ in 0..kind_count {
+        kinds.push(KindId(r.u32()?));
+    }
+    let kind_summary = HistoricalChunkKindSummary::from_strictly_ascending(kinds)?;
     let max_key = read_cursor_key(r)?;
     let chunk_member = ChunkMemberId {
         sha256: r.array::<32>()?,
@@ -74,6 +81,7 @@ pub(super) fn read_chunk_descriptor(
     let continuation_count = r.u32()?;
     Ok(SealedChunkDescriptor {
         semantic_commitment,
+        kind_summary,
         min_key: CanonicalCursorKey::Start,
         max_key,
         chunk_member,
@@ -88,6 +96,11 @@ pub(super) fn read_chunk_descriptor(
 
 pub(super) fn encode_chunk_descriptor(body: &mut Vec<u8>, chunk: &SealedChunkDescriptor) {
     body.extend_from_slice(&chunk.semantic_commitment);
+    let kinds = chunk.kind_summary.record_kinds();
+    body.extend_from_slice(&(kinds.len() as u32).to_le_bytes());
+    for kind in kinds {
+        body.extend_from_slice(&kind.0.to_le_bytes());
+    }
     write_cursor_key(body, &chunk.max_key);
     body.extend_from_slice(&chunk.chunk_member.sha256);
     body.extend_from_slice(&chunk.chunk_member.length.to_le_bytes());

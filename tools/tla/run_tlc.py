@@ -105,7 +105,7 @@ def run_check(
     if not cfg.is_file():
         raise SystemExit(f"ERROR: cfg not found: {cfg}")
     with tempfile.TemporaryDirectory(prefix="tlc-meta-") as metadir:
-        cmd = [java, "-XX:+UseParallelGC"]
+        cmd = [java, "-XX:+UseParallelGC", f"-Djava.io.tmpdir={metadir}"]
         if lib_dirs:
             cmd.append("-DTLA-Library=" + os.pathsep.join(str(d) for d in lib_dirs))
         cmd.extend(

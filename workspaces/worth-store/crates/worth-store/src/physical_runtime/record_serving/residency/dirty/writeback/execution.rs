@@ -81,6 +81,19 @@ impl FrameWritebackPort {
         };
         if cleaned {
             self.frame_ports.observe_exact_writeback_receipt();
+            #[cfg(any(test, feature = "certification-test-authority"))]
+            if let Some(id) = arena_identity {
+                let r = id.range();
+                crate::physical_runtime::barrier_trace::record_physical_barrier(
+                    crate::physical_runtime::barrier_trace::PhysicalBarrierEvent::WritebackCompleted {
+                        arena: r.arena().get(),
+                        offset: r.offset(),
+                        length: r.length(),
+                        root_generation: id.generation().root_publication_generation(),
+                        fence_seq: id.generation().extent_fence_seq(),
+                    },
+                );
+            }
             drop(dirty.into_frame());
             return Ok(PhysicalWritebackExecution::Clean(settlement));
         }

@@ -92,7 +92,7 @@ pub(crate) fn transition_dynamic_bytes(
     let mut bytes = 0u64;
     raw.fields(request, |variant, record| {
         let names: &[&str] = match variant {
-            "Fork" => &["target", "source"],
+            "Fork" | "RetainedFork" => &["target", "source"],
             "Archive" | "DeletionRequested" | "Delete" => &["branch"],
             _ => return Err(overflow()),
         };
@@ -101,7 +101,7 @@ pub(crate) fn transition_dynamic_bytes(
                 .checked_add(record.field(name, request)?.text_length(request)? as u64)
                 .ok_or_else(overflow)?;
         }
-        if variant == "Fork" {
+        if variant == "Fork" || variant == "RetainedFork" {
             let count = record
                 .field("source_head", request)?
                 .field("parent_commit_ids", request)?

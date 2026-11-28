@@ -85,6 +85,8 @@ impl RelationalPreparationPort {
         let proposal = runtime
             .validate_consulted_branch_transaction(execution, transaction)
             .map_err(attach_validation_rejection)?;
+        #[cfg(any(test, debug_assertions))]
+        wait_preparation_rendezvous();
         crate::authority::commit::pipeline::consult_stage(
             execution,
             crate::authority::commit::pipeline::CommitStage::Admission,
@@ -206,4 +208,40 @@ fn attach_validation_rejection(error: TransactionCommitError) -> TransactionComm
         TransactionCommitError::DurabilityUnresolved { .. } => {}
     }
     error.with_commit_log(commit_log)
+}
+
+#[cfg(any(test, debug_assertions))]
+static PREP_RENDEZVOUS_ARMED: std::sync::atomic::AtomicBool =
+    std::sync::atomic::AtomicBool::new(false);
+
+#[cfg(any(test, debug_assertions))]
+thread_local! {
+    static PREP_RENDEZVOUS: std::cell::RefCell<Option<std::sync::Arc<std::sync::Barrier>>> =
+        const { std::cell::RefCell::new(None) };
+}
+
+#[cfg(any(test, debug_assertions))]
+fn wait_preparation_rendezvous() {
+    if !PREP_RENDEZVOUS_ARMED.load(std::sync::atomic::Ordering::Relaxed) {
+        return;
+    }
+    let barrier = PREP_RENDEZVOUS.with(|slot| slot.borrow_mut().take());
+    if let Some(barrier) = barrier {
+        barrier.wait();
+    }
+}
+
+#[cfg(any(test, debug_assertions))]
+impl RelationalPreparationPort {
+    /// Inert synchronization pause hook: arms a one-shot barrier inside
+    /// `prepare_consulted_branch_transaction` on the calling thread so two
+    /// concurrent branch preparations synchronize mid-preparation (injects no
+    /// outcome and grants no authority).
+    #[doc(hidden)]
+    pub(crate) fn arm_preparation_rendezvous(barrier: std::sync::Arc<std::sync::Barrier>) {
+        PREP_RENDEZVOUS_ARMED.store(true, std::sync::atomic::Ordering::Release);
+        PREP_RENDEZVOUS.with(|slot| {
+            *slot.borrow_mut() = Some(barrier);
+        });
+    }
 }

@@ -16,6 +16,7 @@ mod catalog;
 mod chunk_codec;
 mod chunk_format;
 mod chunk_scan;
+mod chunk_summary_gate;
 mod continuation_manifest;
 mod cursor;
 mod durable;
@@ -48,6 +49,9 @@ pub use chunk_format::{
     DEFAULT_CONTINUATION_PAGE_VERSIONS, DEFAULT_INLINE_HISTORY_LIMIT,
 };
 pub use chunk_scan::{consolidate_chunk, reconstruct_verified_chunk_rows};
+#[cfg(feature = "certification-test-authority")]
+pub use chunk_summary_gate::certification_set_m3_omit_historical_summary_kind;
+pub use chunk_summary_gate::{seal_basis_chunks_verifying_summary, HistoricalChunkKindSummary};
 pub use cursor::{
     BorrowedHistoricalRow, HistoricalCursor, HistoricalCursorPage, HistoricalCursorStream,
     ReaderLoan, ReaderLoanGuard,
@@ -65,6 +69,8 @@ pub use relational_capture_codec::{
     encode_canonical_entity_payload, encode_canonical_history_version,
     encode_canonical_relation_payload,
 };
+#[cfg(feature = "certification-test-authority")]
+pub use residency::certification_set_m1_retain_scanned_borrow;
 pub use residency::{HeadWorkingSetGuard, HistoricalPoolBorrow, HistoricalWorkingSetPool};
 #[cfg(feature = "certification-test-authority")]
 pub use stream::HistoricalCursorCertificationMutant;

@@ -8,6 +8,8 @@ pub mod reconstruction_head;
 #[path = "cell/working_set_charge.rs"]
 mod working_set_charge;
 pub use reconstruction_head::ReconstructedRegionHead;
+#[cfg(test)]
+pub use working_set_charge::set_m2_skip_basis_validation_for_test;
 #[path = "cell/member_export.rs"]
 pub mod member_export;
 #[path = "cell/observation.rs"]

@@ -4,8 +4,8 @@
 -- proof-mirror: workspaces/worth-store/crates/worth-store-buffer-pool/src/allocation_generation_guard/mod.rs:20-50 sha256:0effd1cdee4ea30faadbb8588f82f92cb79b5aac9550b92a88f15c6d035b7fde
 -- proof-mirror: workspaces/worth-store/crates/worth-store-buffer-pool/src/allocation_generation_guard/mod.rs:87-245 sha256:121eb23dc927a19d9735efcb945dc376d6f7a9519e7fc3e7916e5579557adafb
 -- proof-mirror: workspaces/worth-store/crates/worth-store-buffer-pool/src/physical_residency/pool/arena_generation_ledger.rs:39-148 sha256:fa02f89c2f7e3e227bb6c9f2a4ed4d746225eecc42264cb450ed14d78a521680
--- proof-mirror: workspaces/worth-store/crates/worth-store-buffer-pool/src/physical_residency/pool/writeback_fence_drain.rs:24-120 sha256:7382c880b3a0a6a0fea758824aa6af5347d95a1b9ebc96e5ba90b96d4770bf0c
--- proof-mirror: workspaces/worth-store/crates/worth-store-buffer-pool/src/physical_residency/pool/writeback_fence_drain.rs:207-265 sha256:b7ff11a7b7444b1904b31e81ceea5d34de8f2b45b403be6aca7075f90da5eb8f
+-- proof-mirror: workspaces/worth-store/crates/worth-store-buffer-pool/src/physical_residency/pool/writeback_fence_drain.rs:24-120 sha256:ff56a7a5b3ecc1a568855ce5be0c9c073072b46bcbe19d6457916c5c1cf5d708
+-- proof-mirror: workspaces/worth-store/crates/worth-store-buffer-pool/src/physical_residency/pool/writeback_fence_drain.rs:207-265 sha256:bd819354dc2fd96eea9cc25f3d9b5a99a7cc076331af94ae2fe45f4edb6775dc
 
 /-!
 # `AddressReuseGenerationAndWriteFenceSound` (Store Milestone 4, Phase M4.5)

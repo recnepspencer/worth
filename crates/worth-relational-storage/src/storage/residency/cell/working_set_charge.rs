@@ -170,12 +170,14 @@ impl RelationalRegionResidency {
             .ok_or_else(|| self.failure(Cause::SourceUnavailable))?;
         // Rewarm after eviction never serves an image of another basis, even
         // when the shared source now names a different branch's bytes.
-        if BasisIdentity::observed(self.partition_id, &region, schema, level)
-            != self.expected_basis(level)
-        {
-            return Err(Failure::StorageUnavailable(
-                self.failure(Cause::IntegrityMismatch),
-            ));
+        if let Err(cause) = verify_loaded_basis_identity(
+            self.partition_id,
+            &region,
+            schema,
+            level,
+            self.expected_basis(level),
+        ) {
+            return Err(Failure::StorageUnavailable(self.failure(cause)));
         }
         let bytes = resident_region_bytes(&region).ok_or_else(|| self.exhausted())?;
         binding.accountant.observe_expansion(level, encoded, bytes);
@@ -235,3 +237,38 @@ fn resident_region_bytes(region: &ResidentRegion) -> Option<u64> {
     .into_iter()
     .try_fold(0_u64, u64::checked_add)
 }
+
+fn verify_loaded_basis_identity(
+    partition_id: PartitionId,
+    region: &ResidentRegion,
+    schema_carrier_digest: [u8; 32],
+    level: ResidencyLevelKind,
+    expected: Option<BasisIdentity>,
+) -> Result<(), Cause> {
+    #[cfg(test)]
+    let skip_basis = SKIP_BASIS_IDENTITY_VALIDATION_FOR_MUTANT.with(std::cell::Cell::get);
+    #[cfg(not(test))]
+    let skip_basis = false;
+    if !skip_basis
+        && BasisIdentity::observed(partition_id, region, schema_carrier_digest, level) != expected
+    {
+        return Err(Cause::IntegrityMismatch);
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+thread_local! {
+    static SKIP_BASIS_IDENTITY_VALIDATION_FOR_MUTANT: std::cell::Cell<bool> =
+        const { std::cell::Cell::new(false) };
+}
+
+/// Test-only M2 mutant toggle: disables `BasisIdentity` validation inside `charge_loaded`.
+#[cfg(test)]
+pub fn set_m2_skip_basis_validation_for_test(skip: bool) {
+    SKIP_BASIS_IDENTITY_VALIDATION_FOR_MUTANT.with(|c| c.set(skip));
+}
+
+#[cfg(test)]
+#[path = "working_set_charge_tests.rs"]
+mod m2_basis_tests;

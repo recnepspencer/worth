@@ -54,3 +54,51 @@ fn a_deleting_checkpoint_cell_requires_its_retired_name() {
     );
     assert_eq!(recovered.history().immutable_commit_count(), 0);
 }
+
+#[test]
+fn m6_branch_resurrection_mutant_killed() {
+    use crate::branch::lifecycle::delete::set_m6_skip_branch_name_retirement_for_test;
+    use crate::facade::branch::{RelationalBranchTransitionStop, RelationalForkDenial};
+    struct Reset;
+    impl Drop for Reset {
+        fn drop(&mut self) {
+            set_m6_skip_branch_name_retirement_for_test(false);
+        }
+    }
+    let _reset = Reset;
+    let request = crate::test_execution_policy::serial_request();
+    let execution = &ExecutionRequest::serial(&request);
+    let main = BranchId("main".into());
+    let run_witness = |skip_retirement: bool| -> Result<(), RelationalForkDenial> {
+        let medium = OwnedTestDurableMedium::new();
+        let runtime = durable_runtime_for_medium(&medium);
+        create_entity(execution, &runtime, "m6-seed");
+        fork(execution, &runtime, "m6-doomed");
+        let doomed_id = runtime
+            .branch_identity(&BranchId("m6-doomed".into()))
+            .unwrap();
+        set_m6_skip_branch_name_retirement_for_test(skip_retirement);
+        runtime
+            .owner_component_services()
+            .lifecycle_port()
+            .delete_branch(execution, &doomed_id)
+            .unwrap();
+        set_m6_skip_branch_name_retirement_for_test(false);
+        let (_, src) = runtime.observe_fork_source(&main).unwrap();
+        match runtime.owner_component_services().fork_port().fork_branch(
+            execution,
+            BranchId("m6-doomed".into()),
+            src,
+        ) {
+            Ok(_) => Ok(()),
+            Err(RelationalBranchTransitionStop::Denied(denial)) => Err(denial),
+            Err(other) => panic!("unexpected fork stop: {other:?}"),
+        }
+    };
+    assert_eq!(run_witness(false), Err(RelationalForkDenial::RetiredTarget));
+    assert_eq!(
+        run_witness(true),
+        Ok(()),
+        "M6 mutant skipping name retirement must resurrect retired branch name"
+    );
+}

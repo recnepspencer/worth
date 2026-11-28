@@ -355,6 +355,12 @@ impl DurableHistoricalBasisStore {
             publish_catalog(&self.inner.serving, &mut state, &clean)?;
         }
         state.needs_reconcile = false;
+        #[cfg(feature = "certification-test-authority")]
+        worth_store::physical_runtime::certification::record_physical_barrier(
+            worth_store::physical_runtime::certification::PhysicalBarrierEvent::HistoryPrefixRetired {
+                commit_id: commit_id.0,
+            },
+        );
         Ok(Some(pin_state))
     }
 }

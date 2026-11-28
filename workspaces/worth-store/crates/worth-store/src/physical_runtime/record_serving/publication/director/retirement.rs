@@ -20,8 +20,8 @@ impl RetirementIntentGate {
 
 use super::RecordPublicationDirector;
 use crate::physical_runtime::durability::{
-    DisplacedArtifact, PhysicalRootPublicationWorkFailure, RetiredArtifact,
-    ScheduledMaintenanceDenial, encode_retirement,
+    encode_retirement, DisplacedArtifact, PhysicalRootPublicationWorkFailure, RetiredArtifact,
+    ScheduledMaintenanceDenial,
 };
 use crate::physical_runtime::{
     PhysicalPublicationEffect, PhysicalRetirementDenial, PhysicalSchedulerDenial,
@@ -101,11 +101,21 @@ impl RecordPublicationDirector {
     pub(super) fn finish_retirement(
         &self,
         displaced: DisplacedArtifact,
-        checkpoint: &crate::physical_runtime::CompletedPhysicalCheckpoint,
+        checkpoint: Option<&crate::physical_runtime::CompletedPhysicalCheckpoint>,
     ) -> Result<(), PhysicalRetirementDenial> {
-        let captured = checkpoint.basis().source().root().generation();
-        // Canonical coverage before prune, decided by the verified planner.
-        if !crate::physical_runtime::durability::checkpoint_covers(&displaced, captured) {
+        #[cfg(any(test, feature = "certification-test-authority"))]
+        let skip_coverage = crate::physical_runtime::barrier_trace::m8_skip_checkpoint_coverage();
+        #[cfg(not(any(test, feature = "certification-test-authority")))]
+        let skip_coverage = false;
+        if let Some(checkpoint) = checkpoint {
+            let captured = checkpoint.basis().source().root().generation();
+            // Canonical coverage before prune, decided by the verified planner.
+            if !skip_coverage
+                && !crate::physical_runtime::durability::checkpoint_covers(&displaced, captured)
+            {
+                return Err(PhysicalRetirementDenial::Checkpoint);
+            }
+        } else if !skip_coverage {
             return Err(PhysicalRetirementDenial::Checkpoint);
         }
         if matches!(

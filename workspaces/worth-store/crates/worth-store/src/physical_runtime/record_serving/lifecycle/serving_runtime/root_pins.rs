@@ -46,13 +46,27 @@ impl ServingPhysicalRuntime {
         let name = OrderedJournalName::physical_root_pins();
         if !self.journal_registry.contains(name) {
             pins.install_restored(Default::default());
+            #[cfg(any(test, feature = "certification-test-authority"))]
+            crate::physical_runtime::barrier_trace::record_physical_barrier(
+                crate::physical_runtime::barrier_trace::PhysicalBarrierEvent::PinsRestored {
+                    live_pins: 0,
+                },
+            );
             return;
         }
         let restored = self.ordered_journal(name).ok().and_then(|journal| {
             crate::physical_runtime::stability::durable_pins::restore::replay(&journal, prior).ok()
         });
         match restored {
-            Some(core) => pins.install_restored(core),
+            Some(core) => {
+                pins.install_restored(core);
+                #[cfg(any(test, feature = "certification-test-authority"))]
+                crate::physical_runtime::barrier_trace::record_physical_barrier(
+                    crate::physical_runtime::barrier_trace::PhysicalBarrierEvent::PinsRestored {
+                        live_pins: pins.live_pins(),
+                    },
+                );
+            }
             None => pins.mark_unrestored(),
         }
     }

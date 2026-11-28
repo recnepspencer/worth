@@ -8,5 +8,14 @@ description = "Self-contained M4.0 Hard DX reference spike and external-crate tr
 
 [workspace]
 
+[profile.dev]
+debug = 0
+
 [dev-dependencies]
 trybuild = "1"
+worth-relational = { path = "../../../crates/worth-relational" }
+worth-relational-storage = { path = "../../../crates/worth-relational-storage" }
+worth-runtime-world = { path = "../../../crates/worth-runtime-world" }
+worth-store = { path = "../../../workspaces/worth-store/crates/worth-store" }
+worth-store-application = { path = "../../../workspaces/worth-store/crates/worth-store-application" }
+worth-store-physical-format = { path = "../../../workspaces/worth-store/crates/worth-store-physical-format" }

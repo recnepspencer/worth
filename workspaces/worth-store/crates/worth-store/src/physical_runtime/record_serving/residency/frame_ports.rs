@@ -17,7 +17,7 @@ use worth_store_buffer_pool::{
     PhysicalResidencyPool, PhysicalResidencyPoolOwner, PhysicalResidencyShutdown,
     PhysicalWritebackClaim,
 };
-use worth_store_physical_format::{RecordFrameCoordinate, store_namespace::StableStoreIdentity};
+use worth_store_physical_format::{store_namespace::StableStoreIdentity, RecordFrameCoordinate};
 
 pub(in crate::physical_runtime::record_serving) use super::candidate_frame_residency::{
     CandidateFrame, CandidateFrameCoordinate, CandidateFrameDeclaration,
@@ -57,7 +57,10 @@ impl RecordFramePorts {
         worth_store_physical_format::ArenaExtentFrameIdentity,
         worth_store_buffer_pool::WritebackFenceDrainDenial,
     > {
-        self.pool.drain_writeback_fence(range, barrier, reuse)
+        let res = self.pool.drain_writeback_fence(range, barrier, reuse);
+        #[cfg(any(test, feature = "certification-test-authority"))]
+        crate::physical_runtime::barrier_trace::note_fence_drain(range, &res);
+        res
     }
 
     pub(in crate::physical_runtime::record_serving) fn drain_recovered_cancelled_fence(
@@ -85,7 +88,10 @@ impl RecordFramePorts {
         key: worth_store_buffer_pool::PhysicalFrameKey,
         expected: worth_store_physical_format::ArenaExtentFrameIdentity,
     ) -> Result<(), PhysicalResidencyDenial> {
-        self.pool.require_arena_frame_identity(key, expected)
+        let res = self.pool.require_arena_frame_identity(key, expected);
+        #[cfg(any(test, feature = "certification-test-authority"))]
+        crate::physical_runtime::barrier_trace::note_stale_frame(expected, &res);
+        res
     }
 
     #[cfg(feature = "certification-test-authority")]
@@ -303,13 +309,16 @@ impl RecordFramePorts {
         let bytes = std::num::NonZeroU64::new(u64::from(coordinate.length()))
             .ok_or(PhysicalResidencyDenial::WriteBackExceedsDirtyPosture)?;
         let allocation = self.pool.begin_foreground_write_operation(bytes)?;
-        self.pool.claim_writeback(
+        let claim = self.pool.claim_writeback(
             allocation,
             &[worth_store_buffer_pool::PhysicalFrameKey::new(
                 self.pool.store_identity(),
                 coordinate,
             )],
-        )
+        )?;
+        #[cfg(any(test, feature = "certification-test-authority"))]
+        crate::physical_runtime::barrier_trace::note_writeback_claim(&claim);
+        Ok(claim)
     }
 
     pub(in crate::physical_runtime::record_serving) fn writeback_clean_authority(

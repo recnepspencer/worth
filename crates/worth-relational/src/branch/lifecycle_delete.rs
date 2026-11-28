@@ -174,7 +174,13 @@ impl crate::runtime::RelationalRuntime {
             selected_root.retained_schema_authority(),
             || self.admit_name_retirement(&branch, transition),
             |_, _| {
-                self.history.retire_admitted_branch_name(branch.clone());
+                #[cfg(test)]
+                let skip_retire = m6_skip_branch_name_retirement();
+                #[cfg(not(test))]
+                let skip_retire = false;
+                if !skip_retire {
+                    self.history.retire_admitted_branch_name(branch.clone());
+                }
                 state.mark_deleting();
                 let removed_cell = self
                     .history
@@ -237,4 +243,19 @@ fn head_retirement_denial(
         }
         _ => RelationalBranchDeleteDenial::OwnerFailure,
     }
+}
+
+#[cfg(test)]
+thread_local! {
+    static M6_SKIP_NAME_RETIREMENT: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+#[cfg(test)]
+pub(crate) fn set_m6_skip_branch_name_retirement_for_test(skip: bool) {
+    M6_SKIP_NAME_RETIREMENT.with(|c| c.set(skip));
+}
+
+#[cfg(test)]
+fn m6_skip_branch_name_retirement() -> bool {
+    M6_SKIP_NAME_RETIREMENT.with(std::cell::Cell::get)
 }

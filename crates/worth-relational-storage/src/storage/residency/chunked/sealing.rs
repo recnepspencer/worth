@@ -171,6 +171,40 @@ fn verify_claimed_summaries(
     }
 }
 
+#[cfg(any(test, debug_assertions))]
+thread_local! {
+    static M3_OMIT_HEAD_KIND: std::cell::Cell<Option<crate::identity::data::KindId>> =
+        const { std::cell::Cell::new(None) };
+    static M3_OMIT_ADJACENCY_KIND: std::cell::Cell<Option<crate::identity::data::KindId>> =
+        const { std::cell::Cell::new(None) };
+}
+
+/// Internal thread-local M3 mutant toggle (compiled out of release builds and sealed by Law 1):
+/// omits `kind` from claimed head summary before hashing.
+#[cfg(any(test, debug_assertions))]
+#[doc(hidden)]
+pub fn set_m3_omit_head_kind_for_test(kind: Option<crate::identity::data::KindId>) {
+    M3_OMIT_HEAD_KIND.with(|c| c.set(kind));
+}
+
+#[cfg(any(test, debug_assertions))]
+pub(super) fn m3_omit_head_kind() -> Option<crate::identity::data::KindId> {
+    M3_OMIT_HEAD_KIND.with(std::cell::Cell::get)
+}
+
+/// Internal thread-local M3 mutant toggle (compiled out of release builds and sealed by Law 1):
+/// omits `kind` from claimed adjacency summary before hashing.
+#[cfg(any(test, debug_assertions))]
+#[doc(hidden)]
+pub fn set_m3_omit_adjacency_kind_for_test(kind: Option<crate::identity::data::KindId>) {
+    M3_OMIT_ADJACENCY_KIND.with(|c| c.set(kind));
+}
+
+#[cfg(any(test, debug_assertions))]
+pub(super) fn m3_omit_adjacency_kind() -> Option<crate::identity::data::KindId> {
+    M3_OMIT_ADJACENCY_KIND.with(std::cell::Cell::get)
+}
+
 struct SealingPass {
     layout: ChunkLayout,
     slot_range: SlotRange,

@@ -215,7 +215,14 @@ impl DurableHistoricalBasisStore {
             supported_schema,
             true,
         )?;
-        self.admit_canonical_locked(execution, entry, token, query)
+        let cursor = self.admit_canonical_locked(execution, entry, token, query)?;
+        #[cfg(feature = "certification-test-authority")]
+        worth_store::physical_runtime::certification::record_physical_barrier(
+            worth_store::physical_runtime::certification::PhysicalBarrierEvent::RetainedBasisTokenIssued {
+                commit_id: commit_id.0,
+            },
+        );
+        Ok(cursor)
     }
 
     pub fn resume_cursor_wire<'a>(
@@ -238,13 +245,8 @@ impl DurableHistoricalBasisStore {
     ) -> Result<HistoricalCursor<'a, HistoricalBasisRow>, HistoricalReadDenial> {
         #[cfg(feature = "certification-test-authority")]
         let mutant = self.active_mutant();
-        #[cfg(feature = "certification-test-authority")]
-        let (verify_mac, verify_query) = (
-            mutant != HistoricalCursorCertificationMutant::SkipTokenMacVerification,
-            mutant != HistoricalCursorCertificationMutant::SkipQueryDigestValidation,
-        );
-        #[cfg(not(feature = "certification-test-authority"))]
-        let (verify_mac, verify_query) = (true, true);
+        #[cfg(all(test, not(feature = "certification-test-authority")))]
+        let mutant = super::stream::HistoricalCursorCertificationMutant::None;
 
         validate_resume_preconditions(
             &self.inner.authority,
@@ -255,8 +257,8 @@ impl DurableHistoricalBasisStore {
             &expected_query,
             supported_schema,
             true,
-            verify_mac,
-            verify_query,
+            #[cfg(any(test, feature = "certification-test-authority"))]
+            mutant,
         )?;
         let state = self.inner.state.lock().unwrap_or_else(|e| e.into_inner());
         let entry = match state.catalog.bases.get(&token.commit_id()) {
@@ -273,13 +275,33 @@ impl DurableHistoricalBasisStore {
                         expected_query,
                     );
                 }
+                #[cfg(feature = "certification-test-authority")]
+                worth_store::physical_runtime::certification::record_physical_barrier(
+                    worth_store::physical_runtime::certification::PhysicalBarrierEvent::CursorResumeRefused {
+                        commit_id: token.commit_id().0,
+                    },
+                );
                 return Err(HistoricalReadDenial::HistoryUnavailable {
                     commit_id: token.commit_id(),
                 });
             }
         };
-        validate_resumed_entry(entry, token, supported_schema)?;
-        self.admit_canonical_locked(execution, entry, token.clone(), expected_query)
+        validate_resumed_entry(
+            entry,
+            token,
+            supported_schema,
+            #[cfg(any(test, feature = "certification-test-authority"))]
+            mutant,
+        )?;
+        let cursor =
+            self.admit_canonical_locked(execution, entry, token.clone(), expected_query)?;
+        #[cfg(feature = "certification-test-authority")]
+        worth_store::physical_runtime::certification::record_physical_barrier(
+            worth_store::physical_runtime::certification::PhysicalBarrierEvent::CursorResumed {
+                commit_id: token.commit_id().0,
+            },
+        );
+        Ok(cursor)
     }
 
     fn admit_canonical_locked<'a>(

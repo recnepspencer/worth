@@ -135,3 +135,19 @@ impl crate::ReadmittedApplicationHome {
         }
     }
 }
+
+impl crate::RecoveredPhysicalHome {
+    pub fn physical_serving_for_test(&self) -> &ServingPhysicalRuntime {
+        &self.serving
+    }
+
+    pub fn close_physical_for_test(self) {
+        let Self {
+            serving, request, ..
+        } = self;
+        drop(request);
+        if let Ok(serving) = std::sync::Arc::try_unwrap(serving) {
+            let _closed = serving.close();
+        }
+    }
+}

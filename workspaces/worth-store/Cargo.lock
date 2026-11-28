@@ -2274,6 +2274,7 @@ dependencies = [
  "worth-runtime-world",
  "worth-store",
  "worth-store-application",
+ "worth-store-buffer-pool",
  "worth-store-physical-format",
  "worth-store-relational",
  "worth-store-testkit-application-oracle",

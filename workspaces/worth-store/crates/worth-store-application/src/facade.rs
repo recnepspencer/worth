@@ -27,22 +27,26 @@ pub use crate::historical_cursor::{
     compute_root_semantic_commitment, compute_row_history_digest, consolidate_chunk,
     encode_canonical_entity_payload, encode_canonical_history_version,
     encode_canonical_relation_payload, member_id, reconstruct_verified_chunk_rows,
-    seal_basis_chunks, AdmittedQueryWindowBinding, AdmittedQueryWindowPage,
-    AdmittedQueryWindowSource, BorrowedHistoricalRow, CapturedRelationalRevision, ChunkMemberId,
-    DurableHistoricalBasisStore, HeadWorkingSetGuard, HistoricalChunkGeometry, HistoricalCursor,
-    HistoricalCursorPage, HistoricalCursorStream, HistoricalPoolBorrow, HistoricalWorkingSetPool,
+    seal_basis_chunks, seal_basis_chunks_verifying_summary, AdmittedQueryWindowBinding,
+    AdmittedQueryWindowPage, AdmittedQueryWindowSource, BorrowedHistoricalRow,
+    CapturedRelationalRevision, ChunkMemberId, DurableHistoricalBasisStore, HeadWorkingSetGuard,
+    HistoricalChunkGeometry, HistoricalChunkKindSummary, HistoricalCursor, HistoricalCursorPage,
+    HistoricalCursorStream, HistoricalPoolBorrow, HistoricalWorkingSetPool,
     MemoryHistoricalBasisStore, ReaderLoan, ReaderLoanGuard, RetainedBasisToken,
     RetainedRevisionReceipt, SealedBasisChunks, SealedChunkDescriptor, DEFAULT_CHUNK_ROWS,
     DEFAULT_CONTINUATION_PAGE_VERSIONS, DEFAULT_INLINE_HISTORY_LIMIT,
 };
 #[cfg(feature = "certification-test-authority")]
 pub use crate::historical_cursor::{
+    certification_set_m1_retain_scanned_borrow, certification_set_m3_omit_historical_summary_kind,
     DurableHistoricalCrashCut, HistoricalCursorCertificationMutant,
 };
 pub use crate::home_context::{
     AdmittedApplicationHome, ReadmittedApplicationHome, RecoveredPhysicalHome,
 };
 pub use crate::home_request::ApplicationHomeRequest;
+#[cfg(feature = "certification-test-authority")]
+pub use crate::home_retention::certification_set_m4_omit_product_map_root;
 pub use crate::home_retention::{volatile::VolatileHomeRetention, DurableHomeRetention};
 #[cfg(feature = "certification-test-authority")]
 pub use crate::open::physical_admission::ApplicationHomeCertificationProfile;

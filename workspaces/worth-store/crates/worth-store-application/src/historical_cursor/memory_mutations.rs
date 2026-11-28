@@ -228,6 +228,12 @@ impl MemoryHistoricalBasisStore {
         state.basis_members.remove(&commit_id);
         let pin = RootPinId::from_ordinal(removed.pin_ordinal);
         let pin_state = self.inner.pins.expire(pin).map_err(|_| corrupt())?;
+        #[cfg(feature = "certification-test-authority")]
+        worth_store::physical_runtime::certification::record_physical_barrier(
+            worth_store::physical_runtime::certification::PhysicalBarrierEvent::HistoryPrefixRetired {
+                commit_id: commit_id.0,
+            },
+        );
         Ok(Some(pin_state))
     }
 }

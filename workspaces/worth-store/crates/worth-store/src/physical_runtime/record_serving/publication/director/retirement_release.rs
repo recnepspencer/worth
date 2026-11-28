@@ -1,8 +1,8 @@
 use super::RecordPublicationDirector;
 use crate::physical_runtime::durability::{
-    DisplacedArtifact, DurableMaintenanceReceipt, PendingPublicationLease,
+    encode_retirement, DisplacedArtifact, DurableMaintenanceReceipt, PendingPublicationLease,
     PhysicalRetirementDenial, PhysicalRootPublicationTransition, RetainedByteLease,
-    RetirementReleaseProjection, ScheduledMaintenanceDenial, encode_retirement,
+    RetirementReleaseProjection, ScheduledMaintenanceDenial,
 };
 use crate::physical_runtime::record_serving::arena::ArenaAllocationDenial;
 use crate::physical_runtime::record_serving::publication::PublicationPlan;
@@ -135,6 +135,20 @@ impl RecordPublicationDirector {
                 unreachable!("the retirement mutex owns the exact preparation");
             };
             state.progress = ReleaseProgress::IntentDurable(candidate, receipt);
+            #[cfg(any(test, feature = "certification-test-authority"))]
+            if let crate::physical_runtime::durability::RetiredArtifact::Extent { range, .. } =
+                state.displaced.artifact
+            {
+                crate::physical_runtime::barrier_trace::record_physical_barrier(
+                    crate::physical_runtime::barrier_trace::PhysicalBarrierEvent::ReclaimIntentDurable {
+                        arena: range.arena().get(),
+                        offset: range.offset(),
+                        length: range.length(),
+                        source_root: state.release.source_generation(),
+                        candidate_root: state.release.candidate_generation(),
+                    },
+                );
+            }
         }
         Ok(state.displaced)
     }
@@ -222,6 +236,20 @@ impl RecordPublicationDirector {
                 reuse,
                 drained: false,
             };
+            #[cfg(any(test, feature = "certification-test-authority"))]
+            if let crate::physical_runtime::durability::RetiredArtifact::Extent { range, .. } =
+                displaced.artifact
+            {
+                crate::physical_runtime::barrier_trace::record_physical_barrier(
+                    crate::physical_runtime::barrier_trace::PhysicalBarrierEvent::ReclaimCompleteDurable {
+                        arena: range.arena().get(),
+                        offset: range.offset(),
+                        length: range.length(),
+                        root_generation: reuse.root_publication_generation(),
+                        fence_seq: reuse.extent_fence_seq(),
+                    },
+                );
+            }
         }
         if let ReleaseProgress::CompletionDurable {
             allocator_update: true,
@@ -242,6 +270,16 @@ impl RecordPublicationDirector {
                 *drained = true;
             }
             self.admit_completed_extent_release(range)?;
+            #[cfg(any(test, feature = "certification-test-authority"))]
+            crate::physical_runtime::barrier_trace::record_physical_barrier(
+                crate::physical_runtime::barrier_trace::PhysicalBarrierEvent::ExtentAdmittedToAllocator {
+                    arena: range.arena().get(),
+                    offset: range.offset(),
+                    length: range.length(),
+                    root_generation: reuse.root_publication_generation(),
+                    fence_seq: reuse.extent_fence_seq(),
+                },
+            );
         }
         self.root_owner.complete_displaced(displaced.artifact);
         // Dropping this lease admits ordinary publication only after completion

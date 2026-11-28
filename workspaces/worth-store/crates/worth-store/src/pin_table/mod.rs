@@ -118,12 +118,28 @@ impl VolatileRootPinTable {
         policy: RootPinDropPolicy,
         payload: Vec<u8>,
     ) -> Result<RootPinId, RootPinDenial> {
-        self.lock().acquire(root, parent, policy, payload)
+        let id = self.lock().acquire(root, parent, policy, payload)?;
+        #[cfg(any(test, feature = "certification-test-authority"))]
+        crate::physical_runtime::barrier_trace::record_physical_barrier(
+            crate::physical_runtime::barrier_trace::PhysicalBarrierEvent::PinAcquired {
+                pin: id.ordinal(),
+                parent: parent.map(RootPinId::ordinal),
+                root_generation: root,
+            },
+        );
+        Ok(id)
     }
 
     /// Admit one reader loan and return the pinned owner payload.
     pub fn loan(&self, pin: RootPinId) -> Result<Vec<u8>, RootPinDenial> {
-        self.lock().loan(pin).cloned()
+        let payload = self.lock().loan(pin).cloned()?;
+        #[cfg(any(test, feature = "certification-test-authority"))]
+        crate::physical_runtime::barrier_trace::record_physical_barrier(
+            crate::physical_runtime::barrier_trace::PhysicalBarrierEvent::PinLoanAcquired {
+                pin: pin.ordinal(),
+            },
+        );
+        Ok(payload)
     }
 
     /// Release one loan; a drained `Expiring` pin and its drained `Expiring`
@@ -131,6 +147,12 @@ impl VolatileRootPinTable {
     pub fn release_loan(&self, pin: RootPinId) {
         let mut core = self.lock();
         core.release_loan(pin);
+        #[cfg(any(test, feature = "certification-test-authority"))]
+        crate::physical_runtime::barrier_trace::record_physical_barrier(
+            crate::physical_runtime::barrier_trace::PhysicalBarrierEvent::PinLoanReleased {
+                pin: pin.ordinal(),
+            },
+        );
         settle(&mut core, pin);
     }
 
@@ -140,6 +162,12 @@ impl VolatileRootPinTable {
         let mut core = self.lock();
         if core.expiry(pin)? == RootPinExpiry::BeginExpiring {
             core.expire(pin)?;
+            #[cfg(any(test, feature = "certification-test-authority"))]
+            crate::physical_runtime::barrier_trace::record_physical_barrier(
+                crate::physical_runtime::barrier_trace::PhysicalBarrierEvent::PinExpiring {
+                    pin: pin.ordinal(),
+                },
+            );
         }
         settle(&mut core, pin);
         core.state(pin).ok_or(RootPinDenial::PinNotFound)
@@ -171,6 +199,12 @@ fn settle<T>(core: &mut RootPinCore<T>, pin: RootPinId) {
         if core.expiry(current) != Ok(RootPinExpiry::Complete) || core.expire(current).is_err() {
             return;
         }
+        #[cfg(any(test, feature = "certification-test-authority"))]
+        crate::physical_runtime::barrier_trace::record_physical_barrier(
+            crate::physical_runtime::barrier_trace::PhysicalBarrierEvent::PinExpired {
+                pin: current.ordinal(),
+            },
+        );
         next = core.parent(current);
     }
 }

@@ -214,7 +214,13 @@ impl PhysicalWalGroupBarrierPort {
                     return indeterminate(appended, recovery);
                 }
                 match WalDurablePhysicalMutationMembers::derive(appended, settlement) {
-                    Ok(durable) => PhysicalWalGroupBarrierOutcome::Durable(durable),
+                    Ok(durable) => {
+                        #[cfg(any(test, feature = "certification-test-authority"))]
+                        crate::physical_runtime::barrier_trace::record_wal_flushed(Some(
+                            declaration.scope().lsn_end_exclusive(),
+                        ));
+                        PhysicalWalGroupBarrierOutcome::Durable(durable)
+                    }
                     Err(appended) => {
                         self.wal.seal_for_inspection();
                         indeterminate(appended, recovery)
