@@ -84,7 +84,7 @@ where
                     |application, binding, external, plan| {
                         application
                             .open_application_managed_index_watch::<Intent::Binding, I>(
-                                &phase, binding, external, plan,
+                                &phase, binding, external, plan, None, None,
                             )
                             .map(|(read, watch)| {
                                 (

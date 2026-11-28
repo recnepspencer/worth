@@ -205,12 +205,9 @@ fn historical_commit_reads_earlier_price_after_main_advances_twice() {
     .with_read_packet(truth.rubber_read_packet());
     let runtime = truth.runtime(RecordingSignalBridgeSink::default());
     truth.publish_main_cost(execution, PricingMaterial::Rubber, 52);
+    let (declaration, packet) = historical.into_declaration();
     let planned = runtime
-        .plan_truth_view_packet(
-            historical.declaration(),
-            historical.read_packet(),
-            execution,
-        )
+        .plan_truth_view_packet(declaration, packet, execution)
         .unwrap();
     truth.publish_main_cost(execution, PricingMaterial::Rubber, 63);
 
@@ -270,8 +267,9 @@ fn historical_commit_refuses_unknown_commit_and_cancelled_materialization() {
 
     let request =
         BridgeTruthViewEvaluationRequest::for_historical_commit(main, truth.rubber_commit.clone());
+    let (declaration, packet) = request.into_declaration();
     let planned = runtime
-        .plan_truth_view_packet(request.declaration(), request.read_packet(), execution)
+        .plan_truth_view_packet(declaration, packet, execution)
         .unwrap();
     let cancel = worth_execution::CancellationSource::new();
     let stopped = crate::policy::BridgeExecutionPolicyBaseline::operational()

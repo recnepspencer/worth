@@ -7,6 +7,7 @@ use worth_signal::facade::branch::{
 };
 
 /// Native coalescing retains the original business source; it is not a new read.
+#[derive(Clone, Debug, Eq, PartialEq)]
 pub enum BridgeOwnedAsyncManagedRevalidation {
     Coalesced,
     Denied,

@@ -1,17 +1,7 @@
 use super::WorthQueryPrimaryGraphProvider;
 use crate::domain_computation::primary_graph::application_attempt::WorthQueryAdmittedApplicationEmissionBatch;
-use worth_query_execution_runtime::facade::ports::ProductBranchLeaseInternalPort as _;
 
 impl WorthQueryPrimaryGraphProvider {
-    pub fn observe_application_commit_causality(
-        &self,
-        product: &crate::basis::WorthQueryProductBranchLease,
-    ) -> crate::domain_computation::primary_graph::live_delivery::WorthQueryLiveSubscription {
-        self.live_delivery
-            .open(product.observation())
-            .expect("the test observer has subscription capacity")
-    }
-
     pub fn set_application_commit_causality_limits(&self, batch_capacity: usize) {
         self.live_delivery.set_limits(batch_capacity);
     }

@@ -341,7 +341,7 @@ where
 
 fn close_live_lease(lease: BankAccountActivityLiveLease<'_>) -> io::Result<()> {
     match lease.close() {
-        BankApplicationLiveCloseOutcome::Completed => Ok(()),
+        BankApplicationLiveCloseOutcome::Completed(_) => Ok(()),
         BankApplicationLiveCloseOutcome::Unavailable => Err(io::Error::other(
             "Bank account activity live lease did not close",
         )),

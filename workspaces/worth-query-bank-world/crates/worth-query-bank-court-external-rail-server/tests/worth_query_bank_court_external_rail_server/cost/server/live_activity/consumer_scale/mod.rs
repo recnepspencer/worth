@@ -49,7 +49,7 @@ fn live_consumer_fanout_keeps_each_delivery_free_of_canonical_work() {
     for lease in leases {
         assert!(matches!(
             lease.close(),
-            bank_server::BankApplicationLiveCloseOutcome::Completed
+            bank_server::BankApplicationLiveCloseOutcome::Completed(_)
         ));
     }
 }

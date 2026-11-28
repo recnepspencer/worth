@@ -115,9 +115,7 @@ impl BankEstateEmergencyAccessActivityLiveLease<'_> {
                 BankEstateEmergencyAccessActivityLiveOutcome::Pending
             }
             Ok(WorthQueryApplicationLiveOutcome::Overflow(overflow)) => {
-                BankEstateEmergencyAccessActivityLiveOutcome::Overflow(
-                    BankApplicationLiveOverflow::from_query(overflow),
-                )
+                BankEstateEmergencyAccessActivityLiveOutcome::Overflow(overflow)
             }
             Ok(WorthQueryApplicationLiveOutcome::AuthorizationDenied(denial)) => {
                 BankEstateEmergencyAccessActivityLiveOutcome::AuthorizationDenied(
@@ -131,14 +129,10 @@ impl BankEstateEmergencyAccessActivityLiveLease<'_> {
                 BankEstateEmergencyAccessActivityLiveOutcome::StaleScope
             }
             Ok(WorthQueryApplicationLiveOutcome::ProjectionDenied(kind)) => {
-                BankEstateEmergencyAccessActivityLiveOutcome::ProjectionDenied(
-                    BankApplicationLiveProjectionDenial::from_query(kind),
-                )
+                BankEstateEmergencyAccessActivityLiveOutcome::ProjectionDenied(kind)
             }
             Ok(WorthQueryApplicationLiveOutcome::CauseDenied(kind)) => {
-                BankEstateEmergencyAccessActivityLiveOutcome::CauseDenied(
-                    BankApplicationLiveCauseDenial::from_query(kind),
-                )
+                BankEstateEmergencyAccessActivityLiveOutcome::CauseDenied(kind)
             }
             Ok(WorthQueryApplicationLiveOutcome::Cancelled) => {
                 BankEstateEmergencyAccessActivityLiveOutcome::Cancelled
@@ -188,7 +182,7 @@ impl BankEstateEmergencyAccessActivityLiveLease<'_> {
     }
 
     pub fn close(self) -> BankApplicationLiveCloseOutcome {
-        BankApplicationLiveCloseOutcome::from_query(self.query.close())
+        self.query.close()
     }
 }
 

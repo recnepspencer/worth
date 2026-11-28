@@ -101,7 +101,6 @@ impl Registration<NumericSchema> for Contracts {
             let schema = super::composite_definition_model::declare(schema);
             let schema = super::authored_identity_model::declare(schema);
             let schema = super::authored_identity_reference::declare(schema);
-            let schema = super::adjacency_link::declare(schema);
             super::source_output_model::declare(super::compensation_movement::declare(
                 super::calculation::declare(super::adoption::declare(schema)),
             ))

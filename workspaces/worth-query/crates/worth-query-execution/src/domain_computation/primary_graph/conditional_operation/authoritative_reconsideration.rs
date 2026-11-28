@@ -95,7 +95,7 @@ pub(super) fn deliver_authoritative_commits(
     query_binding_identity: &str,
     query_capability_identity: u64,
     truth: &WorthQueryConditionalTruthBasis,
-    pending: &mut super::lifecycle::WorthQueryPendingGranularInvalidations,
+    pending: &mut super::lifecycle::BridgePendingGranularInvalidations,
 ) -> Result<
     WorthQueryDeliveredAuthoritativeCommits,
     super::WorthQueryConditionalAuthoritativeDeliveryFailure,

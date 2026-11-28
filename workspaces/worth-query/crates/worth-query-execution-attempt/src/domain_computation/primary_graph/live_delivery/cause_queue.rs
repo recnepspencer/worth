@@ -9,7 +9,7 @@ use worth_runtime_bridge::facade::{
 };
 
 use super::{
-    WorthQueryLiveCommitBatchCell, WorthQueryLiveDeliverySource, WorthQueryLiveSourcePoll,
+    WorthQueryLiveDelivery, WorthQueryLiveDeliverySource, WorthQueryLiveSourcePoll,
     WorthQueryLiveSubscription,
 };
 use crate::domain_computation::managed_run::WorthQueryManagedLowerExecutionBasis;
@@ -18,19 +18,17 @@ pub struct WorthQueryLiveCauseQueue<Payload> {
     subscription: Option<WorthQueryLiveSubscription>,
     last_basis: Option<BridgeLiveResumeBasis>,
     keep_latest: bool,
-    cursor: u64,
     active_batch: Option<WorthQueryActiveLiveBatch>,
     pending: VecDeque<WorthQueryBufferedLiveCause>,
     _payload: PhantomData<fn() -> Payload>,
 }
 
 struct WorthQueryActiveLiveBatch {
-    batch: Arc<WorthQueryLiveCommitBatchCell>,
+    delivery: WorthQueryLiveDelivery,
     next_emission: usize,
 }
 
 struct WorthQueryBufferedLiveCause {
-    batch: Arc<WorthQueryLiveCommitBatchCell>,
     emission: usize,
     occupancy: BridgeManagedQueueOccupancy,
 }
@@ -55,12 +53,10 @@ impl<Payload> WorthQueryLiveCauseQueue<Payload> {
         let keep_latest = delivery.coalescing == DeliveryCoalescing::KeepLatest;
         let subscription =
             source.subscribe_filtered(observation, delivery, wake, selection, Some(bridge))?;
-        let cursor = subscription.cursor();
         Ok(Self {
             subscription: Some(subscription),
             last_basis: None,
             keep_latest,
-            cursor,
             active_batch: None,
             pending: VecDeque::with_capacity(capacity),
             _payload: PhantomData,
@@ -87,7 +83,7 @@ impl<Payload> WorthQueryLiveCauseQueue<Payload> {
         Payload: 'static,
     {
         let cause = self.pending.front()?;
-        let batch = cause.batch.batch();
+        let batch = self.active_batch.as_ref()?.delivery.batch();
         let payload = batch.emissions.get(cause.emission)?.payload_ref(effect)?;
         Some((&batch.publication, &batch.product, payload))
     }
@@ -117,19 +113,13 @@ impl<Payload> WorthQueryLiveCauseQueue<Payload> {
         let Some(active) = self.active_batch.as_ref() else {
             return;
         };
-        if active.next_emission < active.batch.batch().emissions.len() {
+        if active.next_emission < active.delivery.batch().emissions.len() {
             return;
         }
-        self.cursor = active
-            .batch
-            .batch()
-            .sequence
-            .checked_add(1)
-            .expect("live sequence space is exhausted");
-        self.active_batch = None;
+        let active = self.active_batch.take().expect("completed active batch");
         if let Some(subscription) = &self.subscription {
-            subscription.acknowledge_through(self.cursor);
-            self.last_basis = subscription.acknowledged_resume_basis();
+            subscription.acknowledge(&active.delivery);
+            self.last_basis = subscription.acknowledged_resume_basis().or(self.last_basis);
         }
     }
 
@@ -162,13 +152,15 @@ impl<Payload: 'static> WorthQueryLiveCauseQueue<Payload> {
         capacity: usize,
         mut admits_payload: impl FnMut(&Payload) -> bool,
     ) -> WorthQueryLiveCauseFillPosture {
-        let Some(subscription) = self.subscription.as_ref() else {
+        if self.subscription.is_none() {
             return WorthQueryLiveCauseFillPosture::Closed;
-        };
+        }
         let mut terminal = WorthQueryLiveCauseFillPosture::Pending;
         while self.pending.len() < capacity || self.active_batch.is_some() {
             if self.active_batch.is_none() {
-                let batch = match source.poll(subscription, self.cursor) {
+                let batch = match source
+                    .poll(self.subscription.as_ref().expect("open cause subscription"))
+                {
                     WorthQueryLiveSourcePoll::Batch(batch) => batch,
                     WorthQueryLiveSourcePoll::Pending => break,
                     WorthQueryLiveSourcePoll::Overflow { missed } => {
@@ -194,25 +186,19 @@ impl<Payload: 'static> WorthQueryLiveCauseQueue<Payload> {
                     } else {
                         0
                     },
-                    batch,
+                    delivery: batch,
                 });
             }
             let active = self
                 .active_batch
                 .as_mut()
                 .expect("source batch installed above");
-            let batch = active.batch.batch();
+            let batch = active.delivery.batch();
             let Some(emission) = batch.emissions.get(active.next_emission) else {
                 if !self.pending.is_empty() {
                     break;
                 }
-                self.cursor = batch
-                    .sequence
-                    .checked_add(1)
-                    .expect("live sequence space is exhausted");
-                self.active_batch = None;
-                subscription.acknowledge_through(self.cursor);
-                self.last_basis = subscription.acknowledged_resume_basis();
+                self.acknowledge_batch_if_complete();
                 continue;
             };
             let emission_index = active.next_emission;
@@ -238,7 +224,6 @@ impl<Payload: 'static> WorthQueryLiveCauseQueue<Payload> {
                 emission_index + 1
             };
             self.pending.push_back(WorthQueryBufferedLiveCause {
-                batch: Arc::clone(&active.batch),
                 emission: emission_index,
                 occupancy,
             });

@@ -51,3 +51,69 @@ fn commits_wake_registered_tasks_and_changes_before_registration_are_observed() 
     consumer.acknowledge(&batch).unwrap();
     assert!(consumer.read().is_none());
 }
+
+#[test]
+fn a_stalled_cursor_cannot_evict_another_consumers_pending_delivery() {
+    for backpressure in [
+        BackpressurePosture::OverflowMarker,
+        BackpressurePosture::DropOldest,
+        BackpressurePosture::BlockOrReject,
+    ] {
+        let window = BridgeLivePublicationWindow::new(BridgeLiveSubscriptionOptions {
+            coalescing: DeliveryCoalescing::BoundedBatch(2),
+            backpressure,
+        })
+        .unwrap();
+        let slow = window.add_consumer(None).unwrap();
+        let fast = [
+            window.add_consumer(None).unwrap(),
+            window.add_consumer(None).unwrap(),
+        ];
+        window.publish(Arc::new(1), None);
+        for consumer in &fast {
+            consumer.acknowledge(&consumer.read_one().unwrap()).unwrap();
+        }
+        window.publish(Arc::new(2), None);
+        window.publish(Arc::new(3), None);
+        for consumer in &fast {
+            for expected in [2, 3] {
+                let delivery = consumer.read_one().unwrap();
+                assert_eq!(delivery.missed(), Default::default());
+                assert_eq!(**delivery.deliveries()[0].cause(), expected);
+                consumer.acknowledge(&delivery).unwrap();
+            }
+            assert!(consumer.read_one().is_none());
+        }
+        let stalled = slow.read().unwrap();
+        match backpressure {
+            BackpressurePosture::OverflowMarker => {
+                assert_eq!(stalled.missed().overflowed, 2);
+                assert_eq!(**stalled.deliveries()[0].cause(), 3);
+            }
+            BackpressurePosture::DropOldest => {
+                assert_eq!(stalled.missed().dropped_oldest, 1);
+                assert_eq!(**stalled.deliveries()[0].cause(), 2);
+            }
+            BackpressurePosture::BlockOrReject => {
+                assert_eq!(stalled.missed().rejected, 1);
+                assert_eq!(
+                    stalled
+                        .deliveries()
+                        .iter()
+                        .map(|entry| **entry.cause())
+                        .collect::<Vec<_>>(),
+                    [1, 2]
+                );
+            }
+        }
+        slow.acknowledge(&stalled).unwrap();
+        window.publish(Arc::new(4), None);
+        let recovered = slow.read_one().unwrap();
+        assert_eq!(recovered.missed(), Default::default());
+        assert_eq!(**recovered.deliveries()[0].cause(), 4);
+        drop(fast);
+        drop(slow);
+        assert!(!window.has_consumers());
+        assert!(window.retained_events().is_empty());
+    }
+}

@@ -2,8 +2,11 @@
 use super::*;
 mod governed_next;
 mod governed_open;
+mod revocation;
+use std::sync::Arc;
 use worth_query_execution::facade::primary_graph::{
-    WorthQueryManagedIndexWatch, WorthQueryManagedIndexWatchOutcome,
+    BridgeLiveSubscriptionOptions, BridgeLiveSubscriptionWake, WorthQueryManagedIndexWatch,
+    WorthQueryManagedIndexWatchOutcome,
 };
 
 type Row<S, B> =
@@ -60,10 +63,29 @@ where
         Row<Schema, Intent::Binding>:
             WorthQueryApplicationProjection<Schema, Query<Schema, Intent::Binding>>,
     {
+        self.watch_index_with_delivery_in_advancement::<I>(phase, None, None)
+    }
+
+    /// Opens a managed watch with the selected Bridge delivery policy and wake.
+    pub fn watch_index_with_delivery_in_advancement<I: ApplicationManagedIndexBinding<Schema>>(
+        self,
+        phase: &AdvancementPhase<'_>,
+        options: Option<BridgeLiveSubscriptionOptions>,
+        wake: Option<Arc<BridgeLiveSubscriptionWake>>,
+    ) -> Result<OpenedWatch<Schema, Intent::Binding, I>, WorthQueryApplicationRequestQueryDenial>
+    where
+        <Intent::Binding as ApplicationQueryBinding<Schema>>::ScopeBinding:
+            ApplicationQueryScopeResolution<
+                Schema,
+                <Intent::Binding as ApplicationQueryBinding<Schema>>::PrincipalIdentity,
+            >,
+        Row<Schema, Intent::Binding>:
+            WorthQueryApplicationProjection<Schema, Query<Schema, Intent::Binding>>,
+    {
         self.with_admitted_query(phase, |application, binding, external, plan| {
             application
                 .open_application_managed_index_watch::<Intent::Binding, I>(
-                    phase, binding, external, plan,
+                    phase, binding, external, plan, options, wake,
                 )
                 .map(|(read, watch)| {
                     (
@@ -164,13 +186,14 @@ where
         Row<Schema, Intent::Binding>:
             WorthQueryApplicationProjection<Schema, Query<Schema, Intent::Binding>>,
     {
-        self.with_admitted_query(phase, |application, binding, external, plan| {
+        let outcome = self.with_admitted_query(phase, |application, binding, external, plan| {
             application
                 .next_application_managed_index_watch::<Intent::Binding, I>(
                     phase, binding, external, plan, watch,
                 )
                 .map_err(WorthQueryApplicationRequestQueryDenial::ManagedIndex)
-        })
+        });
+        revocation::cancel_if_revoked(watch, outcome)
     }
 }
 

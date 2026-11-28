@@ -82,7 +82,7 @@ pub enum WorthQueryConditionalClockObservationFailureKind {
     /// The installed limit on concurrently active snapshots was reached.
     ActiveSnapshotCapacityExhausted { maximum_active_snapshots: usize },
     /// No capacity remains to retain a basis.
-    RetentionCapacityExhausted,
+    Bridge(worth_runtime_bridge::facade::BridgeManagedTemporalDenialKind),
     /// The runtime ran out of basis-retention identities.
     RetentionIdentityExhausted,
     /// The runtime ran out of snapshot identities.
@@ -361,5 +361,4 @@ where
                 kind: WorthQueryConditionalClockObservationFailureKind::ExecutionRequest(cause), detail: String::new(),
             }))
     }
-
 }

@@ -16,8 +16,8 @@ use worth_query_host::facade::{
 use super::actions::*;
 use super::body_links::*;
 use super::queries::*;
-use super::schema::*;
 use super::rename_task::*;
+use super::schema::*;
 
 worth_query_decl::facade::worth_query_principal_issuer!(pub DaymarkIssuer);
 worth_query_decl::facade::worth_query_authentication_audience!(pub HostAudience);
@@ -93,6 +93,7 @@ worth_query_application_program! {
             };
             body_action(SetTaskStateBinding, SetTaskStateDelivery) as SetTaskStateAction { operation: set_task_state_definition(); };
             body_action(RenameTaskBinding, RenameTaskDelivery) as RenameTaskAction { operation: rename_task_definition(); };
+            body_action(DisableMappingBinding, DisableMappingDelivery) as DisableMappingAction { operation: disable_mapping_definition(); };
         }
     }
 }

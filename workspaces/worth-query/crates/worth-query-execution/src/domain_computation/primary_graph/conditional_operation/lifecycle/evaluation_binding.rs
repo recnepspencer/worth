@@ -28,7 +28,7 @@ pub(in crate::domain_computation::primary_graph::conditional_operation) struct W
     pub(super) managed_clock: BridgeManagedClockBinding,
     pub(super) retained_wakes: Vec<WorthQueryRetainedConditionalWake>,
     pub(super) pending_invalidations:
-        super::pending_invalidations::WorthQueryPendingGranularInvalidations,
+        worth_runtime_bridge::facade::BridgePendingGranularInvalidations,
     pub(super) reconstructed_intents:
         BTreeMap<String, WorthQueryReconstructedTemporalIntent<Clock, Input>>,
     pub(super) reconstruction_work: WorthQueryTemporalReconstructionWork,
@@ -279,7 +279,7 @@ execution: &worth_execution::ExecutionRequest<'_, '_>,
             ),
             managed_clock,
             retained_wakes: Vec::new(),
-            pending_invalidations: super::pending_invalidations::WorthQueryPendingGranularInvalidations::empty(),
+            pending_invalidations: worth_runtime_bridge::facade::BridgePendingGranularInvalidations::empty(),
             reconstructed_intents: intents,
             reconstruction_work: reconstruction.work,
             authoritative_commit_cursor: predecessor

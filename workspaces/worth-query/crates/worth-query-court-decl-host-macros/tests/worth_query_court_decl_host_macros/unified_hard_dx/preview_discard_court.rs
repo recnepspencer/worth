@@ -80,20 +80,31 @@ fn open_memory(clock: &WorthQueryAdmissionClock) -> DaymarkHome {
 }
 
 #[test]
-fn refused_preview_discard_preserves_the_original_liveness_until_retry() {
+fn retiring_preview_keeps_its_inactive_observer_during_cleanup_retry() {
     let clock = WorthQueryAdmissionClock::system();
     let home = open_memory(&clock);
     let principal = owner(&home, &clock);
-    let preview = home.fork_preview("pinned", PreviewMode::RelationalOnly).unwrap();
+    let preview = home
+        .fork_preview("pinned", PreviewMode::RelationalOnly)
+        .unwrap();
     let branch = preview.branch().unwrap();
     let observer = preview.bridge_handle(&home).unwrap().liveness_observer();
     let session = home.session(&principal).on_branch(branch);
     let pin = session.snapshot().unwrap();
 
     let failure = preview.discard(&home).unwrap_err();
-    assert!(observer.admit_active_session().is_some());
-    let (preview, _) = failure.into_parts();
-    assert_eq!(preview.bridge_handle(&home).unwrap().liveness_observer(), observer);
+    let (preview, denial) = failure.into_parts();
+    assert!(matches!(
+        denial,
+        worth_query_host::facade::WorthQueryPreviewDiscardDenial::Close(
+            worth_query_host::facade::product::WorthQueryApplicationProductBranchCloseDenial::OwnerCleanupPending(_)
+        )
+    ));
+    assert!(observer.admit_active_session().is_none());
+    assert_eq!(
+        preview.bridge_handle(&home).unwrap().liveness_observer(),
+        observer
+    );
 
     drop(pin);
     let receipt = preview.discard(&home).unwrap();
@@ -165,12 +176,6 @@ fn preview_modes_isolate_components_and_release_live_observation() {
         if relational {
             assert!(live.refresh(&session).unwrap().is_some());
         }
-        if mode == PreviewMode::Both {
-            drop(live);
-        } else {
-            live.close().unwrap();
-        }
-
         let preview = if mode == PreviewMode::ReadOverlay {
             let (preview, denial) = home.adopt_preview(preview).unwrap_err().into_parts();
             assert!(matches!(denial, WorthQueryPreviewAdoptDenial::ReadOverlay));
@@ -178,8 +183,27 @@ fn preview_modes_isolate_components_and_release_live_observation() {
         } else {
             preview
         };
-        let receipt = preview.discard(&home).unwrap();
-        assert_eq!(receipt.retired_component_count(), usize::from(relational) + usize::from(signal));
+        let receipt = match preview.discard(&home) {
+            Ok(receipt) => receipt,
+            Err(failure) => {
+                assert!(matches!(
+                    live.refresh(&session),
+                    Err(worth_query_host::facade::WorthQueryTypedLiveRefreshDenial::PreviewClosed)
+                ));
+                let (preview, _) = failure.into_parts();
+                preview.discard(&home).unwrap()
+            }
+        };
+        assert!(live.current().is_none());
+        assert!(matches!(
+            live.refresh(&session),
+            Err(worth_query_host::facade::WorthQueryTypedLiveRefreshDenial::PreviewClosed)
+        ));
+        live.close().unwrap();
+        assert_eq!(
+            receipt.retired_component_count(),
+            usize::from(relational) + usize::from(signal)
+        );
         assert!(liveness.admit_active_session().is_none());
         assert_eq!(home.active_branch(), main);
         assert_eq!(session.snapshot().unwrap().selected_commit(), &original);

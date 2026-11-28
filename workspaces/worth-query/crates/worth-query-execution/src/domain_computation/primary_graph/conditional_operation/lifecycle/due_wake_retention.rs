@@ -113,7 +113,7 @@ pub(super) fn complete_clock_receipt(
     mut receipt: ErasedClockObservationReceipt,
     counts: WorthQueryTemporalReentryCounts,
     authoritative: AuthoritativeClockProgress,
-    released: super::pending_invalidations::WorthQueryReleasedGranularInvalidations,
+    released: worth_runtime_bridge::facade::BridgeReleasedGranularInvalidations,
     retained_wakes: &mut Vec<
             crate::domain_computation::primary_graph::conditional_operation::signal_decision_reentry::WorthQueryRetainedConditionalWake,
         >,
@@ -227,7 +227,7 @@ pub(super) fn complete_continuation_receipt_for_test(
             work_remaining: false,
             caught_up_to_latest: true,
         },
-        super::pending_invalidations::WorthQueryReleasedGranularInvalidations {
+        worth_runtime_bridge::facade::BridgeReleasedGranularInvalidations {
             deliveries: Vec::new(),
             coverage: crate::domain_computation::primary_graph::WorthQueryGranularInvalidationCoverage::Exact,
         },

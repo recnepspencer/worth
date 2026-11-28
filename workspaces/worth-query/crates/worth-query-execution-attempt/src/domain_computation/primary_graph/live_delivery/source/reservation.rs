@@ -28,10 +28,6 @@ pub(super) fn reserve_partition(
     if configured_batch_capacity == 0 {
         return Err("live delivery has no bounded capacity for this commit batch");
     }
-    partition
-        .next_sequence
-        .checked_add(1)
-        .ok_or("live delivery sequence space is exhausted")?;
     partition.reservation_live = true;
     Ok(())
 }

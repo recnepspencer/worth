@@ -50,14 +50,18 @@ impl BridgePreviewSessionLivenessOwner {
             state: Arc::clone(&self.state),
         }
     }
-}
 
-impl Drop for BridgePreviewSessionLivenessOwner {
-    fn drop(&mut self) {
+    pub(super) fn retire(&self) {
         match self.state.active.write() {
             Ok(mut active) => *active = false,
             Err(poisoned) => *poisoned.into_inner() = false,
         }
+    }
+}
+
+impl Drop for BridgePreviewSessionLivenessOwner {
+    fn drop(&mut self) {
+        self.retire();
     }
 }
 

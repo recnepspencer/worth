@@ -46,7 +46,7 @@ where
         principal: &WorthQueryAuthenticatedPrincipal<Schema, Principal, PrincipalIdentity>,
         publication: WorthQueryCommittedProductPublication,
         product: crate::basis::WorthQueryProductObservationLease,
-        next_cursor: u64,
+        delivery: &crate::domain_computation::primary_graph::live_delivery::WorthQueryLiveDelivery,
         mut watermark: CompositeCommitIdentity,
         mut observer: O,
     ) -> WorthQueryApplicationWholeResultLiveOutcome<Query, QueryResult> {
@@ -154,7 +154,7 @@ where
             return outcome;
         }
         self.footprint = Some(next_footprint);
-        self.acknowledge_through(next_cursor);
+        self.acknowledge(delivery);
         let (rows, observed_sources, result_set_observation, receipt) =
             completed.read.into_whole_result_parts();
         let snapshot = WorthQueryApplicationWholeResultLiveSnapshot::new(

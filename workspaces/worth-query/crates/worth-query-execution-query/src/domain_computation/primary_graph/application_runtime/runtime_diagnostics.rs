@@ -3,7 +3,7 @@ use super::WorthQueryPrimaryGraphApplicationRuntime;
 use worth_query_execution_attempt::facade::domain_computation::primary_graph::managed_bridge::conditional_execution::ConditionalExecutionOwner;
 use worth_query_execution_runtime::facade::ports::ProductRuntimeInternalPort as _;
 use worth_query_installation::facade::ApplicationSchema;
-use worth_runtime_bridge::facade::BridgePolicyProvenanceReport;
+use worth_runtime_bridge::facade::{BridgePolicyProvenanceReport, BridgeStandardDiagnosticsExplanation, BridgeRouteExplanation, BridgeHistoricalEvaluationExplanation};
 use worth_runtime_world::facade::{RuntimeWorldBranchAdmissionDenial, RuntimeWorldServiceDenial};
 use worth_signal::facade::{
     branch::{ManagedSignalBranchReferenceAdmissionDenial, SignalBranchBasisObservationDenial},
@@ -19,7 +19,30 @@ pub enum WorthQuerySignalRuntimeDiagnosticsDenial {
 }
 
 impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema> {
-    /// Materializes policy provenance for the Bridge installed in this runtime.
+    /// Returns the retained Bridge action explanation, when available.
+    pub fn explain_last_bridge_action(&self) -> Option<BridgeStandardDiagnosticsExplanation> {
+        self.runtime.bridge.ordinary().diagnostics().explain_last()
+    }
+
+    /// Returns the retained Bridge route explanation, when available.
+    pub fn explain_last_bridge_route(&self) -> Option<BridgeRouteExplanation> {
+        self.runtime
+            .bridge
+            .ordinary()
+            .diagnostics()
+            .explain_last_route()
+    }
+
+    /// Returns the retained Bridge evaluation explanation, when available.
+    pub fn explain_last_bridge_evaluation(&self) -> Option<BridgeHistoricalEvaluationExplanation> {
+        self.runtime
+            .bridge
+            .ordinary()
+            .diagnostics()
+            .explain_last_evaluation()
+    }
+
+    /// Materializes the installed Bridge baseline’s policy provenance.
     pub fn bridge_policy_provenance_report(&self) -> BridgePolicyProvenanceReport {
         self.runtime
             .bridge

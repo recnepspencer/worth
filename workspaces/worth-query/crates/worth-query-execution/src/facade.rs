@@ -66,6 +66,10 @@ pub mod application_inspection {
         WorthQueryReferenceOnlyInspectionRequest, WorthQuerySourceInspectionRequest,
         WorthQuerySourceReferenceOnlyInspectionRequest,
     };
+    pub use worth_runtime_bridge::facade::{
+        BridgeConditionalLoweringProjectionIdentity, BridgeConditionalSemanticObservation,
+    };
+    pub use worth_signal::facade::adapters::SignalInvalidationCausalObservation;
 }
 
 pub mod domain_computation;
@@ -308,26 +312,6 @@ pub mod integration {
     ) -> Option<WorthQueryPrimaryGraphIntegrationHandle> {
         use worth_query_execution_query::facade::ports::ExecutionRuntimePrimaryGraphPort as _;
         runtime.retain_primary_graph_integration_handle()
-    }
-
-    /// Derives Product World's bridge from the exact published primary graph.
-    ///
-    /// The returned bridge carries the graph's source authority and schema
-    /// correspondence. It grants no primary-provider authority.
-    #[doc(hidden)]
-    pub fn prepare_primary_graph_product_bridge<Schema>(
-        installed_schema: &worth_query_installation::facade::WorthQueryInstalledApplicationSchema<
-            Schema,
-        >,
-        integration: &WorthQueryPrimaryGraphIntegrationHandle,
-    ) -> Result<worth_runtime_bridge::facade::RuntimeBridge, WorthQueryPrimaryGraphInstallationDenial>
-    where
-        Schema: ApplicationSchema,
-    {
-        crate::domain_computation::primary_graph::build_primary_graph_product_bridge(
-            installed_schema,
-            integration,
-        )
     }
 
     pub fn publish_primary_graph<Schema>(

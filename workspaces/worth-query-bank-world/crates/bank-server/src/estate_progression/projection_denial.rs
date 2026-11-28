@@ -44,6 +44,9 @@ pub enum BankInvariantProjectionTraversalDenial {
     MissingSource,
     MultipleSources,
     WorkBudgetExceeded,
+    WalkBoundExhausted(
+        worth_query_host::facade::application_invariants::WorthQueryRelationWalkLimit,
+    ),
 }
 
 impl BankInvariantDecisionPlanDenial {
@@ -90,6 +93,7 @@ impl BankInvariantProjectionTraversalDenial {
             Self::MissingSource => "missing-source",
             Self::MultipleSources => "multiple-sources",
             Self::WorkBudgetExceeded => "work-budget-exceeded",
+            Self::WalkBoundExhausted(_) => "walk-bound-exhausted",
         }
     }
 
@@ -118,6 +122,7 @@ impl BankInvariantProjectionTraversalDenial {
             QueryTraversal::MissingSource => Self::MissingSource,
             QueryTraversal::MultipleSources => Self::MultipleSources,
             QueryTraversal::WorkBudgetExceeded => Self::WorkBudgetExceeded,
+            QueryTraversal::WalkBoundExhausted(limit) => Self::WalkBoundExhausted(limit),
         }
     }
 }

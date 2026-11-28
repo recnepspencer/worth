@@ -73,3 +73,16 @@ impl WorthQueryLiveDeliverySourceState {
         &mut self.partitions
     }
 }
+
+impl WorthQueryLiveDeliverySource {
+    #[doc(hidden)]
+    pub fn window_count_for_test(&self) -> usize {
+        self.state
+            .lock()
+            .unwrap()
+            .partitions
+            .values()
+            .map(|partition| partition.windows.len())
+            .sum()
+    }
+}

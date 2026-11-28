@@ -79,6 +79,10 @@ fn admit_execution_basis(
             )
         })?;
 
+    if runtime.policy().record_route_artifacts() {
+        runtime.canonicalize_historical_evaluation_record(&observation);
+    }
+
     let lowered = execution_declaration(
         runtime,
         intent.identity().as_str(),

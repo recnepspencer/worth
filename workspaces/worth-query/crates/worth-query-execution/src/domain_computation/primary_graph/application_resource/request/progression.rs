@@ -7,12 +7,7 @@ use super::*;
 use worth_query_installation::facade::WorthQueryResourceAccessPurpose as Purpose;
 
 /// The installed runtime's response to an explicit revalidation request.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum WorthQueryResourceRevalidation {
-    Coalesced,
-    Denied,
-    Replaced,
-}
+pub use worth_runtime_bridge::facade::BridgeOwnedAsyncManagedRevalidation as WorthQueryResourceRevalidation;
 
 impl<Schema: ApplicationSchema> WorthQueryApplicationResourcesRequest<'_, '_, '_, Schema> {
     pub fn advance<Binding: ApplicationResourceBinding<Schema>>(

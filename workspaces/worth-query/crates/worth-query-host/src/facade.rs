@@ -380,8 +380,9 @@ pub use worth_query_execution::facade::application_home_integration::{
     SignalRuntimePolicy, WorthQuerySignalRuntimeDiagnosticsDenial,
 };
 pub use worth_runtime_bridge::facade::{
-    BridgeDiagnosticsTier, BridgePolicyProvenanceReport, BridgePolicyProvenanceReportRow,
-    BridgeRuntimePosture,
+    BridgeDiagnosticsRetentionBudget, BridgeDiagnosticsTier, BridgeHistoricalEvaluationExplanation,
+    BridgePolicyProvenanceReport, BridgePolicyProvenanceReportRow, BridgeRouteExplanation,
+    BridgeRuntimePosture, BridgeStandardDiagnosticsExplanation,
 };
 pub use worth_runtime_world::facade::RuntimeWorldExecutionPlacement;
 

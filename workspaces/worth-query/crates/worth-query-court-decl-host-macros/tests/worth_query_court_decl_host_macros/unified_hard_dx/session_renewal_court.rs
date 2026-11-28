@@ -168,7 +168,13 @@ fn an_expired_proof_on_managed_index_reads_is_session_expired() {
     time.advance(Duration::from_secs(601)).unwrap();
 
     let session = home.session(&me);
-    assert_session_expired(&watch.refresh(&session).err().unwrap());
+    assert!(matches!(
+        watch.refresh(&session),
+        Err(worth_query_host::facade::WorthQueryTypedManagedIndexRefreshDenial::SessionExpired)
+    ));
+    assert!(watch.current().is_none());
+    let renewed = owner(&home, &clock);
+    assert!(watch.refresh(&home.session(&renewed)).unwrap().is_some());
     assert_session_expired(&session.query_indexed(indexed.clone()).unwrap_err());
     assert_session_expired(&session.ensure_index_ready(indexed).err().unwrap());
 }

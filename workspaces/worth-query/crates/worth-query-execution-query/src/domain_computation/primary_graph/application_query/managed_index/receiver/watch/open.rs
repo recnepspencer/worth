@@ -14,6 +14,8 @@ impl<S: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<S> {
         binding: &WorthQueryInstalledApplicationQueryBinding<S, B>,
         external: &WorthQueryAuthenticatedExternalPrincipal<S>,
         mut plan: BoundPlan<'_, S, B>,
+        options: Option<worth_runtime_bridge::facade::BridgeLiveSubscriptionOptions>,
+        wake: Option<Arc<worth_runtime_bridge::facade::BridgeLiveSubscriptionWake>>,
     ) -> Result<
         (
             WorthQueryApplicationOneShotResult<B::Query, ResultValue<S, B>>,
@@ -63,8 +65,18 @@ impl<S: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<S> {
             );
             let observation = context.selected.product().observation().clone();
             let source = &self.runtime.primary_provider.live_delivery_ref();
+            let slot = registry.issue_predicate_slot(&execution).map_err(|cause| {
+                ReceiverCause::Provider(ProviderExecutionDenial::Lifecycle(cause))
+            })?;
             let subscription = source
-                .open_predicate(&execution, &observation)
+                .open_predicate(
+                    &execution,
+                    &observation,
+                    self.runtime.bridge.ordinary(),
+                    options,
+                    wake,
+                    slot,
+                )
                 .map_err(live_denial)?;
             context.recheck_current(self)?;
             let audience = Audience::of(&plan.graph_work)?;
@@ -99,9 +111,6 @@ impl<S: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<S> {
             let opening = source
                 .join_predicate_opening(&execution, &subscription, &observation)
                 .map_err(live_denial)?;
-            let slot = registry.issue_predicate_slot(&execution).map_err(|cause| {
-                ReceiverCause::Provider(ProviderExecutionDenial::Lifecycle(cause))
-            })?;
             let registration = reservation
                 .install(&execution, slot, probe.clone())
                 .map_err(work_denial)?;
@@ -141,6 +150,7 @@ impl<S: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<S> {
                 completed.read,
                 WorthQueryManagedIndexWatch {
                     state: Some(state),
+                    resume_basis: None,
                     _binding: PhantomData,
                     _thread: PhantomData,
                 },

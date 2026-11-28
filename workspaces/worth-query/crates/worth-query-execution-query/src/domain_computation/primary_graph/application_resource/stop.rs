@@ -24,6 +24,15 @@ pub enum WorthQueryResourceEffectRefusal {
 
 /// Sealed upper-layer cause carrier behind `WorthQueryResourceActionDenial`.
 pub trait ResourceCausePort: Send + Sync {
+    fn bridge_managed_denial(
+        &self,
+    ) -> Option<&worth_runtime_bridge::facade::BridgeOwnedAsyncManagedDenial>;
+    fn bridge_completion_rejection(
+        &self,
+    ) -> Option<&worth_runtime_bridge::facade::BridgeAsyncCompletionRejection>;
+    fn bridge_completion_report(
+        &self,
+    ) -> Option<&worth_runtime_bridge::facade::BridgeAsyncCompletionAdmissionReport>;
     fn kind(&self) -> WorthQueryResourceStopKind;
     fn execution_stop(&self) -> Option<&WorkCeilingDenial>;
     fn action_authorization_denial_kind(
@@ -98,6 +107,25 @@ impl WorthQueryResourceActionDenial {
                 closed: None,
             },
         )
+    }
+
+    pub fn bridge_managed_denial(
+        &self,
+    ) -> Option<&worth_runtime_bridge::facade::BridgeOwnedAsyncManagedDenial> {
+        self.cause.bridge_managed_denial()
+    }
+
+    pub fn bridge_completion_rejection(
+        &self,
+    ) -> Option<&worth_runtime_bridge::facade::BridgeAsyncCompletionRejection> {
+        self.cause.bridge_completion_rejection()
+    }
+
+    /// Original Bridge report for a completion refused by its owning runtime.
+    pub fn bridge_completion_report(
+        &self,
+    ) -> Option<&worth_runtime_bridge::facade::BridgeAsyncCompletionAdmissionReport> {
+        self.cause.bridge_completion_report()
     }
 
     pub fn kind(&self) -> WorthQueryResourceStopKind {

@@ -135,7 +135,10 @@ pub(super) fn classify_observation_failure_kind(
         WorthQueryConditionalClockObservationFailureKind::ActiveSnapshotCapacityExhausted {
             ..
         }
-        | WorthQueryConditionalClockObservationFailureKind::RetentionCapacityExhausted
+        | WorthQueryConditionalClockObservationFailureKind::Bridge(
+            worth_runtime_bridge::facade::BridgeManagedTemporalDenialKind::RetentionCapacityExhausted
+            | worth_runtime_bridge::facade::BridgeManagedTemporalDenialKind::IntentCapacityExhausted,
+        )
         | WorthQueryConditionalClockObservationFailureKind::ReconstructionDenied(
             WorthQueryConditionalRuntimeInstallationDenialKind::ActiveSnapshotCapacityExhausted {
                 ..

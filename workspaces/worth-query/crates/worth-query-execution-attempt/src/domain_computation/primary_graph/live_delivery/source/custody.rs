@@ -4,22 +4,28 @@ use worth_runtime_bridge::facade::{
 };
 
 use super::{
-    WorthQueryLiveCommitBatchCell, WorthQueryLiveDeliverySourceState, WorthQueryLiveProductKey,
+    subscription::LiveWindowKey, WorthQueryLiveCommitBatch, WorthQueryLiveCommitBatchCell,
+    WorthQueryLiveDeliverySourceState, WorthQueryLiveProductKey,
 };
 
 pub struct WorthQueryLiveSubscription {
     pub(super) state: Arc<Mutex<WorthQueryLiveDeliverySourceState>>,
     pub(super) key: WorthQueryLiveProductKey,
-    pub(super) cursor: u64,
-    pub(super) window_id: u64,
-    pub(super) consumer: BridgeLiveSubscriptionConsumer<Arc<WorthQueryLiveCommitBatchCell>>,
-    pub(super) progress: Mutex<LiveProgress>,
+    pub(super) window_key: LiveWindowKey,
+    pub(super) consumer: Option<BridgeLiveSubscriptionConsumer<Arc<WorthQueryLiveCommitBatchCell>>>,
 }
 
-#[derive(Default)]
-pub(super) struct LiveProgress {
-    pending: Option<BridgeLiveDeliveryBatch<Arc<WorthQueryLiveCommitBatchCell>>>,
-    last_basis: Option<BridgeLiveResumeBasis>,
+/// A Bridge delivery and the acknowledgement issued for this exact read.
+pub struct WorthQueryLiveDelivery(BridgeLiveDeliveryBatch<Arc<WorthQueryLiveCommitBatchCell>>);
+
+impl WorthQueryLiveDelivery {
+    pub fn batch(&self) -> &WorthQueryLiveCommitBatch {
+        self.0.deliveries()[0].cause().batch()
+    }
+
+    pub fn has_coalesced_deliveries(&self) -> bool {
+        self.0.missed().coalesced != 0
+    }
 }
 
 pub struct WorthQueryLivePublicationReservation {
@@ -70,49 +76,23 @@ impl Drop for WorthQueryLivePublicationReservation {
 }
 
 impl WorthQueryLiveSubscription {
-    pub const fn cursor(&self) -> u64 {
-        self.cursor
-    }
-
     pub fn acknowledged_resume_basis(&self) -> Option<BridgeLiveResumeBasis> {
-        self.progress
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .last_basis
+        self.consumer.as_ref()?.acknowledged_resume_basis()
     }
 
-    pub fn has_coalesced_deliveries(&self) -> bool {
-        self.progress
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .pending
-            .as_ref()
-            .is_some_and(|batch| batch.missed().coalesced != 0)
-    }
-
-    pub fn acknowledge_through(&self, cursor: u64) {
-        let mut progress = self
-            .progress
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-        if progress
-            .pending
-            .as_ref()
-            .and_then(|batch| batch.deliveries().first())
-            .is_some_and(|entry| entry.cause().batch().sequence < cursor)
-        {
-            let batch = progress.pending.take().expect("checked pending delivery");
-            if self.consumer.acknowledge(&batch).is_ok() {
-                progress.last_basis = batch.resume_basis();
-            }
+    pub fn acknowledge(&self, delivery: &WorthQueryLiveDelivery) {
+        if let Some(consumer) = &self.consumer {
+            let _ = consumer.acknowledge(&delivery.0);
         }
     }
 
-    pub(super) fn poll(&self, cursor: u64) -> super::WorthQueryLiveSourcePoll {
+    pub(super) fn poll(&self) -> super::WorthQueryLiveSourcePoll {
         use super::WorthQueryLiveSourcePoll as Poll;
-        self.acknowledge_through(cursor);
-        let Some(batch) = self.consumer.read_one() else {
-            return if self.consumer.is_closed() {
+        let Some(consumer) = self.consumer.as_ref() else {
+            return Poll::Closed;
+        };
+        let Some(batch) = consumer.read_one() else {
+            return if consumer.is_closed() {
                 Poll::Closed
             } else {
                 Poll::Pending
@@ -123,20 +103,16 @@ impl WorthQueryLiveSubscription {
         if lost > 0 {
             return Poll::Overflow { missed: lost };
         }
-        let Some(entry) = batch.deliveries().first() else {
+        if batch.deliveries().is_empty() {
             return Poll::Pending;
-        };
-        let result = Poll::Batch(entry.cause().clone());
-        self.progress
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .pending = Some(batch);
-        result
+        }
+        Poll::Batch(WorthQueryLiveDelivery(batch))
     }
 }
 
 impl Drop for WorthQueryLiveSubscription {
     fn drop(&mut self) {
+        drop(self.consumer.take());
         let mut state = self
             .state
             .lock()
@@ -148,7 +124,13 @@ impl Drop for WorthQueryLiveSubscription {
             .get_mut(&self.key)
             .is_some_and(|partition| {
                 released = true;
-                window = partition.windows.remove(&self.window_id);
+                if partition
+                    .windows
+                    .get(&self.window_key)
+                    .is_some_and(|window| !window.has_consumers())
+                {
+                    window = partition.windows.remove(&self.window_key);
+                }
                 partition.subscriber_count = partition.subscriber_count.saturating_sub(1);
                 partition.is_unowned()
             });
@@ -158,6 +140,8 @@ impl Drop for WorthQueryLiveSubscription {
         }
         drop(state);
         drop(retired);
-        drop(window);
+        if let Some(window) = window {
+            window.close();
+        }
     }
 }

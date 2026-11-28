@@ -22,6 +22,7 @@ use worth_runtime_bridge::facade::BridgeExecutionBasisTerminalDisposition as Dis
 /// Dropping it removes its exact predicate and abandons its own queue basis.
 pub struct WorthQueryManagedIndexWatch<S: ApplicationSchema, I: ApplicationManagedIndexBinding<S>> {
     state: Option<WatchState>,
+    resume_basis: Option<worth_runtime_bridge::facade::BridgeLiveResumeBasis>,
     _binding: PhantomData<fn() -> (S, I)>,
     _thread: PhantomData<Rc<()>>,
 }
@@ -120,7 +121,22 @@ impl WatchState {
     }
 }
 impl<S: ApplicationSchema, I: ApplicationManagedIndexBinding<S>> WorthQueryManagedIndexWatch<S, I> {
+    pub fn acknowledged_resume_basis(
+        &self,
+    ) -> Option<worth_runtime_bridge::facade::BridgeLiveResumeBasis> {
+        self.state
+            .as_ref()
+            .and_then(|state| state.queue.acknowledged_resume_basis())
+            .or(self.resume_basis)
+    }
+
+    /// Cancels the watch after its request authority has been refused.
+    pub fn cancel(&mut self) -> Result<(), Denial> {
+        self.terminate(Disposition::Cancelled)
+    }
+
     fn terminate(&mut self, disposition: Disposition) -> Result<(), Denial> {
+        self.resume_basis = self.acknowledged_resume_basis();
         if self
             .state
             .as_mut()

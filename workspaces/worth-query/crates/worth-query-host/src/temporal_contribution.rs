@@ -49,9 +49,9 @@ pub use installer::{
     WorthQueryDesktopTemporalInstallationDenial, WorthQueryInstalledDesktopTemporal,
 };
 pub use recurring::{
-    recurring_invocation_failure, recurring_next_occurrence,
-    recurring_next_occurrence_with_schedule, WorthQueryRecurringClock, WorthQueryRecurringInvoker,
-    WorthQueryRecurringNode, WorthQueryRecurringOccurrence, WorthQueryRecurringOccurrenceBinding,
+    recurring_invocation_failure, recurring_next_occurrence_with_schedule,
+    WorthQueryRecurringClock, WorthQueryRecurringInvoker, WorthQueryRecurringNode,
+    WorthQueryRecurringOccurrence, WorthQueryRecurringOccurrenceBinding,
     WorthQueryRecurringProjector, WorthQueryRecurringRow, WorthQueryRecurringRuleIdentity,
     WorthQueryRecurringScheduleDecision,
 };
