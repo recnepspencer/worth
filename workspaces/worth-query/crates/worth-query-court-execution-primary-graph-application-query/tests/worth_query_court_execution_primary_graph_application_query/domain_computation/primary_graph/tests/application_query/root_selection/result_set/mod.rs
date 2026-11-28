@@ -240,3 +240,71 @@ fn empty_path_union_stales_when_a_matching_edge_is_inserted() {
             .idempotency_identity_for_test()
     );
 }
+
+#[test]
+fn root_window_source_retains_ordering_revisions_for_excluded_rows() {
+    use super::declared_root_paths_retain_per_row_native_witnesses::party::alice_and_open_account;
+    use std::num::NonZeroUsize;
+    use worth_query_execution::facade::primary_graph::WorthQueryApplicationRootWindow;
+    use worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::schema_types::live_scope;
+
+    let world = installed_authorization_world(
+        true,
+        worth_query_admission::facade::authenticated_principal::WorthQueryAdmissionClock::system(),
+    );
+    let request = live_scope();
+    let (principal, account) = alice_and_open_account(&world, &request);
+    let access = WorthQueryApplicationQueryAccessContext::new(&principal, &account);
+    let query = world
+        .application
+        .installed_schema()
+        .certification_query(CrossRootQuery::reference())
+        .unwrap();
+    let read = |window: Option<WorthQueryApplicationRootWindow>| {
+        world
+            .application
+            .with_host_advancement(|phase| {
+                let plan = world
+                    .selected_product(&phase.test_host_request_for_test())
+                    .admit_application_query(
+                        &phase,
+                        &query,
+                        &access,
+                        ApplicationQueryParameterSet::new(),
+                        current_controls(&request),
+                    )
+                    .unwrap();
+                let plan = match window {
+                    Some(window) => plan.with_root_window(window),
+                    None => plan,
+                };
+                world
+                    .application
+                    .execute_application_query_one_shot(&phase, plan)
+                    .unwrap()
+            })
+            .unwrap()
+    };
+    let full = read(None);
+    let assert_page = |window, returned_sequence, excluded: usize| {
+        let page = read(Some(window));
+        let [row] = page.rows() else {
+            panic!("expected one row");
+        };
+        assert_eq!(row.sequence(), returned_sequence);
+        let expected = full.observed_sources()[excluded]
+            .footprint_for_test()
+            .aspects_for_test()
+            .iter()
+            .find(|field| field.field.as_str() == "ActivitySequence")
+            .unwrap();
+        assert!(expected.native_revision.is_some());
+        let source = page.result_set_observation().selection_for_test();
+        assert!(source.aspects.contains(expected));
+    };
+    let width = NonZeroUsize::MIN;
+    let first = WorthQueryApplicationRootWindow::first(width);
+    assert_page(first.clone(), 11, 1);
+    let after = first.take_progress().unwrap().into_next().unwrap();
+    assert_page(WorthQueryApplicationRootWindow::after(after, width), 22, 0);
+}

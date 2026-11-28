@@ -14,6 +14,7 @@ mod components;
 mod evidence;
 mod managed_index;
 mod narrowing;
+mod native_evidence;
 mod orbit;
 mod path_union;
 mod step_reads;
@@ -41,7 +42,7 @@ pub struct BoundedRootSelection {
 }
 
 mod work;
-use work::RootSelectionWork;
+pub(super) use work::RootSelectionWork;
 
 /// Index-seeking selection, then bounded narrowing of its candidates.
 pub fn select_bounded_roots(

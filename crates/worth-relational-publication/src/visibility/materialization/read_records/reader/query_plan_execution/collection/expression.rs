@@ -9,7 +9,7 @@ use worth_foundational::{
         ExpressionDenial, ExpressionDenialDetail, ExpressionInputs, ExpressionResource,
         ExpressionStep, ExpressionValue, MAX_SLICE_QUANTUM,
     },
-    facade::{AspectValue, AuthoritativeRecordAspectState},
+    facade::{AspectValue, AuthoritativeRecordAspectState, InternedString},
 };
 use worth_relational_contracts::internal_port::{
     identity::data::{EntityId, KindId},
@@ -24,6 +24,7 @@ pub(super) struct BoundConstants {
 
 impl BoundConstants {
     fn prepare(
+        read: &CollectionRead<'_>,
         filter: &QueryWhereFilter<'_>,
         funding: &mut Funding<'_, '_, '_, '_, '_, '_>,
     ) -> Result<Self, QueryPlanDenial> {
@@ -39,7 +40,7 @@ impl BoundConstants {
             } else {
                 Some(value)
             };
-            values.push(operand(name, value, optional, &mut memory, funding)?);
+            values.push(operand(read, name, value, optional, &mut memory, funding)?);
         }
         Ok(Self {
             values,
@@ -48,7 +49,7 @@ impl BoundConstants {
     }
 }
 
-impl CollectionRead {
+impl CollectionRead<'_> {
     pub(super) fn evaluate_filter(
         &mut self,
         entity: EntityId,
@@ -64,7 +65,7 @@ impl CollectionRead {
         let mut bindings = funding.reserve(schema_bytes)?;
         let mut inputs = ExpressionInputs::builder(filter.schema);
         if bound.is_none() {
-            *bound = Some(BoundConstants::prepare(filter, funding)?);
+            *bound = Some(BoundConstants::prepare(self, filter, funding)?);
         }
         if let Some(bound) = &*bound {
             for ((name, _, optional), value) in filter.constants.iter().zip(&bound.values) {
@@ -77,7 +78,7 @@ impl CollectionRead {
             let value = self.field(entity, kind, state, field, funding)?;
             inputs = inputs.bind(
                 name,
-                operand(name, value, field.optional, &mut bindings, funding)?,
+                operand(self, name, value, field.optional, &mut bindings, funding)?,
             )?;
         }
         let slots = filter.program.slots().len();
@@ -126,12 +127,25 @@ impl CollectionRead {
 }
 
 fn operand(
+    read: &CollectionRead<'_>,
     name: &str,
     value: Option<&AspectValue>,
     optional: bool,
     memory: &mut Option<ExecutionMemoryReservation>,
     funding: &mut Funding<'_, '_, '_, '_, '_, '_>,
 ) -> Result<ExpressionValue, QueryPlanDenial> {
+    if let Some(AspectValue::String(text @ InternedString::Symbol(_))) = value {
+        return read.with_text(text, funding, |text, funding| {
+            funding.work((name.len() + text.len() + 1) as u64)?;
+            funding.grow(memory, text.len() + binding_bytes(name, optional))?;
+            let value = ExpressionValue::string(text);
+            Ok(if optional {
+                ExpressionValue::some(value)
+            } else {
+                value
+            })
+        });
+    }
     let width = value.map_or(0, AspectValue::semantic_byte_width);
     funding.work((name.len() + width + 1) as u64)?;
     funding.grow(memory, width + binding_bytes(name, optional))?;

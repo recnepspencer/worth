@@ -4,6 +4,7 @@ mod funding;
 mod ordering;
 mod predicate;
 mod related;
+mod text;
 mod witness;
 
 use self::{funding::Funding, ordering::OrderedRows, related::TargetMemo};
@@ -12,11 +13,13 @@ use super::{PinnedQueryPlan, RelationalPinnedRead};
 use worth_execution::ExecutionRequest;
 use worth_foundational::expression_api::ExpressionDenial;
 use worth_relational_branch::internal_port::visibility::materialization::read_records::projection::{
-    borrowed_records::RelationalBorrowedRecordReadDenial, view::VisibilityProjectionView,
+    borrowed_records::RelationalBorrowedRecordReadDenial,
+    coupled_availability::CoupledReadAvailability, view::VisibilityProjectionView,
 };
 use worth_relational_contracts::internal_port::{
     execution::denial_cause::RelationalExecutionDenialCause as Cause,
     identity::data::EntityId,
+    symbols::data::{stored_text::StoredSymbolText, Symbol},
 };
 pub use worth_relational_contracts::internal_port::query::data::collection_plan::*;
 
@@ -76,7 +79,11 @@ impl RelationalQueryPlanResult {
     }
 }
 
-struct CollectionRead {
+type SymbolLookup<'a> = dyn Fn(Symbol) -> Result<Option<StoredSymbolText>, Cause> + 'a;
+
+struct CollectionRead<'a> {
+    symbol_text: &'a SymbolLookup<'a>,
+    availability: Option<&'a CoupledReadAvailability>,
     projection: VisibilityProjectionView,
     witness: QueryPlanWitness,
     field_reads: usize,
@@ -100,7 +107,7 @@ impl<Snapshot> PinnedQueryPlan<Snapshot> for RelationalQueryPlan<'_> {
                 context,
                 admit: self.admit_work.take(),
             };
-            answer = Some(execute(read.project_read(), &self, &mut funding));
+            answer = Some(execute(read, &self, &mut funding));
         });
         match (scope, answer) {
             (Ok(_), Some(answer)) => answer,
@@ -116,14 +123,20 @@ impl<Snapshot> PinnedQueryPlan<Snapshot> for RelationalQueryPlan<'_> {
     }
 }
 
-fn execute(
-    projection: VisibilityProjectionView,
+fn execute<Snapshot>(
+    pin: &RelationalPinnedRead<Snapshot>,
     plan: &RelationalQueryPlan<'_>,
     funding: &mut Funding<'_, '_, '_, '_, '_, '_>,
 ) -> Result<RelationalQueryPlanResult, QueryPlanDenial> {
     funding.work(0)?;
+    let request = funding.request;
+    let symbol_text = |symbol| pin.with_symbol_text(request, symbol, |text| text.cloned());
     let mut read = CollectionRead {
-        projection,
+        projection: pin.project_read(),
+        symbol_text: &symbol_text,
+        availability: pin
+            .coupled_chain_overlay()
+            .map(|chain| chain.availability.as_ref()),
         witness: QueryPlanWitness::new(funding)?,
         field_reads: 0,
         adjacency_lists: 0,
@@ -175,7 +188,7 @@ struct PredicateState {
     memos: Vec<TargetMemo>,
 }
 
-impl CollectionRead {
+impl CollectionRead<'_> {
     fn accepts(
         &mut self,
         entity: EntityId,
@@ -183,13 +196,15 @@ impl CollectionRead {
         state: &mut PredicateState,
         funding: &mut Funding<'_, '_, '_, '_, '_, '_>,
     ) -> Result<bool, QueryPlanDenial> {
-        if !self.matches(
-            entity,
-            plan.scope.kind,
-            &plan.scope.predicate,
-            &mut state.root_constants,
-            funding,
-        )? {
+        if !predicate::is_empty(&plan.scope.predicate)
+            && !self.matches(
+                entity,
+                plan.scope.kind,
+                &plan.scope.predicate,
+                &mut state.root_constants,
+                funding,
+            )?
+        {
             return Ok(false);
         }
         if !plan.scope.related.is_empty() {

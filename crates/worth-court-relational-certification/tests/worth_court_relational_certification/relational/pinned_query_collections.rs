@@ -24,6 +24,8 @@ use worth_testkit_relational::{
     shared_relational_certification_test_execution_policy::serial_request,
 };
 
+mod managed_text;
+
 const ENTITY: KindId = KindId(1);
 const LINK: KindId = KindId(2);
 
@@ -250,6 +252,21 @@ fn mixed_direction_keyset_walk_uses_identity_for_equal_keys() {
     );
     assert_eq!(selected(&second), [a.max(b)]);
     assert!(second.has_more());
+    assert_eq!(second.witness.entities().count(), candidates.len());
+    let projection = pin.project_read();
+    for entity in candidates {
+        for term in &fields {
+            let locus = &term.field.locator;
+            let revision = projection
+                .entity_field_revision(exec, entity, locus)
+                .unwrap();
+            assert!(revision.is_some());
+            assert!(second
+                .witness
+                .fields()
+                .any(|observed| { observed == (entity, ENTITY, locus, revision) }));
+        }
+    }
     let last = page(
         Some(QueryPageAfter::Cursor(second.next_cursor().unwrap())),
         2,

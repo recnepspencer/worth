@@ -1,9 +1,9 @@
 //! Query admission and source custody for Native's collection predicates.
 use super::super::native_query;
 use super::{
-    evidence::RootPathSourceBuilder, read_execution_denial, BoundedRootSelection,
-    OneShotReadWorkObservation, ReadPlan, RootSelectionWork,
-    WorthQueryApplicationReadExecutionDenial, WorthQueryApplicationReadExecutionDenialKind,
+    read_execution_denial, BoundedRootSelection, OneShotReadWorkObservation, ReadPlan,
+    RootSelectionWork, WorthQueryApplicationReadExecutionDenial,
+    WorthQueryApplicationReadExecutionDenialKind,
 };
 use crate::domain_computation::primary_graph::{
     source_facts::SourceFactsAllocation, WorthQueryPrimaryGraphLayout,
@@ -14,7 +14,6 @@ use worth_relational::facade::runtime::{
 };
 
 mod admission;
-mod evidence;
 
 /// Continue after structural selection on the very same immutable pin.
 #[allow(clippy::too_many_arguments)]
@@ -86,17 +85,7 @@ pub fn narrow_selected_roots<ReadIdentity>(
     selection
         .reads
         .record_adjacencies(result.adjacency_lists, result.relation_reads);
-    if selection.result_set_source.is_some() {
-        let mut evidence =
-            RootPathSourceBuilder::for_material_source(execution, plan.material_source)?;
-        evidence.record_native_witness(execution, graph, &result.witness, &mut work, subject)?;
-        selection.result_set_source = evidence::merge(
-            execution,
-            selection.result_set_source.take(),
-            evidence,
-            subject,
-        )?;
-    }
+    selection.record_native_witness(execution, graph, plan, &result.witness, &mut work, subject)?;
     let allocation = SourceFactsAllocation::open(execution).map_err(stop)?;
     allocation
         .claim_slice::<worth_relational::facade::identity::EntityId>(execution, result.rows().len())

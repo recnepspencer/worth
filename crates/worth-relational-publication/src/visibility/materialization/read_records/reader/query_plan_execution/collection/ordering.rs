@@ -1,8 +1,5 @@
 //! The bounded max-heap retains only the first page-width keys after the cursor.
-use super::{
-    borrowed, funding::Funding, predicate::compare_work, Cause, CollectionRead, PredicateState,
-    QueryPlanDenial,
-};
+use super::{funding::Funding, Cause, CollectionRead, PredicateState, QueryPlanDenial};
 use std::cmp::Ordering;
 use worth_execution::ExecutionMemoryReservation;
 use worth_foundational::facade::AspectValue;
@@ -10,7 +7,6 @@ use worth_relational_contracts::internal_port::{
     identity::data::{EntityId, KindId},
     query::data::collection_plan::*,
 };
-use worth_relational_storage::internal_port::storage::data::RecordLifecycleState;
 
 pub(super) struct OrderedRows {
     rows: Vec<HeldKey>,
@@ -61,7 +57,7 @@ impl OrderedRows {
 impl OrderedRows {
     pub(super) fn resolve_anchor(
         &self,
-        read: &mut CollectionRead,
+        read: &mut CollectionRead<'_>,
         plan: &RelationalQueryPlan<'_>,
         predicates: &mut PredicateState,
         funding: &mut Funding<'_, '_, '_, '_, '_, '_>,
@@ -88,7 +84,7 @@ impl OrderedRows {
                     funding.work(1)?;
                     if entity == *anchor {
                         return if read.accepts(entity, plan, predicates, funding)? {
-                            read.key(entity, plan.scope.kind, fields(plan), funding)
+                            read.key(entity, plan.scope.kind, Some(fields(plan)), funding)
                                 .map(Some)
                         } else {
                             Err(QueryPlanDenial::InvalidCursor)
@@ -103,14 +99,20 @@ impl OrderedRows {
 
     pub(super) fn consider(
         &mut self,
-        read: &mut CollectionRead,
+        read: &mut CollectionRead<'_>,
         (position, entity): (usize, EntityId),
         plan: &RelationalQueryPlan<'_>,
         anchor: Option<&HeldKey>,
         funding: &mut Funding<'_, '_, '_, '_, '_, '_>,
     ) -> Result<(), QueryPlanDenial> {
         let fields = fields(plan);
-        let mut row = read.key(entity, plan.scope.kind, fields, funding)?;
+        let observes_order = plan.ordering.is_some() || plan.window.is_some();
+        let mut row = read.key(
+            entity,
+            plan.scope.kind,
+            observes_order.then_some(fields),
+            funding,
+        )?;
         row.position = position;
         let cursor = anchor.map(|row| &row.key).or_else(|| {
             match plan
@@ -156,7 +158,7 @@ impl OrderedRows {
 
     pub(super) fn finish(
         &mut self,
-        read: &mut CollectionRead,
+        read: &mut CollectionRead<'_>,
         plan: &RelationalQueryPlan<'_>,
         funding: &mut Funding<'_, '_, '_, '_, '_, '_>,
     ) -> Result<(), QueryPlanDenial> {
@@ -212,47 +214,33 @@ fn sift(
     Ok(())
 }
 
-impl CollectionRead {
+impl CollectionRead<'_> {
     fn key(
         &mut self,
         entity: EntityId,
         kind: KindId,
-        fields: &[QueryOrderField],
+        fields: Option<&[QueryOrderField]>,
         funding: &mut Funding<'_, '_, '_, '_, '_, '_>,
     ) -> Result<HeldKey, QueryPlanDenial> {
         let mut values = Vec::new();
         let mut memory = None;
-        if !fields.is_empty() {
+        if fields.is_some() {
+            self.witness.entity(entity, kind, funding)?;
+        }
+        if let Some(fields) = fields.filter(|fields| !fields.is_empty()) {
             memory = funding.reserve((fields.len() * size_of::<AspectValue>()) as u64)?;
             values
                 .try_reserve_exact(fields.len())
                 .map_err(|_| Cause::AllocationFailed)?;
-            let projection = self.projection.clone();
-            funding.work(
-                projection
-                    .exact_entity_state_read_work_bound()
-                    .ok_or(QueryPlanDenial::Unavailable)?,
-            )?;
-            projection
-                .read_exact_entity_state(funding.request, entity, |metadata, state| {
-                    if metadata.entity_id != entity
-                        || metadata.kind_id != kind
-                        || metadata.lifecycle != RecordLifecycleState::Live
-                    {
-                        return Err(QueryPlanDenial::Unavailable);
-                    }
-                    for term in fields {
-                        let value = self
-                            .field_value(kind, state, &term.field, funding)?
-                            .ok_or(QueryPlanDenial::Unavailable)?;
-                        funding.work(1 + value.semantic_byte_width() as u64)?;
-                        funding.grow(&mut memory, value.owned_allocation_capacity_bytes())?;
-                        values.push(value.clone());
-                    }
-                    Ok(())
-                })
-                .map_err(borrowed)?
-                .ok_or(QueryPlanDenial::Unavailable)??;
+            self.with_live_entity(entity, kind, funding, |read, state, funding| {
+                for term in fields {
+                    let value = read
+                        .field(entity, kind, state, &term.field, funding)?
+                        .ok_or(QueryPlanDenial::Unavailable)?;
+                    values.push(read.copy_ordering_value(value, &mut memory, funding)?);
+                }
+                Ok(())
+            })?;
         }
         Ok(HeldKey {
             key: KeysetCursor { values, entity },
@@ -269,9 +257,8 @@ impl CollectionRead {
         funding: &mut Funding<'_, '_, '_, '_, '_, '_>,
     ) -> Result<Ordering, QueryPlanDenial> {
         for ((left, right), term) in left.values.iter().zip(&right.values).zip(fields) {
-            funding.work(compare_work(left, right))?;
             self.ordering_comparisons += 1;
-            let comparison = left.cmp(right);
+            let comparison = self.compare_values(left, right, funding)?;
             if comparison != Ordering::Equal {
                 return Ok(match term.direction {
                     QueryOrderDirection::Ascending => comparison,

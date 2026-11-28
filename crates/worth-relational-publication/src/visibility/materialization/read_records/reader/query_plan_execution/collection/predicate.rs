@@ -7,7 +7,7 @@ use worth_relational_contracts::internal_port::{
 };
 use worth_relational_storage::internal_port::storage::data::RecordLifecycleState;
 
-impl CollectionRead {
+impl CollectionRead<'_> {
     pub(super) fn matches(
         &mut self,
         entity: EntityId,
@@ -16,13 +16,48 @@ impl CollectionRead {
         bound: &mut Option<super::expression::BoundConstants>,
         funding: &mut Funding<'_, '_, '_, '_, '_, '_>,
     ) -> Result<bool, QueryPlanDenial> {
-        if predicate.equalities.is_empty()
-            && predicate.where_filter.is_none()
-            && predicate.identity.is_none()
-        {
-            return Ok(true);
-        }
         self.witness.entity(entity, kind, funding)?;
+        self.with_live_entity(entity, kind, funding, |read, state, funding| {
+            if let Some(expected) = predicate.identity {
+                funding.work(1)?;
+                if entity.partition_value() != expected.partition_id.0
+                    || entity.local_slot_value() != expected.local_slot.0
+                    || entity.generation_value() != expected.generation.0
+                {
+                    return Ok(false);
+                }
+            }
+            for equality in &predicate.equalities {
+                let value = read.field(entity, kind, state, &equality.field, funding)?;
+                let matches = match (value, equality.expected) {
+                    (Some(value), Some(expected)) => {
+                        read.compare_values(value, expected, funding)?.is_eq()
+                    }
+                    (None, None) => true,
+                    _ => false,
+                };
+                if !matches {
+                    return Ok(false);
+                }
+            }
+            match &predicate.where_filter {
+                Some(filter) => read.evaluate_filter(entity, kind, state, filter, bound, funding),
+                None => Ok(true),
+            }
+        })
+    }
+
+    pub(super) fn with_live_entity<T>(
+        &mut self,
+        entity: EntityId,
+        kind: KindId,
+        funding: &mut Funding<'_, '_, '_, '_, '_, '_>,
+        inspect: impl FnOnce(
+            &mut Self,
+            Option<&AuthoritativeRecordAspectState>,
+            &mut Funding<'_, '_, '_, '_, '_, '_>,
+        ) -> Result<T, QueryPlanDenial>,
+    ) -> Result<T, QueryPlanDenial> {
         let projection = self.projection.clone();
         funding.work(
             projection
@@ -35,33 +70,12 @@ impl CollectionRead {
                     || metadata.kind_id != kind
                     || metadata.lifecycle != RecordLifecycleState::Live
                 {
+                    if let Some(availability) = self.availability {
+                        availability.mark_unavailable(entity);
+                    }
                     return Err(QueryPlanDenial::Unavailable);
                 }
-                if let Some(expected) = predicate.identity {
-                    funding.work(1)?;
-                    if entity.partition_value() != expected.partition_id.0
-                        || entity.local_slot_value() != expected.local_slot.0
-                        || entity.generation_value() != expected.generation.0
-                    {
-                        return Ok(false);
-                    }
-                }
-                for equality in &predicate.equalities {
-                    let value = self.field(entity, kind, state, &equality.field, funding)?;
-                    let expected = equality.expected;
-                    if let (Some(value), Some(expected)) = (value, expected) {
-                        funding.work(compare_work(value, expected))?;
-                    }
-                    if value != expected {
-                        return Ok(false);
-                    }
-                }
-                match &predicate.where_filter {
-                    Some(filter) => {
-                        self.evaluate_filter(entity, kind, state, filter, bound, funding)
-                    }
-                    None => Ok(true),
-                }
+                inspect(self, state, funding)
             })
             .map_err(borrowed)?
             .ok_or(QueryPlanDenial::Unavailable)?
@@ -81,7 +95,7 @@ impl CollectionRead {
         Ok(value)
     }
 
-    pub(super) fn field_value<'a>(
+    fn field_value<'a>(
         &mut self,
         kind: KindId,
         state: Option<&'a AuthoritativeRecordAspectState>,
@@ -111,6 +125,8 @@ impl CollectionRead {
     }
 }
 
-pub(super) fn compare_work(left: &AspectValue, right: &AspectValue) -> u64 {
-    1 + left.semantic_byte_width().min(right.semantic_byte_width()) as u64
+pub(super) fn is_empty(predicate: &QueryRowPredicate<'_>) -> bool {
+    predicate.equalities.is_empty()
+        && predicate.where_filter.is_none()
+        && predicate.identity.is_none()
 }

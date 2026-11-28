@@ -6,6 +6,7 @@ use crate::domain_computation::primary_graph::application_query::root_window::{
     compute_resume_anchor_proof, RootWindowAfter, WorthQueryApplicationRootWindow,
     WorthQueryApplicationRootWindowBoundary,
 };
+use worth_relational::facade::runtime::QueryPlanWitness;
 
 /// The roots of one window, their per-root boundaries, and the work spent choosing them.
 pub struct RootWindowSelection {
@@ -32,7 +33,7 @@ pub fn select_root_window(
     window: &WorthQueryApplicationRootWindow,
     interruption: super::super::ReadInterruption<'_>,
     spent: Option<&OneShotReadWorkObservation<'_>>,
-) -> Result<RootWindowSelection, WorthQueryApplicationReadExecutionDenial> {
+) -> Result<(RootWindowSelection, QueryPlanWitness), WorthQueryApplicationReadExecutionDenial> {
     let read = ResultTreeRead::committed(runtime, snapshot)
         .ok_or_else(|| projection_denial(contract.root_entity()))?;
     let mut work = ResultTreeWork::new(interruption, spent, *execution, None);
@@ -96,7 +97,7 @@ pub fn select_root_window(
             root: row.entity,
         })
         .collect();
-    Ok(RootWindowSelection {
+    let selection = RootWindowSelection {
         roots,
         boundaries,
         has_more_after_width: page.has_more(),
@@ -105,7 +106,8 @@ pub fn select_root_window(
         reads: std::mem::take(&mut work.reads),
         ordering_comparisons: work.ordering_comparisons,
         work_units: work.work_units,
-    })
+    };
+    Ok((selection, page.witness))
 }
 
 /// Materializes `window_selection.roots` one root at a time while enforcing

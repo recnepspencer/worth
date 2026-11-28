@@ -1,13 +1,13 @@
-//! Narrowing observations join the selection's own result-set evidence.
+//! Native collection observations join the selection's result-set evidence.
 //!
 //! Every merge scratch buffer, cloned field-revision/adjacency payload, and
 //! O(n log n) allocation-free unstable sort/dedup step is preflighted and
 //! charged through `SourceFactsAllocation` before allocating or cloning.
-use super::RootPathSourceBuilder;
+use super::{BoundedRootSelection, ReadPlan, RootPathSourceBuilder, RootSelectionWork};
 use crate::domain_computation::primary_graph::application_query::{
     observed_source::{
-        WorthQueryObservedAdjacencyRevision, WorthQueryObservedFieldRevision,
-        WorthQueryObservedRootSelection,
+        DeclaredManagedIndexSelection, WorthQueryObservedAdjacencyRevision,
+        WorthQueryObservedFieldRevision, WorthQueryObservedRootSelection,
     },
     read_execution::{
         relational_read_denial, root_selection::path_union::traversal_denial,
@@ -16,37 +16,60 @@ use crate::domain_computation::primary_graph::application_query::{
 };
 use crate::domain_computation::primary_graph::source_facts::{SourceFacts, SourceFactsAllocation};
 use std::sync::Arc;
+use worth_execution::ExecutionRequest;
 use worth_relational::facade::{
-    identity::EntityId, runtime::RelationalAdjacencyDirection,
+    identity::EntityId,
+    runtime::{QueryPlanWitness, RelationalAdjacencyDirection},
     transactions::RelationalExecutionDenialCause as Cause,
 };
 
-/// One canonical set witness: the selector's reads plus every narrowing
-/// read (entities, field revisions, and adjacency structural revisions),
-/// deduplicated in canonical key order with base-first precedence.
-pub fn merge(
-    execution: &worth_execution::ExecutionRequest<'_, '_>,
-    base: Option<Arc<WorthQueryObservedRootSelection>>,
-    narrowing: RootPathSourceBuilder,
+impl BoundedRootSelection {
+    pub fn record_native_witness(
+        &mut self,
+        execution: &ExecutionRequest<'_, '_>,
+        graph: &crate::domain_computation::primary_graph::WorthQueryPrimaryGraphLayout,
+        plan: &ReadPlan<'_>,
+        witness: &QueryPlanWitness,
+        work: &mut RootSelectionWork<'_>,
+        subject: &str,
+    ) -> Result<(), WorthQueryApplicationReadExecutionDenial> {
+        let Some(base) = self.result_set_source.as_ref() else {
+            return Ok(());
+        };
+        if witness.entities().next().is_none()
+            && witness.fields().next().is_none()
+            && witness.adjacencies().next().is_none()
+        {
+            return Ok(());
+        }
+        let mut observed =
+            RootPathSourceBuilder::for_material_source(execution, plan.material_source)?;
+        observed.record_native_witness(execution, graph, witness, work, subject)?;
+        self.result_set_source = Some(merge(execution, base, observed, subject)?);
+        Ok(())
+    }
+}
+
+/// Merge exact reads in canonical key order with base-first precedence.
+fn merge(
+    execution: &ExecutionRequest<'_, '_>,
+    base: &WorthQueryObservedRootSelection,
+    observed: RootPathSourceBuilder,
     subject: &str,
-) -> Result<Option<Arc<WorthQueryObservedRootSelection>>, WorthQueryApplicationReadExecutionDenial>
-{
-    let Some(base) = base else {
-        return Ok(None);
-    };
-    if base.orbit.is_some() || base.components.is_some() || base.managed_index.is_some() {
+) -> Result<Arc<WorthQueryObservedRootSelection>, WorthQueryApplicationReadExecutionDenial> {
+    if base.orbit.is_some() || base.components.is_some() {
         return Err(traversal_denial(subject));
     }
-    let narrowing = narrowing.finish(execution)?;
+    let observed = observed.finish(execution)?;
     let stop = |cause| relational_read_denial(cause, subject);
 
-    let total_entities = checked_add(base.entities.len(), narrowing.entities.len(), subject)?;
-    let total_aspects = checked_add(base.aspects.len(), narrowing.aspects.len(), subject)?;
+    let total_entities = checked_add(base.entities.len(), observed.entities.len(), subject)?;
+    let total_aspects = checked_add(base.aspects.len(), observed.aspects.len(), subject)?;
     let total_adjacencies =
-        checked_add(base.adjacencies.len(), narrowing.adjacencies.len(), subject)?;
-    let aspect_clone_bytes = field_revision_bytes(&base.aspects, &narrowing.aspects)
+        checked_add(base.adjacencies.len(), observed.adjacencies.len(), subject)?;
+    let aspect_clone_bytes = field_revision_bytes(&base.aspects, &observed.aspects)
         .ok_or_else(|| stop(Cause::ChargedBytesOverflow))?;
-    let adj_clone_bytes = adjacency_revision_bytes(&base.adjacencies, &narrowing.adjacencies)
+    let adj_clone_bytes = adjacency_revision_bytes(&base.adjacencies, &observed.adjacencies)
         .ok_or_else(|| stop(Cause::ChargedBytesOverflow))?;
     let merge_work = merge_work_units(
         total_entities,
@@ -72,11 +95,10 @@ pub fn merge(
         subject,
     )?;
 
-    let mut tagged_aspects =
-        merge_tagged_aspects(&base.aspects, &narrowing.aspects, total_aspects)?;
+    let mut tagged_aspects = merge_tagged_aspects(&base.aspects, &observed.aspects, total_aspects)?;
     let mut tagged_adjacencies =
-        merge_tagged_adjacencies(&base.adjacencies, &narrowing.adjacencies, total_adjacencies)?;
-    let mut scratch_entities = merge_entities(&base.entities, &narrowing.entities, total_entities)?;
+        merge_tagged_adjacencies(&base.adjacencies, &observed.adjacencies, total_adjacencies)?;
+    let mut scratch_entities = merge_entities(&base.entities, &observed.entities, total_entities)?;
 
     // Shrink/materialize exact-capacity output vectors under the retained
     // allocation (or scratch when unattached) so retained claims match actual
@@ -126,9 +148,18 @@ pub fn merge(
     facts
         .admit_container::<WorthQueryObservedRootSelection>(execution)
         .map_err(stop)?;
-    Ok(Some(Arc::new(WorthQueryObservedRootSelection::new(
-        facts, None,
-    ))))
+    let merged = match &base.managed_index {
+        Some(managed) => {
+            SourceFactsAllocation::work(
+                execution,
+                DeclaredManagedIndexSelection::descriptor_work(),
+            )
+            .map_err(stop)?;
+            WorthQueryObservedRootSelection::with_managed_index(facts, managed.clone())
+        }
+        None => WorthQueryObservedRootSelection::new(facts, None),
+    };
+    Ok(Arc::new(merged))
 }
 
 fn checked_add(
@@ -248,12 +279,12 @@ fn drain_exact<T>(
 
 fn merge_entities(
     base: &[EntityId],
-    narrowing: &[EntityId],
+    observed: &[EntityId],
     total: usize,
 ) -> Result<Vec<EntityId>, WorthQueryApplicationReadExecutionDenial> {
     let mut out = try_vec_exact(total)?;
     out.extend_from_slice(base);
-    out.extend_from_slice(narrowing);
+    out.extend_from_slice(observed);
     out.sort_unstable();
     out.dedup();
     Ok(out)
@@ -261,7 +292,7 @@ fn merge_entities(
 
 fn merge_tagged_aspects(
     base: &[WorthQueryObservedFieldRevision],
-    narrowing: &[WorthQueryObservedFieldRevision],
+    observed: &[WorthQueryObservedFieldRevision],
     total: usize,
 ) -> Result<
     Vec<(bool, usize, WorthQueryObservedFieldRevision)>,
@@ -271,7 +302,7 @@ fn merge_tagged_aspects(
     for (idx, item) in base.iter().enumerate() {
         out.push((false, idx, item.clone()));
     }
-    for (idx, item) in narrowing.iter().enumerate() {
+    for (idx, item) in observed.iter().enumerate() {
         out.push((true, idx, item.clone()));
     }
     out.sort_unstable_by(|a, b| {
@@ -293,7 +324,7 @@ fn merge_tagged_aspects(
 
 fn merge_tagged_adjacencies(
     base: &[WorthQueryObservedAdjacencyRevision],
-    narrowing: &[WorthQueryObservedAdjacencyRevision],
+    observed: &[WorthQueryObservedAdjacencyRevision],
     total: usize,
 ) -> Result<
     Vec<(bool, usize, WorthQueryObservedAdjacencyRevision)>,
@@ -303,7 +334,7 @@ fn merge_tagged_adjacencies(
     for (idx, item) in base.iter().enumerate() {
         out.push((false, idx, item.clone()));
     }
-    for (idx, item) in narrowing.iter().enumerate() {
+    for (idx, item) in observed.iter().enumerate() {
         out.push((true, idx, item.clone()));
     }
     out.sort_unstable_by(|a, b| {

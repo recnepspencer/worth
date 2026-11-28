@@ -5,6 +5,81 @@
 use super::multi_chain::{outputs_of, round, two_routes};
 use super::*;
 
+fn linked_rounds(
+    world: &World,
+    execution: &ExecutionRequest<'_, '_>,
+    candidate: &mut Candidate<'_>,
+) -> Result<(EntityId, EntityId), Failure> {
+    round(world, execution, candidate, 0, &["b"], Vec::new())?;
+    let b = outputs_of(candidate, execution, world, "owned")?[0];
+    let uses = WorkerIntentBatch::new("uses").push(MutationIntent::Create(CreateIntent::Relation(
+        RelationSpec {
+            partition_id: PartitionId::main(),
+            kind_id: USES,
+            client_key: ClientKey::raw("y-uses-b"),
+            source: EntityReference::Created(target("y")),
+            target: EntityReference::Existing(b),
+            fields: AspectFieldPatch::default(),
+        },
+    )));
+    round(world, execution, candidate, 1, &["y"], vec![uses])?;
+    let y = outputs_of(candidate, execution, world, "second")?[0];
+    Ok((y, b))
+}
+
+#[test]
+fn unfiltered_collection_refuses_links_to_unavailable_chain_pin_targets() {
+    use worth_relational::facade::runtime::{
+        QueryCollectionScope, QueryPlanDenial, QueryRelatedPolarity, QueryRelatedPredicate,
+        QueryRowPredicate, RelationalAdjacencyDirection, RelationalQueryPlan,
+    };
+    run_with(
+        |execution| two_routes(World::with_derived_law(execution)),
+        false,
+        &|world, execution, candidate| {
+            let (y, b) = linked_rounds(world, execution, candidate)?;
+            let raw = candidate.pin_source(execution)?;
+            for polarity in [
+                QueryRelatedPolarity::Exists,
+                QueryRelatedPolarity::NotExists,
+            ] {
+                let terms = [QueryRelatedPredicate {
+                    relation_kind: USES,
+                    direction: RelationalAdjacencyDirection::Outgoing,
+                    polarity,
+                    target_kind: KindId(1),
+                    target: QueryRowPredicate::default(),
+                }];
+                let candidates = [y];
+                let plan = || RelationalQueryPlan {
+                    scope: QueryCollectionScope {
+                        candidates: &candidates,
+                        kind: KindId(1),
+                        predicate: QueryRowPredicate::default(),
+                        related: &terms,
+                    },
+                    ordering: None,
+                    window: None,
+                    admit_work: None,
+                };
+                let live = raw.execute_query_plan(plan(), execution).unwrap();
+                let expected = (polarity == QueryRelatedPolarity::Exists).then_some(y);
+                assert_eq!(live.rows().map(|row| row.entity).next(), expected);
+                let retracted = candidate.pin_chain(execution, 0)?;
+                let overlay = retracted.coupled_chain_overlay().unwrap();
+                assert_eq!(overlay.unavailable_entity(), None);
+                assert!(matches!(
+                    retracted.execute_query_plan(plan(), execution),
+                    Err(QueryPlanDenial::Unavailable)
+                ));
+                assert_eq!(overlay.unavailable_entity(), Some(b));
+            }
+            Ok(())
+        },
+    )
+    .unwrap();
+}
+
 /// Chain 0 creates `b`; chain 1 creates `y` with a `uses` link to `b`; then,
 /// with `second`, chain 0's next round creates `second`.
 fn relinked(second: Option<&'static [&'static str]>) -> Result<Run, TransactionCommitError> {
@@ -12,30 +87,31 @@ fn relinked(second: Option<&'static [&'static str]>) -> Result<Run, TransactionC
         |execution| two_routes(World::with_derived_law(execution)),
         false,
         &|world, execution, candidate| {
-            round(world, execution, candidate, 0, &["b"], Vec::new())?;
-            let b = outputs_of(candidate, execution, world, "owned")?[0];
-            let uses = WorkerIntentBatch::new("uses").push(MutationIntent::Create(
-                CreateIntent::Relation(RelationSpec {
-                    partition_id: PartitionId::main(),
-                    kind_id: USES,
-                    client_key: ClientKey::raw("y-uses-b"),
-                    source: EntityReference::Created(target("y")),
-                    target: EntityReference::Existing(b),
-                    fields: AspectFieldPatch::default(),
-                }),
-            ));
-            round(world, execution, candidate, 1, &["y"], vec![uses])?;
-            let y = outputs_of(candidate, execution, world, "second")?[0];
+            let (y, b) = linked_rounds(world, execution, candidate)?;
             let retracted = candidate.pin_chain(execution, 0)?;
-            let stop = retracted.complete_relation_walk(
-                execution,
-                PinnedStructuralWalkScope::new(
-                    &[y], KindId(1), USES, worth_foundational::facade::RelationDirection::Forward,
-                ),
-            ).unwrap_err();
-            assert_eq!(stop.kind, PinnedStructuralWalkDenialKind::EndpointUnavailable);
+            let stop = retracted
+                .complete_relation_walk(
+                    execution,
+                    PinnedStructuralWalkScope::new(
+                        &[y],
+                        KindId(1),
+                        USES,
+                        worth_foundational::facade::RelationDirection::Forward,
+                    ),
+                )
+                .unwrap_err();
+            assert_eq!(
+                stop.kind,
+                PinnedStructuralWalkDenialKind::EndpointUnavailable
+            );
             assert_eq!(stop.endpoint, Some(b));
-            assert_eq!(retracted.coupled_chain_overlay().unwrap().unavailable_entity(), Some(b));
+            assert_eq!(
+                retracted
+                    .coupled_chain_overlay()
+                    .unwrap()
+                    .unavailable_entity(),
+                Some(b)
+            );
             match second {
                 Some(keys) => round(world, execution, candidate, 0, keys, Vec::new()),
                 None => Ok(()),

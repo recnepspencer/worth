@@ -154,7 +154,7 @@ pub fn read_prepared_root_rows(
 ) -> Result<RawNonLiveKernelOutcome, WorthQueryApplicationReadExecutionDenial> {
     entry_observation::record_kernel_entry(plan.root);
     let contract = plan.contract;
-    let selection =
+    let mut selection =
         select_bounded_roots(runtime, execution, graph, plan, true, spent, interruption)?;
     let window = match plan.root_window {
         Some(window) => Some(select_root_window_roots(
@@ -162,7 +162,7 @@ pub fn read_prepared_root_rows(
             execution,
             graph,
             plan,
-            &selection.candidates,
+            &mut selection,
             window,
             spent,
             interruption,
@@ -323,7 +323,7 @@ fn select_root_window_roots(
     execution: &worth_execution::ExecutionRequest<'_, '_>,
     graph: &crate::domain_computation::primary_graph::WorthQueryPrimaryGraphLayout,
     plan: &read_plan::ReadPlan<'_>,
-    candidates: &[worth_relational::facade::identity::EntityId],
+    selection: &mut root_selection::BoundedRootSelection,
     window: &super::root_window::WorthQueryApplicationRootWindow,
     spent: Option<&OneShotReadWorkObservation<'_>>,
     interruption: ReadInterruption<'_>,
@@ -351,7 +351,7 @@ fn select_root_window_roots(
             plan.name,
         ));
     }
-    tree_materialization::root_window::select_root_window(
+    let (window, witness) = tree_materialization::root_window::select_root_window(
         execution,
         runtime,
         plan.snapshot,
@@ -359,11 +359,16 @@ fn select_root_window_roots(
         plan.contract,
         plan.governance,
         &plan.request_binding_digest,
-        candidates,
+        &selection.candidates,
         window,
         interruption,
         spent,
-    )
+    )?;
+    let mut work = root_selection::RootSelectionWork::new(interruption, spent);
+    work.work_units = selection.work_units;
+    selection.record_native_witness(execution, graph, plan, &witness, &mut work, "root")?;
+    selection.work_units = work.work_units;
+    Ok(window)
 }
 
 pub mod continuation_page;

@@ -28,7 +28,7 @@ impl From<QueryPlanDenial> for VisitStop {
     }
 }
 
-impl CollectionRead {
+impl CollectionRead<'_> {
     pub(super) fn related_matches(
         &mut self,
         anchor: EntityId,
@@ -126,8 +126,6 @@ impl CollectionRead {
         if let Some(&verdict) = memo.verdicts.get(&target) {
             return Ok(verdict);
         }
-        self.witness
-            .entity(target, predicate.target_kind, funding)?;
         let verdict = self.matches(
             target,
             predicate.target_kind,
