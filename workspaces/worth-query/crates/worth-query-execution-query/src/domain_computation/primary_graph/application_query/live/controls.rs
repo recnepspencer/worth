@@ -1,16 +1,18 @@
 use std::num::NonZeroUsize;
+use std::sync::Arc;
 
 use worth_query_admission::facade::authenticated_principal::WorthQueryRequestScope;
 
-use crate::domain_computation::primary_graph::live_delivery::{
-    WorthQueryLiveDeliveryControlDenial, WorthQueryLiveDeliveryControls,
+use worth_runtime_bridge::facade::{
+    BackpressurePosture, BridgeLiveResumeBasis, BridgeLiveSubscriptionOptions,
+    BridgeLiveSubscriptionWake, DeliveryCoalescing,
 };
 
 /// Why live-read controls could not be built from the given bounds.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum WorthQueryApplicationLiveControlDenial {
-    /// The request scope or buffer capacity was refused.
-    Delivery(WorthQueryLiveDeliveryControlDenial),
+    /// The delivery buffer or requested batch capacity was zero.
+    ZeroBufferCapacity,
     /// The materialized record limit was zero.
     ZeroMaterializedRecordLimit,
 }
@@ -18,8 +20,11 @@ pub enum WorthQueryApplicationLiveControlDenial {
 /// Request scope, channel backpressure and materialized result cardinality.
 #[derive(Clone)]
 pub struct WorthQueryApplicationLiveControls {
-    delivery: WorthQueryLiveDeliveryControls,
+    request: WorthQueryRequestScope,
+    buffer_capacity: NonZeroUsize,
     maximum_materialized_record_count: NonZeroUsize,
+    options: BridgeLiveSubscriptionOptions,
+    wake: Option<Arc<BridgeLiveSubscriptionWake>>,
 }
 
 impl WorthQueryApplicationLiveControls {
@@ -28,31 +33,65 @@ impl WorthQueryApplicationLiveControls {
         buffer_capacity: usize,
         maximum_materialized_record_count: usize,
     ) -> Result<Self, WorthQueryApplicationLiveControlDenial> {
-        let delivery = WorthQueryLiveDeliveryControls::bounded(request, buffer_capacity)
-            .map_err(WorthQueryApplicationLiveControlDenial::Delivery)?;
+        let buffer_capacity = NonZeroUsize::new(buffer_capacity)
+            .ok_or(WorthQueryApplicationLiveControlDenial::ZeroBufferCapacity)?;
         let maximum_materialized_record_count =
             NonZeroUsize::new(maximum_materialized_record_count)
                 .ok_or(WorthQueryApplicationLiveControlDenial::ZeroMaterializedRecordLimit)?;
         Ok(Self {
-            delivery,
+            request,
+            buffer_capacity,
             maximum_materialized_record_count,
+            options: BridgeLiveSubscriptionOptions {
+                coalescing: DeliveryCoalescing::BoundedBatch(buffer_capacity.get()),
+                backpressure: BackpressurePosture::DropOldest,
+            },
+            wake: None,
         })
     }
 
     pub const fn request(&self) -> &WorthQueryRequestScope {
-        self.delivery.request()
+        &self.request
     }
 
     pub const fn buffer_capacity(&self) -> usize {
-        self.delivery.buffer_capacity()
+        self.buffer_capacity.get()
     }
 
     pub const fn maximum_materialized_record_count(&self) -> NonZeroUsize {
         self.maximum_materialized_record_count
     }
 
+    pub fn with_delivery(
+        mut self,
+        coalescing: DeliveryCoalescing,
+        backpressure: BackpressurePosture,
+    ) -> Result<Self, WorthQueryApplicationLiveControlDenial> {
+        if coalescing == DeliveryCoalescing::BoundedBatch(0) {
+            return Err(WorthQueryApplicationLiveControlDenial::ZeroBufferCapacity);
+        }
+        self.options = BridgeLiveSubscriptionOptions {
+            coalescing,
+            backpressure,
+        };
+        Ok(self)
+    }
+
+    pub fn with_wake(mut self, wake: Arc<BridgeLiveSubscriptionWake>) -> Self {
+        self.wake = Some(wake);
+        self
+    }
+
+    pub const fn delivery_options(&self) -> BridgeLiveSubscriptionOptions {
+        self.options
+    }
+
+    pub fn wake(&self) -> Option<&Arc<BridgeLiveSubscriptionWake>> {
+        self.wake.as_ref()
+    }
+
     pub(crate) fn replace_request(&mut self, request: WorthQueryRequestScope) {
-        self.delivery.replace_request(request);
+        self.request = request;
     }
 }
 #[cfg(test)]

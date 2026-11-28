@@ -1,8 +1,5 @@
 use std::convert::Infallible;
-use std::future::Future;
-use std::pin::Pin;
 use std::sync::Arc;
-use std::task::{Context, Poll};
 
 use axum::body::{Body, Bytes};
 use axum::extract::{rejection::JsonRejection, State};
@@ -10,9 +7,9 @@ use axum::http::{header, HeaderValue};
 use axum::response::Response;
 use axum::routing::post;
 use axum::{Json, Router};
-use bank_http_adapter::BankHttpAccountActivityEvent;
+use bank_http_adapter::{BankHttpAccountActivityEvent, BankLiveEventStream};
 use tokio::sync::{mpsc, oneshot};
-use tokio_stream::{Stream, StreamExt};
+use tokio_stream::StreamExt;
 
 use crate::protocol::BankUserNodeAccountActivityStreamRequest;
 
@@ -63,7 +60,7 @@ fn proxy_stream(
     mut revocation: tokio::sync::watch::Receiver<u64>,
     request_id: String,
     stream_permit: tokio::sync::OwnedSemaphorePermit,
-) -> BankUserNodeLiveStream {
+) -> BankLiveEventStream<Result<Bytes, Infallible>> {
     let (sender, receiver) = mpsc::channel(1);
     let (terminal, terminal_receiver) = oneshot::channel();
     tokio::spawn(async move {
@@ -120,17 +117,12 @@ fn proxy_stream(
             }
         }
     });
-    BankUserNodeLiveStream {
-        chunks: receiver,
-        terminal: terminal_receiver,
-        chunks_closed: false,
-        terminal_closed: false,
-    }
+    BankLiveEventStream::new(receiver, terminal_receiver)
 }
 
 fn send_proxy_event(
     sender: &mpsc::Sender<Result<Bytes, Infallible>>,
-    terminal: &mut Option<oneshot::Sender<Bytes>>,
+    terminal: &mut Option<oneshot::Sender<Result<Bytes, Infallible>>>,
     event: Bytes,
     request_id: &str,
 ) -> bool {
@@ -214,40 +206,9 @@ fn frame_is_keepalive(frame: &[u8]) -> bool {
     saw_comment
 }
 
-struct BankUserNodeLiveStream {
-    chunks: mpsc::Receiver<Result<Bytes, Infallible>>,
-    terminal: oneshot::Receiver<Bytes>,
-    chunks_closed: bool,
-    terminal_closed: bool,
-}
-
-impl Stream for BankUserNodeLiveStream {
-    type Item = Result<Bytes, Infallible>;
-
-    fn poll_next(mut self: Pin<&mut Self>, context: &mut Context<'_>) -> Poll<Option<Self::Item>> {
-        if !self.chunks_closed {
-            match self.chunks.poll_recv(context) {
-                Poll::Ready(Some(chunk)) => return Poll::Ready(Some(chunk)),
-                Poll::Ready(None) => self.chunks_closed = true,
-                Poll::Pending => return Poll::Pending,
-            }
-        }
-        if self.terminal_closed {
-            return Poll::Ready(None);
-        }
-        match Pin::new(&mut self.terminal).poll(context) {
-            Poll::Ready(result) => {
-                self.terminal_closed = true;
-                Poll::Ready(result.ok().map(Ok))
-            }
-            Poll::Pending => Poll::Pending,
-        }
-    }
-}
-
-fn send_terminal(terminal: &mut Option<oneshot::Sender<Bytes>>, event: Bytes) {
+fn send_terminal(terminal: &mut Option<oneshot::Sender<Result<Bytes, Infallible>>>, event: Bytes) {
     if let Some(terminal) = terminal.take() {
-        let _ = terminal.send(event);
+        let _ = terminal.send(Ok(event));
     }
 }
 
@@ -280,18 +241,13 @@ mod tests {
 
     #[tokio::test]
     async fn terminal_side_channel_is_fused_after_one_explicit_event() {
-        let (sender, receiver) = mpsc::channel(1);
+        let (sender, receiver) = mpsc::channel::<Result<Bytes, Infallible>>(1);
         drop(sender);
         let (terminal, terminal_receiver) = oneshot::channel();
         terminal
-            .send(Bytes::from_static(b"terminal"))
+            .send(Ok(Bytes::from_static(b"terminal")))
             .expect("terminal receiver should remain open");
-        let mut stream = BankUserNodeLiveStream {
-            chunks: receiver,
-            terminal: terminal_receiver,
-            chunks_closed: false,
-            terminal_closed: false,
-        };
+        let mut stream = BankLiveEventStream::new(receiver, terminal_receiver);
         assert_eq!(stream.next().await.unwrap().unwrap(), "terminal");
         assert!(stream.next().await.is_none());
     }
@@ -316,12 +272,7 @@ mod tests {
             "slow-node-consumer",
         ));
         drop(sender);
-        let mut stream = BankUserNodeLiveStream {
-            chunks: receiver,
-            terminal: terminal_receiver,
-            chunks_closed: false,
-            terminal_closed: false,
-        };
+        let mut stream = BankLiveEventStream::new(receiver, terminal_receiver);
         assert!(std::str::from_utf8(&stream.next().await.unwrap().unwrap())
             .unwrap()
             .contains("opened"));

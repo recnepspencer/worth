@@ -26,7 +26,7 @@ pub fn prepare_home_bridge_definition<Schema: ApplicationSchema>(
     })?;
     let builder = RuntimeBridgeBuilder::new()
         .with_policy(policy)
-        .with_signal_sink(WorthQueryApplicationGranularOnlySink)
+        .with_signal_sink(WorthQueryApplicationInvalidationSink)
         .register_source(SourceDeclaration::new(
             SourceDeclarationIdentity::from_stable_name("primary-application-source"),
             BridgeTruthViewSelector::branch_head(

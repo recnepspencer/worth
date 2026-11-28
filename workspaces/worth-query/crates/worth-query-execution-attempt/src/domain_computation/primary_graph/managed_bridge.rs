@@ -25,7 +25,7 @@ use super::{
     WorthQueryPrimaryGraphInstallationDenial, WorthQueryPrimaryGraphInstallationDenialKind,
 };
 
-struct WorthQueryApplicationGranularOnlySink;
+struct WorthQueryApplicationInvalidationSink;
 
 struct WorthQueryApplicationFieldMappings {
     routing: BridgeMappingRegistration,
@@ -268,15 +268,17 @@ where
         .map(Vec::into_iter)
 }
 
-impl InvalidationSink for WorthQueryApplicationGranularOnlySink {
+impl InvalidationSink for WorthQueryApplicationInvalidationSink {
     fn deliver_invalidation(
         &self,
-        _delivery: worth_runtime_bridge::facade::BridgeSignalInvalidationDelivery,
+        delivery: worth_runtime_bridge::facade::BridgeSignalInvalidationDelivery,
         _lease: worth_execution::ExecutionRequest<'_, '_>,
     ) -> Result<BridgeDeliveryReceipt, SignalBridgeSinkError> {
-        Err(SignalBridgeSinkError::new(
-            worth_runtime_bridge::facade::SignalBridgeSinkErrorKind::WorldPublicationRequired,
-            "the primary Query runtime accepts only installed granular correspondence delivery",
+        // Successful routing feeds Bridge's live engine. This installation
+        // has no second direct target sink to acknowledge.
+        Ok(BridgeDeliveryReceipt::new(
+            0,
+            delivery.source_snapshot().clone(),
         ))
     }
 }

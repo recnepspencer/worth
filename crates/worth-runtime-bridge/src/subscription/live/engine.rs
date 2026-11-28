@@ -39,11 +39,20 @@ pub(crate) struct BridgeLiveSubscriptionEngine {
 struct Registry {
     next_id: u64,
     registrations: BTreeMap<u64, Registration>,
+    publications: BTreeMap<u64, Box<dyn FnOnce() + Send>>,
     branches: BTreeMap<TruthBranchIdentity, BTreeSet<u64>>,
 }
 
+impl Drop for Registry {
+    fn drop(&mut self) {
+        for (_, close) in std::mem::take(&mut self.publications) {
+            close();
+        }
+    }
+}
+
 struct Registration {
-    window: Arc<DeliveryWindow>,
+    window: Arc<DeliveryWindow<BridgeLiveDeliveryCause>>,
     _observation: Option<SignalRegistration>,
     branch: Option<TruthBranchIdentity>,
 }
@@ -53,7 +62,7 @@ struct Registration {
 #[must_use]
 pub struct BridgeLiveSubscription {
     engine: Weak<BridgeLiveSubscriptionEngine>,
-    window: Weak<DeliveryWindow>,
+    window: Weak<DeliveryWindow<BridgeLiveDeliveryCause>>,
     id: u64,
 }
 
@@ -65,20 +74,45 @@ impl BridgeLiveSubscriptionEngine {
             .unwrap_or_else(PoisonError::into_inner)
     }
 
+    fn allocate_id(&self) -> u64 {
+        let mut registry = self.registry();
+        let id = registry.next_id;
+        registry.next_id = id
+            .checked_add(1)
+            .expect("live subscription identities exhausted");
+        id
+    }
+
+    pub(crate) fn subscribe_publications<Event: Send + Sync + 'static>(
+        self: &Arc<Self>,
+        owner: u64,
+        options: BridgeLiveSubscriptionOptions,
+    ) -> super::BridgeLivePublicationWindow<Event> {
+        let id = self.allocate_id();
+        let window = Arc::new(DeliveryWindow::new((owner, id), options));
+        let close = Arc::downgrade(&window);
+        self.registry().publications.insert(
+            id,
+            Box::new(move || {
+                if let Some(window) = close.upgrade() {
+                    window.close();
+                }
+            }),
+        );
+        super::BridgeLivePublicationWindow::owned(window, Arc::downgrade(self), id)
+    }
+
+    pub(super) fn unsubscribe_publications(&self, id: u64) {
+        self.registry().publications.remove(&id);
+    }
+
     pub(crate) fn subscribe(
         self: &Arc<Self>,
         signal: &BridgeSignalRuntimeCustody,
         request: BridgeLiveSubscriptionRequest,
     ) -> Result<BridgeLiveSubscription, SignalError> {
         Self::validate(signal.key(), &request)?;
-        let id = {
-            let mut registry = self.registry();
-            let id = registry.next_id;
-            registry.next_id = id
-                .checked_add(1)
-                .expect("live subscription identities exhausted");
-            id
-        };
+        let id = self.allocate_id();
         let window = Arc::new(DeliveryWindow::new((signal.key(), id), request.delivery));
         let observation = Self::observe_signal(signal, &window, &request)?;
         let mut registry = self.registry();
@@ -107,7 +141,7 @@ impl BridgeLiveSubscriptionEngine {
 
     fn observe_signal(
         signal: &BridgeSignalRuntimeCustody,
-        window: &Arc<DeliveryWindow>,
+        window: &Arc<DeliveryWindow<BridgeLiveDeliveryCause>>,
         request: &BridgeLiveSubscriptionRequest,
     ) -> Result<Option<SignalRegistration>, SignalError> {
         if request.signal_targets.is_empty() {
@@ -160,9 +194,15 @@ impl BridgeLiveSubscriptionEngine {
         let Some(registry) = self.registry.get() else {
             return;
         };
-        let registry = registry.lock().unwrap_or_else(PoisonError::into_inner);
-        let Some(streams) = registry.branches.get(artifact.source_branch()) else {
-            return;
+        let windows: Vec<_> = {
+            let registry = registry.lock().unwrap_or_else(PoisonError::into_inner);
+            let Some(streams) = registry.branches.get(artifact.source_branch()) else {
+                return;
+            };
+            streams
+                .iter()
+                .map(|id| registry.registrations[id].window.clone())
+                .collect()
         };
         let (Some(commit), Some(position)) = (
             artifact.source_commit().commit_id(),
@@ -174,10 +214,8 @@ impl BridgeLiveSubscriptionEngine {
             commit,
             position: PatchStreamPosition(position),
         };
-        for id in streams {
-            registry.registrations[id]
-                .window
-                .publish(BridgeLiveDeliveryCause::Relational(basis));
+        for window in windows {
+            window.publish(BridgeLiveDeliveryCause::Relational(basis), Some(basis));
         }
     }
 

@@ -54,17 +54,6 @@ impl WorthQueryLiveDeliverySource {
             observation.selected_commit(),
             publication.composite_commit()
         );
-        for _ in 0..reservation.evictions {
-            // Capacity was funded and allocated before World effects.
-            reservation.retired_batches.push(
-                partition
-                    .batches
-                    .pop_front()
-                    .expect("reserved eviction exists"),
-            );
-        }
-        partition.reservation_live = false;
-        reservation.active = false;
         let sequence = partition.next_sequence;
         partition.next_sequence = sequence
             .checked_add(1)
@@ -78,6 +67,8 @@ impl WorthQueryLiveDeliverySource {
             }
         }
         if partition.subscriber_count == 0 || closed {
+            partition.reservation_live = false;
+            reservation.active = false;
             let retired = partition
                 .is_unowned()
                 .then(|| state.remove_partition(&reservation.key));
@@ -85,6 +76,15 @@ impl WorthQueryLiveDeliverySource {
             drop(retired);
             return emitted;
         }
+        let basis = publication
+            .original_movement()
+            .and_then(|movement| movement.component_results().relational_commit_result())
+            .map(
+                |commit| worth_runtime_bridge::facade::BridgeLiveResumeBasis {
+                    commit: commit.envelope().commit.commit_id,
+                    position: commit.patch_position(),
+                },
+            );
         let slot = reservation
             .slot
             .take()
@@ -101,9 +101,11 @@ impl WorthQueryLiveDeliverySource {
                 predicate,
             })
             .unwrap_or_else(|_| panic!("reserved live batch initializes once"));
-        partition.batches.push_back(slot);
-        // In particular, the reservation's evictions cannot final-Drop under state.
+        let windows: Vec<_> = partition.windows.values().cloned().collect();
         drop(state);
+        for window in windows {
+            window.publish(slot.clone(), basis);
+        }
         emitted
     }
 }

@@ -31,9 +31,9 @@ impl WorthQueryUserFacingRefusal for WorthQueryApplicationLiveOpenRequestDenial 
             | Self::ForeignRuntime
             | Self::BindingInstallation(_)
             | Self::CapabilityInstallation(_)
-            | Self::Controls(Controls::Delivery(_) | Controls::ZeroMaterializedRecordLimit) => {
-                INTERNAL
-            }
+            | Self::Controls(
+                Controls::ZeroBufferCapacity | Controls::ZeroMaterializedRecordLimit,
+            ) => INTERNAL,
         }
     }
 }

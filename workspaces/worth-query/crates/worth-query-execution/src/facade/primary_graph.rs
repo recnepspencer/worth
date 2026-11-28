@@ -280,13 +280,12 @@ pub use crate::domain_computation::primary_graph::{
     WorthQueryProjectedApplicationMutation, WorthQueryPublicTemporalOperationAuthorization,
     WorthQueryPublicTemporalQueryAuthorization, WorthQueryPublicationFaultGuardForTest,
     WorthQueryPublicationFaultRegistrationDenial, WorthQueryReconstructedOutputEntity,
-    WorthQueryRecordReservationObservationDenial,
-    WorthQueryRecordedProducerDenialEncodingRefusal, WorthQueryRecordedProducerDenialValue,
-    WorthQueryRecoveredAftermathCausality, WorthQueryRecoveredApplicationCommitReceipt,
-    WorthQueryRecoveredDispatchOutbox, WorthQueryRecoveredProducerPublication,
-    WorthQueryReleasedApplicationEffect, WorthQueryRequestedElevation,
-    WorthQueryRequiredOutputConnectionDenial, WorthQueryRequiredOutputSourcePreparationFailure,
-    WorthQueryRestoredGeneratedOutput,
+    WorthQueryRecordReservationObservationDenial, WorthQueryRecordedProducerDenialEncodingRefusal,
+    WorthQueryRecordedProducerDenialValue, WorthQueryRecoveredAftermathCausality,
+    WorthQueryRecoveredApplicationCommitReceipt, WorthQueryRecoveredDispatchOutbox,
+    WorthQueryRecoveredProducerPublication, WorthQueryReleasedApplicationEffect,
+    WorthQueryRequestedElevation, WorthQueryRequiredOutputConnectionDenial,
+    WorthQueryRequiredOutputSourcePreparationFailure, WorthQueryRestoredGeneratedOutput,
     WorthQueryRetainedBatchQueryAdmissionDenial, WorthQueryRetainedGeneratedOutputEntity,
     WorthQueryRetainedSnapshotRead, WorthQueryReviewedElevation, WorthQueryScopeFreshnessCheck,
     WorthQueryScopeFreshnessDiagnostic, WorthQuerySelectedApplicationProducer,
@@ -390,3 +389,8 @@ pub use crate::domain_computation::primary_graph::application_contribution::prod
 };
 pub use crate::domain_computation::primary_graph::application_contribution::synchronous_outputs::SynchronousDiscoveredOutputRoot;
 pub use worth_relational::facade::transactions::InvariantViolationFields;
+
+pub use worth_runtime_bridge::facade::{
+    BackpressurePosture, BridgeLiveResumeBasis, BridgeLiveSubscriptionOptions,
+    BridgeLiveSubscriptionWake, DeliveryCoalescing,
+};

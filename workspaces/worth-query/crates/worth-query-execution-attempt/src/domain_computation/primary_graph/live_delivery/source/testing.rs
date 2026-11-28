@@ -26,7 +26,8 @@ impl WorthQueryLiveDeliverySource {
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .partitions
             .values()
-            .flat_map(|partition| partition.batches.iter())
+            .flat_map(|partition| partition.windows.values())
+            .flat_map(|window| window.retained_events())
             .find(|batch| batch.batch().publication == *publication)
             .map(|batch| batch.batch().emissions.clone())
             .unwrap_or_default()

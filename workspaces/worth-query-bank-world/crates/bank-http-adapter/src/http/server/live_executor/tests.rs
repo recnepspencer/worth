@@ -35,12 +35,7 @@ async fn full_consumer_queue_closes_with_one_explicit_overflow() {
         "slow-consumer",
     ));
     drop(events);
-    let mut stream = BankHttpLiveEventStream {
-        events: receiver,
-        terminal: terminal_receiver,
-        events_closed: false,
-        terminal_closed: false,
-    };
+    let mut stream = BankLiveEventStream::new(receiver, terminal_receiver);
     assert!(matches!(
         stream.next().await,
         Some(BankHttpAccountActivityEvent::Opened { .. })

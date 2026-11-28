@@ -27,10 +27,11 @@ use super::binding::WorthQuerySharedAccessProgram;
 use super::denial::{BudgetRefusalReason, SharedAccessDenial};
 use super::scope_binding::{clamped_row_limit_for_binding, BoundScopeIdentity};
 use super::types::RemoteServerLimits;
-use super::watch_drain::{
+use super::watch_admission::{
     admit_watch_and_read_caps, open_live_lease_with_disclosure, resolve_principal,
-    resolve_scope_entity, IntentBinding, LiveLease, QueryMarker, QueryPrincipalId, QueryResult,
+    resolve_scope_entity,
 };
+use super::watch_delivery::{IntentBinding, LiveLease, QueryMarker, QueryPrincipalId, QueryResult};
 
 struct PreparedLiveOpen<Schema, Program>
 where
@@ -97,6 +98,12 @@ where
             limits.live_buffer_capacity(),
             max_rows,
         )
+        .and_then(|controls| {
+            controls.with_delivery(
+                worth_query_execution::facade::primary_graph::DeliveryCoalescing::KeepLatest,
+                worth_query_execution::facade::primary_graph::BackpressurePosture::OverflowMarker,
+            )
+        })
         .map_err(|_| {
             SharedAccessDenial::BudgetRefused(BudgetRefusalReason::RequestLimitExceeded)
         })?;

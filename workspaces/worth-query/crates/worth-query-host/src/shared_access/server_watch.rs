@@ -29,9 +29,10 @@ use super::denial::{
 };
 use super::scope_binding::{verify_admitted_scope_entity, BoundScopeIdentity};
 use super::types::{RemoteServerLimits, RemoteWatchId};
-use super::watch_drain::{
-    drain_lease_into_payload, resolve_principal, resolve_scope_entity, write_initial_watch_rows,
-    IntentBinding, LiveLease, QueryMarker, QueryPrincipalId, QueryResult,
+use super::watch_admission::{resolve_principal, resolve_scope_entity};
+use super::watch_delivery::{
+    write_initial_watch_rows, write_watch_update, IntentBinding, LiveLease, QueryMarker,
+    QueryPrincipalId, QueryResult,
 };
 use super::watch_open::open_governed_live_lease;
 
@@ -234,12 +235,8 @@ where
             &self.bound_scope,
             AuthorizationRefusalReason::StaleScope,
         )?;
-        let drain_args = (
-            request_scope,
-            limits.live_buffer_capacity().saturating_add(1),
-            limits.max_frame_bytes(),
-        );
-        drain_lease_into_payload::<Schema, Program>(&mut self.lease, phase, &principal, drain_args)
+        let update_args = (request_scope, limits.max_frame_bytes());
+        write_watch_update::<Schema, Program>(&mut self.lease, phase, &principal, update_args)
     }
 }
 

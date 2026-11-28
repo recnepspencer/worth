@@ -15,7 +15,7 @@ use worth_relational::facade::identity::EntityId;
 use super::binding::WorthQuerySharedAccessProgram;
 use super::denial::{AuthorizationRefusalReason, BudgetRefusalReason, SharedAccessDenial};
 use super::types::RemoteServerLimits;
-use super::watch_drain::IntentBinding;
+use super::watch_delivery::IntentBinding;
 
 /// Exact native resolved scope entity identity retained across a watch's lifetime.
 pub(super) struct BoundScopeIdentity {

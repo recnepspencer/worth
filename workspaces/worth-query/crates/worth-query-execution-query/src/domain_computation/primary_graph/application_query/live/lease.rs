@@ -133,6 +133,12 @@ where
             .identity()
     }
 
+    pub fn acknowledged_resume_basis(
+        &self,
+    ) -> Option<worth_runtime_bridge::facade::BridgeLiveResumeBasis> {
+        self.queue.acknowledged_resume_basis()
+    }
+
     pub fn buffered_cause_count(&self) -> usize {
         self.queue.buffered_cause_count()
     }
@@ -158,6 +164,17 @@ where
 
         if let Some(outcome) = self.observe_interruption(request) {
             return outcome;
+        }
+        // Looking up the next delivery consumes one unit even when its
+        // window is empty. Report an execution stop before entering readmission.
+        if let Err(cause) =
+            crate::domain_computation::primary_graph::source_facts::SourceFactsAllocation::work(
+                execution, 1,
+            )
+        {
+            return self.end_with_read_stop(
+                worth_query_execution_contracts::facade::relational_execution_kind(cause, None),
+            );
         }
         self.controls.replace_request(request.clone());
         if let Err(outcome) = self.admit_delivery_progress(execution, principal) {

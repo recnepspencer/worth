@@ -66,13 +66,13 @@ struct SelectedVersions {
 }
 
 pub(super) struct SignalListener {
-    window: Weak<DeliveryWindow>,
+    window: Weak<DeliveryWindow<BridgeLiveDeliveryCause>>,
     scoped_versions: Mutex<BTreeMap<NodeId, SelectedVersions>>,
 }
 
 impl SignalListener {
     pub(super) fn new(
-        window: Weak<DeliveryWindow>,
+        window: Weak<DeliveryWindow<BridgeLiveDeliveryCause>>,
         graph: &SignalGraph,
         policy: ObservationPolicy,
         targets: &[BridgeLiveSignalTarget],
@@ -133,8 +133,9 @@ impl ObservationListener<(), (), (), (), ()> for SignalListener {
                     .is_none_or(|selected| selected.refresh(graph.graph(), *node))
             })
             .collect();
+        drop(scoped);
         if !nodes.is_empty() {
-            window.publish(BridgeLiveDeliveryCause::Signal(nodes));
+            window.publish(BridgeLiveDeliveryCause::Signal(nodes), None);
         }
     }
 }

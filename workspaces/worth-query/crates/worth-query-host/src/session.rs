@@ -152,6 +152,11 @@ pub(super) struct SessionSettings<Schema> {
     pub(super) cancellation: Option<WorthQueryCancellationToken>,
     pub(super) live_buffer_capacity: usize,
     pub(super) live_maximum_results: Option<usize>,
+    pub(super) live_delivery:
+        Option<worth_query_execution::facade::primary_graph::BridgeLiveSubscriptionOptions>,
+    pub(super) live_wake: Option<
+        std::sync::Arc<worth_query_execution::facade::primary_graph::BridgeLiveSubscriptionWake>,
+    >,
     pub(super) query_result_limit: Option<NonZeroUsize>,
 }
 
@@ -167,6 +172,8 @@ impl<Schema> Clone for SessionSettings<Schema> {
             cancellation: self.cancellation.clone(),
             live_buffer_capacity: self.live_buffer_capacity,
             live_maximum_results: self.live_maximum_results,
+            live_delivery: self.live_delivery,
+            live_wake: self.live_wake.clone(),
             query_result_limit: self.query_result_limit,
         }
     }
@@ -204,6 +211,8 @@ impl<Schema: ApplicationSchema, Program> WorthQueryApplicationHome<Schema, Progr
                 cancellation: None,
                 live_buffer_capacity: DEFAULT_LIVE_BUFFER_CAPACITY,
                 live_maximum_results: None,
+                live_delivery: None,
+                live_wake: None,
                 query_result_limit: None,
             },
         }

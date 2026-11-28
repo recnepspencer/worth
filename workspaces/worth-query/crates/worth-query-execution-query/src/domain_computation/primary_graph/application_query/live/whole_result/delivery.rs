@@ -4,6 +4,7 @@ use worth_execution::ExecutionRequest;
 use worth_query_admission::facade::authenticated_principal::WorthQueryRequestScope;
 use worth_query_declaration::facade::application_schema::ApplicationSchema;
 use worth_query_execution_attempt::facade::ports::PrimaryGraphProviderInternalPort as _;
+use worth_query_execution_lineage::facade::ports::CommittedProductPublicationInternalPort as _;
 use worth_query_execution_runtime::facade::ports::{
     AdvancementPhaseInternalPort as _, ProductBranchLeaseInternalPort as _,
     ProductObservationLeaseInternalPort as _, ProductRuntimeBranchLifecycleInternalPort as _,
@@ -256,13 +257,7 @@ where
                     .runtime
                     .primary_provider
                     .live_delivery_ref()
-                    .poll_funded_bounded(
-                        execution,
-                        subscription,
-                        self.cursor,
-                        self.controls.buffer_capacity(),
-                        &watermark,
-                    )
+                    .poll_funded_bounded(execution, subscription, self.cursor, &watermark)
             };
             let poll = match poll_result {
                 Ok(poll) => poll,
@@ -332,12 +327,26 @@ where
                     );
                 }
             };
-            let status = match self.verify_batch_footprint(execution, batch.product(), request) {
-                Ok(status) => status,
-                Err(outcome) => return outcome,
+            let envelope = if self
+                .subscription
+                .as_ref()
+                .is_some_and(|source| source.has_coalesced_deliveries())
+            {
+                None
+            } else {
+                batch
+                    .publication()
+                    .original_movement()
+                    .and_then(|movement| movement.component_results().relational_commit_result())
+                    .map(|commit| commit.envelope())
             };
+            let status =
+                match self.verify_batch_footprint(execution, batch.product(), request, envelope) {
+                    Ok(status) => status,
+                    Err(outcome) => return outcome,
+                };
             if status == WholeResultFootprintStatus::Current {
-                self.cursor = next_cursor;
+                self.acknowledge_through(next_cursor);
                 continue;
             }
             return self.refresh_and_deliver(
@@ -350,45 +359,5 @@ where
                 observer,
             );
         }
-    }
-
-    fn verify_batch_footprint(
-        &mut self,
-        execution: &ExecutionRequest<'_, '_>,
-        product: &crate::basis::WorthQueryProductObservationLease,
-        request: &WorthQueryRequestScope,
-    ) -> Result<
-        WholeResultFootprintStatus,
-        WorthQueryApplicationWholeResultLiveOutcome<Query, QueryResult>,
-    > {
-        let basis = self
-            .runtime
-            .retain_product_application_basis(execution, product.observation())
-            .map_err(|cause| self.handle_basis_admission_denial(cause))?;
-        let status = {
-            let Some(footprint) = self.footprint.as_ref() else {
-                let _ = basis.release();
-                return Err(WorthQueryApplicationWholeResultLiveOutcome::Closed);
-            };
-            self.runtime
-                .runtime
-                .primary_provider
-                .graph_ref()
-                .with_runtime(execution, |relational| {
-                    footprint.verify_at_snapshot(
-                        execution,
-                        relational,
-                        basis.snapshot_handle(),
-                        request,
-                    )
-                })
-        };
-        let released = basis.release().released();
-        if !released {
-            return Err(
-                self.terminate_outcome(WorthQueryApplicationWholeResultLiveOutcome::Unavailable)
-            );
-        }
-        status.map_err(|stop| self.handle_footprint_stop(stop))
     }
 }

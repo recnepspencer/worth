@@ -329,10 +329,23 @@ where
             execution,
         )?;
         let buffer_capacity = request.controls.buffer_capacity();
+        let delivery = request.controls.delivery_options();
+        let selected_scope = initial_read.scope_identity.clone();
+        let selection = (delivery.coalescing == worth_runtime_bridge::facade::DeliveryCoalescing::KeepLatest)
+            .then(|| Box::new(move |batch: &worth_query_execution_attempt::facade::primary_graph::live_delivery::WorthQueryLiveCommitBatchCell| {
+                batch.contains_effect(Binding::effect(), |payload| {
+                    <Binding::ScopeIdentityBinding as worth_query_declaration::facade::application_schema::ApplicationScalarValueBinding>::encode(&Binding::scope_identity(payload))
+                        .is_ok_and(|identity| identity == selected_scope)
+                })
+            }) as _);
         let queue = WorthQueryLiveCauseQueue::open(
-            &self.runtime.primary_provider.live_delivery_ref(),
+            self.runtime.primary_provider.live_delivery_ref(),
+            self.runtime.bridge.ordinary(),
             retained_product.observation(),
             buffer_capacity,
+            delivery,
+            request.controls.wake().cloned(),
+            selection,
         )
         .map_err(|_| subscription_capacity_denial(request.query.name()))?;
         Ok(WorthQueryApplicationLiveLease {

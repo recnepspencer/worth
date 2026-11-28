@@ -1,12 +1,16 @@
 //! Opening a whole-result live subscription: resolved live limits and the
 //! funded open shared by borrowed and owned typed subscriptions.
+use std::sync::Arc;
 use worth_query_declaration::facade::{
     application_query::{
         ApplicationQueryBinding, ApplicationQueryIntent, ApplicationQueryScopeResolution,
     },
     application_schema::ApplicationSchema,
 };
-use worth_query_execution::facade::primary_graph::WorthQueryApplicationProjection;
+use worth_query_execution::facade::primary_graph::{
+    BackpressurePosture, BridgeLiveSubscriptionOptions, BridgeLiveSubscriptionWake,
+    DeliveryCoalescing, WorthQueryApplicationProjection,
+};
 use worth_query_publication::facade::application_entry::{
     WorthQueryApplicationLiveLimits, WorthQueryApplicationLiveOpenRequestDenial,
     WorthQueryApplicationWholeResultLiveSubscription,
@@ -18,6 +22,24 @@ impl<'home, Schema, Program> WorthQueryHostSession<'home, Schema, Program>
 where
     Schema: ApplicationSchema,
 {
+    /// Sets the Bridge delivery policy for future subscriptions.
+    pub fn with_live_delivery(
+        mut self,
+        coalescing: DeliveryCoalescing,
+        backpressure: BackpressurePosture,
+    ) -> Self {
+        self.settings.live_delivery = Some(BridgeLiveSubscriptionOptions {
+            coalescing,
+            backpressure,
+        });
+        self
+    }
+
+    pub fn with_live_wake(mut self, wake: Arc<BridgeLiveSubscriptionWake>) -> Self {
+        self.settings.live_wake = Some(wake);
+        self
+    }
+
     pub(super) fn resolved_live_limits<Intent>(&self) -> WorthQueryApplicationLiveLimits
     where
         Intent: ApplicationQueryIntent<Schema>,
@@ -44,10 +66,17 @@ where
                 }
             }
         };
-        WorthQueryApplicationLiveLimits::bounded(
+        let mut limits = WorthQueryApplicationLiveLimits::bounded(
             self.settings.live_buffer_capacity,
             maximum_results,
-        )
+        );
+        if let Some(options) = self.settings.live_delivery {
+            limits = limits.with_delivery(options.coalescing, options.backpressure);
+        }
+        if let Some(wake) = &self.settings.live_wake {
+            limits = limits.with_wake(wake.clone());
+        }
+        limits
     }
 
     /// Opens the untyped whole-result subscription behind [`Self::subscribe`].

@@ -200,10 +200,7 @@ impl<'runtime, 'principal>
         controls: WorthQueryApplicationLiveControls,
     ) -> Result<BankEstateEmergencyAccessActivityLiveLease<'runtime>, BankApplicationQueryDenial>
     {
-        let limits = WorthQueryApplicationLiveLimits::bounded(
-            controls.buffer_capacity(),
-            controls.maximum_materialized_record_count().get(),
-        );
+        let limits = WorthQueryApplicationLiveLimits::from_controls(&controls);
         let input = self.request.capability_request();
         let query = self
             .runtime

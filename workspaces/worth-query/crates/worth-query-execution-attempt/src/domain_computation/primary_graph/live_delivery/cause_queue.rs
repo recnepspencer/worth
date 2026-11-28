@@ -3,7 +3,10 @@ use std::marker::PhantomData;
 use std::sync::Arc;
 
 use worth_query_declaration::facade::application_schema::ApplicationEffectRef;
-use worth_runtime_bridge::facade::BridgeManagedQueueOccupancy;
+use worth_runtime_bridge::facade::{
+    BridgeLiveResumeBasis, BridgeLiveSubscriptionOptions, BridgeLiveSubscriptionWake,
+    BridgeManagedQueueOccupancy, DeliveryCoalescing, RuntimeBridge,
+};
 
 use super::{
     WorthQueryLiveCommitBatchCell, WorthQueryLiveDeliverySource, WorthQueryLiveSourcePoll,
@@ -12,7 +15,9 @@ use super::{
 use crate::domain_computation::managed_run::WorthQueryManagedLowerExecutionBasis;
 
 pub struct WorthQueryLiveCauseQueue<Payload> {
-    subscription: WorthQueryLiveSubscription,
+    subscription: Option<WorthQueryLiveSubscription>,
+    last_basis: Option<BridgeLiveResumeBasis>,
+    keep_latest: bool,
     cursor: u64,
     active_batch: Option<WorthQueryActiveLiveBatch>,
     pending: VecDeque<WorthQueryBufferedLiveCause>,
@@ -40,18 +45,30 @@ pub enum WorthQueryLiveCauseFillPosture {
 impl<Payload> WorthQueryLiveCauseQueue<Payload> {
     pub fn open(
         source: &WorthQueryLiveDeliverySource,
+        bridge: &RuntimeBridge,
         observation: &worth_runtime_world::facade::ProductBranchObservation,
         capacity: usize,
+        delivery: BridgeLiveSubscriptionOptions,
+        wake: Option<Arc<BridgeLiveSubscriptionWake>>,
+        selection: Option<super::source::subscription::PublicationSelection>,
     ) -> Result<Self, super::source::WorthQueryLiveSubscriptionCapacityExhausted> {
-        let subscription = source.open(observation)?;
+        let keep_latest = delivery.coalescing == DeliveryCoalescing::KeepLatest;
+        let subscription =
+            source.subscribe_filtered(observation, delivery, wake, selection, Some(bridge))?;
         let cursor = subscription.cursor();
         Ok(Self {
-            subscription,
+            subscription: Some(subscription),
+            last_basis: None,
+            keep_latest,
             cursor,
             active_batch: None,
             pending: VecDeque::with_capacity(capacity),
             _payload: PhantomData,
         })
+    }
+
+    pub fn acknowledged_resume_basis(&self) -> Option<BridgeLiveResumeBasis> {
+        self.last_basis
     }
 
     pub fn buffered_cause_count(&self) -> usize {
@@ -90,7 +107,30 @@ impl<Payload> WorthQueryLiveCauseQueue<Payload> {
             self.pending.push_front(cause);
             return Err(());
         }
+        if self.pending.is_empty() {
+            self.acknowledge_batch_if_complete();
+        }
         Ok(())
+    }
+
+    fn acknowledge_batch_if_complete(&mut self) {
+        let Some(active) = self.active_batch.as_ref() else {
+            return;
+        };
+        if active.next_emission < active.batch.batch().emissions.len() {
+            return;
+        }
+        self.cursor = active
+            .batch
+            .batch()
+            .sequence
+            .checked_add(1)
+            .expect("live sequence space is exhausted");
+        self.active_batch = None;
+        if let Some(subscription) = &self.subscription {
+            subscription.acknowledge_through(self.cursor);
+            self.last_basis = subscription.acknowledged_resume_basis();
+        }
     }
 
     pub fn release_all(
@@ -107,6 +147,8 @@ impl<Payload> WorthQueryLiveCauseQueue<Payload> {
                 return Err(());
             }
         }
+        self.active_batch = None;
+        self.subscription.take();
         Ok(())
     }
 }
@@ -120,10 +162,13 @@ impl<Payload: 'static> WorthQueryLiveCauseQueue<Payload> {
         capacity: usize,
         mut admits_payload: impl FnMut(&Payload) -> bool,
     ) -> WorthQueryLiveCauseFillPosture {
+        let Some(subscription) = self.subscription.as_ref() else {
+            return WorthQueryLiveCauseFillPosture::Closed;
+        };
         let mut terminal = WorthQueryLiveCauseFillPosture::Pending;
         while self.pending.len() < capacity {
             if self.active_batch.is_none() {
-                let batch = match source.poll(&self.subscription, self.cursor) {
+                let batch = match source.poll(subscription, self.cursor) {
                     WorthQueryLiveSourcePoll::Batch(batch) => batch,
                     WorthQueryLiveSourcePoll::Pending => break,
                     WorthQueryLiveSourcePoll::Overflow { missed } => {
@@ -136,8 +181,20 @@ impl<Payload: 'static> WorthQueryLiveCauseQueue<Payload> {
                     }
                 };
                 self.active_batch = Some(WorthQueryActiveLiveBatch {
+                    next_emission: if self.keep_latest {
+                        let emissions = &batch.batch().emissions;
+                        emissions
+                            .iter()
+                            .rposition(|emission| {
+                                emission
+                                    .payload_ref(&effect)
+                                    .is_some_and(&mut admits_payload)
+                            })
+                            .unwrap_or(emissions.len())
+                    } else {
+                        0
+                    },
                     batch,
-                    next_emission: 0,
                 });
             }
             let active = self
@@ -146,11 +203,16 @@ impl<Payload: 'static> WorthQueryLiveCauseQueue<Payload> {
                 .expect("source batch installed above");
             let batch = active.batch.batch();
             let Some(emission) = batch.emissions.get(active.next_emission) else {
+                if !self.pending.is_empty() {
+                    break;
+                }
                 self.cursor = batch
                     .sequence
                     .checked_add(1)
                     .expect("live sequence space is exhausted");
                 self.active_batch = None;
+                subscription.acknowledge_through(self.cursor);
+                self.last_basis = subscription.acknowledged_resume_basis();
                 continue;
             };
             let emission_index = active.next_emission;

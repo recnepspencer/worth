@@ -70,8 +70,7 @@ where
             .map_err(
                 super::super::WorthQueryApplicationLiveOpenRequestDenial::BindingInstallation,
             )?;
-        let controls = worth_query_execution::facade::primary_graph::WorthQueryApplicationLiveControls::bounded(self.scope.clone(), live_limits.buffer_capacity, live_limits.maximum_results)
-        .map_err(super::super::WorthQueryApplicationLiveOpenRequestDenial::Controls)?;
+        let controls = live_limits.controls(self.scope)?;
         let maximum_results = NonZeroUsize::new(live_limits.maximum_results)
             .expect("validated live controls reject zero result limits");
 
