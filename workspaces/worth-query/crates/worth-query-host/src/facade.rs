@@ -266,6 +266,7 @@ pub mod ordered_index;
 /// Shared scope access grants and authenticated single-owner remote transport.
 pub mod shared_access;
 pub use crate::application_home::{
+    PreviewMode,
     discard_home, ApplicationHomeQueryRootDenial, HomeCustodyReadmissionDenial,
     NoHomeProgramTransition, QueryHomeProgramActivationDenial, UnadmittedHomeQueryCustodyRefused,
     UnadmittedHomeQueryService, WorldCompositionRetained, WorthQueryApplicationHome,
@@ -304,10 +305,17 @@ pub mod principal_registry {
 /// Fact-free "who may act?": verdicts from the installed policy decisions, no fact retained.
 pub mod eligibility;
 /// Reusable authenticated Host session and typed whole-result / managed-index live handles.
+pub use worth_runtime_bridge::facade::{
+    BridgePreviewActiveSubscription, BridgePreviewSessionHandle, BridgeSubscriptionActivationReady,
+};
+pub mod writeback;
+pub use writeback::QueryTruthWritebackAuthority;
 pub use crate::session::{
     WorthQueryAutoIdempotencyKey, WorthQueryHostSession, WorthQueryLocalSessionDenial,
     WorthQueryOwnedLiveSubscription, WorthQueryOwnedSession, WorthQueryOwnedSessionDenial,
-    WorthQueryPage, WorthQueryPageCursor, WorthQuerySessionCommit, WorthQuerySessionIndexedQuery,
+    WorthQueryPage, WorthQueryPageCursor, WorthQueryPreviewComparison,
+    WorthQueryPreviewComparisonDenial, WorthQueryPreviewSubscription,
+    WorthQueryPreviewSubscriptionDenial, WorthQuerySessionCommit, WorthQuerySessionIndexedQuery,
     WorthQuerySessionPrincipalSource, WorthQuerySessionQuery, WorthQuerySessionRunDenial,
     WorthQuerySessionSnapshot, WorthQuerySessionSnapshotDenial, WorthQueryTypedLiveCloseDenial,
     WorthQueryTypedLiveRefreshDenial, WorthQueryTypedLiveSubscription,

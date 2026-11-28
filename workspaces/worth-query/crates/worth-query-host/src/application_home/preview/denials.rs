@@ -21,6 +21,12 @@ use super::WorthQueryPreviewFork;
 #[must_use = "inspect or settle any retained creation recovery custody"]
 #[derive(Debug)]
 pub enum WorthQueryPreviewForkDenial {
+    ForeignHome,
+    /// Forking an authored Signal component requires an owner retirement route.
+    DurableSignalRetirementRequired {
+        recovery: Option<WorthQueryProductBranchCreationRecovery>,
+    },
+    RecoveryMode(WorthQueryProductBranchCreationRecovery),
     Advancement(WorthQueryAdvancementDenial),
     Selection(WorthQueryProductBranchAdmissionDenial),
     Create(WorthQueryProductBranchCreateError),
@@ -40,7 +46,9 @@ impl WorthQueryPreviewForkDenial {
     /// Extracts any retained [`WorthQueryProductBranchCreationRecovery`] custody.
     pub fn into_recovery(self) -> Option<WorthQueryProductBranchCreationRecovery> {
         match self {
-            Self::Create(WorthQueryProductBranchCreateError::ProductUnpublished(recovery))
+            Self::DurableSignalRetirementRequired { recovery } => recovery,
+            Self::RecoveryMode(recovery)
+            | Self::Create(WorthQueryProductBranchCreateError::ProductUnpublished(recovery))
             | Self::ContinuationAdvancement { recovery, .. }
             | Self::Recovery { recovery, .. } => Some(recovery),
             _ => None,
@@ -51,6 +59,7 @@ impl WorthQueryPreviewForkDenial {
 /// Why adopting a preview fork as the Home's active head was refused.
 #[derive(Debug)]
 pub enum WorthQueryPreviewAdoptDenial {
+    ReadOverlay,
     Advancement(WorthQueryAdvancementDenial),
     Adoption(WorthQueryExpectedProductBranchAdoptionDenial),
 }
@@ -116,6 +125,7 @@ impl<Schema: ApplicationSchema> fmt::Debug for WorthQueryPreviewAdoptFailure<'_,
 /// Why discarding a preview fork or closing a branch was refused.
 #[derive(Debug)]
 pub enum WorthQueryPreviewDiscardDenial {
+    ForeignHome,
     /// Refused because `branch` is currently the Home's active head.
     ActiveBranchProtected,
     Advancement(WorthQueryAdvancementDenial),

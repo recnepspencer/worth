@@ -20,7 +20,9 @@ use crate::domain_computation::{
     },
     primary_graph::WorthQueryPrimaryGraphApplicationRuntime,
 };
-pub use inspection::{WorthQueryResourceCleanupDetail, WorthQueryResourceState};
+pub use inspection::{
+    WorthQueryResourceCleanupDetail, WorthQueryResourceState, WorthQueryResourceWritebackDenial,
+};
 use std::sync::Arc;
 use worth_query_admission::facade::authenticated_principal::{
     WorthQueryAuthenticatedExternalPrincipal, WorthQueryRequestScope,

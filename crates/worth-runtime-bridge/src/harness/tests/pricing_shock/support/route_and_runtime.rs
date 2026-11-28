@@ -213,7 +213,7 @@ impl RelationalPricing {
     pub fn writeback_runtime(
         &self,
         policy: BridgeRuntimePolicy,
-        authority: impl TruthWritebackAuthority,
+        authority: impl TruthWritebackAuthority + 'static,
     ) -> RuntimeBridge {
         self.builder(
             self.native.source.clone(),

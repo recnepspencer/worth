@@ -1,6 +1,7 @@
 //! A session explains what an authored operation of its own branch wrote,
 //! field by field, under its own admission; it refuses an ungranted request
 //! and a receipt committed on another branch.
+use worth_query_host::facade::PreviewMode;
 use super::model::{
     authentication::{authenticate_operator, request_scope},
     causal_inspection::{capability, SourceDisclosure},
@@ -144,10 +145,12 @@ fn a_session_explains_its_own_branch_operation_and_refuses_others() {
     );
 
     // A preview's write is explained only by a session of the preview branch.
-    let preview = home.fork_preview("provenance what-if").unwrap();
+    let preview = home
+        .fork_preview("provenance what-if", PreviewMode::RelationalOnly)
+        .unwrap();
     let elsewhere = host::edit_on(
         home.runtime(),
-        preview.branch(),
+        preview.branch().unwrap(),
         Value::Primary(12),
         "provenance-preview",
     );
@@ -159,7 +162,9 @@ fn a_session_explains_its_own_branch_operation_and_refuses_others() {
         ),
         "{foreign:?}"
     );
-    let on_preview = home.session(&principal).on_branch(preview.branch());
+    let on_preview = home
+        .session(&principal)
+        .on_branch(preview.branch().unwrap());
     assert!(on_preview
         .source_provenance::<SourceDisclosure>(&elsewhere, inspect("numeric"))
         .is_ok());

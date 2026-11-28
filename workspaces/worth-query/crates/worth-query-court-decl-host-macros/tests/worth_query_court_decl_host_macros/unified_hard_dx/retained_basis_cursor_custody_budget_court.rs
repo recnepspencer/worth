@@ -1,6 +1,7 @@
 //! End-to-end Store M4.4 branch retirement custody & streaming-window byte-budget
 //! courts (Findings 4 & 7) on persistent Directory `WorthQueryApplicationHome`.
 
+use worth_query_host::facade::PreviewMode;
 use worth_query_host::facade::{
     admission::authenticated_principal::WorthQueryAdmissionClock,
     historical_cursor::{
@@ -49,8 +50,10 @@ fn retained_basis_cursor_recovers_planned_branch_intent_and_retains_refused_clos
             .durable_historical_basis_store(budget)
             .unwrap()
             .unwrap();
-        let preview = home.fork_preview("simulated-crash-preview").unwrap();
-        let name = active_branch_name(&session.clone().on_branch(preview.branch()));
+        let preview = home
+            .fork_preview("simulated-crash-preview", PreviewMode::RelationalOnly)
+            .unwrap();
+        let name = active_branch_name(&session.clone().on_branch(preview.branch().unwrap()));
         store.record_inflight_retain_intent(&name).unwrap();
         assert!(store.inflight_retain_branches().contains(&name));
         assert!(!store.pending_retire_branches().contains(&name));
@@ -144,7 +147,9 @@ fn retained_basis_cursor_recovers_planned_branch_intent_and_retains_refused_clos
         store.record_pending_branch_intent(&active_name).unwrap();
         home.reconcile_historical_branch_retirements(&session, budget);
         assert!(store.pending_retire_branches().contains(&active_name));
-        let replacement = home.fork_preview("adopt-to-unblock").unwrap();
+        let replacement = home
+            .fork_preview("adopt-to-unblock", PreviewMode::RelationalOnly)
+            .unwrap();
         let old_active = home.adopt_preview(replacement).unwrap();
         home.reconcile_historical_branch_retirements(&session, budget);
         assert!(!store.pending_retire_branches().contains(&active_name));
@@ -300,10 +305,12 @@ fn retained_basis_cursor_fences_active_retain_against_concurrent_reconciliation(
         .unwrap();
     store.mark_branch_retired("planned-before-fork").unwrap();
 
-    let preview = home.fork_preview("phase1-fence").unwrap();
+    let preview = home
+        .fork_preview("phase1-fence", PreviewMode::RelationalOnly)
+        .unwrap();
     let branch_name = session
         .clone()
-        .on_branch(preview.branch())
+        .on_branch(preview.branch().unwrap())
         .snapshot()
         .unwrap()
         .branch_identity()
@@ -314,7 +321,7 @@ fn retained_basis_cursor_fences_active_retain_against_concurrent_reconciliation(
     home.reconcile_historical_branch_retirements(&session, budget);
     assert!(session
         .clone()
-        .on_branch(preview.branch())
+        .on_branch(preview.branch().unwrap())
         .snapshot()
         .is_ok());
     assert!(store.inflight_retain_branches().contains(&branch_name));

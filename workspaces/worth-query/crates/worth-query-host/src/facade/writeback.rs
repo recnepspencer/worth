@@ -1,0 +1,12 @@
+//! Hosted derived writeback evidence and outcomes.
+pub use crate::session::QueryTruthWritebackAuthority;
+pub use worth_query_execution::facade::primary_graph::{
+    WorthQueryConditionalWritebackSource, WorthQueryResourceWritebackDenial,
+};
+pub use worth_runtime_bridge::facade::{
+    BridgeAsyncWritebackCommitReport, BridgeConditionalWritebackReceipt,
+    BridgeWritebackEffectClass, BridgeWritebackEffectIntent,
+    BridgeWritebackError, BridgeWritebackFeedbackContext, BridgeWritebackIdempotenceClass,
+    BridgeWritebackLoopDisposition, BridgeWritebackOutcomeClass, PreparedBridgeAsyncWriteback,
+    PreparedBridgeConditionalWriteback, TruthWritebackRequest,
+};

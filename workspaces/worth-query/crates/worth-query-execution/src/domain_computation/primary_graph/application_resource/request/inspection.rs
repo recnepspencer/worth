@@ -1,6 +1,8 @@
 //! Every visible facet uses its own installed purpose before exact row lookup.
 mod source_for_test;
 mod values;
+mod writeback;
+pub use writeback::WorthQueryResourceWritebackDenial;
 use super::super::{
     action,
     occurrence::{ResourceCandidateQueue, ResourceLifecycle},
@@ -43,7 +45,11 @@ impl<Schema: ApplicationSchema> WorthQueryApplicationResourcesRequest<'_, '_, '_
             Option<WorthQueryPendingApplicationQueryGovernance>,
             ResourceCause,
         >,
-        inspect: impl FnOnce(&ExecutionRequest<'_, '_>, &ResourceRowLease) -> Result<T, ResourceCause>,
+        inspect: impl FnOnce(
+            &ExecutionRequest<'_, '_>,
+            &ResourceRowLease,
+            &crate::basis::WorthQueryProductBranchLease,
+        ) -> Result<T, ResourceCause>,
     ) -> Result<T, WorthQueryResourceActionDenial>
     where
         Binding: ApplicationResourceBinding<Schema>,
@@ -60,7 +66,7 @@ impl<Schema: ApplicationSchema> WorthQueryApplicationResourcesRequest<'_, '_, '_
                 purpose,
                 |principal, scope| pending(&installed, principal, scope),
                 ResourceStorage::take,
-                |row, _| inspect(execution, row),
+                |row, selected| inspect(execution, row, selected),
                 |row, result| {
                     drop(row);
                     Ok(result)
@@ -78,7 +84,7 @@ impl<Schema: ApplicationSchema> WorthQueryApplicationResourcesRequest<'_, '_, '_
             selector,
             Purpose::Availability,
             |_, _, _| Ok(None),
-            |_, row| Ok(row.occurrence().result.is_some()),
+            |_, row, _| Ok(row.occurrence().result.is_some()),
         )
     }
 
@@ -101,7 +107,7 @@ impl<Schema: ApplicationSchema> WorthQueryApplicationResourcesRequest<'_, '_, '_
             selector,
             Purpose::Availability,
             |installed, principal, scope| self.pending(installed, principal, scope, capability),
-            |_, row| Ok(row.occurrence().result.is_some()),
+            |_, row, _| Ok(row.occurrence().result.is_some()),
         )
     }
 
@@ -113,7 +119,7 @@ impl<Schema: ApplicationSchema> WorthQueryApplicationResourcesRequest<'_, '_, '_
             selector,
             Purpose::State,
             |_, _, _| Ok(None),
-            |_, row| Ok(state(row)),
+            |_, row, _| Ok(state(row)),
         )
     }
 
@@ -136,7 +142,7 @@ impl<Schema: ApplicationSchema> WorthQueryApplicationResourcesRequest<'_, '_, '_
             selector,
             Purpose::State,
             |installed, principal, scope| self.pending(installed, principal, scope, capability),
-            |_, row| Ok(state(row)),
+            |_, row, _| Ok(state(row)),
         )
     }
 
@@ -148,7 +154,7 @@ impl<Schema: ApplicationSchema> WorthQueryApplicationResourcesRequest<'_, '_, '_
             selector,
             Purpose::CleanupDetail,
             |_, _, _| Ok(None),
-            |_, row| Ok(cleanup(row)),
+            |_, row, _| Ok(cleanup(row)),
         )
     }
 
@@ -171,7 +177,7 @@ impl<Schema: ApplicationSchema> WorthQueryApplicationResourcesRequest<'_, '_, '_
             selector,
             Purpose::CleanupDetail,
             |installed, principal, scope| self.pending(installed, principal, scope, capability),
-            |_, row| Ok(cleanup(row)),
+            |_, row, _| Ok(cleanup(row)),
         )
     }
 }

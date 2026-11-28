@@ -28,7 +28,7 @@ pub(in crate::facade::tests) fn runtime_with_custom_writeback_authority<A>(
     writeback_authority: A,
 ) -> RuntimeBridge
 where
-    A: TruthWritebackAuthority,
+    A: TruthWritebackAuthority + 'static,
 {
     RuntimeBridgeBuilder::new()
         .with_policy(policy)

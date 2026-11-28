@@ -50,6 +50,7 @@ pub use clock_observation::{
     WorthQueryConditionalClockObservationFailure, WorthQueryConditionalClockObservationFailureKind,
     WorthQueryConditionalClockObservationOutcome, WorthQueryConditionalClockObservationPort,
     WorthQueryConditionalClockObservationReceipt, WorthQueryConditionalOriginalResolution,
+    WorthQueryConditionalWritebackSource,
 };
 pub use execution_provenance::{
     WorthQueryConditionalExecutionCause, WorthQueryConditionalExecutionProvenance,

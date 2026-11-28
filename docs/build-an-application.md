@@ -84,14 +84,19 @@ session.run(SetTaskState { task: 1, state: "DONE".into() })?;
 let updated = live.refresh(&session)?; // re-admits principal & grants fresh every call
 live.close()?;
 
-// What-if preview fork + atomic adoption:
-let preview = home.fork_preview("What-If")?;
-home.session(&me).on_branch(preview.branch()).run(RescheduleTask { task: 3, due_date: Some(cutoff) })?;
+// What-if preview fork + atomic adoption.
+use worth_query_host::facade::PreviewMode;
+let preview = home.fork_preview("What-If", PreviewMode::RelationalOnly)?;
+home.session(&me).on_branch(preview.branch().expect("Relational fork")).run(RescheduleTask { task: 3, due_date: Some(cutoff) })?;
 let previous = home.adopt_preview(preview)?;
 home.close_branch(previous)?;
 
 home.close_clean()?;
 ```
+
+Memory Homes support all four preview modes. Directory Homes support
+`RelationalOnly` and `ReadOverlay`. Their Signal owner requires durable
+branch retirement before `SignalOnly` and `Both` can be opened.
 
 Directory Homes support the declared track-H families through the real installed
 owners in [§4](#4-install-or-reopen). Use graceful close and fresh-process reopen

@@ -8,6 +8,8 @@ pub use crate::facade::host::adapters;
 pub use crate::facade::host::contract;
 #[path = "temporal_conditional_operation/contribution_installation.rs"]
 pub mod contribution_installation;
+#[path = "temporal_conditional_operation/writeback_grant.rs"]
+pub mod writeback_grant;
 #[path = "temporal_conditional_operation/courtroom.rs"]
 pub mod courtroom;
 #[path = "temporal_conditional_operation/courtroom_lifecycle.rs"]

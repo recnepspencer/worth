@@ -1,5 +1,6 @@
 //! Directory Home acceptance court for preview forks.
 use worth_foundational::facade::CanonicalDate;
+use worth_query_host::facade::PreviewMode;
 use worth_query_host::facade::{
     admission::authenticated_principal::WorthQueryAdmissionClock,
     WorthQueryRefusalCategory,
@@ -19,7 +20,9 @@ fn preview_adoption_refuses_a_stale_head_and_persists_an_adopted_edit() {
 
     {
         let me = owner(&home, &clock);
-        let stale = home.fork_preview("Stale-What-If").unwrap();
+        let stale = home
+            .fork_preview("Stale-What-If", PreviewMode::RelationalOnly)
+            .unwrap();
         home.session(&me)
             .run(SetTaskState {
                 task: 1,
@@ -42,9 +45,11 @@ fn preview_adoption_refuses_a_stale_head_and_persists_an_adopted_edit() {
         drop(stale_preview);
 
         // Fresh preview fork -> edit on preview -> root untouched -> adopt_preview -> active sees it.
-        let preview = home.fork_preview("What-If").unwrap();
+        let preview = home
+            .fork_preview("What-If", PreviewMode::RelationalOnly)
+            .unwrap();
         assert_eq!(preview.label(), "What-If");
-        let preview_session = home.session(&me).on_branch(preview.branch());
+        let preview_session = home.session(&me).on_branch(preview.branch().unwrap());
         let _ = preview_session
             .run(RescheduleTask {
                 task: 3,

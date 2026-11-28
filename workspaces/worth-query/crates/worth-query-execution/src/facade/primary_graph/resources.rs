@@ -8,7 +8,7 @@ pub use crate::domain_computation::primary_graph::application_resource::{
     WorthQueryResourceIngressDenial, WorthQueryResourceIngressWriter,
     WorthQueryResourceOwnedEffectStartStop, WorthQueryResourceProviderAttempt,
     WorthQueryResourceProviderFailure, WorthQueryResourceRecoveryCloseStop,
-    WorthQueryResourceRevalidation, WorthQueryResourceStartStop, WorthQueryResourceState,
+    WorthQueryResourceRevalidation, WorthQueryResourceStartStop, WorthQueryResourceState, WorthQueryResourceWritebackDenial,
     WorthQueryResourceStopKind, WorthQueryResourceTerminal, WorthQueryResourceVerificationFailure,
     WorthQueryResourceVerifiedFrame, WorthQueryRetainedResourceState,
 };

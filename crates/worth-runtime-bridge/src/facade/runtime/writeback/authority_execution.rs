@@ -2,6 +2,21 @@ use super::authority_loop_resolution::resolve_terminal_writeback_loop_dispositio
 use super::*;
 
 impl RuntimeBridge {
+    /// Check the native source of a scoped writeback against the target branch.
+    pub fn writeback_source_is_on_branch(
+        &self,
+        request: &TruthWritebackRequest,
+        branch: &TruthBranchIdentity,
+    ) -> bool {
+        (self.snapshot_read_source.as_ref() as &dyn std::any::Any)
+            .downcast_ref::<RuntimeBridgeRelationalSource>()
+            .is_some_and(|source| {
+                source
+                    .snapshot_matches_branch(request.source_snapshot(), branch)
+                    .unwrap_or(false)
+            })
+    }
+
     /// Executes writeback authority without supplying upstream feedback context.
     pub fn execute_writeback_authority(
         &self,
@@ -37,6 +52,31 @@ impl RuntimeBridge {
         ),
         BridgeWritebackError,
     > {
+        self.execute_writeback_using(
+            contract,
+            effect,
+            idempotence,
+            incoming_feedback_context,
+            None,
+        )
+    }
+
+    /// Execute through the caller's scoped commit owner without retaining it.
+    pub fn execute_writeback_using(
+        &self,
+        contract: &AdmittedBridgeWritebackContract,
+        effect: &BridgeDerivedWritebackEffect,
+        idempotence: &BridgeWritebackIdempotenceBasis,
+        incoming_feedback_context: Option<&BridgeWritebackFeedbackContext>,
+        authority: Option<&dyn TruthWritebackAuthority>,
+    ) -> Result<
+        (
+            BridgeWritebackLoopPreventionReport,
+            BridgeWritebackAuthorityOutcome,
+            Option<TruthWritebackReceipt>,
+        ),
+        BridgeWritebackError,
+    > {
         let loop_prevention =
             self.classify_writeback_loop_prevention(effect, idempotence, incoming_feedback_context);
         if let Some(outcome) =
@@ -45,9 +85,9 @@ impl RuntimeBridge {
             return Ok((loop_prevention, outcome, None));
         }
 
-        crate::writeback::validate_authority_inputs(contract, effect, idempotence)?;
-        let request = TruthWritebackRequest::from_evidence(contract, effect, &loop_prevention);
-        let receipt = self.dispatch_writeback_authority(request)?;
+        let receipt = self.dispatch_admitted_writeback(
+            contract, effect, &loop_prevention, authority, None,
+        )?;
         let outcome = match receipt.outcome_class() {
             BridgeWritebackOutcomeClass::CanonicalNoop => {
                 BridgeWritebackAuthorityOutcome::canonical_noop(idempotence)
@@ -60,5 +100,18 @@ impl RuntimeBridge {
             }
         };
         Ok((loop_prevention, outcome, Some(receipt)))
+    }
+
+    pub(crate) fn dispatch_admitted_writeback(
+        &self,
+        contract: &AdmittedBridgeWritebackContract,
+        effect: &BridgeDerivedWritebackEffect,
+        loop_prevention: &BridgeWritebackLoopPreventionReport,
+        authority: Option<&dyn TruthWritebackAuthority>,
+        prior_commit: Option<&str>,
+    ) -> Result<TruthWritebackReceipt, BridgeWritebackError> {
+        crate::writeback::validate_authority_inputs(contract, effect, loop_prevention.idempotence())?;
+        let request = TruthWritebackRequest::from_evidence(contract, effect, loop_prevention, prior_commit);
+        self.dispatch_writeback_authority(request, authority)
     }
 }

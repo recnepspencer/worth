@@ -53,10 +53,13 @@ mod managed_index;
 mod owned_live_subscription;
 mod owned_session;
 pub(crate) mod page;
+mod preview;
 mod query_execution;
 mod query_intent;
 mod renewal;
 mod snapshot;
+mod truth_writeback;
+pub use truth_writeback::QueryTruthWritebackAuthority;
 mod workflow;
 pub use auto_key::WorthQueryAutoIdempotencyKey;
 pub use eligibility::{
@@ -74,6 +77,10 @@ pub use managed_index::{
 pub use owned_live_subscription::WorthQueryOwnedLiveSubscription;
 pub use owned_session::{WorthQueryOwnedSession, WorthQueryOwnedSessionDenial};
 pub use page::{WorthQueryPage, WorthQueryPageCursor};
+pub use preview::{
+    WorthQueryPreviewComparison, WorthQueryPreviewComparisonDenial, WorthQueryPreviewSubscription,
+    WorthQueryPreviewSubscriptionDenial,
+};
 pub use query_intent::{WorthQuerySessionIndexedQuery, WorthQuerySessionQuery};
 pub use renewal::{WorthQueryLocalSessionDenial, WorthQuerySessionPrincipalSource};
 pub use snapshot::{WorthQuerySessionSnapshot, WorthQuerySessionSnapshotDenial};

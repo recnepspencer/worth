@@ -1,8 +1,8 @@
-//! Memory Home verification of explicit preview discard and branch retirement.
+//! Preview isolation, live observation and explicit branch retirement.
 use worth_foundational::facade::CanonicalDate;
 use worth_query_host::facade::{
     admission::authenticated_principal::WorthQueryAdmissionClock,
-    application_installation::ApplicationBuildIdentity, WorthQueryApplicationHome,
+    application_installation::ApplicationBuildIdentity, PreviewMode, WorthQueryApplicationHome,
     WorthQueryHomeConfig, WorthQueryHomeOpenDisposition,
 };
 
@@ -13,13 +13,7 @@ use super::queries::ReadTaskDetails;
 #[test]
 fn target_dx_3_memory_home_preview_discard_and_close_branch() {
     let clock = WorthQueryAdmissionClock::system();
-    let build = ApplicationBuildIdentity::parse("5a5a5a5a-5a5a-5a5a-5a5a-5a5a5a5a5a5a").unwrap();
-    let home: DaymarkHome = WorthQueryApplicationHome::open_memory(
-        WorthQueryHomeConfig::new(build, (DaymarkRuntime::new(),))
-            .with_clock(clock.clone())
-            .with_initial_state(|_, graph, installed| seed(graph, installed)),
-    )
-    .expect("open_memory succeeds");
+    let home = open_memory(&clock);
     assert_eq!(
         home.open_disposition(),
         WorthQueryHomeOpenDisposition::Created
@@ -27,10 +21,12 @@ fn target_dx_3_memory_home_preview_discard_and_close_branch() {
 
     {
         let me = owner(&home, &clock);
-        let discarded = home.fork_preview("Discard-Me").unwrap();
+        let discarded = home
+            .fork_preview("Discard-Me", PreviewMode::RelationalOnly)
+            .unwrap();
         let _ = home
             .session(&me)
-            .on_branch(discarded.branch())
+            .on_branch(discarded.branch().unwrap())
             .run(RescheduleTask {
                 task: 3,
                 due_date: Some(CanonicalDate::parse_iso("2026-12-15").unwrap()),
@@ -47,10 +43,12 @@ fn target_dx_3_memory_home_preview_discard_and_close_branch() {
             Some(CanonicalDate::parse_iso("2026-11-29").unwrap())
         );
 
-        let adopted = home.fork_preview("Adopt-Me").unwrap();
+        let adopted = home
+            .fork_preview("Adopt-Me", PreviewMode::RelationalOnly)
+            .unwrap();
         let _ = home
             .session(&me)
-            .on_branch(adopted.branch())
+            .on_branch(adopted.branch().unwrap())
             .run(RescheduleTask {
                 task: 3,
                 due_date: Some(CanonicalDate::parse_iso("2026-12-20").unwrap()),
@@ -67,7 +65,156 @@ fn target_dx_3_memory_home_preview_discard_and_close_branch() {
             after[0].due_date,
             Some(CanonicalDate::parse_iso("2026-12-20").unwrap())
         );
-
     }
     drop(home);
+}
+
+fn open_memory(clock: &WorthQueryAdmissionClock) -> DaymarkHome {
+    let build = ApplicationBuildIdentity::parse("5a5a5a5a-5a5a-5a5a-5a5a-5a5a5a5a5a5a").unwrap();
+    WorthQueryApplicationHome::open_memory(
+        WorthQueryHomeConfig::new(build, (DaymarkRuntime::new(),))
+            .with_clock(clock.clone())
+            .with_initial_state(|_, graph, installed| seed(graph, installed)),
+    )
+    .expect("open_memory succeeds")
+}
+
+#[test]
+fn refused_preview_discard_preserves_the_original_liveness_until_retry() {
+    let clock = WorthQueryAdmissionClock::system();
+    let home = open_memory(&clock);
+    let principal = owner(&home, &clock);
+    let preview = home.fork_preview("pinned", PreviewMode::RelationalOnly).unwrap();
+    let branch = preview.branch().unwrap();
+    let observer = preview.bridge_handle(&home).unwrap().liveness_observer();
+    let session = home.session(&principal).on_branch(branch);
+    let pin = session.snapshot().unwrap();
+
+    let failure = preview.discard(&home).unwrap_err();
+    assert!(observer.admit_active_session().is_some());
+    let (preview, _) = failure.into_parts();
+    assert_eq!(preview.bridge_handle(&home).unwrap().liveness_observer(), observer);
+
+    drop(pin);
+    let receipt = preview.discard(&home).unwrap();
+    assert_eq!(receipt.product_branch(), branch);
+    assert_eq!(receipt.retired_component_count(), 1);
+    assert!(observer.admit_active_session().is_none());
+}
+
+#[test]
+fn preview_modes_isolate_components_and_release_live_observation() {
+    use super::queries::LiveReadyTasks;
+    use worth_query_host::facade::WorthQueryPreviewAdoptDenial;
+
+    let clock = WorthQueryAdmissionClock::system();
+    let home = open_memory(&clock);
+    let session = home.session(owner(&home, &clock));
+    let main = home.active_branch();
+    let original = session.snapshot().unwrap().selected_commit().clone();
+    let read = ReadTaskDetails { task: 3 };
+    let baseline = session.query(read.clone()).unwrap();
+    let overlay = home
+        .fork_preview("source", PreviewMode::ReadOverlay)
+        .unwrap();
+    let source = overlay.bridge_handle(&home).unwrap().branches().clone();
+    overlay.discard(&home).unwrap();
+
+    for (mode, relational, signal) in [
+        (PreviewMode::RelationalOnly, true, false),
+        (PreviewMode::SignalOnly, false, true),
+        (PreviewMode::Both, true, true),
+        (PreviewMode::ReadOverlay, false, false),
+    ] {
+        let preview = session.fork_preview("what-if", mode).unwrap();
+        let handle = session.preview_handle(&preview).unwrap();
+        assert_eq!(
+            handle.branches().relational() != source.relational(),
+            relational
+        );
+        assert_eq!(handle.branches().signal() != source.signal(), signal);
+        let liveness = handle.liveness_observer();
+        assert!(liveness.admit_active_session().is_some());
+        let candidate = preview.branch();
+        assert_eq!(candidate.is_some(), relational);
+        let mut live = session
+            .subscribe_preview(
+                &preview,
+                LiveReadyTasks {
+                    project: 1,
+                    priority: None,
+                    due_before: None,
+                },
+            )
+            .unwrap();
+        assert!(live.current().is_some());
+        if let Some(candidate) = candidate {
+            session
+                .clone()
+                .on_branch(candidate)
+                .run(RescheduleTask {
+                    task: 3,
+                    due_date: Some(CanonicalDate::parse_iso("2027-01-10").unwrap()),
+                })
+                .unwrap();
+        }
+        let compared = session.compare_to_main(&preview, read.clone()).unwrap();
+        assert_eq!(compared.main, baseline);
+        assert_eq!(compared.has_changes(), relational);
+        assert_eq!(compared.main_commit, original);
+        if relational {
+            assert!(live.refresh(&session).unwrap().is_some());
+        }
+        if mode == PreviewMode::Both {
+            drop(live);
+        } else {
+            live.close().unwrap();
+        }
+
+        let preview = if mode == PreviewMode::ReadOverlay {
+            let (preview, denial) = home.adopt_preview(preview).unwrap_err().into_parts();
+            assert!(matches!(denial, WorthQueryPreviewAdoptDenial::ReadOverlay));
+            preview
+        } else {
+            preview
+        };
+        let receipt = preview.discard(&home).unwrap();
+        assert_eq!(receipt.retired_component_count(), usize::from(relational) + usize::from(signal));
+        assert!(liveness.admit_active_session().is_none());
+        assert_eq!(home.active_branch(), main);
+        assert_eq!(session.snapshot().unwrap().selected_commit(), &original);
+        assert_eq!(session.query(read.clone()).unwrap(), baseline);
+        if let Some(candidate) = candidate {
+            assert!(session
+                .clone()
+                .on_branch(candidate)
+                .query(read.clone())
+                .is_err());
+        }
+    }
+}
+
+#[test]
+fn directory_preview_rejects_signal_forks_before_creating_components() {
+    use worth_query_host::facade::WorthQueryPreviewForkDenial;
+
+    let clock = WorthQueryAdmissionClock::system();
+    let path = super::courts::temp_home_path("preview-authored-retirement");
+    let home = super::courts::open_daymark(&path, &clock);
+    let session = home.session(owner(&home, &clock));
+    let original = session.snapshot().unwrap().selected_commit().clone();
+    for mode in [PreviewMode::SignalOnly, PreviewMode::Both] {
+        assert!(matches!(
+            session.fork_preview("durable", mode),
+            Err(WorthQueryPreviewForkDenial::DurableSignalRetirementRequired { recovery: None })
+        ));
+        assert_eq!(session.snapshot().unwrap().selected_commit(), &original);
+    }
+    for mode in [PreviewMode::RelationalOnly, PreviewMode::ReadOverlay] {
+        let preview = session.fork_preview("durable", mode).unwrap();
+        preview.discard(&home).unwrap();
+    }
+    drop(session);
+    home.close_clean().unwrap();
+    std::fs::remove_dir_all(path).unwrap();
 }

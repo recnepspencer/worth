@@ -20,8 +20,9 @@ pub(in crate::harness::tests::pricing_shock) fn capture_pricing_discard_bundle(
     let live_main_route = runtime
         .route(updated_steel, execution)
         .expect("main branch should keep routing during speculative churn");
-    let (_, speculative_eval) = session
+    let (_, speculative_eval) = runtime
         .compare_to_main(
+            &session,
             TruthBranchIdentity::from_relational_branch_id("main"),
             truth.rubber_read_packet(),
             execution,
@@ -82,8 +83,9 @@ pub(in crate::harness::tests::pricing_shock) fn capture_pricing_promotion_bundle
         scenario.interleaved_main_rubber_cost,
     );
 
-    let (main_eval, speculative_eval) = session
+    let (main_eval, speculative_eval) = runtime
         .compare_to_main(
+            &session,
             TruthBranchIdentity::from_relational_branch_id("main"),
             truth.rubber_read_packet(),
             execution,

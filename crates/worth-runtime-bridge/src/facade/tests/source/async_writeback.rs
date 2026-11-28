@@ -368,3 +368,5 @@ fn completion_receipt_lives_only_with_its_runtime_issued_capability() {
     );
     assert!(next.writeback_receipt().try_reserve().unwrap().is_none());
 }
+
+mod feedback_transfer;

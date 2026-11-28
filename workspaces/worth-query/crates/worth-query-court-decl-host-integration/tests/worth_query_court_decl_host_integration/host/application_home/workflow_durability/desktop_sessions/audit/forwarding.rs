@@ -1,4 +1,5 @@
 //! Preview and audit use the same Home that registered the workflow.
+use worth_query_host::facade::PreviewMode;
 use super::*;
 use document::schema::Document;
 use worth_query_host::facade::{
@@ -15,8 +16,12 @@ fn registered_workflow_home_keeps_what_if_previews_available() {
     let original_branch = home.active_branch();
     set_retention(&home, &home.session(&operator), 2, 4501);
 
-    let discarded = home.fork_preview("discarded what-if").unwrap();
-    let scratch = home.session(&operator).on_branch(discarded.branch());
+    let discarded = home
+        .fork_preview("discarded what-if", PreviewMode::RelationalOnly)
+        .unwrap();
+    let scratch = home
+        .session(&operator)
+        .on_branch(discarded.branch().unwrap());
     set_retention(&home, &scratch, 8, 4502);
     drop(scratch);
     discarded.discard(&home).unwrap();
@@ -26,8 +31,10 @@ fn registered_workflow_home_keeps_what_if_previews_available() {
         2
     );
 
-    let adopted = home.fork_preview("adopted what-if").unwrap();
-    let branch = adopted.branch();
+    let adopted = home
+        .fork_preview("adopted what-if", PreviewMode::RelationalOnly)
+        .unwrap();
+    let branch = adopted.branch().unwrap();
     let what_if = home.session(&operator).on_branch(branch);
     set_retention(&home, &what_if, 7, 4503);
     assert_eq!(

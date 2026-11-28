@@ -1,5 +1,6 @@
 //! One record model owns field lowering and reusable scalar bindings.
 use super::*;
+use crate::facade::host::temporal_conditional_operation::writeback_grant::{GrantHolder, WritebackGrant};
 use worth_query_decl::facade::application_schema::{
     fragment::{self, *},
     *,
@@ -8,7 +9,7 @@ pub struct TemporalModel;
 impl Fragment for TemporalModel {
     const NAME: &'static str = "temporal_model";
     type Bindings = TemporalModelBindings;
-    type Members = (ExternalMapping, Principal, TemporalIntent, UnrelatedRecord);
+    type Members = (ExternalMapping, Principal, TemporalIntent, UnrelatedRecord, WritebackGrant);
 }
 pub struct TemporalModelBindings;
 impl BindingSet for TemporalModelBindings {
@@ -59,7 +60,7 @@ pub struct Principal;
 impl Entity for Principal {
     const NAME: &'static str = "Principal";
     type Aspects = (PrincipalFacts,);
-    type Relations = ();
+    type Relations = (GrantHolder,);
 }
 impl Principal {
     pub fn reference() -> ApplicationEntityRef<TemporalHostSchema, Self> {

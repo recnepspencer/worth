@@ -18,7 +18,7 @@ impl<Schema: ApplicationSchema> WorthQueryApplicationResourcesRequest<'_, '_, '_
             selector,
             Purpose::State,
             |_, _, _| Ok(None),
-            |execution, row| self.compare_source_read(execution, row, expected),
+            |execution, row, _| self.compare_source_read(execution, row, expected),
         )
     }
 
@@ -44,7 +44,7 @@ impl<Schema: ApplicationSchema> WorthQueryApplicationResourcesRequest<'_, '_, '_
             selector,
             Purpose::State,
             |installed, principal, scope| self.pending(installed, principal, scope, capability),
-            |execution, row| self.compare_source_read(execution, row, expected),
+            |execution, row, _| self.compare_source_read(execution, row, expected),
         )
     }
 

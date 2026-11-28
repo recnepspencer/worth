@@ -232,7 +232,7 @@ impl<'runtime> WorthQueryProductBranchFork<'runtime> {
                 )),
                 WorthQueryProductBranchCreationOutcome::ProductUnpublished(recovery) => {
                     let recovery = if expected {
-                        recovery.retain_expected_source(source)
+                        recovery.retain_expected_source(source, components)
                     } else {
                         recovery
                     };

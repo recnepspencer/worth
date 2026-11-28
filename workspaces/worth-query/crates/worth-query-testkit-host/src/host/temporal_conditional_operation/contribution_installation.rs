@@ -90,6 +90,8 @@ impl ApplicationProgramDefinition<TemporalHostSchema> for TemporalInstallationPr
                 .derived_artifact::<TemporalArtifact>()
                 .conditional_operation::<ExecuteTemporal>()
                 .operation::<AmendTemporal>()
+                .native_action::<super::writeback_grant::SummaryBinding>()
+                .finish_action()
                 .finish(),
         ]
     }
@@ -269,6 +271,7 @@ impl WorthQueryApplicationContribution<TemporalHostSchema> for TemporalHostContr
         configuration: Self::Configuration,
         setup: &mut WorthQueryApplicationContributionSetup<'_, TemporalHostSchema>,
     ) -> Result<(), primary_graph::WorthQueryPrimaryGraphInstallationDenial> {
+        setup.handler::<super::writeback_grant::SummaryBinding, _>(super::writeback_grant::SummaryHandler)?;
         setup.conditional::<TemporalConditional>(configuration)
     }
 }

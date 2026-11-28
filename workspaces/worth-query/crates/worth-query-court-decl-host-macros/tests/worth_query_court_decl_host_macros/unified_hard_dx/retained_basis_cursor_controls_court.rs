@@ -8,6 +8,7 @@
 //!    caller's execution work meter.
 
 use std::num::NonZeroUsize;
+use worth_query_host::facade::PreviewMode;
 
 use worth_foundational::facade::{
     DeterminismContract, ExecutionBudget, ExecutionPosture, ExecutionRequestPolicy,
@@ -105,10 +106,12 @@ fn retained_basis_cursor_open_in_advancement_respects_opening_controls_for_orpha
             .durable_historical_basis_store(budget)
             .unwrap()
             .unwrap();
-        let preview = home.fork_preview("controlled-orphan").unwrap();
+        let preview = home
+            .fork_preview("controlled-orphan", PreviewMode::RelationalOnly)
+            .unwrap();
         let name = session
             .clone()
-            .on_branch(preview.branch())
+            .on_branch(preview.branch().unwrap())
             .snapshot()
             .unwrap()
             .branch_identity()

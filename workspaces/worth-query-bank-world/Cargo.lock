@@ -4173,6 +4173,7 @@ dependencies = [
 name = "worth-query-testkit-host"
 version = "0.1.0"
 dependencies = [
+ "serde",
  "worth-execution",
  "worth-foundational",
  "worth-harness",

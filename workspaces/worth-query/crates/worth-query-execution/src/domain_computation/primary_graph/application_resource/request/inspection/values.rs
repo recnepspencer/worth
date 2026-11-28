@@ -15,7 +15,7 @@ impl<Schema: ApplicationSchema> WorthQueryApplicationResourcesRequest<'_, '_, '_
             selector,
             Purpose::Result,
             |_, _, _| Ok(None),
-            |execution, row| {
+            |execution, row, _| {
                 let Some(result) = row
                     .occurrence()
                     .result
@@ -51,7 +51,7 @@ impl<Schema: ApplicationSchema> WorthQueryApplicationResourcesRequest<'_, '_, '_
             selector,
             Purpose::Result,
             |installed, principal, scope| self.pending(installed, principal, scope, capability),
-            |execution, row| {
+            |execution, row, _| {
                 let Some(result) = row
                     .occurrence()
                     .result
@@ -76,7 +76,7 @@ impl<Schema: ApplicationSchema> WorthQueryApplicationResourcesRequest<'_, '_, '_
             selector,
             Purpose::DomainFailure,
             |_, _, _| Ok(None),
-            |execution, row| {
+            |execution, row, _| {
                 let Some(result) = row
                     .occurrence()
                     .result
@@ -112,7 +112,7 @@ impl<Schema: ApplicationSchema> WorthQueryApplicationResourcesRequest<'_, '_, '_
             selector,
             Purpose::DomainFailure,
             |installed, principal, scope| self.pending(installed, principal, scope, capability),
-            |execution, row| {
+            |execution, row, _| {
                 let Some(result) = row
                     .occurrence()
                     .result

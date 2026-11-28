@@ -192,7 +192,7 @@ where
         match preview.discard(self) {
             Ok(_) => self.mark_branch_retired_in_store(branch_name, budget),
             Err(failure) => {
-                let branch = failure.preview().branch();
+                let branch = failure.preview().selected_branch();
                 self.custody_lock()
                     .restore_pending_prune(branch_name, branch);
                 drop(failure);

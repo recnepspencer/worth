@@ -8,7 +8,7 @@ use super::*;
 pub enum TruthWritebackAuthorityErrorTag {}
 pub type TruthWritebackAuthorityError = BridgeMessageError<TruthWritebackAuthorityErrorTag>;
 
-pub trait TruthWritebackAuthority: Send + Sync + 'static {
+pub trait TruthWritebackAuthority: Send + Sync {
     fn execute_writeback(
         &self,
         request: TruthWritebackRequest,
@@ -17,10 +17,14 @@ pub trait TruthWritebackAuthority: Send + Sync + 'static {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TruthWritebackRequest {
+    request_kind: crate::facade::BridgeRequestKind,
+    prior_commit: Option<Arc<str>>,
+    source_snapshot: crate::facade::TruthSnapshotIdentity,
     family_kind: crate::writeback::BridgeWritebackFamilyKind,
     effect_intent: crate::writeback::BridgeWritebackEffectIntent,
     causality_digest: Arc<str>,
     idempotence_digest: Arc<str>,
+    idempotence_identity: crate::facade::BridgeWritebackIdempotenceIdentity,
     idempotence_class: crate::writeback::BridgeWritebackIdempotenceClass,
     digest: Arc<str>,
 }
@@ -30,24 +34,46 @@ impl TruthWritebackRequest {
         contract: &crate::writeback::AdmittedBridgeWritebackContract,
         effect: &crate::writeback::BridgeDerivedWritebackEffect,
         loop_prevention: &crate::writeback::BridgeWritebackLoopPreventionReport,
+        prior_commit: Option<&str>,
     ) -> Self {
         let idempotence = loop_prevention.idempotence();
         let canonical_basis = format!(
-            "truth-writeback-request|contract={}|effect={}|loop-prevention={}|idempotence={}",
+            "truth-writeback-request|contract={}|effect={}|loop-prevention={}|idempotence={}|prior={}",
             contract.digest(),
             effect.digest(),
             loop_prevention.digest(),
             idempotence.digest(),
+            prior_commit.unwrap_or("none"),
         );
         let digest = Sha256::digest(canonical_basis.as_bytes());
         Self {
+            request_kind: contract
+                .validated_declaration()
+                .declaration()
+                .request_kind(),
+            prior_commit: prior_commit.map(Arc::from),
+            source_snapshot: *effect.source_snapshot(),
             family_kind: effect.family_kind(),
             effect_intent: effect.effect_intent().clone(),
             causality_digest: Arc::from(idempotence.causality_digest()),
             idempotence_digest: Arc::from(idempotence.digest()),
+            idempotence_identity: idempotence.idempotence_identity().clone(),
             idempotence_class: idempotence.idempotence_class(),
             digest: Arc::from(format!("truth-writeback-request:sha256:{digest:x}")),
         }
+    }
+
+    /// Prior completed async custody permits a fresh replay admission only.
+    pub fn is_replay_only(&self) -> bool {
+        self.prior_commit.is_some()
+    }
+
+    pub fn request_kind(&self) -> crate::facade::BridgeRequestKind {
+        self.request_kind
+    }
+
+    pub fn source_snapshot(&self) -> &crate::facade::TruthSnapshotIdentity {
+        &self.source_snapshot
     }
 
     pub fn family_kind(&self) -> crate::writeback::BridgeWritebackFamilyKind {
@@ -64,6 +90,10 @@ impl TruthWritebackRequest {
 
     pub fn causality_digest(&self) -> &str {
         &self.causality_digest
+    }
+
+    pub fn idempotency_key(&self) -> &str {
+        self.idempotence_identity.as_str()
     }
 
     pub fn idempotence_digest(&self) -> &str {
@@ -113,6 +143,27 @@ impl TruthWritebackReceipt {
             outcome_class,
             failure_class,
             authoritative_artifact_digest,
+            request,
+            None,
+        )
+    }
+
+    /// Report an actual native commit, including the original on idempotent replay.
+    pub fn from_native_commit(
+        request: &TruthWritebackRequest,
+        commit: crate::facade::TruthCommitIdentity,
+        replayed: bool,
+    ) -> Self {
+        let outcome = if replayed {
+            crate::writeback::BridgeWritebackOutcomeClass::CanonicalNoop
+        } else {
+            crate::writeback::BridgeWritebackOutcomeClass::AuthoritativeCommit
+        };
+        Self::from_derived_authoritative_artifact(
+            outcome,
+            None,
+            Arc::from(crate::canonical_digest::canonical_digest(&commit.canonical_label())
+                .for_domain("truth-writeback-native-commit")),
             request,
             None,
         )

@@ -121,7 +121,7 @@ where
                 return Err(corrupt());
             }
         };
-        let forked_branch = preview.branch();
+        let forked_branch = preview.selected_branch();
         let source_branch_name = preview
             .expected_source()
             .branch_identity()

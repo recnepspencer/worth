@@ -18,11 +18,15 @@ mod source;
 pub use source::{
     BridgeAsyncWritebackOutcome, BridgeAsyncWritebackSubmission, BridgeSignalRecipe,
     BridgeSignalRecipeAsyncAdmission, BridgeSignalRecipeBinding, BridgeSignalRecipeObservation,
-    BridgeSignalWake,
+    BridgeSignalWake, PreparedBridgeAsyncWriteback,
 };
 mod promoted_temporal_basis;
 mod subscription;
 mod writeback;
+pub use writeback::{
+    BridgeConditionalWritebackReceipt, BridgeConditionalWritebackSource,
+    PreparedBridgeConditionalWriteback,
+};
 
 #[derive(Clone)]
 pub struct RuntimeBridge {

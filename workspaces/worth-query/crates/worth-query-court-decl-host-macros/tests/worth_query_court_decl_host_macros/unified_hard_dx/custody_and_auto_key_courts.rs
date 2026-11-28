@@ -1,6 +1,7 @@
 //! Courts for custody retention on preview refusal, active-branch
 //! close protection, and restart-safe auto idempotency keys under frozen
 //! clocks and pre-occupied keys.
+use worth_query_host::facade::PreviewMode;
 use worth_query_host::facade::{
     admission::authenticated_principal::{
         WorthQueryAdmissionClock, WorthQueryAdmissionTimeController, WorthQueryCancellationSource,
@@ -67,7 +68,7 @@ fn continue_preview_recovery_preserves_recovery_custody_on_refusal() {
                 drop(immediate);
                 let cancelled = cancelled_scope(&clock);
                 let err = home
-                    .fork_preview_with_scope("Cancelled", &cancelled)
+                    .fork_preview_with_scope("Cancelled", PreviewMode::RelationalOnly, &cancelled)
                     .err()
                     .expect("cancelled scope must refuse fork_preview_with_scope");
                 assert!(matches!(
@@ -86,7 +87,12 @@ fn continue_preview_recovery_preserves_recovery_custody_on_refusal() {
         // Pre-entry refusal on continue_preview_recovery must return exact recovery custody!
         let cancelled = cancelled_scope(&clock);
         let err = home
-            .continue_preview_recovery("Recovered-Preview", recovery, &cancelled)
+            .continue_preview_recovery(
+                "Recovered-Preview",
+                PreviewMode::RelationalOnly,
+                recovery,
+                &cancelled,
+            )
             .err()
             .expect("cancelled scope must refuse continuation pre-entry");
         assert!(
@@ -107,7 +113,12 @@ fn continue_preview_recovery_preserves_recovery_custody_on_refusal() {
 
         // Continuing the preserved recovery with a healthy scope succeeds!
         let preview = home
-            .continue_preview_recovery("Recovered-Preview", preserved, &healthy)
+            .continue_preview_recovery(
+                "Recovered-Preview",
+                PreviewMode::RelationalOnly,
+                preserved,
+                &healthy,
+            )
             .expect("retrying continuation with preserved recovery succeeds");
         assert_eq!(preview.label(), "Recovered-Preview");
         drop(preview);

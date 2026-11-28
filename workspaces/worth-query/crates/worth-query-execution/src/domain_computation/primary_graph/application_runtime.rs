@@ -255,3 +255,5 @@ fn collect_owned_inline_type_sizes(census: &mut crate::inline_type_sizes::Census
     }
 }
 mod runtime_forwarding;
+
+mod truth_writeback;

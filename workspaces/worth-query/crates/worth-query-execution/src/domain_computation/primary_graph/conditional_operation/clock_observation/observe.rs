@@ -1,0 +1,59 @@
+//! Admission and progression of one production clock observation.
+use super::*;
+
+impl<Schema, Node, Clock> WorthQueryConditionalClockObservationPort<'_, Schema, Node, Clock>
+where
+    Schema: ApplicationSchema,
+{
+    pub fn observe(
+        &mut self,
+        execution: &worth_execution::ExecutionRequest<'_, '_>,
+    ) -> WorthQueryConditionalClockObservationOutcome<Clock> {
+        self.observe_clock(execution, false)
+    }
+
+    /// Retains exact computed writeback sources on the returned receipt.
+    pub fn observe_for_writeback(
+        &mut self,
+        execution: &worth_execution::ExecutionRequest<'_, '_>,
+    ) -> WorthQueryConditionalClockObservationOutcome<Clock> {
+        self.observe_clock(execution, true)
+    }
+
+    fn observe_clock(
+        &mut self,
+        execution: &worth_execution::ExecutionRequest<'_, '_>,
+        retain_writebacks: bool,
+    ) -> WorthQueryConditionalClockObservationOutcome<Clock> {
+        if let Err(cause) = execution.consult() {
+            return WorthQueryConditionalClockObservationOutcome::Failed(
+                WorthQueryConditionalClockObservationFailure {
+                    kind: WorthQueryConditionalClockObservationFailureKind::ExecutionRequest(
+                        crate::domain_computation::primary_graph::application_contribution::advancement_denial(cause),
+                    ),
+                    detail: String::new(),
+                },
+            );
+        }
+        self.runtime
+            .with_execution_request_advancement(*execution, |active_phase| {
+                let granular_invalidation_installation = self.runtime.granular_invalidation_installation();
+                let granular_source_read_basis = self.truth.granular_source_read_basis();
+                let bridge_root = self.runtime.inner.runtime.bridge_ref().conditional_operations();
+                let bridge = bridge_root.read().unwrap_or_else(std::sync::PoisonError::into_inner);
+                let mut outcome = match bridge.with_view(self.truth.signal_basis(), |view| {
+                    self.operation.observe_clock(execution, &active_phase, &view, self.runtime, &self.truth)
+                }) {
+                    Ok(outcome) => outcome,
+                    Err(cause) => return WorthQueryConditionalClockObservationOutcome::Failed(WorthQueryConditionalClockObservationFailure {
+                        kind: WorthQueryConditionalClockObservationFailureKind::ReconstructionDenied(super::super::installation::WorthQueryConditionalRuntimeInstallationDenialKind::BridgeConditional(Box::new(cause.kind()))), detail: cause.detail().to_owned(),
+                    }),
+                };
+                self.settle_writeback_sources(&mut outcome, retain_writebacks);
+                outcome.typed(granular_invalidation_installation, Some(granular_source_read_basis))
+            })
+            .unwrap_or_else(|cause| WorthQueryConditionalClockObservationOutcome::Failed(WorthQueryConditionalClockObservationFailure {
+                kind: WorthQueryConditionalClockObservationFailureKind::ExecutionRequest(cause), detail: String::new(),
+            }))
+    }
+}

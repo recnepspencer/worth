@@ -264,7 +264,7 @@ impl<PatchState, SnapshotState, SignalState, BranchHeadState, MappingState>
 
     pub fn with_writeback_authority<S>(mut self, authority: S) -> Self
     where
-        S: TruthWritebackAuthority,
+        S: TruthWritebackAuthority + 'static,
     {
         self.writeback_authority = Some(Arc::new(authority));
         self

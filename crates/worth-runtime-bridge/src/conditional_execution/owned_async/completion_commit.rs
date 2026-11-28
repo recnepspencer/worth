@@ -64,6 +64,18 @@ impl BridgeConditionalExecutionView<'_> {
         })
     }
 
+    /// Freeze the completion's writeback under this exact managed lane. The
+    /// returned plan may be dispatched after releasing the Signal owner borrow.
+    pub fn prepare_owned_async_writeback(
+        &self,
+        request: crate::facade::BridgeAsyncWritebackAdmissionRequest,
+    ) -> Result<
+        crate::facade::PreparedBridgeAsyncWriteback,
+        crate::facade::BridgeAsyncWritebackRejection,
+    > {
+        self.bridge.prepare_scoped_async_writeback(request)
+    }
+
     pub fn finish_owned_async_completion_timeout_cleanup(
         &self,
         committed: &mut BridgeOwnedAsyncCommittedCompletion,

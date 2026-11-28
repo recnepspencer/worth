@@ -49,6 +49,7 @@ impl ApplicationSchemaContribution<TemporalHostSchema> for TemporalHostContribut
             AmendTemporal,
             AmendTemporalAndPublishDefinition,
             RevokeTemporalPrincipal,
+            crate::facade::host::temporal_conditional_operation::writeback_grant::WritebackAccess,
         ),
         (
             TemporalIntentQuery,
