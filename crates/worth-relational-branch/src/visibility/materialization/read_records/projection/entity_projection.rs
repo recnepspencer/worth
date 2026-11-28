@@ -37,6 +37,7 @@ impl VisibilityProjectionView {
             |_| 0,
         )?;
         let Some(selected) = resolved else {
+            self.mark_coupled_entity_unavailable(entity);
             return Ok(None);
         };
         selected.project(scope, &mut project)
@@ -67,6 +68,7 @@ impl VisibilityProjectionView {
             return Ok(Err(stop));
         }
         let Some(selected) = self.selected_entity_projection(entity) else {
+            self.mark_coupled_entity_unavailable(entity);
             return Ok(Ok(None));
         };
         self.admit_entity_projection_scope(selected.kind.kind_id, &scope)?;

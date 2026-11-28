@@ -37,7 +37,7 @@ pub type CaptureAdmission<S, B> =
         ErasedAppliedProducerSource,
         super::super::InstalledProducerEdition,
         std::any::TypeId,
-        Option<&crate::domain_computation::primary_graph::invariant_projection::read_basis::OwnOutputOverlay>,
+        Option<&RelationalPinnedRead<RelationalAppliedCandidateReadIdentity>>,
     ) -> Result<Box<dyn CapturedProducerInputRead>, ProducerExecutionStop>;
 
 pub trait CapturedProducerInputRead: std::any::Any {
@@ -154,7 +154,7 @@ pub fn capture<S, B>(
     erased: ErasedAppliedProducerSource,
     edition: super::super::InstalledProducerEdition,
     component: std::any::TypeId,
-    own_outputs: Option<&crate::domain_computation::primary_graph::invariant_projection::read_basis::OwnOutputOverlay>,
+    own_outputs: Option<&RelationalPinnedRead<RelationalAppliedCandidateReadIdentity>>,
 ) -> Result<Box<dyn CapturedProducerInputRead>, ProducerExecutionStop>
 where
     S: ApplicationSchema,

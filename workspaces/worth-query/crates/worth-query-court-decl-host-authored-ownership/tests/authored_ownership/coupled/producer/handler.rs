@@ -117,6 +117,17 @@ impl<S: Scenario> OperationHandler<S, Binding<S>> for Provider {
                             "body predecessor component is incomplete",
                         )));
                     }
+                } else if S::MODE == 64 {
+                    let bodies = reader
+                        .derived_relations_from(DerivedCell::reference(), &cell)
+                        .map_err(HandlerExecutionDenial::new)?;
+                    if bodies.len() != 1 + usize::from(input.id == 10 && next_cell == 104)
+                        || !bodies.iter().any(|edge| edge.to().entity_id() == body.entity_id())
+                    {
+                        return Err(HandlerExecutionDenial::new(std::io::Error::other(
+                            format!("derived predecessor edges for {} at {next_cell}: {}", input.id, bodies.len()),
+                        )));
+                    }
                 } else if S::MODE == 26 {
                     let member = reader
                         .entity_member(&body)

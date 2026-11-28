@@ -223,7 +223,7 @@ impl<S: ApplicationSchema> Reader<'_, S> {
         content::resolve_frame(self.execution, session, &binding, value, &mut || {
             // The same view `content_reference` read the reference at.
             self.native
-                .projection_of(self.snapshot, identity.entity_id)
+                .projection(self.snapshot)
                 .ok_or(Denial::UnavailableBasis)?
                 .retain_entity_field_content(
                     self.execution,

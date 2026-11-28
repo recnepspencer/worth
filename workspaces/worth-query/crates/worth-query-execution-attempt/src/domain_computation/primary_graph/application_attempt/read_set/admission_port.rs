@@ -197,7 +197,7 @@ impl<'request, 'authority, Schema: ApplicationSchema, Operation, Input, Scope>
         projection: AppliedOperationProjection<Schema, Operation>,
         candidate: RelationalPinnedRead<RelationalAppliedCandidateReadIdentity>,
         allocation_policy: ExecutionAllocationPolicy<'_, '_>,
-        own_outputs: Option<&crate::domain_computation::primary_graph::invariant_projection::read_basis::OwnOutputOverlay>,
+        own_outputs: Option<&RelationalPinnedRead<RelationalAppliedCandidateReadIdentity>>,
     ) -> Result<
         WorthQueryApplicationReadAttempt<
             'request,
@@ -220,8 +220,10 @@ impl<'request, 'authority, Schema: ApplicationSchema, Operation, Input, Scope>
             .graph_work()
             .mutation_lease()
             .ok_or_else(mismatch)?;
+        let selected_read = own_outputs.unwrap_or(&candidate);
         if projection.admission != admission.admission_identity()
-            || projection.candidate != candidate.candidate_identity().qualification()
+            || selected_read.candidate_identity() != candidate.candidate_identity()
+            || !projection.read.same_applied_read(selected_read)
             || candidate
                 .candidate_identity()
                 .proposal()
@@ -254,9 +256,7 @@ impl<'request, 'authority, Schema: ApplicationSchema, Operation, Input, Scope>
             )
             .map_err(|cause| cause.into_attempt_denial(admission.operation()))?
             .expect("checked genuine before lease")
-            .with_applied_projection(candidate);
-        let mut lease = lease;
-        lease.retain_own_outputs(own_outputs);
+            .with_applied_projection(projection.read);
         let root = admission.scope_entity_id();
         let consumed_outputs = projection
             .consumed_outputs

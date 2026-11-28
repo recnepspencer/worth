@@ -93,8 +93,35 @@ pub fn lookup(
     if predecessor.source_root() != (read.runtime_identity, read.before_root) {
         return Err(Denial::ForeignPredecessor);
     }
+    // Applied reads carry no committed-generation parity claim.
+    let _ = parity;
     crate::contracts::execution::request_custody::check_request(execution)
         .map_err(Denial::Execution)?;
+    // Entry preparation and key/result retention belong to the same
+    // original request, including when a serial caller has no outer stage.
+    let mut answer = None;
+    let handoff = execution.run_single_stage(|_| {
+        answer = Some(lookup_in_stage(read, execution, predecessor, expected, candidate_limit));
+    });
+    match (handoff, answer) {
+        (Ok(_), Some(answer)) => answer,
+        (
+            Err(worth_execution::WorkCeilingDenial::Stopped(worth_execution::MapKernelStop::NestedStopped)),
+            Some(Err(stop)),
+        ) => Err(stop),
+        (Err(stop), _) => Err(Denial::Execution(stop.into())),
+        (Ok(_), None) => unreachable!("completed applied lookup runs its stage"),
+    }
+}
+
+fn lookup_in_stage(
+    read: &AppliedIndexRead<'_>,
+    execution: &worth_execution::ExecutionRequest<'_, '_>,
+    predecessor: &PreparedEntityFieldLookup,
+    expected: &AspectValue,
+    candidate_limit: usize,
+) -> Result<AppliedEntityFieldLookupOutcome, AppliedEntityFieldLookupDenial> {
+    use AppliedEntityFieldLookupDenial as Denial;
     let seed = predecessor.applied_generation().to_arc();
     let entries = read
         .fields
@@ -146,8 +173,6 @@ pub fn lookup(
         &mut collection,
     )
     .map_err(map_stop)?;
-    // Applied reads have never minted a committed-generation parity claim.
-    let _ = parity;
     Ok(AppliedEntityFieldLookupOutcome {
         qualification: read.qualification,
         entities,

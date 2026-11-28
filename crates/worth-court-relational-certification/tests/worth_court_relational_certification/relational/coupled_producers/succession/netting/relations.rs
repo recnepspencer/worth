@@ -202,3 +202,74 @@ fn a_retracted_endpoint_move_keeps_the_shared_anchors_history() {
         );
     }
 }
+
+#[test]
+fn the_chain_projection_orders_surviving_relations_by_both_endpoints_then_identity() {
+    use super::multi_chain::{outputs_of, round, two_routes};
+    run_in(two_routes, false, &|world, execution, candidate| {
+        let anchor = world.carrier;
+        let other_partition = PartitionId::new(7);
+        let edge = |partition_id, name, target| MutationIntent::Create(CreateIntent::Relation(
+            RelationSpec {
+                partition_id,
+                kind_id: LINK,
+                client_key: ClientKey::raw(name),
+                source: EntityReference::Existing(anchor),
+                target,
+                fields: AspectFieldPatch::default(),
+            },
+        ));
+        round(
+            world,
+            execution,
+            candidate,
+            0,
+            &["own"],
+            vec![WorkerIntentBatch::new("own")
+                .push(edge(PartitionId::main(), "own-link", EntityReference::Created(target("own"))))],
+        )?;
+        let own = outputs_of(candidate, execution, world, "owned")?[0];
+        round(
+            world,
+            execution,
+            candidate,
+            1,
+            &["peer"],
+            vec![WorkerIntentBatch::new("peer")
+                .push(edge(PartitionId::main(), "peer-link", EntityReference::Created(target("peer"))))
+                .push(edge(PartitionId::main(), "first-tie", EntityReference::Existing(world.source)))
+                .push(edge(other_partition, "second-tie", EntityReference::Existing(world.source)))],
+        )?;
+        let peer = outputs_of(candidate, execution, world, "second")?[0];
+        let pin = candidate.pin_chain(execution, 0)?;
+        let view = pin.project_candidate();
+        let records = view
+            .outgoing_relations_of_kind(execution, anchor, LINK)
+            .unwrap();
+        assert_eq!(
+            records
+                .iter()
+                .map(|record| record.target)
+                .collect::<Vec<_>>(),
+            [world.source, world.source, peer],
+        );
+        assert_eq!(records[0].relation_id.partition_id, PartitionId::main());
+        assert_eq!(records[1].relation_id.partition_id, other_partition);
+        assert!(records.iter().all(|relation| relation.source == anchor));
+        assert_eq!(
+            view.outgoing_relations_of_kind(execution, anchor, LINK)
+                .unwrap(),
+            records
+        );
+        assert!(view
+            .read_exact_entity_state(execution, own, |_, _| ())
+            .unwrap()
+            .is_none());
+        assert_eq!(
+            pin.coupled_chain_overlay().unwrap().unavailable_entity(),
+            Some(own)
+        );
+        Ok(())
+    })
+    .unwrap();
+}

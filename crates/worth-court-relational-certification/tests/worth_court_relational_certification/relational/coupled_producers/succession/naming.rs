@@ -128,6 +128,8 @@ pub(super) fn named_world_on(
         .collect();
     release_test_commit_snapshot(&runtime, &result);
     let world = World {
+        managed_source: None,
+        _managed_registration: None,
         runtime,
         owner,
         installed,

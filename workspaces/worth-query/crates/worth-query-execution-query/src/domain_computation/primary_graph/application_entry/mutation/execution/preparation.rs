@@ -108,7 +108,11 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
                 worth_relational::facade::runtime::RelationalAppliedCandidateReadIdentity,
             >,
         )>,
-        own_outputs: Option<&crate::domain_computation::primary_graph::invariant_projection::read_basis::OwnOutputOverlay>,
+        own_outputs: Option<
+            &worth_relational::facade::runtime::RelationalPinnedRead<
+                worth_relational::facade::runtime::RelationalAppliedCandidateReadIdentity,
+            >,
+        >,
         prepared_inputs: Option<PreparedMutationInputs<Schema, Binding>>,
         on_contact: impl FnOnce(),
         allocation_policy: worth_execution::ExecutionAllocationPolicy<'_, 'authority>,

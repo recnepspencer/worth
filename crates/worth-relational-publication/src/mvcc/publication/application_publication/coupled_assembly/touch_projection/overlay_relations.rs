@@ -1,8 +1,8 @@
 //! The relations of a reopening chain's own-output view (#277): each relation
 //! record the chain's rounds touched whose live adjacency differs between the
 //! chain head's pre-pin and the current candidate, with its live endpoints on
-//! each side. Query serves adjacency over these as "current minus the chain's
-//! own effects"; `Chain::intervened` keeps them exclusive to the chain.
+//! each side. The certificate lets consumers compare remaining raw support;
+//! the retracted pin itself serves the composed adjacency.
 use super::super::super::custody;
 use crate::visibility::materialization::read_records::reader::pinned_read::{
     RelationalAppliedCandidateReadIdentity, RelationalPinnedRead,

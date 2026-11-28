@@ -49,7 +49,7 @@ where
     {
         let native = &self.reader.native;
         let view = if own_view {
-            native.projection_of(self.reader.snapshot, entity_id)
+            native.projection(self.reader.snapshot)
         } else {
             native.projection(self.reader.snapshot)
         };

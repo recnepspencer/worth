@@ -182,12 +182,12 @@ impl<Schema: ApplicationSchema, Operation>
     /// Whether a successor round's own chain wrote `record`, so it is read
     /// as it was before the chain.
     fn own_chain_covers(&self, record: LineageRecordTarget) -> bool {
-        let Some(own) = self.reader.native.own_outputs() else {
+        let Some(own) = self.reader.native.coupled_chain_overlay() else {
             return false;
         };
         match record {
             LineageRecordTarget::Entity(entity) => own.covers(entity),
-            LineageRecordTarget::Relation(relation) => own.relations().covers(relation),
+            LineageRecordTarget::Relation(relation) => own.covers_relation(relation),
         }
     }
 }

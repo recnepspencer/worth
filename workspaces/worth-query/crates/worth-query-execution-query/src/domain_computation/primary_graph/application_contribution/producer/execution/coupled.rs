@@ -69,7 +69,11 @@ pub trait InstalledCoupledProducerExecutor<Schema> {
         before: &crate::basis::WorthQueryProductBranchLease,
         before_pin: &RelationalPinnedRead,
         candidate: &RelationalPinnedRead<RelationalAppliedCandidateReadIdentity>,
-        own_outputs: Option<&crate::domain_computation::primary_graph::invariant_projection::read_basis::OwnOutputOverlay>,
+        own_outputs: Option<
+            &worth_relational::facade::runtime::RelationalPinnedRead<
+                worth_relational::facade::runtime::RelationalAppliedCandidateReadIdentity,
+            >,
+        >,
         participants: &dyn crate::domain_computation::primary_graph::provider::AppliedOutputParticipants,
         assembly: &worth_relational::facade::mvcc::RelationalAuthoredCoupledCandidate<'_>,
         source: ErasedAppliedProducerSource,
@@ -89,7 +93,11 @@ pub trait InstalledCoupledProducerExecutor<Schema> {
         source: ErasedAppliedProducerSource,
         edition: super::super::InstalledProducerEdition,
         component: std::any::TypeId,
-        own_outputs: Option<&crate::domain_computation::primary_graph::invariant_projection::read_basis::OwnOutputOverlay>,
+        own_outputs: Option<
+            &worth_relational::facade::runtime::RelationalPinnedRead<
+                worth_relational::facade::runtime::RelationalAppliedCandidateReadIdentity,
+            >,
+        >,
     ) -> Result<Box<dyn CapturedProducerInputRead>, ProducerExecutionStop>;
 }
 impl<Schema, Binding> InstalledCoupledProducerExecutor<Schema>
@@ -164,7 +172,11 @@ where
         before: &crate::basis::WorthQueryProductBranchLease,
         before_pin: &RelationalPinnedRead,
         candidate: &RelationalPinnedRead<RelationalAppliedCandidateReadIdentity>,
-        own_outputs: Option<&crate::domain_computation::primary_graph::invariant_projection::read_basis::OwnOutputOverlay>,
+        own_outputs: Option<
+            &worth_relational::facade::runtime::RelationalPinnedRead<
+                worth_relational::facade::runtime::RelationalAppliedCandidateReadIdentity,
+            >,
+        >,
         participants: &dyn crate::domain_computation::primary_graph::provider::AppliedOutputParticipants,
         assembly: &worth_relational::facade::mvcc::RelationalAuthoredCoupledCandidate<'_>,
         source: ErasedAppliedProducerSource,
@@ -250,7 +262,11 @@ where
         source: ErasedAppliedProducerSource,
         edition: super::super::InstalledProducerEdition,
         component: std::any::TypeId,
-        own_outputs: Option<&crate::domain_computation::primary_graph::invariant_projection::read_basis::OwnOutputOverlay>,
+        own_outputs: Option<
+            &worth_relational::facade::runtime::RelationalPinnedRead<
+                worth_relational::facade::runtime::RelationalAppliedCandidateReadIdentity,
+            >,
+        >,
     ) -> Result<Box<dyn CapturedProducerInputRead>, ProducerExecutionStop> {
         let owner = self.input_capture.ok_or_else(|| {
             denial(

@@ -57,27 +57,31 @@ impl RelationalAuthoredCoupledCandidate<'_> {
     }
 
     /// Verify non-intervention on chain `index`'s touched set and return its
-    /// own-output view: head pre-pin, touched entities, overlay relations, and
-    /// every earlier round's exact touches. Stops with `#119 IntervenedOutput`
+    /// exact applied pin with that chain's writes retracted. The live assembly
+    /// is left in place. Stops with `#119 IntervenedOutput`
     /// if a later live member changed a record the chain touched.
-    pub fn chain_overlay(
+    pub fn pin_chain(
         &self,
         execution: &ExecutionRequest<'_, '_>,
         index: usize,
-    ) -> Result<RelationalCoupledChainOverlay, TransactionCommitError> {
+    ) -> Result<
+        super::RelationalPinnedRead<super::RelationalAppliedCandidateReadIdentity>,
+        TransactionCommitError,
+    > {
         let Some(part) = self.parts.get(index) else {
             return Err(part::reject(
                 crate::publication::data::AuthoredRetirementRefusal::MissingCoupledOwner,
                 self.authored_source(),
             ));
         };
-        touch_projection::chain_overlay(
+        touch_projection::pin_chain_overlay(
             execution,
             &self.mutation.state,
             part,
             &self.indexes,
             super::succession::indexes::MemberId::Part(index),
             || self.pin_source(execution),
+            || self.capture_chain_read(execution, index),
         )
     }
 

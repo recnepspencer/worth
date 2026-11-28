@@ -4,6 +4,7 @@
 pub mod basis;
 #[cfg(test)]
 mod managed_source;
+mod relation_coherence;
 use basis::FactObservationBasis as Basis;
 use worth_relational::facade::runtime::{ProjectionAspectScope, RelationalRuntime};
 use worth_relational::facade::snapshots::SnapshotHandle;
@@ -90,6 +91,7 @@ pub fn observe_applied_fact(
     >,
 ) -> Result<WorthQueryApplicationObservedFact, WorthQueryApplicationAttemptDenial> {
     observe_fact_inner(execution, Basis::Applied(pin), layout, key, false)
+        .and_then(|fact| relation_coherence::require(execution, pin, fact))
 }
 
 /// As with the committed comparator, the owning computation has already
@@ -104,6 +106,7 @@ pub fn observe_admitted_applied_fact(
 ) -> Result<WorthQueryApplicationObservedFact, WorthQueryApplicationAttemptDenial> {
     super::super::super::fact_verification_observation::retained_native();
     observe_fact_inner(execution, Basis::Applied(pin), layout, key, true)
+        .and_then(|fact| relation_coherence::require(execution, pin, fact))
 }
 
 fn observe_fact_inner(

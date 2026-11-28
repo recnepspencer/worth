@@ -14,7 +14,9 @@ pub(super) fn run_coupled_producer_handler<Schema, Binding>(
     shared: &crate::domain_computation::primary_graph::product_operation::SharedSelectedProductOperation<'_, Schema>,
     before_pin: &RelationalPinnedRead,
     candidate: &RelationalPinnedRead<RelationalAppliedCandidateReadIdentity>,
-    own_outputs: Option<&crate::domain_computation::primary_graph::invariant_projection::read_basis::OwnOutputOverlay>,
+    own_outputs: Option<&worth_relational::facade::runtime::RelationalPinnedRead<
+            worth_relational::facade::runtime::RelationalAppliedCandidateReadIdentity,
+        >>,
     participants: &dyn crate::domain_computation::primary_graph::provider::AppliedOutputParticipants,
     assembly: &worth_relational::facade::mvcc::RelationalAuthoredCoupledCandidate<'_>,
     source: &AppliedQuerySource<SourceQuery<Schema, Binding>, SourceValue<Schema, Binding>>,
@@ -151,7 +153,7 @@ where
             edition,
             component,
             execution,
-            candidate,
+            own_outputs.unwrap_or(candidate),
         )?),
         None => {
             installed.refuse_uncaptured_production()?;

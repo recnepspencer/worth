@@ -45,6 +45,13 @@ impl<Snapshot> RelationalPinnedRead<Snapshot> {
             self.candidate_aggregate(),
             execution,
             scope,
+            self.coupled_chain_overlay()
+                .and_then(|chain| chain.aggregate.as_ref()),
+            |entity| {
+                if let Some(chain) = self.coupled_chain_overlay() {
+                    chain.availability.mark_unavailable(entity);
+                }
+            },
             |scheme, member| self.read_named_member(scheme, member),
         )
     }
@@ -59,6 +66,13 @@ impl<Snapshot> RelationalPinnedRead<Snapshot> {
             self.candidate_aggregate(),
             execution,
             scope,
+            self.coupled_chain_overlay()
+                .and_then(|chain| chain.aggregate.as_ref()),
+            |entity| {
+                if let Some(chain) = self.coupled_chain_overlay() {
+                    chain.availability.mark_unavailable(entity);
+                }
+            },
             |scheme, member| self.read_named_member(scheme, member),
         )
     }

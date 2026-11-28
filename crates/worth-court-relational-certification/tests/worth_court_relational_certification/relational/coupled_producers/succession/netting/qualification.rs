@@ -13,7 +13,9 @@ fn a_successor_parts_touches_include_its_superseded_rounds_and_their_inverses() 
             .touches()
             .to_vec();
         let prior = candidate
-            .chain_overlay(execution, 0)?
+            .pin_chain(execution, 0)?
+            .coupled_chain_overlay()
+            .expect("chain pin")
             .prior_touches()
             .to_vec();
         *seen.borrow_mut() = Some((touches, prior));
@@ -63,7 +65,9 @@ fn a_creating_chains_prior_touches_carry_no_retraction_inverses() {
                 candidate.append_publication(execution, posture, &none(), batches)?;
             }
             let prior = candidate
-                .chain_overlay(execution, 0)?
+                .pin_chain(execution, 0)?
+                .coupled_chain_overlay()
+                .expect("chain pin")
                 .prior_touches()
                 .to_vec();
             let append = candidate

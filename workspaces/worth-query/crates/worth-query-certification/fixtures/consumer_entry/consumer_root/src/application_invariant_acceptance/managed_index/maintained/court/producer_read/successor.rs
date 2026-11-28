@@ -1,9 +1,7 @@
 //! A source-owned producer derives again inside one edit: a later member that
 //! changes what its aligned read saw reopens it as a successor round of the
-//! same route. That round probes the applied candidate. A probe of a scope
-//! its chain did not write is independent and commits with the new result; a
-//! probe that would read a record its own earlier round wrote refuses before
-//! any row is returned, and the round stops as `PriorEffectRead`.
+//! same route. That round probes one retracted Native image. Its own generated
+//! row is absent, and a later authored row remains visible in the same Source.
 use super::later_append::{item, staged, Later};
 use super::super::super::peer_scope::PRODUCER_TRIGGER;
 use super::*;
@@ -31,9 +29,6 @@ fn retrigger() -> Edit {
         note: "changed".into(),
     }
 }
-
-const POSTPONED: &str =
-    "CoupledContinuationProvenancePostponed { issue: 119, reason: PriorEffectRead }";
 
 #[test]
 fn a_reopened_round_probing_a_scope_its_chain_did_not_write_commits() {
@@ -76,27 +71,20 @@ fn a_reopened_round_probing_a_scope_its_chain_did_not_write_commits() {
 }
 
 #[test]
-fn a_reopened_round_probing_its_own_chain_output_stops_as_prior_effect_read() {
+fn a_reopened_round_reads_its_managed_source_without_its_own_output() {
     lifecycle::run(|| {
         let run = owned(ProducerProbe::Own, false, None, item("catalog"), "catalog", 0x3104_0040);
-        // Round one read its own unchanged Directory and published an Item
-        // into it. The later stage reopened it; the second round's probe
-        // would read that Item as its own chain left it, so it refuses and
-        // the edit stops typed, publishing nothing.
         assert_eq!(
             run.observed,
             vec![
                 Ok(vec!["c".to_owned()]),
-                Err(ProbeRefusal::Refused(
-                    WorthQueryManagedIndexRefusal::PriorEffectRead
-                )),
+                Ok(vec!["c".to_owned(), "late".to_owned()]),
             ],
             "{}",
             run.detail
         );
-        assert!(!run.committed);
-        assert!(run.detail.contains(POSTPONED), "{}", run.detail);
-        assert_eq!(run.rows, ["c"]);
+        assert!(run.committed, "{}", run.detail);
+        assert_eq!(run.rows, ["c", "generated-item", "late"]);
     });
 }
 
@@ -117,15 +105,7 @@ fn an_aligned_peer_read_reopens_and_rederives_when_a_later_stage_edits_the_peer(
             "{}",
             run.detail
         );
-        // The round then stops. Its chain linked the Source's own relation
-        // kind, and the peer's list changed after the chain began. The probe
-        // recorded that list as a SourceAdjacencyRevision. The own-output
-        // view serves relation lists but not list revisions (#277), so
-        // successor independence compares the revision between the chain
-        // head and now, and it differs. The chain holds no relation on that
-        // list; proving that from the overlay is public #327.
-        assert!(!run.committed);
-        assert!(run.detail.contains(POSTPONED), "{}", run.detail);
-        assert_eq!(run.rows, ["p"]);
+        assert!(run.committed, "{}", run.detail);
+        assert_eq!(run.rows, ["late", "p"]);
     });
 }

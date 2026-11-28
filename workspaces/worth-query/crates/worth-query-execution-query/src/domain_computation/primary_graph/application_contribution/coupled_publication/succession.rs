@@ -3,14 +3,14 @@
 //! other read of a key the chain wrote stops (`PriorEffectRead`), and Native
 //! folds the round in place, so the route keeps one part and one writer.
 use super::*;
-use crate::domain_computation::primary_graph::invariant_projection::read_basis::OwnOutputOverlay;
 
 /// The chain a reopened route continues: its Native part, its own-output
 /// view and the keys its earlier rounds wrote.
 pub(super) struct ContinuedChain {
     pub(super) index: usize,
-    pub(super) own: OwnOutputOverlay,
-    prior: Vec<worth_relational::facade::mvcc::ValidatedMutationTouch>,
+    pub(super) own: worth_relational::facade::runtime::RelationalPinnedRead<
+        worth_relational::facade::runtime::RelationalAppliedCandidateReadIdentity,
+    >,
 }
 
 impl<'run, S: ApplicationSchema> CoupledApplicationAssembly<'_, 'run, '_, S> {
@@ -32,12 +32,8 @@ impl<'run, S: ApplicationSchema> CoupledApplicationAssembly<'_, 'run, '_, S> {
         else {
             return Ok(None);
         };
-        let chain = candidate.chain_overlay(execution, index)?;
-        Ok(Some(ContinuedChain {
-            index,
-            own: OwnOutputOverlay::from_chain(&chain),
-            prior: chain.prior_touches().to_vec(),
-        }))
+        let chain = candidate.pin_chain(execution, index)?;
+        Ok(Some(ContinuedChain { index, own: chain }))
     }
 
     /// Stop the round before append when one of its reads outside the
@@ -56,14 +52,7 @@ impl<'run, S: ApplicationSchema> CoupledApplicationAssembly<'_, 'run, '_, S> {
             .application
             .runtime
             .primary_provider
-            .coupled_writer_prior_effect(
-                execution,
-                session,
-                self.before,
-                current,
-                &chain.own,
-                &chain.prior,
-            )
+            .coupled_writer_prior_effect(execution, session, self.before, current, &chain.own)
             .map_err(CoupledSourceReadStop::capture)?
         {
             None => Ok(()),
@@ -73,7 +62,7 @@ impl<'run, S: ApplicationSchema> CoupledApplicationAssembly<'_, 'run, '_, S> {
 
     /// A successor round's input capture or prepare failed, untyped, after a
     /// read its own-output view served found a record the chain created
-    /// absent at the head pre-pin. The view is entity-only (#277): the round reached that
+    /// absent at the head pre-pin. The round reached that
     /// record by a read served at the current image, so the read's failure is
     /// the chain's effect, not C, and it stops typed (`PriorEffectRead`) on
     /// the record. Every typed stop (request, cancellation, deadline,
@@ -88,7 +77,12 @@ impl<'run, S: ApplicationSchema> CoupledApplicationAssembly<'_, 'run, '_, S> {
         if !stop.is_untyped_unavailable() {
             return stop.into();
         }
-        match chain.and_then(|chain| Some((chain.index, chain.own.incoherent()?))) {
+        match chain.and_then(|chain| {
+            Some((
+                chain.index,
+                chain.own.coupled_chain_overlay()?.unavailable_entity()?,
+            ))
+        }) {
             Some((index, record)) => candidate.prior_effect_read(index, Some(record)).into(),
             None => stop.into(),
         }

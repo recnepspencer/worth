@@ -1,6 +1,5 @@
 //! Proposed truth uses the exact D identity; all authority remains at C.
 use super::*;
-use crate::domain_computation::primary_graph::invariant_projection::read_basis::OwnOutputOverlay;
 use crate::domain_computation::primary_graph::{
     WorthQueryEntityResolutionDenialKind as Resolution,
     WorthQueryEntityResolutionRefusalKind as Refusal,
@@ -23,8 +22,7 @@ impl<S: ApplicationSchema> SourceQueryReaderAccess<'_, S> {
         self
     }
     /// Admit `intent` at the applied candidate. The scope key resolves on the
-    /// candidate (over a successor round's own-output view `own` when it has
-    /// one); the committed basis issues the scope only while it names that
+    /// candidate; the committed basis issues the scope only while it names that
     /// same live record, so a scope the envelope renamed, retired or replaced
     /// is never read as it was at C.
     pub fn with_applied_plan<B, R, E>(
@@ -33,7 +31,6 @@ impl<S: ApplicationSchema> SourceQueryReaderAccess<'_, S> {
         intent: B::Input,
         before: &RelationalPinnedRead,
         candidate: &RelationalPinnedRead<RelationalAppliedCandidateReadIdentity>,
-        own: Option<&OwnOutputOverlay>,
         native: &mut ApplicationQueryNativeAccess<'_>,
         consume: impl for<'plan> FnOnce(
             SourceReadPlan<'plan, S, B>,
@@ -48,7 +45,7 @@ impl<S: ApplicationSchema> SourceQueryReaderAccess<'_, S> {
         E: From<SourceQueryObservationStop>,
     {
         let result = self.with_applied_plan_in_control::<B, R, E>(
-            execution, intent, before, candidate, own, native, consume,
+            execution, intent, before, candidate, native, consume,
         );
         self.confirm_current_control(execution, native, result)
             .map_err(|cause| E::from(self.record_control_refusal(cause)))?
@@ -60,7 +57,6 @@ impl<S: ApplicationSchema> SourceQueryReaderAccess<'_, S> {
         intent: B::Input,
         before: &RelationalPinnedRead,
         candidate: &RelationalPinnedRead<RelationalAppliedCandidateReadIdentity>,
-        own: Option<&OwnOutputOverlay>,
         native: &mut ApplicationQueryNativeAccess<'_>,
         consume: impl for<'plan> FnOnce(
             SourceReadPlan<'plan, S, B>,
@@ -133,7 +129,7 @@ impl<S: ApplicationSchema> SourceQueryReaderAccess<'_, S> {
         // The candidate is the authority for which record the key names.
         let scope = graph
             .retain_entity_resolution_context()
-            .resolve_applied_field::<S, _>(execution, before, candidate, own, field, value);
+            .resolve_applied_field::<S, _>(execution, before, candidate, field, value);
         let absent = match (committed, &scope) {
             (Ok(issued), Ok(scope)) if issued.scope().entity_id() == scope.entity_id() => {
                 return self.with_resolved_plan::<B, R, E>(

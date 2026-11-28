@@ -17,6 +17,7 @@ impl CheckpointProjectionContext {
     ) -> RequestOwnedCheckpointProjection {
         RequestOwnedCheckpointProjection {
             view: VisibilityProjectionView {
+                coupled_availability: None,
                 runtime_identity: self.runtime_identity,
                 current_version: self.current_version,
                 instrumentation: self.instrumentation.clone(),

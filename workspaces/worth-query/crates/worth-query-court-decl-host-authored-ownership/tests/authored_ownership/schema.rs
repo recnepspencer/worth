@@ -173,9 +173,14 @@ impl<S: Scenario> Registration<S> for Contracts {
             } else {
                 schema
             };
-            schema.declared_operation(
+            let schema = schema.declared_operation(
                 lifecycle::RetireOp::reference().definition().no_external_effect().no_aftermath().finish(),
-            )
+            );
+            if S::MODE == 64 {
+                schema.application_mutation_binding::<lifecycle::RetireBinding<S>>()
+            } else {
+                schema
+            }
         })
     }
 }

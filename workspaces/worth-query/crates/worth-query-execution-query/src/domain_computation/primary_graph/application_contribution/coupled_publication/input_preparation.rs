@@ -113,14 +113,24 @@ impl<S: ApplicationSchema> CoupledApplicationAssembly<'_, '_, '_, S> {
                 (read, None)
             }
             PreparedCoupledInputs::Captured(inputs) => {
-                if !inputs
-                    .support_equal(execution, &current)
-                    .map_err(CoupledSourceReadStop::capture)?
-                {
-                    return Ok(PlannedOutput::Recapture);
-                }
                 let read = self.read_source_one(execution, before, demand, candidate)?;
                 let captured = if let execution::CoupledSourceRead::Source(source) = &read {
+                    let chain = self.continued_chain(
+                        execution,
+                        candidate,
+                        demand.family,
+                        source.scope,
+                        &source.partition,
+                    )?;
+                    if !inputs
+                        .support_equal(
+                            execution,
+                            chain.as_ref().map_or(&current, |chain| &chain.own),
+                        )
+                        .map_err(CoupledSourceReadStop::capture)?
+                    {
+                        return Ok(PlannedOutput::Recapture);
+                    }
                     let producer = self
                         .application
                         .installed_producers
@@ -134,7 +144,7 @@ impl<S: ApplicationSchema> CoupledApplicationAssembly<'_, '_, '_, S> {
                             demand.family,
                         )
                     })?;
-                    Some((inputs, component))
+                    Some((inputs, component, chain))
                 } else {
                     None
                 };

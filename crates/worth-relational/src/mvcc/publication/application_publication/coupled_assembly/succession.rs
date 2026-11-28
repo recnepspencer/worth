@@ -13,6 +13,7 @@ pub(super) use adoption::{appended_rounds, batches_after_withdrawal};
 use indexes::MemberId;
 
 mod completion;
+mod read_overlay;
 mod retraction;
 
 impl RelationalAuthoredCoupledCandidate<'_> {

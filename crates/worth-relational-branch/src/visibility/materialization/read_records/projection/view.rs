@@ -14,6 +14,8 @@ pub struct SelectedProjectionSchema<'a> {
 
 #[derive(Debug, Clone)]
 pub struct VisibilityProjectionView {
+    pub(super) coupled_availability:
+        Option<std::sync::Arc<super::coupled_availability::CoupledReadAvailability>>,
     pub(super) runtime_identity: u64,
     pub(super) current_version: VersionId,
     pub(super) instrumentation:

@@ -29,7 +29,7 @@ pub fn prepare<Schema, Binding>(
     before: &crate::basis::WorthQueryProductBranchLease,
     before_pin: &RelationalPinnedRead,
     candidate: &RelationalPinnedRead<RelationalAppliedCandidateReadIdentity>,
-    own_outputs: Option<&crate::domain_computation::primary_graph::invariant_projection::read_basis::OwnOutputOverlay>,
+    own_outputs: Option<&RelationalPinnedRead<RelationalAppliedCandidateReadIdentity>>,
     participants: &dyn crate::domain_computation::primary_graph::provider::AppliedOutputParticipants,
     assembly: &worth_relational::facade::mvcc::RelationalAuthoredCoupledCandidate<'_>,
     erased: ErasedAppliedProducerSource,

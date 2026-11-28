@@ -1,9 +1,9 @@
 //! A successor round re-derives from its chain's own-output view; any other
 //! read of a key an earlier round wrote is that round's effect, not C (§1.5).
 use super::*;
+mod relation_residue;
 use crate::domain_computation::primary_graph::application_attempt::fact::touch_key;
 use crate::domain_computation::primary_graph::application_attempt::WorthQueryApplicationObservedFact as ObservedFact;
-use crate::domain_computation::primary_graph::invariant_projection::read_basis::OwnOutputOverlay;
 use crate::domain_computation::primary_graph::WorthQueryPrimaryGraphApplicationDecisionFact as Fact;
 use crate::domain_computation::primary_graph::{
     WorthQueryApplicationAttemptDenial as Denial, WorthQueryApplicationAttemptDenialKind as Kind,
@@ -40,9 +40,15 @@ impl super::super::WorthQueryPrimaryGraphProvider {
         current: &worth_relational::facade::runtime::RelationalPinnedRead<
             worth_relational::facade::runtime::RelationalAppliedCandidateReadIdentity,
         >,
-        own: &OwnOutputOverlay,
-        prior: &[Touch],
+        own: &worth_relational::facade::runtime::RelationalPinnedRead<
+            worth_relational::facade::runtime::RelationalAppliedCandidateReadIdentity,
+        >,
     ) -> Result<Option<Option<worth_relational::facade::identity::EntityId>>, Denial> {
+        let served = own;
+        let own = served
+            .coupled_chain_overlay()
+            .expect("Native issued the chain pin");
+        let prior = own.prior_touches();
         self.graph.with_runtime(execution, |runtime| {
             let snapshot =
                 crate::domain_computation::primary_graph::exact_basis_access::open_exact_basis_snapshot(
@@ -72,7 +78,10 @@ impl super::super::WorthQueryPrimaryGraphProvider {
                     let record = touch_key::fact_record(observed);
                     let covered = record.is_some_and(|record| own.covers(record));
                     // The own-output view served this read at the head pre-pin.
-                    if covered && touch_key::overlay_served(observed) {
+                    if (covered && touch_key::overlay_served(observed))
+                        || matches!(observed, ObservedFact::StructuralWalk { .. }
+                            | ObservedFact::Aggregate { .. })
+                    {
                         continue;
                     }
                     // Native's exclusive set holds every entity the chain wrote
@@ -102,11 +111,22 @@ impl super::super::WorthQueryPrimaryGraphProvider {
                     // touch could change it, or the uncovered part of a served
                     // relation list when the chain only deleted.
                     let compared = if touched {
-                        fact.support_equal_after_own_effect(
-                            execution, runtime, &snapshot, own.head(), current,
-                        )
+                        if matches!(observed,
+                            ObservedFact::SourceAdjacencyRevision { .. }
+                            | ObservedFact::SourceFieldRevision { .. }
+                            | ObservedFact::SourceAspectRevision { .. }
+                            | ObservedFact::SourceEntity { .. }
+                        ) {
+                            // A Source fact may predate the decision reader. Its actual
+                            // observation must also hold in the chain's retracted image.
+                            observed.remains_equal_in_image(runtime, execution, &snapshot, Some(served))
+                        } else {
+                            fact.support_equal_after_own_effect(
+                                execution, runtime, &snapshot, own.head_pre_pin(), current,
+                            )
+                        }
                     } else if relation_served && prior.iter().any(deletes) {
-                        own.uncovered_residue_equal(runtime, execution, &snapshot, current, observed)
+                        relation_residue::uncovered_residue_equal(own, runtime, execution, &snapshot, current, observed)
                     } else {
                         continue;
                     };

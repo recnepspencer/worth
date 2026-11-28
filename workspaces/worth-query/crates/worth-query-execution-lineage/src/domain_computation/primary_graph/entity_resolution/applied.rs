@@ -30,36 +30,6 @@ impl WorthQueryInstalledEntityResolutionContext {
         Result<ResolvedAppliedEntity, WorthQueryEntityResolutionDenial>,
         usize,
     ) {
-        self.resolve_applied_merged_with_work(
-            execution, before, applied, None, entity, aspect, field, expected,
-        )
-    }
-
-    /// Resolve at `applied`, or, for a successor round (PR C §1.5), over its
-    /// own-output view: `own` is the chain head's pre-pin and the records the
-    /// chain wrote exclusively. Those records match as they did at the head,
-    /// every other record as it does at `applied`; the merged candidates
-    /// decide the answer, so a foreign move or a second match is never hidden
-    /// behind one pin's unique result. A lookup that overflowed its limit at
-    /// either pin is ambiguous: the filtered set it hides is not known.
-    #[allow(clippy::too_many_arguments)]
-    pub(in crate::domain_computation::primary_graph) fn resolve_applied_merged_with_work(
-        &self,
-        execution: &worth_execution::ExecutionRequest<'_, '_>,
-        before: &RelationalPinnedRead,
-        applied: &RelationalPinnedRead<RelationalAppliedCandidateReadIdentity>,
-        own: Option<(
-            &RelationalPinnedRead<RelationalAppliedCandidateReadIdentity>,
-            &dyn Fn(EntityId) -> bool,
-        )>,
-        entity: &str,
-        aspect: &str,
-        field: &str,
-        expected: &worth_foundational::facade::AspectValue,
-    ) -> (
-        Result<ResolvedAppliedEntity, WorthQueryEntityResolutionDenial>,
-        usize,
-    ) {
         let mut examined = 0usize;
         let result = (|| {
             let refused =
@@ -117,8 +87,7 @@ impl WorthQueryInstalledEntityResolutionContext {
                 kind: layout.entity_kind,
                 candidate: selected.qualification(),
             };
-            let Some((head, covers)) = own else {
-                return match selected.selection() {
+            match selected.selection() {
                     AppliedEntityFieldMatch::Absent => Err(refused(
                         ResolutionRefusal::UnknownEntity,
                     )
@@ -133,32 +102,7 @@ impl WorthQueryInstalledEntityResolutionContext {
                         Err(refused(ResolutionRefusal::AmbiguousEntity))
                     }
                     AppliedEntityFieldMatch::Unique(id) => Ok(resolved(id)),
-                };
-            };
-            let at_head = lookup(head)?;
-            if selected.overflowed() || at_head.overflowed() {
-                return Err(refused(ResolutionRefusal::AmbiguousEntity));
-            }
-            let mut merged = selected
-                .candidate_entity_ids()
-                .iter()
-                .copied()
-                .filter(|id| !covers(*id))
-                .chain(
-                    at_head
-                        .candidate_entity_ids()
-                        .iter()
-                        .copied()
-                        .filter(|id| covers(*id)),
-                )
-                .collect::<Vec<_>>();
-            merged.sort_unstable();
-            merged.dedup();
-            match merged.as_slice() {
-                [] => Err(refused(ResolutionRefusal::UnknownEntity)),
-                [id] => Ok(resolved(*id)),
-                _ => Err(refused(ResolutionRefusal::AmbiguousEntity)),
-            }
+                }
         })();
         (result, examined)
     }
@@ -177,36 +121,8 @@ impl WorthQueryInstalledEntityResolutionContext {
         expected: &worth_foundational::facade::AspectValue,
     ) -> Result<WorthQueryApplicationEntityIdentity<Schema, Entity>, WorthQueryEntityResolutionDenial>
     {
-        self.resolve_applied_identity_viewed(
-            execution, before, candidate, None, entity, aspect, field, expected,
-        )
-    }
-
-    /// As `resolve_applied_identity`, over a successor round's own-output
-    /// view when it has one: the same merged answer its reader resolves.
-    #[allow(clippy::too_many_arguments)]
-    pub fn resolve_applied_identity_viewed<Schema, Entity>(
-        &self,
-        execution: &worth_execution::ExecutionRequest<'_, '_>,
-        before: &RelationalPinnedRead,
-        candidate: &RelationalPinnedRead<RelationalAppliedCandidateReadIdentity>,
-        own: Option<&crate::domain_computation::primary_graph::invariant_projection::read_basis::OwnOutputOverlay>,
-        entity: &str,
-        aspect: &str,
-        field: &str,
-        expected: &worth_foundational::facade::AspectValue,
-    ) -> Result<WorthQueryApplicationEntityIdentity<Schema, Entity>, WorthQueryEntityResolutionDenial>
-    {
-        let covers = |entity| own.is_some_and(|own| own.covers(entity));
-        let (resolved, examined) = self.resolve_applied_merged_with_work(
-            execution,
-            before,
-            candidate,
-            own.map(|own| (own.head(), &covers as &dyn Fn(_) -> bool)),
-            entity,
-            aspect,
-            field,
-            expected,
+        let (resolved, examined) = self.resolve_applied_with_work(
+            execution, before, candidate, entity, aspect, field, expected,
         );
         let resolved = resolved?;
         super::applied_read_observation::record(self, entity, before, candidate);
@@ -277,7 +193,6 @@ impl WorthQueryInstalledEntityResolutionContext {
         execution: &worth_execution::ExecutionRequest<'_, '_>,
         before: &RelationalPinnedRead,
         candidate: &RelationalPinnedRead<RelationalAppliedCandidateReadIdentity>,
-        own: Option<&crate::domain_computation::primary_graph::invariant_projection::read_basis::OwnOutputOverlay>,
         field: Field,
         value: Field::Value,
     ) -> Result<
@@ -297,11 +212,10 @@ impl WorthQueryInstalledEntityResolutionContext {
         };
         Field::Binding::validate(&value).map_err(|_| refused())?;
         let expected = Field::Binding::encode(&value).map_err(|_| refused())?;
-        self.resolve_applied_identity_viewed(
+        self.resolve_applied_identity(
             execution,
             before,
             candidate,
-            own,
             field.entity(),
             field.aspect(),
             field.field(),

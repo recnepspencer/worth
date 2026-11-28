@@ -23,7 +23,11 @@ struct CoupledWriterCustody {
         crate::domain_computation::primary_graph::provider::OriginalCompletionReceiver,
     completion_storage: super::super::super::completion_storage::ApplicationCommitCompletionStorage,
     /// A successor round's own-output view (§1.5), for its commit recompare.
-    own_outputs: Option<crate::domain_computation::primary_graph::invariant_projection::read_basis::OwnOutputOverlay>,
+    own_outputs: Option<
+        worth_relational::facade::runtime::RelationalPinnedRead<
+            worth_relational::facade::runtime::RelationalAppliedCandidateReadIdentity,
+        >,
+    >,
 }
 pub struct InspectedCoupledWriter<'run> {
     custody: CoupledWriterCustody,
@@ -42,7 +46,11 @@ pub fn inspect_coupled_application<'run, S, B>(
     candidate: &worth_relational::facade::runtime::RelationalPinnedRead<
         worth_relational::facade::runtime::RelationalAppliedCandidateReadIdentity,
     >,
-    own_outputs: Option<&crate::domain_computation::primary_graph::invariant_projection::read_basis::OwnOutputOverlay>,
+    own_outputs: Option<
+        &worth_relational::facade::runtime::RelationalPinnedRead<
+            worth_relational::facade::runtime::RelationalAppliedCandidateReadIdentity,
+        >,
+    >,
     predecessor: Option<worth_relational::facade::mvcc::RelationalRequiredOutputPublication>,
 ) -> Result<
     (

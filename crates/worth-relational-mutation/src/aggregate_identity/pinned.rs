@@ -102,6 +102,8 @@ pub fn read_aggregate_scope<Projection>(
     candidate: Option<&super::AggregateCandidateRead>,
     execution: &ExecutionRequest<'_, '_>,
     scope: PinnedAggregateReadScope<'_, Projection>,
+    retracted: Option<&super::proposal::pin_read::RetractedAggregateRead>,
+    mark_unavailable: impl FnOnce(EntityId),
     named_read: impl FnOnce(
         &super::AggregateGroupScheme,
         &NativeMemberKey,
@@ -124,10 +126,34 @@ pub fn read_aggregate_scope<Projection>(
                     funded,
                 );
             }
-            member::validate(view, registry, contract, &scope.member, funded)?;
-            if let Some(candidate) = candidate
-                && let Some(value) = proposed::read(candidate, contract, &scope.member, funded)?
-            {
+            member::validate(view, registry, contract, &scope.member, funded).map_err(
+                |failure| {
+                    if matches!(
+                        failure,
+                        MapKernelFailure::Domain(PlanDenial::MemberUnavailable)
+                    ) {
+                        mark_unavailable(scope.member.carrier());
+                    }
+                    failure
+                },
+            )?;
+            let proposed = if let Some(retracted) = retracted {
+                match retracted.projection(execution, contract, funded)? {
+                    Some(change) => proposed::read_change(
+                        &change,
+                        retracted.before(),
+                        contract,
+                        &scope.member,
+                        funded,
+                    )?,
+                    None => None,
+                }
+            } else if let Some(candidate) = candidate {
+                proposed::read(candidate, contract, &scope.member, funded)?
+            } else {
+                None
+            };
+            if let Some(value) = proposed {
                 return Ok(value);
             }
             let group =

@@ -6,17 +6,21 @@ use worth_testkit_relational::aspect_storage::AspectSchemaFixture;
 
 mod content;
 mod derived_law;
+mod edit_envelope;
 mod optional_struct;
+pub(super) mod orbit;
 mod replay;
 pub use content::{attachments, content_create};
-pub use derived_law::USES;
 use derived_law::{Extra, BARE};
+pub use derived_law::{COMPONENTS, USES};
 use optional_struct::*;
 
 const RETAIN: CascadeDeletePolicy = CascadeDeletePolicy::RetainDanglingForAudit;
 const CASCADE: CascadeDeletePolicy = CascadeDeletePolicy::CascadeDeleteRelations;
 
 pub struct World {
+    pub managed_source: Option<ManagedIndexSourceProgram>,
+    pub(super) _managed_registration: Option<PublicationCompanionRegistration>,
     pub runtime: RelationalRuntime,
     pub owner: worth_proof::InstalledApplicationPublicationOwner,
     pub installed: RelationalInstalledApplicationPublicationAuthority,
@@ -127,7 +131,12 @@ impl World {
         } else {
             registry
         };
+        let managed_source = extra.managed_source(&registry);
         let builder = RelationalRuntimeApi::builder().schema_registry(registry.clone());
+        let builder = match &managed_source {
+            Some(program) => builder.managed_index_source(program.clone()),
+            None => builder,
+        };
         let builder = if let Some(rule) = extra.rule {
             builder.custom_invariant(rule)
         } else {
@@ -145,6 +154,16 @@ impl World {
         } else {
             installed
         };
+        let registration = managed_source.as_ref().map(|_| {
+            use super::super::managed_source::owner::{Court, SourceOwner};
+            use std::sync::Arc;
+            runtime
+                .publication_companion_port()
+                .begin_required_registration()
+                .unwrap()
+                .activate(Arc::new(SourceOwner(Arc::new(Court::default()))))
+                .unwrap()
+        });
         let mut tx = begin_main_transaction(&runtime);
         tx.push_batch(
             if optional_struct_only {
@@ -166,6 +185,8 @@ impl World {
         let carrier = result.created_entity(&target("carrier")).unwrap();
         release_test_commit_snapshot(&runtime, &result);
         Self {
+            managed_source,
+            _managed_registration: registration,
             runtime,
             owner,
             installed,
@@ -241,71 +262,6 @@ impl World {
             )
             .unwrap()
             .expect("an actually absent route")
-    }
-    pub fn prepare(
-        &self,
-        execution: &ExecutionRequest<'_, '_>,
-        assembly: &dyn RelationalAuthoredCoupledProducerAssembly,
-    ) -> Result<ValidatedRelationalProposal, TransactionCommitError> {
-        let owners = self.runtime.readmit_edit_coupled_owners(
-            execution,
-            &self.installed,
-            &self.basis(),
-            self.source,
-        )?;
-        self.prepare_with_owners(execution, owners, None, assembly)
-    }
-    /// Prepare an edit envelope: the authored prefix edits `source`, and
-    /// Native admits `later` as the sources of the authored stages after it.
-    pub fn prepare_stages(
-        &self,
-        execution: &ExecutionRequest<'_, '_>,
-        later: &[EntityId],
-        assembly: &dyn RelationalAuthoredCoupledProducerAssembly,
-    ) -> Result<ValidatedRelationalProposal, TransactionCommitError> {
-        let owners = self.runtime.readmit_edit_coupled_stage_owners(
-            execution,
-            &self.installed,
-            &self.basis(),
-            self.source,
-            later,
-        )?;
-        self.prepare_with_owners(execution, owners, None, assembly)
-    }
-    fn prepare_with_owners(
-        &self,
-        execution: &ExecutionRequest<'_, '_>,
-        owners: RelationalAuthoredCoupledOwners,
-        prefix: Option<WorkerIntentBatch>,
-        assembly: &dyn RelationalAuthoredCoupledProducerAssembly,
-    ) -> Result<ValidatedRelationalProposal, TransactionCommitError> {
-        let mut tx = begin_main_transaction(&self.runtime);
-        let edit = if self.optional_struct_only {
-            WorkerIntentBatch::new("summary-source-edit").push(MutationIntent::Entity(
-                EntityMutationIntent::UpdateFields(UpdateEntityFieldsIntent {
-                    entity_id: self.source,
-                    fields: string_aspect_field_patch([(
-                        aspect_key("summary"),
-                        field_key("title"),
-                        "edited-source",
-                    )])
-                    .into(),
-                }),
-            ))
-        } else {
-            update(self.source, "edited-source")
-        };
-        tx.push_batch(edit, execution.allocation_policy()).unwrap();
-        if let Some(prefix) = prefix {
-            tx.push_batch(prefix, execution.allocation_policy())
-                .unwrap();
-        }
-        let tx = tx.bind_authored_coupled_producers(&self.installed, owners, None)?;
-        self.runtime
-            .preparation_port()
-            .prepare_authored_coupled_transaction(execution, tx, assembly)?
-            .expect("completed real assembly")
-            .validate(execution, &self.runtime)
     }
     pub fn publish(
         &self,

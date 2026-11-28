@@ -14,6 +14,7 @@ pub mod borrowed_records;
 pub mod checkpoint_context;
 pub mod checkpoint_selection;
 pub use worth_relational_contracts::internal_port::visibility::materialization::read_records::projection::contracts;
+pub mod coupled_availability;
 pub mod creation;
 pub use checkpoint_context::CheckpointProjectionContext;
 pub use creation::ProjectionInputs;

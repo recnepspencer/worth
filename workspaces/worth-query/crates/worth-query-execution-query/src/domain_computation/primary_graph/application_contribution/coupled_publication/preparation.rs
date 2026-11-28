@@ -196,7 +196,7 @@ impl<'a, 'run, 'phase, S: ApplicationSchema> CoupledApplicationAssembly<'a, 'run
         self.prepare_read_one(execution, before_pin, demand, candidate, read, None)
     }
 
-    pub fn prepare_read_one(
+    pub(super) fn prepare_read_one(
         &self,
         execution: &worth_execution::ExecutionRequest<'_, '_>,
         before_pin: &worth_relational::facade::runtime::RelationalPinnedRead,
@@ -206,6 +206,7 @@ impl<'a, 'run, 'phase, S: ApplicationSchema> CoupledApplicationAssembly<'a, 'run
         captured: Option<(
             Box<dyn execution::CapturedProducerInputRead>,
             std::any::TypeId,
+            Option<super::succession::ContinuedChain>,
         )>,
     ) -> Result<Option<synchronous_outputs::AppliedOutputParent>, CoupledSourceReadStop> {
         let principal = self.principal.ok_or_else(|| {
@@ -268,13 +269,12 @@ impl<'a, 'run, 'phase, S: ApplicationSchema> CoupledApplicationAssembly<'a, 'run
             &producer.declaration.identity,
         )?;
         // A reopened route that already has a part continues its chain (§1.5).
-        let chain = self.continued_chain(
-            execution,
-            candidate,
-            demand.family,
-            source.scope,
-            &source.partition,
-        )?;
+        let (captured, chain) = match captured {
+            Some((inputs, component, chain)) => (Some((inputs, component)), chain),
+            None => (None, self.continued_chain(
+                execution, candidate, demand.family, source.scope, &source.partition,
+            )?),
+        };
         let pin = candidate.pin_source(execution)?;
         let (prepared, reads) = self.deciding(|| {
             producer.coupled_executor().prepare_coupled_writer(
