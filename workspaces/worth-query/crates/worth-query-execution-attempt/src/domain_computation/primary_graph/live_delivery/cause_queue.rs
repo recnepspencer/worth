@@ -166,7 +166,7 @@ impl<Payload: 'static> WorthQueryLiveCauseQueue<Payload> {
             return WorthQueryLiveCauseFillPosture::Closed;
         };
         let mut terminal = WorthQueryLiveCauseFillPosture::Pending;
-        while self.pending.len() < capacity {
+        while self.pending.len() < capacity || self.active_batch.is_some() {
             if self.active_batch.is_none() {
                 let batch = match source.poll(subscription, self.cursor) {
                     WorthQueryLiveSourcePoll::Batch(batch) => batch,
@@ -216,19 +216,27 @@ impl<Payload: 'static> WorthQueryLiveCauseQueue<Payload> {
                 continue;
             };
             let emission_index = active.next_emission;
-            active.next_emission += 1;
-            let Some(payload) = emission
+            if !emission
                 .payload_ref(&effect)
-                .filter(|value| admits_payload(value))
-            else {
+                .is_some_and(&mut admits_payload)
+            {
+                // Trailing unrelated emissions cannot keep a delivered batch open.
+                active.next_emission += 1;
                 continue;
-            };
-            let _ = payload;
+            }
+            if self.pending.len() == capacity {
+                break;
+            }
             let admission = match basis.bridge.enqueue_managed_queue(1) {
                 Ok(admission) => admission,
                 Err(_) => return WorthQueryLiveCauseFillPosture::Unavailable,
             };
             let (_, occupancy) = admission.into_parts();
+            active.next_emission = if self.keep_latest {
+                batch.emissions.len()
+            } else {
+                emission_index + 1
+            };
             self.pending.push_back(WorthQueryBufferedLiveCause {
                 batch: Arc::clone(&active.batch),
                 emission: emission_index,

@@ -97,13 +97,21 @@ impl WorthQueryLivePredicateQueue {
                 });
                 return Ok(WorthQueryLivePredicatePoll::Ready);
             }
-            self.cursor = batch
-                .batch()
-                .sequence
-                .checked_add(1)
-                .expect("publication reserved sequence capacity");
+            self.acknowledge_batch(&batch);
         }
     }
+
+    fn acknowledge_batch(&mut self, batch: &WorthQueryLiveCommitBatchCell) {
+        self.cursor = batch
+            .batch()
+            .sequence
+            .checked_add(1)
+            .expect("publication reserved sequence capacity");
+        self.subscription
+            .subscription()
+            .acknowledge_through(self.cursor);
+    }
+
     pub fn acknowledge(
         &mut self,
         basis: &mut WorthQueryManagedLowerExecutionBasis,
@@ -116,12 +124,7 @@ impl WorthQueryLivePredicateQueue {
             .release_managed_queue_occupancy(pending.occupancy)
         {
             Ok(_) => {
-                self.cursor = pending
-                    .batch
-                    .batch()
-                    .sequence
-                    .checked_add(1)
-                    .expect("publication reserved sequence capacity");
+                self.acknowledge_batch(&pending.batch);
                 Ok(())
             }
             Err(failure) => {

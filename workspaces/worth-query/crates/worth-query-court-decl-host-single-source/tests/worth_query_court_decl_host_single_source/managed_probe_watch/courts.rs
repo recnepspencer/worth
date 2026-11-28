@@ -341,3 +341,50 @@ fn native_and_binary_watches_deliver_repeatedly_and_obey_bounded_work_ceilings()
     }
     idx.close();
 }
+
+#[test]
+fn delivered_managed_index_notice_releases_its_bridge_window_slot() {
+    let host = install(None);
+    let scope = request_scope();
+    let principal = authenticate_operator(host.installed_schema(), &scope);
+    let request = host.runtime().request(&principal, &scope);
+    let query = || FindNative {
+        directory: "catalog".into(),
+        prefix: "al".into(),
+    };
+    let index = request
+        .query(query())
+        .open_index::<NativePrefixIndex>()
+        .unwrap();
+    request.query(query()).rebuild_index(&index).unwrap();
+    let (_, mut watch) = request
+        .query(query())
+        .watch_index::<NativePrefixIndex>()
+        .unwrap();
+
+    rename(&host, 3, "alder", 1);
+    let WorthQueryManagedIndexWatchOutcome::Delivered(first) =
+        request.query(query()).next_watch(&mut watch).unwrap()
+    else {
+        panic!("the first matching rename must deliver");
+    };
+    assert_eq!(names(first.read().rows()), ["alder", "alpha", "alpine"]);
+    drop(first);
+
+    // The installed window holds 64 unacknowledged commits. Fill it without polling.
+    for ordinal in 0..63 {
+        rename(&host, 4, &format!("unrelated-{ordinal}"), 2 + ordinal);
+    }
+    rename(&host, 4, "aloe", 65);
+    let WorthQueryManagedIndexWatchOutcome::Delivered(next) =
+        request.query(query()).next_watch(&mut watch).unwrap()
+    else {
+        panic!("64 subsequent commits must fit after the first delivery");
+    };
+    assert_eq!(
+        names(next.read().rows()),
+        ["alder", "aloe", "alpha", "alpine"]
+    );
+    watch.close().unwrap();
+    index.close();
+}

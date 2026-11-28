@@ -201,6 +201,7 @@ impl<S: ApplicationSchema> WorthQuerySelectedProductOperation<'_, S> {
             })?;
         interest.touches = batch.next_cursor;
         interest.cursor = next;
+        subscription.acknowledge_through(next);
         if !batch.commits().is_empty() {
             Ok(WorthQueryWorkflowHistoryMark::Changed)
         } else if closed {

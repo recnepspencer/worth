@@ -247,7 +247,7 @@ impl WorthQueryLiveDeliverySource {
     /// Metered, authority-watermark-bounded poll for whole-result live leases.
     /// Charges directory lookup work before inspecting partitions, refuses to
     /// expose queue state newer than `authority_watermark` (`HeadAdvanced`),
-    /// and enforces both ring eviction and per-lease `max_lag` overflow.
+    /// and reports overflow from the subscription's Bridge delivery window.
     pub fn poll_funded_bounded(
         &self,
         execution: &ExecutionRequest<'_, '_>,
