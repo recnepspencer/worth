@@ -24,6 +24,7 @@ mod request_custody;
 mod retry;
 mod retry_schedule;
 mod revalidation;
+mod stale_after;
 mod temporal_progress;
 mod timeout;
 mod wake_cleanup;

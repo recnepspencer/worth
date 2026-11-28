@@ -31,7 +31,7 @@ where
     Ok(())
 }
 
-fn ensure_provider<Schema, Binding>(
+pub(super) fn ensure_provider<Schema, Binding>(
     runtime: &WorthQueryPrimaryGraphApplicationRuntime<Schema>,
     execution: &ExecutionRequest<'_, '_>,
     installed: &InstalledResourceBinding<Schema, Binding>,
@@ -79,6 +79,17 @@ where
             &row.occurrence().access,
             &row.occurrence().business_product,
         )?;
+    }
+    if let Some(cause) = owner.refusal() {
+        return Err(ResourceCause::Managed(cause));
+    }
+    if let worth_signal::facade::branch::SignalOwnedAsyncManagedReport::Revalidation(report) =
+        owner.native_report()
+        && report
+            .admitted_revalidation()
+            .is_some_and(|admitted| admitted.stale_after_ready_wake().is_some())
+    {
+        super::super::custody::record_request(runtime, execution, row)?;
     }
     let occurrence = row.occurrence_mut();
     let ResourceLifecycle::Live { owner, .. } = &occurrence.lifecycle else {
@@ -133,11 +144,18 @@ where
             &row.occurrence().business_product,
         )?;
     }
-    if row.occurrence().result.is_some() {
-        close::drain_candidate(runtime, row)?;
-        close::close_provider(execution, installed, row)?;
-        close::finish_native(runtime, row)?;
-        return row.finish_ingress_lane().map_err(ResourceCause::Storage);
+    match &row.occurrence().lifecycle {
+        ResourceLifecycle::Live {
+            completion: Some(_),
+            ..
+        } => {
+            return settle_result(runtime, execution, installed, row);
+        }
+        ResourceLifecycle::Released(_) => {
+            row.finish_ingress_lane().map_err(ResourceCause::Storage)?;
+            return super::stale_after::advance(runtime, execution, installed, row, selected);
+        }
+        _ => {}
     }
     row.occurrence()
         .ingress_lane
@@ -190,10 +208,7 @@ where
         ensure_provider(runtime, execution, installed, row, effect_authority)?;
         match completion::receive(runtime, execution, installed, row, effect_authority)? {
             completion::Received::Committed => {
-                close::drain_candidate(runtime, row)?;
-                close::close_provider(execution, installed, row)?;
-                close::finish_native(runtime, row)?;
-                row.finish_ingress_lane().map_err(ResourceCause::Storage)?;
+                settle_result(runtime, execution, installed, row)?;
             }
             completion::Received::None | completion::Received::EffectsIndeterminate => {}
         }
@@ -304,6 +319,23 @@ where
     }
     result.map_err(ResourceCause::Managed)?;
     ensure_provider(runtime, execution, installed, row, None)
+}
+
+fn settle_result<Schema, Binding>(
+    runtime: &WorthQueryPrimaryGraphApplicationRuntime<Schema>,
+    execution: &ExecutionRequest<'_, '_>,
+    installed: &InstalledResourceBinding<Schema, Binding>,
+    row: &mut ResourceRowLease,
+) -> Result<(), ResourceCause>
+where
+    Schema: ApplicationSchema,
+    Binding: ApplicationResourceBinding<Schema>,
+{
+    close::drain_candidate(runtime, row)?;
+    close::close_provider(execution, installed, row)?;
+    let retain_stale_after = row.occurrence().recovery.is_none();
+    close::finish_native(runtime, row, retain_stale_after)?;
+    row.finish_ingress_lane().map_err(ResourceCause::Storage)
 }
 
 pub(in crate::domain_computation::primary_graph::application_resource) fn revalidate<

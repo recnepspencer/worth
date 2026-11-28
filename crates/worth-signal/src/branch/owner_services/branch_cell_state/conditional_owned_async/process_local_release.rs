@@ -37,13 +37,45 @@ where
         node: ResourceNodeId,
         handle: ResourceRequestHandle,
         completion: Option<ResourceRequestHandle>,
+        stale_after_from: Option<crate::data::temporal::ClockTick>,
         retention: Option<&SignalOwnedAsyncRetentionObligation>,
     ) -> Result<
-        (InFlightResourceRequest, Option<InFlightResourceRequest>),
+        crate::branch::owner_services::conditional_execution::SignalOwnedAsyncTerminalRelease,
         SignalConditionalServiceExecutionDenial,
     > {
+        self.state.release_process_local_owned_async(
+            node,
+            handle,
+            completion,
+            stale_after_from,
+            retention,
+        )
+    }
+
+    pub(in crate::branch::owner_services) fn advance_owned_async_stale_after(
+        &mut self,
+        node: ResourceNodeId,
+        wake: &crate::data::temporal::ScheduledTemporalWake,
+        coordinate: u64,
+        capacity: u64,
+    ) -> Result<
+        Option<
+            crate::branch::owner_services::conditional_execution::SignalOwnedAsyncManagedHandoff,
+        >,
+        crate::branch::owner_services::conditional_execution::SignalOwnedAsyncQueueDenial,
+    > {
         self.state
-            .release_process_local_owned_async(node, handle, completion, retention)
+            .advance_owned_async_stale_after(node, wake, coordinate, capacity)
+    }
+
+    pub(in crate::branch::owner_services) fn retire_owned_async_stale_after(
+        &mut self,
+        node: ResourceNodeId,
+        wake: &crate::data::temporal::ScheduledTemporalWake,
+        reason: crate::data::temporal::TemporalWakeRetirementReason,
+    ) -> Result<(), SignalConditionalServiceExecutionDenial> {
+        self.state
+            .retire_owned_async_stale_after(node, wake, reason)
     }
 
     pub(in crate::branch::owner_services) fn release_process_local_owned_async_denial(

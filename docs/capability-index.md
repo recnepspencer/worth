@@ -1617,6 +1617,8 @@ completion authority. For Host entry, provider progression and cleanup, see
 changes to retry, cancellation, revalidation, or other policies.
 `WorthQueryClosedResource::cancellation` exposes the Signal cancellation grace
 period with admitted CleanupDetail.
+With stale-after revalidation enabled, call `resources.advance(&mut handle)`
+after completion to consume the due Signal wake and refresh the same resource.
 
 Installed resource access purposes carry only their actual action and requested
 disclosure facets. Close has no Inspect or result obligation; detailed close adds

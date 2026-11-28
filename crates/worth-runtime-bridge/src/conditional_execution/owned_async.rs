@@ -41,3 +41,5 @@ fn foreign_continuation_denial() -> crate::facade::BridgeAsyncCompletionRejectio
 pub(crate) mod inline_type_budget;
 
 mod portable_policies;
+
+mod stale_after;

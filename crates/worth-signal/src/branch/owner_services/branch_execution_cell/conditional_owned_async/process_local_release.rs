@@ -46,13 +46,20 @@ where
         node: ResourceNodeId,
         handle: ResourceRequestHandle,
         completion: Option<ResourceRequestHandle>,
+        stale_after_from: Option<crate::data::temporal::ClockTick>,
         retention: Option<&SignalOwnedAsyncRetentionObligation>,
     ) -> Result<
-        (InFlightResourceRequest, Option<InFlightResourceRequest>),
+        crate::branch::owner_services::conditional_execution::SignalOwnedAsyncTerminalRelease,
         SignalConditionalServiceExecutionDenial,
     > {
         self.with_conditional_owned_async_state(admission, basis, definition, |state| {
-            state.release_process_local_owned_async(node, handle, completion, retention)
+            state.release_process_local_owned_async(
+                node,
+                handle,
+                completion,
+                stale_after_from,
+                retention,
+            )
         })
     }
 

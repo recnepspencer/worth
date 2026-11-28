@@ -4,6 +4,10 @@ pub use worth_query_decl::facade::{
 };
 
 pub struct Resource;
+
+// The Directory Home refusal court fills two accepted frames plus their
+// envelope to exceed the 256 KiB Query obligation-frame limit.
+pub const MAX_RESOURCE_FRAME_BYTES: usize = 128 * 1024;
 pub use super::provider::ProviderRole;
 
 worth_query_decl::facade::worth_query_disclosure_classification!(ResourceMetadataDisclosure);
@@ -55,7 +59,7 @@ pub fn definition() -> ApplicationResourceDefinition<CapabilitySchema, Resource>
             maximum_retained_results: 1,
             ingress_slots_per_request: 2,
             maximum_input_bytes: 32,
-            maximum_frame_bytes: 2048,
+            maximum_frame_bytes: MAX_RESOURCE_FRAME_BYTES as u64,
         },
         ApplicationResourceAuthorization::public().require(
             ApplicationResourceAction::Advance,

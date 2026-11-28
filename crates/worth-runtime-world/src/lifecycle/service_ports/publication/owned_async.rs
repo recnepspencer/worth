@@ -72,6 +72,27 @@ where
             )
     }
 
+    pub fn advance_released_owned_async_stale_after(
+        &self,
+        bridge: &BridgeConditionalExecutionView<'_>,
+        declaration: &LoweredBridgeAsyncSourceDeclaration,
+        observation: &ProductBranchObservation,
+        source: &RelationalBridgeObservationLease,
+        released: &mut worth_runtime_bridge::facade::BridgeOwnedAsyncReleasedResource,
+        coordinate: u64,
+    ) -> Result<Option<BridgeOwnedAsyncManagedRequestAdmission>, RevalidationDenial> {
+        self.service()
+            .map_err(|_| RevalidationDenial::OwnerUnavailable)?
+            .advance_released_owned_async_stale_after(
+                bridge,
+                declaration,
+                observation,
+                source,
+                released,
+                coordinate,
+            )
+    }
+
     pub fn revalidate_managed_owned_async_request(
         &self,
         bridge: &BridgeConditionalExecutionView<'_>,

@@ -26,9 +26,6 @@ where
     Schema: ApplicationSchema,
     Binding: ApplicationResourceBinding<Schema>,
 {
-    if row.occurrence().result.is_some() {
-        return Ok(Received::Committed);
-    }
     let key = row.key();
     let occurrence = row.occurrence_mut();
     let Some(index) = occurrence.ingress_lane else {
@@ -187,7 +184,7 @@ where
     }
     // A verified candidate remains owned, without rerunning the provider, if
     // retained-result capacity refuses. No Native stage has occurred yet.
-    if candidate.result_slot.is_none() {
+    if occurrence.result.is_none() && candidate.result_slot.is_none() {
         candidate.result_slot = Some(
             installed
                 .storage
@@ -294,13 +291,18 @@ where
         .verified
         .take()
         .expect("committed typed projection");
-    occurrence.result = Some(
-        candidate
-            .result_slot
-            .take()
-            .expect("R slot admitted before Native stage")
-            .retain(kind, value),
-    );
+    if let Some(result) = &mut occurrence.result {
+        result.kind = kind;
+        result.value = value;
+    } else {
+        occurrence.result = Some(
+            candidate
+                .result_slot
+                .take()
+                .expect("R slot admitted before Native stage")
+                .retain(kind, value),
+        );
+    }
     execution.consult().map_err(ResourceCause::Request)?;
     Ok(Received::Committed)
 }

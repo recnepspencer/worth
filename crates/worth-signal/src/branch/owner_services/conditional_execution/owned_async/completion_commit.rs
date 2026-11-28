@@ -11,6 +11,7 @@ pub struct SignalOwnedAsyncCompletionCommit {
 pub(crate) struct SignalOwnedAsyncCompletionCommitState {
     pub(crate) report: ResourceCompletionCommitReport,
     pub(crate) handle: ResourceRequestHandle,
+    pub(crate) completed_at: crate::data::temporal::ClockTick,
     pub(crate) pending_timeout: Option<TemporalWakeId>,
     pub(crate) cleanup_denial: Option<SignalConditionalServiceExecutionDenial>,
 }

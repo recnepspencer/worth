@@ -120,14 +120,7 @@ where
         let prior_stale_after_wake = self.resource.active_stale_after_wake_for_node(node);
         let scheduled_stale_after_wake = self
             .resource
-            .descriptor_for_node(node)
-            .and_then(|descriptor| {
-                let revalidation_plan = descriptor.revalidation_decision_plan();
-                if !revalidation_plan.permits_stale_after_revalidation() {
-                    return None;
-                }
-                descriptor.stale_after_decision_plan().stale_after()
-            })
+            .stale_after_revalidation_duration(node)
             .map(|stale_after| self.schedule_resource_stale_after_wake(node, stale_after))
             .transpose()?
             .flatten();

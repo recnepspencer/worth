@@ -7,7 +7,11 @@ use std::sync::Arc;
 
 /// Exact Native release evidence, without a live request cleanup capability.
 pub struct BridgeOwnedAsyncReleasedResource {
-    native: worth_signal::facade::branch::SignalOwnedAsyncReleasedResource,
+    pub(super) native: worth_signal::facade::branch::SignalOwnedAsyncReleasedResource,
+    pub(super) stale_after_origin: Option<(
+        Arc<()>,
+        super::super::signal_port::BridgeConditionalSignalPort,
+    )>,
 }
 
 pub struct BridgeOwnedAsyncResourceReleaseRefusal {
@@ -17,6 +21,10 @@ pub struct BridgeOwnedAsyncResourceReleaseRefusal {
 }
 
 impl BridgeOwnedAsyncReleasedResource {
+    pub fn stale_after_due_tick(&self) -> Option<worth_signal::facade::ClockTick> {
+        self.native.stale_after_due_tick()
+    }
+
     pub fn native(&self) -> &worth_signal::facade::branch::SignalOwnedAsyncReleasedResource {
         &self.native
     }
@@ -52,8 +60,25 @@ impl BridgeConditionalExecutionView<'_> {
 
     pub fn release_process_local_managed_request(
         &self,
+        owner: Custodian,
+        completion: Option<BridgeOwnedAsyncCommittedCompletion>,
+    ) -> Result<BridgeOwnedAsyncReleasedResource, BridgeOwnedAsyncResourceReleaseRefusal> {
+        self.release_managed_request(owner, completion, false)
+    }
+
+    pub fn release_process_local_managed_request_with_stale_after(
+        &self,
+        owner: Custodian,
+        completion: BridgeOwnedAsyncCommittedCompletion,
+    ) -> Result<BridgeOwnedAsyncReleasedResource, BridgeOwnedAsyncResourceReleaseRefusal> {
+        self.release_managed_request(owner, Some(completion), true)
+    }
+
+    fn release_managed_request(
+        &self,
         mut owner: Custodian,
         completion: Option<BridgeOwnedAsyncCommittedCompletion>,
+        retain_stale_after: bool,
     ) -> Result<BridgeOwnedAsyncReleasedResource, BridgeOwnedAsyncResourceReleaseRefusal> {
         let affinity = owner
             .require_owner(self.async_observation_authority)
@@ -77,11 +102,24 @@ impl BridgeConditionalExecutionView<'_> {
             .as_ref()
             .map(|value| (Arc::clone(&value.authority), value.port.clone()));
         let native_completion = completion.map(|value| value.native);
-        match owner
-            .port
-            .release_process_local_managed_request(owner.native, native_completion)
-        {
-            Ok(native) => Ok(BridgeOwnedAsyncReleasedResource { native }),
+        let result = match native_completion {
+            Some(completion) if retain_stale_after => owner
+                .port
+                .release_process_local_managed_request_with_stale_after(owner.native, completion),
+            completion => owner
+                .port
+                .release_process_local_managed_request(owner.native, completion),
+        };
+        match result {
+            Ok(native) => {
+                let stale_after_origin = native
+                    .stale_after_due_tick()
+                    .map(|_| (owner.authority, owner.port));
+                Ok(BridgeOwnedAsyncReleasedResource {
+                    native,
+                    stale_after_origin,
+                })
+            }
             Err(refusal) => {
                 let (native, completion, cause) = refusal.into_parts();
                 owner.native = native;

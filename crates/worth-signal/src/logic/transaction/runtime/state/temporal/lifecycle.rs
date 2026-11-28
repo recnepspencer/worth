@@ -153,6 +153,17 @@ impl TemporalRuntimeState {
         Ok(TemporalWakeReschedule::new(retired, scheduled))
     }
 
+    pub(in crate::logic::transaction::runtime::state) fn resume_ready_wake(
+        &mut self,
+        wake: TemporalWakeId,
+        telemetry: Option<&mut TemporalTelemetry>,
+    ) -> Result<ReadyTemporalWake, SignalError> {
+        match self.ready_wakes.get(&wake) {
+            Some(ready) => Ok(ready.clone()),
+            None => self.promote_wake_ready(wake, telemetry),
+        }
+    }
+
     pub fn promote_wake_ready(
         &mut self,
         wake_id: TemporalWakeId,

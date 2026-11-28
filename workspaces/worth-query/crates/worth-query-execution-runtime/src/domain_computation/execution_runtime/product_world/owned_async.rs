@@ -83,6 +83,30 @@ impl WorthQueryProductRuntime {
             )
     }
 
+    pub fn advance_released_owned_async_stale_after(
+        &self,
+        bridge: &worth_runtime_bridge::facade::BridgeConditionalExecutionView<'_>,
+        declaration: &worth_runtime_bridge::facade::LoweredBridgeAsyncSourceDeclaration,
+        selected: &crate::basis::WorthQueryProductBranchLease,
+        released: &mut worth_runtime_bridge::facade::BridgeOwnedAsyncReleasedResource,
+        coordinate: u64,
+    ) -> Result<
+        Option<worth_runtime_bridge::facade::BridgeOwnedAsyncManagedRequestAdmission>,
+        worth_runtime_world::facade::RuntimeWorldOwnedAsyncManagedRevalidationDenial,
+    > {
+        self.fields()
+            .owner
+            .publication_port()
+            .advance_released_owned_async_stale_after(
+                bridge,
+                declaration,
+                selected.observation(),
+                selected.bridge_source_observation(),
+                released,
+                coordinate,
+            )
+    }
+
     pub fn revalidate_custodied_owned_async_request(
         &self,
         bridge: &worth_runtime_bridge::facade::BridgeConditionalExecutionView<'_>,

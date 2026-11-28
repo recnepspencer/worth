@@ -1,9 +1,10 @@
 use super::*;
 
 /// Actual terminal evidence after exact process-local Native records expired.
-/// This value has no source binding, queue or request progression capability.
+/// May also carry the exact stale-after wake for the released result.
 pub struct SignalOwnedAsyncReleasedResource {
     terminal: InFlightResourceRequest,
+    pub(super) stale_after: Option<Box<super::stale_after::SignalOwnedAsyncStaleAfter>>,
     report: SignalOwnedAsyncManagedReport,
     completion: Option<crate::data::resource::ResourceCompletionCommitReport>,
     predecessor: Option<InFlightResourceRequest>,
@@ -17,6 +18,12 @@ pub struct SignalOwnedAsyncResourceReleaseRefusal {
 }
 
 impl SignalOwnedAsyncReleasedResource {
+    pub fn stale_after_due_tick(&self) -> Option<crate::data::temporal::ClockTick> {
+        self.stale_after
+            .as_ref()
+            .map(|pending| pending.wake.due_tick())
+    }
+
     pub fn terminal(&self) -> &InFlightResourceRequest {
         &self.terminal
     }
@@ -91,13 +98,38 @@ where
         owner: SignalOwnedAsyncManagedAdmission,
         completion: Option<SignalOwnedAsyncCompletionCommit>,
     ) -> Result<SignalOwnedAsyncReleasedResource, SignalOwnedAsyncResourceReleaseRefusal> {
-        let result = self.prepare_and_release_process_local(&owner, completion.as_ref());
+        self.release_managed_request(owner, completion, false)
+    }
+
+    /// Release the completed request and retain its configured stale-after wake.
+    pub fn release_process_local_managed_request_with_stale_after(
+        &self,
+        owner: SignalOwnedAsyncManagedAdmission,
+        completion: SignalOwnedAsyncCompletionCommit,
+    ) -> Result<SignalOwnedAsyncReleasedResource, SignalOwnedAsyncResourceReleaseRefusal> {
+        self.release_managed_request(owner, Some(completion), true)
+    }
+
+    fn release_managed_request(
+        &self,
+        owner: SignalOwnedAsyncManagedAdmission,
+        completion: Option<SignalOwnedAsyncCompletionCommit>,
+        retain_stale_after: bool,
+    ) -> Result<SignalOwnedAsyncReleasedResource, SignalOwnedAsyncResourceReleaseRefusal> {
+        let result =
+            self.prepare_and_release_process_local(&owner, completion.as_ref(), retain_stale_after);
         match result {
-            Ok((terminal, predecessor)) => Ok(SignalOwnedAsyncReleasedResource {
-                terminal,
+            Ok(release) => Ok(SignalOwnedAsyncReleasedResource {
+                terminal: release.terminal,
+                stale_after: release.stale_after.map(|wake| {
+                    Box::new(super::stale_after::SignalOwnedAsyncStaleAfter {
+                        origin: owner.origin,
+                        wake,
+                    })
+                }),
                 report: owner.report,
                 completion: completion.map(|value| value.state.report),
-                predecessor: predecessor.or(owner.released_predecessor),
+                predecessor: release.predecessor.or(owner.released_predecessor),
                 retry: owner.released_retry,
             }),
             Err(cause) => Err(SignalOwnedAsyncResourceReleaseRefusal {
@@ -112,10 +144,9 @@ where
         &self,
         owner: &SignalOwnedAsyncManagedAdmission,
         completion: Option<&SignalOwnedAsyncCompletionCommit>,
-    ) -> Result<
-        (InFlightResourceRequest, Option<InFlightResourceRequest>),
-        SignalOwnedAsyncQueueDenial,
-    > {
+        retain_stale_after: bool,
+    ) -> Result<super::stale_after::SignalOwnedAsyncTerminalRelease, SignalOwnedAsyncQueueDenial>
+    {
         use SignalOwnedAsyncQueueDenial as Denial;
         let binding = &owner.origin;
         self.require_owned_async_binding(binding)
@@ -158,6 +189,9 @@ where
                 binding.node(),
                 owner.admitted.handle(),
                 completion.map(|value| value.state.handle),
+                completion
+                    .filter(|_| retain_stale_after)
+                    .map(|value| value.state.completed_at),
                 owner.retention.as_ref(),
             )
         })

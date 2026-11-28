@@ -4,6 +4,7 @@ mod initial_request;
 mod managed_queue;
 mod managed_replacement;
 mod process_local_release;
+mod stale_after;
 mod wake_observation_for_test;
 
 use std::sync::atomic::Ordering;

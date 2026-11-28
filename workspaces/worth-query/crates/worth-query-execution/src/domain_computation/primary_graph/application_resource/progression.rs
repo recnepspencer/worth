@@ -5,6 +5,7 @@ use worth_query_execution_runtime::facade::ports::ProductRuntimeBranchLifecycleI
 mod advance;
 pub(super) mod close;
 mod completion;
+mod stale_after;
 use super::{
     installation::InstalledResourceBinding, occurrence::ResourceLifecycle, stop::ResourceCause,
     storage::ResourceRowLease,

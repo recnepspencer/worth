@@ -27,6 +27,7 @@ mod managed_replacement;
 mod managed_request;
 mod process_local_release;
 mod process_local_retry;
+mod stale_after;
 pub use process_local_retry::SignalOwnedAsyncReleasedRetry;
 mod retention_obligation;
 mod retention_storage_for_test;
@@ -49,6 +50,7 @@ pub(crate) use managed_request::{
 pub use process_local_release::{
     SignalOwnedAsyncReleasedResource, SignalOwnedAsyncResourceReleaseRefusal,
 };
+pub(crate) use stale_after::SignalOwnedAsyncTerminalRelease;
 
 /// Opaque proof that one presealed resource definition belongs to this exact
 /// conditional service occurrence. Copying node text cannot manufacture it.

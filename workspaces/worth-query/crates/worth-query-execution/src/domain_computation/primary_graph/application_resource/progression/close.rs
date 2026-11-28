@@ -109,6 +109,7 @@ where
 pub(in crate::domain_computation::primary_graph::application_resource) fn finish_native<Schema>(
     runtime: &WorthQueryPrimaryGraphApplicationRuntime<Schema>,
     row: &mut ResourceRowLease,
+    retain_stale_after: bool,
 ) -> Result<(), ResourceCause>
 where
     Schema: ApplicationSchema,
@@ -213,7 +214,13 @@ where
             let ResourceLifecycle::Live { owner, completion } = prior else {
                 unreachable!()
             };
-            match bridge.release_process_local_managed_request(owner, completion) {
+            let release = match completion {
+                Some(completion) if retain_stale_after => {
+                    bridge.release_process_local_managed_request_with_stale_after(owner, completion)
+                }
+                completion => bridge.release_process_local_managed_request(owner, completion),
+            };
+            match release {
                 Ok(released) => {
                     *lifecycle = ResourceLifecycle::Released(released);
                     Ok(())
@@ -246,6 +253,7 @@ where
     }
     drain_candidate(runtime, row)?;
     close_provider(execution, installed, row)?;
-    finish_native(runtime, row)?;
+    finish_native(runtime, row, false)?;
+    super::stale_after::dispose(runtime, row)?;
     row.finish_ingress_lane().map_err(ResourceCause::Storage)
 }

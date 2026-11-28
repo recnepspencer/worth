@@ -20,9 +20,10 @@ where
         node: ResourceNodeId,
         handle: ResourceRequestHandle,
         completion: Option<ResourceRequestHandle>,
+        stale_after_from: Option<ClockTick>,
         retention: Option<&SignalOwnedAsyncRetentionObligation>,
     ) -> Result<
-        (InFlightResourceRequest, Option<InFlightResourceRequest>),
+        crate::branch::owner_services::conditional_execution::SignalOwnedAsyncTerminalRelease,
         SignalConditionalServiceExecutionDenial,
     > {
         self.require_process_local_owned_async(node)?;
@@ -47,6 +48,10 @@ where
             .map(|value| self.prepare_process_local_predecessor(node, value))
             .transpose()?
             .flatten();
+        let stale_after = stale_after_from
+            .map(|completed_at| self.arm_owned_async_stale_after(node, completed_at))
+            .transpose()?
+            .flatten();
         // All fallible validation precedes either owner's mutation under this
         // same cell lock. The returned terminal is genuine release evidence.
         if let Some(retention) = retention {
@@ -63,7 +68,13 @@ where
         self.derived
             .resource
             .release_process_local_record(terminal.clone(), None);
-        Ok((terminal, predecessor))
+        Ok(
+            crate::branch::owner_services::conditional_execution::SignalOwnedAsyncTerminalRelease {
+                terminal,
+                predecessor,
+                stale_after,
+            },
+        )
     }
 
     pub(crate) fn release_process_local_owned_async_denial(

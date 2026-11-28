@@ -98,6 +98,12 @@ typed coalesced, denied, or replaced decision. Post-admission refusal leaves any
 successor and pending wake cleanup in that same row. Before-due close uses the
 existing exact retry-abort door; it does not advance time to manufacture cleanup.
 
+With stale-after revalidation enabled, a successful result release arms a
+Signal wake from the completion tick. Call `advance` on the same handle to
+consume the wake when due. The refresh takes a live ingress slot only when
+due and uses the original input. A retained result can stay visible while the
+refresh is pending under `KeepLastGood`. Close retires the pending wake.
+
 ## Provider ingress and completion
 
 The provider receives an opaque issued attempt and an ingress writer backed by
