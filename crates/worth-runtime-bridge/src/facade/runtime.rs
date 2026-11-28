@@ -31,6 +31,7 @@ pub struct RuntimeBridge {
     pub(crate) snapshot_reader_pool: Option<Arc<dyn SnapshotReaderPool>>,
     pub(crate) signal_sink: Option<Arc<dyn InvalidationSink>>,
     pub(crate) truth_branch_head_source: Option<Arc<dyn TruthBranchHeadSource>>,
+    pub(crate) committed_writebacks: Arc<crate::writeback::CommittedWritebackOrigins>,
     pub(crate) writeback_authority: Option<Arc<dyn TruthWritebackAuthority>>,
     pub(crate) source_registry: AdmittedSourceRegistry,
     pub(crate) source_adapter: Option<Arc<dyn BridgeSourceAdapter>>,

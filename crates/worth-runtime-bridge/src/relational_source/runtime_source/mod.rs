@@ -15,8 +15,11 @@ pub(in crate::relational_source) use branch_head_bindings::assert_wrapped_succes
 pub(in crate::relational_source) use observation_bindings::{
     assert_observation_busy_and_indexes, assert_observation_index_refusals,
 };
+mod async_currency;
 mod branch_head_bindings;
 mod branch_heads;
+pub(crate) use async_currency::AdmittedRelationalAsyncBasis;
+pub use async_currency::BridgeAsyncBasisCurrencyOutcome;
 mod canonical_subscription;
 mod committed_patches;
 mod lock_observation;
@@ -193,6 +196,7 @@ impl RuntimeBridgeRelationalSource {
         &self,
         observe: impl FnOnce(worth_relational::facade::publication::CommitTouchFeed<'_>) -> T,
     ) -> T {
-        self.runtime.with_runtime(|runtime| observe(runtime.publication().commit_touches()))
+        self.runtime
+            .with_runtime(|runtime| observe(runtime.publication().commit_touches()))
     }
 }

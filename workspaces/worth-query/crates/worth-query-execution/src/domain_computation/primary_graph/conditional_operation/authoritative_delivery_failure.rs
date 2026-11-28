@@ -4,6 +4,7 @@
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum WorthQueryConditionalAuthoritativeDeliveryFailure {
     TouchFeed(worth_relational::facade::transactions::RelationalExecutionDenialCause),
+    TemporalReset(worth_runtime_bridge::facade::BridgeManagedTemporalDenial),
     Admission(worth_runtime_bridge::facade::BridgeConditionalDenial),
     Denied(worth_runtime_bridge::facade::BridgeCorrespondenceDeliveryDenial),
     Failed(worth_runtime_bridge::facade::BridgeCorrespondenceAdmissionFailure),

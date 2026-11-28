@@ -2,7 +2,6 @@
 mod source_for_test;
 mod values;
 mod writeback;
-pub use writeback::WorthQueryResourceWritebackDenial;
 use super::super::{
     action,
     occurrence::{ResourceCandidateQueue, ResourceLifecycle},
@@ -13,6 +12,7 @@ use super::super::{
 use super::*;
 use worth_execution::ExecutionRequest;
 use worth_query_installation::facade::WorthQueryResourceAccessPurpose as Purpose;
+pub use writeback::WorthQueryResourceWritebackDenial;
 
 /// Endpoint posture, not a replacement Native request lifecycle.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -20,6 +20,7 @@ pub enum WorthQueryResourceState {
     AdmissionPending,
     AwaitingResult,
     ResultCommitted,
+    RevalidationPending(worth_runtime_bridge::facade::BridgeAsyncBasisCurrencyOutcome),
     DomainFailureCommitted,
     RetryPending,
     TimedOut,
@@ -66,7 +67,23 @@ impl<Schema: ApplicationSchema> WorthQueryApplicationResourcesRequest<'_, '_, '_
                 purpose,
                 |principal, scope| pending(&installed, principal, scope),
                 ResourceStorage::take,
-                |row, selected| inspect(execution, row, selected),
+                |row, selected| {
+                    if matches!(
+                        purpose,
+                        Purpose::Availability
+                            | Purpose::State
+                            | Purpose::Result
+                            | Purpose::DomainFailure
+                    ) {
+                        super::super::progression::dependency_currency::ingest(
+                            self.runtime,
+                            execution,
+                            &installed,
+                            row,
+                        )?;
+                    }
+                    inspect(execution, row, selected)
+                },
                 |row, result| {
                     drop(row);
                     Ok(result)
@@ -195,6 +212,9 @@ fn state(row: &ResourceRowLease) -> WorthQueryResourceState {
         })
     {
         return WorthQueryResourceState::EffectRecoveryPending;
+    }
+    if let Some(currency) = row.occurrence().relational_supersession {
+        return WorthQueryResourceState::RevalidationPending(currency);
     }
     if let Some(result) = row.occurrence().result.as_ref() {
         return if result.kind == super::super::WorthQueryResourceFrameKind::DomainFailure {

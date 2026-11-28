@@ -6,6 +6,7 @@ impl WorthQueryProductRuntime {
         bridge: &worth_runtime_bridge::facade::BridgeConditionalExecutionView<'_>,
         declaration: &worth_runtime_bridge::facade::LoweredBridgeAsyncSourceDeclaration,
         selected: &crate::basis::WorthQueryProductBranchLease,
+        dependencies: &[worth_relational::facade::identity::EntityId],
     ) -> Result<
         worth_runtime_bridge::facade::BridgeOwnedAsyncManagedRequestAdmission,
         worth_runtime_world::facade::RuntimeWorldOwnedAsyncRequestAdmissionDenial,
@@ -18,6 +19,7 @@ impl WorthQueryProductRuntime {
                 declaration,
                 selected.observation(),
                 selected.bridge_source_observation(),
+                dependencies,
             )
     }
 

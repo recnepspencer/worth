@@ -18,8 +18,26 @@ impl RuntimeBridge {
     pub(crate) fn prepare_scoped_async_writeback(
         &self,
         request: BridgeAsyncWritebackAdmissionRequest,
+        execution: &worth_execution::ExecutionRequest<'_, '_>,
     ) -> Result<PreparedBridgeAsyncWriteback, BridgeAsyncWritebackRejection> {
-        let admitted = self.admit_async_writeback(request)?;
+        let completion = request.completion();
+        self.require_writeback_completion_owner(completion.request_identity())?;
+        let basis = completion
+            .request_identity()
+            .basis_binding()
+            .truth_view_basis();
+        let admitted = if completion.writeback_receipt().signal_committed()
+            && self
+                .observe_async_basis_currency(execution, basis)
+                .is_ok_and(|currency| currency == BridgeAsyncBasisCurrencyOutcome::Current)
+        {
+            AdmittedBridgeAsyncWriteback::admit(request)?
+        } else {
+            return Err(BridgeAsyncWritebackRejection::new(
+                BridgeAsyncWritebackRejectionKind::CurrentAuthorityDrifted,
+                "async writeback requires a committed Signal result with current dependencies",
+            ));
+        };
         let staged = StagedBridgeAsyncWritebackEffect::stage(self, &admitted)?;
         Ok(PreparedBridgeAsyncWriteback {
             bridge: self.clone(),
@@ -38,15 +56,5 @@ impl RuntimeBridge {
             ));
         }
         Ok(())
-    }
-
-    /// Admits one async completion into the authoritative writeback family
-    /// boundary without yet staging or executing relational mutation.
-    fn admit_async_writeback(
-        &self,
-        request: BridgeAsyncWritebackAdmissionRequest,
-    ) -> Result<AdmittedBridgeAsyncWriteback, BridgeAsyncWritebackRejection> {
-        self.require_writeback_completion_owner(request.completion().request_identity())?;
-        AdmittedBridgeAsyncWriteback::admit(request)
     }
 }

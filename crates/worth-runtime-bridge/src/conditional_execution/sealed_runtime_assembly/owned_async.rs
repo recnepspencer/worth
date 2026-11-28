@@ -94,13 +94,14 @@ impl BridgeSealedRuntimeAssembly {
         &self,
         request: &super::super::BridgeOwnedAsyncRequestAdmission,
         completion: &super::super::BridgeOwnedAsyncCompletionAdmission,
+        execution: &worth_execution::ExecutionRequest<'_, '_>,
     ) -> Result<
         crate::facade::BridgeOwnedAsyncCommittedCompletion,
         crate::facade::BridgeAsyncCompletionRejection,
     > {
         self.runtime
             .execution_view()
-            .commit_owned_async_completion(request, completion)
+            .commit_owned_async_completion(request, completion, execution)
     }
 
     pub fn finish_owned_async_completion_timeout_cleanup(

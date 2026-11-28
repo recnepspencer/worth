@@ -18,6 +18,7 @@ pub fn installed_application() -> application_installation::WorthQueryProgramApp
         install_route: true,
         definition_only: false,
         multi_intent_targets: false,
+        temporal_condition: None,
     };
     application_installation::in_memory_program(
         validated_program(),

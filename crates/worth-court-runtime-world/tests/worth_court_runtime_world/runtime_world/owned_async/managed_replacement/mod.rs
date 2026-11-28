@@ -7,6 +7,8 @@ use {
 
 #[test]
 fn managed_retry_retains_queued_refusal_and_continues_after_real_before_due_progress() {
+    let host = crate::test_execution_policy::serial_request();
+    let execution = worth_execution::ExecutionRequest::serial(&host);
     let court = crate::owned_async::ordinary_context::fixture::AsyncSourceCourt::managed(
         std::num::NonZeroU64::MIN,
     );
@@ -106,7 +108,7 @@ fn managed_retry_retains_queued_refusal_and_continues_after_real_before_due_prog
         .unwrap();
     court
         .bridge
-        .commit_owned_async_completion(request, &admitted)
+        .commit_owned_async_completion(request, &admitted, &execution)
         .unwrap();
     assert_eq!(
         court

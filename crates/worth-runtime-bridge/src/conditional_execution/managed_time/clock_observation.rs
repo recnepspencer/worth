@@ -5,7 +5,7 @@ use super::{
 };
 use crate::conditional_execution::execution_view::BridgeConditionalExecutionView;
 
-enum ObservationAdmission {
+pub(super) enum ObservationAdmission {
     Advance,
     Duplicate,
     Stale,
@@ -41,6 +41,26 @@ impl BridgeConditionalExecutionView<'_> {
                 .ok_or_else(sampling_mode_mismatch)?
                 .coordinate()
         })
+    }
+
+    /// Event-driven lanes keep the touch cursor on a refused observation.
+    pub fn managed_input_observation_stop(
+        &self,
+        parts: &BridgeManagedClockObservationParts<'_>,
+    ) -> Result<Option<BridgeManagedClockObservationOutcome>, BridgeManagedTemporalDenial> {
+        let cell = self.admit_managed_clock_lane(parts.binding)?;
+        let lane = super::lock_lane(&cell)?;
+        super::lifecycle::require_clock_lane(&lane, parts.binding)?;
+        let stop = match classify_observation(
+            lane.last_observation(),
+            parts.sequence,
+            parts.observed_coordinate,
+        ) {
+            ObservationAdmission::Stale => BridgeManagedClockObservationOutcome::Stale,
+            ObservationAdmission::Reordered => BridgeManagedClockObservationOutcome::Reordered,
+            _ => return Ok(None),
+        };
+        Ok(lane.has_event_driven_wakes().then_some(stop))
     }
 
     fn observe_clock(
@@ -89,14 +109,14 @@ impl BridgeConditionalExecutionView<'_> {
     }
 }
 
-fn sampling_mode_mismatch() -> BridgeManagedTemporalDenial {
+pub(super) fn sampling_mode_mismatch() -> BridgeManagedTemporalDenial {
     BridgeManagedTemporalDenial::new(
         BridgeManagedTemporalDenialKind::ForeignClockSource,
         "observation must use the installed clock source",
     )
 }
 
-fn validate_observation_source(
+pub(super) fn validate_observation_source(
     parts: &BridgeManagedClockObservationParts<'_>,
 ) -> Result<(), BridgeManagedTemporalDenial> {
     if parts.binding.source_identity() != parts.source_identity {
@@ -114,7 +134,7 @@ fn validate_observation_source(
     Ok(())
 }
 
-fn classify_observation(
+pub(super) fn classify_observation(
     last: Option<(u64, u64)>,
     sequence: u64,
     coordinate: u64,

@@ -14,12 +14,15 @@ pub enum BridgeAsyncCompletionRejectionKind {
     SignalCompletionAdmissionUnavailable,
     ForeignOwnerObservationAuthority,
     SupersessionMismatch,
+    RelationalBasisUnavailable,
+    SupersededByRelationalCommit,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct BridgeAsyncCompletionRejection {
     kind: BridgeAsyncCompletionRejectionKind,
     detail: Arc<str>,
+    currency: Option<Arc<crate::facade::BridgeAsyncBasisCurrencyOutcome>>,
     counters: BridgeAsyncCompletionCounters,
     digest: Arc<str>,
 }
@@ -47,9 +50,23 @@ impl BridgeAsyncCompletionRejection {
         Self {
             kind,
             detail,
+            currency: None,
             counters,
             digest: Arc::from(digest),
         }
+    }
+
+    pub(crate) fn superseded(currency: crate::facade::BridgeAsyncBasisCurrencyOutcome) -> Self {
+        let mut rejection = Self::new(
+            BridgeAsyncCompletionRejectionKind::SupersededByRelationalCommit,
+            format!("{currency:?}"),
+        );
+        rejection.currency = Some(Arc::new(currency));
+        rejection
+    }
+
+    pub fn basis_currency(&self) -> Option<crate::facade::BridgeAsyncBasisCurrencyOutcome> {
+        self.currency.as_deref().copied()
     }
 
     pub fn kind(&self) -> BridgeAsyncCompletionRejectionKind {

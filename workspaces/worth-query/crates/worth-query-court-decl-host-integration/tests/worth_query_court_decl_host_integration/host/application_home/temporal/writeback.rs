@@ -36,6 +36,8 @@ fn mutation(request: &TruthWritebackRequest) -> Option<WriteSummary> {
         intent: "intent-1".to_owned(),
         text: text.raw_text()?.to_owned(),
         revoke: false,
+        gate: None,
+        rearm_at_revision: None,
     })
 }
 
@@ -141,6 +143,8 @@ fn conditional_clock_writeback_commits_replays_fences_feedback_and_readmits_revo
                 intent: "intent-1".into(),
                 text: String::new(),
                 revoke: true,
+                gate: None,
+                rearm_at_revision: None,
             },
             &9001,
         )
@@ -189,4 +193,84 @@ fn conditional_clock_writeback_issues_no_source_for_a_preview_commit() {
     drop(port);
 
     drop(preview);
+}
+
+#[test]
+fn committed_writeback_is_correlated_from_the_next_native_snapshot_without_a_feedback_token() {
+    use primary_graph::WorthQueryConditionalClockObservationOutcome::Accepted;
+    use BridgeWritebackOutcomeClass::{AuthoritativeCommit, CanonicalNoop};
+    let lease = checkpoint_capture::lease(128 << 20);
+    let execution = worth_execution::ExecutionRequest::leased(&lease);
+    let home = with_bootstrap_advancement_from_request(execution, |phase| {
+        temporal::directory::writeback_memory_request().open_in_advancement(&phase)
+    })
+    .unwrap()
+    .unwrap();
+    let app = home.runtime();
+    let installed = app.conditional::<TemporalConditional>().unwrap();
+    let clock = &installed.as_ref().as_ref().unwrap().clock;
+    let scope = temporal::request_scope();
+    let principal = temporal::block_on(
+        temporal::admit_identity_adapter(app.installed_schema()).authenticate((), &scope),
+    )
+    .unwrap();
+    let session = home.session(&principal);
+    let authority = session
+        .truth_writeback_authority(
+            |request| {
+                let mut intent = mutation(request)?;
+                intent.rearm_at_revision = Some(3);
+                Some(intent)
+            },
+            |_| false,
+        )
+        .unwrap();
+    let observe_source = || {
+        let selected = app
+            .with_host_advancement(|phase| {
+                app.on_branch(app.current_world()).select(&phase).unwrap()
+            })
+            .unwrap();
+        let mut port = selected.conditional_clock(&execution, clock).unwrap();
+        let Accepted(observed) = port.observe_for_writeback(&execution) else {
+            panic!("expected an admitted clock observation");
+        };
+        let [source] = observed.writeback_sources() else {
+            panic!("expected an evaluated writeback source");
+        };
+        source.clone()
+    };
+    let policy = BridgeWritebackIdempotenceClass::RequireSemanticNoopSuppression;
+    let first = authority
+        .prepare_conditional(&observe_source(), effect("calculated"), policy)
+        .unwrap();
+    let committed = authority.writeback_conditional(&first, None).unwrap();
+    assert_eq!(committed.outcome.outcome_class(), AuthoritativeCommit);
+
+    let reentrant = observe_source();
+    let before = session.snapshot().unwrap().selected_commit().clone();
+    let same = authority
+        .prepare_conditional(&reentrant, effect("calculated"), policy)
+        .unwrap();
+    let result = authority.writeback_conditional(&same, None).unwrap();
+    assert_eq!(result.outcome.outcome_class(), CanonicalNoop);
+    assert_eq!(
+        result.loop_prevention.disposition(),
+        BridgeWritebackLoopDisposition::CanonicalNoop
+    );
+    assert!(
+        result.authority.is_none(),
+        "Bridge must suppress before Query dispatch"
+    );
+
+    let drifted = authority
+        .prepare_conditional(&reentrant, effect("different"), policy)
+        .unwrap();
+    let denied = authority
+        .writeback_conditional(&drifted, None)
+        .err()
+        .unwrap();
+    assert_eq!(denied.kind(), BridgeWritebackErrorKind::InvariantRejected);
+    assert!(denied.to_string().contains("unsafe bridge feedback"));
+    assert_eq!(session.snapshot().unwrap().selected_commit(), &before);
 }
