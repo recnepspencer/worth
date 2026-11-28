@@ -154,7 +154,7 @@ where
             return outcome;
         }
         self.footprint = Some(next_footprint);
-        self.cursor = next_cursor;
+        self.acknowledge_through(next_cursor);
         let (rows, observed_sources, result_set_observation, receipt) =
             completed.read.into_whole_result_parts();
         let snapshot = WorthQueryApplicationWholeResultLiveSnapshot::new(

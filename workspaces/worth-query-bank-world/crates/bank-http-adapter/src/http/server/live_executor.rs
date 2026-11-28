@@ -1,20 +1,19 @@
-use std::future::Future;
 use std::io;
-use std::pin::Pin;
 use std::sync::Arc;
-use std::task::{Context, Poll};
 use std::thread::JoinHandle;
-use std::time::{Duration, Instant};
+use std::time::Instant;
 
+use crate::BankLiveEventStream;
 use bank_domain::model::AccountId;
 use bank_server::{BankAccountActivityLiveLease, BankApplicationLiveCloseOutcome};
 use tokio::sync::{mpsc, oneshot, watch, OwnedSemaphorePermit, Semaphore};
 use tokio::task::JoinSet;
-use tokio_stream::Stream;
 use worth_query_host::facade::admission::authenticated_principal::{
     WorthQueryCancellationSource, WorthQueryRequestScope,
 };
-use worth_query_host::facade::primary_graph::WorthQueryApplicationLiveControls;
+use worth_query_host::facade::primary_graph::{
+    BridgeLiveSubscriptionWake, WorthQueryApplicationLiveControls,
+};
 
 use super::super::protocol::{
     BankHttpAccountActivityEvent, BankHttpCredential, BankHttpDenial, BankHttpDenialKind,
@@ -53,37 +52,6 @@ struct OpenAccountActivityStream {
     _active_stream: OwnedSemaphorePermit,
 }
 
-pub(super) struct BankHttpLiveEventStream {
-    events: mpsc::Receiver<BankHttpAccountActivityEvent>,
-    terminal: oneshot::Receiver<BankHttpAccountActivityEvent>,
-    events_closed: bool,
-    terminal_closed: bool,
-}
-
-impl Stream for BankHttpLiveEventStream {
-    type Item = BankHttpAccountActivityEvent;
-
-    fn poll_next(mut self: Pin<&mut Self>, context: &mut Context<'_>) -> Poll<Option<Self::Item>> {
-        if !self.events_closed {
-            match self.events.poll_recv(context) {
-                Poll::Ready(Some(event)) => return Poll::Ready(Some(event)),
-                Poll::Ready(None) => self.events_closed = true,
-                Poll::Pending => return Poll::Pending,
-            }
-        }
-        if self.terminal_closed {
-            return Poll::Ready(None);
-        }
-        match Pin::new(&mut self.terminal).poll(context) {
-            Poll::Ready(result) => {
-                self.terminal_closed = true;
-                Poll::Ready(result.ok())
-            }
-            Poll::Pending => Poll::Pending,
-        }
-    }
-}
-
 impl BankHttpLiveExecutor {
     #[expect(
         clippy::disallowed_methods,
@@ -118,7 +86,7 @@ impl BankHttpLiveExecutor {
     pub(super) fn open(
         &self,
         request: AdmittedAccountActivityStreamRequest,
-    ) -> Result<BankHttpLiveEventStream, BankHttpDenial> {
+    ) -> Result<BankLiveEventStream<BankHttpAccountActivityEvent>, BankHttpDenial> {
         if *self.shutdown.borrow() {
             return Err(BankHttpDenial::new(
                 BankHttpDenialKind::Unavailable,
@@ -142,12 +110,7 @@ impl BankHttpLiveExecutor {
             .map_err(|_| {
                 BankHttpDenial::new(BankHttpDenialKind::Saturated, BankHttpNextAction::Retry)
             })?;
-        Ok(BankHttpLiveEventStream {
-            events: receiver,
-            terminal: terminal_receiver,
-            events_closed: false,
-            terminal_closed: false,
-        })
+        Ok(BankLiveEventStream::new(receiver, terminal_receiver))
     }
 
     pub(super) fn shutdown_signal(&self) -> watch::Sender<bool> {
@@ -278,12 +241,14 @@ where
             return Ok(());
         }
     };
+    let wake = Arc::new(BridgeLiveSubscriptionWake::default());
+    let mut generation = wake.generation();
     let controls = match WorthQueryApplicationLiveControls::bounded(
         scope,
         request.source_buffer_capacity,
         request.controls.maximum_results,
     ) {
-        Ok(controls) => controls,
+        Ok(controls) => controls.with_wake(wake.clone()),
         Err(_) => {
             send_terminal(&mut terminal, malformed(request_id));
             return Ok(());
@@ -310,7 +275,9 @@ where
         cancellation.cancel();
         return close_live_lease(lease);
     }
-    let mut poll = tokio::time::interval(Duration::from_millis(20));
+    let deadline = tokio::time::sleep_until(request.deadline.into());
+    tokio::pin!(deadline);
+    let mut drain = true;
     let authentication_expiry =
         tokio::time::sleep_until(principal.authentication_valid_until().into());
     tokio::pin!(authentication_expiry);
@@ -344,18 +311,29 @@ where
                 );
                 return closed;
             }
-            _ = poll.tick() => {
+            _ = &mut deadline => {
+                let closed = close_live_lease(lease);
+                send_terminal(&mut terminal, BankHttpAccountActivityEvent::DeadlineExceeded { request_id });
+                return closed;
+            }
+            _ = wake.changed_since(generation), if !drain => {
+                drain = true;
+            }
+            _ = tokio::task::yield_now(), if drain => {
+                generation = wake.generation();
                 let delivery_scope = WorthQueryRequestScope::new(
                     Some(request.deadline),
                     cancellation.token(), worth_query_host::facade::admission::authenticated_principal::WorthQueryAdmissionClock::system());
-                if let Some(event) = live_event(
-                    &request_id,
-                    lease.poll(&principal, &delivery_scope),
-                )
-                    && !send_live_event(&events, &mut terminal, event, &request_id) {
-                        cancellation.cancel();
-                        return close_live_lease(lease);
+                let outcome = lease.poll(&principal, &delivery_scope);
+                match live_event(&request_id, outcome) {
+                    Some(event) => {
+                        if !send_live_event(&events, &mut terminal, event, &request_id) {
+                            cancellation.cancel();
+                            return close_live_lease(lease);
+                        }
                     }
+                    None => drain = false,
+                }
             }
         }
     }

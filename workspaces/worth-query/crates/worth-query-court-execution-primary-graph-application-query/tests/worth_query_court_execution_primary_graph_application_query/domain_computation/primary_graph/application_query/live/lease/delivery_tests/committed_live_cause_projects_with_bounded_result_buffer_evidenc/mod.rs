@@ -1,8 +1,20 @@
 //! committed live cause projects with bounded result buffer evidence.
+use worth_query_execution::facade::primary_graph::{BackpressurePosture, DeliveryCoalescing};
+use worth_query_testkit_execution_primary_graph_application_attempt_2::domain_computation::primary_graph::tests::live_delivery_support::commit_live_activity_with_identity;
+
 use crate::domain_computation::primary_graph::application_query::live::lease::delivery_tests::*;
 
 #[test]
-fn committed_live_cause_projects_with_bounded_result_buffer_evidence() {
+fn bounded_batch_acknowledges_a_commit_with_trailing_unmatched_emissions() {
+    assert_exact_live_cause_acknowledgement(DeliveryCoalescing::BoundedBatch(1));
+}
+
+#[test]
+fn keep_latest_acknowledges_a_commit_with_trailing_unmatched_emissions() {
+    assert_exact_live_cause_acknowledgement(DeliveryCoalescing::KeepLatest);
+}
+
+fn assert_exact_live_cause_acknowledgement(coalescing: DeliveryCoalescing) {
     let world = installed_authorization_world(
         true,
         worth_query_admission::facade::authenticated_principal::WorthQueryAdmissionClock::system(),
@@ -89,12 +101,16 @@ fn committed_live_cause_projects_with_bounded_result_buffer_evidence() {
             &principal,
             account,
             live_account_parameters("account-1"),
-            WorthQueryApplicationLiveControls::bounded(request.clone(), 4, 16).unwrap(),
+            WorthQueryApplicationLiveControls::bounded(request.clone(), 1, 16)
+                .unwrap()
+                .with_delivery(coalescing, BackpressurePosture::DropOldest)
+                .unwrap(),
         )
         .unwrap()
         })
         .expect("the fixture read owns its installed host call");
     let committed = commit_live_activity(&world, &principal, &request);
+    assert_eq!(committed.emitted_effect_count(), 2);
 
     assert_ne!(
         committed.committed_product_publication().composite_commit(),
@@ -155,6 +171,34 @@ fn committed_live_cause_projects_with_bounded_result_buffer_evidence() {
     assert_eq!(
         update.result().activities(),
         &[("activity-primary".to_owned(), 11)]
+    );
+
+    let first_basis = lease.acknowledged_resume_basis();
+    let successor =
+        commit_live_activity_with_identity(&world, &principal, &request, "live-successor", 228, 92);
+    let WorthQueryApplicationLiveOutcome::Delivered(next) = world
+        .application
+        .with_host_advancement(|phase| lease.next(&phase, &principal, &request))
+        .unwrap()
+    else {
+        panic!("one successor commit must fit a window whose previous match was delivered");
+    };
+    assert_eq!(
+        next.product_publication(),
+        successor.committed_product_publication()
+    );
+    assert_eq!(
+        first_basis
+            .expect("the first delivery must acknowledge its commit immediately")
+            .commit,
+        update.product_publication().relational_commit().commit_id
+    );
+    let last_basis = lease
+        .acknowledged_resume_basis()
+        .expect("the successor delivery must acknowledge its commit immediately");
+    assert_eq!(
+        last_basis.commit,
+        next.product_publication().relational_commit().commit_id
     );
 
     let WorthQueryApplicationLiveCloseOutcome::Completed(completion) = lease.close() else {

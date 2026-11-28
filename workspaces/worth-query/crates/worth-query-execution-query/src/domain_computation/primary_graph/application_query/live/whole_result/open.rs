@@ -256,13 +256,19 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
         let opening_incarnation = retained_product.observation().lifecycle_incarnation();
         // Open the commit-aligned live delivery subscription BEFORE executing
         // the initial read, then immediately re-observe World head so a commit
-        // that published & retired an unowned partition before `open_funded`
+        // that published & retired an unowned partition before `subscribe_funded`
         // can never silently vanish behind a freshly stamped partition.
         let subscription = self
             .runtime
             .primary_provider
             .live_delivery_ref()
-            .open_funded(&execution, retained_product.observation())
+            .subscribe_funded(
+                &execution,
+                retained_product.observation(),
+                request.controls.delivery_options(),
+                request.controls.wake().cloned(),
+                self.runtime.bridge.ordinary(),
+            )
             .map_err(|denial| map_open_live_admission_denial(denial, request.query.name()))?;
         let current_head = self
             .runtime
@@ -377,6 +383,7 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
             read_completion: Some(read_completion),
             subscription: Some(subscription),
             cursor,
+            resume_basis: None,
             footprint: Some(footprint),
             initial: Some(snapshot),
             _principal: PhantomData,

@@ -179,10 +179,7 @@ impl<'runtime, 'principal> BankAccountActivityRequestForPrincipal<'runtime, 'pri
         self,
         controls: WorthQueryApplicationLiveControls,
     ) -> Result<BankAccountActivityLiveLease<'runtime>, BankApplicationQueryDenial> {
-        let limits = WorthQueryApplicationLiveLimits::bounded(
-            controls.buffer_capacity(),
-            controls.maximum_materialized_record_count().get(),
-        );
+        let limits = WorthQueryApplicationLiveLimits::from_controls(&controls);
         let request = self
             .runtime
             .application_runtime()

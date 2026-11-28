@@ -200,3 +200,60 @@ fn governed_history_pages_and_envelope_marks_preserve_scope_revocation_and_custo
         head.selected_commit()
     );
 }
+
+#[test]
+fn polled_workflow_history_releases_its_bridge_window_slot() {
+    use worth_query_testkit_document_retention::facade::document_retention_model::{
+        presented_request::set_retention, readback::read_retention,
+    };
+
+    let application = install();
+    let instance = start(&application, 98_000);
+    let runtime = application.runtime();
+    let scope = request_scope();
+    let operator = authenticate_operator(runtime.installed_schema(), &scope);
+    let request = runtime.request(&operator, &scope);
+    let basis = request.retain_current_read().unwrap();
+    let target = target(&application, &basis);
+    let mut subscription = request
+        .at(&basis)
+        .subscribe_workflow_history::<GovernedDocumentWorkflow, SubjectRead>(
+            application.vocabulary(),
+            &target,
+            input(),
+        )
+        .unwrap();
+    let initial = read_retention(runtime, instance.branch());
+    let commit = |ordinal: u64| {
+        let outcome = set_retention(
+            application.program_runtime(),
+            instance.branch(),
+            initial + (ordinal + 1) % 2,
+            98_100 + ordinal,
+        )
+        .unwrap();
+        assert!(matches!(
+            outcome,
+            WorthQueryApplicationMutationOutcome::Committed { .. }
+        ));
+    };
+    let mut poll = || {
+        request
+            .at(&basis)
+            .poll_workflow_history::<GovernedDocumentWorkflow, SubjectRead>(
+                application.vocabulary(),
+                &mut subscription,
+                input(),
+            )
+            .unwrap()
+    };
+
+    commit(0);
+    assert_eq!(poll(), WorthQueryWorkflowHistoryMark::Pending);
+    // All 64 subsequent commits must fit after the unrelated first commit was observed.
+    for ordinal in 1..=64 {
+        commit(ordinal);
+    }
+    assert_eq!(poll(), WorthQueryWorkflowHistoryMark::Pending);
+    subscription.close();
+}

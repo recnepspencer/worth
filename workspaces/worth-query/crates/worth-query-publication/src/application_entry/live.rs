@@ -37,11 +37,20 @@ type LiveLease<'application, Schema, Intent> = WorthQueryApplicationLiveLease<
     <Intent as ApplicationLiveQueryIntent<Schema>>::LiveCause,
 >;
 
+use std::sync::Arc;
+use worth_query_admission::facade::authenticated_principal::WorthQueryRequestScope;
+use worth_query_execution::facade::primary_graph::{
+    BackpressurePosture, BridgeLiveResumeBasis, BridgeLiveSubscriptionOptions,
+    BridgeLiveSubscriptionWake, DeliveryCoalescing, WorthQueryApplicationLiveControls,
+};
+
 /// Bounds for a live query subscription: its buffer capacity, maximum results and maximum
 /// optional work. `None` imposes no work ceiling. Build with `bounded`.
 pub struct WorthQueryApplicationLiveLimits {
     pub(super) buffer_capacity: usize,
     pub(super) maximum_results: usize,
+    delivery: BridgeLiveSubscriptionOptions,
+    wake: Option<Arc<BridgeLiveSubscriptionWake>>,
 }
 
 impl WorthQueryApplicationLiveLimits {
@@ -49,7 +58,57 @@ impl WorthQueryApplicationLiveLimits {
         Self {
             buffer_capacity,
             maximum_results,
+            delivery: BridgeLiveSubscriptionOptions {
+                coalescing: DeliveryCoalescing::BoundedBatch(buffer_capacity),
+                backpressure: BackpressurePosture::DropOldest,
+            },
+            wake: None,
         }
+    }
+
+    pub fn with_delivery(
+        mut self,
+        coalescing: DeliveryCoalescing,
+        backpressure: BackpressurePosture,
+    ) -> Self {
+        self.delivery = BridgeLiveSubscriptionOptions {
+            coalescing,
+            backpressure,
+        };
+        self
+    }
+
+    pub fn with_wake(mut self, wake: Arc<BridgeLiveSubscriptionWake>) -> Self {
+        self.wake = Some(wake);
+        self
+    }
+
+    pub fn from_controls(controls: &WorthQueryApplicationLiveControls) -> Self {
+        Self {
+            buffer_capacity: controls.buffer_capacity(),
+            maximum_results: controls.maximum_materialized_record_count().get(),
+            delivery: controls.delivery_options(),
+            wake: controls.wake().cloned(),
+        }
+    }
+
+    pub(super) fn controls(
+        &self,
+        request: &WorthQueryRequestScope,
+    ) -> Result<WorthQueryApplicationLiveControls, WorthQueryApplicationLiveOpenRequestDenial> {
+        let controls = WorthQueryApplicationLiveControls::bounded(
+            request.clone(),
+            self.buffer_capacity,
+            self.maximum_results,
+        )
+        .and_then(|controls| {
+            controls.with_delivery(self.delivery.coalescing, self.delivery.backpressure)
+        })
+        .map_err(WorthQueryApplicationLiveOpenRequestDenial::Controls)?;
+        Ok(match &self.wake {
+            Some(wake) => controls.with_wake(wake.clone()),
+            None => controls,
+        })
     }
 }
 
@@ -128,6 +187,10 @@ where
     Intent: ApplicationLiveQueryIntent<Schema>,
     QueryResult<Schema, Intent>: WorthQueryApplicationProjection<Schema, Query<Schema, Intent>>,
 {
+    pub fn acknowledged_resume_basis(&self) -> Option<BridgeLiveResumeBasis> {
+        self.lease.acknowledged_resume_basis()
+    }
+
     pub fn buffered_cause_count(&self) -> usize {
         self.lease.buffered_cause_count()
     }

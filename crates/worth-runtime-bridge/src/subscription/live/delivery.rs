@@ -40,22 +40,25 @@ pub enum BridgeLiveDeliveryCause {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct BridgeLiveDelivery {
+pub struct BridgeLiveDelivery<Event = BridgeLiveDeliveryCause> {
     pub(super) stream: (u64, u64),
     pub(super) sequence: u64,
-    pub(super) cause: BridgeLiveDeliveryCause,
+    pub(super) cause: Event,
+    pub(super) basis: Option<BridgeLiveResumeBasis>,
 }
 
 impl BridgeLiveDelivery {
     pub(crate) fn stream(&self) -> (u64, u64) {
         self.stream
     }
+}
 
+impl<Event> BridgeLiveDelivery<Event> {
     pub fn sequence(&self) -> u64 {
         self.sequence
     }
 
-    pub fn cause(&self) -> &BridgeLiveDeliveryCause {
+    pub fn cause(&self) -> &Event {
         &self.cause
     }
 }
@@ -93,18 +96,18 @@ pub enum BridgeLiveAcknowledgementDenial {
 }
 
 #[derive(Debug)]
-pub struct BridgeLiveDeliveryBatch {
+pub struct BridgeLiveDeliveryBatch<Event = BridgeLiveDeliveryCause> {
     pub(super) consumer: Arc<()>,
     pub(super) through: u64,
-    pub(super) entries: Vec<Arc<BridgeLiveDelivery>>,
+    pub(super) entries: Vec<Arc<BridgeLiveDelivery<Event>>>,
     pub(super) missed: BridgeLiveMissedDeliveries,
     pub(super) total_missed: BridgeLiveMissedDeliveries,
     pub(super) resume_basis: Option<BridgeLiveResumeBasis>,
 }
 
-impl BridgeLiveDeliveryBatch {
+impl<Event> BridgeLiveDeliveryBatch<Event> {
     /// The retained deliveries in cursor order. This order is used for acknowledgement.
-    pub fn deliveries(&self) -> &[Arc<BridgeLiveDelivery>] {
+    pub fn deliveries(&self) -> &[Arc<BridgeLiveDelivery<Event>>] {
         &self.entries
     }
 
@@ -121,7 +124,9 @@ impl BridgeLiveDeliveryBatch {
     pub fn resume_basis(&self) -> Option<BridgeLiveResumeBasis> {
         self.resume_basis
     }
+}
 
+impl BridgeLiveDeliveryBatch {
     /// Orders this window's causes alongside admitted async or other causes using M17.
     pub fn order_causes(
         &self,

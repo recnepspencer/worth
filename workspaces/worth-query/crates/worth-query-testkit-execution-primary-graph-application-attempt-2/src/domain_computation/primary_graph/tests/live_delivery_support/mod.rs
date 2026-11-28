@@ -185,5 +185,11 @@ pub fn live_activity_program(
             LiveActivityEvent::new("account-1", "activity-primary"),
         )
         .unwrap();
+    effects
+        .emit(
+            LiveActivityEffect::reference(),
+            LiveActivityEvent::new("account-2", "activity-secondary"),
+        )
+        .unwrap();
     effects.finish().unwrap()
 }

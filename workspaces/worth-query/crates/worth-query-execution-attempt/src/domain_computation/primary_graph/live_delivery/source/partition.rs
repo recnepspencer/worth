@@ -8,16 +8,12 @@ pub(super) struct RetiredPartition {
 pub(super) struct PreparedPartition {
     candidate: Option<WorthQueryLiveProductPartition>,
     upgrade: Option<Arc<SourceFactsAllocation>>,
-    pub(super) capacity: usize,
 }
 impl WorthQueryLiveProductPartition {
-    pub fn new(
-        capacity: usize,
-        observation: &worth_runtime_world::facade::ProductBranchObservation,
-    ) -> Self {
+    pub fn new(observation: &worth_runtime_world::facade::ProductBranchObservation) -> Self {
         Self {
-            batches: VecDeque::with_capacity(capacity),
-            allocated_batch_capacity: capacity,
+            windows: BTreeMap::new(),
+            next_consumer: 0,
             next_sequence: 0,
             last_product_commit: Some(observation.selected_commit().clone()),
             subscriber_count: 0,
@@ -68,8 +64,7 @@ impl WorthQueryLiveDeliverySource {
         observation: &worth_runtime_world::facade::ProductBranchObservation,
     ) -> Result<PreparedPartition, WorthQueryLiveAdmissionDenial> {
         let key = WorthQueryLiveProductKey::from_observation(observation);
-        let configured = self.batch_capacity.load(Ordering::Acquire);
-        let (capacity, backing, upgrade) = {
+        let upgrade = {
             let state = self
                 .state
                 .lock()
@@ -80,15 +75,10 @@ impl WorthQueryLiveDeliverySource {
                     return Ok(PreparedPartition {
                         candidate: None,
                         upgrade: None,
-                        capacity: partition.allocated_batch_capacity,
-                    })
+                    });
                 }
-                Some(partition) => (
-                    partition.allocated_batch_capacity,
-                    partition.batches.capacity(),
-                    true,
-                ),
-                None => (configured, configured, false),
+                Some(_) => true,
+                None => false,
             }
         };
         let allocation = SourceFactsAllocation::open(execution)?;
@@ -101,32 +91,18 @@ impl WorthQueryLiveDeliverySource {
             .and_then(|n| u64::try_from(n).ok())
             .ok_or(Cause::ChargedBytesOverflow)?;
         allocation.claim(execution, bytes)?;
-        allocation.claim_slice::<Arc<WorthQueryLiveCommitBatchCell>>(execution, backing)?;
         if upgrade {
             return Ok(PreparedPartition {
                 candidate: None,
                 upgrade: Some(allocation),
-                capacity,
             });
         }
-        let mut batches = VecDeque::new();
-        batches
-            .try_reserve_exact(capacity)
-            .map_err(|_| Cause::AllocationFailed)?;
-        // VecDeque can round its requested capacity; fund the actual excess.
-        allocation.claim_slice::<Arc<WorthQueryLiveCommitBatchCell>>(
-            execution,
-            batches.capacity().saturating_sub(capacity),
-        )?;
         Ok(PreparedPartition {
             candidate: Some(WorthQueryLiveProductPartition {
-                batches,
-                allocated_batch_capacity: capacity,
                 _allocation: Some(allocation),
-                ..WorthQueryLiveProductPartition::new(0, observation)
+                ..WorthQueryLiveProductPartition::new(observation)
             }),
             upgrade: None,
-            capacity,
         })
     }
     pub(super) fn install_funded_partition(
@@ -141,9 +117,6 @@ impl WorthQueryLiveDeliverySource {
                     .upgrade
                     .as_ref()
                     .ok_or("live partition funding changed during admission")?;
-                if partition.allocated_batch_capacity > prepared.capacity {
-                    return Err("live partition capacity changed during admission".into());
-                }
                 partition._allocation = Some(backing.clone());
             }
         } else {

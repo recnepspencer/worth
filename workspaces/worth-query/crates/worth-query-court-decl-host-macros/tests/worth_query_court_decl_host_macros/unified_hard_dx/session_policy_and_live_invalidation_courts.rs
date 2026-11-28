@@ -376,3 +376,5 @@ fn live_subscription_expired_principal_clears_stale_rows() {
     assert!(sub.last_publication().is_none());
     sub.close().unwrap();
 }
+
+mod live_coalescing;

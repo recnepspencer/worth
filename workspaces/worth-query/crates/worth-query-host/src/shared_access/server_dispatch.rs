@@ -38,7 +38,7 @@ use super::framing::FrameKind;
 use super::scope_binding::clamped_query_row_limit;
 use super::server_watch::{ActiveRemoteWatch, WatchOpenArgs};
 use super::types::RemoteWatchId;
-use super::watch_drain::{IntentBinding, QueryMarker, QueryPrincipalId, QueryResult};
+use super::watch_delivery::{IntentBinding, QueryMarker, QueryPrincipalId, QueryResult};
 
 pub(super) struct RemoteDispatcher<'a, 'home, Schema, Program>
 where
@@ -367,7 +367,6 @@ pub(super) fn map_query_denial(
         }
         WorthQueryApplicationRequestQueryDenialKind::Admission
         | WorthQueryApplicationRequestQueryDenialKind::Execution
-
         | WorthQueryApplicationRequestQueryDenialKind::BindingInstallation
         | WorthQueryApplicationRequestQueryDenialKind::ProductSelection
         | WorthQueryApplicationRequestQueryDenialKind::OutputSettlement

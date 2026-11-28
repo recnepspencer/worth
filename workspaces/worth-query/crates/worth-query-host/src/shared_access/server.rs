@@ -25,7 +25,7 @@ use super::server_dispatch::{reap_expired_watches, RemoteDispatcher};
 use super::server_transport::{encode_dispatch_outcome, RemoteTcpPool};
 use super::server_watch::ActiveRemoteWatch;
 use super::types::RemoteWatchId;
-use super::watch_drain::{IntentBinding, QueryMarker, QueryPrincipalId, QueryResult};
+use super::watch_delivery::{IntentBinding, QueryMarker, QueryPrincipalId, QueryResult};
 
 /// Single-owner authenticated remote server bound exclusively to one Directory Home.
 ///

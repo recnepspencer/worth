@@ -15,6 +15,8 @@ mod configuration;
 mod credential;
 mod error;
 mod http;
+mod live_event_stream;
+pub use live_event_stream::BankLiveEventStream;
 mod scope;
 mod validation;
 
@@ -42,8 +44,8 @@ pub use http::{
     BankHttpAccountSummary, BankHttpAccountSummaryOutcome, BankHttpAccountSummaryRequest,
     BankHttpCleanupRuntime, BankHttpClosedMutation, BankHttpClosedMutationDelivery,
     BankHttpClosedMutationEvidence, BankHttpCommitDescription, BankHttpCommitDisposition,
-    BankHttpCorrectionCommit, BankHttpCorrectionSource, BankHttpCredential,
-    BankHttpDenial, BankHttpDenialKind, BankHttpEffectControls, BankHttpElevationApprovalOutcome,
+    BankHttpCorrectionCommit, BankHttpCorrectionSource, BankHttpCredential, BankHttpDenial,
+    BankHttpDenialKind, BankHttpEffectControls, BankHttpElevationApprovalOutcome,
     BankHttpElevationApprovalRequest, BankHttpElevationClosureKind, BankHttpElevationRequest,
     BankHttpElevationRequestOutcome, BankHttpElevationRevocationOutcome,
     BankHttpElevationRevocationRequest, BankHttpEmergencyAccessReason,

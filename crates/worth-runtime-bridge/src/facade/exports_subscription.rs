@@ -1,9 +1,9 @@
 pub use crate::subscription::live::{
     BackpressurePosture, BridgeLiveAcknowledgementDenial, BridgeLiveDelivery,
     BridgeLiveDeliveryBatch, BridgeLiveDeliveryCause, BridgeLiveMissedDeliveries,
-    BridgeLiveResumeBasis, BridgeLiveSignalTarget, BridgeLiveSubscription,
-    BridgeLiveSubscriptionConsumer, BridgeLiveSubscriptionOptions, BridgeLiveSubscriptionRequest,
-    BridgeLiveSubscriptionWake, DeliveryCoalescing,
+    BridgeLivePublicationWindow, BridgeLiveResumeBasis, BridgeLiveSignalTarget,
+    BridgeLiveSubscription, BridgeLiveSubscriptionConsumer, BridgeLiveSubscriptionOptions,
+    BridgeLiveSubscriptionRequest, BridgeLiveSubscriptionWake, DeliveryCoalescing,
 };
 pub use crate::subscription::{
     AdmittedBridgeSubscription, BridgeAdmittedSubscriptionIdentity, BridgeDeniedMixedCause,

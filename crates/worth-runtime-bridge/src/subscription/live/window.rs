@@ -8,19 +8,18 @@ use super::{
     DeliveryCoalescing,
 };
 
-pub(super) struct DeliveryWindow {
+pub(super) struct DeliveryWindow<Event> {
     stream: (u64, u64),
     options: BridgeLiveSubscriptionOptions,
-    state: Mutex<WindowState>,
+    state: Mutex<WindowState<Event>>,
 }
 
-#[derive(Default)]
-struct WindowState {
+struct WindowState<Event> {
     closed: bool,
     next_consumer: u64,
     through: u64,
     latest_basis: Option<BridgeLiveResumeBasis>,
-    entries: VecDeque<Arc<BridgeLiveDelivery>>,
+    entries: VecDeque<Arc<BridgeLiveDelivery<Event>>>,
     consumers: BTreeMap<u64, Cursor>,
 }
 
@@ -35,28 +34,46 @@ struct Cursor {
 
 /// Independent cursor on the shared bounded window. Unacknowledged work can be
 /// read again through this guard. Dropping it releases its backpressure claim.
-pub struct BridgeLiveSubscriptionConsumer {
-    window: Weak<DeliveryWindow>,
+pub struct BridgeLiveSubscriptionConsumer<Event = BridgeLiveDeliveryCause> {
+    window: Weak<DeliveryWindow<Event>>,
     id: u64,
 }
 
-impl DeliveryWindow {
+impl<Event> DeliveryWindow<Event> {
     pub(super) fn new(stream: (u64, u64), options: BridgeLiveSubscriptionOptions) -> Self {
         Self {
             stream,
             options,
-            state: Mutex::default(),
+            state: Mutex::new(WindowState {
+                closed: false,
+                next_consumer: 0,
+                through: 0,
+                latest_basis: None,
+                entries: VecDeque::new(),
+                consumers: BTreeMap::new(),
+            }),
         }
     }
 
-    fn state(&self) -> MutexGuard<'_, WindowState> {
+    pub(super) fn retained_events(&self) -> Vec<Event>
+    where
+        Event: Clone,
+    {
+        self.state()
+            .entries
+            .iter()
+            .map(|entry| entry.cause.clone())
+            .collect()
+    }
+
+    fn state(&self) -> MutexGuard<'_, WindowState<Event>> {
         self.state.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
     pub(super) fn add_consumer(
         self: &Arc<Self>,
         wake: Option<Arc<BridgeLiveSubscriptionWake>>,
-    ) -> Option<BridgeLiveSubscriptionConsumer> {
+    ) -> Option<BridgeLiveSubscriptionConsumer<Event>> {
         let mut state = self.state();
         if state.closed {
             return None;
@@ -81,7 +98,7 @@ impl DeliveryWindow {
     }
 
     /// O(consumers + discarded entries). Each event has one shared allocation.
-    pub(super) fn publish(&self, cause: BridgeLiveDeliveryCause) {
+    pub(super) fn publish(&self, cause: Event, basis: Option<BridgeLiveResumeBasis>) {
         let mut state = self.state();
         if state.closed {
             return;
@@ -90,81 +107,110 @@ impl DeliveryWindow {
             .through
             .checked_add(1)
             .expect("live delivery sequence exhausted");
-        if let BridgeLiveDeliveryCause::Relational(basis) = &cause
+        if let Some(basis) = basis
             && state
                 .latest_basis
                 .is_none_or(|prior| prior.position < basis.position)
         {
-            state.latest_basis = Some(*basis);
+            state.latest_basis = Some(basis);
         }
         if state.consumers.is_empty() {
             return;
         }
-        let accept = match self.options.coalescing {
-            DeliveryCoalescing::KeepLatest => {
-                state.discard(1, |missed, count| missed.coalesced += count);
-                true
-            }
+        let (accept, discarded) = match self.options.coalescing {
+            DeliveryCoalescing::KeepLatest => (
+                true,
+                state.discard(1, |missed, count| missed.coalesced += count),
+            ),
             DeliveryCoalescing::BoundedBatch(capacity) if state.entries.len() == capacity => {
                 state.overflow(self.options.backpressure)
             }
-            DeliveryCoalescing::BoundedBatch(_) => true,
+            DeliveryCoalescing::BoundedBatch(_) => (true, Vec::new()),
         };
         if accept {
             let sequence = state.through;
+            let basis = state.latest_basis;
             state.entries.push_back(Arc::new(BridgeLiveDelivery {
                 stream: self.stream,
                 sequence,
                 cause,
+                basis,
             }));
         }
-        state.wake();
+        let wakes = state.wakes();
+        drop(state);
+        drop(discarded);
+        wake_all(wakes);
     }
+
+    pub(super) fn notify_consumers(&self) {
+        let wakes = self.state().wakes();
+        wake_all(wakes);
+    }
+
     pub(super) fn close(&self) {
-        let mut state = self.state();
-        state.closed = true;
-        state.wake();
-        state.entries.clear();
-        state.consumers.clear();
+        let (entries, consumers) = {
+            let mut state = self.state();
+            state.closed = true;
+            (
+                std::mem::take(&mut state.entries),
+                std::mem::take(&mut state.consumers),
+            )
+        };
+        drop(entries);
+        wake_all(consumers.into_values().filter_map(|cursor| cursor.wake));
     }
 }
 
-impl WindowState {
-    fn wake(&self) {
-        for wake in self
-            .consumers
+fn wake_all(wakes: impl IntoIterator<Item = Arc<BridgeLiveSubscriptionWake>>) {
+    for wake in wakes {
+        wake.notify();
+    }
+}
+
+impl<Event> WindowState<Event> {
+    fn wakes(&self) -> Vec<Arc<BridgeLiveSubscriptionWake>> {
+        self.consumers
             .values()
-            .filter_map(|cursor| cursor.wake.as_ref())
-        {
-            wake.notify();
-        }
+            .filter_map(|cursor| cursor.wake.clone())
+            .collect()
     }
 
-    fn overflow(&mut self, posture: BackpressurePosture) -> bool {
+    fn overflow(
+        &mut self,
+        posture: BackpressurePosture,
+    ) -> (bool, Vec<Arc<BridgeLiveDelivery<Event>>>) {
         match posture {
-            BackpressurePosture::OverflowMarker => {
+            BackpressurePosture::OverflowMarker => (
+                true,
                 self.discard(self.entries.len(), |missed, count| {
                     missed.overflowed += count
-                });
-                true
-            }
-            BackpressurePosture::DropOldest => {
-                self.discard(1, |missed, count| missed.dropped_oldest += count);
-                true
-            }
+                }),
+            ),
+            BackpressurePosture::DropOldest => (
+                true,
+                self.discard(1, |missed, count| missed.dropped_oldest += count),
+            ),
             BackpressurePosture::BlockOrReject => {
                 for cursor in self.consumers.values_mut() {
                     cursor.missed.rejected += 1;
                 }
-                false
+                (false, Vec::new())
             }
         }
     }
 
-    fn discard(&mut self, count: usize, add: impl Fn(&mut BridgeLiveMissedDeliveries, u64)) {
-        let mut discarded = self.entries.drain(..count.min(self.entries.len()));
-        let first = discarded.next().map(|entry| entry.sequence);
-        let last = discarded.next_back().map(|entry| entry.sequence).or(first);
+    fn discard(
+        &mut self,
+        count: usize,
+        add: impl Fn(&mut BridgeLiveMissedDeliveries, u64),
+    ) -> Vec<Arc<BridgeLiveDelivery<Event>>> {
+        let discarded: Vec<_> = self
+            .entries
+            .drain(..count.min(self.entries.len()))
+            .collect();
+        let first = discarded.first().map(|entry| entry.sequence);
+        let last = discarded.last().map(|entry| entry.sequence);
         // Rejections are possible only in BlockOrReject, which never discards.
         // In discarding windows retained entry sequences are consecutive.
         if let Some((first, last)) = first.zip(last) {
@@ -175,6 +221,7 @@ impl WindowState {
                 );
             }
         }
+        discarded
     }
 
     fn reclaim(&mut self) {
@@ -187,14 +234,23 @@ impl WindowState {
     }
 }
 
-impl BridgeLiveSubscriptionConsumer {
+impl<Event> BridgeLiveSubscriptionConsumer<Event> {
     pub fn is_closed(&self) -> bool {
         self.window
             .upgrade()
             .is_none_or(|window| window.state().closed)
     }
 
-    pub fn read(&self) -> Option<BridgeLiveDeliveryBatch> {
+    pub fn read(&self) -> Option<BridgeLiveDeliveryBatch<Event>> {
+        self.read_retained(false)
+    }
+
+    /// Reads one retained delivery without advancing past later entries.
+    pub fn read_one(&self) -> Option<BridgeLiveDeliveryBatch<Event>> {
+        self.read_retained(true)
+    }
+
+    fn read_retained(&self, prefix: bool) -> Option<BridgeLiveDeliveryBatch<Event>> {
         let window = self.window.upgrade()?;
         let state = window.state();
         let cursor = state.consumers.get(&self.id)?;
@@ -205,13 +261,22 @@ impl BridgeLiveSubscriptionConsumer {
         if start == state.entries.len() && missed == BridgeLiveMissedDeliveries::default() {
             return None;
         }
+        let mut entries = state.entries.range(start..);
+        let first = prefix.then(|| entries.next()).flatten();
+        let (through, resume_basis) = first.map_or((state.through, state.latest_basis), |entry| {
+            (entry.sequence, entry.basis)
+        });
         Some(BridgeLiveDeliveryBatch {
             consumer: cursor.identity.clone(),
-            through: state.through,
-            entries: state.entries.range(start..).cloned().collect(),
+            through,
+            entries: if prefix {
+                first.into_iter().cloned().collect()
+            } else {
+                entries.cloned().collect()
+            },
             missed,
             total_missed: cursor.missed,
-            resume_basis: state.latest_basis,
+            resume_basis,
         })
     }
 
@@ -219,7 +284,7 @@ impl BridgeLiveSubscriptionConsumer {
     /// acknowledgement is harmless.
     pub fn acknowledge(
         &self,
-        batch: &BridgeLiveDeliveryBatch,
+        batch: &BridgeLiveDeliveryBatch<Event>,
     ) -> Result<(), BridgeLiveAcknowledgementDenial> {
         let window = self
             .window
@@ -249,7 +314,7 @@ impl BridgeLiveSubscriptionConsumer {
     }
 }
 
-impl Drop for BridgeLiveSubscriptionConsumer {
+impl<Event> Drop for BridgeLiveSubscriptionConsumer<Event> {
     fn drop(&mut self) {
         if let Some(window) = self.window.upgrade() {
             let mut state = window.state();

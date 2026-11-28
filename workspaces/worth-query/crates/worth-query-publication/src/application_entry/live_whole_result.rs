@@ -124,6 +124,12 @@ where
         }
     }
 
+    pub fn acknowledged_resume_basis(
+        &self,
+    ) -> Option<worth_query_execution::facade::primary_graph::BridgeLiveResumeBasis> {
+        self.lease.acknowledged_resume_basis()
+    }
+
     pub fn initial(
         &self,
     ) -> Option<

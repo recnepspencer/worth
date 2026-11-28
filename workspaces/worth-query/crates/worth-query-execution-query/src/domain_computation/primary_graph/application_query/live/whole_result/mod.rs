@@ -8,6 +8,7 @@ mod lifecycle;
 mod open;
 pub mod outcome;
 mod refresh;
+mod verify;
 
 pub use custody::WorthQuerySharedLiveRuntime;
 pub use outcome::{
@@ -96,6 +97,7 @@ pub struct WorthQueryApplicationWholeResultLiveLease<
     pub(super) read_completion:
         Option<crate::domain_computation::provider_session::WorthQueryGraphReadCompletion>,
     pub(super) cursor: u64,
+    pub(super) resume_basis: Option<worth_runtime_bridge::facade::BridgeLiveResumeBasis>,
     pub(super) _principal: PhantomData<fn() -> (Principal, PrincipalIdentity)>,
     pub(super) _thread_affinity: PhantomData<Rc<()>>,
 }
@@ -112,6 +114,20 @@ impl<Schema, Query, Parameters, QueryResult, Principal, PrincipalIdentity, Scope
         Scope,
     >
 {
+    pub fn acknowledged_resume_basis(
+        &self,
+    ) -> Option<worth_runtime_bridge::facade::BridgeLiveResumeBasis> {
+        self.resume_basis
+    }
+
+    pub(super) fn acknowledge_through(&mut self, cursor: u64) {
+        self.cursor = cursor;
+        if let Some(subscription) = &self.subscription {
+            subscription.acknowledge_through(cursor);
+            self.resume_basis = subscription.acknowledged_resume_basis();
+        }
+    }
+
     /// Borrows the initial whole-result snapshot captured when this
     /// subscription opened, if not yet taken via [`Self::take_initial`].
     pub fn initial(

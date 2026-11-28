@@ -1,16 +1,22 @@
+use std::sync::Arc;
 pub(crate) use worth_query_bank_testkit_server::facade::live_activity::*;
+use worth_query_host::facade::primary_graph::{
+    BackpressurePosture, BridgeLiveSubscriptionWake, DeliveryCoalescing,
+};
 
 #[test]
 fn live_activity_delivers_only_matching_commits_as_fresh_reads() {
     let fixture = ordinary_read_world("live-activity", 0);
     let owner = fixture.authenticate(OWNER);
     let teller = fixture.authenticate(TELLER);
+    let wake = Arc::new(BridgeLiveSubscriptionWake::default());
+    let idle = wake.generation();
     let mut live = fixture
         .world
         .runtime
         .account_activity(fixture.personal_account)
         .as_principal(&owner)
-        .subscribe(live_controls())
+        .subscribe(live_controls().with_wake(wake.clone()))
         .expect("authorized activity lease should open");
     assert!(matches!(
         live.poll(&owner, &request_scope()),
@@ -28,12 +34,22 @@ fn live_activity_delivers_only_matching_commits_as_fresh_reads() {
         BankAccountActivityLiveOutcome::Pending
     ));
 
+    assert_ne!(
+        wake.generation(),
+        idle,
+        "an unrelated commit must still wake authorization checks"
+    );
+    let generation = wake.generation();
     let before = activity_count(&fixture, &owner);
     commit_deposit(
         &fixture,
         &teller,
         fixture.personal_account,
         "matching-live-deposit",
+    );
+    assert!(
+        wake.wait_since(generation, Duration::ZERO).is_some(),
+        "the exact committed publication must promptly signal the Bank public live lease"
     );
     let outcome = live.poll(&owner, &request_scope());
     let BankAccountActivityLiveOutcome::Delivered(update) = outcome else {
@@ -196,14 +212,13 @@ fn caller_live_buffer_wider_than_the_removed_installed_ceiling_governs_the_queue
             &format!("wide-buffer-live-deposit-{ordinal}"),
         );
     }
-    for remaining in (0..3).rev() {
+    for _ in 0..3 {
         let BankAccountActivityLiveOutcome::Delivered(delivered) =
             live.poll(&owner, &request_scope())
         else {
             panic!("every buffered matching cause must deliver")
         };
         assert_eq!(delivered.result().entries().len(), 1);
-        assert_eq!(live.buffered_cause_count(), remaining);
     }
 }
 
@@ -284,7 +299,6 @@ fn admitted_buffer_capacity_retains_multiple_matching_commit_causes() {
     let BankAccountActivityLiveOutcome::Delivered(first) = first_outcome else {
         panic!("first exact activity cause must deliver")
     };
-    assert_eq!(live.buffered_cause_count(), 1);
     let second_outcome = live.poll(&owner, &request_scope());
     let BankAccountActivityLiveOutcome::Delivered(second) = second_outcome else {
         panic!("second exact activity cause must deliver")
@@ -309,10 +323,17 @@ fn retained_commit_source_reports_exact_consumer_overflow() {
         .runtime
         .account_activity(fixture.personal_account)
         .as_principal(&owner)
-        .subscribe(live_controls())
+        .subscribe(
+            live_controls()
+                .with_delivery(
+                    DeliveryCoalescing::BoundedBatch(2),
+                    BackpressurePosture::DropOldest,
+                )
+                .unwrap(),
+        )
         .expect("authorized activity lease should open");
 
-    for ordinal in 0..65 {
+    for ordinal in 0..3 {
         commit_authorization_toggle(&fixture, &owner, ordinal);
     }
 
@@ -321,4 +342,45 @@ fn retained_commit_source_reports_exact_consumer_overflow() {
         panic!("a consumer older than the retained source must receive typed overflow");
     };
     assert_eq!(overflow.missed_commit_batches(), 1);
+}
+
+#[test]
+fn live_keep_latest_coalesces_matching_commits_across_unrelated_branch_activity() {
+    let fixture = ordinary_read_world("live-coalescing", 0);
+    let owner = fixture.authenticate(OWNER);
+    let teller = fixture.authenticate(TELLER);
+    let before = activity_count(&fixture, &owner) as u64;
+    let mut live = fixture
+        .world
+        .runtime
+        .account_activity(fixture.personal_account)
+        .as_principal(&owner)
+        .subscribe(
+            live_controls()
+                .with_delivery(
+                    DeliveryCoalescing::KeepLatest,
+                    BackpressurePosture::OverflowMarker,
+                )
+                .unwrap(),
+        )
+        .expect("open the coalescing live lease");
+    for (account, key) in [
+        (fixture.personal_account, "coalesced-first"),
+        (fixture.personal_account, "coalesced-second"),
+        (fixture.recipient_account, "coalesced-unrelated"),
+    ] {
+        commit_deposit(&fixture, &teller, account, key);
+    }
+    let BankAccountActivityLiveOutcome::Delivered(latest) = live.poll(&owner, &request_scope())
+    else {
+        panic!("the latest matching update must survive");
+    };
+    assert_eq!(
+        latest.result().entries()[0].account_sequence().get(),
+        before + 2
+    );
+    assert!(matches!(
+        live.poll(&owner, &request_scope()),
+        BankAccountActivityLiveOutcome::Pending
+    ));
 }

@@ -91,6 +91,7 @@ where
     /// A borrowed subscription's latest publication; an owned one keeps it in
     /// its slot so closing the Home can drop the receipt.
     last_publication: Option<WorthQueryCommittedProductPublication>,
+    resume_basis: Option<worth_query_execution::facade::primary_graph::BridgeLiveResumeBasis>,
 }
 
 impl<'home, Schema, Intent> WorthQueryTypedLiveSubscription<'home, Schema, Intent>
@@ -115,6 +116,7 @@ where
             current: Some(current),
             withheld: None,
             last_publication: None,
+            resume_basis: None,
         }
     }
 
@@ -149,6 +151,13 @@ where
         self.current.as_ref()
     }
 
+    /// Last native patch coordinate acknowledged while advancing this subscription.
+    pub fn acknowledged_resume_basis(
+        &self,
+    ) -> Option<worth_query_execution::facade::primary_graph::BridgeLiveResumeBasis> {
+        self.resume_basis
+    }
+
     /// The committed product publication that produced the latest refresh, if
     /// current and a refresh has been delivered since initial open. A held
     /// clone keeps the Home busy until dropped.
@@ -175,18 +184,21 @@ where
         let scope = session.fresh_scope();
         let principal = session.call_principal();
         let fresh_request = session.request_as(&principal, &scope);
-        let poll = |native: &mut Native<'_, Schema, Intent>| -> Polled<Schema, Intent> {
-            session.with_funded_advancement(&scope, |phase| {
-                native.next_in_advancement(&phase, &fresh_request)
-            })
+        let poll = |native: &mut Native<'_, Schema, Intent>| {
+            let outcome: Polled<Schema, Intent> = session
+                .with_funded_advancement(&scope, |phase| {
+                    native.next_in_advancement(&phase, &fresh_request)
+                });
+            (outcome, native.acknowledged_resume_basis())
         };
         let polled = match &mut self.inner {
             LiveSlot::Direct(native) => Some(poll(native)),
             LiveSlot::Held(held) => held.native().as_mut().map(poll),
         };
-        let Some(polled) = polled else {
+        let Some((polled, resume_basis)) = polled else {
             return self.released();
         };
+        self.resume_basis = resume_basis.or(self.resume_basis);
         match polled {
             Ok(Ok(outcome)) => self.apply_outcome(outcome),
             Ok(Err(denial)) => self.refuse_next(denial),
@@ -201,16 +213,18 @@ where
         &mut self,
         fresh_request: &WorthQueryApplicationRequest<'_, '_, '_, Schema>,
     ) -> Result<Option<&[QueryRow<Schema, Intent>]>, WorthQueryTypedLiveRefreshDenial> {
-        let polled = match &mut self.inner {
-            LiveSlot::Direct(native) => Some(native.next(fresh_request)),
-            LiveSlot::Held(held) => held
-                .native()
-                .as_mut()
-                .map(|native| native.next(fresh_request)),
+        let poll = |native: &mut Native<'_, Schema, Intent>| {
+            let outcome = native.next(fresh_request);
+            (outcome, native.acknowledged_resume_basis())
         };
-        let Some(polled) = polled else {
+        let polled = match &mut self.inner {
+            LiveSlot::Direct(native) => Some(poll(native)),
+            LiveSlot::Held(held) => held.native().as_mut().map(poll),
+        };
+        let Some((polled, resume_basis)) = polled else {
             return self.released();
         };
+        self.resume_basis = resume_basis.or(self.resume_basis);
         match polled {
             Ok(outcome) => self.apply_outcome(outcome),
             Err(denial) => self.refuse_next(denial),

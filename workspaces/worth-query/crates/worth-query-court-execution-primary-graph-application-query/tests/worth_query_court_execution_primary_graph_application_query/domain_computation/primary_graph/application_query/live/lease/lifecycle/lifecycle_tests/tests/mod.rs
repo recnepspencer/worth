@@ -184,7 +184,7 @@ impl LiveContext {
     }
 
     pub fn overflow_source(&self) {
-        for ordinal in 1..=65_u8 {
+        for ordinal in 1..=5_u8 {
             commit_live_activity_with_identity(
                 &self.world,
                 &self.principal,

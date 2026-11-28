@@ -28,7 +28,8 @@ mod server_dispatch;
 mod server_transport;
 mod server_watch;
 mod types;
-mod watch_drain;
+mod watch_admission;
+mod watch_delivery;
 mod watch_open;
 
 pub use auth::{RemoteAuthConfig, RemoteAuthKey, RemoteAuthToken, RemoteTokenIssueRequest};

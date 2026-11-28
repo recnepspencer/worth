@@ -115,6 +115,7 @@ impl<'runtime, Schema, Query, Parameters, QueryResult, Principal, PrincipalIdent
             governance,
             read_completion,
             cursor,
+            resume_basis,
             _principal,
             _thread_affinity,
         } = self;
@@ -135,6 +136,7 @@ impl<'runtime, Schema, Query, Parameters, QueryResult, Principal, PrincipalIdent
             governance,
             read_completion,
             cursor,
+            resume_basis,
             _principal,
             _thread_affinity,
         })

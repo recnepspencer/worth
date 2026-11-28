@@ -1,6 +1,7 @@
-use std::collections::{BTreeMap, VecDeque};
+use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
+use worth_runtime_bridge::facade::BridgeLivePublicationWindow;
 
 pub mod custody;
 pub mod partition;
@@ -78,8 +79,8 @@ pub struct WorthQueryLiveDeliverySourceState {
 }
 
 pub struct WorthQueryLiveProductPartition {
-    batches: VecDeque<Arc<WorthQueryLiveCommitBatchCell>>,
-    allocated_batch_capacity: usize,
+    windows: BTreeMap<u64, Arc<BridgeLivePublicationWindow<WorthQueryLiveCommitBatchCell>>>,
+    next_consumer: u64,
     next_sequence: u64,
     last_product_commit: Option<worth_runtime_world::facade::CompositeCommitIdentity>,
     subscriber_count: usize,
@@ -123,6 +124,22 @@ impl Drop for WorthQueryLiveCommitBatchCell {
 }
 
 impl WorthQueryLiveCommitBatchCell {
+    pub fn contains_effect<Schema, Effect, Payload: 'static>(
+        &self,
+        effect: worth_query_declaration::facade::application_schema::ApplicationEffectRef<
+            Schema,
+            Effect,
+            Payload,
+        >,
+        selects: impl FnMut(&Payload) -> bool,
+    ) -> bool {
+        self.batch()
+            .emissions
+            .iter()
+            .filter_map(|emission| emission.payload_ref(&effect))
+            .any(selects)
+    }
+
     pub fn batch(&self) -> &WorthQueryLiveCommitBatch {
         self.batch
             .get()
@@ -168,8 +185,7 @@ impl WorthQueryLiveDeliverySource {
         let key = WorthQueryLiveProductKey::from_observation(observation);
         let configured_batch_capacity = self.batch_capacity.load(Ordering::Acquire);
         let mut candidate = self.funded_partition(execution, observation)?;
-        let admitted_capacity = candidate.capacity;
-        let mut storage = reservation::admit_storage(execution, admitted_capacity)?;
+        let slot = reservation::admit_storage(execution)?;
         let mut state = self
             .state
             .lock()
@@ -182,13 +198,6 @@ impl WorthQueryLiveDeliverySource {
         }
         Self::lookup_work(execution, &state, &key)?;
         let created = !state.partitions.contains_key(&key);
-        if state
-            .partitions
-            .get(&key)
-            .is_some_and(|partition| partition.allocated_batch_capacity > admitted_capacity)
-        {
-            return Err("live partition capacity changed during reservation admission".into());
-        }
         self.install_funded_partition(&mut state, &key, &mut candidate)?;
         let result = reservation::reserve_partition(
             state
@@ -197,8 +206,8 @@ impl WorthQueryLiveDeliverySource {
                 .expect("funded product partition"),
             configured_batch_capacity,
         );
-        let evictions = match result {
-            Ok(evictions) => evictions,
+        match result {
+            Ok(()) => {}
             Err(denial) => {
                 let retired = created.then(|| state.remove_partition(&key));
                 drop(state);
@@ -209,10 +218,7 @@ impl WorthQueryLiveDeliverySource {
         let reservation = WorthQueryLivePublicationReservation {
             state: Arc::clone(&self.state),
             key,
-            slot: storage.slot.take(),
-            evictions,
-            retired_batches: storage.retired_batches,
-            _allocation: storage.allocation,
+            slot: Some(slot),
             active: true,
         };
         drop(state);
@@ -232,47 +238,21 @@ impl WorthQueryLiveDeliverySource {
         subscription: &WorthQueryLiveSubscription,
         cursor: u64,
     ) -> WorthQueryLiveSourcePoll {
-        let state = self
-            .state
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-        let Some(partition) = state.partitions.get(&subscription.key) else {
-            return if state.closed {
-                WorthQueryLiveSourcePoll::Closed
-            } else {
-                WorthQueryLiveSourcePoll::Pending
-            };
-        };
-        let first = partition
-            .batches
-            .front()
-            .map_or(partition.next_sequence, |batch| batch.batch().sequence);
-        if cursor < first {
-            return WorthQueryLiveSourcePoll::Overflow {
-                missed: first - cursor,
-            };
+        if !Arc::ptr_eq(&self.state, &subscription.state) {
+            return WorthQueryLiveSourcePoll::Closed;
         }
-        let offset = usize::try_from(cursor - first).ok();
-        if let Some(batch) = offset.and_then(|offset| partition.batches.get(offset)) {
-            return WorthQueryLiveSourcePoll::Batch(Arc::clone(batch));
-        }
-        if state.closed || partition.retired {
-            WorthQueryLiveSourcePoll::Closed
-        } else {
-            WorthQueryLiveSourcePoll::Pending
-        }
+        subscription.poll(cursor)
     }
 
     /// Metered, authority-watermark-bounded poll for whole-result live leases.
     /// Charges directory lookup work before inspecting partitions, refuses to
     /// expose queue state newer than `authority_watermark` (`HeadAdvanced`),
-    /// and enforces both ring eviction and per-lease `max_lag` overflow.
+    /// and reports overflow from the subscription's Bridge delivery window.
     pub fn poll_funded_bounded(
         &self,
         execution: &ExecutionRequest<'_, '_>,
         subscription: &WorthQueryLiveSubscription,
         cursor: u64,
-        max_lag: usize,
         authority_watermark: &worth_runtime_world::facade::CompositeCommitIdentity,
     ) -> Result<WorthQueryLiveBoundedPoll, WorthQueryLiveAdmissionDenial> {
         let state = self
@@ -294,26 +274,19 @@ impl WorthQueryLiveDeliverySource {
         {
             return Ok(WorthQueryLiveBoundedPoll::HeadAdvanced);
         }
-        let first = partition
-            .batches
-            .front()
-            .map_or(partition.next_sequence, |batch| batch.batch().sequence);
-        let ring_missed = first.saturating_sub(cursor);
-        let unread = partition.next_sequence.saturating_sub(cursor);
-        let max_lag_u64 = u64::try_from(max_lag).unwrap_or(u64::MAX);
-        let lag_missed = unread.saturating_sub(max_lag_u64);
-        let missed = ring_missed.max(lag_missed);
-        if missed > 0 {
-            return Ok(WorthQueryLiveBoundedPoll::Overflow { missed });
-        }
-        let offset = usize::try_from(cursor - first).ok();
-        if let Some(batch) = offset.and_then(|offset| partition.batches.get(offset)) {
-            return Ok(WorthQueryLiveBoundedPoll::Batch(Arc::clone(batch)));
-        }
-        Ok(if state.closed || partition.retired {
-            WorthQueryLiveBoundedPoll::Closed
-        } else {
-            WorthQueryLiveBoundedPoll::Pending
+        drop(state);
+        Ok(match self.poll(subscription, cursor) {
+            WorthQueryLiveSourcePoll::Batch(batch)
+                if batch.batch().publication.composite_commit() > authority_watermark =>
+            {
+                WorthQueryLiveBoundedPoll::HeadAdvanced
+            }
+            WorthQueryLiveSourcePoll::Batch(batch) => WorthQueryLiveBoundedPoll::Batch(batch),
+            WorthQueryLiveSourcePoll::Pending => WorthQueryLiveBoundedPoll::Pending,
+            WorthQueryLiveSourcePoll::Overflow { missed } => {
+                WorthQueryLiveBoundedPoll::Overflow { missed }
+            }
+            WorthQueryLiveSourcePoll::Closed => WorthQueryLiveBoundedPoll::Closed,
         })
     }
 
@@ -334,8 +307,16 @@ impl WorthQueryLiveDeliverySource {
             partition.retired = true;
             partition.is_unowned()
         });
+        let windows = state
+            .partitions
+            .get(&key)
+            .map(|partition| partition.windows.values().cloned().collect::<Vec<_>>())
+            .unwrap_or_default();
         let retired = remove.then(|| state.remove_partition(&key));
         drop(state);
+        for window in windows {
+            window.close();
+        }
         drop(retired);
     }
 
@@ -345,7 +326,17 @@ impl WorthQueryLiveDeliverySource {
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         state.closed = true;
-        state.subscriber_count
+        let count = state.subscriber_count;
+        let windows: Vec<_> = state
+            .partitions
+            .values()
+            .flat_map(|partition| partition.windows.values().cloned())
+            .collect();
+        drop(state);
+        for window in windows {
+            window.close();
+        }
+        count
     }
 
     pub fn active_subscriber_count(&self) -> usize {

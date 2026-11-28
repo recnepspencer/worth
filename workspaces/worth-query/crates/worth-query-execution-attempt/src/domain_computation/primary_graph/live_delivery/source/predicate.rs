@@ -110,13 +110,18 @@ impl WorthQueryLiveDeliverySource {
             .partitions
             .get_mut(&key)
             .expect("actual opening partition");
-        partition.subscriber_count += 1;
         let stamp = Stamp::of(partition);
-        let subscription = WorthQueryLiveSubscription {
-            state: self.state.clone(),
-            key,
-            cursor: stamp.sequence,
-        };
+        let subscription = partition
+            .subscribe(
+                self.state.clone(),
+                key,
+                self.default_options(),
+                None,
+                None,
+                None,
+            )
+            .ok_or("managed watch consumer identities exhausted")?;
+        partition.subscriber_count += 1;
         state.subscriber_count = total;
         Ok(WorthQueryLivePredicateSubscription {
             subscription,

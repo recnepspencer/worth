@@ -11,8 +11,7 @@ use worth_query_declaration::facade::{
     },
 };
 use worth_query_execution::facade::primary_graph::{
-    WorthQueryApplicationLiveControls, WorthQueryApplicationProjection,
-    WorthQueryApprovedElevation, WorthQueryPrincipalResolutionMode,
+    WorthQueryApplicationProjection, WorthQueryApprovedElevation, WorthQueryPrincipalResolutionMode,
 };
 
 use super::WorthQueryApplicationQueryRequest;
@@ -75,8 +74,7 @@ where
             .installed_schema()
             .installed_query_binding::<Intent::Binding>()
             .map_err(WorthQueryApplicationLiveOpenRequestDenial::BindingInstallation)?;
-        let controls = WorthQueryApplicationLiveControls::bounded(self.scope.clone(), live_limits.buffer_capacity, live_limits.maximum_results)
-        .map_err(WorthQueryApplicationLiveOpenRequestDenial::Controls)?;
+        let controls = live_limits.controls(self.scope)?;
         let maximum_results = NonZeroUsize::new(live_limits.maximum_results)
             .expect("validated live controls reject zero result limits");
 
