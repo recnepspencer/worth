@@ -25,14 +25,20 @@ where
     T: CheckedSummarySourceTree,
     S: Eq + 'summary,
 {
-    let mut check = |ordinal| {
+    postorder(tree, &mut |ordinal| {
         let (expected, actual) = summaries(ordinal)?;
         if actual == &expected {
             Ok(())
         } else {
             Err(tree.summary_mismatch())
         }
-    };
+    })
+}
+
+fn postorder<T: CheckedSummarySourceTree>(
+    tree: &T,
+    check: &mut dyn FnMut(usize) -> Result<(), T::Error>,
+) -> Result<(), T::Error> {
     let (mut previous, mut current) = (None, tree.root());
     while let Some(node) = current {
         tree.checkpoint(1)?;
