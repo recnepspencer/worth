@@ -1,24 +1,28 @@
 use super::*;
 use crate::facade::BridgeSubscriptionSourceArtifactRole as SourceArtifactRole;
+use crate::facade::{
+    BridgeSubscriptionCertificationCostPostureReport, BridgeSubscriptionCertificationCostProfile,
+    BridgeSubscriptionCertificationSchemaParityReport,
+    BridgeSubscriptionReferenceWorkloadManifestDraft, BridgeSubscriptionSourceArtifactIndex,
+};
 
 #[test]
 fn reference_workload_manifest_is_canonicalized_before_execution() {
-    let runtime = runtime(BridgeRuntimePolicy::development());
-    let manifest = runtime
-        .declare_subscription_reference_workload_manifest(
-            product_ids(),
-            component_ids(),
-            lane_ids(),
-        )
-        .expect("canonical manifest should seal");
+    let manifest = BridgeSubscriptionReferenceWorkloadManifestDraft::new(
+        product_ids(),
+        component_ids(),
+        lane_ids(),
+    )
+    .seal()
+    .expect("canonical manifest should seal");
 
-    let reordered = runtime
-        .declare_subscription_reference_workload_manifest(
-            product_ids().reversed(),
-            component_ids().reversed(),
-            lane_ids().reversed(),
-        )
-        .expect("reordered manifest should seal");
+    let reordered = BridgeSubscriptionReferenceWorkloadManifestDraft::new(
+        product_ids().reversed(),
+        component_ids().reversed(),
+        lane_ids().reversed(),
+    )
+    .seal()
+    .expect("reordered manifest should seal");
 
     assert_eq!(manifest.digest(), reordered.digest());
     assert_eq!(manifest.product_ids().len(), 128);
@@ -27,15 +31,13 @@ fn reference_workload_manifest_is_canonicalized_before_execution() {
 
 #[test]
 fn reference_workload_manifest_rejects_incomplete_fixture_contract() {
-    let runtime = runtime(BridgeRuntimePolicy::development());
-    let rejection = runtime
-        .declare_subscription_reference_workload_manifest(
+    let rejection = BridgeSubscriptionReferenceWorkloadManifestDraft::new(
             crate::facade::BridgeSubscriptionReferenceWorkloadProductIdSet::from_declared_product_labels(
                 ["product-001"],
             ),
             component_ids(),
             lane_ids(),
-        )
+        ).seal()
         .expect_err("manifest must require the canonical 128-product fixture");
 
     assert_eq!(
@@ -46,9 +48,7 @@ fn reference_workload_manifest_rejects_incomplete_fixture_contract() {
 
 #[test]
 fn reference_workload_manifest_rejects_empty_declared_workload_ids() {
-    let runtime = runtime(BridgeRuntimePolicy::development());
-    let empty_product_rejection = runtime
-        .declare_subscription_reference_workload_manifest(
+    let empty_product_rejection = BridgeSubscriptionReferenceWorkloadManifestDraft::new(
             crate::facade::BridgeSubscriptionReferenceWorkloadProductIdSet::from_declared_product_labels(
                 (0..127)
                     .map(|slot| format!("product-{slot:03}"))
@@ -56,36 +56,36 @@ fn reference_workload_manifest_rejects_empty_declared_workload_ids() {
             ),
             component_ids(),
             lane_ids(),
-        )
+        ).seal()
         .expect_err("empty product IDs must not enter sealed manifest authority");
     assert_eq!(
         empty_product_rejection.rejection_kind(),
         crate::facade::BridgeSubscriptionReferenceWorkloadManifestRejectionKind::EmptyProductId
     );
 
-    let empty_component_rejection = runtime
-        .declare_subscription_reference_workload_manifest(
+    let empty_component_rejection = BridgeSubscriptionReferenceWorkloadManifestDraft::new(
             product_ids(),
             crate::facade::BridgeSubscriptionReferenceWorkloadComponentIdSet::from_declared_component_labels([
                 "steel", "rubber", "copper", "glass", "labor", "",
             ]),
             lane_ids(),
-        )
+        ).seal()
         .expect_err("empty component IDs must not enter sealed manifest authority");
     assert_eq!(
         empty_component_rejection.rejection_kind(),
         crate::facade::BridgeSubscriptionReferenceWorkloadManifestRejectionKind::EmptyComponentId
     );
 
-    let empty_lane_rejection = runtime
-        .declare_subscription_reference_workload_manifest(
-            product_ids(),
-            component_ids(),
-            crate::facade::BridgeSubscriptionReferenceWorkloadLaneIdSet::from_declared_lane_labels(
-                ["authoritative-live", ""],
-            ),
-        )
-        .expect_err("empty lane IDs must not enter sealed manifest authority");
+    let empty_lane_rejection = BridgeSubscriptionReferenceWorkloadManifestDraft::new(
+        product_ids(),
+        component_ids(),
+        crate::facade::BridgeSubscriptionReferenceWorkloadLaneIdSet::from_declared_lane_labels([
+            "authoritative-live",
+            "",
+        ]),
+    )
+    .seal()
+    .expect_err("empty lane IDs must not enter sealed manifest authority");
     assert_eq!(
         empty_lane_rejection.rejection_kind(),
         crate::facade::BridgeSubscriptionReferenceWorkloadManifestRejectionKind::EmptyLaneId
@@ -94,14 +94,6 @@ fn reference_workload_manifest_rejects_empty_declared_workload_ids() {
 
 #[test]
 fn certification_source_index_is_canonical_and_scan_bounded() {
-    let host_request = crate::policy::BridgeExecutionPolicyBaseline::operational()
-        .serial_request(worth_execution::CancellationToken::new(), None);
-    let resource_request = worth_execution::ExecutionRequest::serial(&host_request);
-
-    let (runtime, _active) = active_detail_subscription(
-        BridgeSubscriptionDeliveryDensityPosture::SparseMemberDelivery,
-        resource_request,
-    );
     let inputs = vec![
         source_artifact(
             crate::facade::BridgeSubscriptionSourceArtifactKind::ActiveDelivery,
@@ -117,7 +109,7 @@ fn certification_source_index_is_canonical_and_scan_bounded() {
         ),
     ];
 
-    let index = runtime.build_subscription_certification_source_index(inputs);
+    let index = BridgeSubscriptionSourceArtifactIndex::build(inputs);
 
     assert_eq!(index.records().len(), 2);
     assert_eq!(index.counters().source_artifact_index_entry_count(), 2);
@@ -128,10 +120,7 @@ fn certification_source_index_is_canonical_and_scan_bounded() {
 
 #[test]
 fn certification_cost_profile_rejects_over_budget_before_assembly() {
-    let runtime = runtime(BridgeRuntimePolicy::development());
-
-    let rejection = runtime
-        .admit_subscription_certification_cost_profile(
+    let rejection = BridgeSubscriptionCertificationCostProfile::admit(
             crate::facade::BridgeSubscriptionCertificationDensityPosture::RejectedOverBudgetCertification,
             4,
             8,
@@ -149,17 +138,14 @@ fn certification_cost_profile_rejects_over_budget_before_assembly() {
 
 #[test]
 fn certification_cost_profile_empty_budget_rejection_does_not_claim_over_budget_work() {
-    let runtime = runtime(BridgeRuntimePolicy::development());
-
-    let rejection = runtime
-        .admit_subscription_certification_cost_profile(
-            crate::facade::BridgeSubscriptionCertificationDensityPosture::SparseCertificationWindow,
-            0,
-            8,
-            8,
-            false,
-        )
-        .expect_err("empty source artifact budgets must reject before posture work");
+    let rejection = BridgeSubscriptionCertificationCostProfile::admit(
+        crate::facade::BridgeSubscriptionCertificationDensityPosture::SparseCertificationWindow,
+        0,
+        8,
+        8,
+        false,
+    )
+    .expect_err("empty source artifact budgets must reject before posture work");
 
     assert_eq!(
         rejection.rejection_kind(),
@@ -170,9 +156,7 @@ fn certification_cost_profile_empty_budget_rejection_does_not_claim_over_budget_
 
 #[test]
 fn certification_cost_posture_report_proves_dense_over_budget_and_scratch_lifecycle() {
-    let runtime = runtime(BridgeRuntimePolicy::development());
-
-    let report = runtime.certify_subscription_certification_cost_posture();
+    let report = BridgeSubscriptionCertificationCostPostureReport::certify();
 
     assert!(report.dense_selected_before_assembly());
     assert!(report.over_budget_rejected_before_assembly());
@@ -210,9 +194,7 @@ fn certification_cost_posture_report_proves_dense_over_budget_and_scratch_lifecy
 
 #[test]
 fn certification_schema_parity_report_preempts_semantic_drift() {
-    let runtime = runtime(BridgeRuntimePolicy::development());
-
-    let report = runtime.certify_subscription_certification_schema_parity();
+    let report = BridgeSubscriptionCertificationSchemaParityReport::certify();
 
     assert_ne!(
         report.parity_bundle_digest(),

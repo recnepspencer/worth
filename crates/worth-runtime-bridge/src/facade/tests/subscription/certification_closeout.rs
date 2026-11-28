@@ -1,10 +1,14 @@
-use super::support::*;
+use crate::facade::{
+    BridgeSubscriptionCertificationBundleInsufficiencyReport,
+    BridgeSubscriptionCertificationDeniedContinuationReport,
+    BridgeSubscriptionCertificationFanoutReport,
+    BridgeSubscriptionCertificationHistoricalBasisReport,
+    BridgeSubscriptionCertificationStrategyLoweringReport,
+};
 
 #[test]
 fn certification_bundle_insufficiency_is_typed_without_semantic_drift() {
-    let runtime = runtime(BridgeRuntimePolicy::development());
-
-    let report = runtime.certify_subscription_certification_bundle_insufficiency();
+    let report = BridgeSubscriptionCertificationBundleInsufficiencyReport::certify();
 
     assert_ne!(
         report.complete_bundle_digest(),
@@ -30,9 +34,7 @@ fn certification_bundle_insufficiency_is_typed_without_semantic_drift() {
 
 #[test]
 fn certification_historical_basis_rejects_latest_unretained_basis() {
-    let runtime = runtime(BridgeRuntimePolicy::development());
-
-    let report = runtime.certify_subscription_certification_historical_basis();
+    let report = BridgeSubscriptionCertificationHistoricalBasisReport::certify();
 
     assert_ne!(
         report.retained_basis_bundle_digest(),
@@ -51,9 +53,7 @@ fn certification_historical_basis_rejects_latest_unretained_basis() {
 
 #[test]
 fn certification_strategy_lowering_provenance_is_family_visible() {
-    let runtime = runtime(BridgeRuntimePolicy::development());
-
-    let report = runtime.certify_subscription_certification_strategy_lowering();
+    let report = BridgeSubscriptionCertificationStrategyLoweringReport::certify();
 
     assert_ne!(
         report.detail_bundle_digest(),
@@ -71,9 +71,7 @@ fn certification_strategy_lowering_provenance_is_family_visible() {
 
 #[test]
 fn certification_fanout_splits_equivalence_from_illegal_sharing() {
-    let runtime = runtime(BridgeRuntimePolicy::development());
-
-    let report = runtime.certify_subscription_certification_fanout();
+    let report = BridgeSubscriptionCertificationFanoutReport::certify();
 
     assert!(report.shared_fanout_equivalent());
     assert!(report.divergent_sharing_rejected_before_delivery());
@@ -87,9 +85,7 @@ fn certification_fanout_splits_equivalence_from_illegal_sharing() {
 
 #[test]
 fn certification_denied_continuation_stops_before_delivery_drift() {
-    let runtime = runtime(BridgeRuntimePolicy::development());
-
-    let report = runtime.certify_subscription_certification_denied_continuation();
+    let report = BridgeSubscriptionCertificationDeniedContinuationReport::certify();
 
     assert_ne!(
         report.admitted_bundle_digest(),

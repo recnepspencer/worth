@@ -3,11 +3,12 @@ mod manifest_cost_and_schema;
 mod precedence_ordering_and_bundle;
 mod temporal_async_bundle;
 
-use super::support::*;
 use crate::facade::{
+    BridgeSubscriptionCertificationAssemblyPlan, BridgeSubscriptionCertificationBundleDraft,
+    BridgeSubscriptionCertificationCostProfile, BridgeSubscriptionCertificationScratch,
     BridgeSubscriptionReferenceWorkloadComponentIdSet,
-    BridgeSubscriptionReferenceWorkloadLaneIdSet, BridgeSubscriptionReferenceWorkloadProductIdSet,
-    RuntimeBridge,
+    BridgeSubscriptionReferenceWorkloadLaneIdSet, BridgeSubscriptionReferenceWorkloadManifestDraft,
+    BridgeSubscriptionReferenceWorkloadProductIdSet, BridgeSubscriptionSourceArtifactIndex,
 };
 
 fn product_ids() -> BridgeSubscriptionReferenceWorkloadProductIdSet {
@@ -32,33 +33,30 @@ fn lane_ids() -> BridgeSubscriptionReferenceWorkloadLaneIdSet {
 }
 
 fn sealed_certification_bundle(
-    runtime: &RuntimeBridge,
     source_inputs: Vec<crate::facade::BridgeSubscriptionSourceArtifactInput>,
     rich_diagnostics_admitted: bool,
 ) -> crate::facade::BridgeSubscriptionCertificationBundleSealed {
-    let manifest = runtime
-        .declare_subscription_reference_workload_manifest(
-            product_ids(),
-            component_ids(),
-            lane_ids(),
-        )
-        .expect("manifest should seal");
-    let index = runtime.build_subscription_certification_source_index(source_inputs);
-    let plan = runtime.plan_subscription_certification_bundle(&manifest, &index);
-    let cost_profile = runtime
-        .admit_subscription_certification_cost_profile(
-            crate::facade::BridgeSubscriptionCertificationDensityPosture::SparseCertificationWindow,
-            16,
-            16,
-            32,
-            rich_diagnostics_admitted,
-        )
-        .expect("sparse certification profile should admit");
-    let scratch = runtime.prepare_subscription_certification_scratch(&cost_profile);
-    let draft = runtime
-        .assemble_subscription_certification_bundle(plan, cost_profile, scratch)
+    let manifest = BridgeSubscriptionReferenceWorkloadManifestDraft::new(
+        product_ids(),
+        component_ids(),
+        lane_ids(),
+    )
+    .seal()
+    .expect("manifest should seal");
+    let index = BridgeSubscriptionSourceArtifactIndex::build(source_inputs);
+    let plan = BridgeSubscriptionCertificationAssemblyPlan::plan(&manifest, &index);
+    let cost_profile = BridgeSubscriptionCertificationCostProfile::admit(
+        crate::facade::BridgeSubscriptionCertificationDensityPosture::SparseCertificationWindow,
+        16,
+        16,
+        32,
+        rich_diagnostics_admitted,
+    )
+    .expect("sparse certification profile should admit");
+    let scratch = BridgeSubscriptionCertificationScratch::prepare(&cost_profile);
+    let draft = BridgeSubscriptionCertificationBundleDraft::assemble(plan, cost_profile, scratch)
         .expect("admitted certification bundle should assemble");
-    runtime.seal_subscription_certification_bundle(draft)
+    draft.seal()
 }
 
 fn active_source_inputs(

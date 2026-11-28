@@ -1,39 +1,33 @@
 use super::*;
 use crate::facade::BridgeSubscriptionSourceArtifactRole as SourceArtifactRole;
+use crate::facade::{
+    BridgeSubscriptionCertificationComparisonPlan, BridgeSubscriptionCertificationComparisonReport,
+};
 
 #[test]
 fn certification_comparison_reports_unexpected_rejection_boundary() {
-    let host_request = crate::policy::BridgeExecutionPolicyBaseline::operational()
-        .serial_request(worth_execution::CancellationToken::new(), None);
-    let resource_request = worth_execution::ExecutionRequest::serial(&host_request);
-
-    let (runtime, _active) = active_detail_subscription(
-        BridgeSubscriptionDeliveryDensityPosture::SparseMemberDelivery,
-        resource_request,
-    );
     let mut left_inputs =
         active_source_inputs(SourceArtifactRole::Stable, SourceArtifactRole::Stable);
     left_inputs.push(source_artifact(
         crate::facade::BridgeSubscriptionSourceArtifactKind::BasisBinding,
         SourceArtifactRole::Left,
     ));
-    let left = sealed_certification_bundle(&runtime, left_inputs, false);
+    let left = sealed_certification_bundle(left_inputs, false);
     let mut right_inputs =
         active_source_inputs(SourceArtifactRole::Divergent, SourceArtifactRole::Stable);
     right_inputs.push(source_artifact(
         crate::facade::BridgeSubscriptionSourceArtifactKind::BasisBinding,
         SourceArtifactRole::Right,
     ));
-    let right = sealed_certification_bundle(&runtime, right_inputs, false);
-    let plan = runtime
-        .plan_subscription_certification_comparison(
-            crate::facade::BridgeSubscriptionCertificationComparisonRelationship::ExpectedRejection,
-            Some(crate::facade::BridgeSubscriptionCertificationFailureBoundary::BasisDrift),
-            None,
-        )
-        .expect("expected rejection plan should admit with boundary");
+    let right = sealed_certification_bundle(right_inputs, false);
+    let plan = BridgeSubscriptionCertificationComparisonPlan::admit(
+        crate::facade::BridgeSubscriptionCertificationComparisonRelationship::ExpectedRejection,
+        Some(crate::facade::BridgeSubscriptionCertificationFailureBoundary::BasisDrift),
+        None,
+    )
+    .expect("expected rejection plan should admit with boundary");
 
-    let report = runtime.compare_subscription_certification_bundles(plan, &left, &right);
+    let report = BridgeSubscriptionCertificationComparisonReport::compare(plan, &left, &right);
 
     assert_eq!(
         report.outcome(),
@@ -50,31 +44,22 @@ fn certification_comparison_reports_unexpected_rejection_boundary() {
 
 #[test]
 fn certification_comparison_detects_counter_contract_drift() {
-    let host_request = crate::policy::BridgeExecutionPolicyBaseline::operational()
-        .serial_request(worth_execution::CancellationToken::new(), None);
-    let resource_request = worth_execution::ExecutionRequest::serial(&host_request);
-
-    let (runtime, _active) = active_detail_subscription(
-        BridgeSubscriptionDeliveryDensityPosture::SparseMemberDelivery,
-        resource_request,
-    );
     let inputs = active_source_inputs(SourceArtifactRole::Stable, SourceArtifactRole::Stable);
     let mut duplicate_scan_inputs = inputs.clone();
     duplicate_scan_inputs.push(source_artifact(
         crate::facade::BridgeSubscriptionSourceArtifactKind::ActiveDelivery,
         SourceArtifactRole::Stable,
     ));
-    let left = sealed_certification_bundle(&runtime, inputs, false);
-    let right = sealed_certification_bundle(&runtime, duplicate_scan_inputs, false);
-    let plan = runtime
-        .plan_subscription_certification_comparison(
-            crate::facade::BridgeSubscriptionCertificationComparisonRelationship::CounterContract,
-            None,
-            None,
-        )
-        .expect("counter contract plan should admit");
+    let left = sealed_certification_bundle(inputs, false);
+    let right = sealed_certification_bundle(duplicate_scan_inputs, false);
+    let plan = BridgeSubscriptionCertificationComparisonPlan::admit(
+        crate::facade::BridgeSubscriptionCertificationComparisonRelationship::CounterContract,
+        None,
+        None,
+    )
+    .expect("counter contract plan should admit");
 
-    let report = runtime.compare_subscription_certification_bundles(plan, &left, &right);
+    let report = BridgeSubscriptionCertificationComparisonReport::compare(plan, &left, &right);
 
     assert_eq!(
         left.semantic_digests().subscription_digest(),
@@ -156,15 +141,12 @@ fn certification_comparison_detects_counter_contract_drift() {
 
 #[test]
 fn certification_comparison_plan_rejects_expected_rejection_without_boundary() {
-    let runtime = runtime(BridgeRuntimePolicy::development());
-
-    let rejection = runtime
-        .plan_subscription_certification_comparison(
-            crate::facade::BridgeSubscriptionCertificationComparisonRelationship::ExpectedRejection,
-            None,
-            None,
-        )
-        .expect_err("expected rejection plans must name a boundary");
+    let rejection = BridgeSubscriptionCertificationComparisonPlan::admit(
+        crate::facade::BridgeSubscriptionCertificationComparisonRelationship::ExpectedRejection,
+        None,
+        None,
+    )
+    .expect_err("expected rejection plans must name a boundary");
 
     assert_eq!(
         rejection.rejection_kind(),
@@ -174,15 +156,12 @@ fn certification_comparison_plan_rejects_expected_rejection_without_boundary() {
 
 #[test]
 fn certification_comparison_plan_rejects_intentional_divergence_without_axis() {
-    let runtime = runtime(BridgeRuntimePolicy::development());
-
-    let rejection = runtime
-        .plan_subscription_certification_comparison(
-            crate::facade::BridgeSubscriptionCertificationComparisonRelationship::IntentionalDivergence,
-            None,
-            None,
-        )
-        .expect_err("intentional divergence plans must name an axis");
+    let rejection = BridgeSubscriptionCertificationComparisonPlan::admit(
+        crate::facade::BridgeSubscriptionCertificationComparisonRelationship::IntentionalDivergence,
+        None,
+        None,
+    )
+    .expect_err("intentional divergence plans must name an axis");
 
     assert_eq!(
         rejection.rejection_kind(),

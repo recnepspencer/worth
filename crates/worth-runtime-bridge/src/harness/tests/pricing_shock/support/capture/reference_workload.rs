@@ -1,4 +1,10 @@
 use super::*;
+use crate::facade::{
+    BridgeSubscriptionReferenceWorkloadCoverageProof,
+    BridgeSubscriptionReferenceWorkloadDeclaration,
+    BridgeSubscriptionReferenceWorkloadLaneArtifactSet,
+    BridgeSubscriptionReferenceWorkloadManifestDraft, BridgeSubscriptionReferenceWorkloadReport,
+};
 
 pub(in crate::harness::tests::pricing_shock) fn pricing_reference_workload_lane_ids(
 ) -> BridgeSubscriptionReferenceWorkloadLaneIdSet {
@@ -103,19 +109,18 @@ pub(in crate::harness::tests::pricing_shock) fn pricing_reference_workload_lane_
 }
 
 pub(in crate::harness::tests::pricing_shock) fn pricing_reference_workload_manifest(
-    runtime: &RuntimeBridge,
 ) -> BridgeSubscriptionReferenceWorkloadManifestSealed {
-    runtime
-        .declare_subscription_reference_workload_manifest(
-            BridgeSubscriptionReferenceWorkloadProductIdSet::from_declared_product_labels(
-                (0..128).map(|slot| format!("product-{slot:03}")),
-            ),
-            BridgeSubscriptionReferenceWorkloadComponentIdSet::from_declared_component_labels([
-                "steel", "rubber", "copper", "glass", "labor",
-            ]),
-            pricing_reference_workload_lane_ids(),
-        )
-        .expect("pricing reference workload manifest should seal")
+    BridgeSubscriptionReferenceWorkloadManifestDraft::new(
+        BridgeSubscriptionReferenceWorkloadProductIdSet::from_declared_product_labels(
+            (0..128).map(|slot| format!("product-{slot:03}")),
+        ),
+        BridgeSubscriptionReferenceWorkloadComponentIdSet::from_declared_component_labels([
+            "steel", "rubber", "copper", "glass", "labor",
+        ]),
+        pricing_reference_workload_lane_ids(),
+    )
+    .seal()
+    .expect("pricing reference workload manifest should seal")
 }
 
 pub(in crate::harness::tests::pricing_shock) fn capture_pricing_reference_workload_sufficiency(
@@ -130,18 +135,19 @@ pub(in crate::harness::tests::pricing_shock) fn capture_pricing_reference_worklo
         BridgePreviewSessionIdentity::admit_bridge_owned("pricing:preview-reference-workload-skin"),
         resource_request,
     );
-    let runtime = truth.runtime_with_policy(RecordingSignalBridgeSink::default(), policy);
-    let manifest = pricing_reference_workload_manifest(&runtime);
-    let declaration = runtime
-        .plan_subscription_reference_workload(&manifest, pricing_reference_workload_lane_requests())
-        .expect("pricing reference workload should admit a declared lane plan");
-    let lane_artifact_set = runtime
-        .admit_subscription_reference_workload_lane_artifacts(&manifest, &declaration)
-        .expect("pricing reference workload should admit lane artifacts");
-    let coverage_proof = runtime
-        .prove_subscription_reference_workload_coverage(lane_artifact_set.clone())
-        .expect("pricing reference workload should prove phase 17 coverage");
-    runtime.seal_subscription_reference_workload_sufficiency(
+    let manifest = pricing_reference_workload_manifest();
+    let declaration = BridgeSubscriptionReferenceWorkloadDeclaration::plan(
+        &manifest,
+        pricing_reference_workload_lane_requests(),
+    )
+    .expect("pricing reference workload should admit a declared lane plan");
+    let lane_artifact_set =
+        BridgeSubscriptionReferenceWorkloadLaneArtifactSet::admit(&manifest, &declaration)
+            .expect("pricing reference workload should admit lane artifacts");
+    let coverage_proof =
+        BridgeSubscriptionReferenceWorkloadCoverageProof::prove(lane_artifact_set.clone())
+            .expect("pricing reference workload should prove phase 17 coverage");
+    BridgeSubscriptionReferenceWorkloadReport::seal(
         &manifest,
         &declaration,
         lane_artifact_set,

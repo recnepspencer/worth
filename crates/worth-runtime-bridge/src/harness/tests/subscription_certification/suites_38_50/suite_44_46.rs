@@ -3,7 +3,6 @@ use crate::facade::{
     BridgeSubscriptionCertificationFailureBoundary,
     BridgeSubscriptionTemporalAsyncCertificationCloseoutSuiteId,
 };
-use crate::policy::BridgeRuntimePolicy;
 
 #[test]
 fn bridge_harness_subscription_suite_44_to_46_are_typed_rejections() {
@@ -11,7 +10,7 @@ fn bridge_harness_subscription_suite_44_to_46_are_typed_rejections() {
         .serial_request(worth_execution::CancellationToken::new(), None);
     let resource_request = worth_execution::ExecutionRequest::serial(&host_request);
 
-    let artifact = sealed_phase_18_closeout(BridgeRuntimePolicy::development(), resource_request);
+    let artifact = sealed_phase_18_closeout(resource_request);
     let rows = artifact.support_matrix().rows();
     let unsupported_basis = rows
         .iter()

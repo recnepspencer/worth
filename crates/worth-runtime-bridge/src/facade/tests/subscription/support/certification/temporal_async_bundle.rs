@@ -8,6 +8,7 @@ use crate::facade::{
     BridgeAsyncCompletionSupersessionClassificationRequest, BridgeMixedCauseOrderingInput,
     BridgeMixedCauseOrderingLaneKind, BridgeMixedCauseOrderingRequest,
     BridgeTemporalAsyncCertificationAsyncSectionInput,
+    BridgeTemporalAsyncCertificationBundleComparison, BridgeTemporalAsyncCertificationBundleDraft,
     BridgeTemporalAsyncCertificationBundleRequest,
     BridgeTemporalAsyncCertificationDiagnosticsRichness,
     BridgeTemporalAsyncOfflineDiagnosisBundleSealed, RuntimeBridge,
@@ -22,22 +23,23 @@ pub(crate) fn temporal_async_bundle_equivalent_comparison(
 ) -> crate::facade::BridgeTemporalAsyncCertificationBundleComparison {
     let left_runtime = crate::facade::tests::source::support::runtime_with_authority();
     let right_runtime = crate::facade::tests::source::support::runtime_with_authority();
-    let left = left_runtime.seal_temporal_async_certification_bundle(temporal_async_bundle_draft(
+    let left = temporal_async_bundle_draft(
         &left_runtime,
         BridgeTemporalAsyncCertificationDiagnosticsRichness::Minimal,
         &format!("temporal-commit-{seed}"),
         &format!("temporal-snapshot-{seed}"),
         resource_request,
-    ));
-    let right =
-        right_runtime.seal_temporal_async_certification_bundle(temporal_async_bundle_draft(
-            &right_runtime,
-            BridgeTemporalAsyncCertificationDiagnosticsRichness::Minimal,
-            &format!("temporal-commit-{seed}"),
-            &format!("temporal-snapshot-{seed}"),
-            resource_request,
-        ));
-    left_runtime.compare_temporal_async_certification_bundles(&left, &right)
+    )
+    .seal();
+    let right = temporal_async_bundle_draft(
+        &right_runtime,
+        BridgeTemporalAsyncCertificationDiagnosticsRichness::Minimal,
+        &format!("temporal-commit-{seed}"),
+        &format!("temporal-snapshot-{seed}"),
+        resource_request,
+    )
+    .seal();
+    BridgeTemporalAsyncCertificationBundleComparison::compare(&left, &right)
 }
 
 pub(crate) fn temporal_async_bundle_diagnostics_delta_comparison(
@@ -46,21 +48,23 @@ pub(crate) fn temporal_async_bundle_diagnostics_delta_comparison(
 ) -> crate::facade::BridgeTemporalAsyncCertificationBundleComparison {
     let base_runtime = crate::facade::tests::source::support::runtime_with_authority();
     let rich_runtime = crate::facade::tests::source::support::runtime_with_authority();
-    let base = base_runtime.seal_temporal_async_certification_bundle(temporal_async_bundle_draft(
+    let base = temporal_async_bundle_draft(
         &base_runtime,
         BridgeTemporalAsyncCertificationDiagnosticsRichness::Minimal,
         &format!("temporal-commit-{seed}"),
         &format!("temporal-snapshot-{seed}"),
         resource_request,
-    ));
-    let rich = rich_runtime.seal_temporal_async_certification_bundle(temporal_async_bundle_draft(
+    )
+    .seal();
+    let rich = temporal_async_bundle_draft(
         &rich_runtime,
         BridgeTemporalAsyncCertificationDiagnosticsRichness::Rich,
         &format!("temporal-commit-{seed}"),
         &format!("temporal-snapshot-{seed}"),
         resource_request,
-    ));
-    base_runtime.compare_temporal_async_certification_bundles(&base, &rich)
+    )
+    .seal();
+    BridgeTemporalAsyncCertificationBundleComparison::compare(&base, &rich)
 }
 
 pub(crate) fn temporal_async_bundle_divergent_comparison(
@@ -69,22 +73,23 @@ pub(crate) fn temporal_async_bundle_divergent_comparison(
 ) -> crate::facade::BridgeTemporalAsyncCertificationBundleComparison {
     let left_runtime = crate::facade::tests::source::support::runtime_with_authority();
     let right_runtime = crate::facade::tests::source::support::runtime_with_authority();
-    let left = left_runtime.seal_temporal_async_certification_bundle(temporal_async_bundle_draft(
+    let left = temporal_async_bundle_draft(
         &left_runtime,
         BridgeTemporalAsyncCertificationDiagnosticsRichness::Minimal,
         &format!("temporal-commit-{seed}-left"),
         &format!("temporal-snapshot-{seed}-left"),
         resource_request,
-    ));
-    let right =
-        right_runtime.seal_temporal_async_certification_bundle(temporal_async_bundle_draft(
-            &right_runtime,
-            BridgeTemporalAsyncCertificationDiagnosticsRichness::Minimal,
-            &format!("temporal-commit-{seed}-right"),
-            &format!("temporal-snapshot-{seed}-right"),
-            resource_request,
-        ));
-    left_runtime.compare_temporal_async_certification_bundles(&left, &right)
+    )
+    .seal();
+    let right = temporal_async_bundle_draft(
+        &right_runtime,
+        BridgeTemporalAsyncCertificationDiagnosticsRichness::Minimal,
+        &format!("temporal-commit-{seed}-right"),
+        &format!("temporal-snapshot-{seed}-right"),
+        resource_request,
+    )
+    .seal();
+    BridgeTemporalAsyncCertificationBundleComparison::compare(&left, &right)
 }
 
 pub(crate) fn active_detail_subscription_in_runtime(
@@ -288,8 +293,7 @@ pub(crate) fn temporal_async_bundle_draft_with_shared_bundle(
         failure_bundle,
         diagnostics_richness,
     );
-    runtime
-        .build_temporal_async_certification_bundle(request)
+    BridgeTemporalAsyncCertificationBundleDraft::build(request)
         .expect("temporal/async certification bundle should build")
 }
 

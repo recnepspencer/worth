@@ -1,11 +1,16 @@
 use super::*;
 use crate::facade::BridgeSubscriptionSourceArtifactRole as SourceArtifactRole;
+use crate::facade::{
+    BridgeSubscriptionCertificationAssemblyPlan, BridgeSubscriptionCertificationBundleDraft,
+    BridgeSubscriptionCertificationCostProfile,
+    BridgeSubscriptionCertificationMultiFailurePrecedenceReport,
+    BridgeSubscriptionCertificationOrderingHostilityReport, BridgeSubscriptionCertificationScratch,
+    BridgeSubscriptionReferenceWorkloadManifestDraft, BridgeSubscriptionSourceArtifactIndex,
+};
 
 #[test]
 fn certification_multi_failure_report_promotes_highest_precedence_boundary() {
-    let runtime = runtime(BridgeRuntimePolicy::development());
-
-    let report = runtime.certify_subscription_certification_multi_failure_precedence();
+    let report = BridgeSubscriptionCertificationMultiFailurePrecedenceReport::certify();
 
     assert_ne!(
         report.control_bundle_digest(),
@@ -54,9 +59,7 @@ fn certification_multi_failure_report_promotes_highest_precedence_boundary() {
 
 #[test]
 fn certification_ordering_hostility_preserves_canonical_bundle_meaning() {
-    let runtime = runtime(BridgeRuntimePolicy::development());
-
-    let report = runtime.certify_subscription_certification_ordering_hostility();
+    let report = BridgeSubscriptionCertificationOrderingHostilityReport::certify();
 
     assert_eq!(
         report.control_source_artifact_index_digest(),
@@ -98,39 +101,29 @@ fn certification_ordering_hostility_preserves_canonical_bundle_meaning() {
 
 #[test]
 fn certification_bundle_assembly_consumes_plan_cost_profile_and_scratch() {
-    let host_request = crate::policy::BridgeExecutionPolicyBaseline::operational()
-        .serial_request(worth_execution::CancellationToken::new(), None);
-    let resource_request = worth_execution::ExecutionRequest::serial(&host_request);
-
-    let (runtime, _active) = active_detail_subscription(
-        BridgeSubscriptionDeliveryDensityPosture::SparseMemberDelivery,
-        resource_request,
-    );
-    let manifest = runtime
-        .declare_subscription_reference_workload_manifest(
-            product_ids(),
-            component_ids(),
-            lane_ids(),
-        )
-        .expect("manifest should seal");
-    let index = runtime.build_subscription_certification_source_index(vec![source_artifact(
+    let manifest = BridgeSubscriptionReferenceWorkloadManifestDraft::new(
+        product_ids(),
+        component_ids(),
+        lane_ids(),
+    )
+    .seal()
+    .expect("manifest should seal");
+    let index = BridgeSubscriptionSourceArtifactIndex::build(vec![source_artifact(
         crate::facade::BridgeSubscriptionSourceArtifactKind::ActiveDelivery,
         SourceArtifactRole::Stable,
     )]);
-    let plan = runtime.plan_subscription_certification_bundle(&manifest, &index);
-    let cost_profile = runtime
-        .admit_subscription_certification_cost_profile(
-            crate::facade::BridgeSubscriptionCertificationDensityPosture::SparseCertificationWindow,
-            8,
-            16,
-            32,
-            false,
-        )
-        .expect("sparse certification profile should admit");
-    let scratch = runtime.prepare_subscription_certification_scratch(&cost_profile);
+    let plan = BridgeSubscriptionCertificationAssemblyPlan::plan(&manifest, &index);
+    let cost_profile = BridgeSubscriptionCertificationCostProfile::admit(
+        crate::facade::BridgeSubscriptionCertificationDensityPosture::SparseCertificationWindow,
+        8,
+        16,
+        32,
+        false,
+    )
+    .expect("sparse certification profile should admit");
+    let scratch = BridgeSubscriptionCertificationScratch::prepare(&cost_profile);
 
-    let draft = runtime
-        .assemble_subscription_certification_bundle(plan, cost_profile, scratch)
+    let draft = BridgeSubscriptionCertificationBundleDraft::assemble(plan, cost_profile, scratch)
         .expect("admitted sparse plan should assemble");
 
     assert_eq!(draft.counters().bundle_assembly_plan_count(), 1);
@@ -189,7 +182,7 @@ fn certification_bundle_assembly_consumes_plan_cost_profile_and_scratch() {
         .to_owned();
     let draft_completeness_digest = draft.completeness_report().digest().to_owned();
 
-    let sealed = runtime.seal_subscription_certification_bundle(draft);
+    let sealed = draft.seal();
 
     assert_eq!(
         sealed.schema_version(),
@@ -214,22 +207,14 @@ fn certification_bundle_assembly_consumes_plan_cost_profile_and_scratch() {
 
 #[test]
 fn certification_bundle_assembly_rejects_budget_mismatch_before_draft_exists() {
-    let host_request = crate::policy::BridgeExecutionPolicyBaseline::operational()
-        .serial_request(worth_execution::CancellationToken::new(), None);
-    let resource_request = worth_execution::ExecutionRequest::serial(&host_request);
-
-    let (runtime, _active) = active_detail_subscription(
-        BridgeSubscriptionDeliveryDensityPosture::SparseMemberDelivery,
-        resource_request,
-    );
-    let manifest = runtime
-        .declare_subscription_reference_workload_manifest(
-            product_ids(),
-            component_ids(),
-            lane_ids(),
-        )
-        .expect("manifest should seal");
-    let index = runtime.build_subscription_certification_source_index(vec![
+    let manifest = BridgeSubscriptionReferenceWorkloadManifestDraft::new(
+        product_ids(),
+        component_ids(),
+        lane_ids(),
+    )
+    .seal()
+    .expect("manifest should seal");
+    let index = BridgeSubscriptionSourceArtifactIndex::build(vec![
         source_artifact(
             crate::facade::BridgeSubscriptionSourceArtifactKind::ActiveDelivery,
             SourceArtifactRole::Stable,
@@ -239,21 +224,20 @@ fn certification_bundle_assembly_rejects_budget_mismatch_before_draft_exists() {
             SourceArtifactRole::Stable,
         ),
     ]);
-    let plan = runtime.plan_subscription_certification_bundle(&manifest, &index);
-    let cost_profile = runtime
-        .admit_subscription_certification_cost_profile(
-            crate::facade::BridgeSubscriptionCertificationDensityPosture::SparseCertificationWindow,
-            1,
-            16,
-            32,
-            false,
-        )
-        .expect("sparse certification profile should admit");
-    let scratch = runtime.prepare_subscription_certification_scratch(&cost_profile);
+    let plan = BridgeSubscriptionCertificationAssemblyPlan::plan(&manifest, &index);
+    let cost_profile = BridgeSubscriptionCertificationCostProfile::admit(
+        crate::facade::BridgeSubscriptionCertificationDensityPosture::SparseCertificationWindow,
+        1,
+        16,
+        32,
+        false,
+    )
+    .expect("sparse certification profile should admit");
+    let scratch = BridgeSubscriptionCertificationScratch::prepare(&cost_profile);
 
-    let rejection = runtime
-        .assemble_subscription_certification_bundle(plan, cost_profile, scratch)
-        .expect_err("assembly must reject when indexed source artifacts exceed budget");
+    let rejection =
+        BridgeSubscriptionCertificationBundleDraft::assemble(plan, cost_profile, scratch)
+            .expect_err("assembly must reject when indexed source artifacts exceed budget");
 
     assert_eq!(
         rejection.rejection_kind(),

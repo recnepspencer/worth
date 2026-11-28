@@ -1,35 +1,36 @@
 use super::*;
+use crate::facade::{
+    BridgeSubscriptionReferenceWorkloadManifestDraft, BridgeSubscriptionReferenceWorkloadReport,
+};
 
 #[test]
 fn bridge_harness_subscription_suite_37_reference_workload_keeps_family_strategy_distinct() {
-    let bridge = runtime(BridgeRuntimePolicy::development());
-    let manifest = bridge
-        .declare_subscription_reference_workload_manifest(
-            product_ids(),
-            component_ids(),
-            lane_ids(),
-        )
-        .expect("reference workload manifest should seal");
+    let manifest = BridgeSubscriptionReferenceWorkloadManifestDraft::new(
+        product_ids(),
+        component_ids(),
+        lane_ids(),
+    )
+    .seal()
+    .expect("reference workload manifest should seal");
 
-    let report = bridge
-        .run_subscription_reference_workload(
-            &manifest,
-            vec![
-                BridgeSubscriptionReferenceWorkloadLaneRequest::new(
-                    BridgeSubscriptionReferenceWorkloadLaneKind::AuthoritativeLive,
-                    BridgeSubscriptionReferenceWorkloadFamilyKind::DetailExact,
-                ),
-                BridgeSubscriptionReferenceWorkloadLaneRequest::new(
-                    BridgeSubscriptionReferenceWorkloadLaneKind::DiagnosticsTierVariation,
-                    BridgeSubscriptionReferenceWorkloadFamilyKind::DetailExact,
-                ),
-                BridgeSubscriptionReferenceWorkloadLaneRequest::new(
-                    BridgeSubscriptionReferenceWorkloadLaneKind::HostileAdapterVariation,
-                    BridgeSubscriptionReferenceWorkloadFamilyKind::CollectionMembership,
-                ),
-            ],
-        )
-        .expect("reference workload should certify mixed families");
+    let report = BridgeSubscriptionReferenceWorkloadReport::run(
+        &manifest,
+        vec![
+            BridgeSubscriptionReferenceWorkloadLaneRequest::new(
+                BridgeSubscriptionReferenceWorkloadLaneKind::AuthoritativeLive,
+                BridgeSubscriptionReferenceWorkloadFamilyKind::DetailExact,
+            ),
+            BridgeSubscriptionReferenceWorkloadLaneRequest::new(
+                BridgeSubscriptionReferenceWorkloadLaneKind::DiagnosticsTierVariation,
+                BridgeSubscriptionReferenceWorkloadFamilyKind::DetailExact,
+            ),
+            BridgeSubscriptionReferenceWorkloadLaneRequest::new(
+                BridgeSubscriptionReferenceWorkloadLaneKind::HostileAdapterVariation,
+                BridgeSubscriptionReferenceWorkloadFamilyKind::CollectionMembership,
+            ),
+        ],
+    )
+    .expect("reference workload should certify mixed families");
 
     let detail_lane = report
         .lane_reports()
