@@ -51,6 +51,12 @@ pub(in crate::physical_runtime) fn replace_root_candidate(
         PhysicalWorkSettlementEvidence::PublicationEffect { .. }
             if settlement.evidence().fate() == PhysicalWorkEffectFate::PublicationCompleted =>
         {
+            #[cfg(any(test, feature = "certification-test-authority"))]
+            crate::physical_runtime::barrier_trace::record_physical_barrier(
+                crate::physical_runtime::barrier_trace::PhysicalBarrierEvent::RootManifestReplaced {
+                    root_generation: prepared.candidate_root_generation(),
+                },
+            );
             PhysicalRootReplacementOutcome::Replaced(RootReplacedPhysicalMutationMembers::new(
                 prepared.into_core(),
                 settlement,

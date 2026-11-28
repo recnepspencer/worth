@@ -1,9 +1,17 @@
 //! Shared canonical bounded chunk-by-chunk page stream and Home-MAC validation
-//! used by both Directory and Memory retained-basis historical cursors
-//! (Store Milestone 4, Phase M4.4).
-
+//! used by both Directory and Memory retained-basis historical cursors (M4.4).
+use super::authority::HistoricalCursorAuthority;
+use super::aux_index::AuxiliaryIndexRegistry;
+use super::basis_manifest::load_manifest_leaf_after;
+use super::catalog::RetainedBasisRecord;
+use super::chunk_format::{ChunkMemberId, SealedChunkDescriptor};
+use super::chunk_scan::scan_verified_chunk_bounded;
+#[cfg(any(test, feature = "certification-test-authority"))]
+pub use super::chunk_summary_gate::HistoricalCursorCertificationMutant;
+use super::continuation_manifest::lookup_continuation_locator;
+use super::residency::HistoricalWorkingSetPool;
+use super::token::RetainedBasisToken;
 use std::sync::Arc;
-
 use worth_execution::ExecutionRequest;
 use worth_foundational::facade::{HomeIdentity, HomeIncarnation};
 use worth_relational::facade::history::CommitId;
@@ -14,29 +22,6 @@ use worth_runtime_world::facade::{
     HistoricalReadDenial, RetainedBasisTokenFields, SchemaVersionIdentity,
     RETAINED_BASIS_TOKEN_VERSION,
 };
-
-use super::authority::HistoricalCursorAuthority;
-use super::aux_index::AuxiliaryIndexRegistry;
-use super::basis_manifest::load_manifest_leaf_after;
-use super::catalog::RetainedBasisRecord;
-use super::chunk_format::{ChunkMemberId, SealedChunkDescriptor};
-use super::chunk_scan::scan_verified_chunk_bounded;
-use super::continuation_manifest::lookup_continuation_locator;
-use super::residency::HistoricalWorkingSetPool;
-use super::token::RetainedBasisToken;
-
-/// Certification-only mutant selector driving real production `M7` mutant-kill courts.
-#[cfg(feature = "certification-test-authority")]
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum HistoricalCursorCertificationMutant {
-    None,
-    RebindToHeadOnPruned,
-    SkipTokenMacVerification,
-    ResumeByPhysicalOffset,
-    SkipPinLoanAcquisition,
-    LocatorCoupledCommitment,
-    SkipQueryDigestValidation,
-}
 
 fn corrupt() -> HistoricalReadDenial {
     HistoricalReadDenial::CorruptStorage {
@@ -104,12 +89,19 @@ pub(crate) fn validate_resume_preconditions(
     expected_query: &HistoricalQueryContract,
     supported_schema: &SchemaVersionIdentity,
     require_canonical_stream: bool,
-    verify_mac: bool,
-    verify_query_digest: bool,
+    #[cfg(any(test, feature = "certification-test-authority"))]
+    mutant: HistoricalCursorCertificationMutant,
 ) -> Result<(), HistoricalReadDenial> {
     if execution.consult().is_err() {
         return Err(HistoricalReadDenial::RequestStopped);
     }
+    #[cfg(any(test, feature = "certification-test-authority"))]
+    let (verify_mac, verify_query_digest) = (
+        mutant != HistoricalCursorCertificationMutant::SkipTokenMacVerification,
+        mutant != HistoricalCursorCertificationMutant::SkipQueryDigestValidation,
+    );
+    #[cfg(not(any(test, feature = "certification-test-authority")))]
+    let (verify_mac, verify_query_digest) = (true, true);
     if (verify_mac && !authority.verify_token(token))
         || token.format_version() != RETAINED_BASIS_TOKEN_VERSION
         || token.home_identity() != home_identity
@@ -122,12 +114,11 @@ pub(crate) fn validate_resume_preconditions(
     } else {
         expected_query.admitted_projection().is_some()
     };
-    let digest_mismatch =
-        verify_query_digest && *token.query_digest() != expected_query.query_digest();
+    let digest_bad = verify_query_digest && *token.query_digest() != expected_query.query_digest();
     if !query_ok
         || token.schema_version() != supported_schema
         || expected_query.schema_version() != supported_schema
-        || digest_mismatch
+        || digest_bad
     {
         return Err(HistoricalReadDenial::UnsupportedHistoricalMeaning {
             schema_version: token.schema_version().clone(),
@@ -136,14 +127,19 @@ pub(crate) fn validate_resume_preconditions(
     Ok(())
 }
 
-/// Shared catalog-entry validation for `resume_cursor` under the store fence.
 pub(crate) fn validate_resumed_entry(
     entry: &RetainedBasisRecord,
     token: &RetainedBasisToken,
     supported_schema: &SchemaVersionIdentity,
+    #[cfg(any(test, feature = "certification-test-authority"))]
+    mutant: HistoricalCursorCertificationMutant,
 ) -> Result<(), HistoricalReadDenial> {
+    #[cfg(any(test, feature = "certification-test-authority"))]
+    let verify_basis = mutant != HistoricalCursorCertificationMutant::SkipBasisCommitmentValidation;
+    #[cfg(not(any(test, feature = "certification-test-authority")))]
+    let verify_basis = true;
     if entry.branch_origin != *token.branch_origin()
-        || entry.root_semantic_commitment != *token.root_semantic_commitment()
+        || (verify_basis && entry.root_semantic_commitment != *token.root_semantic_commitment())
     {
         return Err(corrupt());
     }
@@ -286,18 +282,23 @@ impl<'a> CanonicalChunkCursorStream<'a> {
             if execution.consult().is_err() {
                 return Err(HistoricalReadDenial::RequestStopped);
             }
-            if !effective_after.is_start() && &chunk.max_key <= effective_after {
+            if (!effective_after.is_start() && &chunk.max_key <= effective_after)
+                || self
+                    .query
+                    .kind_filter()
+                    .is_some_and(|k| !chunk.kind_summary.may_contain_kind(k))
+            {
                 continue;
             }
-            let chunk_bytes =
-                self.residency
-                    .load_historical_member(chunk.chunk_member, false, || {
-                        self.reader
-                            .read_member(chunk.chunk_member, chunk.chunk_locator.as_ref())
-                    })?;
-            let chunk_has_more = scan_verified_chunk_bounded(
+            let bytes = self
+                .residency
+                .load_historical_member(chunk.chunk_member, false, || {
+                    self.reader
+                        .read_member(chunk.chunk_member, chunk.chunk_locator.as_ref())
+                })?;
+            let more = scan_verified_chunk_bounded(
                 chunk,
-                &chunk_bytes,
+                &bytes,
                 effective_after,
                 &self.query,
                 self.projection,
@@ -307,8 +308,8 @@ impl<'a> CanonicalChunkCursorStream<'a> {
                 collected,
                 |id, loc| self.load_continuation_member(execution, chunk, id, loc),
             )?;
-            drop(chunk_bytes);
-            if chunk_has_more {
+            drop(bytes);
+            if more {
                 return Ok(true);
             }
         }
@@ -330,7 +331,6 @@ impl<'a> CanonicalChunkCursorStream<'a> {
             && !after.is_start();
         #[cfg(not(feature = "certification-test-authority"))]
         let offset_mutant = false;
-
         let win = (self.residency.budget().streaming_window_bytes as usize).max(1);
         let (mut collected, mut acc) = (Vec::with_capacity(limit.min(64)), 0usize);
         if let Some(chunks) = self.chunks.as_ref() {
@@ -351,7 +351,6 @@ impl<'a> CanonicalChunkCursorStream<'a> {
             )?;
             return Ok((collected, more));
         }
-
         let Some((root_id, root_loc)) = self.manifest_ref else {
             return Ok((collected, false));
         };
@@ -368,7 +367,7 @@ impl<'a> CanonicalChunkCursorStream<'a> {
             let mut start = if seek.is_start() {
                 0
             } else {
-                leaf.partition_point(|chunk| &chunk.max_key <= &seek)
+                leaf.partition_point(|c| &c.max_key <= &seek)
             };
             if offset_mutant && !mutated {
                 mutated = true;

@@ -214,6 +214,17 @@ impl PhysicalResidencyCertification {
         self.residency.active_arena_generation(range)
     }
 
+    /// Validates an arena frame coordinate against the Store's actual buffer pool
+    /// generation ledger (refusing stale generations with `StaleArenaGeneration`).
+    pub fn require_arena_frame_identity(
+        &self,
+        coordinate: RecordFrameCoordinate,
+        expected: worth_store_physical_format::ArenaExtentFrameIdentity,
+    ) -> Result<(), worth_store_buffer_pool::PhysicalResidencyDenial> {
+        self.residency
+            .require_arena_frame_identity(coordinate, expected)
+    }
+
     pub fn allocation_trace(&self) -> super::super::PhysicalResidencyAllocationTrace {
         self.residency.allocation_trace()
     }

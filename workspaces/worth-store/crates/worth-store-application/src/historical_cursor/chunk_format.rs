@@ -11,6 +11,8 @@ use worth_runtime_world::facade::{
 };
 
 use super::chunk_codec::{encode_chunk_image, encode_continuation_page};
+use super::chunk_summary_gate::{fold_kind_summary_from_iter, HistoricalChunkKindSummary};
+use worth_relational::facade::identity::KindId;
 
 pub(super) const SEMANTIC_CHUNK_DOMAIN: &[u8] = b"worth.historical.chunk.semantic.v2";
 pub(super) const ROW_HISTORY_DOMAIN: &[u8] = b"worth.historical.row.history.v1";
@@ -18,11 +20,8 @@ const MERKLE_LEAF_TAG: u8 = 0;
 const MERKLE_NODE_TAG: u8 = 1;
 const MERKLE_EMPTY_DOMAIN: &[u8] = b"worth.historical.merkle.empty.v1";
 
-/// Default maximum canonical rows per chunk.
 pub const DEFAULT_CHUNK_ROWS: usize = 16;
-/// Default inline history versions per row before spilling to continuation pages.
 pub const DEFAULT_INLINE_HISTORY_LIMIT: usize = 4;
-/// Maximum history versions per continuation page.
 pub const DEFAULT_CONTINUATION_PAGE_VERSIONS: usize = 8;
 
 /// Content-addressed member identity (`sha256`, `byte_len`).
@@ -56,6 +55,7 @@ impl Default for HistoricalChunkGeometry {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SealedChunkDescriptor {
     pub semantic_commitment: [u8; 32],
+    pub kind_summary: HistoricalChunkKindSummary,
     pub min_key: CanonicalCursorKey,
     pub max_key: CanonicalCursorKey,
     pub chunk_member: ChunkMemberId,
@@ -210,6 +210,7 @@ pub fn compute_chunk_semantic_commitment(rows: &[HistoricalBasisRow]) -> [u8; 32
             &hist_digest,
         );
     }
+    fold_kind_summary_from_iter(&mut hasher, rows.iter().map(|r| r.kind_id));
     hasher.finalize().into()
 }
 
@@ -230,6 +231,7 @@ pub(crate) fn compute_chunk_semantic_commitment_from_physical(
             &row.history_versions_sha256,
         );
     }
+    fold_kind_summary_from_iter(&mut hasher, sorted_rows.iter().map(|r| KindId(r.kind_id)));
     hasher.finalize().into()
 }
 
@@ -250,6 +252,7 @@ pub(crate) fn compute_chunk_semantic_commitment_from_borrowed(
             &row.history_versions_sha256,
         );
     }
+    fold_kind_summary_from_iter(&mut hasher, sorted_rows.iter().map(|r| KindId(r.kind_id)));
     hasher.finalize().into()
 }
 
@@ -275,12 +278,10 @@ pub fn seal_basis_chunks(
             return Err(corrupt());
         }
     }
-
-    let mut members = BTreeMap::new();
-    let mut chunks = Vec::new();
-    let mut commitments = Vec::new();
-
+    let (mut members, mut chunks, mut commitments) = (BTreeMap::new(), Vec::new(), Vec::new());
     for slice in rows.chunks(rows_per_chunk) {
+        let kind_summary =
+            super::chunk_summary_gate::verify_producer_chunk_summary_before_hash(slice)?;
         let semantic_commitment = compute_chunk_semantic_commitment(slice);
         let min_key = slice
             .first()
@@ -290,9 +291,8 @@ pub fn seal_basis_chunks(
             .last()
             .and_then(HistoricalBasisRow::canonical_cursor_key)
             .ok_or_else(corrupt)?;
-
-        let mut physical_rows = Vec::with_capacity(slice.len());
-        let mut continuation_members = Vec::new();
+        let (mut physical_rows, mut continuation_members) =
+            (Vec::with_capacity(slice.len()), Vec::new());
         for row in slice {
             let total_history_bytes: u64 = row
                 .history_versions
@@ -352,6 +352,7 @@ pub fn seal_basis_chunks(
         let continuation_count = continuation_members.len() as u32;
         chunks.push(SealedChunkDescriptor {
             semantic_commitment,
+            kind_summary,
             min_key,
             max_key,
             chunk_member,

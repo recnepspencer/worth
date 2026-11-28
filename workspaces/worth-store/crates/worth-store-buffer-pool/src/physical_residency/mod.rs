@@ -54,6 +54,11 @@ pub use operation_allocation::{
     ForegroundReadAllocationGrant, ForegroundWriteAllocationGrant, MaintenanceAllocationGrant,
     OperationAllocationGrant, OperationAllocationObservation,
 };
+#[cfg(any(test, feature = "certification-test-authority"))]
+pub use pool::{
+    certification_set_m10_skip_inflight_check, certification_set_m10_skip_stale_gen_check,
+    certification_set_m9_skip_barrier_incomplete,
+};
 pub use pool::{
     PhysicalBoundedFrameKey, PhysicalCandidateFrameKey, PhysicalFrameKey,
     PhysicalResidencyIncarnation, PhysicalResidencyPool,

@@ -111,6 +111,17 @@ impl RecordIdentitySubsystem {
         self.lock().admit_reclaimed(reclaimed);
     }
 
+    /// O(1) root descriptor inspection of persisted `CHK24` pending reservations.
+    pub fn paged_pending_reservation_count(&self) -> u64 {
+        let state = self.lock();
+        let paged = state.paged.as_ref().map_or(0, |base| {
+            base.roots()
+                .pending_reservations
+                .map_or(0, |root| root.entry_count)
+        });
+        paged.max(state.pending.len() as u64)
+    }
+
     fn reserve(
         &self,
         class: RecordAllocationClass,

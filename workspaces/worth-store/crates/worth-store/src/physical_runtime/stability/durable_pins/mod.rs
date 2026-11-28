@@ -96,10 +96,20 @@ impl<'runtime> PhysicalRootPins<'runtime> {
             payload,
         };
         match self.append(&event, write) {
-            Ok(()) => Ok(PhysicalRootPinReceipt {
-                pin,
-                root_generation: root.generation(),
-            }),
+            Ok(()) => {
+                #[cfg(any(test, feature = "certification-test-authority"))]
+                crate::physical_runtime::barrier_trace::record_physical_barrier(
+                    crate::physical_runtime::barrier_trace::PhysicalBarrierEvent::PinAcquired {
+                        pin: pin.ordinal(),
+                        parent: parent.map(RootPinId::ordinal),
+                        root_generation: root.generation(),
+                    },
+                );
+                Ok(PhysicalRootPinReceipt {
+                    pin,
+                    root_generation: root.generation(),
+                })
+            }
             Err(AppendFate::NoEffect) => {
                 pins.withdraw(pin);
                 Err(RootPinDenial::StorageUnavailable)
@@ -127,6 +137,12 @@ impl<'runtime> PhysicalRootPins<'runtime> {
             match self.append(&RootPinEvent::Expiring { pin }, write) {
                 Ok(()) => {
                     pins.expire(pin)?;
+                    #[cfg(any(test, feature = "certification-test-authority"))]
+                    crate::physical_runtime::barrier_trace::record_physical_barrier(
+                        crate::physical_runtime::barrier_trace::PhysicalBarrierEvent::PinExpiring {
+                            pin: pin.ordinal(),
+                        },
+                    );
                 }
                 Err(AppendFate::Indeterminate) => {
                     let _ = pins.expire(pin);
@@ -204,6 +220,12 @@ impl<'runtime> PhysicalRootPins<'runtime> {
             self.append(&RootPinEvent::Expired { pin: current }, write)
                 .map_err(storage)?;
             pins.expire(current)?;
+            #[cfg(any(test, feature = "certification-test-authority"))]
+            crate::physical_runtime::barrier_trace::record_physical_barrier(
+                crate::physical_runtime::barrier_trace::PhysicalBarrierEvent::PinExpired {
+                    pin: current.ordinal(),
+                },
+            );
             next = pins.parent(current);
         }
         Ok(())

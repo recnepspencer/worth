@@ -31,7 +31,7 @@ const MAX_LEAF_MANIFEST_PAGE_BYTES: usize = 4608;
 pub(super) const MAX_INDEX_SEPARATOR_BYTES: usize = 256;
 const MAX_MANIFEST_DEPTH: usize = 16;
 
-const MIN_CHUNK_BYTES: usize = 32 + 1 + 32 + 8 + 1 + 1 + 1 + 4;
+const MIN_CHUNK_BYTES: usize = 32 + 4 + 1 + 32 + 8 + 1 + 1 + 1 + 4;
 const MIN_CHILD_BYTES: usize = 1 + 32 + 8 + 64 + 32 + 8 + 64;
 
 /// Bounded upper-bound routing key stored in internal manifest index pages.

@@ -210,12 +210,18 @@ impl PhysicalCurrentRootOwner {
 /// `displaced`, decided by the verified planner over the artifact's window.
 /// Both protection locks are leaf locks under the current-root lock.
 fn protected(owner: &PhysicalCurrentRootOwner, displaced: &DisplacedArtifact) -> bool {
-    use crate::physical_runtime::durability::{ProtectedReachSet, ReclaimCandidate, plan_reclaim};
+    use crate::physical_runtime::durability::{plan_reclaim, ProtectedReachSet, ReclaimCandidate};
     let candidate = ReclaimCandidate::of(displaced);
     let mut reach = ProtectedReachSet::default();
-    owner
-        .read_protection
-        .project_reach(candidate.window(), &mut reach);
+    #[cfg(any(test, feature = "certification-test-authority"))]
+    let skip_reach = crate::physical_runtime::barrier_trace::m5_skip_reach_projection();
+    #[cfg(not(any(test, feature = "certification-test-authority")))]
+    let skip_reach = false;
+    if !skip_reach {
+        owner
+            .read_protection
+            .project_reach(candidate.window(), &mut reach);
+    }
     plan_reclaim(&candidate, &reach, true, false) == Some(PhysicalRetirementDenial::Protected)
 }
 
@@ -229,12 +235,18 @@ fn retirement_blocked(
     displaced: &DisplacedArtifact,
     own: Option<&crate::physical_runtime::durability::PendingPublicationLease>,
 ) -> Option<PhysicalRetirementDenial> {
-    use crate::physical_runtime::durability::{ProtectedReachSet, ReclaimCandidate, plan_reclaim};
+    use crate::physical_runtime::durability::{plan_reclaim, ProtectedReachSet, ReclaimCandidate};
     let candidate = ReclaimCandidate::of(displaced);
     let mut reach = ProtectedReachSet::default();
-    owner
-        .read_protection
-        .project_reach(candidate.window(), &mut reach);
+    #[cfg(any(test, feature = "certification-test-authority"))]
+    let skip_reach = crate::physical_runtime::barrier_trace::m5_skip_reach_projection();
+    #[cfg(not(any(test, feature = "certification-test-authority")))]
+    let skip_reach = false;
+    if !skip_reach {
+        owner
+            .read_protection
+            .project_reach(candidate.window(), &mut reach);
+    }
     let covered = !still_published(state, displaced);
     let unresolved = own.map_or_else(
         || owner.publication.pending_len() > 0,

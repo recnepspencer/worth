@@ -83,6 +83,32 @@ pub(crate) fn with_serving_for_test<R>(
     f(home.physical_serving_for_test())
 }
 
+#[cfg(test)]
+pub(crate) fn with_world_serving<R>(
+    fixture: &worth_store_testkit_application_oracle::facade::world_home::WorldHomeFixture,
+    f: impl FnOnce(&worth_store::physical_runtime::ServingPhysicalRuntime) -> R,
+) -> R {
+    f(fixture.home.physical_serving_for_test())
+}
+
+#[cfg(test)]
+pub(crate) fn with_recovered_physical_serving<R>(
+    root: &std::path::Path,
+    execution: &ExecutionRequest<'_, '_>,
+    f: impl FnOnce(&worth_store::physical_runtime::ServingPhysicalRuntime) -> R,
+) -> R {
+    let request = worth_store_testkit_application_oracle::facade::home_opening::request(
+        root,
+        crate::workload::runtime_builder(crate::schema_transition::SOURCE),
+    );
+    let recovered = worth_store_application::recover_home(request, execution)
+        .expect("physical home recovery")
+        .consume(|home| home);
+    let out = f(recovered.physical_serving_for_test());
+    recovered.close_physical_for_test();
+    out
+}
+
 pub(crate) fn world_checkpoint_generation(
     fixture: &worth_store_testkit_application_oracle::facade::world_home::WorldHomeFixture,
 ) -> u64 {

@@ -2,6 +2,8 @@ mod admission;
 mod anchored_records;
 mod artifact_family;
 mod availability;
+#[cfg(any(test, feature = "certification-test-authority"))]
+pub(crate) mod barrier_trace;
 mod blob;
 #[cfg(feature = "certification-test-authority")]
 mod certification_input;
@@ -383,18 +385,15 @@ pub(in crate::physical_runtime) use durability::{
 
 #[cfg(feature = "certification-test-authority")]
 pub mod certification;
-
 pub mod production {
     pub use super::durability::{
         PhysicalCheckpointPauseGate, PhysicalCheckpointStep, PhysicalMutationCheckpoint,
         PhysicalMutationPauseGate,
     };
 }
+pub use worth_store_buffer_pool::PhysicalResidencyRetirementDenial;
 pub use worth_store_physical_backend::{
     BackendCapabilityAdmissionDenial, PhysicalDurabilityAdmissionBasis,
 };
-
-// Existing public physical retirement errors already carry this nested cause.
-pub use worth_store_buffer_pool::PhysicalResidencyRetirementDenial;
 #[cfg(test)]
 pub(crate) mod inline_type_budget;

@@ -71,7 +71,7 @@ impl RecordPublicationDirector {
             }
             #[cfg(feature = "certification-test-authority")]
             self.pause_retirement_kill(1);
-            return match self.finish_retirement(displaced, &checkpoint) {
+            return match self.finish_retirement(displaced, Some(&checkpoint)) {
                 Ok(()) => BoundedRetirementStep::Retired(displaced),
                 Err(denial) => BoundedRetirementStep::Denied(denial),
             };
@@ -83,24 +83,33 @@ impl RecordPublicationDirector {
             RetirementClaim::Absent => return BoundedRetirementStep::Drained,
             RetirementClaim::Denied(denial) => return BoundedRetirementStep::Denied(denial),
         };
+        #[cfg(any(test, feature = "certification-test-authority"))]
+        let skip_coverage = crate::physical_runtime::barrier_trace::m8_skip_checkpoint_coverage();
+        #[cfg(not(any(test, feature = "certification-test-authority")))]
+        let skip_coverage = false;
         let checkpoint = match covering_checkpoint(checkpoints, displaced.artifact) {
-            Ok(completed) => completed,
+            Ok(completed) => Some(completed),
+            Err(_) if skip_coverage => None,
             Err(denial) => {
                 self.revert_retirement_claim(displaced.artifact);
                 return BoundedRetirementStep::Denied(denial);
             }
         };
-        let captured = checkpoint.basis().source().root().generation();
-        if !crate::physical_runtime::durability::checkpoint_covers(&displaced, captured) {
-            self.revert_retirement_claim(displaced.artifact);
-            return BoundedRetirementStep::Denied(PhysicalRetirementDenial::Retained);
+        if let Some(ref completed) = checkpoint {
+            let captured = completed.basis().source().root().generation();
+            if !skip_coverage
+                && !crate::physical_runtime::durability::checkpoint_covers(&displaced, captured)
+            {
+                self.revert_retirement_claim(displaced.artifact);
+                return BoundedRetirementStep::Denied(PhysicalRetirementDenial::Retained);
+            }
         }
         if let Err(denial) = self.commit_fresh_retirement_intent(displaced) {
             return BoundedRetirementStep::Denied(denial);
         }
         #[cfg(feature = "certification-test-authority")]
         self.pause_retirement_kill(1);
-        match self.finish_retirement(displaced, &checkpoint) {
+        match self.finish_retirement(displaced, checkpoint.as_ref()) {
             Ok(()) => BoundedRetirementStep::Retired(displaced),
             Err(denial) => BoundedRetirementStep::Denied(denial),
         }

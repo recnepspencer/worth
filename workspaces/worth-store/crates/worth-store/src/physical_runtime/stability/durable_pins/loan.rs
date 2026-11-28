@@ -21,6 +21,12 @@ impl<'runtime> PhysicalRootPinLoan<'runtime> {
         pin: RootPinId,
     ) -> Result<Self, RootPinDenial> {
         let (manifest, payload) = serving.root_protection().pins().loan(pin)?;
+        #[cfg(any(test, feature = "certification-test-authority"))]
+        crate::physical_runtime::barrier_trace::record_physical_barrier(
+            crate::physical_runtime::barrier_trace::PhysicalBarrierEvent::PinLoanAcquired {
+                pin: pin.ordinal(),
+            },
+        );
         Ok(Self {
             serving,
             pin,
@@ -59,5 +65,11 @@ impl std::fmt::Debug for PhysicalRootPinLoan<'_> {
 impl Drop for PhysicalRootPinLoan<'_> {
     fn drop(&mut self) {
         self.serving.root_protection().pins().release_loan(self.pin);
+        #[cfg(any(test, feature = "certification-test-authority"))]
+        crate::physical_runtime::barrier_trace::record_physical_barrier(
+            crate::physical_runtime::barrier_trace::PhysicalBarrierEvent::PinLoanReleased {
+                pin: self.pin.ordinal(),
+            },
+        );
     }
 }

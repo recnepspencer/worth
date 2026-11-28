@@ -1,5 +1,5 @@
 use super::super::{
-    PhysicalRecordSubmission, RecordPublicationDirector, selected_segment_rewrite::damaged,
+    selected_segment_rewrite::damaged, PhysicalRecordSubmission, RecordPublicationDirector,
 };
 use super::obligation::CopyObligation;
 use crate::physical_runtime::durability::ScheduledMaintenanceDenial;
@@ -107,6 +107,18 @@ impl RecordPublicationDirector {
             return Ok(PhysicalExtentCopyResolutionProgress::Resolved);
         }
         let lsn = self.append_copy_resolution(&mut state, Kind::Cancelled)?;
+        #[cfg(any(test, feature = "certification-test-authority"))]
+        if let Some((intent, _, _)) = state.intent {
+            let r = intent.destination().arena_range();
+            crate::physical_runtime::barrier_trace::record_physical_barrier(
+                crate::physical_runtime::barrier_trace::PhysicalBarrierEvent::CandidateExtentCancelled {
+                    arena: r.arena().get(),
+                    offset: r.offset(),
+                    length: r.length(),
+                    resolution_lsn: lsn,
+                },
+            );
+        }
         *session = None;
         if blob_movement {
             self.mutation.cancel_blob_movement_background();
@@ -199,6 +211,20 @@ impl RecordPublicationDirector {
                 .unwrap_or_else(|e| e.into_inner())
                 .cancel_after_resolution()
                 .map_err(|_| damaged())?;
+            #[cfg(feature = "certification-test-authority")]
+            if let Some((intent, _, _)) = state.intent {
+                let r = intent.destination().arena_range();
+                let active_gen = self.residency.active_arena_generation(r);
+                crate::physical_runtime::barrier_trace::record_physical_barrier(
+                    crate::physical_runtime::barrier_trace::PhysicalBarrierEvent::ExtentAdmittedToAllocator {
+                        arena: r.arena().get(),
+                        offset: r.offset(),
+                        length: r.length(),
+                        root_generation: active_gen.root_publication_generation(),
+                        fence_seq: active_gen.extent_fence_seq(),
+                    },
+                );
+            }
         }
         state.resolved = true;
         *slot = None;

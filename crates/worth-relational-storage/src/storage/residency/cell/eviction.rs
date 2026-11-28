@@ -119,8 +119,20 @@ impl RelationalRegionResidency {
         };
         let served = std::mem::replace(&mut **state, ResidencyState::Cold);
         // Proven-damage refusals stay sticky; only resident images are dropped.
-        let head = raw_head.take_if(|cached| cached.is_ok());
-        let full = raw_full.take_if(|cached| cached.is_ok());
+        #[cfg(any(test, debug_assertions))]
+        let skip_clear = M1_SKIP_RAW_CACHE_CLEAR.with(std::cell::Cell::get);
+        #[cfg(not(any(test, debug_assertions)))]
+        let skip_clear = false;
+        let head = if skip_clear {
+            None
+        } else {
+            raw_head.take_if(|cached| cached.is_ok())
+        };
+        let full = if skip_clear {
+            None
+        } else {
+            raw_full.take_if(|cached| cached.is_ok())
+        };
         drop((raw_full, raw_head, state));
         drop((served, head, full));
         EvictionAttempt::Evicted
@@ -179,4 +191,17 @@ impl RelationalRegionResidency {
             raw_cache_bytes,
         }
     }
+}
+
+#[cfg(any(test, debug_assertions))]
+thread_local! {
+    static M1_SKIP_RAW_CACHE_CLEAR: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// Internal thread-local M1 mutant toggle (compiled out of release builds and sealed by Law 1):
+/// skips clearing `raw_head`/`raw_full` during eviction.
+#[cfg(any(test, debug_assertions))]
+#[doc(hidden)]
+pub fn set_m1_skip_raw_cache_clear_for_test(skip: bool) {
+    M1_SKIP_RAW_CACHE_CLEAR.with(|c| c.set(skip));
 }

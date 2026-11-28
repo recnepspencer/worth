@@ -43,6 +43,11 @@ mod recovery_admission;
 mod retirement;
 mod writeback_claim;
 mod writeback_fence_drain;
+#[cfg(any(test, feature = "certification-test-authority"))]
+pub use writeback_fence_drain::{
+    certification_set_m10_skip_inflight_check, certification_set_m10_skip_stale_gen_check,
+    certification_set_m9_skip_barrier_incomplete,
+};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct PhysicalFrameKey {

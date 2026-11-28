@@ -28,6 +28,8 @@ struct HistoricalCacheState {
     pinned_borrow_bytes: u64,
     in_flight_fill_bytes: u64,
     evictions: u64,
+    #[cfg(feature = "certification-test-authority")]
+    m1_leaked_borrows: Vec<Arc<Vec<u8>>>,
 }
 
 impl HistoricalCacheState {
@@ -289,6 +291,10 @@ impl HistoricalWorkingSetPool {
                 charged_bytes: charged,
             },
         );
+        #[cfg(feature = "certification-test-authority")]
+        if m1_retain_scanned_borrow() {
+            state.m1_leaked_borrows.push(Arc::clone(&shared));
+        }
         state.lru.push_back(id);
         state.cached_bytes = state.cached_bytes.saturating_add(charged);
         Ok(shared)
@@ -372,4 +378,20 @@ fn evict_to_fit(
             allowance_bytes: allowance,
         })
     }
+}
+
+#[cfg(feature = "certification-test-authority")]
+thread_local! {
+    static M1_RETAIN_SCANNED_BORROW: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// Certification-only M1 mutant toggle: retains a scanned chunk borrow past scan drop.
+#[cfg(feature = "certification-test-authority")]
+pub fn certification_set_m1_retain_scanned_borrow(retain: bool) {
+    M1_RETAIN_SCANNED_BORROW.with(|c| c.set(retain));
+}
+
+#[cfg(feature = "certification-test-authority")]
+fn m1_retain_scanned_borrow() -> bool {
+    M1_RETAIN_SCANNED_BORROW.with(std::cell::Cell::get)
 }

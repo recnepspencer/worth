@@ -246,6 +246,7 @@ crates/worth-relational-storage/ crates/worth-relational-branch/src/publication/
 crates/worth-relational-storage/ crates/worth-relational/src/runtime/cold_symbol_placement.rs
 crates/worth-relational-storage/ crates/worth-relational/src/runtime/mod.rs
 crates/worth-relational-storage/ crates/worth-relational/src/runtime/state/mod.rs
+crates/worth-relational-storage/ crates/worth-relational/src/runtime/state/runtime_state/runtime_court_doors_for_test.rs
 crates/worth-relational-storage/ crates/worth-relational/src/runtime/state/runtime_state/test_support.rs
 crates/worth-relational-storage/ crates/worth-relational/src/runtime/state/subsystems/mod.rs
 crates/worth-relational-storage/ crates/worth-relational/src/runtime/state/subsystems/services/mod.rs
@@ -458,6 +459,9 @@ crates/worth-relational-branch/ workspaces/worth-query/crates/worth-query-execut
 crates/worth-relational/ workspaces/worth-query/crates/worth-query-testkit-certification-correction/src/certification/application_graph/correction/model/scalar_input/continuation.rs
 crates/worth-relational/ workspaces/worth-query/crates/worth-query-testkit-certification-correction/src/certification/application_graph/correction/model/scalar_input/output/attribution.rs
 crates/worth-relational-publication/ workspaces/worth-store/crates/worth-store-court-application/tests/worth_store_court_application/process/application/no_pending_owners/transition_indexes/publication.rs
+crates/worth-relational/ workspaces/worth-store/crates/worth-store-court-application/tests/worth_store_court_application/process/application/host_oracle/adversarial/cumulative_oracle/store_m4_dst/mutants_rel.rs
+crates/worth-relational/ workspaces/worth-store/crates/worth-store-court-application/tests/worth_store_court_application/process/application/host_oracle/adversarial/cumulative_oracle/store_m4_dst/s9_concurrent.rs
+crates/worth-relational/ workspaces/worth-store/crates/worth-store-court-application/tests/worth_store_court_application/process/application/host_oracle/adversarial/cumulative_oracle/store_m4_dst/trace_w4.rs
 crates/worth-relational/ workspaces/worth-store/crates/worth-store-court-application/tests/worth_store_court_application/process/application/query_readmission/native_artifacts/epoch.rs
 crates/worth-relational/ workspaces/worth-store/crates/worth-store-court-application/tests/worth_store_court_application/process/application/query_readmission/native_artifacts/epoch/target_inventory.rs
 crates/worth-runtime-bridge/ crates/worth-court-runtime-bridge/tests/worth_court_runtime_bridge/runtime_bridge/conditional_evaluations/history.rs

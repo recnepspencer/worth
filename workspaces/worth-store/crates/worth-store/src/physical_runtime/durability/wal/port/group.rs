@@ -1,7 +1,3 @@
-use std::collections::VecDeque;
-
-use worth_proof::NonEmpty;
-
 use super::{
     PhysicalWalAppendFailureCause, PhysicalWalAppendPort, PhysicalWalGroupMemberAppendOutcome,
 };
@@ -15,6 +11,8 @@ use crate::physical_runtime::{
     RejectedPhysicalDurabilityGroup, SealedPhysicalDurabilityGroupMembers,
     WalAppendedPhysicalMutation, WalBarrierMember, WalRangeReservedPhysicalMutation,
 };
+use std::collections::VecDeque;
+use worth_proof::NonEmpty;
 
 pub enum PhysicalWalGroupAppendOutcome {
     Appended(SealedPhysicalDurabilityGroupMembers),
@@ -310,13 +308,14 @@ fn continuation_outcome(
     remaining: PhysicalWalGroupAppendRemainder,
     cause: PhysicalWalGroupAppendFailureCause,
 ) -> PhysicalWalGroupAppendOutcome {
+    let empty = appended.is_empty();
     let continuation = PhysicalWalGroupAppendContinuation {
         basis,
         appended,
         remaining,
         cause,
     };
-    if continuation.appended.is_empty() {
+    if empty {
         PhysicalWalGroupAppendOutcome::NotStarted(continuation)
     } else {
         PhysicalWalGroupAppendOutcome::PartiallyAppended(continuation)
@@ -324,9 +323,8 @@ fn continuation_outcome(
 }
 
 fn nonempty<T>(members: Vec<T>) -> NonEmpty<T> {
-    NonEmpty::try_from_vec(members).unwrap_or_else(|_| {
-        unreachable!("a failed current member keeps continuation membership nonempty")
-    })
+    NonEmpty::try_from_vec(members)
+        .unwrap_or_else(|_| unreachable!("failed member keeps continuation nonempty"))
 }
 
 impl PhysicalWalGroupAppendContinuation {
@@ -343,11 +341,9 @@ impl PhysicalWalGroupAppendContinuation {
     pub const fn basis(&self) -> PhysicalDurabilityGroupBasis {
         self.basis
     }
-
     pub const fn cause(&self) -> &PhysicalWalGroupAppendFailureCause {
         &self.cause
     }
-
     pub fn appended_member_count(&self) -> usize {
         self.appended.len()
     }

@@ -292,6 +292,62 @@ impl RecordIdentitySubsystem {
     }
 }
 
+impl RecordIdentitySubsystem {
+    /// Internal snapshot of live in-memory pending reservations (exposed publicly
+    /// only by `worth-relational` under `certification-test-authority`).
+    #[doc(hidden)]
+    pub fn certification_pending_reservations(&self) -> Vec<(u8, u32, u64, u32, bool)> {
+        self.pending_snapshot()
+            .into_iter()
+            .map(|(class, partition, slot, generation, origin)| {
+                let tag = match class {
+                    RecordAllocationClass::Entity => 0,
+                    RecordAllocationClass::Relation => 1,
+                };
+                let is_reclaimed = matches!(origin, RecordAllocationOrigin::Reclaimed { .. });
+                (tag, partition.0, slot, generation, is_reclaimed)
+            })
+            .collect()
+    }
+
+    /// Internal exact readout of persisted `CHK24` paged pending reservations
+    /// (exposed publicly only by `worth-relational` under `certification-test-authority`).
+    #[doc(hidden)]
+    pub fn certification_persisted_chk24_pending_reservations(
+        &self,
+    ) -> Result<
+        Vec<(u8, u32, u64, u32, bool)>,
+        crate::storage::data::RelationalStorageUnavailableCause,
+    > {
+        let paged = self.lock().paged.clone();
+        let Some(base) = paged else {
+            return Ok(Vec::new());
+        };
+        let rows = base.all_rows()?;
+        let mut out: Vec<(u8, u32, u64, u32, bool)> = rows
+            .pending
+            .into_iter()
+            .map(|((class, partition, slot), reservation)| {
+                let tag = match class {
+                    RecordAllocationClass::Entity => 0,
+                    RecordAllocationClass::Relation => 1,
+                };
+                let is_reclaimed =
+                    matches!(reservation.origin, RecordAllocationOrigin::Reclaimed { .. });
+                (
+                    tag,
+                    partition.0,
+                    slot as u64,
+                    reservation.generation,
+                    is_reclaimed,
+                )
+            })
+            .collect();
+        out.sort_unstable();
+        Ok(out)
+    }
+}
+
 /// Receiver-scoped fixtures for the Relational unit courts.
 #[doc(hidden)]
 pub trait RecordIdentitySubsystemFixturePort: Sized {
