@@ -199,7 +199,6 @@ fn runtime_rejects_writeback_capable_declaration_with_contradictory_strategy_des
 
 #[test]
 fn runtime_rejects_writeback_admission_when_runtime_disables_replay_artifacts() {
-    let permissive_runtime = runtime(BridgeRuntimePolicy::default());
     let runtime = runtime(BridgeRuntimePolicy::operational().with_replay_artifacts(false));
     let declaration = writeback_declaration(
         BridgeWritebackDeclarationIdentity::admit_bridge_owned("writeback:replay-disabled"),

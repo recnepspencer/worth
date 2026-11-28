@@ -42,8 +42,6 @@ pub struct BridgeLiveDelivery<Event = BridgeLiveDeliveryCause> {
     pub(super) basis: Option<BridgeLiveResumeBasis>,
 }
 
-impl BridgeLiveDelivery {}
-
 impl<Event> BridgeLiveDelivery<Event> {
     pub fn sequence(&self) -> u64 {
         self.sequence

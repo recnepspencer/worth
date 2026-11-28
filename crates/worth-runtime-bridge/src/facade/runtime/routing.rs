@@ -121,5 +121,3 @@ impl RuntimeBridge {
         BridgeDiagnostics::new(&self.diagnostics)
     }
 }
-
-impl RuntimeBridge {}
