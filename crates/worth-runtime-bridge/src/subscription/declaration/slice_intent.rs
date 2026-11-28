@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use sha2::{Digest, Sha256};
+use crate::canonical_digest::canonical_digest;
 use worth_foundational::facade::{
     AspectFieldLocator, AspectKey, AspectLocator, AspectMask, CanonicalFieldPath, FieldKey,
     LocatorAuthority, ProjectionMask,
@@ -294,10 +294,8 @@ pub(crate) fn subscription_slice_target_identity(
         &target_mask_identity,
         slice_kind,
     );
-    let digest = Sha256::digest(basis.as_bytes());
-    BridgeSubscriptionSliceTargetIdentity::admit_bridge_owned(format!(
-        "subscription-slice-target:sha256:{digest:x}"
-    ))
+    let digest = canonical_digest(&basis).for_domain("subscription-slice-target");
+    BridgeSubscriptionSliceTargetIdentity::admit_bridge_owned(digest)
 }
 
 fn subscription_target_mask_identity(
@@ -307,10 +305,8 @@ fn subscription_target_mask_identity(
         "subscription-target-mask|target={}",
         committed_patch_target.canonical_basis()
     );
-    let digest = Sha256::digest(basis.as_bytes());
-    BridgeSubscriptionTargetMaskIdentity::admit_bridge_owned(format!(
-        "subscription-target-mask:sha256:{digest:x}"
-    ))
+    let digest = canonical_digest(&basis).for_domain("subscription-target-mask");
+    BridgeSubscriptionTargetMaskIdentity::admit_bridge_owned(digest)
 }
 
 fn subscription_slice_target_identity_basis(

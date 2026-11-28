@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use sha2::{Digest, Sha256};
+use crate::canonical_digest::canonical_digest;
 
 use super::{
     BridgeSubscriptionReferenceWorkloadDeclaration,
@@ -139,14 +139,13 @@ impl BridgeSubscriptionReferenceWorkloadCoverageProof {
             lane_artifact_set.digest(),
             coverage_report.digest(),
         ));
-        let digest = Sha256::digest(canonical_basis.as_bytes());
+        let digest = canonical_digest(&canonical_basis)
+            .for_domain("bridge-subscription-reference-workload-coverage-proof");
         Ok(Self {
             lane_artifact_set_digest: Arc::from(lane_artifact_set.digest()),
             coverage_report,
             canonical_basis,
-            digest: Arc::from(format!(
-                "bridge-subscription-reference-workload-coverage-proof:sha256:{digest:x}"
-            )),
+            digest: Arc::from(digest),
         })
     }
 
@@ -207,7 +206,8 @@ impl BridgeSubscriptionReferenceWorkloadReport {
             coverage_report.digest(),
             counters.digest(),
         ));
-        let digest = Sha256::digest(canonical_basis.as_bytes());
+        let digest = canonical_digest(&canonical_basis)
+            .for_domain("bridge-subscription-reference-workload-report");
         Self {
             manifest_digest: Arc::from(manifest.digest()),
             declaration_digest: Arc::from(declaration.digest()),
@@ -221,9 +221,7 @@ impl BridgeSubscriptionReferenceWorkloadReport {
             coverage_report,
             counters,
             canonical_basis,
-            digest: Arc::from(format!(
-                "bridge-subscription-reference-workload-report:sha256:{digest:x}"
-            )),
+            digest: Arc::from(digest),
         }
     }
 
@@ -334,13 +332,12 @@ impl BridgeSubscriptionReferenceWorkloadSufficiency {
             "bridge-subscription-reference-workload-sufficiency|report={}|coverage-proof={coverage_proof_digest}|fixture={fixture_evidence_digest}",
             report.digest(),
         ));
-        let digest = Sha256::digest(canonical_basis.as_bytes());
+        let digest = canonical_digest(&canonical_basis)
+            .for_domain("bridge-subscription-reference-workload-sufficiency");
         Self {
             report,
             canonical_basis,
-            digest: Arc::from(format!(
-                "bridge-subscription-reference-workload-sufficiency:sha256:{digest:x}"
-            )),
+            digest: Arc::from(digest),
         }
     }
 

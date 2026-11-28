@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use sha2::{Digest, Sha256};
+use crate::canonical_digest::canonical_digest;
 
 use super::BridgeDerivedWritebackEffect;
 use crate::writeback::{BridgeWritebackEffectClass, BridgeWritebackStrategyDescriptorBasis};
@@ -32,7 +32,8 @@ impl BridgeWritebackFeedbackProvenance {
             effect.strategy_class(),
             effect.strategy_descriptor_basis().digest(),
         ));
-        let digest = Sha256::digest(canonical_basis.as_bytes());
+        let digest =
+            canonical_digest(&canonical_basis).for_domain("bridge-writeback-feedback-provenance");
 
         Self {
             contract_digest: Arc::from(effect.contract_digest().to_owned()),
@@ -47,9 +48,7 @@ impl BridgeWritebackFeedbackProvenance {
             strategy_class: effect.strategy_class(),
             strategy_descriptor_basis: effect.strategy_descriptor_basis().clone(),
             canonical_basis,
-            digest: Arc::from(format!(
-                "bridge-writeback-feedback-provenance:sha256:{digest:x}"
-            )),
+            digest: Arc::from(digest),
         }
     }
 
@@ -129,7 +128,8 @@ impl BridgeWritebackFeedbackContext {
             effect_intent_patch_canonical_basis.as_ref(),
             strategy_descriptor_basis.digest(),
         ));
-        let digest = Sha256::digest(canonical_basis.as_bytes());
+        let digest =
+            canonical_digest(&canonical_basis).for_domain("bridge-writeback-feedback-context");
 
         Self {
             provenance_digest,
@@ -138,9 +138,7 @@ impl BridgeWritebackFeedbackContext {
             effect_intent_patch_canonical_basis,
             strategy_descriptor_basis,
             canonical_basis,
-            digest: Arc::from(format!(
-                "bridge-writeback-feedback-context:sha256:{digest:x}"
-            )),
+            digest: Arc::from(digest),
         }
     }
 

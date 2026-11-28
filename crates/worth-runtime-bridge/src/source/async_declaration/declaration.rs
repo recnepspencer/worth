@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use sha2::{Digest, Sha256};
+use crate::canonical_digest::canonical_digest;
 
 use crate::identity::{
     AsyncSourceDeclarationIdentityTag, BridgeIdentity, SourceDeclarationIdentityTag,
@@ -104,14 +104,14 @@ impl ValidatedBridgeAsyncSourceDeclaration {
                 BridgeAsyncSourceDeclarationCounters::subscription_backed_validated()
             }
         };
-        let digest = Sha256::digest(canonical_basis.as_bytes());
+        let digest = canonical_digest(&canonical_basis).for_domain("bridge-async-source");
 
         Ok(Self {
             declaration_identity: draft.declaration_identity,
             legacy_declaration_identity: draft.legacy_declaration_identity,
             family_kind,
             canonical_basis: Arc::from(canonical_basis),
-            digest: Arc::from(format!("bridge-async-source:sha256:{digest:x}")),
+            digest: Arc::from(digest),
             counters,
             body: draft.body,
         })

@@ -1,6 +1,6 @@
-use std::sync::Arc;
+use crate::canonical_digest::canonical_digest;
 
-use sha2::{Digest, Sha256};
+use std::sync::Arc;
 
 use crate::preview::{BridgePreviewSessionIdentity, BridgePreviewSessionLivenessObserver};
 
@@ -62,12 +62,12 @@ impl BridgePreviewActiveSubscription {
             consumer_contract.consumer_contract_identity().as_str(),
             buffer_plan.buffer_lifecycle_identity().as_str(),
         ));
-        let digest = Sha256::digest(canonical_basis.as_bytes());
+        let digest = canonical_digest(&canonical_basis);
         Self {
             preview_active_subscription_identity:
-                BridgePreviewActiveSubscriptionIdentity::admit_bridge_owned(format!(
-                    "bridge-preview-active-subscription-id:sha256:{digest:x}"
-                )),
+                BridgePreviewActiveSubscriptionIdentity::admit_bridge_owned(
+                    digest.for_domain("bridge-preview-active-subscription-id"),
+                ),
             preview_basis_identity: preview_basis.preview_basis_identity,
             preview_scope_identity: preview_basis.preview_scope_identity,
             preview_parent_basis_identity: preview_basis.preview_parent_basis_identity,
@@ -89,9 +89,7 @@ impl BridgePreviewActiveSubscription {
             buffer_lifecycle_identity: buffer_plan.buffer_lifecycle_identity().clone(),
             counters: BridgeSubscriptionCounters::from_subscription_preview_activation(),
             canonical_basis,
-            digest: Arc::from(format!(
-                "bridge-preview-active-subscription:sha256:{digest:x}"
-            )),
+            digest: Arc::from(digest.for_domain("bridge-preview-active-subscription")),
         }
     }
 

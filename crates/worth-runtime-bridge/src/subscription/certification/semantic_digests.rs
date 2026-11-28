@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use sha2::{Digest, Sha256};
+use crate::canonical_digest::canonical_digest;
 
 mod field_digests;
 
@@ -157,7 +157,8 @@ impl BridgeSubscriptionCertificationSemanticDigests {
             counter_snapshot_digest,
             scratch.digest(),
         ));
-        let digest = Sha256::digest(canonical_basis.as_bytes());
+        let digest = canonical_digest(&canonical_basis)
+            .for_domain("bridge-subscription-certification-semantic-digests");
         Self {
             subscription_digest,
             subscription_registry_digest,
@@ -176,9 +177,7 @@ impl BridgeSubscriptionCertificationSemanticDigests {
             strategy_lowering_digest,
             counter_snapshot_digest,
             canonical_basis,
-            digest: Arc::from(format!(
-                "bridge-subscription-certification-semantic-digests:sha256:{digest:x}"
-            )),
+            digest: Arc::from(digest),
         }
     }
 

@@ -1,6 +1,6 @@
-use std::sync::Arc;
+use crate::canonical_digest::canonical_digest;
 
-use sha2::{Digest, Sha256};
+use std::sync::Arc;
 
 use crate::temporal::AdmittedBridgeTemporalBasis;
 
@@ -61,15 +61,14 @@ impl BridgePreviewTemporalSubscriptionAdmissionRejection {
             temporal_basis.identity().as_str(),
             rejection_kind.as_str(),
         ));
-        let digest = Sha256::digest(canonical_basis.as_bytes());
+        let digest = canonical_digest(&canonical_basis)
+            .for_domain("bridge-preview-temporal-subscription-admission-rejection");
         Self {
             rejection_kind,
             family_kind,
             counters: BridgeSubscriptionCounters::from_temporal_subscription_rejection(),
             canonical_basis,
-            digest: Arc::from(format!(
-                "bridge-preview-temporal-subscription-admission-rejection:sha256:{digest:x}"
-            )),
+            digest: Arc::from(digest),
         }
     }
 
@@ -169,21 +168,19 @@ impl AdmittedPreviewTemporalBridgeSubscription {
             subscription_basis.basis_identity().as_str(),
             temporal_basis.identity().as_str(),
         ));
-        let digest = Sha256::digest(canonical_basis.as_bytes());
+        let digest = canonical_digest(&canonical_basis);
         Ok(Self {
             preview_temporal_admission_identity:
-                BridgeSubscriptionPreviewTemporalAdmissionIdentity::admit_bridge_owned(format!(
-                    "bridge-preview-temporal-subscription-admission-id:sha256:{digest:x}"
-                )),
+                BridgeSubscriptionPreviewTemporalAdmissionIdentity::admit_bridge_owned(
+                    digest.for_domain("bridge-preview-temporal-subscription-admission-id"),
+                ),
             admitted: admitted.clone(),
             preview_basis: preview_basis.clone(),
             temporal_basis,
             family,
             counters: BridgeSubscriptionCounters::from_temporal_subscription_admission(),
             canonical_basis,
-            digest: Arc::from(format!(
-                "bridge-preview-temporal-subscription-admission:sha256:{digest:x}"
-            )),
+            digest: Arc::from(digest.for_domain("bridge-preview-temporal-subscription-admission")),
         })
     }
 
@@ -248,21 +245,19 @@ impl BridgePreviewTemporalSubscriptionActivationReady {
             preview_temporal_admission.temporal_basis().identity().as_str(),
             preview_temporal_admission.family().kind().as_str(),
         ));
-        let digest = Sha256::digest(canonical_basis.as_bytes());
+        let digest = canonical_digest(&canonical_basis);
         Self {
             preview_temporal_activation_ready_identity:
                 BridgeSubscriptionPreviewTemporalActivationReadyIdentity::admit_bridge_owned(
-                    format!(
-                    "bridge-preview-temporal-subscription-activation-ready-id:sha256:{digest:x}"
-                ),
+                    digest.for_domain("bridge-preview-temporal-subscription-activation-ready-id"),
                 ),
             ordinary_activation_ready,
             preview_temporal_admission: preview_temporal_admission.clone(),
             counters: BridgeSubscriptionCounters::from_temporal_activation_ready(),
             canonical_basis,
-            digest: Arc::from(format!(
-                "bridge-preview-temporal-subscription-activation-ready:sha256:{digest:x}"
-            )),
+            digest: Arc::from(
+                digest.for_domain("bridge-preview-temporal-subscription-activation-ready"),
+            ),
         }
     }
 

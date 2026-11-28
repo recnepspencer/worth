@@ -1,6 +1,6 @@
-use std::sync::Arc;
+use crate::canonical_digest::canonical_digest;
 
-use sha2::{Digest, Sha256};
+use std::sync::Arc;
 
 use super::super::{
     BridgeActiveSubscription, BridgeActiveSubscriptionIdentity, BridgeAdmittedSubscriptionIdentity,
@@ -70,11 +70,11 @@ impl BridgeSubscriptionContinuationIndex {
             admitted.basis_binding().basis_identity().as_str(),
             candidate_input_basis,
         ));
-        let digest = Sha256::digest(canonical_basis.as_bytes());
+        let digest = canonical_digest(&canonical_basis);
         let continuation_index_identity =
-            BridgeSubscriptionContinuationIndexIdentity::admit_bridge_owned(format!(
-                "bridge-subscription-continuation-index-id:sha256:{digest:x}"
-            ));
+            BridgeSubscriptionContinuationIndexIdentity::admit_bridge_owned(
+                digest.for_domain("bridge-subscription-continuation-index-id"),
+            );
         let candidates = candidate_inputs
             .into_iter()
             .enumerate()
@@ -96,9 +96,7 @@ impl BridgeSubscriptionContinuationIndex {
             counters: BridgeSubscriptionCounters::from_continuation_index(candidates.len()),
             candidates: candidates.into(),
             canonical_basis,
-            digest: Arc::from(format!(
-                "bridge-subscription-continuation-index:sha256:{digest:x}"
-            )),
+            digest: Arc::from(digest.for_domain("bridge-subscription-continuation-index")),
         })
     }
 

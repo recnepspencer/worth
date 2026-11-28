@@ -1,6 +1,6 @@
-use std::sync::Arc;
+use crate::canonical_digest::canonical_digest;
 
-use sha2::{Digest, Sha256};
+use std::sync::Arc;
 
 use crate::identity::{AsyncCompletionEnvelopeIdentityTag, BridgeIdentity};
 use worth_signal::facade::{RawCompletionEnvelope, ResourcePayloadContractDigest};
@@ -32,16 +32,14 @@ impl BridgeAsyncCompletionEnvelope {
             raw.payload_contract_digest().as_str(),
             raw.payload_byte_len(),
         ));
-        let digest = Sha256::digest(canonical_basis.as_bytes());
+        let digest = canonical_digest(&canonical_basis);
         Self {
             raw,
-            envelope_identity: BridgeAsyncCompletionEnvelopeIdentity::admit_bridge_owned(format!(
-                "bridge-async-completion-envelope-id:sha256:{digest:x}"
-            )),
+            envelope_identity: BridgeAsyncCompletionEnvelopeIdentity::admit_bridge_owned(
+                digest.for_domain("bridge-async-completion-envelope-id"),
+            ),
             canonical_basis,
-            digest: Arc::from(format!(
-                "bridge-async-completion-envelope:sha256:{digest:x}"
-            )),
+            digest: Arc::from(digest.for_domain("bridge-async-completion-envelope")),
         }
     }
 

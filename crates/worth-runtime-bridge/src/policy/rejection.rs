@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use sha2::{Digest, Sha256};
+use crate::canonical_digest::canonical_digest;
 
 use super::{BridgePolicyDeclaration, BridgePolicyFieldKind, BridgePolicySourceClass};
 
@@ -52,7 +52,7 @@ impl BridgePolicyRejection {
             declaration.declaration_identity().as_str(),
             detail.as_ref(),
         ));
-        let digest = Sha256::digest(canonical_basis.as_bytes());
+        let digest = canonical_digest(&canonical_basis).for_domain("bridge-policy-rejection");
         Self {
             declaration_identity: declaration.declaration_identity().clone(),
             kind,
@@ -62,7 +62,7 @@ impl BridgePolicyRejection {
             conflicting_source,
             detail,
             canonical_basis,
-            digest: Arc::from(format!("bridge-policy-rejection:sha256:{digest:x}")),
+            digest: Arc::from(digest),
         }
     }
 

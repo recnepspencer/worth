@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use sha2::{Digest, Sha256};
+use crate::canonical_digest::canonical_digest;
 
 use super::{
     BridgeSubscriptionCertificationAssemblyPlan, BridgeSubscriptionCertificationBundleDraft,
@@ -105,7 +105,8 @@ impl BridgeSubscriptionCertificationSchemaParityReport {
             primary_failure_precedence_stage.as_str(),
             counters.digest(),
         ));
-        let digest = Sha256::digest(canonical_basis.as_bytes());
+        let digest = canonical_digest(&canonical_basis)
+            .for_domain("bridge-subscription-certification-schema-parity-report");
         Self {
             parity_bundle_digest: Arc::from(parity.digest()),
             divergent_bundle_digest: Arc::from(divergent.digest()),
@@ -120,9 +121,7 @@ impl BridgeSubscriptionCertificationSchemaParityReport {
             semantic_drift_shadowed_by_schema_divergence,
             counters,
             canonical_basis,
-            digest: Arc::from(format!(
-                "bridge-subscription-certification-schema-parity-report:sha256:{digest:x}"
-            )),
+            digest: Arc::from(digest),
         }
     }
 

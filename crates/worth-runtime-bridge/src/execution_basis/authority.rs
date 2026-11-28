@@ -146,15 +146,12 @@ impl BridgeBoundExecutionBasis {
 impl Drop for BridgeBoundExecutionBasis {
     fn drop(&mut self) {
         if !self.signal_terminalized {
-            let _ = crate::source::with_async_request_signal_runtime(
-                self.bridge_runtime_key,
-                |runtime| {
-                    runtime.cancel_resource_request(
-                        self.request.request_handle(),
-                        worth_signal::facade::ResourceCancellationReason::RuntimePolicy,
-                    )
-                },
-            );
+            let _ = self.request.runtime_custody().with_runtime(|runtime| {
+                runtime.cancel_resource_request(
+                    self.request.request_handle(),
+                    worth_signal::facade::ResourceCancellationReason::RuntimePolicy,
+                )
+            });
         }
     }
 }

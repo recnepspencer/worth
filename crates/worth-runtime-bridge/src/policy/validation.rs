@@ -56,7 +56,7 @@ fn reject_self_conflicting_execution_bundle(
             BridgePolicyRejectionStage::Validation,
             BridgePolicyFieldKind::ExecutionMode,
             BridgePolicySourceClass::RequestDeclared,
-            BridgePolicySourceClass::SpeculationLifecycleAdmitted,
+            BridgePolicySourceClass::RuntimeBaseline,
             "authoritative requests currently admit deterministic canonical execution only",
         ));
     }

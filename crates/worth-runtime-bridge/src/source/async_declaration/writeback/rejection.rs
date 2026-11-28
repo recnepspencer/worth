@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use sha2::{Digest, Sha256};
+use crate::canonical_digest::canonical_digest;
 
 use super::BridgeAsyncWritebackCounters;
 
@@ -35,14 +35,13 @@ impl BridgeAsyncWritebackRejection {
             "bridge-async-writeback-rejection|kind={kind:?}|detail={}",
             detail.as_ref()
         );
-        let digest = Sha256::digest(canonical_basis.as_bytes());
+        let digest =
+            canonical_digest(&canonical_basis).for_domain("bridge-async-writeback-rejection");
         Self {
             kind,
             detail,
             counters: BridgeAsyncWritebackCounters::rejected(),
-            digest: Arc::from(format!(
-                "bridge-async-writeback-rejection:sha256:{digest:x}"
-            )),
+            digest: Arc::from(digest),
         }
     }
 

@@ -1,6 +1,7 @@
+use crate::canonical_digest::canonical_digest;
+
 use std::sync::Arc;
 
-use sha2::{Digest, Sha256};
 use worth_signal::facade::{ClockTick, TemporalWakeId, WakeOrdinal};
 
 use crate::input::envelope::TruthBranchIdentity;
@@ -53,12 +54,12 @@ impl BridgeTemporalWakeRoutingRequest {
             wake.wake_ready_ordinal().get(),
             wake.wake_tick().get(),
         ));
-        let digest = Sha256::digest(canonical_basis.as_bytes());
+        let digest = canonical_digest(&canonical_basis);
         Self {
             routing_request_identity:
-                BridgeSubscriptionTemporalWakeRoutingRequestIdentity::admit_bridge_owned(format!(
-                    "bridge-temporal-wake-routing-request-id:sha256:{digest:x}"
-                )),
+                BridgeSubscriptionTemporalWakeRoutingRequestIdentity::admit_bridge_owned(
+                    digest.for_domain("bridge-temporal-wake-routing-request-id"),
+                ),
             routing_lane_kind: BridgeTemporalRoutingLaneKind::Authoritative,
             subscription_identity: Arc::from(
                 activation_ready
@@ -82,9 +83,7 @@ impl BridgeTemporalWakeRoutingRequest {
             wake_ready_ordinal: wake.wake_ready_ordinal(),
             wake_tick: wake.wake_tick(),
             canonical_basis,
-            digest: Arc::from(format!(
-                "bridge-temporal-wake-routing-request:sha256:{digest:x}"
-            )),
+            digest: Arc::from(digest.for_domain("bridge-temporal-wake-routing-request")),
         }
     }
 
@@ -118,12 +117,12 @@ impl BridgeTemporalWakeRoutingRequest {
             wake.wake_ready_ordinal().get(),
             wake.wake_tick().get(),
         ));
-        let digest = Sha256::digest(canonical_basis.as_bytes());
+        let digest = canonical_digest(&canonical_basis);
         Self {
             routing_request_identity:
-                BridgeSubscriptionTemporalWakeRoutingRequestIdentity::admit_bridge_owned(format!(
-                    "bridge-temporal-wake-routing-request-id:sha256:{digest:x}"
-                )),
+                BridgeSubscriptionTemporalWakeRoutingRequestIdentity::admit_bridge_owned(
+                    digest.for_domain("bridge-temporal-wake-routing-request-id"),
+                ),
             routing_lane_kind: BridgeTemporalRoutingLaneKind::Preview,
             subscription_identity: Arc::from(
                 activation_ready
@@ -153,9 +152,7 @@ impl BridgeTemporalWakeRoutingRequest {
             wake_ready_ordinal: wake.wake_ready_ordinal(),
             wake_tick: wake.wake_tick(),
             canonical_basis,
-            digest: Arc::from(format!(
-                "bridge-temporal-wake-routing-request:sha256:{digest:x}"
-            )),
+            digest: Arc::from(digest.for_domain("bridge-temporal-wake-routing-request")),
         }
     }
 

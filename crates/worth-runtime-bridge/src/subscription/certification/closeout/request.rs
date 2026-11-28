@@ -1,4 +1,5 @@
 use super::BridgeSubscriptionTemporalAsyncCertificationCloseoutRejection;
+use crate::canonical_digest::canonical_digest;
 use crate::subscription::certification::{
     BridgeSubscriptionCertificationBundleInsufficiencyReport,
     BridgeSubscriptionCertificationCostPostureReport,
@@ -14,7 +15,6 @@ use crate::subscription::certification::{
     BridgeSubscriptionReferenceWorkloadSufficiency,
     BridgeTemporalAsyncCertificationBundleComparison,
 };
-use sha2::{Digest, Sha256};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct BridgeSubscriptionTemporalAsyncCertificationCloseoutRequest {
@@ -167,9 +167,8 @@ impl BridgeSubscriptionTemporalAsyncCertificationCloseoutRequest {
             self.temporal_async_diagnostics_delta.digest(),
             self.temporal_async_divergent.digest(),
         );
-        let digest = Sha256::digest(canonical_basis.as_bytes());
-        format!(
-            "bridge-subscription-temporal-async-certification-closeout-parity-band:sha256:{digest:x}"
-        )
+        let digest = canonical_digest(&canonical_basis)
+            .for_domain("bridge-subscription-temporal-async-certification-closeout-parity-band");
+        digest
     }
 }

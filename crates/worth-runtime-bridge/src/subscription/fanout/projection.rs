@@ -1,6 +1,6 @@
-use std::sync::Arc;
+use crate::canonical_digest::canonical_digest;
 
-use sha2::{Digest, Sha256};
+use std::sync::Arc;
 
 use super::super::{
     BridgeActiveSubscriptionIdentity, BridgeSubscriptionCounters,
@@ -41,14 +41,13 @@ impl BridgeSubscriptionFanoutProjectionRejection {
             "bridge-subscription-fanout-projection-rejection|kind={}",
             rejection_kind.as_str()
         ));
-        let digest = Sha256::digest(canonical_basis.as_bytes());
+        let digest = canonical_digest(&canonical_basis)
+            .for_domain("bridge-subscription-fanout-projection-rejection");
         Self {
             rejection_kind,
             counters: BridgeSubscriptionCounters::from_fanout_delivery_projection_rejection(),
             canonical_basis,
-            digest: Arc::from(format!(
-                "bridge-subscription-fanout-projection-rejection:sha256:{digest:x}"
-            )),
+            digest: Arc::from(digest),
         }
     }
 
@@ -95,12 +94,12 @@ impl BridgeSubscriptionFanoutDeliveryProjection {
             sealed_window.members().len(),
             canonical_member_digest_basis.as_ref(),
         ));
-        let digest = Sha256::digest(canonical_basis.as_bytes());
+        let digest = canonical_digest(&canonical_basis);
         Self {
             fanout_delivery_projection_identity:
-                BridgeSubscriptionFanoutDeliveryProjectionIdentity::admit_bridge_owned(format!(
-                    "bridge-subscription-fanout-delivery-projection-id:sha256:{digest:x}"
-                )),
+                BridgeSubscriptionFanoutDeliveryProjectionIdentity::admit_bridge_owned(
+                    digest.for_domain("bridge-subscription-fanout-delivery-projection-id"),
+                ),
             fanout_layout_identity: layout.fanout_layout_identity().clone(),
             fanout_consumer_binding_identity: binding.fanout_consumer_binding_identity().clone(),
             delivery_window_identity: sealed_window.delivery_window_identity().clone(),
@@ -112,9 +111,7 @@ impl BridgeSubscriptionFanoutDeliveryProjection {
             canonical_member_digest_basis,
             counters: BridgeSubscriptionCounters::zero(),
             canonical_basis,
-            digest: Arc::from(format!(
-                "bridge-subscription-fanout-delivery-projection:sha256:{digest:x}"
-            )),
+            digest: Arc::from(digest.for_domain("bridge-subscription-fanout-delivery-projection")),
         }
     }
 
@@ -257,12 +254,12 @@ impl BridgeSubscriptionFanoutDeliveryProjectionSet {
             projections.len(),
             projection_basis,
         ));
-        let digest = Sha256::digest(canonical_basis.as_bytes());
+        let digest = canonical_digest(&canonical_basis);
         Self {
             fanout_delivery_projection_set_identity:
-                BridgeSubscriptionFanoutDeliveryProjectionSetIdentity::admit_bridge_owned(format!(
-                    "bridge-subscription-fanout-delivery-projection-set-id:sha256:{digest:x}"
-                )),
+                BridgeSubscriptionFanoutDeliveryProjectionSetIdentity::admit_bridge_owned(
+                    digest.for_domain("bridge-subscription-fanout-delivery-projection-set-id"),
+                ),
             fanout_layout_identity: layout.fanout_layout_identity().clone(),
             active_subscription_identity: layout.active_subscription_identity().clone(),
             cost_profile_identity: layout.cost_profile_identity().clone(),
@@ -279,9 +276,9 @@ impl BridgeSubscriptionFanoutDeliveryProjectionSet {
             ),
             projections,
             canonical_basis,
-            digest: Arc::from(format!(
-                "bridge-subscription-fanout-delivery-projection-set:sha256:{digest:x}"
-            )),
+            digest: Arc::from(
+                digest.for_domain("bridge-subscription-fanout-delivery-projection-set"),
+            ),
         }
     }
 

@@ -1,6 +1,6 @@
-use std::sync::Arc;
+use crate::canonical_digest::canonical_digest;
 
-use sha2::{Digest, Sha256};
+use std::sync::Arc;
 
 use crate::facade::{
     AdmittedBridgePolicyContract, AdmittedBridgeWritebackContract,
@@ -135,11 +135,11 @@ impl StagedBridgeAsyncWritebackEffect {
             idempotence.digest(),
             loop_prevention.digest(),
         ));
-        let digest = Sha256::digest(canonical_basis.as_bytes());
+        let digest = canonical_digest(&canonical_basis);
 
         Ok(Self {
             staged_effect_identity: BridgeAsyncWritebackStagedEffectIdentity::admit_bridge_owned(
-                format!("bridge-async-writeback-staged-effect-id:sha256:{digest:x}"),
+                digest.for_domain("bridge-async-writeback-staged-effect-id"),
             ),
             admitted: admitted.clone(),
             mapper_output,
@@ -153,9 +153,7 @@ impl StagedBridgeAsyncWritebackEffect {
             loop_prevention,
             counters: BridgeAsyncWritebackCounters::staged(),
             canonical_basis,
-            digest: Arc::from(format!(
-                "bridge-async-writeback-staged-effect:sha256:{digest:x}"
-            )),
+            digest: Arc::from(digest.for_domain("bridge-async-writeback-staged-effect")),
         })
     }
 

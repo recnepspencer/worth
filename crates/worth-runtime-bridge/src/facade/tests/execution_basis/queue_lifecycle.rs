@@ -42,14 +42,16 @@ fn safe_points_project_exact_signal_lifecycle_and_queue_pressure() {
         BridgeExecutionQueuePressureState::Saturated
     );
     assert_eq!(saturation.queue_depth(), 4);
-    with_async_request_signal_runtime(runtime.signal_runtime_key, |signal_runtime| {
-        signal_runtime.cancel_resource_request(
-            basis.request().request_handle(),
-            ResourceCancellationReason::HostRequested,
-        )
-    })
-    .expect("test runtime should stay on one thread")
-    .expect("exact request cancellation should succeed");
+    runtime
+        .signal_runtime_custody
+        .with_runtime(|signal_runtime| {
+            signal_runtime.cancel_resource_request(
+                basis.request().request_handle(),
+                ResourceCancellationReason::HostRequested,
+            )
+        })
+        .expect("test runtime should stay on one thread")
+        .expect("exact request cancellation should succeed");
     let saturated = basis
         .observe_safe_point()
         .expect("cancelled request should retain observable lifecycle evidence");

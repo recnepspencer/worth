@@ -1,6 +1,6 @@
-use std::sync::Arc;
+use crate::canonical_digest::canonical_digest;
 
-use sha2::{Digest, Sha256};
+use std::sync::Arc;
 
 use super::{
     BridgeSubscriptionCounters, BridgeSubscriptionDeliveryBufferLifecycleIdentity,
@@ -24,18 +24,16 @@ impl BridgeSubscriptionDeliveryBufferPlan {
             cost_profile.cost_profile_identity().as_str(),
             member_capacity,
         ));
-        let digest = Sha256::digest(canonical_basis.as_bytes());
+        let digest = canonical_digest(&canonical_basis);
         Self {
             buffer_lifecycle_identity:
-                BridgeSubscriptionDeliveryBufferLifecycleIdentity::admit_bridge_owned(format!(
-                    "bridge-subscription-delivery-buffer-lifecycle-id:sha256:{digest:x}"
-                )),
+                BridgeSubscriptionDeliveryBufferLifecycleIdentity::admit_bridge_owned(
+                    digest.for_domain("bridge-subscription-delivery-buffer-lifecycle-id"),
+                ),
             member_capacity,
             counters: BridgeSubscriptionCounters::from_delivery_buffer_plan(),
             canonical_basis,
-            digest: Arc::from(format!(
-                "bridge-subscription-delivery-buffer-plan:sha256:{digest:x}"
-            )),
+            digest: Arc::from(digest.for_domain("bridge-subscription-delivery-buffer-plan")),
         }
     }
 

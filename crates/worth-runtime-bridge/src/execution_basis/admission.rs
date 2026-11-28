@@ -1,9 +1,9 @@
 use crate::facade::RuntimeBridge;
 use crate::snapshot::PlannedTruthViewPacket;
 use crate::source::{
-    with_async_request_signal_runtime, AdmittedBridgeAsyncRequestIdentity,
-    BridgeAsyncRequestAdmissionRequest, BridgeAsyncRequestTruthViewBasis,
-    BridgeAsyncRequestTruthViewBasisKind, ValidatedBridgeAsyncRequestBasisBinding,
+    AdmittedBridgeAsyncRequestIdentity, BridgeAsyncRequestAdmissionRequest,
+    BridgeAsyncRequestTruthViewBasis, BridgeAsyncRequestTruthViewBasisKind,
+    ValidatedBridgeAsyncRequestBasisBinding,
 };
 
 use super::authority::BridgeBoundExecutionBasisParts;
@@ -156,21 +156,23 @@ fn bind_signal_managed_queue(
     queue_capacity: u64,
     counters: &BridgeExecutionBasisCounters,
 ) -> Result<ResourceManagedQueueBinding, BridgeExecutionBasisDenial> {
-    let binding = with_async_request_signal_runtime(runtime.signal_runtime_key, |signal_runtime| {
-        signal_runtime.bind_resource_managed_queue(request.signal_admission(), queue_capacity)
-    })
-    .map_err(|error| {
-        denial(
-            BridgeExecutionBasisDenialKind::SignalRuntimeThreadAffinityViolation,
-            format!(
-                "bridge Signal runtime {} belongs to thread {:?}, not {:?}",
-                error.runtime_key(),
-                error.owner(),
-                error.current()
-            ),
-            counters,
-        )
-    })?;
+    let binding = runtime
+        .signal_runtime_custody
+        .with_runtime(|signal_runtime| {
+            signal_runtime.bind_resource_managed_queue(request.signal_admission(), queue_capacity)
+        })
+        .map_err(|error| {
+            denial(
+                BridgeExecutionBasisDenialKind::SignalRuntimeThreadAffinityViolation,
+                format!(
+                    "bridge Signal runtime {} belongs to thread {:?}, not {:?}",
+                    error.runtime_key(),
+                    error.owner(),
+                    error.current()
+                ),
+                counters,
+            )
+        })?;
     binding.map_err(|queue_denial| {
         cancel_failed_signal_admission(runtime, request);
         denial(
@@ -185,12 +187,14 @@ fn cancel_failed_signal_admission(
     runtime: &RuntimeBridge,
     request: &AdmittedBridgeAsyncRequestIdentity,
 ) {
-    let _ = with_async_request_signal_runtime(runtime.signal_runtime_key, |signal_runtime| {
-        signal_runtime.cancel_resource_request(
-            request.request_handle(),
-            ResourceCancellationReason::RuntimePolicy,
-        )
-    });
+    let _ = runtime
+        .signal_runtime_custody
+        .with_runtime(|signal_runtime| {
+            signal_runtime.cancel_resource_request(
+                request.request_handle(),
+                ResourceCancellationReason::RuntimePolicy,
+            )
+        });
 }
 
 fn validate_managed_intent(
@@ -214,42 +218,44 @@ fn validate_signal_attempt(
     request: &AdmittedBridgeAsyncRequestIdentity,
     counters: &BridgeExecutionBasisCounters,
 ) -> Result<(), BridgeExecutionBasisDenial> {
-    with_async_request_signal_runtime(runtime.signal_runtime_key, |signal_runtime| {
-        signal_runtime
-            .in_flight_resource_request(request.request_handle())
-            .cloned()
-    })
-    .map_err(|error| {
-        denial(
-            BridgeExecutionBasisDenialKind::SignalRuntimeThreadAffinityViolation,
-            format!(
-                "bridge Signal runtime {} belongs to thread {:?}, not {:?}",
-                error.runtime_key(),
-                error.owner(),
-                error.current()
-            ),
-            counters,
-        )
-    })?
-    .ok_or_else(|| {
-        denial(
-            BridgeExecutionBasisDenialKind::SignalAttemptMissing,
-            "bridge execution basis requires a live Signal resource request",
-            counters,
-        )
-    })
-    .and_then(|in_flight| {
-        if in_flight.attempt() != request.attempt()
-            || in_flight.request_intent_digest().as_str() != request.request_intent_digest()
-        {
-            return Err(denial(
-                BridgeExecutionBasisDenialKind::SignalAttemptMismatch,
-                "bridge execution basis Signal request attempt no longer matches admission",
+    runtime
+        .signal_runtime_custody
+        .with_runtime(|signal_runtime| {
+            signal_runtime
+                .in_flight_resource_request(request.request_handle())
+                .cloned()
+        })
+        .map_err(|error| {
+            denial(
+                BridgeExecutionBasisDenialKind::SignalRuntimeThreadAffinityViolation,
+                format!(
+                    "bridge Signal runtime {} belongs to thread {:?}, not {:?}",
+                    error.runtime_key(),
+                    error.owner(),
+                    error.current()
+                ),
                 counters,
-            ));
-        }
-        Ok(())
-    })
+            )
+        })?
+        .ok_or_else(|| {
+            denial(
+                BridgeExecutionBasisDenialKind::SignalAttemptMissing,
+                "bridge execution basis requires a live Signal resource request",
+                counters,
+            )
+        })
+        .and_then(|in_flight| {
+            if in_flight.attempt() != request.attempt()
+                || in_flight.request_intent_digest().as_str() != request.request_intent_digest()
+            {
+                return Err(denial(
+                    BridgeExecutionBasisDenialKind::SignalAttemptMismatch,
+                    "bridge execution basis Signal request attempt no longer matches admission",
+                    counters,
+                ));
+            }
+            Ok(())
+        })
 }
 
 fn validate_truth_basis(

@@ -1,6 +1,6 @@
-use std::sync::Arc;
+use crate::canonical_digest::canonical_digest;
 
-use sha2::{Digest, Sha256};
+use std::sync::Arc;
 
 use crate::identity::{AsyncRequestSubscriptionInstanceIdentityTag, BridgeIdentity};
 use crate::subscription::{BridgePreviewActiveSubscription, BridgeSubscriptionActivationReady};
@@ -79,21 +79,19 @@ impl BridgeAsyncRequestSubscriptionInstance {
                 .unwrap_or("-"),
             parent_truth_view_basis_digest.as_deref().unwrap_or("-"),
         ));
-        let digest = Sha256::digest(canonical_basis.as_bytes());
+        let digest = canonical_digest(&canonical_basis);
         Self {
             subscription_instance_identity:
-                BridgeAsyncRequestSubscriptionInstanceIdentity::admit_bridge_owned(format!(
-                    "bridge-async-request-subscription-instance-id:sha256:{digest:x}"
-                )),
+                BridgeAsyncRequestSubscriptionInstanceIdentity::admit_bridge_owned(
+                    digest.for_domain("bridge-async-request-subscription-instance-id"),
+                ),
             kind,
             admitted_subscription_identity,
             activation_lifecycle_identity,
             preview_active_subscription_identity,
             parent_truth_view_basis_digest,
             canonical_basis,
-            digest: Arc::from(format!(
-                "bridge-async-request-subscription-instance:sha256:{digest:x}"
-            )),
+            digest: Arc::from(digest.for_domain("bridge-async-request-subscription-instance")),
         }
     }
 

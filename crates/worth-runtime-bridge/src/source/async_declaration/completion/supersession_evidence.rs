@@ -1,6 +1,6 @@
-use std::sync::Arc;
+use crate::canonical_digest::canonical_digest;
 
-use sha2::{Digest, Sha256};
+use std::sync::Arc;
 
 use crate::identity::{AsyncCompletionSupersessionIdentityTag, BridgeIdentity};
 
@@ -130,10 +130,10 @@ impl BridgeAsyncCompletionSupersessionEvidence {
                 .unwrap_or("-"),
             preview_discarded,
         ));
-        let digest = Sha256::digest(canonical_basis.as_bytes());
+        let digest = canonical_digest(&canonical_basis);
         Self {
             supersession_identity: BridgeAsyncCompletionSupersessionIdentity::admit_bridge_owned(
-                format!("bridge-async-completion-supersession-id:sha256:{digest:x}"),
+                digest.for_domain("bridge-async-completion-supersession-id"),
             ),
             denied_completion_identity: Arc::from(denied_completion.denial_identity().to_owned()),
             original_truth_view_basis_digest: Arc::from(
@@ -158,9 +158,7 @@ impl BridgeAsyncCompletionSupersessionEvidence {
                 .displacing_request_identity()
                 .map(|request| Arc::from(request.request_identity().as_str().to_owned())),
             canonical_basis,
-            digest: Arc::from(format!(
-                "bridge-async-completion-supersession-evidence:sha256:{digest:x}"
-            )),
+            digest: Arc::from(digest.for_domain("bridge-async-completion-supersession-evidence")),
         }
     }
 

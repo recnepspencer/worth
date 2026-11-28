@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use sha2::{Digest, Sha256};
+use crate::canonical_digest::canonical_digest;
 
 use crate::identity::{BridgeIdentity, PolicyProvenanceIdentityTag};
 
@@ -100,16 +100,14 @@ impl BridgePolicyProvenanceRecord {
             entries.len(),
             entry_basis,
         ));
-        let digest = Sha256::digest(canonical_basis.as_bytes());
+        let digest = canonical_digest(&canonical_basis).for_domain("bridge-policy-provenance");
         Self {
-            provenance_identity: BridgePolicyProvenanceIdentity::admit_bridge_owned(format!(
-                "bridge-policy-provenance:sha256:{digest:x}"
-            )),
+            provenance_identity: BridgePolicyProvenanceIdentity::admit_bridge_owned(digest.clone()),
             contract_identity: contract.contract_identity().clone(),
             lowered_policy_identity: lowered.policy_identity().clone(),
             entries,
             canonical_basis,
-            digest: Arc::from(format!("bridge-policy-provenance:sha256:{digest:x}")),
+            digest: Arc::from(digest),
         }
     }
 

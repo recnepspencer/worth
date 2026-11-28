@@ -9,9 +9,7 @@ impl RuntimeBridge {
         current_truth_view_basis: BridgeAsyncRequestTruthViewBasis,
     ) -> Result<BridgeAsyncRevalidationLineage, BridgeAsyncForwardCausalityRejection> {
         crate::source::validate_lineage_runtime(self.signal_runtime_key, prior)?;
-        let report = crate::source::with_async_request_signal_runtime(
-            self.signal_runtime_key,
-            |signal_runtime| {
+        let report = self.signal_runtime_custody.with_runtime(|signal_runtime| {
                 signal_runtime.revalidate_resource_node(
                     worth_signal::facade::ResourceRevalidationIntent::with_expected_active(
                         worth_signal::facade::ResourceNodeId::from_node(
@@ -55,7 +53,7 @@ impl RuntimeBridge {
         request: BridgeAsyncRetryLineageRequest,
     ) -> Result<BridgeAsyncRetryLineage, BridgeAsyncForwardCausalityRejection> {
         request.validate_runtime(self.signal_runtime_key)?;
-        crate::source::with_async_request_signal_runtime(self.signal_runtime_key, |signal_runtime| {
+        self.signal_runtime_custody.with_runtime(|signal_runtime| {
             crate::source::admit_retry_lineage(signal_runtime, request)
         })
         .map_err(|error| {
@@ -78,7 +76,7 @@ impl RuntimeBridge {
         request: BridgeAsyncRetryLineageRequest,
     ) -> Result<BridgeAsyncRetryLineage, BridgeAsyncForwardCausalityRejection> {
         request.validate_runtime(self.signal_runtime_key)?;
-        crate::source::with_async_request_signal_runtime(self.signal_runtime_key, |signal_runtime| {
+        self.signal_runtime_custody.with_runtime(|signal_runtime| {
             crate::source::admit_retry_lineage(signal_runtime, request)
         })
         .map_err(|error| {
@@ -101,7 +99,7 @@ impl RuntimeBridge {
         request: BridgeAsyncRevalidationLineageRequest,
     ) -> Result<BridgeAsyncRevalidationLineage, BridgeAsyncForwardCausalityRejection> {
         crate::source::validate_lineage_runtime(self.signal_runtime_key, &request.prior)?;
-        crate::source::with_async_request_signal_runtime(self.signal_runtime_key, |signal_runtime| {
+        self.signal_runtime_custody.with_runtime(|signal_runtime| {
             crate::source::admit_revalidation_lineage(signal_runtime, request)
         })
         .map_err(|error| {

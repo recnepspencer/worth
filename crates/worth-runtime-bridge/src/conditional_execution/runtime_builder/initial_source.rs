@@ -110,11 +110,7 @@ impl BridgeConditionalRuntimeBuilder {
             }),
             Err(refusal) => {
                 let (program, cause) = refusal.into_parts();
-                *self
-                    .runtime
-                    .signal_runtime
-                    .get_mut()
-                    .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(*program);
+                *self.runtime.signal_runtime_slot() = Some(program);
                 let cause = match section_refusal {
                     Some(cause) => BridgeInitialSourceDenial::Section(Box::new(cause)),
                     None => BridgeInitialSourceDenial::Signal(Box::new(cause)),

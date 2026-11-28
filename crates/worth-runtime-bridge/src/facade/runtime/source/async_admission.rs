@@ -20,4 +20,21 @@ impl RuntimeBridge {
         let _ = self;
         LoweredBridgeAsyncSourceDeclaration::lower(declaration)
     }
+
+    /// Unregisters the live Signal node for this lowering after its request
+    /// settles. A later admission installs a new node for the declaration.
+    pub fn unregister_async_source_declaration(
+        &self,
+        declaration: &LoweredBridgeAsyncSourceDeclaration,
+    ) -> Result<bool, worth_signal::facade::SignalError> {
+        self.signal_runtime_custody
+            .with_state(|state| {
+                state.unregister_declaration(declaration.lowering_identity().as_str())
+            })
+            .map_err(|error| {
+                worth_signal::facade::SignalError::invalid_input(format!(
+                    "Bridge Signal owner is unavailable: {error:?}"
+                ))
+            })?
+    }
 }

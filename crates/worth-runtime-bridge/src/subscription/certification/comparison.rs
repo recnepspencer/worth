@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use sha2::{Digest, Sha256};
+use crate::canonical_digest::canonical_digest;
 
 use super::{
     detect_failures, outcome_for, precedence_stage_for_boundary, primary_failure_boundary,
@@ -70,7 +70,8 @@ impl BridgeSubscriptionCertificationComparisonReport {
                 .unwrap_or("none"),
             counters.digest(),
         ));
-        let digest = Sha256::digest(canonical_basis.as_bytes());
+        let digest = canonical_digest(&canonical_basis)
+            .for_domain("bridge-subscription-certification-comparison-report");
         Self {
             relationship: plan.relationship(),
             left_bundle_digest: Arc::from(left.digest()),
@@ -82,9 +83,7 @@ impl BridgeSubscriptionCertificationComparisonReport {
             mismatch_count,
             counters,
             canonical_basis,
-            digest: Arc::from(format!(
-                "bridge-subscription-certification-comparison-report:sha256:{digest:x}"
-            )),
+            digest: Arc::from(digest),
         }
     }
 

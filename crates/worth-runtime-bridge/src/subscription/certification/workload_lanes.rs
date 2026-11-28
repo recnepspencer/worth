@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use sha2::{Digest, Sha256};
+use crate::canonical_digest::canonical_digest;
 
 use super::{
     BridgeSubscriptionCertificationBundleSealed, BridgeSubscriptionCertificationCounterSnapshot,
@@ -151,7 +151,8 @@ impl BridgeSubscriptionReferenceWorkloadLaneReport {
             bundle.digest(),
             counters.digest(),
         ));
-        let digest = Sha256::digest(canonical_basis.as_bytes());
+        let digest = canonical_digest(&canonical_basis)
+            .for_domain("bridge-subscription-reference-workload-lane-report");
         Self {
             lane_kind: request.lane_kind(),
             family_kind: request.family_kind(),
@@ -159,9 +160,7 @@ impl BridgeSubscriptionReferenceWorkloadLaneReport {
             certification_bundle_digest: Arc::from(bundle.digest()),
             counters,
             canonical_basis,
-            digest: Arc::from(format!(
-                "bridge-subscription-reference-workload-lane-report:sha256:{digest:x}"
-            )),
+            digest: Arc::from(digest),
         }
     }
 

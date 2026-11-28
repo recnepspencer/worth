@@ -1,6 +1,6 @@
-use std::sync::Arc;
+use crate::canonical_digest::canonical_digest;
 
-use sha2::{Digest, Sha256};
+use std::sync::Arc;
 
 use super::{
     AdmittedBridgeSubscription, BridgeSubscriptionCounters, BridgeSubscriptionLifecycleRecord,
@@ -30,16 +30,15 @@ impl BridgeRetainedSubscriptionBundle {
             admitted.digest(),
             lifecycle_record.digest(),
         ));
-        let digest = Sha256::digest(canonical_basis.as_bytes());
+        let digest =
+            canonical_digest(&canonical_basis).for_domain("bridge-retained-subscription-bundle");
         Self {
             registry_identity,
             admitted: admitted.clone(),
             lifecycle_record,
             counters: BridgeSubscriptionCounters::from_lifecycle_record(),
             canonical_basis,
-            digest: Arc::from(format!(
-                "bridge-retained-subscription-bundle:sha256:{digest:x}"
-            )),
+            digest: Arc::from(digest),
         }
     }
 
@@ -105,14 +104,13 @@ impl BridgeSubscriptionReplayMismatch {
             mismatch_kind.as_str(),
             bundle.digest(),
         ));
-        let digest = Sha256::digest(canonical_basis.as_bytes());
+        let digest =
+            canonical_digest(&canonical_basis).for_domain("bridge-subscription-replay-mismatch");
         Self {
             mismatch_kind,
             counters: BridgeSubscriptionCounters::from_replay_mismatch(),
             canonical_basis,
-            digest: Arc::from(format!(
-                "bridge-subscription-replay-mismatch:sha256:{digest:x}"
-            )),
+            digest: Arc::from(digest),
         }
     }
 
@@ -167,17 +165,15 @@ impl BridgeSubscriptionReplaySummary {
             current_registry_identity.as_str(),
             bundle.digest(),
         ));
-        let digest = Sha256::digest(canonical_basis.as_bytes());
+        let digest = canonical_digest(&canonical_basis);
         Ok(Self {
-            replay_identity: BridgeSubscriptionReplayIdentity::admit_bridge_owned(format!(
-                "bridge-subscription-replay-id:sha256:{digest:x}"
-            )),
+            replay_identity: BridgeSubscriptionReplayIdentity::admit_bridge_owned(
+                digest.for_domain("bridge-subscription-replay-id"),
+            ),
             retained_bundle: bundle.clone(),
             counters: BridgeSubscriptionCounters::from_replay_reconstruction(),
             canonical_basis,
-            digest: Arc::from(format!(
-                "bridge-subscription-replay-summary:sha256:{digest:x}"
-            )),
+            digest: Arc::from(digest.for_domain("bridge-subscription-replay-summary")),
         })
     }
 

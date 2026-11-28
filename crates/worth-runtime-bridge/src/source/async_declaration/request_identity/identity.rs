@@ -1,6 +1,6 @@
-use std::sync::Arc;
+use crate::canonical_digest::canonical_digest;
 
-use sha2::{Digest, Sha256};
+use std::sync::Arc;
 
 use crate::identity::{AsyncInFlightRequestIdentityTag, AsyncRequestIdentityTag, BridgeIdentity};
 use worth_signal::facade::{
@@ -119,16 +119,16 @@ impl BridgeAsyncInFlightRequestIdentity {
             in_flight.status(),
             in_flight.request_intent_digest().as_str(),
         ));
-        let digest = Sha256::digest(canonical_basis.as_bytes());
+        let digest = canonical_digest(&canonical_basis);
         Self {
             in_flight_identity: BridgeAsyncInFlightRequestIdentityHandle::admit_bridge_owned(
-                format!("bridge-async-in-flight-request-id:sha256:{digest:x}"),
+                digest.for_domain("bridge-async-in-flight-request-id"),
             ),
             request_identity: request_identity.clone(),
             in_flight,
             counters,
             canonical_basis,
-            digest: Arc::from(format!("bridge-async-in-flight-request:sha256:{digest:x}")),
+            digest: Arc::from(digest.for_domain("bridge-async-in-flight-request")),
         }
     }
 
@@ -162,7 +162,7 @@ pub struct AdmittedBridgeAsyncRequestIdentity {
     bridge_runtime_key: u64,
     // External Signal-owner admission has external custody; Bridge-owned
     // requests retain their local runtime through finalization and retries.
-    runtime_custody: Option<super::BridgeSignalRuntimeCustody>,
+    runtime_custody: Option<crate::signal_runtime::BridgeSignalRuntimeCustody>,
     request_identity: BridgeAsyncRequestIdentity,
     lowered: LoweredBridgeAsyncSourceDeclaration,
     basis_binding: ValidatedBridgeAsyncRequestBasisBinding,
@@ -209,13 +209,16 @@ impl AdmittedBridgeAsyncRequestIdentity {
         self.bridge_runtime_key
     }
 
-    pub(crate) fn lifecycle_observation_custody(
-        &self,
-    ) -> Option<super::BridgeSignalRuntimeCustody> {
-        self.runtime_custody.clone()
+    pub(crate) fn runtime_custody(&self) -> &crate::signal_runtime::BridgeSignalRuntimeCustody {
+        self.runtime_custody
+            .as_ref()
+            .expect("managed Signal request retains its Bridge runtime")
     }
 
-    pub(crate) fn retain_runtime(mut self, custody: super::BridgeSignalRuntimeCustody) -> Self {
+    pub(crate) fn retain_runtime(
+        mut self,
+        custody: crate::signal_runtime::BridgeSignalRuntimeCustody,
+    ) -> Self {
         assert_eq!(custody.key(), self.bridge_runtime_key);
         self.runtime_custody = Some(custody);
         self

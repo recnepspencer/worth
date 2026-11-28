@@ -1,6 +1,6 @@
-use std::sync::Arc;
+use crate::canonical_digest::canonical_digest;
 
-use sha2::{Digest, Sha256};
+use std::sync::Arc;
 
 use super::AdmittedTemporalBridgeSubscription;
 use crate::subscription::{
@@ -34,19 +34,17 @@ impl BridgeTemporalSubscriptionActivationReady {
             temporal_admission.temporal_basis().identity().as_str(),
             temporal_admission.family().kind().as_str(),
         ));
-        let digest = Sha256::digest(canonical_basis.as_bytes());
+        let digest = canonical_digest(&canonical_basis);
         Self {
             temporal_activation_ready_identity:
-                BridgeSubscriptionTemporalActivationReadyIdentity::admit_bridge_owned(format!(
-                    "bridge-temporal-subscription-activation-ready-id:sha256:{digest:x}"
-                )),
+                BridgeSubscriptionTemporalActivationReadyIdentity::admit_bridge_owned(
+                    digest.for_domain("bridge-temporal-subscription-activation-ready-id"),
+                ),
             ordinary_activation_ready,
             temporal_admission: temporal_admission.clone(),
             counters: BridgeSubscriptionCounters::from_temporal_activation_ready(),
             canonical_basis,
-            digest: Arc::from(format!(
-                "bridge-temporal-subscription-activation-ready:sha256:{digest:x}"
-            )),
+            digest: Arc::from(digest.for_domain("bridge-temporal-subscription-activation-ready")),
         }
     }
 

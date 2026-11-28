@@ -1,6 +1,6 @@
-use std::sync::Arc;
+use crate::canonical_digest::canonical_digest;
 
-use sha2::{Digest, Sha256};
+use std::sync::Arc;
 
 use super::{
     BridgePreviewActiveSubscription, BridgePreviewActiveSubscriptionIdentity,
@@ -125,19 +125,17 @@ impl BridgeSubscriptionPreviewResidueArtifactRecord {
             input.residue_count,
             input.evidence_digest.as_ref(),
         ));
-        let digest = Sha256::digest(canonical_basis.as_bytes());
+        let digest = canonical_digest(&canonical_basis);
         Self {
             artifact_identity: BridgeSubscriptionPreviewResidueArtifactIdentity::admit_bridge_owned(
-                format!("bridge-subscription-preview-residue-artifact-id:sha256:{digest:x}"),
+                digest.for_domain("bridge-subscription-preview-residue-artifact-id"),
             ),
             preview_residue_scope_identity: preview_residue_scope_identity.clone(),
             category: input.category,
             residue_count: input.residue_count,
             evidence_digest: input.evidence_digest,
             canonical_basis,
-            digest: Arc::from(format!(
-                "bridge-subscription-preview-residue-artifact:sha256:{digest:x}"
-            )),
+            digest: Arc::from(digest.for_domain("bridge-subscription-preview-residue-artifact")),
         }
     }
 
@@ -207,12 +205,12 @@ impl BridgeSubscriptionPreviewResidueScopeIndex {
             preview_active.preview_residue_scope_identity().as_str(),
             artifact_digest_list,
         ));
-        let digest = Sha256::digest(canonical_basis.as_bytes());
+        let digest = canonical_digest(&canonical_basis);
         Self {
             preview_residue_scope_index_identity:
-                BridgeSubscriptionPreviewResidueScopeIndexIdentity::admit_bridge_owned(format!(
-                    "bridge-subscription-preview-residue-scope-index-id:sha256:{digest:x}"
-                )),
+                BridgeSubscriptionPreviewResidueScopeIndexIdentity::admit_bridge_owned(
+                    digest.for_domain("bridge-subscription-preview-residue-scope-index-id"),
+                ),
             preview_active_subscription_identity: preview_active
                 .preview_active_subscription_identity()
                 .clone(),
@@ -222,9 +220,7 @@ impl BridgeSubscriptionPreviewResidueScopeIndex {
             ),
             artifact_records: Arc::from(artifact_records),
             canonical_basis,
-            digest: Arc::from(format!(
-                "bridge-subscription-preview-residue-scope-index:sha256:{digest:x}"
-            )),
+            digest: Arc::from(digest.for_domain("bridge-subscription-preview-residue-scope-index")),
         }
     }
 

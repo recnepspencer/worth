@@ -1,6 +1,6 @@
-use std::sync::Arc;
+use crate::canonical_digest::canonical_digest;
 
-use sha2::{Digest, Sha256};
+use std::sync::Arc;
 
 use crate::identity::{
     AsyncWritebackCausalityTransferReceiptIdentityTag, AsyncWritebackCommittedIdentityTag,
@@ -40,21 +40,19 @@ impl BridgeAsyncWritebackCausalityTransferReceipt {
         let canonical_basis = Arc::<str>::from(format!(
             "bridge-async-writeback-causality-transfer|family={family:?}|completion={completion_identity}|request={request_identity}|authoritative={authoritative_artifact_digest}|writeback-request={writeback_request_digest}",
         ));
-        let digest = Sha256::digest(canonical_basis.as_bytes());
+        let digest = canonical_digest(&canonical_basis);
         Self {
             receipt_identity:
-                BridgeAsyncWritebackCausalityTransferReceiptIdentity::admit_bridge_owned(format!(
-                    "bridge-async-writeback-causality-transfer-id:sha256:{digest:x}"
-                )),
+                BridgeAsyncWritebackCausalityTransferReceiptIdentity::admit_bridge_owned(
+                    digest.for_domain("bridge-async-writeback-causality-transfer-id"),
+                ),
             writeback_family: family,
             completion_identity: Arc::from(completion_identity.to_owned()),
             request_identity: Arc::from(request_identity.to_owned()),
             authoritative_artifact_digest: Arc::from(authoritative_artifact_digest.to_owned()),
             writeback_request_digest: Arc::from(writeback_request_digest.to_owned()),
             canonical_basis,
-            digest: Arc::from(format!(
-                "bridge-async-writeback-causality-transfer:sha256:{digest:x}"
-            )),
+            digest: Arc::from(digest.for_domain("bridge-async-writeback-causality-transfer")),
         }
     }
 
@@ -95,39 +93,34 @@ pub(crate) fn committed_receipt_identity(
     completion_identity: &str,
     authoritative_artifact_digest: &str,
 ) -> BridgeAsyncWritebackReceiptIdentity {
-    let digest = Sha256::digest(
-        format!(
+    let digest = canonical_digest(&format!(
             "bridge-async-committed-writeback|completion={completion_identity}|authoritative={authoritative_artifact_digest}"
-        )
-        .as_bytes(),
-    );
-    BridgeAsyncWritebackReceiptIdentity::admit_bridge_owned(format!(
-        "bridge-async-committed-writeback-id:sha256:{digest:x}"
-    ))
+        ));
+    BridgeAsyncWritebackReceiptIdentity::admit_bridge_owned(
+        digest.for_domain("bridge-async-committed-writeback-id"),
+    )
 }
 
 pub(crate) fn noop_receipt_identity(
     completion_identity: &str,
     class: BridgeAsyncWritebackNoopClass,
 ) -> BridgeAsyncWritebackNoopReceipt {
-    let digest = Sha256::digest(
-        format!("bridge-async-noop-writeback|completion={completion_identity}|class={class:?}")
-            .as_bytes(),
-    );
-    BridgeAsyncWritebackNoopReceipt::admit_bridge_owned(format!(
-        "bridge-async-noop-writeback-id:sha256:{digest:x}"
-    ))
+    let digest = canonical_digest(&format!(
+        "bridge-async-noop-writeback|completion={completion_identity}|class={class:?}"
+    ));
+    BridgeAsyncWritebackNoopReceipt::admit_bridge_owned(
+        digest.for_domain("bridge-async-noop-writeback-id"),
+    )
 }
 
 pub(crate) fn rejected_receipt_identity(
     completion_identity: &str,
     class: BridgeAsyncWritebackRejectedClass,
 ) -> BridgeAsyncWritebackRejectedReceipt {
-    let digest = Sha256::digest(
-        format!("bridge-async-rejected-writeback|completion={completion_identity}|class={class:?}")
-            .as_bytes(),
-    );
-    BridgeAsyncWritebackRejectedReceipt::admit_bridge_owned(format!(
-        "bridge-async-rejected-writeback-id:sha256:{digest:x}"
-    ))
+    let digest = canonical_digest(&format!(
+        "bridge-async-rejected-writeback|completion={completion_identity}|class={class:?}"
+    ));
+    BridgeAsyncWritebackRejectedReceipt::admit_bridge_owned(
+        digest.for_domain("bridge-async-rejected-writeback-id"),
+    )
 }

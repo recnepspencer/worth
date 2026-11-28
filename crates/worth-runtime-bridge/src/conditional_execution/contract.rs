@@ -1,6 +1,6 @@
 use std::{
     collections::BTreeMap,
-    sync::{Arc, Mutex, PoisonError, RwLock},
+    sync::{Arc, Mutex, RwLock},
 };
 
 use worth_proof::TransitionOutcome;
@@ -40,7 +40,6 @@ pub struct BridgeOwnedSignalRuntime {
     pub(super) baseline_semantic_dependency_count: usize,
     pub(super) conditional_evaluation_budget:
         worth_signal::facade::runtime::SignalConditionalEvaluationBudget,
-    pub(super) signal_runtime: Mutex<Option<SignalRuntime<(), (), (), (), ()>>>,
     pub(super) signal_graph_instance_id: u64,
     pub(super) signal_graph_lifecycle_probe: worth_signal::facade::SignalGraphLifecycleProbe,
     pub(super) signal_services: Option<super::service_binding::BridgeSignalServiceBinding>,
@@ -113,12 +112,19 @@ impl BridgeOwnedSignalRuntime {
                 format!("Signal conditional evaluation policy was denied: {error:?}"),
             )
         })?;
+        // The conditional assembly selects its own topology and policy. Other
+        // Bridge clones retain the lane they were originally admitted against.
+        bridge.signal_runtime_key = crate::signal_runtime::fresh_signal_runtime_key();
+        bridge.signal_runtime_custody =
+            crate::signal_runtime::BridgeSignalRuntimeCustody::conditional(
+                bridge.signal_runtime_key,
+                signal_runtime,
+            );
         Ok(Self {
             retention,
             bridge: OrdinaryBridgeCustody::new(bridge),
             baseline_semantic_dependency_count,
             conditional_evaluation_budget: evaluation_budget,
-            signal_runtime: Mutex::new(Some(signal_runtime)),
             signal_graph_instance_id,
             signal_graph_lifecycle_probe,
             signal_services: None,
@@ -132,19 +138,24 @@ impl BridgeOwnedSignalRuntime {
     }
 
     pub(super) fn signal_runtime_mut(&mut self) -> &mut SignalRuntime<(), (), (), (), ()> {
-        self.signal_runtime
-            .get_mut()
-            .unwrap_or_else(PoisonError::into_inner)
-            .as_mut()
+        self.signal_runtime_slot()
+            .as_deref_mut()
             .expect("serving assembly owns its original Signal runtime")
     }
 
+    pub(super) fn signal_runtime_slot(
+        &mut self,
+    ) -> &mut Option<Box<crate::signal_runtime::BridgeSignalRuntime>> {
+        &mut self
+            .bridge
+            .signal_runtime_custody
+            .exclusive_state()
+            .expect("Signal installation requires exclusive Bridge custody")
+            .runtime
+    }
+
     pub(super) fn lock_signal_runtime(&self) -> SignalRuntimeGuard<'_> {
-        SignalRuntimeGuard::new(
-            self.signal_runtime
-                .lock()
-                .unwrap_or_else(PoisonError::into_inner),
-        )
+        SignalRuntimeGuard::new(self.bridge.signal_runtime_custody.lock_state())
     }
 
     pub(super) fn install(
@@ -184,12 +195,7 @@ impl BridgeOwnedSignalRuntime {
         counters.correspondence_batch_preparations += 1;
         let (signal_contract, correspondences) = {
             let bridge = &self.bridge;
-            let runtime = self
-                .signal_runtime
-                .get_mut()
-                .unwrap_or_else(PoisonError::into_inner)
-                .as_mut()
-                .expect("serving assembly owns Signal");
+            let mut runtime = self.lock_signal_runtime();
             let prepared = crate::correspondence::prepare_registered_correspondence_batch(
                 bridge,
                 admitted.dependency_extension.registrations(),
@@ -244,17 +250,13 @@ pub(super) fn lowering_key(
 
 impl Drop for BridgeOwnedSignalRuntime {
     fn drop(&mut self) {
-        if self
-            .signal_runtime
-            .get_mut()
-            .unwrap_or_else(PoisonError::into_inner)
-            .is_none()
-        {
+        let Some(signal_runtime) = self.bridge.take_signal_runtime() else {
             return;
-        }
+        };
         self.retention.close();
         self.revoke_conditional_liveness();
         self.revoke_managed_clock_liveness();
+        drop(signal_runtime);
     }
 }
 #[cfg(test)]

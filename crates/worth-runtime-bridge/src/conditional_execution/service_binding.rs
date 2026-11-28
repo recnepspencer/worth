@@ -26,23 +26,19 @@ impl BridgeOwnedSignalRuntime {
         if self.signal_services.is_some() {
             return Ok(());
         }
-        let signal_runtime = self
-            .signal_runtime
-            .get_mut()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .as_mut()
-            .expect("serving assembly owns Signal");
+        let mut signal_runtime = self.lock_signal_runtime();
         let binding = {
             let mut lowerings = self
                 .conditional_lowerings
                 .write()
                 .unwrap_or_else(std::sync::PoisonError::into_inner);
             BridgeSignalServiceBinding::seal(
-                signal_runtime,
+                &mut signal_runtime,
                 &mut lowerings,
                 &self.bridge.signal_aspect_lowering_owner,
             )?
         };
+        drop(signal_runtime);
         self.signal_services = Some(binding);
         Ok(())
     }

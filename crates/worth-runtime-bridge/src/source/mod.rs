@@ -1,5 +1,8 @@
 mod async_declaration;
-pub(crate) use async_declaration::{validate_lineage_runtime, OriginalLoweringStorage};
+pub(crate) use async_declaration::{
+    remap_async_node_declaration_to_live_graph, remap_resource_declaration_to_live_graph,
+    validate_lineage_runtime, OriginalLoweringStorage,
+};
 mod capabilities;
 mod contracts;
 mod counters;
@@ -13,14 +16,10 @@ mod planning;
 mod records;
 mod row_set;
 mod validation;
-#[cfg(test)]
-pub(crate) use async_declaration::runtime_storage_for_test;
 
 pub(crate) use async_declaration::{
     admit_from_owned_signal_request, admit_owned_retry_lineage, admit_owned_revalidation_lineage,
     admit_retry_lineage, admit_revalidation_lineage, map_owned_signal_report,
-    with_async_request_signal_runtime, BridgeSignalRuntime, BridgeSignalRuntimeCustody,
-    SignalRuntimeThreadAffinityError,
 };
 pub use async_declaration::{
     AdmittedBridgeAsyncCompletion, AdmittedBridgeAsyncRequestIdentity,

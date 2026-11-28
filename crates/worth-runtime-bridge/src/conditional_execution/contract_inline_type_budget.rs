@@ -47,7 +47,6 @@ pub(crate) fn collect(census: &mut crate::inline_type_sizes::Census) {
         owner.field::<worth_signal::facade::runtime::SignalConditionalEvaluationBudget>(
             "conditional_evaluation_budget",
         );
-        owner.field::<Mutex<Option<SignalRuntime<(), (), (), (), ()>>>>("signal_runtime");
         owner.field::<u64>("signal_graph_instance_id");
         owner.field::<worth_signal::facade::SignalGraphLifecycleProbe>(
             "signal_graph_lifecycle_probe",

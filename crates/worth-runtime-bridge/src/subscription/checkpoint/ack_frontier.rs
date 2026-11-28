@@ -1,6 +1,6 @@
-use std::sync::Arc;
+use crate::canonical_digest::canonical_digest;
 
-use sha2::{Digest, Sha256};
+use std::sync::Arc;
 
 use super::super::{
     BridgeActiveSubscriptionIdentity, BridgeAdmittedSubscriptionIdentity,
@@ -46,14 +46,13 @@ impl BridgeSubscriptionAcknowledgementFrontierRejection {
             "bridge-subscription-acknowledgement-frontier-rejection|kind={}",
             rejection_kind.as_str()
         ));
-        let digest = Sha256::digest(canonical_basis.as_bytes());
+        let digest = canonical_digest(&canonical_basis)
+            .for_domain("bridge-subscription-acknowledgement-frontier-rejection");
         Self {
             rejection_kind,
             counters: BridgeSubscriptionCounters::from_acknowledgement_frontier_rejection(),
             canonical_basis,
-            digest: Arc::from(format!(
-                "bridge-subscription-acknowledgement-frontier-rejection:sha256:{digest:x}"
-            )),
+            digest: Arc::from(digest),
         }
     }
 
@@ -127,10 +126,9 @@ impl BridgeSubscriptionAcknowledgementFrontier {
             .map(|member| member.digest())
             .collect::<Vec<_>>()
             .join(",");
-        let acknowledged_prefix_digest = Arc::<str>::from(format!(
-            "bridge-subscription-acknowledged-prefix:sha256:{:x}",
-            Sha256::digest(prefix_basis.as_bytes())
-        ));
+        let acknowledged_prefix_digest = Arc::<str>::from(
+            canonical_digest(&prefix_basis).for_domain("bridge-subscription-acknowledged-prefix"),
+        );
         let canonical_basis = Arc::<str>::from(format!(
             "bridge-subscription-acknowledgement-frontier|active={}|admitted={}|family={}|window={}|sequence={}|basis={}|ack-sequence={}|ack-member={}|ack-digest={}|prefix={}|diagnostics={}|counter={}",
             sealed_window.active_subscription_identity().as_str(),
@@ -146,12 +144,12 @@ impl BridgeSubscriptionAcknowledgementFrontier {
             sealed_window.diagnostics_reference().diagnostics_reference_identity().as_str(),
             sealed_window.diagnostics_reference().counter_digest(),
         ));
-        let digest = Sha256::digest(canonical_basis.as_bytes());
+        let digest = canonical_digest(&canonical_basis);
         Ok(Self {
             acknowledgement_frontier_identity:
-                BridgeSubscriptionAcknowledgementFrontierIdentity::admit_bridge_owned(format!(
-                    "bridge-subscription-acknowledgement-frontier-id:sha256:{digest:x}"
-                )),
+                BridgeSubscriptionAcknowledgementFrontierIdentity::admit_bridge_owned(
+                    digest.for_domain("bridge-subscription-acknowledgement-frontier-id"),
+                ),
             active_subscription_identity: sealed_window.active_subscription_identity().clone(),
             admitted_subscription_identity: sealed_window.admitted_subscription_identity().clone(),
             delivery_family_identity: sealed_window
@@ -177,9 +175,7 @@ impl BridgeSubscriptionAcknowledgementFrontier {
             ),
             counters: BridgeSubscriptionCounters::from_acknowledgement_frontier_admission(),
             canonical_basis,
-            digest: Arc::from(format!(
-                "bridge-subscription-acknowledgement-frontier:sha256:{digest:x}"
-            )),
+            digest: Arc::from(digest.for_domain("bridge-subscription-acknowledgement-frontier")),
         })
     }
 

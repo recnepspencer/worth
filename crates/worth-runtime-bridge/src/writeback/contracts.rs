@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use sha2::{Digest, Sha256};
+use crate::canonical_digest::canonical_digest;
 
 use crate::identity::{BridgeIdentity, WritebackContractIdentityTag};
 use crate::policy::LoweredBridgeExecutionPolicy;
@@ -91,17 +91,15 @@ impl AdmittedBridgeWritebackContract {
             authority_inputs.replay_artifacts_permitted(),
             lowered_policy_digest.as_ref(),
         ));
-        let digest = Sha256::digest(canonical_basis.as_bytes());
+        let digest = canonical_digest(&canonical_basis).for_domain("bridge-writeback-contract");
 
         Ok(Self {
-            contract_identity: BridgeWritebackContractIdentity::admit_bridge_owned(format!(
-                "bridge-writeback-contract:sha256:{digest:x}"
-            )),
+            contract_identity: BridgeWritebackContractIdentity::admit_bridge_owned(digest.clone()),
             validated_declaration,
             authority_inputs,
             lowered_policy_digest,
             canonical_basis,
-            digest: Arc::from(format!("bridge-writeback-contract:sha256:{digest:x}")),
+            digest: Arc::from(digest),
         })
     }
 

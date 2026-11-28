@@ -1,6 +1,6 @@
-use std::sync::Arc;
+use crate::canonical_digest::canonical_digest;
 
-use sha2::{Digest, Sha256};
+use std::sync::Arc;
 
 use crate::identity::{AsyncRequestTruthViewBasisIdentityTag, BridgeIdentity};
 use crate::input::envelope::{TruthBranchIdentity, TruthCommitIdentity};
@@ -129,11 +129,11 @@ impl BridgeAsyncRequestTruthViewBasis {
                 .as_deref()
                 .unwrap_or("-"),
         ));
-        let digest = Sha256::digest(canonical_basis.as_bytes());
+        let digest = canonical_digest(&canonical_basis);
         Self {
-            basis_identity: BridgeAsyncRequestTruthViewBasisIdentity::admit_bridge_owned(format!(
-                "bridge-async-request-truth-view-basis-id:sha256:{digest:x}"
-            )),
+            basis_identity: BridgeAsyncRequestTruthViewBasisIdentity::admit_bridge_owned(
+                digest.for_domain("bridge-async-request-truth-view-basis-id"),
+            ),
             kind,
             truth_branch_identity,
             truth_commit_identity,
@@ -142,9 +142,7 @@ impl BridgeAsyncRequestTruthViewBasis {
             preview_parent_truth_view_basis_digest,
             preview_session: None,
             canonical_basis,
-            digest: Arc::from(format!(
-                "bridge-async-request-truth-view-basis:sha256:{digest:x}"
-            )),
+            digest: Arc::from(digest.for_domain("bridge-async-request-truth-view-basis")),
         }
     }
 

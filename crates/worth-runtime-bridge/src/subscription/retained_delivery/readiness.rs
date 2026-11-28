@@ -1,6 +1,6 @@
-use std::sync::Arc;
+use crate::canonical_digest::canonical_digest;
 
-use sha2::{Digest, Sha256};
+use std::sync::Arc;
 
 use super::super::{
     BridgeSubscriptionCounters, BridgeSubscriptionDeliveryFamilyKind,
@@ -74,19 +74,19 @@ impl BridgeSubscriptionDeliveryWindowReplayReadiness {
                 .as_str(),
             readiness_class.as_str(),
         ));
-        let digest = Sha256::digest(canonical_basis.as_bytes());
+        let digest = canonical_digest(&canonical_basis);
         Self {
             delivery_replay_readiness_identity:
-                BridgeSubscriptionDeliveryReplayReadinessIdentity::admit_bridge_owned(format!(
-                    "bridge-subscription-delivery-replay-readiness-id:sha256:{digest:x}"
-                )),
+                BridgeSubscriptionDeliveryReplayReadinessIdentity::admit_bridge_owned(
+                    digest.for_domain("bridge-subscription-delivery-replay-readiness-id"),
+                ),
             readiness_class,
             delivery_window_identity: sealed_window.delivery_window_identity().clone(),
             counters: BridgeSubscriptionCounters::from_delivery_replay_readiness_inspection(),
             canonical_basis,
-            digest: Arc::from(format!(
-                "bridge-subscription-delivery-window-replay-readiness:sha256:{digest:x}"
-            )),
+            digest: Arc::from(
+                digest.for_domain("bridge-subscription-delivery-window-replay-readiness"),
+            ),
         }
     }
 

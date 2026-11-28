@@ -76,6 +76,7 @@ mod adapter;
 mod authorization;
 mod builder;
 mod canonical_basis;
+mod canonical_digest;
 mod certification_constructor;
 #[path = "certification.rs"]
 pub mod certification_for_test;
@@ -99,6 +100,7 @@ mod policy;
 mod preview;
 mod relational_source;
 mod routing;
+mod signal_runtime;
 mod snapshot;
 mod source;
 mod subscription;

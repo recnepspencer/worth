@@ -1,6 +1,6 @@
-use std::sync::Arc;
+use crate::canonical_digest::canonical_digest;
 
-use sha2::{Digest, Sha256};
+use std::sync::Arc;
 
 use crate::diagnostics::BridgeTemporalAsyncOfflineDiagnosisBundleSealed;
 use crate::subscription::{
@@ -177,18 +177,20 @@ impl BridgeTemporalAsyncCertificationBundleDraft {
             failure_section.semantic_digest(),
             counters.digest(),
         );
-        let semantic_digest = Sha256::digest(semantic_basis.as_bytes());
-        let digest = Sha256::digest(
-            format!(
-                "{semantic_basis}|diagnostics-richness={}",
-                request.diagnostics_richness.as_str()
-            )
-            .as_bytes(),
-        );
+        let semantic_digest = canonical_digest(&semantic_basis)
+            .for_domain("bridge-temporal-async-certification-bundle-draft-semantic");
+        let digest = canonical_digest(&format!(
+            "{semantic_basis}|diagnostics-richness={}",
+            request.diagnostics_richness.as_str()
+        ));
         Ok(Self {
             schema_version: Arc::from(BRIDGE_TEMPORAL_ASYNC_CERTIFICATION_BUNDLE_SCHEMA_V1),
             active_subscription_identity: Arc::from(
-                request.active_subscription.active_subscription_identity().as_str().to_owned(),
+                request
+                    .active_subscription
+                    .active_subscription_identity()
+                    .as_str()
+                    .to_owned(),
             ),
             admitted_subscription_identity: Arc::from(
                 request
@@ -206,12 +208,10 @@ impl BridgeTemporalAsyncCertificationBundleDraft {
             resume_section,
             failure_section,
             counters,
-            semantic_digest: Arc::from(format!(
-                "bridge-temporal-async-certification-bundle-draft-semantic:sha256:{semantic_digest:x}"
-            )),
-            digest: Arc::from(format!(
-                "bridge-temporal-async-certification-bundle-draft:sha256:{digest:x}"
-            )),
+            semantic_digest: Arc::from(semantic_digest),
+            digest: Arc::from(
+                digest.for_domain("bridge-temporal-async-certification-bundle-draft"),
+            ),
         })
     }
 
@@ -220,7 +220,8 @@ impl BridgeTemporalAsyncCertificationBundleDraft {
             "bridge-temporal-async-certification-bundle-sealed|draft={}|semantic={}",
             self.digest, self.semantic_digest
         );
-        let digest = Sha256::digest(canonical_basis.as_bytes());
+        let digest = canonical_digest(&canonical_basis)
+            .for_domain("bridge-temporal-async-certification-bundle-sealed");
         BridgeTemporalAsyncCertificationBundleSealed {
             schema_version: self.schema_version,
             active_subscription_identity: self.active_subscription_identity,
@@ -233,9 +234,7 @@ impl BridgeTemporalAsyncCertificationBundleDraft {
             failure_section: self.failure_section,
             counters: self.counters,
             semantic_digest: self.semantic_digest,
-            digest: Arc::from(format!(
-                "bridge-temporal-async-certification-bundle-sealed:sha256:{digest:x}"
-            )),
+            digest: Arc::from(digest),
         }
     }
 

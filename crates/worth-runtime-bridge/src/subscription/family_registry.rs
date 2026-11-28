@@ -1,7 +1,7 @@
 use std::collections::BTreeSet;
 use std::sync::Arc;
 
-use sha2::{Digest, Sha256};
+use crate::canonical_digest::canonical_digest;
 
 use crate::error::{BridgeBuildError, BridgeBuildErrorKind};
 use crate::mapping::SubscriptionSliceKind;
@@ -134,16 +134,15 @@ impl FrozenSubscriptionFamilyRegistry {
             }
         }
         let canonical_basis = Arc::<str>::from(basis);
-        let digest = Sha256::digest(canonical_basis.as_bytes());
+        let digest =
+            canonical_digest(&canonical_basis).for_domain("bridge-subscription-family-registry");
         let family_count = registrations.len();
         let family_supported_slice_kind_count = registrations
             .iter()
             .map(|registration| registration.supported_slice_kinds().len())
             .sum();
         Ok(Self {
-            registry_identity: BridgeSubscriptionFamilyRegistryIdentity::admit_bridge_owned(
-                format!("bridge-subscription-family-registry:sha256:{digest:x}"),
-            ),
+            registry_identity: BridgeSubscriptionFamilyRegistryIdentity::admit_bridge_owned(digest),
             registrations,
             detail_exact_index,
             collection_membership_index,

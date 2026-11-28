@@ -1,6 +1,6 @@
-use std::sync::Arc;
+use crate::canonical_digest::canonical_digest;
 
-use sha2::{Digest, Sha256};
+use std::sync::Arc;
 
 use super::{
     BridgeAdmittedSubscriptionIdentity, BridgeSubscriptionBasisIdentity,
@@ -186,10 +186,10 @@ impl BridgeSubscriptionDeliveryMemberRecord {
             diagnostics_tier_class.as_ref(),
             counter_digest.as_ref(),
         ));
-        let digest = Sha256::digest(canonical_basis.as_bytes());
+        let digest = canonical_digest(&canonical_basis);
         Self {
             delivery_member_identity: BridgeSubscriptionDeliveryMemberIdentity::admit_bridge_owned(
-                format!("bridge-subscription-delivery-member-id:sha256:{digest:x}"),
+                digest.for_domain("bridge-subscription-delivery-member-id"),
             ),
             admitted_subscription_identity,
             delivery_family_identity,
@@ -204,9 +204,7 @@ impl BridgeSubscriptionDeliveryMemberRecord {
             diagnostics_tier_class,
             counter_digest,
             canonical_basis,
-            digest: Arc::from(format!(
-                "bridge-subscription-delivery-member:sha256:{digest:x}"
-            )),
+            digest: Arc::from(digest.for_domain("bridge-subscription-delivery-member")),
         }
     }
 
@@ -287,19 +285,19 @@ impl BridgeSubscriptionDeliveryDiagnosticsReference {
             delivery_window_identity.as_str(),
             counter_digest.as_ref(),
         ));
-        let digest = Sha256::digest(canonical_basis.as_bytes());
+        let digest = canonical_digest(&canonical_basis);
         Self {
             diagnostics_reference_identity:
-                BridgeSubscriptionDeliveryDiagnosticsReferenceIdentity::admit_bridge_owned(format!(
-                    "bridge-subscription-delivery-diagnostics-reference-id:sha256:{digest:x}"
-                )),
+                BridgeSubscriptionDeliveryDiagnosticsReferenceIdentity::admit_bridge_owned(
+                    digest.for_domain("bridge-subscription-delivery-diagnostics-reference-id"),
+                ),
             delivery_window_identity,
             counter_digest,
             counters: BridgeSubscriptionCounters::from_delivery_diagnostics_reference(),
             canonical_basis,
-            digest: Arc::from(format!(
-                "bridge-subscription-delivery-diagnostics-reference:sha256:{digest:x}"
-            )),
+            digest: Arc::from(
+                digest.for_domain("bridge-subscription-delivery-diagnostics-reference"),
+            ),
         }
     }
 

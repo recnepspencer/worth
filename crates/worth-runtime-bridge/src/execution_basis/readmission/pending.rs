@@ -42,11 +42,7 @@ impl BridgeExecutionBasisReadmissionPending {
             runtime_key,
             fresh_intent: Some(fresh_intent),
             managed_queue: Some(managed_queue),
-            provisional: Some(BridgeProvisionalSignalAttempt::new(
-                runtime_key,
-                request,
-                reservation,
-            )),
+            provisional: Some(BridgeProvisionalSignalAttempt::new(request, reservation)),
             basis_counters,
             counters,
         }

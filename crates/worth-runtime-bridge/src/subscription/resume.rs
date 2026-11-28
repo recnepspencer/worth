@@ -1,6 +1,6 @@
-use std::sync::Arc;
+use crate::canonical_digest::canonical_digest;
 
-use sha2::{Digest, Sha256};
+use std::sync::Arc;
 
 use super::{
     BridgeActiveSubscription, BridgeActiveSubscriptionIdentity, BridgeAdmittedSubscriptionIdentity,
@@ -55,7 +55,8 @@ impl BridgeSubscriptionResumeAdmissionRejection {
             "bridge-subscription-resume-admission-rejection|kind={}",
             rejection_kind.as_str()
         ));
-        let digest = Sha256::digest(canonical_basis.as_bytes());
+        let digest = canonical_digest(&canonical_basis)
+            .for_domain("bridge-subscription-resume-admission-rejection");
         Self {
             rejection_kind,
             counters: BridgeSubscriptionCounters::from_resume_admission_rejection(
@@ -69,9 +70,7 @@ impl BridgeSubscriptionResumeAdmissionRejection {
                 ),
             ),
             canonical_basis,
-            digest: Arc::from(format!(
-                "bridge-subscription-resume-admission-rejection:sha256:{digest:x}"
-            )),
+            digest: Arc::from(digest),
         }
     }
 
@@ -170,12 +169,12 @@ impl BridgeSubscriptionResumeAdmission {
             checkpoint.acknowledged_prefix_digest(),
             duplicate_replay_policy_kind.as_str(),
         ));
-        let digest = Sha256::digest(canonical_basis.as_bytes());
+        let digest = canonical_digest(&canonical_basis);
         Ok(Self {
             resume_admission_identity:
-                BridgeSubscriptionResumeAdmissionIdentity::admit_bridge_owned(format!(
-                    "bridge-subscription-resume-admission-id:sha256:{digest:x}"
-                )),
+                BridgeSubscriptionResumeAdmissionIdentity::admit_bridge_owned(
+                    digest.for_domain("bridge-subscription-resume-admission-id"),
+                ),
             checkpoint_identity: checkpoint.checkpoint_identity().clone(),
             active_subscription_identity: checkpoint.active_subscription_identity().clone(),
             admitted_subscription_identity: checkpoint.admitted_subscription_identity().clone(),
@@ -193,9 +192,7 @@ impl BridgeSubscriptionResumeAdmission {
             duplicate_replay_policy_kind,
             counters: BridgeSubscriptionCounters::from_resume_admission(),
             canonical_basis,
-            digest: Arc::from(format!(
-                "bridge-subscription-resume-admission:sha256:{digest:x}"
-            )),
+            digest: Arc::from(digest.for_domain("bridge-subscription-resume-admission")),
         })
     }
 
@@ -260,12 +257,12 @@ impl BridgeSubscriptionResumeAdmission {
             retained_basis.acknowledged_prefix_digest(),
             retained_basis.duplicate_replay_policy_kind().as_str(),
         ));
-        let digest = Sha256::digest(canonical_basis.as_bytes());
+        let digest = canonical_digest(&canonical_basis);
         Ok(Self {
             resume_admission_identity:
-                BridgeSubscriptionResumeAdmissionIdentity::admit_bridge_owned(format!(
-                    "bridge-subscription-resume-admission-id:sha256:{digest:x}"
-                )),
+                BridgeSubscriptionResumeAdmissionIdentity::admit_bridge_owned(
+                    digest.for_domain("bridge-subscription-resume-admission-id"),
+                ),
             checkpoint_identity: BridgeSubscriptionCheckpointIdentity::admit_bridge_owned(
                 retained_basis.checkpoint_identity().to_owned(),
             ),
@@ -301,9 +298,7 @@ impl BridgeSubscriptionResumeAdmission {
             duplicate_replay_policy_kind: retained_basis.duplicate_replay_policy_kind(),
             counters: BridgeSubscriptionCounters::from_resume_admission(),
             canonical_basis,
-            digest: Arc::from(format!(
-                "bridge-subscription-resume-admission:sha256:{digest:x}"
-            )),
+            digest: Arc::from(digest.for_domain("bridge-subscription-resume-admission")),
         })
     }
 

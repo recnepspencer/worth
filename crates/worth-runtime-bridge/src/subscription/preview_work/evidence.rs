@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use sha2::{Digest, Sha256};
+use crate::canonical_digest::canonical_digest;
 
 use crate::subscription::{
     BridgePreviewActiveSubscription, BridgePreviewActiveSubscriptionIdentity,
@@ -62,7 +62,8 @@ impl BridgeSubscriptionPreviewWorkEvidence {
             preview_active.preview_lifecycle_identity().as_str(),
             kind.as_str(),
         ));
-        let digest = Sha256::digest(canonical_basis.as_bytes());
+        let digest = canonical_digest(&canonical_basis)
+            .for_domain("bridge-subscription-preview-work-evidence");
         Self {
             preview_active_subscription_identity: preview_active
                 .preview_active_subscription_identity()
@@ -73,9 +74,7 @@ impl BridgeSubscriptionPreviewWorkEvidence {
             source_preview_digest: Arc::from(preview_active.digest()),
             kind,
             canonical_basis,
-            digest: Arc::from(format!(
-                "bridge-subscription-preview-work-evidence:sha256:{digest:x}"
-            )),
+            digest: Arc::from(digest),
         }
     }
 

@@ -1,7 +1,7 @@
+use crate::canonical_digest::canonical_digest;
+
 use std::collections::BTreeSet;
 use std::sync::Arc;
-
-use sha2::{Digest, Sha256};
 
 use super::evidence::{
     BridgeSubscriptionPreviewWorkEvidence, BridgeSubscriptionPreviewWorkInput,
@@ -49,12 +49,12 @@ impl BridgeSubscriptionPreviewWorkRecord {
             input.kind().as_str(),
             input.evidence().digest(),
         ));
-        let digest = Sha256::digest(canonical_basis.as_bytes());
+        let digest = canonical_digest(&canonical_basis);
         Self {
             preview_work_record_identity:
-                BridgeSubscriptionPreviewWorkRecordIdentity::admit_bridge_owned(format!(
-                    "bridge-subscription-preview-work-record-id:sha256:{digest:x}"
-                )),
+                BridgeSubscriptionPreviewWorkRecordIdentity::admit_bridge_owned(
+                    digest.for_domain("bridge-subscription-preview-work-record-id"),
+                ),
             preview_active_subscription_identity: preview_active
                 .preview_active_subscription_identity()
                 .clone(),
@@ -66,9 +66,7 @@ impl BridgeSubscriptionPreviewWorkRecord {
             kind: input.kind(),
             evidence: input.evidence().clone(),
             canonical_basis,
-            digest: Arc::from(format!(
-                "bridge-subscription-preview-work-record:sha256:{digest:x}"
-            )),
+            digest: Arc::from(digest.for_domain("bridge-subscription-preview-work-record")),
         }
     }
 
@@ -149,12 +147,12 @@ impl BridgeSubscriptionPreviewWorkTrace {
             preview_active.admitted_subscription_identity().as_str(),
             record_digest_basis,
         ));
-        let digest = Sha256::digest(canonical_basis.as_bytes());
+        let digest = canonical_digest(&canonical_basis);
         Ok(Self {
             preview_work_trace_identity:
-                BridgeSubscriptionPreviewWorkTraceIdentity::admit_bridge_owned(format!(
-                    "bridge-subscription-preview-work-trace-id:sha256:{digest:x}"
-                )),
+                BridgeSubscriptionPreviewWorkTraceIdentity::admit_bridge_owned(
+                    digest.for_domain("bridge-subscription-preview-work-trace-id"),
+                ),
             preview_active_subscription_identity: preview_active
                 .preview_active_subscription_identity()
                 .clone(),
@@ -164,9 +162,7 @@ impl BridgeSubscriptionPreviewWorkTrace {
             admitted_subscription_identity: preview_active.admitted_subscription_identity().clone(),
             records: Arc::from(records),
             canonical_basis,
-            digest: Arc::from(format!(
-                "bridge-subscription-preview-work-trace:sha256:{digest:x}"
-            )),
+            digest: Arc::from(digest.for_domain("bridge-subscription-preview-work-trace")),
         })
     }
 

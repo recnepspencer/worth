@@ -1,6 +1,6 @@
-use std::sync::Arc;
+use crate::canonical_digest::canonical_digest;
 
-use sha2::{Digest, Sha256};
+use std::sync::Arc;
 
 use crate::delivery::open_planned_snapshot;
 use crate::error::{BridgeDeliveryErrorKind, BridgeTypedError};
@@ -159,21 +159,19 @@ impl ValidatedSubscriptionBasisBinding {
                 .unwrap_or_else(|| "-".to_owned()),
             snapshot_identity.canonical_label(),
         ));
-        let digest = Sha256::digest(canonical_basis.as_bytes());
+        let digest = canonical_digest(&canonical_basis);
 
         Ok(Self {
-            basis_identity: BridgeSubscriptionBasisIdentity::admit_bridge_owned(format!(
-                "bridge-subscription-basis-id:sha256:{digest:x}"
-            )),
+            basis_identity: BridgeSubscriptionBasisIdentity::admit_bridge_owned(
+                digest.for_domain("bridge-subscription-basis-id"),
+            ),
             basis_kind,
             branch_identity,
             commit_identity,
             snapshot_identity,
             counters: BridgeSubscriptionCounters::from_basis_binding(),
             canonical_basis,
-            digest: Arc::from(format!(
-                "bridge-subscription-basis-binding:sha256:{digest:x}"
-            )),
+            digest: Arc::from(digest.for_domain("bridge-subscription-basis-binding")),
         })
     }
 

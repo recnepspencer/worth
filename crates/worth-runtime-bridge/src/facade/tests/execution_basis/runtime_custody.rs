@@ -1,6 +1,5 @@
 use super::*;
 use crate::facade::BridgeExecutionBasisLifecycleSignalStatus;
-use crate::source::runtime_storage_for_test;
 
 #[test]
 fn terminal_observer_retains_its_request_runtime_and_releases_it_on_drop() {
@@ -10,7 +9,7 @@ fn terminal_observer_retains_its_request_runtime_and_releases_it_on_drop() {
 
     let installed = runtime(BridgeRuntimePolicy::development());
     let lane = installed.fork_managed_request_lane();
-    let key = lane.signal_runtime_key;
+    let state = lane.signal_runtime_custody.state_probe();
     let basis = admit(&lane, resource_request);
     let observer = basis.lifecycle_observer();
     drop(lane);
@@ -22,10 +21,10 @@ fn terminal_observer_retains_its_request_runtime_and_releases_it_on_drop() {
         observer.observe().unwrap().signal_status(),
         Some(BridgeExecutionBasisLifecycleSignalStatus::Fulfilled)
     );
-    assert_eq!(runtime_storage_for_test(key), (true, true, false, true));
+    assert_eq!(state(), Some((true, 1)));
 
     drop(observer);
-    assert_eq!(runtime_storage_for_test(key), (false, false, false, false));
+    assert_eq!(state(), None);
 }
 
 #[test]
@@ -37,17 +36,17 @@ fn managed_request_runtime_lives_until_its_last_request_holder() {
     let installed = runtime(BridgeRuntimePolicy::development());
     for _ in 0..64 {
         let lane = installed.fork_managed_request_lane();
-        let key = lane.signal_runtime_key;
+        let state = lane.signal_runtime_custody.state_probe();
         let basis = admit(&lane, resource_request);
         let request = basis.request().clone();
         drop(lane);
-        assert_eq!(runtime_storage_for_test(key), (true, true, false, true));
+        assert_eq!(state(), Some((true, 1)));
         basis
             .finalize(BridgeExecutionBasisTerminalDisposition::Completed)
             .unwrap();
-        assert_eq!(runtime_storage_for_test(key), (true, true, false, true));
+        assert_eq!(state(), Some((true, 1)));
         drop(request);
-        assert_eq!(runtime_storage_for_test(key), (false, false, false, false));
+        assert_eq!(state(), None);
     }
 }
 
@@ -60,44 +59,86 @@ fn yielded_and_abandoned_requests_release_their_runtime_after_custody_ends() {
     let installed = runtime(BridgeRuntimePolicy::development());
     for yielded in [false, true] {
         let lane = installed.fork_managed_request_lane();
-        let key = lane.signal_runtime_key;
+        let state = lane.signal_runtime_custody.state_probe();
         let basis = admit(&lane, resource_request);
         drop(lane);
         if yielded {
             let yielded = basis.yield_execution_basis().unwrap();
-            assert_eq!(runtime_storage_for_test(key), (true, true, false, true));
+            assert_eq!(state(), Some((true, 1)));
             yielded.release();
         } else {
             drop(basis);
         }
-        assert_eq!(runtime_storage_for_test(key), (false, false, false, false));
+        assert_eq!(state(), None);
     }
 }
 
 #[test]
-fn foreign_last_drop_queues_affine_destruction_for_the_next_owner_access() {
+fn foreign_last_drop_releases_signal_and_declarations_while_owner_is_alive() {
     let host_request = crate::policy::BridgeExecutionPolicyBaseline::operational()
         .serial_request(worth_execution::CancellationToken::new(), None);
-    let resource_request = worth_execution::ExecutionRequest::serial(&host_request);
+    let execution = worth_execution::ExecutionRequest::serial(&host_request);
 
-    let installed = runtime(BridgeRuntimePolicy::development());
-    let lane = installed.fork_managed_request_lane();
-    let key = lane.signal_runtime_key;
-    admit(&lane, resource_request)
+    let lane = runtime(BridgeRuntimePolicy::development());
+    let _recipe = lane
+        .register_signal_recipe(worth_signal::facade::runtime::Recipe::new(
+            "drop-probe",
+            (),
+            |_: &mut worth_signal::facade::EvaluationContext<'_, ()>| {
+                Ok::<_, worth_signal::facade::SignalError>(
+                    worth_signal::facade::AspectVersion::from_updates([]),
+                )
+            },
+        ))
+        .unwrap();
+    admit(&lane, execution)
         .finalize(BridgeExecutionBasisTerminalDisposition::Completed)
         .unwrap();
-    let foreign = lane.clone();
-    std::thread::spawn(move || {
-        assert!(with_async_request_signal_runtime(foreign.signal_runtime_key, |_| ()).is_err());
-        drop(foreign);
-    })
-    .join()
-    .unwrap();
-    assert_eq!(runtime_storage_for_test(key), (true, true, false, true));
+
+    let state = lane.signal_runtime_custody.state_probe();
+    let graph = lane
+        .signal_runtime_custody
+        .with_runtime(|signal| signal.graph().lifecycle_probe())
+        .unwrap();
+    assert_eq!(state(), Some((true, 1)));
+    assert!(graph.is_live());
+
     std::thread::spawn(move || drop(lane)).join().unwrap();
-    assert_eq!(runtime_storage_for_test(key), (true, true, false, false));
-    with_async_request_signal_runtime(installed.signal_runtime_key, |_| ()).unwrap();
-    assert_eq!(runtime_storage_for_test(key), (false, false, false, false));
+
+    assert!(!graph.is_live());
+    assert_eq!(state(), None);
+}
+
+#[test]
+fn unregister_reclaims_a_declaration_after_its_request_settles() {
+    let host_request = crate::policy::BridgeExecutionPolicyBaseline::operational()
+        .serial_request(worth_execution::CancellationToken::new(), None);
+    let execution = worth_execution::ExecutionRequest::serial(&host_request);
+    let lane = runtime(BridgeRuntimePolicy::development());
+    let basis = admit(&lane, execution);
+    let declaration = basis.request().lowered().clone();
+    let state = lane.signal_runtime_custody.state_probe();
+
+    assert!(lane
+        .unregister_async_source_declaration(&declaration)
+        .is_err());
+    assert_eq!(state(), Some((true, 1)));
+    basis
+        .finalize(BridgeExecutionBasisTerminalDisposition::Completed)
+        .unwrap();
+    assert!(lane
+        .unregister_async_source_declaration(&declaration)
+        .unwrap());
+    assert!(!lane
+        .unregister_async_source_declaration(&declaration)
+        .unwrap());
+    assert_eq!(state(), Some((true, 0)));
+
+    let renewed = admit(&lane, execution);
+    assert_eq!(state(), Some((true, 1)));
+    renewed
+        .finalize(BridgeExecutionBasisTerminalDisposition::Completed)
+        .unwrap();
 }
 
 fn admit(

@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use sha2::{Digest, Sha256};
+use crate::canonical_digest::canonical_digest;
 
 use crate::subscription::BridgeSubscriptionCounters;
 
@@ -53,7 +53,8 @@ impl BridgeSubscriptionResumeBasisRejection {
             "bridge-subscription-resume-basis-rejection|kind={}",
             rejection_kind.as_str()
         ));
-        let digest = Sha256::digest(canonical_basis.as_bytes());
+        let digest = canonical_digest(&canonical_basis)
+            .for_domain("bridge-subscription-resume-basis-rejection");
         Self {
             rejection_kind,
             counters: BridgeSubscriptionCounters::from_resume_basis_rejection(
@@ -76,9 +77,7 @@ impl BridgeSubscriptionResumeBasisRejection {
                 ),
             ),
             canonical_basis,
-            digest: Arc::from(format!(
-                "bridge-subscription-resume-basis-rejection:sha256:{digest:x}"
-            )),
+            digest: Arc::from(digest),
         }
     }
 

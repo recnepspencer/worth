@@ -4,7 +4,6 @@ use crate::facade::{
     BridgeAsyncRequestAdmissionRequest, BridgeAsyncRequestSubscriptionInstance,
     BridgeAsyncRequestTruthViewBasis, RuntimeBridge,
 };
-use crate::source::with_async_request_signal_runtime;
 use worth_signal::facade::{
     ClockAdvanceRequest, ClockDomain, ClockTick, ResourceCancellationReason,
     ResourceRejectionReason, ResourceRequestIntent,
@@ -143,21 +142,18 @@ pub(crate) fn denied_request_response_completion_after_rejection(
 ) -> BridgeAsyncCompletionAdmissionReport {
     let request_identity = admit_request_response_identity(runtime, node, truth_basis);
     let raw = request_response_raw_completion(&request_identity, 64);
-    with_async_request_signal_runtime(runtime.signal_runtime_key, |signal_runtime| {
-        signal_runtime
-            .reject_resource_request(
-                request_identity.request_handle(),
-                ResourceRejectionReason::SemanticFailure,
-            )
-            .expect("request rejection should succeed");
-    })
-    .expect("signal runtime should stay on the owning thread");
-    let validated = runtime
-        .validate_async_completion_envelope(&request_identity, raw)
-        .expect("late rejected completion envelope should validate");
     runtime
-        .admit_async_completion(&request_identity, &validated)
-        .expect("late rejected completion should admit or deny canonically")
+        .signal_runtime_custody
+        .with_runtime(|signal_runtime| {
+            signal_runtime
+                .reject_resource_request(
+                    request_identity.request_handle(),
+                    ResourceRejectionReason::SemanticFailure,
+                )
+                .expect("request rejection should succeed");
+        })
+        .expect("signal runtime should stay on the owning thread");
+    admit_late_completion(runtime, &request_identity, raw)
 }
 
 pub(crate) fn denied_request_response_completion_after_cancellation(
@@ -167,21 +163,18 @@ pub(crate) fn denied_request_response_completion_after_cancellation(
 ) -> BridgeAsyncCompletionAdmissionReport {
     let request_identity = admit_request_response_identity(runtime, node, truth_basis);
     let raw = request_response_raw_completion(&request_identity, 64);
-    with_async_request_signal_runtime(runtime.signal_runtime_key, |signal_runtime| {
-        signal_runtime
-            .cancel_resource_request(
-                request_identity.request_handle(),
-                ResourceCancellationReason::HostRequested,
-            )
-            .expect("request cancellation should succeed");
-    })
-    .expect("signal runtime should stay on the owning thread");
-    let validated = runtime
-        .validate_async_completion_envelope(&request_identity, raw)
-        .expect("late cancelled completion envelope should validate");
     runtime
-        .admit_async_completion(&request_identity, &validated)
-        .expect("late cancelled completion should admit or deny canonically")
+        .signal_runtime_custody
+        .with_runtime(|signal_runtime| {
+            signal_runtime
+                .cancel_resource_request(
+                    request_identity.request_handle(),
+                    ResourceCancellationReason::HostRequested,
+                )
+                .expect("request cancellation should succeed");
+        })
+        .expect("signal runtime should stay on the owning thread");
+    admit_late_completion(runtime, &request_identity, raw)
 }
 
 pub(crate) fn denied_request_response_completion_after_supersession(
@@ -200,12 +193,7 @@ pub(crate) fn denied_request_response_completion_after_supersession(
     let _replacement = runtime
         .admit_async_request_identity(request)
         .expect("second request-response identity should supersede the first");
-    let validated = runtime
-        .validate_async_completion_envelope(&request_identity, raw)
-        .expect("late superseded completion envelope should validate");
-    runtime
-        .admit_async_completion(&request_identity, &validated)
-        .expect("late superseded completion should admit or deny canonically")
+    admit_late_completion(runtime, &request_identity, raw)
 }
 
 pub(crate) fn denied_request_response_completion_after_timeout(
@@ -217,31 +205,28 @@ pub(crate) fn denied_request_response_completion_after_timeout(
     let request_identity =
         admit_timeout_request_response_identity(runtime, node, truth_basis, timeout_tick);
     let raw = request_response_raw_completion(&request_identity, 64);
-    with_async_request_signal_runtime(runtime.signal_runtime_key, |signal_runtime| {
-        let wake_id = signal_runtime
-            .in_flight_resource_request(request_identity.request_handle())
-            .and_then(|in_flight| in_flight.timeout_wake_id())
-            .expect("timeout wake should attach");
-        signal_runtime
-            .advance_clock(ClockAdvanceRequest::new(
-                ClockDomain::MonotonicExecution,
-                ClockTick::new(timeout_tick),
-            ))
-            .expect("clock should advance");
-        let ready = signal_runtime
-            .promote_temporal_wake_ready(wake_id)
-            .expect("timeout wake should promote");
-        signal_runtime
-            .admit_resource_timeout(request_identity.request_handle(), ready)
-            .expect("timeout admission should succeed");
-    })
-    .expect("signal runtime should stay on the owning thread");
-    let validated = runtime
-        .validate_async_completion_envelope(&request_identity, raw)
-        .expect("late timed out completion envelope should validate");
     runtime
-        .admit_async_completion(&request_identity, &validated)
-        .expect("late timed out completion should admit or deny canonically")
+        .signal_runtime_custody
+        .with_runtime(|signal_runtime| {
+            let wake_id = signal_runtime
+                .in_flight_resource_request(request_identity.request_handle())
+                .and_then(|in_flight| in_flight.timeout_wake_id())
+                .expect("timeout wake should attach");
+            signal_runtime
+                .advance_clock(ClockAdvanceRequest::new(
+                    ClockDomain::MonotonicExecution,
+                    ClockTick::new(timeout_tick),
+                ))
+                .expect("clock should advance");
+            let ready = signal_runtime
+                .promote_temporal_wake_ready(wake_id)
+                .expect("timeout wake should promote");
+            signal_runtime
+                .admit_resource_timeout(request_identity.request_handle(), ready)
+                .expect("timeout admission should succeed");
+        })
+        .expect("signal runtime should stay on the owning thread");
+    admit_late_completion(runtime, &request_identity, raw)
 }
 
 pub(crate) fn denied_request_response_completion_after_restore_staleness(
@@ -251,37 +236,52 @@ pub(crate) fn denied_request_response_completion_after_restore_staleness(
 ) -> BridgeAsyncCompletionAdmissionReport {
     let request_identity = admit_request_response_identity(runtime, node, truth_basis);
     let raw = request_response_raw_completion(&request_identity, 64);
-    with_async_request_signal_runtime(runtime.signal_runtime_key, |signal_runtime| {
-        let branch = signal_runtime.current_branch();
-        let basis = signal_runtime
-            .observe_signal_branch_basis(branch.clone())
-            .expect("active branch should admit an owner-bound basis");
-        let (snapshot, _captured_basis) = signal_runtime
-            .capture_signal_branch_snapshot(&basis)
-            .expect("snapshot capture should succeed through the owner basis")
-            .into_parts();
-        let node = request_identity
-            .lowered()
-            .request_response_declaration()
-            .expect("request-response identity should retain declaration")
-            .node();
-        signal_runtime
-            .admit_resource_request(ResourceRequestIntent::new(node))
-            .expect("post-snapshot request should mutate runtime before restore");
-        let restore_basis = signal_runtime
-            .observe_signal_branch_basis(branch)
-            .expect("mutated branch should admit a current owner-bound basis");
-        signal_runtime
-            .restore_signal_branch(&restore_basis, &snapshot)
-            .expect("restore should rekey resource request handles");
-    })
-    .expect("signal runtime should stay on the owning thread");
+    runtime
+        .signal_runtime_custody
+        .with_runtime(|signal_runtime| {
+            let branch = signal_runtime.current_branch();
+            let basis = signal_runtime
+                .observe_signal_branch_basis(branch.clone())
+                .expect("active branch should admit an owner-bound basis");
+            let (snapshot, _captured_basis) = signal_runtime
+                .capture_signal_branch_snapshot(&basis)
+                .expect("snapshot capture should succeed through the owner basis")
+                .into_parts();
+            let node = request_identity
+                .lowered()
+                .request_response_declaration()
+                .expect("request-response identity should retain declaration")
+                .node();
+            signal_runtime
+                .admit_resource_request(ResourceRequestIntent::new(node))
+                .expect("post-snapshot request should mutate runtime before restore");
+            let restore_basis = signal_runtime
+                .observe_signal_branch_basis(branch)
+                .expect("mutated branch should admit a current owner-bound basis");
+            signal_runtime
+                .restore_signal_branch(&restore_basis, &snapshot)
+                .expect("restore should rekey resource request handles");
+        })
+        .expect("signal runtime should stay on the owning thread");
     let validated = runtime
         .validate_async_completion_envelope(&request_identity, raw)
         .expect("stale completion envelope should validate before lifecycle denial");
     runtime
         .admit_async_completion(&request_identity, &validated)
         .expect("stale completion should admit or deny canonically")
+}
+
+fn admit_late_completion(
+    runtime: &RuntimeBridge,
+    request_identity: &AdmittedBridgeAsyncRequestIdentity,
+    raw: RawCompletionEnvelope,
+) -> BridgeAsyncCompletionAdmissionReport {
+    let validated = runtime
+        .validate_async_completion_envelope(request_identity, raw)
+        .expect("late completion envelope should validate");
+    runtime
+        .admit_async_completion(request_identity, &validated)
+        .expect("late completion should admit or deny canonically")
 }
 
 pub(crate) fn denied_request_response_completion_with_displacing_identity(

@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use sha2::{Digest, Sha256};
+use crate::canonical_digest::canonical_digest;
 
 use crate::facade::BridgeRequestKind;
 use crate::routing::canonicalization::digest_string;
@@ -66,7 +66,8 @@ impl BridgePolicyProvenanceReportRow {
             replay_bundle.digest(),
             provenance_entries.len(),
         ));
-        let digest = Sha256::digest(canonical_basis.as_bytes());
+        let digest =
+            canonical_digest(&canonical_basis).for_domain("bridge-policy-provenance-report-row");
         Self {
             label,
             request_kind: contract
@@ -84,9 +85,7 @@ impl BridgePolicyProvenanceReportRow {
             replay_digest: Arc::from(replay_bundle.digest().to_owned()),
             provenance_entries,
             canonical_basis,
-            digest: Arc::from(format!(
-                "bridge-policy-provenance-report-row:sha256:{digest:x}"
-            )),
+            digest: Arc::from(digest),
         }
     }
 
@@ -152,11 +151,12 @@ impl BridgePolicyProvenanceReport {
                 .collect::<Vec<_>>()
                 .join("|"),
         ));
-        let digest = Sha256::digest(canonical_basis.as_bytes());
+        let digest =
+            canonical_digest(&canonical_basis).for_domain("bridge-policy-provenance-report");
         Self {
             rows,
             canonical_basis,
-            digest: Arc::from(format!("bridge-policy-provenance-report:sha256:{digest:x}")),
+            digest: Arc::from(digest),
         }
     }
 

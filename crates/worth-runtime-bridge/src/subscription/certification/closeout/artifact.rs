@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use sha2::{Digest, Sha256};
+use crate::canonical_digest::canonical_digest;
 
 use super::{
     request::BridgeSubscriptionTemporalAsyncCertificationCloseoutRequest,
@@ -129,10 +129,9 @@ impl BridgeSubscriptionTemporalAsyncCertificationCloseoutArtifact {
             request.workload_sufficiency().digest(),
             provisional_counters.digest(),
         ));
-        let digest = Sha256::digest(canonical_basis.as_bytes());
-        let closeout_digest: Arc<str> = Arc::from(format!(
-            "bridge-subscription-temporal-async-certification-closeout-artifact:sha256:{digest:x}"
-        ));
+        let digest = canonical_digest(&canonical_basis)
+            .for_domain("bridge-subscription-temporal-async-certification-closeout-artifact");
+        let closeout_digest: Arc<str> = Arc::from(digest);
         rows.push(
             BridgeSubscriptionTemporalAsyncCertificationSupportMatrixRow::new(
                 BridgeSubscriptionTemporalAsyncCertificationCloseoutSuiteId::Suite50MergedCloseout,

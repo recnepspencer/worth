@@ -5,10 +5,7 @@ use crate::execution_basis::{
     BridgeExecutionBasisCounters, BridgeManagedExecutionIntent, BridgeYieldedExecutionBasis,
 };
 use crate::facade::RuntimeBridge;
-use crate::source::{
-    with_async_request_signal_runtime, BridgeAsyncRequestAdmissionRequest,
-    ValidatedBridgeAsyncRequestBasisBinding,
-};
+use crate::source::{BridgeAsyncRequestAdmissionRequest, ValidatedBridgeAsyncRequestBasisBinding};
 
 use super::outcome::{
     BridgeExecutionBasisReadmissionDenialKind, BridgeExecutionBasisReadmissionDenied,
@@ -100,8 +97,7 @@ pub(crate) fn readmit_yielded_execution_basis(
     };
     counters.admitted_signal_attempt();
     basis_counters.admitted_signal_attempt();
-    let provisional =
-        BridgeProvisionalSignalAttempt::new(runtime.signal_runtime_key, request, reservation);
+    let provisional = BridgeProvisionalSignalAttempt::new(request, reservation);
 
     counters.checked_signal_attempt();
     basis_counters.checked_signal_attempt();
@@ -164,8 +160,9 @@ fn validate_signal_attempt(
     provisional: &BridgeProvisionalSignalAttempt,
 ) -> Result<(), (BridgeExecutionBasisReadmissionDenialKind, String)> {
     let request = provisional.request();
-    let in_flight =
-        with_async_request_signal_runtime(runtime.signal_runtime_key, |signal_runtime| {
+    let in_flight = runtime
+        .signal_runtime_custody
+        .with_runtime(|signal_runtime| {
             signal_runtime
                 .in_flight_resource_request(request.request_handle())
                 .cloned()
@@ -204,29 +201,31 @@ fn bind_managed_queue(
     provisional: &BridgeProvisionalSignalAttempt,
     step_contract: &crate::execution_basis::BridgeManagedExecutionStepContract,
 ) -> Result<ResourceManagedQueueBinding, (BridgeExecutionBasisReadmissionDenialKind, String)> {
-    with_async_request_signal_runtime(runtime.signal_runtime_key, |signal_runtime| {
-        signal_runtime.bind_resource_managed_queue(
-            provisional.request().signal_admission(),
-            step_contract.queue_depth_ceiling(),
-        )
-    })
-    .map_err(|error| {
-        (
-            BridgeExecutionBasisReadmissionDenialKind::SignalManagedQueueBindingFailed,
-            format!(
-                "bridge Signal runtime {} belongs to thread {:?}, not {:?}",
-                error.runtime_key(),
-                error.owner(),
-                error.current()
-            ),
-        )
-    })?
-    .map_err(|denial| {
-        (
-            BridgeExecutionBasisReadmissionDenialKind::SignalManagedQueueBindingFailed,
-            denial.detail().to_owned(),
-        )
-    })
+    runtime
+        .signal_runtime_custody
+        .with_runtime(|signal_runtime| {
+            signal_runtime.bind_resource_managed_queue(
+                provisional.request().signal_admission(),
+                step_contract.queue_depth_ceiling(),
+            )
+        })
+        .map_err(|error| {
+            (
+                BridgeExecutionBasisReadmissionDenialKind::SignalManagedQueueBindingFailed,
+                format!(
+                    "bridge Signal runtime {} belongs to thread {:?}, not {:?}",
+                    error.runtime_key(),
+                    error.owner(),
+                    error.current()
+                ),
+            )
+        })?
+        .map_err(|denial| {
+            (
+                BridgeExecutionBasisReadmissionDenialKind::SignalManagedQueueBindingFailed,
+                denial.detail().to_owned(),
+            )
+        })
 }
 
 fn deny_after_signal_cleanup(

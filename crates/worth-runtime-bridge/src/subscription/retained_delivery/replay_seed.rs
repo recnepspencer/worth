@@ -1,6 +1,6 @@
-use std::sync::Arc;
+use crate::canonical_digest::canonical_digest;
 
-use sha2::{Digest, Sha256};
+use std::sync::Arc;
 
 use super::super::{
     BridgeSubscriptionCounters, BridgeSubscriptionDeliveryWindowIdentity,
@@ -31,12 +31,12 @@ impl BridgeSubscriptionRetainedDeliveryReplaySeed {
             projection_set.canonical_member_digest_basis(),
             projection_set.len(),
         ));
-        let digest = Sha256::digest(canonical_basis.as_bytes());
+        let digest = canonical_digest(&canonical_basis);
         Self {
             retained_delivery_replay_seed_identity:
-                BridgeSubscriptionRetainedDeliveryReplaySeedIdentity::admit_bridge_owned(format!(
-                    "bridge-subscription-retained-delivery-replay-seed-id:sha256:{digest:x}"
-                )),
+                BridgeSubscriptionRetainedDeliveryReplaySeedIdentity::admit_bridge_owned(
+                    digest.for_domain("bridge-subscription-retained-delivery-replay-seed-id"),
+                ),
             fanout_projection_set_identity: projection_set
                 .fanout_delivery_projection_set_identity()
                 .clone(),
@@ -46,9 +46,9 @@ impl BridgeSubscriptionRetainedDeliveryReplaySeed {
             ),
             counters: BridgeSubscriptionCounters::from_delivery_replay_seed_retention(),
             canonical_basis,
-            digest: Arc::from(format!(
-                "bridge-subscription-retained-delivery-replay-seed:sha256:{digest:x}"
-            )),
+            digest: Arc::from(
+                digest.for_domain("bridge-subscription-retained-delivery-replay-seed"),
+            ),
         }
     }
 

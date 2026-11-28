@@ -4,7 +4,6 @@ use worth_signal::facade::{
 };
 
 use crate::facade::RuntimeBridge;
-use crate::source::with_async_request_signal_runtime;
 
 use super::BridgeBoundExecutionBasis;
 
@@ -115,16 +114,19 @@ impl BridgeBoundExecutionBasis {
         &self,
         reason: BridgeManagedExecutionCancellationReason,
     ) -> Result<BridgeManagedExecutionCancellation, BridgeManagedExecutionInterruptionFailure> {
-        let report = with_async_request_signal_runtime(self.bridge_runtime_key, |runtime| {
-            runtime.cancel_resource_request(self.request.request_handle(), lower_reason(reason))
-        })
-        .map_err(thread_affinity_failure)?
-        .map_err(|error| {
-            failure(
-                BridgeManagedExecutionInterruptionFailureKind::SignalCancellationFailed,
-                error.to_string(),
-            )
-        })?;
+        let report = self
+            .request
+            .runtime_custody()
+            .with_runtime(|runtime| {
+                runtime.cancel_resource_request(self.request.request_handle(), lower_reason(reason))
+            })
+            .map_err(thread_affinity_failure)?
+            .map_err(|error| {
+                failure(
+                    BridgeManagedExecutionInterruptionFailureKind::SignalCancellationFailed,
+                    error.to_string(),
+                )
+            })?;
         let cancelled = report.cancelled_request().ok_or_else(|| {
             failure(
                 BridgeManagedExecutionInterruptionFailureKind::SignalCancellationDenied,
@@ -146,73 +148,78 @@ impl BridgeBoundExecutionBasis {
     pub fn admit_ready_timeout(
         &self,
     ) -> Result<BridgeManagedExecutionTimeout, BridgeManagedExecutionInterruptionFailure> {
-        with_async_request_signal_runtime(self.bridge_runtime_key, |runtime| {
-            let wake = runtime
-                .in_flight_resource_request(self.request.request_handle())
-                .ok_or_else(|| {
+        self.request
+            .runtime_custody()
+            .with_runtime(|runtime| {
+                let wake = runtime
+                    .in_flight_resource_request(self.request.request_handle())
+                    .ok_or_else(|| {
+                        failure(
+                            BridgeManagedExecutionInterruptionFailureKind::SignalRequestMissing,
+                            "managed execution request is no longer retained by Signal",
+                        )
+                    })?
+                    .timeout_wake_id()
+                    .ok_or_else(|| {
+                        failure(
+                            BridgeManagedExecutionInterruptionFailureKind::SignalTimeoutWakeMissing,
+                            "managed execution request has no admitted timeout wake",
+                        )
+                    })?;
+                let ready = runtime.promote_temporal_wake_ready(wake).map_err(|error| {
                     failure(
-                        BridgeManagedExecutionInterruptionFailureKind::SignalRequestMissing,
-                        "managed execution request is no longer retained by Signal",
-                    )
-                })?
-                .timeout_wake_id()
-                .ok_or_else(|| {
-                    failure(
-                        BridgeManagedExecutionInterruptionFailureKind::SignalTimeoutWakeMissing,
-                        "managed execution request has no admitted timeout wake",
+                        BridgeManagedExecutionInterruptionFailureKind::SignalTimeoutWakeNotReady,
+                        format!("{error:?}"),
                     )
                 })?;
-            let ready = runtime.promote_temporal_wake_ready(wake).map_err(|error| {
-                failure(
-                    BridgeManagedExecutionInterruptionFailureKind::SignalTimeoutWakeNotReady,
-                    format!("{error:?}"),
-                )
-            })?;
-            let report = runtime
-                .admit_resource_timeout(self.request.request_handle(), ready)
-                .map_err(|error| {
+                let report = runtime
+                    .admit_resource_timeout(self.request.request_handle(), ready)
+                    .map_err(|error| {
+                        failure(
+                            BridgeManagedExecutionInterruptionFailureKind::SignalTimeoutDenied,
+                            error.to_string(),
+                        )
+                    })?;
+                let timed_out = report.timed_out_request().ok_or_else(|| {
                     failure(
                         BridgeManagedExecutionInterruptionFailureKind::SignalTimeoutDenied,
-                        error.to_string(),
+                        "Signal denied timeout of the exact managed execution request",
                     )
                 })?;
-            let timed_out = report.timed_out_request().ok_or_else(|| {
-                failure(
-                    BridgeManagedExecutionInterruptionFailureKind::SignalTimeoutDenied,
-                    "Signal denied timeout of the exact managed execution request",
-                )
-            })?;
-            if timed_out.handle() != self.request.request_handle() {
-                return Err(failure(
-                    BridgeManagedExecutionInterruptionFailureKind::SignalRequestMismatch,
-                    "Signal timeout evidence belongs to another managed execution request",
-                ));
-            }
-            Ok(BridgeManagedExecutionTimeout {
-                timeout_ordinal: timed_out.timeout_ordinal().get(),
-                timeout_wake_identity: wake.get(),
+                if timed_out.handle() != self.request.request_handle() {
+                    return Err(failure(
+                        BridgeManagedExecutionInterruptionFailureKind::SignalRequestMismatch,
+                        "Signal timeout evidence belongs to another managed execution request",
+                    ));
+                }
+                Ok(BridgeManagedExecutionTimeout {
+                    timeout_ordinal: timed_out.timeout_ordinal().get(),
+                    timeout_wake_identity: wake.get(),
+                })
             })
-        })
-        .map_err(thread_affinity_failure)?
+            .map_err(thread_affinity_failure)?
     }
 
     pub fn reject_execution(
         &self,
         reason: BridgeManagedExecutionRejectionReason,
     ) -> Result<BridgeManagedExecutionRejection, BridgeManagedExecutionInterruptionFailure> {
-        let report = with_async_request_signal_runtime(self.bridge_runtime_key, |runtime| {
-            runtime.reject_resource_request(
-                self.request.request_handle(),
-                lower_rejection_reason(reason),
-            )
-        })
-        .map_err(thread_affinity_failure)?
-        .map_err(|error| {
-            failure(
-                BridgeManagedExecutionInterruptionFailureKind::SignalRejectionFailed,
-                error.to_string(),
-            )
-        })?;
+        let report = self
+            .request
+            .runtime_custody()
+            .with_runtime(|runtime| {
+                runtime.reject_resource_request(
+                    self.request.request_handle(),
+                    lower_rejection_reason(reason),
+                )
+            })
+            .map_err(thread_affinity_failure)?
+            .map_err(|error| {
+                failure(
+                    BridgeManagedExecutionInterruptionFailureKind::SignalRejectionFailed,
+                    error.to_string(),
+                )
+            })?;
         let rejected = report.rejected_request().ok_or_else(|| {
             failure(
                 BridgeManagedExecutionInterruptionFailureKind::SignalRejectionDenied,
@@ -237,19 +244,20 @@ impl RuntimeBridge {
         &self,
         tick_millis: u64,
     ) -> Result<BridgeManagedExecutionClockAdvance, BridgeManagedExecutionInterruptionFailure> {
-        with_async_request_signal_runtime(self.signal_runtime_key, |runtime| {
-            runtime.advance_clock(ClockAdvanceRequest::new(
-                ClockDomain::MonotonicExecution,
-                ClockTick::new(tick_millis),
-            ))
-        })
-        .map_err(thread_affinity_failure)?
-        .map_err(|error| {
-            failure(
-                BridgeManagedExecutionInterruptionFailureKind::SignalClockAdvanceFailed,
-                error.to_string(),
-            )
-        })?;
+        self.signal_runtime_custody
+            .with_runtime(|runtime| {
+                runtime.advance_clock(ClockAdvanceRequest::new(
+                    ClockDomain::MonotonicExecution,
+                    ClockTick::new(tick_millis),
+                ))
+            })
+            .map_err(thread_affinity_failure)?
+            .map_err(|error| {
+                failure(
+                    BridgeManagedExecutionInterruptionFailureKind::SignalClockAdvanceFailed,
+                    error.to_string(),
+                )
+            })?;
         Ok(BridgeManagedExecutionClockAdvance { tick_millis })
     }
 }
@@ -279,7 +287,7 @@ const fn lower_rejection_reason(
 }
 
 fn thread_affinity_failure(
-    error: crate::source::SignalRuntimeThreadAffinityError,
+    error: crate::signal_runtime::SignalRuntimeThreadAffinityError,
 ) -> BridgeManagedExecutionInterruptionFailure {
     failure(
         BridgeManagedExecutionInterruptionFailureKind::SignalRuntimeThreadAffinityViolation,

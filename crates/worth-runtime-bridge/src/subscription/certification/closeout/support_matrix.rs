@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use sha2::{Digest, Sha256};
+use crate::canonical_digest::canonical_digest;
 
 use super::suite_id::BridgeSubscriptionTemporalAsyncCertificationCloseoutSuiteId;
 use crate::subscription::certification::{
@@ -56,16 +56,15 @@ impl BridgeSubscriptionTemporalAsyncCertificationSupportMatrixRow {
                 .map(BridgeSubscriptionCertificationFailureBoundary::as_str)
                 .unwrap_or("none"),
         ));
-        let digest = Sha256::digest(canonical_basis.as_bytes());
+        let digest = canonical_digest(&canonical_basis)
+            .for_domain("bridge-subscription-temporal-async-certification-support-matrix-row");
         Self {
             suite_id,
             verdict,
             evidence_digest: Arc::from(evidence_digest),
             primary_failure_boundary,
             canonical_basis,
-            digest: Arc::from(format!(
-                "bridge-subscription-temporal-async-certification-support-matrix-row:sha256:{digest:x}"
-            )),
+            digest: Arc::from(digest),
         }
     }
 
@@ -112,14 +111,13 @@ impl BridgeSubscriptionTemporalAsyncCertificationSupportMatrix {
             "bridge-subscription-temporal-async-certification-support-matrix|rows={row_digest_basis}|counters={}",
             counters.digest(),
         ));
-        let digest = Sha256::digest(canonical_basis.as_bytes());
+        let digest = canonical_digest(&canonical_basis)
+            .for_domain("bridge-subscription-temporal-async-certification-support-matrix");
         Self {
             rows,
             counters,
             canonical_basis,
-            digest: Arc::from(format!(
-                "bridge-subscription-temporal-async-certification-support-matrix:sha256:{digest:x}"
-            )),
+            digest: Arc::from(digest),
         }
     }
 

@@ -1,11 +1,5 @@
 use super::*;
 
-static NEXT_SIGNAL_RUNTIME_KEY: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
-
-pub(super) fn fresh_signal_runtime_key() -> u64 {
-    NEXT_SIGNAL_RUNTIME_KEY.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
-}
-
 impl RuntimeBridge {
     /// Delivers the full continuity workflow for one retained route record.
     ///
@@ -213,7 +207,7 @@ impl RuntimeBridge {
             aspect_registry,
             subscription_family_registry,
             signal_runtime_key,
-            signal_runtime_custody: crate::source::BridgeSignalRuntimeCustody::new(
+            signal_runtime_custody: crate::signal_runtime::BridgeSignalRuntimeCustody::affine(
                 signal_runtime_key,
             ),
             signal_aspect_lowering_owner: worth_signal::facade::SignalAspectLoweringOwner::fresh(),

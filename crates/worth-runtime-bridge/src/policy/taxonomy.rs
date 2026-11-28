@@ -11,7 +11,6 @@ pub enum BridgePolicySourceClass {
     RequestDeclared,
     TruthViewAdmitted,
     SourceCapabilityAdmitted,
-    SpeculationLifecycleAdmitted,
     BridgeLowered,
 }
 

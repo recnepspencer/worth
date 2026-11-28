@@ -1,6 +1,6 @@
-use std::sync::Arc;
+use crate::canonical_digest::canonical_digest;
 
-use sha2::{Digest, Sha256};
+use std::sync::Arc;
 
 use worth_signal::facade::{CompletionDenialClass, DeniedResourceCompletion};
 
@@ -53,10 +53,10 @@ impl BridgeAsyncDeniedCompletion {
                 .unwrap_or_else(|| "-".to_owned()),
             denied_completion.payload_byte_len(),
         ));
-        let digest = Sha256::digest(canonical_basis.as_bytes());
-        let denial_identity = BridgeAsyncCompletionDenialIdentity::admit_bridge_owned(format!(
-            "bridge-async-denied-completion-id:sha256:{digest:x}"
-        ));
+        let digest = canonical_digest(&canonical_basis);
+        let denial_identity = BridgeAsyncCompletionDenialIdentity::admit_bridge_owned(
+            digest.for_domain("bridge-async-denied-completion-id"),
+        );
         let receipt = BridgeAsyncDeniedCompletionReceipt::denied(
             &denial_identity,
             BridgeAsyncCompletionState::Denied(denial_class),
@@ -79,7 +79,7 @@ impl BridgeAsyncDeniedCompletion {
             counters,
             receipt,
             canonical_basis,
-            digest: Arc::from(format!("bridge-async-denied-completion:sha256:{digest:x}")),
+            digest: Arc::from(digest.for_domain("bridge-async-denied-completion")),
         }
     }
 

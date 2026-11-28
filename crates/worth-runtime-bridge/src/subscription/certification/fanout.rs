@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use sha2::{Digest, Sha256};
+use crate::canonical_digest::canonical_digest;
 
 use super::{
     assemble_reference_bundle, reference_manifest, BridgeSubscriptionCertificationComparisonPlan,
@@ -76,7 +76,8 @@ impl BridgeSubscriptionCertificationFanoutReport {
             divergent_comparison.digest(),
             counters.digest(),
         ));
-        let digest = Sha256::digest(canonical_basis.as_bytes());
+        let digest = canonical_digest(&canonical_basis)
+            .for_domain("bridge-subscription-certification-fanout-report");
         Self {
             shared_equivalence_report_digest: Arc::from(shared_comparison.digest()),
             divergent_rejection_report_digest: Arc::from(divergent_comparison.digest()),
@@ -84,9 +85,7 @@ impl BridgeSubscriptionCertificationFanoutReport {
             divergent_sharing_rejected_before_delivery,
             counters,
             canonical_basis,
-            digest: Arc::from(format!(
-                "bridge-subscription-certification-fanout-report:sha256:{digest:x}"
-            )),
+            digest: Arc::from(digest),
         }
     }
 

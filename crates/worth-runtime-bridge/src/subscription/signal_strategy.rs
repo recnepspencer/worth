@@ -1,6 +1,6 @@
-use std::sync::Arc;
+use crate::canonical_digest::canonical_digest;
 
-use sha2::{Digest, Sha256};
+use std::sync::Arc;
 
 use super::{
     BridgeSignalStrategyIdentity, BridgeSubscriptionCounters, BridgeSubscriptionDeclaration,
@@ -54,19 +54,17 @@ impl BridgeSignalStrategyDescriptor {
             strategy_kind.as_str(),
             declaration.normalized_slice_intent_count(),
         ));
-        let digest = Sha256::digest(canonical_basis.as_bytes());
+        let digest = canonical_digest(&canonical_basis);
 
         Self {
-            strategy_identity: BridgeSignalStrategyIdentity::admit_bridge_owned(format!(
-                "bridge-subscription-signal-strategy-id:sha256:{digest:x}"
-            )),
+            strategy_identity: BridgeSignalStrategyIdentity::admit_bridge_owned(
+                digest.for_domain("bridge-subscription-signal-strategy-id"),
+            ),
             strategy_kind,
             family_kind: declaration.requested_family_kind(),
             counters: BridgeSubscriptionCounters::from_signal_strategy_descriptor(),
             canonical_basis,
-            digest: Arc::from(format!(
-                "bridge-subscription-signal-strategy:sha256:{digest:x}"
-            )),
+            digest: Arc::from(digest.for_domain("bridge-subscription-signal-strategy")),
         }
     }
 

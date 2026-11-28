@@ -36,7 +36,7 @@ impl RuntimeBridge {
         &self,
         request: BridgeAsyncRequestAdmissionRequest,
     ) -> Result<AdmittedBridgeAsyncRequestIdentity, BridgeAsyncRequestIdentityRejection> {
-        crate::source::with_async_request_signal_runtime(self.signal_runtime_key, |signal_runtime| {
+        self.signal_runtime_custody.with_state(|signal_runtime| {
             AdmittedBridgeAsyncRequestIdentity::admit(
                 self.signal_runtime_key,
                 signal_runtime,

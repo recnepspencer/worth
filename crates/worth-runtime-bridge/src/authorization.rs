@@ -6,17 +6,21 @@ mod runtime;
 
 pub use contract::{
     BridgeAuthorizationBindingIdentity, BridgeAuthorizationClauseContract,
-    BridgeAuthorizationClauseObservation, BridgeAuthorizationCorrespondenceIdentity,
-    BridgeAuthorizationDependencyCardinality, BridgeAuthorizationInstallationRequest,
+    BridgeAuthorizationClauseObservation, BridgeAuthorizationInstallationRequest,
     BridgeAuthorizationObservation, BridgeAuthorizationRequirementContract,
     BridgeAuthorizationRequirementObservation, BridgeAuthorizationRuleContract,
-    BridgeAuthorizationRuleEffect, BridgeAuthorizationRuleObservation,
-    BridgeRecordedActorComparison,
+    BridgeAuthorizationRuleObservation, BridgeRecordedActorComparison,
 };
 pub use denial::{BridgeAuthorizationDenial, BridgeAuthorizationDenialKind};
-pub use evidence::{BridgeAuthorizationDecisionEvidence, BridgeAuthorizationRuleDecisionEvidence};
+pub use evidence::BridgeAuthorizationDecisionEvidence;
 pub use installation::BridgeAuthorizationInstallationBatch;
 pub use runtime::{BridgeAuthorizationRetentionStop, BridgeAuthorizationRuntime};
+pub use worth_signal::facade::{
+    SignalAuthorizationDependencyCardinality as BridgeAuthorizationDependencyCardinality,
+    SignalAuthorizationPolicyIdentity as BridgeAuthorizationCorrespondenceIdentity,
+    SignalAuthorizationRuleDecisionEvidence as BridgeAuthorizationRuleDecisionEvidence,
+    SignalAuthorizationRuleEffect as BridgeAuthorizationRuleEffect,
+};
 
 #[cfg(test)]
 mod tests;

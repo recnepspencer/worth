@@ -1,6 +1,7 @@
+use crate::canonical_digest::canonical_digest;
+
 use std::sync::Arc;
 
-use sha2::{Digest, Sha256};
 use worth_signal::facade::{AdmittedResourceRequest, InFlightResourceRequest};
 
 use super::counters::BridgeAsyncRequestIdentityCounters;
@@ -51,10 +52,10 @@ pub(crate) fn assemble_admitted_request_identity(
         in_flight.request_intent_digest().as_str(),
         async_decision_digest.as_deref().unwrap_or("-"),
     ));
-    let digest = Sha256::digest(canonical_basis.as_bytes());
-    let request_identity = BridgeAsyncRequestIdentity::admit_bridge_owned(format!(
-        "bridge-async-request-identity-id:sha256:{digest:x}"
-    ));
+    let digest = canonical_digest(&canonical_basis);
+    let request_identity = BridgeAsyncRequestIdentity::admit_bridge_owned(
+        digest.for_domain("bridge-async-request-identity-id"),
+    );
     let in_flight_identity =
         BridgeAsyncInFlightRequestIdentity::new(&request_identity, in_flight.clone(), counters);
 
@@ -69,6 +70,6 @@ pub(crate) fn assemble_admitted_request_identity(
         in_flight_identity,
         counters,
         canonical_basis,
-        Arc::from(format!("bridge-async-request-identity:sha256:{digest:x}")),
+        Arc::from(digest.for_domain("bridge-async-request-identity")),
     )
 }

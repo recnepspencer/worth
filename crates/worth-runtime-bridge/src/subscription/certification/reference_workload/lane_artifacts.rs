@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use sha2::{Digest, Sha256};
+use crate::canonical_digest::canonical_digest;
 
 use super::lane_planning::{
     assembly_rejection_detail, cost_profile_rejection_detail, lane_comparison_plan,
@@ -132,7 +132,8 @@ impl BridgeSubscriptionReferenceWorkloadLaneArtifactSet {
             outcome_summary.digest(),
             counters.digest(),
         ));
-        let digest = Sha256::digest(canonical_basis.as_bytes());
+        let digest = canonical_digest(&canonical_basis)
+            .for_domain("bridge-subscription-reference-workload-lane-artifact-set");
         Ok(Self {
             manifest_digest: Arc::from(manifest.digest()),
             declaration_digest: Arc::from(declaration.digest()),
@@ -143,9 +144,7 @@ impl BridgeSubscriptionReferenceWorkloadLaneArtifactSet {
             outcome_summary,
             counters,
             canonical_basis,
-            digest: Arc::from(format!(
-                "bridge-subscription-reference-workload-lane-artifact-set:sha256:{digest:x}"
-            )),
+            digest: Arc::from(digest),
         })
     }
 

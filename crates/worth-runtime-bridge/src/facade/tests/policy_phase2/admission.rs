@@ -71,6 +71,10 @@ fn runtime_rejects_optimized_authoritative_policy_requests() {
         rejection.primary_source(),
         BridgePolicySourceClass::RequestDeclared
     );
+    assert_eq!(
+        rejection.conflicting_source(),
+        BridgePolicySourceClass::RuntimeBaseline
+    );
 }
 
 #[test]

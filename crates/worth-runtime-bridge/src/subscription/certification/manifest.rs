@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use sha2::{Digest, Sha256};
+use crate::canonical_digest::canonical_digest;
 
 mod workload_ids;
 
@@ -62,13 +62,12 @@ impl BridgeSubscriptionReferenceWorkloadManifestRejection {
             "bridge-subscription-reference-workload-manifest-rejection|kind={}",
             rejection_kind.as_str()
         ));
-        let digest = Sha256::digest(canonical_basis.as_bytes());
+        let digest = canonical_digest(&canonical_basis)
+            .for_domain("bridge-subscription-reference-workload-manifest-rejection");
         Self {
             rejection_kind,
             canonical_basis,
-            digest: Arc::from(format!(
-                "bridge-subscription-reference-workload-manifest-rejection:sha256:{digest:x}"
-            )),
+            digest: Arc::from(digest),
         }
     }
 
@@ -160,16 +159,15 @@ impl BridgeSubscriptionReferenceWorkloadManifestDraft {
             join_workload_ids(&component_ids),
             join_workload_ids(&lane_ids),
         ));
-        let digest = Sha256::digest(canonical_basis.as_bytes());
+        let digest = canonical_digest(&canonical_basis)
+            .for_domain("bridge-subscription-reference-workload-manifest");
         Ok(BridgeSubscriptionReferenceWorkloadManifestSealed {
             schema_version: self.schema_version,
             product_ids,
             component_ids,
             lane_ids,
             canonical_basis,
-            digest: Arc::from(format!(
-                "bridge-subscription-reference-workload-manifest:sha256:{digest:x}"
-            )),
+            digest: Arc::from(digest),
         })
     }
 }

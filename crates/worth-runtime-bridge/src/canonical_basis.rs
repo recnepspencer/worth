@@ -1,3 +1,5 @@
+use crate::canonical_digest::hex_bytes;
+
 use worth_foundational::facade::{
     CanonicalBasisEntry, CanonicalBasisEntryKind, CanonicalBasisLocus, CanonicalBasisReadyArtifact,
     CanonicalBasisSequence, CanonicalBasisValue, CanonicalFloatWidth, CanonicalIntegerWidth,
@@ -142,7 +144,7 @@ fn canonical_basis_value_text(
 ) -> Result<String, BridgeCanonicalBasisTextError> {
     Ok(match value {
         CanonicalBasisValue::InlineBytes(value) => {
-            format!("inline-bytes:{}", hex_octets(value.as_bytes()))
+            format!("inline-bytes:{}", hex_bytes(value.as_bytes()))
         }
         CanonicalBasisValue::Null => "null".to_string(),
         CanonicalBasisValue::Bool(value) => format!("bool:{value}"),
@@ -159,7 +161,7 @@ fn canonical_basis_value_text(
             format!("exact-text:{}", interned_string_text(value))
         }
         CanonicalBasisValue::BytesDigest(value) => {
-            format!("binary-content-digest:{}", hex_octets(value.bytes()))
+            format!("binary-content-digest:{}", hex_bytes(value.bytes()))
         }
         CanonicalBasisValue::DecimalText(value) => {
             format!("decimal-text:{}", interned_string_text(value))
@@ -192,13 +194,9 @@ fn canonical_basis_value_text(
             utc_micros_since_unix_epoch,
             offset_minutes,
         } => format!("timestamp-tz:{utc_micros_since_unix_epoch}:{offset_minutes}"),
-        CanonicalBasisValue::UuidBytes(value) => format!("uuid:{}", hex_octets(value)),
+        CanonicalBasisValue::UuidBytes(value) => format!("uuid:{}", hex_bytes(value)),
         CanonicalBasisValue::NestedSequence(value) => format!("nested-sequence:{value}"),
     })
-}
-
-fn hex_octets(octets: &[u8]) -> String {
-    octets.iter().map(|octet| format!("{octet:02x}")).collect()
 }
 
 fn integer_width_text(width: CanonicalIntegerWidth) -> &'static str {

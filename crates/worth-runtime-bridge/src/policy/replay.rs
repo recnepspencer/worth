@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use sha2::{Digest, Sha256};
+use crate::canonical_digest::canonical_digest;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct BridgePolicyReplayBundle {
@@ -23,13 +23,13 @@ impl BridgePolicyReplayBundle {
             lowered.digest(),
             provenance.digest()
         ));
-        let digest = Sha256::digest(canonical_basis.as_bytes());
+        let digest = canonical_digest(&canonical_basis).for_domain("bridge-policy-replay-bundle");
         Self {
             contract_digest: Arc::from(contract.digest().to_owned()),
             lowered_policy_digest: Arc::from(lowered.digest().to_owned()),
             provenance_digest: Arc::from(provenance.digest().to_owned()),
             canonical_basis,
-            digest: Arc::from(format!("bridge-policy-replay-bundle:sha256:{digest:x}")),
+            digest: Arc::from(digest),
         }
     }
 

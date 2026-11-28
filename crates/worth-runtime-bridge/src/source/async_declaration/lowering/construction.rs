@@ -1,4 +1,5 @@
 //! Assemble canonical template meaning and its immutable storage.
+
 use super::*;
 
 impl LoweredBridgeAsyncSourceDeclaration {
@@ -23,8 +24,8 @@ impl LoweredBridgeAsyncSourceDeclaration {
             descriptor.lowered_policy_bundle().registry_digest().as_str(),
             descriptor.lowered_policy_bundle().bundle_digest().as_str(),
         ));
-        let digest = Sha256::digest(canonical_basis.as_bytes());
-        let digest: Arc<str> = Arc::from(format!("bridge-async-lowering:sha256:{digest:x}"));
+        let digest = canonical_digest(&canonical_basis).for_domain("bridge-async-lowering");
+        let digest: Arc<str> = Arc::from(digest);
         Self {
             declaration_identity: validated.declaration_identity().clone(),
             family_kind: validated.family_kind(),
@@ -59,8 +60,8 @@ impl LoweredBridgeAsyncSourceDeclaration {
             bundle.registry_digest().as_str(),
             bundle.bundle_digest().as_str(),
         ));
-        let digest = Sha256::digest(canonical_basis.as_bytes());
-        let digest: Arc<str> = Arc::from(format!("bridge-async-lowering:sha256:{digest:x}"));
+        let digest = canonical_digest(&canonical_basis).for_domain("bridge-async-lowering");
+        let digest: Arc<str> = Arc::from(digest);
         Self {
             declaration_identity: validated.declaration_identity().clone(),
             family_kind: validated.family_kind(),

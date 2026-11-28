@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use sha2::{Digest, Sha256};
+use crate::canonical_digest::canonical_digest;
 
 use crate::adapter::TruthWritebackReceipt;
 
@@ -49,15 +49,14 @@ impl BridgeWritebackAuthorityOutcome {
             idempotence.digest(),
             authoritative_artifact_digest.as_ref(),
         ));
-        let digest = Sha256::digest(canonical_basis.as_bytes());
+        let digest =
+            canonical_digest(&canonical_basis).for_domain("bridge-writeback-authority-outcome");
         Self {
             outcome_class,
             idempotence_digest: Arc::from(idempotence.digest().to_owned()),
             authoritative_artifact_digest,
             canonical_basis,
-            digest: Arc::from(format!(
-                "bridge-writeback-authority-outcome:sha256:{digest:x}"
-            )),
+            digest: Arc::from(digest),
         }
     }
 
@@ -89,10 +88,9 @@ fn derive_authority_outcome_artifact_digest(
         idempotence.causality_digest(),
         authority_receipt.map_or("none", TruthWritebackReceipt::digest),
     );
-    let digest = Sha256::digest(canonical_basis.as_bytes());
-    Arc::from(format!(
-        "bridge-writeback-authority-artifact:sha256:{digest:x}"
-    ))
+    let digest =
+        canonical_digest(&canonical_basis).for_domain("bridge-writeback-authority-artifact");
+    Arc::from(digest)
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]

@@ -1,6 +1,6 @@
-use std::sync::Arc;
+use crate::canonical_digest::canonical_digest;
 
-use sha2::{Digest, Sha256};
+use std::sync::Arc;
 
 use crate::identity::{
     AsyncForwardCausalityIdentityTag, AsyncForwardCausalityReceiptIdentityTag, BridgeIdentity,
@@ -27,17 +27,15 @@ impl BridgeAsyncForwardCausalityReceipt {
         class: BridgeAsyncForwardCausalityClass,
         canonical_basis: Arc<str>,
     ) -> Self {
-        let digest = Sha256::digest(canonical_basis.as_bytes());
+        let digest = canonical_digest(&canonical_basis);
         Self {
             receipt_identity: BridgeAsyncForwardCausalityReceiptIdentity::admit_bridge_owned(
-                format!("bridge-async-forward-causality-receipt-id:sha256:{digest:x}"),
+                digest.for_domain("bridge-async-forward-causality-receipt-id"),
             ),
             causality_identity: causality_identity.clone(),
             class,
             canonical_basis,
-            digest: Arc::from(format!(
-                "bridge-async-forward-causality-receipt:sha256:{digest:x}"
-            )),
+            digest: Arc::from(digest.for_domain("bridge-async-forward-causality-receipt")),
         }
     }
 

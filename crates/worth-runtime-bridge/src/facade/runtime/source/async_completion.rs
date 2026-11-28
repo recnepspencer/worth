@@ -19,7 +19,7 @@ impl RuntimeBridge {
         request_identity: &AdmittedBridgeAsyncRequestIdentity,
         validated: &ValidatedBridgeAsyncCompletionEnvelope,
     ) -> Result<BridgeAsyncCompletionAdmissionReport, BridgeAsyncCompletionRejection> {
-        crate::source::with_async_request_signal_runtime(self.signal_runtime_key, |signal_runtime| {
+        self.signal_runtime_custody.with_runtime(|signal_runtime| {
             validated.admit(signal_runtime, request_identity)
         })
         .map_err(|error| {

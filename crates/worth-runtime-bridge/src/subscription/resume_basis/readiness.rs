@@ -1,6 +1,6 @@
-use std::sync::Arc;
+use crate::canonical_digest::canonical_digest;
 
-use sha2::{Digest, Sha256};
+use std::sync::Arc;
 
 use crate::subscription::{BridgeSubscriptionCounters, BridgeSubscriptionReplayReadinessIdentity};
 
@@ -33,12 +33,12 @@ impl BridgeSubscriptionReplayReadiness {
                 .map(|basis| basis.acknowledged_ordered_cause_sequence().to_string())
                 .unwrap_or_else(|| "-".to_owned()),
         ));
-        let digest = Sha256::digest(canonical_basis.as_bytes());
+        let digest = canonical_digest(&canonical_basis);
         Self {
             replay_readiness_identity:
-                BridgeSubscriptionReplayReadinessIdentity::admit_bridge_owned(format!(
-                    "bridge-subscription-replay-readiness-id:sha256:{digest:x}"
-                )),
+                BridgeSubscriptionReplayReadinessIdentity::admit_bridge_owned(
+                    digest.for_domain("bridge-subscription-replay-readiness-id"),
+                ),
             admitted_resume_basis_identity: Arc::from(
                 admitted_resume_basis
                     .admitted_resume_basis_identity()
@@ -52,9 +52,7 @@ impl BridgeSubscriptionReplayReadiness {
                 .map(|basis| basis.acknowledged_ordered_cause_sequence()),
             counters: BridgeSubscriptionCounters::from_resume_replay_readiness(),
             canonical_basis,
-            digest: Arc::from(format!(
-                "bridge-subscription-replay-readiness:sha256:{digest:x}"
-            )),
+            digest: Arc::from(digest.for_domain("bridge-subscription-replay-readiness")),
         }
     }
 

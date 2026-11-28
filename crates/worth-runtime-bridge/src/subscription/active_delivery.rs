@@ -1,6 +1,6 @@
-use std::sync::Arc;
+use crate::canonical_digest::canonical_digest;
 
-use sha2::{Digest, Sha256};
+use std::sync::Arc;
 
 use super::{
     BridgeActiveSubscriptionIdentity, BridgeAdmittedSubscriptionIdentity,
@@ -42,7 +42,8 @@ impl BridgeSubscriptionDeliveryWindowRejection {
             "bridge-subscription-delivery-window-rejection|kind={}",
             rejection_kind.as_str(),
         ));
-        let digest = Sha256::digest(canonical_basis.as_bytes());
+        let digest = canonical_digest(&canonical_basis)
+            .for_domain("bridge-subscription-delivery-window-rejection");
         Self {
             rejection_kind,
             counters: BridgeSubscriptionCounters::from_delivery_cost_profile_rejection(matches!(
@@ -50,9 +51,7 @@ impl BridgeSubscriptionDeliveryWindowRejection {
                 BridgeSubscriptionDeliveryWindowRejectionKind::MemberCountExceedsCostProfile
             )),
             canonical_basis,
-            digest: Arc::from(format!(
-                "bridge-subscription-delivery-window-rejection:sha256:{digest:x}"
-            )),
+            digest: Arc::from(digest),
         }
     }
 
@@ -95,10 +94,10 @@ impl BridgeActiveSubscription {
             consumer_contract.consumer_contract_identity().as_str(),
             buffer_plan.buffer_lifecycle_identity().as_str(),
         ));
-        let digest = Sha256::digest(canonical_basis.as_bytes());
+        let digest = canonical_digest(&canonical_basis);
         Self {
             active_subscription_identity: BridgeActiveSubscriptionIdentity::admit_bridge_owned(
-                format!("bridge-active-subscription-id:sha256:{digest:x}"),
+                digest.for_domain("bridge-active-subscription-id"),
             ),
             activation_ready,
             cost_profile,
@@ -106,7 +105,7 @@ impl BridgeActiveSubscription {
             buffer_plan,
             counters: BridgeSubscriptionCounters::from_active_subscription(),
             canonical_basis,
-            digest: Arc::from(format!("bridge-active-subscription:sha256:{digest:x}")),
+            digest: Arc::from(digest.for_domain("bridge-active-subscription")),
         }
     }
 
@@ -163,20 +162,18 @@ impl BridgeSubscriptionDeliveryWindowOpen {
             delivery_family.delivery_family_identity().as_str(),
             delivery_window_sequence,
         ));
-        let digest = Sha256::digest(canonical_basis.as_bytes());
+        let digest = canonical_digest(&canonical_basis);
         Self {
             delivery_window_open_identity:
-                BridgeSubscriptionDeliveryWindowOpenIdentity::admit_bridge_owned(format!(
-                    "bridge-subscription-delivery-window-open-id:sha256:{digest:x}"
-                )),
+                BridgeSubscriptionDeliveryWindowOpenIdentity::admit_bridge_owned(
+                    digest.for_domain("bridge-subscription-delivery-window-open-id"),
+                ),
             active_subscription: active_subscription.clone(),
             delivery_family,
             delivery_window_sequence,
             counters: BridgeSubscriptionCounters::from_delivery_window(0),
             canonical_basis,
-            digest: Arc::from(format!(
-                "bridge-subscription-delivery-window-open:sha256:{digest:x}"
-            )),
+            digest: Arc::from(digest.for_domain("bridge-subscription-delivery-window-open")),
         }
     }
 
@@ -257,12 +254,11 @@ impl BridgeSubscriptionDeliveryWindowSealed {
             members.len(),
             member_input_basis,
         ));
-        let delivery_window_identity_digest =
-            Sha256::digest(delivery_window_identity_basis.as_bytes());
-        let delivery_window_identity =
-            BridgeSubscriptionDeliveryWindowIdentity::admit_bridge_owned(format!(
-                "bridge-subscription-delivery-window-id:sha256:{delivery_window_identity_digest:x}"
-            ));
+        let delivery_window_identity_digest = canonical_digest(&delivery_window_identity_basis)
+            .for_domain("bridge-subscription-delivery-window-id");
+        let delivery_window_identity = BridgeSubscriptionDeliveryWindowIdentity::admit_bridge_owned(
+            delivery_window_identity_digest,
+        );
         let records = members
             .into_iter()
             .enumerate()
@@ -297,7 +293,8 @@ impl BridgeSubscriptionDeliveryWindowSealed {
             member_digest_basis,
             diagnostics_reference.diagnostics_reference_identity().as_str(),
         ));
-        let digest = Sha256::digest(canonical_basis.as_bytes());
+        let digest = canonical_digest(&canonical_basis)
+            .for_domain("bridge-subscription-delivery-window-sealed");
         Ok(Self {
             delivery_window_identity,
             active_subscription_identity: open
@@ -312,9 +309,7 @@ impl BridgeSubscriptionDeliveryWindowSealed {
             diagnostics_reference,
             counters,
             canonical_basis,
-            digest: Arc::from(format!(
-                "bridge-subscription-delivery-window-sealed:sha256:{digest:x}"
-            )),
+            digest: Arc::from(digest),
         })
     }
 

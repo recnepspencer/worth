@@ -1,6 +1,6 @@
-use std::sync::Arc;
+use crate::canonical_digest::canonical_digest;
 
-use sha2::{Digest, Sha256};
+use std::sync::Arc;
 
 use crate::temporal::AdmittedBridgeTemporalBasis;
 
@@ -58,11 +58,12 @@ impl BridgeTemporalAsyncCertificationBasisSection {
             wake.wake_ready_ordinal().get(),
             wake.wake_tick().get(),
         );
-        let semantic_digest = Sha256::digest(semantic_basis.as_bytes());
+        let semantic_digest = canonical_digest(&semantic_basis);
         let full_basis = format!(
             "{semantic_basis}|truth-owner=worth-relational|signal-owner=worth-signal|bridge-owner=worth-runtime-bridge"
         );
-        let digest = Sha256::digest(full_basis.as_bytes());
+        let digest =
+            canonical_digest(&full_basis).for_domain("bridge-temporal-async-certification-basis");
         Self {
             temporal_basis_identity: Arc::from(temporal_basis.identity().as_str().to_owned()),
             truth_basis_kind,
@@ -79,12 +80,10 @@ impl BridgeTemporalAsyncCertificationBasisSection {
             truth_owner: Arc::from("worth-relational"),
             signal_owner: Arc::from("worth-signal"),
             bridge_owner: Arc::from("worth-runtime-bridge"),
-            semantic_digest: Arc::from(format!(
-                "bridge-temporal-async-certification-basis-semantic:sha256:{semantic_digest:x}"
-            )),
-            digest: Arc::from(format!(
-                "bridge-temporal-async-certification-basis:sha256:{digest:x}"
-            )),
+            semantic_digest: Arc::from(
+                semantic_digest.for_domain("bridge-temporal-async-certification-basis-semantic"),
+            ),
+            digest: Arc::from(digest),
         }
     }
 

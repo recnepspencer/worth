@@ -1,6 +1,6 @@
-use std::sync::Arc;
+use crate::canonical_digest::canonical_digest;
 
-use sha2::{Digest, Sha256};
+use std::sync::Arc;
 
 use crate::subscription::{
     BridgeOrderedMixedCause, BridgeSubscriptionCounters,
@@ -52,18 +52,16 @@ impl BridgeSharedConsumerDeliveryBundleDraft {
                 .collect::<Vec<_>>()
                 .join(","),
         ));
-        let digest = Sha256::digest(canonical_basis.as_bytes());
+        let digest = canonical_digest(&canonical_basis);
         Self {
             shared_delivery_bundle_draft_identity:
-                BridgeSubscriptionSharedDeliveryBundleDraftIdentity::admit_bridge_owned(format!(
-                    "bridge-shared-consumer-delivery-bundle-draft-id:sha256:{digest:x}"
-                )),
+                BridgeSubscriptionSharedDeliveryBundleDraftIdentity::admit_bridge_owned(
+                    digest.for_domain("bridge-shared-consumer-delivery-bundle-draft-id"),
+                ),
             layout: layout.clone(),
             counters: BridgeSubscriptionCounters::from_shared_delivery_bundle_draft(),
             canonical_basis,
-            digest: Arc::from(format!(
-                "bridge-shared-consumer-delivery-bundle-draft:sha256:{digest:x}"
-            )),
+            digest: Arc::from(digest.for_domain("bridge-shared-consumer-delivery-bundle-draft")),
         }
     }
 
@@ -98,12 +96,12 @@ impl BridgeSharedConsumerDeliveryBundleSealed {
                 .join(","),
             layout.consumer_contract_identities().iter().map(|identity| identity.as_ref()).collect::<Vec<_>>().join(","),
         ));
-        let digest = Sha256::digest(canonical_basis.as_bytes());
+        let digest = canonical_digest(&canonical_basis);
         Self {
             shared_delivery_bundle_sealed_identity:
-                BridgeSubscriptionSharedDeliveryBundleSealedIdentity::admit_bridge_owned(format!(
-                    "bridge-shared-consumer-delivery-bundle-sealed-id:sha256:{digest:x}"
-                )),
+                BridgeSubscriptionSharedDeliveryBundleSealedIdentity::admit_bridge_owned(
+                    digest.for_domain("bridge-shared-consumer-delivery-bundle-sealed-id"),
+                ),
             layout_identity: Arc::from(
                 layout.shared_delivery_layout_identity().as_str().to_owned(),
             ),
@@ -122,9 +120,7 @@ impl BridgeSharedConsumerDeliveryBundleSealed {
             consumer_contract_identities: layout.consumer_contract_identities().to_vec().into(),
             counters: BridgeSubscriptionCounters::from_shared_delivery_bundle_sealed(),
             canonical_basis,
-            digest: Arc::from(format!(
-                "bridge-shared-consumer-delivery-bundle-sealed:sha256:{digest:x}"
-            )),
+            digest: Arc::from(digest.for_domain("bridge-shared-consumer-delivery-bundle-sealed")),
         }
     }
 

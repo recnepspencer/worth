@@ -173,14 +173,10 @@ impl BridgeConditionalRuntimeBuilder {
     pub(super) fn take_signal(
         &mut self,
     ) -> Box<worth_signal::facade::SignalRuntime<(), (), (), (), ()>> {
-        Box::new(
-            self.runtime
-                .signal_runtime
-                .get_mut()
-                .unwrap_or_else(std::sync::PoisonError::into_inner)
-                .take()
-                .expect("unsealed program owns its original Signal runtime"),
-        )
+        self.runtime
+            .signal_runtime_slot()
+            .take()
+            .expect("unsealed program owns its original Signal runtime")
     }
 }
 pub(in crate::conditional_execution) fn finish(

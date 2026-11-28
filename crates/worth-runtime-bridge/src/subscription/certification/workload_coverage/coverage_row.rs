@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use sha2::{Digest, Sha256};
+use crate::canonical_digest::canonical_digest;
 
 use super::super::{
     BridgeSubscriptionCertificationComparisonOutcome,
@@ -100,7 +100,8 @@ impl BridgeSubscriptionReferenceWorkloadLaneCoverageRow {
                 .map(BridgeSubscriptionCertificationFailureBoundary::as_str)
                 .unwrap_or("none"),
         ));
-        let digest = Sha256::digest(canonical_basis.as_bytes());
+        let digest = canonical_digest(&canonical_basis)
+            .for_domain("bridge-subscription-reference-workload-lane-coverage-row");
         Self {
             lane_kind: lane_report.lane_kind(),
             family_kind: lane_report.family_kind(),
@@ -114,9 +115,7 @@ impl BridgeSubscriptionReferenceWorkloadLaneCoverageRow {
                 .and_then(|expected| expected.primary_failure_boundary),
             matches_expected_evidence,
             canonical_basis,
-            digest: Arc::from(format!(
-                "bridge-subscription-reference-workload-lane-coverage-row:sha256:{digest:x}"
-            )),
+            digest: Arc::from(digest),
         }
     }
 

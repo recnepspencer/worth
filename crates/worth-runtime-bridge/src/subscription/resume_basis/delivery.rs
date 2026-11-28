@@ -1,6 +1,6 @@
-use std::sync::Arc;
+use crate::canonical_digest::canonical_digest;
 
-use sha2::{Digest, Sha256};
+use std::sync::Arc;
 
 use crate::subscription::{
     BridgeSharedConsumerDeliveryBundleSealed, BridgeSharedConsumerDeliveryProjection,
@@ -54,12 +54,12 @@ impl BridgeRetainedDeliveryResumeBasis {
             acknowledgement.acknowledged_ordered_cause_sequence(),
             acknowledgement.acknowledged_prefix_digest(),
         ));
-        let digest = Sha256::digest(canonical_basis.as_bytes());
+        let digest = canonical_digest(&canonical_basis);
         Ok(Self {
             retained_delivery_resume_basis_identity:
-                BridgeSubscriptionRetainedDeliveryResumeBasisIdentity::admit_bridge_owned(format!(
-                    "bridge-retained-delivery-resume-basis-id:sha256:{digest:x}"
-                )),
+                BridgeSubscriptionRetainedDeliveryResumeBasisIdentity::admit_bridge_owned(
+                    digest.for_domain("bridge-retained-delivery-resume-basis-id"),
+                ),
             bundle_identity: Arc::from(
                 bundle
                     .shared_delivery_bundle_sealed_identity()
@@ -83,9 +83,7 @@ impl BridgeRetainedDeliveryResumeBasis {
             retention_complete,
             counters: BridgeSubscriptionCounters::from_resume_delivery_basis(),
             canonical_basis,
-            digest: Arc::from(format!(
-                "bridge-retained-delivery-resume-basis:sha256:{digest:x}"
-            )),
+            digest: Arc::from(digest.for_domain("bridge-retained-delivery-resume-basis")),
         })
     }
 

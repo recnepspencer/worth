@@ -1,6 +1,6 @@
-use std::sync::Arc;
+use crate::canonical_digest::canonical_digest;
 
-use sha2::{Digest, Sha256};
+use std::sync::Arc;
 
 use crate::subscription::{
     BridgeSubscriptionCounters, BridgeSubscriptionDeliveryContentOmissionReason,
@@ -33,19 +33,17 @@ impl BridgeTemporalDeliveryWindowPlan {
             cause_record.classification().as_str(),
             delivery_family.delivery_family_identity().as_str(),
         ));
-        let digest = Sha256::digest(canonical_basis.as_bytes());
+        let digest = canonical_digest(&canonical_basis);
         Self {
             delivery_plan_identity:
-                BridgeSubscriptionTemporalDeliveryPlanIdentity::admit_bridge_owned(format!(
-                    "bridge-temporal-delivery-window-plan-id:sha256:{digest:x}"
-                )),
+                BridgeSubscriptionTemporalDeliveryPlanIdentity::admit_bridge_owned(
+                    digest.for_domain("bridge-temporal-delivery-window-plan-id"),
+                ),
             cause_record_identity: cause_record.cause_record_identity().clone(),
             delivery_family,
             counters: BridgeSubscriptionCounters::from_temporal_delivery_plan(),
             canonical_basis,
-            digest: Arc::from(format!(
-                "bridge-temporal-delivery-window-plan:sha256:{digest:x}"
-            )),
+            digest: Arc::from(digest.for_domain("bridge-temporal-delivery-window-plan")),
         }
     }
 

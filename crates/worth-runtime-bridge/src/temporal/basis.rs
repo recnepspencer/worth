@@ -1,3 +1,5 @@
+use crate::canonical_digest::hex_bytes;
+
 use worth_foundational::facade::{CanonicalBasisSequence, CanonicalDerivedDigest};
 use worth_proof::TransitionOutcome;
 
@@ -7,7 +9,7 @@ use crate::input::envelope::TruthBranchIdentity;
 
 use super::basis_kind::BridgeTemporalBasisKind;
 use super::canonical::{
-    canonical_digest, canonical_version, hex_bytes, rebuild_ready, same_basis, text_entry,
+    canonical_digest, canonical_version, rebuild_ready, same_basis, text_entry,
     transition_canonical_ready,
 };
 use super::signal::{

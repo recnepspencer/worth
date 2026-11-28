@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use sha2::{Digest, Sha256};
+use crate::canonical_digest::canonical_digest;
 
 use super::{
     BridgeSubscriptionCertificationComparisonOutcome,
@@ -83,7 +83,8 @@ impl BridgeSubscriptionOfflineAuditOutcomeSummary {
             counter_contract_violation_count,
             bundle_completeness_violation_count,
         ));
-        let digest = Sha256::digest(canonical_basis.as_bytes());
+        let digest = canonical_digest(&canonical_basis)
+            .for_domain("bridge-subscription-offline-audit-outcome-summary");
         Self {
             equivalent_count,
             intentionally_divergent_count,
@@ -95,9 +96,7 @@ impl BridgeSubscriptionOfflineAuditOutcomeSummary {
             counter_contract_violation_count,
             bundle_completeness_violation_count,
             canonical_basis,
-            digest: Arc::from(format!(
-                "bridge-subscription-offline-audit-outcome-summary:sha256:{digest:x}"
-            )),
+            digest: Arc::from(digest),
         }
     }
 

@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use sha2::{Digest, Sha256};
+use crate::canonical_digest::canonical_digest;
 
 use super::BridgeAsyncRequestIdentityCounters;
 
@@ -32,14 +32,13 @@ impl BridgeAsyncRequestIdentityRejection {
             "bridge-async-request-identity-rejection|kind={kind:?}|detail={}",
             detail.as_ref()
         );
-        let digest = Sha256::digest(canonical_basis.as_bytes());
+        let digest = canonical_digest(&canonical_basis)
+            .for_domain("bridge-async-request-identity-rejection");
         Self {
             kind,
             detail,
             counters: BridgeAsyncRequestIdentityCounters::rejected(),
-            digest: Arc::from(format!(
-                "bridge-async-request-identity-rejection:sha256:{digest:x}"
-            )),
+            digest: Arc::from(digest),
         }
     }
 

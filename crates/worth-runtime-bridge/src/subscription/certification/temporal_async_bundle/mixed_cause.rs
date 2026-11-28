@@ -1,6 +1,6 @@
-use std::sync::Arc;
+use crate::canonical_digest::canonical_digest;
 
-use sha2::{Digest, Sha256};
+use std::sync::Arc;
 
 use crate::subscription::{
     BridgeActiveSubscription, BridgeMixedCauseDeliveryWindowPlan,
@@ -82,14 +82,18 @@ impl BridgeTemporalAsyncCertificationMixedCauseSection {
                 .collect::<Vec<_>>()
                 .join(","),
         );
-        let semantic_digest = Sha256::digest(semantic_basis.as_bytes());
-        let digest = Sha256::digest(
-            format!("{semantic_basis}|bridge-owner=worth-runtime-bridge",).as_bytes(),
-        );
+        let semantic_digest = canonical_digest(&semantic_basis)
+            .for_domain("bridge-temporal-async-certification-mixed-cause-section-semantic");
+        let digest = canonical_digest(&format!(
+            "{semantic_basis}|bridge-owner=worth-runtime-bridge",
+        ));
         Ok(Self {
             bridge_owner: Arc::from("worth-runtime-bridge"),
             active_subscription_identity: Arc::from(
-                active_subscription.active_subscription_identity().as_str().to_owned(),
+                active_subscription
+                    .active_subscription_identity()
+                    .as_str()
+                    .to_owned(),
             ),
             admitted_subscription_identity: Arc::from(
                 active_subscription
@@ -100,7 +104,10 @@ impl BridgeTemporalAsyncCertificationMixedCauseSection {
                     .to_owned(),
             ),
             delivery_window_identity: Arc::from(
-                mixed_cause_window.delivery_window_identity().as_str().to_owned(),
+                mixed_cause_window
+                    .delivery_window_identity()
+                    .as_str()
+                    .to_owned(),
             ),
             shared_delivery_bundle_identity: Arc::from(
                 shared_delivery_bundle
@@ -115,12 +122,10 @@ impl BridgeTemporalAsyncCertificationMixedCauseSection {
             consumer_count: shared_delivery_bundle.consumer_contract_identities().len(),
             consumer_contract_identities: consumer_contract_identities.into(),
             ordered_cause_digests: ordered_cause_digests.into(),
-            semantic_digest: Arc::from(format!(
-                "bridge-temporal-async-certification-mixed-cause-section-semantic:sha256:{semantic_digest:x}"
-            )),
-            digest: Arc::from(format!(
-                "bridge-temporal-async-certification-mixed-cause-section:sha256:{digest:x}"
-            )),
+            semantic_digest: Arc::from(semantic_digest),
+            digest: Arc::from(
+                digest.for_domain("bridge-temporal-async-certification-mixed-cause-section"),
+            ),
         })
     }
 

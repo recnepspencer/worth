@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use sha2::{Digest, Sha256};
+use crate::canonical_digest::canonical_digest;
 
 use super::{
     BridgeSubscriptionCertificationCounterSnapshot,
@@ -124,7 +124,8 @@ impl BridgeSubscriptionCertificationAssemblyPlan {
             field_expectation.as_str(),
             expected_field_count,
         ));
-        let digest = Sha256::digest(canonical_basis.as_bytes());
+        let digest = canonical_digest(&canonical_basis)
+            .for_domain("bridge-subscription-certification-assembly-plan");
         Self {
             manifest_digest: Arc::from(manifest.digest()),
             source_artifact_index_digest: Arc::from(source_artifact_index.digest()),
@@ -138,9 +139,7 @@ impl BridgeSubscriptionCertificationAssemblyPlan {
                 BridgeSubscriptionCertificationCounterSnapshot::from_assembly_plan(),
             ]),
             canonical_basis,
-            digest: Arc::from(format!(
-                "bridge-subscription-certification-assembly-plan:sha256:{digest:x}"
-            )),
+            digest: Arc::from(digest),
         }
     }
 
@@ -227,7 +226,8 @@ impl BridgeSubscriptionCertificationAssemblyRejection {
             rejection_kind.as_str(),
             counters.digest(),
         ));
-        let digest = Sha256::digest(canonical_basis.as_bytes());
+        let digest = canonical_digest(&canonical_basis)
+            .for_domain("bridge-subscription-certification-assembly-rejection");
         Self {
             rejection_kind,
             assembly_plan_digest,
@@ -235,9 +235,7 @@ impl BridgeSubscriptionCertificationAssemblyRejection {
             scratch_digest,
             counters,
             canonical_basis,
-            digest: Arc::from(format!(
-                "bridge-subscription-certification-assembly-rejection:sha256:{digest:x}"
-            )),
+            digest: Arc::from(digest),
         }
     }
 

@@ -1,6 +1,6 @@
-use std::sync::Arc;
+use crate::canonical_digest::canonical_digest;
 
-use sha2::{Digest, Sha256};
+use std::sync::Arc;
 
 use super::super::request_identity::AdmittedBridgeAsyncRequestIdentity;
 use super::class::BridgeAsyncForwardCausalityClass;
@@ -39,10 +39,10 @@ impl BridgeAsyncRetryLineage {
         counters: BridgeAsyncForwardCausalityCounters,
         canonical_basis: Arc<str>,
     ) -> Self {
-        let digest = Sha256::digest(canonical_basis.as_bytes());
-        let causality_identity = BridgeAsyncForwardCausalityIdentity::admit_bridge_owned(format!(
-            "bridge-async-forward-causality-id:sha256:{digest:x}"
-        ));
+        let digest = canonical_digest(&canonical_basis);
+        let causality_identity = BridgeAsyncForwardCausalityIdentity::admit_bridge_owned(
+            digest.for_domain("bridge-async-forward-causality-id"),
+        );
         let receipt = BridgeAsyncForwardCausalityReceipt::new(
             &causality_identity,
             class,
@@ -60,7 +60,7 @@ impl BridgeAsyncRetryLineage {
             counters,
             receipt,
             canonical_basis,
-            digest: Arc::from(format!("bridge-async-forward-causality:sha256:{digest:x}")),
+            digest: Arc::from(digest.for_domain("bridge-async-forward-causality")),
         }
     }
 
@@ -101,10 +101,10 @@ impl BridgeAsyncRevalidationLineage {
         counters: BridgeAsyncForwardCausalityCounters,
         canonical_basis: Arc<str>,
     ) -> Self {
-        let digest = Sha256::digest(canonical_basis.as_bytes());
-        let causality_identity = BridgeAsyncForwardCausalityIdentity::admit_bridge_owned(format!(
-            "bridge-async-forward-causality-id:sha256:{digest:x}"
-        ));
+        let digest = canonical_digest(&canonical_basis);
+        let causality_identity = BridgeAsyncForwardCausalityIdentity::admit_bridge_owned(
+            digest.for_domain("bridge-async-forward-causality-id"),
+        );
         let receipt = BridgeAsyncForwardCausalityReceipt::new(
             &causality_identity,
             class,
@@ -122,7 +122,7 @@ impl BridgeAsyncRevalidationLineage {
             counters,
             receipt,
             canonical_basis,
-            digest: Arc::from(format!("bridge-async-forward-causality:sha256:{digest:x}")),
+            digest: Arc::from(digest.for_domain("bridge-async-forward-causality")),
         }
     }
 

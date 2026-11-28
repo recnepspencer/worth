@@ -117,3 +117,25 @@ fn causal_observation_preserves_native_custody_without_reader_or_second_performe
     assert!(probe.bridge_conditional_retention().is_none());
     assert_eq!(readers.load(Ordering::SeqCst), 0);
 }
+
+#[test]
+fn correspondence_port_does_not_keep_the_conditional_graph_alive() {
+    let bridge = super::super::original_lowering::source::runtime();
+    let graph = worth_signal::facade::SignalGraph::new();
+    let probe = graph.lifecycle_probe();
+    let owner = BridgeConditionalRuntimeBuilder::new(
+        bridge,
+        Box::new(graph),
+        worth_signal::facade::runtime::SignalConditionalEvaluationBudget::development(),
+    )
+    .unwrap()
+    .seal()
+    .unwrap();
+    let correspondence = owner.runtime_world_correspondence_port();
+    assert!(probe.is_live());
+
+    drop(owner);
+
+    assert!(!probe.is_live());
+    drop(correspondence);
+}

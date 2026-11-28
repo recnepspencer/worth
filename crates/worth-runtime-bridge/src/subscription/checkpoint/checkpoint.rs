@@ -1,6 +1,6 @@
-use std::sync::Arc;
+use crate::canonical_digest::canonical_digest;
 
-use sha2::{Digest, Sha256};
+use std::sync::Arc;
 
 use super::super::{
     BridgeActiveSubscription, BridgeActiveSubscriptionIdentity, BridgeAdmittedSubscriptionIdentity,
@@ -132,11 +132,11 @@ impl BridgeSubscriptionCheckpoint {
             frontier.diagnostics_reference_identity().as_str(),
             frontier.counter_digest(),
         ));
-        let digest = Sha256::digest(canonical_basis.as_bytes());
+        let digest = canonical_digest(&canonical_basis);
         Ok(Self {
-            checkpoint_identity: BridgeSubscriptionCheckpointIdentity::admit_bridge_owned(format!(
-                "bridge-subscription-checkpoint-id:sha256:{digest:x}"
-            )),
+            checkpoint_identity: BridgeSubscriptionCheckpointIdentity::admit_bridge_owned(
+                digest.for_domain("bridge-subscription-checkpoint-id"),
+            ),
             checkpoint_ready_identity: ready.checkpoint_ready_identity().clone(),
             active_subscription_identity: frontier.active_subscription_identity().clone(),
             admitted_subscription_identity: frontier.admitted_subscription_identity().clone(),
@@ -162,7 +162,7 @@ impl BridgeSubscriptionCheckpoint {
             counter_digest: Arc::from(frontier.counter_digest().to_owned()),
             counters: BridgeSubscriptionCounters::from_checkpoint_publication(),
             canonical_basis,
-            digest: Arc::from(format!("bridge-subscription-checkpoint:sha256:{digest:x}")),
+            digest: Arc::from(digest.for_domain("bridge-subscription-checkpoint")),
         })
     }
 

@@ -1,6 +1,6 @@
-use std::sync::Arc;
+use crate::canonical_digest::canonical_digest;
 
-use sha2::{Digest, Sha256};
+use std::sync::Arc;
 
 use worth_signal::facade::AdmittedResourceCompletion;
 
@@ -78,10 +78,10 @@ impl AdmittedBridgeAsyncCompletion {
             admitted_completion.payload_byte_len(),
             completion_class,
         ));
-        let digest = Sha256::digest(canonical_basis.as_bytes());
-        let completion_identity = BridgeAsyncCompletionIdentity::admit_bridge_owned(format!(
-            "bridge-async-completion-id:sha256:{digest:x}"
-        ));
+        let digest = canonical_digest(&canonical_basis);
+        let completion_identity = BridgeAsyncCompletionIdentity::admit_bridge_owned(
+            digest.for_domain("bridge-async-completion-id"),
+        );
         let receipt = BridgeAsyncCompletionReceipt::admitted(
             &completion_identity,
             BridgeAsyncCompletionState::Admitted(completion_class),
@@ -105,7 +105,7 @@ impl AdmittedBridgeAsyncCompletion {
             counters,
             receipt,
             canonical_basis,
-            digest: Arc::from(format!("bridge-async-completion:sha256:{digest:x}")),
+            digest: Arc::from(digest.for_domain("bridge-async-completion")),
         }
     }
 

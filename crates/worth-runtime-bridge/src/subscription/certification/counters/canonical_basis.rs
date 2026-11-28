@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use sha2::{Digest, Sha256};
+use crate::canonical_digest::canonical_digest;
 
 use super::BridgeSubscriptionCertificationCounterSnapshot;
 
@@ -67,9 +67,8 @@ impl BridgeSubscriptionCertificationCounterSnapshot {
 
     pub fn digest(&self) -> Arc<str> {
         let canonical_basis = self.canonical_basis();
-        let digest = Sha256::digest(canonical_basis.as_bytes());
-        Arc::from(format!(
-            "bridge-subscription-certification-counters:sha256:{digest:x}"
-        ))
+        let digest = canonical_digest(&canonical_basis)
+            .for_domain("bridge-subscription-certification-counters");
+        Arc::from(digest)
     }
 }

@@ -6,7 +6,6 @@ use crate::facade::{
     BridgeAsyncSourceDeclarationIdentity, BridgeAsyncSourceLegacyDeclarationIdentity,
     RuntimeBridge,
 };
-use crate::source::with_async_request_signal_runtime;
 use worth_signal::facade::ResourceObservationPolicyDeclaration;
 use worth_signal::facade::{
     ClockAdvanceRequest, ClockDomain, ClockTick, ResourceCancellationReason, ResourceNodeId,
@@ -44,8 +43,9 @@ pub(crate) fn timeout_retry_request(
 ) -> BridgeAsyncRetryLineageRequest {
     let prior =
         admit_retryable_timeout_request_response_identity(runtime, node, truth_basis, timeout_tick);
-    let (timeout_report, retry_schedule, retry_admission) =
-        with_async_request_signal_runtime(runtime.signal_runtime_key, |signal_runtime| {
+    let (timeout_report, retry_schedule, retry_admission) = runtime
+        .signal_runtime_custody
+        .with_runtime(|signal_runtime| {
             let wake_id = signal_runtime
                 .in_flight_resource_request(prior.request_handle())
                 .and_then(|in_flight| in_flight.timeout_wake_id())
@@ -97,8 +97,9 @@ pub(crate) fn retry_lineage_after_cancellation(
     truth_basis: BridgeAsyncRequestTruthViewBasis,
 ) -> BridgeAsyncRetryLineage {
     let prior = admit_retryable_request_response_identity(runtime, node, truth_basis);
-    let cancellation_report =
-        with_async_request_signal_runtime(runtime.signal_runtime_key, |signal_runtime| {
+    let cancellation_report = runtime
+        .signal_runtime_custody
+        .with_runtime(|signal_runtime| {
             signal_runtime
                 .cancel_resource_request(
                     prior.request_handle(),
@@ -130,8 +131,9 @@ pub(crate) fn cancellation_retry_rejection_for_cross_declaration(
     truth_basis: BridgeAsyncRequestTruthViewBasis,
 ) -> crate::facade::BridgeAsyncForwardCausalityRejection {
     let prior = admit_retryable_request_response_identity(runtime, prior_node, truth_basis.clone());
-    let cancellation_report =
-        with_async_request_signal_runtime(runtime.signal_runtime_key, |signal_runtime| {
+    let cancellation_report = runtime
+        .signal_runtime_custody
+        .with_runtime(|signal_runtime| {
             signal_runtime
                 .cancel_resource_request(
                     prior.request_handle(),
@@ -276,15 +278,17 @@ pub(crate) fn request_response_revalidation_lineage(
     current_truth_basis: BridgeAsyncRequestTruthViewBasis,
 ) -> BridgeAsyncRevalidationLineage {
     let prior = admit_request_response_identity(runtime, node, prior_truth_basis);
-    let report = with_async_request_signal_runtime(runtime.signal_runtime_key, |signal_runtime| {
-        signal_runtime
-            .revalidate_resource_node(ResourceRevalidationIntent::with_expected_active(
-                ResourceNodeId::from_node(prior.in_flight_identity().in_flight().node().node()),
-                prior.request_handle(),
-            ))
-            .expect("revalidation should succeed")
-    })
-    .expect("signal runtime should stay on the owning thread");
+    let report = runtime
+        .signal_runtime_custody
+        .with_runtime(|signal_runtime| {
+            signal_runtime
+                .revalidate_resource_node(ResourceRevalidationIntent::with_expected_active(
+                    ResourceNodeId::from_node(prior.in_flight_identity().in_flight().node().node()),
+                    prior.request_handle(),
+                ))
+                .expect("revalidation should succeed")
+        })
+        .expect("signal runtime should stay on the owning thread");
     runtime
         .admit_async_revalidation_lineage(BridgeAsyncRevalidationLineageRequest::request_response(
             &prior,
@@ -301,15 +305,17 @@ pub(crate) fn request_response_revalidation_rejection_for_stale_signal_generatio
 ) -> crate::facade::BridgeAsyncForwardCausalityRejection {
     let prior = admit_request_response_identity(runtime, node, truth_basis.clone());
     let _newer = admit_request_response_identity(runtime, node, truth_basis.clone());
-    let report = with_async_request_signal_runtime(runtime.signal_runtime_key, |signal_runtime| {
-        signal_runtime
-            .revalidate_resource_node(ResourceRevalidationIntent::with_expected_active(
-                ResourceNodeId::from_node(prior.in_flight_identity().in_flight().node().node()),
-                prior.request_handle(),
-            ))
-            .expect("stale-handle revalidation should still produce a signal report")
-    })
-    .expect("signal runtime should stay on the owning thread");
+    let report = runtime
+        .signal_runtime_custody
+        .with_runtime(|signal_runtime| {
+            signal_runtime
+                .revalidate_resource_node(ResourceRevalidationIntent::with_expected_active(
+                    ResourceNodeId::from_node(prior.in_flight_identity().in_flight().node().node()),
+                    prior.request_handle(),
+                ))
+                .expect("stale-handle revalidation should still produce a signal report")
+        })
+        .expect("signal runtime should stay on the owning thread");
     runtime
         .admit_async_revalidation_lineage(BridgeAsyncRevalidationLineageRequest::request_response(
             &prior,
@@ -334,15 +340,17 @@ pub(crate) fn subscription_backed_revalidation_lineage(
         prior_subscription_instance,
     )
     .expect("subscription-backed identity should admit");
-    let report = with_async_request_signal_runtime(runtime.signal_runtime_key, |signal_runtime| {
-        signal_runtime
-            .revalidate_resource_node(ResourceRevalidationIntent::with_expected_active(
-                ResourceNodeId::from_node(prior.in_flight_identity().in_flight().node().node()),
-                prior.request_handle(),
-            ))
-            .expect("resource-side revalidation should succeed")
-    })
-    .expect("signal runtime should stay on the owning thread");
+    let report = runtime
+        .signal_runtime_custody
+        .with_runtime(|signal_runtime| {
+            signal_runtime
+                .revalidate_resource_node(ResourceRevalidationIntent::with_expected_active(
+                    ResourceNodeId::from_node(prior.in_flight_identity().in_flight().node().node()),
+                    prior.request_handle(),
+                ))
+                .expect("resource-side revalidation should succeed")
+        })
+        .expect("signal runtime should stay on the owning thread");
     runtime
         .admit_async_revalidation_lineage(
             BridgeAsyncRevalidationLineageRequest::subscription_backed_resource_only(

@@ -1,3 +1,5 @@
+use crate::canonical_digest::{canonical_digest, CanonicalDigest};
+
 use std::sync::Arc;
 
 use sha2::{Digest, Sha256};
@@ -158,7 +160,7 @@ impl BridgeWritebackCausalityBasis {
             truth_view_digest.as_ref(),
         );
         let canonical_basis = Arc::<str>::from(canonical_basis);
-        let digest = Sha256::digest(canonical_basis.as_bytes());
+        let digest = canonical_digest(&canonical_basis).for_domain("bridge-writeback-causality");
 
         Self {
             causality_identity,
@@ -167,7 +169,7 @@ impl BridgeWritebackCausalityBasis {
             evaluation_surface_digest,
             truth_view_digest,
             canonical_basis,
-            digest: Arc::from(format!("bridge-writeback-causality:sha256:{digest:x}")),
+            digest: Arc::from(digest),
         }
     }
 
@@ -233,5 +235,5 @@ fn digest_native_causality_basis(domain: CausalityEvidenceDigestDomain, basis: &
     hasher.update(prefix.as_bytes());
     hasher.update(b"\0");
     hasher.update(basis.as_bytes());
-    Arc::from(format!("{prefix}:sha256:{:x}", hasher.finalize()))
+    Arc::from(CanonicalDigest::finish(hasher).for_domain(prefix))
 }

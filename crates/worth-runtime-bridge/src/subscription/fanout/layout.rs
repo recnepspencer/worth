@@ -1,6 +1,6 @@
-use std::sync::Arc;
+use crate::canonical_digest::canonical_digest;
 
-use sha2::{Digest, Sha256};
+use std::sync::Arc;
 
 use super::super::{
     BridgeActiveSubscriptionIdentity, BridgeSubscriptionConsumerContractIdentity,
@@ -49,12 +49,12 @@ impl BridgeSubscriptionFanoutConsumerBinding {
             diagnostics_policy_class.as_str(),
             sharing_eligibility_digest.as_ref(),
         ));
-        let digest = Sha256::digest(canonical_basis.as_bytes());
+        let digest = canonical_digest(&canonical_basis);
         Self {
             fanout_consumer_binding_identity:
-                BridgeSubscriptionFanoutConsumerBindingIdentity::admit_bridge_owned(format!(
-                    "bridge-subscription-fanout-consumer-binding-id:sha256:{digest:x}"
-                )),
+                BridgeSubscriptionFanoutConsumerBindingIdentity::admit_bridge_owned(
+                    digest.for_domain("bridge-subscription-fanout-consumer-binding-id"),
+                ),
             slot_index,
             frontier_slot_index,
             consumer_contract_identity,
@@ -62,9 +62,7 @@ impl BridgeSubscriptionFanoutConsumerBinding {
             diagnostics_policy_class,
             sharing_eligibility_digest,
             canonical_basis,
-            digest: Arc::from(format!(
-                "bridge-subscription-fanout-consumer-binding:sha256:{digest:x}"
-            )),
+            digest: Arc::from(digest.for_domain("bridge-subscription-fanout-consumer-binding")),
         }
     }
 
@@ -135,9 +133,9 @@ impl BridgeSubscriptionFanoutLayout {
             plan.sharing_eligibility_digest(),
             consumer_basis,
         ));
-        let digest = Sha256::digest(canonical_basis.as_bytes());
+        let digest = canonical_digest(&canonical_basis);
         let fanout_layout_identity = BridgeSubscriptionFanoutLayoutIdentity::admit_bridge_owned(
-            format!("bridge-subscription-fanout-layout-id:sha256:{digest:x}"),
+            digest.for_domain("bridge-subscription-fanout-layout-id"),
         );
         let sharing_eligibility_digest =
             Arc::<str>::from(plan.sharing_eligibility_digest().to_owned());
@@ -163,9 +161,7 @@ impl BridgeSubscriptionFanoutLayout {
             counters: BridgeSubscriptionCounters::from_fanout_layout(consumer_bindings.len()),
             consumer_bindings: consumer_bindings.into(),
             canonical_basis,
-            digest: Arc::from(format!(
-                "bridge-subscription-fanout-layout:sha256:{digest:x}"
-            )),
+            digest: Arc::from(digest.for_domain("bridge-subscription-fanout-layout")),
         }
     }
 

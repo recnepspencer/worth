@@ -1,6 +1,6 @@
-use std::sync::Arc;
+use crate::canonical_digest::canonical_digest;
 
-use sha2::{Digest, Sha256};
+use std::sync::Arc;
 
 use super::super::{BridgeSubscriptionCounters, BridgeSubscriptionDuplicateReplayPolicyIdentity};
 
@@ -38,18 +38,16 @@ impl BridgeSubscriptionDuplicateReplayPolicy {
             "bridge-subscription-duplicate-replay-policy|kind={}",
             policy_kind.as_str()
         ));
-        let digest = Sha256::digest(canonical_basis.as_bytes());
+        let digest = canonical_digest(&canonical_basis);
         Self {
             duplicate_replay_policy_identity:
-                BridgeSubscriptionDuplicateReplayPolicyIdentity::admit_bridge_owned(format!(
-                    "bridge-subscription-duplicate-replay-policy-id:sha256:{digest:x}"
-                )),
+                BridgeSubscriptionDuplicateReplayPolicyIdentity::admit_bridge_owned(
+                    digest.for_domain("bridge-subscription-duplicate-replay-policy-id"),
+                ),
             policy_kind,
             counters: BridgeSubscriptionCounters::from_duplicate_replay_policy_selection(),
             canonical_basis,
-            digest: Arc::from(format!(
-                "bridge-subscription-duplicate-replay-policy:sha256:{digest:x}"
-            )),
+            digest: Arc::from(digest.for_domain("bridge-subscription-duplicate-replay-policy")),
         }
     }
 

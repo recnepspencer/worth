@@ -5,7 +5,7 @@ use crate::execution_basis::{
     BridgeExecutionBasisFinalizationReceipt, BridgeExecutionBasisReadmissionPending,
     BridgeExecutionBasisReadmissionYielded, BridgeYieldedExecutionBasis,
 };
-use crate::source::{with_async_request_signal_runtime, AdmittedBridgeAsyncRequestIdentity};
+use crate::source::AdmittedBridgeAsyncRequestIdentity;
 
 use super::BridgeExecutionBasisReadmissionCounters;
 
@@ -60,7 +60,6 @@ pub enum BridgeExecutionBasisReadmissionCleanupOutcome {
 }
 
 pub(super) struct BridgeProvisionalSignalAttempt {
-    runtime_key: u64,
     request: Option<AdmittedBridgeAsyncRequestIdentity>,
     reservation: Option<BridgeExecutionBasisReservation>,
 }
@@ -157,12 +156,10 @@ impl BridgeExecutionBasisReadmissionRecoveryRequired {
 
 impl BridgeProvisionalSignalAttempt {
     pub(super) fn new(
-        runtime_key: u64,
         request: AdmittedBridgeAsyncRequestIdentity,
         reservation: BridgeExecutionBasisReservation,
     ) -> Self {
         Self {
-            runtime_key,
             request: Some(request),
             reservation: Some(reservation),
         }
@@ -179,7 +176,7 @@ impl BridgeProvisionalSignalAttempt {
     }
 
     pub(super) fn cleanup(&mut self) -> Result<(), String> {
-        cancel_provisional_request(self.runtime_key, self.request())?;
+        cancel_provisional_request(self.request())?;
         self.request.take();
         self.reservation.take();
         Ok(())
@@ -207,40 +204,39 @@ impl Drop for BridgeProvisionalSignalAttempt {
         let Some(request) = self.request.as_ref() else {
             return;
         };
-        let _ = cancel_provisional_request(self.runtime_key, request);
+        let _ = cancel_provisional_request(request);
     }
 }
 
-fn cancel_provisional_request(
-    runtime_key: u64,
-    request: &AdmittedBridgeAsyncRequestIdentity,
-) -> Result<(), String> {
-    with_async_request_signal_runtime(runtime_key, |runtime| {
-        if runtime
-            .in_flight_resource_request(request.request_handle())
-            .is_some_and(|in_flight| in_flight.status() != ResourceInFlightStatus::Active)
-        {
-            return Ok(());
-        }
-        let report = runtime
-            .cancel_resource_request(
-                request.request_handle(),
-                ResourceCancellationReason::RuntimePolicy,
+fn cancel_provisional_request(request: &AdmittedBridgeAsyncRequestIdentity) -> Result<(), String> {
+    request
+        .runtime_custody()
+        .with_runtime(|runtime| {
+            if runtime
+                .in_flight_resource_request(request.request_handle())
+                .is_some_and(|in_flight| in_flight.status() != ResourceInFlightStatus::Active)
+            {
+                return Ok(());
+            }
+            let report = runtime
+                .cancel_resource_request(
+                    request.request_handle(),
+                    ResourceCancellationReason::RuntimePolicy,
+                )
+                .map_err(|error| error.to_string())?;
+            report
+                .cancelled_request()
+                .map(|_| ())
+                .ok_or_else(|| "Signal denied provisional readmission cancellation".to_owned())
+        })
+        .map_err(|error| {
+            format!(
+                "bridge Signal runtime {} belongs to thread {:?}, not {:?}",
+                error.runtime_key(),
+                error.owner(),
+                error.current()
             )
-            .map_err(|error| error.to_string())?;
-        report
-            .cancelled_request()
-            .map(|_| ())
-            .ok_or_else(|| "Signal denied provisional readmission cancellation".to_owned())
-    })
-    .map_err(|error| {
-        format!(
-            "bridge Signal runtime {} belongs to thread {:?}, not {:?}",
-            error.runtime_key(),
-            error.owner(),
-            error.current()
-        )
-    })?
+        })?
 }
 
 mod denial_report;

@@ -1,6 +1,7 @@
+use crate::canonical_digest::canonical_digest;
+
 use std::sync::Arc;
 
-use sha2::{Digest, Sha256};
 use worth_signal::facade::{ClockTick, TemporalWakeId, WakeOrdinal};
 
 use crate::input::envelope::TruthPatchIdentity;
@@ -99,12 +100,12 @@ impl BridgeTemporalCauseRecord {
             truth_patch_identity,
             truth_patch_digest,
         ));
-        let digest = Sha256::digest(canonical_basis.as_bytes());
+        let digest = canonical_digest(&canonical_basis);
         Self {
             cause_record_identity:
-                BridgeSubscriptionTemporalCauseRecordIdentity::admit_bridge_owned(format!(
-                    "bridge-temporal-cause-record-id:sha256:{digest:x}"
-                )),
+                BridgeSubscriptionTemporalCauseRecordIdentity::admit_bridge_owned(
+                    digest.for_domain("bridge-temporal-cause-record-id"),
+                ),
             routing_lane_kind: input.routing_lane_kind,
             subscription_identity: input.subscription_identity,
             activation_lane_identity: input.activation_lane_identity,
@@ -125,7 +126,7 @@ impl BridgeTemporalCauseRecord {
                 }
             },
             canonical_basis,
-            digest: Arc::from(format!("bridge-temporal-cause-record:sha256:{digest:x}")),
+            digest: Arc::from(digest.for_domain("bridge-temporal-cause-record")),
         }
     }
 

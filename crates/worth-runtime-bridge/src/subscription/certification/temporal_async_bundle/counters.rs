@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use sha2::{Digest, Sha256};
+use crate::canonical_digest::canonical_digest;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct BridgeTemporalAsyncCertificationCounters {
@@ -29,7 +29,8 @@ impl BridgeTemporalAsyncCertificationCounters {
         let canonical_basis = format!(
             "bridge-temporal-async-certification-counters|requests={request_identity_count}|completions={completion_receipt_count}|denied={denied_completion_receipt_count}|supersession={supersession_receipt_count}|forward={forward_causality_receipt_count}|writeback={writeback_receipt_count}|failures={localized_failure_count}|consumers={consumer_projection_count}"
         );
-        let digest = Sha256::digest(canonical_basis.as_bytes());
+        let digest = canonical_digest(&canonical_basis)
+            .for_domain("bridge-temporal-async-certification-counters");
         Self {
             request_identity_count,
             completion_receipt_count,
@@ -39,9 +40,7 @@ impl BridgeTemporalAsyncCertificationCounters {
             writeback_receipt_count,
             localized_failure_count,
             consumer_projection_count,
-            digest: Arc::from(format!(
-                "bridge-temporal-async-certification-counters:sha256:{digest:x}"
-            )),
+            digest: Arc::from(digest),
         }
     }
 

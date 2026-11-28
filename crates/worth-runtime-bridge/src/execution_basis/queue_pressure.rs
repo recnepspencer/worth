@@ -3,8 +3,6 @@ use worth_signal::facade::{
     ResourceQueuePressureClass,
 };
 
-use crate::source::with_async_request_signal_runtime;
-
 use super::{BridgeBoundExecutionBasis, BridgeManagedQueueAdmission, BridgeManagedQueueOccupancy};
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -106,16 +104,19 @@ impl BridgeBoundExecutionBasis {
             .posture
             .managed_mut()
             .ok_or_else(atomic_queue_failure)?;
-        let report = with_async_request_signal_runtime(self.bridge_runtime_key, |signal_runtime| {
-            signal_runtime.enqueue_resource_managed_queue(&managed.queue, width)
-        })
-        .map_err(thread_affinity_failure)?
-        .map_err(|denial| {
-            BridgeManagedQueueFailure::new(
-                BridgeManagedQueueFailureKind::SignalQueueMutationDenied,
-                denial.detail(),
-            )
-        })?;
+        let report = self
+            .request
+            .runtime_custody()
+            .with_runtime(|signal_runtime| {
+                signal_runtime.enqueue_resource_managed_queue(&managed.queue, width)
+            })
+            .map_err(thread_affinity_failure)?
+            .map_err(|denial| {
+                BridgeManagedQueueFailure::new(
+                    BridgeManagedQueueFailureKind::SignalQueueMutationDenied,
+                    denial.detail(),
+                )
+            })?;
         let mutation = project_queue_mutation(self, report)?;
         let managed = self
             .posture
@@ -137,16 +138,19 @@ impl BridgeBoundExecutionBasis {
             .posture
             .managed_mut()
             .ok_or_else(atomic_queue_failure)?;
-        let report = with_async_request_signal_runtime(self.bridge_runtime_key, |signal_runtime| {
-            signal_runtime.dequeue_resource_managed_queue(&managed.queue, width)
-        })
-        .map_err(thread_affinity_failure)?
-        .map_err(|denial| {
-            BridgeManagedQueueFailure::new(
-                BridgeManagedQueueFailureKind::SignalQueueMutationDenied,
-                denial.detail(),
-            )
-        })?;
+        let report = self
+            .request
+            .runtime_custody()
+            .with_runtime(|signal_runtime| {
+                signal_runtime.dequeue_resource_managed_queue(&managed.queue, width)
+            })
+            .map_err(thread_affinity_failure)?
+            .map_err(|denial| {
+                BridgeManagedQueueFailure::new(
+                    BridgeManagedQueueFailureKind::SignalQueueMutationDenied,
+                    denial.detail(),
+                )
+            })?;
         project_queue_mutation(self, report)
     }
 }
@@ -187,7 +191,7 @@ pub(super) const fn project_pressure_state(
 }
 
 fn thread_affinity_failure(
-    error: crate::source::SignalRuntimeThreadAffinityError,
+    error: crate::signal_runtime::SignalRuntimeThreadAffinityError,
 ) -> BridgeManagedQueueFailure {
     BridgeManagedQueueFailure::new(
         BridgeManagedQueueFailureKind::SignalRuntimeThreadAffinityViolation,

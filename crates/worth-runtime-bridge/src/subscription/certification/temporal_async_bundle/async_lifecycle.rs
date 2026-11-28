@@ -1,6 +1,6 @@
-use std::sync::Arc;
+use crate::canonical_digest::canonical_digest;
 
-use sha2::{Digest, Sha256};
+use std::sync::Arc;
 
 use crate::source::{
     AdmittedBridgeAsyncRequestIdentity, BridgeAsyncCompletionReceipt,
@@ -123,11 +123,11 @@ impl BridgeTemporalAsyncCertificationAsyncLifecycleSection {
             join(&forward_causality_receipt_digests),
             join(&writeback_receipt_digests),
         );
-        let semantic_digest = Sha256::digest(semantic_basis.as_bytes());
-        let digest = Sha256::digest(
-            format!("{semantic_basis}|bridge-owner=worth-runtime-bridge|signal-owner=worth-signal")
-                .as_bytes(),
-        );
+        let semantic_digest = canonical_digest(&semantic_basis)
+            .for_domain("bridge-temporal-async-certification-async-section-semantic");
+        let digest = canonical_digest(&format!(
+            "{semantic_basis}|bridge-owner=worth-runtime-bridge|signal-owner=worth-signal"
+        ));
         Self {
             bridge_owner: Arc::from("worth-runtime-bridge"),
             signal_owner: Arc::from("worth-signal"),
@@ -137,12 +137,10 @@ impl BridgeTemporalAsyncCertificationAsyncLifecycleSection {
             supersession_receipt_digests,
             forward_causality_receipt_digests,
             writeback_receipt_digests,
-            semantic_digest: Arc::from(format!(
-                "bridge-temporal-async-certification-async-section-semantic:sha256:{semantic_digest:x}"
-            )),
-            digest: Arc::from(format!(
-                "bridge-temporal-async-certification-async-section:sha256:{digest:x}"
-            )),
+            semantic_digest: Arc::from(semantic_digest),
+            digest: Arc::from(
+                digest.for_domain("bridge-temporal-async-certification-async-section"),
+            ),
         }
     }
 

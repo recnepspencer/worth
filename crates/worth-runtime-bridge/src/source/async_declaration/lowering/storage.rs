@@ -1,5 +1,6 @@
 //! Original-request funding stays with the immutable lowering body.
 use super::*;
+use sha2::{Digest, Sha256};
 use std::alloc::Layout;
 use worth_execution::{
     ExecutionMemoryReservation, ExecutionRequest, LeaseDenial, WorkCeilingDenial,

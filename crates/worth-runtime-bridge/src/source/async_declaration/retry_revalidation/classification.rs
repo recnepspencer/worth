@@ -17,7 +17,7 @@ use super::rejection::{
     BridgeAsyncForwardCausalityRejectionKind,
 };
 use super::retry_finalization::{finalize_retry_lineage, BridgeAsyncRetryLineageCandidate};
-use crate::source::async_declaration::request_identity::state::BridgeSignalRuntime;
+use crate::signal_runtime::BridgeSignalRuntime;
 
 pub fn admit_retry_lineage(
     runtime: &mut BridgeSignalRuntime,

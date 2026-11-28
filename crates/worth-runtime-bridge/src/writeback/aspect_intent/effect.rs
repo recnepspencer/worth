@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use sha2::{Digest, Sha256};
+use crate::canonical_digest::canonical_digest;
 use worth_foundational::facade::{
     prepare_aspect_patch_for_canonical_basis, validate_aspect_value, AspectContract,
     AspectContractRevision, AspectIdentity, AspectKey, AspectValue,
@@ -148,6 +148,6 @@ fn digest_effect_intent(
     let canonical_basis = format!(
         "bridge-writeback-effect-intent|effect-class:{effect_class:?}|patch-basis={patch_canonical_basis}"
     );
-    let digest = Sha256::digest(canonical_basis.as_bytes());
-    Arc::from(format!("bridge-writeback-effect-intent:sha256:{digest:x}"))
+    let digest = canonical_digest(&canonical_basis).for_domain("bridge-writeback-effect-intent");
+    Arc::from(digest)
 }

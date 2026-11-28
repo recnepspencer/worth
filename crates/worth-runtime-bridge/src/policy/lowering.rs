@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use sha2::{Digest, Sha256};
+use crate::canonical_digest::canonical_digest;
 
 use crate::identity::{BridgeIdentity, LoweredExecutionPolicyIdentityTag};
 
@@ -41,18 +41,17 @@ impl LoweredBridgeExecutionPolicy {
             contract.resolved_route_artifacts(),
             contract.resolved_replay_artifacts(),
         ));
-        let digest = Sha256::digest(canonical_basis.as_bytes());
+        let digest =
+            canonical_digest(&canonical_basis).for_domain("lowered-bridge-execution-policy");
         Self {
-            policy_identity: LoweredExecutionPolicyIdentity::admit_bridge_owned(format!(
-                "lowered-bridge-execution-policy:sha256:{digest:x}"
-            )),
+            policy_identity: LoweredExecutionPolicyIdentity::admit_bridge_owned(digest.clone()),
             contract_identity: contract.contract_identity().clone(),
             execution_class: contract.resolved_execution_class(),
             diagnostics_tier: contract.resolved_diagnostics_tier(),
             route_artifacts: contract.resolved_route_artifacts(),
             replay_artifacts: contract.resolved_replay_artifacts(),
             canonical_basis,
-            digest: Arc::from(format!("lowered-bridge-execution-policy:sha256:{digest:x}")),
+            digest: Arc::from(digest),
         }
     }
 
@@ -103,7 +102,7 @@ impl BridgeRoutePlanningPolicy {
             lowered.route_artifacts(),
             lowered.replay_artifacts(),
         ));
-        let digest = Sha256::digest(canonical_basis.as_bytes());
+        let digest = canonical_digest(&canonical_basis).for_domain("bridge-route-planning-policy");
         Self {
             lowered_policy_identity: lowered.policy_identity().clone(),
             execution_class: lowered.execution_class(),
@@ -111,7 +110,7 @@ impl BridgeRoutePlanningPolicy {
             route_artifacts: lowered.route_artifacts(),
             replay_artifacts: lowered.replay_artifacts(),
             canonical_basis,
-            digest: Arc::from(format!("bridge-route-planning-policy:sha256:{digest:x}")),
+            digest: Arc::from(digest),
         }
     }
 

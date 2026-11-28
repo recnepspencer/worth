@@ -2,7 +2,7 @@ mod coverage_row;
 mod expected_lane_evidence;
 use std::sync::Arc;
 
-use sha2::{Digest, Sha256};
+use crate::canonical_digest::canonical_digest;
 
 use super::{
     BridgeSubscriptionCertificationComparisonReport,
@@ -164,7 +164,8 @@ impl BridgeSubscriptionReferenceWorkloadCoverageReport {
             "bridge-subscription-reference-workload-coverage-report|lanes={lane_basis}|families={family_basis}|facets={facet_basis}|rows={coverage_row_basis}|first-ship-matrix={first_ship_lane_matrix_covered}|required-phase-17-facets={required_phase_17_facets_covered}|required-hostile-lanes={required_hostile_lane_set_covered}|multi-family={multi_family_covered}|comparison-evidence-complete={comparison_evidence_complete}|expected-lane-outcomes={expected_lane_outcomes_covered}|counters={}",
             counters.digest(),
         ));
-        let digest = Sha256::digest(canonical_basis.as_bytes());
+        let digest = canonical_digest(&canonical_basis)
+            .for_domain("bridge-subscription-reference-workload-coverage-report");
         Self {
             lane_kinds,
             family_kinds,
@@ -178,9 +179,7 @@ impl BridgeSubscriptionReferenceWorkloadCoverageReport {
             expected_lane_outcomes_covered,
             counters,
             canonical_basis,
-            digest: Arc::from(format!(
-                "bridge-subscription-reference-workload-coverage-report:sha256:{digest:x}"
-            )),
+            digest: Arc::from(digest),
         }
     }
 

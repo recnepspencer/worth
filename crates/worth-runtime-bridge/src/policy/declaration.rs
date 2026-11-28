@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use sha2::{Digest, Sha256};
+use crate::canonical_digest::canonical_digest;
 
 use crate::facade::BridgeRequestKind;
 use crate::identity::{BridgeIdentity, BridgeIdentityEvidence, PolicyDeclarationIdentityTag};
@@ -45,7 +45,7 @@ impl BridgePolicyDeclaration {
             require_replay_artifacts,
             request_route_artifacts,
         ));
-        let digest = Sha256::digest(canonical_basis.as_bytes());
+        let digest = canonical_digest(&canonical_basis).for_domain("bridge-policy-declaration");
         Self {
             declaration_identity,
             request_kind,
@@ -54,7 +54,7 @@ impl BridgePolicyDeclaration {
             require_replay_artifacts,
             request_route_artifacts,
             canonical_basis,
-            digest: Arc::from(format!("bridge-policy-declaration:sha256:{digest:x}")),
+            digest: Arc::from(digest),
         }
     }
 

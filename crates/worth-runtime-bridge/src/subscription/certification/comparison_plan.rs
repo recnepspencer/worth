@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use sha2::{Digest, Sha256};
+use crate::canonical_digest::canonical_digest;
 
 use super::{
     precedence_stage_for_boundary, BridgeSubscriptionCertificationComparisonRelationship,
@@ -41,13 +41,12 @@ impl BridgeSubscriptionCertificationComparisonPlanRejection {
             "bridge-subscription-certification-comparison-plan-rejection|kind={}",
             rejection_kind.as_str(),
         ));
-        let digest = Sha256::digest(canonical_basis.as_bytes());
+        let digest = canonical_digest(&canonical_basis)
+            .for_domain("bridge-subscription-certification-comparison-plan-rejection");
         Self {
             rejection_kind,
             canonical_basis,
-            digest: Arc::from(format!(
-                "bridge-subscription-certification-comparison-plan-rejection:sha256:{digest:x}"
-            )),
+            digest: Arc::from(digest),
         }
     }
 
@@ -115,7 +114,8 @@ impl BridgeSubscriptionCertificationComparisonPlan {
                 .map(BridgeSubscriptionCertificationDivergenceAxis::as_str)
                 .unwrap_or("none"),
         ));
-        let digest = Sha256::digest(canonical_basis.as_bytes());
+        let digest = canonical_digest(&canonical_basis)
+            .for_domain("bridge-subscription-certification-comparison-plan");
         Ok(Self {
             relationship,
             expected_failure_boundary,
@@ -123,9 +123,7 @@ impl BridgeSubscriptionCertificationComparisonPlan {
             divergence_axis,
             counters: BridgeSubscriptionCertificationCounterSnapshot::from_comparison_plan(),
             canonical_basis,
-            digest: Arc::from(format!(
-                "bridge-subscription-certification-comparison-plan:sha256:{digest:x}"
-            )),
+            digest: Arc::from(digest),
         })
     }
 
