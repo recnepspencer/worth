@@ -124,6 +124,8 @@ where
             observation.lifecycle_incarnation(),
             observation.selected_commit().clone(),
             limits,
+            self.runtime.bridge.ordinary().scoped_recipe_owner(product.relational_basis().identity().branch_id())
+                .map_err(|_| Denial::ForeignApplication)?,
         ));
         let registry = crate::domain_computation::primary_graph::downcast_managed_views_arc(
             graph.managed_derived_views(),

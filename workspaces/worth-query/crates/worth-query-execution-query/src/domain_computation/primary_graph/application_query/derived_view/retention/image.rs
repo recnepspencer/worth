@@ -30,7 +30,7 @@ impl<Value> ViewState<Value> {
         }) {
             return Err(WorthQueryManagedDerivedViewDenial::IncompleteDependencies);
         }
-        let mut recipe = BridgeScopedRecipe::new().map_err(recipe_denial)?;
+        let mut recipe = self.recipe_owner.attach_scoped_recipe().map_err(recipe_denial)?;
         let membership_input = member_tokens
             .is_some()
             .then(|| worth_runtime_bridge::facade::BridgeScopedRecipeInput::capture(()));

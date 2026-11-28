@@ -259,6 +259,24 @@ impl<Event> WindowState<Event> {
 }
 
 impl<Event> BridgeLiveSubscriptionConsumer<Event> {
+    pub(super) fn bind_wake(&self, wake: Arc<BridgeLiveSubscriptionWake>) {
+        let Some(window) = self.window.upgrade() else {
+            return;
+        };
+        let notify = {
+            let mut state = window.state();
+            let through = state.through;
+            let Some(cursor) = state.consumers.get_mut(&self.id) else {
+                return;
+            };
+            cursor.wake = Some(wake.clone());
+            through > cursor.through
+        };
+        if notify {
+            wake.notify();
+        }
+    }
+
     pub fn is_closed(&self) -> bool {
         self.window
             .upgrade()

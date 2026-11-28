@@ -17,6 +17,7 @@ pub(crate) struct BridgeSignalRuntimeCustody(Arc<RuntimeLifetime>);
 struct RuntimeLifetime {
     key: u64,
     affinity: Option<OnceLock<ThreadId>>,
+    recipes: OnceLock<Arc<crate::correspondence::ScopedRecipeRegistry>>,
     state: Mutex<BridgeSignalState>,
     detached_observations: Mutex<Vec<ObservationHandle>>,
 }
@@ -24,11 +25,6 @@ struct RuntimeLifetime {
 impl BridgeSignalRuntimeCustody {
     pub(crate) fn affine(key: u64) -> Self {
         Self::new(key, Some(OnceLock::new()), BridgeSignalState::default())
-    }
-
-    pub(crate) fn authorization() -> Self {
-        // Policy installation has no RuntimeBridge request identity.
-        Self::new(0, None, BridgeSignalState::default())
     }
 
     pub(crate) fn conditional(key: u64, runtime: BridgeSignalRuntime) -> Self {
@@ -41,6 +37,7 @@ impl BridgeSignalRuntimeCustody {
         Self(Arc::new(RuntimeLifetime {
             key,
             affinity,
+            recipes: Default::default(),
             state: Mutex::new(state),
             detached_observations: Mutex::default(),
         }))
@@ -85,8 +82,7 @@ impl BridgeSignalRuntimeCustody {
             .0
             .affinity
             .as_ref()
-            .map(|thread| *thread.get_or_init(|| current))
-            .unwrap_or(current);
+            .map_or(current, |owner| *owner.get_or_init(|| current));
         let denial = || SignalRuntimeThreadAffinityError {
             runtime_key: self.key(),
             owner,
@@ -119,25 +115,13 @@ impl BridgeSignalRuntimeCustody {
                 return;
             }
         };
-        state.runtime().unobserve(handle);
+        if let Some(runtime) = state.runtime.as_mut() {
+            runtime.unobserve(handle);
+        }
     }
 
-    pub(crate) fn install_on_graph<T>(&self, operation: impl FnOnce(&mut SignalGraph) -> T) -> T {
-        self.0.with_locked_state(self.lock_state(), |state| {
-            operation(&mut state.runtime().graph_mut())
-        })
-    }
-
-    pub(crate) fn read_graph<T>(&self, read: impl FnOnce(&SignalGraph) -> T) -> T {
-        self.0.with_locked_state(self.lock_state(), |state| {
-            read(
-                state
-                    .runtime
-                    .as_deref()
-                    .expect("installed correspondence retains Signal")
-                    .graph(),
-            )
-        })
+    pub(crate) fn scoped_recipes(&self) -> &Arc<crate::correspondence::ScopedRecipeRegistry> {
+        self.0.recipes.get_or_init(Default::default)
     }
 
     #[cfg(test)]

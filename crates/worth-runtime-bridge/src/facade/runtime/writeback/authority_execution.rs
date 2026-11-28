@@ -8,8 +8,7 @@ impl RuntimeBridge {
         request: &TruthWritebackRequest,
         branch: &TruthBranchIdentity,
     ) -> bool {
-        (self.snapshot_read_source.as_ref() as &dyn std::any::Any)
-            .downcast_ref::<RuntimeBridgeRelationalSource>()
+        self.relational_source()
             .is_some_and(|source| {
                 source
                     .snapshot_matches_branch(request.source_snapshot(), branch)

@@ -31,6 +31,10 @@ pub struct BridgeLiveResumeBasis {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum BridgeLiveDeliveryCause {
     Relational(BridgeLiveResumeBasis),
+    /// A settled native publication hint. Advance a catch-up cursor through
+    /// an ordered touch observation, since settlement can complete out of order.
+    ScopedRelational { commit: CommitId, position: PatchStreamPosition },
+    RefreshRequired { through: Option<PatchStreamPosition> },
     Signal(Box<[NodeId]>),
 }
 

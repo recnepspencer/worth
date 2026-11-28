@@ -9,6 +9,8 @@ use crate::preview::BridgePreviewSessionLivenessObserver;
 use crate::routing::BridgeInvalidationArtifact;
 use crate::signal_runtime::BridgeSignalRuntimeCustody;
 
+mod scoped;
+
 use super::signal::{SignalListener, SignalRegistration};
 use super::window::DeliveryWindow;
 use super::{
@@ -34,6 +36,7 @@ pub struct BridgeLiveSubscriptionRequest {
 #[derive(Default)]
 pub(crate) struct BridgeLiveSubscriptionEngine {
     registry: OnceLock<Mutex<Registry>>,
+    touch_listener: OnceLock<Arc<scoped::TouchListener>>,
 }
 
 #[derive(Default)]
@@ -42,6 +45,7 @@ struct Registry {
     registrations: BTreeMap<u64, Registration>,
     publications: BTreeMap<u64, Box<dyn FnOnce() + Send>>,
     branches: BTreeMap<TruthBranchIdentity, BTreeSet<u64>>,
+    touch_branches: BTreeMap<worth_relational::facade::history::BranchId, BTreeSet<u64>>,
 }
 
 impl Drop for Registry {
@@ -56,6 +60,7 @@ struct Registration {
     window: Arc<DeliveryWindow<BridgeLiveDeliveryCause>>,
     _observation: Option<SignalRegistration>,
     branch: Option<TruthBranchIdentity>,
+    touch: Option<scoped::TouchRegistration>,
 }
 
 /// Owns one shared subscription and its Signal registration. All consumers
@@ -155,6 +160,7 @@ impl BridgeLiveSubscriptionEngine {
                 window,
                 _observation: observation,
                 branch: request.relational_branch,
+                touch: None,
             },
         );
         Ok(guard)
@@ -254,6 +260,14 @@ impl BridgeLiveSubscriptionEngine {
                 streams.remove(&id);
                 if streams.is_empty() {
                     registry.branches.remove(branch);
+                }
+            }
+            if let Some(touch) = &registration.touch {
+                let branch = touch.branch();
+                let streams = registry.touch_branches.get_mut(branch).expect("registered touch branch");
+                streams.remove(&id);
+                if streams.is_empty() {
+                    registry.touch_branches.remove(branch);
                 }
             }
             registration

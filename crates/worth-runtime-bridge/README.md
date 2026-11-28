@@ -464,3 +464,35 @@ admission cut. Only the exact Store Home caller can prepare its producer-initial
 empty Signal stop; a stopped assembly retains its original Signal and Bridge
 allocations through later retirement. Nonempty operational inventories refuse
 through the owner gates. This does not qualify Native physical source close.
+
+### Native touch subscriptions and Signal custody
+
+Build with `with_native_publications()` when Relational owns the committed
+source. A settled Native publication supplies its original stream position
+and touch graph to Bridge. `BridgeLiveTouchScope::WholeBranch` follows the
+selected authoring branch. `BridgeLiveTouchScope::Scoped` accepts Native
+entity, kind, aspect, or relation-membership interests. A matching commit
+enqueues a delivery and advances the consumer's wake generation. Live
+settlement notices can arrive out of order. Advance a resumable cursor through
+the ordered observation API.
+
+Use `latest_touch_position` to capture a starting cursor,
+`observe_scoped_touches_after` for a metered page through an optional position
+ceiling, and `subscribe_scoped_publications` to replay and then follow matching
+commits. The live window covers the most recent 1,024 Native publication
+positions. An expired cursor produces `window_gap` on observation and a
+terminal `RefreshRequired` delivery on subscription. Re-establish the
+consumer's state from an admitted snapshot before opening a new subscription.
+Delivery-buffer overflow is reported separately by the delivery window.
+
+A serving Home's ordinary Bridge uses the Signal custody of its installed
+conditional assembly. Scoped recipe attachments use disposable Signal
+projection graphs within that custody. This keeps their interned scopes
+reclaimable on replacement or release and keeps per-view storage budgets
+meaningful. The Native feed lowers matching changes to the recipe's exact
+entity, aspect, field and adjacency paths before waking live consumers.
+Recipe handles are weak with respect to the Home. Equal output retains the
+settled payload and cuts off downstream recomputation.
+
+Live notices carry publication coordinates. Query requests still admit fresh
+principal and capability authority before disclosing rows or workflow marks.

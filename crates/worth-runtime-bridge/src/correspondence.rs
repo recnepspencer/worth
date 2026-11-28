@@ -108,3 +108,4 @@ pub use signal_failure::BridgeCorrespondenceSignalFailure;
 #[path = "correspondence_inline_type_budget.rs"]
 pub(crate) mod inline_type_budget;
 pub(crate) mod scoped_recipe;
+pub(crate) use scoped_recipe::ScopedRecipeRegistry;

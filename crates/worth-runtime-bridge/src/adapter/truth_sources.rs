@@ -1,7 +1,12 @@
 use super::*;
 use crate::input::envelope::{TruthBranchIdentity, TruthCommitIdentity};
 
-pub trait CommittedPatchSource: std::any::Any + Send + Sync + 'static {
+pub trait CommittedPatchSource: Send + Sync + 'static {
+    #[doc(hidden)]
+    fn native_attachment(self: std::sync::Arc<Self>) -> Option<std::sync::Arc<crate::facade::RuntimeBridgeRelationalSource>> {
+        None
+    }
+
     /// Descriptive meaning of the registered, unpartitioned baseline source.
     /// This is correlation data, never source or restoration authority.
     fn runtime_world_baseline_graph_role(&self) -> Option<&str> {
@@ -21,7 +26,12 @@ pub trait CommittedPatchSource: std::any::Any + Send + Sync + 'static {
     ) -> Result<crate::input::envelope::BridgeCommittedPatchEnvelope, RelationalBridgeSourceError>;
 }
 
-pub trait SnapshotReadSource: std::any::Any + Send + Sync + 'static {
+pub trait SnapshotReadSource: Send + Sync + 'static {
+    #[doc(hidden)]
+    fn native_attachment(self: std::sync::Arc<Self>) -> Option<std::sync::Arc<crate::facade::RuntimeBridgeRelationalSource>> {
+        None
+    }
+
     fn open_snapshot(
         &self,
         identity: &TruthSnapshotIdentity,
@@ -39,7 +49,12 @@ pub trait SnapshotReaderPool: Send + Sync + 'static {
     fn release(&self, reader: Box<dyn TruthSnapshotReader>);
 }
 
-pub trait TruthBranchHeadSource: std::any::Any + Send + Sync + 'static {
+pub trait TruthBranchHeadSource: Send + Sync + 'static {
+    #[doc(hidden)]
+    fn native_attachment(self: std::sync::Arc<Self>) -> Option<std::sync::Arc<crate::facade::RuntimeBridgeRelationalSource>> {
+        None
+    }
+
     fn load_branch_head_patch(
         &self,
         branch_identity: &TruthBranchIdentity,

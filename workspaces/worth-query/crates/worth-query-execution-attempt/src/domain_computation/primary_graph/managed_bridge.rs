@@ -4,11 +4,11 @@ use worth_query_installation::facade::{
 };
 use worth_runtime_bridge::facade::{
     AspectKeySelector, BridgeAspectRegistration, BridgeAspectRegistrationId,
-    BridgeConditionalRuntimeBuilder, BridgeDeliveryReceipt, BridgeMappingId,
+    BridgeConditionalRuntimeBuilder, BridgeMappingId,
     BridgeMappingRegistration, BridgeRuntimePolicy, BridgeSealedRuntimeAssembly,
     BridgeSourceCapability, BridgeSourceCapabilitySet, BridgeTruthViewSelector, CoarseRoutingMode,
-    InvalidationSink, MappingSelector, RuntimeBridge, RuntimeBridgeBuilder,
-    RuntimeBridgeRelationalSource, SignalBridgeSinkError, SignalInvalidationScope,
+    MappingSelector, RuntimeBridge, RuntimeBridgeBuilder,
+    RuntimeBridgeRelationalSource, SignalInvalidationScope,
     SliceWideningPolicy, SnapshotReadContract, SourceDeclaration, SourceDeclarationIdentity,
     SubscriptionSliceKind, TruthDeltaSurfaceKind, TruthPatchScope, TruthPatchTargetSelector,
 };
@@ -25,8 +25,6 @@ use super::{
     WorthQueryPrimaryGraphInstallationDenial, WorthQueryPrimaryGraphInstallationDenialKind,
 };
 
-struct WorthQueryApplicationInvalidationSink;
-
 struct WorthQueryApplicationFieldMappings {
     routing: BridgeMappingRegistration,
     aspect: BridgeAspectRegistration,
@@ -38,6 +36,10 @@ pub struct WorthQueryApplicationBridgeInstallation {
 }
 
 impl WorthQueryApplicationBridgeInstallation {
+    pub fn latest_touch_position(&self) -> Result<Option<worth_relational::facade::publication::PatchStreamPosition>, WorthQueryPrimaryGraphInstallationDenial> {
+        self.ordinary.latest_touch_position().map_err(|cause| bridge_denial(format!("native publication cursor: {cause:?}")))
+    }
+
     pub fn conditional_builder(&mut self) -> &mut BridgeConditionalRuntimeBuilder {
         &mut self.conditional
     }
@@ -49,16 +51,14 @@ impl WorthQueryApplicationBridgeInstallation {
         worth_runtime_bridge::facade::BridgeConditionalDenial,
     > {
         let conditional = self.conditional.seal()?;
-        Ok(finish_application_bridge(self.ordinary, conditional))
+        Ok(finish_application_bridge(conditional))
     }
 }
 #[inline(never)]
 fn finish_application_bridge(
-    ordinary: RuntimeBridge,
     conditional: BridgeSealedRuntimeAssembly,
 ) -> WorthQueryInstalledApplicationBridge {
     WorthQueryInstalledApplicationBridge::attach_home_bridge(
-        ordinary,
         std::sync::Arc::new(std::sync::RwLock::new(conditional)),
     )
 }
@@ -68,10 +68,10 @@ pub struct WorthQueryInstalledApplicationBridge {
 }
 
 impl WorthQueryInstalledApplicationBridge {
-    pub fn attach_home_bridge(
-        ordinary: RuntimeBridge,
+    fn attach_home_bridge(
         conditional: std::sync::Arc<std::sync::RwLock<BridgeSealedRuntimeAssembly>>,
     ) -> Self {
+        let ordinary = conditional.read().unwrap_or_else(std::sync::PoisonError::into_inner).serving_bridge();
         Self {
             custody: Some(InstalledBridgeCustody::Serving {
                 ordinary,
@@ -127,12 +127,11 @@ impl WorthQueryInstalledApplicationBridge {
             .unwrap_or(conditional_owner::ConditionalOwner::Stopped)
     }
     pub fn attach_authored_home_bridge(
-        ordinary: RuntimeBridge,
         conditional: std::sync::Arc<worth_runtime_bridge::facade::BridgeReadmittedAuthoredAssembly>,
     ) -> Self {
         Self {
             custody: Some(InstalledBridgeCustody::Serving {
-                ordinary,
+                ordinary: conditional.serving_bridge(),
                 conditional: conditional_owner::ConditionalOwner::authored(conditional),
             }),
         }
@@ -266,21 +265,6 @@ where
         })
         .collect::<Result<Vec<_>, _>>()
         .map(Vec::into_iter)
-}
-
-impl InvalidationSink for WorthQueryApplicationInvalidationSink {
-    fn deliver_invalidation(
-        &self,
-        delivery: worth_runtime_bridge::facade::BridgeSignalInvalidationDelivery,
-        _lease: worth_execution::ExecutionRequest<'_, '_>,
-    ) -> Result<BridgeDeliveryReceipt, SignalBridgeSinkError> {
-        // Successful routing feeds Bridge's live engine. This installation
-        // has no second direct target sink to acknowledge.
-        Ok(BridgeDeliveryReceipt::new(
-            0,
-            delivery.source_snapshot().clone(),
-        ))
-    }
 }
 
 fn bridge_denial(subject: impl Into<String>) -> WorthQueryPrimaryGraphInstallationDenial {

@@ -58,6 +58,19 @@ impl
             self.source_declarations,
             self.source_adapter_registrations,
         )?;
+        if self.signal_sink.0.is_none()
+            && self
+                .snapshot_read_source
+                .0
+                .clone()
+                .native_attachment()
+                .is_none()
+        {
+            return Err(BridgeBuildError::new(
+                BridgeBuildErrorKind::MissingRelationalSource,
+                "native publication delivery requires a Relational Bridge source",
+            ));
+        }
         Ok(RuntimeBridge::new(
             policy,
             self.diagnostic_sink,
@@ -95,6 +108,19 @@ impl
             self.source_declarations,
             self.source_adapter_registrations,
         )?;
+        if self.signal_sink.0.is_none()
+            && self
+                .snapshot_read_source
+                .0
+                .clone()
+                .native_attachment()
+                .is_none()
+        {
+            return Err(BridgeBuildError::new(
+                BridgeBuildErrorKind::MissingRelationalSource,
+                "native publication delivery requires a Relational Bridge source",
+            ));
+        }
         Ok(RuntimeBridge::new(
             policy,
             self.diagnostic_sink,

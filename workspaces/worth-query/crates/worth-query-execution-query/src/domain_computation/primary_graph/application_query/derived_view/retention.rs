@@ -14,7 +14,7 @@ use worth_runtime_world::facade::{
 
 use super::dependency::ViewDependency;
 use super::{registry::ManagedDerivedViewRegistry, WorthQueryManagedDerivedViewKey};
-use worth_runtime_bridge::facade::{BridgeScopedRecipe, BridgeScopedRecipeKey};
+use worth_runtime_bridge::facade::{BridgeScopedRecipe, BridgeScopedRecipeKey, BridgeScopedRecipeOwner};
 
 use worth_query_execution_lineage::facade::domain_computation::primary_graph::application_query::derived_view::retention::denial;
 mod image;
@@ -52,6 +52,7 @@ struct ViewState<Value> {
     membership: BTreeSet<ViewDependency>,
     entries: BTreeMap<WorthQueryManagedDerivedViewKey, RetainedEntry<Value>>,
     recipe: Option<BridgeScopedRecipe>,
+    recipe_owner: BridgeScopedRecipeOwner,
     membership_recipe: Option<BridgeScopedRecipeKey<()>>,
     charged_bytes: usize,
     revision: u64,
@@ -88,6 +89,7 @@ where
         incarnation: ProductBranchIncarnation,
         commit: CompositeCommitIdentity,
         limits: ManagedStoragePolicy,
+        recipe_owner: BridgeScopedRecipeOwner,
     ) -> Self {
         Self {
             runtime_authority,
@@ -105,6 +107,7 @@ where
                 membership: BTreeSet::new(),
                 entries: BTreeMap::new(),
                 recipe: None,
+                recipe_owner,
                 membership_recipe: None,
                 charged_bytes: 0,
                 revision: 0,

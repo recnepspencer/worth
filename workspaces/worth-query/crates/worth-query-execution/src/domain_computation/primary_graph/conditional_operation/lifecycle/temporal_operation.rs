@@ -200,7 +200,7 @@ execution: &worth_execution::ExecutionRequest<'_, '_>,
             Arc::clone(&self.runtime_binding_identity),
             product,
         )?;
-        prepared.authoritative_commit_cursor = runtime.inner.runtime.primary_provider_ref().graph_ref().source_owner_ref().with_runtime(execution, |runtime| runtime.publication().commit_touches().latest_position());
+        prepared.authoritative_commit_cursor = super::super::authoritative_reconsideration::current_installation_cursor(runtime)?;
         let reconstruction = super::super::temporal_reconstruction::reconstruct_temporal_intents(execution,
             runtime, &self.definition.binding, &self.definition.reconstruction, self.definition.execution.identity_field,
             product,

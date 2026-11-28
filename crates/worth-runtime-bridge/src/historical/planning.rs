@@ -23,19 +23,15 @@ impl RuntimeBridge {
         self.plan_truth_view_packet_at_source(
             declaration,
             read_packet,
-            self.native_history_source(),
+            self.native_history_source().as_deref(),
             execution,
         )
     }
 
-    fn native_history_source(&self) -> Option<&RuntimeBridgeRelationalSource> {
-        let snapshot = self.snapshot_read_source.as_ref() as &dyn std::any::Any;
-        let committed = self.committed_patch_source.as_ref() as &dyn std::any::Any;
-        let source = snapshot.downcast_ref::<RuntimeBridgeRelationalSource>()?;
-        let committed = committed.downcast_ref::<RuntimeBridgeRelationalSource>()?;
-        source
-            .shares_observation_bindings(committed)
-            .then_some(source)
+    fn native_history_source(&self) -> Option<std::sync::Arc<RuntimeBridgeRelationalSource>> {
+        let source = self.relational_source()?;
+        let committed = self.committed_patch_source.clone().native_attachment()?;
+        source.shares_observation_bindings(&committed).then_some(source)
     }
 
     fn plan_truth_view_packet_at_source(
@@ -113,7 +109,7 @@ impl RuntimeBridge {
                 })?;
             let basis = BridgeTruthViewAuthorityBasis::from_resolved_snapshot(
                 selector,
-                commit.clone(),
+                *commit,
                 reader.snapshot_identity(),
             );
             return Ok((
@@ -150,7 +146,7 @@ impl RuntimeBridge {
                 let envelope = self
                     .committed_patch_source
                     .load_committed_patch(RelationalCommittedPatchRequest::on_branch(
-                        commit_identity.clone(),
+                        *commit_identity,
                         selector.branch_identity().clone(),
                     ), execution)
                     .map_err(|error| {
@@ -239,8 +235,8 @@ impl RuntimeBridge {
 
         Ok(BridgeTruthViewAuthorityBasis::from_resolved_snapshot(
             selector,
-            envelope.commit_identity().clone(),
-            envelope.snapshot_identity().clone(),
+            *envelope.commit_identity(),
+            *envelope.snapshot_identity(),
         ))
     }
 }

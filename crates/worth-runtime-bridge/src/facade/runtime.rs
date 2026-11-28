@@ -29,7 +29,7 @@ pub struct RuntimeBridge {
         Option<crate::input::envelope::BridgeAuthoritativeSourceProfile>,
     pub(crate) snapshot_read_source: Arc<dyn SnapshotReadSource>,
     pub(crate) snapshot_reader_pool: Option<Arc<dyn SnapshotReaderPool>>,
-    pub(crate) signal_sink: Arc<dyn InvalidationSink>,
+    pub(crate) signal_sink: Option<Arc<dyn InvalidationSink>>,
     pub(crate) truth_branch_head_source: Option<Arc<dyn TruthBranchHeadSource>>,
     pub(crate) writeback_authority: Option<Arc<dyn TruthWritebackAuthority>>,
     pub(crate) source_registry: AdmittedSourceRegistry,
@@ -74,6 +74,10 @@ impl std::fmt::Debug for RuntimeBridge {
 }
 
 impl RuntimeBridge {
+    pub(crate) fn relational_source(&self) -> Option<Arc<RuntimeBridgeRelationalSource>> {
+        self.snapshot_read_source.clone().native_attachment()
+    }
+
     /// Creates a request-local managed-execution lane over the same installed
     /// truth adapters and mapping authority.
     ///
