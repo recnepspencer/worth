@@ -15,17 +15,20 @@ pub(super) struct Extra {
     pub(super) rule: Option<CustomInvariantRegistration>,
     derived_law: bool,
     coupled_reads: bool,
-    orbit: bool,
+    aggregate_graph: Option<super::orbit::AggregateGraph>,
 }
 pub(super) const BARE: Extra = Extra {
     rule: None,
     derived_law: false,
     coupled_reads: false,
-            orbit: false,
+    aggregate_graph: None,
 };
 impl Extra {
-    pub(super) fn orbit() -> Self {
-        Self { orbit: true, ..BARE }
+    pub(super) fn aggregate_graph(graph: super::orbit::AggregateGraph) -> Self {
+        Self {
+            aggregate_graph: Some(graph),
+            ..BARE
+        }
     }
 
     pub(super) fn rule(rule: CustomInvariantRegistration) -> Self {
@@ -33,7 +36,7 @@ impl Extra {
             rule: Some(rule),
             derived_law: false,
             coupled_reads: false,
-            orbit: false,
+            aggregate_graph: None,
         }
     }
     pub(super) fn extend(
@@ -41,8 +44,8 @@ impl Extra {
         registry: RelationalSchemaRegistry,
         fixture: &AspectSchemaFixture,
     ) -> RelationalSchemaRegistry {
-        if self.orbit {
-            return super::orbit::register(registry, fixture);
+        if let Some(graph) = self.aggregate_graph {
+            return super::orbit::register(registry, fixture, graph);
         }
         if !self.derived_law {
             return registry;
@@ -154,7 +157,7 @@ impl World {
             rule: None,
             derived_law: true,
             coupled_reads: false,
-            orbit: false,
+            aggregate_graph: None,
         };
         Self::with_aspects(execution, true, true, false, false, false, extra, RETAIN)
     }
@@ -166,7 +169,7 @@ impl World {
             rule: None,
             derived_law: true,
             coupled_reads: true,
-            orbit: false,
+            aggregate_graph: None,
         };
         Self::with_aspects(execution, true, true, false, false, false, extra, RETAIN)
     }

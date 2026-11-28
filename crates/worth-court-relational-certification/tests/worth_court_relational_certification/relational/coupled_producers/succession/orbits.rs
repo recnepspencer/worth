@@ -3,7 +3,10 @@ use super::*;
 use crate::relational::coupled_producers::fixture::orbit::{MEMBER, NEXT};
 use worth_foundational::facade::RelationDirection;
 
-fn seed_orbits(world: &World, execution: &ExecutionRequest<'_, '_>) -> [(EntityId, RelationId); 2] {
+pub(super) fn seed_orbits(
+    world: &World,
+    execution: &ExecutionRequest<'_, '_>,
+) -> [(EntityId, RelationId); 2] {
     let mut tx = begin_main_transaction(&world.runtime);
     let mut batch = WorkerIntentBatch::new("two-orbits");
     let keys = ["a", "b"];

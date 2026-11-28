@@ -5,9 +5,25 @@ use worth_relational::facade::config::CrossContextPolicy;
 
 pub(crate) const MEMBER: KindId = KindId(60);
 pub(crate) const NEXT: KindId = KindId(61);
+pub(crate) const AGGREGATE: AggregateDefinitionIdentity =
+    AggregateDefinitionIdentity::from_bytes([61; 32]);
+
+#[derive(Clone, Copy)]
+pub(crate) enum AggregateGraph {
+    Orbit,
+    Components,
+    DerivedComponents,
+}
 
 impl World {
     pub fn with_orbit(execution: &ExecutionRequest<'_, '_>) -> Self {
+        Self::with_aggregate_graph(execution, AggregateGraph::Orbit)
+    }
+
+    pub fn with_aggregate_graph(
+        execution: &ExecutionRequest<'_, '_>,
+        graph: AggregateGraph,
+    ) -> Self {
         Self::with_aspects(
             execution,
             true,
@@ -15,7 +31,7 @@ impl World {
             false,
             false,
             false,
-            Extra::orbit(),
+            Extra::aggregate_graph(graph),
             RETAIN,
         )
     }
@@ -24,6 +40,7 @@ impl World {
 pub(super) fn register(
     registry: RelationalSchemaRegistry,
     fixture: &AspectSchemaFixture,
+    graph: AggregateGraph,
 ) -> RelationalSchemaRegistry {
     let schema = &fixture.schema_id;
     let version = fixture.schema_version_id;
@@ -69,9 +86,39 @@ pub(super) fn register(
             ),
         })
         .unwrap();
+    let derived = DerivedRelationIdentity {
+        schema: schema.clone(),
+        version,
+        name: "aggregate-edges".into(),
+    };
+    let registry = if matches!(graph, AggregateGraph::DerivedComponents) {
+        registry
+            .register_derived_relations(vec![DerivedRelationDefinitionParts {
+                identity: derived.clone(),
+                from: MEMBER.into(),
+                to: MEMBER.into(),
+                nodes: vec![DerivedRelationNode::Stored {
+                    relation: NEXT,
+                    from: MEMBER,
+                    to: MEMBER,
+                }],
+                laws: None,
+            }])
+            .unwrap()
+    } else {
+        registry
+    };
     let descriptor = AggregateIdentityContractDeclaration {
-        definition: AggregateDefinitionIdentity::from_bytes([61; 32]),
-        source: AggregateIdentitySource::Orbit(NEXT),
+        definition: AGGREGATE,
+        source: match graph {
+            AggregateGraph::Orbit => AggregateIdentitySource::Orbit(NEXT),
+            AggregateGraph::Components => AggregateIdentitySource::Components {
+                relations: vec![NEXT],
+            },
+            AggregateGraph::DerivedComponents => AggregateIdentitySource::DerivedComponents {
+                derived_components: derived,
+            },
+        },
         member_kind: MEMBER,
         membership_kind: KindId(64),
         storage: AggregateIdentityStorage {

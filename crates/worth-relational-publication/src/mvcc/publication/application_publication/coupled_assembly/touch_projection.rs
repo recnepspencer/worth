@@ -51,7 +51,7 @@ impl RelationalCoupledAppendTouches {
 #[derive(Debug)]
 pub struct RelationalCoupledChainOverlay {
     head_pre_pin: RelationalPinnedRead<RelationalAppliedCandidateReadIdentity>,
-    pub(crate) aggregate: Option<RetractedAggregateRead>,
+    pub(crate) aggregate: RetractedAggregateRead,
     pub(crate) availability: Arc<CoupledReadAvailability>,
     relations: Vec<RelationalCoupledOverlayRelation>,
     prior_touches: Vec<ValidatedMutationTouch>,
@@ -130,7 +130,7 @@ pub fn pin_chain_overlay(
     retracted: impl FnOnce() -> Result<
         (
             RelationalPinnedRead<RelationalAppliedCandidateReadIdentity>,
-            Option<RetractedAggregateRead>,
+            RetractedAggregateRead,
         ),
         TransactionCommitError,
     >,

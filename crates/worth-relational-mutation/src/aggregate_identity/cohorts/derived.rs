@@ -26,6 +26,7 @@ pub(in crate::internal_port::aggregate_identity::cohorts) fn collect(
         before,
         after,
         effect.has_entity_deletions,
+        None,
         work,
         |old, new| {
             let affected = crate::derived_relation::affected::collect(
@@ -81,6 +82,7 @@ pub(in crate::internal_port::aggregate_identity) fn groups(
     contract: &AggregateIdentityContractDeclaration,
     seeds: &BTreeSet<Member>,
     view: &InvariantStateView<'_>,
+    endpoints: Option<&scoped::EndpointAvailability<'_, '_>>,
     work: &mut AggregateWork<'_, '_, '_, '_>,
 ) -> BuildResult<Vec<BTreeSet<Member>>> {
     let handle = handle(registry, contract, work)?;
@@ -88,10 +90,17 @@ pub(in crate::internal_port::aggregate_identity) fn groups(
         contract.source,
         AggregateIdentitySource::DerivedComponents { .. }
     );
-    super::super::derived_source::with_views(view, view, false, work, |source, _| {
-        discovery::collect(registry, &handle, seeds, components, source)
-            .map(|discovery| discovery.groups)
-    })
+    super::super::derived_source::with_views(
+        endpoints.map_or(view, |scope| scope.before),
+        view,
+        endpoints.is_some_and(|scope| scope.has_entity_deletions),
+        endpoints.map(|scope| scope.mark_unavailable),
+        work,
+        |_, source| {
+            discovery::collect(registry, &handle, seeds, components, source)
+                .map(|discovery| discovery.groups)
+        },
+    )
 }
 
 fn handle(

@@ -62,6 +62,7 @@ pub(in crate::internal_port::aggregate_identity) fn validate(
             before,
             after,
             has_entity_deletions,
+            None,
             work,
             |before, after| {
                 let affected =

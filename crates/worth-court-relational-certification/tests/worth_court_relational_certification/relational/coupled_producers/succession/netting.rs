@@ -11,7 +11,7 @@ mod derived_law;
 mod elision;
 mod entities;
 mod guards;
-mod multi_chain;
+pub(super) mod multi_chain;
 mod naming;
 mod qualification;
 mod relations;

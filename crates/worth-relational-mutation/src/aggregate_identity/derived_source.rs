@@ -18,6 +18,7 @@ pub(super) fn with_views<T>(
     before: &InvariantStateView<'_>,
     after: &InvariantStateView<'_>,
     has_entity_deletions: bool,
+    mark_unavailable: Option<&dyn Fn(EntityId)>,
     work: &mut AggregateWork<'_, '_, '_, '_>,
     read: impl FnOnce(
         &mut StateSource<'_, '_, '_, '_, '_, '_, '_>,
@@ -29,6 +30,7 @@ pub(super) fn with_views<T>(
     let mut before = StateSource {
         view: before,
         retirement_basis: None,
+        mark_unavailable: None,
         work: &work,
         failure: &failure,
         reads: Reads::default(),
@@ -36,6 +38,7 @@ pub(super) fn with_views<T>(
     let mut after = StateSource {
         view: after,
         retirement_basis: has_entity_deletions.then_some(before.view),
+        mark_unavailable,
         work: &work,
         failure: &failure,
         reads: Reads::default(),
@@ -52,6 +55,7 @@ pub(super) fn with_views<T>(
 pub(super) struct StateSource<'view, 'state, 'borrow, 'work, 'scope, 'authority, 'memory> {
     view: &'view InvariantStateView<'state>,
     retirement_basis: Option<&'view InvariantStateView<'state>>,
+    mark_unavailable: Option<&'view dyn Fn(EntityId)>,
     work: &'view RefCell<&'borrow mut AggregateWork<'work, 'scope, 'authority, 'memory>>,
     failure: &'view RefCell<Option<MapKernelFailure<PlanDenial>>>,
     reads: Reads,
@@ -131,10 +135,17 @@ impl SourceRead for StateSource<'_, '_, '_, '_, '_, '_, '_> {
     }
     fn entity_kind(&mut self, id: EntityId) -> Result<KindId, Denial> {
         self.checkpoint(1)?;
-        let entity = self
-            .view
-            .entity_metadata(id)
-            .ok_or(DefinitionDenial::RecordUnavailable)?;
+        let Some(entity) = self.view.entity_metadata(id) else {
+            if let Some(mark) = self.mark_unavailable {
+                mark(id);
+                let result = self
+                    .work
+                    .borrow_mut()
+                    .invalid(PlanDenial::MemberUnavailable);
+                return self.funded(result);
+            }
+            return Err(DefinitionDenial::RecordUnavailable.into());
+        };
         self.acquired(Acquisition::Entity)?;
         self.reads.entity_records = self
             .reads

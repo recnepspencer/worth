@@ -16,7 +16,7 @@ impl RelationalAuthoredCoupledCandidate<'_> {
     ) -> Result<
         (
             RelationalPinnedRead<RelationalAppliedCandidateReadIdentity>,
-            Option<RetractedAggregateRead>,
+            RetractedAggregateRead,
         ),
         TransactionCommitError,
     > {
@@ -39,19 +39,14 @@ impl RelationalAuthoredCoupledCandidate<'_> {
             &self.retraction_neighbors(execution, index)?,
         )?;
         let records = without_span(records, &span.records);
-        let deltas = without_span(deltas, &span.adjacency);
         let deletions = self
             .live_spans_except(Some(index))
             .iter()
             .any(|span| span.has_entity_deletions);
-        let aggregate = crate::aggregate_identity::AggregateProposal::capture(
-            &self.prepared.schema_authority,
+        let aggregate = RetractedAggregateRead::new(
             &self.prepared.selected_branch_state,
             self.identity,
-            &records,
-            &deltas,
             deletions,
-            None,
         );
         let attachments = self.live_attachments_except(execution, Some(index))?;
         let content = self
@@ -77,10 +72,7 @@ impl RelationalAuthoredCoupledCandidate<'_> {
             None,
             None,
         )?;
-        Ok((
-            read,
-            aggregate.map(|proposal| RetractedAggregateRead::new(proposal, state)),
-        ))
+        Ok((read, aggregate))
     }
 }
 

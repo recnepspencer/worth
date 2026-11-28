@@ -37,11 +37,21 @@ pub(super) fn collect(
 ) -> funding::BuildResult<StoredGroup> {
     work.retain(extent::seed())?;
     let seeds = BTreeSet::from([member]);
-    let mut groups = cohorts::member_groups(&seeds, view, contract, registry, work)?;
+    let mut groups = cohorts::member_groups(&seeds, view, contract, registry, None, work)?;
     if groups.len() != 1 {
         return work.invalid(PlanDenial::InvalidPermutation);
     }
     let members = groups.pop().expect("one complete group checked");
+    from_members(view, contract, registry, members, work)
+}
+
+pub(super) fn from_members(
+    view: &InvariantStateView<'_>,
+    contract: &AggregateIdentityContractDeclaration,
+    registry: &RelationalSchemaRegistry,
+    members: BTreeSet<Member>,
+    work: &mut funding::AggregateWork<'_, '_, '_, '_>,
+) -> funding::BuildResult<StoredGroup> {
     let stored = cohorts::read_stored_group(
         view,
         &members,

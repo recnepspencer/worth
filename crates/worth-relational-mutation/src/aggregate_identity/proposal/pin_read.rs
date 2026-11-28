@@ -78,67 +78,77 @@ impl AggregateProposalBorrow<'_> {
 /// access. The retracted graph may be transiently open elsewhere in the
 /// assembly, where no aggregate was requested.
 pub struct RetractedAggregateRead {
-    proposal: AggregateProposal,
-    state: WorkingState,
+    before: Arc<worth_relational_branch::internal_port::branch::root::RelationalBranchRoot>,
+    version: crate::contracts::identity::data::primitives::VersionId,
+    occurrence: crate::contracts::history::data::coordinates::CommitId,
+    has_entity_deletions: bool,
 }
 
 impl RetractedAggregateRead {
-    pub fn new(proposal: AggregateProposal, state: WorkingState) -> Self {
-        Self { proposal, state }
+    pub fn new(
+        selected: &SelectedRelationalBranchState,
+        identity: &RelationalMutationProposalIdentity,
+        has_entity_deletions: bool,
+    ) -> Self {
+        Self {
+            before: Arc::clone(selected.state().root()),
+            version: selected.version_id(),
+            occurrence: identity.commit_id(),
+            has_entity_deletions,
+        }
     }
 
     pub(in crate::internal_port::aggregate_identity) fn before(
         &self,
     ) -> (
         &Arc<worth_relational_branch::internal_port::branch::root::RelationalBranchRoot>,
-        worth_relational_contracts::internal_port::identity::data::primitives::VersionId,
+        crate::contracts::identity::data::primitives::VersionId,
     ) {
-        let selected = &self.proposal.selected;
-        (selected.state().root(), selected.version_id())
+        (&self.before, self.version)
     }
 
     pub(in crate::internal_port::aggregate_identity) fn projection(
         &self,
-        execution: &worth_execution::ExecutionRequest<'_, '_>,
+        after: &crate::validation::engine::state_view::InvariantStateView<'_>,
         contract: &AggregateIdentityContractDeclaration,
+        member: &crate::contracts::graph_member::key::NativeMemberKey,
+        mark_unavailable: &dyn Fn(crate::contracts::identity::data::record_ids::EntityId),
         work: &mut super::super::funding::AggregateWork<'_, '_, '_, '_>,
-    ) -> super::super::funding::BuildResult<Option<super::super::projection::ChangedProjection>>
-    {
-        use super::super::{
-            cohorts::{self, Cohorts},
-            consequence_plan,
-        };
+    ) -> super::super::funding::BuildResult<ScopedProjection> {
+        use super::super::{cohorts::scoped, consequence_plan};
         use crate::validation::engine::state_view::InvariantStateView;
-        use worth_relational_storage::internal_port::storage::overlay::access::OverlayStateView;
-        let proposal = &self.proposal;
-        let selected = proposal.borrow_retained(&self.state).selected;
-        let before = InvariantStateView::new(&selected, selected.version_id());
-        let overlay = OverlayStateView::new(&selected, &self.state);
-        let after = InvariantStateView::new(&overlay, proposal.identity.proposed_version_id());
-        let registry = proposal.authority.registry();
-        let change = cohorts::collect(
-            execution,
+        use worth_relational_branch::internal_port::branch::root::RelationalBranchRootState;
+        let root = RelationalBranchRootState::new(Arc::clone(&self.before));
+        let before = InvariantStateView::new(&root, self.version);
+        let registry = self.before.schema_authority().registry();
+        match scoped::collect(
             contract,
             registry,
             &before,
-            &after,
-            proposal.changes.as_ref().expect("retracted business image"),
+            after,
+            member,
+            self.has_entity_deletions,
+            mark_unavailable,
             work,
-        )?;
-        let Some(Cohorts::Unnamed(cohorts)) = change else {
-            return Ok(None);
-        };
-        consequence_plan::append(
-            &mut consequence_plan::ConsequencePlan::default(),
-            contract,
-            registry,
-            proposal.identity.commit_id(),
-            cohorts,
-            &after,
-            work,
-        )
-        .map(Some)
+        )? {
+            scoped::ScopedCohorts::Unchanged(members) => Ok(ScopedProjection::Unchanged(members)),
+            scoped::ScopedCohorts::Changed(cohorts) => consequence_plan::append(
+                &mut consequence_plan::ConsequencePlan::default(),
+                contract,
+                registry,
+                self.occurrence,
+                cohorts,
+                after,
+                work,
+            )
+            .map(ScopedProjection::Changed),
+        }
     }
+}
+
+pub(in crate::internal_port::aggregate_identity) enum ScopedProjection {
+    Unchanged(std::collections::BTreeSet<crate::contracts::graph_member::key::NativeMemberKey>),
+    Changed(super::super::projection::ChangedProjection),
 }
 
 impl std::fmt::Debug for RetractedAggregateRead {
