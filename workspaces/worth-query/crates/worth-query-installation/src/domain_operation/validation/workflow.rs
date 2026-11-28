@@ -1,4 +1,5 @@
 use std::collections::BTreeSet;
+use worth_foundational::facade::is_valid_identifier_text;
 
 use super::super::conditional_node::validate_conditional_nodes;
 use super::super::*;
@@ -10,7 +11,7 @@ pub(super) fn validate_workflow(
     let WorthQueryOperationWorkflowContract::Declared(workflow) = contract else {
         return Ok(());
     };
-    if workflow.entry_stage().trim().is_empty() {
+    if !is_valid_identifier_text(workflow.entry_stage()) {
         return Err("empty-workflow-entry-stage");
     }
     if workflow.stages().is_empty() {
@@ -19,7 +20,7 @@ pub(super) fn validate_workflow(
     let stages = workflow.stages();
     let mut identities = BTreeSet::new();
     for stage in stages {
-        if stage.identity().trim().is_empty() {
+        if !is_valid_identifier_text(stage.identity()) {
             return Err("empty-workflow-stage-identity");
         }
         if !identities.insert(stage.identity()) {

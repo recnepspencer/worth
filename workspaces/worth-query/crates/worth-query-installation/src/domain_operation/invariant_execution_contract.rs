@@ -1,4 +1,5 @@
 use std::num::NonZeroU32;
+use worth_foundational::facade::is_valid_identifier_text;
 
 #[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
 pub enum WorthQueryInvariantEnforcement {
@@ -216,7 +217,7 @@ impl WorthQueryInvariantExecutionContract {
 }
 
 fn canonical(value: String) -> Result<String, &'static str> {
-    if value.trim().is_empty() || value.trim() != value {
+    if !is_valid_identifier_text(&value) {
         Err("invalid-invariant-execution-identity")
     } else {
         Ok(value)

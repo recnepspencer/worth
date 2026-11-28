@@ -5,7 +5,9 @@ use crate::application_query::{
     ApplicationQueryDisclosureSelector,
 };
 use crate::application_resource::{
-    ApplicationResourceAction, ApplicationResourceDisclosureFacet, ResourceRetryBackoff,
+    ApplicationResourceAction, ApplicationResourceDisclosureFacet, AsyncResourcePolicies,
+    ResourceCancellationDisposition, ResourceRetryBackoff, ResourceRevalidationPolicy,
+    ResourceStaleAfterPolicy,
 };
 
 use super::{
@@ -33,7 +35,7 @@ pub(super) fn validate(parts: &WorthQueryPortableApplicationResourceParts) -> Re
     {
         return Err(Denial::UnsupportedValueProfile);
     }
-    validate_backoff(parts.policies.retry.backoff)?;
+    validate_temporal_policies(&parts.policies)?;
     if !parts.limits.is_valid() {
         return Err(Denial::InvalidLimits);
     }
@@ -96,8 +98,25 @@ fn name_is_valid(value: &str) -> bool {
     worth_foundational::facade::is_valid_identifier_text(value)
 }
 
-// Positive durations and attempt counts are represented by nonzero types.
-// The remaining policy families carry closed choices or explicit work ceilings.
+fn validate_temporal_policies(policies: &AsyncResourcePolicies) -> Result<(), Denial> {
+    let retry = policies.retry;
+    let cancellation = policies.cancellation;
+    let stale_revalidation = matches!(
+        policies.revalidation,
+        ResourceRevalidationPolicy::ExplicitOrStaleAfterFulfilled
+            | ResourceRevalidationPolicy::ExplicitOrStaleAfterFulfilledOrActiveHandleForced
+    );
+    if (stale_revalidation && policies.stale_after == ResourceStaleAfterPolicy::Disabled)
+        || (retry.backoff == ResourceRetryBackoff::Disabled
+            && (retry.maximum_attempts.get() > 1 || retry.deterministic_jitter.is_some()))
+        || (cancellation.disposition == ResourceCancellationDisposition::RuntimeDenialOnly
+            && cancellation.grace_period.is_some())
+    {
+        return Err(Denial::InvalidTemporalPolicy);
+    }
+    validate_backoff(retry.backoff)
+}
+
 fn validate_backoff(backoff: ResourceRetryBackoff) -> Result<(), Denial> {
     match backoff {
         ResourceRetryBackoff::ExponentialBackoff { multiplier, .. } if multiplier < 2 => {

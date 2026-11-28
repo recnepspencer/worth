@@ -242,16 +242,3 @@ fn denial(
         format!("{}:{}:{}", locus.entity(), locus.aspect(), locus.field()),
     )
 }
-
-#[cfg(test)]
-mod equality_tests {
-    use super::equality_queryability_is_legal;
-    use worth_foundational::facade::ScalarAspectType;
-
-    #[test]
-    fn inline_binary_fields_cannot_claim_exact_equality_queries() {
-        assert!(!equality_queryability_is_legal(true, ScalarAspectType::InlineBytes, None, false));
-        assert!(equality_queryability_is_legal(false, ScalarAspectType::InlineBytes, None, false));
-        assert!(equality_queryability_is_legal(true, ScalarAspectType::UInt64, None, false));
-    }
-}

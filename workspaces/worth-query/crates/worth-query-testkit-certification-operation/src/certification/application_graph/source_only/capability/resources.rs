@@ -13,6 +13,8 @@ pub mod journeys;
 pub mod lifecycle;
 #[path = "resources/metadata.rs"]
 pub mod metadata;
+#[path = "resources/operation_authorization.rs"]
+mod operation_authorization;
 #[path = "resources/provider.rs"]
 pub mod provider;
 pub use definition::{definition, Resource};
@@ -25,7 +27,8 @@ pub fn declare(
 ) -> worth_query_decl::facade::application_schema::ApplicationSchemaDeclarationBuilder<
     super::schema::CapabilitySchema,
 > {
-    derived_evidence::declare(action_authorization::declare(lifecycle::declare(
-        grant_status::declare(metadata::declare(schema)),
-    )))
+    let schema = lifecycle::declare(grant_status::declare(metadata::declare(schema)));
+    derived_evidence::declare(action_authorization::declare(
+        operation_authorization::declare(schema),
+    ))
 }

@@ -341,6 +341,8 @@ fn imported_native_with_codec<Schema: ApplicationSchema>(
 mod domain_posture;
 #[path = "compilation_tests/recursive.rs"]
 mod recursive;
+#[path = "compilation_tests/relation_equality.rs"]
+mod relation_equality;
 
 #[path = "compilation_tests/nested_schema.rs"]
 mod nested_schema;

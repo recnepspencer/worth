@@ -1,3 +1,4 @@
+use worth_foundational::facade::is_valid_identifier_text;
 use worth_foundational::facade::AspectContract;
 
 use crate::domain_operation::WorthQueryOperationEffectFamily;
@@ -32,7 +33,7 @@ impl WorthQueryConditionalTouchRole {
     ) -> Result<Self, &'static str> {
         let graph_role = graph_role.into();
         let scope = scope.into();
-        if graph_role.trim().is_empty() || scope.trim().is_empty() {
+        if !is_valid_identifier_text(&graph_role) || !is_valid_identifier_text(&scope) {
             return Err("empty-conditional-touch-role");
         }
         Ok(Self { graph_role, scope })
