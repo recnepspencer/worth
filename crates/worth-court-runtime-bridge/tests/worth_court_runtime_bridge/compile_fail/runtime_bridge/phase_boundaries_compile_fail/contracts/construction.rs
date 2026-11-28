@@ -58,5 +58,12 @@ pub(super) fn contracts() -> Vec<Contract<'static>> {
                 symbols: &["new_subscription_slice", "private"],
             }],
         },
+        Contract {
+            fixture: "subscription_batch_cursor_is_private.rs",
+            errors: &[Diagnostic::Code {
+                code: "E0451",
+                symbols: &["BridgeLiveDeliveryBatch", "through", "private"],
+            }],
+        },
     ]
 }

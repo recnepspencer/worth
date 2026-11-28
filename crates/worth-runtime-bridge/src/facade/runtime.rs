@@ -20,6 +20,7 @@ pub use source::{
     BridgeSignalRecipeAsyncAdmission, BridgeSignalRecipeBinding, BridgeSignalRecipeObservation,
     BridgeSignalWake,
 };
+mod promoted_temporal_basis;
 mod subscription;
 mod writeback;
 
@@ -41,6 +42,7 @@ pub struct RuntimeBridge {
     pub(crate) mapping_registry: FrozenMappingRegistry,
     pub(crate) aspect_registry: FrozenAspectMappingRegistry,
     pub(crate) subscription_family_registry: FrozenSubscriptionFamilyRegistry,
+    pub(crate) live_subscriptions: Arc<crate::subscription::live::BridgeLiveSubscriptionEngine>,
     pub(crate) signal_runtime_key: u64,
     pub(crate) signal_runtime_custody: crate::signal_runtime::BridgeSignalRuntimeCustody,
     pub(crate) signal_aspect_lowering_owner: worth_signal::facade::SignalAspectLoweringOwner,
@@ -98,6 +100,7 @@ impl RuntimeBridge {
         lane.signal_runtime_key = fresh_signal_runtime_key();
         lane.signal_runtime_custody =
             crate::signal_runtime::BridgeSignalRuntimeCustody::affine(lane.signal_runtime_key);
+        lane.live_subscriptions = Default::default();
         lane.signal_aspect_lowering_owner =
             worth_signal::facade::SignalAspectLoweringOwner::fresh();
         lane.execution_basis_reservations = Default::default();

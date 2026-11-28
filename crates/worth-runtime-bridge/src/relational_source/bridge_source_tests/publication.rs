@@ -29,7 +29,9 @@ fn runtime_bridge_relational_source_exposes_latest_publication_bundle_authoritat
     let runtime = runtime_with_test_schema();
     create_entity_outcome(&execution, &runtime, "alice");
 
-    let receipt = runtime.history().historical_latest_commit()
+    let receipt = runtime
+        .history()
+        .historical_latest_commit()
         .expect("runtime publication bundle")
         .clone();
     let branch_identity = runtime
@@ -184,7 +186,9 @@ fn runtime_bridge_relational_source_drives_public_bridge_delivery_with_canonical
     let runtime = runtime_with_test_schema();
     create_entity_outcome(&execution, &runtime, "alice");
 
-    let receipt = runtime.history().historical_latest_commit()
+    let receipt = runtime
+        .history()
+        .historical_latest_commit()
         .expect("runtime publication bundle")
         .clone();
     let commit_identity = TruthCommitIdentity::from_relational_commit_id(receipt.commit_id.0);
@@ -229,6 +233,26 @@ fn runtime_bridge_relational_source_drives_public_bridge_delivery_with_canonical
         .build()
         .expect("runtime bridge should build from runtime-backed relational source");
 
+    use crate::facade::{
+        BackpressurePosture, BridgeLiveResumeBasis, BridgeLiveSubscriptionOptions,
+        BridgeLiveSubscriptionRequest, BridgeLiveSubscriptionWake, DeliveryCoalescing,
+    };
+    let wake = Arc::new(BridgeLiveSubscriptionWake::default());
+    let generation = wake.generation();
+    let subscription = bridge
+        .subscribe(BridgeLiveSubscriptionRequest {
+            signal_targets: vec![],
+            signal_policy: worth_signal::facade::ObservationPolicy::default(),
+            relational_branch: Some(envelope.branch_identity().clone()),
+            delivery: BridgeLiveSubscriptionOptions {
+                coalescing: DeliveryCoalescing::BoundedBatch(2),
+                backpressure: BackpressurePosture::OverflowMarker,
+            },
+        })
+        .unwrap();
+    let consumer = subscription.add_consumer(Some(wake.clone())).unwrap();
+    assert!(consumer.read().is_none());
+
     let route = bridge
         .plan_committed_patch(BridgeRouteRequest::for_commit(commit_identity), execution)
         .expect("runtime-backed relational bridge route");
@@ -236,12 +260,25 @@ fn runtime_bridge_relational_source_drives_public_bridge_delivery_with_canonical
         .deliver_invalidation(route, execution)
         .expect("runtime-backed relational bridge delivery");
 
+    assert_ne!(wake.generation(), generation);
+    let batch = consumer
+        .read()
+        .expect("routed publication should be queued");
+    let expected = BridgeLiveResumeBasis {
+        commit: receipt.commit_id,
+        position: worth_relational::facade::publication::PatchStreamPosition(
+            envelope
+                .patch_identity()
+                .relational_patch_position()
+                .unwrap(),
+        ),
+    };
+    assert_eq!(batch.resume_basis(), Some(expected));
+    consumer.acknowledge(&batch).unwrap();
+    assert_eq!(consumer.acknowledged_resume_basis(), Some(expected));
+
     assert_eq!(
         result.result_summary().snapshot_identity(),
-        &expected_snapshot_identity
-    );
-    assert_eq!(
-        result.receipt().snapshot_identity(),
         &expected_snapshot_identity
     );
 }

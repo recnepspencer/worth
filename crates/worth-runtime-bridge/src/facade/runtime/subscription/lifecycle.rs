@@ -52,57 +52,6 @@ impl RuntimeBridge {
         &self,
         admitted: &AdmittedBridgeSubscription,
     ) -> BridgeSubscriptionActivationReady {
-        BridgeSubscriptionActivationReady::prepare(
-            self.subscription_family_registry_identity(),
-            admitted,
-        )
-    }
-
-    /// Produces a deactivated retained artifact from one activation-ready
-    /// subscription handle.
-    pub fn deactivate_subscription(
-        &self,
-        activation_ready: BridgeSubscriptionActivationReady,
-    ) -> BridgeSubscriptionDeactivated {
-        let _ = self;
-        activation_ready.deactivate()
-    }
-
-    /// Builds a retained explanation for one activation-ready subscription.
-    pub fn inspect_activation_ready_subscription(
-        &self,
-        activation_ready: &BridgeSubscriptionActivationReady,
-    ) -> BridgeSubscriptionExplanation {
-        let _ = self;
-        BridgeSubscriptionExplanation::from_activation_ready(activation_ready)
-    }
-
-    /// Builds a retained explanation for one deactivated subscription.
-    pub fn inspect_deactivated_subscription(
-        &self,
-        deactivated: &BridgeSubscriptionDeactivated,
-    ) -> BridgeSubscriptionExplanation {
-        let _ = self;
-        BridgeSubscriptionExplanation::from_deactivated(deactivated)
-    }
-
-    /// Builds a retained explanation for one subscription admission rejection.
-    pub fn inspect_subscription_admission_rejection(
-        &self,
-        rejection: &BridgeSubscriptionAdmissionRejection,
-    ) -> BridgeSubscriptionExplanation {
-        let _ = self;
-        BridgeSubscriptionExplanation::from_rejection(rejection)
-    }
-
-    /// Reconstructs retained subscription meaning from a canonical bundle.
-    pub fn replay_subscription(
-        &self,
-        retained_bundle: &BridgeRetainedSubscriptionBundle,
-    ) -> Result<BridgeSubscriptionReplaySummary, BridgeSubscriptionReplayMismatch> {
-        BridgeSubscriptionReplaySummary::replay(
-            self.subscription_family_registry_identity(),
-            retained_bundle,
-        )
+        BridgeSubscriptionActivationReady::prepare(admitted)
     }
 }

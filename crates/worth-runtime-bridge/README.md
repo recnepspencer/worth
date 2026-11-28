@@ -12,6 +12,33 @@ at `worth_query_decl::facade` and `worth_query_host::facade`. Query runtime cons
 Bridge, Signal graph, semantic correspondences, and volatile providers. Domain
 packages do not call Bridge APIs directly.
 
+## Live subscriptions
+
+Platform composition can call `RuntimeBridge::subscribe` with Signal recipe
+targets, a Relational branch, or both. A recipe binding issues a target through
+`live_subscription_target()`. Signal delivers one observation per committed
+transaction using the requested Visited, Recomputed, or MeaningfulChange policy.
+The MeaningfulChange policy can narrow a target to an aspect mask and partition.
+
+Call `add_consumer` for an independent cursor on the shared window. An optional
+`BridgeLiveSubscriptionWake` pulses when work is queued, when backpressure
+rejects delivery, and when the subscription closes. Capture the wake generation
+before reading and use `wait_since` with a timeout if the cursor is open and has
+no work.
+
+`KeepLatest` reports superseded entries as coalesced. `BoundedBatch` applies the
+chosen backpressure policy when the shared window fills. `read` returns retained
+entries and losses since acknowledgement. Acknowledge a batch after applying
+the entries and reconciling any gaps. For Relational recovery, Bridge supplies
+the last acknowledged commit and patch position, plus the latest routed
+position in the batch. The canonical Relational source owns patch retention.
+
+Drop a consumer to release its cursor. Drop or unsubscribe the subscription to
+close all of its consumers and detach the Signal observation. The last owning
+Bridge handle also closes its subscriptions. `BridgeLiveDeliveryBatch::order_causes`
+applies mixed-cause ordering to the batch alongside admitted temporal or async
+causes. Acknowledgements follow delivery sequence.
+
 ## What The Bridge Owns
 
 The Bridge owns:

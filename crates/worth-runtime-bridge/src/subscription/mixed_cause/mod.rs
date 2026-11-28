@@ -2,7 +2,6 @@ mod async_result_transition;
 mod comparison;
 mod ordering;
 mod request;
-mod window;
 
 pub use async_result_transition::{
     BridgeMixedCauseAsyncResultCause, BridgeMixedCauseAsyncResultDisposition,
@@ -16,9 +15,5 @@ pub use ordering::{
 };
 pub use request::{
     BridgeMixedCauseOrderingInput, BridgeMixedCauseOrderingLaneKind,
-    BridgeMixedCauseOrderingRequest,
-};
-pub use window::{
-    BridgeMixedCauseDeliveryWindowPlan, BridgeMixedCauseDeliveryWindowRejection,
-    BridgeMixedCauseDeliveryWindowRejectionKind,
+    BridgeMixedCauseOrderingRequest, BridgeMixedCauseTemporalInput,
 };

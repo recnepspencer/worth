@@ -119,6 +119,7 @@ impl RuntimeBridge {
             mapping_registry,
             aspect_registry,
             subscription_family_registry,
+            live_subscriptions,
             signal_runtime_key,
             signal_runtime_custody,
             signal_aspect_lowering_owner,
@@ -126,6 +127,7 @@ impl RuntimeBridge {
             correspondence_allocations,
             semantic_dependency_registry,
         } = self;
+        drop(live_subscriptions);
         // Preflight establishes these contain no unknown operational payload.
         drop((
             snapshot_reader_pool,

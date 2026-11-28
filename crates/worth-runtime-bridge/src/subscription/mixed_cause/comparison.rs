@@ -8,9 +8,6 @@ use crate::source::{
     AdmittedBridgeAsyncCompletion, BridgeAsyncClassifiedDeniedCompletion,
     BridgeAsyncDeniedCompletion, BridgeAsyncRetryLineage, BridgeAsyncRevalidationLineage,
 };
-use crate::subscription::{
-    BridgeTemporalCauseClassification, BridgeTemporalCauseRecord, BridgeTemporalRoutingLaneKind,
-};
 
 use super::async_result_transition::BridgeMixedCauseAsyncResultTransitionSeed;
 use super::ordering::{BridgeMixedCauseDeniedKind, BridgeMixedCauseOrderFamilyKind};
@@ -130,10 +127,36 @@ pub(super) struct Candidate {
 }
 
 impl Candidate {
+    fn from_observed_source(
+        family_kind: BridgeMixedCauseOrderFamilyKind,
+        precedence: u8,
+        identity: String,
+    ) -> Self {
+        let source_digest = canonical_digest(&identity).for_domain("bridge-mixed-cause-source");
+        Self {
+            family_kind,
+            precedence,
+            source_identity: Arc::from(identity),
+            dedup_key: Arc::from(source_digest.clone()),
+            source_digest: Arc::from(source_digest),
+            preview_local: false,
+            stale_or_nondeliverable: None,
+            async_result_transition: None,
+        }
+    }
+
     pub(super) fn from_input(input: &BridgeMixedCauseOrderingInput) -> Self {
         match input {
+            BridgeMixedCauseOrderingInput::Temporal(input) => {
+                let (family, priority) = if input.has_truth_patch() {
+                    (BridgeMixedCauseOrderFamilyKind::TemporalTruthPlusTime, 1)
+                } else {
+                    (BridgeMixedCauseOrderFamilyKind::TemporalTimeOnly, 3)
+                };
+                Self::from_observed_source(family, priority, input.source_identity())
+            }
+            BridgeMixedCauseOrderingInput::Live(delivery) => Self::from_live(delivery),
             BridgeMixedCauseOrderingInput::TruthPatch(patch) => Self::from_truth_patch(patch),
-            BridgeMixedCauseOrderingInput::Temporal(cause) => Self::from_temporal(cause),
             BridgeMixedCauseOrderingInput::AsyncCompletion(completion) => {
                 Self::from_async_completion(completion)
             }
@@ -170,6 +193,23 @@ impl Candidate {
         self.stale_or_nondeliverable
     }
 
+    fn from_live(delivery: &crate::facade::BridgeLiveDelivery) -> Self {
+        use crate::facade::BridgeLiveDeliveryCause;
+        let (family_kind, precedence) = match delivery.cause() {
+            BridgeLiveDeliveryCause::Relational(_) => {
+                (BridgeMixedCauseOrderFamilyKind::TruthPatch, 0)
+            }
+            BridgeLiveDeliveryCause::Signal(_) => {
+                (BridgeMixedCauseOrderFamilyKind::SignalObservation, 1)
+            }
+        };
+        Self::from_observed_source(
+            family_kind,
+            precedence,
+            super::request::live_source_identity(delivery),
+        )
+    }
+
     fn from_truth_patch(patch: &BridgeCommittedPatchEnvelope) -> Self {
         Self {
             family_kind: BridgeMixedCauseOrderFamilyKind::TruthPatch,
@@ -178,32 +218,6 @@ impl Candidate {
             dedup_key: Arc::from(format!("truth-patch:{}", patch.digest().as_str())),
             precedence: 0,
             preview_local: false,
-            stale_or_nondeliverable: None,
-            async_result_transition: None,
-        }
-    }
-
-    fn from_temporal(cause: &BridgeTemporalCauseRecord) -> Self {
-        Self {
-            family_kind: match cause.classification() {
-                BridgeTemporalCauseClassification::TruthPlusTime => {
-                    BridgeMixedCauseOrderFamilyKind::TemporalTruthPlusTime
-                }
-                BridgeTemporalCauseClassification::TimeOnly => {
-                    BridgeMixedCauseOrderFamilyKind::TemporalTimeOnly
-                }
-            },
-            source_identity: Arc::from(cause.cause_record_identity().as_str().to_owned()),
-            source_digest: Arc::from(cause.digest().to_owned()),
-            dedup_key: Arc::from(format!("temporal:{}", cause.digest())),
-            precedence: match cause.classification() {
-                BridgeTemporalCauseClassification::TruthPlusTime => 1,
-                BridgeTemporalCauseClassification::TimeOnly => 3,
-            },
-            preview_local: matches!(
-                cause.routing_lane_kind(),
-                BridgeTemporalRoutingLaneKind::Preview
-            ),
             stale_or_nondeliverable: None,
             async_result_transition: None,
         }

@@ -36,10 +36,4 @@ impl BridgeSubscriptionCounters {
         values.subscription_mixed_cause_authoritative_preview_rejection_count = 1;
         Self::from_values(values)
     }
-
-    pub fn from_mixed_cause_delivery_window_plan() -> Self {
-        let mut values = BridgeSubscriptionCounterValues::default();
-        values.subscription_mixed_cause_delivery_window_plan_count = 1;
-        Self::from_values(values)
-    }
 }

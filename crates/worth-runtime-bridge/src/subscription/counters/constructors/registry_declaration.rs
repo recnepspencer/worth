@@ -1,31 +1,16 @@
-use super::super::BridgeSubscriptionCounters;
+use super::super::{BridgeSubscriptionCounterValues, BridgeSubscriptionCounters};
 
 impl BridgeSubscriptionCounters {
     pub fn from_frozen_registry(
         family_count: usize,
         family_supported_slice_kind_count: usize,
     ) -> Self {
-        Self::new(
-            1,
+        Self::from_values(BridgeSubscriptionCounterValues {
+            family_registry_freeze_count: 1,
             family_count,
             family_supported_slice_kind_count,
-            0,
-            0,
-            0,
-            0,
-            0,
-            0,
-            0,
-            0,
-            0,
-            0,
-            0,
-            0,
-            0,
-            0,
-            0,
-            0,
-        )
+            ..Default::default()
+        })
     }
 
     pub fn from_declaration(
@@ -33,27 +18,14 @@ impl BridgeSubscriptionCounters {
         declaration_normalized_slice_intent_count: usize,
         declaration_deduplicated_slice_intent_count: usize,
     ) -> Self {
-        Self::new(
-            0,
-            0,
-            0,
-            1,
-            1,
+        Self::from_values(BridgeSubscriptionCounterValues {
+            family_lookup_count: 1,
+            declaration_count: 1,
             declaration_input_slice_intent_count,
             declaration_normalized_slice_intent_count,
             declaration_deduplicated_slice_intent_count,
-            0,
-            0,
-            0,
-            0,
-            0,
-            0,
-            0,
-            0,
-            0,
-            0,
-            0,
-        )
+            ..Default::default()
+        })
     }
 
     pub fn from_rejection(
@@ -61,26 +33,13 @@ impl BridgeSubscriptionCounters {
         declaration_normalized_slice_intent_count: usize,
         declaration_deduplicated_slice_intent_count: usize,
     ) -> Self {
-        Self::new(
-            0,
-            0,
-            0,
-            1,
-            0,
+        Self::from_values(BridgeSubscriptionCounterValues {
+            family_lookup_count: 1,
             declaration_input_slice_intent_count,
             declaration_normalized_slice_intent_count,
             declaration_deduplicated_slice_intent_count,
-            1,
-            0,
-            0,
-            0,
-            0,
-            0,
-            0,
-            0,
-            0,
-            0,
-            0,
-        )
+            declaration_rejection_count: 1,
+            ..Default::default()
+        })
     }
 }

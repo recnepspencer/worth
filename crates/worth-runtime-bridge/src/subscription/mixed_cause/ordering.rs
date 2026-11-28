@@ -15,6 +15,7 @@ use super::{BridgeMixedCauseAsyncResultDisposition, BridgeMixedCauseAsyncResultT
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum BridgeMixedCauseOrderFamilyKind {
     TruthPatch,
+    SignalObservation,
     TemporalTruthPlusTime,
     TemporalTimeOnly,
     AsyncCompletion,

@@ -30,7 +30,7 @@ pub struct BridgeSubscriptionPreviewBasisBinding {
 }
 
 impl BridgeSubscriptionPreviewBasisBinding {
-    pub(crate) fn admit(preview: &BridgePreviewSessionHandle) -> Self {
+    pub fn from_session(preview: &BridgePreviewSessionHandle) -> Self {
         let session = preview.liveness_observer();
         let name = session.session_identity().as_str();
         let branches = preview.branches();

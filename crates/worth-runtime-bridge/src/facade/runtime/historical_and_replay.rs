@@ -190,6 +190,8 @@ impl RuntimeBridge {
         let diagnostics = BridgeDiagnosticsFacade::new(policy, diagnostic_sink);
         let authoritative_source_profile = committed_patch_source.authoritative_source_profile();
         let signal_runtime_key = fresh_signal_runtime_key();
+        let signal_runtime_custody =
+            crate::signal_runtime::BridgeSignalRuntimeCustody::affine(signal_runtime_key);
         Self {
             diagnostics,
             policy,
@@ -207,9 +209,8 @@ impl RuntimeBridge {
             aspect_registry,
             subscription_family_registry,
             signal_runtime_key,
-            signal_runtime_custody: crate::signal_runtime::BridgeSignalRuntimeCustody::affine(
-                signal_runtime_key,
-            ),
+            live_subscriptions: Default::default(),
+            signal_runtime_custody,
             signal_aspect_lowering_owner: worth_signal::facade::SignalAspectLoweringOwner::fresh(),
             execution_basis_reservations: Default::default(),
             correspondence_allocations: Default::default(),

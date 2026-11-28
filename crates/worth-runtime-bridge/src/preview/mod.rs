@@ -60,10 +60,6 @@ impl FinishedBridgePreviewSession {
     pub fn session_identity(&self) -> &BridgePreviewSessionIdentity {
         self.0.session_identity()
     }
-
-    pub(crate) fn belongs_to(&self, session: &BridgePreviewSessionLivenessObserver) -> bool {
-        self.0 == *session
-    }
 }
 
 impl RuntimeBridge {
