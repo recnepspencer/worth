@@ -70,6 +70,10 @@ impl AggregateProposalBorrow<'_> {
             projection,
             Arc::clone(self.owner.selected.state().root()),
             self.owner.selected.version_id(),
+            self.owner
+                .changes
+                .as_ref()
+                .is_some_and(|changes| changes.has_entity_deletions),
         ))
     }
 }

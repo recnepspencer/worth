@@ -94,7 +94,7 @@ pub(in crate::internal_port::aggregate_identity) fn groups(
         endpoints.map_or(view, |scope| scope.before),
         view,
         endpoints.is_some_and(|scope| scope.has_entity_deletions),
-        endpoints.map(|scope| scope.mark_unavailable),
+        endpoints.and_then(|scope| scope.mark_unavailable),
         work,
         |_, source| {
             source.capture_successors = !components;

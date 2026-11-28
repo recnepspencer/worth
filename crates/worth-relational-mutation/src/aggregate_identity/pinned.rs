@@ -1,4 +1,5 @@
 //! Ordinary aggregate acquisition from the existing owner-issued immutable pin.
+use super::cohorts::scoped::EndpointAvailability;
 use super::funding::{self, BuildResult, FundingFailure, PlanDenial};
 use super::observations::{Acquisition, AggregateReadObservations};
 use super::proposal::pin_read::{RetractedAggregateRead, ScopedProjection};
@@ -178,7 +179,7 @@ fn read_selected(
             return funded.invalid(PlanDenial::MemberUnavailable);
         }
         let value = named::read(contract.definition, named_read(&scheme, member), funded)?;
-        capture_selected_graph(view, contract, registry, member, &value, funded)?;
+        capture_selected_graph(view, contract, registry, member, &value, None, funded)?;
         return Ok(value);
     }
     member::validate(view, registry, contract, member, funded).map_err(|failure| {
@@ -203,15 +204,46 @@ fn read_selected(
             }
         }
     } else {
+        // Derived discovery uses the same retirement basis as preparation.
+        let retirement = candidate.filter(|candidate| {
+            candidate.has_entity_deletions && contract.source.derived_relation().is_some()
+        });
+        let before_root = retirement.map(|candidate| {
+            RelationalBranchRootState::new(std::sync::Arc::clone(&candidate.before))
+        });
+        let before = before_root
+            .as_ref()
+            .zip(retirement)
+            .map(|(root, candidate)| InvariantStateView::new(root, candidate.before_version));
+        let endpoints = before.as_ref().map(|before| EndpointAvailability {
+            before,
+            has_entity_deletions: true,
+            mark_unavailable: None,
+        });
         let proposed = match candidate {
             Some(candidate) => proposed::read(candidate, contract, member, funded)?,
             None => None,
         };
         if let Some(value) = proposed {
-            capture_selected_graph(view, contract, registry, member, &value, funded)?;
+            capture_selected_graph(
+                view,
+                contract,
+                registry,
+                member,
+                &value,
+                endpoints.as_ref(),
+                funded,
+            )?;
             return Ok(value);
         }
-        super::stored_read::collect(view, contract, registry, member.clone(), funded)?
+        super::stored_read::collect(
+            view,
+            contract,
+            registry,
+            member.clone(),
+            endpoints.as_ref(),
+            funded,
+        )?
     };
     let lineage = super::stored_lineage::read(view, &group.stored, contract, registry, funded)?;
     funded.checkpoint(0)?;
@@ -232,11 +264,13 @@ fn capture_selected_graph(
     registry: &crate::contracts::schema::data::RelationalSchemaRegistry,
     member: &NativeMemberKey,
     value: &result::Value,
+    endpoints: Option<&EndpointAvailability<'_, '_>>,
     work: &mut funding::AggregateWork<'_, '_, '_, '_>,
 ) -> BuildResult<()> {
     if work.witness.is_some() {
         let seeds = super::cohorts::single_seed(member, work)?;
-        let groups = super::cohorts::member_groups(&seeds, view, contract, registry, None, work)?;
+        let groups =
+            super::cohorts::member_groups(&seeds, view, contract, registry, endpoints, work)?;
         if groups.len() != 1
             || !super::cohorts::scoped::same_members(&groups[0], &value.members, work)?
         {

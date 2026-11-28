@@ -2,9 +2,10 @@
 use super::*;
 
 pub(in crate::internal_port::aggregate_identity) struct EndpointAvailability<'view, 'state> {
-    pub(super) before: &'view InvariantStateView<'state>,
-    pub(super) has_entity_deletions: bool,
-    pub(super) mark_unavailable: &'view dyn Fn(EntityId),
+    pub(in crate::internal_port::aggregate_identity) before: &'view InvariantStateView<'state>,
+    pub(in crate::internal_port::aggregate_identity) has_entity_deletions: bool,
+    pub(in crate::internal_port::aggregate_identity) mark_unavailable:
+        Option<&'view dyn Fn(EntityId)>,
 }
 
 impl EndpointAvailability<'_, '_> {
@@ -18,7 +19,9 @@ impl EndpointAvailability<'_, '_> {
         if self.before.entity_metadata(entity).is_some() {
             return work.acquired(Acquisition::Entity);
         }
-        (self.mark_unavailable)(entity);
+        if let Some(mark) = self.mark_unavailable {
+            mark(entity);
+        }
         work.invalid(PlanDenial::MemberUnavailable)
     }
 }
@@ -41,7 +44,7 @@ pub(in crate::internal_port::aggregate_identity) fn collect(
     let endpoints = EndpointAvailability {
         before,
         has_entity_deletions,
-        mark_unavailable,
+        mark_unavailable: Some(mark_unavailable),
     };
     let mut prior = Discovered::default();
     let mut proposed = Discovered::default();

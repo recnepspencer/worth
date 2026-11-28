@@ -199,3 +199,157 @@ fn link(key: &str, source: EntityReference, target: EntityReference) -> Mutation
         fields: AspectFieldPatch::default(),
     }))
 }
+
+#[test]
+fn candidate_derived_aggregates_filter_a_deferred_edge_to_a_retired_member() {
+    use worth_relational::facade::runtime::RelationEdgeStep;
+    use worth_relational::facade::storage::RecordLifecycleState;
+
+    let host = request();
+    let execution = &ExecutionRequest::serial(&host);
+    for graph in [
+        AggregateGraph::DerivedComponents,
+        AggregateGraph::DerivedOrbit,
+    ] {
+        let orbit = matches!(graph, AggregateGraph::DerivedOrbit);
+        let world = World::with_aggregate_graph(execution, graph);
+        let [(b, b_loop), (independent, _)] = seed_orbits(&world, execution);
+        let (a, deferred) = publish_owned_cycle(&world, execution, b, b_loop);
+
+        let prefix = WorkerIntentBatch::new("retire-b")
+            .push(MutationIntent::Entity(EntityMutationIntent::Delete(
+                DeleteEntityIntent { entity_id: b },
+            )))
+            .push(link(
+                "surviving-loop",
+                EntityReference::Existing(a),
+                EntityReference::Existing(a),
+            ));
+        let inspected = std::cell::Cell::new(false);
+        // The authored prefix can be temporarily open. Inspect that genuine
+        // applied pin and discard the proposal without publishing it.
+        let result = world.prepare_with_prefix(
+            execution,
+            prefix,
+            &assemble(|execution, candidate| {
+                let pin = candidate.pin_source(execution)?;
+                let edge = pin
+                    .project_read()
+                    .read_exact_relation_metadata(execution, deferred)
+                    .unwrap()
+                    .expect("the foreign publication's edge is still present");
+                assert_eq!(
+                    (edge.source, edge.target, edge.lifecycle),
+                    (a, b, RecordLifecycleState::Live)
+                );
+                let scope = PinnedAggregateReadScope::for_member_definition(AGGREGATE, a.into())
+                    .with_options(PinnedAggregateReadOptions {
+                        include_successor_walk_edges: orbit,
+                        include_touched_revision_witness: true,
+                    });
+                let read = pin.read_projected_aggregate(execution, scope).unwrap();
+                assert_eq!(read.members().cloned().collect::<Vec<_>>(), vec![a.into()]);
+                let witness = read.touched_witness().unwrap();
+                assert_eq!(
+                    witness
+                        .touched_entities
+                        .iter()
+                        .map(|(entity, _)| *entity)
+                        .collect::<Vec<_>>(),
+                    vec![a]
+                );
+                assert!(!witness.touched_adjacencies.is_empty());
+                if orbit {
+                    assert!(matches!(&witness.ordered_walk_edges[..],
+                        [RelationEdgeStep::Derived { source, target }]
+                            if source.entity() == Some(a) && target.entity() == Some(a)));
+                }
+                let unaffected = pin
+                    .read_aggregate(
+                        execution,
+                        PinnedAggregateReadScope::for_definition(AGGREGATE, independent)
+                            .with_options(PinnedAggregateReadOptions {
+                                include_successor_walk_edges: orbit,
+                                include_touched_revision_witness: true,
+                            }),
+                    )
+                    .unwrap();
+                assert_eq!(unaffected.members().collect::<Vec<_>>(), [independent]);
+                inspected.set(true);
+                Ok(())
+            }),
+        );
+        assert!(
+            inspected.get(),
+            "the applied pin was never inspected: {result:?}"
+        );
+    }
+}
+
+fn publish_owned_cycle(
+    world: &World,
+    execution: &ExecutionRequest<'_, '_>,
+    b: EntityId,
+    b_loop: RelationId,
+) -> (EntityId, RelationId) {
+    let mut tx = begin_main_transaction(&world.runtime);
+    let a = CreatedEntityRef {
+        kind_id: MEMBER,
+        ..target("owns-deferred-edge")
+    };
+    let owned = EntityReference::Created(a.clone());
+    let batch = WorkerIntentBatch::new("owned-cycle")
+        .push(MutationIntent::Create(CreateIntent::Entity(EntitySpec {
+            partition_id: a.partition_id,
+            kind_id: a.kind_id,
+            client_key: a.client_key.clone(),
+            fields: AspectFieldPatch::default(),
+        })))
+        .push(MutationIntent::Relation(
+            RelationMutationIntent::UpdateEndpoints(UpdateRelationEndpointsIntent {
+                relation_id: b_loop,
+                kind_id: NEXT,
+                source: EntityReference::Existing(b),
+                target: owned.clone(),
+            }),
+        ))
+        .push(link(
+            "deferred-edge",
+            owned.clone(),
+            EntityReference::Existing(b),
+        ));
+    tx.push_batch(batch, execution.allocation_policy()).unwrap();
+    let proposal = tx
+        .validate(execution, &world.runtime)
+        .unwrap()
+        .bind_required_output_publication(
+            &world.installed,
+            RequiredOutputPublication::Birth {
+                admission: world.owner.admit_required_output("owned", [1; 32]),
+                absence: Some(world.absence(execution, "owned")),
+                meaning: world.meaning("owned"),
+                roles: vec![RequiredOutputRoleTarget {
+                    role: "owned-member".into(),
+                    entity_name: "orbit-member".into(),
+                    kind: MEMBER,
+                    posture: RequiredOutputRolePosture::Create,
+                    target: owned,
+                }],
+            },
+        )
+        .unwrap();
+    let committed = world.publish(execution, proposal);
+    let a = committed.created_entity(&a).unwrap();
+    let projection = world
+        .runtime
+        .read_truth()
+        .project_snapshot(&committed.snapshot)
+        .unwrap();
+    let edges = projection
+        .outgoing_relations_of_kind(execution, a, NEXT)
+        .unwrap();
+    assert_eq!(edges.len(), 1);
+    assert_eq!(edges[0].target, b);
+    release_test_commit_snapshot(&world.runtime, &committed);
+    (a, edges[0].relation_id)
+}

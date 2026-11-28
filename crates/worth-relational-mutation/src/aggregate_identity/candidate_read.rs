@@ -9,17 +9,20 @@ pub struct AggregateCandidateRead {
     pub(super) projection: Arc<AggregateProjection>,
     pub(super) before: Arc<RelationalBranchRoot>,
     pub(super) before_version: VersionId,
+    pub(super) has_entity_deletions: bool,
 }
 impl AggregateCandidateRead {
     pub(super) fn new(
         projection: Arc<AggregateProjection>,
         before: Arc<RelationalBranchRoot>,
         before_version: VersionId,
+        has_entity_deletions: bool,
     ) -> Self {
         Self {
             projection,
             before,
             before_version,
+            has_entity_deletions,
         }
     }
 }
