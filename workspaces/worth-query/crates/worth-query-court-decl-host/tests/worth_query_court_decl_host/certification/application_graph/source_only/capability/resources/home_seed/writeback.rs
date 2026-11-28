@@ -345,6 +345,30 @@ fn resource_completion_and_writeback_follow_intersecting_native_touches() {
     assert!(resources
         .prepare_result_writeback_governed(&inflight.receipt(), metadata(), None, effect)
         .is_err());
+    assert_eq!(
+        resources.revalidate_with_outcome(&mut inflight).unwrap(),
+        WorthQueryResourceRevalidation::Replaced
+    );
+    assert_eq!(
+        resources
+            .state_governed(&inflight.receipt(), metadata())
+            .unwrap(),
+        WorthQueryResourceState::AwaitingResult
+    );
+    contacts.resource.send(3, 31).unwrap();
+    resources.advance(&mut inflight).unwrap();
+    assert_eq!(
+        resources
+            .state_governed(&inflight.receipt(), metadata())
+            .unwrap(),
+        WorthQueryResourceState::ResultCommitted
+    );
+    assert_eq!(
+        resources
+            .with_result_governed(&inflight.receipt(), metadata(), |value| *value)
+            .unwrap(),
+        Some(31)
+    );
     resources.close(&mut inflight).unwrap();
 
     drop(authority);

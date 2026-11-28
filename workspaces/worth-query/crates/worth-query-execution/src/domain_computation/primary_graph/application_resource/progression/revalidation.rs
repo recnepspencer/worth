@@ -43,6 +43,8 @@ where
         })
         .map_err(ResourceCause::Bridge)?;
     if owner.request_handle() != before {
+        occurrence.relational_supersession = None;
+        occurrence.business_product = selected.retained_clone();
         occurrence.retry = None;
         occurrence.timeout = None;
         if source

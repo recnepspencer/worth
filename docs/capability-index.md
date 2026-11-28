@@ -1633,7 +1633,9 @@ after completion to consume the due Signal wake and refresh the same resource.
 `ResourceRevalidationPolicy::ExplicitOrDependencyChange` reports
 `RevalidationPending` on the next resource observation after a matching
 Relational touch. The output continuity policy controls visibility of a prior
-result. The same native dependency check fences late completions and writeback.
+result. Revalidate a live request with `revalidate()`. Once a completed
+request is released, close its handle and start a fresh one. The same native
+dependency check fences late completions and writeback.
 
 
 Installed resource access purposes carry only their actual action and requested

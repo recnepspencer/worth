@@ -53,7 +53,7 @@ impl BridgeManagedClockLane {
     }
 
     fn join_promoted_due(
-        &self,
+        &mut self,
         binding_identity: &Arc<str>,
         bounded: worth_signal::facade::branch::SignalConditionalTemporalPromotion,
         reservation: &Arc<super::super::retention::BridgeRetentionReservation>,
@@ -77,7 +77,7 @@ impl BridgeManagedClockLane {
     }
 
     fn join_due_wake(
-        &self,
+        &mut self,
         binding_identity: &Arc<str>,
         wake: &worth_signal::facade::ReadyTemporalWake,
         reservation: &Arc<super::super::retention::BridgeRetentionReservation>,
@@ -88,9 +88,10 @@ impl BridgeManagedClockLane {
             .ok_or_else(super::quarantine::denied)?;
         let intent = self
             .intents
-            .get(identity)
+            .get_mut(identity)
             .filter(|intent| intent.wake_id == wake.id())
             .ok_or_else(super::quarantine::denied)?;
+        intent.wake_promoted = true;
         Ok(BridgeManagedDueWake {
             _reservation: Arc::clone(reservation),
             binding_identity: Arc::clone(binding_identity),

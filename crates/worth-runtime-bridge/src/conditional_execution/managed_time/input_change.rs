@@ -2,13 +2,14 @@
 use worth_relational::facade::publication::PatchStreamPosition;
 use worth_signal::facade::{ClockTick, TemporalCondition};
 
+use super::clock_lane::BridgeManagedTemporalIntentRecord;
 use super::{
     clock_observation::{
         classify_observation, sampling_mode_mismatch, validate_observation_source,
         ObservationAdmission,
     },
     BridgeManagedClockLane, BridgeManagedClockObservationParts, BridgeManagedDueWake,
-    BridgeManagedTemporalDenial, BridgeTemporalCondition,
+    BridgeManagedTemporalDenial,
 };
 use crate::conditional_execution::BridgeConditionalExecutionView;
 use crate::relational_source::identity_parts::RelationalBridgeRecordIdentityParts;
@@ -168,12 +169,7 @@ impl BridgeManagedClockLane {
                 .intents
                 .range((previous.as_ref().map_or(Unbounded, Excluded), Unbounded))
                 .find_map(|(identity, intent)| {
-                    let change = event_deadline(
-                        &intent.schedule,
-                        intent.due_coordinate,
-                        intent.event_observed,
-                        observed,
-                    )?;
+                    let change = event_deadline(intent, observed)?;
                     if position.is_some_and(|position| Some(position) <= intent.event_position)
                         || !touches(intent.source_record_identity)
                     {
@@ -231,6 +227,7 @@ impl BridgeManagedClockLane {
             .expect("admitted event intent");
         intent.wake_id = wake;
         intent.due_coordinate = due.get();
+        intent.wake_promoted = false;
         self.finish_effect();
         Ok(true)
     }
@@ -243,11 +240,11 @@ enum EventDeadline {
 }
 
 fn event_deadline(
-    schedule: &BridgeTemporalCondition,
-    due: u64,
-    event_observed: bool,
+    intent: &BridgeManagedTemporalIntentRecord,
     observed: ClockTick,
 ) -> Option<EventDeadline> {
+    let schedule = &intent.schedule;
+    let due = intent.due_coordinate;
     let condition = schedule.condition();
     match condition {
         TemporalCondition::Debounce(_) => Some(EventDeadline::Rearm(
@@ -258,25 +255,27 @@ fn event_deadline(
             condition.first_due_tick(observed),
             due <= observed.get(),
         )),
-        TemporalCondition::Throttle(_) if !event_observed => {
-            let edge = if schedule.throttle_on_leading_edge() {
-                observed
-            } else {
-                condition.first_due_tick(observed)
-            };
-            Some(EventDeadline::Rearm(edge, false))
-        }
         TemporalCondition::Throttle(throttle) => {
-            let end = if schedule.throttle_on_leading_edge() {
+            let leading = schedule.throttle_on_leading_edge();
+            let end = if leading {
                 due.saturating_add(throttle.window_ms())
             } else {
                 due
             };
-            Some(if observed.get() < end {
-                EventDeadline::ThrottleSuppressed
-            } else {
-                EventDeadline::ThrottleDue
-            })
+            Some(
+                if !intent.event_observed || (intent.wake_promoted && observed.get() >= end) {
+                    let edge = if leading {
+                        observed
+                    } else {
+                        condition.first_due_tick(observed)
+                    };
+                    EventDeadline::Rearm(edge, false)
+                } else if observed.get() < end {
+                    EventDeadline::ThrottleSuppressed
+                } else {
+                    EventDeadline::ThrottleDue
+                },
+            )
         }
         _ => None,
     }

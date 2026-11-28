@@ -265,4 +265,37 @@ fn runtime_rejects_matching_feedback_when_repeated_authority_attempts_are_requir
         .expect_err("matching feedback with repeated-attempt idempotence must fail closed");
 
     assert_eq!(error.kind(), BridgeWritebackErrorKind::InvariantRejected);
+
+    use crate::facade::{BridgeCommittedWritebackOrigin, BridgeWritebackLoopPreventionReport};
+    use worth_relational::facade::{
+        history::{BranchId, CommitId},
+        publication::PatchStreamPosition,
+    };
+    let branch = BranchId("main".into());
+    let commit = CommitId(2);
+    let position = PatchStreamPosition(2);
+    let key = "conditional:contradictory-feedback";
+    runtime.record_committed_writeback_origin(BridgeCommittedWritebackOrigin {
+        branch: branch.clone(),
+        commit,
+        position,
+        effect_digest: effect.effect_intent_digest().into(),
+        writeback_key: "writeback:contradictory-feedback".into(),
+        conditional_key: Some(key.into()),
+    });
+    let native = runtime.correlate_committed_writeback(
+        &(branch, commit, position),
+        key,
+        effect.effect_intent_digest(),
+    );
+    let report = BridgeWritebackLoopPreventionReport::classify_with_native(
+        &effect,
+        &idempotence,
+        None,
+        native,
+    );
+    assert_eq!(
+        report.disposition(),
+        BridgeWritebackLoopDisposition::RejectAsUnsafeFeedback
+    );
 }

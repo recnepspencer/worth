@@ -16,6 +16,8 @@ pub(super) struct BridgeManagedTemporalIntentRecord {
     pub(super) schedule: BridgeTemporalCondition,
     pub(super) authored_due_coordinate: u64,
     pub(super) due_coordinate: u64,
+    // The clock can pass a deadline while bounded promotion still owes this wake.
+    pub(super) wake_promoted: bool,
     pub(super) idempotency_identity: Arc<str>,
     pub(super) source_record_identity:
         crate::relational_source::identity_parts::RelationalBridgeRecordIdentityParts,
@@ -164,6 +166,7 @@ impl BridgeManagedClockLane {
                 event_position: None,
                 authored_due_coordinate: due.get(),
                 due_coordinate: due.get(),
+                wake_promoted: false,
                 schedule,
                 idempotency_identity,
                 source_record_identity,
@@ -213,6 +216,7 @@ impl BridgeManagedClockLane {
                 event_position: None,
                 authored_due_coordinate: due.get(),
                 due_coordinate: due.get(),
+                wake_promoted: false,
                 schedule,
                 idempotency_identity,
                 source_record_identity,

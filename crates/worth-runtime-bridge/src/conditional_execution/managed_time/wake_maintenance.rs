@@ -74,6 +74,7 @@ impl BridgeConditionalExecutionView<'_> {
             .get_mut(&wake.intent_identity)
             .expect("admitted intent");
         intent.wake_id = successor.id();
+        intent.wake_promoted = false;
         intent.due_coordinate = successor.due_tick().get();
         intent.authored_due_coordinate = intent.due_coordinate;
         if let Some(parts) = committed {

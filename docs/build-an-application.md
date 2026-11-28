@@ -3415,9 +3415,11 @@ termination does not attest to provider or Native cleanup.
 With `ResourceRevalidationPolicy::ExplicitOrDependencyChange`, Query ingests
 Relational dependency touches when the resource is observed or advanced. A
 matching touch makes the resource `RevalidationPending` and applies its output
-continuity policy. Unrelated commits leave the result fresh. Bridge checks the
-same dependencies before committing a provider result and before authoritative
-writeback.
+continuity policy. Call `revalidate()` while the superseded request is still
+live. For a completed resource whose request has been released, call `close()`
+and `start()` to obtain a fresh handle. Unrelated commits leave the result
+fresh. Bridge checks the same dependencies before committing a provider result
+and before authoritative writeback.
 
 For a Directory Home, graceful Home close instead hands each original row to
 its existing live release transitions and persists the actual terminal. Failed

@@ -7,6 +7,7 @@ use crate::identity::{BridgeIdentity, WritebackLoopPreventionIdentityTag};
 use super::{
     BridgeDerivedWritebackEffect, BridgeWritebackFeedbackContext,
     BridgeWritebackFeedbackProvenance, BridgeWritebackIdempotenceBasis,
+    BridgeWritebackIdempotenceClass,
 };
 
 pub type BridgeWritebackLoopPreventionIdentity = BridgeIdentity<WritebackLoopPreventionIdentityTag>;
@@ -43,6 +44,10 @@ impl BridgeWritebackLoopPreventionReport {
         native: BridgeWritebackLoopDisposition,
     ) -> Self {
         let current_feedback_provenance = BridgeWritebackFeedbackProvenance::new(effect);
+        let native = match native {
+            BridgeWritebackLoopDisposition::CanonicalNoop => identical_feedback(idempotence),
+            other => other,
+        };
         let disposition = classify_disposition(
             &current_feedback_provenance,
             idempotence,
@@ -146,19 +151,25 @@ fn classify_disposition(
             let same_causality = incoming_feedback_context.causality_digest()
                 == current_feedback_provenance.causality_digest();
             if same_feedback && same_causality {
-                match idempotence.idempotence_class() {
-                    crate::writeback::BridgeWritebackIdempotenceClass::RequireSemanticNoopSuppression => {
-                        BridgeWritebackLoopDisposition::CanonicalNoop
-                    }
-                    crate::writeback::BridgeWritebackIdempotenceClass::AllowRepeatedAuthorityAttempt => {
-                        BridgeWritebackLoopDisposition::RejectAsUnsafeFeedback
-                    }
-                }
+                identical_feedback(idempotence)
             } else if same_feedback || same_causality {
                 BridgeWritebackLoopDisposition::RejectAsUnsafeFeedback
             } else {
                 BridgeWritebackLoopDisposition::AllowAuthoritativeAttempt
             }
+        }
+    }
+}
+
+fn identical_feedback(
+    idempotence: &BridgeWritebackIdempotenceBasis,
+) -> BridgeWritebackLoopDisposition {
+    match idempotence.idempotence_class() {
+        BridgeWritebackIdempotenceClass::RequireSemanticNoopSuppression => {
+            BridgeWritebackLoopDisposition::CanonicalNoop
+        }
+        BridgeWritebackIdempotenceClass::AllowRepeatedAuthorityAttempt => {
+            BridgeWritebackLoopDisposition::RejectAsUnsafeFeedback
         }
     }
 }
