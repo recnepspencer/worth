@@ -218,9 +218,7 @@ impl BridgeManagedClockLane {
         let observed = self
             .last_observation
             .map_or(0, |(_, coordinate)| coordinate);
-        schedule
-            .condition()
-            .first_due_tick(ClockTick::new(observed))
+        ClockTick::new(schedule.first_due(observed))
     }
 
     pub(super) fn reconcile_terminal_intent(

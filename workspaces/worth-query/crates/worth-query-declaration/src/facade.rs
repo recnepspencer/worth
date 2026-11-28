@@ -193,3 +193,14 @@ pub mod validation {
 pub mod view_declaration {
     pub use crate::view_declaration::*;
 }
+
+/// Portable conditional authoring vocabulary.
+pub mod conditional {
+    pub use worth_foundational::facade::{
+        aspect_filtered, delta_threshold, previous_value, ArtifactReuseEquivalence,
+        AspectFilterSpec, ComparatorRequirement, ConditionalConditionClass, DeltaComparisonDomain,
+        DeltaThresholdSpec, DeltaThresholdSpecDenial, EmptyAspectFilter, IntervalAnchor,
+        MissedTickPolicy, PreviousValue, QuantityValueFamily, TemporalConditionSpec,
+        ThresholdBoundary,
+    };
+}

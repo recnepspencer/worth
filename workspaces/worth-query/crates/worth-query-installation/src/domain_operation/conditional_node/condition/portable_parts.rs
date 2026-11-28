@@ -1,33 +1,21 @@
 //! Owned reconstruction parts for authority-free conditional conditions.
 
-use worth_foundational::facade::AspectValue;
+use worth_foundational::facade::DeltaThresholdSpec;
 use worth_query_declaration::archive_decode_authority::ArchiveDecodeAuthority;
 
 use super::{
-    numeric_family, validate_nonnegative_finite_numeric, ConditionalEvaluationConditionKind,
-    WorthQueryConditionalEvaluationCondition, WorthQueryDeltaComparisonDomain,
-    WorthQueryDeltaThreshold, WorthQueryThresholdBoundary,
+    ConditionalEvaluationConditionKind, WorthQueryConditionalEvaluationCondition,
+    WorthQueryDeltaThreshold,
 };
 use crate::domain_operation::conditional_node::{
-    WorthQueryPortableConditionParameter, WorthQueryQuantityValueFamily,
-    WorthQuerySemanticTruthDependency, WorthQueryTemporalCondition, WorthQueryTypedFamilyIdentity,
+    WorthQueryPortableConditionParameter, WorthQuerySemanticTruthDependency,
+    WorthQueryTemporalCondition, WorthQueryTypedFamilyIdentity,
 };
 
 /// Exact owned fields for one decoded delta threshold.
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub struct WorthQueryPortableDeltaThresholdParts {
-    pub value: AspectValue,
-    pub unit: WorthQueryTypedFamilyIdentity,
-    pub value_family: WorthQueryQuantityValueFamily,
-    pub comparison_domain: WorthQueryDeltaComparisonDomain,
-    pub boundary: WorthQueryThresholdBoundary,
-}
+pub type WorthQueryPortableDeltaThresholdParts = DeltaThresholdSpec<WorthQueryTypedFamilyIdentity>;
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum WorthQueryPortableDeltaThresholdDenial {
-    InvalidNumericValue,
-    ValueFamilyMismatch,
-}
+pub use worth_foundational::facade::DeltaThresholdSpecDenial as WorthQueryPortableDeltaThresholdDenial;
 
 impl WorthQueryDeltaThreshold {
     /// Reconstructs an authority-free threshold without a compile-time unit type.
@@ -35,28 +23,12 @@ impl WorthQueryDeltaThreshold {
         _: ArchiveDecodeAuthority,
         parts: WorthQueryPortableDeltaThresholdParts,
     ) -> Result<Self, WorthQueryPortableDeltaThresholdDenial> {
-        validate_nonnegative_finite_numeric(&parts.value)
-            .map_err(|_| WorthQueryPortableDeltaThresholdDenial::InvalidNumericValue)?;
-        if numeric_family(&parts.value) != Some(parts.value_family) {
-            return Err(WorthQueryPortableDeltaThresholdDenial::ValueFamilyMismatch);
-        }
-        Ok(Self {
-            value: parts.value,
-            unit: parts.unit,
-            value_family: parts.value_family,
-            comparison_domain: parts.comparison_domain,
-            boundary: parts.boundary,
-        })
+        parts.validate()?;
+        Ok(Self(parts))
     }
 
     pub fn into_parts(self) -> WorthQueryPortableDeltaThresholdParts {
-        WorthQueryPortableDeltaThresholdParts {
-            value: self.value,
-            unit: self.unit,
-            value_family: self.value_family,
-            comparison_domain: self.comparison_domain,
-            boundary: self.boundary,
-        }
+        self.0
     }
 }
 

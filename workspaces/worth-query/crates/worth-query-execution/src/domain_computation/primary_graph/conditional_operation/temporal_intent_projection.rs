@@ -60,6 +60,19 @@ where
     let mut candidates = BTreeMap::new();
     for row in &rows {
         let candidate = isolate_projector(|| binding.project_for_runtime(row))??;
+        let candidate = match candidate.temporal_condition() {
+            Some(_) => candidate,
+            None => candidate.with_temporal_condition(
+                binding
+                    .clocked_node()
+                    .provider()
+                    .node()
+                    .declaration()
+                    .condition()
+                    .temporal_condition()
+                    .expect("installed named clock declares a temporal condition"),
+            ),
+        };
         let identity = candidate.identity().as_str().to_string();
         if candidates.insert(identity.clone(), candidate).is_some() {
             return Err(projection_denial(format!(

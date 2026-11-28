@@ -67,8 +67,8 @@ pub use lifecycle_inventory::WorthQueryConditionalRuntimeLifecycleProbe;
 pub use operation_invocation::{
     WorthQueryNoTemporalDueField, WorthQueryTemporalDueField, WorthQueryTemporalDueFieldWriter,
     WorthQueryTemporalInvocationFailure, WorthQueryTemporalInvocationFailureKind,
-    WorthQueryTemporalOccurrenceOutcome, WorthQueryTemporalOperationExecution,
-    WorthQueryTemporalOperationInvoker,
+    WorthQueryTemporalOccurrenceOutcome, WorthQueryTemporalOccurrenceSchedule,
+    WorthQueryTemporalOperationExecution, WorthQueryTemporalOperationInvoker,
 };
 pub(in crate::domain_computation::primary_graph) use predicate_observation::QueryTemporalPredicateProvider;
 pub(in crate::domain_computation::primary_graph) use publication::{

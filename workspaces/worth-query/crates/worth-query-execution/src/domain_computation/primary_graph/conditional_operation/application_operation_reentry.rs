@@ -167,6 +167,7 @@ pub(super) fn reenter_temporal_operation<
         DueField,
     >,
     candidate: &WorthQueryTemporalIntentCandidate<Clock, Input>,
+    observed_coordinate: u64,
     runtime_binding: &super::canonical_identity::WorthQueryTemporalRuntimeBindingIdentity,
 ) -> Result<
     WorthQueryTemporalReentryAttempt<Input>,
@@ -322,6 +323,7 @@ where
         access,
         execution,
         candidate,
+        observed_coordinate,
         &idempotency,
     );
     let (outcome, rescheduled) = match result {

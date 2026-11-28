@@ -124,25 +124,33 @@ impl BridgeConditionalSemanticObservationRead {
 pub(super) fn compile_semantic_observation_plan(
     contract: &super::BridgeConditionalContract,
     registrations: &[crate::correspondence::BridgeSemanticCorrespondenceRegistration],
+    has_condition_provider: bool,
 ) -> Result<Option<BridgeConditionalSemanticObservationPlan>, BridgeConditionalDenial> {
     compile_semantic_observation_plan_from_dependencies(
         contract,
         registrations
             .iter()
             .map(crate::correspondence::BridgeSemanticCorrespondenceRegistration::dependency),
+        has_condition_provider,
     )
 }
 
 pub(super) fn compile_semantic_observation_plan_from_dependencies<'a>(
     contract: &super::BridgeConditionalContract,
     dependencies: impl Iterator<Item = &'a crate::correspondence::BridgeSemanticDependencyCandidate>,
+    has_condition_provider: bool,
 ) -> Result<Option<BridgeConditionalSemanticObservationPlan>, BridgeConditionalDenial> {
-    if !matches!(
+    let reads_native_values = matches!(
         contract.condition(),
         super::BridgeConditionalCondition::DeltaThreshold(_)
             | super::BridgeConditionalCondition::RuntimePredicate
             | super::BridgeConditionalCondition::TemporalWake
-    ) {
+    ) || (has_condition_provider
+        && matches!(
+            contract.condition(),
+            super::BridgeConditionalCondition::AspectFiltered
+        ));
+    if !reads_native_values {
         return Ok(None);
     }
     let condition_dependencies = contract.condition_dependency_ordinals();

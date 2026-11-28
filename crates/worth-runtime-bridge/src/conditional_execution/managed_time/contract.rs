@@ -5,7 +5,9 @@ use std::sync::{
     Arc,
 };
 
-use worth_signal::facade::{ClockTick, TemporalCondition, TemporalWakeId, WakeOrdinal};
+use worth_signal::facade::{TemporalWakeId, WakeOrdinal};
+
+pub use super::temporal_condition::BridgeTemporalCondition;
 
 #[derive(Debug)]
 pub(super) struct BridgeManagedClockLease {
@@ -91,30 +93,6 @@ pub enum BridgeManagedTemporalIntentLifecycle {
     Active,
     Cancelled,
     Completed,
-}
-
-/// A Signal condition for a Bridge-managed clock.
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub struct BridgeTemporalCondition(TemporalCondition);
-
-impl BridgeTemporalCondition {
-    pub fn new(condition: TemporalCondition) -> Self {
-        Self(condition)
-    }
-
-    pub fn at_or_after(due_coordinate: u64) -> Self {
-        Self::new(TemporalCondition::at_or_after(ClockTick::new(
-            due_coordinate,
-        )))
-    }
-
-    pub fn condition(&self) -> &TemporalCondition {
-        &self.0
-    }
-
-    pub fn into_condition(self) -> TemporalCondition {
-        self.0
-    }
 }
 
 pub struct BridgeManagedTemporalIntentReconciliationParts<'a> {

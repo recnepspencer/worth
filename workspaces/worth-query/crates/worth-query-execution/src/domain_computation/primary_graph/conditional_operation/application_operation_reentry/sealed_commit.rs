@@ -13,8 +13,8 @@ use super::{
 use crate::domain_computation::primary_graph::conditional_operation::operation_invocation::{
     WorthQueryCurrentTemporalIntent, WorthQueryTemporalDueFieldWriter,
     WorthQueryTemporalInvocationFailure, WorthQueryTemporalInvocationFailureKind,
-    WorthQueryTemporalOccurrenceOutcome, WorthQueryTemporalOperationExecution,
-    WorthQueryTemporalOperationInvoker,
+    WorthQueryTemporalOccurrenceOutcome, WorthQueryTemporalOccurrenceSchedule,
+    WorthQueryTemporalOperationExecution, WorthQueryTemporalOperationInvoker,
 };
 use crate::domain_computation::primary_graph::{
     WorthQueryApplicationCommitOutcome, WorthQueryPrimaryGraphApplicationRuntime,
@@ -43,6 +43,7 @@ where
         phase: &WorthQueryAdvancementPhase<'_>,
         runtime: &WorthQueryPrimaryGraphApplicationRuntime<Schema>,
         candidate: &WorthQueryTemporalIntentCandidate<Clock, Input>,
+        observed_coordinate: u64,
         current: WorthQueryCurrentTemporalIntent<Schema, IntentEntity, IdentityValue, RevisionValue>,
         projected: WorthQueryAdmittedTemporalProjection<Schema, Operation, Input, Scope, Invoker::Projection>,
         idempotency: &WorthQueryPreparedTemporalIdempotency,
@@ -60,11 +61,14 @@ where
             .ok_or(super::super::WorthQueryConditionalReentryFailure::IntentRevisionCannotAdvance)?;
         let next_revision = RevisionField::Binding::from_revision(next_revision_ordinal)
             .ok_or(super::super::WorthQueryConditionalReentryFailure::IntentRevisionCannotAdvance)?;
+        let condition = super::super::temporal_reconstruction::lower_intent_condition(candidate, current.expected_due_nanoseconds)
+            .map_err(|denial| super::super::WorthQueryConditionalReentryFailure::ManagedWake(denial.kind()))?;
+        let schedule = WorthQueryTemporalOccurrenceSchedule::new(&condition, current.expected_due_nanoseconds, observed_coordinate);
         let occurrence = isolate_invoker(|| {
-            self.invoker.next_occurrence(
+            self.invoker.next_occurrence_on_schedule(
                 candidate.input(),
                 &projected.host_projection,
-                current.expected_due_nanoseconds,
+                &schedule,
                 next_revision_ordinal,
             )
         })
@@ -82,6 +86,17 @@ where
                     WorthQueryTemporalInvocationFailure::new(
                         WorthQueryTemporalInvocationFailureKind::InvocationRejected,
                         "rescheduled temporal intent due coordinate must strictly advance",
+                    ),
+                ));
+            }
+            if schedule.interval_successor()
+                .map_err(super::super::WorthQueryConditionalReentryFailure::Invocation)?
+                .is_some_and(|expected| expected != *next_due_nanoseconds)
+            {
+                return Err(super::super::WorthQueryConditionalReentryFailure::Invocation(
+                    WorthQueryTemporalInvocationFailure::new(
+                        WorthQueryTemporalInvocationFailureKind::InvocationRejected,
+                        "next occurrence disagrees with the installed interval cadence",
                     ),
                 ));
             }

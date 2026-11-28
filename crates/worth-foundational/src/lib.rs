@@ -45,6 +45,7 @@ mod budget_limits;
 mod canonicalization;
 pub mod canonicalization_api;
 mod compatibility;
+mod conditional_contract;
 mod cross_context_policy;
 mod diagnostics;
 mod discriminator_scan;

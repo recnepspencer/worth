@@ -36,28 +36,37 @@ pub fn prepare_dependency_conditional_installation<
 where
     Node: 'static,
 {
-    if node.declaration().condition().class() != WorthQueryConditionalConditionClass::AspectFiltered
-    {
-        return Err(bridge_denial(
-            "output readiness requires an aspect-filtered conditional node",
-        ));
-    }
+    let condition = node.declaration().condition();
     let contract = super::lower_dependency_contract(node.declaration())?;
     let dependencies = super::dependency_candidates(node, graph)?;
-    let node_authority: Arc<str> = Arc::from(node.authority_identity());
     let portable_node: Arc<str> = Arc::from(node.declaration().identity());
+    let providers =
+        match condition.class() {
+            WorthQueryConditionalConditionClass::AspectFiltered => {
+                output_readiness_providers::<Node, _>(
+                    Arc::clone(&portable_node),
+                    QueryOutputReadinessPredicate::new(
+                        Arc::from(node.authority_identity()),
+                        portable_node,
+                        condition.dependencies().len(),
+                    ),
+                )
+            }
+            WorthQueryConditionalConditionClass::AlwaysEligible
+            | WorthQueryConditionalConditionClass::DeltaThreshold => {
+                BridgeConditionalProviderSet::new().authored_compute(
+                    QueryAuthoredConditionalComputeProvider::<Node>::new(portable_node, None),
+                )
+            }
+            _ => return Err(bridge_denial(
+                "output readiness requires an always, aspect-filtered or delta-threshold condition",
+            )),
+        };
     Ok(BridgeOwnedConditionalInstallationRequest {
         contract,
         location: super::lower_location(node.location()),
         dependencies,
-        providers: output_readiness_providers::<Node, _>(
-            Arc::clone(&portable_node),
-            QueryOutputReadinessPredicate::new(
-                node_authority,
-                portable_node,
-                node.declaration().condition().dependencies().len(),
-            ),
-        ),
+        providers,
     })
 }
 

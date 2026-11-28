@@ -18,6 +18,7 @@ pub use crate::temporal_contribution::{
 #[doc(hidden)]
 pub use crate::temporal_contribution::{
     recurring_installation_denial, recurring_invocation_failure, recurring_next_occurrence,
+    recurring_next_occurrence_with_schedule,
 };
 pub use crate::temporal_contribution::{
     WorthQueryRecurringClock, WorthQueryRecurringConfig, WorthQueryRecurringFire,
@@ -27,4 +28,9 @@ pub use crate::temporal_contribution::{
     WorthQueryRecurringOccurrenceBinding, WorthQueryRecurringOwner, WorthQueryRecurringProjector,
     WorthQueryRecurringRow, WorthQueryRecurringRuleIdentity, WorthQueryRecurringRuleRefusal,
     WorthQueryRecurringScheduleDecision, WorthQueryRecurringTargetedFireHook,
+};
+
+pub use worth_query_declaration::facade::conditional::*;
+pub use worth_query_installation::facade::{
+    WorthQueryConditionalEvaluationCondition, WorthQueryDeltaThreshold,
 };

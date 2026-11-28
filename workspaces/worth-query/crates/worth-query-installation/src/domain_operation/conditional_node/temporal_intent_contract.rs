@@ -142,6 +142,7 @@ pub struct WorthQueryTemporalIntentCandidate<Clock, Input> {
     record_identity: AspectValue,
     revision: u64,
     due: WorthQueryClockCoordinate<Clock>,
+    condition: Option<super::TemporalConditionSpec>,
     input: Input,
     input_identity: WorthQueryTemporalOperationInputIdentity,
     idempotency: WorthQueryTemporalIntentIdempotencyRelation,
@@ -164,6 +165,7 @@ impl<Clock, Input> WorthQueryTemporalIntentCandidate<Clock, Input> {
             record_identity: RecordIdentityBinding::encode(&record_identity)?,
             revision,
             due,
+            condition: None,
             input,
             input_identity,
             idempotency,
@@ -186,6 +188,7 @@ impl<Clock, Input> WorthQueryTemporalIntentCandidate<Clock, Input> {
             record_identity: RecordIdentityBinding::encode(&record_identity)?,
             revision,
             due,
+            condition: None,
             input,
             input_identity,
             idempotency,
@@ -208,6 +211,7 @@ impl<Clock, Input> WorthQueryTemporalIntentCandidate<Clock, Input> {
             record_identity: RecordIdentityBinding::encode(&record_identity)?,
             revision,
             due,
+            condition: None,
             input,
             input_identity,
             idempotency,
@@ -230,6 +234,17 @@ impl<Clock, Input> WorthQueryTemporalIntentCandidate<Clock, Input> {
 
     pub fn due(&self) -> WorthQueryClockCoordinate<Clock> {
         WorthQueryClockCoordinate::from_nanoseconds(self.due.nanoseconds())
+    }
+
+    /// Carries cadence or delay meaning supplied by this authoritative row.
+    /// The due field is the resolved coordinate of its current occurrence.
+    pub fn with_temporal_condition(mut self, condition: super::TemporalConditionSpec) -> Self {
+        self.condition = Some(condition);
+        self
+    }
+
+    pub fn temporal_condition(&self) -> Option<super::TemporalConditionSpec> {
+        self.condition
     }
 
     pub fn input(&self) -> &Input {
@@ -267,6 +282,7 @@ impl<Clock, Input> WorthQueryTemporalIntentCandidate<Clock, Input> {
             record_identity: self.record_identity.clone(),
             revision: next_revision,
             due: next_due,
+            condition: self.condition,
             input: next_input,
             input_identity: next_input_identity,
             idempotency: next_idempotency,

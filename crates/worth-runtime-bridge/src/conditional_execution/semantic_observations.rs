@@ -17,7 +17,12 @@ pub(super) fn read_condition_observations(
     execution: worth_execution::ExecutionRequest<'_, '_>,
 ) -> Result<super::observation_retention::BridgeRetainedObservations, BridgeConditionalDenial> {
     let condition = lowering.contract.condition();
-    let Some(snapshot) = admit_observation_snapshot(condition, snapshot)? else {
+    let Some(snapshot) = admit_observation_snapshot(
+        condition,
+        snapshot,
+        lowering.semantic_observation_plan.is_some(),
+    )?
+    else {
         return Ok(Default::default());
     };
     let plan = lowering.semantic_observation_plan.as_ref().ok_or_else(|| {
@@ -74,13 +79,9 @@ pub(super) fn read_condition_observations(
 fn admit_observation_snapshot<'a>(
     condition: &BridgeConditionalCondition,
     snapshot: Option<&'a TruthSnapshotContext>,
+    has_observation_plan: bool,
 ) -> Result<Option<&'a TruthSnapshotContext>, BridgeConditionalDenial> {
-    if !matches!(
-        condition,
-        BridgeConditionalCondition::DeltaThreshold(_)
-            | BridgeConditionalCondition::RuntimePredicate
-            | BridgeConditionalCondition::TemporalWake
-    ) {
+    if !has_observation_plan {
         return Ok(None);
     }
     if snapshot.is_none() && matches!(condition, BridgeConditionalCondition::DeltaThreshold(_)) {

@@ -1,26 +1,7 @@
 use super::{WorthQueryComparatorFamily, WorthQueryTypedFamilyIdentity};
 
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub enum WorthQueryComparatorRequirement {
-    ExactCanonicalValue,
-    FoundationalContractEquivalence,
-    Registered(WorthQueryTypedFamilyIdentity),
-}
-
-impl WorthQueryComparatorRequirement {
-    pub fn registered<Family: WorthQueryComparatorFamily>() -> Self {
-        Self::Registered(WorthQueryTypedFamilyIdentity::declared(
-            Family::PORTABLE_IDENTITY,
-        ))
-    }
-
-    pub(crate) fn is_portable(&self) -> bool {
-        match self {
-            Self::Registered(identity) => identity.is_portable(),
-            Self::ExactCanonicalValue | Self::FoundationalContractEquivalence => true,
-        }
-    }
-}
+pub type WorthQueryComparatorRequirement =
+    worth_foundational::facade::ComparatorRequirement<WorthQueryTypedFamilyIdentity>;
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum WorthQueryOutputEquivalenceRequirement {
@@ -47,30 +28,8 @@ impl WorthQueryOutputEquivalenceRequirement {
     }
 }
 
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub enum WorthQueryArtifactReuseEquivalence {
-    NotReusable,
-    DependencyAndOutputEquivalent,
-    OutputEquivalent,
-    Registered(WorthQueryTypedFamilyIdentity),
-}
-
-impl WorthQueryArtifactReuseEquivalence {
-    pub fn registered<Family: WorthQueryComparatorFamily>() -> Self {
-        Self::Registered(WorthQueryTypedFamilyIdentity::declared(
-            Family::PORTABLE_IDENTITY,
-        ))
-    }
-
-    pub(crate) fn is_portable(&self) -> bool {
-        match self {
-            Self::Registered(identity) => identity.is_portable(),
-            Self::NotReusable | Self::DependencyAndOutputEquivalent | Self::OutputEquivalent => {
-                true
-            }
-        }
-    }
-}
+pub type WorthQueryArtifactReuseEquivalence =
+    worth_foundational::facade::ArtifactReuseEquivalence<WorthQueryTypedFamilyIdentity>;
 
 pub(crate) fn comparator_token(comparator: &WorthQueryComparatorRequirement) -> String {
     match comparator {

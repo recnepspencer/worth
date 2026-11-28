@@ -12,24 +12,11 @@ pub enum SignalConditionalCondition {
     TemporalWake,
 }
 
-#[derive(serde::Serialize, serde::Deserialize, Debug, Clone, Copy, PartialEq, Eq)]
-pub enum SignalThresholdValueFamily {
-    Integer,
-    Float32,
-    Float64,
-}
-
-#[derive(serde::Serialize, serde::Deserialize, Debug, Clone, Copy, PartialEq, Eq)]
-pub enum SignalThresholdComparisonDomain {
-    AbsoluteDifference,
-    RelativeRatio,
-}
-
-#[derive(serde::Serialize, serde::Deserialize, Debug, Clone, Copy, PartialEq, Eq)]
-pub enum SignalThresholdBoundary {
-    Inclusive,
-    Exclusive,
-}
+pub use worth_foundational::facade::{
+    DeltaComparisonDomain as SignalThresholdComparisonDomain,
+    QuantityValueFamily as SignalThresholdValueFamily,
+    ThresholdBoundary as SignalThresholdBoundary,
+};
 
 /// Signal-owned, lossless threshold meaning installed by the lowering owner.
 /// The runtime predicate identity remains opaque, while this contract retains

@@ -390,6 +390,7 @@ pub use crate::domain_computation::primary_graph::application_contribution::prod
 pub use crate::domain_computation::primary_graph::application_contribution::synchronous_outputs::SynchronousDiscoveredOutputRoot;
 pub use worth_relational::facade::transactions::InvariantViolationFields;
 
+pub use crate::domain_computation::primary_graph::conditional_operation::WorthQueryTemporalOccurrenceSchedule;
 pub use worth_runtime_bridge::facade::{
     BackpressurePosture, BridgeLiveResumeBasis, BridgeLiveSubscriptionOptions,
     BridgeLiveSubscriptionWake, DeliveryCoalescing,

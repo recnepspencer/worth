@@ -22,6 +22,7 @@ mod home_binding;
 mod installer;
 mod recurring;
 mod recurring_fire;
+mod recurring_owner;
 mod recurring_vocabulary;
 
 pub use catch_up::{
@@ -48,9 +49,9 @@ pub use installer::{
     WorthQueryDesktopTemporalInstallationDenial, WorthQueryInstalledDesktopTemporal,
 };
 pub use recurring::{
-    recurring_invocation_failure, recurring_next_occurrence, WorthQueryRecurringClock,
-    WorthQueryRecurringConfig, WorthQueryRecurringInvoker, WorthQueryRecurringNode,
-    WorthQueryRecurringOccurrence, WorthQueryRecurringOccurrenceBinding, WorthQueryRecurringOwner,
+    recurring_invocation_failure, recurring_next_occurrence,
+    recurring_next_occurrence_with_schedule, WorthQueryRecurringClock, WorthQueryRecurringInvoker,
+    WorthQueryRecurringNode, WorthQueryRecurringOccurrence, WorthQueryRecurringOccurrenceBinding,
     WorthQueryRecurringProjector, WorthQueryRecurringRow, WorthQueryRecurringRuleIdentity,
     WorthQueryRecurringScheduleDecision,
 };
@@ -63,3 +64,5 @@ pub use recurring_vocabulary::{
     WorthQueryRecurringLifecycle, WorthQueryRecurringLifecycleBinding,
     WorthQueryRecurringRuleRefusal,
 };
+
+pub use recurring_owner::{WorthQueryRecurringConfig, WorthQueryRecurringOwner};

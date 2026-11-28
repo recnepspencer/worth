@@ -72,7 +72,7 @@ impl ReminderFireLog {
     }
 }
 
-pub struct ReminderProjector;
+pub struct ReminderProjector(pub worth_query_decl::facade::conditional::MissedTickPolicy);
 impl
     domain::WorthQueryTemporalIntentProjector<
         DesktopReminderNode,
@@ -112,7 +112,7 @@ impl
             max_fires: row.max_fires,
             fired_count: row.fired_count,
         };
-        match row.lifecycle.as_str() {
+        let candidate = match row.lifecycle.as_str() {
             "active" => domain::WorthQueryTemporalIntentCandidate::active::<
                 StringApplicationValueBinding,
             >(
@@ -147,7 +147,19 @@ impl
                 idempotency,
             ),
         }
-        .map_err(|_| projection_failure("reminder record identity must encode"))
+        .map_err(|_| projection_failure("reminder record identity must encode"))?;
+        use worth_query_decl::facade::conditional::{IntervalAnchor, TemporalConditionSpec};
+        if row.interval == 0 {
+            Ok(candidate)
+        } else {
+            Ok(
+                candidate.with_temporal_condition(TemporalConditionSpec::interval(
+                    row.interval,
+                    IntervalAnchor::Registration,
+                    self.0,
+                )),
+            )
+        }
     }
 }
 
@@ -163,6 +175,7 @@ fn projection_failure(
 #[derive(Clone, Default)]
 pub struct InvokerControls {
     state: Arc<Mutex<InvokerBehavior>>,
+    pub(super) missed_tick: Option<worth_query_decl::facade::conditional::MissedTickPolicy>,
 }
 
 #[derive(Default)]
@@ -296,11 +309,11 @@ impl
         reader.mutation_target(&intent).map_err(projection_rejected)
     }
 
-    fn next_occurrence(
+    fn next_occurrence_on_schedule(
         &self,
         input: &FireReminderInput,
         _projection: &Self::Projection,
-        current_due_nanoseconds: u64,
+        schedule: &primary_graph::WorthQueryTemporalOccurrenceSchedule,
         next_revision: u64,
     ) -> Result<
         WorthQueryTemporalOccurrenceOutcome<FireReminderInput>,
@@ -310,9 +323,9 @@ impl
         if next_count >= input.max_fires || input.interval == 0 {
             return Ok(WorthQueryTemporalOccurrenceOutcome::Complete);
         }
-        let next_due = current_due_nanoseconds
-            .checked_add(input.interval)
-            .ok_or_else(|| invocation_rejected("recurring next due overflow"))?;
+        let next_due = schedule
+            .interval_successor()?
+            .expect("recurring projection carries interval");
         let next_input = FireReminderInput {
             identity: input.identity.clone(),
             revision: next_revision,

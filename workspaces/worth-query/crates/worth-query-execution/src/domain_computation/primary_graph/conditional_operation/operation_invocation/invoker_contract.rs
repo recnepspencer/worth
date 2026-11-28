@@ -26,6 +26,34 @@ pub enum WorthQueryTemporalOccurrenceOutcome<Input> {
     },
 }
 
+/// Due coordinate of this fire and the successor planned by the installed interval.
+pub struct WorthQueryTemporalOccurrenceSchedule {
+    due: u64,
+    successor: Result<Option<u64>, WorthQueryTemporalInvocationFailure>,
+}
+
+impl WorthQueryTemporalOccurrenceSchedule {
+    pub(in crate::domain_computation::primary_graph::conditional_operation) fn new(
+        condition: &worth_runtime_bridge::facade::BridgeTemporalCondition,
+        due: u64,
+        observed: u64,
+    ) -> Self {
+        let successor = condition
+            .interval_successor(due, observed)
+            .map_err(|denial| {
+                WorthQueryTemporalInvocationFailure::new(
+                    WorthQueryTemporalInvocationFailureKind::InvocationRejected,
+                    denial.detail(),
+                )
+            });
+        Self { due, successor }
+    }
+
+    pub fn interval_successor(&self) -> Result<Option<u64>, WorthQueryTemporalInvocationFailure> {
+        self.successor.clone()
+    }
+}
+
 /// Application behavior invoked only after Query has freshly admitted the
 /// exact installed operation. The invoker describes decision reads and domain
 /// effects; Query owns temporal-intent advancement and the final commit.
@@ -74,6 +102,19 @@ pub trait WorthQueryTemporalOperationInvoker<Schema, Operation, Input, Scope>:
     ) -> Result<WorthQueryTemporalOccurrenceOutcome<Input>, WorthQueryTemporalInvocationFailure>
     {
         Ok(WorthQueryTemporalOccurrenceOutcome::Complete)
+    }
+
+    /// Authors the next input from the managed interval's successor coordinate.
+    /// Existing invokers may keep using `next_occurrence` for non-interval schedules.
+    fn next_occurrence_on_schedule(
+        &self,
+        input: &Input,
+        projection: &Self::Projection,
+        schedule: &WorthQueryTemporalOccurrenceSchedule,
+        next_revision: u64,
+    ) -> Result<WorthQueryTemporalOccurrenceOutcome<Input>, WorthQueryTemporalInvocationFailure>
+    {
+        self.next_occurrence(input, projection, schedule.due, next_revision)
     }
 
     fn apply(

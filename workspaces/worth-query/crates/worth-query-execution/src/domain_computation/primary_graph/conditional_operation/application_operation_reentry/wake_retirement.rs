@@ -44,7 +44,21 @@ pub(super) fn complete_wake<Clock, Input>(
         }),
     ) = (&committed, rescheduled)
     {
-        let scheduled_due = next_due_nanoseconds.max(observed_coordinate);
+        let existing = candidates
+            .get(&identity)
+            .expect("committed wake retained its source candidate");
+        let candidate = existing.candidate();
+        let native_interval =
+            matches!(
+            candidate.temporal_condition(),
+            Some(worth_query_installation::facade::TemporalConditionSpec::Interval { .. }
+                | worth_query_installation::facade::TemporalConditionSpec::IntervalNanoseconds(_))
+        );
+        let scheduled_due = if native_interval {
+            next_due_nanoseconds
+        } else {
+            next_due_nanoseconds.max(observed_coordinate)
+        };
         let revision = match wake.due.revision().checked_add(1) {
             Some(revision) => revision,
             None => {
@@ -61,8 +75,10 @@ pub(super) fn complete_wake<Clock, Input>(
             clock,
             wake,
             revision,
+            candidate,
             scheduled_due,
             next_idempotency.as_str(),
+            native_interval,
         ) {
             wake.decision =
                 WorthQueryRetainedConditionalDecision::OperationRetryable(evidence, detail);
@@ -153,26 +169,41 @@ pub(super) fn wake_matches_candidate<Clock, Input>(
         && wake.due.intent_identity().as_str() == candidate.identity().as_str()
 }
 
-fn reschedule_committed_wake(
+fn reschedule_committed_wake<Clock, Input>(
     bridge: &BridgeConditionalExecutionView<'_>,
     clock: &BridgeManagedClockBinding,
     wake: &WorthQueryRetainedConditionalWake,
     revision: u64,
+    candidate: &worth_query_installation::facade::WorthQueryTemporalIntentCandidate<Clock, Input>,
     scheduled_due: u64,
     idempotency_identity: &str,
+    native_interval: bool,
 ) -> Result<(), super::super::WorthQueryConditionalReentryFailure> {
+    let parts = BridgeManagedTemporalIntentReconciliationParts {
+        binding: clock,
+        identity: wake.due.intent_identity().clone(),
+        revision,
+        condition: super::super::temporal_reconstruction::lower_intent_condition(
+            candidate,
+            scheduled_due,
+        )
+        .map_err(|denial| {
+            super::super::WorthQueryConditionalReentryFailure::ManagedWake(denial.kind())
+        })?,
+        idempotency_identity: std::sync::Arc::from(idempotency_identity),
+        source_record_identity: wake.due.source_record_identity(),
+        lifecycle: BridgeManagedTemporalIntentLifecycle::Active,
+    };
+    if native_interval {
+        bridge
+            .regenerate_committed_interval_wake(&wake.due, parts)
+            .map_err(|denial| {
+                super::super::WorthQueryConditionalReentryFailure::ManagedWake(denial.kind())
+            })?;
+        return Ok(());
+    }
     let outcome = bridge
-        .reconcile_managed_temporal_intent(BridgeManagedTemporalIntentReconciliationParts {
-            binding: clock,
-            identity: wake.due.intent_identity().clone(),
-            revision,
-            condition: worth_runtime_bridge::facade::BridgeTemporalCondition::at_or_after(
-                scheduled_due,
-            ),
-            idempotency_identity: std::sync::Arc::from(idempotency_identity),
-            source_record_identity: wake.due.source_record_identity(),
-            lifecycle: BridgeManagedTemporalIntentLifecycle::Active,
-        })
+        .reconcile_managed_temporal_intent(parts)
         .map_err(|denial| {
             super::super::WorthQueryConditionalReentryFailure::ManagedWake(denial.kind())
         })?;
@@ -200,17 +231,7 @@ fn retire_committed_wake(
         .checked_add(1)
         .ok_or(super::super::WorthQueryConditionalReentryFailure::WakeRevisionExhausted)?;
     let outcome = bridge
-        .reconcile_managed_temporal_intent(BridgeManagedTemporalIntentReconciliationParts {
-            binding: clock,
-            identity: wake.due.intent_identity().clone(),
-            revision,
-            condition: worth_runtime_bridge::facade::BridgeTemporalCondition::at_or_after(
-                wake.due.due_coordinate(),
-            ),
-            idempotency_identity: std::sync::Arc::from(wake.due.idempotency_identity()),
-            source_record_identity: wake.due.source_record_identity(),
-            lifecycle: BridgeManagedTemporalIntentLifecycle::Completed,
-        })
+        .retire_managed_due_wake(clock, &wake.due, revision)
         .map_err(|denial| {
             super::super::WorthQueryConditionalReentryFailure::ManagedWake(denial.kind())
         })?;

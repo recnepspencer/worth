@@ -145,7 +145,9 @@ impl WorthQueryApplicationConditionalBinding<DesktopReminderSchema> for DesktopR
                 predicate: WorthQueryAlwaysReadyTemporalPredicate,
                 clock_source: config.clock_source,
                 parameters: ApplicationQueryParameterSet::new(),
-                projector: ReminderProjector,
+                projector: ReminderProjector(config.controls.missed_tick.unwrap_or(
+                    worth_query_decl::facade::conditional::MissedTickPolicy::CatchUpAll,
+                )),
                 bounds: domain::WorthQueryTemporalIntentBounds::new(
                     8,
                     16,

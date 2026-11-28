@@ -53,21 +53,49 @@ pub(super) fn lower_dependency_contract(
                 .ok_or_else(|| bridge_denial("readiness condition dependency was not declared"))
         })
         .collect::<Result<Vec<_>, _>>()?;
-    if condition_dependency_ordinals.is_empty() {
-        return Err(bridge_denial(
-            "output readiness condition has no declared observation dependency",
-        ));
-    }
+    let condition = match declaration.condition().class() {
+        WorthQueryConditionalConditionClass::AlwaysEligible => BridgeConditionalCondition::Always,
+        WorthQueryConditionalConditionClass::AspectFiltered => {
+            BridgeConditionalCondition::AspectFiltered
+        }
+        WorthQueryConditionalConditionClass::DeltaThreshold => {
+            BridgeConditionalCondition::DeltaThreshold(lower_delta_threshold(declaration)?)
+        }
+        WorthQueryConditionalConditionClass::OnDemand => BridgeConditionalCondition::OnDemand,
+        WorthQueryConditionalConditionClass::Temporal => BridgeConditionalCondition::TemporalWake,
+        WorthQueryConditionalConditionClass::DomainSpecific => {
+            BridgeConditionalCondition::RuntimePredicate
+        }
+    };
     Ok(BridgeConditionalContract::new(
         BridgeConditionalContractParts {
             identity: Arc::from(declaration.identity()),
             dependency_count: declaration.dependencies().len(),
             condition_dependency_ordinals,
-            condition: BridgeConditionalCondition::RuntimePredicate,
+            condition,
             dependency_comparator: lower_dependency_comparator(declaration.dependency_comparator()),
             output_comparator: lower_output_comparator(declaration.output_equivalence()),
             artifact_reuse: lower_artifact_reuse(declaration.artifact_reuse_equivalence()),
         },
+    ))
+}
+
+fn lower_delta_threshold(
+    declaration: &WorthQueryPortableConditionalNodeDeclaration,
+) -> Result<
+    worth_signal::facade::SignalDeltaThresholdContract,
+    WorthQueryConditionalRuntimeInstallationDenial,
+> {
+    let (_, threshold) = declaration
+        .condition()
+        .delta_threshold_contract()
+        .ok_or_else(|| bridge_denial("delta threshold contract is absent"))?;
+    Ok(worth_signal::facade::SignalDeltaThresholdContract::new(
+        threshold.value().clone(),
+        threshold.unit().as_str(),
+        threshold.value_family(),
+        threshold.comparison_domain(),
+        threshold.boundary(),
     ))
 }
 

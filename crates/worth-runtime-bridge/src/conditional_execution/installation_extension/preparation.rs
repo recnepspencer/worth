@@ -51,6 +51,7 @@ impl BridgeOwnedSignalRuntime {
             semantic_observation_plan::compile_semantic_observation_plan_from_dependencies(
                 &request.contract,
                 request.dependencies.iter(),
+                request.providers.condition.is_some(),
             )?;
         let definition = super::super::lowering::lower_signal_contract(
             &request.contract,

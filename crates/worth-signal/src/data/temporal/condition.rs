@@ -1,3 +1,5 @@
+mod interval_successor;
+mod portable_spec;
 mod retained_charge;
 
 use serde::{Deserialize, Serialize};
@@ -25,13 +27,7 @@ pub enum IntervalAnchor {
     ExplicitTick(ClockTick),
 }
 
-/// Policy used when elapsed time spans more than one recurring interval.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub enum MissedTickPolicy {
-    CollapseToOne,
-    CatchUpAll,
-    SkipToLatest,
-}
+pub use worth_foundational::time::MissedTickPolicy;
 
 /// Relative delay semantics for `After`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

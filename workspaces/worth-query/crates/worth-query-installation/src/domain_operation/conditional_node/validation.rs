@@ -36,9 +36,9 @@ pub(crate) fn validate_conditional_node(
     if node.outputs().is_empty() {
         return Err("empty-conditional-node-output-set");
     }
-    if !node.dependency_comparator().is_portable()
+    if matches!(node.dependency_comparator(), super::WorthQueryComparatorRequirement::Registered(identity) if !identity.is_portable())
         || !node.output_equivalence().is_portable()
-        || !node.artifact_reuse_equivalence().is_portable()
+        || matches!(node.artifact_reuse_equivalence(), WorthQueryArtifactReuseEquivalence::Registered(identity) if !identity.is_portable())
         || node
             .condition()
             .portable_family_identity()

@@ -12,26 +12,15 @@ pub use portable_parts::{
     WorthQueryPortableDeltaThresholdParts,
 };
 
-#[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
-pub enum WorthQueryDeltaComparisonDomain {
-    AbsoluteDifference,
-    RelativeRatio,
-}
-
-#[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
-pub enum WorthQueryThresholdBoundary {
-    Inclusive,
-    Exclusive,
-}
+use worth_foundational::facade::DeltaThresholdSpec;
+pub use worth_foundational::facade::{
+    ConditionalConditionClass as WorthQueryConditionalConditionClass,
+    DeltaComparisonDomain as WorthQueryDeltaComparisonDomain,
+    ThresholdBoundary as WorthQueryThresholdBoundary,
+};
 
 #[derive(Clone, Debug, Eq, PartialEq)]
-pub struct WorthQueryDeltaThreshold {
-    value: AspectValue,
-    unit: WorthQueryTypedFamilyIdentity,
-    value_family: WorthQueryQuantityValueFamily,
-    comparison_domain: WorthQueryDeltaComparisonDomain,
-    boundary: WorthQueryThresholdBoundary,
-}
+pub struct WorthQueryDeltaThreshold(DeltaThresholdSpec<WorthQueryTypedFamilyIdentity>);
 
 impl WorthQueryDeltaThreshold {
     pub fn new<Unit: super::WorthQueryQuantityUnit>(
@@ -39,41 +28,46 @@ impl WorthQueryDeltaThreshold {
         comparison_domain: WorthQueryDeltaComparisonDomain,
         boundary: WorthQueryThresholdBoundary,
     ) -> Result<Self, &'static str> {
-        validate_nonnegative_finite_numeric(&value)?;
-        if numeric_family(&value) != Some(Unit::VALUE_FAMILY) {
-            return Err("delta-threshold-value-family-mismatch");
-        }
         let unit = WorthQueryTypedFamilyIdentity::declared(Unit::PORTABLE_IDENTITY);
-        if !unit.is_portable() {
-            return Err("invalid-portable-quantity-unit-identity");
-        }
-        Ok(Self {
+        let spec = DeltaThresholdSpec {
             value,
             unit,
             value_family: Unit::VALUE_FAMILY,
             comparison_domain,
             boundary,
-        })
+        };
+        spec.validate().map_err(|denial| match denial {
+            worth_foundational::facade::DeltaThresholdSpecDenial::InvalidNumericValue => {
+                "invalid-delta-threshold"
+            }
+            worth_foundational::facade::DeltaThresholdSpecDenial::ValueFamilyMismatch => {
+                "delta-threshold-value-family-mismatch"
+            }
+        })?;
+        if !spec.unit.is_portable() {
+            return Err("invalid-portable-quantity-unit-identity");
+        }
+        Ok(Self(spec))
     }
 
     pub fn value(&self) -> &AspectValue {
-        &self.value
+        &self.0.value
     }
 
     pub fn unit(&self) -> &WorthQueryTypedFamilyIdentity {
-        &self.unit
+        &self.0.unit
     }
 
     pub const fn comparison_domain(&self) -> WorthQueryDeltaComparisonDomain {
-        self.comparison_domain
+        self.0.comparison_domain
     }
 
     pub const fn boundary(&self) -> WorthQueryThresholdBoundary {
-        self.boundary
+        self.0.boundary
     }
 
     pub fn value_family(&self) -> WorthQueryQuantityValueFamily {
-        self.value_family
+        self.0.value_family
     }
 }
 
@@ -95,16 +89,6 @@ enum ConditionalEvaluationConditionKind {
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct WorthQueryConditionalEvaluationCondition(ConditionalEvaluationConditionKind);
-
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum WorthQueryConditionalConditionClass {
-    AlwaysEligible,
-    AspectFiltered,
-    DeltaThreshold,
-    OnDemand,
-    Temporal,
-    DomainSpecific,
-}
 
 impl WorthQueryConditionalEvaluationCondition {
     pub const fn class(&self) -> WorthQueryConditionalConditionClass {
@@ -136,14 +120,19 @@ impl WorthQueryConditionalEvaluationCondition {
     pub fn aspect_filtered(
         dependencies: impl IntoIterator<Item = WorthQuerySemanticTruthDependency>,
     ) -> Result<Self, &'static str> {
-        let mut dependencies = dependencies.into_iter().collect::<Vec<_>>();
+        let filter = worth_foundational::facade::aspect_filtered(dependencies)
+            .map_err(|_| "empty-aspect-filter")?;
+        Ok(Self::from_aspect_filter(filter))
+    }
+
+    pub fn from_aspect_filter(
+        filter: worth_foundational::facade::AspectFilterSpec<WorthQuerySemanticTruthDependency>,
+    ) -> Self {
+        let mut dependencies = filter.into_dependencies();
         canonicalize_dependencies(&mut dependencies);
-        if dependencies.is_empty() {
-            return Err("empty-aspect-filter");
-        }
-        Ok(Self(ConditionalEvaluationConditionKind::AspectFiltered(
+        Self(ConditionalEvaluationConditionKind::AspectFiltered(
             dependencies,
-        )))
+        ))
     }
 
     pub fn delta_threshold(
@@ -250,12 +239,12 @@ impl WorthQueryConditionalEvaluationCondition {
                 super::push_token(
                     &mut material,
                     "value",
-                    prepare_aspect_value_identity_basis(&threshold.value).as_str(),
+                    prepare_aspect_value_identity_basis(&threshold.0.value).as_str(),
                 );
                 super::push_token(
                     &mut material,
                     "comparison-domain",
-                    match threshold.comparison_domain {
+                    match threshold.0.comparison_domain {
                         WorthQueryDeltaComparisonDomain::AbsoluteDifference => {
                             "absolute-difference"
                         }
@@ -265,12 +254,12 @@ impl WorthQueryConditionalEvaluationCondition {
                 super::push_token(
                     &mut material,
                     "boundary",
-                    match threshold.boundary {
+                    match threshold.0.boundary {
                         WorthQueryThresholdBoundary::Inclusive => "inclusive",
                         WorthQueryThresholdBoundary::Exclusive => "exclusive",
                     },
                 );
-                super::push_token(&mut material, "unit", threshold.unit.as_str());
+                super::push_token(&mut material, "unit", threshold.0.unit.as_str());
                 material
             }
             ConditionalEvaluationConditionKind::OnDemand => "on-demand".to_string(),
@@ -342,38 +331,4 @@ pub(crate) enum ConditionalTriggerClass {
 fn canonicalize_dependencies(dependencies: &mut Vec<WorthQuerySemanticTruthDependency>) {
     dependencies.sort_by_key(super::dependency_token);
     dependencies.dedup();
-}
-
-fn validate_nonnegative_finite_numeric(value: &AspectValue) -> Result<(), &'static str> {
-    let valid = match value {
-        AspectValue::UInt8(_)
-        | AspectValue::UInt16(_)
-        | AspectValue::UInt32(_)
-        | AspectValue::UInt64(_) => true,
-        AspectValue::Int8(value) => *value >= 0,
-        AspectValue::Int16(value) => *value >= 0,
-        AspectValue::Int32(value) => *value >= 0,
-        AspectValue::Int64(value) => *value >= 0,
-        AspectValue::Float32(value) => value.as_f32().is_finite() && value.as_f32() >= 0.0,
-        AspectValue::Float64(value) => value.as_f64().is_finite() && value.as_f64() >= 0.0,
-        _ => false,
-    };
-    valid.then_some(()).ok_or("invalid-delta-threshold")
-}
-
-fn numeric_family(value: &AspectValue) -> Option<super::WorthQueryQuantityValueFamily> {
-    use super::WorthQueryQuantityValueFamily as Family;
-    match value {
-        AspectValue::UInt8(_)
-        | AspectValue::UInt16(_)
-        | AspectValue::UInt32(_)
-        | AspectValue::UInt64(_)
-        | AspectValue::Int8(_)
-        | AspectValue::Int16(_)
-        | AspectValue::Int32(_)
-        | AspectValue::Int64(_) => Some(Family::Integer),
-        AspectValue::Float32(_) => Some(Family::Float32),
-        AspectValue::Float64(_) => Some(Family::Float64),
-        _ => None,
-    }
 }

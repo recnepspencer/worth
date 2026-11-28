@@ -79,6 +79,7 @@ pub(super) fn try_reentry<
         DueField,
     >,
     candidate: &WorthQueryTemporalIntentCandidate<Clock, Input>,
+    observed_coordinate: u64,
     idempotency: &temporal_idempotency::WorthQueryPreparedTemporalIdempotency,
 ) -> Result<
     (
@@ -165,6 +166,7 @@ where
         phase,
         runtime,
         candidate,
+        observed_coordinate,
         current,
         projected,
         idempotency,

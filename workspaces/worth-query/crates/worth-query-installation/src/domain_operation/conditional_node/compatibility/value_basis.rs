@@ -168,6 +168,24 @@ pub(super) fn temporal_condition_values(
             ("stale-after-ns", Some(value))
         }
         WorthQueryTemporalCondition::IntervalNanoseconds(value) => ("interval-ns", Some(value)),
+        WorthQueryTemporalCondition::AtOrAfterNanoseconds(value) => ("at-or-after-ns", Some(value)),
+        WorthQueryTemporalCondition::Interval {
+            period,
+            anchor,
+            missed_tick,
+        } => {
+            let (anchor, missed_tick) =
+                super::super::temporal::interval_policy_tokens(anchor, missed_tick);
+            return vec![
+                ("kind", text("interval-v1")),
+                (
+                    "amount",
+                    unsigned_width(CanonicalIntegerWidth::Bits64, period),
+                ),
+                ("anchor", text(&anchor)),
+                ("missed-tick", text(missed_tick)),
+            ];
+        }
         WorthQueryTemporalCondition::SnapshotAdvance => ("snapshot-advance", None),
     };
     let mut values = vec![("kind", text(kind))];
