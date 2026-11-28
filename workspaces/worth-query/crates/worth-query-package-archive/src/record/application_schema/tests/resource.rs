@@ -143,7 +143,8 @@ fn resource_member_preserves_canonical_and_native_profiles_and_all_disclosure_sl
 #[test]
 fn extended_resource_policies_have_one_archive_encoding() {
     let mut parts = definition().parts().clone();
-    let duration = |nanos| ResourcePolicyDuration::try_from(Duration::from_nanos(nanos)).unwrap();
+    let duration =
+        |nanos| ResourcePolicyDuration::try_from(core::time::Duration::from_nanos(nanos)).unwrap();
     parts.policies.retry.backoff = ResourceRetryBackoff::CappedExponentialBackoff {
         initial_delay: duration(3),
         multiplier: 2,
