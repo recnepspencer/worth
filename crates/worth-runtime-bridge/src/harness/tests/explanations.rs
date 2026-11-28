@@ -1,36 +1,9 @@
 use super::support::{build_runtime, build_runtime_with_aspects};
 use crate::facade::{
-    BridgeBulkWorkloadRequest, BridgeBulkWorkloadSegment, BridgeContinuityAuthorityBasis,
-    BridgeHistoricalLineageAuthority, BridgeHistoricalLineageRequest,
-    BridgeHistoricalResolvedLineageIdentity, BridgeHistoricalResolvedRecordIdentity,
-    BridgeLineageContext, BridgeLineageSourceError, BridgePreparationMode,
     BridgeRouteRecordEntityIdentity as RouteEntityIdentity, BridgeRouteRequest,
-    ContinuityLineageSource, FineGrainedMatchStatus, SliceWideningPolicy, SubscriptionSliceKind,
-    TruthDeltaSurfaceKind,
+    FineGrainedMatchStatus, SliceWideningPolicy, SubscriptionSliceKind, TruthDeltaSurfaceKind,
 };
 use crate::harness::fixtures::RecordingSignalBridgeSink;
-#[derive(Debug, Clone, Default)]
-struct ExplanationContinuityLineageSource;
-
-impl ContinuityLineageSource for ExplanationContinuityLineageSource {
-    fn historical_lineage(
-        &self,
-        request: BridgeHistoricalLineageRequest,
-        _execution: worth_execution::ExecutionRequest<'_, '_>,
-    ) -> Result<BridgeHistoricalLineageAuthority, BridgeLineageSourceError> {
-        BridgeHistoricalLineageAuthority::try_new(
-            request.authority_basis().clone(),
-            vec![BridgeHistoricalResolvedLineageIdentity::admit_bridge_owned(
-                "lineage:explanation-successor",
-            )],
-            vec![BridgeHistoricalResolvedRecordIdentity::admit_bridge_owned(
-                "entity:0:4:2",
-            )],
-            vec![7],
-        )
-    }
-}
-
 #[test]
 fn bridge_route_explanation_reconstructs_patch_to_invalidation_mapping() {
     let serial_request = crate::policy::BridgeExecutionPolicyBaseline::operational()
@@ -166,77 +139,5 @@ fn expected_field_target_basis(field: &worth_foundational::facade::FieldKey) -> 
         "committed-patch-target|locator=version=bridge.committed-patch-target.v1;domain=locator;entries=[locus=named:aspect_field.aspect_key,kind=locator,value=exact-text:profile;locus=named:aspect_field.authority,kind=locator,value=exact-text:authoritative;locus=named:aspect_field.field_path,kind=locator,value=exact-text:{field};locus=named:aspect_field.kind,kind=locator,value=exact-text:aspect]|mutation-mask=version=bridge.committed-patch-target.v1;domain=aspect-mask;entries=[locus=named:profile.mutation.field.{field},kind=mask,value=exact-text:{field}]|projection-mask=version=bridge.committed-patch-target.v1;domain=aspect-mask;entries=[locus=named:profile.projection.field.{field},kind=mask,value=exact-text:{field}]|kind=entity-field"
     )
 }
-#[test]
-fn bridge_continuity_explanation_reconstructs_canonical_continuity_truth() {
-    let serial_request = crate::policy::BridgeExecutionPolicyBaseline::operational()
-        .serial_request(worth_execution::CancellationToken::new(), None);
-    let execution = worth_execution::ExecutionRequest::serial(&serial_request);
-
-    let truth = ProfileTruth::new(execution);
-    let source = truth.native.source.clone();
-    let runtime = crate::facade::RuntimeBridgeBuilder::new()
-        .with_relational_source(source)
-        .with_signal_sink(RecordingSignalBridgeSink::default())
-        .with_continuity_lineage_source(ExplanationContinuityLineageSource)
-        .register_mapping(ProfileTruth::mapping())
-        .register_aspect_mapping(ProfileTruth::aspect_mapping())
-        .build()
-        .expect("runtime should build");
-
-    let route = runtime
-        .plan_committed_patch_with_mapping_context(
-            BridgeRouteRequest::for_commit(truth.commit.clone()),
-            crate::facade::BridgeMappingContext::default().with_lineage_context(
-                BridgeLineageContext::new(BridgeContinuityAuthorityBasis::new(
-                    crate::truth_identity_fixtures::truth_branch_fixture("main"),
-                    truth.observation.snapshot_identity().clone(),
-                )),
-            ),
-            execution,
-        )
-        .expect("route should plan");
-    let result = runtime
-        .deliver_invalidation(route, execution)
-        .expect("delivery should succeed");
-    let route_record = runtime
-        .diagnostics()
-        .route_record_for_route_identity(result.result_summary().route_identity())
-        .expect("route record should be retained");
-    let requests = runtime
-        .plan_continuity_requests(&route_record)
-        .expect("continuity requests should plan");
-    let packet = runtime
-        .plan_historical_lineage_packet(&requests, execution)
-        .expect("historical lineage packet should plan");
-    let resolved = runtime
-        .resolve_lineage_continuity(&packet)
-        .expect("continuity should resolve");
-    let artifact = runtime.lower_continuity_artifact(&resolved);
-    let canonical = runtime.canonicalize_continuity_record(&route_record, &requests, &artifact);
-
-    let explanation = runtime.diagnostics().explain_continuity_record(&canonical);
-
-    assert_eq!(explanation.route_identity(), route_record.route_identity());
-    assert_eq!(
-        explanation.source_snapshot().canonical_label(),
-        truth.observation.snapshot_identity().canonical_label()
-    );
-    assert_eq!(
-        explanation.source_branch().canonical_label(),
-        crate::truth_identity_fixtures::truth_branch("main").canonical_label()
-    );
-    assert_eq!(explanation.continuity_outcomes().len(), 1);
-    assert_eq!(
-        explanation.continuity_outcomes()[0].outcome_class(),
-        crate::facade::BridgeContinuityOutcomeClass::ContinuesAsSingleSuccessor
-    );
-    assert_eq!(explanation.remapped_slices().len(), 1);
-    assert_eq!(
-        explanation.remapped_slices().slices()[0].entity_identity(),
-        "entity:0:4:2"
-    );
-}
-
-mod bulk;
 
 use crate::harness::fixtures::ProfileTruth;

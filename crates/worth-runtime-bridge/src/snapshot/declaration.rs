@@ -1,7 +1,5 @@
 use std::sync::Arc;
 
-use sha2::{Digest, Sha256};
-
 use crate::identity::{
     BridgeIdentity, HistoricalEvaluationDeclarationIdentityTag, TruthViewSelectorIdentityTag,
 };
@@ -118,10 +116,10 @@ impl BridgeTruthViewSelector {
                 .map(TruthSnapshotIdentity::canonical_label)
                 .unwrap_or_else(|| "-".to_owned()),
         ));
-        let digest = Sha256::digest(canonical_basis.as_bytes());
-        let selector_identity = BridgeTruthViewSelectorIdentity::admit_bridge_owned(format!(
-            "truth-view-selector:sha256:{digest:x}"
-        ));
+        let digest = crate::canonical_digest::canonical_digest(&canonical_basis);
+        let selector_identity = BridgeTruthViewSelectorIdentity::admit_bridge_owned(
+            digest.for_domain("truth-view-selector"),
+        );
         Self {
             selector_identity,
             view_kind,
@@ -129,7 +127,7 @@ impl BridgeTruthViewSelector {
             commit_identity,
             snapshot_identity,
             canonical_basis,
-            digest: Arc::from(format!("truth-view-selector:sha256:{digest:x}")),
+            digest: Arc::from(digest.for_domain("truth-view-selector")),
         }
     }
 
@@ -175,13 +173,11 @@ impl ValidatedTruthViewSelectorSet {
             "validated-truth-view-selector-set|selector={}",
             selector.canonical_basis()
         ));
-        let digest = Sha256::digest(canonical_basis.as_bytes());
+        let digest = crate::canonical_digest::canonical_digest(&canonical_basis);
         Self {
             selectors: Arc::from(vec![selector]),
             canonical_basis,
-            digest: Arc::from(format!(
-                "validated-truth-view-selector-set:sha256:{digest:x}"
-            )),
+            digest: Arc::from(digest.for_domain("validated-truth-view-selector-set")),
         }
     }
 
@@ -225,9 +221,9 @@ impl HistoricalEvaluationDeclaration {
             "historical-evaluation-declaration|selectors={}|replay:{replay_mode:?}|delivery:{delivery_intent:?}",
             validated_selector_set.canonical_basis(),
         ));
-        let digest = Sha256::digest(canonical_basis.as_bytes());
+        let digest = crate::canonical_digest::canonical_digest(&canonical_basis);
         let declaration_identity = HistoricalEvaluationDeclarationIdentity::admit_bridge_owned(
-            format!("historical-evaluation-declaration:sha256:{digest:x}"),
+            digest.for_domain("historical-evaluation-declaration"),
         );
         Self {
             declaration_identity,
@@ -236,9 +232,7 @@ impl HistoricalEvaluationDeclaration {
             diagnostics_mode,
             delivery_intent,
             canonical_basis,
-            digest: Arc::from(format!(
-                "historical-evaluation-declaration:sha256:{digest:x}"
-            )),
+            digest: Arc::from(digest.for_domain("historical-evaluation-declaration")),
         }
     }
 

@@ -1,11 +1,8 @@
 use std::sync::{Arc, RwLock};
 
-use crate::error::{BridgeDeliveryError, BridgeReplayError};
+use crate::error::BridgeDeliveryError;
 use crate::policy::{BridgeDiagnosticsTier, BridgeRuntimePolicy};
-use crate::routing::BridgeCanonicalBulkPlanRecord;
 
-use super::bulk::BridgeBulkPlanExplanation;
-use super::continuity::{BridgeCanonicalContinuityRecord, BridgeContinuityExplanation};
 use super::failure_source::BridgeFailureSource;
 use super::handle::BridgeDiagnosticsHandle;
 use super::history::{
@@ -13,14 +10,13 @@ use super::history::{
     BridgeHistoricalEvaluationFailureRecord,
 };
 use super::records::{BridgeFailureClass, BridgeFailureRecord, BridgeRouteRecord};
-use super::replay::{BridgeCanonicalRouteRecord, BridgeReplayRecord};
+
 use super::state::{BridgeDiagnosticsConfig, BridgeDiagnosticsState};
 use super::BridgeRouteExplanation;
 
 mod conditional_history;
 mod explain;
 mod operator_reports;
-mod policy;
 mod query;
 mod record;
 

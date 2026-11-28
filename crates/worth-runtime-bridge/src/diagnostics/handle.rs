@@ -1,8 +1,5 @@
 use std::sync::{Arc, RwLock};
 
-use crate::routing::{BridgeCanonicalBulkPlanRecord, BridgeWorkloadIdentity};
-
-use super::continuity::BridgeCanonicalContinuityRecord;
 use super::records::{BridgeFailureRecord, BridgeRouteRecord};
 use super::state::{BridgeDiagnosticsConfig, BridgeDiagnosticsState};
 
@@ -45,29 +42,5 @@ impl BridgeDiagnosticsHandle {
             .read()
             .expect("bridge diagnostics lock poisoned")
             .failure_records()
-    }
-
-    pub fn bulk_records(&self) -> Vec<BridgeCanonicalBulkPlanRecord> {
-        self.state
-            .read()
-            .expect("bridge diagnostics lock poisoned")
-            .bulk_records()
-    }
-
-    pub fn continuity_records(&self) -> Vec<BridgeCanonicalContinuityRecord> {
-        self.state
-            .read()
-            .expect("bridge diagnostics lock poisoned")
-            .continuity_records()
-    }
-
-    pub fn bulk_record_for_workload_identity(
-        &self,
-        workload_identity: &BridgeWorkloadIdentity,
-    ) -> Option<BridgeCanonicalBulkPlanRecord> {
-        self.state
-            .read()
-            .expect("bridge diagnostics lock poisoned")
-            .bulk_record_for_workload_identity(workload_identity)
     }
 }

@@ -1,68 +1,66 @@
-//! Preview activation binds to the exact admitted snapshot and session life.
+//! A preview subscription consumes its exact session's live delivery.
 use super::original_lowering::source;
 use worth_execution::{CancellationSource, ExecutionRequest, SerialMemoryBudget, SerialRequest};
-use worth_foundational::facade::{AspectKey, FieldKey};
 use worth_runtime_bridge::facade::*;
-use worth_signal::facade::{SignalGraph, SignalRuntime};
+use worth_signal::facade::{ObservationPolicy, SignalGraph, SignalRuntime};
 
 #[test]
-fn preview_subscription_requires_its_exact_snapshot_and_tracks_discard() {
+fn preview_subscription_closes_existing_consumers_when_the_preview_is_discarded() {
     let runtime = source::runtime();
-    let host = SerialRequest::from_memory(
-        SerialMemoryBudget::new(None),
-        CancellationSource::new().token(),
-        None,
-    );
-    let execution = ExecutionRequest::serial(&host);
-    let snapshot = source::snapshot();
-    let field = NormalizedSubscriptionSliceIntent::try_new_entity_field(
-        "unused",
-        AspectKey::new("empty").unwrap(),
-        FieldKey::new("value").unwrap(),
-        SubscriptionSliceKind::SignalField,
-    )
-    .unwrap();
-    let declaration = runtime
-        .declare_subscription(
-            BridgeSubscriptionDeclarationFamilyKind::DetailExact,
-            vec![field],
-            BridgeSubscriptionDeliveryIntentClass::None,
-        )
-        .unwrap();
-    let admitted = runtime
-        .admit_subscription(
-            &declaration,
-            BridgeSubscriptionBasisRequest::snapshot(snapshot),
-            execution,
-        )
-        .unwrap();
-    let ready = runtime.prepare_subscription_activation(&admitted);
     let signal = SignalRuntime::build_for::<()>(SignalGraph::new());
     let basis = signal
         .observe_signal_branch_basis(signal.current_branch())
         .unwrap();
-    let branches = BridgePreviewBranchBinding::new(
-        source::branch(),
-        BridgeSignalBranchIdentity::from_basis(&basis),
-    );
-    let foreign = runtime.begin_preview(
-        BridgePreviewSessionIdentity::from_stable_name("foreign"),
-        branches.clone(),
-        TruthSnapshotIdentity::from_relational_snapshot(RelationalBridgeSnapshotIdentityParts::new(
-            1, 2,
-        )),
-    );
-    assert!(foreign.activate_subscription(ready.clone()).is_none());
-
+    let branch = source::branch();
     let preview = runtime.begin_preview(
-        BridgePreviewSessionIdentity::from_stable_name("matching"),
-        branches,
-        snapshot,
+        BridgePreviewSessionIdentity::from_stable_name("live"),
+        BridgePreviewBranchBinding::new(
+            branch.clone(),
+            BridgeSignalBranchIdentity::from_basis(&basis),
+        ),
+        source::snapshot(),
     );
-    let active = preview.activate_subscription(ready).unwrap();
-    let liveness = preview.liveness_observer();
-    assert_eq!(active.preview_session_identity(), preview.session_identity());
-    assert!(liveness.admit_active_session().is_some());
+    let request = || BridgeLiveSubscriptionRequest {
+        signal_targets: Vec::new(),
+        signal_policy: ObservationPolicy::meaningful_change(),
+        relational_branch: Some(branch.clone()),
+        delivery: BridgeLiveSubscriptionOptions {
+            coalescing: DeliveryCoalescing::KeepLatest,
+            backpressure: BackpressurePosture::DropOldest,
+        },
+    };
+    assert!(matches!(
+        preview.activate_subscription(&source::runtime(), request()),
+        Err(BridgePreviewSubscriptionDenial::ForeignRuntime)
+    ));
+    let serial = SerialRequest::from_memory(
+        SerialMemoryBudget::new(None),
+        CancellationSource::new().token(),
+        None,
+    );
+    let execution = ExecutionRequest::serial(&serial);
+    let basis = source::admit(&runtime, source::planned(&runtime, execution), execution).unwrap();
+    let mut foreign_signal = request();
+    foreign_signal
+        .signal_targets
+        .push(BridgeLiveSignalTarget::from_request(basis.request()).unwrap());
+    assert!(matches!(
+        preview.activate_subscription(&runtime, foreign_signal),
+        Err(BridgePreviewSubscriptionDenial::ForeignBranch)
+    ));
+
+    let active = preview.activate_subscription(&runtime, request()).unwrap();
+    let consumer = active.add_consumer(None).unwrap();
+    assert_eq!(
+        active.preview_session_identity(),
+        preview.session_identity()
+    );
+    assert!(!consumer.is_closed());
     preview.discard();
-    assert!(liveness.admit_active_session().is_none());
+    assert!(consumer.is_closed());
+    assert!(consumer.read().is_none());
+    assert!(matches!(
+        active.add_consumer(None),
+        Err(BridgePreviewSubscriptionDenial::PreviewClosed)
+    ));
 }

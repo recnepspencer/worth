@@ -4,7 +4,6 @@ use super::history::{
     BridgeHistoricalEvaluationFailureIdentity, BridgeHistoricalEvaluationFailureRecord,
     BridgeHistoricalEvaluationRecordIdentity,
 };
-use crate::policy::BridgePolicyDeclarationIdentity;
 
 impl BridgeDiagnosticsHandle {
     pub fn historical_evaluation_records(&self) -> Vec<BridgeCanonicalHistoricalEvaluationRecord> {
@@ -52,7 +51,7 @@ impl BridgeDiagnosticsHandle {
 
     pub fn historical_failure_for_declaration_identity(
         &self,
-        declaration_identity: &BridgePolicyDeclarationIdentity,
+        declaration_identity: &crate::snapshot::HistoricalEvaluationDeclarationIdentity,
     ) -> Option<BridgeHistoricalEvaluationFailureRecord> {
         self.state
             .read()

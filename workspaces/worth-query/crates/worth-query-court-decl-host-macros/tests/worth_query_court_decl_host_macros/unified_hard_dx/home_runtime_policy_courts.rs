@@ -32,7 +32,7 @@ fn assert_bridge_policy(
     tier: BridgeDiagnosticsTier,
     route_artifacts: bool,
 ) {
-    let report = home.bridge_policy_provenance_report().unwrap();
+    let report = home.bridge_policy_provenance_report();
     assert_eq!(report.runtime_posture(), Some(posture));
     let [installed] = report.rows() else {
         panic!("one installed Bridge baseline is expected");

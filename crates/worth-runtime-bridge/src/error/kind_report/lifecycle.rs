@@ -55,39 +55,3 @@ impl BridgeErrorKind for BridgeWritebackErrorKind {
         "Bridge could not complete writeback."
     }
 }
-
-impl BridgeErrorKind for crate::subscription::BridgeSubscriptionBasisResolutionFailureKind {
-    fn report(&self) -> (DenialClass, Disposition, &'static str) {
-        match self {
-            Self::MissingBranchHeadSource => (
-                Unavailable,
-                Escalate,
-                "bridge.subscription_basis.missing_branch_head_source",
-            ),
-            Self::BranchHeadResolutionFailure => (
-                ExternalEffect,
-                Escalate,
-                "bridge.subscription_basis.branch_head_resolution_failure",
-            ),
-            Self::BranchHeadMismatch => (
-                Conflict,
-                Final,
-                "bridge.subscription_basis.branch_head_mismatch",
-            ),
-            Self::SnapshotAcquisitionFailure => (
-                ExternalEffect,
-                Escalate,
-                "bridge.subscription_basis.snapshot_acquisition_failure",
-            ),
-            Self::SnapshotIdentityMismatch => (
-                Invariant,
-                Escalate,
-                "bridge.subscription_basis.snapshot_identity_mismatch",
-            ),
-        }
-    }
-
-    fn summary(&self) -> &'static str {
-        "Bridge could not resolve the subscription basis."
-    }
-}

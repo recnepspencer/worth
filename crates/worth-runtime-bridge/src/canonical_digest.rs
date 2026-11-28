@@ -7,9 +7,27 @@ pub(crate) fn canonical_digest(basis: &str) -> CanonicalDigest {
     CanonicalDigest(Sha256::digest(basis.as_bytes()))
 }
 
+pub(crate) fn canonical_digest_parts(
+    parts: impl IntoIterator<Item = impl AsRef<[u8]>>,
+) -> CanonicalDigest {
+    let mut digest = Sha256::new();
+    for part in parts {
+        digest.update(part.as_ref());
+    }
+    CanonicalDigest(digest.finalize())
+}
+
+pub(crate) fn try_write_canonical_digest<E>(
+    write: impl FnOnce(&mut dyn FnMut(&[u8])) -> Result<(), E>,
+) -> Result<CanonicalDigest, E> {
+    let mut digest = Sha256::new();
+    write(&mut |bytes| digest.update(bytes))?;
+    Ok(CanonicalDigest(digest.finalize()))
+}
+
 impl CanonicalDigest {
-    pub(crate) fn finish(hasher: Sha256) -> Self {
-        Self(hasher.finalize())
+    pub(crate) fn into_bytes(self) -> [u8; 32] {
+        self.0.into()
     }
 
     pub(crate) fn for_domain(&self, domain: &str) -> String {

@@ -16,7 +16,6 @@ impl RuntimeBridge {
     pub fn admit_writeback_declaration(
         &self,
         declaration: BridgeWritebackDeclaration,
-        lowered_policy: &LoweredBridgeExecutionPolicy,
     ) -> Result<AdmittedBridgeWritebackContract, BridgeWritebackError> {
         if !self.policy.allow_replay_artifacts() {
             return Err(BridgeWritebackError::new(
@@ -24,7 +23,7 @@ impl RuntimeBridge {
                 "specialist writeback requires replay retention",
             ));
         }
-        self.admit_scoped_writeback_declaration(declaration, lowered_policy)
+        self.admit_scoped_writeback_declaration(declaration)
     }
 
     /// Scoped commit owners receive canonical receipts without requesting
@@ -32,14 +31,13 @@ impl RuntimeBridge {
     pub(crate) fn admit_scoped_writeback_declaration(
         &self,
         declaration: BridgeWritebackDeclaration,
-        lowered_policy: &LoweredBridgeExecutionPolicy,
     ) -> Result<AdmittedBridgeWritebackContract, BridgeWritebackError> {
         let validated = self.validate_writeback_declaration(declaration)?;
         let authority_inputs = BridgeWritebackAuthorityInputs::new(
             self.policy.allow_replay_artifacts(),
             self.policy.diagnostics_tier(),
         );
-        AdmittedBridgeWritebackContract::new(validated, authority_inputs, lowered_policy)
+        AdmittedBridgeWritebackContract::new(validated, authority_inputs, self.policy())
     }
 
     /// Lowers a writeback effect from contract, causality, and effect identity inputs.

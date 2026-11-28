@@ -1,7 +1,5 @@
 use std::sync::Arc;
 
-use sha2::{Digest, Sha256};
-
 use crate::identity::{BridgeIdentity, SourceDeclarationIdentityTag};
 use crate::snapshot::BridgeTruthViewSelector;
 
@@ -36,14 +34,14 @@ impl SourceDeclaration {
             selector.canonical_basis(),
             required_capabilities.digest(),
         ));
-        let digest = Sha256::digest(canonical_basis.as_bytes());
+        let digest = crate::canonical_digest::canonical_digest(&canonical_basis);
 
         Self {
             declaration_identity,
             selector,
             required_capabilities,
             canonical_basis,
-            digest: Arc::from(format!("source-declaration:sha256:{digest:x}")),
+            digest: Arc::from(digest.for_domain("source-declaration")),
         }
     }
 

@@ -4,25 +4,20 @@ mod counters;
 mod identity;
 mod identity_assembly;
 mod rejection;
-mod subscription_instance;
 mod truth_basis;
 mod validation;
 
-pub(crate) use admission::{admit_from_existing_signal_request, admit_from_owned_signal_request};
+pub(crate) use admission::admit_from_owned_signal_request;
 pub use binding::{
     BridgeAsyncRequestBasisBindingIdentity, ValidatedBridgeAsyncRequestBasisBinding,
 };
 pub use counters::BridgeAsyncRequestIdentityCounters;
 pub use identity::{
     AdmittedBridgeAsyncRequestIdentity, BridgeAsyncInFlightRequestIdentity,
-    BridgeAsyncRequestAdmissionRequest, BridgeAsyncRequestFamilyAdmission,
-    BridgeAsyncRequestIdentity, BridgeAsyncRequestRuntimeIdentity,
+    BridgeAsyncRequestAdmissionRequest, BridgeAsyncRequestIdentity,
+    BridgeAsyncRequestRuntimeIdentity,
 };
 pub use rejection::{BridgeAsyncRequestIdentityRejection, BridgeAsyncRequestIdentityRejectionKind};
-pub use subscription_instance::{
-    BridgeAsyncRequestSubscriptionInstance, BridgeAsyncRequestSubscriptionInstanceIdentity,
-    BridgeAsyncRequestSubscriptionInstanceKind,
-};
 pub use truth_basis::{
     BridgeAsyncRequestTruthViewBasis, BridgeAsyncRequestTruthViewBasisIdentity,
     BridgeAsyncRequestTruthViewBasisKind,

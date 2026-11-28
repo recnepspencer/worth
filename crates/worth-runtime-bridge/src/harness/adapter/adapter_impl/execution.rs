@@ -4,8 +4,6 @@ pub(super) enum HarnessTarget {
     CommittedRoute {
         commit_identity: TruthCommitIdentity,
     },
-    Source(super::source::SourceHarnessTarget),
-    Policy(super::policy::PolicyHarnessTarget),
     HistoricalCommit {
         branch_identity: TruthBranchIdentity,
         commit_identity: TruthCommitIdentity,
@@ -18,18 +16,12 @@ pub(super) enum HarnessTarget {
 pub(super) enum HarnessExecution {
     Route {
         result: crate::facade::BridgeRouteResult,
-        continuity_summary: Option<(
-            crate::facade::BridgeContinuityArtifact,
-            crate::facade::BridgeCanonicalContinuityRecord,
-        )>,
     },
     Historical {
         artifact: crate::facade::LoweredHistoricalEvaluationArtifact,
         record: crate::facade::BridgeCanonicalHistoricalEvaluationRecord,
         explanation: BridgeHistoricalEvaluationExplanation,
     },
-    Source(super::source::SourceHarnessExecution),
-    Policy(super::policy::PolicyHarnessExecution),
 }
 
 pub(super) fn execute_historical_request(
@@ -69,57 +61,6 @@ pub(super) fn harness_target_from_id(
                 commit_identity: commit_identity.clone(),
             })
         }
-        BridgeHarnessTargetId::SourceMaterialize {
-            declaration_identity,
-        } => Ok(HarnessTarget::Source(
-            super::source::SourceHarnessTarget::Materialize {
-                declaration_identity: declaration_identity.clone(),
-            },
-        )),
-        BridgeHarnessTargetId::SourceMaterializeBatch {
-            declaration_identity,
-        } => Ok(HarnessTarget::Source(
-            super::source::SourceHarnessTarget::MaterializeBatch {
-                declaration_identity: declaration_identity.clone(),
-            },
-        )),
-        BridgeHarnessTargetId::SourceReplay {
-            declaration_identity,
-        } => Ok(HarnessTarget::Source(
-            super::source::SourceHarnessTarget::Replay {
-                declaration_identity: declaration_identity.clone(),
-            },
-        )),
-        BridgeHarnessTargetId::SourceRejectUnregistered {
-            declaration_identity,
-        } => Ok(HarnessTarget::Source(
-            super::source::SourceHarnessTarget::RejectUnregistered {
-                declaration_identity: declaration_identity.clone(),
-            },
-        )),
-        BridgeHarnessTargetId::SourceRejectOpenSnapshot {
-            declaration_identity,
-        } => Ok(HarnessTarget::Source(
-            super::source::SourceHarnessTarget::RejectOpenSnapshot {
-                declaration_identity: declaration_identity.clone(),
-            },
-        )),
-        BridgeHarnessTargetId::SourceRejectSnapshotDrift {
-            declaration_identity,
-        } => Ok(HarnessTarget::Source(
-            super::source::SourceHarnessTarget::RejectSnapshotDrift {
-                declaration_identity: declaration_identity.clone(),
-            },
-        )),
-        BridgeHarnessTargetId::PolicyProvenanceCertification => Ok(HarnessTarget::Policy(
-            super::policy::PolicyHarnessTarget::ProvenanceCertification,
-        )),
-        BridgeHarnessTargetId::PolicyRejectionCertification => Ok(HarnessTarget::Policy(
-            super::policy::PolicyHarnessTarget::RejectionCertification,
-        )),
-        BridgeHarnessTargetId::PolicyAmbientLeakCertification => Ok(HarnessTarget::Policy(
-            super::policy::PolicyHarnessTarget::AmbientLeakCertification,
-        )),
         BridgeHarnessTargetId::HistoricalCommit {
             branch_identity,
             commit_identity,

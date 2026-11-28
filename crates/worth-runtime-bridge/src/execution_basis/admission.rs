@@ -7,7 +7,7 @@ use crate::source::{
 };
 
 use super::authority::BridgeBoundExecutionBasisParts;
-use super::managed_declaration::{atomic_execution_declaration, managed_execution_declaration};
+use super::managed_declaration::execution_declaration;
 use super::posture::{BridgeExecutionBasisPosture, BridgeManagedExecutionBasis};
 use super::reservation::BridgeExecutionBasisReservationKey;
 use super::{
@@ -79,14 +79,12 @@ fn admit_execution_basis(
             )
         })?;
 
-    let lowered = match &step_contract {
-        Some(contract) => managed_execution_declaration(
-            intent.identity().as_str(),
-            contract.deadline_nanos(),
-            storage,
-        ),
-        None => atomic_execution_declaration(intent.identity().as_str(), storage),
-    }
+    let lowered = execution_declaration(
+        runtime,
+        intent.identity().as_str(),
+        step_contract.as_ref(),
+        storage,
+    )
     .map_err(|error| {
         denial(
             BridgeExecutionBasisDenialKind::SignalDeclarationUnavailable,

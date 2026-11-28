@@ -1,13 +1,9 @@
 use crate::adapter::{
-    BridgeHistoricalLineageAuthority, BridgeHistoricalLineageRequest,
-    BridgeHistoricalResolvedLineageIdentity, BridgeHistoricalResolvedRecordIdentity,
-    BridgeSourceAdapter, CommittedPatchSource, ContinuityLineageSource, InvalidationSink,
-    RelationalBridgeSourceError, SignalBridgeSinkError, SnapshotReadSource, TruthBranchHeadSource,
-    TruthWritebackAuthority, TruthWritebackAuthorityError, TruthWritebackReceipt,
-    TruthWritebackRequest,
+    BridgeSourceAdapter, CommittedPatchSource, InvalidationSink, RelationalBridgeSourceError,
+    SignalBridgeSinkError, SnapshotReadSource, TruthBranchHeadSource, TruthWritebackAuthority,
+    TruthWritebackAuthorityError, TruthWritebackReceipt, TruthWritebackRequest,
 };
 use crate::delivery::BridgeDeliveryReceipt;
-use crate::error::{BridgeLineageSourceError, BridgeLineageSourceErrorKind};
 use crate::input::envelope::BridgeCommittedPatchEnvelope;
 use crate::snapshot::{
     BridgeSnapshotReadError, SnapshotReadPacket, SnapshotReadPacketResult, TruthSnapshotIdentity,
@@ -118,42 +114,6 @@ impl InvalidationSink for TestSink {
         Ok(BridgeDeliveryReceipt::new(
             delivery.invalidation_targets().len(),
             delivery.source_snapshot().clone(),
-        ))
-    }
-}
-
-pub(in crate::builder::tests) struct TestLineageSource;
-
-impl ContinuityLineageSource for TestLineageSource {
-    fn historical_lineage(
-        &self,
-        request: BridgeHistoricalLineageRequest,
-        _execution: worth_execution::ExecutionRequest<'_, '_>,
-    ) -> Result<BridgeHistoricalLineageAuthority, BridgeLineageSourceError> {
-        BridgeHistoricalLineageAuthority::try_new(
-            request.authority_basis().clone(),
-            vec![BridgeHistoricalResolvedLineageIdentity::admit_bridge_owned(
-                "lineage:test",
-            )],
-            vec![BridgeHistoricalResolvedRecordIdentity::admit_bridge_owned(
-                "entity:test",
-            )],
-            vec![],
-        )
-    }
-}
-
-pub(in crate::builder::tests) struct TestUnsupportedLineageSource;
-
-impl ContinuityLineageSource for TestUnsupportedLineageSource {
-    fn historical_lineage(
-        &self,
-        _request: BridgeHistoricalLineageRequest,
-        _execution: worth_execution::ExecutionRequest<'_, '_>,
-    ) -> Result<BridgeHistoricalLineageAuthority, BridgeLineageSourceError> {
-        Err(BridgeLineageSourceError::new(
-            BridgeLineageSourceErrorKind::UnsupportedContinuityClass,
-            "unsupported continuity class",
         ))
     }
 }

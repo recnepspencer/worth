@@ -1,21 +1,22 @@
 use std::sync::Arc;
 
-use sha2::{Digest, Sha256};
-
 use crate::clone_budget::CheapClone;
-
-pub use crate::continuity::BridgeLineageContext;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct BridgeMappingContext {
     canonical_basis: Arc<str>,
     digest: Arc<str>,
-    lineage_context: Option<BridgeLineageContext>,
 }
 
 impl BridgeMappingContext {
     pub fn empty() -> Self {
-        Self::from_parts("mapping-context|empty", None)
+        let basis = "mapping-context|empty";
+        Self {
+            canonical_basis: Arc::from(basis),
+            digest: crate::canonical_digest::canonical_digest(basis)
+                .for_domain("mapping-context")
+                .into(),
+        }
     }
 
     pub fn digest(&self) -> &str {
@@ -24,32 +25,6 @@ impl BridgeMappingContext {
 
     pub fn canonical_basis(&self) -> &str {
         self.canonical_basis.as_ref()
-    }
-
-    pub fn lineage_context(&self) -> Option<&BridgeLineageContext> {
-        self.lineage_context.as_ref()
-    }
-
-    pub fn with_lineage_context(self, lineage_context: BridgeLineageContext) -> Self {
-        let canonical_basis = format!(
-            "{}|lineage:{}",
-            self.canonical_basis(),
-            lineage_context.authority_basis().digest()
-        );
-        Self::from_parts(canonical_basis, Some(lineage_context))
-    }
-
-    fn from_parts(
-        canonical_basis: impl Into<Arc<str>>,
-        lineage_context: Option<BridgeLineageContext>,
-    ) -> Self {
-        let canonical_basis = canonical_basis.into();
-        let digest = Sha256::digest(canonical_basis.as_ref().as_bytes());
-        Self {
-            digest: format!("mapping-context:sha256:{digest:x}").into(),
-            canonical_basis,
-            lineage_context,
-        }
     }
 }
 

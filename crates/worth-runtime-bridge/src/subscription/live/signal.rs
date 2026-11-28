@@ -29,12 +29,16 @@ struct Selection {
 }
 
 impl BridgeLiveSignalTarget {
-    pub(crate) fn new(owner: u64, node: NodeId) -> Self {
-        Self {
-            owner,
-            node,
+    /// Selects the live Signal node of a request admitted by an ordinary Bridge.
+    /// The subscription engine verifies the issuing Bridge owner before observing.
+    pub fn from_request(
+        request: &crate::facade::AdmittedBridgeAsyncRequestIdentity,
+    ) -> Option<Self> {
+        Some(Self {
+            owner: request.local_runtime_key()?,
+            node: request.lowered().live_node().node(),
             selection: None,
-        }
+        })
     }
 
     /// Select a versioned part of this output for MeaningfulChange observation.

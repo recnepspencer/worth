@@ -1,8 +1,6 @@
 mod branch_head_selection_cost;
 mod branch_heads;
 mod fork_ancestry_selection;
-mod fork_lineage;
-mod lineage;
 mod publication;
 mod publication_operation_parity;
 mod publication_widening;

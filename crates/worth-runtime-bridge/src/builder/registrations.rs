@@ -48,7 +48,6 @@ impl<PatchState, SnapshotState, SignalState, BranchHeadState>
             snapshot_read_source: self.snapshot_read_source,
             signal_sink: self.signal_sink,
             truth_branch_head_source: self.truth_branch_head_source,
-            continuity_lineage_source: self.continuity_lineage_source,
             writeback_authority: self.writeback_authority,
             snapshot_reader_pool: self.snapshot_reader_pool,
             source_adapter_registrations: self.source_adapter_registrations,

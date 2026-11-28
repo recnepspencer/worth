@@ -1,6 +1,5 @@
 use worth_testkit_compiler::{
     ProductionDiagnosticExpectation as Diagnostic, ProductionSemanticDenialContract as Contract,
-    ProductionTypeMismatchPair as Pair,
 };
 
 pub(super) fn contracts() -> Vec<Contract<'static>> {
@@ -17,13 +16,6 @@ pub(super) fn contracts() -> Vec<Contract<'static>> {
             errors: &[Diagnostic::Code {
                 code: "E0599",
                 symbols: &["build", "RuntimeBridgeBuilder<worth_runtime_bridge::builder::states::PresentCommittedPatchSource, worth_runtime_bridge::builder::states::PresentSnapshotReadSource, worth_runtime_bridge::builder::states::MissingSignalSink, worth_runtime_bridge::builder::states::MissingTruthBranchHeadSource, worth_runtime_bridge::builder::states::PresentMappingRegistrations>"],
-            }],
-        },
-        Contract {
-            fixture: "grouped_truth_view_artifact_fields_private.rs",
-            errors: &[Diagnostic::Code {
-                code: "E0451",
-                symbols: &["BridgeGroupedTruthViewArtifact", "truth_view_digest", "basis_snapshot_identity", "contract", "members", "digest", "private"],
             }],
         },
         Contract {

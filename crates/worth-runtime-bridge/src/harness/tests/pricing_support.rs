@@ -1,8 +1,7 @@
 use crate::diagnostics::BridgeHistoricalEvaluationRecordIdentity;
 use crate::error::BridgeDeliveryErrorKind;
 use crate::facade::{
-    BridgeAspectRegistrationId, BridgeFailureClass, BridgePolicyFieldKind,
-    BridgePolicyRejectionKind, BridgeReplayErrorKind, BridgeRouteErrorKind,
+    BridgeAspectRegistrationId, BridgeFailureClass, BridgeReplayErrorKind, BridgeRouteErrorKind,
     BridgeSignalBranchIdentity, BridgeWritebackFamilyKind, BridgeWritebackOutcomeClass,
     BridgeWritebackStrategyClass, FineGrainedMatchStatus, SubscriptionSliceKind,
     TruthBranchIdentity, TruthCommitIdentity, TruthDeltaSurfaceKind, TruthSnapshotIdentity,
@@ -14,11 +13,7 @@ use crate::snapshot::BridgeTruthViewSelectorIdentity;
 use sha2::{Digest, Sha256};
 use std::fmt;
 
-mod certification_digest_basis;
-mod certification_digests;
-mod certification_evidence;
 mod simulation_evidence;
-mod terminal_report_export;
 
 pub(super) use simulation_evidence::{
     PricingShockRankedMaterialDamageSet, PricingShockSimulationIterationTrace,
@@ -207,147 +202,4 @@ pub(super) struct PricingStrategyBundle {
     pub(super) recommended_strategy: String,
     pub(super) recommendation_reason: String,
     pub(super) promotion_strategy: String,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(super) struct PricingTrustAttackBundle {
-    pub(super) replay_policy_error_kind: BridgePolicyRejectionKind,
-    pub(super) replay_policy_failure_class: BridgePolicyFieldKind,
-    pub(super) route_policy_error_kind: BridgeRouteErrorKind,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(super) struct PricingWorkloadCertificationBundle {
-    pub(super) matrix: PricingCertificationMatrix,
-    pub(super) aspect: PricingAspectBundle,
-    pub(super) discard: PricingDiscardBundle,
-    pub(super) promotion: PricingPromotionBundle,
-    pub(super) fanout: PricingFanoutBundle,
-    pub(super) restart_replay: PricingRestartReplayBundle,
-    pub(super) restart_failure: PricingRestartFailureBundle,
-    pub(super) writeback: PricingWritebackBundle,
-    pub(super) provenance: PricingHistoricalProvenanceBundle,
-    pub(super) portfolio: PricingPortfolioBlastRadiusBundle,
-    pub(super) crisis: PricingCrisisBundle,
-    pub(super) strategy: PricingStrategyBundle,
-    pub(super) simulation: PricingShockSimulationSuite,
-    pub(super) trust_attacks: PricingTrustAttackBundle,
-    pub(super) hostile_failure: PricingFailureBundle,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(in crate::harness::tests) struct PricingCertificationBasisEntry {
-    name: &'static str,
-    value: String,
-}
-
-impl PricingCertificationBasisEntry {
-    fn new(name: &'static str, value: impl PricingCertificationBasisValue) -> Self {
-        Self {
-            name,
-            value: value.pricing_certification_basis_value(),
-        }
-    }
-
-    fn debug(name: &'static str, value: impl fmt::Debug) -> Self {
-        Self {
-            name,
-            value: format!("{value:?}"),
-        }
-    }
-
-    fn canonical_line(&self) -> String {
-        format!("{}={}", self.name, self.value)
-    }
-}
-
-trait PricingCertificationBasisValue {
-    fn pricing_certification_basis_value(self) -> String;
-}
-
-impl<T> PricingCertificationBasisValue for T
-where
-    T: fmt::Display,
-{
-    fn pricing_certification_basis_value(self) -> String {
-        self.to_string()
-    }
-}
-
-impl<Tag> PricingCertificationBasisValue for &BridgeIdentity<Tag> {
-    fn pricing_certification_basis_value(self) -> String {
-        format!("{self:?}")
-    }
-}
-
-impl PricingCertificationBasisValue for &TruthCommitIdentity {
-    fn pricing_certification_basis_value(self) -> String {
-        self.canonical_label()
-    }
-}
-
-impl PricingCertificationBasisValue for &TruthSnapshotIdentity {
-    fn pricing_certification_basis_value(self) -> String {
-        self.canonical_label()
-    }
-}
-
-#[derive(Clone, Copy)]
-pub(in crate::harness::tests) enum PricingCertificationDigestArtifact {
-    Suite25Causality,
-    Suite25Routing,
-    Suite25Explanation,
-    Suite25Replay,
-    Suite25Discard,
-    Suite25Promotion,
-    Suite25Fanout,
-    Suite25Writeback,
-    Suite25HistoricalProvenance,
-    Suite25ReferenceWorkload,
-    RetainedWorkloadCertificationBundle,
-    Suite26Failure,
-    Suite26ReplayFailure,
-    Suite26Diagnostics,
-    Suite26ReferenceFailure,
-    Suite27Certification,
-}
-
-impl PricingCertificationDigestArtifact {
-    fn digest_domain(self) -> &'static str {
-        match self {
-            Self::Suite25Causality => "pricing-suite-25-causality",
-            Self::Suite25Routing => "pricing-suite-25-routing",
-            Self::Suite25Explanation => "pricing-suite-25-explanation",
-            Self::Suite25Replay => "pricing-suite-25-replay",
-            Self::Suite25Discard => "pricing-suite-25-discard",
-            Self::Suite25Promotion => "pricing-suite-25-promotion",
-            Self::Suite25Fanout => "pricing-suite-25-fanout",
-            Self::Suite25Writeback => "pricing-suite-25-writeback",
-            Self::Suite25HistoricalProvenance => "pricing-suite-25-historical-provenance",
-            Self::Suite25ReferenceWorkload => "pricing-suite-25-reference",
-            Self::RetainedWorkloadCertificationBundle => "pricing-workload-certification-bundle",
-            Self::Suite26Failure => "pricing-suite-26-failure",
-            Self::Suite26ReplayFailure => "pricing-suite-26-replay-failure",
-            Self::Suite26Diagnostics => "pricing-suite-26-diagnostics",
-            Self::Suite26ReferenceFailure => "pricing-suite-26-reference-failure",
-            Self::Suite27Certification => "pricing-suite-27-certification",
-        }
-    }
-}
-
-fn derive_pricing_certification_digest_from_basis_entries(
-    certification_artifact: PricingCertificationDigestArtifact,
-    basis_entries: impl IntoIterator<Item = PricingCertificationBasisEntry>,
-) -> String {
-    let digest_domain = certification_artifact.digest_domain();
-    let canonical_basis = format!(
-        "{digest_domain}:{}",
-        basis_entries
-            .into_iter()
-            .map(|entry| entry.canonical_line())
-            .collect::<Vec<_>>()
-            .join("|")
-    );
-    let digest = Sha256::digest(canonical_basis.as_bytes());
-    format!("{digest:x}")
 }

@@ -2,7 +2,6 @@ use std::borrow::Cow;
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
-use sha2::{Digest, Sha256};
 use worth_foundational::facade::{
     validate_aspect_value, AspectFieldLocator, AspectKey, AspectLocator, AspectMask, ProjectionMask,
 };
@@ -181,12 +180,12 @@ impl SnapshotReadPacket {
             "snapshot-read-packet|count={}|reads={read_basis}",
             reads.len(),
         ));
-        let digest = Sha256::digest(canonical_basis.as_bytes());
+        let digest = crate::canonical_digest::canonical_digest(&canonical_basis);
 
         Self {
             reads,
             canonical_basis,
-            digest: Arc::from(format!("snapshot-read-packet:sha256:{digest:x}")),
+            digest: Arc::from(digest.for_domain("snapshot-read-packet")),
         }
     }
 

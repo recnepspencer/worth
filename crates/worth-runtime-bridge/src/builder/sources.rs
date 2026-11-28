@@ -29,7 +29,6 @@ impl<SnapshotState, SignalState, BranchHeadState, MappingState>
             snapshot_read_source: self.snapshot_read_source,
             signal_sink: self.signal_sink,
             truth_branch_head_source: self.truth_branch_head_source,
-            continuity_lineage_source: self.continuity_lineage_source,
             writeback_authority: self.writeback_authority,
             snapshot_reader_pool: self.snapshot_reader_pool,
             source_adapter_registrations: self.source_adapter_registrations,
@@ -70,7 +69,6 @@ impl<PatchState, SignalState, BranchHeadState, MappingState>
             snapshot_read_source: PresentSnapshotReadSource(Arc::new(source)),
             signal_sink: self.signal_sink,
             truth_branch_head_source: self.truth_branch_head_source,
-            continuity_lineage_source: self.continuity_lineage_source,
             writeback_authority: self.writeback_authority,
             snapshot_reader_pool: self.snapshot_reader_pool,
             source_adapter_registrations: self.source_adapter_registrations,
@@ -112,7 +110,6 @@ impl<SignalState, MappingState>
             snapshot_read_source: PresentSnapshotReadSource(source.clone()),
             signal_sink: self.signal_sink,
             truth_branch_head_source: MissingTruthBranchHeadSource,
-            continuity_lineage_source: self.continuity_lineage_source,
             writeback_authority: self.writeback_authority,
             snapshot_reader_pool: self.snapshot_reader_pool,
             source_adapter_registrations: self.source_adapter_registrations,
@@ -169,7 +166,6 @@ impl<PatchState, SnapshotState, BranchHeadState, MappingState>
             snapshot_read_source: self.snapshot_read_source,
             signal_sink: PresentSignalSink(Arc::new(sink)),
             truth_branch_head_source: self.truth_branch_head_source,
-            continuity_lineage_source: self.continuity_lineage_source,
             writeback_authority: self.writeback_authority,
             snapshot_reader_pool: self.snapshot_reader_pool,
             source_adapter_registrations: self.source_adapter_registrations,
@@ -254,14 +250,6 @@ impl<PatchState, SnapshotState, SignalState, BranchHeadState, MappingState>
         self
     }
 
-    pub fn with_continuity_lineage_source<S>(mut self, source: S) -> Self
-    where
-        S: ContinuityLineageSource,
-    {
-        self.continuity_lineage_source = Some(Arc::new(source));
-        self
-    }
-
     pub fn with_writeback_authority<S>(mut self, authority: S) -> Self
     where
         S: TruthWritebackAuthority + 'static,
@@ -290,7 +278,6 @@ impl<PatchState, SnapshotState, SignalState, BranchHeadState, MappingState>
             snapshot_read_source: self.snapshot_read_source,
             signal_sink: self.signal_sink,
             truth_branch_head_source: PresentTruthBranchHeadSource(Arc::new(source)),
-            continuity_lineage_source: self.continuity_lineage_source,
             writeback_authority: self.writeback_authority,
             snapshot_reader_pool: self.snapshot_reader_pool,
             source_adapter_registrations: self.source_adapter_registrations,

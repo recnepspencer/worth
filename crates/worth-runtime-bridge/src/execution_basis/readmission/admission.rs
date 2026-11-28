@@ -49,12 +49,12 @@ pub(crate) fn readmit_yielded_execution_basis(
     basis_counters.checked_managed_intent();
     basis_counters.checked_truth_basis();
     basis_counters.checked_reservation();
-    let lowered = match yielded
-        .basis
-        .request
-        .lowered()
-        .instantiate_request_response(fresh_intent.identity().as_str())
-    {
+    let lowered = match crate::execution_basis::managed_declaration::reissue_execution_declaration(
+        runtime,
+        fresh_intent.identity().as_str(),
+        yielded.step_contract(),
+        yielded.basis.request.lowered(),
+    ) {
         Ok(lowered) => lowered,
         Err(error) => {
             return denied(

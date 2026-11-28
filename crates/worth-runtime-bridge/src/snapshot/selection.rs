@@ -1,7 +1,5 @@
 use std::sync::Arc;
 
-use sha2::{Digest, Sha256};
-
 use crate::input::envelope::{TruthBranchIdentity, TruthCommitIdentity};
 use crate::snapshot::{
     BridgeTruthViewSelector, HistoricalEvaluationDeclaration, ResolvedTruthViewPolicy,
@@ -53,13 +51,13 @@ impl BridgeTruthViewAuthorityBasis {
                 .map(TruthSnapshotIdentity::canonical_label)
                 .unwrap_or_else(|| "-".to_owned()),
         ));
-        let digest = Sha256::digest(canonical_basis.as_bytes());
+        let digest = crate::canonical_digest::canonical_digest(&canonical_basis);
         Self {
             branch_identity: selector.branch_identity().clone(),
             commit_identity,
             snapshot_identity,
             canonical_basis,
-            digest: Arc::from(format!("truth-view-authority:sha256:{digest:x}")),
+            digest: Arc::from(digest.for_domain("truth-view-authority")),
         }
     }
 
@@ -110,7 +108,7 @@ impl PlannedTruthViewPacket {
             authority_basis.digest(),
             read_packet.digest(),
         ));
-        let digest = Sha256::digest(canonical_basis.as_bytes());
+        let digest = crate::canonical_digest::canonical_digest(&canonical_basis);
         Self {
             declaration,
             resolved_policy,
@@ -118,7 +116,7 @@ impl PlannedTruthViewPacket {
             read_packet,
             pinned_commit: None,
             canonical_basis,
-            digest: Arc::from(format!("planned-truth-view-packet:sha256:{digest:x}")),
+            digest: Arc::from(digest.for_domain("planned-truth-view-packet")),
         }
     }
 

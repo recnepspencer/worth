@@ -129,7 +129,6 @@ impl super::execution_view::BridgeConditionalExecutionView<'_> {
                         }
                         crate::error::BridgeDeliveryErrorKind::SourceContractMismatch
                         | crate::error::BridgeDeliveryErrorKind::InvalidWideningAdmission
-                        | crate::error::BridgeDeliveryErrorKind::BulkDeliveryRejected
                         | crate::error::BridgeDeliveryErrorKind::HistoricalPolicyRejected
                         | crate::error::BridgeDeliveryErrorKind::HistoricalTruthViewUnavailable(_)
                         | crate::error::BridgeDeliveryErrorKind::MissingBranchHeadSource

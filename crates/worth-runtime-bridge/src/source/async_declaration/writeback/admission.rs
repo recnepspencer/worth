@@ -3,7 +3,6 @@ use crate::canonical_digest::canonical_digest;
 use std::sync::Arc;
 
 use crate::facade::{
-    BridgeExecutionPolicyClass, BridgePolicyDeclaration, BridgePolicyDeclarationIdentity,
     BridgeRequestKind, BridgeWritebackDeclaration, BridgeWritebackDeclarationIdentity,
     BridgeWritebackEffectClass, BridgeWritebackEffectIntent, BridgeWritebackFamilyKind,
     BridgeWritebackIdempotenceClass, BridgeWritebackStrategyClass,
@@ -89,7 +88,6 @@ pub struct AdmittedBridgeAsyncWriteback {
     admission_identity: BridgeAsyncWritebackAdmissionIdentity,
     request: BridgeAsyncWritebackAdmissionRequest,
     writeback_declaration: BridgeWritebackDeclaration,
-    policy_declaration: BridgePolicyDeclaration,
     counters: BridgeAsyncWritebackCounters,
     canonical_basis: Arc<str>,
     digest: Arc<str>,
@@ -98,9 +96,6 @@ pub struct AdmittedBridgeAsyncWriteback {
 impl AdmittedBridgeAsyncWriteback {
     pub(crate) fn admit(
         request: BridgeAsyncWritebackAdmissionRequest,
-        diagnostics_tier: crate::policy::BridgeDiagnosticsTier,
-        allow_replay_artifacts: bool,
-        record_route_artifacts: bool,
     ) -> Result<Self, BridgeAsyncWritebackRejection> {
         let completion = request.completion();
         let truth_view_basis = completion
@@ -207,23 +202,10 @@ impl AdmittedBridgeAsyncWriteback {
             BridgeWritebackStrategyClass::ProjectedStateDiffReconciliation,
             BridgeWritebackIdempotenceClass::RequireSemanticNoopSuppression,
         );
-        let policy_declaration = BridgePolicyDeclaration::new(
-            BridgePolicyDeclarationIdentity::admit_bridge_owned(format!(
-                "bridge-async-writeback-policy:{}",
-                admission_identity.as_str()
-            )),
-            BridgeRequestKind::Authoritative,
-            BridgeExecutionPolicyClass::DeterministicCanonical,
-            diagnostics_tier,
-            allow_replay_artifacts,
-            record_route_artifacts,
-        );
-
         Ok(Self {
             admission_identity,
             request,
             writeback_declaration,
-            policy_declaration,
             counters: BridgeAsyncWritebackCounters::admitted(),
             canonical_basis,
             digest: Arc::from(digest.for_domain("bridge-async-writeback-admission")),
@@ -264,10 +246,6 @@ impl AdmittedBridgeAsyncWriteback {
 
     pub fn writeback_declaration(&self) -> &BridgeWritebackDeclaration {
         &self.writeback_declaration
-    }
-
-    pub fn policy_declaration(&self) -> &BridgePolicyDeclaration {
-        &self.policy_declaration
     }
 
     pub fn counters(&self) -> &BridgeAsyncWritebackCounters {

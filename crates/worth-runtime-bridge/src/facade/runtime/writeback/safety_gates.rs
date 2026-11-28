@@ -5,7 +5,7 @@ impl RuntimeBridge {
     pub fn classify_writeback_idempotence(
         &self,
         effect: &BridgeDerivedWritebackEffect,
-        lowered_policy: &LoweredBridgeExecutionPolicy,
+        contract: &AdmittedBridgeWritebackContract,
         authoritative_state_basis: &BridgeWritebackAuthoritativeStateBasis,
         idempotence_identity: BridgeWritebackIdempotenceIdentity,
         idempotence_class: BridgeWritebackIdempotenceClass,
@@ -13,7 +13,7 @@ impl RuntimeBridge {
         BridgeWritebackIdempotenceBasis::new(
             idempotence_identity,
             effect,
-            lowered_policy.digest(),
+            contract.lowered_policy_digest(),
             authoritative_state_basis,
             idempotence_class,
         )

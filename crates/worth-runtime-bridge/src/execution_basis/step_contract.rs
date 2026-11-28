@@ -1,7 +1,5 @@
 use std::sync::Arc;
 
-use sha2::{Digest, Sha256};
-
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub(super) struct BridgeManagedExecutionStepContractIdentity(Arc<str>);
 
@@ -107,11 +105,11 @@ impl BridgeManagedExecutionStepContract {
             limits.retained_bytes_ceiling,
             limits.deadline_nanos,
         );
-        let digest = Sha256::digest(canonical.as_bytes());
+        let digest = crate::canonical_digest::canonical_digest(&canonical);
         Ok(Self {
-            identity: BridgeManagedExecutionStepContractIdentity(Arc::from(format!(
-                "bridge-managed-step-contract:sha256:{digest:x}"
-            ))),
+            identity: BridgeManagedExecutionStepContractIdentity(Arc::from(
+                digest.for_domain("bridge-managed-step-contract"),
+            )),
             safe_point_family,
             queue_depth_ceiling: limits.queue_depth_ceiling,
             step_limits: Some(limits),
@@ -139,11 +137,11 @@ impl BridgeManagedExecutionStepContract {
         let canonical = format!(
             "bridge-managed-queue-contract-v1|safe-point={safe_point_family}|queue={capacity}"
         );
-        let digest = Sha256::digest(canonical.as_bytes());
+        let digest = crate::canonical_digest::canonical_digest(&canonical);
         Ok(Self {
-            identity: BridgeManagedExecutionStepContractIdentity(Arc::from(format!(
-                "bridge-managed-queue-contract:sha256:{digest:x}"
-            ))),
+            identity: BridgeManagedExecutionStepContractIdentity(Arc::from(
+                digest.for_domain("bridge-managed-queue-contract"),
+            )),
             safe_point_family,
             queue_depth_ceiling: capacity,
             step_limits: None,

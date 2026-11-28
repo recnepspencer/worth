@@ -1,7 +1,6 @@
 pub(super) use super::super::*;
 pub(super) use crate::facade::{
-    BridgeDerivedWritebackEffect, BridgeExecutionPolicyClass, BridgePolicyDeclaration,
-    BridgePolicyDeclarationIdentity, BridgeRequestKind, BridgeRouteIdentity, BridgeRuntimePolicy,
+    BridgeDerivedWritebackEffect, BridgeRequestKind, BridgeRouteIdentity, BridgeRuntimePolicy,
     BridgeWritebackAuthoritativeStateBasis, BridgeWritebackCausalityIdentity,
     BridgeWritebackDeclaration, BridgeWritebackDeclarationIdentity, BridgeWritebackEffectClass,
     BridgeWritebackEffectIdentity, BridgeWritebackEffectIntent, BridgeWritebackErrorKind,
@@ -120,22 +119,6 @@ impl crate::adapter::TruthWritebackAuthority for MalformedSuccessfulReceiptWrite
             ),
         )
     }
-}
-
-pub(super) fn lowered_policy(
-    runtime: &RuntimeBridge,
-) -> crate::facade::LoweredBridgeExecutionPolicy {
-    let contract = runtime
-        .admit_policy_declaration(BridgePolicyDeclaration::new(
-            BridgePolicyDeclarationIdentity::admit_bridge_owned("policy:writeback"),
-            BridgeRequestKind::Authoritative,
-            BridgeExecutionPolicyClass::DeterministicCanonical,
-            BridgeDiagnosticsTier::Standard,
-            true,
-            true,
-        ))
-        .expect("authoritative writeback policy should admit");
-    runtime.lower_admitted_policy(&contract)
 }
 
 pub(super) fn writeback_declaration(

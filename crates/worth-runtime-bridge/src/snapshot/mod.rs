@@ -13,8 +13,6 @@ mod read_result;
 mod read_target;
 mod selection;
 pub(crate) mod token;
-pub(crate) mod validated_value_basis;
-
 pub use context::{AdmittedSnapshotContext, BridgeSnapshotContext, TruthSnapshotReader};
 pub use declaration::{
     BridgeDeliveryIntent, BridgeReplayMode, BridgeTruthViewKind, BridgeTruthViewSelector,
@@ -35,7 +33,6 @@ pub use policy::{
 pub use read_contract::SnapshotReadContract;
 pub use read_correlation::SnapshotReadCorrelationId;
 pub use read_error::{BridgeSnapshotReadError, BridgeSnapshotReadErrorKind};
-pub(crate) use read_result::contract_validated_scalar_aspect_value;
 pub use read_result::{
     SnapshotReadPacketResult, SnapshotReadRecord, SnapshotReadValue,
     ValidatedSnapshotReadPacketResult, ValidatedSnapshotReadRecord,

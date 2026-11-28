@@ -8,10 +8,7 @@ use crate::input::envelope::{
     TruthPatchIdentity,
 };
 use crate::snapshot::{TruthSnapshotIdentity, TruthSnapshotReader};
-use crate::source::{
-    BridgeSourceCapability, BridgeSourceCapabilitySet, MaterializedTruthViewPacketSet,
-    PlannedSourceReadPacketSet,
-};
+use crate::source::{BridgeSourceCapability, BridgeSourceCapabilitySet};
 
 #[derive(Clone)]
 pub(in crate::facade::tests) struct StaticSource;
@@ -81,15 +78,6 @@ impl TruthBranchHeadSource for StaticSource {
 #[derive(Clone)]
 pub(in crate::facade::tests) struct StaticSourceAdapter;
 
-#[derive(Clone)]
-pub(in crate::facade::tests) struct RejectingSourceAdapter;
-
-#[derive(Clone)]
-pub(in crate::facade::tests) struct DriftSourceAdapter;
-
-#[derive(Clone)]
-pub(in crate::facade::tests) struct ReorderingSourceAdapter;
-
 impl BridgeSourceAdapter for StaticSourceAdapter {
     fn declared_capabilities(&self) -> BridgeSourceCapabilitySet {
         native_source_capability_set()
@@ -101,79 +89,6 @@ impl BridgeSourceAdapter for StaticSourceAdapter {
         _execution: worth_execution::ExecutionRequest<'_, '_>,
     ) -> Result<Box<dyn TruthSnapshotReader>, RelationalBridgeSourceError> {
         open_static_snapshot(identity)
-    }
-}
-
-impl BridgeSourceAdapter for RejectingSourceAdapter {
-    fn declared_capabilities(&self) -> BridgeSourceCapabilitySet {
-        native_source_capability_set()
-    }
-
-    fn open_snapshot(
-        &self,
-        identity: &TruthSnapshotIdentity,
-        _execution: worth_execution::ExecutionRequest<'_, '_>,
-    ) -> Result<Box<dyn TruthSnapshotReader>, RelationalBridgeSourceError> {
-        Err(RelationalBridgeSourceError::new(
-            crate::adapter::RelationalBridgeSourceErrorTag::ExternalSourceFailure,
-            format!("refused snapshot `{}`", identity.canonical_label()),
-        ))
-    }
-}
-
-impl BridgeSourceAdapter for DriftSourceAdapter {
-    fn declared_capabilities(&self) -> BridgeSourceCapabilitySet {
-        native_source_capability_set()
-    }
-
-    fn open_snapshot(
-        &self,
-        identity: &TruthSnapshotIdentity,
-        _execution: worth_execution::ExecutionRequest<'_, '_>,
-    ) -> Result<Box<dyn TruthSnapshotReader>, RelationalBridgeSourceError> {
-        if is_primary_snapshot(identity) {
-            Ok(Box::new(DriftSnapshotReader))
-        } else {
-            Err(unknown_snapshot_error(identity))
-        }
-    }
-}
-
-impl BridgeSourceAdapter for ReorderingSourceAdapter {
-    fn declared_capabilities(&self) -> BridgeSourceCapabilitySet {
-        native_source_capability_set()
-    }
-
-    fn open_snapshot(
-        &self,
-        identity: &TruthSnapshotIdentity,
-        _execution: worth_execution::ExecutionRequest<'_, '_>,
-    ) -> Result<Box<dyn TruthSnapshotReader>, RelationalBridgeSourceError> {
-        open_static_snapshot(identity)
-    }
-
-    fn materialize_packets(
-        &self,
-        planned_packet_set: &PlannedSourceReadPacketSet,
-        execution: worth_execution::ExecutionRequest<'_, '_>,
-    ) -> Result<MaterializedTruthViewPacketSet, crate::error::BridgeDeliveryError> {
-        let observations = planned_packet_set
-            .packets()
-            .iter()
-            .rev()
-            .cloned()
-            .map(|planned| {
-                <StaticSourceAdapter as BridgeSourceAdapter>::materialize_packet(
-                    &StaticSourceAdapter,
-                    planned,
-                    execution,
-                )
-            })
-            .collect::<Result<Vec<_>, _>>()?;
-        Ok(MaterializedTruthViewPacketSet::new(
-            planned_packet_set.clone(),
-            observations,
-        ))
     }
 }
 

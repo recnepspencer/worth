@@ -241,11 +241,7 @@ impl BridgeOwnedAsyncRevalidationAdmission {
 
 impl BridgeOwnedAsyncEffectsIndeterminateIssuer {
     pub fn certify(&self, payload_byte_len: u64) -> BridgeAsyncEffectsIndeterminateObservation {
-        let descriptor = self
-            .request
-            .lowered()
-            .resource_descriptor()
-            .expect("owner-issued async request retains its resource descriptor");
+        let descriptor = self.request.lowered().descriptor();
         BridgeAsyncEffectsIndeterminateObservation {
             authority: Arc::clone(&self.authority),
             request: self.request.clone(),

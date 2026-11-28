@@ -6,7 +6,6 @@ use crate::identity::{AsyncCompletionEnvelopeIdentityTag, BridgeIdentity};
 use worth_signal::facade::{RawCompletionEnvelope, ResourcePayloadContractDigest};
 
 use super::super::request_identity::AdmittedBridgeAsyncRequestIdentity;
-use super::super::{BridgeAsyncRequestFamilyAdmission, LoweredBridgeAsyncSourceDeclaration};
 use super::counters::BridgeAsyncCompletionCounters;
 use super::rejection::{BridgeAsyncCompletionRejection, BridgeAsyncCompletionRejectionKind};
 
@@ -67,7 +66,6 @@ pub struct ValidatedBridgeAsyncCompletionEnvelope {
     request_identity: Arc<str>,
     request_handle_digest: Arc<str>,
     payload_contract_digest: ResourcePayloadContractDigest,
-    family_admission: BridgeAsyncRequestFamilyAdmission,
     counters: BridgeAsyncCompletionCounters,
 }
 
@@ -106,7 +104,11 @@ impl ValidatedBridgeAsyncCompletionEnvelope {
                 ),
             ));
         }
-        let payload_contract_digest = expected_payload_contract_digest(request_identity.lowered())?;
+        let payload_contract_digest = request_identity
+            .lowered()
+            .descriptor()
+            .payload_contract_digest()
+            .clone();
         if envelope.raw.payload_contract_digest() != &payload_contract_digest {
             return Err(BridgeAsyncCompletionRejection::new(
                 BridgeAsyncCompletionRejectionKind::PayloadContractDigestMismatch,
@@ -138,7 +140,6 @@ impl ValidatedBridgeAsyncCompletionEnvelope {
                 handle.branch_epoch().restore_epoch(),
             )),
             payload_contract_digest,
-            family_admission: request_identity.family_admission().clone(),
             counters: BridgeAsyncCompletionCounters::envelope_validated(),
         })
     }
@@ -167,31 +168,7 @@ impl ValidatedBridgeAsyncCompletionEnvelope {
         &self.payload_contract_digest
     }
 
-    pub fn family_admission(&self) -> &BridgeAsyncRequestFamilyAdmission {
-        &self.family_admission
-    }
-
     pub fn counters(&self) -> &BridgeAsyncCompletionCounters {
         &self.counters
     }
-}
-
-fn expected_payload_contract_digest(
-    lowered: &LoweredBridgeAsyncSourceDeclaration,
-) -> Result<ResourcePayloadContractDigest, BridgeAsyncCompletionRejection> {
-    if let Some(descriptor) = lowered.resource_descriptor() {
-        return Ok(descriptor.payload_contract_digest().clone());
-    }
-    if let Some(bundle) = lowered.async_node_capability_bundle() {
-        return Ok(ResourcePayloadContractDigest::new(
-            bundle.payload_contract_digest().as_str(),
-        ));
-    }
-    Err(BridgeAsyncCompletionRejection::new(
-        BridgeAsyncCompletionRejectionKind::FamilyKindMismatch,
-        format!(
-            "bridge async completion validation requires one lowered bridge async source declaration family with a retained payload contract digest for `{}`",
-            lowered.declaration_identity().as_str(),
-        ),
-    ))
 }

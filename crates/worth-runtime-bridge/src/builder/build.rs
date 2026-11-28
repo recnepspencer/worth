@@ -51,8 +51,6 @@ impl
     pub fn build(self) -> Result<RuntimeBridge, BridgeBuildError> {
         let mapping_registry = FrozenMappingRegistry::freeze(self.mapping_registrations.0)?;
         let aspect_registry = FrozenAspectMappingRegistry::freeze(self.aspect_registrations)?;
-        let subscription_family_registry =
-            crate::subscription::freeze_subscription_family_registry()?;
         let semantic_dependency_registry =
             AdmittedSemanticDependencyRegistry::freeze(self.semantic_dependency_registrations)?;
         let policy = super::policy::finalize_runtime_policy(self.policy);
@@ -67,14 +65,12 @@ impl
             self.snapshot_read_source.0,
             self.signal_sink.0,
             None,
-            self.continuity_lineage_source,
             self.writeback_authority,
             self.snapshot_reader_pool,
             source_registry,
             source_adapter,
             mapping_registry,
             aspect_registry,
-            subscription_family_registry,
             semantic_dependency_registry,
         ))
     }
@@ -92,8 +88,6 @@ impl
     pub fn build(self) -> Result<RuntimeBridge, BridgeBuildError> {
         let mapping_registry = FrozenMappingRegistry::freeze(self.mapping_registrations.0)?;
         let aspect_registry = FrozenAspectMappingRegistry::freeze(self.aspect_registrations)?;
-        let subscription_family_registry =
-            crate::subscription::freeze_subscription_family_registry()?;
         let semantic_dependency_registry =
             AdmittedSemanticDependencyRegistry::freeze(self.semantic_dependency_registrations)?;
         let policy = super::policy::finalize_runtime_policy(self.policy);
@@ -108,14 +102,12 @@ impl
             self.snapshot_read_source.0,
             self.signal_sink.0,
             Some(self.truth_branch_head_source.0),
-            self.continuity_lineage_source,
             self.writeback_authority,
             self.snapshot_reader_pool,
             source_registry,
             source_adapter,
             mapping_registry,
             aspect_registry,
-            subscription_family_registry,
             semantic_dependency_registry,
         ))
     }

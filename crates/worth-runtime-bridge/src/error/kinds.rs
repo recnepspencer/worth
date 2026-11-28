@@ -23,8 +23,6 @@ pub type BridgeBuildError = BridgeTypedError<BridgeBuildErrorKind>;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum BridgeRouteErrorKind {
-    EmptyBulkWorkloadRequest,
-    RoutePolicyMismatch,
     UnsupportedProducerEnvelope,
     MissingMappingRegistration,
     AmbiguousSliceMappingRegistration,
@@ -45,7 +43,6 @@ pub enum BridgeDeliveryErrorKind {
     ExecutionDenied(super::BridgeExecutionDenial),
     SourceContractMismatch,
     InvalidWideningAdmission,
-    BulkDeliveryRejected,
     HistoricalPolicyRejected,
     HistoricalTruthViewUnavailable(crate::adapter::RelationalBridgeSourceError),
     MissingBranchHeadSource,
@@ -64,37 +61,13 @@ pub type BridgeDeliveryError = BridgeTypedError<BridgeDeliveryErrorKind>;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum BridgeReplayErrorKind {
     ObservationRead(worth_relational::facade::change_source::RelationalObservationReadDenial),
-    ReplayArtifactsDisabled,
     CanonicalArtifactCoherenceFailure,
-    BulkPlanReplayMismatch,
     HistoricalEvaluationDeclarationMismatch,
     HistoricalEvaluationPolicyMismatch,
     HistoricalEvaluationAuthorityMismatch,
-    RouteMismatch,
-    InvalidationMismatch,
-    SubscriptionSliceMismatch,
-    ContinuityRequestMismatch,
-    ContinuityResolutionMismatch,
-    ContinuityArtifactMismatch,
-    DigestMismatch,
-    PlanningContractMismatch,
-    LoweringContractMismatch,
 }
 
 pub type BridgeReplayError = BridgeTypedError<BridgeReplayErrorKind>;
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum BridgeContinuityErrorKind {
-    ObservationRead(worth_relational::facade::change_source::RelationalObservationReadDenial),
-    MissingLineageContext,
-    MissingLineageSource,
-    UnsupportedContinuityClass,
-    InvalidContinuityRequestSet,
-    LineageAuthorityMismatch,
-    HistoricalResolutionFailure,
-}
-
-pub type BridgeContinuityError = BridgeTypedError<BridgeContinuityErrorKind>;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum BridgeWritebackErrorKind {
@@ -113,20 +86,6 @@ pub enum BridgeWritebackErrorKind {
 
 pub type BridgeWritebackError = BridgeTypedError<BridgeWritebackErrorKind>;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum BridgeLineageSourceErrorKind {
-    ObservationRead(worth_relational::facade::change_source::RelationalObservationReadDenial),
-    UnsupportedContinuityClass,
-    HistoricalResolutionFailure,
-    DuplicateResolvedLineageIdentities,
-    NonCanonicalResolvedLineageIdentities,
-    DuplicateResolvedRecordIdentities,
-    NonCanonicalResolvedRecordIdentities,
-    DuplicateTraversedEventIds,
-    NonCanonicalTraversedEventIds,
-}
-
-pub type BridgeLineageSourceError = BridgeTypedError<BridgeLineageSourceErrorKind>;
 #[cfg(test)]
 #[path = "kinds_inline_type_budget.rs"]
 pub(crate) mod inline_type_budget;

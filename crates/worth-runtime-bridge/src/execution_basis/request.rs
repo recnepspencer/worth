@@ -1,7 +1,5 @@
 use std::sync::Arc;
 
-use sha2::{Digest, Sha256};
-
 /// Non-authoritative intent presented to the runtime bridge when Query needs
 /// one managed execution attempt.
 ///
@@ -27,11 +25,11 @@ impl BridgeManagedExecutionIntent {
         let canonical_basis = format!(
             "bridge-managed-execution-intent-v1|operation={operation_binding_identity}|resource-attempt={resource_attempt_identity}"
         );
-        let digest = Sha256::digest(canonical_basis.as_bytes());
+        let digest = crate::canonical_digest::canonical_digest(&canonical_basis);
         Self {
-            identity: BridgeManagedExecutionIntentIdentity(Arc::from(format!(
-                "bridge-managed-execution-intent:sha256:{digest:x}"
-            ))),
+            identity: BridgeManagedExecutionIntentIdentity(Arc::from(
+                digest.for_domain("bridge-managed-execution-intent"),
+            )),
             operation_binding_identity,
             resource_attempt_identity,
         }

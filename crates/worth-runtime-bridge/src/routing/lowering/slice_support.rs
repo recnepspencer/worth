@@ -1,6 +1,9 @@
+#[cfg(test)]
 use worth_foundational::facade::{AspectFieldLocator, AspectLocator, AspectMask, ProjectionMask};
 
+#[cfg(test)]
 use crate::input::envelope::BridgeCommittedPatchTarget;
+#[cfg(test)]
 use crate::mapping::TruthDeltaSurfaceKind;
 use crate::routing::matching::FineGrainedMatchStatus;
 
@@ -17,6 +20,19 @@ pub(super) fn subscription_slice_canonical_basis(
     )
 }
 
+fn canonical_match_status_label(status: FineGrainedMatchStatus) -> &'static str {
+    match status {
+        FineGrainedMatchStatus::Matched => "matched",
+        FineGrainedMatchStatus::WideningAdmitted => "widening-admitted",
+        FineGrainedMatchStatus::SuppressedByRegistrationPolicy => {
+            "suppressed-by-registration-policy"
+        }
+        FineGrainedMatchStatus::UnsupportedSurfaceCategory => "unsupported-surface-category",
+        FineGrainedMatchStatus::AmbiguousRegistration => "ambiguous-registration",
+    }
+}
+
+#[cfg(test)]
 pub(super) fn subscription_committed_patch_target(
     aspect_locator: &AspectLocator,
     field_locator: Option<&AspectFieldLocator>,
@@ -32,6 +48,7 @@ pub(super) fn subscription_committed_patch_target(
     )
 }
 
+#[cfg(test)]
 pub(super) fn assert_subscription_slice_target_shape(
     field_locator: Option<&AspectFieldLocator>,
     projection_mask: &AspectMask<ProjectionMask>,
@@ -57,17 +74,5 @@ pub(super) fn assert_subscription_slice_target_shape(
                 "non-field subscription slices must use whole-aspect projection masks"
             );
         }
-    }
-}
-
-fn canonical_match_status_label(status: FineGrainedMatchStatus) -> &'static str {
-    match status {
-        FineGrainedMatchStatus::Matched => "matched",
-        FineGrainedMatchStatus::WideningAdmitted => "widening-admitted",
-        FineGrainedMatchStatus::SuppressedByRegistrationPolicy => {
-            "suppressed-by-registration-policy"
-        }
-        FineGrainedMatchStatus::UnsupportedSurfaceCategory => "unsupported-surface-category",
-        FineGrainedMatchStatus::AmbiguousRegistration => "ambiguous-registration",
     }
 }

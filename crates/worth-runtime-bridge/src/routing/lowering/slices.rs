@@ -12,13 +12,15 @@ use crate::relational_source::identity_parts::RelationalBridgeRecordIdentityPart
 use crate::routing::matching::FineGrainedMatchStatus;
 use crate::routing::surfaces::TruthDeltaSurface;
 use crate::snapshot::SnapshotReadContract;
-use crate::subscription::{
+
+use super::slice_target_identity::{
     subscription_slice_target_identity, BridgeSubscriptionSliceTargetIdentity,
 };
 
+use super::slice_support::subscription_slice_canonical_basis;
+#[cfg(test)]
 use super::slice_support::{
     assert_subscription_slice_target_shape, subscription_committed_patch_target,
-    subscription_slice_canonical_basis,
 };
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -69,6 +71,24 @@ impl BridgeSubscriptionSlice {
         }
     }
 
+    pub fn entity_identity(&self) -> Cow<'_, str> {
+        self.record.reporting_label()
+    }
+
+    pub(crate) fn record(&self) -> &BridgeRecordIdentity {
+        &self.record
+    }
+
+    pub fn relational_record_identity_parts(&self) -> Option<RelationalBridgeRecordIdentityParts> {
+        self.record.relational()
+    }
+
+    #[cfg(test)]
+    pub(crate) fn native_target_basis(&self) -> &str {
+        &self.native_target_basis
+    }
+
+    #[cfg(test)]
     pub(crate) fn from_continuity_parts(
         record: BridgeRecordIdentity,
         aspect_locator: AspectLocator,
@@ -116,18 +136,6 @@ impl BridgeSubscriptionSlice {
         }
     }
 
-    pub fn entity_identity(&self) -> Cow<'_, str> {
-        self.record.reporting_label()
-    }
-
-    pub(crate) fn record(&self) -> &BridgeRecordIdentity {
-        &self.record
-    }
-
-    pub fn relational_record_identity_parts(&self) -> Option<RelationalBridgeRecordIdentityParts> {
-        self.record.relational()
-    }
-
     pub fn aspect_key(&self) -> &AspectKey {
         self.aspect_locator.aspect_key()
     }
@@ -151,10 +159,6 @@ impl BridgeSubscriptionSlice {
 
     pub fn snapshot_read_contract(&self) -> &SnapshotReadContract {
         &self.snapshot_read_contract
-    }
-
-    pub(crate) fn native_target_basis(&self) -> &str {
-        self.native_target_basis.as_ref()
     }
 
     pub fn surface_kind(&self) -> TruthDeltaSurfaceKind {
@@ -212,150 +216,5 @@ impl CanonicalSubscriptionSlices {
 
     pub fn is_empty(&self) -> bool {
         self.slices.is_empty()
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use worth_foundational::facade::{
-        AspectFieldLocator, AspectKey, AspectLocator, AspectMask, CanonicalFieldPath, FieldKey,
-        LocatorAuthority, ProjectionMask, ScalarAspectType,
-    };
-
-    use super::BridgeSubscriptionSlice;
-    use crate::mapping::{SubscriptionSliceKind, TruthDeltaSurfaceKind};
-    use crate::routing::matching::FineGrainedMatchStatus;
-    use crate::snapshot::SnapshotReadContract;
-    use crate::subscription::NormalizedSubscriptionSliceIntent;
-
-    #[test]
-    fn declaration_intent_and_lowered_slice_share_admitted_target_mask_basis() {
-        let field_intent = NormalizedSubscriptionSliceIntent::try_new_entity_field(
-            "user",
-            aspect_key("profile"),
-            field_key("name"),
-            SubscriptionSliceKind::SignalField,
-        )
-        .expect("field intent should validate");
-        let field_slice = BridgeSubscriptionSlice::from_continuity_parts(
-            "user".into(),
-            aspect_locator("profile"),
-            Some(field_locator("profile", "name")),
-            AspectMask::<ProjectionMask>::new([CanonicalFieldPath::single(field_key("name"))]),
-            SnapshotReadContract::scalar(aspect_key("profile"), ScalarAspectType::String),
-            TruthDeltaSurfaceKind::EntityField,
-            SubscriptionSliceKind::SignalField,
-            FineGrainedMatchStatus::Matched,
-        );
-
-        assert_eq!(
-            field_intent.native_target_basis(),
-            field_slice.native_target_basis()
-        );
-        assert_eq!(
-            field_intent.projection_mask(),
-            field_slice.projection_mask()
-        );
-        assert_eq!(
-            field_intent.slice_target_identity(),
-            field_slice.slice_target_identity()
-        );
-        assert!(field_slice
-            .slice_target_identity()
-            .as_str()
-            .starts_with("subscription-slice-target:sha256:"));
-        assert!(!field_slice
-            .canonical_basis()
-            .contains("committed-patch-target"));
-        assert!(field_slice
-            .native_target_basis()
-            .contains("projection-mask="));
-
-        for (whole_intent, surface_kind, slice_kind) in [
-            (
-                NormalizedSubscriptionSliceIntent::try_new_entity_relation_endpoint(
-                    "user",
-                    aspect_key("profile"),
-                    SubscriptionSliceKind::SignalLens,
-                )
-                .expect("relation-endpoint intent should validate"),
-                TruthDeltaSurfaceKind::EntityRelationEndpoint,
-                SubscriptionSliceKind::SignalLens,
-            ),
-            (
-                NormalizedSubscriptionSliceIntent::try_new_entity_region(
-                    "user",
-                    aspect_key("profile"),
-                    SubscriptionSliceKind::SignalRegion,
-                )
-                .expect("region intent should validate"),
-                TruthDeltaSurfaceKind::EntityRegion,
-                SubscriptionSliceKind::SignalRegion,
-            ),
-            (
-                NormalizedSubscriptionSliceIntent::try_new_entity_partition(
-                    "user",
-                    aspect_key("profile"),
-                    SubscriptionSliceKind::SignalPartition,
-                )
-                .expect("partition intent should validate"),
-                TruthDeltaSurfaceKind::EntityPartition,
-                SubscriptionSliceKind::SignalPartition,
-            ),
-            (
-                NormalizedSubscriptionSliceIntent::try_new_entity_facet(
-                    "user",
-                    aspect_key("profile"),
-                    SubscriptionSliceKind::SignalFacet,
-                )
-                .expect("facet intent should validate"),
-                TruthDeltaSurfaceKind::EntityFacet,
-                SubscriptionSliceKind::SignalFacet,
-            ),
-        ] {
-            let whole_slice = BridgeSubscriptionSlice::from_continuity_parts(
-                "user".into(),
-                aspect_locator("profile"),
-                None,
-                AspectMask::whole_aspect(),
-                SnapshotReadContract::scalar(aspect_key("profile"), ScalarAspectType::String),
-                surface_kind,
-                slice_kind,
-                FineGrainedMatchStatus::Matched,
-            );
-
-            assert_eq!(
-                whole_intent.native_target_basis(),
-                whole_slice.native_target_basis()
-            );
-            assert_eq!(
-                whole_intent.projection_mask(),
-                whole_slice.projection_mask()
-            );
-            assert_eq!(
-                whole_intent.slice_target_identity(),
-                whole_slice.slice_target_identity()
-            );
-            assert!(whole_slice.projection_mask().is_whole_aspect());
-        }
-    }
-
-    fn aspect_key(value: &str) -> AspectKey {
-        AspectKey::new(value).expect("valid subscription slice aspect key")
-    }
-
-    fn aspect_locator(value: &str) -> AspectLocator {
-        AspectLocator::new(LocatorAuthority::Authoritative, aspect_key(value))
-    }
-
-    fn field_key(value: &str) -> FieldKey {
-        FieldKey::new(value.to_owned()).expect("valid subscription slice field key")
-    }
-
-    fn field_locator(aspect: &str, field: &str) -> AspectFieldLocator {
-        AspectFieldLocator::from_aspect(
-            aspect_locator(aspect),
-            CanonicalFieldPath::single(field_key(field)),
-        )
     }
 }

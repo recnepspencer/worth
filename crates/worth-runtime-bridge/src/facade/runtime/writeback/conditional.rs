@@ -71,19 +71,6 @@ impl RuntimeBridge {
                     "conditional writeback requires a retained committed native snapshot",
                 )
             })?;
-        let policy = self
-            .admit_policy_declaration(BridgePolicyDeclaration::new(
-                BridgePolicyDeclarationIdentity::admit_bridge_owned("conditional-writeback"),
-                BridgeRequestKind::Authoritative,
-                BridgeExecutionPolicyClass::DeterministicCanonical,
-                self.policy.diagnostics_tier(),
-                false,
-                false,
-            ))
-            .map_err(|denial| {
-                BridgeWritebackError::new(BridgeWritebackErrorKind::PolicyRejected, denial.detail())
-            })?;
-        let lowered = self.lower_admitted_policy(&policy);
         let (family, strategy) = match intent.effect_class() {
             BridgeWritebackEffectClass::ProjectedStateDiff => (
                 BridgeWritebackFamilyKind::ProjectedStateDiff,
@@ -103,7 +90,6 @@ impl RuntimeBridge {
                 strategy,
                 idempotence_class,
             ),
-            &lowered,
         )?;
         let identity = format!("conditional-writeback:{}", source.evaluation);
         let causality = BridgeWritebackNativeCausalityInputs::new(
@@ -121,7 +107,7 @@ impl RuntimeBridge {
         );
         let idempotence = self.classify_writeback_idempotence(
             &effect,
-            &lowered,
+            &contract,
             &BridgeWritebackAuthoritativeStateBasis::from_effect(&effect),
             BridgeWritebackIdempotenceIdentity::admit_bridge_owned(identity),
             idempotence_class,

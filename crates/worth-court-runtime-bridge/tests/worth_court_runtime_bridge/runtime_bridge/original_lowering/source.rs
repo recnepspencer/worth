@@ -40,7 +40,7 @@ pub(in crate::runtime_bridge) fn runtime_with_mapping(
         .build()
         .unwrap()
 }
-pub(super) fn planned(
+pub(in crate::runtime_bridge) fn planned(
     runtime: &RuntimeBridge,
     execution: ExecutionRequest<'_, '_>,
 ) -> PlannedTruthViewPacket {
@@ -57,7 +57,7 @@ pub(super) fn planned(
         )
         .unwrap()
 }
-pub(super) fn admit(
+pub(in crate::runtime_bridge) fn admit(
     runtime: &RuntimeBridge,
     planned: PlannedTruthViewPacket,
     execution: ExecutionRequest<'_, '_>,

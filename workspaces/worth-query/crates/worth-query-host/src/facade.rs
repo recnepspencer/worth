@@ -305,7 +305,7 @@ pub mod principal_registry {
 pub mod eligibility;
 /// Reusable authenticated Host session and typed whole-result / managed-index live handles.
 pub use worth_runtime_bridge::facade::{
-    BridgePreviewActiveSubscription, BridgePreviewSessionHandle, BridgeSubscriptionActivationReady,
+    BridgePreviewActiveSubscription, BridgePreviewSessionHandle, BridgePreviewSubscriptionDenial,
 };
 pub mod writeback;
 pub use crate::session::{
@@ -381,7 +381,7 @@ pub use worth_query_execution::facade::application_home_integration::{
 };
 pub use worth_runtime_bridge::facade::{
     BridgeDiagnosticsTier, BridgePolicyProvenanceReport, BridgePolicyProvenanceReportRow,
-    BridgePolicyRejection, BridgeRuntimePosture,
+    BridgeRuntimePosture,
 };
 pub use worth_runtime_world::facade::RuntimeWorldExecutionPlacement;
 

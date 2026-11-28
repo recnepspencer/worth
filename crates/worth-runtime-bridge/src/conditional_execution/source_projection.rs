@@ -1,12 +1,10 @@
 use std::sync::Arc;
 
-use sha2::{Digest, Sha256};
-
 pub(super) fn conditional_source_projection(
     identity: &crate::snapshot::TruthSnapshotIdentity,
 ) -> Arc<str> {
-    let digest = Sha256::digest(identity.canonical_label().as_bytes());
-    Arc::from(format!("bridge-conditional-source:sha256:{digest:x}"))
+    let digest = crate::canonical_digest::canonical_digest(&identity.canonical_label());
+    Arc::from(digest.for_domain("bridge-conditional-source"))
 }
 
 #[cfg(test)]

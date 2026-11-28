@@ -1,7 +1,5 @@
 use std::sync::Arc;
 
-use sha2::{Digest, Sha256};
-
 use crate::diagnostics::history::BridgeHistoricalEvaluationCounters;
 use crate::error::{BridgeErrorContext, BridgeReplayError, BridgeReplayErrorKind};
 use crate::identity::{
@@ -72,12 +70,12 @@ impl BridgeHistoricalEvaluationDecisionLog {
             commit_identity_basis,
             snapshot_identity.canonical_label(),
         );
-        let digest = Sha256::digest(canonical_basis.as_bytes());
+        let digest = crate::canonical_digest::canonical_digest(&canonical_basis);
         Self {
             decision_log_identity:
-                BridgeHistoricalEvaluationDecisionLogIdentity::admit_bridge_owned(format!(
-                    "historical-evaluation-decision-log:sha256:{digest:x}"
-                )),
+                BridgeHistoricalEvaluationDecisionLogIdentity::admit_bridge_owned(
+                    digest.for_domain("historical-evaluation-decision-log"),
+                ),
             declaration_identity,
             selector_identity,
             resolved_policy_digest,
@@ -153,11 +151,11 @@ impl BridgeHistoricalEvaluationRecord {
             decision_log.planned_packet_digest(),
             decision_log.decision_log_identity().as_str(),
         );
-        let digest = Sha256::digest(canonical_basis.as_bytes());
+        let digest = crate::canonical_digest::canonical_digest(&canonical_basis);
         Self {
-            record_identity: BridgeHistoricalEvaluationRecordIdentity::admit_bridge_owned(format!(
-                "historical-evaluation-record:sha256:{digest:x}"
-            )),
+            record_identity: BridgeHistoricalEvaluationRecordIdentity::admit_bridge_owned(
+                digest.for_domain("historical-evaluation-record"),
+            ),
             declaration,
             read_packet,
             decision_log,

@@ -6,7 +6,6 @@ pub struct BridgeAsyncWritebackCounters {
     committed_count: usize,
     noop_count: usize,
     rejected_count: usize,
-    duplicate_noop_count: usize,
     authority_rejection_count: usize,
 }
 
@@ -35,14 +34,6 @@ impl BridgeAsyncWritebackCounters {
     pub(crate) fn committed() -> Self {
         Self {
             committed_count: 1,
-            ..Self::default()
-        }
-    }
-
-    pub(crate) fn duplicate_noop() -> Self {
-        Self {
-            noop_count: 1,
-            duplicate_noop_count: 1,
             ..Self::default()
         }
     }
@@ -91,10 +82,6 @@ impl BridgeAsyncWritebackCounters {
 
     pub fn rejected_count(&self) -> usize {
         self.rejected_count
-    }
-
-    pub fn duplicate_noop_count(&self) -> usize {
-        self.duplicate_noop_count
     }
 
     pub fn authority_rejection_count(&self) -> usize {

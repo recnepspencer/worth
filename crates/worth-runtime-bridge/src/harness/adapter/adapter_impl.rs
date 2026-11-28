@@ -8,8 +8,8 @@ use worth_harness::facade::{
 };
 
 use crate::facade::{
-    BridgeDeliveryIntent, BridgeHistoricalEvaluationExplanation, BridgeMappingContext,
-    BridgeReplayMode, BridgeRouteRequest, BridgeTruthViewSelector, HistoricalEvaluationDeclaration,
+    BridgeDeliveryIntent, BridgeHistoricalEvaluationExplanation, BridgeReplayMode,
+    BridgeRouteRequest, BridgeTruthViewSelector, HistoricalEvaluationDeclaration,
     RuntimeBridgeBuilder, SnapshotReadPacket, TruthBranchIdentity, TruthCommitIdentity,
 };
 use crate::source::BridgeSourceCapabilitySet;
@@ -20,8 +20,6 @@ use super::types::{
     BridgeHarnessAdapter, BridgeHarnessError, BridgeHarnessSession, PolicyBuilderLoadOrder,
     SourceAdapterBehavior, SourceAdapterShape, SourceBuilderLoadOrder,
 };
-use policy::execute_policy_request;
-use source::execute_source_request;
 
 impl HarnessAdapter for BridgeHarnessAdapter {
     type Runtime = BridgeHarnessSession;
@@ -51,11 +49,8 @@ impl HarnessAdapter for BridgeHarnessAdapter {
         capabilities.replay_support = AdapterSupport::Supported;
         capabilities.rich_record_kinds = BTreeSet::from([
             "bridge_route_record".to_string(),
-            "bridge_replay_record".to_string(),
             "bridge_delivery_receipt".to_string(),
             "bridge_historical_evaluation_record".to_string(),
-            "bridge_source_materialization_record".to_string(),
-            "bridge_speculation_record".to_string(),
         ]);
         capabilities
     }
@@ -106,23 +101,14 @@ impl HarnessAdapter for BridgeHarnessAdapter {
                     BridgeHarnessError::new("bridge execution requires one target")
                 })?;
                 let harness_target = harness_target_from_id(target)?;
-                let mapping_context = fixture
-                    .fixture
-                    .lineage_context()
-                    .cloned()
-                    .map(|lineage_context| {
-                        BridgeMappingContext::default().with_lineage_context(lineage_context)
-                    })
-                    .unwrap_or_default();
                 let scenario_id_value = worth_harness::facade::scenario_id(&fixture.name);
                 let run_id_value = run_id(&scenario_id_value, &profile.name, &request.name);
 
                 let execution = match harness_target {
                     HarnessTarget::CommittedRoute { commit_identity } => {
                         let route = runtime_bridge
-                            .plan_committed_patch_with_mapping_context(
+                            .plan_committed_patch(
                                 BridgeRouteRequest::for_commit(commit_identity),
-                                mapping_context,
                                 resource_request,
                             )
                             .map_err(|error| {
@@ -133,46 +119,7 @@ impl HarnessAdapter for BridgeHarnessAdapter {
                             .map_err(|error| {
                                 BridgeHarnessError::new(format!("bridge delivery failed: {error}"))
                             })?;
-                        let continuity_summary = runtime_bridge
-                            .diagnostics()
-                            .last_route_record()
-                            .and_then(|route_record| {
-                                let requests = runtime_bridge
-                                    .plan_continuity_requests(&route_record)
-                                    .ok()?;
-                                let packet = runtime_bridge
-                                    .plan_historical_lineage_packet(&requests, resource_request)
-                                    .ok()?;
-                                let resolved =
-                                    runtime_bridge.resolve_lineage_continuity(&packet).ok()?;
-                                let artifact = runtime_bridge.lower_continuity_artifact(&resolved);
-                                let canonical = runtime_bridge.canonicalize_continuity_record(
-                                    &route_record,
-                                    &requests,
-                                    &artifact,
-                                );
-                                Some((artifact, canonical))
-                            });
-                        HarnessExecution::Route {
-                            result,
-                            continuity_summary,
-                        }
-                    }
-                    HarnessTarget::Source(source_target) => {
-                        HarnessExecution::Source(execute_source_request(
-                            runtime_bridge,
-                            &fixture.fixture,
-                            source_target,
-                            resource_request,
-                        )?)
-                    }
-                    HarnessTarget::Policy(policy_target) => {
-                        HarnessExecution::Policy(execute_policy_request(
-                            runtime_bridge,
-                            &fixture.fixture,
-                            policy_target,
-                            resource_request,
-                        )?)
+                        HarnessExecution::Route { result }
                     }
                     HarnessTarget::HistoricalCommit {
                         branch_identity,
@@ -255,10 +202,8 @@ impl HarnessAdapter for BridgeHarnessAdapter {
     }
 }
 
-mod policy;
 mod runtime_loading;
 mod snapshot_capture;
-mod source;
 mod terminal_report_export;
 use execution::{
     execute_historical_request, harness_target_from_id, HarnessExecution, HarnessTarget,

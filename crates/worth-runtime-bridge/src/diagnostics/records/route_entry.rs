@@ -106,10 +106,6 @@ impl BridgeRouteRecordEntry {
         self.truth_surface_identity.as_str()
     }
 
-    pub(crate) fn truth_delta_surface_identity(&self) -> &TruthDeltaSurfaceIdentity {
-        &self.truth_surface_identity
-    }
-
     pub fn mapping_id(&self) -> &BridgeMappingId {
         &self.mapping_id
     }

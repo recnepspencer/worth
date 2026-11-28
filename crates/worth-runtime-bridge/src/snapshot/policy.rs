@@ -1,7 +1,5 @@
 use std::sync::Arc;
 
-use sha2::{Digest, Sha256};
-
 use crate::input::envelope::TruthBranchIdentity;
 use crate::snapshot::{
     BridgeDeliveryIntent, BridgeReplayMode, BridgeTruthViewSelectorIdentity,
@@ -66,7 +64,7 @@ impl BridgeTruthViewPolicyRejection {
             declaration.delivery_intent(),
             detail.as_ref(),
         ));
-        let digest = Sha256::digest(canonical_basis.as_bytes());
+        let digest = crate::canonical_digest::canonical_digest(&canonical_basis);
         Self {
             declaration_identity: declaration.declaration_identity().clone(),
             selector_identity: declaration.selector().selector_identity().clone(),
@@ -76,7 +74,7 @@ impl BridgeTruthViewPolicyRejection {
             kind,
             detail,
             canonical_basis,
-            digest: Arc::from(format!("truth-view-policy-rejection:sha256:{digest:x}")),
+            digest: Arc::from(digest.for_domain("truth-view-policy-rejection")),
         }
     }
 
@@ -147,7 +145,7 @@ impl ResolvedTruthViewPolicy {
             declaration.replay_mode(),
             declaration.delivery_intent(),
         ));
-        let digest = Sha256::digest(canonical_basis.as_bytes());
+        let digest = crate::canonical_digest::canonical_digest(&canonical_basis);
         Self {
             declaration_identity: declaration.declaration_identity().clone(),
             selector_identity: declaration.selector().selector_identity().clone(),
@@ -158,7 +156,7 @@ impl ResolvedTruthViewPolicy {
             replay_mode: declaration.replay_mode(),
             delivery_intent: declaration.delivery_intent(),
             canonical_basis,
-            digest: Arc::from(format!("resolved-truth-view-policy:sha256:{digest:x}")),
+            digest: Arc::from(digest.for_domain("resolved-truth-view-policy")),
         }
     }
 

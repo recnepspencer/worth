@@ -15,7 +15,6 @@ use crate::identity_authority::{
 };
 
 mod evidence;
-pub(crate) mod lineage;
 pub(crate) mod record;
 pub(crate) mod truth;
 
@@ -103,33 +102,11 @@ bridge_identity_tags! {
     SignalInvalidationScopeTag, TruthDeltaSurfaceIdentityTag, TruthViewSelectorIdentityTag,
     HistoricalEvaluationDeclarationIdentityTag, SnapshotReadTargetIdentityTag, RouteIdentityTag,
     InvalidationIdentityTag, InvalidationTargetIdentityTag, SubscriptionSliceIdentityTag,
-    SubscriptionDeclarationFamilyIdentityTag, SubscriptionDeclarationIdentityTag,
-    SubscriptionSliceTargetIdentityTag, SubscriptionFamilyRegistryIdentityTag,
-    SubscriptionBasisIdentityTag, SubscriptionSignalStrategyIdentityTag,
-    SubscriptionPreviewActiveIdentityTag, SubscriptionPreviewScopeIdentityTag,
-    SubscriptionPreviewParentBasisIdentityTag, SubscriptionPreviewLifecycleIdentityTag,
-    SubscriptionMixedCauseOrderingRequestIdentityTag, SubscriptionMixedCauseOrderedCauseIdentityTag,
-    SubscriptionMixedCauseSuppressedCauseIdentityTag, SubscriptionMixedCauseDeniedCauseIdentityTag,
-    AdmittedSubscriptionIdentityTag, SubscriptionLifecycleIdentityTag, SubscriptionMixedCauseOrderingIdentityTag, SubscriptionPreviewBasisIdentityTag, SubscriptionPreviewResidueScopeIdentityTag,
-    ContinuityIdentityTag,
-    HistoricalEvaluationRecordIdentityTag, HistoricalEvaluationDecisionLogIdentityTag,
-    HistoricalEvaluationArtifactIdentityTag, HistoricalEvaluationFailureIdentityTag, WorkloadIdentityTag,
-    BulkPlanningIdentityTag, BulkAdmissionProfileIdentityTag, BulkPacketRegionIdentityTag,
-    BulkContinuityMemberIdentityTag, BulkTruthViewMemberIdentityTag, BulkWorkloadSegmentIdentityTag,
-    ReducedPublicationIdentityTag, ReducedRoutingTargetIdentityTag, ReducedTruthViewIdentityTag,
-    ReducedContinuityIdentityTag, ReducedWideningIdentityTag, RoutingPacketIdentityTag,
-    TruthViewPacketIdentityTag, ContinuityPacketIdentityTag, WideningPacketIdentityTag,
-    ReductionPacketIdentityTag,
+    SubscriptionSliceTargetIdentityTag, HistoricalEvaluationRecordIdentityTag, HistoricalEvaluationDecisionLogIdentityTag,
+    HistoricalEvaluationArtifactIdentityTag, HistoricalEvaluationFailureIdentityTag, SourceDeclarationIdentityTag, SourceContractIdentityTag, PreviewSessionIdentityTag,
 
-
-    SourceDeclarationIdentityTag, SourceContractIdentityTag, SourceMaterializationRecordIdentityTag,
-    SourceFailureRecordIdentityTag,
-    PreviewSessionIdentityTag,
-
-    TemporalBasisIdentityTag,
-    TemporalCdcCursorIdentityTag, AsyncSourceDeclarationIdentityTag, AsyncSourceLoweringIdentityTag,
-    AsyncRequestTruthViewBasisIdentityTag, AsyncRequestSubscriptionInstanceIdentityTag,
-    AsyncRequestBasisBindingIdentityTag, AsyncRequestIdentityTag, AsyncInFlightRequestIdentityTag,
+    AsyncSourceDeclarationIdentityTag, AsyncSourceLoweringIdentityTag,
+    AsyncRequestTruthViewBasisIdentityTag, AsyncRequestBasisBindingIdentityTag, AsyncRequestIdentityTag, AsyncInFlightRequestIdentityTag,
     AsyncCompletionEnvelopeIdentityTag, AsyncCompletionIdentityTag, AsyncCompletionReceiptIdentityTag,
     AsyncCompletionDenialIdentityTag, AsyncCompletionDenialReceiptIdentityTag,
     AsyncCompletionSupersessionIdentityTag, AsyncCompletionSupersessionReceiptIdentityTag,
@@ -137,9 +114,7 @@ bridge_identity_tags! {
     AsyncWritebackAdmissionIdentityTag, AsyncWritebackMapperOutputIdentityTag,
     AsyncWritebackStagedEffectIdentityTag, AsyncWritebackCommittedIdentityTag,
     AsyncWritebackNoopIdentityTag, AsyncWritebackRejectedIdentityTag,
-    AsyncWritebackCausalityTransferReceiptIdentityTag, PolicyDeclarationIdentityTag,
-    PolicyContractIdentityTag, LoweredExecutionPolicyIdentityTag, PolicyProvenanceIdentityTag,
-    WritebackDeclarationIdentityTag,
+    AsyncWritebackCausalityTransferReceiptIdentityTag, WritebackDeclarationIdentityTag,
     WritebackContractIdentityTag,
     WritebackCausalityIdentityTag,
 

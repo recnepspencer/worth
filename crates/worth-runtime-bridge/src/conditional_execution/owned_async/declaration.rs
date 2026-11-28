@@ -1,13 +1,14 @@
 use std::sync::Arc;
 
 use worth_signal::facade::{
-    NodeId, ResourceCancellationPolicyDeclaration, ResourceDiagnosticsPolicyDeclaration,
-    ResourceLifecyclePolicyDeclaration, ResourceNodeDeclaration, ResourceNodeId,
+    AsyncNodeCapabilityDeclaration, AsyncNodePayloadContract, AsyncNodePayloadContractId, NodeId,
+    ResourceCancellationPolicyDeclaration, ResourceDiagnosticsPolicyDeclaration,
+    ResourceLifecyclePolicyDeclaration, ResourceNodeDeclaration,
     ResourceObservationPolicyDeclaration, ResourceOutputContinuityPolicyDeclaration,
-    ResourcePayloadContract, ResourcePayloadContractId, ResourceReplayPolicyDeclaration,
-    ResourceRetentionPolicyDeclaration, ResourceRetryPolicyDeclaration,
-    ResourceRevalidationPolicyDeclaration, ResourceStaleAfterPolicyDeclaration,
-    ResourceSupersessionPolicyDeclaration, ResourceTimeoutPolicyDeclaration, TemporalDuration,
+    ResourceReplayPolicyDeclaration, ResourceRetentionPolicyDeclaration,
+    ResourceRetryPolicyDeclaration, ResourceRevalidationPolicyDeclaration,
+    ResourceStaleAfterPolicyDeclaration, ResourceSupersessionPolicyDeclaration,
+    ResourceTimeoutPolicyDeclaration, TemporalDuration,
 };
 
 use crate::facade::{
@@ -90,9 +91,17 @@ impl BridgeOwnedAsyncRequestResponseDeclaration {
         &self,
         node: NodeId,
     ) -> Result<ResourceNodeDeclaration, BridgeAsyncSourceDeclarationRejection> {
-        let mut resource = ResourceNodeDeclaration::new(
-            ResourceNodeId::from_node(node),
-            ResourcePayloadContract::new(ResourcePayloadContractId::new(self.payload_contract))
+        self.signal_capability(node)
+            .map(AsyncNodeCapabilityDeclaration::into_legacy_resource_declaration)
+    }
+
+    pub(super) fn signal_capability(
+        &self,
+        node: NodeId,
+    ) -> Result<AsyncNodeCapabilityDeclaration, BridgeAsyncSourceDeclarationRejection> {
+        let mut resource = AsyncNodeCapabilityDeclaration::new(
+            node,
+            AsyncNodePayloadContract::new(AsyncNodePayloadContractId::new(self.payload_contract))
                 .with_max_payload_bytes(self.max_payload_bytes),
         );
         if let Some(policies) = &self.policies {

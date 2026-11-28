@@ -36,7 +36,6 @@ pub enum WorthQueryEvidenceScope {
     ContinuationExecutionDigest,
     ViewShapePlanDigest,
     BasisDigest,
-    BridgeGroupedTruthViewDigest,
     ReadGraphDigest,
     SessionLabelIdentity,
     ResolvedSnapshotBasis,

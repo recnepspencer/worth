@@ -4,13 +4,11 @@ use worth_query_declaration::facade::application_schema::ApplicationSchema;
 use worth_query_execution::facade::application_home_integration::{
     SignalRuntimeDiagnosticsSummary, WorthQuerySignalRuntimeDiagnosticsDenial,
 };
-use worth_runtime_bridge::facade::{BridgePolicyProvenanceReport, BridgePolicyRejection};
+use worth_runtime_bridge::facade::BridgePolicyProvenanceReport;
 
 impl<Schema: ApplicationSchema, Program> WorthQueryApplicationHome<Schema, Program> {
     /// Materializes the installed Bridge baseline's policy provenance.
-    pub fn bridge_policy_provenance_report(
-        &self,
-    ) -> Result<BridgePolicyProvenanceReport, BridgePolicyRejection> {
+    pub fn bridge_policy_provenance_report(&self) -> BridgePolicyProvenanceReport {
         self.primary_graph().bridge_policy_provenance_report()
     }
 

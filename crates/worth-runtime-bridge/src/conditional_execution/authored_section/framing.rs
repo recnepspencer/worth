@@ -3,7 +3,7 @@ use super::{
     fields::{Reader, Writer},
     BridgeAuthoredSectionDenial as D, BRIDGE_AUTHORED_SECTION_VERSION,
 };
-use sha2::{Digest, Sha256};
+use crate::canonical_digest::{canonical_digest_parts, try_write_canonical_digest};
 use worth_execution::{ExecutionImmutableBytes, ExecutionRequest, ExecutionRequestArrayBuilder};
 use worth_foundational::facade::{BoundaryProtocolCompatibilityWindow, BoundaryProtocolVersion};
 
@@ -79,17 +79,18 @@ pub(super) fn encode_section(
     let version = section.version().get().to_le_bytes();
     let length = (size as u64).to_le_bytes();
     work(execution, HEADER + version.len() + length.len())?;
-    let mut hash = Sha256::new();
-    hash.update(version);
-    hash.update(length);
-    emit(&mut Writer::new(
-        &mut |bytes| {
-            hash.update(bytes);
-            Ok(())
-        },
-        &charge,
-    ))?;
-    let hash: [u8; 32] = hash.finalize().into();
+    let hash = try_write_canonical_digest(|update| {
+        update(&version);
+        update(&length);
+        emit(&mut Writer::new(
+            &mut |bytes| {
+                update(bytes);
+                Ok(())
+            },
+            &charge,
+        ))
+    })?
+    .into_bytes();
     let mut out =
         ExecutionRequestArrayBuilder::allocate(*execution, HEADER + size).map_err(D::Backing)?;
     for field in [section.magic().as_slice(), &version, &length, &hash] {
@@ -120,10 +121,7 @@ pub(super) fn payload_section(section: Section, bytes: &[u8]) -> Result<Reader<'
     if u64::from_le_bytes(bytes[12..20].try_into().unwrap()) != (bytes.len() - HEADER) as u64 {
         return Err(D::Malformed);
     }
-    let mut hash = Sha256::new();
-    hash.update(&bytes[8..20]);
-    hash.update(&bytes[HEADER..]);
-    let hash: [u8; 32] = hash.finalize().into();
+    let hash = canonical_digest_parts([&bytes[8..20], &bytes[HEADER..]]).into_bytes();
     if hash.as_slice() != &bytes[20..HEADER] {
         return Err(D::ChecksumMismatch);
     }

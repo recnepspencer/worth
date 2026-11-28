@@ -1,7 +1,5 @@
 use super::*;
 
-mod lifecycle;
-
 impl RuntimeBridge {
     /// Attaches one live Signal observation and optionally watches routed
     /// Relational publications. Consumers share the subscription's window.

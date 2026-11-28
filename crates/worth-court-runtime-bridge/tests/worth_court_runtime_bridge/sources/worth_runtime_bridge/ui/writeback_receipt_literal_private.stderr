@@ -1,5 +1,5 @@
 error: cannot construct `TruthWritebackReceipt` with struct literal syntax due to private fields
-  --> tests/worth_court_runtime_bridge/sources/worth_runtime_bridge/ui/writeback_receipt_literal_private.rs:5:20
+  --> tests/ui/writeback_receipt_literal_private.rs:5:20
    |
  5 |     let _receipt = TruthWritebackReceipt {
    |                    ^^^^^^^^^^^^^^^^^^^^^
@@ -47,7 +47,7 @@ help: you might have meant to use an associated function to build this type
 10 -         canonical_basis: sealed_authority_placeholder(),
 11 -         digest: sealed_authority_placeholder(),
 12 -     };
- 5 +     let _receipt = TruthWritebackReceipt::canonical_noop_from_prior_receipt(_, _);
+ 5 +     let _receipt = TruthWritebackReceipt::from_native_commit(_, _, _);
    |
  5 -     let _receipt = TruthWritebackReceipt {
  6 -         outcome_class: BridgeWritebackOutcomeClass::AuthoritativeCommit,
@@ -57,5 +57,6 @@ help: you might have meant to use an associated function to build this type
 10 -         canonical_basis: sealed_authority_placeholder(),
 11 -         digest: sealed_authority_placeholder(),
 12 -     };
- 5 +     let _receipt = TruthWritebackReceipt::from_derived_authoritative_artifact(_, _, _, _, _);
+ 5 +     let _receipt = TruthWritebackReceipt::canonical_noop_from_prior_receipt(_, _);
    |
+   = and 1 other candidate

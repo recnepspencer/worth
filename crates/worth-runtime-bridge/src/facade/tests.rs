@@ -18,13 +18,9 @@ mod support;
 pub(in crate::facade::tests) use support::*;
 
 mod causal_envelope;
-mod diagnostics;
 mod execution_basis;
 mod policy_and_materialization;
-mod policy_phase2;
 mod replay;
 mod request_lanes;
-mod source;
 mod standard_path;
-pub(crate) mod subscription;
 mod writeback;

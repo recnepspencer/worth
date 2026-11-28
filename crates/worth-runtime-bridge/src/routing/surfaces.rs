@@ -1,7 +1,6 @@
 use std::borrow::Cow;
 use std::sync::Arc;
 
-use sha2::{Digest, Sha256};
 use worth_foundational::facade::{AspectFieldLocator, AspectKey, AspectLocator};
 
 use crate::identity::record::BridgeRecordIdentity;
@@ -118,8 +117,8 @@ fn truth_delta_surface_identity(
         canonical_truth_surface_kind_label(surface_kind),
         target_mask_identity.as_str(),
     );
-    let digest = Sha256::digest(basis.as_bytes());
-    TruthDeltaSurfaceIdentity::admit_bridge_owned(format!("truth-delta-surface:sha256:{digest:x}"))
+    let digest = crate::canonical_digest::canonical_digest(&basis);
+    TruthDeltaSurfaceIdentity::admit_bridge_owned(digest.for_domain("truth-delta-surface"))
 }
 
 fn truth_delta_surface_target_mask_identity(
@@ -129,10 +128,10 @@ fn truth_delta_surface_target_mask_identity(
         "truth-delta-surface-target-mask|target={}",
         target.canonical_basis()
     );
-    let digest = Sha256::digest(basis.as_bytes());
-    TruthDeltaSurfaceTargetMaskIdentity::admit_bridge_owned(format!(
-        "truth-delta-surface-target-mask:sha256:{digest:x}"
-    ))
+    let digest = crate::canonical_digest::canonical_digest(&basis);
+    TruthDeltaSurfaceTargetMaskIdentity::admit_bridge_owned(
+        digest.for_domain("truth-delta-surface-target-mask"),
+    )
 }
 
 impl TruthPatchTargetView for TruthDeltaSurface {

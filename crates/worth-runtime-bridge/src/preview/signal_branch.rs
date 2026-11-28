@@ -12,6 +12,7 @@ impl BridgeSignalBranchIdentity {
         Self(Arc::new(basis.observation().branch_id().clone()))
     }
 
+    #[cfg(test)]
     pub(crate) fn as_str(&self) -> &str {
         self.0.as_str()
     }

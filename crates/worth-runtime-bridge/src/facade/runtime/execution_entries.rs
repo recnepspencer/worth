@@ -23,29 +23,6 @@ impl RuntimeBridge {
         )
     }
 
-    /// Routes and delivers one authoritative change under the admitted route policy.
-    pub fn route_with_policy(
-        &self,
-        request: impl Into<BridgeRouteRequest>,
-        route_policy: &BridgeRoutePlanningPolicy,
-        execution: worth_execution::ExecutionRequest<'_, '_>,
-    ) -> Result<BridgeRoute, BridgeStandardRouteError> {
-        self.ensure_route_planning_policy_coherent(route_policy)?;
-        if route_policy.execution_class() != BridgeExecutionPolicyClass::DeterministicCanonical {
-            return Err(BridgeRouteError::new(
-                BridgeRouteErrorKind::RoutePolicyMismatch,
-                "The authoritative standard route requires deterministic canonical execution.",
-            )
-            .into());
-        }
-        self.route_with_scope(
-            request.into(),
-            crate::routing::scope::RouteScope::begin()
-                .with_route_planning_policy(route_policy.clone()),
-            execution,
-        )
-    }
-
     fn route_with_scope(
         &self,
         request: BridgeRouteRequest,

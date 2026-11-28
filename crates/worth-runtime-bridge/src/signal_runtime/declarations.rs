@@ -1,26 +1,15 @@
 use std::collections::HashMap;
 
-use worth_signal::facade::{
-    AsyncNodeCapabilityDeclaration, NodeId, ResourceNodeDeclaration, ResourceNodeId, SignalError,
-    TemporalWakeOwner,
-};
+use worth_signal::facade::{ResourceNodeDeclaration, ResourceNodeId, SignalError};
 
-use crate::source::{
-    remap_async_node_declaration_to_live_graph, remap_resource_declaration_to_live_graph,
-};
+use crate::source::{LoweredBridgeAsyncSourceDeclaration, OriginalLoweringStorage};
 
 use super::{new_signal_runtime, BridgeSignalRuntime};
 
 #[derive(Default)]
 pub(crate) struct BridgeSignalState {
     pub(crate) runtime: Option<Box<BridgeSignalRuntime>>,
-    declarations: HashMap<String, LiveDeclaration>,
-}
-
-#[derive(Clone)]
-struct LiveDeclaration {
-    node: NodeId,
-    dependents: Box<[NodeId]>,
+    declarations: HashMap<String, ResourceNodeId>,
 }
 
 impl BridgeSignalState {
@@ -29,59 +18,57 @@ impl BridgeSignalState {
             .get_or_insert_with(|| Box::new(new_signal_runtime()))
     }
 
-    pub(crate) fn live_resource_node(
+    pub(crate) fn lower_local_resource(
         &mut self,
-        lowering: &str,
-        declaration: &ResourceNodeDeclaration,
+        identity: std::sync::Arc<str>,
+        install: impl FnOnce(ResourceNodeId) -> ResourceNodeDeclaration,
+        storage: Option<OriginalLoweringStorage>,
+    ) -> Result<LoweredBridgeAsyncSourceDeclaration, SignalError> {
+        let node = self.install_local_resource(&identity, install)?;
+        let descriptor = self
+            .runtime()
+            .resource_descriptor_for_node(node)
+            .expect("installed Bridge resource has a Signal descriptor")
+            .clone();
+        Ok(LoweredBridgeAsyncSourceDeclaration::from_installed(
+            identity, descriptor, storage,
+        ))
+    }
+
+    pub(crate) fn install_local_resource(
+        &mut self,
+        identity: &str,
+        install: impl FnOnce(ResourceNodeId) -> ResourceNodeDeclaration,
     ) -> Result<ResourceNodeId, SignalError> {
-        if let Some(live) = self.declarations.get(lowering) {
-            return Ok(ResourceNodeId::from_node(live.node));
+        if let Some(node) = self.declarations.get(identity) {
+            return Ok(*node);
         }
         let runtime = self.runtime();
-        let live = remap_resource_declaration_to_live_graph(runtime, declaration);
-        let node = live.node();
-        let dependents = live
-            .declared_dependent_cancellation_nodes()
-            .iter()
-            .map(|dependent| dependent.node())
-            .collect();
-        runtime.declare_resource_node(live)?;
-        self.declarations.insert(
-            lowering.to_owned(),
-            LiveDeclaration {
-                node: node.node(),
-                dependents,
-            },
-        );
+        let node = ResourceNodeId::from_node(runtime.graph_mut().node().build());
+        if let Err(denial) = runtime.declare_resource_node(install(node)) {
+            runtime.unregister_node(node.node())?;
+            return Err(denial);
+        }
+        self.declarations.insert(identity.to_owned(), node);
         Ok(node)
     }
 
-    pub(crate) fn live_async_node(
-        &mut self,
-        lowering: &str,
-        declaration: &AsyncNodeCapabilityDeclaration,
-    ) -> Result<NodeId, SignalError> {
-        if let Some(live) = self.declarations.get(lowering) {
-            return Ok(live.node);
-        }
-        let runtime = self.runtime();
-        let live = remap_async_node_declaration_to_live_graph(runtime, declaration);
-        let node = live.node();
-        let dependents = live
-            .declared_dependent_cancellation_nodes()
-            .into_boxed_slice();
-        runtime.declare_async_node_capability(live)?;
+    pub(crate) fn admits_local_resource(
+        &self,
+        declaration: &LoweredBridgeAsyncSourceDeclaration,
+    ) -> bool {
         self.declarations
-            .insert(lowering.to_owned(), LiveDeclaration { node, dependents });
-        Ok(node)
+            .get(declaration.declaration_identity().as_str())
+            == Some(&declaration.live_node())
     }
 
+    #[cfg(test)]
     pub(crate) fn unregister_declaration(&mut self, lowering: &str) -> Result<bool, SignalError> {
         let Some(declaration) = self.declarations.get(lowering).cloned() else {
             return Ok(false);
         };
         let runtime = self.runtime();
-        let node = declaration.node;
+        let node = declaration.node();
         if runtime
             .async_node_gate_state_report(node)?
             .active_request_handle()
@@ -93,13 +80,10 @@ impl BridgeSignalState {
         }
 
         runtime.retire_temporal_wakes_for_owner(
-            TemporalWakeOwner::ResourceNode(node),
+            worth_signal::facade::TemporalWakeOwner::ResourceNode(node),
             worth_signal::facade::runtime::TemporalWakeRetirementReason::Disposed,
         )?;
         runtime.unregister_node(node)?;
-        for dependent in &declaration.dependents {
-            runtime.unregister_node(*dependent)?;
-        }
         self.declarations.remove(lowering);
         Ok(true)
     }

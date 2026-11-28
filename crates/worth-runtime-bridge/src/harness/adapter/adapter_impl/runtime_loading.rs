@@ -80,16 +80,10 @@ pub(super) fn load_bridge_fixture(
             .with_relational_source(source.clone())
             .with_truth_branch_head_source(source.clone())
             .with_signal_sink(runtime.sink.clone())
-            .with_writeback_authority(runtime.writeback_authority.clone())
-            .with_continuity_lineage_source(source.clone()),
+            .with_writeback_authority(runtime.writeback_authority.clone()),
         runtime,
         fixture.fixture.policy(),
     );
-    let builder = if fixture.fixture.ambiguous_lineage() {
-        builder.with_continuity_lineage_source(AmbiguousLineage(source.clone()))
-    } else {
-        builder
-    };
     let (first_mapping, remaining_mappings) =
         fixture.fixture.mappings().split_first().ok_or_else(|| {
             BridgeHarnessError::new("bridge harness fixture requires at least one mapping")
@@ -289,33 +283,5 @@ impl<S: crate::adapter::SnapshotReadSource> crate::adapter::BridgeSourceAdapter
         crate::adapter::RelationalBridgeSourceError,
     > {
         self.inner.open_snapshot(identity, execution)
-    }
-}
-
-use crate::facade::{
-    BridgeHistoricalLineageAuthority, BridgeHistoricalLineageRequest,
-    BridgeHistoricalResolvedRecordIdentity, BridgeLineageSourceError, ContinuityLineageSource,
-};
-
-struct AmbiguousLineage<S>(S);
-
-impl<S: ContinuityLineageSource> ContinuityLineageSource for AmbiguousLineage<S> {
-    fn historical_lineage(
-        &self,
-        request: BridgeHistoricalLineageRequest,
-        execution: worth_execution::ExecutionRequest<'_, '_>,
-    ) -> Result<BridgeHistoricalLineageAuthority, BridgeLineageSourceError> {
-        let authority = self.0.historical_lineage(request, execution)?;
-        let mut candidates = authority.canonical_resolved_record_identities().to_vec();
-        assert_eq!(candidates.len(), 1);
-        candidates.push(BridgeHistoricalResolvedRecordIdentity::admit_bridge_owned(
-            "injected-ambiguous-record",
-        ));
-        BridgeHistoricalLineageAuthority::try_new(
-            authority.authority_basis().clone(),
-            authority.canonical_resolved_lineage_identities().to_vec(),
-            candidates,
-            authority.traversed_event_ids().to_vec(),
-        )
     }
 }

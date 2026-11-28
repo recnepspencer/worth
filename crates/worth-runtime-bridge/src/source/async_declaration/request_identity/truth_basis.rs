@@ -2,10 +2,11 @@ use crate::canonical_digest::canonical_digest;
 
 use std::sync::Arc;
 
+use crate::facade::BridgePreviewSessionHandle;
 use crate::identity::{AsyncRequestTruthViewBasisIdentityTag, BridgeIdentity};
 use crate::input::envelope::{TruthBranchIdentity, TruthCommitIdentity};
+use crate::preview::BridgePreviewSessionLivenessObserver;
 use crate::snapshot::TruthSnapshotIdentity;
-use crate::subscription::BridgePreviewActiveSubscription;
 
 pub type BridgeAsyncRequestTruthViewBasisIdentity =
     BridgeIdentity<AsyncRequestTruthViewBasisIdentityTag>;
@@ -25,10 +26,7 @@ pub struct BridgeAsyncRequestTruthViewBasis {
     truth_branch_identity: Option<TruthBranchIdentity>,
     truth_commit_identity: Option<TruthCommitIdentity>,
     truth_snapshot_identity: Option<TruthSnapshotIdentity>,
-    preview_active_subscription_identity:
-        Option<crate::subscription::BridgePreviewActiveSubscriptionIdentity>,
-    preview_parent_truth_view_basis_digest: Option<Arc<str>>,
-    preview_session: Option<crate::facade::BridgePreviewSessionLivenessObserver>,
+    preview_session: Option<BridgePreviewSessionLivenessObserver>,
     canonical_basis: Arc<str>,
     digest: Arc<str>,
 }
@@ -45,7 +43,6 @@ impl BridgeAsyncRequestTruthViewBasis {
             Some(commit_identity),
             Some(snapshot_identity),
             None,
-            None,
         )
     }
 
@@ -58,7 +55,6 @@ impl BridgeAsyncRequestTruthViewBasis {
             Some(branch_identity),
             None,
             Some(snapshot_identity),
-            None,
             None,
         )
     }
@@ -74,27 +70,17 @@ impl BridgeAsyncRequestTruthViewBasis {
             Some(commit_identity),
             Some(snapshot_identity),
             None,
-            None,
         )
     }
 
-    pub fn preview(preview_active: &BridgePreviewActiveSubscription) -> Self {
-        let mut basis = Self::new(
+    pub fn preview(preview: &BridgePreviewSessionHandle) -> Self {
+        Self::new(
             BridgeAsyncRequestTruthViewBasisKind::Preview,
+            Some(preview.branches().relational().clone()),
             None,
-            None,
-            None,
-            Some(
-                preview_active
-                    .preview_active_subscription_identity()
-                    .clone(),
-            ),
-            Some(Arc::from(
-                preview_active.parent_truth_view_basis_digest().to_owned(),
-            )),
-        );
-        basis.preview_session = Some(preview_active.session.clone());
-        basis
+            Some(*preview.snapshot_identity()),
+            Some(preview.liveness_observer()),
+        )
     }
 
     fn new(
@@ -102,13 +88,10 @@ impl BridgeAsyncRequestTruthViewBasis {
         truth_branch_identity: Option<TruthBranchIdentity>,
         truth_commit_identity: Option<TruthCommitIdentity>,
         truth_snapshot_identity: Option<TruthSnapshotIdentity>,
-        preview_active_subscription_identity: Option<
-            crate::subscription::BridgePreviewActiveSubscriptionIdentity,
-        >,
-        preview_parent_truth_view_basis_digest: Option<Arc<str>>,
+        preview_session: Option<BridgePreviewSessionLivenessObserver>,
     ) -> Self {
         let canonical_basis = Arc::<str>::from(format!(
-            "bridge-async-request-truth-view-basis|kind={kind:?}|branch={}|commit={}|snapshot={}|preview-active={}|preview-parent={}",
+            "bridge-async-request-truth-view-basis|kind={kind:?}|branch={}|commit={}|snapshot={}|preview-session={:?}",
             truth_branch_identity
                 .as_ref()
                 .map(TruthBranchIdentity::canonical_label)
@@ -121,13 +104,7 @@ impl BridgeAsyncRequestTruthViewBasis {
                 .as_ref()
                 .map(TruthSnapshotIdentity::canonical_label)
                 .unwrap_or_else(|| "-".to_owned()),
-            preview_active_subscription_identity
-                .as_ref()
-                .map(BridgeIdentity::as_str)
-                .unwrap_or("-"),
-            preview_parent_truth_view_basis_digest
-                .as_deref()
-                .unwrap_or("-"),
+            preview_session.as_ref().map(BridgePreviewSessionLivenessObserver::incarnation),
         ));
         let digest = canonical_digest(&canonical_basis);
         Self {
@@ -138,9 +115,7 @@ impl BridgeAsyncRequestTruthViewBasis {
             truth_branch_identity,
             truth_commit_identity,
             truth_snapshot_identity,
-            preview_active_subscription_identity,
-            preview_parent_truth_view_basis_digest,
-            preview_session: None,
+            preview_session,
             canonical_basis,
             digest: Arc::from(digest.for_domain("bridge-async-request-truth-view-basis")),
         }
@@ -164,16 +139,6 @@ impl BridgeAsyncRequestTruthViewBasis {
 
     pub fn truth_snapshot_identity(&self) -> Option<&TruthSnapshotIdentity> {
         self.truth_snapshot_identity.as_ref()
-    }
-
-    pub fn preview_active_subscription_identity(
-        &self,
-    ) -> Option<&crate::subscription::BridgePreviewActiveSubscriptionIdentity> {
-        self.preview_active_subscription_identity.as_ref()
-    }
-
-    pub fn preview_parent_truth_view_basis_digest(&self) -> Option<&str> {
-        self.preview_parent_truth_view_basis_digest.as_deref()
     }
 
     pub(crate) fn preview_session(

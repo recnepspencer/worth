@@ -3,30 +3,23 @@ use super::super::support::*;
 #[test]
 fn runtime_rejects_idempotence_from_another_effect_before_authority_execution() {
     let runtime = runtime_with_writeback_authority(BridgeRuntimePolicy::default());
-    let lowered_policy = lowered_policy(&runtime);
     let contract_a = runtime
-        .admit_writeback_declaration(
-            writeback_declaration(
-                BridgeWritebackDeclarationIdentity::admit_bridge_owned("writeback:coherence-a"),
-                BridgeRequestKind::Authoritative,
-                BridgeWritebackRequestMode::WritebackCapable,
-                "coherence-a",
-            ),
-            &lowered_policy,
-        )
+        .admit_writeback_declaration(writeback_declaration(
+            BridgeWritebackDeclarationIdentity::admit_bridge_owned("writeback:coherence-a"),
+            BridgeRequestKind::Authoritative,
+            BridgeWritebackRequestMode::WritebackCapable,
+            "coherence-a",
+        ))
         .expect("first writeback declaration should admit");
     let contract_b = runtime
-        .admit_writeback_declaration(
-            writeback_declaration_with_shape(
-                BridgeWritebackDeclarationIdentity::admit_bridge_owned("writeback:coherence-b"),
-                BridgeRequestKind::Authoritative,
-                BridgeWritebackRequestMode::WritebackCapable,
-                BridgeWritebackEffectClass::AspectReconciliation,
-                "coherence-b",
-                BridgeWritebackIdempotenceClass::RequireSemanticNoopSuppression,
-            ),
-            &lowered_policy,
-        )
+        .admit_writeback_declaration(writeback_declaration_with_shape(
+            BridgeWritebackDeclarationIdentity::admit_bridge_owned("writeback:coherence-b"),
+            BridgeRequestKind::Authoritative,
+            BridgeWritebackRequestMode::WritebackCapable,
+            BridgeWritebackEffectClass::AspectReconciliation,
+            "coherence-b",
+            BridgeWritebackIdempotenceClass::RequireSemanticNoopSuppression,
+        ))
         .expect("second writeback declaration should admit");
     let effect_a = runtime.lower_writeback_effect(
         &contract_a,
@@ -54,7 +47,7 @@ fn runtime_rejects_idempotence_from_another_effect_before_authority_execution() 
     );
     let mismatched_idempotence = runtime.classify_writeback_idempotence(
         &effect_b,
-        &lowered_policy,
+        &contract_b,
         &truth_state_basis(&effect_b),
         BridgeWritebackIdempotenceIdentity::admit_bridge_owned("idempotence:coherence-b"),
         BridgeWritebackIdempotenceClass::RequireSemanticNoopSuppression,

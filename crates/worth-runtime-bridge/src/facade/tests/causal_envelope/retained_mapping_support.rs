@@ -1,36 +1,9 @@
 use super::*;
 use crate::facade::{
-    BridgeCanonicalBulkPlanRecord, BridgeCanonicalContinuityRecord, BridgeCausalEvidenceBinding,
-    BridgeCausalEvidenceFamily, BridgeCausalEvidenceOwner, BridgeCausalEvidenceReference,
-    BridgeCausalEvidenceReferenceIdentity, BridgeHistoricalEvaluationFailureRecord,
-    BridgeHistoricalResolvedLineageIdentity, BridgeHistoricalResolvedRecordIdentity,
-    BridgeRouteResultSummary, SourceFailureRecord, SourceMaterializationRecord,
+    BridgeCausalEvidenceBinding, BridgeCausalEvidenceFamily, BridgeCausalEvidenceOwner,
+    BridgeCausalEvidenceReference, BridgeCausalEvidenceReferenceIdentity,
+    BridgeHistoricalEvaluationFailureRecord, BridgeRouteResultSummary,
 };
-
-#[derive(Clone)]
-struct CausalLineageSource;
-
-impl crate::adapter::ContinuityLineageSource for CausalLineageSource {
-    fn historical_lineage(
-        &self,
-        request: crate::adapter::BridgeHistoricalLineageRequest,
-        _execution: worth_execution::ExecutionRequest<'_, '_>,
-    ) -> Result<
-        crate::adapter::BridgeHistoricalLineageAuthority,
-        crate::error::BridgeLineageSourceError,
-    > {
-        crate::adapter::BridgeHistoricalLineageAuthority::try_new(
-            request.authority_basis().clone(),
-            vec![BridgeHistoricalResolvedLineageIdentity::admit_bridge_owned(
-                "lineage:causal-successor",
-            )],
-            vec![BridgeHistoricalResolvedRecordIdentity::admit_bridge_owned(
-                "record:causal-successor",
-            )],
-            vec![1],
-        )
-    }
-}
 
 pub(super) fn bridge_reference(
     identity: BridgeCausalEvidenceReferenceIdentity,
@@ -73,42 +46,6 @@ pub(super) fn bridge_route_reference(
     )
 }
 
-pub(super) fn bridge_bulk_planning_reference(
-    record: &BridgeCanonicalBulkPlanRecord,
-) -> BridgeCausalEvidenceReference {
-    missing_bridge_reference(
-        BridgeCausalEvidenceFamily::BridgeBulkPlanning,
-        record.workload_identity().as_str(),
-    )
-}
-
-pub(super) fn bridge_source_materialization_reference(
-    record: &SourceMaterializationRecord,
-) -> BridgeCausalEvidenceReference {
-    missing_bridge_reference(
-        BridgeCausalEvidenceFamily::BridgeSourceMaterialization,
-        record.record_identity().as_str(),
-    )
-}
-
-pub(super) fn bridge_source_failure_reference(
-    record: &SourceFailureRecord,
-) -> BridgeCausalEvidenceReference {
-    missing_bridge_reference(
-        BridgeCausalEvidenceFamily::BridgeSourceFailure,
-        record.failure_identity().as_str(),
-    )
-}
-
-pub(super) fn bridge_continuity_reference(
-    record: &BridgeCanonicalContinuityRecord,
-) -> BridgeCausalEvidenceReference {
-    missing_bridge_reference(
-        BridgeCausalEvidenceFamily::BridgeContinuity,
-        record.route_identity().as_str(),
-    )
-}
-
 pub(super) fn bridge_historical_evaluation_failure_reference(
     record: &BridgeHistoricalEvaluationFailureRecord,
 ) -> BridgeCausalEvidenceReference {
@@ -139,32 +76,7 @@ pub(super) fn retained_runtime() -> RuntimeBridge {
         .with_relational_source(StaticSource)
         .with_source_adapter(StaticSourceAdapter)
         .with_truth_branch_head_source(StaticSource)
-        .with_continuity_lineage_source(CausalLineageSource)
         .with_signal_sink(StaticSink)
-        .register_source(registered_source(
-            "source:analysis-snapshot",
-            BridgeTruthViewSelector::branch_snapshot(
-                crate::truth_identity_fixtures::truth_branch_fixture("analysis"),
-                crate::truth_identity_fixtures::truth_snapshot_fixture("snapshot-a"),
-            ),
-            vec![
-                BridgeSourceCapability::SnapshotRead,
-                BridgeSourceCapability::BranchRead,
-            ],
-        ))
-        .register_source(registered_source(
-            "source:analysis-history",
-            BridgeTruthViewSelector::historical_commit(
-                crate::truth_identity_fixtures::truth_branch_fixture("analysis"),
-                crate::truth_identity_fixtures::truth_commit_fixture("commit-a"),
-            ),
-            vec![
-                BridgeSourceCapability::SnapshotRead,
-                BridgeSourceCapability::HistoricalRead,
-                BridgeSourceCapability::BranchRead,
-                BridgeSourceCapability::ReplayContinuityRead,
-            ],
-        ))
         .register_mapping(BridgeMappingRegistration::new(
             BridgeMappingId::admit_bridge_owned("mapping"),
             TruthPatchScope::for_entity_field(

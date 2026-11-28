@@ -12,12 +12,8 @@ use worth_relational::facade::durability::{
 };
 use worth_relational::facade::lineage::{LineageRecordTarget, PersistentNameOfRecord};
 use worth_relational::facade::runtime::RelationalRuntime;
-use worth_runtime_bridge::facade::{
-    BridgeHistoricalLineageTopology, BridgeHistoricalResolvedRecordIdentity,
-    RelationalBridgeRecordIdentityParts,
-};
 
-use crate::naming_bridge_planning::{nameless_lifecycle_face_runtime, planned_continuity};
+use crate::naming_bridge_planning::nameless_lifecycle_face_runtime;
 use crate::naming_cold_source_fixture::ExternalColdSource;
 use crate::naming_execution_fixture::{
     begin_staged_tx, create_face_intent, execution_lease_for_workers, face_ref, fresh_cad_runtime,
@@ -99,7 +95,7 @@ fn named_cold_directory_restore_rebuilds_the_name_index_with_full_parity() {
 }
 
 #[test]
-fn nameless_cold_directory_restore_keeps_bridge_record_history_continuity() {
+fn nameless_face_remains_unnamed_after_cold_directory_restore() {
     let lease = execution_lease_for_workers(2);
     let execution = ExecutionRequest::leased(&lease);
     let source = nameless_lifecycle_face_runtime();
@@ -131,23 +127,4 @@ fn nameless_cold_directory_restore_keeps_bridge_record_history_continuity() {
         })
         .expect("a nameless restored runtime admits name reads");
     assert_eq!(named, PersistentNameOfRecord::Unnamed);
-
-    let planned = planned_continuity(&reopened, &created, execution);
-    let parts = RelationalBridgeRecordIdentityParts::entity(
-        face.partition_id.0,
-        face.local_slot.0,
-        face.generation.0,
-    );
-    let (_, selection) = planned
-        .iter()
-        .find(|(prior, _)| prior.relational_record_identity_parts() == Some(parts))
-        .expect("the nameless face has a continuity entry");
-    assert_eq!(
-        selection.topology(),
-        BridgeHistoricalLineageTopology::SingleSuccessor
-    );
-    assert_eq!(
-        selection.canonical_resolved_record_identities(),
-        [BridgeHistoricalResolvedRecordIdentity::from_relational_record(parts)].as_slice()
-    );
 }

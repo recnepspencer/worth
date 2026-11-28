@@ -1,7 +1,5 @@
 use std::sync::Arc;
 
-use sha2::{Digest, Sha256};
-
 use crate::diagnostics::history::BridgeHistoricalEvaluationCounters;
 use crate::identity::{BridgeIdentity, HistoricalEvaluationFailureIdentityTag};
 use crate::input::envelope::{TruthBranchIdentity, TruthCommitIdentity};
@@ -65,10 +63,10 @@ impl BridgeHistoricalEvaluationFailureRecord {
                 .unwrap_or_else(|| "-".to_owned()),
             detail.as_ref(),
         );
-        let digest = Sha256::digest(canonical_basis.as_bytes());
+        let digest = crate::canonical_digest::canonical_digest(&canonical_basis);
         Self {
             failure_identity: BridgeHistoricalEvaluationFailureIdentity::admit_bridge_owned(
-                format!("historical-evaluation-failure:sha256:{digest:x}"),
+                digest.for_domain("historical-evaluation-failure"),
             ),
             declaration_identity,
             selector_identity,

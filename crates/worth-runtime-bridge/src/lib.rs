@@ -10,10 +10,6 @@
 //! contracts, build-time-frozen bridge mapping registration, and deterministic
 //! routing plan / invalidation artifact lowering.
 //!
-//! Milestone 5 bulk planning begins by composing canonical single-route plans
-//! into a replay-safe batch workload identity and summary without reintroducing
-//! scalar orchestration at the public boundary.
-//!
 //! For ordinary usage, start with [`facade`].
 //!
 //! ```no_run
@@ -78,11 +74,8 @@ mod builder;
 mod canonical_basis;
 mod canonical_digest;
 mod certification_constructor;
-#[path = "certification.rs"]
-pub mod certification_for_test;
 mod clone_budget;
 mod conditional_execution;
-mod continuity;
 mod correspondence;
 mod delivery;
 mod diagnostics;
@@ -104,7 +97,6 @@ mod signal_runtime;
 mod snapshot;
 mod source;
 mod subscription;
-mod temporal;
 mod writeback;
 
 #[cfg(test)]

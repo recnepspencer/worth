@@ -1,8 +1,3 @@
-use super::super::{
-    policy::terminal_report_export as policy_terminal_report_export,
-    source::terminal_report_export as source_terminal_report_export,
-};
-
 use std::collections::BTreeMap;
 
 use serde_json::json;
@@ -14,22 +9,13 @@ pub(in crate::harness::adapter::adapter_impl) fn execution_summary_json(
     execution: &HarnessExecution,
 ) -> serde_json::Value {
     match execution {
-        HarnessExecution::Route {
-            result,
-            continuity_summary,
-        } => json!({
+        HarnessExecution::Route { result } => json!({
             "route_identity": result.result_summary().route_identity().as_str(),
             "invalidation_identity": result.result_summary().invalidation_identity().as_str(),
             "subscription_slice_identity": result.result_summary().subscription_slice_identity().as_str(),
             "snapshot_identity": result.result_summary().snapshot_identity().canonical_label(),
             "subscription_slice_count": result.result_summary().subscription_slice_count(),
             "delivered_target_count": result.result_summary().delivered_target_count(),
-            "continuity_identity": continuity_summary
-                .as_ref()
-                .map(|(artifact, _)| artifact.continuity_identity().as_str()),
-            "continuity_resolution_digest": continuity_summary
-                .as_ref()
-                .map(|(artifact, _)| artifact.continuity_resolution_digest()),
         }),
         HarnessExecution::Historical {
             artifact,
@@ -48,12 +34,6 @@ pub(in crate::harness::adapter::adapter_impl) fn execution_summary_json(
             "selector_width": record.counters().selector_width(),
             "branch_width": record.counters().branch_width(),
         }),
-        HarnessExecution::Source(execution) => {
-            source_terminal_report_export::summary_json(execution)
-        }
-        HarnessExecution::Policy(execution) => {
-            policy_terminal_report_export::execution_summary_json(execution)
-        }
     }
 }
 
@@ -62,10 +42,9 @@ pub(in crate::harness::adapter::adapter_impl) fn execution_extensions_json(
     runtime_bridge: &crate::facade::RuntimeBridge,
 ) -> BTreeMap<String, serde_json::Value> {
     match execution {
-        HarnessExecution::Route {
-            result,
-            continuity_summary,
-        } => route_execution_extensions_json(result, continuity_summary, runtime_bridge),
+        HarnessExecution::Route { result } => {
+            route_execution_extensions_json(result, runtime_bridge)
+        }
         HarnessExecution::Historical {
             artifact,
             record,
@@ -105,21 +84,11 @@ pub(in crate::harness::adapter::adapter_impl) fn execution_extensions_json(
                 },
             }),
         )]),
-        HarnessExecution::Source(execution) => {
-            source_terminal_report_export::extensions_json(execution, runtime_bridge)
-        }
-        HarnessExecution::Policy(execution) => {
-            policy_terminal_report_export::execution_extensions_json(execution, runtime_bridge)
-        }
     }
 }
 
 fn route_execution_extensions_json(
     result: &crate::facade::BridgeRouteResult,
-    continuity_summary: &Option<(
-        crate::facade::BridgeContinuityArtifact,
-        crate::facade::BridgeCanonicalContinuityRecord,
-    )>,
     runtime_bridge: &crate::facade::RuntimeBridge,
 ) -> BTreeMap<String, serde_json::Value> {
     BTreeMap::from([
@@ -138,31 +107,5 @@ fn route_execution_extensions_json(
                 .map(route_record_json)
                 .unwrap_or_else(|| json!(null)),
         ),
-        (
-            "bridge_continuity_record".to_string(),
-            continuity_summary
-                .as_ref()
-                .map(|(artifact, canonical)| continuity_record_json(artifact, canonical))
-                .unwrap_or_else(|| json!(null)),
-        ),
     ])
-}
-
-fn continuity_record_json(
-    artifact: &crate::facade::BridgeContinuityArtifact,
-    canonical: &crate::facade::BridgeCanonicalContinuityRecord,
-) -> serde_json::Value {
-    json!({
-        "route_identity": canonical.route_identity().as_str(),
-        "continuity_request_digest": canonical.continuity_request_digest(),
-        "continuity_resolution_digest": canonical.continuity_resolution_digest(),
-        "continuity_artifact_identity": canonical.continuity_artifact_identity().as_str(),
-        "source_snapshot": canonical.source_snapshot().canonical_label(),
-        "source_branch": canonical.source_branch().canonical_label(),
-        "outcome_classes": artifact
-            .continuity_outcomes()
-            .iter()
-            .map(|entry| format!("{:?}", entry.outcome_class()))
-            .collect::<Vec<_>>(),
-    })
 }

@@ -1,9 +1,8 @@
 use std::sync::Arc;
 
 use crate::facade::{
-    BridgeAsyncCompletionRejection, BridgeAsyncCompletionRejectionKind, BridgeMixedCauseOrdering,
-    BridgeMixedCauseOrderingInput, BridgeMixedCauseOrderingLaneKind,
-    BridgeMixedCauseOrderingRequest, ValidatedBridgeAsyncCompletionEnvelope,
+    BridgeAsyncCompletionRejection, BridgeAsyncCompletionRejectionKind,
+    ValidatedBridgeAsyncCompletionEnvelope,
 };
 
 use super::super::BridgeConditionalExecutionView;
@@ -16,8 +15,7 @@ impl BridgeConditionalExecutionView<'_> {
         raw: worth_signal::facade::RawCompletionEnvelope,
     ) -> Result<ValidatedBridgeAsyncCompletionEnvelope, BridgeAsyncCompletionRejection> {
         self.require_owned_async_request(request)?;
-        self.bridge
-            .validate_async_completion_envelope(request.request(), raw)
+        ValidatedBridgeAsyncCompletionEnvelope::validate(request.request(), raw)
     }
 
     pub fn admit_owned_async_completion(
@@ -65,9 +63,7 @@ impl BridgeConditionalExecutionView<'_> {
                 "effects-indeterminate observation belongs to another owned runtime",
             ));
         }
-        let validated = self
-            .bridge
-            .validate_async_completion_envelope(&request, raw)?;
+        let validated = ValidatedBridgeAsyncCompletionEnvelope::validate(&request, raw)?;
         let report = port
             .admit_owned_async_completion(&binding, validated.raw())
             .map_err(|denial| {
@@ -83,31 +79,6 @@ impl BridgeConditionalExecutionView<'_> {
                 crate::source::BridgeAsyncEffectsIndeterminateCompletion::from_owner_observation(),
             ),
             report,
-        ))
-    }
-
-    pub fn order_owned_async_completion_report(
-        &self,
-        completion: &super::super::BridgeOwnedAsyncCompletionAdmission,
-    ) -> Result<BridgeMixedCauseOrdering, BridgeAsyncCompletionRejection> {
-        if !completion.is_owned_by(self.async_observation_authority) {
-            return Err(foreign_continuation_denial());
-        }
-        let report = completion.report();
-        let input = match (report.admitted_completion(), report.denied_completion()) {
-            (Some(completion), None) => {
-                BridgeMixedCauseOrderingInput::AsyncCompletion(completion.clone())
-            }
-            (None, Some(completion)) => {
-                BridgeMixedCauseOrderingInput::AsyncDeniedCompletion(completion.clone())
-            }
-            _ => unreachable!("Bridge completion report retains exactly one outcome"),
-        };
-        Ok(BridgeMixedCauseOrdering::order(
-            &BridgeMixedCauseOrderingRequest::new(
-                BridgeMixedCauseOrderingLaneKind::Authoritative,
-                vec![input],
-            ),
         ))
     }
 

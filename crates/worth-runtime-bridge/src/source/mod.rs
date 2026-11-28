@@ -1,25 +1,12 @@
 mod async_declaration;
-pub(crate) use async_declaration::{
-    remap_async_node_declaration_to_live_graph, remap_resource_declaration_to_live_graph,
-    validate_lineage_runtime, OriginalLoweringStorage,
-};
+pub(crate) use async_declaration::OriginalLoweringStorage;
 mod capabilities;
 mod contracts;
-mod counters;
 mod declaration;
-mod failures;
-mod grouped_contract;
-mod grouped_truth_view;
-mod materialization;
-mod packet_set_digest_basis;
-mod planning;
-mod records;
-mod row_set;
-mod validation;
 
 pub(crate) use async_declaration::{
     admit_from_owned_signal_request, admit_owned_retry_lineage, admit_owned_revalidation_lineage,
-    admit_retry_lineage, admit_revalidation_lineage, map_owned_signal_report,
+    map_owned_signal_report,
 };
 pub use async_declaration::{
     AdmittedBridgeAsyncCompletion, AdmittedBridgeAsyncRequestIdentity,
@@ -40,19 +27,13 @@ pub use async_declaration::{
     BridgeAsyncForwardCausalityReceiptIdentity, BridgeAsyncForwardCausalityRejection,
     BridgeAsyncForwardCausalityRejectionKind, BridgeAsyncInFlightRequestIdentity,
     BridgeAsyncNoopWriteback, BridgeAsyncRequestAdmissionRequest,
-    BridgeAsyncRequestBasisBindingIdentity, BridgeAsyncRequestFamilyAdmission,
-    BridgeAsyncRequestIdentity, BridgeAsyncRequestIdentityCounters,
-    BridgeAsyncRequestIdentityRejection, BridgeAsyncRequestIdentityRejectionKind,
-    BridgeAsyncRequestRuntimeIdentity, BridgeAsyncRequestSubscriptionInstance,
-    BridgeAsyncRequestSubscriptionInstanceIdentity, BridgeAsyncRequestSubscriptionInstanceKind,
+    BridgeAsyncRequestBasisBindingIdentity, BridgeAsyncRequestIdentity,
+    BridgeAsyncRequestIdentityCounters, BridgeAsyncRequestIdentityRejection,
+    BridgeAsyncRequestIdentityRejectionKind, BridgeAsyncRequestRuntimeIdentity,
     BridgeAsyncRequestTruthViewBasis, BridgeAsyncRequestTruthViewBasisIdentity,
-    BridgeAsyncRequestTruthViewBasisKind, BridgeAsyncRetryLineage, BridgeAsyncRetryLineageRequest,
-    BridgeAsyncRevalidationLineage, BridgeAsyncRevalidationLineageRequest,
-    BridgeAsyncRevalidationSignalReport, BridgeAsyncSignalLoweringFamilyKind,
-    BridgeAsyncSourceDeclarationCounters, BridgeAsyncSourceDeclarationDraft,
-    BridgeAsyncSourceDeclarationFamilyKind, BridgeAsyncSourceDeclarationIdentity,
-    BridgeAsyncSourceDeclarationRejection, BridgeAsyncSourceDeclarationRejectionKind,
-    BridgeAsyncSourceLegacyDeclarationIdentity, BridgeAsyncSourceLoweringIdentity,
+    BridgeAsyncRequestTruthViewBasisKind, BridgeAsyncRetryLineage, BridgeAsyncRevalidationLineage,
+    BridgeAsyncSourceDeclarationIdentity, BridgeAsyncSourceDeclarationRejection,
+    BridgeAsyncSourceDeclarationRejectionKind, BridgeAsyncSourceLoweringIdentity,
     BridgeAsyncWritebackAdmissionIdentity, BridgeAsyncWritebackAdmissionRequest,
     BridgeAsyncWritebackCausalityTransferReceipt,
     BridgeAsyncWritebackCausalityTransferReceiptIdentity, BridgeAsyncWritebackCommitReport,
@@ -63,28 +44,11 @@ pub use async_declaration::{
     BridgeAsyncWritebackRejection, BridgeAsyncWritebackRejectionKind,
     LoweredBridgeAsyncSourceDeclaration, StagedBridgeAsyncWritebackEffect,
     ValidatedBridgeAsyncCompletionEnvelope, ValidatedBridgeAsyncRequestBasisBinding,
-    ValidatedBridgeAsyncSourceDeclaration,
 };
 pub use capabilities::{BridgeSourceCapability, BridgeSourceCapabilitySet};
 pub use contracts::{AdmittedSourceContract, AdmittedSourceRegistry};
-pub use counters::SourceMaterializationCounters;
 pub use declaration::{SourceDeclaration, SourceDeclarationIdentity};
-pub use failures::{SourceFailureClass, SourceFailureRecord, SourceFailureRecordIdentity};
-pub use grouped_contract::{GroupedProjectionMemberSource, GroupedProjectionSource};
-pub use grouped_truth_view::{
-    materialize_bridge_grouped_truth_view_from_projection, BridgeGroupedBindingValueFamily,
-    BridgeGroupedLaneValue, BridgeGroupedMemberRow, BridgeGroupedTruthViewArtifact,
-    BridgeGroupedTruthViewDigest, BridgeGroupedTruthViewError,
-};
-pub use materialization::MaterializedTruthViewPacketSet;
-pub use planning::PlannedSourceReadPacketSet;
-pub use records::{SourceMaterializationRecord, SourceMaterializationRecordIdentity};
-pub use row_set::{
-    materialize_bridge_row_set, BridgeMaterializedFieldIdentity, BridgeMaterializedFieldProjection,
-    BridgeMaterializedFieldValue, BridgeMaterializedRowArtifact, BridgeMaterializedRowSetArtifact,
-    BridgeMaterializedRowSetDigest, BridgeRowIdentity, BridgeRowSetMaterializationError,
-};
-pub use validation::ValidatedSourceDeclaration;
+
 #[cfg(test)]
 #[path = "mod_inline_type_budget.rs"]
 pub(crate) mod inline_type_budget;

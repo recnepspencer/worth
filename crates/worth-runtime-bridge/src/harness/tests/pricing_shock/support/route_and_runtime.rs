@@ -16,7 +16,7 @@ use crate::builder::{
     PresentSnapshotReadSource, PresentTruthBranchHeadSource,
 };
 
-use super::capture::PricingFaultSource;
+use super::capture::{PricingFault, PricingFaultSource};
 
 type PricingBuilder = RuntimeBridgeBuilder<
     PresentCommittedPatchSource,
@@ -175,39 +175,6 @@ impl RelationalPricing {
         self.builder(self.native.source.clone(), sink, policy)
             .build()
             .expect("native pricing runtime")
-    }
-
-    pub fn runtime_with_historical_source(&self, declaration: SourceDeclaration) -> RuntimeBridge {
-        self.builder(
-            self.native.source.clone(),
-            RecordingSignalBridgeSink::default(),
-            BridgeRuntimePolicy::development(),
-        )
-        .with_source_adapter(self.native.source.clone())
-        .register_source(declaration)
-        .build()
-        .expect("native pricing runtime with a historical source")
-    }
-
-    pub fn aspect_runtime(&self, policy: BridgeRuntimePolicy) -> RuntimeBridge {
-        let mapping = cost_mapping(self.steel, "price:bicycle");
-        let aspect = BridgeAspectRegistration::new(
-            BridgeAspectRegistrationId::admit_bridge_owned("pricing-steel-usd-field"),
-            mapping.truth_scope().clone(),
-            mapping.snapshot_read_contract().clone(),
-            TruthDeltaSurfaceKind::EntityField,
-            SubscriptionSliceKind::SignalField,
-            SliceWideningPolicy::Disallow,
-        );
-        RuntimeBridgeBuilder::new()
-            .with_truth_source(self.native.source.clone())
-            .with_truth_branch_head_source(self.native.source.clone())
-            .with_compute_sink(RecordingSignalBridgeSink::default())
-            .with_policy(policy)
-            .register_mapping(mapping)
-            .register_aspect_mapping(aspect)
-            .build()
-            .expect("native pricing aspect runtime")
     }
 
     pub fn writeback_runtime(

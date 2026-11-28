@@ -13,6 +13,46 @@ pub struct BridgeCommittedPatchTarget {
 }
 
 impl BridgeCommittedPatchTarget {
+    #[cfg(test)]
+    pub(crate) fn from_admitted_target_shape(
+        aspect_locator: AspectLocator,
+        field_locator: Option<AspectFieldLocator>,
+        projection_mask: &AspectMask<ProjectionMask>,
+        surface_kind: TruthDeltaSurfaceKind,
+    ) -> Self {
+        let target = match (field_locator, surface_kind) {
+            (Some(field_locator), TruthDeltaSurfaceKind::EntityField) => {
+                Self::entity_field(field_locator)
+            }
+            (None, TruthDeltaSurfaceKind::AuthoritativeAspect) => {
+                Self::authoritative_aspect(aspect_locator)
+            }
+            (None, TruthDeltaSurfaceKind::EntityRelationEndpoint) => {
+                Self::entity_relation_endpoint(aspect_locator)
+            }
+            (None, TruthDeltaSurfaceKind::EntityRegion) => Self::entity_region(aspect_locator),
+            (None, TruthDeltaSurfaceKind::EntityPartition) => {
+                Self::entity_partition(aspect_locator)
+            }
+            (None, TruthDeltaSurfaceKind::EntityFacet) => Self::entity_facet(aspect_locator),
+            (None, TruthDeltaSurfaceKind::LifecycleTransition) => {
+                Self::lifecycle_transition(aspect_locator)
+            }
+            (Some(_), _) => {
+                panic!("non-field committed patch targets cannot carry a field locator")
+            }
+            (None, TruthDeltaSurfaceKind::EntityField) => {
+                panic!("field committed patch targets require a field locator")
+            }
+        };
+        assert_eq!(
+            target.projection_mask(),
+            projection_mask,
+            "admitted target shape projection mask must match foundational target law"
+        );
+        target
+    }
+
     pub fn authoritative_aspect(aspect_locator: AspectLocator) -> Self {
         Self::whole_aspect_target(aspect_locator, TruthDeltaSurfaceKind::AuthoritativeAspect)
     }
@@ -73,45 +113,6 @@ impl BridgeCommittedPatchTarget {
             projection_mask: AspectMask::whole_aspect(),
             surface_kind,
         }
-    }
-
-    pub(crate) fn from_admitted_target_shape(
-        aspect_locator: AspectLocator,
-        field_locator: Option<AspectFieldLocator>,
-        projection_mask: &AspectMask<ProjectionMask>,
-        surface_kind: TruthDeltaSurfaceKind,
-    ) -> Self {
-        let target = match (field_locator, surface_kind) {
-            (Some(field_locator), TruthDeltaSurfaceKind::EntityField) => {
-                Self::entity_field(field_locator)
-            }
-            (None, TruthDeltaSurfaceKind::AuthoritativeAspect) => {
-                Self::authoritative_aspect(aspect_locator)
-            }
-            (None, TruthDeltaSurfaceKind::EntityRelationEndpoint) => {
-                Self::entity_relation_endpoint(aspect_locator)
-            }
-            (None, TruthDeltaSurfaceKind::EntityRegion) => Self::entity_region(aspect_locator),
-            (None, TruthDeltaSurfaceKind::EntityPartition) => {
-                Self::entity_partition(aspect_locator)
-            }
-            (None, TruthDeltaSurfaceKind::EntityFacet) => Self::entity_facet(aspect_locator),
-            (None, TruthDeltaSurfaceKind::LifecycleTransition) => {
-                Self::lifecycle_transition(aspect_locator)
-            }
-            (Some(_), _) => {
-                panic!("non-field committed patch targets cannot carry a field locator")
-            }
-            (None, TruthDeltaSurfaceKind::EntityField) => {
-                panic!("field committed patch targets require a field locator")
-            }
-        };
-        assert_eq!(
-            target.projection_mask(),
-            projection_mask,
-            "admitted target shape projection mask must match foundational target law"
-        );
-        target
     }
 
     pub fn aspect_locator(&self) -> &AspectLocator {

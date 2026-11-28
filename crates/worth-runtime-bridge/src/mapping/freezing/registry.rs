@@ -1,6 +1,5 @@
 use super::validation::{validate_registration_set, validate_registration_values};
 use super::*;
-use sha2::{Digest, Sha256};
 use std::sync::Arc;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -40,10 +39,6 @@ impl FrozenBridgeMappingRegistration {
 
     pub fn routing_mode(&self) -> crate::mapping::registration::CoarseRoutingMode {
         self.registration.routing_mode()
-    }
-
-    pub fn version_comparator(&self) -> Option<&worth_signal::facade::VersionComparatorPolicy> {
-        self.registration.version_comparator()
     }
 
     pub fn widening_class(&self) -> Option<BridgeMappingWideningClass> {
@@ -111,8 +106,8 @@ fn routing_mode_label(mode: CoarseRoutingMode) -> &'static str {
 }
 
 fn digest_string(kind: &str, basis: &str) -> Arc<str> {
-    let digest = Sha256::digest(basis.as_bytes());
-    format!("{kind}:sha256:{digest:x}").into()
+    let digest = crate::canonical_digest::canonical_digest(basis);
+    digest.for_domain(kind).into()
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
@@ -142,6 +137,7 @@ impl FrozenMappingRegistry {
         Ok(Self { registrations })
     }
 
+    #[cfg(test)]
     pub(crate) fn registrations(&self) -> &[FrozenBridgeMappingRegistration] {
         &self.registrations
     }

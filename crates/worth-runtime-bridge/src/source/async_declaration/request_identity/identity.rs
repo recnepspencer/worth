@@ -10,7 +10,6 @@ use worth_signal::facade::{
 use super::super::LoweredBridgeAsyncSourceDeclaration;
 use super::binding::ValidatedBridgeAsyncRequestBasisBinding;
 use super::counters::BridgeAsyncRequestIdentityCounters;
-use super::subscription_instance::BridgeAsyncRequestSubscriptionInstance;
 
 pub type BridgeAsyncRequestIdentity = BridgeIdentity<AsyncRequestIdentityTag>;
 pub(super) type BridgeAsyncInFlightRequestIdentityHandle =
@@ -28,56 +27,19 @@ impl BridgeAsyncRequestRuntimeIdentity {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub enum BridgeAsyncRequestFamilyAdmission {
-    RequestResponse,
-    SubscriptionBacked {
-        subscription_instance: BridgeAsyncRequestSubscriptionInstance,
-    },
-}
-
-impl BridgeAsyncRequestFamilyAdmission {
-    pub fn subscription_instance(&self) -> Option<&BridgeAsyncRequestSubscriptionInstance> {
-        match self {
-            Self::RequestResponse => None,
-            Self::SubscriptionBacked {
-                subscription_instance,
-            } => Some(subscription_instance),
-        }
-    }
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct BridgeAsyncRequestAdmissionRequest {
     lowered: LoweredBridgeAsyncSourceDeclaration,
     basis_binding: ValidatedBridgeAsyncRequestBasisBinding,
-    family_admission: BridgeAsyncRequestFamilyAdmission,
 }
 
 impl BridgeAsyncRequestAdmissionRequest {
     pub(super) fn new(
         lowered: LoweredBridgeAsyncSourceDeclaration,
         basis_binding: ValidatedBridgeAsyncRequestBasisBinding,
-        family_admission: BridgeAsyncRequestFamilyAdmission,
     ) -> Self {
         Self {
             lowered,
             basis_binding,
-            family_admission,
-        }
-    }
-
-    pub(crate) fn rebind(
-        lowered: &LoweredBridgeAsyncSourceDeclaration,
-        basis_binding: &ValidatedBridgeAsyncRequestBasisBinding,
-        family_admission: &BridgeAsyncRequestFamilyAdmission,
-    ) -> Result<Self, super::rejection::BridgeAsyncRequestIdentityRejection> {
-        match family_admission {
-            BridgeAsyncRequestFamilyAdmission::RequestResponse => {
-                Self::request_response(lowered, basis_binding)
-            }
-            BridgeAsyncRequestFamilyAdmission::SubscriptionBacked {
-                subscription_instance,
-            } => Self::subscription_backed(lowered, basis_binding, subscription_instance.clone()),
         }
     }
 
@@ -87,10 +49,6 @@ impl BridgeAsyncRequestAdmissionRequest {
 
     pub fn basis_binding(&self) -> &ValidatedBridgeAsyncRequestBasisBinding {
         &self.basis_binding
-    }
-
-    pub fn family_admission(&self) -> &BridgeAsyncRequestFamilyAdmission {
-        &self.family_admission
     }
 }
 
@@ -166,7 +124,6 @@ pub struct AdmittedBridgeAsyncRequestIdentity {
     request_identity: BridgeAsyncRequestIdentity,
     lowered: LoweredBridgeAsyncSourceDeclaration,
     basis_binding: ValidatedBridgeAsyncRequestBasisBinding,
-    family_admission: BridgeAsyncRequestFamilyAdmission,
     signal_admission: AdmittedResourceRequest,
     request_intent_digest: Arc<str>,
     in_flight_identity: BridgeAsyncInFlightRequestIdentity,
@@ -181,7 +138,6 @@ impl AdmittedBridgeAsyncRequestIdentity {
         request_identity: BridgeAsyncRequestIdentity,
         lowered: LoweredBridgeAsyncSourceDeclaration,
         basis_binding: ValidatedBridgeAsyncRequestBasisBinding,
-        family_admission: BridgeAsyncRequestFamilyAdmission,
         signal_admission: AdmittedResourceRequest,
         request_intent_digest: Arc<str>,
         in_flight_identity: BridgeAsyncInFlightRequestIdentity,
@@ -195,7 +151,6 @@ impl AdmittedBridgeAsyncRequestIdentity {
             request_identity,
             lowered,
             basis_binding,
-            family_admission,
             signal_admission,
             request_intent_digest,
             in_flight_identity,
@@ -203,6 +158,10 @@ impl AdmittedBridgeAsyncRequestIdentity {
             canonical_basis,
             digest,
         }
+    }
+
+    pub(crate) fn local_runtime_key(&self) -> Option<u64> {
+        self.runtime_custody.as_ref().map(|custody| custody.key())
     }
 
     pub(crate) fn bridge_runtime_key(&self) -> u64 {
@@ -252,19 +211,6 @@ impl AdmittedBridgeAsyncRequestIdentity {
 
     pub fn basis_binding(&self) -> &ValidatedBridgeAsyncRequestBasisBinding {
         &self.basis_binding
-    }
-
-    pub fn family_admission(&self) -> &BridgeAsyncRequestFamilyAdmission {
-        &self.family_admission
-    }
-
-    pub fn subscription_instance(&self) -> Option<&BridgeAsyncRequestSubscriptionInstance> {
-        self.family_admission.subscription_instance()
-    }
-
-    pub(crate) fn subscription_instance_digest(&self) -> Option<&str> {
-        self.subscription_instance()
-            .map(|instance| instance.digest())
     }
 
     pub fn request_handle(&self) -> ResourceRequestHandle {
