@@ -195,6 +195,7 @@ impl Record<AccountRow> for RecordBindings {
             .equality_queryable(true)
             .and("AccountStatus", |r: &AccountRow| r.status.clone())
             .equality_queryable(true)
+            .unique()
             .build(|key, status, _: &mut ValueDecodeAdmission<'_>| {
                 Ok::<_, std::convert::Infallible>(AccountRow { key, status })
             })

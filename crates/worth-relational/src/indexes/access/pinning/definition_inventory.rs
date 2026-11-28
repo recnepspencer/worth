@@ -20,6 +20,7 @@ impl IndexAccess<'_> {
                 candidate.name == expected.name
                     && candidate.kind == expected.kind
                     && candidate.branch_scoped == expected.branch_scoped
+                    && candidate.unique_entity_kind == expected.unique_entity_kind
             })
             .map(|definition| definition.as_ref().clone())
     }

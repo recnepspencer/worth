@@ -10,6 +10,30 @@ use crate::facade::indexes::{
 
 mod checkpoint;
 
+#[test]
+fn definition_inventory_matches_the_exact_unique_entity_kind() {
+    let runtime = certification_index_runtime();
+    let expected = DerivedIndexDefinition {
+        index_id: DerivedIndexId(0),
+        name: "unique.name".into(),
+        kind: DerivedIndexKind::EntityField {
+            field_locator: aspect_field_locator(aspect_key("name"), field_key("name")),
+        },
+        branch_scoped: false,
+        unique_entity_kind: Some(KindId(1)),
+    };
+    let installed = runtime.index_authority().register(expected.clone()).unwrap();
+    let inventory = runtime.index_access();
+    assert_eq!(inventory.matching_definition(&expected), Some(installed));
+    for unique_entity_kind in [None, Some(KindId(2))] {
+        let other = DerivedIndexDefinition {
+            unique_entity_kind,
+            ..expected.clone()
+        };
+        assert_eq!(inventory.matching_definition(&other), None);
+    }
+}
+
 struct OrderingFixture {
     runtime: RelationalRuntime,
     index: DerivedIndexDefinition,
