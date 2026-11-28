@@ -141,13 +141,12 @@ impl BridgeBoundExecutionBasis {
             .with_runtime(|runtime| runtime.observe_resource_safe_point(&managed.queue))
             .map_err(|error| {
                 BridgeExecutionSafePointFailure::new(
-                    BridgeExecutionSafePointFailureKind::SignalRuntimeThreadAffinityViolation,
-                    format!(
-                        "bridge Signal runtime {} belongs to thread {:?}, not {:?}",
-                        error.runtime_key(),
-                        error.owner(),
-                        error.current()
-                    ),
+                    if error.is_wrong_thread() {
+                        BridgeExecutionSafePointFailureKind::SignalRuntimeThreadAffinityViolation
+                    } else {
+                        BridgeExecutionSafePointFailureKind::SignalObservationDenied
+                    },
+                    error.to_string(),
                 )
             })?
             .map_err(|denial| {

@@ -204,7 +204,7 @@ where
             .retained
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
-        verify_observation(&retained, commit)?;
+        self.verify_observation(&retained, commit)?;
         let Some(entry) = retained.entries.get(key) else {
             return Ok(None);
         };
@@ -212,6 +212,41 @@ where
             return Err(WorthQueryManagedDerivedViewDenial::EntryRefreshRequired);
         }
         Ok(Some(Arc::clone(entry.recipe.retained_output())))
+    }
+
+    fn can_reconcile_membership(&self) -> bool {
+        self.entry_query.is_some() && self.secondary_entry_query.is_some()
+    }
+
+    fn verify_observation(
+        &self,
+        retained: &ViewState<Value>,
+        commit: &CompositeCommitIdentity,
+    ) -> Result<(), WorthQueryManagedDerivedViewDenial> {
+        use WorthQueryManagedDerivedViewDenial as Denial;
+        if retained.disposed {
+            return Err(Denial::Disposed);
+        }
+        if retained.revision_exhausted {
+            return Err(Denial::ViewRevisionExhausted);
+        }
+        if retained.cold {
+            return Err(Denial::ColdReconstructionRequired);
+        }
+        if &retained.current_commit != commit {
+            return Err(Denial::StaleSource);
+        }
+        if !retained.membership_current() {
+            return Err(if self.can_reconcile_membership() {
+                Denial::MembershipReconciliationRequired
+            } else {
+                Denial::ColdReconstructionRequired
+            });
+        }
+        if retained.membership.is_empty() {
+            return Err(Denial::IncompleteDependencies);
+        }
+        Ok(())
     }
 
     pub fn discard(&self) {
@@ -255,31 +290,6 @@ impl<Value> ViewState<Value> {
             }
         }
     }
-}
-
-fn verify_observation<Value>(
-    retained: &ViewState<Value>,
-    commit: &CompositeCommitIdentity,
-) -> Result<(), WorthQueryManagedDerivedViewDenial> {
-    if retained.disposed {
-        return Err(WorthQueryManagedDerivedViewDenial::Disposed);
-    }
-    if retained.revision_exhausted {
-        return Err(WorthQueryManagedDerivedViewDenial::ViewRevisionExhausted);
-    }
-    if retained.cold {
-        return Err(WorthQueryManagedDerivedViewDenial::ColdReconstructionRequired);
-    }
-    if !retained.membership_current() {
-        return Err(WorthQueryManagedDerivedViewDenial::MembershipReconciliationRequired);
-    }
-    if &retained.current_commit != commit {
-        return Err(WorthQueryManagedDerivedViewDenial::StaleSource);
-    }
-    if retained.membership.is_empty() {
-        return Err(WorthQueryManagedDerivedViewDenial::IncompleteDependencies);
-    }
-    Ok(())
 }
 
 pub struct WorthQueryManagedDerivedView<Query, Value> {

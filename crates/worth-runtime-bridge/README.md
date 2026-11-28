@@ -19,6 +19,8 @@ targets, a Relational branch, or both. A recipe binding issues a target through
 `live_subscription_target()`. Signal delivers one observation per committed
 transaction using the requested Visited, Recomputed, or MeaningfulChange policy.
 The MeaningfulChange policy can narrow a target to an aspect mask and partition.
+Local Signal targets use the unsealed Bridge observer registry. Node observation
+on a sealed Home requires a Signal owner-service subscription port.
 
 Call `add_consumer` for an independent cursor on the shared window. An optional
 `BridgeLiveSubscriptionWake` pulses when work is queued, when backpressure
@@ -475,6 +477,10 @@ entity, kind, aspect, or relation-membership interests. A matching commit
 enqueues a delivery and advances the consumer's wake generation. Live
 settlement notices can arrive out of order. Advance a resumable cursor through
 the ordered observation API.
+
+`CommitTouchInterest::EntityKind` matches entity lifecycle changes and field
+revisions on entity or struct fields. Standalone opaque, reference, and other
+non-field aspect edits emit aspect revisions.
 
 Use `latest_touch_position` to capture a starting cursor,
 `observe_scoped_touches_after` for a metered page through an optional position

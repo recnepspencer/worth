@@ -185,9 +185,7 @@ impl BridgeLiveSubscriptionEngine {
                 let nodes = request.signal_targets.iter().map(|target| target.node);
                 Ok(runtime.observe_nodes(request.signal_policy, nodes, Box::new(listener)))
             })
-            .map_err(|error| {
-                SignalError::invalid_input(format!("Bridge Signal owner is unavailable: {error:?}"))
-            })??;
+            .map_err(|error| SignalError::invalid_input(error.to_string()))??;
         Ok(Some(SignalRegistration::new(signal.clone(), handle)))
     }
 

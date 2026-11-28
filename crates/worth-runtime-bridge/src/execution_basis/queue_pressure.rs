@@ -110,7 +110,7 @@ impl BridgeBoundExecutionBasis {
             .with_runtime(|signal_runtime| {
                 signal_runtime.enqueue_resource_managed_queue(&managed.queue, width)
             })
-            .map_err(thread_affinity_failure)?
+            .map_err(runtime_access_failure)?
             .map_err(|denial| {
                 BridgeManagedQueueFailure::new(
                     BridgeManagedQueueFailureKind::SignalQueueMutationDenied,
@@ -144,7 +144,7 @@ impl BridgeBoundExecutionBasis {
             .with_runtime(|signal_runtime| {
                 signal_runtime.dequeue_resource_managed_queue(&managed.queue, width)
             })
-            .map_err(thread_affinity_failure)?
+            .map_err(runtime_access_failure)?
             .map_err(|denial| {
                 BridgeManagedQueueFailure::new(
                     BridgeManagedQueueFailureKind::SignalQueueMutationDenied,
@@ -190,17 +190,16 @@ pub(super) const fn project_pressure_state(
     }
 }
 
-fn thread_affinity_failure(
-    error: crate::signal_runtime::SignalRuntimeThreadAffinityError,
+fn runtime_access_failure(
+    error: crate::signal_runtime::SignalRuntimeAccessError,
 ) -> BridgeManagedQueueFailure {
     BridgeManagedQueueFailure::new(
-        BridgeManagedQueueFailureKind::SignalRuntimeThreadAffinityViolation,
-        format!(
-            "bridge Signal runtime {} belongs to thread {:?}, not {:?}",
-            error.runtime_key(),
-            error.owner(),
-            error.current()
-        ),
+        if error.is_wrong_thread() {
+            BridgeManagedQueueFailureKind::SignalRuntimeThreadAffinityViolation
+        } else {
+            BridgeManagedQueueFailureKind::SignalQueueMutationDenied
+        },
+        error.to_string(),
     )
 }
 

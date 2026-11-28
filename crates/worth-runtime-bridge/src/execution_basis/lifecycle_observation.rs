@@ -40,6 +40,7 @@ pub enum BridgeExecutionBasisLifecycleSignalStatus {
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum BridgeExecutionBasisLifecycleObservationFailureKind {
     SignalRuntimeThreadAffinityViolation,
+    SignalRuntimeUnavailable,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -85,17 +86,13 @@ impl BridgeExecutionBasisLifecycleObserver {
                     })
                     .unwrap_or((None, None))
             })
-            .map_err(|error| {
-                BridgeExecutionBasisLifecycleObservationFailure {
-                kind: BridgeExecutionBasisLifecycleObservationFailureKind::
-                    SignalRuntimeThreadAffinityViolation,
-                detail: format!(
-                    "bridge Signal runtime {} belongs to thread {:?}, not {:?}",
-                    error.runtime_key(),
-                    error.owner(),
-                    error.current()
-                ),
-            }
+            .map_err(|error| BridgeExecutionBasisLifecycleObservationFailure {
+                kind: if error.is_wrong_thread() {
+                    BridgeExecutionBasisLifecycleObservationFailureKind::SignalRuntimeThreadAffinityViolation
+                } else {
+                    BridgeExecutionBasisLifecycleObservationFailureKind::SignalRuntimeUnavailable
+                },
+                detail: error.to_string(),
             })?;
         Ok(BridgeExecutionBasisLifecycleObservation {
             reservation_active,

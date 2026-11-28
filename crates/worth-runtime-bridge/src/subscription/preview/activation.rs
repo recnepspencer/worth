@@ -48,21 +48,10 @@ impl BridgePreviewSessionHandle {
         if !request.signal_targets.is_empty() {
             let signal_branch = runtime
                 .signal_runtime_custody
-                .with_runtime(|signal| {
-                    signal
-                        .observe_signal_branch_basis(signal.current_branch())
-                        .map(|basis| crate::preview::BridgeSignalBranchIdentity::from_basis(&basis))
-                })
-                .map_err(|error| {
-                    Denial::Signal(worth_signal::facade::SignalError::invalid_input(format!(
-                        "preview Signal owner is unavailable: {error:?}"
-                    )))
-                })?
-                .map_err(|error| {
-                    Denial::Signal(worth_signal::facade::SignalError::invalid_input(format!(
-                        "preview Signal branch could not be observed: {error:?}"
-                    )))
-                })?;
+                .observe_signal_branch()
+                .map_err(Denial::Signal)?;
+            let signal_branch =
+                crate::preview::BridgeSignalBranchIdentity::from_basis(&signal_branch);
             if &signal_branch != self.branches().signal() {
                 return Err(Denial::ForeignBranch);
             }

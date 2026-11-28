@@ -54,6 +54,7 @@ impl BridgeManagedExecutionCancellation {
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum BridgeManagedExecutionInterruptionFailureKind {
     SignalRuntimeThreadAffinityViolation,
+    SignalRuntimeUnavailable,
     SignalCancellationFailed,
     SignalCancellationDenied,
     SignalRejectionFailed,
@@ -120,7 +121,7 @@ impl BridgeBoundExecutionBasis {
             .with_runtime(|runtime| {
                 runtime.cancel_resource_request(self.request.request_handle(), lower_reason(reason))
             })
-            .map_err(thread_affinity_failure)?
+            .map_err(runtime_access_failure)?
             .map_err(|error| {
                 failure(
                     BridgeManagedExecutionInterruptionFailureKind::SignalCancellationFailed,
@@ -197,7 +198,7 @@ impl BridgeBoundExecutionBasis {
                     timeout_wake_identity: wake.get(),
                 })
             })
-            .map_err(thread_affinity_failure)?
+            .map_err(runtime_access_failure)?
     }
 
     pub fn reject_execution(
@@ -213,7 +214,7 @@ impl BridgeBoundExecutionBasis {
                     lower_rejection_reason(reason),
                 )
             })
-            .map_err(thread_affinity_failure)?
+            .map_err(runtime_access_failure)?
             .map_err(|error| {
                 failure(
                     BridgeManagedExecutionInterruptionFailureKind::SignalRejectionFailed,
@@ -251,7 +252,7 @@ impl RuntimeBridge {
                     ClockTick::new(tick_millis),
                 ))
             })
-            .map_err(thread_affinity_failure)?
+            .map_err(runtime_access_failure)?
             .map_err(|error| {
                 failure(
                     BridgeManagedExecutionInterruptionFailureKind::SignalClockAdvanceFailed,
@@ -286,17 +287,16 @@ const fn lower_rejection_reason(
     }
 }
 
-fn thread_affinity_failure(
-    error: crate::signal_runtime::SignalRuntimeThreadAffinityError,
+fn runtime_access_failure(
+    error: crate::signal_runtime::SignalRuntimeAccessError,
 ) -> BridgeManagedExecutionInterruptionFailure {
     failure(
-        BridgeManagedExecutionInterruptionFailureKind::SignalRuntimeThreadAffinityViolation,
-        format!(
-            "bridge Signal runtime {} belongs to thread {:?}, not {:?}",
-            error.runtime_key(),
-            error.owner(),
-            error.current()
-        ),
+        if error.is_wrong_thread() {
+            BridgeManagedExecutionInterruptionFailureKind::SignalRuntimeThreadAffinityViolation
+        } else {
+            BridgeManagedExecutionInterruptionFailureKind::SignalRuntimeUnavailable
+        },
+        error.to_string(),
     )
 }
 

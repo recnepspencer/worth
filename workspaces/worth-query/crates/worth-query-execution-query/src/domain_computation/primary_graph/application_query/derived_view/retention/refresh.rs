@@ -6,7 +6,7 @@ use worth_runtime_world::facade::CompositeCommitIdentity;
 use crate::domain_computation::primary_graph::application_query::derived_view::scope::subscriptions;
 
 use super::{
-    verify_observation, ManagedDerivedViewState, ViewDependency, WorthQueryManagedDerivedValue,
+    ManagedDerivedViewState, ViewDependency, WorthQueryManagedDerivedValue,
     WorthQueryManagedDerivedViewDenial, WorthQueryManagedDerivedViewKey,
 };
 
@@ -23,7 +23,7 @@ where
             .retained
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
-        verify_observation(&retained, commit)?;
+        self.verify_observation(&retained, commit)?;
         if retained
             .entries
             .get(key)
@@ -46,7 +46,7 @@ where
             .retained
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
-        verify_observation(&retained, commit)?;
+        self.verify_observation(&retained, commit)?;
         if !retained
             .entries
             .get(key)
