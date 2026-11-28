@@ -72,6 +72,7 @@ pub mod profiles_api;
 mod relation_cardinality;
 mod relations;
 mod resident_value;
+pub mod resource_policy;
 mod responsibilities;
 pub mod time;
 mod transitions;

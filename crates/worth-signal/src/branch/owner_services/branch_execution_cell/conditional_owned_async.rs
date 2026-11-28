@@ -4,6 +4,7 @@ mod initial_request;
 mod managed_queue;
 mod managed_replacement;
 mod process_local_release;
+mod stale_after;
 mod wake_observation_for_test;
 
 use std::sync::atomic::Ordering;
@@ -35,12 +36,13 @@ where
         basis: &AdmittedSignalBranchBasis,
         definition: &SignalInstalledDefinitionBinding,
         declaration: crate::data::resource::ResourceNodeDeclaration,
+        key: Option<&crate::data::output::KeyedComputation>,
     ) -> Result<
         crate::data::resource::LoweredResourceDescriptor,
         SignalConditionalServiceExecutionDenial,
     > {
         self.with_conditional_owned_async_state(admission, basis, definition, |state| {
-            state.readmit_owned_async_definition(declaration)
+            state.readmit_owned_async_definition(declaration, key)
         })
     }
 
@@ -53,6 +55,22 @@ where
     ) -> Result<(), SignalConditionalServiceExecutionDenial> {
         self.with_conditional_owned_async_state(admission, basis, definition, |state| {
             state.admit_owned_async_source(node)
+        })
+    }
+
+    pub(in crate::branch::owner_services) fn admit_conditional_keyed_owned_async_source(
+        &self,
+        admission: &SignalOwnerOperationAdmission<'_>,
+        basis: &AdmittedSignalBranchBasis,
+        definition: &SignalInstalledDefinitionBinding,
+        node: ResourceNodeId,
+        key: &crate::data::output::KeyedComputation,
+    ) -> Result<
+        crate::data::async_node::AsyncKeyedNodeCapabilityBinding,
+        SignalConditionalServiceExecutionDenial,
+    > {
+        self.with_conditional_owned_async_state(admission, basis, definition, |state| {
+            state.admit_keyed_owned_async_source(node, key)
         })
     }
 

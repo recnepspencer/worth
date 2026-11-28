@@ -72,6 +72,32 @@ where
             .map_err(RuntimeWorldOwnedAsyncRequestAdmissionDenial::Bridge)
     }
 
+    pub(crate) fn advance_released_owned_async_stale_after(
+        &self,
+        bridge: &worth_runtime_bridge::facade::BridgeConditionalExecutionView<'_>,
+        declaration: &worth_runtime_bridge::facade::LoweredBridgeAsyncSourceDeclaration,
+        observation: &ProductBranchObservation,
+        relational_source: &worth_runtime_bridge::facade::RelationalBridgeObservationLease,
+        released: &mut worth_runtime_bridge::facade::BridgeOwnedAsyncReleasedResource,
+        coordinate: u64,
+    ) -> Result<
+        Option<worth_runtime_bridge::facade::BridgeOwnedAsyncManagedRequestAdmission>,
+        RuntimeWorldOwnedAsyncManagedRevalidationDenial,
+    > {
+        let truth = self
+            .validate_owned_async_product(observation, relational_source)
+            .map_err(managed_revalidation_product_denial)?;
+        bridge
+            .advance_released_owned_async_stale_after(
+                declaration,
+                observation.basis().signal_basis(),
+                truth,
+                released,
+                coordinate,
+            )
+            .map_err(RuntimeWorldOwnedAsyncManagedRevalidationDenial::Bridge)
+    }
+
     pub(crate) fn revalidate_managed_owned_async_request(
         &self,
         bridge: &worth_runtime_bridge::facade::BridgeConditionalExecutionView<'_>,
@@ -84,20 +110,7 @@ where
     > {
         let truth = self
             .validate_owned_async_product(observation, relational_source)
-            .map_err(|cause| match cause {
-                RuntimeWorldOwnedAsyncProductValidationDenial::StaleIncarnation => {
-                    RuntimeWorldOwnedAsyncManagedRevalidationDenial::StaleIncarnation
-                }
-                RuntimeWorldOwnedAsyncProductValidationDenial::ForeignOwner => {
-                    RuntimeWorldOwnedAsyncManagedRevalidationDenial::ForeignOwner
-                }
-                RuntimeWorldOwnedAsyncProductValidationDenial::RelationalSourceMismatch => {
-                    RuntimeWorldOwnedAsyncManagedRevalidationDenial::RelationalSourceMismatch
-                }
-                RuntimeWorldOwnedAsyncProductValidationDenial::NoCommittedSource => {
-                    RuntimeWorldOwnedAsyncManagedRevalidationDenial::NoCommittedSource
-                }
-            })?;
+            .map_err(managed_revalidation_product_denial)?;
         if self.state.durable.is_some() {
             bridge
                 .require_process_local_owned_async_owner(request)
@@ -263,5 +276,18 @@ fn request_product_denial(
         RuntimeWorldOwnedAsyncProductValidationDenial::NoCommittedSource => {
             RuntimeWorldOwnedAsyncRequestAdmissionDenial::NoCommittedSource
         }
+    }
+}
+
+fn managed_revalidation_product_denial(
+    cause: RuntimeWorldOwnedAsyncProductValidationDenial,
+) -> RuntimeWorldOwnedAsyncManagedRevalidationDenial {
+    use RuntimeWorldOwnedAsyncManagedRevalidationDenial as Denial;
+    use RuntimeWorldOwnedAsyncProductValidationDenial as Cause;
+    match cause {
+        Cause::StaleIncarnation => Denial::StaleIncarnation,
+        Cause::ForeignOwner => Denial::ForeignOwner,
+        Cause::RelationalSourceMismatch => Denial::RelationalSourceMismatch,
+        Cause::NoCommittedSource => Denial::NoCommittedSource,
     }
 }

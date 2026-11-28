@@ -88,27 +88,24 @@ impl BridgeConditionalExecutionView<'_> {
         let resource = declaration
             .signal_declaration(source.node)
             .map_err(|cause| request_denial(cause.detail()))?;
-        let draft = crate::facade::BridgeAsyncSourceDeclarationDraft::request_response(
-            crate::facade::BridgeAsyncSourceDeclarationIdentity::admit_bridge_owned(
-                declaration.identity.clone(),
-            ),
-            crate::facade::BridgeAsyncSourceLegacyDeclarationIdentity::admit_bridge_owned(format!(
-                "owned-async-internal:{}",
-                declaration.identity
-            )),
-            resource.clone(),
-        );
+        let draft = super::installation::source_draft(&declaration, &resource);
         let validated = self
             .bridge
             .validate_async_source_declaration(draft)
             .map_err(|cause| request_denial(cause.detail()))?;
-        let descriptor = port
-            .readmit_owned_async_source_definition(basis, resource.clone())
-            .map_err(|cause| {
-                request_denial(format!(
-                    "Native resource definition readmission refused: {cause:?}"
-                ))
-            })?;
+        let descriptor = match &declaration.keyed {
+            Some(key) => port.readmit_keyed_owned_async_source_definition(
+                basis,
+                resource.clone(),
+                &key.signal_key(),
+            ),
+            None => port.readmit_owned_async_source_definition(basis, resource.clone()),
+        }
+        .map_err(|cause| {
+            request_denial(format!(
+                "Native resource definition readmission refused: {cause:?}"
+            ))
+        })?;
         let installed = LoweredBridgeAsyncSourceDeclaration::from_request_response_parts(
             &validated, resource, descriptor,
         );
@@ -145,11 +142,19 @@ impl BridgeConditionalExecutionView<'_> {
         let descriptor = installed.resource_descriptor().ok_or_else(|| {
             request_denial("installed owned async resource descriptor is missing")
         })?;
-        let source = port
-            .bind_owned_async_source(signal_basis, descriptor.node())
-            .map_err(|denial| {
-                request_denial(format!("Signal source binding denied: {denial:?}"))
-            })?;
+        let identity = installed.declaration_identity().as_str();
+        let keyed = self
+            .async_declarations
+            .read()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .get(identity)
+            .and_then(|entry| entry.source.description.keyed.as_ref())
+            .map(super::BridgeOwnedAsyncComputationKey::signal_key);
+        let source = match &keyed {
+            Some(key) => port.bind_keyed_owned_async_source(signal_basis, descriptor.node(), key),
+            None => port.bind_owned_async_source(signal_basis, descriptor.node()),
+        }
+        .map_err(|denial| request_denial(format!("Signal source binding denied: {denial:?}")))?;
         Ok(BridgeBoundOwnedAsyncBasis {
             request,
             port,

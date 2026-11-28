@@ -18,15 +18,19 @@ pub(in crate::domain_computation::primary_graph::application_resource) enum Reso
 impl ResourceStorage {
     pub(in crate::domain_computation::primary_graph::application_resource) fn allocate(
         execution: &ExecutionRequest<'_, '_>,
-        nodes: ExecutionArray<NativeResourceSlot>,
+        lanes: ExecutionArray<ResourceIngressLane>,
+        sources: ExecutionArray<KeyedResourceSource>,
         retained_results: usize,
     ) -> Result<Arc<Self>, ResourceStorageAllocationDenial> {
         use ResourceStorageAllocationDenial as Denial;
-        let row_count = nodes
-            .len()
-            .checked_add(retained_results)
-            .ok_or(Denial::Overflow)?;
-        if nodes.is_empty() || retained_results == 0 {
+        let row_count = sources.len();
+        if lanes.is_empty()
+            || row_count
+                != lanes
+                    .len()
+                    .checked_add(retained_results)
+                    .ok_or(Denial::Overflow)?
+        {
             return Err(Denial::Overflow);
         }
         let bytes = std::mem::size_of::<Self>()
@@ -59,12 +63,13 @@ impl ResourceStorage {
                 .map_err(Denial::Array)?;
         }
         Ok(Arc::new(Self {
-            nodes,
+            lanes,
+            sources,
             rows: rows.seal().map_err(Denial::Array)?,
             results: results.seal().map_err(Denial::Array)?,
             free: Mutex::new(FreeSlots {
                 row: Some(0),
-                native: Some(0),
+                lane: Some(0),
                 result: Some(0),
             }),
             _funding: funding,
@@ -95,16 +100,12 @@ impl ResourceStorage {
     }
 }
 
-impl NativeResourceSlot {
+impl ResourceIngressLane {
     pub(in crate::domain_computation::primary_graph::application_resource) fn new(
-        declaration: LoweredBridgeAsyncSourceDeclaration,
-        source: worth_runtime_bridge::facade::BridgeOwnedAsyncDeclarationDescription,
         ingress: Arc<IngressBacking>,
         next_free: Option<usize>,
     ) -> Self {
         Self {
-            declaration,
-            source,
             ingress,
             next_free: Mutex::new(next_free),
         }

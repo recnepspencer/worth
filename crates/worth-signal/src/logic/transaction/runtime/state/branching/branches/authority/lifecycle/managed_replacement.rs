@@ -150,7 +150,7 @@ where
         Ok(())
     }
 
-    fn bind_managed_replacement_queue(
+    pub(super) fn bind_managed_replacement_queue(
         &mut self,
         capacity: u64,
         mut handoff: SignalOwnedAsyncManagedHandoff,

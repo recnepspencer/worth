@@ -12,9 +12,25 @@ use core::{num::NonZeroU32, time::Duration};
 use worth_query_declaration::archive_decode_authority::ARCHIVE_DECODE;
 use worth_query_declaration::facade::application_resource::{
     ApplicationResourceAction, ApplicationResourceAuthorization,
-    ApplicationResourceFixedDelayRetry, ApplicationResourceLimits,
+    ApplicationResourceFixedDelayRetry, ApplicationResourceLimits, AsyncResourcePolicies,
     ErasedApplicationResourceDefinition, WorthQueryPortableApplicationResourceParts,
 };
+
+pub(super) const FIXED_DELAY_TAG: u16 = 39;
+pub(super) const POLICY_BUNDLE_TAG: u16 = 60;
+
+pub(super) fn tag(definition: &ErasedApplicationResourceDefinition) -> u16 {
+    if definition
+        .parts()
+        .policies
+        .fixed_delay_archive_profile()
+        .is_some()
+    {
+        FIXED_DELAY_TAG
+    } else {
+        POLICY_BUNDLE_TAG
+    }
+}
 
 pub(super) fn require_encoding_contract(
     definition: &ErasedApplicationResourceDefinition,
@@ -36,9 +52,15 @@ pub(super) fn write(
     for value in [&parts.input, &parts.result, &parts.failure] {
         resource_value::write(output, value)?;
     }
-    output.u32(parts.retry.maximum_attempts.get())?;
-    output.u64(parts.retry.delay.as_millis() as u64)?;
-    output.u64(parts.attempt_timeout.as_millis() as u64)?;
+    if let Some((maximum_attempts, delay_ms, timeout_ms)) =
+        parts.policies.fixed_delay_archive_profile()
+    {
+        output.u32(maximum_attempts)?;
+        output.u64(delay_ms)?;
+        output.u64(timeout_ms)?;
+    } else {
+        output.text(&encode_policies(&parts.policies)?)?;
+    }
     output.u32(parts.limits.maximum_live)?;
     output.u32(parts.limits.maximum_retained_results)?;
     output.u32(parts.limits.ingress_slots_per_request)?;
@@ -54,6 +76,7 @@ pub(super) fn write(
 }
 
 pub(super) fn decode(
+    tag: u16,
     input: &mut BinaryInput<'_>,
     budget: &mut RecordDecodeAttempt,
 ) -> Result<ErasedApplicationResourceDefinition, Denial> {
@@ -64,12 +87,18 @@ pub(super) fn decode(
     let input_binding = resource_value::decode(input)?;
     let result = resource_value::decode(input)?;
     let failure = resource_value::decode(input)?;
-    let retry = ApplicationResourceFixedDelayRetry {
-        maximum_attempts: NonZeroU32::new(input.u32()?)
-            .ok_or_else(|| Denial::new(Kind::InvalidRecordShape))?,
-        delay: Duration::from_millis(input.u64()?),
+    let policies = if tag == FIXED_DELAY_TAG {
+        let retry = ApplicationResourceFixedDelayRetry {
+            maximum_attempts: NonZeroU32::new(input.u32()?)
+                .ok_or_else(|| Denial::new(Kind::InvalidRecordShape))?,
+            delay: Duration::from_millis(input.u64()?),
+        };
+        retry
+            .request_response_policies(Duration::from_millis(input.u64()?))
+            .map_err(|_| Denial::new(Kind::InvalidRecordShape))?
+    } else {
+        decode_policies(input.text()?)?
     };
-    let attempt_timeout = Duration::from_millis(input.u64()?);
     let limits = ApplicationResourceLimits {
         maximum_live: input.u32()?,
         maximum_retained_results: input.u32()?,
@@ -97,8 +126,7 @@ pub(super) fn decode(
             input: input_binding,
             result,
             failure,
-            retry,
-            attempt_timeout,
+            policies,
             limits,
             authorization,
             disclosure,
@@ -108,4 +136,21 @@ pub(super) fn decode(
         .validate()
         .map_err(|_| Denial::new(Kind::InvalidRecordShape))?;
     Ok(definition)
+}
+
+fn encode_policies(policies: &AsyncResourcePolicies) -> Result<String, Denial> {
+    serde_json::to_string(policies).map_err(|_| Denial::new(Kind::InvalidRecordShape))
+}
+
+fn decode_policies(text: &str) -> Result<AsyncResourcePolicies, Denial> {
+    // All variants contain fixed-size data and short, fixed field names.
+    if text.len() > 2048 {
+        return Err(Denial::new(Kind::InvalidRecordShape));
+    }
+    let policies: AsyncResourcePolicies =
+        serde_json::from_str(text).map_err(|_| Denial::new(Kind::InvalidRecordShape))?;
+    if policies.fixed_delay_archive_profile().is_some() || encode_policies(&policies)? != text {
+        return Err(Denial::new(Kind::InvalidRecordShape));
+    }
+    Ok(policies)
 }

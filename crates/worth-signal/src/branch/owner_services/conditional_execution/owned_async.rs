@@ -27,6 +27,7 @@ mod managed_replacement;
 mod managed_request;
 mod process_local_release;
 mod process_local_retry;
+mod stale_after;
 pub use process_local_retry::SignalOwnedAsyncReleasedRetry;
 mod retention_obligation;
 mod retention_storage_for_test;
@@ -49,16 +50,23 @@ pub(crate) use managed_request::{
 pub use process_local_release::{
     SignalOwnedAsyncReleasedResource, SignalOwnedAsyncResourceReleaseRefusal,
 };
+pub(crate) use stale_after::SignalOwnedAsyncTerminalRelease;
 
 /// Opaque proof that one presealed resource definition belongs to this exact
 /// conditional service occurrence. Copying node text cannot manufacture it.
 #[derive(Clone)]
 pub struct SignalOwnedAsyncSourceBinding {
-    node: ResourceNodeId,
+    target: SignalOwnedAsyncTarget,
     basis: AdmittedSignalBranchBasis,
     authority: Arc<SignalConditionalServiceAuthority>,
     definition: SignalInstalledDefinitionBinding,
     incarnation: SignalBranchCellIncarnation,
+}
+
+#[derive(Clone)]
+enum SignalOwnedAsyncTarget {
+    Resource(ResourceNodeId),
+    Keyed(Arc<crate::data::async_node::AsyncKeyedNodeCapabilityBinding>),
 }
 
 /// Signal-owned request result retained by Bridge without graph access.
@@ -84,6 +92,24 @@ pub struct SignalOwnedAsyncRetrySchedule {
 pub struct SignalOwnedAsyncRetryAdmission {
     report: ResourceRetryAdmissionReport,
     in_flight: Option<InFlightResourceRequest>,
+}
+
+impl SignalOwnedAsyncSourceBinding {
+    fn node(&self) -> ResourceNodeId {
+        match &self.target {
+            SignalOwnedAsyncTarget::Resource(node) => *node,
+            SignalOwnedAsyncTarget::Keyed(key) => ResourceNodeId::from_node(key.node()),
+        }
+    }
+
+    pub fn keyed_capability(
+        &self,
+    ) -> Option<&crate::data::async_node::AsyncKeyedNodeCapabilityBinding> {
+        match &self.target {
+            SignalOwnedAsyncTarget::Resource(_) => None,
+            SignalOwnedAsyncTarget::Keyed(key) => Some(key),
+        }
+    }
 }
 
 impl SignalOwnedAsyncRequestAdmission {
@@ -155,12 +181,37 @@ where
         crate::data::resource::LoweredResourceDescriptor,
         SignalConditionalServiceExecutionDenial,
     > {
+        self.readmit_owned_async_definition(basis, declaration, None)
+    }
+
+    pub fn readmit_keyed_owned_async_source_definition(
+        &self,
+        basis: &AdmittedSignalBranchBasis,
+        declaration: crate::data::resource::ResourceNodeDeclaration,
+        key: &crate::data::output::KeyedComputation,
+    ) -> Result<
+        crate::data::resource::LoweredResourceDescriptor,
+        SignalConditionalServiceExecutionDenial,
+    > {
+        self.readmit_owned_async_definition(basis, declaration, Some(key))
+    }
+
+    fn readmit_owned_async_definition(
+        &self,
+        basis: &AdmittedSignalBranchBasis,
+        declaration: crate::data::resource::ResourceNodeDeclaration,
+        key: Option<&crate::data::output::KeyedComputation>,
+    ) -> Result<
+        crate::data::resource::LoweredResourceDescriptor,
+        SignalConditionalServiceExecutionDenial,
+    > {
         self.with_owned_async_cell(basis, |cell, admission| {
             cell.readmit_conditional_owned_async_definition(
                 admission,
                 basis,
                 &self.definition,
                 declaration,
+                key,
             )
         })
     }
@@ -174,7 +225,31 @@ where
             cell.admit_conditional_owned_async_source(admission, basis, &self.definition, node)
         })?;
         Ok(SignalOwnedAsyncSourceBinding {
-            node,
+            target: SignalOwnedAsyncTarget::Resource(node),
+            basis: basis.clone(),
+            authority: Arc::clone(&self.authority),
+            definition: self.definition.clone(),
+            incarnation: self.incarnation,
+        })
+    }
+
+    pub fn bind_keyed_owned_async_source(
+        &self,
+        basis: &AdmittedSignalBranchBasis,
+        node: ResourceNodeId,
+        key: &crate::data::output::KeyedComputation,
+    ) -> Result<SignalOwnedAsyncSourceBinding, SignalConditionalServiceExecutionDenial> {
+        let keyed = self.with_owned_async_cell(basis, |cell, admission| {
+            cell.admit_conditional_keyed_owned_async_source(
+                admission,
+                basis,
+                &self.definition,
+                node,
+                key,
+            )
+        })?;
+        Ok(SignalOwnedAsyncSourceBinding {
+            target: SignalOwnedAsyncTarget::Keyed(Arc::new(keyed)),
             basis: basis.clone(),
             authority: Arc::clone(&self.authority),
             definition: self.definition.clone(),
@@ -193,7 +268,7 @@ where
                 admission,
                 &binding.basis,
                 &self.definition,
-                binding.node,
+                binding.node(),
                 raw,
             )
         })?;
@@ -213,7 +288,7 @@ where
                 admission,
                 &binding.basis,
                 &self.definition,
-                binding.node,
+                binding.node(),
             )
         })
     }
@@ -229,7 +304,7 @@ where
                 admission,
                 &binding.basis,
                 &self.definition,
-                binding.node,
+                binding.node(),
                 handle,
                 ResourceCancellationReason::HostRequested,
             )

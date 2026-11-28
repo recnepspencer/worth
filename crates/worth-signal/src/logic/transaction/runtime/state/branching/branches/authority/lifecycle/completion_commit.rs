@@ -46,6 +46,7 @@ where
         let mut committed = SignalOwnedAsyncCompletionCommitState {
             report,
             handle: admitted.handle(),
+            completed_at: self.derived.temporal.clock_basis().current_tick(),
             pending_timeout: timeout,
             cleanup_denial: None,
         };

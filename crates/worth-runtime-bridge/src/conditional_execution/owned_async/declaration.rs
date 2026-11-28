@@ -25,6 +25,7 @@ pub struct BridgeOwnedAsyncRequestResponseDeclaration {
     pub(super) managed_queue_capacity: Option<std::num::NonZeroU64>,
     pub(super) process_local_retention: bool,
     policies: Option<Box<BridgeOwnedAsyncResourcePolicies>>,
+    pub(super) keyed: Option<Box<BridgeOwnedAsyncComputationKey>>,
 }
 
 /// Declaration meaning only; it recreates no installed Signal source or port.
@@ -45,6 +46,20 @@ pub struct BridgeOwnedAsyncDeclarationDescription {
     pub retention: BridgeOwnedAsyncRetention,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub policies: Option<BridgeOwnedAsyncResourcePolicies>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub keyed: Option<BridgeOwnedAsyncComputationKey>,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct BridgeOwnedAsyncComputationKey {
+    pub family: String,
+    pub index: u32,
+}
+
+impl BridgeOwnedAsyncComputationKey {
+    pub(super) fn signal_key(&self) -> worth_signal::facade::KeyedRecipe {
+        worth_signal::facade::KeyedRecipe::new(self.family.as_str(), self.index.to_string())
+    }
 }
 /// Explicit Signal resource policies for an owned request-response declaration.
 #[derive(Clone, Debug, Default, Eq, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -62,6 +77,12 @@ pub struct BridgeOwnedAsyncResourcePolicies {
     pub retention: ResourceRetentionPolicyDeclaration,
     pub diagnostics: ResourceDiagnosticsPolicyDeclaration,
     pub replay: ResourceReplayPolicyDeclaration,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub retry_max_attempts: Option<u32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub retry_deterministic_jitter: Option<TemporalDuration>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub cancellation_grace_period: Option<TemporalDuration>,
 }
 
 impl BridgeOwnedAsyncRequestResponseDeclaration {
@@ -69,16 +90,6 @@ impl BridgeOwnedAsyncRequestResponseDeclaration {
         &self,
         node: NodeId,
     ) -> Result<ResourceNodeDeclaration, BridgeAsyncSourceDeclarationRejection> {
-        if self.process_local_retention
-            && self.policies.as_ref().is_some_and(|policies| {
-                policies.retention != ResourceRetentionPolicyDeclaration::TerminalSummariesOnly
-            })
-        {
-            return Err(BridgeAsyncSourceDeclarationRejection::new(
-                BridgeAsyncSourceDeclarationRejectionKind::SignalDeclarationRejected,
-                "process-local retention requires a terminal-only resource policy",
-            ));
-        }
         let mut resource = ResourceNodeDeclaration::new(
             ResourceNodeId::from_node(node),
             ResourcePayloadContract::new(ResourcePayloadContractId::new(self.payload_contract))
@@ -98,6 +109,12 @@ impl BridgeOwnedAsyncRequestResponseDeclaration {
                 .with_retention_policy(policies.retention.clone())
                 .with_diagnostics_policy(policies.diagnostics.clone())
                 .with_replay_policy(policies.replay.clone());
+            if let Some(jitter) = policies.retry_deterministic_jitter {
+                resource = resource.with_retry_deterministic_jitter(jitter);
+            }
+            if let Some(grace) = policies.cancellation_grace_period {
+                resource = resource.with_cancellation_grace_period(grace);
+            }
         } else {
             resource = resource
                 .with_observation_policy(ResourceObservationPolicyDeclaration::LifecycleOnly)
@@ -112,9 +129,14 @@ impl BridgeOwnedAsyncRequestResponseDeclaration {
             resource.retry_policy(),
             ResourceRetryPolicyDeclaration::Disabled
         ) {
-            resource = resource.with_retry_max_attempts(self.retry_max_attempts);
+            let maximum_attempts = self
+                .policies
+                .as_ref()
+                .and_then(|policies| policies.retry_max_attempts)
+                .unwrap_or(self.retry_max_attempts);
+            resource = resource.with_retry_max_attempts(maximum_attempts);
         }
-        if self.process_local_retention {
+        if self.process_local_retention && self.policies.is_none() {
             resource = resource
                 .with_retention_policy(ResourceRetentionPolicyDeclaration::TerminalSummariesOnly);
         }
@@ -126,6 +148,7 @@ impl BridgeOwnedAsyncRequestResponseDeclaration {
         Self {
             identity: Arc::from(description.identity),
             policies: description.policies.map(Box::new),
+            keyed: description.keyed.map(Box::new),
             payload_contract: description.payload_contract,
             max_payload_bytes: description.max_payload_bytes,
             retry_max_attempts: description.retry_max_attempts,
@@ -140,6 +163,7 @@ impl BridgeOwnedAsyncRequestResponseDeclaration {
         BridgeOwnedAsyncDeclarationDescription {
             identity: self.identity.to_string(),
             policies: self.policies.as_deref().cloned(),
+            keyed: self.keyed.as_deref().cloned(),
             payload_contract: self.payload_contract,
             max_payload_bytes: self.max_payload_bytes,
             retry_max_attempts: self.retry_max_attempts,
@@ -171,13 +195,24 @@ impl BridgeOwnedAsyncRequestResponseDeclaration {
             managed_queue_capacity: None,
             process_local_retention: false,
             policies: None,
+            keyed: None,
         }
     }
 
-    /// Selects all twelve Signal resource policy families. Process-local declarations
-    /// require terminal-only Signal retention.
+    /// Selects all twelve Signal resource policy families.
     pub fn with_resource_policies(mut self, policies: BridgeOwnedAsyncResourcePolicies) -> Self {
         self.policies = Some(Box::new(policies));
+        self
+    }
+
+    /// Places the declaration in Signal's authored computation family.
+    pub fn for_keyed_node(mut self, index: u32) -> Self {
+        let family = self
+            .keyed
+            .take()
+            .map_or_else(|| self.identity.to_string(), |key| key.family);
+        self.identity = Arc::from(format!("{family}/key/{index}"));
+        self.keyed = Some(Box::new(BridgeOwnedAsyncComputationKey { family, index }));
         self
     }
 
@@ -187,6 +222,7 @@ impl BridgeOwnedAsyncRequestResponseDeclaration {
     }
 
     /// Opts this queued resource into exact process-local terminal release.
+    /// The installed retention policy still governs historical observations.
     /// Installation refuses this posture without a managed queue capacity.
     pub fn with_process_local_retention(mut self) -> Self {
         self.process_local_retention = true;

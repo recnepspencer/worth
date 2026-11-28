@@ -6,28 +6,42 @@ use crate::tests::async_node_support::{
 
 #[test]
 fn async_node_hierarchy_cancellation_propagates_and_replay_summary_restores_identically() {
-    let mut graph = SignalGraph::new();
-    let parent = graph.node().build();
-    let child = graph.node().build();
-    let grandchild = graph.node().build();
-    graph
+    let mut runtime = TestRuntime::build(SignalGraph::new());
+    let family = runtime.define(Recipe::new("hierarchy", (), ())).unwrap();
+    let parent_key = family.keyed("parent");
+    let child_key = family.keyed("child");
+    let grandchild_key = family.keyed("grandchild");
+    let parent = parent_key.node(&mut runtime);
+    let child = child_key.node(&mut runtime);
+    let grandchild = grandchild_key.node(&mut runtime);
+    runtime
+        .graph_mut()
         .append_dependency(child, parent, Aspect::new(0))
         .expect("child should depend on parent");
-    graph
+    runtime
+        .graph_mut()
         .append_dependency(grandchild, child, Aspect::new(0))
         .expect("grandchild should depend on child");
-    settle_async_dependency_baseline(&mut graph, [parent, child, grandchild]);
+    settle_async_dependency_baseline(&mut runtime.graph_mut(), [parent, child, grandchild]);
 
-    let mut runtime = TestRuntime::build(graph);
-    runtime
-        .declare_async_node_capability(async_node_capability_with_dependents(parent, [child]))
+    let grace = TemporalDuration::temporal_duration(7).unwrap();
+    let parent_binding = parent_key
+        .declare_configured_async_capability(&mut runtime, |node| {
+            Ok(async_node_capability_with_dependents(node, [child])
+                .with_cancellation_grace_period(grace))
+        })
         .expect("parent capability should lower");
-    runtime
-        .declare_async_node_capability(async_node_capability_with_dependents(child, [grandchild]))
+    let child_binding = child_key
+        .declare_configured_async_capability(&mut runtime, |node| {
+            Ok(async_node_capability_with_dependents(node, [grandchild]))
+        })
         .expect("child capability should lower");
-    runtime
-        .declare_async_node_capability(async_node_capability_declaration(grandchild))
+    grandchild_key
+        .declare_configured_async_capability(&mut runtime, |node| {
+            Ok(async_node_capability_declaration(node))
+        })
         .expect("grandchild capability should lower");
+    assert_ne!(parent_binding.node(), child_binding.node());
 
     let grandchild_handle = runtime
         .admit_async_node_request(AsyncNodeRequestIntent::new(grandchild))
@@ -71,7 +85,17 @@ fn async_node_hierarchy_cancellation_propagates_and_replay_summary_restores_iden
         .cancel_async_node_request(parent_handle, ResourceCancellationReason::HostRequested)
         .expect("hierarchical cancellation should succeed");
 
-    assert_eq!(cancellation.root_node(), parent);
+    assert_eq!(cancellation.root_node(), parent_binding.node());
+    assert_eq!(
+        cancellation
+            .cancellation()
+            .cancelled_request()
+            .unwrap()
+            .grace_window()
+            .unwrap()
+            .duration(),
+        grace,
+    );
     assert_eq!(cancellation.affected_nodes(), &[parent, child, grandchild]);
     assert_eq!(cancellation.propagated_hierarchy_width(), 2);
     let propagation = cancellation

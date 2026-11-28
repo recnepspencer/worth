@@ -19,6 +19,14 @@ where
     ) -> Result<SignalOwnedAsyncManagedAdmissionState, SignalConditionalServiceExecutionDenial>
     {
         self.admit_owned_async_source(node)?;
+        if self
+            .derived
+            .resource
+            .active_stale_after_wake_for_node(node)
+            .is_some()
+        {
+            return Err(SignalConditionalServiceExecutionDenial::DefinitionMismatch);
+        }
         // Resolve the real registered descriptor before scheduling. Both owners
         // remain under this cell lock, so no fallible descriptor lookup follows
         // creation of the timeout wake.

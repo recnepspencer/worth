@@ -107,6 +107,7 @@ pub(super) fn resource_original(retention: QueryOwnedAsyncRetention) -> QueryRes
         input: AspectValue::UInt64(41),
         declaration: QueryOwnedAsyncDefinition {
             policies: None,
+            keyed: None,
             identity: "installed source".to_owned(),
             payload_contract: 5,
             max_payload_bytes: 1024,

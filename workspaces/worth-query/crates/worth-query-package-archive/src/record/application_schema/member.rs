@@ -217,8 +217,10 @@ pub(super) fn decode(
         45 => inspection::decode(input, budget),
         44 => projected_member_domain::decode(input, budget),
         tag @ 42..=43 => derived_relation::decode(tag, input, budget),
-        39 => resource::decode(input, budget)
-            .map(|definition| ApplicationSchemaMember::ApplicationResource { definition }),
+        tag @ (resource::FIXED_DELAY_TAG | resource::POLICY_BUNDLE_TAG) => {
+            resource::decode(tag, input, budget)
+                .map(|definition| ApplicationSchemaMember::ApplicationResource { definition })
+        }
 
         36 => history::decode(input, budget)
             .map(|definition| ApplicationSchemaMember::ApplicationHistoryQuery { definition }),
@@ -261,7 +263,7 @@ pub(super) fn member_tag(member: &ApplicationSchemaMember) -> u16 {
         ApplicationSchemaMember::DerivedComponentSet { .. } => 46,
         ApplicationSchemaMember::RuleReadableCollection { .. } => 42,
         ApplicationSchemaMember::OperationDerivedRead { .. } => 43,
-        ApplicationSchemaMember::ApplicationResource { .. } => 39,
+        ApplicationSchemaMember::ApplicationResource { definition } => resource::tag(definition),
 
         ApplicationSchemaMember::ApplicationHistoryQuery { .. } => 36,
         ApplicationSchemaMember::RelationAspect { .. } => 37,

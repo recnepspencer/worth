@@ -28,26 +28,33 @@ parameters without rerunning those mappers or retaining a cloned business input.
 
 `ApplicationResourceDefinition::request_response` takes a fixed-delay retry
 policy, a per-attempt timeout, independent Start/Inspect/Advance/Close
-requirements, a disclosure contract, and limits for live requests, retained
-results, ingress slots, input bytes and frame bytes. The portable duration
-fields store positive whole milliseconds bounded by the runtime clock's
-unsigned nanosecond range. Installation compares the complete transported
-value profile with the real typed inventory before any provider contact.
-The profile text cannot construct a decoder or Native proof.
+requirements, disclosure and limits. It preserves the archive encoding for the
+original three timing fields.
+
+Use `request_response_with_policies`, `with_policies`, or a family-specific
+builder such as `with_retry` to configure an `AsyncResourcePolicies` bundle from
+`decl::application_resource`. The bundle carries lifecycle, retry, timeout,
+cancellation, stale-after, supersession, revalidation, observation, output
+continuity, retention, diagnostics and replay. Durations use positive
+nanoseconds on the installed resource clock. Extended bundles have a distinct
+archive member tag and contribute their complete meaning to schema identity.
+Installation compares the complete transported value profile with the typed
+inventory before provider contact.
 
 Configure the provider with the declaring contribution's
 `setup.resource::<Binding, Provider, Clock, Source>(provider, clock_arc)`. All
 resource pools in one runtime must share that exact clock Arc, clock/source
-types, source identity and timeline. The complete resource pool batch is installed
+types, source identity and timeline. The complete resource batch is installed
 last on the existing conditional graph and refuses a cell already containing raw
 owned-async producers with unspecified tick units. Separate legacy runtimes keep
 their existing units. Source coordinates are checked nanoseconds on the actual
 resource cell, rather than a second managed-clock partition.
 
 Provider heaps and external work remain the provider owner's responsibility.
-The installed framework limits bound its rows, Native slots, retained outputs
-and preadmitted ingress backing; they do not bound arbitrary memory a callback
-retains in the provider.
+The framework installs a Signal computation key for each bounded resource row.
+A row keeps its key while it owns a result. A separate live-request budget
+sizes the provider ingress backing, which is released after queue, provider and
+Native cleanup. Provider-owned callback memory remains outside these budgets.
 
 ## Act through a fresh request
 
@@ -80,20 +87,29 @@ permission cannot expose a count or a payload. Plain Close requires Close alone;
 it never inherits Inspect or result disclosure. `close_detailed` selects Close
 plus CleanupDetail and retains those admitted booleans in the returned cleanup
 evidence, including after a later control stop. Cleanup detail requires the
-declared Count and Explanation influences.
+declared Count and Explanation influences. A detailed close can also return
+`cancellation()` with the grace period reported by Signal for the cancelled
+request.
 
 `advance` uses the genuine Native timeout/retry policy. `revalidate` transfers the
 same custodian through the actual World/source transition while preserving its
-original business Product and input. Post-admission refusal leaves any actual
+original business Product and input. `revalidate_with_outcome` also returns the
+typed coalesced, denied, or replaced decision. Post-admission refusal leaves any actual
 successor and pending wake cleanup in that same row. Before-due close uses the
 existing exact retry-abort door; it does not advance time to manufacture cleanup.
+
+With stale-after revalidation enabled, a successful result release arms a
+Signal wake from the completion tick. Call `advance` on the same handle to
+consume the wake when due. The refresh takes a live ingress slot only when
+due and uses the original input. A retained result can stay visible while the
+refresh is pending under `KeepLastGood`. Close retires the pending wake.
 
 ## Provider ingress and completion
 
 The provider receives an opaque issued attempt and an ingress writer backed by
 finite storage admitted at installation. Neither retains a borrowed execution
 request. Writes validate the exact issued attempt under the same synchronization
-that closes/reuses the lane. Old writers cannot complete a reused Native slot.
+that closes/reuses the lane. Old writers cannot complete a later attempt using the same ingress lane.
 Cancellation of the opening request does not silently cancel later provider
 ingress.
 
@@ -120,8 +136,8 @@ Drop marks only its exact allocated generation abandoned. A retained receipt can
 be used by `reclaim_governed` after fresh Close plus Availability admission;
 there is no resource browse/index or replacement authority minted from fields.
 
-Closing an old retained result cannot cancel a successor that reused its Native
-slot. Close refusal preserves the same handle. If cleanup completes but a later
+Closing a retained result addresses its own resource row and leaves other
+resource keys and reused ingress lanes alone. Close refusal preserves the same handle. If cleanup completes but a later
 request handoff stops, `denial.into_closed()` returns the actual completed cleanup
 evidence separately from the original stop.
 

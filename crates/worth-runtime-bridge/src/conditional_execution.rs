@@ -134,11 +134,12 @@ pub use output_comparison::{
     BridgeExactOutputComparison, BridgeOutputComparisonDenial, BridgeOutputComparisonStage,
 };
 pub use owned_async::{
-    BridgeOwnedAsyncCommittedCompletion, BridgeOwnedAsyncDeclarationDescription,
-    BridgeOwnedAsyncManagedDenial, BridgeOwnedAsyncManagedRequestAdmission,
-    BridgeOwnedAsyncManagedRevalidation, BridgeOwnedAsyncReleasedResource,
-    BridgeOwnedAsyncRequestResponseDeclaration, BridgeOwnedAsyncResourcePolicies,
-    BridgeOwnedAsyncResourceReleaseRefusal, BridgeOwnedAsyncRetention,
+    BridgeOwnedAsyncCommittedCompletion, BridgeOwnedAsyncComputationKey,
+    BridgeOwnedAsyncDeclarationDescription, BridgeOwnedAsyncManagedDenial,
+    BridgeOwnedAsyncManagedRequestAdmission, BridgeOwnedAsyncManagedRevalidation,
+    BridgeOwnedAsyncReleasedResource, BridgeOwnedAsyncRequestResponseDeclaration,
+    BridgeOwnedAsyncResourcePolicies, BridgeOwnedAsyncResourceReleaseRefusal,
+    BridgeOwnedAsyncRetention,
 };
 pub use owned_async_observation::{
     BridgeAsyncEffectsIndeterminateObservation, BridgeOwnedAsyncCompletionAdmission,

@@ -133,6 +133,36 @@ impl SignalOwnedAsyncManagedAdmission {
         }
     }
 
+    pub(super) fn from_stale_after(
+        origin: SignalOwnedAsyncSourceBinding,
+        handoff: SignalOwnedAsyncManagedHandoff,
+    ) -> Self {
+        let SignalOwnedAsyncManagedQueueHandoff::Replace(queue) = handoff.queue else {
+            unreachable!("an admitted stale-after request opens a fresh queue")
+        };
+        Self {
+            admitted: handoff
+                .admitted
+                .expect("stale-after handoff owns the fresh request"),
+            admitted_current_occurrence: true,
+            in_flight: handoff.in_flight,
+            queue: queue.map(|binding| SignalOwnedAsyncManagedQueueBinding {
+                origin: origin.clone(),
+                binding,
+            }),
+            requires_queue: true,
+            process_local: true,
+            retention: handoff.retention,
+            released_predecessor: None,
+            pending_retry: None,
+            released_retry: None,
+            origin,
+            report: handoff.report,
+            cleanup: handoff.cleanup,
+            refusal: handoff.refusal,
+        }
+    }
+
     pub fn admitted_request(&self) -> AdmittedResourceRequest {
         self.admitted
     }

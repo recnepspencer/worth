@@ -31,12 +31,47 @@ where
         D: Copy + Ord + std::fmt::Debug + 'static,
         I: Copy + Ord,
     {
-        let node = self.node(runtime);
-        let declaration = AsyncNodeCapabilityDeclaration::new(node, payload_contract);
-        runtime.declare_async_node_capability(declaration)?;
+        self.declare_configured_async_capability(runtime, |node| {
+            Ok(AsyncNodeCapabilityDeclaration::new(node, payload_contract))
+        })
+    }
+
+    /// Installs the capability with the authored policies on this exact key.
+    /// A refused first declaration releases the newly created graph owner.
+    pub fn declare_configured_async_capability<D, I, E, Ctx>(
+        &self,
+        runtime: &mut SignalRuntime<D, I, E, Ctx, T>,
+        declare: impl FnOnce(
+            crate::data::handle::NodeId,
+        ) -> Result<AsyncNodeCapabilityDeclaration, SignalError>,
+    ) -> Result<AsyncKeyedNodeCapabilityBinding, SignalError>
+    where
+        D: Copy + Ord + std::fmt::Debug + 'static,
+        I: Copy + Ord,
+    {
+        let (node, created) = runtime.config.resolve_defined_node_with_created(
+            &mut runtime.graph,
+            self.family(),
+            self.key().clone(),
+        );
+        let installed = declare(node).and_then(|declaration| {
+            if declaration.node() != node {
+                return Err(SignalError::invalid_input(
+                    "async declaration targets a different key",
+                ));
+            }
+            runtime.declare_async_node_capability(declaration)
+        });
+        if let Err(error) = installed {
+            if created {
+                runtime.config.remove_keyed_node(self.family(), self.key());
+                runtime.unregister_node(node)?;
+            }
+            return Err(error);
+        }
         let bundle = runtime
             .async_node_capability_bundle_for_node(node)
-            .expect("declared async capability should lower bundle for keyed node");
+            .expect("declared async capability lowers a bundle for the keyed node");
         runtime.with_resource_telemetry(|telemetry| {
             telemetry.async_node_family_binding_count += 1;
         });

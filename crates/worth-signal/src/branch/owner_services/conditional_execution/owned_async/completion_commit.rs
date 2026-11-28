@@ -11,6 +11,7 @@ pub struct SignalOwnedAsyncCompletionCommit {
 pub(crate) struct SignalOwnedAsyncCompletionCommitState {
     pub(crate) report: ResourceCompletionCommitReport,
     pub(crate) handle: ResourceRequestHandle,
+    pub(crate) completed_at: crate::data::temporal::ClockTick,
     pub(crate) pending_timeout: Option<TemporalWakeId>,
     pub(crate) cleanup_denial: Option<SignalConditionalServiceExecutionDenial>,
 }
@@ -51,7 +52,7 @@ where
                 admission,
                 &binding.basis,
                 &self.definition,
-                binding.node,
+                binding.node(),
                 admitted,
             )
         })?;
@@ -72,7 +73,7 @@ where
                 admission,
                 &binding.basis,
                 &self.definition,
-                binding.node,
+                binding.node(),
                 &mut committed.state,
             )
         })

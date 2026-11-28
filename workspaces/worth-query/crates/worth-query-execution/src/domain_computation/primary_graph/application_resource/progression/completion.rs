@@ -13,6 +13,23 @@ pub(super) enum Received {
     EffectsIndeterminate,
 }
 
+pub(super) fn settle_result<Schema, Binding>(
+    runtime: &WorthQueryPrimaryGraphApplicationRuntime<Schema>,
+    execution: &ExecutionRequest<'_, '_>,
+    installed: &InstalledResourceBinding<Schema, Binding>,
+    row: &mut ResourceRowLease,
+) -> Result<(), ResourceCause>
+where
+    Schema: ApplicationSchema,
+    Binding: ApplicationResourceBinding<Schema>,
+{
+    close::drain_candidate(runtime, row)?;
+    close::close_provider(execution, installed, row)?;
+    let retain_stale_after = row.occurrence().recovery.is_none();
+    close::finish_native(runtime, row, retain_stale_after)?;
+    row.finish_ingress_lane().map_err(ResourceCause::Storage)
+}
+
 pub(super) fn receive<Schema, Binding>(
     runtime: &WorthQueryPrimaryGraphApplicationRuntime<Schema>,
     execution: &ExecutionRequest<'_, '_>,
@@ -26,20 +43,18 @@ where
     Schema: ApplicationSchema,
     Binding: ApplicationResourceBinding<Schema>,
 {
-    if row.occurrence().result.is_some() {
-        return Ok(Received::Committed);
-    }
     let key = row.key();
     let occurrence = row.occurrence_mut();
-    let Some(index) = occurrence.native_slot else {
+    let Some(index) = occurrence.ingress_lane else {
         return Ok(Received::None);
     };
     let Some(attempt) = occurrence.attempt.as_ref() else {
         return Ok(Received::None);
     };
     if occurrence.candidate.is_none() {
-        let frame = installed.storage.nodes[index]
-            .ingress
+        let frame = installed
+            .storage
+            .ingress(index)
             .take_frame(attempt)
             .map_err(ResourceCause::Ingress)?;
         let Some(frame) = frame else {
@@ -186,7 +201,7 @@ where
     }
     // A verified candidate remains owned, without rerunning the provider, if
     // retained-result capacity refuses. No Native stage has occurred yet.
-    if candidate.result_slot.is_none() {
+    if occurrence.result.is_none() && candidate.result_slot.is_none() {
         candidate.result_slot = Some(
             installed
                 .storage
@@ -293,13 +308,18 @@ where
         .verified
         .take()
         .expect("committed typed projection");
-    occurrence.result = Some(
-        candidate
-            .result_slot
-            .take()
-            .expect("R slot admitted before Native stage")
-            .retain(kind, value),
-    );
+    if let Some(result) = &mut occurrence.result {
+        result.kind = kind;
+        result.value = value;
+    } else {
+        occurrence.result = Some(
+            candidate
+                .result_slot
+                .take()
+                .expect("R slot admitted before Native stage")
+                .retain(kind, value),
+        );
+    }
     execution.consult().map_err(ResourceCause::Request)?;
     Ok(Received::Committed)
 }

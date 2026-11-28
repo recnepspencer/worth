@@ -4145,6 +4145,7 @@ dependencies = [
 name = "worth-query-package-archive"
 version = "0.1.0"
 dependencies = [
+ "serde_json",
  "sha2",
  "worth-foundational",
  "worth-query-declaration",

@@ -48,6 +48,16 @@ pub(super) enum ResourceLifecycle {
     Released(BridgeOwnedAsyncReleasedResource),
 }
 
+impl ResourceLifecycle {
+    pub(super) fn requires_native_cleanup(&self) -> bool {
+        match self {
+            Self::Reserved { .. } => false,
+            Self::Live { .. } => true,
+            Self::Released(released) => released.stale_after_due_tick().is_some(),
+        }
+    }
+}
+
 /// The immutable buffered frame remains owned while result capacity or a
 /// Native handoff refuses. Actual queue admission is recorded separately from
 /// unverified ingress; cleanup retires only this row's successful enqueue.
@@ -82,9 +92,10 @@ pub(super) struct ResourceOccurrence {
     pub(super) input: RetainedResourceValue,
     pub(super) lifecycle: ResourceLifecycle,
     pub(super) last_clock: Option<worth_signal::facade::TemporalClockAdvanceSummary>,
-    pub(super) native_slot: Option<usize>,
+    pub(super) ingress_lane: Option<super::storage::ResourceIngressIndex>,
     pub(super) attempt: Option<WorthQueryResourceProviderAttempt>,
     pub(super) provider_closed: bool,
+    pub(super) cancellation: Option<super::closed::WorthQueryResourceCancellation>,
     pub(super) timeout: Option<worth_runtime_bridge::facade::BridgeOwnedAsyncTimeoutAdmission>,
     pub(super) retry: Option<worth_runtime_bridge::facade::BridgeOwnedAsyncRetrySchedule>,
     pub(super) candidate: Option<ResourceCandidate>,

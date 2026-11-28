@@ -34,8 +34,9 @@ fn explicit_close_disposes_original_after_home_ingress_publication_refuses() {
             });
         let identity = handle.obligation_identity().unwrap();
         let issued = contacts.resource.issued.lock().unwrap();
+        let frame = vec![255; super::super::journeys::MAX_RESOURCE_FRAME_BYTES];
         for _ in 0..2 {
-            issued[0].writer.write(&[255; 2048]).unwrap();
+            issued[0].writer.write(&frame).unwrap();
         }
         (handle, identity)
     };

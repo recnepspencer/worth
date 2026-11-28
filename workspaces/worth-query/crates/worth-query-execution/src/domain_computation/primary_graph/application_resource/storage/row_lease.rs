@@ -44,7 +44,7 @@ impl ResourceRowLease {
 
     /// Close calls this only after actual cleanup/recovery handoff. Merely
     /// dropping a public selector or refusing an action never reaches it.
-    pub(in crate::domain_computation::primary_graph::application_resource) fn finish_native_slot(
+    pub(in crate::domain_computation::primary_graph::application_resource) fn finish_ingress_lane(
         &mut self,
     ) -> Result<(), ResourceStorageDenial> {
         use super::super::occurrence::ResourceLifecycle;
@@ -57,9 +57,9 @@ impl ResourceRowLease {
         if !occurrence.provider_closed || occurrence.candidate.is_some() || !native_resolved {
             return Err(ResourceStorageDenial::CleanupPending);
         }
-        let index = occurrence.native_slot.take();
+        let index = occurrence.ingress_lane.take();
         if let Some(index) = index {
-            self.storage.return_native(index);
+            self.storage.return_ingress_lane(index);
         }
         Ok(())
     }
@@ -70,14 +70,11 @@ impl ResourceRowLease {
         mut self,
     ) -> Result<(), (Self, ResourceStorageDenial)> {
         let occurrence = self.occurrence();
-        if occurrence.native_slot.is_some()
+        if occurrence.ingress_lane.is_some()
             || !occurrence.provider_closed
             || occurrence.candidate.is_some()
             || occurrence.recovery.is_some()
-            || matches!(
-                occurrence.lifecycle,
-                super::super::occurrence::ResourceLifecycle::Live { .. }
-            )
+            || occurrence.lifecycle.requires_native_cleanup()
             || (occurrence.obligation.is_some()
                 && occurrence
                     .handoff
@@ -108,10 +105,10 @@ impl ResourceRowLease {
         if occurrence.recovery.is_some() {
             return Err((self, ResourceStorageDenial::RecoveryHandoffRequired));
         }
-        if occurrence.native_slot.is_some()
+        if occurrence.ingress_lane.is_some()
             || !occurrence.provider_closed
             || occurrence.candidate.is_some()
-            || matches!(occurrence.lifecycle, ResourceLifecycle::Live { .. })
+            || occurrence.lifecycle.requires_native_cleanup()
         {
             return Err((self, ResourceStorageDenial::CleanupPending));
         }
@@ -142,7 +139,10 @@ impl ResourceRowLease {
         drop(occurrence.result.take());
         Ok(
             super::super::closed::WorthQueryClosedResource::from_completed_action(
-                native, clock_only, action,
+                native,
+                clock_only,
+                action,
+                occurrence.cancellation,
             ),
         )
     }

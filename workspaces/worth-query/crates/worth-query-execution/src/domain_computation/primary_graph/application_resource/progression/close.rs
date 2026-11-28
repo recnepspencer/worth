@@ -83,13 +83,14 @@ where
     if occurrence.provider_closed {
         return Ok(());
     }
-    let index = occurrence.native_slot.ok_or(ResourceCause::Unavailable)?;
+    let index = occurrence.ingress_lane.ok_or(ResourceCause::Unavailable)?;
     let attempt = occurrence
         .attempt
         .as_ref()
         .ok_or(ResourceCause::Unavailable)?;
-    installed.storage.nodes[index]
-        .ingress
+    installed
+        .storage
+        .ingress(index)
         .close(attempt)
         .map_err(ResourceCause::Ingress)?;
     execution.consult().map_err(ResourceCause::Request)?;
@@ -108,6 +109,7 @@ where
 pub(in crate::domain_computation::primary_graph::application_resource) fn finish_native<Schema>(
     runtime: &WorthQueryPrimaryGraphApplicationRuntime<Schema>,
     row: &mut ResourceRowLease,
+    retain_stale_after: bool,
 ) -> Result<(), ResourceCause>
 where
     Schema: ApplicationSchema,
@@ -170,8 +172,8 @@ where
             .map_err(ResourceCause::Managed)?;
     }
     occurrence.retry = None;
-    if completion.is_none() {
-        runtime
+    if completion.is_none() && occurrence.cancellation.is_none() {
+        let report = runtime
             .inner
             .runtime
             .bridge_ref()
@@ -186,6 +188,13 @@ where
             )
             .map_err(ResourceCause::Bridge)?
             .map_err(ResourceCause::Managed)?;
+        occurrence.cancellation = report.cancelled_request().map(|cancelled| {
+            super::super::closed::WorthQueryResourceCancellation {
+                grace_period: cancelled
+                    .grace_window()
+                    .map(|window| std::time::Duration::from_nanos(window.duration().get())),
+            }
+        });
     }
     // Resolve the actual receiver before taking the original Native owner.
     // A refused branch lookup leaves the row's live custody untouched.
@@ -205,7 +214,13 @@ where
             let ResourceLifecycle::Live { owner, completion } = prior else {
                 unreachable!()
             };
-            match bridge.release_process_local_managed_request(owner, completion) {
+            let release = match completion {
+                Some(completion) if retain_stale_after => {
+                    bridge.release_process_local_managed_request_with_stale_after(owner, completion)
+                }
+                completion => bridge.release_process_local_managed_request(owner, completion),
+            };
+            match release {
                 Ok(released) => {
                     *lifecycle = ResourceLifecycle::Released(released);
                     Ok(())
@@ -238,6 +253,7 @@ where
     }
     drain_candidate(runtime, row)?;
     close_provider(execution, installed, row)?;
-    finish_native(runtime, row)?;
-    row.finish_native_slot().map_err(ResourceCause::Storage)
+    finish_native(runtime, row, false)?;
+    super::stale_after::dispose(runtime, row)?;
+    row.finish_ingress_lane().map_err(ResourceCause::Storage)
 }

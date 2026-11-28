@@ -3,6 +3,7 @@ use super::*;
 use worth_query_execution_query::facade::ports::ApplicationRuntimeCoreInternalPort as _;
 use worth_query_execution_runtime::facade::ports::ProductBranchLeaseInternalPort as _;
 use worth_query_execution_runtime::facade::ports::ProductRuntimeBranchLifecycleInternalPort as _;
+use worth_signal::facade::branch::SignalOwnedAsyncManagedReport;
 
 fn finish_previous_provider<Schema, Binding>(
     execution: &ExecutionRequest<'_, '_>,
@@ -31,7 +32,7 @@ where
     Ok(())
 }
 
-fn ensure_provider<Schema, Binding>(
+pub(super) fn ensure_provider<Schema, Binding>(
     runtime: &WorthQueryPrimaryGraphApplicationRuntime<Schema>,
     execution: &ExecutionRequest<'_, '_>,
     installed: &InstalledResourceBinding<Schema, Binding>,
@@ -80,6 +81,16 @@ where
             &row.occurrence().business_product,
         )?;
     }
+    if let Some(cause) = owner.refusal() {
+        return Err(ResourceCause::Managed(cause));
+    }
+    if let SignalOwnedAsyncManagedReport::Revalidation(report) = owner.native_report()
+        && report
+            .admitted_revalidation()
+            .is_some_and(|admitted| admitted.stale_after_ready_wake().is_some())
+    {
+        super::super::custody::record_request(runtime, execution, row)?;
+    }
     let occurrence = row.occurrence_mut();
     let ResourceLifecycle::Live { owner, .. } = &occurrence.lifecycle else {
         unreachable!()
@@ -94,7 +105,7 @@ where
                 execution,
                 installed,
                 owner,
-                occurrence.native_slot.ok_or(ResourceCause::Unavailable)?,
+                occurrence.ingress_lane.ok_or(ResourceCause::Unavailable)?,
                 &mut occurrence.attempt,
                 &mut occurrence.provider_closed,
                 input,
@@ -133,16 +144,23 @@ where
             &row.occurrence().business_product,
         )?;
     }
-    if row.occurrence().result.is_some() {
-        close::drain_candidate(runtime, row)?;
-        close::close_provider(execution, installed, row)?;
-        close::finish_native(runtime, row)?;
-        return row.finish_native_slot().map_err(ResourceCause::Storage);
+    match &row.occurrence().lifecycle {
+        ResourceLifecycle::Live {
+            completion: Some(_),
+            ..
+        } => {
+            return completion::settle_result(runtime, execution, installed, row);
+        }
+        ResourceLifecycle::Released(_) => {
+            row.finish_ingress_lane().map_err(ResourceCause::Storage)?;
+            return super::stale_after::advance(runtime, execution, installed, row, selected);
+        }
+        _ => {}
     }
-    let index = row
-        .occurrence()
-        .native_slot
+    row.occurrence()
+        .ingress_lane
         .ok_or(ResourceCause::Unavailable)?;
+    let source = installed.storage.source(row.key());
     let reading = installed.clock.observe().map_err(ResourceCause::Clock)?;
     execution.consult().map_err(ResourceCause::Request)?;
     let clock = runtime
@@ -163,7 +181,7 @@ where
                     .product_runtime_ref()
                     .advance_owned_async_source_clock(
                         &bridge,
-                        &installed.storage.nodes[index].declaration,
+                        &source.declaration,
                         selected,
                         reading.nanoseconds,
                     )
@@ -190,10 +208,7 @@ where
         ensure_provider(runtime, execution, installed, row, effect_authority)?;
         match completion::receive(runtime, execution, installed, row, effect_authority)? {
             completion::Received::Committed => {
-                close::drain_candidate(runtime, row)?;
-                close::close_provider(execution, installed, row)?;
-                close::finish_native(runtime, row)?;
-                row.finish_native_slot().map_err(ResourceCause::Storage)?;
+                completion::settle_result(runtime, execution, installed, row)?;
             }
             completion::Received::None | completion::Received::EffectsIndeterminate => {}
         }
@@ -239,9 +254,21 @@ where
                         .advance_managed_owned_async_request_to_timeout(owner, reading.nanoseconds)
                 },
             )
-            .map_err(ResourceCause::Bridge)?
-            .map_err(ResourceCause::Managed)?;
-        occurrence.timeout = Some(timeout);
+            .map_err(ResourceCause::Bridge)?;
+        if let SignalOwnedAsyncManagedReport::Timeout(report) = owner.native_report()
+            && report.timed_out_request().is_some()
+            && source
+                .declaration
+                .resource_descriptor()
+                .is_some_and(|descriptor| {
+                    !descriptor
+                        .output_continuity_decision_plan()
+                        .preserves_previous_output_after_timeout()
+                })
+        {
+            occurrence.result = None;
+        }
+        occurrence.timeout = Some(timeout.map_err(ResourceCause::Managed)?);
     }
     if occurrence.recovery.is_some() {
         return Err(ResourceCause::RecoveryHandoffRequired);
@@ -315,7 +342,7 @@ pub(in crate::domain_computation::primary_graph::application_resource) fn revali
     installed: &InstalledResourceBinding<Schema, Binding>,
     row: &mut ResourceRowLease,
     selected: &crate::basis::WorthQueryProductBranchLease,
-) -> Result<(), ResourceCause>
+) -> Result<super::super::WorthQueryResourceRevalidation, ResourceCause>
 where
     Schema: ApplicationSchema,
     Binding: ApplicationResourceBinding<Schema>,
@@ -325,6 +352,7 @@ where
     }
     close::drain_candidate(runtime, row)?;
     finish_previous_provider(execution, installed, row)?;
+    let source = installed.storage.source(row.key());
     let occurrence = row.occurrence_mut();
     let ResourceLifecycle::Live { owner, .. } = &mut occurrence.lifecycle else {
         return Err(ResourceCause::Unavailable);
@@ -346,7 +374,25 @@ where
     if owner.request_handle() != before {
         occurrence.retry = None;
         occurrence.timeout = None;
+        if source
+            .declaration
+            .resource_descriptor()
+            .is_some_and(|descriptor| {
+                !descriptor
+                    .output_continuity_decision_plan()
+                    .preserves_previous_output_after_supersession()
+            })
+        {
+            occurrence.result = None;
+        }
     }
-    result.map_err(ResourceCause::Revalidation)?;
-    ensure_provider(runtime, execution, installed, row, None)
+    use super::super::WorthQueryResourceRevalidation as Outcome;
+    use worth_runtime_bridge::facade::BridgeOwnedAsyncManagedRevalidation as Native;
+    let outcome = match result.map_err(ResourceCause::Revalidation)? {
+        Native::Coalesced => Outcome::Coalesced,
+        Native::Denied => Outcome::Denied,
+        Native::Replaced(_) => Outcome::Replaced,
+    };
+    ensure_provider(runtime, execution, installed, row, None)?;
+    Ok(outcome)
 }

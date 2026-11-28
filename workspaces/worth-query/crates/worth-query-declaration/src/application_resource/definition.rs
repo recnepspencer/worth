@@ -14,6 +14,8 @@ use super::{
     ApplicationResourceValueBindingReference,
 };
 
+use worth_foundational::resource_policy::AsyncResourcePolicies;
+
 mod validation;
 
 #[derive(Clone, Debug, Eq, Ord, PartialEq, PartialOrd)]
@@ -25,8 +27,7 @@ pub struct WorthQueryPortableApplicationResourceParts {
     pub input: ApplicationResourceValueBindingReference,
     pub result: ApplicationResourceValueBindingReference,
     pub failure: ApplicationResourceValueBindingReference,
-    pub retry: ApplicationResourceFixedDelayRetry,
-    pub attempt_timeout: Duration,
+    pub policies: AsyncResourcePolicies,
     pub limits: ApplicationResourceLimits,
     pub authorization: ApplicationResourceAuthorization,
     pub disclosure: ApplicationQueryDisclosureContract,
@@ -81,6 +82,16 @@ impl<Schema: ApplicationSchema, Binding: ApplicationResourceBinding<Schema>>
         authorization: ApplicationResourceAuthorization,
         disclosure: ApplicationQueryDisclosureContract,
     ) -> Result<Self, ApplicationResourceDefinitionDenial> {
+        let policies = retry.request_response_policies(attempt_timeout)?;
+        Self::request_response_with_policies(policies, limits, authorization, disclosure)
+    }
+
+    pub fn request_response_with_policies(
+        policies: AsyncResourcePolicies,
+        limits: ApplicationResourceLimits,
+        authorization: ApplicationResourceAuthorization,
+        disclosure: ApplicationQueryDisclosureContract,
+    ) -> Result<Self, ApplicationResourceDefinitionDenial> {
         use crate::portable_identity::WorthQueryPortableType;
         let erased = ErasedApplicationResourceDefinition::from_untrusted_parts(
             ARCHIVE_DECODE,
@@ -92,8 +103,7 @@ impl<Schema: ApplicationSchema, Binding: ApplicationResourceBinding<Schema>>
                 input: ApplicationResourceValueBindingReference::of::<Binding::InputBinding>(),
                 result: ApplicationResourceValueBindingReference::of::<Binding::ResultBinding>(),
                 failure: ApplicationResourceValueBindingReference::of::<Binding::FailureBinding>(),
-                retry,
-                attempt_timeout,
+                policies,
                 limits,
                 authorization,
                 disclosure,
@@ -108,6 +118,111 @@ impl<Schema: ApplicationSchema, Binding: ApplicationResourceBinding<Schema>>
 }
 
 impl<Schema, Binding> ApplicationResourceDefinition<Schema, Binding> {
+    pub fn policies(&self) -> &AsyncResourcePolicies {
+        &self.erased.parts.policies
+    }
+
+    pub fn with_policies(mut self, policies: AsyncResourcePolicies) -> Self {
+        self.erased.parts.policies = policies;
+        self
+    }
+
+    pub fn with_lifecycle(
+        mut self,
+        policy: worth_foundational::resource_policy::ResourceLifecyclePolicy,
+    ) -> Self {
+        self.erased.parts.policies.lifecycle = policy;
+        self
+    }
+
+    pub fn with_retry(
+        mut self,
+        policy: worth_foundational::resource_policy::ResourceRetryPolicy,
+    ) -> Self {
+        self.erased.parts.policies.retry = policy;
+        self
+    }
+
+    pub fn with_timeout(
+        mut self,
+        policy: worth_foundational::resource_policy::ResourceTimeoutPolicy,
+    ) -> Self {
+        self.erased.parts.policies.timeout = policy;
+        self
+    }
+
+    pub fn with_cancellation(
+        mut self,
+        policy: worth_foundational::resource_policy::ResourceCancellationPolicy,
+    ) -> Self {
+        self.erased.parts.policies.cancellation = policy;
+        self
+    }
+
+    pub fn with_stale_after(
+        mut self,
+        policy: worth_foundational::resource_policy::ResourceStaleAfterPolicy,
+    ) -> Self {
+        self.erased.parts.policies.stale_after = policy;
+        self
+    }
+
+    pub fn with_supersession(
+        mut self,
+        policy: worth_foundational::resource_policy::ResourceSupersessionPolicy,
+    ) -> Self {
+        self.erased.parts.policies.supersession = policy;
+        self
+    }
+
+    pub fn with_revalidation(
+        mut self,
+        policy: worth_foundational::resource_policy::ResourceRevalidationPolicy,
+    ) -> Self {
+        self.erased.parts.policies.revalidation = policy;
+        self
+    }
+
+    pub fn with_observation(
+        mut self,
+        policy: worth_foundational::resource_policy::ResourceObservationPolicy,
+    ) -> Self {
+        self.erased.parts.policies.observation = policy;
+        self
+    }
+
+    pub fn with_output_continuity(
+        mut self,
+        policy: worth_foundational::resource_policy::ResourceOutputContinuityPolicy,
+    ) -> Self {
+        self.erased.parts.policies.output_continuity = policy;
+        self
+    }
+
+    pub fn with_retention(
+        mut self,
+        policy: worth_foundational::resource_policy::ResourceRetentionPolicy,
+    ) -> Self {
+        self.erased.parts.policies.retention = policy;
+        self
+    }
+
+    pub fn with_diagnostics(
+        mut self,
+        policy: worth_foundational::resource_policy::ResourceDiagnosticsPolicy,
+    ) -> Self {
+        self.erased.parts.policies.diagnostics = policy;
+        self
+    }
+
+    pub fn with_replay(
+        mut self,
+        policy: worth_foundational::resource_policy::ResourceReplayPolicy,
+    ) -> Self {
+        self.erased.parts.policies.replay = policy;
+        self
+    }
+
     pub fn into_erased(self) -> ErasedApplicationResourceDefinition {
         self.erased
     }

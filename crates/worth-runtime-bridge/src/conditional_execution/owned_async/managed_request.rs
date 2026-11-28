@@ -60,6 +60,12 @@ impl BridgeOwnedAsyncManagedRequestAdmission {
             .or_else(|| self.refusal.clone())
     }
 
+    pub fn keyed_capability(
+        &self,
+    ) -> Option<&worth_signal::facade::AsyncKeyedNodeCapabilityBinding> {
+        self.native.source_binding().keyed_capability()
+    }
+
     pub fn request_handle(&self) -> worth_signal::facade::ResourceRequestHandle {
         self.native.admitted_request().handle()
     }

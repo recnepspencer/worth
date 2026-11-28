@@ -38,6 +38,7 @@ fn resource_owner_data_keeps_original_input_ingress_and_refuses_unrecorded_relea
         input: AspectValue::UInt64(41),
         declaration: QueryOwnedAsyncDefinition {
             policies: None,
+            keyed: None,
             identity: "installed source".to_owned(),
             payload_contract: 5,
             max_payload_bytes: 1024,

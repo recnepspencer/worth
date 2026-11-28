@@ -37,6 +37,19 @@ impl ResourceRuntimeState {
             .filter(|in_flight| in_flight.lifecycle() == ResourceLifecycleClass::Pending)
             .and_then(|in_flight| in_flight.timeout_wake_id())
     }
+    pub fn stale_after_revalidation_duration(
+        &self,
+        node: ResourceNodeId,
+    ) -> Option<crate::data::temporal::TemporalDuration> {
+        let descriptor = self.descriptor_for_node(node)?;
+        if !descriptor
+            .revalidation_decision_plan()
+            .permits_stale_after_revalidation()
+        {
+            return None;
+        }
+        descriptor.stale_after_decision_plan().stale_after()
+    }
     pub fn active_stale_after_wake_for_node(&self, node: ResourceNodeId) -> Option<TemporalWakeId> {
         self.stale_after_wake_by_node.get(&node).copied()
     }

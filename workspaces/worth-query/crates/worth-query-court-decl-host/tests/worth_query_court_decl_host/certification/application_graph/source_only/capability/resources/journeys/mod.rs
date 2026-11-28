@@ -1,7 +1,9 @@
 pub(crate) use worth_query_testkit_certification_operation::facade::certification::source_only::capability::resources::journeys::*;
 
+mod output_continuity;
+
 #[test]
-fn installed_resource_finite_pool_keeps_retained_result_separate_from_reused_native_node() {
+fn installed_resource_keeps_a_retained_result_separate_from_reused_ingress() {
     let host = published();
     let scope = request_scope();
     let actor = host::authenticate(&host, 1, &scope);
@@ -20,11 +22,17 @@ fn installed_resource_finite_pool_keeps_retained_result_separate_from_reused_nat
     assert_eq!(host.contacts.resource.counts(), (2, 0, 0));
     assert_eq!(host.contacts.resource.input(0), 10);
     assert_eq!(host.contacts.resource.input(1), 20);
-    resources.revalidate(&mut b).unwrap();
+    assert_eq!(
+        resources.revalidate_with_outcome(&mut b).unwrap(),
+        WorthQueryResourceRevalidation::Replaced,
+    );
     assert!(host.contacts.resource.send(1, 999).is_err());
     let contacts = host.contacts.resource.counts();
     assert_eq!(contacts, (3, 0, 1));
-    resources.revalidate(&mut b).unwrap();
+    assert_eq!(
+        resources.revalidate_with_outcome(&mut b).unwrap(),
+        WorthQueryResourceRevalidation::Coalesced,
+    );
     assert_eq!(
         host.contacts.resource.counts(),
         contacts,
@@ -83,6 +91,10 @@ fn installed_resource_finite_pool_keeps_retained_result_separate_from_reused_nat
             queue_drained: true,
             native_released: true,
         })
+    );
+    assert_eq!(
+        detailed.cancellation().unwrap().grace_period,
+        Some(std::time::Duration::from_millis(7)),
     );
     resources.close(&mut c).unwrap();
     assert!(
@@ -307,4 +319,62 @@ fn dropped_public_resource_is_reclaimed_only_by_exact_receipt_after_pending_clea
 #[test]
 fn original_resource_control_refusal_keeps_real_custody_and_later_ingress_uses_fresh_request() {
     control::run();
+}
+
+#[test]
+fn stale_after_refreshes_the_same_resource_and_keeps_its_result_until_replacement() {
+    let host = published();
+    let scope = request_scope();
+    let actor = host::authenticate(&host, 1, &scope);
+    let request = host.application.runtime().request(&actor, &scope);
+    let resources = request.resources();
+    let clock = &host.contacts.resource_clock;
+    clock.milliseconds(10);
+    let mut handle = start(&resources, 15);
+    let receipt = handle.receipt();
+    host.contacts.resource.send(0, 101).unwrap();
+    resources.advance(&mut handle).unwrap();
+
+    let result = || {
+        resources
+            .with_result_governed(
+                &receipt,
+                metadata::admit(&host, &actor, &scope).unwrap(),
+                |value| *value,
+            )
+            .unwrap()
+    };
+    // Fulfilled at 10 ms. The installed 50 ms stale-after delay is longer
+    // than the original attempt timeout and is anchored to completion.
+    assert_eq!(result(), Some(101));
+    clock.milliseconds(59);
+    resources.advance(&mut handle).unwrap();
+    assert_eq!(host.contacts.resource.counts(), (1, 1, 1));
+
+    clock.milliseconds(60);
+    resources.advance(&mut handle).unwrap();
+    resources.advance(&mut handle).unwrap();
+    assert_eq!(host.contacts.resource.counts(), (2, 1, 1));
+    assert_eq!(host.contacts.resource.input(1), 15);
+    assert_eq!(
+        result(),
+        Some(101),
+        "KeepLastGood covers the pending refresh"
+    );
+
+    host.contacts.resource.send(1, 202).unwrap();
+    resources.advance(&mut handle).unwrap();
+    assert_eq!(
+        result(),
+        Some(202),
+        "refresh replaces the one retained result"
+    );
+    resources.close(&mut handle).unwrap();
+
+    // Recycling this row must not inherit the discarded second wake.
+    clock.milliseconds(120);
+    let mut recycled = start(&resources, 16);
+    resources.advance(&mut recycled).unwrap();
+    assert_eq!(host.contacts.resource.counts().0, 3);
+    resources.close(&mut recycled).unwrap();
 }

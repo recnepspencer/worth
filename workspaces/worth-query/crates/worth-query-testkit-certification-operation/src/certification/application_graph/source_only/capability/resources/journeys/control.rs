@@ -94,7 +94,14 @@ pub fn run() {
             .unwrap(),
         WorthQueryResourceState::RetryPending
     );
-    host.contacts.resource_clock.milliseconds(22);
+    host.contacts.resource_clock.milliseconds(23);
+    assert_eq!(
+        resources.advance(&mut successor).unwrap_err().kind(),
+        WorthQueryResourceStopKind::Cleanup,
+        "exponential retry remains before due after the old fixed-delay boundary",
+    );
+    assert_eq!(host.contacts.resource.counts().0, 3);
+    host.contacts.resource_clock.milliseconds(25);
     resources.advance(&mut successor).unwrap();
     assert_eq!(
         host.contacts.resource.counts().0,
