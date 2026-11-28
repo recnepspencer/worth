@@ -327,8 +327,9 @@ fn installed_group_id<S: ApplicationSchema>() -> String {
         .value_bindings()
         .exclusion_groups("item")
         .collect();
-    let [(id, _, true)] = groups.as_slice() else {
+    let [group] = groups.as_slice() else {
         panic!("expected one installed required group: {groups:?}");
     };
-    (*id).to_owned()
+    assert!(group.required);
+    group.group_id.clone()
 }

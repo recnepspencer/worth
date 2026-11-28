@@ -160,10 +160,11 @@ impl<S> View<'_, S> {
         })
     }
 
-    pub fn derived_entity_components<Set, E>(
+    pub(super) fn derived_entity_components<Set, E>(
         &self,
         binding: &Binding<S, Set, E>,
     ) -> Result<WorthQueryApplicationInvariantComponents<S, Set, E>, Denial> {
+        self.check_binding(&binding.binding_identity)?;
         let source = binding
             .source
             .as_ref()

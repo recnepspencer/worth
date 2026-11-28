@@ -9,7 +9,9 @@ macro_rules! resource_family {
                 if value.trim().is_empty() {
                     return Err($empty);
                 }
-                if value.trim() != value || value.chars().any(char::is_control) {
+                if value.trim() != value
+                    || worth_foundational::facade::has_control_characters(&value)
+                {
                     return Err("invalid-execution-resource-family");
                 }
                 Ok(Self(value))

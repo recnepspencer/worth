@@ -27,8 +27,19 @@ impl WorthQueryRetiredProductOccurrence {
 
 impl WorthQueryProductRuntime {
     #[doc(hidden)]
-    pub fn replace_owner_cleanup_after_install_hook_for_test(&self, hook: Option<Box<dyn Fn()>>) {
-        Self::replace_owner_cleanup_after_install_hook(self, hook)
+    pub fn arm_owner_cleanup_after_install_for_test(
+        &self,
+        hook: impl Fn() + Send + Sync + 'static,
+    ) -> registry::CleanupProbeForTest {
+        self.owner_cleanup.arm_after_install_for_test(hook)
+    }
+
+    pub fn arm_owner_cleanup_after_component_progress_for_test(
+        &self,
+        hook: impl Fn() + Send + Sync + 'static,
+    ) -> registry::CleanupProbeForTest {
+        self.owner_cleanup
+            .arm_after_component_progress_for_test(hook)
     }
 }
 

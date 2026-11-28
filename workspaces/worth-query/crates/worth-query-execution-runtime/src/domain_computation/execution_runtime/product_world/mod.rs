@@ -94,4 +94,4 @@ pub mod read_consult;
 pub mod read_lock_probe;
 pub use read_lock_probe::ReadLockProbeForTest;
 
-pub use resources::test_product_world_resources;
+pub use resources::product_world_resources_for_test;

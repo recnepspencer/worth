@@ -87,5 +87,5 @@ pub(crate) fn validate_artifact_contract(
 }
 
 pub(super) fn portable_text(value: &str) -> bool {
-    !value.trim().is_empty() && value.trim() == value && !value.chars().any(char::is_whitespace)
+    worth_foundational::facade::is_valid_identifier_text(value)
 }

@@ -5,5 +5,5 @@ pub mod opening_custody;
 pub mod runner;
 #[path = "test_host_policy/mod.rs"]
 pub mod test_host_policy;
-pub use crate::domain_computation::primary_graph::application_contribution::request_execution::advancement::with_test_advancement;
-pub use crate::domain_computation::primary_graph::application_contribution::request_execution::advancement::with_test_bootstrap_advancement;
+pub use crate::domain_computation::primary_graph::application_contribution::request_execution::advancement::with_advancement_for_test;
+pub use crate::domain_computation::primary_graph::application_contribution::request_execution::advancement::with_bootstrap_advancement_for_test;

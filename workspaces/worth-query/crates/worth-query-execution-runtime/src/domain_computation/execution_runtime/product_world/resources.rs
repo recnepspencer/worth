@@ -101,7 +101,7 @@ impl WorthQueryProductWorldResources {
     }
 }
 
-pub fn test_product_world_resources(
+pub fn product_world_resources_for_test(
     clock: worth_query_admission::facade::authenticated_principal::WorthQueryAdmissionClock,
 ) -> WorthQueryProductWorldResources {
     test_product_world_resources_with_history_limit_for_test(1_024, clock)

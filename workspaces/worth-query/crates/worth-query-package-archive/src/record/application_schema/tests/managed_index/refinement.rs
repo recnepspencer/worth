@@ -18,6 +18,7 @@ fn row_local_refinement_member_round_trip_preserves_meaning_and_legacy_absence()
         Err(ApplicationManagedIndexDefinitionDenial::UnsupportedRefinement)
     );
     let refined = ErasedApplicationManagedIndexDefinition::from_refinement_parts(
+        ARCHIVE_DECODE,
         parts.clone(),
         ApplicationManagedIndexRefinement::row_local("domain.exact-name.v1", 7).meaning(),
     );
@@ -37,6 +38,7 @@ fn row_local_refinement_member_round_trip_preserves_meaning_and_legacy_absence()
     );
     let changed = ApplicationSchemaMember::ManagedIndex {
         definition: ErasedApplicationManagedIndexDefinition::from_refinement_parts(
+            ARCHIVE_DECODE,
             parts,
             ApplicationManagedIndexRefinement::row_local("domain.exact-name.v1", 8).meaning(),
         ),

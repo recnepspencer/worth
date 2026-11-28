@@ -174,9 +174,9 @@ pub(super) fn decode(
         None
     };
     let definition = if let Some(maintenance) = maintenance {
-        Definition::from_maintenance_parts(parts, maintenance, refinement)
+        Definition::from_maintenance_parts(ARCHIVE_DECODE, parts, maintenance, refinement)
     } else if let Some(refinement) = refinement {
-        Definition::from_refinement_parts(parts, refinement)
+        Definition::from_refinement_parts(ARCHIVE_DECODE, parts, refinement)
     } else {
         Definition::from_untrusted_parts(ARCHIVE_DECODE, parts)
     };

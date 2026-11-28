@@ -1,5 +1,9 @@
 //! Fresh keyed publication read followed by one-use discovered-source promotion.
 
+use crate::application_entry::mutation::recovery::recorded_publication::{
+    confirm, mismatch as binding_mismatch,
+};
+
 use worth_query_declaration::facade::application_operation::{
     ApplicationMutationBinding, ApplicationMutationIntent, ApplicationMutationScopeResolution,
 };
@@ -12,8 +16,8 @@ use worth_query_declaration::facade::application_query::{
 };
 use worth_query_execution::facade::application_installation::WorthQueryProgramApplicationRuntime;
 use worth_query_execution::facade::primary_graph::{
-    WorthQueryApplicationDiscoveredOutputConnection, WorthQueryApplicationIdempotencyResolution,
-    WorthQueryApplicationProjection, WorthQueryManagedApplicationRecoveryDenial,
+    WorthQueryApplicationDiscoveredOutputConnection, WorthQueryApplicationProjection,
+    WorthQueryManagedApplicationRecoveryDenial, WorthQueryOutputSourceEvidence,
 };
 use worth_query_installation::facade::ApplicationSchema;
 
@@ -223,7 +227,7 @@ where
             Root,
         >,
     ) -> Result<
-        worth_query_execution::facade::primary_graph::WorthQueryApplicationCommitReceipt,
+        WorthQueryOutputSourceEvidence,
         WorthQueryApplicationRecoveryRequestDenial,
     >
     where
@@ -233,9 +237,12 @@ where
         RootConnection<Schema, Root>:
             WorthQueryApplicationDiscoveredOutputConnection<Schema, Source = Intent::Binding>,
     {
-        if !matches!(recovery.phase, DiscoveredRecoveryPhase::Performed { .. }) {
+        let DiscoveredRecoveryPhase::Performed {
+            carrier: RecoveredCarrier::Retained(carrier),
+            outcome,
+        } = &recovery.phase else {
             return Err(binding_mismatch());
-        }
+        };
         let prepared = self.authorize_discovered_source::<Program, Root>(
             phase,
             application,
@@ -243,19 +250,14 @@ where
         )?;
         let read = self.read_recovery_idempotency(phase, &prepared)?;
         self.check_recovery_liveness()?;
-        match read.into_resolution() {
-            WorthQueryApplicationIdempotencyResolution::ReleasedOriginal(original) => Err(WorthQueryApplicationRecoveryRequestDenial::ReleasedOriginal(original)),
-                WorthQueryApplicationIdempotencyResolution::RecoveredCommitted(receipt) => Err(WorthQueryApplicationRecoveryRequestDenial::RecoveredCommitted(receipt)),
-            WorthQueryApplicationIdempotencyResolution::ProductUnpublished(effects) => Err(WorthQueryApplicationRecoveryRequestDenial::ProductUnpublished(effects)),
-            WorthQueryApplicationIdempotencyResolution::ProductPreparationPending(owner) => Err(WorthQueryApplicationRecoveryRequestDenial::ProductPreparationPending(owner)),
-            WorthQueryApplicationIdempotencyResolution::Unseen
-            | WorthQueryApplicationIdempotencyResolution::IntentDrift => Err(binding_mismatch()),
-        }
+        confirm(read.into_resolution(), |recorded| {
+            application.confirm_performed_program_source(
+                &worth_query_execution::publication_boundary::program_publication_access(),
+                carrier,
+                outcome,
+                recorded,
+                prepared.admission.operation_scope_binding().scope(),
+            )
+        })
     }
-}
-
-fn binding_mismatch() -> WorthQueryApplicationRecoveryRequestDenial {
-    WorthQueryApplicationRecoveryRequestDenial::Recovery(
-        WorthQueryManagedApplicationRecoveryDenial::BindingMismatch,
-    )
 }

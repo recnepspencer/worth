@@ -19,7 +19,7 @@ pub mod borrowed;
 pub mod content;
 pub mod fragment;
 pub mod fragment_native;
-pub mod mutation_target;
+pub(crate) mod mutation_target;
 pub mod prepared_inputs;
 pub use borrowed::BorrowedOperationProjection;
 pub use prepared_inputs::PreparedCurrentInputs;
@@ -111,6 +111,7 @@ pub struct WorthQueryApplicationOperationInvariantProjectionReader<
     pub(crate) binding_identity:
         &'reader worth_query_installation::facade::ApplicationSchemaBindingIdentity,
     pub(crate) admission_identity: Option<WorthQueryOperationAdmissionIdentity>,
+    opaque_read_only: bool,
     pub(crate) selected_product: Option<&'reader crate::basis::WorthQueryProductBranchLease>,
     pub(crate) admitted_root: Option<admitted::AdmittedReadRoot>,
     pub(crate) admitted_principal: Option<worth_relational::facade::identity::EntityId>,

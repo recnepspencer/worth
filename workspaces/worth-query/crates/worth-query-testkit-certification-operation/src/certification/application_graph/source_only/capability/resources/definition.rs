@@ -91,20 +91,30 @@ pub fn definition<Binding: ApplicationResourceBinding<CapabilitySchema>>(
         },
         deterministic_jitter: Some(milliseconds(1)),
     })
+    .unwrap()
     .with_cancellation(ResourceCancellationPolicy {
         grace_period: Some(milliseconds(7)),
         ..ResourceCancellationPolicy::default()
     })
+    .unwrap()
     .with_stale_after(ResourceStaleAfterPolicy::RuntimeStaleAfter {
         stale_after: milliseconds(50),
     })
+    .unwrap()
     .with_revalidation(ResourceRevalidationPolicy::ExplicitOrStaleAfterFulfilled)
+    .unwrap()
     .with_supersession(ResourceSupersessionPolicy::OverlappingGenerationCancelsOldHostWork)
+    .unwrap()
     .with_observation(ResourceObservationPolicy::LifecycleOutputAndRetrySchedule)
+    .unwrap()
     .with_output_continuity(output_continuity)
+    .unwrap()
     .with_retention(ResourceRetentionPolicy::RetainAllTransitions)
+    .unwrap()
     .with_diagnostics(ResourceDiagnosticsPolicy::RetainedOnly)
+    .unwrap()
     .with_replay(ResourceReplayPolicy::IdenticalOnly)
+    .unwrap()
 }
 
 fn milliseconds(value: u64) -> ResourcePolicyDuration {

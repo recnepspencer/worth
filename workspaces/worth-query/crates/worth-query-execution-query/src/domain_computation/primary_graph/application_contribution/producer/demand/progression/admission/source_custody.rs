@@ -40,7 +40,7 @@ where
     pub fn retain_required_output_source_carrier(
         &self,
         execution: &worth_execution::ExecutionRequest<'_, '_>,
-        receipt: crate::domain_computation::primary_graph::WorthQueryApplicationCommitReceipt,
+        receipt: crate::domain_computation::primary_graph::WorthQueryOutputSourceEvidence,
         change: std::sync::Arc<crate::domain_computation::execution_runtime::product_world::WorthQueryPerformedRelationalProductChange>,
         observation: worth_runtime_world::facade::ProductBranchObservation,
         preparation: &crate::domain_computation::primary_graph::application_output_demand::WorthQueryRequiredOutputSourcePreparation,
@@ -55,13 +55,12 @@ where
         ),
         WorthQueryOutputDemandDenial,
     > {
-        let publication = receipt.committed_product_publication();
         if !std::sync::Arc::ptr_eq(
             change.root_identity(),
             &self.runtime.product_runtime.root_identity(),
-        ) || change.product_branch_identity() != publication.product_branch()
-            || change.product_commit() != publication.composite_commit()
-            || observation.branch_identity() != change.product_branch_identity()
+        ) || change.product_branch_identity() != observation.branch_identity()
+            || change.product_commit() != receipt.source_commit()
+            || !receipt.is_selected_at(&observation)
             || observation.selected_commit() != change.product_commit()
         {
             return Err(denial(
@@ -76,7 +75,7 @@ where
         let product_occurrence = observation.lifecycle_incarnation();
         let source_commit = self.runtime.output_demands.retain_performed_source(
             crate::domain_computation::primary_graph::application_output_demand::WorthQueryRetainedOutputDemandSource {
-                receipt: receipt.into(),
+                receipt,
                 change: Some(change),
                 observation,
                 output_source_identity: None,

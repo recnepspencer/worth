@@ -237,7 +237,7 @@ fn reject_raw_float(ty: &Type) -> syn::Result<()> {
 
 fn validate_non_empty_token(lit: &LitStr, key: &str) -> syn::Result<()> {
     let text = lit.value();
-    if text.is_empty() || text.chars().any(|ch| ch.is_whitespace() || ch.is_control()) {
+    if !worth_foundational::facade::is_valid_identifier_text(&text) {
         return Err(syn::Error::new(
             lit.span(),
             format!("`{key}` must be non-empty and contain no whitespace"),

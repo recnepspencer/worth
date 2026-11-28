@@ -27,10 +27,7 @@ pub(crate) fn validate_conditional_nodes(
 pub(crate) fn validate_conditional_node(
     node: &WorthQueryPortableConditionalNodeDeclaration,
 ) -> Result<(), &'static str> {
-    if node.identity().trim().is_empty()
-        || node.identity().trim() != node.identity()
-        || node.identity().chars().any(char::is_whitespace)
-    {
+    if !worth_foundational::facade::is_valid_identifier_text(&node.identity()) {
         return Err("invalid-conditional-node-identity");
     }
     if node.outputs().is_empty() {

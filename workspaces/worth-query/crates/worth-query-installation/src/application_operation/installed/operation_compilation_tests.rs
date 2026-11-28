@@ -9,7 +9,7 @@ use worth_query_declaration::facade::application_aftermath::{
     DeclaredPreImageLocus, DeclaredRecordedInverse,
 };
 use worth_query_declaration::facade::application_schema::{
-    ApplicationExternalEffectProtocol, ApplicationOperationDecisionReadTarget,
+    ApplicationAuthorizationPathBuilder, ApplicationEntityRef, ApplicationExternalEffectProtocol, ApplicationOperationDecisionReadTarget,
     ApplicationOperationMarkerIdentity, ApplicationOperationProgramTarget, ApplicationOperationRef,
     ApplicationSchema, ApplicationSchemaBindingIdentity, ApplicationSchemaDeclaration,
     ApplicationSchemaDeclarationBuilder, ApplicationSchemaMember,
@@ -217,15 +217,39 @@ fn compile_with_portable_members(
         WorthQueryPortableTypeIdentity::declared("FixtureInput"),
     )
     .expect("fixture portable operation contract compiles");
+    let mut members = members.to_vec();
+    let scope = ApplicationEntityRef::<Schema, ()>::from_schema_identifier("Account");
+    let path = ApplicationAuthorizationPathBuilder::from_principal(scope).allow(scope);
+    let requirement = super::super::WorthQueryInstalledAbilityRequirement::new(
+        "FixtureFreeze".into(),
+        "Account".into(),
+        "FixturePolicy".into(),
+        vec![path.clone()],
+        worth_foundational::facade::CanonicalDigestWorkBudget::standard(),
+    )
+    .expect("the fixture ability has canonical meaning");
+    members.extend([
+        ApplicationSchemaMember::OperationAbility {
+            operation: "freeze".into(),
+            ability: "FixtureFreeze".into(),
+            scope_entity: "Account".into(),
+        },
+        ApplicationSchemaMember::AbilityPolicy {
+            ability: "FixtureFreeze".into(),
+            scope_entity: "Account".into(),
+            policy: "FixturePolicy".into(),
+            paths: vec![path],
+        },
+    ]);
     WorthQueryApplicationOperationCompilation::resolve(
         binding,
-        members,
+        &members,
         &portable,
         &catalog,
         "freeze",
         "FixtureInput",
     )?
-    .compile_contracts(Vec::new(), &catalog)
+    .compile_contracts(vec![requirement], &catalog)
 }
 
 fn members(

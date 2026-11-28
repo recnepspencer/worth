@@ -24,6 +24,7 @@ pub enum WorthQueryApplicationOperationInstallationDenialKind {
     OperationNotInstalled,
     OperationMeaningChanged,
     MissingAbilityPolicy,
+    MissingAuthorizationContract,
     MissingProgram,
     ConflictingAuthorizationContract,
     InvalidMutationPreconditionContract,

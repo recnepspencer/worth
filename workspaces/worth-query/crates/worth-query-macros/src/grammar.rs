@@ -293,7 +293,7 @@ pub(crate) fn member_name(member: &Ident) -> String {
 pub(crate) fn wire_name(explicit: Option<LitStr>, rust: &Ident, what: &str) -> syn::Result<LitStr> {
     let name = explicit.unwrap_or_else(|| LitStr::new(&member_name(rust), rust.span()));
     let text = name.value();
-    if text.is_empty() || text.chars().any(|ch| ch.is_whitespace() || ch.is_control()) {
+    if !worth_foundational::facade::is_valid_identifier_text(&text) {
         return Err(syn::Error::new(
             name.span(),
             format!("a {what} name is not empty and holds no whitespace"),

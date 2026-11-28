@@ -67,7 +67,7 @@ where
     ) -> Option<&worth_query_execution::facade::primary_graph::WorthQueryApplicationCommitReceipt>
     {
         match &*self.state {
-            FixedState::Preparation(preparation) => Some(preparation.receipt()),
+            FixedState::Preparation(preparation) => preparation.receipt(),
             _ => None,
         }
     }

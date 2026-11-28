@@ -23,7 +23,9 @@ fn scalar(extra: bool, optional: bool) -> ErasedApplicationSchemaDeclaration {
             .members
             .iter()
             .find_map(|member| match member {
-                ApplicationSchemaMember::Field { .. } => Some(member.clone()),
+                ApplicationSchemaMember::Field { entity, .. } if entity == field.entity() => {
+                    Some(member.clone())
+                }
                 _ => None,
             })
             .unwrap();
@@ -35,7 +37,11 @@ fn scalar(extra: bool, optional: bool) -> ErasedApplicationSchemaDeclaration {
     }
     if optional {
         for member in &mut parts.members {
-            if let ApplicationSchemaMember::Field { presence, .. } = member {
+            if let ApplicationSchemaMember::Field {
+                entity, presence, ..
+            } = member
+                && entity == field.entity()
+            {
                 *presence = ApplicationFieldPresence::Optional;
             }
         }
@@ -52,26 +58,39 @@ fn scalar(extra: bool, optional: bool) -> ErasedApplicationSchemaDeclaration {
 fn scalar_compilation_checks_the_exact_required_sole_field() {
     let flat = FlatSchema::declaration().unwrap();
     let structures = compile_portable_native_contract_records(flat.erased()).unwrap();
+    let flat_record = structures
+        .iter()
+        .find(|record| record.entity() == value().entity())
+        .unwrap();
     assert!(matches!(
-        structures[0].contract().shape(),
+        flat_record.contract().shape(),
         worth_foundational::facade::AspectShape::Struct(_)
     ));
     let scalar = scalar(false, false);
     let records = compile_portable_native_contract_records(&scalar).unwrap();
-    assert_eq!(records.len(), 1);
+    let [record]: [_; 1] = records
+        .iter()
+        .filter(|record| record.entity() == value().entity())
+        .collect::<Vec<_>>()
+        .try_into()
+        .unwrap();
     assert!(matches!(
-        records[0].contract().shape(),
+        record.contract().shape(),
         worth_foundational::facade::AspectShape::Scalar(ScalarAspectType::UInt64)
     ));
     assert!(
-        matches!(records[0].binding(), AspectBinding::EntityField { field } if field.as_str() == "value")
+        matches!(record.binding(), AspectBinding::EntityField { field } if field.as_str() == "value")
     );
     let scalar_meaning = ApplicationAspectValueMeaning::from_members(scalar.members())
         .unwrap()
-        .remove(0);
+        .into_iter()
+        .find(|record| record.entity() == value().entity())
+        .unwrap();
     let struct_meaning = ApplicationAspectValueMeaning::from_members(flat.erased().members())
         .unwrap()
-        .remove(0);
+        .into_iter()
+        .find(|record| record.entity() == value().entity())
+        .unwrap();
     assert_eq!(
         scalar_meaning.compare_predecessor(&struct_meaning),
         Err(ApplicationAspectMeaningPredecessorDenial::MeaningChangedWithoutRevision)

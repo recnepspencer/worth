@@ -107,12 +107,7 @@ impl std::fmt::Display for ApplicationWorkflowDefinitionContentIdentity {
 }
 
 pub(super) fn require_identity(identity: &str) -> Result<(), String> {
-    if identity.is_empty()
-        || identity.trim() != identity
-        || identity
-            .chars()
-            .any(|character| character.is_whitespace() || character.is_control())
-    {
+    if !worth_foundational::facade::is_valid_identifier_text(identity) {
         Err(identity.to_owned())
     } else {
         Ok(())

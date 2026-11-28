@@ -185,8 +185,6 @@ pub use application_contribution::observe_discarded;
 pub use application_contribution::producer::registry::semantic_edition_ext::InstalledProducerEditionExt;
 pub use application_contribution::with_bootstrap_advancement;
 pub use application_contribution::with_bootstrap_advancement_from_request;
-#[cfg(test)]
-pub use application_contribution::with_test_advancement;
 pub use application_contribution::SealedComputationRun;
 pub use application_contribution::TestHostRequest;
 pub use application_contribution::WorthQueryBootstrapAdvancementPhase;

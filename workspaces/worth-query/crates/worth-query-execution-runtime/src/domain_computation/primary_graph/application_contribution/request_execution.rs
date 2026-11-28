@@ -289,7 +289,7 @@ pub use advancement::{
     WorthQueryAdvancementIdentityForTest, WorthQueryAdvancementObservationForTest,
 };
 
-pub use advancement::with_test_advancement;
+pub use advancement::with_advancement_for_test;
 pub use advancement::TestHostRequest;
 
 pub use advancement::{with_bootstrap_advancement, with_bootstrap_advancement_from_request};

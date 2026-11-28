@@ -25,7 +25,7 @@ fn completed_readmission_cleanup_receipts_are_exact_inspection_newtypes() {
 
 #[test]
 fn workflow_cleanup_pending_peers_keep_exact_yielded_association_through_rightful_retry() {
-    worth_query_execution::court_doors_for_test::domain_computation::primary_graph::application_contribution::request_execution::advancement::with_test_advancement(|active_phase| {
+    worth_query_execution::court_doors_for_test::domain_computation::primary_graph::application_contribution::request_execution::advancement::with_advancement_for_test(|active_phase| {
         let bootstrap = active_phase.bootstrap_for_test();
         let resource_request = bootstrap.execution_request();
 
@@ -61,7 +61,7 @@ fn workflow_cleanup_pending_peers_keep_exact_yielded_association_through_rightfu
 
 #[test]
 fn retained_artifact_is_the_only_pending_axis_and_retry_observes_its_release() {
-    worth_query_execution::court_doors_for_test::domain_computation::primary_graph::application_contribution::request_execution::advancement::with_test_advancement(|active_phase| {
+    worth_query_execution::court_doors_for_test::domain_computation::primary_graph::application_contribution::request_execution::advancement::with_advancement_for_test(|active_phase| {
         let bootstrap = active_phase.bootstrap_for_test();
         let resource_request = bootstrap.execution_request();
 

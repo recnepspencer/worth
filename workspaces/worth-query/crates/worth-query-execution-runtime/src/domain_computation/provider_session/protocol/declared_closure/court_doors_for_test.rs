@@ -8,7 +8,7 @@ impl WorthQueryProviderPlanDeclarations {
         read_access: Option<WorthQueryOperationGraphAccess>,
         touched: bool,
     ) -> Self {
-        Self::test_direct(graph_role, read_access, touched)
+        Self::direct_for_test(graph_role, read_access, touched)
     }
 }
 
@@ -19,7 +19,7 @@ impl WorthQueryProviderPlanDeclarations {
         read_access: WorthQueryOperationGraphAccess,
         decision_fact_families: Vec<worth_query_installation::facade::WorthQueryDecisionFactFamily>,
     ) -> Self {
-        Self::test_direct_with_decision_facts(graph_role, read_access, decision_fact_families)
+        Self::direct_with_decision_facts_for_test(graph_role, read_access, decision_fact_families)
     }
 }
 
@@ -29,7 +29,7 @@ impl WorthQueryProviderPlanDeclarations {
         graph_role: &str,
         decision_fact_families: Vec<worth_query_installation::facade::WorthQueryDecisionFactFamily>,
     ) -> Self {
-        Self::test_effect_with_decision_facts(graph_role, decision_fact_families)
+        Self::effect_with_decision_facts_for_test(graph_role, decision_fact_families)
     }
 }
 
@@ -42,7 +42,7 @@ impl WorthQueryProviderPlanDeclarations {
             worth_query_installation::facade::WorthQueryInstalledInvariantExecutionRequirement,
         >,
     ) -> Self {
-        Self::test_effect_with_decision_facts_and_invariants(
+        Self::effect_with_decision_facts_and_invariants_for_test(
             graph_role,
             decision_fact_families,
             invariant_requirements,
@@ -57,7 +57,7 @@ impl WorthQueryProviderPlanDeclarations {
         graph_role: &str,
         read_access: WorthQueryOperationGraphAccess,
     ) -> Self {
-        Self::test_workflow_stage(stage_identity, graph_role, read_access)
+        Self::workflow_stage_for_test(stage_identity, graph_role, read_access)
     }
 }
 

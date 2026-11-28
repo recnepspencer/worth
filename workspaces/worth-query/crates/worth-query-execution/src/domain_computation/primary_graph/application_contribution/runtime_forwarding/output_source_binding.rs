@@ -90,7 +90,7 @@ mod domain_computation_primary_graph_application_contribution_producer_demand_pr
         pub(crate) fn retain_required_output_source_carrier(
             &self,
             execution: &worth_execution::ExecutionRequest<'_, '_>,
-            receipt: crate::domain_computation::primary_graph::WorthQueryApplicationCommitReceipt,
+            receipt: crate::domain_computation::primary_graph::WorthQueryOutputSourceEvidence,
             change: std::sync::Arc<crate::domain_computation::execution_runtime::product_world::WorthQueryPerformedRelationalProductChange>,
             observation: worth_runtime_world::facade::ProductBranchObservation,
             preparation: &crate::domain_computation::primary_graph::application_output_demand::WorthQueryRequiredOutputSourcePreparation,

@@ -81,7 +81,10 @@ fn component_rows_share_cohort_custody_and_census_retains_complete_set_truth() {
     .unwrap();
     let retained_source = result.observed_sources()[0].clone();
     let full = body(&world, result.result_set_observation().source(), &request);
-    assert_eq!(full.aggregates().len(), 2);
+    assert_eq!(
+        full.physical_aggregates().expect("physical fixture").len(),
+        2
+    );
     assert!(
         full.operation_scope().is_none(),
         "Query bodies cannot seal as issued operation reads"
@@ -92,12 +95,15 @@ fn component_rows_share_cohort_custody_and_census_retains_complete_set_truth() {
         .map(|source| body(&world, source, &request))
         .collect::<Vec<_>>();
     let mut offset = 0;
-    for cohort in full.aggregates() {
+    for cohort in full.physical_aggregates().expect("physical fixture") {
         let count = cohort.native().len();
         assert!(!Arc::ptr_eq(&rows[offset], &full));
         for row in &rows[offset..offset + count] {
             assert!(Arc::ptr_eq(row, &rows[offset]));
-            assert!(Arc::ptr_eq(&row.aggregates()[0], cohort));
+            assert!(Arc::ptr_eq(
+                &row.physical_aggregates().expect("physical fixture")[0],
+                cohort
+            ));
         }
         offset += count;
     }
@@ -105,8 +111,12 @@ fn component_rows_share_cohort_custody_and_census_retains_complete_set_truth() {
     // Keep both independently funded Native payloads constant while releasing
     // the Query wrappers and their material-selection backing.
     let native = [
-        full.aggregates()[0].native().clone(),
-        full.aggregates()[1].native().clone(),
+        full.physical_aggregates().expect("physical fixture")[0]
+            .native()
+            .clone(),
+        full.physical_aggregates().expect("physical fixture")[1]
+            .native()
+            .clone(),
     ];
     drop(result);
     drop(retained_source);
@@ -125,7 +135,10 @@ fn component_rows_share_cohort_custody_and_census_retains_complete_set_truth() {
 
     let result = worth_query_testkit_execution_primary_graph_application_attempt_2::domain_computation::primary_graph::tests::application_attempt::invariant_orbits::declared_queries::read::run(&world, Of::reference(), 0);
     let full = body(&world, result.result_set_observation().source(), &request);
-    assert_eq!(full.aggregates().len(), 1);
+    assert_eq!(
+        full.physical_aggregates().expect("physical fixture").len(),
+        1
+    );
     for source in result.observed_sources() {
         assert!(Arc::ptr_eq(&body(&world, source, &request), &full));
     }
@@ -143,8 +156,16 @@ fn query_component_currentness_includes_coupling_even_when_native_membership_ret
         body(&world, result.result_set_observation().source(), &request)
     });
     let winner = usize::from(
-        originals[0].aggregates()[0].native().anchor()
-            > originals[1].aggregates()[0].native().anchor(),
+        originals[0]
+            .physical_aggregates()
+            .expect("physical fixture")[0]
+            .native()
+            .anchor()
+            > originals[1]
+                .physical_aggregates()
+                .expect("physical fixture")[0]
+                .native()
+                .anchor(),
     );
     let original = &originals[winner];
     for key in [249, 250] {
@@ -157,19 +178,26 @@ fn query_component_currentness_includes_coupling_even_when_native_membership_ret
     let fresh = worth_query_testkit_execution_primary_graph_application_attempt_2::domain_computation::primary_graph::tests::application_attempt::invariant_orbits::declared_queries::read::run(&world, Of::reference(), if winner == 0 { 0 } else { 3 });
     let fresh = body(&world, fresh.result_set_observation().source(), &request);
     assert_eq!(
-        original.aggregates()[0].native().identity(),
-        fresh.aggregates()[0].native().identity()
+        original.physical_aggregates().expect("physical fixture")[0]
+            .native()
+            .identity(),
+        fresh.physical_aggregates().expect("physical fixture")[0]
+            .native()
+            .identity()
     );
     assert_eq!(
-        original.aggregates()[0]
+        original.physical_aggregates().expect("physical fixture")[0]
             .native()
             .members()
             .collect::<Vec<_>>(),
-        fresh.aggregates()[0].native().members().collect::<Vec<_>>()
+        fresh.physical_aggregates().expect("physical fixture")[0]
+            .native()
+            .members()
+            .collect::<Vec<_>>()
     );
     let lease = crate::domain_computation::primary_graph::tests::application_attempt::invariant_orbits::declared_queries::currentness::snapshot(&world, &execution);
     lease.handle_for_test().with_runtime(&execution, |runtime| {
-        assert!(original.aggregates()[0]
+        assert!(original.physical_aggregates().expect("physical fixture")[0]
             .remains_equal_for_test(runtime, &execution, lease.snapshot_for_test(), None)
             .unwrap());
         assert!(!original
@@ -187,7 +215,10 @@ fn empty_query_census_retains_negative_guard_and_ignores_unrelated_field_changes
     let execution = ExecutionRequest::serial(&host);
     let result = worth_query_testkit_execution_primary_graph_application_attempt_2::domain_computation::primary_graph::tests::application_attempt::invariant_orbits::declared_queries::read::run(&world, Empty::reference(), 0);
     let original = body(&world, result.result_set_observation().source(), &request);
-    assert!(original.aggregates().is_empty());
+    assert!(original
+        .physical_aggregates()
+        .expect("physical fixture")
+        .is_empty());
     for (root, key, expected) in [
         (6, "query-components-unrelated", true),
         (0, "query-components-guard", false),

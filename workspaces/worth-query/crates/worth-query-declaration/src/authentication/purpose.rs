@@ -15,7 +15,7 @@ impl WorthQueryAuthenticationPurpose {
         if value.is_empty()
             || value.trim() != value
             || value.len() > 256
-            || value.chars().any(char::is_control)
+            || worth_foundational::facade::has_control_characters(&value)
         {
             return Err(WorthQueryAuthenticationPurposeDenial);
         }

@@ -26,6 +26,7 @@ pub enum BankOperationInstallationDenialKind {
     OperationNotInstalled,
     OperationMeaningChanged,
     MissingAbilityPolicy,
+    MissingAuthorizationContract,
     MissingProgram,
     ConflictingAuthorizationContract,
     InvalidMutationPreconditionContract,
@@ -92,6 +93,7 @@ impl BankOperationInstallationDenial {
             Bank::OperationNotInstalled => "operation-not-installed",
             Bank::OperationMeaningChanged => "operation-meaning-changed",
             Bank::MissingAbilityPolicy => "missing-ability-policy",
+            Bank::MissingAuthorizationContract => "missing-authorization-contract",
             Bank::MissingProgram => "missing-program",
             Bank::ConflictingAuthorizationContract => "conflicting-authorization-contract",
             Bank::InvalidMutationPreconditionContract => "invalid-mutation-precondition-contract",
@@ -157,6 +159,7 @@ impl BankOperationInstallationDenial {
             QueryKind::OperationNotInstalled => Bank::OperationNotInstalled,
             QueryKind::OperationMeaningChanged => Bank::OperationMeaningChanged,
             QueryKind::MissingAbilityPolicy => Bank::MissingAbilityPolicy,
+            QueryKind::MissingAuthorizationContract => Bank::MissingAuthorizationContract,
             QueryKind::MissingProgram => Bank::MissingProgram,
             QueryKind::ConflictingAuthorizationContract => Bank::ConflictingAuthorizationContract,
             QueryKind::InvalidMutationPreconditionContract => {

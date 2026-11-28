@@ -19,7 +19,7 @@ pub fn installed_world_with_policy_fact(
     rows: &[(&str, WorthQueryPrincipalMappingStatus)],
     include_policy_fact: bool,
 ) -> IdentityWorld {
-    worth_query_execution::court_doors_for_test::domain_computation::primary_graph::application_contribution::request_execution::advancement::with_test_advancement(|active_phase| {
+    worth_query_execution::court_doors_for_test::domain_computation::primary_graph::application_contribution::request_execution::advancement::with_advancement_for_test(|active_phase| {
         let phase = &active_phase;
 
         let declaration = IdentityExecutionSchema::declaration().unwrap();
@@ -38,7 +38,7 @@ pub fn installed_world_with_policy_fact(
         let binding = schema
             .principal_binding(IdentityBinding::reference())
             .unwrap();
-        let mut bootstrap = authority.prepare_primary_graph(&phase.bootstrap_for_test(), &runtime, &schema, worth_query_execution::court_doors_for_test::domain_computation::execution_runtime::product_world::resources::test_product_world_resources(worth_query_admission::facade::authenticated_principal::WorthQueryAdmissionClock::system())).unwrap();
+        let mut bootstrap = authority.prepare_primary_graph(&phase.bootstrap_for_test(), &runtime, &schema, worth_query_execution::court_doors_for_test::domain_computation::execution_runtime::product_world::resources::product_world_resources_for_test(worth_query_admission::facade::authenticated_principal::WorthQueryAdmissionClock::system())).unwrap();
         for (ordinal, (subject, status)) in rows.iter().enumerate() {
             bootstrap
                 .bind_principal(

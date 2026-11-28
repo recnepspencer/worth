@@ -47,7 +47,7 @@ impl WorthQueryPortableConditionParameter {
         value: WorthQueryPortableConditionParameterValue,
     ) -> Result<Self, &'static str> {
         let name = name.into();
-        if name.is_empty() || name.trim() != name || name.chars().any(char::is_whitespace) {
+        if !worth_foundational::facade::is_valid_identifier_text(&name) {
             return Err("invalid-portable-condition-parameter-name");
         }
         Ok(Self { name, value })

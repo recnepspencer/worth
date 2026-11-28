@@ -1,13 +1,30 @@
 //! Receiver-owned evidence about every closure-scoped installed-owner acquisition.
 use super::WorthQueryRelationalSourceOwner;
+use std::sync::{
+    atomic::{AtomicU64, Ordering},
+    Arc,
+};
 #[derive(Clone)]
 pub struct ReadLockProbeForTest {
     owner: WorthQueryRelationalSourceOwner,
+    count: Arc<AtomicU64>,
+    _observation:
+        Arc<worth_relational::facade::change_source::RelationalRuntimeLockObservationForTest>,
 }
 impl WorthQueryRelationalSourceOwner {
     pub fn read_lock_probe_for_test(&self) -> ReadLockProbeForTest {
+        let count = Arc::new(AtomicU64::new(0));
+        let observed = Arc::clone(&count);
+        let observation = self
+            .source
+            .observe_runtime_locks_for_test(move || {
+                observed.fetch_add(1, Ordering::Relaxed);
+            })
+            .expect("one probe owns the source lock observation");
         ReadLockProbeForTest {
             owner: self.clone(),
+            count,
+            _observation: Arc::new(observation),
         }
     }
 }
@@ -16,7 +33,7 @@ impl ReadLockProbeForTest {
         self.owner.lock_is_held_for_test()
     }
     pub fn acquisitions_for_test(&self) -> u64 {
-        self.owner.lock_acquisitions_for_test()
+        self.count.load(Ordering::Relaxed)
     }
     pub fn with_owner_borrow_for_test<T>(
         &self,

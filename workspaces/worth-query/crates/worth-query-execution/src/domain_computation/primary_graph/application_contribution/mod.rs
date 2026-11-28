@@ -62,7 +62,7 @@ pub use worth_query_execution_query::facade::domain_computation::primary_graph::
     WorthQueryWorkflowAssessmentOutputFamily, WorthQueryWorkflowAssessmentPosture,
 };
 #[cfg(test)]
-pub use worth_query_execution_runtime::facade::request_execution::with_test_advancement;
+pub use worth_query_execution_runtime::facade::request_execution::with_advancement_for_test;
 
 pub(crate) mod authored_edit;
 mod composition;

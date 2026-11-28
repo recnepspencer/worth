@@ -269,6 +269,7 @@ impl<Schema, Program> WorthQueryProgramApplicationRuntime<Schema, Program> {
                         | AdmissionRefusal::CustodyCapacityExhausted
                         | AdmissionRefusal::ObservationIdentityExhausted
                         | AdmissionRefusal::ProductActivationUnavailable
+                        | AdmissionRefusal::ProductActivationRefused(_)
                         | AdmissionRefusal::RelationalBasisUnavailable
                         | AdmissionRefusal::RelationalSnapshotUnavailable
                         | AdmissionRefusal::ActiveSnapshotCapacityExhausted { .. }

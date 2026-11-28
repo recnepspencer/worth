@@ -129,14 +129,16 @@ impl<S> View<'_, S> {
         Ok(member.key())
     }
 
-    pub fn issue_member<M>(
+    pub(super) fn issue_member<M>(
         &self,
         key: &NativeMemberKey,
         domain: &Domain,
     ) -> Result<WorthQueryApplicationInvariantGraphMember<S, M>, Denial> {
         let body = match (key, domain) {
             (NativeMemberKey::Entity(id), Domain::Entity(kind)) => {
-                Body::Entity(self.entity(*id, *kind))
+                let entity = self.entity(*id, *kind);
+                self.check_entity(&entity, *kind)?;
+                Body::Entity(entity)
             }
             (NativeMemberKey::Projected(coordinate), Domain::Projected(domain)) => {
                 let names = coordinate

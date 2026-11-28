@@ -19,6 +19,7 @@ impl<S: ApplicationSchema> WorthQueryApplicationInvariantProjectionAuthority<S> 
             runtime_authority: self.runtime_authority,
             binding_identity: &self.binding_identity,
             admission_identity: None,
+            opaque_read_only: true,
             selected_product: product,
             admitted_root: None,
             admitted_principal: None,

@@ -122,105 +122,121 @@ impl<Schema, Binding> ApplicationResourceDefinition<Schema, Binding> {
         &self.erased.parts.policies
     }
 
-    pub fn with_policies(mut self, policies: AsyncResourcePolicies) -> Self {
+    pub fn with_policies(
+        mut self,
+        policies: AsyncResourcePolicies,
+    ) -> Result<Self, ApplicationResourceDefinitionDenial> {
         self.erased.parts.policies = policies;
-        self
+        self.erased.validate()?;
+        Ok(self)
     }
 
     pub fn with_lifecycle(
         mut self,
         policy: worth_foundational::resource_policy::ResourceLifecyclePolicy,
-    ) -> Self {
+    ) -> Result<Self, ApplicationResourceDefinitionDenial> {
         self.erased.parts.policies.lifecycle = policy;
-        self
+        self.erased.validate()?;
+        Ok(self)
     }
 
     pub fn with_retry(
         mut self,
         policy: worth_foundational::resource_policy::ResourceRetryPolicy,
-    ) -> Self {
+    ) -> Result<Self, ApplicationResourceDefinitionDenial> {
         self.erased.parts.policies.retry = policy;
-        self
+        self.erased.validate()?;
+        Ok(self)
     }
 
     pub fn with_timeout(
         mut self,
         policy: worth_foundational::resource_policy::ResourceTimeoutPolicy,
-    ) -> Self {
+    ) -> Result<Self, ApplicationResourceDefinitionDenial> {
         self.erased.parts.policies.timeout = policy;
-        self
+        self.erased.validate()?;
+        Ok(self)
     }
 
     pub fn with_cancellation(
         mut self,
         policy: worth_foundational::resource_policy::ResourceCancellationPolicy,
-    ) -> Self {
+    ) -> Result<Self, ApplicationResourceDefinitionDenial> {
         self.erased.parts.policies.cancellation = policy;
-        self
+        self.erased.validate()?;
+        Ok(self)
     }
 
     pub fn with_stale_after(
         mut self,
         policy: worth_foundational::resource_policy::ResourceStaleAfterPolicy,
-    ) -> Self {
+    ) -> Result<Self, ApplicationResourceDefinitionDenial> {
         self.erased.parts.policies.stale_after = policy;
-        self
+        self.erased.validate()?;
+        Ok(self)
     }
 
     pub fn with_supersession(
         mut self,
         policy: worth_foundational::resource_policy::ResourceSupersessionPolicy,
-    ) -> Self {
+    ) -> Result<Self, ApplicationResourceDefinitionDenial> {
         self.erased.parts.policies.supersession = policy;
-        self
+        self.erased.validate()?;
+        Ok(self)
     }
 
     pub fn with_revalidation(
         mut self,
         policy: worth_foundational::resource_policy::ResourceRevalidationPolicy,
-    ) -> Self {
+    ) -> Result<Self, ApplicationResourceDefinitionDenial> {
         self.erased.parts.policies.revalidation = policy;
-        self
+        self.erased.validate()?;
+        Ok(self)
     }
 
     pub fn with_observation(
         mut self,
         policy: worth_foundational::resource_policy::ResourceObservationPolicy,
-    ) -> Self {
+    ) -> Result<Self, ApplicationResourceDefinitionDenial> {
         self.erased.parts.policies.observation = policy;
-        self
+        self.erased.validate()?;
+        Ok(self)
     }
 
     pub fn with_output_continuity(
         mut self,
         policy: worth_foundational::resource_policy::ResourceOutputContinuityPolicy,
-    ) -> Self {
+    ) -> Result<Self, ApplicationResourceDefinitionDenial> {
         self.erased.parts.policies.output_continuity = policy;
-        self
+        self.erased.validate()?;
+        Ok(self)
     }
 
     pub fn with_retention(
         mut self,
         policy: worth_foundational::resource_policy::ResourceRetentionPolicy,
-    ) -> Self {
+    ) -> Result<Self, ApplicationResourceDefinitionDenial> {
         self.erased.parts.policies.retention = policy;
-        self
+        self.erased.validate()?;
+        Ok(self)
     }
 
     pub fn with_diagnostics(
         mut self,
         policy: worth_foundational::resource_policy::ResourceDiagnosticsPolicy,
-    ) -> Self {
+    ) -> Result<Self, ApplicationResourceDefinitionDenial> {
         self.erased.parts.policies.diagnostics = policy;
-        self
+        self.erased.validate()?;
+        Ok(self)
     }
 
     pub fn with_replay(
         mut self,
         policy: worth_foundational::resource_policy::ResourceReplayPolicy,
-    ) -> Self {
+    ) -> Result<Self, ApplicationResourceDefinitionDenial> {
         self.erased.parts.policies.replay = policy;
-        self
+        self.erased.validate()?;
+        Ok(self)
     }
 
     pub fn into_erased(self) -> ErasedApplicationResourceDefinition {

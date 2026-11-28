@@ -221,10 +221,10 @@ fn unwind_after_retirement_install_leaves_discoverable_cleanup() {
                 .expect("the forked product must publish")
         })
         .expect("the fixture read owns its installed host call");
-    (*(*world.application.runtime_for_test()).product_runtime_for_test())
-        .replace_owner_cleanup_after_install_hook_for_test(Some(Box::new(|| {
+    let hook = (*(*world.application.runtime_for_test()).product_runtime_for_test())
+        .arm_owner_cleanup_after_install_for_test(|| {
             panic!("injected unwind after retirement cleanup installation")
-        })));
+        });
     let unwind = world
         .application
         .with_host_advancement(|phase| {
@@ -234,8 +234,7 @@ fn unwind_after_retirement_install_leaves_discoverable_cleanup() {
         })
         .expect("the fixture read owns its installed host call");
     assert!(unwind.is_err());
-    (*(*world.application.runtime_for_test()).product_runtime_for_test())
-        .replace_owner_cleanup_after_install_hook_for_test(None);
+    drop(hook);
     world
         .application
         .with_host_advancement(|phase| {
@@ -280,10 +279,10 @@ fn retry_unwind_restores_progress_without_repeating_owner_retirement() {
                 .expect("the two-component product must publish")
         })
         .expect("the fixture read owns its installed host call");
-    (*(*world.application.runtime_for_test()).product_runtime_for_test())
-        .replace_owner_cleanup_after_component_progress_hook(Some(Box::new(|| {
+    let hook = (*(*world.application.runtime_for_test()).product_runtime_for_test())
+        .arm_owner_cleanup_after_component_progress_for_test(|| {
             panic!("injected unwind after one owner retirement")
-        })));
+        });
     let failure = world
         .application
         .with_host_advancement(|phase| world.application.on_branch(branch).close(&phase))
@@ -305,8 +304,7 @@ fn retry_unwind_restores_progress_without_repeating_owner_retirement() {
         failure.into_cleanup().pending_work().as_slice(),
         [worth_query_execution::facade::product::WorthQueryProductBranchOwnerCleanupWork::SignalBranch { .. }]
     ));
-    (*(*world.application.runtime_for_test()).product_runtime_for_test())
-        .replace_owner_cleanup_after_component_progress_hook(None);
+    drop(hook);
 
     let mut pending = world.application.branches().pending_cleanup();
     assert_eq!(pending.len(), 1);

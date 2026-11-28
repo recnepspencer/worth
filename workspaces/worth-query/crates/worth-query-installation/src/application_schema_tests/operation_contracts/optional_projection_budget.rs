@@ -1,4 +1,5 @@
 use super::*;
+use crate::application_operation::test_authorization::{self_scoped_ability, FixtureAuthority};
 
 struct OptionalWorkSchema;
 impl OperationReads<TestOperation<OptionalWorkSchema>> for FixtureEntity {}
@@ -16,7 +17,11 @@ impl ApplicationSchema for OptionalWorkSchema {
             ApplicationOperationRef::<Self, TestOperation<Self>, TestInput>::from_declaration();
         let entity =
             ApplicationEntityRef::<Self, FixtureEntity>::from_schema_identifier("TestEntity");
-        ApplicationSchemaDeclarationBuilder::<Self>::from_fragment(OptionalWorkRecords)?
+        let builder = self_scoped_ability(
+            ApplicationSchemaDeclarationBuilder::<Self>::from_fragment(OptionalWorkRecords)?,
+            operation,
+        );
+        builder
             .operation(
                 operation
                     .definition()
@@ -50,7 +55,7 @@ struct OptionalWorkEntity;
 impl fragment::Fragment for OptionalWorkRecords {
     const NAME: &'static str = "optional_work_records";
     type Bindings = fragment::NoBindings;
-    type Members = (OptionalWorkEntity,);
+    type Members = (OptionalWorkEntity, FixtureAuthority);
 }
 impl fragment::Entity for OptionalWorkEntity {
     const NAME: &'static str = <FixtureEntity as fragment::Entity>::NAME;

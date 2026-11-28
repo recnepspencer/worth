@@ -89,7 +89,7 @@ pub use crate::identity::{
 pub use crate::publication::{
     home_transition_caller_association_commitment, ReservedWorldHomeTransitionAssignments,
     WorldDurablePublicationDenial, WorldDurablePublicationOutcome,
-    WorldHomeTransitionEffectControl, WorldHomeTransitionEffectDenial,
+    WorldHomeTransitionEffectControlForTest, WorldHomeTransitionEffectDenial,
     WorldHomeTransitionEffectInterruption, WorldHomeTransitionEffectOutcome,
     WorldHomeTransitionEffectProgress, WorldHomeTransitionOpenResumeDenial,
     WorldHomeTransitionOpenResumeRefused, WorldHomeTransitionReservationRefusal,

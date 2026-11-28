@@ -69,6 +69,7 @@ impl ErasedApplicationManagedIndexDefinition {
         }
     }
     pub fn from_refinement_parts(
+        _: ArchiveDecodeAuthority,
         parts: WorthQueryPortableManagedIndexParts,
         refinement: super::ApplicationManagedIndexRefinementMeaning,
     ) -> Self {
@@ -80,6 +81,7 @@ impl ErasedApplicationManagedIndexDefinition {
     }
     /// V5 requires explicit maintenance metadata; legacy constructors preserve absence.
     pub fn from_maintenance_parts(
+        _: ArchiveDecodeAuthority,
         parts: WorthQueryPortableManagedIndexParts,
         maintenance: super::ApplicationManagedIndexMaintenance,
         refinement: Option<super::ApplicationManagedIndexRefinementMeaning>,

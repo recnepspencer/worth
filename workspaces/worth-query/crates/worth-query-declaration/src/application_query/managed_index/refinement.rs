@@ -1,5 +1,6 @@
 //! A separately versioned domain predicate over one genuine projected Source row.
 use crate::archive_decode_authority::{ArchiveDecodeAuthority, ARCHIVE_DECODE};
+use worth_foundational::facade::is_valid_identifier_text;
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct ApplicationManagedIndexRefinement {
     identity: &'static str,
@@ -49,13 +50,7 @@ impl ApplicationManagedIndexRefinementMeaning {
     }
     pub fn validate(&self) -> Result<(), super::ApplicationManagedIndexDefinitionDenial> {
         let p = &self.parts;
-        if p.semantic_version != 1
-            || p.version == 0
-            || p.identity.is_empty()
-            || p.identity
-                .chars()
-                .any(|c| c.is_whitespace() || c.is_control())
-        {
+        if p.semantic_version != 1 || p.version == 0 || !is_valid_identifier_text(&p.identity) {
             return Err(super::ApplicationManagedIndexDefinitionDenial::UnsupportedRefinement);
         }
         Ok(())
@@ -85,12 +80,13 @@ mod tests {
         let valid =
             ApplicationManagedIndexRefinement::row_local("domain.exact-name.v1", 1).meaning();
         assert!(
-            Selection::from_refinement_parts(parts.clone(), valid.clone())
+            Selection::from_refinement_parts(ARCHIVE_DECODE, parts.clone(), valid.clone())
                 .validate()
                 .is_ok()
         );
         for identity in ["", "domain wrong", "domain\nwrong"] {
             assert!(Selection::from_refinement_parts(
+                ARCHIVE_DECODE,
                 parts.clone(),
                 ApplicationManagedIndexRefinement::row_local(identity, 1).meaning()
             )
@@ -98,6 +94,7 @@ mod tests {
             .is_err());
         }
         assert!(Selection::from_refinement_parts(
+            ARCHIVE_DECODE,
             parts.clone(),
             ApplicationManagedIndexRefinement::row_local("domain.exact-name.v1", 0).meaning()
         )
@@ -112,7 +109,7 @@ mod tests {
         assert!(Selection::from_untrusted_parts(ARCHIVE_DECODE, old.clone())
             .validate()
             .is_ok());
-        assert!(Selection::from_refinement_parts(old, valid)
+        assert!(Selection::from_refinement_parts(ARCHIVE_DECODE, old, valid)
             .validate()
             .is_err());
     }

@@ -167,8 +167,8 @@ fn decode_mechanism(
                 capture,
             );
             let value = decode_recorded_inverse(input, budget)?;
-            if output.role().trim().is_empty()
-                || output.entity().trim().is_empty()
+            if !worth_foundational::facade::is_valid_identifier_text(output.role())
+                || !worth_foundational::facade::is_valid_identifier_text(output.entity())
                 || value.preimage_demand().loci().is_empty()
                 || value
                     .preimage_demand()

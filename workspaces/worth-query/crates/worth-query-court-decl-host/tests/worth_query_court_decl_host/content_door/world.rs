@@ -160,6 +160,12 @@ pub fn seed(
         )
         .field(Key::at("Key"), "record".to_owned()),
     )?;
+    graph.bind_relation(WorthQueryApplicationRelationSeed::new(
+        MayEditRecord::reference(),
+        "operator-edits-record",
+        WorthQueryApplicationEntityKey::new("operator").unwrap(),
+        WorthQueryApplicationEntityKey::new("record").unwrap(),
+    ))?;
     Ok(())
 }
 

@@ -21,7 +21,10 @@ impl WorthQueryRelationalSourceOwner {
         execution: &worth_execution::ExecutionRequest<'_, '_>,
         basis: &AdmittedRelationalBranchBasis,
     ) -> Result<WorthQueryProductRelationalInstallation, RelationalBranchBasisDenial> {
-        self.with_runtime(execution, |runtime| {
+        self.with_runtime_request(execution, |execution, runtime| {
+            execution
+                .check_live()
+                .map_err(super::source_owner::branch_read_stop)?;
             // Validate this source's actual observation. Never rebind Bridge's
             // head: Home preflight owns that independently observable cutover.
             let retained = runtime.retain_observation_snapshot(basis)?;
@@ -38,7 +41,10 @@ impl WorthQueryRelationalSourceOwner {
         execution: &worth_execution::ExecutionRequest<'_, '_>,
         branch: &RelationalBranchIdentity,
     ) -> Result<WorthQueryProductRelationalInstallation, RelationalBranchBasisDenial> {
-        self.with_runtime(execution, |runtime| {
+        self.with_runtime_request(execution, |execution, runtime| {
+            execution
+                .check_live()
+                .map_err(super::source_owner::branch_read_stop)?;
             let (_, basis) = runtime.observe_branch(branch)?;
             Ok(WorthQueryProductRelationalInstallation {
                 services: runtime.owner_component_services(),

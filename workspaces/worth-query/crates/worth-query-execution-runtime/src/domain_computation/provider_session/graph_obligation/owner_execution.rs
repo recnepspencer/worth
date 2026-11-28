@@ -50,7 +50,7 @@ impl WorthQueryGraphReadOwnerPort {
         let selected_indexes = select_indexes(&self.layout);
         let read = self
             .source
-            .with_runtime(execution, |runtime| {
+            .with_runtime_request(execution, |execution, runtime| {
                 let replacement = pin_control::snapshot();
                 let snapshot = replacement.as_ref().unwrap_or(snapshot);
                 let result = runtime.read_truth().pin_read_capability(

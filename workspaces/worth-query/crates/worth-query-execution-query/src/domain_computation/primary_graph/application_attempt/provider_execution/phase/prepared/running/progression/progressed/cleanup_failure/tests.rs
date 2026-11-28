@@ -4,7 +4,7 @@ use crate::domain_computation::primary_graph::WorthQueryManagedComputationResour
 
 #[test]
 fn cleanup_failure_keeps_heads_indeterminate_posture_for_execution_refusals() {
-    crate::domain_computation::primary_graph::with_test_advancement(|_active_phase| {
+    crate::domain_computation::primary_graph::application_contribution::with_advancement_for_test(|_active_phase| {
         let cases = [
             Session::ExecutionResource {
                 denial: Resource::ScratchCapacityExceeded,

@@ -29,12 +29,7 @@ impl ApplicationSchemaContributionIdentity {
     }
 
     pub fn is_valid(&self) -> bool {
-        !self.as_str().is_empty()
-            && self.as_str().trim() == self.as_str()
-            && !self
-                .as_str()
-                .chars()
-                .any(|character| character.is_whitespace() || character.is_control())
+        worth_foundational::facade::is_valid_identifier_text(self.as_str())
     }
 }
 

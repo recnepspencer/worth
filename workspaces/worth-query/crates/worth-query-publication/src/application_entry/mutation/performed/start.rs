@@ -35,8 +35,8 @@ where
         request: &crate::application_entry::WorthQueryApplicationRequest<'_, '_, '_, Schema>,
         controls: crate::application_entry::WorthQueryOutputDemandControls,
     ) -> Result<WorthQueryStartedRequiredOutputs<Schema, Binding, Program, Root>, WorthQueryRequiredOutputStartFailure<Schema, Binding, Program, Root>> {
+        let receipt = self.receipt().clone();
         let Self { result, source } = self;
-        let receipt = source.receipt.clone();
         match source.start_required_outputs(application, request, controls) {
             Ok(required_output) => Ok(WorthQueryStartedRequiredOutputs { receipt, result, required_output }),
             Err((source, denial)) => Err(WorthQueryRequiredOutputStartFailure { performed: Self { result, source }, denial }),

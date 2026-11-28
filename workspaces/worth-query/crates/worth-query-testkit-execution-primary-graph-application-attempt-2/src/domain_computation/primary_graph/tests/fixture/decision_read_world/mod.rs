@@ -54,7 +54,7 @@ pub struct DecisionReadWorld {
 }
 
 pub fn installed_decision_read_world() -> DecisionReadWorld {
-    worth_query_execution::court_doors_for_test::domain_computation::primary_graph::application_contribution::request_execution::advancement::with_test_advancement(|phase| {
+    worth_query_execution::court_doors_for_test::domain_computation::primary_graph::application_contribution::request_execution::advancement::with_advancement_for_test(|phase| {
         let declaration = DecisionReadSchema::declaration().unwrap();
         let package = WorthQueryPortableDomainPackage::new(WorthQueryPortableDomainIdentity::new(
             <DecisionReadSchema as ApplicationSchema>::OWNER,
@@ -83,7 +83,7 @@ pub fn installed_decision_read_world() -> DecisionReadWorld {
                 &phase.bootstrap_for_test(),
                 &runtime,
                 &schema,
-                worth_query_execution::court_doors_for_test::domain_computation::execution_runtime::product_world::resources::test_product_world_resources(worth_query_admission::facade::authenticated_principal::WorthQueryAdmissionClock::system()),
+                worth_query_execution::court_doors_for_test::domain_computation::execution_runtime::product_world::resources::product_world_resources_for_test(worth_query_admission::facade::authenticated_principal::WorthQueryAdmissionClock::system()),
             )
             .unwrap();
         bootstrap

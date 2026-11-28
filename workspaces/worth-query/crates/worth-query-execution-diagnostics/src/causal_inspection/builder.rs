@@ -24,7 +24,7 @@ use super::request::{
     causal_inspection_target, request_causal_inspection, CausalInspectionExplanationFamily,
     CausalInspectionRequest, CausalInspectionRequestError, CausalInspectionRichness,
 };
-use crate::evidence_identity::hash_parts;
+use crate::evidence_identity::digest_hash_parts;
 use worth_query_admission::facade::basis::ScopedInspectionBasis;
 
 /// Intent-first entrypoint for inspecting why an existing Query observation happened.
@@ -124,7 +124,7 @@ impl CausalInspectionBasisMismatch {
     fn new(receipt_basis: &ScopedInspectionBasis, requested_basis: &ScopedInspectionBasis) -> Self {
         let receipt_basis_digest = receipt_basis.scoped_basis_digest().to_string();
         let requested_basis_digest = requested_basis.scoped_basis_digest().to_string();
-        let failure_digest = hash_parts(&[
+        let failure_digest = digest_hash_parts(&[
             "causal_inspection_basis_mismatch_v1".to_string(),
             format!("receipt:{receipt_basis_digest}"),
             format!("requested:{requested_basis_digest}"),

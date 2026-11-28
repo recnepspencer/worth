@@ -1,11 +1,7 @@
 use super::ApplicationQueryResultShape;
 
 pub(super) fn portable_identity_is_valid(identity: &str) -> bool {
-    !identity.is_empty()
-        && identity.trim() == identity
-        && !identity
-            .chars()
-            .any(|character| character.is_whitespace() || character.is_control())
+    worth_foundational::facade::is_valid_identifier_text(identity)
 }
 
 pub(super) fn shape_portable_identities_are_valid(shape: &ApplicationQueryResultShape) -> bool {

@@ -9,7 +9,7 @@ impl WorthQueryExecutionStrategyName {
         if value.trim().is_empty() {
             return Err("empty-execution-strategy-name");
         }
-        if value.trim() != value || value.chars().any(char::is_control) {
+        if value.trim() != value || worth_foundational::facade::has_control_characters(&value) {
             return Err("invalid-execution-strategy-name");
         }
         Ok(Self(value))

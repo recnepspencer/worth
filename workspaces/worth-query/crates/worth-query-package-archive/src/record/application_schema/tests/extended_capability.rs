@@ -197,6 +197,7 @@ fn open_standing_windows_round_trip_and_only_constructor_shapes_decode() {
     let window = |timeline, below: bool, above: bool| {
         let bound = |open: bool| (!open).then(probe);
         ApplicationCapabilityValidityDefinition::from_portable_parts(
+            ARCHIVE_DECODE,
             timeline,
             bound(below),
             bound(above),
@@ -222,6 +223,7 @@ fn open_standing_windows_round_trip_and_only_constructor_shapes_decode() {
     for timeline in [Timeline::UnixEpochSeconds, Timeline::UnixEpochMilliseconds] {
         assert!(
             ApplicationCapabilityValidityDefinition::from_portable_parts(
+                ARCHIVE_DECODE,
                 timeline,
                 None,
                 Some(probe())
@@ -231,6 +233,7 @@ fn open_standing_windows_round_trip_and_only_constructor_shapes_decode() {
     }
     assert!(
         ApplicationCapabilityValidityDefinition::from_portable_parts(
+            ARCHIVE_DECODE,
             Timeline::LocalDate,
             None,
             None

@@ -90,6 +90,7 @@ fn explicit_maintenance_cold_and_optional_refinement_have_distinct_canonical_pre
     .map(|(maintenance, refinement)| {
         identity(
             ErasedApplicationManagedIndexDefinition::from_maintenance_parts(
+                ARCHIVE_DECODE,
                 parts(5),
                 maintenance,
                 refinement,
@@ -104,6 +105,7 @@ fn explicit_maintenance_cold_and_optional_refinement_have_distinct_canonical_pre
     for version in 1..=4 {
         let definition = if version == 4 {
             ErasedApplicationManagedIndexDefinition::from_refinement_parts(
+                ARCHIVE_DECODE,
                 parts(version),
                 ApplicationManagedIndexRefinement::row_local("domain.exact.v1", 1).meaning(),
             )

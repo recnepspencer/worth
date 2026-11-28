@@ -90,7 +90,7 @@ pub struct PreparedAuthorizationWorld {
 
 pub fn install_authorization_world(spec: AuthorizationWorldSpec<'_>) -> AuthorizationWorld {
     let resources =
-        worth_query_execution::court_doors_for_test::domain_computation::execution_runtime::product_world::resources::test_product_world_resources(
+        worth_query_execution::court_doors_for_test::domain_computation::execution_runtime::product_world::resources::product_world_resources_for_test(
             spec.admission_clock.clone(),
         );
     install_authorization_world_with_product_resources(spec, resources)
@@ -100,7 +100,7 @@ pub fn install_authorization_world_with_product_resources(
     spec: AuthorizationWorldSpec<'_>,
     product_resources: worth_query_execution::facade::integration::WorthQueryProductWorldResources,
 ) -> AuthorizationWorld {
-    worth_query_execution::court_doors_for_test::domain_computation::primary_graph::application_contribution::request_execution::advancement::with_test_bootstrap_advancement(
+    worth_query_execution::court_doors_for_test::domain_computation::primary_graph::application_contribution::request_execution::advancement::with_bootstrap_advancement_for_test(
         128_000_000,
         |phase| install_authorization_world_in_advancement(&phase, spec, product_resources),
     )

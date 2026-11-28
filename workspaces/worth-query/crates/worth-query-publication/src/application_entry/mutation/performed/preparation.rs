@@ -11,7 +11,8 @@ where
     Binding: ApplicationMutationBinding<Schema>,
     RootConnection<Schema, Root>: WorthQueryApplicationRequiredOutputConnection<Schema>,
 {
-    pub(super) receipt: WorthQueryApplicationCommitReceipt,
+    pub(super) receipt:
+        worth_query_execution::facade::primary_graph::WorthQueryOutputSourceEvidence,
     pub(super) program: std::marker::PhantomData<fn() -> (Program, Binding)>,
     pub(super) demand: ProgramDemand<Schema, Root>,
     pub(super) prepared: WorthQueryPreparedRequiredOutputSource,
@@ -31,8 +32,8 @@ where
     Binding: ApplicationMutationBinding<Schema>,
     RootConnection<Schema, Root>: WorthQueryApplicationRequiredOutputConnection<Schema>,
 {
-    pub fn receipt(&self) -> &WorthQueryApplicationCommitReceipt {
-        &self.receipt
+    pub fn receipt(&self) -> Option<&WorthQueryApplicationCommitReceipt> {
+        self.receipt.retained_receipt()
     }
 }
 
@@ -106,7 +107,7 @@ RootConnection<Schema, Root>: WorthQueryApplicationRequiredOutputConnection<Sche
         }
         if let Err(denial) = application.validate_required_program_source::<Root>(phase,
             &worth_query_execution::publication_boundary::program_publication_access(),
-            &self.prepared, &(&self.receipt).into(), &self.retained_source,
+            &self.prepared, &self.receipt, &self.retained_source,
             request.principal, request.scope, request.branch,
         ) {
             return Err((self, WorthQueryRequiredOutputPreparationDenial::Demand(crate::application_entry::WorthQueryApplicationOutputDemandDenial::Demand(denial))));

@@ -8,7 +8,7 @@ use worth_query_execution::facade::domain_computation::WorthQueryApplicationInva
 use worth_query_execution::facade::domain_computation::WorthQueryApplicationPrincipalKey;
 use worth_query_execution::facade::domain_computation::WorthQueryApplicationRelationSeed;
 use worth_query_execution::facade::domain_computation::WorthQueryPrimaryGraphApplicationRuntime;
-use worth_query_execution::court_doors_for_test::domain_computation::primary_graph::application_contribution::request_execution::advancement::with_test_advancement;
+use worth_query_execution::court_doors_for_test::domain_computation::primary_graph::application_contribution::request_execution::advancement::with_advancement_for_test;
 use worth_query_declaration::facade::application_schema::*;
 use worth_query_declaration::facade::authentication::*;
 use worth_query_installation::facade::*;
@@ -85,7 +85,7 @@ pub fn install_with_visibility<const O: bool>(
     clock: worth_execution::MonotonicClock,
 ) -> World<O> {
     let observation = crate::domain_computation::primary_graph::tests::application_attempt::invariant_orbits::probe::Observation::default();
-    with_test_advancement(|phase| {
+    with_advancement_for_test(|phase| {
         let declaration = OrbitSchema::<O>::declaration().unwrap();
         let package = WorthQueryPortableDomainPackage::new(WorthQueryPortableDomainIdentity::new(
             "invariant_orbit_test",
@@ -140,7 +140,7 @@ pub fn install_with_visibility<const O: bool>(
                 worth_relational::facade::runtime::RelationalRuntimeApi::builder()
                     .build()
                     .expect("valid native fixture configuration"),
-                worth_query_execution::court_doors_for_test::domain_computation::execution_runtime::product_world::resources::test_product_world_resources(clock.clone()),
+                worth_query_execution::court_doors_for_test::domain_computation::execution_runtime::product_world::resources::product_world_resources_for_test(clock.clone()),
                 factories,
             )
             .unwrap();

@@ -13,10 +13,7 @@ pub struct WorthQueryConditionalGraphReadRole(String);
 impl WorthQueryConditionalGraphReadRole {
     pub fn new(value: impl Into<String>) -> Result<Self, WorthQuerySemanticTruthDependencyDenial> {
         let value = value.into();
-        if value.trim().is_empty()
-            || value.trim() != value
-            || value.chars().any(char::is_whitespace)
-        {
+        if !worth_foundational::facade::is_valid_identifier_text(&value) {
             return Err(WorthQuerySemanticTruthDependencyDenial::InvalidGraphReadRole);
         }
         Ok(Self(value))

@@ -134,7 +134,7 @@ pub fn yield_peer(
 
 #[test]
 fn interleaved_workflow_peers_keep_session_ledger_artifact_and_lower_bases_associated() {
-    worth_query_execution::court_doors_for_test::domain_computation::primary_graph::application_contribution::request_execution::advancement::with_test_advancement(|active_phase| {
+    worth_query_execution::court_doors_for_test::domain_computation::primary_graph::application_contribution::request_execution::advancement::with_advancement_for_test(|active_phase| {
         let bootstrap = active_phase.bootstrap_for_test();
         let resource_request = bootstrap.execution_request();
 
@@ -214,7 +214,7 @@ fn interleaved_workflow_peers_keep_session_ledger_artifact_and_lower_bases_assoc
 
 #[test]
 fn foreign_bridge_denial_preserves_both_workflow_peers_without_fresh_query_work() {
-    worth_query_execution::court_doors_for_test::domain_computation::primary_graph::application_contribution::request_execution::advancement::with_test_advancement(|active_phase| {
+    worth_query_execution::court_doors_for_test::domain_computation::primary_graph::application_contribution::request_execution::advancement::with_advancement_for_test(|active_phase| {
         let bootstrap = active_phase.bootstrap_for_test();
         let resource_request = bootstrap.execution_request();
 

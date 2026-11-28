@@ -25,6 +25,7 @@ pub struct Calls {
         )>,
     >,
     pub reader_impostor: AtomicUsize,
+    pub scalar_decode_refusal: AtomicUsize,
     pub reader_bytes: Mutex<Vec<Vec<u8>>>,
     pub cancel_content: Mutex<Option<WorthQueryCancellationSource>>,
     pub content_reads: AtomicUsize,

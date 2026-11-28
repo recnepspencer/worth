@@ -7,6 +7,10 @@ where
     Schema: ApplicationSchema,
     Binding: ApplicationMutationBinding<Schema>,
 {
+    pub fn context_use_for_test(&self) -> DecisionContextUse {
+        self.context_use.get()
+    }
+
     #[doc(hidden)]
     pub fn new_for_test(
         reader: &'borrow mut WorthQueryApplicationOperationInvariantProjectionReader<

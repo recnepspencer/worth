@@ -58,7 +58,7 @@ impl WorthQueryGraphParticipationProvider<ManagedGraph> for MultiChunkProvider {
 
 #[test]
 fn each_streamed_chunk_requires_consumption_before_the_next_provider_step() {
-    worth_query_execution::court_doors_for_test::domain_computation::primary_graph::application_contribution::request_execution::advancement::with_test_advancement(|active_phase| {
+    worth_query_execution::court_doors_for_test::domain_computation::primary_graph::application_contribution::request_execution::advancement::with_advancement_for_test(|active_phase| {
         let bootstrap = active_phase.bootstrap_for_test();
         let resource_request = bootstrap.execution_request();
 
@@ -115,7 +115,7 @@ fn each_streamed_chunk_requires_consumption_before_the_next_provider_step() {
 
 #[test]
 fn stalled_consumer_cancellation_releases_the_chunk_before_terminal_cleanup() {
-    worth_query_execution::court_doors_for_test::domain_computation::primary_graph::application_contribution::request_execution::advancement::with_test_advancement(|active_phase| {
+    worth_query_execution::court_doors_for_test::domain_computation::primary_graph::application_contribution::request_execution::advancement::with_advancement_for_test(|active_phase| {
         let bootstrap = active_phase.bootstrap_for_test();
         let resource_request = bootstrap.execution_request();
 
@@ -157,7 +157,7 @@ fn stalled_consumer_cancellation_releases_the_chunk_before_terminal_cleanup() {
 #[test]
 #[expect(clippy::disallowed_methods, reason = "Foreign-thread court")]
 fn foreign_consumer_failure_preserves_queue_occupancy_for_owner_cleanup() {
-    worth_query_execution::court_doors_for_test::domain_computation::primary_graph::application_contribution::request_execution::advancement::with_test_advancement(|active_phase| {
+    worth_query_execution::court_doors_for_test::domain_computation::primary_graph::application_contribution::request_execution::advancement::with_advancement_for_test(|active_phase| {
         let bootstrap = active_phase.bootstrap_for_test();
         let resource_request = bootstrap.execution_request();
 
@@ -203,7 +203,7 @@ fn foreign_consumer_failure_preserves_queue_occupancy_for_owner_cleanup() {
 
 #[test]
 fn exact_capacity_chunk_drains_before_completion() {
-    worth_query_execution::court_doors_for_test::domain_computation::primary_graph::application_contribution::request_execution::advancement::with_test_advancement(|active_phase| {
+    worth_query_execution::court_doors_for_test::domain_computation::primary_graph::application_contribution::request_execution::advancement::with_advancement_for_test(|active_phase| {
         let bootstrap = active_phase.bootstrap_for_test();
         let resource_request = bootstrap.execution_request();
 
@@ -308,7 +308,7 @@ impl WorthQueryGraphParticipationProvider<ManagedGraph> for WideChunkProvider {
 
 #[test]
 fn pending_and_paused_abandonment_release_queue_and_output_retention() {
-    worth_query_execution::court_doors_for_test::domain_computation::primary_graph::application_contribution::request_execution::advancement::with_test_advancement(|active_phase| {
+    worth_query_execution::court_doors_for_test::domain_computation::primary_graph::application_contribution::request_execution::advancement::with_advancement_for_test(|active_phase| {
         let bootstrap = active_phase.bootstrap_for_test();
         let resource_request = bootstrap.execution_request();
 

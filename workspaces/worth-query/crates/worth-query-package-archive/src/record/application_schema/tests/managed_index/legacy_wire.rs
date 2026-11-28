@@ -13,6 +13,7 @@ fn member(version: u16) -> ApplicationSchemaMember {
     }
     let definition = if version == 4 {
         ErasedApplicationManagedIndexDefinition::from_refinement_parts(
+            ARCHIVE_DECODE,
             parts,
             ApplicationManagedIndexRefinement::row_local("domain.exact-name.v1", 7).meaning(),
         )

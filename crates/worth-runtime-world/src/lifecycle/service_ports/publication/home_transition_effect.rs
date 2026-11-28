@@ -14,15 +14,15 @@ where
 {
     /// Arm one exact current original before its continuation starts. The
     /// returned guard has no owner ports; Drop disarms this one interruption.
-    pub fn arm_home_transition_effect_control(
+    pub fn arm_home_transition_effect_control_for_test(
         &self,
         request: &worth_execution::ExecutionRequest<'_, '_>,
         claim: &crate::recovery::WorldRecoveredUnpublishedEffects,
         mode: crate::publication::WorldHomeTransitionEffectInterruption,
-    ) -> Result<crate::publication::WorldHomeTransitionEffectControl, Denial> {
+    ) -> Result<crate::publication::WorldHomeTransitionEffectControlForTest, Denial> {
         self.service()
             .map_err(|_| Denial::Source(NoEffectCause::OwnerUnavailable))?
-            .arm_home_transition_effect_control(request, claim, mode)
+            .arm_home_transition_effect_control_for_test(request, claim, mode)
     }
 
     pub fn continue_home_transition_effect(

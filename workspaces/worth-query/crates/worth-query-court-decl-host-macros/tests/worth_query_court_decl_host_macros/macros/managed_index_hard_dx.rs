@@ -196,6 +196,20 @@ pub struct EquipmentBoxIndex;
 #[worth_query(schema = ShopSchema, entity = Equipment, source = EquipmentSourceBinding, probe = String)]
 pub struct EquipmentTitleIndex;
 
+#[derive(WorthManagedIndex)]
+#[worth_query(schema = ShopSchema, entity = Equipment, source = EquipmentSourceBinding, probe = String, maintenance = NativeRefuseCold)]
+pub struct EquipmentTitleRefuseColdIndex;
+
+#[test]
+fn native_refuse_cold_is_a_typed_managed_index_posture() {
+    assert_eq!(
+        <EquipmentTitleRefuseColdIndex as ApplicationManagedIndexBinding<ShopSchema>>::MAINTENANCE,
+        ApplicationManagedIndexMaintenance::Native {
+            cold: ApplicationManagedIndexColdSource::Refuse,
+        },
+    );
+}
+
 #[derive(Clone, Debug, WorthQuery)]
 #[worth_query(
     schema = ShopSchema,

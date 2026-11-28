@@ -33,7 +33,7 @@ impl fragment::Scalar<u64> for ContentModelBindings {
     const WRITABLE: bool = false;
 }
 impl fragment::Scalar<String> for ContentModelBindings {
-    type Binding = StringApplicationValueBinding;
+    type Binding = DecodeProbeKey;
 
     const WRITABLE: bool = false;
 }
@@ -53,7 +53,7 @@ pub struct Principal;
 impl fragment::Entity for Principal {
     const NAME: &'static str = "Principal";
     type Aspects = (PrincipalFacts,);
-    type Relations = ();
+    type Relations = (MayEditRecord,);
 }
 
 pub struct Record;
@@ -253,5 +253,16 @@ impl fragment::Relation for ContainsOptionalSamples {
 impl ContainsOptionalSamples {
     pub fn reference() -> ApplicationRelationRef<Schema, Self, Record, Record> {
         relation(ContentModel, Record, Self)
+    }
+}
+
+pub struct MayEditRecord;
+impl fragment::Relation for MayEditRecord {
+    const NAME: &'static str = "MayEditRecord";
+    type To = Record;
+}
+impl MayEditRecord {
+    pub fn reference() -> ApplicationRelationRef<Schema, Self, Principal, Record> {
+        relation(ContentModel, Principal, Self)
     }
 }

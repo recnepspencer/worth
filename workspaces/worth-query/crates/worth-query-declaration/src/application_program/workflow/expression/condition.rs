@@ -2,6 +2,7 @@
 //! operands. True selects `ConditionSatisfied`, false `ConditionUnsatisfied`;
 //! a denied evaluation selects neither.
 
+use crate::archive_decode_authority::ArchiveDecodeAuthority;
 use std::sync::Arc;
 
 use worth_foundational::expression_api::{
@@ -16,6 +17,8 @@ use super::operands::ApplicationWorkflowConditionOperand;
 pub enum ApplicationWorkflowConditionDenial {
     /// A condition reads at least one query result.
     NoOperands,
+    /// Every supplied query operand must be used by the condition.
+    UnusedOperand,
     /// The source, draft, or operand types were not admitted as a Bool
     /// expression.
     Expression(ExpressionDenial),
@@ -25,6 +28,9 @@ impl std::fmt::Display for ApplicationWorkflowConditionDenial {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             Self::NoOperands => formatter.write_str("a workflow condition reads no query result"),
+            Self::UnusedOperand => {
+                formatter.write_str("a workflow condition has an unused query operand")
+            }
             Self::Expression(denial) => {
                 write!(
                     formatter,
@@ -78,6 +84,7 @@ impl ApplicationWorkflowCondition {
 
     /// Readmits an encoded draft over `operands`, as an untrusted artifact.
     pub fn decode(
+        _: ArchiveDecodeAuthority,
         draft: &[u8],
         operands: Vec<ApplicationWorkflowConditionOperand>,
     ) -> Result<Self, ApplicationWorkflowConditionDenial> {
@@ -101,6 +108,12 @@ impl ApplicationWorkflowCondition {
             .build();
         let catalog = ExpressionFunctionCatalog::builder(&schema, Self::PROFILE).build();
         let admitted = draft.admit_as(&schema, &catalog, Self::PROFILE, &ExpressionType::Bool)?;
+        if operands
+            .iter()
+            .any(|operand| !admitted.slots().any(|(slot, _)| slot == operand.name()))
+        {
+            return Err(ApplicationWorkflowConditionDenial::UnusedOperand);
+        }
         Ok(Self {
             operands: operands.into(),
             draft: draft.encode().into(),

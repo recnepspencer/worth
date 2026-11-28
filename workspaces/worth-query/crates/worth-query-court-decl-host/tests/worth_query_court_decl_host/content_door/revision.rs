@@ -23,11 +23,6 @@ worth_query_mutation_binding!(pub Binding for Revise, schema Schema,
  principal Actor, mapping Mapping, principal_entity Principal, principal_identity u64, identity_binding U64ApplicationValueBinding,
  scope Key, field Key::at("Key"), value key,
 );
-pub fn declare(
-    schema: ApplicationSchemaDeclarationBuilder<Schema>,
-) -> ApplicationSchemaDeclarationBuilder<Schema> {
-    schema.application_mutation_binding::<Binding>()
-}
 pub struct Handler;
 impl OperationHandler<Schema, Binding> for Handler {
     fn decide(

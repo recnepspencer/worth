@@ -1,5 +1,6 @@
 //! Closed Bank descriptions of invariant-projection engine denials.
 
+use worth_query_host::facade::application_invariants::WorthQueryRelationWalkLimit;
 use worth_query_host::facade::primary_graph::{
     WorthQueryInvariantDecisionPlanDenialKind as QueryDecision,
     WorthQueryInvariantProjectionTraversalDenialKind as QueryTraversal,
@@ -43,6 +44,7 @@ pub enum BankInvariantProjectionTraversalDenial {
     MultipleTargets,
     MissingSource,
     MultipleSources,
+    WalkBoundExhausted(WorthQueryRelationWalkLimit),
     WorkBudgetExceeded,
 }
 
@@ -89,6 +91,7 @@ impl BankInvariantProjectionTraversalDenial {
             Self::MultipleTargets => "multiple-targets",
             Self::MissingSource => "missing-source",
             Self::MultipleSources => "multiple-sources",
+            Self::WalkBoundExhausted(_) => "walk-bound-exhausted",
             Self::WorkBudgetExceeded => "work-budget-exceeded",
         }
     }
@@ -117,6 +120,7 @@ impl BankInvariantProjectionTraversalDenial {
             QueryTraversal::MultipleTargets => Self::MultipleTargets,
             QueryTraversal::MissingSource => Self::MissingSource,
             QueryTraversal::MultipleSources => Self::MultipleSources,
+            QueryTraversal::WalkBoundExhausted(limit) => Self::WalkBoundExhausted(limit),
             QueryTraversal::WorkBudgetExceeded => Self::WorkBudgetExceeded,
         }
     }
@@ -131,5 +135,27 @@ impl std::fmt::Display for BankInvariantDecisionPlanDenial {
 impl std::fmt::Display for BankInvariantProjectionTraversalDenial {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         formatter.write_str(self.code())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn traversal_walk_denial_preserves_which_bound_was_exhausted() {
+        for limit in [
+            WorthQueryRelationWalkLimit::Depth,
+            WorthQueryRelationWalkLimit::Nodes,
+        ] {
+            let denial = BankInvariantProjectionTraversalDenial::from_query(
+                QueryTraversal::WalkBoundExhausted(limit),
+            );
+            assert_eq!(
+                denial,
+                BankInvariantProjectionTraversalDenial::WalkBoundExhausted(limit)
+            );
+            assert_eq!(denial.code(), "walk-bound-exhausted");
+        }
     }
 }

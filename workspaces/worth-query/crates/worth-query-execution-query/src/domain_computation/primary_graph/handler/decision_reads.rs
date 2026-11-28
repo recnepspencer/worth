@@ -1,6 +1,7 @@
 mod components;
 mod content;
 mod orbit;
+use worth_query_execution_lineage::facade::ports::OperationMutationTargetPort as _;
 use worth_query_declaration::facade::{
     application_operation::{
         ApplicationMutationBinding, WorthQueryApplicationOutputRole,
@@ -373,7 +374,7 @@ where
         identity: &WorthQueryInvariantEntityIdentity<Schema, Entity>,
     ) -> Result<WorthQueryInvariantMutationTarget<Schema, Entity>, HandlerExecutionDenial> {
         self.reader
-            .mutation_target(identity)
+            .operation_mutation_target(identity)
             .map_err(HandlerExecutionDenial::new)
     }
 

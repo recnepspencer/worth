@@ -1,10 +1,11 @@
 //! One actual scalar value lowers to an ordinary record column.
 use worth_query_declaration::facade::application_schema::{fragment as records, *};
+use crate::application_operation::test_authorization::{self_scoped_ability, FixtureAuthority};
 pub(super) struct FlatSchema;
 impl records::Fragment for FlatSchema {
     const NAME: &'static str = "ScalarCompilerFixture";
     type Bindings = Bindings;
-    type Members = (Record, Read);
+    type Members = (Record, FixtureAuthority, Read);
 }
 impl ApplicationSchema for FlatSchema {
     const NAME: &'static str = <Self as records::Fragment>::NAME;
@@ -47,6 +48,7 @@ impl records::Registration<FlatSchema> for Read {
         builder: ApplicationSchemaDeclarationBuilder<FlatSchema>,
     ) -> Result<ApplicationSchemaDeclarationBuilder<FlatSchema>, ApplicationSchemaDeclarationDenial>
     {
+        let builder = self_scoped_ability(builder, Self::reference());
         Ok(builder
             .operation(
                 Self::reference()

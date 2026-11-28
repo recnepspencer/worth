@@ -15,7 +15,7 @@ pub use crate::domain_computation::managed_run::tests::readmission_parity::repea
 
 #[test]
 fn repeated_readmission_matches_uninterrupted_semantics_and_structural_evidence() {
-    worth_query_execution::court_doors_for_test::domain_computation::primary_graph::application_contribution::request_execution::advancement::with_test_advancement(|active_phase| {
+    worth_query_execution::court_doors_for_test::domain_computation::primary_graph::application_contribution::request_execution::advancement::with_advancement_for_test(|active_phase| {
         let bootstrap = active_phase.bootstrap_for_test();
         let resource_request = bootstrap.execution_request();
 
@@ -39,7 +39,7 @@ fn repeated_readmission_matches_uninterrupted_semantics_and_structural_evidence(
 
 #[test]
 fn readmission_transfers_saturated_capacity_without_a_second_reservation() {
-    worth_query_execution::court_doors_for_test::domain_computation::primary_graph::application_contribution::request_execution::advancement::with_test_advancement(|active_phase| {
+    worth_query_execution::court_doors_for_test::domain_computation::primary_graph::application_contribution::request_execution::advancement::with_advancement_for_test(|active_phase| {
         let bootstrap = active_phase.bootstrap_for_test();
         let resource_request = bootstrap.execution_request();
 

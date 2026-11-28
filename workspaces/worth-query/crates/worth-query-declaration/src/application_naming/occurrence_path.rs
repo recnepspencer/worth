@@ -1,5 +1,6 @@
 use std::fmt;
 use std::str::FromStr;
+use worth_foundational::facade::is_valid_identifier_text;
 
 /// Separates the segments of a rendered occurrence key.
 const SEGMENT_SEPARATOR: char = '/';
@@ -74,15 +75,15 @@ impl OccurrenceSegment {
         if name.is_empty() {
             return Err(OccurrencePathDenial::EmptySegment);
         }
-        let ambiguous = |ch: char| {
-            ch.is_whitespace()
-                || ch.is_control()
-                || matches!(
-                    ch,
-                    SEGMENT_SEPARATOR | INDEX_OPEN | INDEX_CLOSE | ANCHOR_OPEN | ANCHOR_CLOSE
-                )
-        };
-        if name.chars().any(ambiguous) {
+        if !is_valid_identifier_text(name)
+            || name.contains([
+                SEGMENT_SEPARATOR,
+                INDEX_OPEN,
+                INDEX_CLOSE,
+                ANCHOR_OPEN,
+                ANCHOR_CLOSE,
+            ])
+        {
             return Err(OccurrencePathDenial::InvalidSegment {
                 segment: name.to_owned(),
             });

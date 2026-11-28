@@ -52,6 +52,7 @@ fn grant_active() -> ApplicationCapabilityValueBinding {
 fn contract(shape: Shape) -> ErasedContract {
     let validity = if shape.open_validity {
         ApplicationCapabilityValidityDefinition::from_portable_parts(
+            ARCHIVE_DECODE,
             ApplicationCapabilityValidityTimeline::UtcTimestamp,
             Some(binding("ValidFrom")),
             None,

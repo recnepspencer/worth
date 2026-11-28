@@ -5,7 +5,7 @@ use worth_query_host::facade::primary_graph::{
     WorthQueryApplicationRelationSeed, WorthQueryPrimaryGraphBootstrap,
 };
 use worth_query_topology_entry::{
-    Body, BodyKey, Length, PlanarDiscoverySource, PlanarSuccessor, PositionX, PositionY,
+    Body, BodyEditor, BodyKey, Length, PlanarDiscoverySource, PlanarSuccessor, PositionX, PositionY,
     TopologySchemaBinding,
 };
 
@@ -59,12 +59,20 @@ fn seed_cycle<Schema: TopologySchemaBinding>(
         graph
             .bind_entity(
                 WorthQueryApplicationEntitySeed::new(Body::reference::<Schema>(), entity_key(&key))
-                    .field(BodyKey::at("BodyKey"), key)
+                    .field(BodyKey::at("BodyKey"), key.clone())
                     .field(Length::at("Length"), length(1))
                     .field(PositionX::at("PositionX"), length(x + offset))
                     .field(PositionY::at("PositionY"), length(y + offset)),
             )
             .expect("the complete source vertex is valid");
+        graph
+            .bind_relation(WorthQueryApplicationRelationSeed::new(
+                BodyEditor::reference::<Schema>(),
+                format!("{key}-editor"),
+                entity_key(&key),
+                WorthQueryApplicationEntityKey::new("model-owner").unwrap(),
+            ))
+            .expect("the seeded body grants the model owner editing access");
     }
     for (from, to) in [("a", "b"), ("b", "c"), ("c", "a")] {
         graph

@@ -35,7 +35,10 @@ impl WorthQueryRelationalSourceOwner {
         execution: &worth_execution::ExecutionRequest<'_, '_>,
         branch: &BranchId,
     ) -> Result<TruthSnapshotIdentity, RelationalBranchBasisDenial> {
-        let basis = self.with_runtime(execution, |runtime| {
+        let basis = self.with_runtime_request(execution, |execution, runtime| {
+            execution
+                .check_live()
+                .map_err(super::source_owner::branch_read_stop)?;
             let identity = runtime
                 .branch_identity(branch)
                 .map_err(|_| RelationalBranchBasisDenial::UnknownBranch(branch.clone()))?;

@@ -130,6 +130,38 @@ pub use managed_index::{
     WorthQueryInvariantManagedIndexRead, WorthQueryPreparedInvariantManagedIndex,
 };
 
+/// The invariant's exact proposed or committed view. Entity membership is
+/// available from observations issued by this view.
+///
+/// ```
+/// use worth_query_execution_query::facade::primary_graph::application_invariant::{
+///     WorthQueryApplicationInvariantComponentSetBinding as Binding,
+///     WorthQueryApplicationInvariantEntity as Entity,
+///     WorthQueryApplicationInvariantReadView as View,
+/// };
+/// fn observed<S, E, Set>(view: &View<'_, S>, entity: &Entity<S, E>, binding: &Binding<S, Set, E>) {
+///     let _ = view.entity_member(entity);
+///     let _ = view.components(binding);
+/// }
+/// ```
+///
+/// ```compile_fail,E0624
+/// use worth_query_execution_query::facade::primary_graph::application_invariant::WorthQueryApplicationInvariantReadView as View;
+/// use worth_relational::facade::schema::NativeMemberKey;
+/// fn raw<S, E>(view: &View<'_, S>, key: &NativeMemberKey) {
+///     let _ = view.issue_member::<E>(key, &unimplemented!());
+/// }
+/// ```
+///
+/// ```compile_fail,E0624
+/// use worth_query_execution_query::facade::primary_graph::application_invariant::{
+///     WorthQueryApplicationInvariantComponentSetBinding as Binding,
+///     WorthQueryApplicationInvariantReadView as View,
+/// };
+/// fn census<S, Set, E>(view: &View<'_, S>, binding: &Binding<S, Set, E>) {
+///     let _ = view.derived_entity_components(binding);
+/// }
+/// ```
 pub struct WorthQueryApplicationInvariantReadView<'runtime, Schema> {
     aspects: worth_relational::facade::runtime::StructuralAspectStateView<'runtime>,
     relations: worth_relational::facade::runtime::StructuralRelationView<'runtime>,

@@ -33,7 +33,10 @@ pub(super) fn operation_authorization(
         )),
         (true, false) => Ok(WorthQueryInstalledApplicationOperationAuthorization::Abilities),
         (false, true) => Ok(WorthQueryInstalledApplicationOperationAuthorization::Capability),
-        (false, false) => Ok(WorthQueryInstalledApplicationOperationAuthorization::Principal),
+        (false, false) => Err(operation_denial(
+            WorthQueryApplicationOperationInstallationDenialKind::MissingAuthorizationContract,
+            operation,
+        )),
     }
 }
 
@@ -192,8 +195,10 @@ mod tests {
     #[test]
     fn authorization_mode_is_an_exclusive_installed_lattice() {
         assert_eq!(
-            operation_authorization("operation", 0, 0).unwrap(),
-            WorthQueryInstalledApplicationOperationAuthorization::Principal
+            operation_authorization("operation", 0, 0)
+                .unwrap_err()
+                .kind(),
+            WorthQueryApplicationOperationInstallationDenialKind::MissingAuthorizationContract
         );
         assert_eq!(
             operation_authorization("operation", 1, 0).unwrap(),

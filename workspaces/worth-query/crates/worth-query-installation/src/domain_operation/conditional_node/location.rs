@@ -47,9 +47,30 @@ impl WorthQueryConditionalNodeLocation {
 }
 
 fn validate_identity(value: &str) -> Result<(), &'static str> {
-    if value.is_empty() || value.trim() != value || value.chars().any(char::is_whitespace) {
+    if !worth_foundational::facade::is_valid_identifier_text(value) {
         Err("invalid-conditional-node-location-identity")
     } else {
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::WorthQueryConditionalNodeLocation as Location;
+
+    #[test]
+    fn conditional_locations_refuse_c0_and_c1_controls() {
+        assert!(Location::workflow_stage("stage.one", "node_1").is_ok());
+        for invalid in ["a\0b", "a\u{1f}b", "a\u{7f}b", "a\u{9f}b"] {
+            assert!(Location::operation(invalid).is_err(), "{invalid:?}");
+            assert!(
+                Location::workflow_stage(invalid, "node").is_err(),
+                "{invalid:?}"
+            );
+            assert!(
+                Location::workflow_stage("stage", invalid).is_err(),
+                "{invalid:?}"
+            );
+        }
     }
 }

@@ -40,31 +40,7 @@ impl<S: ApplicationSchema, E> SelectedMutationScope<'_, '_, '_, S, E> {
             }
         }
     }
-    /// Runs after C's principal and installed operation admission, never before.
-    pub fn require_applied_presence(
-        &self,
-        execution: &worth_execution::ExecutionRequest<'_, '_>,
-        runtime: &WorthQueryPrimaryGraphApplicationRuntime<S>,
-        subject: &str,
-    ) -> Result<(), SelectedConventionalAdmissionStop> {
-        let Self::Applied {
-            identity,
-            before,
-            candidate,
-        } = self
-        else {
-            return Ok(());
-        };
-        runtime.runtime.primary_graph().ok_or(SelectedConventionalAdmissionStop::ForeignIssuedSource)?.retain_entity_resolution_context().validate_applied_identity(execution, before, candidate, identity)
-            .map_err(|cause| {
-                use crate::domain_computation::authorization::{WorthQueryOperationAuthorizationDenial as Denial, WorthQueryOperationAuthorizationDenialKind as Kind, WorthQueryOperationAuthorizationRefusalKind as Refusal};
-                let denial = match cause.kind() {
-                    crate::domain_computation::primary_graph::WorthQueryEntityResolutionDenialKind::Stopped(cause) => crate::domain_computation::authorization::denial::relational_read_denial(cause, subject),
-                    _ => Denial::new(Kind::Refused(Refusal::StaleScope), subject),
-                };
-                SelectedConventionalAdmissionStop::Authorization(denial)
-            })
-    }
+
 }
 pub fn authorize_applied_control_mutation_on_selected<S, B, E>(
     execution: &worth_execution::ExecutionRequest<'_, '_>,
