@@ -1,6 +1,7 @@
 //! Genuine application contribution, authenticated principal and committed source.
 use super::super::{authentication, resources};
 use super::{boxes, directory, mutation, prefix, schema::*};
+use crate::application_invariant_acceptance::catalog_authorization;
 use crate::application_invariant_acceptance::managed_index::prefix_observation;
 use std::sync::Arc;
 use worth_query_decl::facade::application_program::*;
@@ -149,6 +150,12 @@ pub(super) fn install_configuration(
                     DirectoryIdentity::at("DirectoryIdentity"),
                     directory.to_owned(),
                 ),
+            )?;
+            catalog_authorization::seed_editor(
+                graph,
+                Directory::editor(),
+                directory,
+                "catalog-reader",
             )?;
         }
         for (identity, name, enabled) in [

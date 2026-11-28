@@ -220,7 +220,7 @@ where
                         }
                     }
                 })?;
-            self.observe_authorization_requirements(
+            self.observe_operation_authorization_requirements(
                 execution,
                 WorthQueryConventionalAuthorizationObservation {
                     session_identity,
@@ -231,6 +231,7 @@ where
                     binding_identity: operation.binding_identity(),
                     requirements: operation.contracts().ability_requirements(),
                 },
+                principal_layout.principal_kind,
             )
         }?;
         Ok(WorthQueryObservedConventionalOperation {

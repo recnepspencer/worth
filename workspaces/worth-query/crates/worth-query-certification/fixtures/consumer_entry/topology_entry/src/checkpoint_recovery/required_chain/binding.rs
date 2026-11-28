@@ -138,7 +138,11 @@ pub(super) struct ChainHandler;
 impl<Schema: TopologySchemaBinding> OperationHandler<Schema, ChainBinding<Schema>>
     for ChainHandler
 {
-    fn declared_durable_capabilities() -> Option<&'static [worth_query_host::facade::primary_graph::WorthQueryOperationDurableCapability]> { Some(&[worth_query_host::facade::primary_graph::WorthQueryOperationDurableCapability::RelationalMutation]) }
+    fn declared_durable_capabilities() -> Option<
+        &'static [worth_query_host::facade::primary_graph::WorthQueryOperationDurableCapability],
+    > {
+        Some(&[worth_query_host::facade::primary_graph::WorthQueryOperationDurableCapability::RelationalMutation])
+    }
     fn decide(
         &self,
         input: &ChainInput,
@@ -260,7 +264,7 @@ pub(super) fn declare<Schema: TopologySchemaBinding>(
     schema: ApplicationSchemaDeclarationBuilder<Schema>,
 ) -> ApplicationSchemaDeclarationBuilder<Schema> {
     let operation = PublishChain::reference::<Schema>();
-    schema
+    crate::operation_authorization::require_body_editor(schema, operation)
         .operation(
             operation
                 .definition()

@@ -1,10 +1,15 @@
 use super::*;
 use worth_query_host::facade::primary_graph::{
     CandidateWriter, DecisionReader, HandlerExecutionDenial, HandlerResult, OperationHandler,
-    WorthQueryOperationDurableCapability,
+    WorthQueryInvariantMutationTarget, WorthQueryOperationDurableCapability,
 };
 
 pub struct FinalPlanarMutationHandler;
+
+pub struct FinalPublicationTargets<Schema: TopologySchemaBinding> {
+    source: WorthQueryInvariantMutationTarget<Schema, Body>,
+    editor: WorthQueryInvariantMutationTarget<Schema, Principal>,
+}
 
 impl<Schema: TopologySchemaBinding> OperationHandler<Schema, FinalPlanarMutationBinding<Schema>>
     for FinalPlanarMutationHandler
@@ -18,31 +23,32 @@ impl<Schema: TopologySchemaBinding> OperationHandler<Schema, FinalPlanarMutation
         input: &FinalPlanarMutation,
         reader: &mut DecisionReader<'_, '_, '_, Schema, FinalPlanarMutationBinding<Schema>>,
     ) -> HandlerResult<
-        worth_query_host::facade::primary_graph::WorthQueryInvariantMutationTarget<Schema, Body>,
+        FinalPublicationTargets<Schema>,
         worth_query_consumer_values::PlanarMutationDenial,
     > {
-        match reader.resolve_entity(BodyKey::at("BodyKey"), input.scope_key.clone()) {
-            Ok(source) => match reader.mutation_target(&source) {
-                Ok(target) => HandlerResult::Completed(target),
-                Err(error) => HandlerResult::ExecutionDenied(error),
-            },
-            Err(error) => HandlerResult::ExecutionDenied(error),
-        }
+        HandlerResult::from_result((|| {
+            let source = reader.resolve_entity(BodyKey::at("BodyKey"), input.scope_key.clone())?;
+            let editor = reader.resolve_entity(
+                crate::PrincipalIdentity::at("PrincipalIdentity"),
+                crate::operation_authorization::MODEL_OWNER_IDENTITY,
+            )?;
+            Ok(FinalPublicationTargets {
+                source: reader.mutation_target(&source)?,
+                editor: reader.mutation_target(&editor)?,
+            })
+        })())
     }
 
     fn build_candidate(
         &self,
         input: &FinalPlanarMutation,
-        source: worth_query_host::facade::primary_graph::WorthQueryInvariantMutationTarget<
-            Schema,
-            Body,
-        >,
+        targets: FinalPublicationTargets<Schema>,
         writer: &mut CandidateWriter<'_, Schema, FinalPlanarMutationBinding<Schema>>,
     ) -> HandlerResult<
         worth_query_consumer_values::PlanarAdjustmentResult,
         worth_query_consumer_values::PlanarMutationDenial,
     > {
-        let retained = match writer.projected_entity(&source) {
+        let retained = match writer.projected_entity(&targets.source) {
             Ok(entity) => entity,
             Err(error) => {
                 return HandlerResult::ExecutionDenied(HandlerExecutionDenial::new(error))
@@ -56,6 +62,12 @@ impl<Schema: TopologySchemaBinding> OperationHandler<Schema, FinalPlanarMutation
                 return HandlerResult::ExecutionDenied(HandlerExecutionDenial::new(error));
             }
         }
+        let editor = match writer.projected_entity(&targets.editor) {
+            Ok(entity) => entity,
+            Err(error) => {
+                return HandlerResult::ExecutionDenied(HandlerExecutionDenial::new(error));
+            }
+        };
         let keys = [
             input.output_key.clone(),
             format!("{}:b", input.output_key),
@@ -102,6 +114,14 @@ impl<Schema: TopologySchemaBinding> OperationHandler<Schema, FinalPlanarMutation
                 if let Err(error) = result {
                     return HandlerResult::ExecutionDenied(HandlerExecutionDenial::new(error));
                 }
+            }
+            if let Err(error) = writer.link(
+                crate::BodyEditor::reference(),
+                format!("{key}-editor"),
+                &entity,
+                &editor,
+            ) {
+                return HandlerResult::ExecutionDenied(HandlerExecutionDenial::new(error));
             }
             entities.push(entity);
         }

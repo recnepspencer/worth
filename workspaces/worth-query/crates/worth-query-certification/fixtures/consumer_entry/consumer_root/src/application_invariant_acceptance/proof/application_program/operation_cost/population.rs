@@ -1,11 +1,9 @@
 //! Real disjoint rings and discovery relations; population changes no policy or schema.
 use super::*;
-use worth_query_host::facade::{
-    application_contribution::WorthQueryBootstrapAdvancementPhase,
-    primary_graph::{
-        WorthQueryApplicationEntityKey, WorthQueryApplicationEntitySeed,
-        WorthQueryApplicationRelationSeed, WorthQueryPrimaryGraphBootstrap,
-    },
+use crate::application_invariant_acceptance::seed::grant_body_editor;
+use worth_query_host::facade::primary_graph::{
+    WorthQueryApplicationEntityKey, WorthQueryApplicationEntitySeed,
+    WorthQueryApplicationRelationSeed, WorthQueryPrimaryGraphBootstrap,
 };
 pub(super) fn target(body: &str, index: usize) -> String {
     format!("{body}-target-{index}-a")
@@ -45,9 +43,9 @@ fn ring(graph: &mut WorthQueryPrimaryGraphBootstrap<Schema>, anchor: &str) {
             ))
             .unwrap();
     }
+    grant_body_editor(graph, anchor);
 }
 pub(super) fn seed(
-    phase: &WorthQueryBootstrapAdvancementPhase<'_>,
     graph: &mut WorthQueryPrimaryGraphBootstrap<Schema>,
     fanout: usize,
     unrelated: usize,
@@ -70,7 +68,6 @@ pub(super) fn seed(
                 .unwrap();
         }
     }
-    graph.commit_seed_batch(phase).unwrap();
 }
 pub(super) fn retain_unrelated(
     runtime: &Runtime,

@@ -5,6 +5,7 @@ use worth_query_host::facade::primary_graph::{
 
 pub struct ReplacementDecision<Schema: TopologySchemaBinding> {
     pub(super) vertices: [WorthQueryInvariantMutationTarget<Schema, Body>; 3],
+    pub(super) editor: WorthQueryInvariantMutationTarget<Schema, crate::Principal>,
 }
 
 pub(super) fn observe_replacement<Schema: TopologySchemaBinding>(
@@ -60,9 +61,21 @@ pub(super) fn observe_replacement<Schema: TopologySchemaBinding>(
         reader.mutation_target(&vertices[2]),
     ];
     match targets {
-        [Ok(anchor), Ok(retired), Ok(next)] => HandlerResult::Completed(ReplacementDecision {
-            vertices: [anchor, retired, next],
-        }),
+        [Ok(anchor), Ok(retired), Ok(next)] => {
+            let editor = reader
+                .resolve_entity(
+                    crate::PrincipalIdentity::at("PrincipalIdentity"),
+                    *reader.principal_identity(),
+                )
+                .and_then(|editor| reader.mutation_target(&editor));
+            match editor {
+                Ok(editor) => HandlerResult::Completed(ReplacementDecision {
+                    vertices: [anchor, retired, next],
+                    editor,
+                }),
+                Err(error) => HandlerResult::ExecutionDenied(error),
+            }
+        }
         [Err(error), _, _] | [_, Err(error), _] | [_, _, Err(error)] => {
             HandlerResult::ExecutionDenied(error)
         }

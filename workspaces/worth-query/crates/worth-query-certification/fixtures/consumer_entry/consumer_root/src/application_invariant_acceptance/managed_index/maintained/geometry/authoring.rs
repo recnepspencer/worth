@@ -1,6 +1,7 @@
 //! Installed geometry actions observe targets before constructing Native effects.
 use super::super::schema::*;
 use super::schema::*;
+use crate::application_invariant_acceptance::catalog_authorization;
 use worth_query_decl::facade::{application_operation::*, application_schema::*, *};
 use worth_query_host::facade::primary_graph::*;
 
@@ -124,7 +125,7 @@ pub(super) fn declare(
     schema: ApplicationSchemaDeclarationBuilder<Catalog>,
 ) -> ApplicationSchemaDeclarationBuilder<Catalog> {
     let op = EditGeometry::reference();
-    schema
+    catalog_authorization::require_editor(schema, op, Directory::reference())
         .operation(op.definition().no_external_effect().no_aftermath().finish())
         .operation_projection_work_budget(op, 128)
         .operation_read_entity(op, Directory::reference())

@@ -1,6 +1,7 @@
 //! Authored scope metadata edit consumes genuine retained box Source expectations.
 use super::super::{bounds, schema::*};
 use super::query;
+use crate::application_invariant_acceptance::catalog_authorization;
 use worth_query_decl::facade::{
     application_operation::*, application_query::*, application_schema::*, *,
 };
@@ -140,7 +141,7 @@ pub(super) fn declare(
     schema: ApplicationSchemaDeclarationBuilder<Catalog>,
 ) -> ApplicationSchemaDeclarationBuilder<Catalog> {
     let op = RefreshDirectory::reference();
-    schema
+    catalog_authorization::require_editor(schema, op, Directory::reference())
         .operation(op.definition().no_external_effect().no_aftermath().finish())
         .operation_projection_work_budget(op, 32)
         .operation_read_entity(op, Directory::reference())

@@ -1,3 +1,6 @@
+use crate::application_invariant_acceptance::catalog_authorization::{
+    DirectoryEditor, DirectoryParent,
+};
 // One record model owns field lowering and reusable scalar bindings.
 use super::*;
 use worth_query_decl::facade::application_schema::fragment::{self, *};
@@ -71,11 +74,23 @@ pub struct Directory;
 impl fragment::Entity for Directory {
     const NAME: &'static str = "Directory";
     type Aspects = (DirectoryFacts,);
-    type Relations = (Contains,);
+    type Relations = (
+        Contains,
+        DirectoryEditor<Principal>,
+        DirectoryParent<Directory>,
+    );
 }
 impl Directory {
     pub fn reference() -> ApplicationEntityRef<Catalog, Self> {
         entity(CatalogRecords, Self)
+    }
+    pub fn editor() -> ApplicationRelationRef<Catalog, DirectoryEditor<Principal>, Self, Principal>
+    {
+        relation(CatalogRecords, Self, DirectoryEditor::marker())
+    }
+
+    pub fn parent() -> ApplicationRelationRef<Catalog, DirectoryParent<Self>, Self, Self> {
+        relation(CatalogRecords, Self, DirectoryParent::marker())
     }
 }
 pub struct Item;
@@ -103,10 +118,12 @@ impl fragment::Record<ExternalIdentityValue> for CatalogRecordsBindings {
     fn record() -> impl fragment::Shape<ExternalIdentityValue, Self> {
         fragment::field("ExternalIdentityField", |row: &ExternalIdentityValue| {
             row.external_identity_field.clone()
-        }).equality_queryable(true)
+        })
+        .equality_queryable(true)
         .and("MappingStatusField", |row: &ExternalIdentityValue| {
             row.mapping_status_field
-        }).equality_queryable(true)
+        })
+        .equality_queryable(true)
         .build(
             |external_identity_field, mapping_status_field, _: &mut ValueDecodeAdmission<'_>| {
                 Ok::<_, std::convert::Infallible>(ExternalIdentityValue {
@@ -130,7 +147,8 @@ impl fragment::Record<PrincipalFactsValue> for CatalogRecordsBindings {
     fn record() -> impl fragment::Shape<PrincipalFactsValue, Self> {
         fragment::field("PrincipalIdentityField", |row: &PrincipalFactsValue| {
             row.principal_identity_field
-        }).equality_queryable(true)
+        })
+        .equality_queryable(true)
         .build(
             |principal_identity_field, _: &mut ValueDecodeAdmission<'_>| {
                 Ok::<_, std::convert::Infallible>(PrincipalFactsValue {
@@ -153,7 +171,8 @@ impl fragment::Record<DirectoryFactsValue> for CatalogRecordsBindings {
     fn record() -> impl fragment::Shape<DirectoryFactsValue, Self> {
         fragment::field("DirectoryIdentity", |row: &DirectoryFactsValue| {
             row.directory_identity.clone()
-        }).equality_queryable(true)
+        })
+        .equality_queryable(true)
         .build(|directory_identity, _: &mut ValueDecodeAdmission<'_>| {
             Ok::<_, std::convert::Infallible>(DirectoryFactsValue { directory_identity })
         })
@@ -175,10 +194,14 @@ impl fragment::Record<ItemFactsValue> for CatalogRecordsBindings {
     fn record() -> impl fragment::Shape<ItemFactsValue, Self> {
         fragment::field("ItemIdentity", |row: &ItemFactsValue| {
             row.item_identity.clone()
-        }).equality_queryable(true)
-        .and("ItemName", |row: &ItemFactsValue| row.item_name.clone()).equality_queryable(true)
-        .and("ItemEnabled", |row: &ItemFactsValue| row.item_enabled).equality_queryable(true)
-        .and("ItemBounds", |row: &ItemFactsValue| row.item_bounds).equality_queryable(true)
+        })
+        .equality_queryable(true)
+        .and("ItemName", |row: &ItemFactsValue| row.item_name.clone())
+        .equality_queryable(true)
+        .and("ItemEnabled", |row: &ItemFactsValue| row.item_enabled)
+        .equality_queryable(true)
+        .and("ItemBounds", |row: &ItemFactsValue| row.item_bounds)
+        .equality_queryable(true)
         .read_only()
         .build(
             |item_identity,

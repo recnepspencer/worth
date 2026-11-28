@@ -105,7 +105,7 @@ pub(super) fn declare(
     schema: ApplicationSchemaDeclarationBuilder<Schema>,
 ) -> ApplicationSchemaDeclarationBuilder<Schema> {
     let op = PublishQuantity::reference::<Schema>();
-    schema
+    crate::operation_authorization::require_body_editor(schema, op)
         .operation(op.definition().no_external_effect().no_aftermath().finish())
         // The reader funds the complete governed source Query preparation,
         // not just native field visits (native7 required 81,768 work already).

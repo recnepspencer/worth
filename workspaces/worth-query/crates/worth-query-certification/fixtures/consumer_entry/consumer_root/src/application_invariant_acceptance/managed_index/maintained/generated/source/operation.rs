@@ -3,6 +3,7 @@ use super::super::super::{
     ordered_decision::{Entries, Previous},
     schema::*,
 };
+use crate::application_invariant_acceptance::catalog_authorization;
 use worth_query_decl::facade::{application_operation::*, application_schema::*, *};
 use worth_query_host::facade::primary_graph::*;
 #[derive(Clone, Debug, serde::Serialize)]
@@ -20,7 +21,7 @@ worth_query_structured_value_binding!(pub DenialBinding for Denial { identity: "
 worth_query_operation!(pub RequestGeneratedItem for Catalog, input InputBinding);
 worth_query_operation_reads!(RequestGeneratedItem => [Directory, Item]);
 worth_query_operation_creates!(RequestGeneratedItem => [Item, Directory]);
-worth_query_operation_links!(RequestGeneratedItem => [Contains, Entries, Previous]);
+worth_query_operation_links!(RequestGeneratedItem => [Contains, Entries, Previous, catalog_authorization::DirectoryParent<Directory>]);
 
 fn scope(input: &RequestItem) -> String {
     input.directory.clone()
@@ -116,7 +117,7 @@ pub(in super::super) fn declare(
     schema: ApplicationSchemaDeclarationBuilder<Catalog>,
 ) -> ApplicationSchemaDeclarationBuilder<Catalog> {
     let operation = RequestGeneratedItem::reference();
-    schema
+    catalog_authorization::require_editor(schema, operation, Directory::reference())
         .operation(
             operation
                 .definition()
@@ -131,6 +132,7 @@ pub(in super::super) fn declare(
         .operation_write(operation, DirectoryNote::at("DirectoryNote"))
         .operation_create(operation, Item::reference())
         .operation_create(operation, Directory::reference())
+        .operation_link(operation, Directory::parent())
         .operation_write(operation, DirectoryIdentity::at("DirectoryIdentity"))
         .operation_link(operation, Contains::reference())
         .operation_link(operation, Previous::reference())
@@ -198,6 +200,14 @@ fn create_sibling<B: ApplicationMutationBinding<Catalog, Operation = RequestGene
             directory,
             Directory::reference(),
             WorthQueryApplicationEntityKey::new(identity).unwrap(),
+        )
+        .map_err(HandlerExecutionDenial::new)?;
+    writer
+        .link(
+            Directory::parent(),
+            format!("{identity}-catalog-parent"),
+            &sibling,
+            directory,
         )
         .map_err(HandlerExecutionDenial::new)?;
     writer

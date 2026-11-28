@@ -84,9 +84,9 @@ fn seed(graph: &mut WorthQueryPrimaryGraphBootstrap<CheckpointSchema>) {
     ] {
         let ring = [("a", 1, 1), ("b", 10, 1), ("c", 1, 10)];
         for ((name, x, y), standing) in ring.into_iter().zip(lengths) {
-            graph
-                .bind_entity(body(&format!("{family}{name}"), x, y, standing))
-                .unwrap();
+            let key = format!("{family}{name}");
+            graph.bind_entity(body(&key, x, y, standing)).unwrap();
+            support::principal_bootstrap::link_body_editor(graph, &key);
         }
         for (from, to) in [("a", "b"), ("b", "c"), ("c", "a")] {
             graph

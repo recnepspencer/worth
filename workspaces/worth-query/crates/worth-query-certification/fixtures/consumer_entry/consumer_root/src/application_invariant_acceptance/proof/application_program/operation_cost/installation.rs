@@ -46,8 +46,8 @@ pub(super) fn install(fanout: usize, unrelated: usize) -> Runtime {
                 authentication::external_identity(),
                 WorthQueryPrincipalMappingStatus::Enabled,
             )?;
+            population::seed(graph, fanout, unrelated);
             crate::application_invariant_acceptance::seed::seed_cycles(phase, graph);
-            population::seed(phase, graph, fanout, unrelated);
             Ok(())
         },
     )

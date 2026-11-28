@@ -1,9 +1,11 @@
 //! One record model owns field lowering and reusable scalar bindings.
 
+use crate::checkpoint_recovery::support::scope_authorization::FixtureScopeOwner;
 use worth_query_decl::facade::application_schema::{
     fragment::{self, *},
     *,
 };
+
 pub struct HistoryRecords;
 impl fragment::Fragment for HistoryRecords {
     const NAME: &'static str = "history_records";
@@ -35,11 +37,15 @@ pub struct Node;
 impl fragment::Entity for Node {
     const NAME: &'static str = "Node";
     type Aspects = (NodeFacts,);
-    type Relations = (Prerequisite,);
+    type Relations = (Prerequisite, FixtureScopeOwner);
 }
 impl Node {
     pub fn reference<Schema: super::SchemaBinding>() -> ApplicationEntityRef<Schema, Self> {
         entity(HistoryRecords, Self)
+    }
+    pub fn owner<S: super::SchemaBinding>(
+    ) -> ApplicationRelationRef<S, FixtureScopeOwner, Self, crate::Principal> {
+        relation(HistoryRecords, Self, FixtureScopeOwner)
     }
 }
 pub struct NodeFacts;

@@ -1,5 +1,6 @@
 //! A real produced Item lives outside the acquired nested Source scope.
 use super::super::{query, schema::*};
+use crate::application_invariant_acceptance::catalog_authorization;
 use worth_query_decl::facade::{application_operation::*, application_schema::*, *};
 use worth_query_host::facade::primary_graph::*;
 mod handler;
@@ -116,15 +117,20 @@ pub(super) fn declare(
     schema: ApplicationSchemaDeclarationBuilder<Catalog>,
 ) -> ApplicationSchemaDeclarationBuilder<Catalog> {
     let op = GenerateItem::reference();
-    schema
-        .operation(op.definition().no_external_effect().no_aftermath().finish())
-        .operation_projection_work_budget(op, 64)
-        .operation_read_entity(op, Directory::reference())
-        .operation_read_field(op, DirectoryIdentity::at("DirectoryIdentity"))
-        .operation_create(op, Item::reference())
-        .operation_link(op, Contains::reference())
-        .operation_write(op, ItemIdentity::at("ItemIdentity"))
-        .operation_write(op, ItemName::at("ItemName"))
-        .operation_write(op, ItemEnabled::at("ItemEnabled"))
-        .application_mutation_binding::<Binding>()
+    catalog_authorization::require_publisher(
+        schema,
+        op,
+        Principal::reference(),
+        PrincipalIdentityField::at("PrincipalIdentityField"),
+    )
+    .operation(op.definition().no_external_effect().no_aftermath().finish())
+    .operation_projection_work_budget(op, 64)
+    .operation_read_entity(op, Directory::reference())
+    .operation_read_field(op, DirectoryIdentity::at("DirectoryIdentity"))
+    .operation_create(op, Item::reference())
+    .operation_link(op, Contains::reference())
+    .operation_write(op, ItemIdentity::at("ItemIdentity"))
+    .operation_write(op, ItemName::at("ItemName"))
+    .operation_write(op, ItemEnabled::at("ItemEnabled"))
+    .application_mutation_binding::<Binding>()
 }

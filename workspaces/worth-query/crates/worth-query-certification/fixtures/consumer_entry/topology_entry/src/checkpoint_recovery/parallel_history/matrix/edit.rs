@@ -91,7 +91,11 @@ impl<S: SchemaBinding> ApplicationMutationIntent<S> for Input {
 
 pub struct Handler;
 impl OperationHandler<Schema, Binding<Schema>> for Handler {
-    fn declared_durable_capabilities() -> Option<&'static [worth_query_host::facade::primary_graph::WorthQueryOperationDurableCapability]> { Some(&[worth_query_host::facade::primary_graph::WorthQueryOperationDurableCapability::RelationalMutation]) }
+    fn declared_durable_capabilities() -> Option<
+        &'static [worth_query_host::facade::primary_graph::WorthQueryOperationDurableCapability],
+    > {
+        Some(&[worth_query_host::facade::primary_graph::WorthQueryOperationDurableCapability::RelationalMutation])
+    }
     fn decide(
         &self,
         input: &Input,
@@ -126,7 +130,11 @@ pub fn declare<S: SchemaBinding>(
     builder: ApplicationSchemaDeclarationBuilder<S>,
 ) -> ApplicationSchemaDeclarationBuilder<S> {
     let op = Edit::reference::<S>();
+    let ability = crate::checkpoint_recovery::support::scope_authorization::scope_editor(
+        Node::reference::<S>(),
+    );
     builder
+        .operation_requires_ability(op, ability)
         .operation(op.definition().no_external_effect().no_aftermath().finish())
         .operation_projection_work_budget(op, 4096)
         .operation_read_entity(op, Node::reference())

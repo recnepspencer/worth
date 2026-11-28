@@ -1,5 +1,6 @@
 //! Lawful directory retirement/recreation and an ordinary identity observation.
 use super::{query::ParametersBinding, schema::*};
+use crate::application_invariant_acceptance::catalog_authorization;
 use worth_query_decl::facade::{
     application_operation::*, application_query::*, application_schema::*, *,
 };
@@ -14,6 +15,7 @@ worth_query_structured_value_binding!(pub InputBinding for Replace { identity: "
 worth_query_structured_value_binding!(pub ChangedBinding for Changed { identity: "managed-catalog.directory-edit.result.v1" });
 worth_query_structured_value_binding!(pub DenialBinding for Denial { identity: "managed-catalog.directory-edit.denial.v1" });
 worth_query_operation!(pub EditDirectory for Catalog, input InputBinding);
+worth_query_decl::facade::worth_query_operation_links!(EditDirectory => [catalog_authorization::DirectoryParent<Directory>]);
 worth_query_operation_reads!(EditDirectory => [Directory]);
 
 worth_query_operation_creates!(EditDirectory => [Directory]);
@@ -81,6 +83,14 @@ impl OperationHandler<Catalog, Binding> for Handler {
                         .map_err(HandlerExecutionDenial::new)?;
                     let replacement = writer
                         .create_entity_in_context(&directory, Directory::reference(), key)
+                        .map_err(HandlerExecutionDenial::new)?;
+                    writer
+                        .link(
+                            Directory::parent(),
+                            "replacement-empty-directory-parent",
+                            &replacement,
+                            &directory,
+                        )
                         .map_err(HandlerExecutionDenial::new)?;
                     writer
                         .initialize_field(
@@ -168,12 +178,13 @@ pub fn declare(
         .lanes(ApplicationQueryLaneEligibility::one_shot())
         .public();
     let op = EditDirectory::reference();
-    schema
+    catalog_authorization::require_editor(schema, op, Directory::reference())
         .operation(op.definition().no_external_effect().no_aftermath().finish())
         .operation_projection_work_budget(op, 16)
         .operation_read_entity(op, Directory::reference())
         .operation_read_field(op, DirectoryIdentity::at("DirectoryIdentity"))
         .operation_create(op, Directory::reference())
+        .operation_link(op, Directory::parent())
         .operation_delete(op, Directory::reference())
         .operation_write(op, DirectoryIdentity::at("DirectoryIdentity"))
         .application_mutation_binding::<Binding>()

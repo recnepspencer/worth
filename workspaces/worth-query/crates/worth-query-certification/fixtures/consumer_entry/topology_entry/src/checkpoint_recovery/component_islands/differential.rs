@@ -8,7 +8,7 @@ mod serial {
     fn seeded_island_edits_match_union_find_membership_identity_and_lineage() {
         let _guard = checkpoint_recovery_test_guard();
         for mut seed in [7_u64, 19, 73] {
-            let mut world = world::World::new(5, &[]);
+            let mut world = world::World::new(5, 5, &[]);
             let mut live_keys = keys(5);
             let mut vertices = world.members(&live_keys);
             let mut edges = union_find::successors(5);

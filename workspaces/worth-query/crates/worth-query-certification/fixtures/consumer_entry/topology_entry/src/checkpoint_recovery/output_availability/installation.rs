@@ -200,6 +200,7 @@ fn seed(graph: &mut WorthQueryPrimaryGraphBootstrap<Schema>, demand_key: &str) {
                 );
         }
         graph.bind_entity(seed).unwrap();
+        support::principal_bootstrap::link_body_editor(graph, key);
     }
     for (from, to) in [
         ("population", "population-b"),

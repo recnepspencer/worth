@@ -29,6 +29,7 @@ pub(super) fn seed(graph: &mut WorthQueryPrimaryGraphBootstrap<CheckpointSchema>
                     .field(PositionY::at("PositionY"), length(offset + y)),
                 )
                 .unwrap();
+            crate::checkpoint_recovery::support::principal_bootstrap::link_body_editor(graph, key);
         }
         for (from, to) in [(0, 1), (1, 2), (2, 0)] {
             graph

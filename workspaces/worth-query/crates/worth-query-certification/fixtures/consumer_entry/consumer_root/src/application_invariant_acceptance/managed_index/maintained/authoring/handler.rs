@@ -19,9 +19,7 @@ impl OperationHandler<Catalog, Binding> for Handler {
                 Edit::Directory { .. } | Edit::GrantedDirectory { .. } => "catalog",
                 Edit::RetireDirectory { directory }
                 | Edit::UngrantDirectory { directory }
-                | Edit::Note { directory, .. } => {
-                    directory
-                }
+                | Edit::Note { directory, .. } => directory,
                 Edit::Item { directory, .. }
                 | Edit::Items { directory, .. }
                 | Edit::Share { directory, .. }
@@ -63,8 +61,10 @@ impl OperationHandler<Catalog, Binding> for Handler {
                 edit,
                 Edit::GrantedDirectory { .. } | Edit::UngrantDirectory { .. }
             ) {
-                let grant = reader
-                    .resolve_entity(GrantIdentity::at("GrantIdentity"), "watch-access".to_owned())?;
+                let grant = reader.resolve_entity(
+                    GrantIdentity::at("GrantIdentity"),
+                    "watch-access".to_owned(),
+                )?;
                 reader
                     .reader()
                     .require_decision_entity(&grant, BoxGrant::reference())
@@ -133,6 +133,14 @@ impl OperationHandler<Catalog, Binding> for Handler {
                             Directory::reference(),
                             WorthQueryApplicationEntityKey::new(identity)
                                 .map_err(HandlerExecutionDenial::new)?,
+                        )
+                        .map_err(HandlerExecutionDenial::new)?;
+                    writer
+                        .link(
+                            Directory::parent(),
+                            format!("{identity}-catalog-parent"),
+                            &created,
+                            &directory,
                         )
                         .map_err(HandlerExecutionDenial::new)?;
                     writer
@@ -219,7 +227,13 @@ impl OperationHandler<Catalog, Binding> for Handler {
                             )
                             .map_err(HandlerExecutionDenial::new)?;
                         if super::super::ordered_decision::SEED_ENTRY.get() {
-                            writer.link(Entries::reference(), format!("ordered-{identity}"), &directory, &created)
+                            writer
+                                .link(
+                                    Entries::reference(),
+                                    format!("ordered-{identity}"),
+                                    &directory,
+                                    &created,
+                                )
                                 .map_err(HandlerExecutionDenial::new)?;
                         }
                     }

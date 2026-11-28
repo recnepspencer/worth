@@ -101,12 +101,7 @@ fn suspend_and_restore(
     let completed = reconstruct_ring(application, suspended, ring);
     application
         .restore_generated_output(completed, scope)
-        .unwrap_or_else(|err| {
-            panic!(
-                "the reconstructed output is restored: {:?}",
-                err.cause()
-            )
-        });
+        .unwrap_or_else(|err| panic!("the reconstructed output is restored: {:?}", err.cause()));
 }
 
 fn generated<Denial: std::fmt::Debug>(
@@ -166,6 +161,16 @@ fn reconstruct_ring(
                 &entities[(index + 1) % entities.len()],
             )
             .expect("custody retains the exact relation endpoints");
+        let editor = reconstruction
+            .retained_relation_target(
+                crate::BodyEditor::reference(),
+                &entities[index],
+                crate::Principal::reference(),
+            )
+            .expect("the generated body retains a committed editor");
+        reconstruction
+            .relation_to_retained(crate::BodyEditor::reference(), &entities[index], &editor)
+            .expect("reconstruction keeps the body's original editor grant");
     }
     reconstruction
         .finish()

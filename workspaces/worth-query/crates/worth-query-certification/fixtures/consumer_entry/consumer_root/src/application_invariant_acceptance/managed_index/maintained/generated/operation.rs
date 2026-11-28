@@ -1,6 +1,7 @@
 //! A declared generated Item and both memberships come from one genuine producer.
 use super::super::{bounds, protected::access::grants::GrantResource, query, schema::*};
 use super::source;
+use crate::application_invariant_acceptance::catalog_authorization;
 use worth_query_decl::facade::{application_operation::*, application_schema::*, *};
 use worth_query_host::facade::primary_graph::*;
 pub mod computation;
@@ -104,6 +105,12 @@ pub(super) fn declare(
     schema: ApplicationSchemaDeclarationBuilder<Catalog>,
 ) -> ApplicationSchemaDeclarationBuilder<Catalog> {
     let op = GenerateItem::reference();
+    let schema = catalog_authorization::require_publisher(
+        schema,
+        op,
+        Principal::reference(),
+        PrincipalIdentityField::at("PrincipalIdentityField"),
+    );
     schema
         .operation(op.definition().no_external_effect().no_aftermath().finish())
         .operation_projection_work_budget(op, 64)

@@ -1,6 +1,7 @@
 //! Actual observed VertexRegion writes retain their genuine coordinate preimage.
 use super::super::{bounds::Coordinates, geometry::schema::*};
 use super::*;
+use crate::application_invariant_acceptance::catalog_authorization;
 use worth_query_decl::facade::{application_operation::*, *};
 
 #[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
@@ -42,7 +43,7 @@ impl ApplicationDeclaredOperation<Catalog> for MoveVertex {
         schema: ApplicationSchemaDeclarationBuilder<Catalog>,
     ) -> ApplicationSchemaDeclarationBuilder<Catalog> {
         let op = Self::reference();
-        schema
+        catalog_authorization::require_editor(schema, op, Directory::reference())
             .operation_projection_work_budget(op, 32)
             .operation_read_field(op, DirectoryIdentity::at("DirectoryIdentity"))
             .operation_read_entity(op, Vertex::reference())

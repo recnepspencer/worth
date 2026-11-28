@@ -1,4 +1,5 @@
 //! A single declared schema/program installs every ordinary application handler.
+use super::operation_authorization::RegistryCreator;
 use super::{
     access, attempts, authentication::Actor, creation, mutation_access, recording, resources,
     retention, revision, schema::*, target_replacement,
@@ -140,6 +141,14 @@ pub fn install() -> Host {
                 )
                 .field(RegistryName::at("RegistryName"), "models".to_owned()),
             )?;
+            for actor in [Actor::Author, Actor::Reviewer] {
+                graph.bind_relation(WorthQueryApplicationRelationSeed::new(
+                    RegistryCreator::reference(),
+                    format!("registry-creator-{}", actor.subject()),
+                    WorthQueryApplicationEntityKey::new("models").unwrap(),
+                    WorthQueryApplicationEntityKey::new(actor.subject()).unwrap(),
+                ))?;
+            }
             Ok(())
         },
     )

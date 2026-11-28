@@ -5,6 +5,7 @@ use super::super::{
     refinement,
 };
 use super::*;
+use crate::application_invariant_acceptance::catalog_authorization;
 use worth_query_decl::facade::{application_operation::*, *};
 
 #[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
@@ -56,7 +57,7 @@ impl ApplicationDeclaredOperation<Catalog> for WriteNote {
         schema: ApplicationSchemaDeclarationBuilder<Catalog>,
     ) -> ApplicationSchemaDeclarationBuilder<Catalog> {
         let op = Self::reference();
-        schema
+        catalog_authorization::require_editor(schema, op, Directory::reference())
             .operation_projection_work_budget(op, 64)
             .operation_read_entity(op, Directory::reference())
             .operation_read_field(op, DirectoryIdentity::at("DirectoryIdentity"))

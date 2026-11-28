@@ -14,9 +14,12 @@ pub(super) fn rings(
     phase: &WorthQueryBootstrapAdvancementPhase<'_>,
     graph: &mut WorthQueryPrimaryGraphBootstrap<CheckpointSchema>,
     count: usize,
+    editable_rings: usize,
     coupling: &[(String, String)],
 ) {
-    let first_batch = keys(count.min(RINGS_PER_SEED_BATCH));
+    let first_batch_size = count.min(RINGS_PER_SEED_BATCH);
+    assert!(editable_rings <= first_batch_size);
+    let first_batch = keys(first_batch_size);
     assert!(
         coupling
             .iter()
@@ -28,6 +31,11 @@ pub(super) fn rings(
             ring_rows(graph, ring);
         }
         if batch == 0 {
+            for key in keys(editable_rings) {
+                crate::checkpoint_recovery::support::principal_bootstrap::link_body_editor(
+                    graph, &key,
+                );
+            }
             for (from, to) in coupling {
                 graph
                     .bind_relation(WorthQueryApplicationRelationSeed::new(

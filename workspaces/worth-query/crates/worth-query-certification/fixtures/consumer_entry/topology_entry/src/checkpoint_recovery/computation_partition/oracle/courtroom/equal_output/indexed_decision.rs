@@ -179,7 +179,7 @@ pub(super) fn declare_edit(
     builder: ApplicationSchemaDeclarationBuilder<Schema>,
 ) -> ApplicationSchemaDeclarationBuilder<Schema> {
     let operation = EditPlanar::reference::<Schema>();
-    builder
+    crate::operation_authorization::require_body_editor(builder, operation)
         .operation(
             operation
                 .definition()

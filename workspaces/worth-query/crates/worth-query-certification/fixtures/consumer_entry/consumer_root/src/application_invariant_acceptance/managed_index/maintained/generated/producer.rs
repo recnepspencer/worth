@@ -82,11 +82,13 @@ impl WorthQueryApplicationProducerBinding<Catalog> for OwnedProducer {
     type OutputFamily = Family;
     type Provider = Provider;
     type OutputRole = operation::ItemOutput;
-    const IDENTITY: &'static str = <Producer as WorthQueryApplicationProducerBinding<Catalog>>::IDENTITY;
+    const IDENTITY: &'static str =
+        <Producer as WorthQueryApplicationProducerBinding<Catalog>>::IDENTITY;
     const APPLICABILITY: &'static [WorthQueryProducerApplicability] = &[INITIAL];
     const REQUIRED_INVARIANTS: &'static [WorthQueryProducerInvariantRequirement] =
         <Producer as WorthQueryApplicationProducerBinding<Catalog>>::REQUIRED_INVARIANTS;
-    const OWNERSHIP: ProducerPublicationOwnership = ProducerPublicationOwnership::SourceScopeCascade;
+    const OWNERSHIP: ProducerPublicationOwnership =
+        ProducerPublicationOwnership::SourceScopeCascade;
     const REUSE_POLICY: &'static str = "exact-source";
     const INPUT_REUSE: Option<WorthQueryProducerInputReuseContract> =
         <Producer as WorthQueryApplicationProducerBinding<Catalog>>::INPUT_REUSE;

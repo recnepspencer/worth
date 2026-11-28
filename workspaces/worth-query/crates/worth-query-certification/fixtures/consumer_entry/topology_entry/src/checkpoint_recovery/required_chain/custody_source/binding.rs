@@ -83,7 +83,11 @@ pub(in crate::checkpoint_recovery::required_chain) struct ValueSourceHandler;
 impl<Schema: TopologySchemaBinding> OperationHandler<Schema, ValueSourceBinding<Schema>>
     for ValueSourceHandler
 {
-    fn declared_durable_capabilities() -> Option<&'static [worth_query_host::facade::primary_graph::WorthQueryOperationDurableCapability]> { Some(&[worth_query_host::facade::primary_graph::WorthQueryOperationDurableCapability::RelationalMutation]) }
+    fn declared_durable_capabilities() -> Option<
+        &'static [worth_query_host::facade::primary_graph::WorthQueryOperationDurableCapability],
+    > {
+        Some(&[worth_query_host::facade::primary_graph::WorthQueryOperationDurableCapability::RelationalMutation])
+    }
     fn decide(
         &self,
         input: &ValueSourceInput,
@@ -139,7 +143,7 @@ pub(in crate::checkpoint_recovery::required_chain) fn declare<Schema: TopologySc
     schema: ApplicationSchemaDeclarationBuilder<Schema>,
 ) -> ApplicationSchemaDeclarationBuilder<Schema> {
     let operation = PublishValueSource::reference::<Schema>();
-    schema
+    crate::operation_authorization::require_body_editor(schema, operation)
         .operation(
             operation
                 .definition()

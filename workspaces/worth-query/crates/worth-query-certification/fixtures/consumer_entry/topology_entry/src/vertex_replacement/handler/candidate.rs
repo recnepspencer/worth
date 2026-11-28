@@ -20,6 +20,17 @@ pub(super) fn replace_vertex<Schema: TopologySchemaBinding>(
         .projected_entity(&next)
         .map_err(HandlerExecutionDenial::new)?;
     let replacement = allocate_replacement(&change.replacement, &anchor, writer)?;
+    let editor = writer
+        .projected_entity(&decision.editor)
+        .map_err(HandlerExecutionDenial::new)?;
+    writer
+        .link(
+            crate::BodyEditor::reference(),
+            format!("{}-editor", change.replacement.body_key),
+            &replacement,
+            &editor,
+        )
+        .map_err(HandlerExecutionDenial::new)?;
     bind_correspondence(writer, &anchor, &replacement, &retired)?;
     writer
         .unlink(PlanarSuccessor::reference(), &anchor, &retired)

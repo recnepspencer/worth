@@ -1,6 +1,7 @@
 //! A genuine fixed refusing program with explicit public bootstrap calls.
 use super::super::super::{authentication, resources};
 use super::{directory, mutation, prefix, query, rule, schema::*};
+use crate::application_invariant_acceptance::catalog_authorization;
 use crate::application_invariant_acceptance::managed_index::prefix_observation;
 use std::sync::Arc;
 use worth_query_decl::facade::{
@@ -151,6 +152,7 @@ pub(super) fn install(
                     )
                     .field(DirectoryIdentity::at("DirectoryIdentity"), name.to_owned()),
                 )?;
+                catalog_authorization::seed_editor(graph, Directory::editor(), name, "reader")?;
             }
             for (identity, name) in ["shared", "a-only", "b-only"].into_iter().zip(names) {
                 graph.bind_entity(

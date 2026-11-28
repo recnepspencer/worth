@@ -26,7 +26,7 @@ use worth_relational::facade::authorization::{
     RelationalAuthorizationObservationDenial, RelationalAuthorizationObservationEvidence,
     RelationalAuthorizationObservationPlan,
 };
-use worth_relational::facade::identity::EntityId;
+use worth_relational::facade::identity::{EntityId, KindId};
 use worth_relational::facade::runtime::RelationalRuntime;
 use worth_relational::facade::snapshots::SnapshotHandle;
 use worth_runtime_bridge::facade::BridgeAuthorizationDecisionEvidence;
@@ -75,10 +75,54 @@ where
         runtime: &WorthQueryPrimaryGraphApplicationRuntime<Schema>,
         requirement: &WorthQueryInstalledAbilityRequirement,
     ) -> Result<WorthQueryInstalledPolicyDecision, WorthQueryOperationAuthorizationDenial> {
-        self.validate_scope(requirement)?;
+        if requirement.scope_entity() != self.scope_identity.entity_name() {
+            return Err(refused(
+                AuthorizationRefusal::ScopeMismatch,
+                requirement.scope_entity(),
+            ));
+        }
+        self.decide_at(
+            execution,
+            runtime,
+            requirement,
+            self.scope_identity.entity_id(),
+            self.scope_identity.entity_kind(),
+        )
+    }
+
+    /// An installed operation can require an ability scoped to the verified
+    /// principal. The operation's independently admitted data scope still
+    /// carries its exact current or applied identity.
+    pub(super) fn decide_for_operation(
+        &self,
+        execution: &worth_execution::ExecutionRequest<'_, '_>,
+        runtime: &WorthQueryPrimaryGraphApplicationRuntime<Schema>,
+        requirement: &WorthQueryInstalledAbilityRequirement,
+        principal_kind: KindId,
+    ) -> Result<WorthQueryInstalledPolicyDecision, WorthQueryOperationAuthorizationDenial> {
+        if requirement.scope_entity() == self.scope_identity.entity_name() {
+            return self.decide(execution, runtime, requirement);
+        }
+        self.decide_at(
+            execution,
+            runtime,
+            requirement,
+            self.principal_entity_id,
+            principal_kind,
+        )
+    }
+
+    fn decide_at(
+        &self,
+        execution: &worth_execution::ExecutionRequest<'_, '_>,
+        runtime: &WorthQueryPrimaryGraphApplicationRuntime<Schema>,
+        requirement: &WorthQueryInstalledAbilityRequirement,
+        scope: EntityId,
+        scope_kind: KindId,
+    ) -> Result<WorthQueryInstalledPolicyDecision, WorthQueryOperationAuthorizationDenial> {
         let installed = runtime.runtime.authorization.policy(requirement)?;
-        self.validate_installation(runtime, installed, requirement)?;
-        let relational = self.observe_relational(execution, installed, requirement)?;
+        self.validate_installation(runtime, installed, requirement, scope_kind)?;
+        let relational = self.observe_relational(execution, installed, requirement, scope)?;
         let dependency_identity = *relational.observation_identity().bytes();
         let observation = lower_bridge_observation(installed, &relational, requirement.policy())?;
         let bridge_runtime = runtime.runtime.authorization.bridge();
@@ -98,27 +142,14 @@ where
         Ok(WorthQueryInstalledPolicyDecision { relational, bridge })
     }
 
-    fn validate_scope(
-        &self,
-        requirement: &WorthQueryInstalledAbilityRequirement,
-    ) -> Result<(), WorthQueryOperationAuthorizationDenial> {
-        if requirement.scope_entity() == self.scope_identity.entity_name() {
-            Ok(())
-        } else {
-            Err(refused(
-                AuthorizationRefusal::ScopeMismatch,
-                requirement.scope_entity(),
-            ))
-        }
-    }
-
     fn validate_installation(
         &self,
         runtime: &WorthQueryPrimaryGraphApplicationRuntime<Schema>,
         installed: &WorthQueryInstalledAuthorizationPolicy,
         requirement: &WorthQueryInstalledAbilityRequirement,
+        scope_kind: KindId,
     ) -> Result<(), WorthQueryOperationAuthorizationDenial> {
-        if installed.scope_kind() != self.scope_identity.entity_kind() {
+        if installed.scope_kind() != scope_kind {
             return Err(refused(
                 AuthorizationRefusal::ScopeMismatch,
                 requirement.scope_entity(),
@@ -154,12 +185,13 @@ where
         execution: &worth_execution::ExecutionRequest<'_, '_>,
         installed: &WorthQueryInstalledAuthorizationPolicy,
         requirement: &WorthQueryInstalledAbilityRequirement,
+        scope: EntityId,
     ) -> Result<RelationalAuthorizationObservationEvidence, WorthQueryOperationAuthorizationDenial>
     {
         let plan = RelationalAuthorizationObservationPlan::try_new(
             self.snapshot.clone(),
             self.principal_entity_id,
-            self.scope_identity.entity_id(),
+            scope,
             installed.principal_kind(),
             installed.scope_kind(),
             installed.relational_paths().to_vec(),

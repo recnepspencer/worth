@@ -1,6 +1,7 @@
 //! A real disjoint Directory edit precedes required nested Source acquisition.
 use super::super::{authoring, schema::*};
 use super::{program, Demand};
+use crate::application_invariant_acceptance::catalog_authorization;
 use worth_query_decl::facade::{
     application_operation::*, application_program::*, application_schema::*, *,
 };
@@ -12,6 +13,7 @@ pub struct Create {
 }
 worth_query_structured_value_binding!(pub InputBinding for Create { identity: "nested-required-support.directory-input.v1" });
 worth_query_operation!(pub CreateDirectory for Catalog, input InputBinding);
+worth_query_decl::facade::worth_query_operation_links!(CreateDirectory => [catalog_authorization::DirectoryParent<Directory>]);
 worth_query_operation_reads!(CreateDirectory => [Directory]);
 worth_query_operation_creates!(CreateDirectory => [Directory]);
 fn scope(_: &Create) -> String {
@@ -65,6 +67,14 @@ impl OperationHandler<Catalog, Binding> for Handler {
                 )
                 .map_err(HandlerExecutionDenial::new)?;
             writer
+                .link(
+                    Directory::parent(),
+                    format!("{}-catalog-parent", input.directory),
+                    &created,
+                    &target,
+                )
+                .map_err(HandlerExecutionDenial::new)?;
+            writer
                 .initialize_field(
                     &created,
                     DirectoryIdentity::at("DirectoryIdentity"),
@@ -79,12 +89,13 @@ pub(super) fn declare(
     schema: ApplicationSchemaDeclarationBuilder<Catalog>,
 ) -> ApplicationSchemaDeclarationBuilder<Catalog> {
     let op = CreateDirectory::reference();
-    schema
+    catalog_authorization::require_editor(schema, op, Directory::reference())
         .operation(op.definition().no_external_effect().no_aftermath().finish())
         .operation_projection_work_budget(op, 16)
         .operation_read_entity(op, Directory::reference())
         .operation_read_field(op, DirectoryIdentity::at("DirectoryIdentity"))
         .operation_create(op, Directory::reference())
+        .operation_link(op, Directory::parent())
         .operation_write(op, DirectoryIdentity::at("DirectoryIdentity"))
         .application_mutation_binding::<Binding>()
 }

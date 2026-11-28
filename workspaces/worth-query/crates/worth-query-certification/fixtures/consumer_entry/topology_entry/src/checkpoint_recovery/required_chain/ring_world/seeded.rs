@@ -32,12 +32,15 @@ pub(in super::super) fn seed<const RINGS: usize>(
                         Body::reference::<CheckpointSchema>(),
                         entity_key(&body_key),
                     )
-                    .field(BodyKey::at("BodyKey"), body_key)
+                    .field(BodyKey::at("BodyKey"), body_key.clone())
                     .field(Length::at("Length"), length(y + 1))
                     .field(PositionX::at("PositionX"), length(x + offset))
                     .field(PositionY::at("PositionY"), length(y)),
                 )
                 .unwrap();
+            crate::checkpoint_recovery::support::principal_bootstrap::link_body_editor(
+                graph, &body_key,
+            );
         }
         for (position, (from, ..)) in BODIES.into_iter().enumerate() {
             let (to, ..) = BODIES[(position + 1) % BODIES.len()];

@@ -2,6 +2,7 @@
 //! Actual grant-status transitions drive independent action and facet decisions.
 use super::super::schema::*;
 use super::access::grants::*;
+use crate::application_invariant_acceptance::catalog_authorization;
 use worth_query_decl::facade::{
     application_operation::*, application_schema::*, worth_query_mutation_binding,
     worth_query_operation, worth_query_operation_reads, worth_query_operation_writes,
@@ -106,13 +107,19 @@ pub fn declare(
     schema: ApplicationSchemaDeclarationBuilder<Catalog>,
 ) -> ApplicationSchemaDeclarationBuilder<Catalog> {
     let op = SetGrantStatus::reference();
-    schema
-        .operation(op.definition().no_external_effect().no_aftermath().finish())
-        .operation_projection_work_budget(op, 16)
-        .operation_read_field(op, GrantIdentity::at("GrantIdentity"))
-        .operation_read_field(op, GrantStatus::at("GrantStatus"))
-        .operation_read_field(op, GrantReadStatus::at("GrantReadStatus"))
-        .operation_write(op, GrantStatus::at("GrantStatus"))
-        .operation_write(op, GrantReadStatus::at("GrantReadStatus"))
-        .application_mutation_binding::<Binding>()
+    catalog_authorization::require_grantor(
+        schema,
+        op,
+        Principal::reference(),
+        BoxGrant::reference(),
+        GrantGrantor::reference(),
+    )
+    .operation(op.definition().no_external_effect().no_aftermath().finish())
+    .operation_projection_work_budget(op, 16)
+    .operation_read_field(op, GrantIdentity::at("GrantIdentity"))
+    .operation_read_field(op, GrantStatus::at("GrantStatus"))
+    .operation_read_field(op, GrantReadStatus::at("GrantReadStatus"))
+    .operation_write(op, GrantStatus::at("GrantStatus"))
+    .operation_write(op, GrantReadStatus::at("GrantReadStatus"))
+    .application_mutation_binding::<Binding>()
 }

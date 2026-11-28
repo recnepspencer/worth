@@ -20,12 +20,13 @@ pub(super) fn seed<Schema: TopologySchemaBinding>(
         graph
             .bind_entity(
                 WorthQueryApplicationEntitySeed::new(Body::reference::<Schema>(), entity_key(&key))
-                    .field(BodyKey::at("BodyKey"), key)
+                    .field(BodyKey::at("BodyKey"), key.clone())
                     .field(Length::at("Length"), length(y + 1))
                     .field(PositionX::at("PositionX"), length(x))
                     .field(PositionY::at("PositionY"), length(y)),
             )
             .unwrap();
+        crate::checkpoint_recovery::support::principal_bootstrap::link_body_editor(graph, &key);
     }
     // A's ordinary source query reads these two successors, but its provider
     // derives input from A's own Y. B and C still consume actual A/B output
