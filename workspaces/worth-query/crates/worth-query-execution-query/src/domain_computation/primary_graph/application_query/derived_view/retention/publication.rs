@@ -4,12 +4,12 @@ use super::{ManagedDerivedViewState, WorthQueryManagedDerivedValue};
 use crate::domain_computation::primary_graph::application_query::derived_view::{
     publication::{PreparedViewTransition, ViewChange},
     registry::RegisteredDerivedView,
+    scope::changed_region,
     ViewPublicationBasis,
 };
 
-impl<Key, Value> ManagedDerivedViewState<Key, Value>
+impl<Value> ManagedDerivedViewState<Value>
 where
-    Key: Clone + Ord,
     Value: WorthQueryManagedDerivedValue,
 {
     fn warm_at(&self, before: &CompositeCommitIdentity) -> bool {
@@ -28,7 +28,7 @@ where
         before: &CompositeCommitIdentity,
         changes: &[ViewChange],
         maximum_work_units: usize,
-    ) -> Option<PreparedViewTransition<Key>> {
+    ) -> Option<PreparedViewTransition> {
         let retained = self
             .retained
             .lock()
@@ -40,27 +40,20 @@ where
         {
             return None;
         }
-        let mut affected = retained.index.affected(changes, maximum_work_units)?;
-        if affected.entries.len().saturating_add(retained.dirty.len()) > maximum_work_units {
-            return None;
-        }
-        affected.entries.extend(retained.dirty.iter().cloned());
-        if self.limits.rejects_entries(affected.entries.len()) {
-            return None;
-        }
+        let (targets, work_units) = retained
+            .recipe
+            .as_ref()?
+            .prepare(changes.iter().map(changed_region), maximum_work_units)
+            .ok()?;
         Some(PreparedViewTransition {
             before: before.clone(),
             revision: retained.revision,
-            work_units: affected.work_units.saturating_add(retained.dirty.len()),
-            affected,
+            work_units,
+            targets,
         })
     }
 
-    fn apply_transition(
-        &self,
-        prepared: PreparedViewTransition<Key>,
-        after: CompositeCommitIdentity,
-    ) {
+    fn apply_transition(&self, prepared: PreparedViewTransition, after: CompositeCommitIdentity) {
         let mut retained = self
             .retained
             .lock()
@@ -68,17 +61,21 @@ where
         if retained.disposed {
             return;
         }
-        if retained.current_commit != prepared.before || retained.revision != prepared.revision {
+        let basis_changed =
+            retained.current_commit != prepared.before || retained.revision != prepared.revision;
+        let membership_invalidated = retained
+            .membership_recipe
+            .as_ref()
+            .is_some_and(|key| prepared.targets.targets(key));
+        let cannot_reconcile = self.entry_query.is_none() || self.secondary_entry_query.is_none();
+        if basis_changed
+            || (membership_invalidated && cannot_reconcile)
+            || retained
+                .recipe
+                .as_mut()
+                .is_none_or(|recipe| recipe.apply(prepared.targets).is_err())
+        {
             retained.cold = true;
-        } else {
-            if prepared.affected.membership {
-                if self.entry_query.is_some() && self.secondary_entry_query.is_some() {
-                    retained.membership_dirty = true;
-                } else {
-                    retained.cold = true;
-                }
-            }
-            retained.dirty = prepared.affected.entries;
         }
         retained.current_commit = after;
         retained.advance_revision();
@@ -97,17 +94,17 @@ where
     }
 }
 
-impl<Key, Value> RegisteredDerivedView for ManagedDerivedViewState<Key, Value>
+impl<Value> RegisteredDerivedView for ManagedDerivedViewState<Value>
 where
-    Key: Clone + Ord + Send + Sync + 'static,
     Value: WorthQueryManagedDerivedValue,
 {
     fn dispose(&self) {
-        self.discard();
-        self.retained
+        let mut retained = self
+            .retained
             .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .disposed = true;
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        retained.clear_image();
+        retained.disposed = true;
     }
 
     fn belongs_to(&self, basis: &ViewPublicationBasis<'_>) -> bool {
@@ -125,20 +122,17 @@ where
         before: &CompositeCommitIdentity,
         changes: &[ViewChange],
         maximum_work_units: usize,
-    ) -> Option<(Box<dyn std::any::Any + Send>, usize)> {
-        let prepared =
-            ManagedDerivedViewState::prepare_transition(self, before, changes, maximum_work_units)?;
-        let work = prepared.work_units;
-        Some((Box::new(prepared), work))
+    ) -> Option<PreparedViewTransition> {
+        ManagedDerivedViewState::prepare_transition(self, before, changes, maximum_work_units)
     }
 
     fn apply_transition(
         &self,
-        prepared: Option<Box<dyn std::any::Any + Send>>,
+        prepared: Option<PreparedViewTransition>,
         after: &CompositeCommitIdentity,
     ) {
-        match prepared.and_then(|plan| plan.downcast::<PreparedViewTransition<Key>>().ok()) {
-            Some(plan) => ManagedDerivedViewState::apply_transition(self, *plan, after.clone()),
+        match prepared {
+            Some(plan) => ManagedDerivedViewState::apply_transition(self, plan, after.clone()),
             None => self.advance_cold(after.clone()),
         }
     }

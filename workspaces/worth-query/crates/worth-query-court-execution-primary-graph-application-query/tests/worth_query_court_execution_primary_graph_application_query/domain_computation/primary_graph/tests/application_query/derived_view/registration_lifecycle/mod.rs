@@ -1,4 +1,8 @@
 pub use crate::domain_computation::primary_graph::tests::application_query::derived_view::*;
+use super::super::disclosure_noninterference::lane_observation::installed_governed_query;
+use worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::{
+    capability_world_installation::installed_capability_live_world, GovernedLiveAccountActivityQuery,
+};
 
 #[test]
 fn governed_query_cannot_open_a_persistent_view_without_read_reauthorization() {
@@ -35,6 +39,62 @@ fn governed_query_cannot_open_a_persistent_view_without_read_reauthorization() {
             );
         })
         .expect("the fixture block owns its installed host call")
+}
+
+#[test]
+fn public_read_with_governed_disclosure_cannot_open_a_persistent_view() {
+    use worth_query_declaration::facade::application_query::ApplicationQueryDisclosurePosture;
+    use worth_query_installation::facade::WorthQueryInstalledApplicationQueryAuthorization;
+
+    let world = installed_capability_live_world();
+    let governed = installed_governed_query(&world);
+    assert!(matches!(
+        governed.authorization(),
+        WorthQueryInstalledApplicationQueryAuthorization::Public
+    ));
+    assert_eq!(
+        governed.disclosure().posture(),
+        ApplicationQueryDisclosurePosture::Governed
+    );
+    let public = installed_ordered_query(&world);
+    let limits = ApplicationDerivedViewLimits::bounded(8, 4096);
+    let governed_definition = ApplicationDerivedViewDefinition::new(
+        "governed-account",
+        GovernedLiveAccountActivityQuery::reference(),
+        limits,
+    );
+    let public_definition = ApplicationDerivedViewDefinition::new(
+        "public-account",
+        OrderedAccountSummaryQuery::reference(),
+        limits,
+    );
+    world
+        .application
+        .with_host_advancement(|phase| {
+            let host_custody = phase.test_host_request_for_test();
+            let selected = world.selected_product(
+                &(host_custody.phase_for_application_for_test(&world.application))
+                    .test_host_request_for_test(),
+            );
+            let product = selected.product();
+            let application = &world.application;
+            let membership = application.open_managed_derived_view::<_, _, _, _, SceneLabel>(
+                &governed_definition,
+                &governed,
+                product,
+            );
+            let entry = application
+                .open_managed_derived_collection::<_, _, _, _, _, _, _, _, SceneLabel>(
+                    &public_definition,
+                    &public,
+                    &governed,
+                    product,
+                );
+            let expected = Some(WorthQueryManagedDerivedViewDenial::AuthorizationRequired);
+            assert_eq!(membership.err(), expected);
+            assert_eq!(entry.err(), expected);
+        })
+        .expect("the fixture block owns its installed host call");
 }
 
 #[test]

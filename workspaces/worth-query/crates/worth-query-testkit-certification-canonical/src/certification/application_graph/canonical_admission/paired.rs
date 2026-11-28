@@ -16,7 +16,7 @@ pub use worth_foundational::{ExecutionBudget, ExecutionRequestPolicy};
 pub use worth_query_host::facade::declaration::application_schema::ApplicationScalarValueBinding;
 pub use worth_query_host::facade::{declaration::application_query::*, primary_graph::*};
 
-#[derive(Debug, PartialEq)]
+#[derive(Debug, Eq, PartialEq)]
 pub struct PairRanks {
     pub first: i32,
     pub second: i32,

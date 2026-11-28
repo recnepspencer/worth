@@ -1,6 +1,7 @@
 mod change_summary;
 mod dependency;
 pub mod publication;
+mod scope;
 pub use dependency::ViewDependency;
 pub mod reconstruction_denial;
 pub mod registration;
@@ -34,13 +35,13 @@ pub use worth_query_execution_lineage::facade::primary_graph::application_query:
 /// affected entries for refresh; the view never serves content from a commit it
 /// did not observe. Dropping it disposes of its entries.
 pub type WorthQueryManagedDerivedView<Query, Value> =
-    retention::WorthQueryManagedDerivedView<Query, WorthQueryManagedDerivedViewKey, Value>;
+    retention::WorthQueryManagedDerivedView<Query, Value>;
 /// A point-in-time read of a managed derived view at one observed commit.
 ///
 /// Get one from `observe_managed_derived_view`. Reads are refused, never stale,
 /// once the view moves past that commit.
 pub type WorthQueryManagedDerivedViewSnapshot<Value> =
-    retention::WorthQueryManagedDerivedViewSnapshot<WorthQueryManagedDerivedViewKey, Value>;
+    retention::WorthQueryManagedDerivedViewSnapshot<Value>;
 
 /// Work performed when a certified member set replaces an older one.
 pub struct WorthQueryManagedDerivedViewReconciliation {

@@ -12,6 +12,7 @@ use worth_relational::facade::transactions::CreateIntent;
 use worth_relational::facade::transactions::EntityReference;
 use worth_relational::facade::transactions::RelationSpec;
 
+#[derive(Eq, PartialEq)]
 pub struct ImageLabel {
     pub label: String,
     pub charge: usize,

@@ -9,7 +9,7 @@ use super::{
 use crate::basis::WorthQueryProductBranchLease;
 use crate::domain_computation::primary_graph::{
     application_query::derived_view::retention::{
-        RetainedMemberToken, WorthQueryManagedDerivedMemberToken,
+        PreparedMemberBinding, WorthQueryManagedDerivedMemberToken,
     },
     WorthQueryAdvancementPhase,
 };
@@ -76,7 +76,7 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
                         owner_stage::run(lease, |context| {
                             context.checkpoint(1).map_err(|stop| denial::kernel(stop, Some(root)))?;
                             owner_stage::retain_member_token(&mut hold, &member)?;
-                            tokens.insert(root, RetainedMemberToken::clone_admitted(&member)?);
+                            tokens.insert(root, PreparedMemberBinding::clone_admitted(&member)?);
                             Ok(())
                         })?;
                         let first = first_for(&member)?;

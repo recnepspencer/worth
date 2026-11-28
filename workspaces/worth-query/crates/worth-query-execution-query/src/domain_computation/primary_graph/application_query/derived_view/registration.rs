@@ -5,7 +5,8 @@ use worth_query_execution_runtime::facade::ports::ProductBranchLeaseInternalPort
 use worth_query_execution_runtime::facade::ports::ProductRuntimeBranchLifecycleInternalPort as _;
 
 use worth_query_declaration::facade::{
-    application_query::ApplicationDerivedViewDefinition, application_schema::ApplicationSchema,
+    application_query::{ApplicationDerivedViewDefinition, ApplicationQueryDisclosurePosture},
+    application_schema::ApplicationSchema,
 };
 use worth_query_installation::facade::{
     WorthQueryInstalledApplicationQuery, WorthQueryInstalledApplicationQueryAuthorization,
@@ -105,15 +106,7 @@ where
         if name.is_empty() {
             return Err(Denial::InvalidLimits);
         }
-        self.installed_schema
-            .validate_installed_query(query)
-            .map_err(|_| Denial::ForeignInstallation)?;
-        if !matches!(
-            query.authorization(),
-            WorthQueryInstalledApplicationQueryAuthorization::Public
-        ) {
-            return Err(Denial::AuthorizationRequired);
-        }
+        self.validate_view_source(query)?;
         self.admit_current_view_product(product)?;
         let graph = self
             .runtime
@@ -145,6 +138,27 @@ where
             registry: Arc::downgrade(&registry),
             _query: std::marker::PhantomData,
         })
+    }
+
+    fn validate_view_source<Query, Parameters, QueryResult, Scope>(
+        &self,
+        query: &WorthQueryInstalledApplicationQuery<Schema, Query, Parameters, QueryResult, Scope>,
+    ) -> Result<(), Denial> {
+        self.installed_schema
+            .validate_installed_query(query)
+            .map_err(|_| Denial::ForeignInstallation)?;
+        // Snapshot reads carry no session authority. Public READ alone does
+        // not permit a capability-governed disclosure to enter this view.
+        let disclosure = query.disclosure();
+        if !matches!(
+            query.authorization(),
+            WorthQueryInstalledApplicationQueryAuthorization::Public
+        ) || disclosure.posture() != ApplicationQueryDisclosurePosture::Public
+            || !disclosure.rules().is_empty()
+        {
+            return Err(Denial::AuthorizationRequired);
+        }
+        Ok(())
     }
 
     pub fn observe_managed_derived_view<Query, Value>(

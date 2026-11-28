@@ -27,6 +27,7 @@ mod prepared;
 pub(crate) use prepared::{PreparedCandidateEpoch, PreparedCandidateQueries};
 mod persistent_fork;
 mod query;
+mod scoped_recompute;
 
 use consumer_payload::{ForkConsumerMembershipChange, ForkConsumerMemberships};
 use flat_mutation::{insert_flat_membership, remove_flat_consumer};

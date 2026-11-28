@@ -3,19 +3,20 @@ use std::sync::Arc;
 
 use worth_runtime_world::facade::CompositeCommitIdentity;
 
+use crate::domain_computation::primary_graph::application_query::derived_view::scope::subscriptions;
+
 use super::{
     verify_observation, ManagedDerivedViewState, ViewDependency, WorthQueryManagedDerivedValue,
-    WorthQueryManagedDerivedViewDenial,
+    WorthQueryManagedDerivedViewDenial, WorthQueryManagedDerivedViewKey,
 };
 
-impl<Key, Value> ManagedDerivedViewState<Key, Value>
+impl<Value> ManagedDerivedViewState<Value>
 where
-    Key: Clone + Ord,
     Value: WorthQueryManagedDerivedValue,
 {
     pub(crate) fn requires_entry_refresh(
         &self,
-        key: &Key,
+        key: &WorthQueryManagedDerivedViewKey,
         commit: &CompositeCommitIdentity,
     ) -> Result<(), WorthQueryManagedDerivedViewDenial> {
         let retained = self
@@ -23,7 +24,11 @@ where
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         verify_observation(&retained, commit)?;
-        if retained.dirty.contains(key) {
+        if retained
+            .entries
+            .get(key)
+            .is_some_and(|entry| !retained.entry_current(entry))
+        {
             Ok(())
         } else {
             Err(WorthQueryManagedDerivedViewDenial::EntryRefreshRequired)
@@ -32,7 +37,7 @@ where
 
     pub(crate) fn refresh_entry(
         &self,
-        key: &Key,
+        key: &WorthQueryManagedDerivedViewKey,
         value: Value,
         dependencies: BTreeSet<ViewDependency>,
         commit: &CompositeCommitIdentity,
@@ -42,7 +47,11 @@ where
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         verify_observation(&retained, commit)?;
-        if !retained.dirty.contains(key) {
+        if !retained
+            .entries
+            .get(key)
+            .is_some_and(|entry| !retained.entry_current(entry))
+        {
             return Err(WorthQueryManagedDerivedViewDenial::EntryRefreshRequired);
         }
         if retained.revision == u64::MAX {
@@ -56,32 +65,52 @@ where
         let Some(old) = retained.entries.get(key) else {
             return Err(WorthQueryManagedDerivedViewDenial::IncompleteDependencies);
         };
-        let old_charge =
-            super::storage_quote::entry_quote::<Key, Value>(old.value.as_ref(), &old.dependencies)?;
-        let new_charge = super::storage_quote::entry_quote::<Key, Value>(&value, &dependencies)?;
-        let required = retained
-            .charged_bytes
+        let old_charge = super::storage_quote::entry_quote::<WorthQueryManagedDerivedViewKey, Value>(
+            old.recipe.retained_output().as_ref(),
+            &old.dependencies,
+        )?;
+        let scopes = subscriptions(&dependencies);
+        let scope_growth = retained
+            .recipe
+            .as_ref()
+            .ok_or(WorthQueryManagedDerivedViewDenial::IncompleteDependencies)?
+            .scope_interning_growth(&scopes)
+            .ok_or(WorthQueryManagedDerivedViewDenial::RetainedBytesExceeded)?;
+        let super::ViewState {
+            recipe,
+            entries,
+            charged_bytes,
+            ..
+        } = &mut *retained;
+        let entry = entries.get_mut(key).expect("checked retained entry");
+        let pending = entry.recipe.prepare_output(value);
+        let new_charge = super::storage_quote::entry_quote::<WorthQueryManagedDerivedViewKey, Value>(
+            pending.selected_output(),
+            &dependencies,
+        )?;
+        let required = charged_bytes
             .checked_sub(old_charge)
             .ok_or(WorthQueryManagedDerivedViewDenial::IncompleteDependencies)?
             .checked_add(new_charge)
+            .and_then(|bytes| bytes.checked_add(scope_growth))
             .ok_or(WorthQueryManagedDerivedViewDenial::RetainedBytesExceeded)?;
         if self.limits.rejects_bytes(required) {
             return Err(WorthQueryManagedDerivedViewDenial::RetainedBytesExceeded);
         }
-        let old_dependencies = old.dependencies.clone();
-        retained.index.remove_entry(key, &old_dependencies);
-        for dependency in &dependencies {
-            retained.index.insert_entry(dependency, key);
-        }
-        let entry = retained
-            .entries
-            .get_mut(key)
-            .expect("checked retained entry");
+        let settled = recipe
+            .as_mut()
+            .ok_or(WorthQueryManagedDerivedViewDenial::IncompleteDependencies)?
+            .settle(pending, scopes);
+        let value = match settled {
+            Ok(value) => value,
+            Err(error) => {
+                retained.cold = true;
+                retained.advance_revision();
+                return Err(super::image::recipe_denial(error));
+            }
+        };
         entry.dependencies = dependencies;
-        let value = Arc::new(value);
-        entry.value = Arc::clone(&value);
         retained.charged_bytes = required;
-        retained.dirty.remove(key);
         retained.advance_revision();
         Ok(value)
     }
