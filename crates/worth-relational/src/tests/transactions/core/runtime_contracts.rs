@@ -47,7 +47,8 @@ fn relational_error_wraps_authority_failures_with_context() {
                     crate::tests::support::aspect_key("name"),
                     crate::tests::support::field_key("name"),
                     "stale",
-                ),
+                )
+                .into(),
             }),
         )),
         worth_execution::ExecutionAllocationPolicy::SystemAllocation,

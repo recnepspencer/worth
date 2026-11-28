@@ -11,7 +11,8 @@ use crate::internal_port::durability::canonical_commit_artifact::payload_digest:
 use crate::publication::patch::data::PatchStreamPosition;
 
 pub(super) const MAGIC: [u8; 8] = *b"WRTHRCCA";
-pub const FORMAT_VERSION: u16 = 11;
+// Version 12 carries field-authoring edits in the merged intent plan.
+pub const FORMAT_VERSION: u16 = 12;
 use crate::durability::positioned_frame::{
     PositionedFrameHeader, PositionedFrameRefusal, PositionedFrameSpec,
 };
@@ -148,7 +149,7 @@ fn content_artifact_ceiling_includes_header_and_refuses_before_payload_or_digest
 
 #[test]
 fn only_current_artifact_version_is_admitted_before_payload_checks() {
-    for version in [10, FORMAT_VERSION + 1] {
+    for version in [10, 11, FORMAT_VERSION + 1] {
         let mut frame = MAGIC.to_vec();
         frame.extend(version.to_le_bytes());
         assert!(matches!(

@@ -130,7 +130,7 @@ fn fresh_runtime_c1_ack_preserves_historical_group_on_checkout_and_fork() {
         WorkerIntentBatch::new("dissolve-c2").push(MutationIntent::Entity(
             EntityMutationIntent::UpdateFields(UpdateEntityFieldsIntent {
                 entity_id: e1[0],
-                fields: field_patch("name", "name", "dissolve-c2"),
+                fields: field_patch("name", "name", "dissolve-c2").into(),
             }),
         )),
         request.allocation_policy(),
@@ -319,7 +319,7 @@ fn retention_floor_above_head_refuses_and_fork_below_floor_refuses_without_later
         WorkerIntentBatch::new("rf-upd").push(MutationIntent::Entity(
             EntityMutationIntent::UpdateFields(UpdateEntityFieldsIntent {
                 entity_id: e1[0],
-                fields: field_patch("name", "name", "rf-1-updated"),
+                fields: field_patch("name", "name", "rf-1-updated").into(),
             }),
         )),
         request.allocation_policy(),

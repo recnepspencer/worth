@@ -5,6 +5,7 @@ use worth_execution::ExecutionAllocationPolicy;
 fn merged(id: EntityId) -> MutationIntent {
     MutationIntent::Entity(EntityMutationIntent::ApplyAspectPatch(
         ApplyEntityAspectPatchIntent {
+            mode: Default::default(),
             entity_id: id,
             aspect_patch: PortableRecordAspectPatch::new([
                 PortableAspectPatchOperation::ClearWhole {
@@ -141,7 +142,8 @@ fn disjoint_removal_and_write_from_independent_workers_still_conflict() {
                 fields: AspectFieldPatch::from(std::collections::BTreeMap::from([(
                     schema::locator("Marker", "Count"),
                     AspectValue::UInt64(23),
-                )])),
+                )]))
+                .into(),
             }),
         ));
         let basis = runtime

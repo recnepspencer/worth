@@ -37,7 +37,8 @@ fn historical_inspection_stays_branch_local_under_divergence_and_reclaim_pressur
                         crate::tests::support::aspect_key("name"),
                         crate::tests::support::field_key("name"),
                         "main",
-                    ),
+                    )
+                    .into(),
                 }),
             )),
             worth_execution::ExecutionAllocationPolicy::SystemAllocation,
@@ -58,7 +59,8 @@ fn historical_inspection_stays_branch_local_under_divergence_and_reclaim_pressur
                         crate::tests::support::aspect_key("name"),
                         crate::tests::support::field_key("name"),
                         "feature",
-                    ),
+                    )
+                    .into(),
                 }),
             )),
             worth_execution::ExecutionAllocationPolicy::SystemAllocation,
@@ -168,7 +170,8 @@ fn recent_commit_inspection_and_branch_head_reads_stay_branch_local() {
                         crate::tests::support::aspect_key("name"),
                         crate::tests::support::field_key("name"),
                         "main",
-                    ),
+                    )
+                    .into(),
                 }),
             )),
             worth_execution::ExecutionAllocationPolicy::SystemAllocation,
@@ -189,7 +192,8 @@ fn recent_commit_inspection_and_branch_head_reads_stay_branch_local() {
                         crate::tests::support::aspect_key("name"),
                         crate::tests::support::field_key("name"),
                         "feature",
-                    ),
+                    )
+                    .into(),
                 }),
             )),
             worth_execution::ExecutionAllocationPolicy::SystemAllocation,

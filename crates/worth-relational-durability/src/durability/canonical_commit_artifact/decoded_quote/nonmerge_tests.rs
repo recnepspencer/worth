@@ -17,6 +17,7 @@ use contracts::validation::data::rule_id::{
 use worth_relational_contracts::internal_port as contracts;
 pub mod corrective_sources;
 mod exclusion;
+mod field_authoring;
 pub mod optional_fields;
 use contracts::graph_member::key::{NativeMemberKey, ProjectedMemberCoordinate};
 use contracts::identity::data::primitives::PartitionId;
@@ -314,11 +315,12 @@ fn owned_decode_shared_schema_preflight_refuses_zero_original_memory() {
 }
 
 #[test]
-fn current_source_codec_roundtrips_funded_ordered_sources() {
+fn current_codec_roundtrips_funded_ordered_sources_and_field_authoring() {
     let budget = SerialMemoryBudget::new(Some(65_536));
     let cancellation = CancellationSource::new();
     let host = SerialRequest::from_memory(budget.clone(), cancellation.token(), None);
     let request = ExecutionRequest::serial(&host);
+    field_authoring::assert_wire(|bytes| plan::quote(BorrowedPayload(bytes), &request).unwrap());
     for (bytes, expected) in corrective_sources::roundtrips() {
         let quote = super::coupled_publication::quote(BorrowedPayload(&bytes), &request).unwrap();
         let _scratch = request.reserve_retained_memory(quote.transient).unwrap();

@@ -73,7 +73,8 @@ impl RelationalAuthoredCoupledProducerAssembly for Refresh<'_> {
                                 aspect_key("name"),
                                 field_key("name"),
                                 "refreshed-other",
-                            )]),
+                            )])
+                            .into(),
                         },
                     )),
                 ),
@@ -103,7 +104,8 @@ fn actual_current_custody_admits_a_route_outside_the_authored_catalog() {
                     aspect_key("name"),
                     field_key("name"),
                     "authored-edit",
-                )]),
+                )])
+                .into(),
             }),
         )),
         execution.allocation_policy(),

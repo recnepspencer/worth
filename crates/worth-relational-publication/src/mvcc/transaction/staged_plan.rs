@@ -1,16 +1,17 @@
 //! Normalize staged commands and validate them against the selected immutable state.
-use worth_relational_contracts::internal_port as contracts;
-use worth_relational_contracts::internal_port::execution::monotonic_time::{elapsed_since, monotonic_now};
 use contracts::config::data::policies::CrossContextPolicy;
 use contracts::schema::data::RelationalSchemaRegistry;
-use contracts::transactions::data::canonical_intent_key::canonical_intent_key;
 use contracts::transactions::data::outcomes::transaction_commit_error::TransactionCommitError;
 use std::sync::{Arc, Mutex};
 use worth_execution::ExecutionRequest;
 use worth_relational_branch::internal_port::runtime::state::subsystems::services::instrumentation::RuntimeInstrumentation;
+use worth_relational_contracts::internal_port as contracts;
+use worth_relational_contracts::internal_port::execution::monotonic_time::{
+    elapsed_since, monotonic_now,
+};
 use worth_relational_mutation::internal_port::intent_admission::{
-    collect_created_entity_refs, collect_deleted_relation_ids, detect_conflicting_updates,
-    validate_intent,
+    collect_created_entity_refs, collect_deleted_relation_ids, compose_entity_patches,
+    detect_conflicting_updates, validate_intent,
 };
 use worth_relational_mutation::internal_port::mvcc::transaction::normalized_plan::OwnedNormalizedPlan;
 use worth_relational_storage::internal_port::storage::overlay::current_access::CurrentPartitionAccess;
@@ -24,6 +25,7 @@ pub struct MergedPlanPreparationTiming {
 
 pub struct StagedPlanValidation<'a> {
     pub schema: &'a RelationalSchemaRegistry,
+    pub aspect_plans: &'a contracts::schema::data::AspectContractPlanCatalog,
     pub cross_context: CrossContextPolicy,
     pub instrumentation: &'a RuntimeInstrumentation,
     pub coupled_commands: Option<&'a Mutex<Option<Arc<OwnedNormalizedPlan>>>>,
@@ -58,8 +60,9 @@ impl StagedPlanValidation<'_> {
             validation?;
         }
         let validation_micros = elapsed_since(validation_started).as_micros() as u64;
+        compose_entity_patches(&mut intents, current_state, self.aspect_plans, request)?;
         let sort_started = monotonic_now();
-        intents.intents_mut().sort_by_key(canonical_intent_key);
+        intents.canonicalize_intents();
         let sort_micros = elapsed_since(sort_started).as_micros() as u64;
         let conflict_started = monotonic_now();
         detect_conflicting_updates(&intents.plan().merged_intents)?;

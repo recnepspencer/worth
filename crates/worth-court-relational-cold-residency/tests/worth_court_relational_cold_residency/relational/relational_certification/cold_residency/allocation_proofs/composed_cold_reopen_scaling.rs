@@ -154,7 +154,7 @@ fn touch_seed(request: &ExecutionRequest<'_, '_>, runtime: &RelationalRuntime, b
         .unwrap();
     let edit = UpdateEntityFieldsIntent {
         entity_id: built.seed,
-        fields: field_patch("name", "name", "control"),
+        fields: field_patch("name", "name", "control").into(),
     };
     let batch = WorkerIntentBatch::new("control").push(MutationIntent::Entity(
         EntityMutationIntent::UpdateFields(edit),

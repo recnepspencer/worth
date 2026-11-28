@@ -186,6 +186,7 @@ fn query_shaped_struct_birth_optional_clear_and_fieldless_incidence_keep_warm_an
         &installed,
         WorkerIntentBatch::new("later-optional-field-clear").push(MutationIntent::Entity(
             EntityMutationIntent::ApplyAspectPatch(ApplyEntityAspectPatchIntent {
+                mode: Default::default(),
                 entity_id: members[0].0,
                 aspect_patch: PortableRecordAspectPatch::new([
                     PortableAspectPatchOperation::PatchFields {

@@ -49,7 +49,8 @@ fn pinned_snapshot_observation_does_not_select_a_later_head() {
                                 fields:
                                     worth_relational::facade::transactions::AspectFieldPatch::new(
                                         fields,
-                                    ),
+                                    )
+                                    .into(),
                             },
                         ),
                     ),

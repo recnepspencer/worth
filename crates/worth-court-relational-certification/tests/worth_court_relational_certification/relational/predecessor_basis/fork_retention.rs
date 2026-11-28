@@ -97,7 +97,8 @@ fn run(managed: bool) {
                         aspect_key("name"),
                         field_key("name"),
                         "fork-current-input",
-                    )]),
+                    )])
+                    .into(),
                 }),
             )),
             execution.allocation_policy(),

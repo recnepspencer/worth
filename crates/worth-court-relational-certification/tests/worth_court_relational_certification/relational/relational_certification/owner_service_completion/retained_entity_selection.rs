@@ -198,7 +198,8 @@ pub(crate) fn update<'a>(
                     aspect_key("name"),
                     field_key("label"),
                     value,
-                )]),
+                )])
+                .into(),
             },
         )));
     }

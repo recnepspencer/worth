@@ -246,7 +246,7 @@ where
                 WorkerIntentBatch::new("workflow-node-field-update").push(MutationIntent::Entity(
                     EntityMutationIntent::UpdateFields(UpdateEntityFieldsIntent {
                         entity_id: membership.target,
-                        fields,
+                        fields: fields.into(),
                     }),
                 ));
             let mut transaction = runtime

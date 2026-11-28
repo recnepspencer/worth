@@ -86,7 +86,8 @@ fn durability_contract_recovery_preserves_inspection_truth_bundle() {
             WorkerIntentBatch::new("feature-update").push(MutationIntent::Entity(
                 EntityMutationIntent::UpdateFields(UpdateEntityFieldsIntent {
                     entity_id: entity,
-                    fields: string_field_patch(aspect_key("name"), field_key("name"), "feature"),
+                    fields: string_field_patch(aspect_key("name"), field_key("name"), "feature")
+                        .into(),
                 }),
             )),
             worth_execution::ExecutionAllocationPolicy::SystemAllocation,

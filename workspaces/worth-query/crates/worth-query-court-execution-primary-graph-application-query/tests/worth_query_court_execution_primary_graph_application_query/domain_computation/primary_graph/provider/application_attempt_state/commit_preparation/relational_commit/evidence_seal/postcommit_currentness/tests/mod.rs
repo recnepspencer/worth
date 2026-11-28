@@ -288,7 +288,7 @@ pub fn set_note(
         WorkerIntentBatch::new("decision-field-currentness").push(MutationIntent::Entity(
             EntityMutationIntent::UpdateFields(UpdateEntityFieldsIntent {
                 entity_id: entity,
-                fields,
+                fields: fields.into(),
             }),
         )),
     );

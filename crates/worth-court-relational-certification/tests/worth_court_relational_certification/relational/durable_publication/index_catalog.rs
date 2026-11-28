@@ -73,7 +73,7 @@ fn prepare_update(
                 worth_relational::facade::transactions::EntityMutationIntent::UpdateFields(
                     worth_relational::facade::transactions::UpdateEntityFieldsIntent {
                         entity_id: entity,
-                        fields: field_patch("name", "name", text),
+                        fields: field_patch("name", "name", text).into(),
                     },
                 ),
             )),

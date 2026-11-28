@@ -79,7 +79,8 @@ fn rename_on_branch(
                         aspect_key("name"),
                         field_key("name"),
                         name,
-                    ),
+                    )
+                    .into(),
                 }),
             )),
             worth_execution::ExecutionAllocationPolicy::SystemAllocation,

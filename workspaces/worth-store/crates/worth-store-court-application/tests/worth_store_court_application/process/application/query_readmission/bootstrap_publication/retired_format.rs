@@ -60,7 +60,8 @@ fn retired_bootstrap_completion_format_refuses_existing_home_without_replaying_s
                                         FieldKey::new("format-version").unwrap(),
                                     ),
                                     AspectValue::UInt64(1),
-                                ),
+                                )
+                                .into(),
                             },
                         )),
                     ),

@@ -114,7 +114,7 @@ fn borrows_pinning_the_working_set_refuse_new_reads_until_released() {
         batch = batch.push(MutationIntent::Entity(EntityMutationIntent::UpdateFields(
             UpdateEntityFieldsIntent {
                 entity_id: *entity,
-                fields: field_patch("name", "name", "held"),
+                fields: field_patch("name", "name", "held").into(),
             },
         )));
     }
@@ -185,7 +185,7 @@ fn aborted_main_write_and_retention_inspection_release_mirror_borrows() {
         batch = batch.push(MutationIntent::Entity(EntityMutationIntent::UpdateFields(
             UpdateEntityFieldsIntent {
                 entity_id: *entity,
-                fields: field_patch("name", "name", "aborted"),
+                fields: field_patch("name", "name", "aborted").into(),
             },
         )));
     }

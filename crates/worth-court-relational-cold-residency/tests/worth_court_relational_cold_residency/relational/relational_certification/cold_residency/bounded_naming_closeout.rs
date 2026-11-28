@@ -95,7 +95,7 @@ fn damaged_naming_page_fails_closed_on_reads_commits_and_tail_replay() {
         WorkerIntentBatch::new("touch-damaged").push(MutationIntent::Entity(
             EntityMutationIntent::UpdateFields(UpdateEntityFieldsIntent {
                 entity_id: entities[0],
-                fields: field_patch("name", "name", "updated"),
+                fields: field_patch("name", "name", "updated").into(),
             }),
         )),
         request.allocation_policy(),

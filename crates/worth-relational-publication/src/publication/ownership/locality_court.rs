@@ -73,7 +73,10 @@ pub fn seed_partitions(
 
 pub fn field_edit(label: &str, entity_id: EntityId, fields: AspectFieldPatch) -> WorkerIntentBatch {
     WorkerIntentBatch::new(label).push(MutationIntent::Entity(EntityMutationIntent::UpdateFields(
-        UpdateEntityFieldsIntent { entity_id, fields },
+        UpdateEntityFieldsIntent {
+            entity_id,
+            fields: fields.into(),
+        },
     )))
 }
 

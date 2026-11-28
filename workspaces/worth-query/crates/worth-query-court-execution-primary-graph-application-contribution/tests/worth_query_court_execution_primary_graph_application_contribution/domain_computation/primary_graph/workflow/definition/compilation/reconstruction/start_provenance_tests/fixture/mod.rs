@@ -120,7 +120,7 @@ pub fn update(
     WorkerIntentBatch::new("native-provenance-update").push(MutationIntent::Entity(
         EntityMutationIntent::UpdateFields(UpdateEntityFieldsIntent {
             entity_id,
-            fields: AspectFieldPatch::from(BTreeMap::from([(field.clone(), value)])),
+            fields: AspectFieldPatch::from(BTreeMap::from([(field.clone(), value)])).into(),
         }),
     ))
 }

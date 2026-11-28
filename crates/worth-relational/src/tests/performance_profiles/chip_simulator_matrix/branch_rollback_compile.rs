@@ -128,7 +128,8 @@ pub(super) fn certify_branch_rollback_step_window(
                             crate::tests::support::field_key("branch"),
                             crate::tests::support::string_aspect_value("feature"),
                         ),
-                    ]),
+                    ])
+                    .into(),
                 }),
             )),
             worth_execution::ExecutionAllocationPolicy::SystemAllocation,

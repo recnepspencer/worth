@@ -25,7 +25,8 @@ fn failed_commit_carries_attempt_log() {
                     crate::tests::support::aspect_key("name"),
                     crate::tests::support::field_key("name"),
                     "stale",
-                ),
+                )
+                .into(),
             }),
         )),
         worth_execution::ExecutionAllocationPolicy::SystemAllocation,
@@ -141,7 +142,8 @@ fn stale_entity_ids_are_rejected() {
                     crate::tests::support::aspect_key("name"),
                     crate::tests::support::field_key("name"),
                     "stale",
-                ),
+                )
+                .into(),
             }),
         )),
         worth_execution::ExecutionAllocationPolicy::SystemAllocation,

@@ -114,7 +114,7 @@ fn complete_partial_and_executed_no_data_publications_keep_unpatched_members_and
         WorkerIntentBatch::new("actual-one-member-write").push(MutationIntent::Entity(
             EntityMutationIntent::UpdateFields(UpdateEntityFieldsIntent {
                 entity_id: ids[0],
-                fields: name_field_patch("changed"),
+                fields: name_field_patch("changed").into(),
             }),
         )),
         preserve(&owner, original, ids, 2),
@@ -252,7 +252,7 @@ fn complete_partial_and_executed_no_data_publications_keep_unpatched_members_and
                 MutationIntent::Entity(EntityMutationIntent::UpdateFields(
                     UpdateEntityFieldsIntent {
                         entity_id: ids[0],
-                        fields: name_field_patch("changed"),
+                        fields: name_field_patch("changed").into(),
                     },
                 )),
             ),

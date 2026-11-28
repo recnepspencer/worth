@@ -5,9 +5,9 @@ use std::sync::Arc;
 use worth_foundational::facade::{AspectFieldLocator, AspectValue};
 use worth_relational::facade::identity::{EntityId, RelationId};
 use worth_relational::facade::transactions::{
-    AspectFieldPatch, CreateIntent, CreatedEntityRef, DeleteEntityIntent, DeleteRelationIntent,
-    EntityMutationIntent, EntityReference, EntitySpec, MutationIntent, RelationMutationIntent,
-    RelationSpec, UpdateEntityFieldsIntent,
+    AspectFieldPatch, AspectMutationMode, CreateIntent, CreatedEntityRef, DeleteEntityIntent,
+    DeleteRelationIntent, EntityMutationIntent, EntityReference, EntitySpec, FieldAuthoringPatch,
+    MutationIntent, RelationMutationIntent, RelationSpec, UpdateEntityFieldsIntent,
 };
 
 use super::{
@@ -21,7 +21,6 @@ use crate::domain_computation::{
 pub mod aspect_removal;
 pub mod entity_field_patch;
 pub mod observed_fact_index;
-pub mod optional_field_patch;
 pub(super) type AspectContracts<'a> = dyn Fn(
         &str,
         &worth_foundational::facade::AspectKey,
@@ -31,17 +30,9 @@ pub(super) use observed_fact_index::ObservedFactIndex;
 
 #[derive(Clone)]
 pub(super) enum WorthQueryLoweredProviderEffect {
-    EntityAspectPatch {
-        steps: Vec<WorthQueryProvisionalEffectStep>,
-        entity_id: EntityId,
-        operations: Vec<worth_foundational::facade::PortableAspectPatchOperation>,
-    },
     Mutation {
         steps: Vec<WorthQueryProvisionalEffectStep>,
         intent: MutationIntent,
-    },
-    ObservedNoop {
-        steps: Vec<WorthQueryProvisionalEffectStep>,
     },
     Emission(WorthQueryApplicationEmission),
 }
@@ -113,7 +104,6 @@ pub(super) fn lower_provider_effect(
     contracts: &AspectContracts<'_>,
     created: &CreatedEffectReferences,
     mutation_partition: worth_relational::facade::identity::PartitionId,
-    composed_aspect_patch: bool,
     effect: WorthQueryApplicationRealizedEffect,
 ) -> Result<WorthQueryLoweredProviderEffect, WorthQueryApplicationAttemptDenial> {
     match effect {
@@ -122,37 +112,15 @@ pub(super) fn lower_provider_effect(
             key,
             fields,
             partition,
-        } => {
-            lower_create_entity(partition.resolve(mutation_partition), kind, key, fields)
-        }
+        } => lower_create_entity(partition.resolve(mutation_partition), kind, key, fields),
         WorthQueryApplicationRealizedEffect::UpdateEntity {
-            entity,
-            entity_id,
-            fields,
-        } => {
-            let absent = fields.keys().try_fold(false, |absent, field| {
-                facts.aspect_absent(entity_id, field).map(|v| absent || v)
-            })?;
-            if absent || composed_aspect_patch {
-                entity_field_patch::ordinary(facts, contracts, &entity, entity_id, fields)
-            } else {
-                lower_update_entity(facts, entity_id, fields)
-            }
-        }
+            entity_id, fields, ..
+        } => lower_update_entity(facts, entity_id, fields),
         WorthQueryApplicationRealizedEffect::PatchOptionalEntityFields {
             entity,
             entity_id,
             fields,
-        } => {
-            let absent = fields.keys().try_fold(false, |absent, field| {
-                facts.aspect_absent(entity_id, field).map(|v| absent || v)
-            })?;
-            if absent || composed_aspect_patch {
-                entity_field_patch::optional(facts, contracts, &entity, entity_id, fields)
-            } else {
-                optional_field_patch::lower(facts, entity_id, fields)
-            }
-        }
+        } => entity_field_patch::optional(facts, contracts, &entity, entity_id, fields),
         WorthQueryApplicationRealizedEffect::RemoveAspect {
             entity,
             entity_id,
@@ -212,12 +180,19 @@ fn lower_update_entity(
     entity_id: EntityId,
     fields: BTreeMap<AspectFieldLocator, AspectValue>,
 ) -> Result<WorthQueryLoweredProviderEffect, WorthQueryApplicationAttemptDenial> {
+    let mut mode = AspectMutationMode::RequirePresent;
     let steps = fields
         .keys()
         .map(|locator| {
-            let target = facts.field_identity(entity_id, locator)?;
+            let fact = facts.field_fact(entity_id, locator)?;
+            if matches!(
+                fact,
+                super::WorthQueryApplicationObservedFact::OptionalAspectAbsent { .. }
+            ) {
+                mode = AspectMutationMode::UpsertOptionalOrNoopClear;
+            }
             effect_step(WorthQueryProvisionalEffectAction::Replace {
-                target_identity: target.into(),
+                target_identity: fact.locator_identity().into(),
             })
         })
         .collect::<Result<Vec<_>, _>>()?;
@@ -226,7 +201,11 @@ fn lower_update_entity(
         MutationIntent::Entity(EntityMutationIntent::UpdateFields(
             UpdateEntityFieldsIntent {
                 entity_id,
-                fields: AspectFieldPatch::from(fields),
+                fields: FieldAuthoringPatch {
+                    field_sets: AspectFieldPatch::from(fields),
+                    mode,
+                    ..FieldAuthoringPatch::default()
+                },
             },
         )),
     )

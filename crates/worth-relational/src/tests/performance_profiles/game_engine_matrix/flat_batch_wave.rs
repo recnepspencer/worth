@@ -67,7 +67,8 @@ pub(super) fn certify_flat_entity_batch_region_wave(
                                         entity.partition_id.0 as u64,
                                     ),
                                 ),
-                            ]),
+                            ])
+                            .into(),
                         },
                     )));
                 }

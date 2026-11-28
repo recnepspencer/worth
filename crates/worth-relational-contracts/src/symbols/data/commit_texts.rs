@@ -152,7 +152,9 @@ fn visit_intent(intent: &MutationIntent, symbols: &mut impl FnMut(Symbol)) {
             }
         },
         MutationIntent::Entity(entity) => match entity {
-            EntityMutationIntent::UpdateFields(update) => fields(&update.fields, symbols),
+            EntityMutationIntent::UpdateFields(update) => {
+                fields(&update.fields.field_sets, symbols)
+            }
             EntityMutationIntent::ApplyAspectPatch(update) => {
                 portable(&update.aspect_patch, symbols)
             }

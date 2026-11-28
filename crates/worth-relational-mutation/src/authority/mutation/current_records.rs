@@ -211,7 +211,7 @@ impl<'a, 'request, 'scope, 'kernel, 'authority> Writer<'a, 'request, 'scope, 'ke
         self.apply(vec![MutationIntent::Entity(
             EntityMutationIntent::UpdateFields(UpdateEntityFieldsIntent {
                 entity_id: entity,
-                fields: fields::encode(aspect, publication, bytes)?,
+                fields: fields::encode(aspect, publication, bytes)?.into(),
             }),
         )])
         .map(|_| ())

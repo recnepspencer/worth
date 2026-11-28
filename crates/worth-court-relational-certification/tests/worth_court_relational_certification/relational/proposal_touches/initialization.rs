@@ -272,6 +272,7 @@ fn set(
 ) -> MutationIntent {
     MutationIntent::Entity(EntityMutationIntent::ApplyAspectPatch(
         ApplyEntityAspectPatchIntent {
+            mode: Default::default(),
             entity_id,
             aspect_patch: PortableRecordAspectPatch::new([
                 PortableAspectPatchOperation::SetWhole {

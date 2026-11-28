@@ -31,7 +31,8 @@ fn appended_projection_and_rollback_equal_one_replay_of_retained_intents() {
                     support::aspect_key("name"),
                     support::field_key("name"),
                     value,
-                ),
+                )
+                .into(),
             }),
         ));
         carried

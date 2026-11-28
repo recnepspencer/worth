@@ -138,7 +138,7 @@ pub fn update_entity_on_branch(
         WorkerIntentBatch::new(format!("update-{name}")).push(MutationIntent::Entity(
             EntityMutationIntent::UpdateFields(UpdateEntityFieldsIntent {
                 entity_id,
-                fields: string_field_patch(aspect_key("name"), field_key("name"), name),
+                fields: string_field_patch(aspect_key("name"), field_key("name"), name).into(),
             }),
         )),
         worth_execution::ExecutionAllocationPolicy::SystemAllocation,

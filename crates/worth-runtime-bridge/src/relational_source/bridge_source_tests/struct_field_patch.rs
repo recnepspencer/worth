@@ -212,7 +212,8 @@ fn publish_update(
                         aspect_key("profile"),
                         field_key(field),
                         value,
-                    ),
+                    )
+                    .into(),
                 }),
             )),
             ExecutionAllocationPolicy::SystemAllocation,

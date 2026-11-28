@@ -32,7 +32,7 @@ fn nested_projection_routes_empty_entrants_scalar_edits_leaf_removal_and_rewirin
             WorkerIntentBatch::new("nested-indirect-scalar").push(MutationIntent::Entity(
                 EntityMutationIntent::UpdateFields(UpdateEntityFieldsIntent {
                     entity_id: n.z,
-                    fields: fixture::field("changed"),
+                    fields: fixture::field("changed").into(),
                 }),
             )),
         );
@@ -209,7 +209,7 @@ fn nested_projection_selected_backing_keeps_lineage_payer_after_all_loans_drop()
                 WorkerIntentBatch::new("new-selected-image").push(MutationIntent::Entity(
                     EntityMutationIntent::UpdateFields(UpdateEntityFieldsIntent {
                         entity_id: n.z,
-                        fields: fixture::field("next"),
+                        fields: fixture::field("next").into(),
                     }),
                 )),
             );
@@ -265,7 +265,7 @@ fn nested_projection_original_field_cancellation_refuses_without_moving_publishe
                 WorkerIntentBatch::new("cancel-nested-maintenance").push(MutationIntent::Entity(
                     EntityMutationIntent::UpdateFields(UpdateEntityFieldsIntent {
                         entity_id: n.z,
-                        fields: fixture::field("denied"),
+                        fields: fixture::field("denied").into(),
                     }),
                 )),
                 worth_execution::ExecutionAllocationPolicy::SystemAllocation,
@@ -339,7 +339,7 @@ fn ordinary_discovery_changed_occurrence_records_tracks_dependency_kinds_only() 
         MutationIntent::Entity(EntityMutationIntent::UpdateFields(
             UpdateEntityFieldsIntent {
                 entity_id,
-                fields: fixture::field(val),
+                fields: fixture::field(val).into(),
             },
         ))
     };

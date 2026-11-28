@@ -183,7 +183,7 @@ fn shared_pair_claims_survive_projection_and_late_refusal_is_atomic() {
                     WorkerIntentBatch::new("native-view-label").push(MutationIntent::Entity(
                         EntityMutationIntent::UpdateFields(UpdateEntityFieldsIntent {
                             entity_id,
-                            fields,
+                            fields: fields.into(),
                         }),
                     )),
                 );

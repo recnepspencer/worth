@@ -95,7 +95,7 @@ pub(super) fn update_entity_aspect(
     WorkerIntentBatch::new(format!("ent-{aspect}-{val}")).push(MutationIntent::Entity(
         EntityMutationIntent::UpdateFields(UpdateEntityFieldsIntent {
             entity_id,
-            fields: fields_patch(&[(aspect, val)]),
+            fields: fields_patch(&[(aspect, val)]).into(),
         }),
     ))
 }

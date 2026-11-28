@@ -131,7 +131,8 @@ pub(super) fn publish(
                     fields: AspectFieldPatch::from_locator(
                         locator("source"),
                         AspectValue::String(SOURCE_VALUE.into()),
-                    ),
+                    )
+                    .into(),
                 }),
             )),
             execution.allocation_policy(),

@@ -7,7 +7,9 @@ use branch::history::access::relevant_writes::selection::RelationalAuthoredWrite
 use branch::history::access::relevant_writes::RelationalAuthoredWriteDenial as Denial;
 use branch::history::data::canonical_commit_envelope::CanonicalCommitEnvelope;
 use contracts::history::data::coordinates::CommitId;
-use contracts::transactions::data::aspect_field_patch::AspectFieldPatch;
+use contracts::transactions::data::intents::field_authoring_patch::{
+    AspectMutationMode, FieldAuthoringPatch,
+};
 use contracts::transactions::data::intents::mutation_intent::EntityMutationIntent;
 use contracts::transactions::data::intents::mutation_intent::MutationIntent;
 use contracts::transactions::data::intents::mutation_intent::RelationMutationIntent;
@@ -40,11 +42,16 @@ pub(super) fn append(
             // New records already have their actual resolved identities above.
             MutationIntent::Create(_) => {}
             MutationIntent::Entity(intent) => match intent {
-                EntityMutationIntent::UpdateFields(intent) => {
-                    output.fields(&RecordRef::Entity(intent.entity_id), &intent.fields)?
-                }
+                EntityMutationIntent::UpdateFields(intent) => output.fields(
+                    &RecordRef::Entity(intent.entity_id),
+                    &intent.fields,
+                )?,
                 EntityMutationIntent::ApplyAspectPatch(intent) => {
-                    output.aspects(&RecordRef::Entity(intent.entity_id), &intent.aspect_patch)?
+                    output.aspects(
+                        &RecordRef::Entity(intent.entity_id),
+                        &intent.aspect_patch,
+                        intent.mode,
+                    )?
                 }
                 EntityMutationIntent::Replace(intent) => {
                     output.lifecycle(&RecordRef::Entity(intent.entity_id))?
@@ -59,6 +66,7 @@ pub(super) fn append(
                 RelationMutationIntent::ApplyAspectPatch(intent) => output.aspects(
                     &RecordRef::Relation(intent.relation_id),
                     &intent.aspect_patch,
+                    AspectMutationMode::RequirePresent,
                 )?,
                 RelationMutationIntent::UpdateEndpoints(intent) => {
                     output.lifecycle(&RecordRef::Relation(intent.relation_id))?
@@ -112,13 +120,25 @@ impl Projection<'_, '_, '_, '_, '_> {
         })
     }
 
-    fn fields(&mut self, record: &RecordRef, fields: &AspectFieldPatch) -> Result<(), Denial> {
-        for locator in fields.locators() {
+    fn fields(&mut self, record: &RecordRef, fields: &FieldAuthoringPatch) -> Result<(), Denial> {
+        for locator in fields.field_sets.locators().chain(&fields.field_clears) {
             let aspect = locator.aspect().aspect_key();
-            let path = locator.field_path();
-            self.field(record, aspect, path)?;
+            if fields.mode == AspectMutationMode::UpsertOptionalOrNoopClear {
+                self.whole_aspect(record, aspect)?;
+            }
+            self.field(record, aspect, locator.field_path())?;
+        }
+        for aspect in &fields.aspect_clears {
+            self.whole_aspect(record, aspect)?;
         }
         Ok(())
+    }
+
+    fn whole_aspect(&mut self, record: &RecordRef, aspect: &AspectKey) -> Result<(), Denial> {
+        self.emit(aspect.owned_allocation_capacity_bytes(), || Key::Record {
+            record: record.clone(),
+            scope: Scope::WholeAspect(aspect.clone()),
+        })
     }
 
     fn field(
@@ -141,22 +161,23 @@ impl Projection<'_, '_, '_, '_, '_> {
         &mut self,
         record: &RecordRef,
         patch: &PortableRecordAspectPatch,
+        mode: AspectMutationMode,
     ) -> Result<(), Denial> {
         for operation in patch.operations() {
             let aspect = operation.basis().key();
             match operation {
                 PortableAspectPatchOperation::SetWhole { .. }
                 | PortableAspectPatchOperation::ClearWhole { .. } => {
-                    self.emit(aspect.owned_allocation_capacity_bytes(), || Key::Record {
-                        record: record.clone(),
-                        scope: Scope::WholeAspect(aspect.clone()),
-                    })?;
+                    self.whole_aspect(record, aspect)?;
                 }
                 PortableAspectPatchOperation::PatchFields {
                     field_sets,
                     field_clears,
                     ..
                 } => {
+                    if mode == AspectMutationMode::UpsertOptionalOrNoopClear {
+                        self.whole_aspect(record, aspect)?;
+                    }
                     for field in field_sets
                         .iter()
                         .map(|field| field.field())

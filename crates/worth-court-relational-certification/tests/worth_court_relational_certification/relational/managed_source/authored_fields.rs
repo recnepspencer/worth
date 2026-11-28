@@ -60,7 +60,7 @@ fn update(entity: EntityId, field: &str, value: &str) -> MutationIntent {
     MutationIntent::Entity(EntityMutationIntent::UpdateFields(
         UpdateEntityFieldsIntent {
             entity_id: entity,
-            fields: fields(field, value),
+            fields: fields(field, value).into(),
         },
     ))
 }
@@ -81,6 +81,7 @@ fn whole(entity: EntityId, value: Option<&str>) -> MutationIntent {
     };
     MutationIntent::Entity(EntityMutationIntent::ApplyAspectPatch(
         ApplyEntityAspectPatchIntent {
+            mode: Default::default(),
             entity_id: entity,
             aspect_patch: PortableRecordAspectPatch::new([operation]),
         },

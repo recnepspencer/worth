@@ -131,15 +131,24 @@ fn entity_spec(out: &mut BodyOutput<'_, '_, '_>, spec: &EntitySpec) -> Result<()
 fn entity(out: &mut BodyOutput<'_, '_, '_>, intent: &EntityMutationIntent) -> Result<(), Denial> {
     match intent {
         EntityMutationIntent::UpdateFields(UpdateEntityFieldsIntent { entity_id, fields }) => {
-            out.byte(0)?;
+            let strict = fields.is_strict_set_only();
+            out.byte(if strict { 0 } else { 5 })?;
             out.scalar(entity_id)?;
-            patches::fields(out, fields)?;
+            patches::fields(out, &fields.field_sets)?;
+            if !strict {
+                patches::field_edits(out, fields)?;
+            }
         }
         EntityMutationIntent::ApplyAspectPatch(ApplyEntityAspectPatchIntent {
             entity_id,
             aspect_patch,
+            mode,
         }) => {
-            out.byte(1)?;
+            use worth_relational_contracts::internal_port::transactions::data::intents::field_authoring_patch::AspectMutationMode;
+            out.byte(match mode {
+                AspectMutationMode::RequirePresent => 1,
+                AspectMutationMode::UpsertOptionalOrNoopClear => 6,
+            })?;
             out.scalar(entity_id)?;
             patches::portable(out, aspect_patch)?;
         }

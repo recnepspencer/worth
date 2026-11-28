@@ -175,7 +175,8 @@ fn repeated_read_work(stages: usize) -> u64 {
                         support::aspect_key("name"),
                         support::field_key("name"),
                         &format!("value-{n}"),
-                    ),
+                    )
+                    .into(),
                 }),
             )),
             execution.allocation_policy(),

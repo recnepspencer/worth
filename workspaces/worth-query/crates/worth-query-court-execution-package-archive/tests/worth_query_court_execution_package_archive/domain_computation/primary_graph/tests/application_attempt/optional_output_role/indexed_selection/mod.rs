@@ -250,7 +250,8 @@ pub fn change_status(
                 fields: AspectFieldPatch::from(std::collections::BTreeMap::from([(
                     locator,
                     StringApplicationValueBinding::encode(&value.to_owned()).unwrap(),
-                )])),
+                )]))
+                .into(),
             }),
         )),
     );

@@ -138,7 +138,8 @@ fn aspect_evaluation_trace_retains_unchanged_bindings_for_auditability() {
                             crate::tests::support::field_key("status"),
                             "stable",
                         ),
-                    ]),
+                    ])
+                    .into(),
                 }),
             )),
             worth_execution::ExecutionAllocationPolicy::SystemAllocation,

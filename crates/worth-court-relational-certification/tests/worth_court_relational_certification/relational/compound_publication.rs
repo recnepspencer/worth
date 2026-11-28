@@ -96,7 +96,8 @@ fn prepare_update(
                         support::aspect_key("name"),
                         support::field_key("name"),
                         name,
-                    ),
+                    )
+                    .into(),
                 }),
             )),
             worth_execution::ExecutionAllocationPolicy::SystemAllocation,

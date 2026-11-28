@@ -27,7 +27,8 @@ fn update_entity_fields_canonical_delta_uses_authoritative_patch_evidence() {
                         FieldKey::new("name").expect("valid test field key"),
                     ),
                     AspectValue::String("after".into()),
-                ),
+                )
+                .into(),
             }),
         )),
         worth_execution::ExecutionAllocationPolicy::SystemAllocation,

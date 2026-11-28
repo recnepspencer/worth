@@ -1,217 +1,46 @@
-//! Lower writes whose sealed observations include whole-aspect absence.
+//! Lower granted field edits while retaining their sealed observation identities.
 use super::*;
 use crate::domain_computation::primary_graph::application_attempt::effect_program::WorthQueryApplicationOptionalFieldWrite;
-use worth_foundational::facade::{
-    AbsenceLaw, AspectContract, AspectKey, AspectMask, AspectShape, AuthoritativeRecordAspectPatch,
-    CanonicalFieldPath, ContractValidationInput, FieldKey, MutationMask,
-    PortableAspectContractBasis, PortableAspectFieldSet, PortableAspectPatchOperation,
-    StructAspectValue,
-};
-
-pub(super) fn ordinary(
-    facts: &ObservedFactIndex<'_, impl FactSequence + ?Sized>,
-    contracts: &AspectContracts<'_>,
-    entity: &str,
-    id: EntityId,
-    fields: BTreeMap<AspectFieldLocator, AspectValue>,
-) -> Result<WorthQueryLoweredProviderEffect, WorthQueryApplicationAttemptDenial> {
-    lower(
-        facts,
-        contracts,
-        entity,
-        id,
-        fields
-            .into_iter()
-            .map(|(locator, value)| (locator, None, Some(value))),
-    )
-}
+use worth_foundational::facade::PortableAspectContractBasis;
 
 pub(super) fn optional(
     facts: &ObservedFactIndex<'_, impl FactSequence + ?Sized>,
     contracts: &AspectContracts<'_>,
     entity: &str,
-    id: EntityId,
+    entity_id: EntityId,
     fields: BTreeMap<AspectFieldLocator, WorthQueryApplicationOptionalFieldWrite>,
 ) -> Result<WorthQueryLoweredProviderEffect, WorthQueryApplicationAttemptDenial> {
-    lower(
-        facts,
-        contracts,
-        entity,
-        id,
-        fields
-            .into_iter()
-            .map(|(locator, write)| (locator, Some(write.contract), write.value)),
-    )
-}
-
-struct Group<'a> {
-    contract: &'a AspectContract,
-    absent: bool,
-    selected: Vec<FieldKey>,
-    sets: BTreeMap<FieldKey, AspectValue>,
-    clears: Vec<FieldKey>,
-}
-
-fn lower<'a>(
-    facts: &ObservedFactIndex<'_, impl FactSequence + ?Sized>,
-    contracts: &AspectContracts<'a>,
-    entity: &str,
-    id: EntityId,
-    fields: impl Iterator<
-        Item = (
-            AspectFieldLocator,
-            Option<PortableAspectContractBasis>,
-            Option<AspectValue>,
-        ),
-    >,
-) -> Result<WorthQueryLoweredProviderEffect, WorthQueryApplicationAttemptDenial> {
-    let mut groups = BTreeMap::<AspectKey, Group<'a>>::new();
-    let mut steps = Vec::new();
-    for (locator, authored, value) in fields {
-        let target = facts.field_identity(id, &locator)?;
-        let absent = facts.aspect_absent(id, &locator)?;
-        let aspect = locator.aspect().aspect_key();
-        let binding = contracts(entity, aspect).ok_or_else(progression_denial)?;
-        let contract = &binding.contract;
-        let basis = PortableAspectContractBasis::from_contract(contract);
-        if authored.as_ref().is_some_and(|authored| authored != &basis) {
+    let mut field_sets = BTreeMap::new();
+    let mut field_clears = Vec::new();
+    let mut steps = Vec::with_capacity(fields.len());
+    for (locator, write) in fields {
+        let installed =
+            contracts(entity, locator.aspect().aspect_key()).ok_or_else(progression_denial)?;
+        if PortableAspectContractBasis::from_contract(&installed.contract) != write.contract {
             return Err(progression_denial());
         }
-        let [field] = locator.field_path().fields() else {
-            return Err(progression_denial());
+        let target_identity = facts.field_identity(entity_id, &locator)?.into();
+        let action = if let Some(value) = write.value {
+            field_sets.insert(locator, value);
+            WorthQueryProvisionalEffectAction::Replace { target_identity }
+        } else {
+            field_clears.push(locator);
+            WorthQueryProvisionalEffectAction::Retire { target_identity }
         };
-        if matches!(contract.shape(), AspectShape::Scalar(_))
-            && !matches!(&binding.binding, worth_foundational::facade::AspectBinding::EntityField { field: physical } if physical == field)
-        {
-            return Err(progression_denial());
-        }
-        steps.push(effect_step(if value.is_some() {
-            WorthQueryProvisionalEffectAction::Replace {
-                target_identity: target.into(),
-            }
-        } else {
-            WorthQueryProvisionalEffectAction::Retire {
-                target_identity: target.into(),
-            }
-        })?);
-        let group = groups.entry(aspect.clone()).or_insert_with(|| Group {
-            contract,
-            absent,
-            selected: Vec::new(),
-            sets: BTreeMap::new(),
-            clears: Vec::new(),
-        });
-        if group.absent != absent {
-            return Err(progression_denial());
-        }
-        group.selected.push(field.clone());
-        if let Some(value) = value {
-            group.sets.insert(field.clone(), value);
-        } else {
-            group.clears.push(field.clone());
-        }
+        steps.push(effect_step(action)?);
     }
-    let mut operations = Vec::new();
-    for group in groups.into_values() {
-        let basis = PortableAspectContractBasis::from_contract(group.contract);
-        if matches!(group.contract.shape(), AspectShape::Scalar(_)) {
-            if group.selected.len() != 1
-                || group.sets.len() != 1
-                || !group.clears.is_empty()
-                || (group.absent && group.contract.absence() != AbsenceLaw::Optional)
-            {
-                return Err(progression_denial());
-            }
-            let value = group
-                .sets
-                .into_values()
-                .next()
-                .expect("one actual scalar field set");
-            let input = ContractValidationInput::Scalar(value);
-            validate_input(group.contract, input.clone(), entity, id)?;
-            operations.push(PortableAspectPatchOperation::SetWhole {
-                basis,
-                value: input,
-            });
-            continue;
-        }
-        if group.absent {
-            if group.contract.absence() != AbsenceLaw::Optional
-                || !matches!(group.contract.shape(), AspectShape::Struct(_))
-            {
-                return Err(progression_denial());
-            }
-            let mask = AspectMask::<MutationMask>::new(
-                group
-                    .selected
-                    .iter()
-                    .cloned()
-                    .map(CanonicalFieldPath::single),
-            );
-            group
-                .contract
-                .admits_mutation_mask(&mask)
-                .map_err(|_| progression_denial())?;
-            if !group.clears.is_empty()
-                && !matches!(
-                    AuthoritativeRecordAspectPatch::field_level(
-                        group.contract,
-                        &mask,
-                        std::iter::empty(),
-                        group.clears
-                    ),
-                    worth_proof::TransitionOutcome::Success(_)
-                )
-            {
-                return Err(progression_denial());
-            }
-            // Clears cannot manufacture a parent or erase another field.
-            // The original sealed aspect-absence fact still guards commit.
-            if group.sets.is_empty() {
-                continue;
-            }
-            let value = StructAspectValue::new(group.sets).map_err(|_| progression_denial())?;
-            let input = ContractValidationInput::Struct(value);
-            // The foundational owner enforces every Required field and codec.
-            validate_input(group.contract, input.clone(), entity, id)?;
-            operations.push(PortableAspectPatchOperation::SetWhole {
-                basis,
-                value: input,
-            });
-        } else {
-            operations.push(PortableAspectPatchOperation::PatchFields {
-                basis,
-                selected_fields: group.selected,
-                field_sets: group
-                    .sets
-                    .into_iter()
-                    .map(|(k, v)| PortableAspectFieldSet::new(k, v))
-                    .collect(),
-                field_clears: group.clears,
-            });
-        }
-    }
-    if operations.is_empty() {
-        return Ok(WorthQueryLoweredProviderEffect::ObservedNoop { steps });
-    }
-    Ok(WorthQueryLoweredProviderEffect::EntityAspectPatch {
+    mutation(
         steps,
-        entity_id: id,
-        operations,
-    })
-}
-
-fn validate_input(
-    contract: &AspectContract,
-    input: ContractValidationInput,
-    entity: &str,
-    id: EntityId,
-) -> Result<(), WorthQueryApplicationAttemptDenial> {
-    worth_foundational::facade::validate_aspect_value(contract, input)
-        .into_result()
-        .map(|_| ())
-        .map_err(|cause| WorthQueryApplicationAttemptDenial::new(
-            crate::domain_computation::primary_graph::WorthQueryApplicationAttemptDenialKind::InvalidEffectValue,
-            format!("{entity} {id:?}.{}: {cause:?}", contract.key().as_str()),
-        ))
+        MutationIntent::Entity(EntityMutationIntent::UpdateFields(
+            UpdateEntityFieldsIntent {
+                entity_id,
+                fields: FieldAuthoringPatch {
+                    field_sets: AspectFieldPatch::from(field_sets),
+                    field_clears,
+                    aspect_clears: Vec::new(),
+                    mode: AspectMutationMode::UpsertOptionalOrNoopClear,
+                },
+            },
+        )),
+    )
 }

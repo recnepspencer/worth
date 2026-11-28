@@ -37,6 +37,7 @@ fn native_struct_reference_and_clear_state_survive_checkpoint_readmission() {
         .push_batch(
             WorkerIntentBatch::new("native-entity-struct").push(MutationIntent::Entity(
                 EntityMutationIntent::ApplyAspectPatch(ApplyEntityAspectPatchIntent {
+                    mode: Default::default(),
                     entity_id: source,
                     aspect_patch: whole_struct_set(&summary_contract, summary),
                 }),
@@ -75,6 +76,7 @@ fn native_struct_reference_and_clear_state_survive_checkpoint_readmission() {
         .push_batch(
             WorkerIntentBatch::new("native-field-clear").push(MutationIntent::Entity(
                 EntityMutationIntent::ApplyAspectPatch(ApplyEntityAspectPatchIntent {
+                    mode: Default::default(),
                     entity_id: source,
                     aspect_patch: clear,
                 }),

@@ -83,6 +83,9 @@ impl AuthoredWriteGeneration {
         super::ordered_visit(context, self.writes.len())?;
         let mut postings = self.writes.get(key).cloned().unwrap_or_default();
         super::ordered_visit(context, postings.0.len())?;
+        if postings.0.get(&self.ordinal) == Some(&commit) {
+            return Ok(());
+        }
         postings
             .0
             .insert_cloned_native_for_request(&self.ordinal, &commit, execution)?;

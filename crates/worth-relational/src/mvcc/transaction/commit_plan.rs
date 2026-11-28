@@ -37,6 +37,7 @@ impl crate::mvcc::BranchBoundRelationalTransaction {
     > {
         StagedPlanValidation {
             schema: self.mutation_schema_authority().registry(),
+            aspect_plans: self.mutation_schema_authority().aspect_plans(),
             cross_context: runtime.config.storage.cross_context_policy,
             instrumentation: &runtime.services.instrumentation,
             coupled_commands: self

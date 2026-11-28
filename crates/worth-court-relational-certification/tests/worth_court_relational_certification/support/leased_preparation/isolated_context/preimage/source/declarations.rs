@@ -221,7 +221,7 @@ impl Source {
                     worth_relational::facade::transactions::EntityMutationIntent::UpdateFields(
                         UpdateEntityFieldsIntent {
                             entity_id: self.entities[0],
-                            fields: facts("published", false),
+                            fields: facts("published", false).into(),
                         },
                     ),
                 ),

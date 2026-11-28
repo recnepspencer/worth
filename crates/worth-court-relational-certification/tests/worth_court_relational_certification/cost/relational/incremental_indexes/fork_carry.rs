@@ -122,7 +122,7 @@ fn update(entity: worth_relational::facade::identity::EntityId, value: &str) -> 
     WorkerIntentBatch::new("fork-field").push(MutationIntent::Entity(
         EntityMutationIntent::UpdateFields(UpdateEntityFieldsIntent {
             entity_id: entity,
-            fields: string_field_patch(aspect_key("name"), field_key("name"), value),
+            fields: string_field_patch(aspect_key("name"), field_key("name"), value).into(),
         }),
     ))
 }

@@ -97,7 +97,7 @@ fn fixed_read_work(regions: u32, history: usize, width: usize, check_refusal: bo
             MutationIntent::Entity(EntityMutationIntent::UpdateFields(
                 UpdateEntityFieldsIntent {
                     entity_id: world.entities[0],
-                    fields,
+                    fields: fields.into(),
                 },
             )),
         )

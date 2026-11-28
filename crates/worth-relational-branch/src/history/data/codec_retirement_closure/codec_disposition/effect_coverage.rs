@@ -42,6 +42,7 @@ pub(super) fn validate(
                             event.activation.replacement.clone(),
                         )]),
                     )
+                    .into()
                 {
                     return Err("codec disposition changes protected program fields".into());
                 }

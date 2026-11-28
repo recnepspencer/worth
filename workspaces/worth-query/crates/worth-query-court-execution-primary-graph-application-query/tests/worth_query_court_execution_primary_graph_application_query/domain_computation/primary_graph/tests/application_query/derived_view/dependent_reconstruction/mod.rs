@@ -219,7 +219,7 @@ pub fn journey(case: Case) {
                                 MutationIntent::Entity(EntityMutationIntent::UpdateFields(UpdateEntityFieldsIntent {
                                     entity_id: root.entity_id_for_test(), fields: AspectFieldPatch::from(BTreeMap::from([(
                                         locator, StringApplicationValueBinding::encode(&"changed-link".to_owned()).unwrap(),
-                                    )])),
+                                    )])).into(),
                                 })),
                             ),
                         );

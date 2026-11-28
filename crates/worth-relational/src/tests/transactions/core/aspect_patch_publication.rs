@@ -58,7 +58,8 @@ fn entity_patch_aspects_follow_declared_contract_targets() {
                         crate::tests::support::aspect_key("name"),
                         crate::tests::support::field_key("name"),
                         "after",
-                    )]),
+                    )])
+                    .into(),
                 }),
             )),
             worth_execution::ExecutionAllocationPolicy::SystemAllocation,
@@ -109,7 +110,8 @@ fn entity_patch_aspects_follow_declared_contract_targets() {
                         crate::tests::support::aspect_key("name"),
                         crate::tests::support::field_key("name"),
                         "after",
-                    ),
+                    )
+                    .into(),
                 }),
             )),
             worth_execution::ExecutionAllocationPolicy::SystemAllocation,

@@ -39,7 +39,7 @@ fn scalar_update_initializes_presence_with_only_an_exact_field_posting() {
             WorkerIntentBatch::new("initialize-optional").push(MutationIntent::Entity(
                 EntityMutationIntent::UpdateFields(UpdateEntityFieldsIntent {
                     entity_id: entity,
-                    fields: field_patch("optional", "actual_value", "initialized"),
+                    fields: field_patch("optional", "actual_value", "initialized").into(),
                 }),
             )),
             execution.allocation_policy(),

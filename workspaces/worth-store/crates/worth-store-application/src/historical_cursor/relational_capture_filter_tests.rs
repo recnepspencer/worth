@@ -167,6 +167,7 @@ fn capture_skips_deleted_and_excluded_kind_patches_before_replay() {
         }]);
         WorkerIntentBatch::new(format!("u-{tick}")).push(MutationIntent::Entity(
             EntityMutationIntent::ApplyAspectPatch(ApplyEntityAspectPatchIntent {
+                mode: Default::default(),
                 entity_id: eid,
                 aspect_patch: p,
             }),

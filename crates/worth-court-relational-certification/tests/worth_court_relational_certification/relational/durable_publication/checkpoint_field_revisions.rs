@@ -237,7 +237,8 @@ fn checkpoint_restore_preserves_forked_field_revisions_and_absent_aba() {
                     aspect_key("summary"),
                     field_key("status"),
                     "temporary",
-                )]),
+                )])
+                .into(),
             }),
         )),
         worth_execution::ExecutionAllocationPolicy::SystemAllocation,
@@ -258,6 +259,7 @@ fn checkpoint_restore_preserves_forked_field_revisions_and_absent_aba() {
         .push_batch(
             WorkerIntentBatch::new("checkpoint-field-clear").push(MutationIntent::Entity(
                 EntityMutationIntent::ApplyAspectPatch(ApplyEntityAspectPatchIntent {
+                    mode: Default::default(),
                     entity_id: entity,
                     aspect_patch: PortableRecordAspectPatch::new([
                         PortableAspectPatchOperation::PatchFields {

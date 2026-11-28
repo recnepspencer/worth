@@ -60,6 +60,7 @@ fn optional_aspect_initialization_reconstructed_presence_detects_present_empty()
         worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::product_publication::publish_relational_mutation(&execution, &world,
             WorkerIntentBatch::new("materialize-empty-annotations").push(
                 MutationIntent::Entity(EntityMutationIntent::ApplyAspectPatch(ApplyEntityAspectPatchIntent {
+                    mode: Default::default(),
                     entity_id: entity,
                     aspect_patch: PortableRecordAspectPatch::new([PortableAspectPatchOperation::SetWhole {
                         basis: PortableAspectContractBasis::from_contract(contract),

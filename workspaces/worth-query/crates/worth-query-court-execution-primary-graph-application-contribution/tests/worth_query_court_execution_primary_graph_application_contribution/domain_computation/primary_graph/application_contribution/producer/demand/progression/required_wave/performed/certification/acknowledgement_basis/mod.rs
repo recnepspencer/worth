@@ -62,7 +62,7 @@ fn a_current_proof_from_another_basis_acknowledges_nothing() {
                     EntityMutationIntent::UpdateFields(UpdateEntityFieldsIntent {
                         entity_id: root.entity_id_for_test(),
                         fields: AspectFieldPatch::from(std::collections::BTreeMap::from([(
-                            locator, worth_foundational::facade::AspectValue::String("unrelated-write".into()))])),
+                            locator, worth_foundational::facade::AspectValue::String("unrelated-write".into()))])).into(),
                     }))));
         }
         let (basis_b, _) = worth_query_execution::court_doors_for_test::domain_computation::primary_graph::application_contribution::producer::demand::progression::required_wave::selection::select_required_basis(

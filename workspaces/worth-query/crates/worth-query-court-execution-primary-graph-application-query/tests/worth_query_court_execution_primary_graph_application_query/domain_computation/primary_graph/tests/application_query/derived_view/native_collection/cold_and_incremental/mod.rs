@@ -224,7 +224,7 @@ fn one_collection_cold_reads_two_declared_queries_then_refreshes_only_dirty_entr
                     WorkerIntentBatch::new("native-view-label").push(MutationIntent::Entity(
                         EntityMutationIntent::UpdateFields(UpdateEntityFieldsIntent {
                             entity_id,
-                            fields,
+                            fields: fields.into(),
                         }),
                     )),
                 );

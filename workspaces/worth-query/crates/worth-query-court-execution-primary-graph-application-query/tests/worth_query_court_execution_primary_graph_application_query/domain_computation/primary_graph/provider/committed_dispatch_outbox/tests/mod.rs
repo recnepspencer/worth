@@ -204,7 +204,7 @@ fn every_later_valid_field_substitution_leaves_exact_commit_truth_unchanged() {
                         MutationIntent::Entity(EntityMutationIntent::UpdateFields(
                             UpdateEntityFieldsIntent {
                                 entity_id: *entity_id,
-                                fields: AspectFieldPatch::from_locator(locator, replacement),
+                                fields: AspectFieldPatch::from_locator(locator, replacement).into(),
                             },
                         )),
                     ),

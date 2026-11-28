@@ -77,7 +77,7 @@ pub fn complete_review_out_of_band(
             .push(MutationIntent::Entity(EntityMutationIntent::UpdateFields(
                 UpdateEntityFieldsIntent {
                     entity_id: review.entity_id_for_test(),
-                    fields,
+                    fields: fields.into(),
                 },
             )))
             .push(MutationIntent::Create(CreateIntent::Relation(

@@ -249,7 +249,8 @@ pub fn primed_output(
                 fields: AspectFieldPatch::from(BTreeMap::from([(
                     label,
                     AspectValue::String(InternedString::Raw("prime".to_owned())),
-                )])),
+                )]))
+                .into(),
             }),
         )),
     );

@@ -94,7 +94,7 @@ fn unused_group_scheme_commits_cleanly_while_existing_scheme_cold_page_is_damage
         WorkerIntentBatch::new("s2-first").push(MutationIntent::Entity(
             EntityMutationIntent::UpdateFields(UpdateEntityFieldsIntent {
                 entity_id: all_entities[0],
-                fields: field_patch("name", "name", "s2-first"),
+                fields: field_patch("name", "name", "s2-first").into(),
             }),
         )),
         request.allocation_policy(),
@@ -133,7 +133,7 @@ fn unused_group_scheme_commits_cleanly_while_existing_scheme_cold_page_is_damage
             WorkerIntentBatch::new("s1-touch").push(MutationIntent::Entity(
                 EntityMutationIntent::UpdateFields(UpdateEntityFieldsIntent {
                     entity_id: all_entities[0],
-                    fields: field_patch("name", "name", "s1-touch"),
+                    fields: field_patch("name", "name", "s1-touch").into(),
                 }),
             )),
             request.allocation_policy(),

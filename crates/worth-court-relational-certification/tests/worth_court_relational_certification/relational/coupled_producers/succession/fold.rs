@@ -101,7 +101,8 @@ fn a_stage_beside_a_folded_chain_composes_on_disjoint_fields_only() {
                     aspect_key(field),
                     field_key(field),
                     "staged",
-                )]),
+                )])
+                .into(),
             }),
         ));
         let prepared = world.prepare_stages(

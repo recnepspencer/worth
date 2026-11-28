@@ -319,7 +319,7 @@ pub fn mutate_field(
         execution,
         world,
         WorkerIntentBatch::new(batch).push(MutationIntent::Entity(
-            EntityMutationIntent::UpdateFields(UpdateEntityFieldsIntent { entity_id, fields }),
+            EntityMutationIntent::UpdateFields(UpdateEntityFieldsIntent { entity_id, fields: fields.into() }),
         )),
     );
 }

@@ -55,7 +55,8 @@ pub(crate) fn diverge_case_trade_on_branch(
                         crate::tests::support::field_key("diverged"),
                         crate::tests::support::bool_aspect_value(true),
                     ),
-                ]),
+                ])
+                .into(),
             }),
         )),
         worth_execution::ExecutionAllocationPolicy::SystemAllocation,

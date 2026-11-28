@@ -258,7 +258,7 @@ use worth_relational_storage::internal_port::storage::substrate::record_arena::a
             merged_intents: vec![MutationIntent::Entity(EntityMutationIntent::UpdateFields(
                 UpdateEntityFieldsIntent {
                     entity_id: source_entity_id,
-                    fields: AspectFieldPatch::default(),
+                    fields: AspectFieldPatch::default().into(),
                 },
             ))],
         };

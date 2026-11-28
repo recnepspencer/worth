@@ -71,7 +71,8 @@ where
                     WorkerIntentBatch::new("native-field-write").push(MutationIntent::Entity(
                         EntityMutationIntent::UpdateFields(UpdateEntityFieldsIntent {
                             entity_id,
-                            fields: AspectFieldPatch::from(BTreeMap::from([(locator, value)])),
+                            fields: AspectFieldPatch::from(BTreeMap::from([(locator, value)]))
+                                .into(),
                         }),
                     ));
                 let mut transaction = runtime

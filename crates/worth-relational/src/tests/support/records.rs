@@ -213,7 +213,10 @@ pub(crate) fn try_update_entity_on_branch(
     let fields = entity_fields_for_runtime(runtime, name);
     let batch = (!fields.is_empty()).then(|| {
         WorkerIntentBatch::new("update").push(MutationIntent::Entity(
-            EntityMutationIntent::UpdateFields(UpdateEntityFieldsIntent { entity_id, fields }),
+            EntityMutationIntent::UpdateFields(UpdateEntityFieldsIntent {
+                entity_id,
+                fields: fields.into(),
+            }),
         ))
     });
     commit_batches(execution, runtime, branch_id, batch)

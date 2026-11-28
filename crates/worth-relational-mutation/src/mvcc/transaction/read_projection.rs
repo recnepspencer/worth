@@ -1,5 +1,7 @@
 pub mod work_observation;
-use crate::authority::mutation::intents::{field_authoring_candidate, record_aspect_patch};
+use crate::authority::mutation::intents::{
+    entity_aspect_preparation, field_authoring_candidate, record_aspect_patch,
+};
 use crate::contracts::schema::aspect_plan_source::AspectPlanSource;
 use crate::contracts::storage::data::read_records::EntityReadRecord;
 use crate::contracts::transactions::data::intents::mutation_intent::{
@@ -28,13 +30,23 @@ pub fn project_entity<'a>(
                     entity_id: intent.entity_id,
                     kind_id: record.kind.kind_id,
                 };
-                let patch = record_aspect_patch::readmit_field_authoring(
+                let plan = schema.entity_aspect_plan(record.kind.kind_id);
+                let candidate = field_authoring_candidate::lower_update(
                     execution,
                     &intent.fields,
-                    PortablePatchReadmissionPurpose::RecordMutation,
-                    schema.entity_aspect_plan(record.kind.kind_id),
+                    plan,
+                    record.kind.kind_id,
+                )
+                .map_err(|denial| {
+                    record_aspect_patch::MutationPatchDenial::candidate(target, denial)
+                })?;
+                let patch = entity_aspect_preparation::readmit_entity(
+                    execution,
+                    candidate,
+                    plan,
                     target,
-                    field_authoring_candidate::FieldAuthoringDomain::Entity,
+                    intent.fields.mode,
+                    record.authoritative_aspect_state.as_ref(),
                 )?;
                 record.authoritative_aspect_state = apply_projection_state(
                     record.authoritative_aspect_state.as_ref(),
@@ -50,11 +62,18 @@ pub fn project_entity<'a>(
                     entity_id: intent.entity_id,
                     kind_id: record.kind.kind_id,
                 };
-                let patch = record_aspect_patch::readmit(
-                    intent.aspect_patch.clone(),
-                    PortablePatchReadmissionPurpose::RecordMutation,
+                let candidate = field_authoring_candidate::FieldCandidate::copy_portable(
+                    execution,
+                    &intent.aspect_patch,
+                )
+                .map_err(record_aspect_patch::MutationPatchDenial::from)?;
+                let patch = entity_aspect_preparation::readmit_entity(
+                    execution,
+                    candidate,
                     schema.entity_aspect_plan(record.kind.kind_id),
                     target,
+                    intent.mode,
+                    record.authoritative_aspect_state.as_ref(),
                 )?;
                 record.authoritative_aspect_state = apply_projection_state(
                     record.authoritative_aspect_state.as_ref(),

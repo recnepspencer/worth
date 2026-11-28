@@ -68,7 +68,7 @@ pub(crate) fn envelope_with_patch_at(
             merged_intents: vec![MutationIntent::Entity(EntityMutationIntent::UpdateFields(
                 UpdateEntityFieldsIntent {
                     entity_id: update_target,
-                    fields: AspectFieldPatch::default(),
+                    fields: AspectFieldPatch::default().into(),
                 },
             ))],
         },

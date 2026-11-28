@@ -132,7 +132,7 @@ pub fn publish_group(
     let batch = WorkerIntentBatch::new("grp").push(MutationIntent::Entity(
         EntityMutationIntent::UpdateFields(UpdateEntityFieldsIntent {
             entity_id: touch_entity,
-            fields: field_patch("name", "name", "g"),
+            fields: field_patch("name", "name", "g").into(),
         }),
     ));
     let mut plan = CommitNamingPlan::default();

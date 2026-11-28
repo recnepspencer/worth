@@ -32,7 +32,7 @@ fn prepared_summary_reads_exact_whole_scalar_scope_without_publishing() {
                 crate::facade::transactions::EntityMutationIntent::UpdateFields(
                     UpdateEntityFieldsIntent {
                         entity_id: entity,
-                        fields: name_field_patch("summary-after"),
+                        fields: name_field_patch("summary-after").into(),
                     },
                 ),
             )),
@@ -110,7 +110,7 @@ fn unchanged_entity_update_has_empty_scope_and_preserves_native_field_revision()
                 crate::facade::transactions::EntityMutationIntent::UpdateFields(
                     UpdateEntityFieldsIntent {
                         entity_id: entity,
-                        fields: name_field_patch("summary-unchanged"),
+                        fields: name_field_patch("summary-unchanged").into(),
                     },
                 ),
             )),
@@ -201,7 +201,8 @@ fn prepared_summary_preserves_exact_struct_field_scope() {
                                 FieldKey::new("title").unwrap(),
                             ),
                             AspectValue::String("after".into()),
-                        ),
+                        )
+                        .into(),
                     },
                 ),
             )),

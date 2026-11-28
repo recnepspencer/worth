@@ -40,7 +40,8 @@ pub(crate) fn shock_market_on_branch(
                             crate::tests::support::field_key("stress_regime"),
                             crate::tests::support::string_aspect_value("intraday-shock"),
                         ),
-                    ]),
+                    ])
+                    .into(),
                 }),
             )),
             worth_execution::ExecutionAllocationPolicy::SystemAllocation,
@@ -83,7 +84,8 @@ pub(crate) fn refresh_risk_views(
                             crate::tests::support::field_key("refreshed"),
                             crate::tests::support::bool_aspect_value(true),
                         ),
-                    ]),
+                    ])
+                    .into(),
                 }),
             )),
             worth_execution::ExecutionAllocationPolicy::SystemAllocation,
@@ -131,7 +133,8 @@ pub(crate) fn stress_seeded_intraday_risk(
                         crate::tests::support::field_key("stress_regime"),
                         crate::tests::support::string_aspect_value("intraday-shock"),
                     ),
-                ]),
+                ])
+                .into(),
             }),
         )),
         worth_execution::ExecutionAllocationPolicy::SystemAllocation,
@@ -167,7 +170,8 @@ pub(crate) fn stress_seeded_intraday_risk(
                         crate::tests::support::field_key("refreshed"),
                         crate::tests::support::bool_aspect_value(true),
                     ),
-                ]),
+                ])
+                .into(),
             }),
         )),
         worth_execution::ExecutionAllocationPolicy::SystemAllocation,
@@ -198,7 +202,8 @@ pub(crate) fn stress_seeded_intraday_risk(
                         crate::tests::support::field_key("breach_state"),
                         crate::tests::support::string_aspect_value("open"),
                     ),
-                ]),
+                ])
+                .into(),
             }),
         )),
         worth_execution::ExecutionAllocationPolicy::SystemAllocation,
@@ -229,7 +234,8 @@ pub(crate) fn stress_seeded_intraday_risk(
                         crate::tests::support::field_key("severity"),
                         "critical",
                     ),
-                ]),
+                ])
+                .into(),
             }),
         )),
         worth_execution::ExecutionAllocationPolicy::SystemAllocation,

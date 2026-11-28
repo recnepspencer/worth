@@ -288,7 +288,8 @@ impl World {
                         aspect_key("summary"),
                         field_key("title"),
                         "edited-source",
-                    )]),
+                    )])
+                    .into(),
                 }),
             ))
         } else {
@@ -361,7 +362,8 @@ pub fn update(id: EntityId, value: &str) -> WorkerIntentBatch {
     WorkerIntentBatch::new("field-write").push(MutationIntent::Entity(
         EntityMutationIntent::UpdateFields(UpdateEntityFieldsIntent {
             entity_id: id,
-            fields: string_aspect_field_patch([(aspect_key("name"), field_key("name"), value)]),
+            fields: string_aspect_field_patch([(aspect_key("name"), field_key("name"), value)])
+                .into(),
         }),
     ))
 }

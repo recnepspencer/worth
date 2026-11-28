@@ -189,7 +189,7 @@ fn materialized_payload_survives_edit(full: bool) {
                 WorkerIntentBatch::new("edit-other-record").push(MutationIntent::Entity(
                     EntityMutationIntent::UpdateFields(UpdateEntityFieldsIntent {
                         entity_id: editable_entity,
-                        fields: field_patch("name", "name", name),
+                        fields: field_patch("name", "name", name).into(),
                     }),
                 )),
                 request.allocation_policy(),

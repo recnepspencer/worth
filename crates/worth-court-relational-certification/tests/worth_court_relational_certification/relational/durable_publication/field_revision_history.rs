@@ -105,7 +105,8 @@ fn exact_field_revisions_keep_unrelated_sibling_and_absence_stable() {
                         aspect_key("summary"),
                         field_key("status"),
                         "ready",
-                    )]),
+                    )])
+                    .into(),
                 }),
             )),
             worth_execution::ExecutionAllocationPolicy::SystemAllocation,
@@ -185,7 +186,8 @@ fn absent_present_absent_aba_has_distinct_native_revision() {
                     aspect_key("summary"),
                     field_key("status"),
                     "intermediate",
-                )]),
+                )])
+                .into(),
             }),
         )),
         worth_execution::ExecutionAllocationPolicy::SystemAllocation,
@@ -202,6 +204,7 @@ fn absent_present_absent_aba_has_distinct_native_revision() {
         .push_batch(
             WorkerIntentBatch::new("aba-clear").push(MutationIntent::Entity(
                 EntityMutationIntent::ApplyAspectPatch(ApplyEntityAspectPatchIntent {
+                    mode: Default::default(),
                     entity_id: entity,
                     aspect_patch: PortableRecordAspectPatch::new([
                         PortableAspectPatchOperation::PatchFields {

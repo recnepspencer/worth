@@ -21,6 +21,7 @@ fn stale_native_contract_basis_denies_without_mutating_truth() {
         .push_batch(
             WorkerIntentBatch::new("stale-native-basis").push(MutationIntent::Entity(
                 EntityMutationIntent::ApplyAspectPatch(ApplyEntityAspectPatchIntent {
+                    mode: Default::default(),
                     entity_id: entity,
                     aspect_patch: stale,
                 }),

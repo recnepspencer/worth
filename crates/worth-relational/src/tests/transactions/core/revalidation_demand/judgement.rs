@@ -192,7 +192,8 @@ fn strict_mode_batch(label: &str, mode: crate::facade::identity::EntityId) -> Wo
                     FieldKey::new("name").expect("valid test field key"),
                 ),
                 AspectValue::String(STRICT_MODE_NAME.into()),
-            ),
+            )
+            .into(),
         },
     )))
 }

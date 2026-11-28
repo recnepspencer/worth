@@ -56,7 +56,7 @@ fn exhausted_affected_source_read_cannot_stamp_an_old_sum_current() {
                                     fields: AspectFieldPatch::from(BTreeMap::from([(
                                         locator,
                                         AspectValue::Int64(11),
-                                    )])),
+                                    )])).into(),
                                 },
                             )),
                         ),

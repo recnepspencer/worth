@@ -20,8 +20,9 @@ use RelationalAspectPresenceSupportDenial as Denial;
 
 impl VisibilityProjectionView {
     /// Borrow the scalar EntityField that can initialize this aspect through
-    /// UpdateFields lowering. Struct PatchFields preserves its container, so
-    /// it needs no field coordinate in addition to Lifecycle/WholeAspect.
+    /// UpdateFields lowering. Strict struct patches preserve their container.
+    /// UpsertOptionalOrNoopClear writes post WholeAspect during authored-write
+    /// projection, so struct presence needs no additional field coordinate.
     /// Both roots must contain the exact full-GEN entity/kind and the same
     /// installed contract, shape and binding. This establishes no cancellation
     /// or presence equality; callers must still validate their observed facts.

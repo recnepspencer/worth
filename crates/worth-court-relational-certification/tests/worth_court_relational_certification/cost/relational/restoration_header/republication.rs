@@ -37,7 +37,8 @@ pub(super) fn complete(
                         aspect_key("name"),
                         field_key("name"),
                         "record",
-                    )]),
+                    )])
+                    .into(),
                 }),
             ));
         let admission = owner

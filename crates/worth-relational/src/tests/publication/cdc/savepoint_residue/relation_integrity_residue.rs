@@ -112,7 +112,8 @@ fn rolled_back_endpoint_deletion_work_leaves_zero_cdc_and_diagnostic_residue() {
                     crate::tests::support::aspect_key("name"),
                     field_key("name"),
                     "target-survived",
-                ),
+                )
+                .into(),
             }),
         )),
         worth_execution::ExecutionAllocationPolicy::SystemAllocation,

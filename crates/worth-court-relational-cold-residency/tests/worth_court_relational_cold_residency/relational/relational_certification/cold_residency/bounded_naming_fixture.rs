@@ -248,7 +248,7 @@ pub(super) fn publish_group_partition(
         WorkerIntentBatch::new(label).push(MutationIntent::Entity(
             EntityMutationIntent::UpdateFields(UpdateEntityFieldsIntent {
                 entity_id: touch_entity,
-                fields: field_patch("name", "name", label),
+                fields: field_patch("name", "name", label).into(),
             }),
         )),
         request.allocation_policy(),

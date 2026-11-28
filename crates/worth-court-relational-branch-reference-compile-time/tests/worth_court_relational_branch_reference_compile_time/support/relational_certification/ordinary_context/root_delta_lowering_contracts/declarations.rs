@@ -95,7 +95,8 @@ pub(crate) fn update_number(
                         entity_id: handles.entities[&entity].id,
                         fields: worth_relational::facade::transactions::AspectFieldPatch::new(
                             fields,
-                        ),
+                        )
+                        .into(),
                     },
                 ),
             ),
@@ -126,7 +127,8 @@ pub(crate) fn update_text(
             worth_relational::facade::transactions::EntityMutationIntent::UpdateFields(
                 UpdateEntityFieldsIntent {
                     entity_id: handles.entities[&entity].id,
-                    fields: worth_relational::facade::transactions::AspectFieldPatch::new(fields),
+                    fields: worth_relational::facade::transactions::AspectFieldPatch::new(fields)
+                        .into(),
                 },
             ),
         ),

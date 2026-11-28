@@ -343,6 +343,7 @@ fn patch(
         .push_batch(
             WorkerIntentBatch::new("authored-aspect").push(MutationIntent::Entity(
                 EntityMutationIntent::ApplyAspectPatch(ApplyEntityAspectPatchIntent {
+                    mode: Default::default(),
                     entity_id: entity,
                     aspect_patch: PortableRecordAspectPatch::new([operation]),
                 }),

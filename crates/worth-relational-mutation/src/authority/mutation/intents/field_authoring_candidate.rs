@@ -2,15 +2,20 @@
 use crate::contracts::execution::denial_cause::RelationalExecutionDenialCause as Cause;
 use crate::contracts::schema::data::aspect_contracts::lowered_plan::LoweredAspectContractPlan;
 use crate::contracts::transactions::data::aspect_field_patch::AspectFieldPatch;
+use crate::contracts::transactions::data::intents::field_authoring_patch::FieldAuthoringPatch;
 use crate::contracts::transactions::data::outcomes::commit_conflict::CommitConflictOwnerPort as _;
 use crate::contracts::transactions::data::outcomes::conflict_class::record_aspect_patch_denial::RecordAspectPatchDenial;
 use worth_execution::{ExecutionMemoryReservation, ExecutionRequest};
-use worth_foundational::facade::{PortableAspectPatchOperation, PortablePatchReadmissionPurpose};
+use worth_foundational::facade::{
+    AspectFieldLocator, AspectKey, PortableAspectPatchOperation, PortablePatchReadmissionPurpose,
+};
 pub mod allocation;
 pub mod selection;
 #[cfg(test)]
 pub mod tests;
-pub(super) use allocation::{admit_readmission, resize, retained_patch_bytes};
+pub(super) use allocation::{
+    admit_optional_upsert, admit_readmission, resize, retained_patch_bytes,
+};
 
 #[derive(Clone, Copy)]
 pub(crate) enum FieldAuthoringDomain {
@@ -43,7 +48,7 @@ impl FieldCandidate {
     }
 
     /// This causal relation-prefix copy is admitted BEFORE any owned clone.
-    pub(super) fn copy_portable(
+    pub(crate) fn copy_portable(
         request: &ExecutionRequest<'_, '_>,
         source: &worth_foundational::facade::PortableRecordAspectPatch,
     ) -> Result<Self, Cause> {
@@ -73,7 +78,38 @@ pub(crate) fn lower(
     kind_id: crate::contracts::identity::data::primitives::KindId,
     domain: FieldAuthoringDomain,
 ) -> Result<FieldCandidate, CandidateDenial> {
-    if fields.is_empty() {
+    lower_edits(request, fields, &[], &[], purpose, plan, kind_id, domain)
+}
+
+pub(crate) fn lower_update(
+    request: &ExecutionRequest<'_, '_>,
+    fields: &FieldAuthoringPatch,
+    plan: Option<&LoweredAspectContractPlan>,
+    kind_id: crate::contracts::identity::data::KindId,
+) -> Result<FieldCandidate, CandidateDenial> {
+    lower_edits(
+        request,
+        &fields.field_sets,
+        &fields.field_clears,
+        &fields.aspect_clears,
+        PortablePatchReadmissionPurpose::RecordMutation,
+        plan,
+        kind_id,
+        FieldAuthoringDomain::Entity,
+    )
+}
+
+fn lower_edits(
+    request: &ExecutionRequest<'_, '_>,
+    fields: &AspectFieldPatch,
+    field_clears: &[AspectFieldLocator],
+    aspect_clears: &[AspectKey],
+    purpose: PortablePatchReadmissionPurpose,
+    plan: Option<&LoweredAspectContractPlan>,
+    kind_id: crate::contracts::identity::data::KindId,
+    domain: FieldAuthoringDomain,
+) -> Result<FieldCandidate, CandidateDenial> {
+    if fields.is_empty() && field_clears.is_empty() && aspect_clears.is_empty() {
         return match purpose {
             PortablePatchReadmissionPurpose::RecordCreation => Ok(FieldCandidate::empty()),
             _ => Err(RecordAspectPatchDenial::EmptyFieldAuthoringPatch.into()),
@@ -82,18 +118,27 @@ pub(crate) fn lower(
     let plan = plan.ok_or(RecordAspectPatchDenial::MissingAspectPlan { kind_id })?;
     let scratch = request
         .reserve_retained_memory(allocation::backing::<selection::Selected<'_>>(
-            fields.len(),
+            fields
+                .len()
+                .checked_add(field_clears.len())
+                .ok_or(Cause::ChargedBytesOverflow)?,
         )?)
         .map_err(Cause::from)?;
-    let rows = selection::select(fields, plan, domain)?;
+    let rows = selection::select(fields, field_clears, plan, domain)?;
+    let clears = selection::resolve_aspect_clears(aspect_clears, plan);
+    let clear_bytes = allocation::whole_clear_input(clears.clone())?;
     let (retained, transient) = allocation::input(&rows, purpose)?;
     let funding = request
-        .reserve_retained_memory(retained)
+        .reserve_retained_memory(
+            retained
+                .checked_add(clear_bytes)
+                .ok_or(Cause::ChargedBytesOverflow)?,
+        )
         .map_err(Cause::from)?;
     let boxing = request
         .reserve_retained_memory(transient)
         .map_err(Cause::from)?;
-    let operations = selection::build(&rows, purpose)?;
+    let operations = selection::build(&rows, clears, aspect_clears.len(), purpose)?;
     drop((rows, boxing, scratch));
     Ok(FieldCandidate {
         operations,
@@ -134,13 +179,11 @@ pub fn lower_entity(
     let kind = slot
         .kind_id()
         .ok_or_else(|| missing(EntityFieldUpdateMissingState::KindId))?;
-    lower(
+    lower_update(
         execution,
         &intent.fields,
-        PortablePatchReadmissionPurpose::RecordMutation,
         plans.entity_plans.get(&kind),
         kind,
-        FieldAuthoringDomain::Entity,
     )
     .map_err(|denial| {
         super::record_aspect_patch::MutationPatchDenial::candidate(

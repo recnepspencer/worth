@@ -80,7 +80,8 @@ pub(super) fn certify_hundred_k_nodes_pseudorealistic_flat_batch_wave(
                                         entity.partition_id.0 as u64,
                                     ),
                                 ),
-                            ]),
+                            ])
+                            .into(),
                         },
                     )));
                 }

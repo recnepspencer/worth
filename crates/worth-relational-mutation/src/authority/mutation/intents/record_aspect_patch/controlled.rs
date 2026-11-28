@@ -42,18 +42,45 @@ impl From<MutationPatchDenial>
 }
 pub(crate) fn readmit_candidate(
     execution: &worth_execution::ExecutionRequest<'_, '_>,
+    input: FieldCandidate,
+    purpose: PortablePatchReadmissionPurpose,
+    plan: Option<&LoweredAspectContractPlan>,
+    target: RecordAspectPatchTarget,
+) -> Result<MutationAspectPatch, MutationPatchDenial> {
+    readmit_with_presence(execution, input, purpose, plan, target, None)
+}
+
+pub(crate) fn readmit_with_presence(
+    execution: &worth_execution::ExecutionRequest<'_, '_>,
     mut input: FieldCandidate,
     purpose: PortablePatchReadmissionPurpose,
     plan: Option<&LoweredAspectContractPlan>,
     target: RecordAspectPatchTarget,
+    upsert_from: Option<Option<&AuthoritativeRecordAspectState>>,
 ) -> Result<MutationAspectPatch, MutationPatchDenial> {
     // Declare the reservation before every owned input/output of this phase.
     let mut funding = input.funding.take();
     let operations = std::mem::take(&mut input.operations);
     let portable = PortableRecordAspectPatch::new(operations);
     candidate::admit_readmission(execution, &mut funding, &portable, plan)?;
-    let patch =
-        readmit_patch(portable, purpose, plan, target).map_err(MutationPatchDenial::Conflict)?;
+    let patch = match (upsert_from, plan) {
+        (Some(current), Some(plan)) => {
+            candidate::admit_optional_upsert(execution, &mut funding, &portable, plan, current)?;
+            match worth_foundational::facade::readmit_portable_record_aspect_patch_with_optional_upsert(
+                portable, plan, current,
+            ) {
+                TransitionOutcome::Success(patch) => patch,
+                TransitionOutcome::Denied(denial) => {
+                    return Err(MutationPatchDenial::Conflict(conflict(
+                        target, RecordAspectPatchDenial::ReadmissionDenied(denial),
+                    )));
+                }
+            }
+        }
+        _ => {
+            readmit_patch(portable, purpose, plan, target).map_err(MutationPatchDenial::Conflict)?
+        }
+    };
     let retained = candidate::retained_patch_bytes(&patch)?;
     if funding
         .as_ref()

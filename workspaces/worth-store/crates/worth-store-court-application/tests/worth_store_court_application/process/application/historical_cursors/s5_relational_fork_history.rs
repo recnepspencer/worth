@@ -264,7 +264,7 @@ fn s5_non_main_parent_branch_ancestry_replays_exact_parent_versions_for_child_fo
     let update_v2 = WorkerIntentBatch::new("update-parent-v2").push(MutationIntent::Entity(
         EntityMutationIntent::UpdateFields(UpdateEntityFieldsIntent {
             entity_id: parent_entity,
-            fields: field_patch("name", "parent-v2"),
+            fields: field_patch("name", "parent-v2").into(),
         }),
     ));
     commit_and_release(runtime, &execution, &parent_branch, update_v2);

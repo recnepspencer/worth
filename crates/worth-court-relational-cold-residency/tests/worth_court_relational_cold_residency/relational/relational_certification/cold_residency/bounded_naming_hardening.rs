@@ -175,7 +175,7 @@ fn isolated_member_groups_damage_refuses_before_append_and_live_names_is_fallibl
         WorkerIntentBatch::new("iso-dmg").push(MutationIntent::Entity(
             EntityMutationIntent::UpdateFields(UpdateEntityFieldsIntent {
                 entity_id: all_entities[0],
-                fields: field_patch("name", "name", "iso-upd"),
+                fields: field_patch("name", "name", "iso-upd").into(),
             }),
         )),
         request.allocation_policy(),

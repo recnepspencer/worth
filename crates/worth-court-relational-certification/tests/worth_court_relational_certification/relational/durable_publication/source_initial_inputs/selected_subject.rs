@@ -207,7 +207,7 @@ fn complete_preserves_partial_update_without_demanding_untouched_aspect_referenc
             WorkerIntentBatch::new("update").push(MutationIntent::Entity(
                 EntityMutationIntent::UpdateFields(UpdateEntityFieldsIntent {
                     entity_id: entity,
-                    fields: field_patch("name", "name", "updated-name"),
+                    fields: field_patch("name", "name", "updated-name").into(),
                 }),
             )),
             execution.allocation_policy(),

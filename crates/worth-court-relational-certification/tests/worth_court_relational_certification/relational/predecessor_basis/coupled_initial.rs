@@ -104,7 +104,8 @@ fn run(execution: &ExecutionRequest<'_, '_>) {
                     aspect_key("name"),
                     field_key("name"),
                     "initial-edit",
-                )]),
+                )])
+                .into(),
             }),
         )),
         execution.allocation_policy(),
@@ -264,7 +265,8 @@ fn a_birth_cannot_replace_a_live_route_even_with_the_installed_owner() {
                     aspect_key("name"),
                     field_key("name"),
                     "initial-edit",
-                )]),
+                )])
+                .into(),
             }),
         )),
         execution.allocation_policy(),

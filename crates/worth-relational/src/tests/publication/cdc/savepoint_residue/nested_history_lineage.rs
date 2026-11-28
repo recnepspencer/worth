@@ -37,7 +37,8 @@ fn nested_savepoint_abandoned_aspect_work_leaves_zero_patch_cdc_history_and_line
                     crate::tests::support::aspect_key("name"),
                     field_key("name"),
                     "surviving-a-anchor",
-                ),
+                )
+                .into(),
             }),
         )),
         worth_execution::ExecutionAllocationPolicy::SystemAllocation,
@@ -98,7 +99,8 @@ fn nested_savepoint_abandoned_aspect_work_leaves_zero_patch_cdc_history_and_line
                     crate::tests::support::aspect_key("name"),
                     field_key("name"),
                     "surviving-b-anchor",
-                ),
+                )
+                .into(),
             }),
         )),
         worth_execution::ExecutionAllocationPolicy::SystemAllocation,
@@ -119,7 +121,8 @@ fn nested_savepoint_abandoned_aspect_work_leaves_zero_patch_cdc_history_and_line
                     crate::tests::support::aspect_key("name"),
                     field_key("name"),
                     "surviving-final-anchor",
-                ),
+                )
+                .into(),
             }),
         )),
         worth_execution::ExecutionAllocationPolicy::SystemAllocation,

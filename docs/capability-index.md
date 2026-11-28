@@ -1518,6 +1518,15 @@ binding to be a supported Optional EntityField struct; Required and Defaulted
 aspects do not acquire absence permission. Tracked reads retain Optional whole-aspect absence independently of field absence; another field materializing that aspect invalidates the read. See the compiled `optional_aspects.rs`
 example in [build guidance](build-an-application.md#whole-aspect-absence).
 
+Native Relational entity updates use `facade::transactions::FieldAuthoringPatch`
+for field sets, exact field clears, and whole-aspect clears. Use
+`UpsertOptionalOrNoopClear` to initialize an absent Optional struct when its
+required fields are supplied or to observe a no-op when clearing an absent
+Optional aspect. Disjoint patches against the same entity in one worker batch combine
+at their first authored position. Overlapping edits and writes combined with
+deletion refuse the batch. Query's installed operations use this path while
+retaining their field observations and write grants.
+
 For explicit scalar storage, pair `aspect` or `optional_aspect` with
 `scalar_aspect_field(entity, field)`. The aspect must contain exactly that Required
 primitive scalar field; installation refuses extra or optional children and

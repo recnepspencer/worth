@@ -120,7 +120,8 @@ fn native_projection_continuation_keeps_exact_bindings_and_rejects_source_races(
                         fields: AspectFieldPatch::from(BTreeMap::from([(
                             status.clone(),
                             AspectValue::String(InternedString::Raw("closed".to_owned())),
-                        )])),
+                        )]))
+                        .into(),
                     }),
                 )),
                 worth_execution::ExecutionAllocationPolicy::SystemAllocation,

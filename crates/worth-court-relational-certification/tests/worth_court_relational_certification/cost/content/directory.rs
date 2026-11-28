@@ -99,6 +99,7 @@ fn content_local_lookup_and_edit_are_bounded_against_unrelated_directories() {
                     .push_batch(
                         WorkerIntentBatch::new("local-content-edit").push(MutationIntent::Entity(
                             EntityMutationIntent::ApplyAspectPatch(ApplyEntityAspectPatchIntent {
+                                mode: Default::default(),
                                 entity_id: entity,
                                 aspect_patch: create.aspect_patch,
                             }),

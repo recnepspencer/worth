@@ -62,14 +62,43 @@ fn intent(
             if !valid {
                 return Err(malformed());
             }
-            add(
-                &mut bytes,
-                fields(value, request, family != "Materialization")?,
-            )
+            let nested = if family == "Entity" && variant == "UpdateFields" {
+                entity_field_authoring(value, request)?
+            } else {
+                fields(value, request, family != "Materialization")?
+            };
+            add(&mut bytes, nested)
         })
     })?;
     Ok(bytes)
 }
+fn entity_field_authoring(
+    intent: BorrowedPayload<'_>,
+    request: &ExecutionRequest<'_, '_>,
+) -> Result<OwnerAllocation, Refusal> {
+    use worth_foundational::facade::{AspectFieldLocator, AspectKey};
+
+    let mut bytes = OwnerAllocation::default();
+    intent.fields(request, |field, patch| {
+        if field != "fields" {
+            return Ok(());
+        }
+        patch.fields(request, |field, value| {
+            let nested = match field {
+                "field_sets" => super::aspects::field_patch(value, request)?,
+                "field_clears" => vector::<AspectFieldLocator>(value, request, |locator| {
+                    super::aspects::locator(locator, request)
+                })?,
+                "aspect_clears" => vector::<AspectKey>(value, request, |key| text(key, request))?,
+                "mode" => OwnerAllocation::default(),
+                _ => return Err(malformed()),
+            };
+            add(&mut bytes, nested)
+        })
+    })?;
+    Ok(bytes)
+}
+
 fn fields(
     value: BorrowedPayload<'_>,
     request: &ExecutionRequest<'_, '_>,

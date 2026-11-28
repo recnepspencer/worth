@@ -202,7 +202,8 @@ pub fn update_intent(axes: &MixedEffectAxes) -> MutationIntent {
             fields: AspectFieldPatch::from(values([
                 (&axes.alpha_field, "one"),
                 (&axes.beta_field, "two"),
-            ])),
+            ]))
+            .into(),
         },
     ))
 }

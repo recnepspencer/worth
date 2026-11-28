@@ -82,7 +82,7 @@ fn publication_edits_the_latest_target_pins_and_preserves_earlier_editions() {
         WorkerIntentBatch::new("target-after").push(MutationIntent::Entity(
             EntityMutationIntent::UpdateFields(UpdateEntityFieldsIntent {
                 entity_id: entity,
-                fields: name_field_patch("target-after"),
+                fields: name_field_patch("target-after").into(),
             }),
         )),
     );

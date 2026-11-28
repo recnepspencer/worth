@@ -51,7 +51,7 @@ fn sibling_target_denial_precedes_raw_client_key_normalization_and_leaves_zero_r
             WorkerIntentBatch::new("sibling-target").push(MutationIntent::Entity(
                 EntityMutationIntent::UpdateFields(UpdateEntityFieldsIntent {
                     entity_id: storm_only,
-                    fields: name_field_patch("must-not-apply"),
+                    fields: name_field_patch("must-not-apply").into(),
                 }),
             )),
             worth_execution::ExecutionAllocationPolicy::SystemAllocation,

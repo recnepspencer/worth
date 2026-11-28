@@ -81,7 +81,7 @@ pub fn stage_workflow_dispositions(
                 intents.push(MutationIntent::Entity(EntityMutationIntent::UpdateFields(
                     UpdateEntityFieldsIntent {
                         entity_id: occurrence.entity_id(),
-                        fields: AspectFieldPatch::from(actor_fields),
+                        fields: AspectFieldPatch::from(actor_fields).into(),
                     },
                 )));
                 intents.push(delete_relation(occurrence.live_membership));
@@ -107,7 +107,7 @@ fn update_field(
     MutationIntent::Entity(EntityMutationIntent::UpdateFields(
         UpdateEntityFieldsIntent {
             entity_id,
-            fields: AspectFieldPatch::from(BTreeMap::from([(locator.clone(), value)])),
+            fields: AspectFieldPatch::from(BTreeMap::from([(locator.clone(), value)])).into(),
         },
     ))
 }

@@ -201,7 +201,7 @@ pub fn set_string_field(
         WorkerIntentBatch::new("optional-field-revision").push(MutationIntent::Entity(
             EntityMutationIntent::UpdateFields(UpdateEntityFieldsIntent {
                 entity_id: entity,
-                fields,
+                fields: fields.into(),
             }),
         )),
     );

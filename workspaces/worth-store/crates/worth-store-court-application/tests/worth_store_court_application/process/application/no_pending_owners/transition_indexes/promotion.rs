@@ -294,7 +294,7 @@ fn home_binding_promotes_the_original_receiver_only_after_all_actual_steps() {
                 worth_relational::facade::transactions::EntityMutationIntent::UpdateFields(
                     worth_relational::facade::transactions::UpdateEntityFieldsIntent {
                         entity_id: id,
-                        fields,
+                        fields: fields.into(),
                     },
                 ),
             ),

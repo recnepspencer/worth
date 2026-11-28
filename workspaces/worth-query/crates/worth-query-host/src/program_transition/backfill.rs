@@ -332,6 +332,7 @@ fn push_entity_backfill_intents(
 
     if !attach_ops.is_empty() {
         let patch = ApplyEntityAspectPatchIntent {
+            mode: Default::default(),
             entity_id,
             aspect_patch: PortableRecordAspectPatch::new(attach_ops),
         };
@@ -342,7 +343,7 @@ fn push_entity_backfill_intents(
     if !existing_aspect_fields.is_empty() {
         let update = UpdateEntityFieldsIntent {
             entity_id,
-            fields: AspectFieldPatch::new(existing_aspect_fields),
+            fields: AspectFieldPatch::new(existing_aspect_fields).into(),
         };
         batch = batch.push(MutationIntent::Entity(EntityMutationIntent::UpdateFields(
             update,

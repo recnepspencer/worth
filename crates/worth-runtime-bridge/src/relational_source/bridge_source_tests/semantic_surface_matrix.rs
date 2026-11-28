@@ -128,7 +128,8 @@ fn real_entity_transaction_preserves_field_lifecycle_and_structural_surfaces() {
                     fields: string_aspect_field_patch([
                         (aspect_key("summary"), field_key("title"), "solid"),
                         (aspect_key("summary"), field_key("status"), "ready"),
-                    ]),
+                    ])
+                    .into(),
                 }),
             )),
             worth_execution::ExecutionAllocationPolicy::SystemAllocation,

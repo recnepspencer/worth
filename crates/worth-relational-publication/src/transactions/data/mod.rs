@@ -95,3 +95,7 @@ pub use contracts::transactions::data::primitives::WorkerIntentBatch;
 pub use worth_relational_contracts::internal_port::transactions::data::outcomes::conflict_class::{
     AspectFieldTargetRejectionReason, EntityFieldUpdateMissingState,
 };
+
+pub use contracts::transactions::data::intents::field_authoring_patch::{
+    AspectMutationMode, FieldAuthoringPatch,
+};

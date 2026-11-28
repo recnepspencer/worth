@@ -71,7 +71,7 @@ fn bulk_commit(rows_per_key: usize) {
         batch = batch.push(MutationIntent::Entity(EntityMutationIntent::UpdateFields(
             UpdateEntityFieldsIntent {
                 entity_id,
-                fields: name_field_patch(&format!("new-{row:04}")),
+                fields: name_field_patch(&format!("new-{row:04}")).into(),
             },
         )));
     }

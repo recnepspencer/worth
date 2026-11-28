@@ -25,7 +25,8 @@ fn update_entity_fields_rejects_undeclared_aspect_targets() {
                         ),
                         AspectValue::String(InternedString::Raw("nope".to_string())),
                     )]),
-                ),
+                )
+                .into(),
             }),
         )),
         worth_execution::ExecutionAllocationPolicy::SystemAllocation,
@@ -121,7 +122,8 @@ fn update_entity_fields_rejects_explicit_aspect_field_path_mismatch() {
                         FieldKey::new("status").expect("valid test field key"),
                     ),
                     AspectValue::String("after".into()),
-                ),
+                )
+                .into(),
             }),
         )),
         worth_execution::ExecutionAllocationPolicy::SystemAllocation,
@@ -164,7 +166,8 @@ fn update_entity_fields_validation_denial_carries_aspect_field_path() {
                         FieldKey::new("name").expect("valid test field key"),
                     ),
                     AspectValue::UInt64(7),
-                ),
+                )
+                .into(),
             }),
         )),
         worth_execution::ExecutionAllocationPolicy::SystemAllocation,

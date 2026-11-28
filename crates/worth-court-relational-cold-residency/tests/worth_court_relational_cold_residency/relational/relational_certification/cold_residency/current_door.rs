@@ -140,7 +140,7 @@ impl CurrentDoor {
                             MutationIntent::Entity(EntityMutationIntent::UpdateFields(
                                 UpdateEntityFieldsIntent {
                                     entity_id: entity,
-                                    fields: name_field_patch("head-only-after"),
+                                    fields: name_field_patch("head-only-after").into(),
                                 },
                             )),
                         ),

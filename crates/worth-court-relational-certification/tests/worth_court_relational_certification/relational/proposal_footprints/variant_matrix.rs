@@ -228,6 +228,7 @@ fn entity_summary_patch(
 ) -> MutationIntent {
     MutationIntent::Entity(EntityMutationIntent::ApplyAspectPatch(
         ApplyEntityAspectPatchIntent {
+            mode: Default::default(),
             entity_id,
             aspect_patch,
         },

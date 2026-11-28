@@ -37,7 +37,7 @@ fn intent(world: &World, request: &ExecutionRequest<'_, '_>, value: &str) -> Mut
     MutationIntent::Entity(EntityMutationIntent::UpdateFields(
         UpdateEntityFieldsIntent {
             entity_id: world.entities[0],
-            fields: field_patch(world, request, value),
+            fields: field_patch(world, request, value).into(),
         },
     ))
 }

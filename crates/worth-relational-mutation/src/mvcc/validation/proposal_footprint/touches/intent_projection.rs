@@ -131,7 +131,9 @@ fn project_entity(
     };
     let kind = entity_kind(state, entity, work)?;
     match intent {
-        EntityMutationIntent::UpdateFields(spec) => project_fields(kind, &spec.fields, touches),
+        EntityMutationIntent::UpdateFields(spec) => {
+            project_fields(kind, &spec.fields.field_sets, touches)
+        }
         EntityMutationIntent::ApplyAspectPatch(_) => {
             unreachable!(
                 /* Proof: The enclosing private dispatcher has already handled whole-struct effects and admits only this field-effect discriminant to this function. */

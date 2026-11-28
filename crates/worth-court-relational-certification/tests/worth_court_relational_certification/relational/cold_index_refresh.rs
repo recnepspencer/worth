@@ -58,7 +58,7 @@ fn update(
             WorkerIntentBatch::new("index-current-value").push(MutationIntent::Entity(
                 EntityMutationIntent::UpdateFields(UpdateEntityFieldsIntent {
                     entity_id: entity,
-                    fields: field_patch("name", "name", value),
+                    fields: field_patch("name", "name", value).into(),
                 }),
             )),
             execution.allocation_policy(),

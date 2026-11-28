@@ -279,7 +279,8 @@ mod tests {
                 crate::transactions::data::intents::mutation_intent::UpdateEntityFieldsIntent {
                     entity_id: EntityId::new(PartitionId(1), LocalSlot(0).0, Generation(1).0),
                     fields:
-                        crate::transactions::data::aspect_field_patch::AspectFieldPatch::default(),
+                        crate::transactions::data::aspect_field_patch::AspectFieldPatch::default()
+                            .into(),
                 },
             ))],
         };

@@ -196,7 +196,8 @@ fn recovered_exact_roots_interpret_records_with_their_own_schema_contracts() {
                         aspect_key("display"),
                         field_key("display"),
                         "not-admitted-by-v1",
-                    ),
+                    )
+                    .into(),
                 }),
             )),
             worth_execution::ExecutionAllocationPolicy::SystemAllocation,

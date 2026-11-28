@@ -63,7 +63,8 @@ pub fn candidate(
                     fields: AspectFieldPatch::from(BTreeMap::from([(
                         field,
                         AspectValue::String(InternedString::Raw(value.to_owned())),
-                    )])),
+                    )]))
+                    .into(),
                 }),
             )),
             worth_execution::ExecutionAllocationPolicy::SystemAllocation,

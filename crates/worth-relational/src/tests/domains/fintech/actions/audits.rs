@@ -41,7 +41,8 @@ pub(crate) fn emit_case_audit_record(
                             crate::tests::support::field_key("recorded_by"),
                             crate::tests::support::string_aspect_value("fintech-domain-workflow"),
                         ),
-                    ]),
+                    ])
+                    .into(),
                 },
             )),
         ),

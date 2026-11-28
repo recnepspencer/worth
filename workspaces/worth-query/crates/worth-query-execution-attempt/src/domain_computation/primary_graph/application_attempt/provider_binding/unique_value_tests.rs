@@ -2,8 +2,9 @@
 use std::collections::BTreeMap;
 
 use worth_foundational::facade::{
-    AspectContractRevision, AspectFieldLocator, AspectIdentity, AspectKey, AspectValue,
-    CanonicalFieldPath, FieldKey, InternedString, LocatorAuthority, PortableAspectContractBasis,
+    aspects, AspectBinding, AspectContract, AspectFieldLocator, AspectIdentity, AspectKey,
+    AspectValue, CanonicalFieldPath, FieldKey, InternedString, LocatorAuthority,
+    PortableAspectContractBasis, ScalarAspectType,
 };
 use worth_relational::facade::identity::{EntityId, KindId, PartitionId};
 
@@ -88,8 +89,16 @@ fn lower(facts: Vec<Fact>, effects: Vec<Effect>) -> Result<(), Kind> {
         StorageControl::new(policy, None),
     )
     .unwrap();
+    let binding = worth_relational::facade::schema::DeclaredAspectContractBinding {
+        binding: AspectBinding::EntityField {
+            field: FieldKey::new("key").unwrap(),
+        },
+        contract: contract(),
+    };
     prepare_provider_attempt(
-        &|_, _| None,
+        &|entity, aspect| {
+            (entity == "Unique" && aspect == binding.contract.key()).then_some(&binding)
+        },
         PartitionId::main(),
         effects.len(),
         CompletedReadScopes::EmptyOwnerFixture,
@@ -143,15 +152,25 @@ fn patch(slot: u64, value: Option<&str>) -> Effect {
         fields: BTreeMap::from([(
             field("key"),
             WorthQueryApplicationOptionalFieldWrite {
-                contract: PortableAspectContractBasis::new(
-                    AspectKey::new("identity").unwrap(),
-                    AspectIdentity(11),
-                    AspectContractRevision(1),
-                ),
+                contract: PortableAspectContractBasis::from_contract(&contract()),
                 value: value.map(text),
             },
         )]),
     }
+}
+
+fn contract() -> AspectContract {
+    let shape = aspects()
+        .struct_fields()
+        .optional("key", ScalarAspectType::String)
+        .finish()
+        .unwrap();
+    aspects()
+        .contract()
+        .for_key(AspectKey::new("identity").unwrap())
+        .identified_by(AspectIdentity(11))
+        .at_revision(aspects().vocabulary().revision(1))
+        .struct_aspect(shape)
 }
 
 fn field(name: &str) -> AspectFieldLocator {

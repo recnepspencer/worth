@@ -69,6 +69,7 @@ fn whole_aspect_footprint_keeps_its_record_and_aspect_boundaries() {
         &runtime,
         [MutationIntent::Entity(
             EntityMutationIntent::ApplyAspectPatch(ApplyEntityAspectPatchIntent {
+                mode: Default::default(),
                 entity_id: changed,
                 aspect_patch: patch,
             }),
@@ -238,7 +239,7 @@ fn update_name(
     MutationIntent::Entity(EntityMutationIntent::UpdateFields(
         UpdateEntityFieldsIntent {
             entity_id,
-            fields: name_field_patch(value),
+            fields: name_field_patch(value).into(),
         },
     ))
 }

@@ -108,7 +108,7 @@ pub fn staged(
                     fields: AspectFieldPatch::from(BTreeMap::from([(
                         label.clone(),
                         AspectValue::String(InternedString::Raw(value.to_owned())),
-                    )])),
+                    )])).into(),
                 }),
             )),
         );

@@ -27,18 +27,34 @@ fn fields(value: &AspectFieldPatch) -> Option<usize> {
     value.iter().try_fold(
         slots::<(AspectFieldLocator, AspectValue)>(value.len())?,
         |bytes, (locator, value)| {
-            let path = locator.field_path().fields();
-            let path_bytes = path
-                .iter()
-                .try_fold(slots::<FieldKey>(path.len())?, |bytes, key| {
-                    bytes.checked_add(key.as_str().len())
-                })?;
             bytes
-                .checked_add(locator.aspect().aspect_key().as_str().len())?
-                .checked_add(path_bytes)?
+                .checked_add(locator_bytes(locator)?)?
                 .checked_add(value.clone_allocation_bytes()?)
         },
     )
+}
+
+fn locator_bytes(locator: &AspectFieldLocator) -> Option<usize> {
+    let path = locator.field_path().fields();
+    path.iter().try_fold(
+        slots::<FieldKey>(path.len())?.checked_add(locator.aspect().aspect_key().as_str().len())?,
+        |bytes, key| bytes.checked_add(key.as_str().len()),
+    )
+}
+
+fn field_authoring(value: &super::field_authoring_patch::FieldAuthoringPatch) -> Option<usize> {
+    let mut bytes = fields(&value.field_sets)?
+        .checked_add(slots::<AspectFieldLocator>(value.field_clears.len())?)?
+        .checked_add(slots::<worth_foundational::facade::AspectKey>(
+            value.aspect_clears.len(),
+        )?)?;
+    for locator in &value.field_clears {
+        bytes = bytes.checked_add(locator_bytes(locator)?)?;
+    }
+    for key in &value.aspect_clears {
+        bytes = bytes.checked_add(key.as_str().len())?;
+    }
+    Some(bytes)
 }
 
 impl MutationIntent {
@@ -94,7 +110,7 @@ impl MutationIntent {
                     |bytes, value| bytes.checked_add(fields(value)?),
                 )
             }
-            Self::Entity(E::UpdateFields(value)) => fields(&value.fields),
+            Self::Entity(E::UpdateFields(value)) => field_authoring(&value.fields),
             Self::Entity(E::ApplyAspectPatch(value)) => value.aspect_patch.clone_allocation_bytes(),
             Self::Entity(E::Replace(value)) => {
                 key(&value.replacement.client_key).checked_add(fields(&value.replacement.fields)?)

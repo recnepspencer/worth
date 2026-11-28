@@ -221,7 +221,7 @@ fn write_comparison_fields(
             WorkerIntentBatch::new("write-comparison-fields").push(MutationIntent::Entity(
                 EntityMutationIntent::UpdateFields(UpdateEntityFieldsIntent {
                     entity_id: entity,
-                    fields: aspect_field_patch_from_values(values),
+                    fields: aspect_field_patch_from_values(values).into(),
                 }),
             )),
             worth_execution::ExecutionAllocationPolicy::SystemAllocation,

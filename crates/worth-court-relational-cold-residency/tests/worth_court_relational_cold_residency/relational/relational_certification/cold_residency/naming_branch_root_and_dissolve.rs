@@ -224,7 +224,7 @@ fn dissolve_only_commit_with_damaged_member_owner_refuses_before_append() {
         WorkerIntentBatch::new("dslv-only").push(MutationIntent::Entity(
             EntityMutationIntent::UpdateFields(UpdateEntityFieldsIntent {
                 entity_id: all_entities[0],
-                fields: field_patch("name", "name", "dslv-upd"),
+                fields: field_patch("name", "name", "dslv-upd").into(),
             }),
         )),
         request.allocation_policy(),
@@ -258,7 +258,7 @@ fn dissolve_only_commit_with_damaged_member_owner_refuses_before_append() {
         WorkerIntentBatch::new("dslv-ok").push(MutationIntent::Entity(
             EntityMutationIntent::UpdateFields(UpdateEntityFieldsIntent {
                 entity_id: all_entities[0],
-                fields: field_patch("name", "name", "dslv-ok"),
+                fields: field_patch("name", "name", "dslv-ok").into(),
             }),
         )),
         request.allocation_policy(),

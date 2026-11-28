@@ -57,7 +57,8 @@ impl Source {
                             FieldKey::new("Balance").unwrap(),
                         ),
                         AspectValue::UInt64(balance),
-                    ),
+                    )
+                    .into(),
                 },
             )),
         )

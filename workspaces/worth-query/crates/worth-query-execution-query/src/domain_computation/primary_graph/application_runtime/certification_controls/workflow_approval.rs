@@ -53,7 +53,7 @@ where
                 MutationIntent::Entity(EntityMutationIntent::UpdateFields(
                     UpdateEntityFieldsIntent {
                         entity_id: approval,
-                        fields,
+                        fields: fields.into(),
                     },
                 )),
             );

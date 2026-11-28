@@ -71,7 +71,7 @@ pub fn set_status(
         WorkerIntentBatch::new("set-elevation-status").push(MutationIntent::Entity(
             EntityMutationIntent::UpdateFields(UpdateEntityFieldsIntent {
                 entity_id: elevation.entity_id_for_test(),
-                fields,
+                fields: fields.into(),
             }),
         )),
     );
