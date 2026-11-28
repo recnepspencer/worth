@@ -133,6 +133,7 @@ pub struct BridgeManagedDueWake {
     pub(super) idempotency_identity: Arc<str>,
     pub(super) source_record_identity:
         crate::relational_source::identity_parts::RelationalBridgeRecordIdentityParts,
+    pub(super) authored_due_coordinate: u64,
     pub(super) due_coordinate: u64,
     pub(super) ready_coordinate: u64,
     pub(in crate::conditional_execution) signal_wake_id: TemporalWakeId,
@@ -164,6 +165,11 @@ impl BridgeManagedDueWake {
         &self,
     ) -> crate::relational_source::identity_parts::RelationalBridgeRecordIdentityParts {
         self.source_record_identity
+    }
+
+    /// Coordinate carried by the authoritative intent before live event resets.
+    pub fn authored_due_coordinate(&self) -> u64 {
+        self.authored_due_coordinate
     }
 
     pub fn due_coordinate(&self) -> u64 {

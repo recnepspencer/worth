@@ -5,6 +5,7 @@ use super::*;
 #[derive(Clone, Debug)]
 pub struct BridgeConditionalWritebackSource {
     pub(crate) snapshot: TruthSnapshotIdentity,
+    pub(crate) correlation_key: Arc<str>,
     pub(crate) evaluation: Arc<str>,
     pub(crate) lease: Option<Arc<RelationalBridgeObservationLease>>,
 }
@@ -23,6 +24,7 @@ pub struct PreparedBridgeConditionalWriteback {
     contract: AdmittedBridgeWritebackContract,
     effect: BridgeDerivedWritebackEffect,
     idempotence: BridgeWritebackIdempotenceBasis,
+    native_feedback: BridgeWritebackLoopDisposition,
     _source: BridgeConditionalWritebackSource,
 }
 
@@ -60,10 +62,9 @@ impl RuntimeBridge {
                 "conditional writeback requires native source custody",
             )
         })?;
-        let commit = self.relational_source()
-            .and_then(|source_adapter| {
-                source_adapter.writeback_snapshot_commit(lease.snapshot_identity())
-            })
+        let basis = self
+            .relational_source()
+            .and_then(|source_adapter| source_adapter.writeback_snapshot_basis(lease))
             .ok_or_else(|| {
                 BridgeWritebackError::new(
                     BridgeWritebackErrorKind::StaleTruthBasis,
@@ -93,16 +94,23 @@ impl RuntimeBridge {
         let identity = format!("conditional-writeback:{}", source.evaluation);
         let causality = BridgeWritebackNativeCausalityInputs::new(
             BridgeWritebackCausalityIdentity::admit_bridge_owned(identity.clone()),
-            commit,
+            TruthCommitIdentity::relational(basis.1),
             BridgeRouteIdentity::admit_bridge_owned(identity.clone()),
             source.snapshot,
             source.snapshot,
         );
-        let effect = self.lower_writeback_effect(
-            &contract,
-            &causality,
-            BridgeWritebackEffectIdentity::admit_bridge_owned(identity.clone()),
-            intent,
+        let effect = self
+            .lower_writeback_effect(
+                &contract,
+                &causality,
+                BridgeWritebackEffectIdentity::admit_bridge_owned(identity.clone()),
+                intent,
+            )
+            .with_conditional_key(source.correlation_key.clone());
+        let native_feedback = self.correlate_committed_writeback(
+            &basis,
+            &source.correlation_key,
+            effect.effect_intent_digest(),
         );
         let idempotence = self.classify_writeback_idempotence(
             &effect,
@@ -115,6 +123,7 @@ impl RuntimeBridge {
             contract,
             effect,
             idempotence,
+            native_feedback,
             _source: source.clone(),
         })
     }
@@ -125,11 +134,16 @@ impl RuntimeBridge {
         feedback: Option<&BridgeWritebackFeedbackContext>,
         authority: &dyn TruthWritebackAuthority,
     ) -> Result<BridgeConditionalWritebackReceipt, BridgeWritebackError> {
-        let (loop_prevention, outcome, authority) = self.execute_writeback_using(
-            &prepared.contract,
+        let report = BridgeWritebackLoopPreventionReport::classify_with_native(
             &prepared.effect,
             &prepared.idempotence,
             feedback,
+            prepared.native_feedback,
+        );
+        let (loop_prevention, outcome, authority) = self.execute_classified_writeback(
+            &prepared.contract,
+            &prepared.effect,
+            report,
             Some(authority),
         )?;
         Ok(BridgeConditionalWritebackReceipt {

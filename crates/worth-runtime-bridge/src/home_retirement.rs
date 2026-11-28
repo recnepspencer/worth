@@ -141,6 +141,7 @@ impl RuntimeBridge {
             signal_sink,
             truth_branch_head_source,
             writeback_authority,
+            committed_writebacks: _,
             source_registry,
             source_adapter,
             mapping_registry,

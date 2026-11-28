@@ -9,7 +9,6 @@ use worth_query_execution_runtime::facade::ports::ProductBranchLeaseInternalPort
 use worth_runtime_bridge::facade::{
     BridgeAsyncWritebackAdmissionRequest, BridgeAsyncWritebackRejection,
     BridgeWritebackEffectIntent, BridgeWritebackFeedbackContext, PreparedBridgeAsyncWriteback,
-    TruthBranchIdentity, TruthCommitIdentity,
 };
 
 #[derive(Debug)]
@@ -88,6 +87,9 @@ impl<Schema: ApplicationSchema> WorthQueryApplicationResourcesRequest<'_, '_, '_
                 if selected.product_branch() != self.runtime.current_world() {
                     return Ok(Err(Denial::PreviewOrigin));
                 }
+                if row.occurrence().relational_supersession.is_some() {
+                    return Ok(Err(Denial::StaleSource));
+                }
                 let Some(result) = row
                     .occurrence()
                     .result
@@ -103,15 +105,6 @@ impl<Schema: ApplicationSchema> WorthQueryApplicationResourcesRequest<'_, '_, '_
                     .request_identity()
                     .basis_binding()
                     .truth_view_basis();
-                let relational = selected.relational_basis().observation();
-                let branch =
-                    TruthBranchIdentity::relational(relational.identity().branch_id().clone());
-                if original.truth_branch_identity() != Some(&branch)
-                    || original.truth_commit_identity().copied()
-                        != relational.commit_id().map(TruthCommitIdentity::relational)
-                {
-                    return Ok(Err(Denial::StaleSource));
-                }
                 let effect =
                     with_scalar::<Binding::ResultBinding, _>(execution, &result.value.value, map)
                         .map_err(ResourceCause::Value)?;
@@ -133,7 +126,7 @@ impl<Schema: ApplicationSchema> WorthQueryApplicationResourcesRequest<'_, '_, '_
                     .bridge_ref()
                     .conditional()
                     .with_view(selected.signal_basis(), |bridge| {
-                        bridge.prepare_owned_async_writeback(request)
+                        bridge.prepare_owned_async_writeback(request, execution)
                     })
                     .map_err(ResourceCause::Bridge)?;
                 Ok(prepared.map(Some).map_err(Denial::Bridge))

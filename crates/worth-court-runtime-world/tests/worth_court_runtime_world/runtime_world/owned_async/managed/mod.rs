@@ -114,6 +114,8 @@ fn managed_queue_saturates_and_cancellation_leaves_exact_drain_custody() {
 
 #[test]
 fn actual_completion_commit_releases_active_index_and_old_cleanup_cannot_cancel_reused_node() {
+    let host = crate::test_execution_policy::serial_request();
+    let execution = worth_execution::ExecutionRequest::serial(&host);
     let court = crate::owned_async::ordinary_context::fixture::AsyncSourceCourt::managed(
         std::num::NonZeroU64::MIN,
     );
@@ -147,7 +149,7 @@ fn actual_completion_commit_releases_active_index_and_old_cleanup_cannot_cancel_
         .unwrap();
     let mut committed = court
         .bridge
-        .commit_owned_async_completion(request, &admitted)
+        .commit_owned_async_completion(request, &admitted, &execution)
         .unwrap();
     assert_eq!(
         committed.report().lifecycle().lifecycle(),
@@ -177,7 +179,7 @@ fn actual_completion_commit_releases_active_index_and_old_cleanup_cannot_cancel_
         .is_none());
     assert!(court
         .bridge
-        .commit_owned_async_completion(request, &admitted)
+        .commit_owned_async_completion(request, &admitted, &execution)
         .is_err());
     assert!(court
         .bridge
@@ -285,6 +287,8 @@ fn queued_replacement_refusal_retains_the_exact_current_custodian() {
 
 #[test]
 fn foreign_and_effect_indeterminate_admissions_cannot_fulfill_an_ordinary_resource() {
+    let host = crate::test_execution_policy::serial_request();
+    let execution = worth_execution::ExecutionRequest::serial(&host);
     let court = crate::owned_async::ordinary_context::fixture::AsyncSourceCourt::managed(
         std::num::NonZeroU64::MIN,
     );
@@ -305,7 +309,7 @@ fn foreign_and_effect_indeterminate_admissions_cannot_fulfill_an_ordinary_resour
     );
     assert!(court
         .bridge
-        .commit_owned_async_completion(request, &indeterminate)
+        .commit_owned_async_completion(request, &indeterminate, &execution)
         .is_err());
     let validated = court
         .bridge
@@ -321,7 +325,7 @@ fn foreign_and_effect_indeterminate_admissions_cannot_fulfill_an_ordinary_resour
     assert!(admitted.report().admitted_completion().is_some());
     assert!(foreign
         .bridge
-        .commit_owned_async_completion(request, &admitted)
+        .commit_owned_async_completion(request, &admitted, &execution)
         .is_err());
     assert!(foreign
         .bridge

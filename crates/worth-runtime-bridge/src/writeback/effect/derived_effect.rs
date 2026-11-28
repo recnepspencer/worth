@@ -21,6 +21,8 @@ impl BridgeWritebackEffectIdentity {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct BridgeDerivedWritebackEffect {
+    conditional_key: Option<Arc<str>>,
+    async_basis: Option<Arc<crate::facade::BridgeAsyncRequestTruthViewBasis>>,
     effect_identity: BridgeWritebackEffectIdentity,
     contract_digest: Arc<str>,
     family_kind: crate::writeback::BridgeWritebackFamilyKind,
@@ -64,6 +66,8 @@ impl BridgeDerivedWritebackEffect {
         let digest =
             canonical_digest(&canonical_basis).for_domain("bridge-derived-writeback-effect");
         Self {
+            conditional_key: None,
+            async_basis: None,
             effect_identity,
             contract_digest: Arc::from(contract.digest()),
             family_kind,
@@ -77,6 +81,29 @@ impl BridgeDerivedWritebackEffect {
             canonical_basis,
             digest: Arc::from(digest),
         }
+    }
+
+    pub(crate) fn with_async_basis(
+        mut self,
+        basis: &crate::facade::BridgeAsyncRequestTruthViewBasis,
+    ) -> Self {
+        self.async_basis = Some(Arc::new(basis.clone()));
+        self
+    }
+
+    pub(crate) fn async_basis(
+        &self,
+    ) -> Option<&Arc<crate::facade::BridgeAsyncRequestTruthViewBasis>> {
+        self.async_basis.as_ref()
+    }
+
+    pub(crate) fn with_conditional_key(mut self, key: Arc<str>) -> Self {
+        self.conditional_key = Some(key);
+        self
+    }
+
+    pub(crate) fn conditional_key(&self) -> Option<&Arc<str>> {
+        self.conditional_key.as_ref()
     }
 
     pub fn strategy_descriptor_digest(&self) -> &str {

@@ -3411,6 +3411,14 @@ process-local selection provenance; fresh original-branch action and requested
 facet admission precede protected row/provider/clock access. Explicit runtime
 close refuses allocated rows and preserves their owners. Rust Drop/process
 termination does not attest to provider or Native cleanup.
+
+With `ResourceRevalidationPolicy::ExplicitOrDependencyChange`, Query ingests
+Relational dependency touches when the resource is observed or advanced. A
+matching touch makes the resource `RevalidationPending` and applies its output
+continuity policy. Unrelated commits leave the result fresh. Bridge checks the
+same dependencies before committing a provider result and before authoritative
+writeback.
+
 For a Directory Home, graceful Home close instead hands each original row to
 its existing live release transitions and persists the actual terminal. Failed
 provider/queue/Native cleanup refuses that close. Reopen installs fresh declared
@@ -9987,6 +9995,12 @@ and Host facades. See the [Signal owner contract](../crates/worth-signal/README.
 and [Bridge authored recovery](../crates/worth-runtime-bridge/README.md#authored-conditional-definition-recovery).
 
 #### Desktop temporal contribution and reopen catch-up
+
+At each named-clock observation, Query applies matching Relational commits
+before delivering due wakes. Debounce starts a fresh quiet period on each
+input change. A Throttle burst keeps its first trailing deadline, and
+StaleAfter renews its freshness deadline on fresh input. Bridge carries these
+live deadlines forward when Query selects a newer snapshot of the same intent.
 
 Desktop applications that schedule one-shot or recurring timed intents do not
 need to hand-assemble domain operation definitions, canonical queries, resource

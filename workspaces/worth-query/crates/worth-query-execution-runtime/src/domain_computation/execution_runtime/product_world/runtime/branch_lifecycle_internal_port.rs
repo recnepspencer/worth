@@ -138,6 +138,7 @@ pub trait ProductRuntimeBranchLifecycleInternalPort {
         bridge: &BridgeConditionalExecutionView<'_>,
         declaration: &LoweredBridgeAsyncSourceDeclaration,
         selected: &WorthQueryProductBranchLease,
+        dependencies: &[worth_relational::facade::identity::EntityId],
     ) -> Result<BridgeOwnedAsyncManagedRequestAdmission, RuntimeWorldOwnedAsyncRequestAdmissionDenial>;
 
     fn advance_owned_async_source_clock(
@@ -301,9 +302,10 @@ impl ProductRuntimeBranchLifecycleInternalPort for WorthQueryProductRuntime {
         bridge: &BridgeConditionalExecutionView<'_>,
         declaration: &LoweredBridgeAsyncSourceDeclaration,
         selected: &WorthQueryProductBranchLease,
+        dependencies: &[worth_relational::facade::identity::EntityId],
     ) -> Result<BridgeOwnedAsyncManagedRequestAdmission, RuntimeWorldOwnedAsyncRequestAdmissionDenial>
     {
-        Self::admit_managed_owned_async_request(self, bridge, declaration, selected)
+        Self::admit_managed_owned_async_request(self, bridge, declaration, selected, dependencies)
     }
 
     fn advance_owned_async_source_clock(

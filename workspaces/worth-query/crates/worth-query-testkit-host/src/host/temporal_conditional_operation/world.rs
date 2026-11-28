@@ -275,7 +275,7 @@ impl CourtroomWorld {
             .bind_temporal_intent_projection(
                 query.into_query(),
                 ApplicationQueryParameterSet::new(),
-                IntentProjector,
+                IntentProjector::default(),
                 domain::WorthQueryTemporalIntentBounds::new(8, 13, 8).unwrap(),
             )
             .unwrap();

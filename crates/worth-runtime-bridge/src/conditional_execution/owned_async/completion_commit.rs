@@ -34,12 +34,13 @@ impl BridgeConditionalExecutionView<'_> {
         &self,
         request: &BridgeOwnedAsyncRequestAdmission,
         completion: &BridgeOwnedAsyncCompletionAdmission,
+        execution: &worth_execution::ExecutionRequest<'_, '_>,
     ) -> Result<BridgeOwnedAsyncCommittedCompletion, BridgeAsyncCompletionRejection> {
         self.require_owned_async_request(request)?;
         if !completion.is_owned_by(self.async_observation_authority) {
             return Err(super::foreign_continuation_denial());
         }
-        completion
+        let admitted = completion
             .report()
             .admitted_completion()
             .filter(|admitted| {
@@ -52,11 +53,19 @@ impl BridgeConditionalExecutionView<'_> {
                 commit_denial("completion is not this owner's admitted ordinary completion")
             })?;
         let (port, _) = request.signal_parts();
-        let native = port
-            .commit_owned_async_completion(completion.native_admission())
-            .map_err(|cause| {
-                commit_denial(format!("Signal completion commit refused: {cause:?}"))
+        let basis = request.request().basis_binding().truth_view_basis();
+        let native = self
+            .bridge
+            .with_async_basis_currency(execution, basis, |currency| {
+                if currency != crate::facade::BridgeAsyncBasisCurrencyOutcome::Current {
+                    return Err(BridgeAsyncCompletionRejection::superseded(currency));
+                }
+                port.commit_owned_async_completion(completion.native_admission())
+                    .map_err(|cause| {
+                        commit_denial(format!("Signal completion commit refused: {cause:?}"))
+                    })
             })?;
+        admitted.writeback_receipt().mark_signal_committed();
         Ok(BridgeOwnedAsyncCommittedCompletion {
             authority: Arc::clone(self.async_observation_authority),
             native,
@@ -69,11 +78,13 @@ impl BridgeConditionalExecutionView<'_> {
     pub fn prepare_owned_async_writeback(
         &self,
         request: crate::facade::BridgeAsyncWritebackAdmissionRequest,
+        execution: &worth_execution::ExecutionRequest<'_, '_>,
     ) -> Result<
         crate::facade::PreparedBridgeAsyncWriteback,
         crate::facade::BridgeAsyncWritebackRejection,
     > {
-        self.bridge.prepare_scoped_async_writeback(request)
+        self.bridge
+            .prepare_scoped_async_writeback(request, execution)
     }
 
     pub fn finish_owned_async_completion_timeout_cleanup(

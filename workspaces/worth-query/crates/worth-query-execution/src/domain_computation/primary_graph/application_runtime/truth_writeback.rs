@@ -5,13 +5,15 @@ use crate::domain_computation::primary_graph::{
     WorthQueryAdvancementPhase, WorthQueryPrimaryGraphApplicationRuntime,
 };
 use worth_query_execution_query::facade::ports::ApplicationRuntimeCoreInternalPort as _;
-use worth_query_execution_runtime::facade::ports::ProductBranchLeaseInternalPort as _;
+use worth_query_execution_runtime::facade::ports::{
+    AdvancementPhaseInternalPort as _, ProductBranchLeaseInternalPort as _,
+};
 use worth_query_installation::facade::ApplicationSchema;
 use worth_runtime_bridge::facade::{
-    BridgeConditionalWritebackReceipt,
-    BridgeWritebackEffectIntent, BridgeWritebackError, BridgeWritebackFeedbackContext,
-    BridgeWritebackIdempotenceClass, PreparedBridgeConditionalWriteback, TruthBranchIdentity,
-    TruthWritebackAuthority, TruthWritebackRequest,
+    BridgeCommittedWritebackOrigin, BridgeConditionalWritebackReceipt, BridgeWritebackEffectIntent,
+    BridgeWritebackError, BridgeWritebackFeedbackContext, BridgeWritebackIdempotenceClass,
+    PreparedBridgeConditionalWriteback, TruthBranchIdentity, TruthWritebackAuthority,
+    TruthWritebackRequest,
 };
 
 impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema> {
@@ -44,6 +46,20 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
     }
 
     #[doc(hidden)]
+    pub fn record_committed_writeback_origin(
+        &self,
+        commit: &worth_relational::facade::history::RelationalCommitReceipt,
+        request: &TruthWritebackRequest,
+    ) {
+        let bridge = self.inner.runtime.bridge_ref().ordinary();
+        if let Ok(position) = bridge.touch_position_of(commit.commit_id) {
+            bridge.record_committed_writeback_origin(BridgeCommittedWritebackOrigin::from_commit(
+                commit, position, request,
+            ));
+        }
+    }
+
+    #[doc(hidden)]
     pub fn admits_writeback_source(
         &self,
         phase: &WorthQueryAdvancementPhase<'_>,
@@ -52,6 +68,10 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
     ) -> Result<bool, WorthQueryProductBranchAdmissionDenial> {
         let selected = self.on_branch(branch).select(phase)?;
         let branch = selected.product().relational_basis().identity().branch_id();
+        let Ok(execution) = phase.execution_request_for(self.inner.runtime.product_runtime_ref())
+        else {
+            return Ok(false);
+        };
         Ok(self
             .inner
             .runtime
@@ -60,6 +80,7 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
             .writeback_source_is_on_branch(
                 request,
                 &TruthBranchIdentity::relational(branch.clone()),
+                &execution,
             ))
     }
 }

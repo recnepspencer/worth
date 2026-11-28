@@ -11,7 +11,10 @@ use super::contract::{
 
 pub(super) struct BridgeManagedTemporalIntentRecord {
     pub(super) revision: u64,
+    pub(super) event_observed: bool,
+    pub(super) event_position: Option<worth_relational::facade::publication::PatchStreamPosition>,
     pub(super) schedule: BridgeTemporalCondition,
+    pub(super) authored_due_coordinate: u64,
     pub(super) due_coordinate: u64,
     pub(super) idempotency_identity: Arc<str>,
     pub(super) source_record_identity:
@@ -23,7 +26,7 @@ pub(super) struct BridgeManagedTemporalIntentRecord {
 
 pub(in crate::conditional_execution) struct BridgeManagedClockLane {
     pub(in crate::conditional_execution) lifecycle_token: Arc<()>,
-    lowering: Arc<super::super::BridgeInstalledConditionalLowering>,
+    pub(super) lowering: Arc<super::super::BridgeInstalledConditionalLowering>,
     pub(super) lease: Arc<BridgeManagedClockLease>,
     pub(super) maximum_active_intents: usize,
     pub(super) maximum_due_wakes_per_observation: NonZeroUsize,
@@ -86,6 +89,7 @@ impl BridgeManagedClockLane {
             && intent.wake_id == wake.signal_wake_id
             && Arc::ptr_eq(&intent.observation_baselines, &wake.observation_baselines)
             && intent.revision == wake.revision
+            && intent.authored_due_coordinate == wake.authored_due_coordinate
             && intent.due_coordinate == wake.due_coordinate
             && intent.idempotency_identity == wake.idempotency_identity
             && intent.source_record_identity == wake.source_record_identity
@@ -156,6 +160,9 @@ impl BridgeManagedClockLane {
             identity,
             BridgeManagedTemporalIntentRecord {
                 revision,
+                event_observed: false,
+                event_position: None,
+                authored_due_coordinate: due.get(),
                 due_coordinate: due.get(),
                 schedule,
                 idempotency_identity,
@@ -202,6 +209,9 @@ impl BridgeManagedClockLane {
             identity,
             BridgeManagedTemporalIntentRecord {
                 revision,
+                event_observed: false,
+                event_position: None,
+                authored_due_coordinate: due.get(),
                 due_coordinate: due.get(),
                 schedule,
                 idempotency_identity,

@@ -98,6 +98,7 @@ impl BridgeManagedClockLane {
             revision: intent.revision,
             idempotency_identity: Arc::clone(&intent.idempotency_identity),
             source_record_identity: intent.source_record_identity,
+            authored_due_coordinate: intent.authored_due_coordinate,
             due_coordinate: intent.due_coordinate,
             ready_coordinate: wake.ready_tick().get(),
             signal_wake_id: wake.id(),

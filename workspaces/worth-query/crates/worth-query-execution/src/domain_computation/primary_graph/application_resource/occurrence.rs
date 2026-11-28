@@ -99,8 +99,16 @@ pub(super) struct ResourceOccurrence {
     pub(super) timeout: Option<worth_runtime_bridge::facade::BridgeOwnedAsyncTimeoutAdmission>,
     pub(super) retry: Option<worth_runtime_bridge::facade::BridgeOwnedAsyncRetrySchedule>,
     pub(super) candidate: Option<ResourceCandidate>,
+    pub(super) relational_supersession:
+        Option<worth_runtime_bridge::facade::BridgeAsyncBasisCurrencyOutcome>,
     pub(super) result: Option<super::storage::RetainedResourceOutput>,
     pub(super) recovery: Option<WorthQueryRecoveryHandle>,
     pub(super) last_action:
         Option<crate::domain_computation::provider_session::WorthQueryResourceReadCompletion>,
+}
+
+impl ResourceOccurrence {
+    pub(super) fn dependency_entities(&self) -> [worth_relational::facade::identity::EntityId; 1] {
+        [self.access.scope.subject()]
+    }
 }

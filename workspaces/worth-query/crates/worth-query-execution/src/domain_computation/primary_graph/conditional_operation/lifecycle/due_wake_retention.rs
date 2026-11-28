@@ -133,7 +133,7 @@ pub(super) fn complete_clock_receipt(
             WorthQueryRetainedConditionalDecision::OperationCommitted(evidence, _) => {
                 evidence
                     .retain_causal_observation()
-                    .writeback_source()
+                    .writeback_source(&wake.due)
                     .map(super::super::clock_observation::WorthQueryConditionalWritebackSource::from_decision)
             }
             _ => None,

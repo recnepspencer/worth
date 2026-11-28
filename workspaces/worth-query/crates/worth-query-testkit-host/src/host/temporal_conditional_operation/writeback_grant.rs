@@ -86,6 +86,8 @@ pub struct WriteSummary {
     pub intent: String,
     pub text: String,
     pub revoke: bool,
+    pub gate: Option<String>,
+    pub rearm_at_revision: Option<u64>,
 }
 worth_query_structured_value_binding!(pub SummaryInput for WriteSummary {
     identity: "temporal.writeback.summary-input.v1"
@@ -182,11 +184,18 @@ impl OperationHandler<TemporalHostSchema, SummaryBinding> for SummaryHandler {
                 IntentIdentityField::at("IntentIdentityField"),
                 input.intent.clone(),
             )?;
-            if reader
+            let same_summary = reader
                 .field(&entity, IntentInputField::at("IntentInputField"))?
                 .as_ref()
-                == Some(&input.text)
-            {
+                == Some(&input.text);
+            if input.gate.is_some() {
+                let _ = reader.field(&entity, IntentGateField::at("IntentGateField"))?;
+            }
+            if input.rearm_at_revision.is_some() {
+                let _ = reader.field(&entity, IntentRevisionField::at("IntentRevisionField"))?;
+                let _ = reader.field(&entity, IntentLifecycleField::at("IntentLifecycleField"))?;
+            }
+            if same_summary && input.gate.is_none() && input.rearm_at_revision.is_none() {
                 return Ok(None);
             }
             reader
@@ -213,7 +222,27 @@ impl OperationHandler<TemporalHostSchema, SummaryBinding> for SummaryHandler {
                     &entity,
                     IntentInputField::at("IntentInputField"),
                     input.text.clone(),
-                )
+                )?;
+                if let Some(gate) = &input.gate {
+                    writer.write_field(
+                        &entity,
+                        IntentGateField::at("IntentGateField"),
+                        gate.clone(),
+                    )?;
+                }
+                if let Some(revision) = input.rearm_at_revision {
+                    writer.write_field(
+                        &entity,
+                        IntentRevisionField::at("IntentRevisionField"),
+                        revision,
+                    )?;
+                    writer.write_field(
+                        &entity,
+                        IntentLifecycleField::at("IntentLifecycleField"),
+                        "active".to_owned(),
+                    )?;
+                }
+                Ok(())
             }),
             SummaryTarget::Grant(target) => writer.projected_entity(&target).and_then(|entity| {
                 writer.write_field(&entity, GrantField::at("GrantStatus"), "revoked".to_owned())
@@ -237,9 +266,15 @@ impl Registration<TemporalHostSchema> for WritebackAccess {
         let op = SetSummary::reference();
         Ok(standing::members(builder)?
             .operation_read_field(op, IntentInputField::at("IntentInputField"))
+            .operation_read_field(op, IntentGateField::at("IntentGateField"))
+            .operation_read_field(op, IntentRevisionField::at("IntentRevisionField"))
+            .operation_read_field(op, IntentLifecycleField::at("IntentLifecycleField"))
             .operation_read_field(op, GrantField::at("GrantIdentity"))
             .operation_read_field(op, GrantField::at("GrantStatus"))
             .operation_write(op, IntentInputField::at("IntentInputField"))
+            .operation_write(op, IntentGateField::at("IntentGateField"))
+            .operation_write(op, IntentRevisionField::at("IntentRevisionField"))
+            .operation_write(op, IntentLifecycleField::at("IntentLifecycleField"))
             .operation_write(op, GrantField::at("GrantStatus"))
             .application_mutation_binding::<SummaryBinding>())
     }

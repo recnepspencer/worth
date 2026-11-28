@@ -116,6 +116,7 @@ pub struct TemporalContributionConfiguration {
     pub install_route: bool,
     pub definition_only: bool,
     pub multi_intent_targets: bool,
+    pub temporal_condition: Option<domain::WorthQueryTemporalCondition>,
 }
 
 pub struct InstalledTemporalConditional {
@@ -227,7 +228,7 @@ impl WorthQueryApplicationConditionalBinding<TemporalHostSchema> for TemporalCon
                 .bind_temporal_intent_projection(
                     query.into_query(),
                     ApplicationQueryParameterSet::new(),
-                    IntentProjector,
+                    IntentProjector(configuration.temporal_condition),
                     domain::WorthQueryTemporalIntentBounds::new(8, 13, 8).unwrap(),
                 )
                 .unwrap();
@@ -240,7 +241,7 @@ impl WorthQueryApplicationConditionalBinding<TemporalHostSchema> for TemporalCon
                 .bind_temporal_intent_projection(
                     query.into_query(),
                     ApplicationQueryParameterSet::new(),
-                    IntentProjector,
+                    IntentProjector(configuration.temporal_condition),
                     domain::WorthQueryTemporalIntentBounds::new(8, 13, 8).unwrap(),
                 )
                 .unwrap();
@@ -271,7 +272,9 @@ impl WorthQueryApplicationContribution<TemporalHostSchema> for TemporalHostContr
         configuration: Self::Configuration,
         setup: &mut WorthQueryApplicationContributionSetup<'_, TemporalHostSchema>,
     ) -> Result<(), primary_graph::WorthQueryPrimaryGraphInstallationDenial> {
-        setup.handler::<super::writeback_grant::SummaryBinding, _>(super::writeback_grant::SummaryHandler)?;
+        setup.handler::<super::writeback_grant::SummaryBinding, _>(
+            super::writeback_grant::SummaryHandler,
+        )?;
         setup.conditional::<TemporalConditional>(configuration)
     }
 }
@@ -297,6 +300,7 @@ pub fn zero_route_installation_is_denied() {
             install_route: false,
             definition_only: false,
             multi_intent_targets: false,
+            temporal_condition: None,
         },),
         ApplicationBuildIdentity::parse("11111111-1111-1111-1111-111111111111").unwrap(),
         WorthQueryApplicationLimits::new(

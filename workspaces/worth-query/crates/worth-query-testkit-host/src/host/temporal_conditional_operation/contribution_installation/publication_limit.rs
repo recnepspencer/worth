@@ -123,6 +123,7 @@ pub fn configuration() -> TemporalContributionConfiguration {
         install_route: true,
         definition_only: false,
         multi_intent_targets: false,
+        temporal_condition: None,
     }
 }
 

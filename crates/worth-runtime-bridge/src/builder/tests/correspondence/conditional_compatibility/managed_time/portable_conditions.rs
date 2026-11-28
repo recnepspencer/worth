@@ -64,3 +64,35 @@ fn portable_combinators_reach_the_signal_clock_with_their_own_due_coordinates() 
         assert_eq!(ready.wakes()[0].due_coordinate(), due);
     }
 }
+
+#[test]
+fn leading_throttle_releases_the_first_event_and_suppresses_the_burst() {
+    let (owner, binding, _) = installed_clock(1, 1);
+    let mut row = active(&binding, "intent:leading-throttle", 1, 0);
+    row.condition = BridgeTemporalCondition::throttle_leading(100).unwrap();
+    owner.reconcile_managed_temporal_intent(row).unwrap();
+    let parts = |sequence, observed_coordinate| BridgeManagedClockObservationParts {
+        binding: &binding,
+        source_identity: "host:clock:billing",
+        timeline_identity: "timeline:billing:v1",
+        sequence,
+        observed_coordinate,
+    };
+    let view = owner.conditional_execution_view();
+    let first = parts(1, 7);
+    let report = view
+        .notify_managed_input_change(&first, None, |_| true)
+        .unwrap();
+    assert_eq!(report.rearmed_wakes, 1);
+    let BridgeManagedClockObservationOutcome::Accepted(observed) =
+        view.observe_managed_clock(first).unwrap()
+    else {
+        panic!("leading throttle clock refused");
+    };
+    assert_eq!(observed.due().wakes()[0].due_coordinate(), 7);
+    let burst = view
+        .notify_managed_input_change(&parts(2, 60), None, |_| true)
+        .unwrap();
+    assert_eq!(burst.suppressed_throttle_events, 1);
+    assert_eq!(burst.rearmed_wakes, 0);
+}

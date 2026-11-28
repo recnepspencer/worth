@@ -28,12 +28,27 @@ impl BridgeWritebackLoopPreventionReport {
         idempotence: &BridgeWritebackIdempotenceBasis,
         incoming_feedback_context: Option<&BridgeWritebackFeedbackContext>,
     ) -> Self {
+        Self::classify_with_native(
+            effect,
+            idempotence,
+            incoming_feedback_context,
+            BridgeWritebackLoopDisposition::AllowAuthoritativeAttempt,
+        )
+    }
+
+    pub(crate) fn classify_with_native(
+        effect: &BridgeDerivedWritebackEffect,
+        idempotence: &BridgeWritebackIdempotenceBasis,
+        incoming_feedback_context: Option<&BridgeWritebackFeedbackContext>,
+        native: BridgeWritebackLoopDisposition,
+    ) -> Self {
         let current_feedback_provenance = BridgeWritebackFeedbackProvenance::new(effect);
         let disposition = classify_disposition(
             &current_feedback_provenance,
             idempotence,
             incoming_feedback_context,
-        );
+        )
+        .max(native);
         let incoming_feedback_context = incoming_feedback_context.cloned();
         let canonical_basis = Arc::<str>::from(format!(
             "bridge-writeback-loop-prevention|feedback-provenance={}|causality={}|incoming-feedback={}|incoming-causality={}|idempotence={}|disposition:{disposition:?}",
@@ -148,6 +163,7 @@ fn classify_disposition(
     }
 }
 
+/// Increasing restrictiveness when several sources report feedback.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum BridgeWritebackLoopDisposition {
     AllowAuthoritativeAttempt,

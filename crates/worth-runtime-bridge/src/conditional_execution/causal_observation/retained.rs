@@ -12,6 +12,7 @@ pub(in crate::conditional_execution) struct BridgeRetainedConditionalObservation
     pub(in crate::conditional_execution) bridge_snapshot_identity:
         Option<crate::snapshot::TruthSnapshotIdentity>,
     pub(in crate::conditional_execution) signal_snapshot_projection: Arc<str>,
+    pub(in crate::conditional_execution) query_binding_identity: Arc<str>,
     pub(in crate::conditional_execution) signal_execution_projection: Arc<str>,
     pub(in crate::conditional_execution) attempt: u64,
     pub(in crate::conditional_execution) signal:

@@ -250,11 +250,28 @@ execution: &worth_execution::ExecutionRequest<'_, '_>,
                     denial.detail(),
                 )
             })?;
-        super::super::temporal_reconstruction::reconcile_temporal_intents(
-            bridge,
-            &managed_clock,
-            &mut intents,
-        )?;
+        let mut reconcile = || {
+            super::super::temporal_reconstruction::reconcile_temporal_intents(
+                bridge, &managed_clock, &mut intents,
+            )?;
+            use super::evaluation_predecessor::PredecessorBindingSource;
+            if let Some(predecessor) = predecessor.filter(|state| state.same_branch) {
+                let previous_clock = match &predecessor.source {
+                    PredecessorBindingSource::Active => self.managed_clock.as_ref(),
+                    PredecessorBindingSource::Inactive(position) => self.inactive_bindings
+                        .get(position).map(|binding| &binding.managed_clock),
+                };
+                if let Some(previous) = previous_clock {
+                    bridge.inherit_managed_input_changes(previous, &managed_clock)
+                        .map_err(|denial| super::super::temporal_reconstruction::bridge_reconstruction_denial(denial.detail()))?;
+                }
+            }
+            Ok(())
+        };
+        if let Err(denial) = reconcile() {
+            let _ = bridge.close_managed_clock(&managed_clock);
+            return Err(denial);
+        }
         Ok(WorthQueryInactiveTemporalEvaluationBinding {
             affinity: super::evaluation_affinity::WorthQueryConditionalEvaluationAffinity::new(
                 truth.product(),

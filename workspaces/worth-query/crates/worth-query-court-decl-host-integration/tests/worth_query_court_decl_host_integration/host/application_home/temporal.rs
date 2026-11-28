@@ -57,8 +57,14 @@ pub(crate) fn retry_original_key_on_branch(
     let app = home.runtime();
     let installed = app.conditional::<TemporalConditional>().unwrap();
     let clock = &installed.as_ref().as_ref().unwrap().clock;
-    let selected = app.with_host_advancement(|p| app.on_branch(branch).select(&p).unwrap()).unwrap();
-    selected.conditional_clock(request, clock).unwrap().retry_original_key(request, key, intent).unwrap()
+    let selected = app
+        .with_host_advancement(|p| app.on_branch(branch).select(&p).unwrap())
+        .unwrap();
+    selected
+        .conditional_clock(request, clock)
+        .unwrap()
+        .retry_original_key(request, key, intent)
+        .unwrap()
 }
 
 pub(crate) fn retry_original_intent_on_branch(
@@ -69,10 +75,20 @@ pub(crate) fn retry_original_intent_on_branch(
     let app = home.runtime();
     let installed = app.conditional::<TemporalConditional>().unwrap();
     let clock = &installed.as_ref().as_ref().unwrap().clock;
-    let idemp = temporal::domain::WorthQueryTemporalIntentIdempotencyRelation::declare(&(&"intent-1", 1_u64, &"payload")).unwrap();
-    let selected = app.with_host_advancement(|p| app.on_branch(branch).select(&p).unwrap()).unwrap();
-    selected.conditional_clock(request, clock).unwrap()
-        .retry_original_temporal_intent(request, "intent-1", 1, idemp.as_str(), "payload").unwrap()
+    let idemp = temporal::domain::WorthQueryTemporalIntentIdempotencyRelation::declare(&(
+        &"intent-1",
+        1_u64,
+        &"payload",
+    ))
+    .unwrap();
+    let selected = app
+        .with_host_advancement(|p| app.on_branch(branch).select(&p).unwrap())
+        .unwrap();
+    selected
+        .conditional_clock(request, clock)
+        .unwrap()
+        .retry_original_temporal_intent(request, "intent-1", 1, idemp.as_str(), "payload")
+        .unwrap()
 }
 
 mod indeterminate_live;
@@ -378,4 +394,5 @@ fn conditional_temporal_custody_live_logical_discharge_does_not_republish_cleanu
         .reclaim();
 }
 
+mod event_reset;
 mod writeback;

@@ -76,6 +76,7 @@ where
         completion: None,
     };
     occurrence.business_product = selected.retained_clone();
+    occurrence.relational_supersession = None;
     occurrence.attempt = None;
     occurrence.retry = None;
     occurrence.timeout = None;

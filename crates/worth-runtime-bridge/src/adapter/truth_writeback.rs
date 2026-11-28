@@ -15,6 +15,8 @@ pub trait TruthWritebackAuthority: Send + Sync {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TruthWritebackRequest {
+    conditional_key: Option<Arc<str>>,
+    async_basis: Option<Arc<crate::facade::BridgeAsyncRequestTruthViewBasis>>,
     request_kind: crate::facade::BridgeRequestKind,
     prior_commit: Option<Arc<str>>,
     source_snapshot: crate::facade::TruthSnapshotIdentity,
@@ -45,6 +47,8 @@ impl TruthWritebackRequest {
         );
         let digest = crate::canonical_digest::canonical_digest(&canonical_basis);
         Self {
+            conditional_key: effect.conditional_key().cloned(),
+            async_basis: effect.async_basis().cloned(),
             request_kind: contract
                 .validated_declaration()
                 .declaration()
@@ -62,6 +66,14 @@ impl TruthWritebackRequest {
     }
 
     /// Prior completed async custody permits a fresh replay admission only.
+    pub(crate) fn conditional_key(&self) -> Option<&Arc<str>> {
+        self.conditional_key.as_ref()
+    }
+
+    pub(crate) fn async_basis(&self) -> Option<&crate::facade::BridgeAsyncRequestTruthViewBasis> {
+        self.async_basis.as_deref()
+    }
+
     pub fn is_replay_only(&self) -> bool {
         self.prior_commit.is_some()
     }

@@ -84,7 +84,16 @@ fn installed_process_local_retry_coalescence_and_commit_preserve_exact_release_c
     assert_eq!(wakes.scheduled_count(), 0);
     assert_eq!(wakes.ready_count(), 0);
 
-    let mut owner = admit_managed(&court, &selected);
+    let latest_source = court.lease(&newest);
+    let mut owner = court
+        .world
+        .admit_managed_owned_async_request(
+            &court.bridge,
+            &court.declaration,
+            &newest,
+            &latest_source,
+        )
+        .unwrap();
     let witness = owner.retained_request().unwrap();
     let handle = owner.request_handle();
     court
@@ -101,7 +110,7 @@ fn installed_process_local_retry_coalescence_and_commit_preserve_exact_release_c
         .unwrap();
     let committed = court
         .bridge
-        .commit_owned_async_completion(&witness, &admitted)
+        .commit_owned_async_completion(&witness, &admitted, &execution)
         .unwrap();
     assert!(committed.timeout_cleanup_complete());
     let before = court

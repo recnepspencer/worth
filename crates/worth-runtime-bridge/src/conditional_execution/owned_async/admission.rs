@@ -130,6 +130,10 @@ impl BridgeConditionalExecutionView<'_> {
     ) -> Result<BridgeBoundOwnedAsyncBasis, BridgeAsyncRequestIdentityRejection> {
         let port = self.owned_async_port(signal_basis)?;
         let installed = self.resolve_owned_async_definition(lowered, signal_basis, &port)?;
+        let truth_basis = self
+            .bridge
+            .retain_owned_async_basis(truth_basis)
+            .map_err(|cause| request_denial(cause.detail()))?;
         let binding =
             crate::source::ValidatedBridgeAsyncRequestBasisBinding::bind(&installed, truth_basis);
         let request = BridgeAsyncRequestAdmissionRequest::request_response(&installed, &binding)?;

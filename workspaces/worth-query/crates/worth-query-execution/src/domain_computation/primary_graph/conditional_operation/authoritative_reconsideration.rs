@@ -11,8 +11,11 @@ use super::signal_decision_reentry::{
     reconsider_retained_wake, WorthQueryConditionalTruthBasis, WorthQueryRetainedConditionalWake,
 };
 use worth_relational::facade::publication::CommitTouchInterest;
-use worth_runtime_bridge::facade::{BridgeLiveTouchDenial, BridgeLiveTouchScope, BridgeScopedTouchObservation, BridgeScopedTouchRequest};
 use worth_relational::facade::transactions::RelationalExecutionDenialCause;
+use worth_runtime_bridge::facade::{
+    BridgeLiveTouchDenial, BridgeLiveTouchScope, BridgeScopedTouchObservation,
+    BridgeScopedTouchRequest,
+};
 
 /// Commits selected from the canonical subscription's retained touches. Any
 /// writer's commit on the branch is visible here, not only Query's own.
@@ -47,13 +50,18 @@ pub(super) fn relevant_authoritative_commits<Schema>(
         Some(commit) => bridge.touch_position_of(commit).map_err(touch_denial)?,
         None => PatchStreamPosition(0),
     };
-    let batch = bridge.observe_scoped_touches_after(execution, BridgeScopedTouchRequest {
-        branch,
-        after: cursor,
-        through: Some(through),
-        maximum_commits,
-        scope: BridgeLiveTouchScope::Scoped(interest),
-    }).map_err(touch_denial)?;
+    let batch = bridge
+        .observe_scoped_touches_after(
+            execution,
+            BridgeScopedTouchRequest {
+                branch,
+                after: cursor,
+                through: Some(through),
+                maximum_commits,
+                scope: BridgeLiveTouchScope::Scoped(interest),
+            },
+        )
+        .map_err(touch_denial)?;
     if batch.window_gap {
         return Err(RelationalExecutionDenialCause::ContentInconsistency);
     }
@@ -80,6 +88,7 @@ pub(super) fn deliver_authoritative_commits(
 
     bridge: &BridgeConditionalExecutionView<'_>,
     signal_basis: &BridgeConditionalSignalBasisBinding,
+    clock: &worth_runtime_bridge::facade::BridgeManagedClockObservationParts<'_>,
     cursor: &mut Option<PatchStreamPosition>,
     commits: WorthQueryRelevantAuthoritativeCommits,
     wakes: &mut [WorthQueryRetainedConditionalWake],
@@ -116,10 +125,32 @@ pub(super) fn deliver_authoritative_commits(
         };
         let mut direct_for_commit = pending.take_direct_for_commit(touched.commit);
         delivered.append(&mut direct_for_commit);
+        let reset = bridge.notify_managed_input_change(clock, Some(touched.position), |record| {
+            !wakes.iter().any(|wake| {
+                wake.continuation_identity.is_some() && wake.due.source_record_identity() == record
+            }) && (touched.touches(&super::lifecycle::source_entity(record))
+                || delivered.iter().any(|delivery| {
+                    delivery
+                        .correspondence_receipt()
+                        .change_set()
+                        .changes()
+                        .iter()
+                        .any(|change| change.relational_record_identity() == Some(record))
+                }))
+        });
+        if let Err(cause) = reset {
+            for delivery in &delivered {
+                pending.retain_direct(delivery.correspondence_receipt());
+            }
+            return Err(
+                super::WorthQueryConditionalAuthoritativeDeliveryFailure::TemporalReset(cause),
+            );
+        }
         for wake in wakes.iter_mut().filter(|wake| {
-            touched.touches(&super::lifecycle::source_entity(
-                wake.due.source_record_identity(),
-            ))
+            !bridge.managed_due_wake_was_rearmed(clock.binding, &wake.due)
+                && touched.touches(&super::lifecycle::source_entity(
+                    wake.due.source_record_identity(),
+                ))
         }) {
             let record = wake.due.source_record_identity();
             let triggering_correspondence = delivered
@@ -304,8 +335,13 @@ fn deliver_commit_dependencies(
 }
 
 pub(super) fn current_installation_cursor<Schema>(
-    runtime: &crate::domain_computation::primary_graph::WorthQueryPrimaryGraphApplicationRuntime<Schema>,
-) -> Result<Option<PatchStreamPosition>, super::installation::WorthQueryConditionalRuntimeInstallationDenial> {
+    runtime: &crate::domain_computation::primary_graph::WorthQueryPrimaryGraphApplicationRuntime<
+        Schema,
+    >,
+) -> Result<
+    Option<PatchStreamPosition>,
+    super::installation::WorthQueryConditionalRuntimeInstallationDenial,
+> {
     runtime.inner.runtime.bridge_ref().ordinary().latest_touch_position().map_err(|cause| {
         use super::installation::{WorthQueryConditionalRuntimeInstallationDenial as Denial, WorthQueryConditionalRuntimeInstallationDenialKind as Kind};
         use worth_query_execution_query::facade::ports::ConditionalRuntimeInstallationDenialInternalPort as _;

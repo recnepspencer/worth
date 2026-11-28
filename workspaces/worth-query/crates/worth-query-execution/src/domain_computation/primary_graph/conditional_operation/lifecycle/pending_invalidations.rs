@@ -44,7 +44,10 @@ impl WorthQueryPendingGranularInvalidations {
         }
     }
 
-    pub(super) fn retain_direct(&mut self, receipt: &BridgeCorrespondenceDeliveryReceipt) {
+    pub(in crate::domain_computation::primary_graph::conditional_operation) fn retain_direct(
+        &mut self,
+        receipt: &BridgeCorrespondenceDeliveryReceipt,
+    ) {
         let incoming = receipt.change_set();
         assert!(
             !self.direct.iter().any(|existing| {

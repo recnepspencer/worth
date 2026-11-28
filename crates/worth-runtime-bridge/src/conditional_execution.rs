@@ -128,6 +128,7 @@ pub use managed_time::{
     BridgeManagedTemporalDenialKind, BridgeManagedTemporalIntentIdentity,
     BridgeManagedTemporalIntentLifecycle, BridgeManagedTemporalIntentReconciliation,
     BridgeManagedTemporalIntentReconciliationParts, BridgeTemporalCondition,
+    BridgeTemporalEventResetReport,
 };
 pub use managed_wake_execution::BridgeManagedConditionalExecutionRequest;
 pub use output_comparison::{
