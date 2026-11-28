@@ -144,3 +144,195 @@ fn paired_retirement_support_checks_original_and_target_exact_metadata() {
         });
     }).unwrap();
 }
+
+#[test]
+fn paired_aspect_presence_finds_native_optional_upserts_in_authored_history() {
+    use worth_foundational::facade::{
+        aspects, AbsenceLaw, AspectMaskContract, PortableAspectContractBasis,
+        PortableAspectFieldSet, PortableAspectPatchOperation, PortableRecordAspectPatch,
+        ScalarAspectType,
+    };
+    use worth_relational::facade::{
+        identity::PartitionId,
+        schema::DeclaredAspectContractBinding,
+        transactions::{
+            ApplyEntityAspectPatchIntent, AspectMutationMode, CreateIntent, EntitySpec,
+            FieldAuthoringPatch, UpdateEntityFieldsIntent,
+        },
+    };
+    use worth_testkit_relational::{
+        aspect_storage::{
+            aspect_key, entity_summary_struct_aspect, field_key,
+            publications::{
+                begin_main_transaction, changed_entities, release_test_commit_snapshot,
+                string_aspect_field_patch,
+            },
+            AspectSchemaFixture,
+        },
+        shared_relational_certification_test_execution_policy::serial_request,
+    };
+
+    let request = serial_request();
+    let execution = ExecutionRequest::serial(&request);
+    let aspect = aspect_key("summary");
+    let DeclaredAspectContractBinding { binding, contract: shape_basis } =
+        entity_summary_struct_aspect(aspect.clone(), field_key("summary"));
+    let contract = aspects()
+        .contract()
+        .for_key(aspect.clone())
+        .identified_by(shape_basis.identity())
+        .at_revision(shape_basis.revision())
+        .struct_with(
+            aspects()
+                .struct_fields()
+                .required("title", ScalarAspectType::String)
+                .optional("status", ScalarAspectType::String)
+                .finish()
+                .unwrap(),
+            AspectMaskContract::struct_fields(),
+            AbsenceLaw::Optional,
+            shape_basis.equivalence(),
+            shape_basis.evolution(),
+        );
+    let runtime = AspectSchemaFixture {
+        entity_aspects: vec![DeclaredAspectContractBinding {
+            binding,
+            contract: contract.clone(),
+        }],
+        ..Default::default()
+    }
+    .build_runtime();
+    let commit = |label: &str, intent| {
+        let mut txn = begin_main_transaction(&runtime);
+        txn.push_batch(
+            WorkerIntentBatch::new(label).push(intent),
+            execution.allocation_policy(),
+        )
+        .unwrap();
+        txn.commit(&execution, &runtime).unwrap()
+    };
+    let basis = || {
+        runtime
+            .admit_branch_basis(&runtime.main_branch_identity())
+            .unwrap()
+    };
+    let mode = AspectMutationMode::UpsertOptionalOrNoopClear;
+    for label in ["field-authoring", "portable-patch"] {
+        let birth = commit(
+            label,
+            MutationIntent::Create(CreateIntent::Entity(EntitySpec {
+                partition_id: PartitionId::main(),
+                kind_id: KindId(1),
+                client_key: label.into(),
+                fields: Default::default(),
+            })),
+        );
+        let id = changed_entities(&birth)[0];
+        let original = basis();
+        let patch = if label == "field-authoring" {
+            EntityMutationIntent::UpdateFields(UpdateEntityFieldsIntent {
+                entity_id: id,
+                fields: FieldAuthoringPatch {
+                    field_sets: string_aspect_field_patch([
+                        (aspect.clone(), field_key("title"), "initialized"),
+                        (
+                            aspect.clone(),
+                            field_key("status"),
+                            "set along with the title",
+                        ),
+                    ]),
+                    mode,
+                    ..Default::default()
+                },
+            })
+        } else {
+            EntityMutationIntent::ApplyAspectPatch(ApplyEntityAspectPatchIntent {
+                entity_id: id,
+                aspect_patch: PortableRecordAspectPatch::new([
+                    PortableAspectPatchOperation::PatchFields {
+                        basis: PortableAspectContractBasis::from_contract(&contract),
+                        selected_fields: vec![field_key("title"), field_key("status")],
+                        field_sets: vec![PortableAspectFieldSet::new(
+                            field_key("title"),
+                            worth_foundational::facade::AspectValue::String("initialized".into()),
+                        )],
+                        field_clears: vec![field_key("status")],
+                    },
+                ]),
+                mode,
+            })
+        };
+        let initialized = commit(label, MutationIntent::Entity(patch));
+        let target = basis();
+        let original_view = runtime
+            .read_truth()
+            .project_snapshot(&birth.snapshot)
+            .unwrap();
+        let target_view = runtime
+            .read_truth()
+            .project_snapshot(&initialized.snapshot)
+            .unwrap();
+        let facts = payload(Fact::AspectPresence {
+            entity_id: id,
+            kind: KindId(1),
+            aspect: aspect.clone(),
+            present: false,
+        });
+        compare(
+            &runtime,
+            execution,
+            &birth.snapshot,
+            &birth.snapshot,
+            &facts,
+        )
+        .unwrap();
+        assert!(matches!(
+            compare(
+                &runtime,
+                execution,
+                &birth.snapshot,
+                &initialized.snapshot,
+                &facts
+            ),
+            Err(Denial::SourceDiverged)
+        ));
+        let selection = worth_query_execution::court_doors_for_test::domain_computation::primary_graph::product_operation::correction_source::restored_support::overlap::select(
+            execution, &facts, &runtime, &original_view, &target_view,
+        ).unwrap();
+        let whole = RelationalAuthoredWriteSelector::Record {
+            record: RecordRef::Entity(id),
+            scope: RelationalAuthoredWriteScope::WholeAspect(aspect.clone()),
+        };
+        assert!(selection.keys_for_test().iter().any(|key| key == &whole));
+        for keys in [&[whole][..], &selection.keys_for_test()[..]] {
+            let selected = runtime
+                .select_exact_commit(&target.observation(), initialized.commit.commit_id)
+                .into_outcome()
+                .unwrap();
+            let mut cursor = runtime
+                .authored_write_history_cursor(execution, &original, selected, keys)
+                .unwrap();
+            let page = cursor
+                .next_page(
+                    &runtime,
+                    execution,
+                    RelationalAuthoredWritePageLimits {
+                        maximum_entries: NonZeroUsize::MIN,
+                        maximum_source_visits: NonZeroUsize::MIN,
+                        maximum_owned_bytes: NonZeroUsize::new(usize::MAX).unwrap(),
+                    },
+                )
+                .unwrap();
+            assert!(page.is_complete());
+            assert_eq!(
+                page.entries()
+                    .map(|entry| entry.commit_id())
+                    .collect::<Vec<_>>(),
+                [initialized.commit.commit_id],
+                "{label} must overlap the actual presence read"
+            );
+        }
+        release_test_commit_snapshot(&runtime, &birth);
+        release_test_commit_snapshot(&runtime, &initialized);
+    }
+}

@@ -1,4 +1,5 @@
 //! Public Native publication succession and authoritative payload observations.
+mod appendix;
 mod partial_fields;
 mod retirement;
 mod routes;

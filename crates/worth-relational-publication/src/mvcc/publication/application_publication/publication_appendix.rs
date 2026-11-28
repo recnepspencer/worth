@@ -11,12 +11,15 @@ use contracts::transactions::data::intents::mutation_intent::MutationIntent;
 use contracts::transactions::data::outcomes::transaction_commit_error::TransactionCommitError;
 use contracts::transactions::data::primitives::EntityReference;
 use contracts::transactions::data::primitives::EntitySpec;
+use contracts::transactions::data::primitives::TransactionId;
 use contracts::transactions::data::primitives::WorkerIntentBatch;
 use worth_relational_branch::internal_port::branch::basis::{
     AdmittedRelationalBranchBasis, AdmittedRelationalBranchBasisFieldsPort as _,
     AdmittedRelationalBranchBasisOwnerPort as _,
 };
 use worth_relational_contracts::internal_port as contracts;
+use worth_relational_mutation::internal_port::intent_admission::compose_entity_patches;
+use worth_relational_mutation::internal_port::mvcc::transaction::normalized_plan::OwnedNormalizedPlan;
 use worth_relational_storage::internal_port::storage::overlay::current_access::CurrentPartitionAccess;
 
 /// A publication appendix can allocate its own single entity. It cannot update
@@ -108,25 +111,7 @@ pub fn prepare_publication_appendix(
                         if !matches_live_members(context, &read, &adoption, execution.allocation_policy())? { return Ok(false); }
                         let schema = basis.owner_inner().root.retained_schema_authority();
                         let plans = schema.aspect_plans();
-                        for intent in &body.intents {
-                            contracts::execution::request_stage::checkpoint(context, 1).map_err(super::custody::execution_stop)?;
-                            match intent {
-                                MutationIntent::Entity(EntityMutationIntent::UpdateFields(intent)) => {
-                                    let prepared = worth_relational_mutation::internal_port::authority::mutation::intents::entity_aspect_preparation::prepare_fields(execution, intent, &read, plans)?;
-                                    if prepared.changes_state(context)? { return Ok(false); }
-                                }
-                                MutationIntent::Entity(EntityMutationIntent::ApplyAspectPatch(intent)) => {
-                                    let prepared = worth_relational_mutation::internal_port::authority::mutation::intents::entity_aspect_preparation::prepare_portable(execution, intent, &read, plans)?;
-                                    if prepared.changes_state(context)? { return Ok(false); }
-                                }
-                                // Revalidation has no mutation effect; actual validation still
-                                // checks its full identity and installed invariants.
-                                MutationIntent::Entity(EntityMutationIntent::Revalidate(_))
-                                | MutationIntent::Relation(contracts::transactions::data::intents::mutation_intent::RelationMutationIntent::Revalidate(_)) => {}
-                                _ => return Ok(false),
-                            }
-                        }
-                        Ok(true)
+                        body_is_unchanged(execution, context, &body, &read, plans)
                     }).map_err(super::custody::execution_stop)?.0
                 },
             ).map_err(|failure| worth_relational_branch::internal_port::authority::commit::preparation::storage_denial::storage_read_denial(basis, failure))??
@@ -144,6 +129,64 @@ pub fn prepare_publication_appendix(
         adoption: if omitted { prior } else { None },
         basis: basis.clone(),
     })
+}
+
+fn body_is_unchanged(
+    execution: &worth_execution::ExecutionRequest<'_, '_>,
+    context: &mut worth_execution::MapKernelContext<'_, '_>,
+    body: &WorkerIntentBatch,
+    read: &impl CurrentPartitionAccess,
+    plans: &contracts::schema::data::AspectContractPlanCatalog,
+) -> Result<bool, TransactionCommitError> {
+    use contracts::transactions::data::intents::mutation_intent::RelationMutationIntent;
+    use worth_relational_mutation::internal_port::authority::mutation::intents::entity_aspect_preparation::{prepare_fields, prepare_portable};
+
+    let mut patches = 0;
+    for intent in &body.intents {
+        contracts::execution::request_stage::checkpoint(context, 1)
+            .map_err(super::custody::execution_stop)?;
+        match intent {
+            MutationIntent::Entity(
+                EntityMutationIntent::UpdateFields(_) | EntityMutationIntent::ApplyAspectPatch(_),
+            ) => patches += 1,
+            MutationIntent::Entity(EntityMutationIntent::Revalidate(_))
+            | MutationIntent::Relation(RelationMutationIntent::Revalidate(_)) => {}
+            _ => return Ok(false),
+        }
+    }
+
+    // Omission judges the same composed writes as staging. Keep the original
+    // body in custody so a changing proposal stages its receipt at the authored position.
+    let mut composed;
+    let intents = if patches > 1 {
+        composed = OwnedNormalizedPlan::copy_batches(
+            TransactionId(0),
+            std::slice::from_ref(body),
+            execution,
+        )?;
+        compose_entity_patches(&mut composed, read, plans, execution)?;
+        &composed.plan().merged_intents
+    } else {
+        &body.intents
+    };
+    for intent in intents {
+        contracts::execution::request_stage::checkpoint(context, 1)
+            .map_err(super::custody::execution_stop)?;
+        let prepared = match intent {
+            MutationIntent::Entity(EntityMutationIntent::UpdateFields(intent)) => {
+                prepare_fields(execution, intent, read, plans)?
+            }
+            MutationIntent::Entity(EntityMutationIntent::ApplyAspectPatch(intent)) => {
+                prepare_portable(execution, intent, read, plans)?
+            }
+            // Staging still validates revalidation identities and invariants.
+            _ => continue,
+        };
+        if prepared.changes_state(context)? {
+            return Ok(false);
+        }
+    }
+    Ok(true)
 }
 
 fn matches_live_members(
