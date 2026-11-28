@@ -103,6 +103,7 @@ impl BridgeOwnedSignalRuntime {
             super::semantic_observation_plan::compile_semantic_observation_plan(
                 &request.contract,
                 &request.registrations,
+                request.providers.condition.is_some(),
             )
             .map_err(|denial| denial.with_lowering_counters(counters))?;
         Ok(AdmittedConditionalInstallationRequest {

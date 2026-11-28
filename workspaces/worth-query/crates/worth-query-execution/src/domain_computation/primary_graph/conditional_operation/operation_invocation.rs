@@ -17,7 +17,8 @@ pub use due_field::{
 mod invoker_contract;
 pub use invoker_contract::{
     WorthQueryTemporalInvocationFailure, WorthQueryTemporalInvocationFailureKind,
-    WorthQueryTemporalOccurrenceOutcome, WorthQueryTemporalOperationInvoker,
+    WorthQueryTemporalOccurrenceOutcome, WorthQueryTemporalOccurrenceSchedule,
+    WorthQueryTemporalOperationInvoker,
 };
 
 /// Exact invariant and temporal-record mutation contract for wake re-entry.

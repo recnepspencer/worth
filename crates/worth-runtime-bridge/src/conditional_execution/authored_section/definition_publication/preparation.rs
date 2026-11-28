@@ -88,7 +88,7 @@ impl BridgeReadmittedAuthoredAssembly {
         )
         .map_err(|cause| D::Conditional(Box::new(cause)))?;
         let plan = conditional::semantic_observation_plan::compile_semantic_observation_plan_from_dependencies(
-            admission.contract(), request.dependencies.iter(),
+            admission.contract(), request.dependencies.iter(), request.providers.condition.is_some(),
         ).map_err(|cause| D::Conditional(Box::new(cause)))?;
         let definition = conditional::lowering::lower_signal_contract(
             admission.contract(),

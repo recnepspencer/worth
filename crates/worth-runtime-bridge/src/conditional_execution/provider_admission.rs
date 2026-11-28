@@ -45,7 +45,7 @@ pub(super) fn admit_provider_roles(
     contract: &BridgeConditionalContract,
     providers: &BridgeConditionalProviderSet,
 ) -> Result<[bool; PROVIDER_DIMENSION_CHECK_COUNT], BridgeConditionalDenial> {
-    let required_roles = required_provider_roles(contract);
+    let required_roles = required_provider_roles(contract, providers.condition.is_some());
     let present_roles = present_provider_roles(providers);
     for ((required, present), (missing, extra)) in required_roles
         .into_iter()
@@ -59,9 +59,15 @@ pub(super) fn admit_provider_roles(
 
 fn required_provider_roles(
     contract: &BridgeConditionalContract,
+    has_condition_provider: bool,
 ) -> [bool; PROVIDER_DIMENSION_CHECK_COUNT] {
     [
-        contract.requires_condition_provider(),
+        contract.requires_condition_provider()
+            || (has_condition_provider
+                && matches!(
+                    contract.condition(),
+                    super::BridgeConditionalCondition::AspectFiltered
+                )),
         contract.requires_dependency_comparator(),
         contract.requires_output_comparator(),
         contract.requires_reuse_comparator(),

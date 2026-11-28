@@ -1,32 +1,19 @@
 //! Stock recurring desktop rule: the canonical occurrence input, its
-//! projection from a rule row, next-occurrence arithmetic and fresh owner
-//! admission. The application binds these to its schema and owns the rule row.
+//! projection from a rule row and occurrence advancement. The application
+//! binds these to its schema and owns the rule row.
 
 use std::marker::PhantomData;
-use std::sync::Arc;
-use std::time::Duration;
-
-use worth_query_admission::facade::authenticated_principal::{
-    WorthQueryAdmissionClock, WorthQueryAdmittedAuthenticationAdapter,
-    WorthQueryAuthenticationAdapterAdmissionDenial, WorthQueryCancellationSource,
-    WorthQueryLocalProcessPrincipal, WorthQueryRequestScope,
-};
-use worth_query_declaration::facade::application_schema::{
-    ApplicationSchema, StringApplicationValueBinding,
-};
+use worth_query_declaration::facade::application_schema::StringApplicationValueBinding;
 use worth_query_execution::facade::primary_graph::{
     WorthQueryInvariantMutationTarget, WorthQueryTemporalInvocationFailure,
     WorthQueryTemporalInvocationFailureKind, WorthQueryTemporalOccurrenceOutcome,
-    WorthQueryTemporalPrincipalAdmission, WorthQueryTemporalPrincipalFailure,
-    WorthQueryTemporalPrincipalFailureKind, WorthQueryTemporalPrincipalSource,
 };
 use worth_query_installation::facade::{
     WorthQueryClockCoordinate, WorthQueryConditionalNodeLocation, WorthQueryConditionalNodeRef,
-    WorthQueryInstalledApplicationSchema, WorthQueryNamedClock, WorthQueryTemporalIntentBounds,
-    WorthQueryTemporalIntentCandidate, WorthQueryTemporalIntentIdempotencyRelation,
-    WorthQueryTemporalIntentIdentity, WorthQueryTemporalIntentProjectionFailure,
-    WorthQueryTemporalIntentProjectionFailureKind, WorthQueryTemporalIntentProjector,
-    WorthQueryTemporalOperationInputIdentity,
+    WorthQueryNamedClock, WorthQueryTemporalIntentCandidate,
+    WorthQueryTemporalIntentIdempotencyRelation, WorthQueryTemporalIntentIdentity,
+    WorthQueryTemporalIntentProjectionFailure, WorthQueryTemporalIntentProjectionFailureKind,
+    WorthQueryTemporalIntentProjector, WorthQueryTemporalOperationInputIdentity,
 };
 
 use worth_query_declaration::facade::application_schema::WorthQueryRecurringLifecycle;
@@ -64,6 +51,10 @@ pub trait WorthQueryRecurringRuleIdentity: 'static {
     const PROJECTOR: &'static str;
     const INVOKER: &'static str;
     const PRINCIPAL_SOURCE: &'static str;
+    const INTERVAL_ANCHOR: worth_foundational::time::IntervalAnchor =
+        worth_foundational::time::IntervalAnchor::Registration;
+    const MISSED_TICK_POLICY: worth_foundational::time::MissedTickPolicy =
+        worth_foundational::time::MissedTickPolicy::CatchUpAll;
 }
 
 /// Conditional node marker of recurring rule `Rule`.
@@ -147,7 +138,8 @@ where
             }
         };
         let (record, revision) = (occurrence.rule_id.clone(), occurrence.revision);
-        candidate(
+        let interval = occurrence.interval_ns;
+        let candidate = candidate(
             identity,
             record,
             revision,
@@ -156,7 +148,17 @@ where
             input_identity,
             idempotency,
         )
-        .map_err(|_| invalid("recurring rule identity does not encode".to_owned()))
+        .map_err(|_| invalid("recurring rule identity does not encode".to_owned()))?;
+        if interval == 0 {
+            return Ok(candidate);
+        }
+        Ok(candidate.with_temporal_condition(
+            worth_foundational::time::TemporalConditionSpec::interval(
+                interval,
+                Rule::INTERVAL_ANCHOR,
+                Rule::MISSED_TICK_POLICY,
+            ),
+        ))
     }
 }
 
@@ -205,9 +207,53 @@ pub fn recurring_next_occurrence(
             detail,
         )
     };
-    let due_ns = current_due_ns
-        .checked_add(fired.interval_ns)
-        .ok_or_else(|| rejected("recurring rule due time overflows".to_owned()))?;
+    use worth_foundational::time::{IntervalAnchor, MissedTickPolicy, TemporalConditionSpec};
+    let condition = worth_runtime_bridge::facade::BridgeTemporalCondition::from_spec(
+        TemporalConditionSpec::interval(
+            fired.interval_ns,
+            IntervalAnchor::Registration,
+            MissedTickPolicy::CatchUpAll,
+        ),
+    )
+    .map_err(|denial| rejected(denial.detail().to_owned()))?;
+    let due_ns = condition
+        .interval_successor(current_due_ns, current_due_ns)
+        .map_err(|denial| rejected(denial.detail().to_owned()))?
+        .expect("recurring rule uses an interval");
+    reschedule_occurrence(fired, next_revision, fired_count, due_ns)
+}
+
+/// Authors the next rule-row input using the installed Signal interval policy.
+pub fn recurring_next_occurrence_with_schedule(
+    fired: &WorthQueryRecurringOccurrence,
+    schedule: &worth_query_execution::facade::primary_graph::WorthQueryTemporalOccurrenceSchedule,
+    next_revision: u64,
+) -> Result<
+    WorthQueryTemporalOccurrenceOutcome<WorthQueryRecurringOccurrence>,
+    WorthQueryTemporalInvocationFailure,
+> {
+    let fired_count = fired.fired_count.saturating_add(1);
+    if fired_count >= fired.max_fires || fired.interval_ns == 0 {
+        return Ok(WorthQueryTemporalOccurrenceOutcome::Complete);
+    }
+    let due_ns = schedule.interval_successor()?.ok_or_else(|| {
+        recurring_invocation_failure(
+            WorthQueryTemporalInvocationFailureKind::InvocationRejected,
+            "recurring rule requires an installed interval",
+        )
+    })?;
+    reschedule_occurrence(fired, next_revision, fired_count, due_ns)
+}
+
+fn reschedule_occurrence(
+    fired: &WorthQueryRecurringOccurrence,
+    next_revision: u64,
+    fired_count: u64,
+    due_ns: u64,
+) -> Result<
+    WorthQueryTemporalOccurrenceOutcome<WorthQueryRecurringOccurrence>,
+    WorthQueryTemporalInvocationFailure,
+> {
     let next_input = WorthQueryRecurringOccurrence {
         revision: next_revision,
         due_ns,
@@ -215,7 +261,12 @@ pub fn recurring_next_occurrence(
         ..fired.clone()
     };
     let (next_input_identity, next_idempotency) =
-        occurrence_identities(&next_input).map_err(rejected)?;
+        occurrence_identities(&next_input).map_err(|detail| {
+            WorthQueryTemporalInvocationFailure::new(
+                WorthQueryTemporalInvocationFailureKind::InvocationRejected,
+                detail,
+            )
+        })?;
     Ok(WorthQueryTemporalOccurrenceOutcome::Reschedule {
         next_due_nanoseconds: due_ns,
         next_input,
@@ -240,98 +291,4 @@ fn occurrence_identities(
     let idempotency = WorthQueryTemporalIntentIdempotencyRelation::declare(&key)
         .map_err(|denial| format!("{denial:?}"))?;
     Ok((input, idempotency))
-}
-
-/// Configuration of one installed recurring rule: the local owner whose fresh
-/// authority reconstructs and fires occurrences, its admission clock and the
-/// bounds of the rule's reconstructed intents.
-pub struct WorthQueryRecurringConfig {
-    owner: WorthQueryLocalProcessPrincipal,
-    clock: WorthQueryAdmissionClock,
-    bounds: Option<WorthQueryTemporalIntentBounds>,
-}
-
-/// Default reconstruction bounds: at most 64 reconstruction rows, 128 query
-/// work units and 64 due wakes per observation.
-const DEFAULT_RECURRING_BOUNDS: (usize, usize, usize) = (64, 128, 64);
-
-impl WorthQueryRecurringConfig {
-    pub fn new(owner: WorthQueryLocalProcessPrincipal, clock: WorthQueryAdmissionClock) -> Self {
-        Self {
-            owner,
-            clock,
-            bounds: None,
-        }
-    }
-
-    /// Replaces the default reconstruction bounds.
-    pub fn with_intent_bounds(mut self, bounds: WorthQueryTemporalIntentBounds) -> Self {
-        self.bounds = Some(bounds);
-        self
-    }
-
-    /// The configured or default reconstruction bounds.
-    #[doc(hidden)]
-    pub fn intent_bounds(&self) -> Result<WorthQueryTemporalIntentBounds, &'static str> {
-        match self.bounds {
-            Some(bounds) => Ok(bounds),
-            None => {
-                let (rows, work, wakes) = DEFAULT_RECURRING_BOUNDS;
-                WorthQueryTemporalIntentBounds::new(rows, work, wakes)
-            }
-        }
-    }
-
-    /// Admits the configured owner against the installed schema.
-    #[doc(hidden)]
-    pub fn admit_owner<Schema: ApplicationSchema, Rule>(
-        self,
-        schema: &WorthQueryInstalledApplicationSchema<Schema>,
-    ) -> Result<
-        WorthQueryRecurringOwner<Schema, Rule>,
-        WorthQueryAuthenticationAdapterAdmissionDenial,
-    > {
-        let adapter = self.owner.admit(schema, self.clock.clone())?;
-        Ok(WorthQueryRecurringOwner {
-            adapter: Arc::new(adapter),
-            clock: self.clock,
-            rule: PhantomData,
-        })
-    }
-}
-
-/// Fresh owner admission for each reconstruction and fire of rule `Rule`.
-pub struct WorthQueryRecurringOwner<Schema, Rule> {
-    adapter: Arc<WorthQueryAdmittedAuthenticationAdapter<Schema, WorthQueryLocalProcessPrincipal>>,
-    clock: WorthQueryAdmissionClock,
-    rule: PhantomData<fn() -> Rule>,
-}
-
-const OWNER_REQUEST_DEADLINE: Duration = Duration::from_secs(60);
-
-impl<Schema, Rule> WorthQueryTemporalPrincipalSource<Schema>
-    for WorthQueryRecurringOwner<Schema, Rule>
-where
-    Schema: ApplicationSchema + 'static,
-    Rule: WorthQueryRecurringRuleIdentity,
-{
-    const SEMANTIC_IDENTITY: &'static str = Rule::PRINCIPAL_SOURCE;
-
-    fn admit(
-        &self,
-    ) -> Result<WorthQueryTemporalPrincipalAdmission<Schema>, WorthQueryTemporalPrincipalFailure>
-    {
-        let scope = WorthQueryRequestScope::new(
-            Some(self.clock.now() + OWNER_REQUEST_DEADLINE),
-            WorthQueryCancellationSource::new().token(),
-            self.clock.clone(),
-        );
-        let external = self.adapter.authenticate_local(&scope).map_err(|denial| {
-            WorthQueryTemporalPrincipalFailure::new(
-                WorthQueryTemporalPrincipalFailureKind::AdmissionRejected,
-                format!("{denial:?}"),
-            )
-        })?;
-        Ok(WorthQueryTemporalPrincipalAdmission::new(external, scope))
-    }
 }

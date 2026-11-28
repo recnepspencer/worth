@@ -51,9 +51,7 @@ pub(super) fn build_temporal_node(
         domain::WorthQueryConditionalNodeContext::OperationInput,
     ])
     .evaluation(
-        domain::WorthQueryConditionalEvaluationCondition::temporal(
-            domain::WorthQueryTemporalCondition::AfterNanoseconds(spec.after_nanoseconds),
-        ),
+        domain::WorthQueryConditionalEvaluationCondition::temporal(spec.condition),
         domain::WorthQueryConditionalTrigger::Temporal(spec.wake),
     )
     .comparison(

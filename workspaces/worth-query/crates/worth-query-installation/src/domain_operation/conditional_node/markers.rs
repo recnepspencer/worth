@@ -12,6 +12,11 @@ impl WorthQueryTypedFamilyIdentity {
         Self(value.to_string())
     }
 
+    /// The portable identity declared by a typed comparator family.
+    pub fn comparator<Family: WorthQueryComparatorFamily>() -> Self {
+        Self::declared(Family::PORTABLE_IDENTITY)
+    }
+
     /// Reconstructs one authority-free family identity from untrusted owned data.
     ///
     /// This checks only the stable portable-identity grammar. It does not prove
@@ -53,12 +58,7 @@ pub trait WorthQueryOnDemandTriggerFamily: 'static {
     const PORTABLE_IDENTITY: &'static str;
 }
 
-#[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
-pub enum WorthQueryQuantityValueFamily {
-    Integer,
-    Float32,
-    Float64,
-}
+pub use worth_foundational::facade::QuantityValueFamily as WorthQueryQuantityValueFamily;
 
 pub trait WorthQueryQuantityUnit: 'static {
     const PORTABLE_IDENTITY: &'static str;

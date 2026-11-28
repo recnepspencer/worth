@@ -132,7 +132,7 @@ pub(super) fn prepare(
             }
         }
         let plan=crate::conditional_execution::semantic_observation_plan::compile_semantic_observation_plan(
-            &source.contract,&selected).map_err(D::conditional)?;
+            &source.contract, &selected, providers.condition.is_some()).map_err(D::conditional)?;
         let mut dependencies = worth_signal::facade::AspectMask::EMPTY;
         let mut conditions = worth_signal::facade::AspectMask::EMPTY;
         for correspondence in &correspondences {

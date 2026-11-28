@@ -167,6 +167,28 @@ fn write_temporal(
         WorthQueryTemporalCondition::StaleAfterNanoseconds(value) => (5, Some(value)),
         WorthQueryTemporalCondition::IntervalNanoseconds(value) => (6, Some(value)),
         WorthQueryTemporalCondition::SnapshotAdvance => (7, None),
+        WorthQueryTemporalCondition::AtOrAfterNanoseconds(value) => (8, Some(value)),
+        WorthQueryTemporalCondition::Interval {
+            period,
+            anchor,
+            missed_tick,
+        } => {
+            output.u16(9)?;
+            output.u64(period)?;
+            match anchor {
+                IntervalAnchor::Registration => output.u16(1)?,
+                IntervalAnchor::FirstEvaluation => output.u16(2)?,
+                IntervalAnchor::ExplicitTick(tick) => {
+                    output.u16(3)?;
+                    output.u64(tick)?;
+                }
+            }
+            return output.u16(match missed_tick {
+                MissedTickPolicy::CollapseToOne => 1,
+                MissedTickPolicy::CatchUpAll => 2,
+                MissedTickPolicy::SkipToLatest => 3,
+            });
+        }
     };
     output.u16(tag)?;
     if let Some(number) = number {
@@ -194,6 +216,28 @@ fn decode_temporal(input: &mut BinaryInput<'_>) -> Result<WorthQueryTemporalCond
             input.u64()?,
         )),
         7 => Ok(WorthQueryTemporalCondition::SnapshotAdvance),
+        8 => Ok(WorthQueryTemporalCondition::at_or_after(input.u64()?)),
+        9 => {
+            let period = input.u64()?;
+            let anchor = match input.u16()? {
+                1 => IntervalAnchor::Registration,
+                2 => IntervalAnchor::FirstEvaluation,
+                3 => IntervalAnchor::ExplicitTick(input.u64()?),
+                _ => return unsupported(),
+            };
+            let missed_tick = match input.u16()? {
+                1 => MissedTickPolicy::CollapseToOne,
+                2 => MissedTickPolicy::CatchUpAll,
+                3 => MissedTickPolicy::SkipToLatest,
+                _ => return unsupported(),
+            };
+            Ok(WorthQueryTemporalCondition::interval(
+                period,
+                anchor,
+                missed_tick,
+            ))
+        }
+
         _ => unsupported(),
     }
 }
@@ -238,3 +282,6 @@ fn unsupported<T>() -> Result<T, Denial> {
 fn invalid() -> Denial {
     Denial::new(Kind::InvalidRecordShape)
 }
+
+#[cfg(test)]
+mod temporal_wire;

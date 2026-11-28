@@ -142,6 +142,14 @@ impl<'a> WorthQueryConditionalObservationView<'a> {
         self.dependencies
     }
 
+    pub fn previous_value(
+        self,
+        selection: worth_foundational::facade::PreviousValue,
+    ) -> Option<WorthQueryConditionalObservedValue<'a>> {
+        self.dependency(selection.dependency_ordinal())
+            .map(WorthQueryConditionalDependencyObservation::previous)
+    }
+
     pub fn dependency(
         self,
         declaration_ordinal: usize,

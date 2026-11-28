@@ -23,7 +23,9 @@ pub(super) use denial::{
     retention_identity_reconstruction_denial, snapshot_capacity_reconstruction_denial,
     snapshot_identity_reconstruction_denial,
 };
-pub(super) use reconciliation::{reconcile_prepared_temporal_intents, reconcile_temporal_intents};
+pub(super) use reconciliation::{
+    lower_intent_condition, reconcile_prepared_temporal_intents, reconcile_temporal_intents,
+};
 #[cfg(test)]
 mod tests;
 use crate::domain_computation::primary_graph::{

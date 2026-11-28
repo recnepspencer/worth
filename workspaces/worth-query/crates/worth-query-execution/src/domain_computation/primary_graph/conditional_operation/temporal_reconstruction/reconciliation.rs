@@ -9,6 +9,7 @@ use worth_runtime_bridge::facade::{
     BridgeManagedClockBinding, BridgeManagedTemporalDenial, BridgeManagedTemporalIntentIdentity,
     BridgeManagedTemporalIntentLifecycle, BridgeManagedTemporalIntentReconciliation,
     BridgeManagedTemporalIntentReconciliationParts, BridgePreparedConditionalReconstitution,
+    BridgeTemporalCondition,
 };
 
 pub(in crate::domain_computation::primary_graph::conditional_operation) fn reconcile_temporal_intents<
@@ -68,9 +69,8 @@ fn reconcile_intents<Clock, Input>(
             binding: clock,
             identity,
             revision: candidate.revision(),
-            condition: worth_runtime_bridge::facade::BridgeTemporalCondition::at_or_after(
-                candidate.due().nanoseconds(),
-            ),
+            condition: lower_intent_condition(candidate, candidate.due().nanoseconds())
+                .map_err(|denial| bridge_reconstruction_denial(denial.detail()))?,
             idempotency_identity: Arc::from(candidate.idempotency().as_str()),
             source_record_identity: reconstructed.source_record(),
             lifecycle,
@@ -97,4 +97,18 @@ fn reconcile_intents<Clock, Input>(
         intent.candidate().lifecycle() == WorthQueryTemporalIntentLifecycle::Active
     });
     Ok(())
+}
+
+pub(in crate::domain_computation::primary_graph::conditional_operation) fn lower_intent_condition<
+    Clock,
+    Input,
+>(
+    candidate: &worth_query_installation::facade::WorthQueryTemporalIntentCandidate<Clock, Input>,
+    due: u64,
+) -> Result<BridgeTemporalCondition, BridgeManagedTemporalDenial> {
+    use worth_query_installation::facade::TemporalConditionSpec;
+    let spec = candidate
+        .temporal_condition()
+        .unwrap_or_else(|| TemporalConditionSpec::at_or_after(due));
+    Ok(BridgeTemporalCondition::from_spec(spec)?.resuming_at(due))
 }

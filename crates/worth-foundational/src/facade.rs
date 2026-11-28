@@ -40,6 +40,12 @@ pub use crate::aspects::{
     StructAspectValueStorageBounds, StructFieldBuilder, StructFieldsFrontDoor, StructValueBuilder,
     TruthPartitionRole, WholeAspectPatchBuilder,
 };
+pub use crate::conditional_contract::{
+    aspect_filtered, delta_threshold, previous_value, ArtifactReuseEquivalence, AspectFilterSpec,
+    ComparatorRequirement, ConditionalConditionClass, DeltaComparisonDomain, DeltaThresholdSpec,
+    DeltaThresholdSpecDenial, EmptyAspectFilter, PreviousValue, QuantityValueFamily,
+    ThresholdBoundary,
+};
 pub use crate::durability::{
     ApplicationHomeBinding, ApplicationHomeBindingDescriptionDenial,
     AuthoredProviderReconstructionDenial, BridgeAuthoredProviderDescription,
@@ -191,6 +197,7 @@ pub use crate::profiles::{
     SupportArtifactTarget, SupportPostureProfile, SupportProfiledArtifact,
 };
 pub use crate::relations::RelationDirection;
+pub use crate::time::{IntervalAnchor, MissedTickPolicy, TemporalConditionSpec};
 pub use crate::transitions::{
     admit_current_basis_commit_receipt, admit_current_basis_committed_authority,
     attach_boundary_profiled_branch_candidate, attach_boundary_profiled_staged_branch,

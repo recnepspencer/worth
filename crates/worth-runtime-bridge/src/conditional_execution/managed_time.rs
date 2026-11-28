@@ -5,6 +5,7 @@ mod clock_observation;
 mod contract;
 mod declaration;
 mod due_buffer;
+mod temporal_condition;
 pub use due_buffer::{BridgeManagedDueWakeBuffer, BridgeManagedDueWakeIntoIter};
 mod installation;
 mod intent_reconciliation;

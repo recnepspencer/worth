@@ -80,7 +80,10 @@ pub use output_contract::{
     WorthQueryConditionalTouchRole,
 };
 pub use reference::WorthQueryConditionalNodeRef;
-pub use temporal::{WorthQueryTemporalCondition, WorthQueryTemporalWake};
+pub use temporal::{
+    IntervalAnchor, MissedTickPolicy, TemporalConditionSpec, WorthQueryTemporalCondition,
+    WorthQueryTemporalWake,
+};
 pub use temporal_intent_contract::{
     WorthQueryTemporalIntentBounds, WorthQueryTemporalIntentCandidate,
     WorthQueryTemporalIntentDueValue, WorthQueryTemporalIntentIdempotencyRelation,

@@ -37,7 +37,7 @@ pub struct WorthQueryDesktopTemporalNodeSpec {
     pub(super) gate_aspect: String,
     pub(super) gate_field: String,
     pub(super) wake: domain::WorthQueryTemporalWake,
-    pub(super) after_nanoseconds: u64,
+    pub(super) condition: domain::TemporalConditionSpec,
     pub(super) lowering_family: String,
     pub(super) max_work: u64,
     pub(super) max_memory_bytes: u64,
@@ -68,7 +68,7 @@ impl WorthQueryDesktopTemporalNodeSpec {
             gate_aspect: gate_aspect.into(),
             gate_field: gate_field.into(),
             wake: domain::WorthQueryTemporalWake::MonotonicClock,
-            after_nanoseconds: 1,
+            condition: domain::TemporalConditionSpec::after(1),
             lowering_family: lowering_family.into(),
             max_work: DEFAULT_DESKTOP_TEMPORAL_MAX_WORK,
             max_memory_bytes: DEFAULT_DESKTOP_TEMPORAL_MAX_MEMORY_BYTES,
@@ -111,8 +111,41 @@ impl WorthQueryDesktopTemporalNodeSpec {
 
     /// Sets the portable `AfterNanoseconds` threshold (must be non-zero).
     pub const fn with_after_nanoseconds(mut self, after_nanoseconds: u64) -> Self {
-        self.after_nanoseconds = after_nanoseconds;
+        self.condition = domain::TemporalConditionSpec::after(after_nanoseconds);
         self
+    }
+
+    /// Authors the Signal condition carried with each reconstructed wake.
+    pub const fn with_temporal_condition(
+        mut self,
+        condition: domain::TemporalConditionSpec,
+    ) -> Self {
+        self.wake = match condition {
+            domain::TemporalConditionSpec::AtOrAfterUnixNanoseconds(_) => {
+                domain::WorthQueryTemporalWake::WallClock
+            }
+            domain::TemporalConditionSpec::SnapshotAdvance => {
+                domain::WorthQueryTemporalWake::OnSnapshotAdvance
+            }
+            _ => domain::WorthQueryTemporalWake::MonotonicClock,
+        };
+        self.condition = condition;
+        self
+    }
+
+    /// Resolves the first due coordinate before the application writes its intent row.
+    /// Reopen uses that persisted due coordinate, so a relative delay is not restarted.
+    pub fn first_due_from<Clock>(
+        &self,
+        basis: domain::WorthQueryClockCoordinate<Clock>,
+    ) -> Result<domain::WorthQueryClockCoordinate<Clock>, WorthQueryOutputReadinessContractDenial>
+    {
+        let condition =
+            worth_runtime_bridge::facade::BridgeTemporalCondition::from_spec(self.condition)
+                .map_err(|denial| contract_denial(denial.detail()))?;
+        Ok(domain::WorthQueryClockCoordinate::from_nanoseconds(
+            condition.first_due(basis.nanoseconds()),
+        ))
     }
 
     /// Overrides the bounded resource envelope for the generated domain operation.

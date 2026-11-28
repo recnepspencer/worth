@@ -14,6 +14,14 @@ pub trait InstalledSignalConditionResolver {
         identity: &InstalledSignalConditionIdentity,
         context: &ConditionEvaluationContext,
     ) -> Result<InstalledSignalConditionDecision, crate::data::error::SignalError>;
+
+    /// Runs the installed provider gate after the native aspect mask allows evaluation.
+    fn resolve_aspect_filter(
+        &mut self,
+        _context: &ConditionEvaluationContext,
+    ) -> Result<InstalledSignalConditionDecision, crate::data::error::SignalError> {
+        Ok(InstalledSignalConditionDecision::Eligible)
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

@@ -1,3 +1,5 @@
+mod delta_observation;
+
 use worth_signal::facade::{
     InstalledSignalComparatorIdentity, InstalledSignalConditionDecision,
     InstalledSignalConditionIdentity,
@@ -89,6 +91,25 @@ impl worth_signal::facade::InstalledSignalConditionResolver for ConditionAdapter
                 "installed condition identity did not match its retained Bridge lowering",
             ));
         }
+        self.resolve_provider(context)
+    }
+
+    fn resolve_aspect_filter(
+        &mut self,
+        context: &worth_signal::facade::ConditionEvaluationContext,
+    ) -> Result<InstalledSignalConditionDecision, worth_signal::facade::SignalError> {
+        if self.lowering.providers.condition.is_none() {
+            return Ok(InstalledSignalConditionDecision::Eligible);
+        }
+        self.resolve_provider(context)
+    }
+}
+
+impl ConditionAdapter<'_> {
+    fn resolve_provider(
+        &mut self,
+        context: &worth_signal::facade::ConditionEvaluationContext,
+    ) -> Result<InstalledSignalConditionDecision, worth_signal::facade::SignalError> {
         self.observations = match super::semantic_observations::read_condition_observations(
             self.snapshot,
             self.lowering,
@@ -112,15 +133,7 @@ impl worth_signal::facade::InstalledSignalConditionResolver for ConditionAdapter
                     "installed semantic threshold retained no admitted observation",
                 )
             })?;
-            let current = scalar_value(observation.current().ok_or_else(|| {
-                worth_signal::facade::SignalError::invalid_input(
-                    "installed semantic threshold observed an absent current value",
-                )
-            })?)?;
-            let previous = observation.previous().map(scalar_value).transpose()?;
-            return worth_signal::facade::resolve_signal_delta_threshold(
-                threshold, previous, current,
-            );
+            return delta_observation::resolve(threshold, observation);
         }
         let bridge_context = BridgeConditionalResolverContext::new(
             context.dirty_aspects,
@@ -146,19 +159,6 @@ impl worth_signal::facade::InstalledSignalConditionResolver for ConditionAdapter
         Err(worth_signal::facade::SignalError::invalid_input(
             "installed condition lost its exact Bridge provider",
         ))
-    }
-}
-
-fn scalar_value(
-    artifact: &worth_foundational::facade::ContractValidatedAspectArtifact,
-) -> Result<&worth_foundational::facade::AspectValue, worth_signal::facade::SignalError> {
-    match artifact.payload().view() {
-        worth_foundational::facade::ContractValidatedAspectValueView::Scalar(value) => Ok(value),
-        worth_foundational::facade::ContractValidatedAspectValueView::Struct(_) => {
-            Err(worth_signal::facade::SignalError::invalid_input(
-                "semantic threshold observation was not the admitted scalar projection",
-            ))
-        }
     }
 }
 

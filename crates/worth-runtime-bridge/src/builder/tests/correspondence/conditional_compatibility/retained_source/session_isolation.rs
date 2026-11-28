@@ -2,6 +2,15 @@ use super::*;
 
 #[test]
 fn retained_sessions_execute_b_a_b_without_reopening_sources_or_readmitting_slots() {
+    for contract in [
+        super::super::super::semantic_dependencies::runtime_predicate_contract("query:one"),
+        super::super::super::semantic_dependencies::conditional_contract("query:one"),
+    ] {
+        assert_session_baselines(contract);
+    }
+}
+
+fn assert_session_baselines(contract: crate::facade::BridgeConditionalContract) {
     let serial_request = crate::policy::BridgeExecutionPolicyBaseline::operational()
         .serial_request(worth_execution::CancellationToken::new(), None);
     let request_execution = worth_execution::ExecutionRequest::serial(&serial_request);
@@ -11,7 +20,7 @@ fn retained_sessions_execute_b_a_b_without_reopening_sources_or_readmitting_slot
     let opened = Arc::new(AtomicUsize::new(0));
     let predicate = SessionObservationPredicate::default();
     let (mut owner, installation) = installation_fixture_with_runtime(
-        super::super::super::semantic_dependencies::runtime_predicate_contract("query:one"),
+        contract,
         &["bridge-main"],
         BridgeConditionalProviderSet::new()
             .condition(predicate.clone())

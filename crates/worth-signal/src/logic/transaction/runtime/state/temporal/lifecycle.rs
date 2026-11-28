@@ -1,10 +1,9 @@
 use crate::data::error::SignalError;
 use crate::data::telemetry::TemporalTelemetry;
 use crate::data::temporal::{
-    ClockTick, IntervalCondition, IntervalWakeRegeneration, MissedTickPolicy, ReadyTemporalWake,
-    RetiredTemporalWake, ScheduledTemporalWake, TemporalCondition, TemporalWakeId,
-    TemporalWakeOwner, TemporalWakeReschedule, TemporalWakeRetirementBatch,
-    TemporalWakeRetirementReason,
+    ClockTick, IntervalWakeRegeneration, ReadyTemporalWake, RetiredTemporalWake,
+    ScheduledTemporalWake, TemporalCondition, TemporalWakeId, TemporalWakeOwner,
+    TemporalWakeReschedule, TemporalWakeRetirementBatch, TemporalWakeRetirementReason,
 };
 
 use super::TemporalRuntimeState;
@@ -286,7 +285,7 @@ impl TemporalRuntimeState {
         };
 
         let (successor_due, suppressed_interval_count) =
-            self.compute_interval_successor_due(ready.due_tick(), &interval)?;
+            interval.successor_due_tick(ready.due_tick(), self.clock_basis.current_tick())?;
         let retired = self.retire_wake(
             wake_id,
             TemporalWakeRetirementReason::Consumed,
@@ -312,47 +311,6 @@ impl TemporalRuntimeState {
             scheduled,
             suppressed_interval_count,
         ))
-    }
-
-    fn compute_interval_successor_due(
-        &self,
-        consumed_due_tick: ClockTick,
-        interval: &IntervalCondition,
-    ) -> Result<(ClockTick, u64), SignalError> {
-        let period = interval.period().get();
-        let current_tick = self.clock_basis.current_tick().get();
-        let consumed_due = consumed_due_tick.get();
-        let next_due = consumed_due.saturating_add(period);
-
-        if current_tick < next_due {
-            return Ok((ClockTick::new(next_due), 0));
-        }
-
-        let elapsed_boundaries = ((current_tick - consumed_due) / period).max(1);
-        let successor_due = match interval.missed_tick_policy() {
-            MissedTickPolicy::CatchUpAll => ClockTick::new(next_due),
-            MissedTickPolicy::SkipToLatest => ClockTick::new(
-                consumed_due.saturating_add(period.saturating_mul(elapsed_boundaries)),
-            ),
-            MissedTickPolicy::CollapseToOne => ClockTick::new(
-                consumed_due
-                    .saturating_add(period.saturating_mul(elapsed_boundaries.saturating_add(1))),
-            ),
-        };
-        let suppressed_interval_count = match interval.missed_tick_policy() {
-            MissedTickPolicy::CatchUpAll => 0,
-            MissedTickPolicy::SkipToLatest => elapsed_boundaries.saturating_sub(1),
-            MissedTickPolicy::CollapseToOne => elapsed_boundaries,
-        };
-
-        if successor_due.get() <= consumed_due {
-            return Err(SignalError::internal(format!(
-                "interval regeneration failed to advance due tick for wake due at {} with period {}",
-                consumed_due, period
-            )));
-        }
-
-        Ok((successor_due, suppressed_interval_count))
     }
 
     pub fn schedule_owned_wake(

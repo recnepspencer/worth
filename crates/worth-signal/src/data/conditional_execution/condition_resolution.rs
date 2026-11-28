@@ -62,7 +62,13 @@ pub(super) fn resolve_condition(
         EvaluationCondition::Always => ConditionDisposition::Eligible,
         EvaluationCondition::AspectFilter(mask) => {
             if dirty_aspects.is_empty() || dirty_aspects.intersects(*mask) {
-                ConditionDisposition::Eligible
+                match resolver.resolve_aspect_filter(&context)? {
+                    InstalledSignalConditionDecision::Eligible => ConditionDisposition::Eligible,
+                    InstalledSignalConditionDecision::Suppressed => {
+                        ConditionDisposition::Suppressed
+                    }
+                    InstalledSignalConditionDecision::Deferred => ConditionDisposition::Deferred,
+                }
             } else {
                 ConditionDisposition::Suppressed
             }
