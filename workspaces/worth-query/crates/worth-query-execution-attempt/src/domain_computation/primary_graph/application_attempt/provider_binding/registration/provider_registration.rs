@@ -60,6 +60,10 @@ pub struct WorthQueryPrimaryGraphApplicationAttempt {
 }
 
 impl WorthQueryPrimaryGraphApplicationAttempt {
+    pub(crate) fn take_savepoint_transaction(&mut self) -> Option<Box<crate::ports::SavepointTransaction>> {
+        self.effects.take_savepoint_transaction()
+    }
+
     pub fn receipt_appendix(
         &self,
     ) -> Option<crate::domain_computation::primary_graph::provider::ReceiptAppendix> {

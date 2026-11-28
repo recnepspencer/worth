@@ -1,5 +1,4 @@
 use super::*;
-use std::sync::Arc;
 use worth_execution::ExecutionRequest;
 use worth_query_declaration::facade::application_schema::ApplicationEncodedScalarValue;
 use worth_query_installation::facade::{
@@ -41,7 +40,7 @@ impl<Schema, Operation, Input, Scope>
         Ok(WorthQueryApplicationCreatedRelation::from_parts(
             relation,
             position,
-            Arc::clone(&self.program),
+            Arc::clone(self.creation_grant(position)),
         ))
     }
 

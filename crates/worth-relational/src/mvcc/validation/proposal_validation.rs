@@ -87,6 +87,34 @@ impl RelationalPreparationRuntime {
         source: RelationalProposalSource,
         context: Option<&dyn crate::validation::candidate_source::ManagedIndexSourceContextFactory>,
     ) -> Result<ValidatedRelationalProposal, TransactionCommitError> {
+        let complexity_before = self.performance_access().complexity_counters_snapshot();
+        let batch_count = transaction.batches().len();
+        let basis = transaction.basis.clone();
+        let validated_against_version = basis.observation().version_id();
+        let validated_against_commit = basis.observation().commit_id();
+        let round = self.prepare_validated_round(execution, &mut transaction, &source, context)?;
+        super::proposal_completion::complete(
+            self,
+            execution,
+            transaction,
+            round,
+            complexity_before,
+            batch_count,
+            basis,
+            validated_against_commit,
+            validated_against_version,
+        )
+    }
+    pub(super) fn prepare_validated_round(
+        &self,
+        execution: &worth_execution::ExecutionRequest<'_, '_>,
+        transaction: &mut crate::mvcc::BranchBoundRelationalTransaction,
+        source: &RelationalProposalSource,
+        context: Option<&dyn crate::validation::candidate_source::ManagedIndexSourceContextFactory>,
+    ) -> Result<
+        crate::authority::commit::pipeline::CommitPhaseBacking<super::proposal_round::PreparedProposalRound>,
+        TransactionCommitError,
+    > {
         self.durability_admission
             .admit_home_program_write(
                 transaction.home_step.as_deref(),
@@ -105,8 +133,6 @@ impl RelationalPreparationRuntime {
             &transaction.basis.owner_inner().retention_binding,
             crate::runtime::operation_control::interruption_event::RelationalInterruptionBoundary::ProposalValidation,
         )?;
-        let complexity_before = self.performance_access().complexity_counters_snapshot();
-        let batch_count = transaction.batches().len();
         let basis = transaction.basis.clone();
         if basis.identity().runtime_instance_id() != self.runtime_instance_id() {
             return Err(TransactionCommitError::conflict(CommitConflict::new(
@@ -145,21 +171,9 @@ impl RelationalPreparationRuntime {
             }
             transaction.prepare_home_target_coverage(execution, self)
         })?;
-        let validated_against_version = basis.observation().version_id();
-        let validated_against_commit = basis.observation().commit_id();
-        let round = self.prepare_proposal_round(execution, &mut transaction, &source, context)?;
-        super::proposal_completion::complete(
-            self,
-            execution,
-            transaction,
-            round,
-            complexity_before,
-            batch_count,
-            basis,
-            validated_against_commit,
-            validated_against_version,
-        )
+        self.prepare_proposal_round(execution, transaction, source, context)
     }
+
 }
 
 impl RelationalRuntime {

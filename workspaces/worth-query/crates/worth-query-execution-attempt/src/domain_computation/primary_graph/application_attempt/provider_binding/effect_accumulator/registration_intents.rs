@@ -53,6 +53,7 @@ impl WorthQueryRegisteredProviderEffects {
             provider.bind_application_dispatch_outbox(batch, dispatch_basis, mutation_partition)?;
         Ok((
             Self {
+                savepoint_transaction: self.savepoint_transaction,
                 receipt_appendix,
                 body_external_emission: self.body_external_emission,
                 content_attachments: self.content_attachments,

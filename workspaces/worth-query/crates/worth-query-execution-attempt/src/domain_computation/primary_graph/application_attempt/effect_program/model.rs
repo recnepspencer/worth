@@ -24,6 +24,7 @@ pub struct WorthQueryApplicationEffectProgram<Schema, Operation, Input, Scope> {
     pub(crate) producer_round_limits: (std::num::NonZeroUsize, std::num::NonZeroUsize),
     pub(crate) authored_stages: Vec<crate::ports::OpaqueAuthoredEditStage<Schema>>,
     pub(crate) synchronous_outputs: Vec<crate::domain_computation::primary_graph::application_contribution::producer::synchronous_outputs::CapturedSynchronousOutputs>,
+    pub(crate) savepoint_transaction: Option<Box<super::savepoint::SavepointTransaction>>,
     pub(crate) read_set:
         WorthQueryCompleteApplicationReadSet<
             Schema,
@@ -90,6 +91,7 @@ pub struct WorthQueryApplicationEffectProgramBuilder<Schema, Operation, Input, S
         Scope,
         WorthQueryProjectedApplicationMutation,
     >,
+    pub(super) savepoints: super::savepoint::AuthoringSavepoints,
     pub(crate) layout: Arc<super::super::super::schema_layout::WorthQueryPrimaryGraphLayout>,
     pub(crate) program: Arc<()>,
     pub(crate) effects: Vec<WorthQueryApplicationRealizedEffect>,

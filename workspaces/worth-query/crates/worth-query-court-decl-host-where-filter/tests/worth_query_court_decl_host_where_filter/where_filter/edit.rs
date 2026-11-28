@@ -20,6 +20,7 @@ worth_query_structured_value_binding!(pub ResultBinding for Edited {identity:"wh
 worth_query_structured_value_binding!(pub DenialBinding for Denied {identity:"where-filter.edit.denial.v1"});
 worth_query_operation!(pub EditTask for Schema, input InputBinding);
 worth_query_operation_reads!(EditTask => [Contains]);
+worth_query_operation_creates!(EditTask => [Project]);
 fn project(input: &EditNotes) -> u64 {
     input.project
 }
@@ -108,6 +109,8 @@ impl worth_query_decl::facade::application_schema::fragment::Registration<Schema
             .operation_read_relation(operation, Contains::reference())
             .operation_read_field(operation, TaskKey::at("TaskKey"))
             .operation_read_field(operation, Notes::at("Notes"))
+            .operation_create(operation, Project::reference())
+            .operation_write(operation, ProjectKey::at("ProjectKey"))
             .operation_write(operation, Notes::at("Notes"))
             .application_mutation_binding::<Binding>())
     }

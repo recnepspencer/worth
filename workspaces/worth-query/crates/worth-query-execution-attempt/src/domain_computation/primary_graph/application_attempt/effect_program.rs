@@ -21,6 +21,7 @@ pub mod persistent_names;
 pub mod relation_effects;
 pub mod relation_initialization;
 pub mod same_commit_names;
+pub mod savepoint;
 pub mod target_admission;
 pub mod write_index;
 
@@ -81,6 +82,7 @@ impl<Schema, Operation, Input, Scope>
         let layout = Arc::clone(&self.lease.layout);
         WorthQueryApplicationEffectProgramBuilder {
             read_set: self,
+            savepoints: Default::default(),
             layout,
             program: Arc::new(()),
             effects: Vec::new(),
@@ -176,6 +178,7 @@ impl<Schema, Operation, Input, Scope>
         WorthQueryApplicationEffectProgram<Schema, Operation, Input, Scope>,
         WorthQueryApplicationAttemptDenial,
     > {
+        self.savepoints.ensure_settled()?;
         if let Some(cause) = self.content_denial {
             return Err(WorthQueryApplicationAttemptDenial::new(
                 WorthQueryApplicationAttemptDenialKind::ValueDecode(cause),
@@ -192,6 +195,7 @@ impl<Schema, Operation, Input, Scope>
             synchronous_outputs: Vec::new(),
             authored_stages: Vec::new(),
             producer_round_limits: crate::domain_computation::primary_graph::application_contribution::producer::synchronous_outputs::default_producer_round_bounds(),
+            savepoint_transaction: self.savepoints.transaction,
             read_set: self.read_set,
             effects: self.effects,
             content_attachments: self.content_attachments,
@@ -213,7 +217,9 @@ impl<Schema, Operation, Input, Scope>
         target: &WorthQueryApplicationEffectEntity<Schema, Entity>,
         entity: &str,
     ) -> Result<(), WorthQueryApplicationAttemptDenial> {
-        core::validate_target(&self.program, target.borrowed(), entity)
+        let target = target.borrowed();
+        let grant = target.created_effect.map_or(&self.program, |position| self.creation_grant(position));
+        core::validate_target(grant, target, entity)
     }
 
     pub(crate) fn admit_program_target(

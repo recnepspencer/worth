@@ -57,6 +57,8 @@ pub trait EffectProgramInternalPort<Schema, Operation, Input, Scope>: Sized {
 
     fn into_parts(self) -> EffectProgramParts<Schema, Operation, Input, Scope>;
 
+    fn take_savepoint_transaction(&mut self) -> Option<Box<crate::ports::SavepointTransaction>>;
+
     fn read_set(
         &self,
     ) -> &WorthQueryCompleteApplicationReadSet<
@@ -154,6 +156,7 @@ impl<Schema, Operation, Input, Scope> EffectProgramInternalPort<Schema, Operatio
 {
     fn from_parts(parts: EffectProgramParts<Schema, Operation, Input, Scope>) -> Self {
         Self {
+            savepoint_transaction: None,
             producer_round_limits: parts.producer_round_limits,
             authored_stages: parts.authored_stages,
             synchronous_outputs: parts.synchronous_outputs,
@@ -169,6 +172,10 @@ impl<Schema, Operation, Input, Scope> EffectProgramInternalPort<Schema, Operatio
             output_currentness_facts: parts.output_currentness_facts,
             content_attachments: parts.content_attachments,
         }
+    }
+
+    fn take_savepoint_transaction(&mut self) -> Option<Box<crate::ports::SavepointTransaction>> {
+        self.savepoint_transaction.take()
     }
 
     fn into_parts(self) -> EffectProgramParts<Schema, Operation, Input, Scope> {

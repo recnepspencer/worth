@@ -2,7 +2,7 @@ use worth_query_declaration::facade::application_operation::ApplicationMutationB
 use worth_query_installation::facade::ApplicationSchema;
 
 pub use super::super::handler::{
-    CandidateWriter, DecisionReader, HandlerInterruption, NamingScope,
+    CandidateWriter, DecisionReader, HandlerInterruption, NamingScope, WorthQuerySavepointDenial,
 };
 pub use worth_query_execution_lineage::facade::primary_graph::application_entry::mutation::{
     decision_plan, durable_capability, execution_report, failure, home_retirement,

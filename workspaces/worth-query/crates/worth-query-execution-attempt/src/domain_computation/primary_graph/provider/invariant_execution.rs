@@ -10,7 +10,7 @@ pub mod receipt_closure;
 use candidate_admission::CandidateInvariantJudgment;
 pub use receipt_closure::ClosedCoupledInvariantReceipts;
 pub mod relational_validation;
-pub mod validation_control;
+pub(in crate::domain_computation::primary_graph) mod validation_control;
 pub use authored_coupling::CoupledProducerAssembly;
 use material::ApplicationInvariantCandidateMaterial;
 
@@ -74,18 +74,20 @@ impl WorthQueryPrimaryGraphProvider {
             worth_execution::ExecutionAllocationPolicy<'_, '_>,
         )>,
     ) -> Result<ApplicationInvariantCandidateMaterial, WorthQueryInvariantExecutionFailure> {
-        let attempts = self
+        let mut attempts = self
             .attempts
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
         let staged = attempts
             .staged_attempt(session)
             .ok_or_else(|| closure_failure("invariant execution lost its staged attempt"))?;
-        ApplicationInvariantCandidateMaterial::from_staged(
+        let mut material = ApplicationInvariantCandidateMaterial::from_staged(
             &staged,
             self.graph.layout_ref(),
             appendix_policy,
-        )
+        )?;
+        material.savepoint_transaction = attempts.take_savepoint_transaction(session);
+        Ok(material)
     }
 
     fn validate_and_retain_candidate(
@@ -120,6 +122,7 @@ impl WorthQueryPrimaryGraphProvider {
         };
         let (candidate, predicate) = self.validate_relational_candidate(
             execution,
+            material.savepoint_transaction.take(),
             material.batch.clone(),
             material.naming_plan.clone(),
             appendix,

@@ -17,6 +17,7 @@ impl<Schema, Operation, Input, Scope>
         target: &WorthQueryApplicationEffectEntity<Schema, ()>,
         spec: &worth_query_declaration::facade::application_schema::ApplicationOperationBodySigningSpec,
     ) -> Result<(), WorthQueryApplicationAttemptDenial> {
+        self.refuse_savepoint_effect("deferred signing")?;
         use super::super::signed_creation::{DeferredSigningSlot, SignedCreationState};
         let field = spec.provenance();
         self.validate_target(target, field.entity())?;

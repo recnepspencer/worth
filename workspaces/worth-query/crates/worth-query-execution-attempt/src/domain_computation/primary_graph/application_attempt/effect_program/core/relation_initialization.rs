@@ -30,7 +30,7 @@ impl EffectCore<'_> {
             )
         })?;
         let failed = |kind| denial(kind, column.path());
-        if !Arc::ptr_eq(self.program, target.program)
+        if !Arc::ptr_eq(self.savepoints.creation_grant(self.program, target.created_effect), target.program)
             || target.name != field.entity()
             || target.from != endpoints.0
             || target.to != endpoints.1

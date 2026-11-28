@@ -3,6 +3,7 @@ use crate::domain_computation::WorthQueryInvariantExecutionFailure;
 use super::super::application_attempt_state::WorthQueryStagedApplicationAttempt;
 
 pub(super) struct ApplicationInvariantCandidateMaterial {
+    pub(super) savepoint_transaction: Option<Box<crate::ports::SavepointTransaction>>,
     pub(super) publication_appendix: Option<super::publication_appendix::PublicationAppendixPreparation>,
     pub(super) request: worth_query_admission::facade::authenticated_principal::WorthQueryRequestScope,
     pub(super) admitted_at: Option<worth_foundational::facade::CanonicalTimestamp>,
@@ -55,6 +56,7 @@ impl ApplicationInvariantCandidateMaterial {
             None => None,
         };
         Ok(Self {
+            savepoint_transaction: None,
             publication_appendix,
             request: staged.validation_request().clone(),
             admitted_at: staged.admitted_at().ok(),

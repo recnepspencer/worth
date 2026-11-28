@@ -28,6 +28,29 @@ impl crate::mvcc::BranchBoundRelationalTransaction {
         self.appendix_adoption = adoption;
         Ok(())
     }
+
+    /// Restage an existing ordinary authoring transaction with the exact
+    /// selected publication body. All savepoints must already be settled.
+    pub fn restage_publication_body(
+        &mut self,
+        execution: &worth_execution::ExecutionRequest<'_, '_>,
+        selection: RelationalPublicationBodySelection,
+        content: &crate::content::RelationalContentAttachments,
+        policy: worth_execution::ExecutionAllocationPolicy<'_, '_>,
+    ) -> Result<(), TransactionCommitError> {
+        let (batch, adoption, basis) = selection.into_parts();
+        if self.basis != basis || !self.savepoints.is_empty() {
+            return Err(
+                crate::transactions::data::outcomes::transaction_commit_error::origin_denial(
+                    "publication body requires its exact basis and settled savepoints",
+                ),
+            );
+        }
+        self.restage_ordinary_body(execution, batch, content, policy)?;
+        self.appendix_adoption = adoption;
+        Ok(())
+    }
+
 }
 
 impl super::RelationalRuntime {

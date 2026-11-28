@@ -20,6 +20,7 @@ pub fn build_handler_candidate<Schema, Binding>(
     identities: &ApplicationMutationIdentities<'_, Schema, Binding>,
     decision: Binding::Decision,
     execution: &worth_execution::ExecutionRequest<'_, '_>,
+    issue_savepoint_partition: Option<&dyn Fn() -> Option<worth_relational::facade::identity::PartitionId>>,
     value_bindings: &worth_query_installation::facade::WorthQueryInstalledApplicationValueBindingCatalog,
 ) -> Result<
     HandlerResult<WorthQueryCompletedMutationCandidate<Schema, Binding>, Binding::Denial>,
@@ -35,7 +36,7 @@ where
         .map_err(MutationHandlerExecutionDenial::Attempt)?;
     let built = {
         let mut writer =
-            CandidateWriter::<Schema, Binding>::new(&mut candidate, *execution, value_bindings);
+            CandidateWriter::<Schema, Binding>::new(&mut candidate, *execution, issue_savepoint_partition, value_bindings);
         handler.build_candidate(identities.mutation_input(), decision, &mut writer)
     };
     match built {

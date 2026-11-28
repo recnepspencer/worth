@@ -22,6 +22,7 @@ type Tree = ReductionTree<Summary, fn(&Summary, &Summary) -> Summary>;
 #[derive(Clone, Debug)]
 pub struct FactContent(Arc<Content>);
 
+#[derive(Clone)]
 pub struct CompletedFactRoutes {
     body: FactPayload,
     routes: Arc<FactRoutes>,
@@ -46,6 +47,16 @@ impl CompletedFactRoutes {
     ) -> Option<bool> {
         self.matches_body(body)
             .then(|| self.routes.field(entity, locator).is_some())
+    }
+    pub fn field_ordinal(
+        &self,
+        body: &FactPayload,
+        entity: worth_relational::facade::identity::EntityId,
+        locator: &worth_foundational::facade::AspectFieldLocator,
+    ) -> Option<usize> {
+        self.matches_body(body)
+            .then(|| self.routes.field(entity, locator))
+            .flatten()
     }
     pub fn walk_touches_entity(
         &self,

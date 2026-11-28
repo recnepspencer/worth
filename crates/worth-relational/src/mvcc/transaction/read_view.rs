@@ -80,6 +80,7 @@ impl super::BranchBoundRelationalTransaction {
         execution: &worth_execution::ExecutionRequest<'_, '_>,
         entity_id: EntityId,
     ) -> Result<RelationalTransactionEntityRead, super::RelationalTransactionReadDenial> {
+        self.has_direct_reads = true;
         self.footprint
             .admit_read(super::RelationalTransactionReadLocus::Existing(
                 crate::transactions::data::RecordRef::Entity(entity_id),
@@ -143,6 +144,7 @@ impl super::BranchBoundRelationalTransaction {
         execution: &worth_execution::ExecutionRequest<'_, '_>,
         relation_id: RelationId,
     ) -> Result<RelationalTransactionRelationRead, super::RelationalTransactionReadDenial> {
+        self.has_direct_reads = true;
         self.footprint
             .admit_read(super::RelationalTransactionReadLocus::Existing(
                 crate::transactions::data::RecordRef::Relation(relation_id),
@@ -209,6 +211,7 @@ impl super::BranchBoundRelationalTransaction {
         super::RelationalTransactionStagingDenial,
     > {
         let entity = self.overlay.canonical_created_entity_ref(entity);
+        self.has_direct_reads = true;
         self.footprint
             .admit_read(super::RelationalTransactionReadLocus::CreatedEntity(
                 entity.clone(),
@@ -224,6 +227,7 @@ impl super::BranchBoundRelationalTransaction {
         super::RelationalTransactionStagingDenial,
     > {
         let relation = self.overlay.canonical_created_relation_ref(relation);
+        self.has_direct_reads = true;
         self.footprint
             .admit_read(super::RelationalTransactionReadLocus::CreatedRelation(
                 relation.clone(),

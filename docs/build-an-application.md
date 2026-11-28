@@ -6694,6 +6694,33 @@ lifecycle. The [installed refusal courts](../workspaces/worth-query/crates/worth
 exercise original-caller decoding, unchanged native checkpoints, cancellation,
 installed order, size refusal, decode mismatch, and reproducible payload bytes.
 
+### Recover an action sub-step
+
+An installed action's `CandidateWriter::with_savepoint` runs a reversible
+sub-step against the action's unpublished Relational transaction. Return
+`Ok(value)` to keep the step after native validation. A closure error, native
+validation refusal, or unwinding rolls it back. A caller-defined error can
+carry domain refusals and convert from `WorthQuerySavepointDenial`. An outer
+rollback also discards the work accepted by its inner scopes. Entering a
+scope checkpoints the effects authored so far. Reading or settling a changed
+candidate stages the coalesced effects before native validation.
+
+Inside a scope, author writes through its borrowed writer. The
+`applied_savepoint_field` method reads the current unpublished value of an
+existing field covered by the original decision read set. The action still
+publishes through its usual execution entry point and must pass final
+authorization and validation against the admitted branch basis.
+
+External-effect actions refuse savepoint entry. The scope also refuses
+conditional definition changes, emissions, and deferred signing. An authored
+envelope's root can use a savepoint before coupled preparation. Later stages
+already borrowing an applied envelope image use the envelope's own lifecycle
+and receive `UnsupportedCandidate` at savepoint entry.
+
+CAD and Daymark can use the Host writer on eligible actions without declaring
+a new capability or changing their stored data. Savepoints expire with the
+attempt and do not alter committed history.
+
 ### Trusted admission time in handlers and commit invariants
 
 A rule about dates (a lot that must not be expired, an effective date that

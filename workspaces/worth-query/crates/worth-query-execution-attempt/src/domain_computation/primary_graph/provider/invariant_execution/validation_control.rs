@@ -8,7 +8,7 @@ use std::{
 use worth_query_admission::facade::authenticated_principal::WorthQueryRequestScope;
 use worth_relational::facade::mvcc::{RelationalCancellationSource, RelationalOperationControl};
 
-pub(super) struct ValidationRequestControl {
+pub(in crate::domain_computation::primary_graph) struct ValidationRequestControl {
     relational: RelationalOperationControl,
     _registration: Pin<Box<dyn Future<Output = ()> + Send>>,
 }
@@ -56,7 +56,7 @@ impl ValidationRequestControl {
             _registration: registration,
         }
     }
-    pub(super) fn relational(&self) -> &RelationalOperationControl {
+    pub(in crate::domain_computation::primary_graph) fn relational(&self) -> &RelationalOperationControl {
         &self.relational
     }
 }

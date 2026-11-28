@@ -4,7 +4,7 @@ use worth_relational::facade::identity::EntityId;
 
 /// Builder-local positions of authored entity-field effects. Effects only append
 /// or change in place before finish, so a position stays valid throughout authoring.
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub(super) struct FieldWriteIndex {
     by_entity: BTreeMap<EntityId, BTreeMap<String, usize>>,
 }

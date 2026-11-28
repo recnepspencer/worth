@@ -27,6 +27,7 @@ impl<Schema, Operation, Input, Scope>
         Effect::PayloadBinding: ApplicationStructuredValueBinding<Value = Payload>,
         Payload: Send + Sync + 'static,
     {
+        self.refuse_savepoint_effect("effect emission")?;
         self.admit_program_target(&ApplicationOperationProgramTarget::Emit {
             effect: effect.name().to_string(),
         })?;
@@ -53,6 +54,7 @@ impl<Schema, Operation, Input, Scope>
         Effect::PayloadBinding: ApplicationExternalEffectBinding<Value = Payload>,
         Payload: Send + Sync + 'static,
     {
+        self.refuse_savepoint_effect("effect emission")?;
         self.admit_program_target(&ApplicationOperationProgramTarget::Emit {
             effect: effect.name().to_string(),
         })?;
@@ -81,6 +83,7 @@ impl<Schema, Operation, Input, Scope>
         input: &dyn std::any::Any,
     ) -> Result<(), WorthQueryApplicationAttemptDenial> {
         let effect = &recipe.meaning().effect;
+        self.refuse_savepoint_effect("effect emission")?;
         self.admit_program_target(&ApplicationOperationProgramTarget::Emit {
             effect: effect.clone(),
         })?;

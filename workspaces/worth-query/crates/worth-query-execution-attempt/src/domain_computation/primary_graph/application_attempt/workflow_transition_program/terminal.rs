@@ -58,6 +58,7 @@ where
 
         let read_set = admitted.into_read_set();
         let program = WorthQueryApplicationEffectProgram {
+            savepoint_transaction: None,
             synchronous_outputs: Vec::new(),
             authored_stages: Vec::new(),
             producer_round_limits: crate::domain_computation::primary_graph::application_contribution::producer::synchronous_outputs::default_producer_round_bounds(),

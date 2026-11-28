@@ -19,7 +19,7 @@ use worth_query_testkit_host::facade::host::{
 };
 
 #[test]
-fn declared_external_original_recovers_after_graceful_reopen() {
+fn declared_external_original_refuses_savepoints_and_recovers_after_reopen() {
     let owners = Owners::new();
     let lease = checkpoint_capture::lease(128 << 20);
     let execution = worth_execution::ExecutionRequest::leased(&lease);

@@ -39,9 +39,10 @@ where
     }
     let CurrentCommitProgram {
         application,
-        program,
+        mut program,
         phase,
     } = entry;
+    let savepoint_transaction = program.take_savepoint_transaction();
     let EffectProgramParts {
         synchronous_outputs,
         authored_stages,
@@ -216,6 +217,7 @@ where
             admission,
             lease,
             provider: WorthQueryProviderAttemptPreparation {
+                savepoint_transaction,
                 workflow_origin: None,
                 local_action_settlement: read_set.local_action_settlement,
                 body_external_emission,

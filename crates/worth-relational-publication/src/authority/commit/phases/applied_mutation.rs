@@ -52,6 +52,12 @@ impl AppliedMutationDraft {
         &self.state
     }
 
+    pub fn candidate_content(
+        &self,
+    ) -> &worth_relational_branch::internal_port::content::publication::ContentPublication {
+        &self.content
+    }
+
     pub fn aggregate_source<'a>(
         &'a self,
         selected: SelectedRelationalBranchRead<'a>,

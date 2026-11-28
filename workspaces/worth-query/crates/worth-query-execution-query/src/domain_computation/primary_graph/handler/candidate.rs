@@ -21,6 +21,8 @@ mod naming_scope;
 mod operation_body;
 mod persistent_names;
 mod relation_initialization;
+mod savepoint;
+pub use savepoint::WorthQuerySavepointDenial;
 mod verbs;
 
 pub use naming_scope::NamingScope;
@@ -38,6 +40,7 @@ where
         <Binding::ScopeBinding as ApplicationMutationScopeBinding<Schema>>::Scope,
     >,
     pub(crate) execution: worth_execution::ExecutionRequest<'borrow, 'borrow>,
+    issue_savepoint_partition: Option<&'borrow dyn Fn() -> Option<worth_relational::facade::identity::PartitionId>>,
     pub(crate) value_bindings: &'borrow worth_query_installation::facade::WorthQueryInstalledApplicationValueBindingCatalog,
 }
 
@@ -54,11 +57,13 @@ where
             <Binding::ScopeBinding as ApplicationMutationScopeBinding<Schema>>::Scope,
         >,
         execution: worth_execution::ExecutionRequest<'borrow, 'borrow>,
+        issue_savepoint_partition: Option<&'borrow dyn Fn() -> Option<worth_relational::facade::identity::PartitionId>>,
         value_bindings: &'borrow worth_query_installation::facade::WorthQueryInstalledApplicationValueBindingCatalog,
     ) -> Self {
         Self {
             candidate,
             execution,
+            issue_savepoint_partition,
             value_bindings,
         }
     }

@@ -48,12 +48,16 @@ impl ApplicationProgramDefinition<Schema> for Program {
     }
 }
 impl WorthQueryApplicationContribution<Schema> for Contribution {
-    type Configuration = ();
+    type Configuration = bool;
     fn configure(
-        _: (),
+        savepoints: bool,
         setup: &mut WorthQueryApplicationContributionSetup<'_, Schema>,
     ) -> Result<(), WorthQueryPrimaryGraphInstallationDenial> {
-        setup.handler::<edit::Binding, _>(edit::Handler)?;
+        if savepoints {
+            setup.handler::<edit::Binding, _>(super::savepoints::SavepointHandler)?;
+        } else {
+            setup.handler::<edit::Binding, _>(edit::Handler)?;
+        }
         setup.handler::<observe::Binding, _>(observe::Handler)
     }
 }
@@ -138,12 +142,20 @@ pub fn board() -> Vec<Seed> {
 }
 
 pub fn install(tasks: &[Seed]) -> Host {
+    install_board(tasks, false)
+}
+
+pub(super) fn install_with_savepoints(tasks: &[Seed]) -> Host {
+    install_board(tasks, true)
+}
+
+fn install_board(tasks: &[Seed], savepoints: bool) -> Host {
     in_memory_program(
         ApplicationProgramAuthoring::<Schema, Program>::begin()
             .validated_program()
             .unwrap(),
         Schema::declaration().unwrap(),
-        ((),),
+        (savepoints,),
         ApplicationBuildIdentity::parse("57575757-5757-5757-5757-575757575757").unwrap(),
         WorthQueryApplicationLimits::new(
             world_resources(

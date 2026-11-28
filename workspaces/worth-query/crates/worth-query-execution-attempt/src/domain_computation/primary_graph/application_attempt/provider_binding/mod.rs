@@ -44,6 +44,12 @@ pub struct WorthQueryPreparedApplicationProviderAttempt {
 }
 
 impl WorthQueryPreparedApplicationProviderAttempt {
+    #[doc(hidden)]
+    pub fn with_savepoint_transaction(mut self, transaction: Option<Box<crate::ports::SavepointTransaction>>) -> Self {
+        self.effects.bind_savepoint_transaction(transaction);
+        self
+    }
+
     pub fn with_content_attachments(
         mut self,
         attachments: worth_relational::facade::content::RelationalContentAttachments,
@@ -196,6 +202,23 @@ pub fn prepare_provider_attempt<'layout>(
         producer_required_invariants,
         output_currentness_facts,
     })
+}
+
+pub(super) fn prepare_savepoint_batch(
+    partition: worth_relational::facade::identity::PartitionId,
+    layout: &crate::domain_computation::primary_graph::schema_layout::WorthQueryPrimaryGraphLayout,
+    completed: &super::CompletedFactRoutes,
+    effects: &[WorthQueryApplicationRealizedEffect],
+) -> Result<worth_relational::facade::transactions::WorkerIntentBatch, WorthQueryApplicationAttemptDenial> {
+    let (facts, routes) = completed.clone().into_parts();
+    let contracts = |entity: &str, aspect: &worth_foundational::facade::AspectKey| layout.aspect_binding(entity, aspect);
+    let mut accumulator = WorthQueryProviderEffectAccumulator::new(
+        &facts, &contracts, effects, partition, effects.len(), routes,
+    );
+    for effect in effects {
+        accumulator.add_effect(effect.clone())?;
+    }
+    Ok(accumulator.finish(Default::default())?.into_staged_batch())
 }
 
 pub fn prepare_program_migration_batch<'layout>(

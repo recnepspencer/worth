@@ -8,6 +8,7 @@ impl WorthQueryPrimaryGraphProvider {
     pub(super) fn validate_relational_candidate(
         &self,
         execution: &worth_execution::ExecutionRequest<'_, '_>,
+        savepoint_transaction: Option<Box<crate::ports::SavepointTransaction>>,
         batch: worth_relational::facade::transactions::WorkerIntentBatch,
         naming_plan: Option<worth_relational::facade::lineage::CommitNamingPlan>,
         appendix: Option<super::publication_appendix::SelectedPublicationAppendix>,
@@ -69,6 +70,78 @@ impl WorthQueryPrimaryGraphProvider {
         } else {
             None
         };
+        let (saved_native, _savepoint_control) = match savepoint_transaction {
+            Some(saved) => {
+                let crate::ports::SavepointTransaction { native, control, .. } = *saved;
+                if native.basis().descriptor() != basis.descriptor() {
+                    return Err(WorthQueryInvariantExecutionFailure::new(
+                        WorthQueryInvariantExecutionDenialKind::ProviderRejected,
+                        "savepoint transaction basis changed after authoring",
+                    ));
+                }
+                (Some(native), Some(control))
+            }
+            None => (None, None),
+        };
+        let stage = |runtime: &worth_relational::facade::runtime::RelationalRuntime| {
+            let restaging = saved_native.is_some();
+            let mut transaction = match saved_native {
+                Some(transaction) => transaction,
+                None => runtime
+                    .begin_branch_transaction_with_control(
+                        basis,
+                        worth_relational::facade::mvcc::RelationalTransactionIntent::ordinary(),
+                        control.relational().clone(),
+                    )
+                    .map_err(map_transaction_admission_failure)?,
+            };
+            if !restaging {
+                transaction.attach_content(execution, content).map_err(|cause| {
+                    WorthQueryInvariantExecutionFailure::content(
+                        cause,
+                        "Native candidate content attachment refused",
+                    )
+                })?;
+            }
+            match appendix {
+                Some(appendix) => {
+                    let selected = appendix.judge(
+                        runtime,
+                        execution,
+                        basis,
+                        batch,
+                        content,
+                        &self.graph.application_publication_ref().ok_or_else(owner_failure)?.native,
+                        self.graph.layout_ref(),
+                    )?;
+                    if restaging {
+                        transaction.restage_publication_body(execution, selected, content, allocation_control.policy())
+                    } else {
+                        transaction.push_publication_body(selected, allocation_control.policy())
+                    }
+                    .map_err(map_validation_failure)?;
+                }
+                None if restaging => transaction
+                    .restage_ordinary_body(execution, batch, content, allocation_control.policy())
+                    .map_err(map_validation_failure)?,
+                None => transaction
+                    .push_batch(batch, allocation_control.policy())
+                    .map_err(map_transaction_staging_failure)?,
+            }
+            if let Some(plan) = naming_plan {
+                transaction.attach_naming_plan(plan);
+            }
+            self.fault_port.candidate_staged_for_validation();
+            Ok::<_, WorthQueryInvariantExecutionFailure>(transaction)
+        };
+        let validate = |runtime: &worth_relational::facade::runtime::RelationalRuntime, transaction| {
+            match &factory {
+                Some(factory) => runtime.validate_branch_transaction_with_source_context(
+                    execution, transaction, factory.as_context_factory(),
+                ),
+                None => runtime.validate_branch_transaction(execution, transaction),
+            }
+        };
         let candidate = match coupling {
             None => self.graph.with_runtime(execution, |runtime| {
                 if let Some(pending) = aftermath_causality {
@@ -81,98 +154,21 @@ impl WorthQueryPrimaryGraphProvider {
                         return Err(aftermath_failure());
                     }
                 }
-                let mut transaction = runtime
-                    .begin_branch_transaction_with_control(
-                        basis,
-                        worth_relational::facade::mvcc::RelationalTransactionIntent::ordinary(),
-                        control.relational().clone(),
-                    )
-                    .map_err(map_transaction_admission_failure)?;
-                if let Some(plan) = naming_plan {
-                    transaction.attach_naming_plan(plan);
-                }
-                transaction
-                    .attach_content(execution, content)
-                    .map_err(|cause| {
-                        WorthQueryInvariantExecutionFailure::content(
-                            cause,
-                            "Native candidate content attachment refused",
-                        )
-                    })?;
-                match appendix {
-                    Some(appendix) => {
-                        let selected = appendix.judge(
-                            runtime,
-                            execution,
-                            basis,
-                            batch,
-                            content,
-                            &self
-                                .graph
-                                .application_publication_ref()
-                                .ok_or_else(owner_failure)?
-                                .native,
-                            self.graph.layout_ref(),
-                        )?;
-                        transaction
-                            .push_publication_body(selected, allocation_control.policy())
-                            .map_err(map_validation_failure)?;
-                    }
-                    None => transaction
-                        .push_batch(batch, allocation_control.policy())
-                        .map_err(map_transaction_staging_failure)?,
-                }
-                self.fault_port.candidate_staged_for_validation();
-                Ok::<_, WorthQueryInvariantExecutionFailure>(match &factory {
-                    Some(factory) => runtime.validate_branch_transaction_with_source_context(
-                        execution,
-                        transaction,
-                        factory.as_context_factory(),
-                    ),
-                    None => transaction.validate(execution, runtime),
-                })
+                Ok(validate(runtime, stage(runtime)?))
             }),
             Some(coupling) => {
-                let publisher = self
-                    .graph
-                    .application_publication_ref()
-                    .ok_or_else(owner_failure)?;
+                let publisher = self.graph.application_publication_ref().ok_or_else(owner_failure)?;
                 let retirement = if coupling.owners.retirement_authorities().next().is_some() {
                     Some(
-                        publisher
-                            .owner
-                            .admit_authored_output_retirements(
-                                coupling.owners.retirement_authorities(),
-                            )
-                            .ok_or_else(owner_failure)?,
+                        publisher.owner.admit_authored_output_retirements(
+                            coupling.owners.retirement_authorities(),
+                        ).ok_or_else(owner_failure)?,
                     )
                 } else {
                     None
                 };
                 let transaction = self.graph.with_runtime(execution, |runtime| {
-                    let mut transaction = runtime
-                        .begin_branch_transaction_with_control(
-                            basis,
-                            worth_relational::facade::mvcc::RelationalTransactionIntent::ordinary(),
-                            control.relational().clone(),
-                        )
-                        .map_err(map_transaction_admission_failure)?;
-                    if let Some(plan) = naming_plan {
-                        transaction.attach_naming_plan(plan);
-                    }
-                    transaction
-                        .attach_content(execution, content)
-                        .map_err(|cause| {
-                            WorthQueryInvariantExecutionFailure::content(
-                                cause,
-                                "Native candidate content attachment refused",
-                            )
-                        })?;
-                    transaction
-                        .push_batch(batch, allocation_control.policy())
-                        .map_err(map_transaction_staging_failure)?;
-                    self.fault_port.candidate_staged_for_validation();
-                    transaction
+                    stage(runtime)?
                         .bind_authored_coupled_producers(
                             &publisher.native,
                             coupling.owners,
@@ -192,16 +188,7 @@ impl WorthQueryPrimaryGraphProvider {
                             "declared producer refused coupled preparation",
                         )
                     })?;
-                Ok(self
-                    .graph
-                    .with_runtime(execution, |runtime| match &factory {
-                        Some(factory) => runtime.validate_branch_transaction_with_source_context(
-                            execution,
-                            transaction,
-                            factory.as_context_factory(),
-                        ),
-                        None => transaction.validate(execution, runtime),
-                    }))
+                Ok(self.graph.with_runtime(execution, |runtime| validate(runtime, transaction)))
             }
         };
         let candidate = candidate?.map_err(|failure| {

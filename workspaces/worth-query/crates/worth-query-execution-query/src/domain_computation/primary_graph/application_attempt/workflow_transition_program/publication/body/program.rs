@@ -142,6 +142,7 @@ where
             identities,
             decision,
             &request,
+            None,
             runtime.installed_schema().value_bindings(),
         )
         .map_err(WorkflowApprovalBodyDenial::Handler)?,
