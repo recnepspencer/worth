@@ -1,9 +1,7 @@
 //! Move-only recovery state for Query publication after Relational movement.
 use worth_query_execution_lineage::facade::ports::PrimaryGraphIntegrationHandleInternalPort as _;
 use worth_query_execution_runtime::facade::ports::ProductPublicationReceiptInternalPort as _;
-pub mod aggregate_projection;
 pub mod custody;
-use aggregate_projection::publish_aggregate_projection;
 pub use custody::WorthQueryPendingApplicationPublication;
 
 use std::sync::Arc;
@@ -175,7 +173,6 @@ fn publish_with_snapshot(
                 .map_err(basis_retention_failure)?,
         );
     }
-    publish_aggregate_projection(execution, provider, runtime, pending, after)?;
     provider
         .graph
         .bind_truth_head_basis_in_runtime(runtime, &pending.next_basis)

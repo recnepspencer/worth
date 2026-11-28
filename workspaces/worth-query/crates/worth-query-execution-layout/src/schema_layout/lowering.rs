@@ -319,6 +319,7 @@ impl WorthQueryPrimaryGraphLayout {
                 authorization_selectors,
                 physical_roles,
                 relation_kinds: relation_layouts,
+                incoming_sums: Default::default(),
                 component_sets,
                 derived_relations,
                 managed_sources,

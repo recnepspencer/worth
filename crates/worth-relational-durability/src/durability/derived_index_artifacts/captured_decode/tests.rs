@@ -4,12 +4,14 @@ use super::*;
 use contracts::history::data::coordinates::{BranchId, CommitId};
 use contracts::identity::data::primitives::{PartitionId, VersionId};
 use contracts::identity::data::record_ids::{EntityId, RelationId};
+use contracts::indexes::data::incoming_relation_aggregate::IncomingRelationAggregateState;
 use contracts::indexes::data::related_entity_ordering::RelatedEntityOrderingEntryOwnerPort as _;
 use contracts::schema::data::SchemaVersionId;
 use contracts::storage::data::authoritative_field_comparison_key::AuthoritativeFieldComparisonKey;
 use std::collections::{BTreeMap, BTreeSet};
 use worth_execution::SerialMemoryBudget;
 use worth_foundational::facade::AspectValue;
+use worth_relational_branch::internal_port::indexes::data::incoming_relation_aggregate::IncomingRelationAggregateIndex;
 use worth_relational_branch::internal_port::indexes::data::relation_join_index::RelationJoinIndexOwnerPort as _;
 use worth_relational_branch::internal_port::indexes::data::*;
 use worth_relational_contracts::internal_port as contracts;
@@ -33,6 +35,22 @@ fn generations() -> Vec<DerivedIndexGeneration> {
             )])
         };
         join.install_legs(JoinLegsState::cold(fixture_lane, leg(), leg()));
+        let another_source = EntityId::new(PartitionId::main(), 4, 1);
+        let another_relation = RelationId::new(PartitionId::main(), 5, 1);
+        let mut outgoing = JoinLegState::cold(fixture_lane, leg());
+        outgoing.set(another_relation, Some((another_source, other)));
+        let aggregate = IncomingRelationAggregateIndex {
+            totals: BTreeMap::from([(
+                other,
+                vec![IncomingRelationAggregateState {
+                    sum: i128::from(i64::MAX) + 1,
+                    sources: 2,
+                    ..Default::default()
+                }],
+            )])
+            .into(),
+            outgoing,
+        };
         let entries = [
             DerivedIndexEntries::EntityField(BTreeMap::from([(key.clone(), vec![entity])]).into()),
             DerivedIndexEntries::RelationField(BTreeMap::from([(key, vec![relation])]).into()),
@@ -48,6 +66,7 @@ fn generations() -> Vec<DerivedIndexGeneration> {
                 .into(),
             ),
             DerivedIndexEntries::RelationJoin(join),
+            DerivedIndexEntries::IncomingRelationFieldAggregate(aggregate),
         ];
         entries
             .into_iter()
@@ -76,9 +95,10 @@ fn full_and_delta_index_tuples_preserve_all_entry_families() {
     worth_relational_branch::internal_port::branch::root::capture::with_reconstruction_fixture_for_test(|fixture_lane| {
         let mut expected = generations();
         let mut repeated = expected[0].clone();
-        repeated.generation_id = DerivedIndexGenerationId(5);
-        repeated.source_commit_id = CommitId(5);
-        repeated.applicability.version_id = VersionId(5);
+        let next = expected.len() as u64 + 1;
+        repeated.generation_id = DerivedIndexGenerationId(next);
+        repeated.source_commit_id = CommitId(next);
+        repeated.applicability.version_id = VersionId(next);
         expected.push(repeated);
         expected.sort_by_key(|generation| (generation.index_id, generation.generation_id));
         let full = DerivedIndexArtifacts::new(expected.clone());
@@ -127,8 +147,21 @@ fn full_and_delta_index_tuples_preserve_all_entry_families() {
 #[test]
 fn funded_decode_admits_every_entry_family_in_both_tuples() {
     worth_relational_branch::internal_port::branch::root::capture::with_reconstruction_fixture_for_test(|fixture_lane| {
-        // One generation per index, so the delta tuple carries full rows only.
-        let expected = generations();
+        let mut expected = generations();
+        let aggregate = expected.last().unwrap();
+        let repeated_id = aggregate.generation_id.0 + 1;
+        let mut repeated = aggregate.clone();
+        repeated.generation_id = DerivedIndexGenerationId(repeated_id);
+        repeated.source_commit_id = CommitId(repeated_id);
+        repeated.applicability.version_id = VersionId(repeated_id);
+        let DerivedIndexEntries::IncomingRelationFieldAggregate(index) = &mut repeated.entries else {
+            unreachable!("aggregate is the last fixture generation");
+        };
+        let target = EntityId::new(PartitionId::main(), 2, 1);
+        let mut total = *index.totals.get(&target).unwrap().get(0).unwrap();
+        total.sum -= 2;
+        index.totals = BTreeMap::from([(target, vec![total])]).into();
+        expected.push(repeated);
         let lane = fixture_lane;
         let delta = DerivedIndexCheckpointArtifacts::capture(
             lane,
@@ -136,6 +169,11 @@ fn funded_decode_admits_every_entry_family_in_both_tuples() {
             Vec::new(),
         )
         .unwrap();
+        let generations = &serde_json::to_value(&delta).unwrap()["generations"];
+        assert_eq!(
+            generations[expected.len() - 1]["base_generation_id"],
+            repeated_id - 1
+        );
         let payloads = [
             rmp_serde::to_vec_named(&(
                 DerivedIndexArtifacts::new(expected.clone()),

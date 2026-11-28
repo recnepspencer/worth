@@ -79,6 +79,12 @@ fn kind(
             })?,
             // RelationJoinDefinition and its two legs are fixed scalar fields.
             "RelationJoin" => {}
+            "IncomingRelationFieldAggregate" => value.fields(request, |field, value| {
+                if field == "source_field" {
+                    add(&mut bytes, super::aspects::locator(value, request)?)?;
+                }
+                Ok(())
+            })?,
             _ => {}
         }
         Ok(())

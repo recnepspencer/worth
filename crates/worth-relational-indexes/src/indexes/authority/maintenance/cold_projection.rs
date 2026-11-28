@@ -94,6 +94,18 @@ pub(super) fn project(
             }
             seal(rows, |_| 1, work).map(DerivedIndexEntries::RelatedEntityOrdering)
         }
+        kind @ DerivedIndexKind::IncomingRelationFieldAggregate { .. } => {
+            let contract = super::incoming_relation_aggregate::Contract::from_kind(kind)
+                .expect("matched aggregate definition");
+            super::incoming_relation_aggregate::rebuild(
+                execution,
+                after,
+                &records.relations,
+                contract,
+                work,
+            )
+            .map(DerivedIndexEntries::IncomingRelationFieldAggregate)
+        }
         DerivedIndexKind::RelationJoin(definition) => {
             collect_join(lane, execution, after, records, *definition, work)
                 .map(DerivedIndexEntries::RelationJoin)

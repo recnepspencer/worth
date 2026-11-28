@@ -249,6 +249,27 @@ impl ReplaySurfaceDigestBuilderExt for ReplayDigestBuilder {
                 }
                 self
             }
+            DerivedIndexEntries::IncomingRelationFieldAggregate(index) => {
+                self = self.tag(5).usize(index.totals.len());
+                for (target, summaries) in index.totals.iter() {
+                    self = self.entity_id(*target).usize(summaries.len());
+                    for summary in summaries {
+                        self = self
+                            .byte_vec(&summary.sum.to_be_bytes())
+                            .u64(summary.sources)
+                            .u64(summary.ambiguous)
+                            .u64(summary.invalid);
+                    }
+                }
+                self = self.usize(index.outgoing.relation_count());
+                for (relation, (source, target)) in index.outgoing.iter() {
+                    self = self
+                        .relation_id(relation)
+                        .entity_id(source)
+                        .entity_id(target);
+                }
+                self
+            }
             DerivedIndexEntries::RelationJoin(rows) => {
                 self = self.tag(4).usize(rows.len());
                 for (key, entries) in rows.iter() {

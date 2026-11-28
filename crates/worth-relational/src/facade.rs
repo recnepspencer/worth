@@ -216,6 +216,10 @@ pub mod publication {
         PublishedAuthoritativePatchEnvelope, PublishedAuthoritativeRecordPatch,
         PublishedRelationBirth, RecordStructuralChange,
     };
+    pub use crate::publication::touch_window::{
+        CommitTouchEntities, CommitTouchFeed, CommitTouchInterest, CommitTouchWindow,
+        RelationMembership, TouchedCommit, TouchedCommits,
+    };
     pub use crate::publication::{
         PublicationArtifactsAccess, PublicationDiagnosticsAccess, PublicationPatchStreamAccess,
         PublicationSubscriberStreamAccess, PublicationSurface,

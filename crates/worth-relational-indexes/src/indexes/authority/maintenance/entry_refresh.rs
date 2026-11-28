@@ -15,10 +15,23 @@ pub fn empty_entries(
     use crate::contracts::identity::data::{EntityId, RelationId};
     use crate::contracts::storage::data::authoritative_field_comparison_key::AuthoritativeFieldComparisonKey as Key;
     match kind {
-        DerivedIndexKind::EntityField { .. } => prepare_empty_map::<Key, EntityId>(work)?,
-        DerivedIndexKind::RelationField { .. } => prepare_empty_map::<Key, RelationId>(work)?,
+        DerivedIndexKind::EntityField { .. } => {
+            prepare_empty_map::<Key, EntityId>(work)?;
+            Ok(DerivedIndexEntries::EntityField(Default::default()))
+        }
+        DerivedIndexKind::RelationField { .. } => {
+            prepare_empty_map::<Key, RelationId>(work)?;
+            Ok(DerivedIndexEntries::RelationField(Default::default()))
+        }
         DerivedIndexKind::RelatedEntityOrdering { .. } => {
-            prepare_empty_map::<EntityId, RelatedEntityOrderingEntry>(work)?
+            prepare_empty_map::<EntityId, RelatedEntityOrderingEntry>(work)?;
+            Ok(DerivedIndexEntries::RelatedEntityOrdering(
+                Default::default(),
+            ))
+        }
+        DerivedIndexKind::IncomingRelationFieldAggregate { .. } => {
+            super::incoming_relation_aggregate::empty(work)
+                .map(DerivedIndexEntries::IncomingRelationFieldAggregate)
         }
         DerivedIndexKind::RelationJoin(_) => {
             prepare_empty_map::<RelationJoinKey, RelationJoinEntry>(work)?;
@@ -36,25 +49,14 @@ pub fn empty_entries(
                         crate::branch::indexes::data::join_leg_state::JoinLegsState,
                     >() + 2 * std::mem::size_of::<usize>()) as u64,
             )?;
+            Ok(DerivedIndexEntries::RelationJoin(
+                crate::branch::indexes::data::relation_join_index::RelationJoinIndex::maintained(
+                    Default::default(),
+                    Default::default(),
+                ),
+            ))
         }
     }
-    Ok(match kind {
-        DerivedIndexKind::EntityField { .. } => {
-            DerivedIndexEntries::EntityField(Default::default())
-        }
-        DerivedIndexKind::RelationField { .. } => {
-            DerivedIndexEntries::RelationField(Default::default())
-        }
-        DerivedIndexKind::RelatedEntityOrdering { .. } => {
-            DerivedIndexEntries::RelatedEntityOrdering(Default::default())
-        }
-        DerivedIndexKind::RelationJoin(_) => DerivedIndexEntries::RelationJoin(
-            crate::branch::indexes::data::relation_join_index::RelationJoinIndex::maintained(
-                Default::default(),
-                Default::default(),
-            ),
-        ),
-    })
 }
 
 pub fn update_entries(
@@ -87,6 +89,16 @@ pub fn update_entries(
                 work,
             )?;
             Ok(work.counts().entry_edits != edits)
+        }
+        (
+            kind @ DerivedIndexKind::IncomingRelationFieldAggregate { .. },
+            DerivedIndexEntries::IncomingRelationFieldAggregate(entries),
+        ) => {
+            let contract = super::incoming_relation_aggregate::Contract::from_kind(kind)
+                .expect("matched aggregate definition");
+            super::incoming_relation_aggregate::refresh(
+                execution, entries, contract, changes, before, after, work,
+            )
         }
         (DerivedIndexKind::RelationJoin(join), DerivedIndexEntries::RelationJoin(entries)) => {
             join::refresh(execution, entries, *join, changes, before, after, work)

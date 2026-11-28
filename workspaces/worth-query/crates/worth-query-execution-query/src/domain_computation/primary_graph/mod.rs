@@ -31,8 +31,8 @@ pub use worth_query_execution_lineage::facade::primary_graph::conditional_operat
 pub use worth_query_execution_lineage::facade::primary_graph::entity_resolution_denial::*;
 pub use worth_query_execution_lineage::facade::primary_graph::resolution_denial::*;
 pub use worth_query_execution_lineage::facade::primary_graph::{
-    aggregate_identity, aggregate_observation, aggregate_projection, application_checkpoint,
-    component_selection, content, denial, derived_source, entity_key, entity_resolution_denial,
+    aggregate_identity, aggregate_observation, application_checkpoint, component_selection,
+    content, denial, derived_source, entity_key, entity_resolution_denial,
     fact_verification_observation, fragment_view, freshness, home_original_progression,
     index_currency, index_refresh, initial_schema_denial, observations, output_lineage,
     read_observation, resolution_denial, root, root_path_selection, source_facts,

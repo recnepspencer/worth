@@ -1,4 +1,7 @@
+use super::super::WorthQueryConditionalAuthoritativeDeliveryFailure;
 use crate::domain_computation::primary_graph::WorthQueryAdvancementPhase;
+use worth_query_execution_runtime::facade::ports::AdvancementPhaseInternalPort as _;
+use worth_relational::facade::publication::CommitTouchInterest;
 use worth_runtime_bridge::facade::{
     BridgeConditionalExecutionView, BridgeConditionalSignalBasisBinding,
 };
@@ -20,10 +23,7 @@ pub(super) struct AuthoritativeClockWork<'a, Schema> {
     pub(super) relational_commit_ceiling: Option<worth_relational::facade::history::CommitId>,
     pub(super) cursor: &'a mut Option<worth_relational::facade::publication::PatchStreamPosition>,
     pub(super) maximum_commits: usize,
-    pub(super) interest:
-        crate::domain_computation::primary_graph::output_lineage::invalidation::CommitTouchInterest<
-            'a,
-        >,
+    pub(super) interest: CommitTouchInterest<'a>,
     /// Receives every invalidation consumed from the subscription, so a
     /// later failure or refused reading cannot drop it.
     pub(super) pending: &'a mut super::WorthQueryPendingGranularInvalidations,
@@ -49,14 +49,21 @@ pub(super) fn reconsider_authoritative_clock_work<Schema>(
 
     work: AuthoritativeClockWork<'_, Schema>,
 ) -> Result<AuthoritativeClockProgress, AuthoritativeClockStop> {
+    let execution = phase
+        .request_for_owner(work.truth.owner_identity())
+        .expect("private conditional progression uses its admitted runtime");
     let commits = super::super::authoritative_reconsideration::relevant_authoritative_commits(
+        &execution,
         work.runtime,
         work.relational_branch,
         work.relational_commit_ceiling,
         *work.cursor,
         work.maximum_commits,
         work.interest,
-    );
+    )
+    .map_err(|cause| {
+        delivery_stop(WorthQueryConditionalAuthoritativeDeliveryFailure::TouchFeed(cause))
+    })?;
     let commit_count = commits.commit_count();
     let delivered = super::super::authoritative_reconsideration::deliver_authoritative_commits(
         phase,
@@ -70,12 +77,7 @@ pub(super) fn reconsider_authoritative_clock_work<Schema>(
         work.truth,
         work.pending,
     )
-    .map_err(|cause| {
-        AuthoritativeClockStop::Failed(ErasedClockObservationOutcome::Failed {
-            detail: format!("authoritative delivery refused: {cause:?}"),
-            kind: WorthQueryConditionalClockObservationFailureKind::AuthoritativeDelivery(cause),
-        })
-    })?;
+    .map_err(delivery_stop)?;
     Ok(AuthoritativeClockProgress {
         commit_count,
         work_remaining: delivered.work_remaining,
@@ -88,4 +90,13 @@ pub(super) fn runtime_rejection(detail: String) -> ErasedClockObservationOutcome
         kind: WorthQueryConditionalClockObservationFailureKind::RuntimeRejected,
         detail,
     }
+}
+
+fn delivery_stop(
+    cause: WorthQueryConditionalAuthoritativeDeliveryFailure,
+) -> AuthoritativeClockStop {
+    AuthoritativeClockStop::Failed(ErasedClockObservationOutcome::Failed {
+        detail: format!("authoritative delivery refused: {cause:?}"),
+        kind: WorthQueryConditionalClockObservationFailureKind::AuthoritativeDelivery(cause),
+    })
 }

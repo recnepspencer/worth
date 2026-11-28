@@ -118,6 +118,15 @@ fn apply_leg(
         work.ordered::<Coordinate, ()>(changed.len(), 1, 0)?;
         changed.insert(key);
     }
+    prepare_leg_edit(leg, work)?;
+    leg.set(relation, coordinate);
+    Ok(())
+}
+
+pub(super) fn prepare_leg_edit(
+    leg: &JoinLegState,
+    work: &mut MaintenanceWork,
+) -> Result<(), Denial> {
     let levels = u64::from(usize::BITS - leg.relation_count().leading_zeros()) + 1;
     let node_bytes = (std::mem::size_of::<(RelationId, Coordinate)>() * 64 * 6) as u64;
     work.prepare(
@@ -125,9 +134,7 @@ fn apply_leg(
         levels
             .checked_mul(node_bytes)
             .ok_or(Denial::WorkBudgetExceeded)?,
-    )?;
-    leg.set(relation, coordinate);
-    Ok(())
+    )
 }
 
 fn reached_pairs(

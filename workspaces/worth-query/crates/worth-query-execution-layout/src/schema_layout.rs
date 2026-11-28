@@ -14,6 +14,7 @@ mod aggregate_identity;
 mod aspect_contract;
 mod content;
 mod current_publication_ownership;
+mod incoming_sum_indexes;
 pub use aggregate_identity::ComponentSetLayout;
 pub use current_publication_ownership::install_current_publication_ownership;
 mod application_layout_lowering;
@@ -87,6 +88,7 @@ pub use registry_lowering::{register_entity, register_relation, register_relatio
 
 #[derive(Debug)]
 pub struct WorthQueryPrimaryGraphLayout {
+    incoming_sums: incoming_sum_indexes::IncomingSumIndexes,
     value_bindings:
         worth_query_installation::facade::WorthQueryInstalledApplicationValueBindingCatalog,
     principal_bindings: BTreeMap<String, WorthQueryPrimaryPrincipalBindingLayout>,
@@ -143,6 +145,7 @@ pub struct WorthQueryPrimaryFieldLayout {
     pub locator: AspectFieldLocator,
     /// Whether the schema declares the field equality-queryable.
     pub equality_queryable: bool,
+    pub(super) signed_aggregate: bool,
     /// The installed equality index; `None` until installation registers it.
     pub equality_index_id: Option<DerivedIndexId>,
     pub unique: bool,

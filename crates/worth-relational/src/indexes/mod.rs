@@ -30,3 +30,6 @@ pub use worth_relational_indexes::{
     NodePageControl, NodePageDenial, NodePages, NodeRead, PageEdit, PageInspection,
     PageSealObservation, PAGE_SIZE,
 };
+
+pub(crate) use worth_relational_contracts::internal_port::indexes::data::incoming_relation_aggregate;
+pub(crate) use worth_relational_indexes::internal_port::indexes::access::incoming_relation_aggregate::scan as incoming_relation_sum_scan;

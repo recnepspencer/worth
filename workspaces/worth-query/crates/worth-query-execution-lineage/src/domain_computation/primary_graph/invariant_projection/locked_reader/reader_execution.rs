@@ -30,7 +30,6 @@ impl<Schema: ApplicationSchema> WorthQueryApplicationInvariantProjectionAuthorit
         retention_control: StorageControl<'_, '_>,
         decode_work: &std::cell::Cell<Option<WorthQueryInvariantProjectionWork>>,
     ) -> ProjectionExecution<Output> {
-        let applied = native.candidate_identity().is_some();
         let mut reader = WorthQueryApplicationInvariantProjectionReader {
                     value_bindings: &self.value_bindings,
                     value_decode,
@@ -48,7 +47,6 @@ impl<Schema: ApplicationSchema> WorthQueryApplicationInvariantProjectionAuthorit
                     retention_exhausted: false,
                     native_read_stop: None,
                     realized_scope: WorthQueryRealizedProjectionScope::default(),
-                    aggregate_projections: if applied { Arc::new(std::sync::Mutex::new(Default::default())) } else { Arc::clone(&self.graph.aggregate_projections) },
                     output_lineage: self.graph.output_lineage.clone(),
                     invalidation_owner: Arc::clone(&self.graph.source_owner.invalidation_owner),
                     selected_product_occurrence: None,

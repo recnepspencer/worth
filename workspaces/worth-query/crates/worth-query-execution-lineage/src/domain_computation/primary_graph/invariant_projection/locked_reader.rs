@@ -64,8 +64,6 @@ pub struct WorthQueryApplicationInvariantProjectionReader<'runtime, Schema> {
     pub(crate) native_read_stop:
         Option<worth_relational::facade::transactions::RelationalExecutionDenialCause>,
     pub(crate) realized_scope: WorthQueryRealizedProjectionScope,
-    pub(crate) aggregate_projections:
-        Arc<std::sync::Mutex<super::super::aggregate_projection::WorthQueryAggregateProjections>>,
     pub(crate) output_lineage: super::super::output_lineage::SharedOutputLineage,
     pub(crate) invalidation_owner: Arc<super::super::SourceInvalidationOwner>,
     pub(crate) selected_product_occurrence:

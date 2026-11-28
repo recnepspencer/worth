@@ -9,6 +9,7 @@ use crate::contracts::storage::data::read_records::RecordLifecycleState;
 pub(super) struct RelationMetadata {
     pub(super) id: RelationId,
     pub(super) kind: KindId,
+    pub(super) live: bool,
     pub(super) source: EntityId,
     pub(super) target: EntityId,
 }
@@ -91,6 +92,7 @@ pub(super) fn relation(
         .map(|ends| RelationMetadata {
             id: RelationId::new(id.partition_id, id.local_slot_value(), slot.generation()),
             kind,
+            live: slot.lifecycle() == RecordLifecycleState::Live,
             source: ends.source,
             target: ends.target,
         }))

@@ -50,7 +50,8 @@ fn packet_for_definition(
         DerivedIndexKind::EntityField { .. } => PreparationRecordDomain::Entity,
         DerivedIndexKind::RelationField { .. } => PreparationRecordDomain::Relation,
         DerivedIndexKind::RelatedEntityOrdering { .. } => PreparationRecordDomain::Mixed,
-        DerivedIndexKind::RelationJoin(_) => PreparationRecordDomain::Mixed,
+        DerivedIndexKind::RelationJoin(_)
+        | DerivedIndexKind::IncomingRelationFieldAggregate { .. } => PreparationRecordDomain::Mixed,
     };
     IndexPreparationPacket {
         header: IndexPreparationHeader {

@@ -200,7 +200,7 @@ execution: &worth_execution::ExecutionRequest<'_, '_>,
             Arc::clone(&self.runtime_binding_identity),
             product,
         )?;
-        prepared.authoritative_commit_cursor = runtime.inner.runtime.primary_provider_ref().graph_ref().source_owner_ref().invalidation_owner.latest_position();
+        prepared.authoritative_commit_cursor = runtime.inner.runtime.primary_provider_ref().graph_ref().source_owner_ref().with_runtime(execution, |runtime| runtime.publication().commit_touches().latest_position());
         let reconstruction = super::super::temporal_reconstruction::reconstruct_temporal_intents(execution,
             runtime, &self.definition.binding, &self.definition.reconstruction, self.definition.execution.identity_field,
             product,
@@ -261,9 +261,12 @@ execution: &worth_execution::ExecutionRequest<'_, '_>,
             // The owner's retained touches decide relevance: exact watched
             // entities, or every commit for whole-graph dependencies and until
             // the bootstrap evaluation first catches up with the branch.
-            let interest = crate::domain_computation::primary_graph::output_lineage::invalidation::CommitTouchInterest {
-                entities: self.commit_watch.entities().into(),
-                every_commit: self.commit_watch.includes_whole_graph() || self.bootstrap_commit_catch_up_pending,
+            use worth_relational::facade::publication::{CommitTouchEntities, CommitTouchInterest};
+            let watched = CommitTouchEntities::Set(self.commit_watch.entities());
+            let interest = if self.commit_watch.includes_whole_graph() || self.bootstrap_commit_catch_up_pending {
+                CommitTouchInterest::EveryCommit(watched)
+            } else {
+                CommitTouchInterest::Entities(watched)
             };
             match authoritative_clock_progression::reconsider_authoritative_clock_work(phase,
                 authoritative_clock_progression::AuthoritativeClockWork {

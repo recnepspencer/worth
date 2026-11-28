@@ -10,9 +10,6 @@ pub mod ports {
     pub use crate::basis::product_branch::observation::internal_port::{
         ProductBranchLeaseInternalPort, ProductObservationLeaseInternalPort,
     };
-    pub use crate::commit_touches::{
-        CommitTouchEntities, CommitTouchInterest, TouchedCommit, TouchedCommits,
-    };
     pub use crate::domain_computation::execution_runtime::product_world::durable_admission::DirectoryCorrectionShapeAdmission;
     pub use crate::domain_computation::execution_runtime::product_world::owner_cleanup::continued_original::{
         continue_original, continue_original_with_cleanup, release_original,

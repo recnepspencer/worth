@@ -61,3 +61,10 @@ pub use crate::indexes::{
     NodePageControl, NodePageDenial, NodePages, NodeRead, PageEdit, PageInspection,
     PageSealObservation, PAGE_SIZE,
 };
+
+pub use crate::indexes::incoming_relation_aggregate::{
+    IncomingRelationAggregate, IncomingRelationAggregateDenial, IncomingRelationAggregateOp,
+};
+pub use crate::indexes::incoming_relation_sum_scan::{
+    IncomingRelationSumField, IncomingRelationSumScan, IncomingRelationSumScanWork,
+};

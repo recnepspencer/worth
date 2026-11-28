@@ -4,6 +4,56 @@ use worth_execution::{CancellationSource, SerialMemoryBudget, SerialRequest};
 use worth_relational_contracts::internal_port as contracts;
 
 #[test]
+fn aggregate_source_locator_increases_both_decode_grants() {
+    use contracts::identity::data::KindId;
+    use contracts::indexes::data::definition::{DerivedIndexId, DerivedIndexKind};
+    use contracts::indexes::data::incoming_relation_aggregate::IncomingRelationAggregateOp;
+    use contracts::transactions::data::aspect_field_patch::planned_single_field_locator;
+    use worth_foundational::facade::{AspectKey, FieldKey};
+
+    let wire = |aspect: &str, field: &str| {
+        rmp_serde::to_vec_named(&CanonicalIndexDefinitionDelta::prepared(
+            1,
+            2,
+            vec![DerivedIndexDefinition {
+                index_id: DerivedIndexId(1),
+                name: "incoming-total".into(),
+                kind: DerivedIndexKind::IncomingRelationFieldAggregate {
+                    relation_kind: KindId(2),
+                    target_kind: KindId(1),
+                    source_field: planned_single_field_locator(
+                        AspectKey::new(aspect).unwrap(),
+                        FieldKey::new(field).unwrap(),
+                    ),
+                    op: IncomingRelationAggregateOp::SumI64,
+                },
+                branch_scoped: true,
+                unique_entity_kind: None,
+            }],
+            None,
+        ))
+        .unwrap()
+    };
+    let short = wire("invoice", "cents");
+    let long = wire("invoice_details", "total_balance_cents");
+    let growth = ("invoice_details".len() + "total_balance_cents".len()
+        - "invoice".len()
+        - "cents".len()) as u64;
+    let host = SerialRequest::from_memory(
+        SerialMemoryBudget::new(Some(65_536)),
+        CancellationSource::new().token(),
+        None,
+    );
+    let request = ExecutionRequest::serial(&host);
+    let short_quote = delta(BorrowedPayload(&short), &request).unwrap();
+    let long_quote = delta(BorrowedPayload(&long), &request).unwrap();
+    assert_eq!(long_quote.retained, short_quote.retained + growth);
+    // One extra decoded key string plus the old and new scratch buffers,
+    // each quoted at twice the canonical byte length.
+    assert_eq!(long_quote.transient, short_quote.transient + 5 * growth);
+}
+
+#[test]
 fn owned_decode_index_backings_keep_only_their_original_grants() {
     let budget = SerialMemoryBudget::new(Some(65_536));
     let cancellation = CancellationSource::new();

@@ -10,7 +10,37 @@ pub struct JoinLegState {
     shared: im::OrdMap<EntityId, im::OrdMap<EntityId, im::OrdSet<RelationId>>>,
     relations: im::OrdMap<RelationId, (EntityId, EntityId)>,
 }
+pub enum RelationMembershipCardinality {
+    Empty,
+    One(RelationId, EntityId),
+    Multiple,
+}
+
 impl JoinLegState {
+    pub fn cardinality(&self, shared: EntityId) -> RelationMembershipCardinality {
+        use RelationMembershipCardinality as Cardinality;
+        let Some(targets) = self.shared.get(&shared) else {
+            return Cardinality::Empty;
+        };
+        let Some((target, relations)) = targets.get_min() else {
+            return Cardinality::Empty;
+        };
+        if targets.len() == 1
+            && relations.len() == 1
+            && let Some(relation) = relations.get_min()
+        {
+            Cardinality::One(*relation, *target)
+        } else {
+            Cardinality::Multiple
+        }
+    }
+
+    pub fn owned_bytes(&self) -> u64 {
+        // Three scalar persistent membership axes per relation; no field payloads.
+        (self.relation_count() as u64)
+            .saturating_mul((std::mem::size_of::<(RelationId, EntityId, EntityId)>() * 6) as u64)
+    }
+
     pub fn cold(
         _lane: &crate::storage::substrate::maintenance::ReconstructionLane<'_>,
         rows: ColdJoinLeg,
@@ -119,8 +149,8 @@ impl JoinLegsState {
             .saturating_add(self.right.relation_count())
     }
     pub fn owned_bytes(&self) -> u64 {
-        // Three scalar persistent membership axes per relation; no field payloads.
-        (self.relation_count() as u64)
-            .saturating_mul((std::mem::size_of::<(RelationId, EntityId, EntityId)>() * 6) as u64)
+        self.left
+            .owned_bytes()
+            .saturating_add(self.right.owned_bytes())
     }
 }

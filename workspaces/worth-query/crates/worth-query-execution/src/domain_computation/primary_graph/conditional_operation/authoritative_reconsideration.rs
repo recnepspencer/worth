@@ -12,9 +12,10 @@ use worth_runtime_bridge::facade::{
 use super::signal_decision_reentry::{
     reconsider_retained_wake, WorthQueryConditionalTruthBasis, WorthQueryRetainedConditionalWake,
 };
-use crate::domain_computation::primary_graph::output_lineage::invalidation::{
-    CommitTouchInterest, TouchedCommits,
+use worth_relational::facade::publication::{
+    CommitTouchInterest, CommitTouchWindow, TouchedCommits,
 };
+use worth_relational::facade::transactions::RelationalExecutionDenialCause;
 
 /// Commits selected from the canonical subscription's retained touches. Any
 /// writer's commit on the branch is visible here, not only Query's own.
@@ -29,11 +30,12 @@ pub(super) struct WorthQueryDeliveredAuthoritativeCommits {
 
 impl WorthQueryRelevantAuthoritativeCommits {
     pub(super) fn commit_count(&self) -> usize {
-        self.batch.commits.len()
+        self.batch.commits().len()
     }
 }
 
 pub(super) fn relevant_authoritative_commits<Schema>(
+    execution: &worth_execution::ExecutionRequest<'_, '_>,
     runtime: &crate::domain_computation::primary_graph::WorthQueryPrimaryGraphApplicationRuntime<
         Schema,
     >,
@@ -42,16 +44,33 @@ pub(super) fn relevant_authoritative_commits<Schema>(
     cursor: Option<PatchStreamPosition>,
     maximum_commits: usize,
     interest: CommitTouchInterest<'_>,
-) -> WorthQueryRelevantAuthoritativeCommits {
+) -> Result<WorthQueryRelevantAuthoritativeCommits, RelationalExecutionDenialCause> {
     let batch = runtime
         .inner
         .runtime
         .primary_provider_ref()
         .graph_ref()
         .source_owner_ref()
-        .invalidation_owner
-        .touched_commits_after(branch, cursor, commit_ceiling, maximum_commits, interest);
-    WorthQueryRelevantAuthoritativeCommits { batch }
+        .with_runtime(execution, |runtime| {
+            let feed = runtime.publication().commit_touches();
+            let through = match commit_ceiling {
+                Some(commit) => feed
+                    .position_of(commit)
+                    .ok_or(RelationalExecutionDenialCause::ContentInconsistency)?,
+                None => PatchStreamPosition(0),
+            };
+            feed.touched_commits_after(
+                execution,
+                CommitTouchWindow {
+                    branch: Some(branch),
+                    after: cursor,
+                    through: Some(through),
+                    maximum_commits,
+                    interest,
+                },
+            )
+        })?;
+    Ok(WorthQueryRelevantAuthoritativeCommits { batch })
 }
 
 // These module-private entries are called only by the temporal lifecycle after
@@ -78,13 +97,8 @@ pub(super) fn deliver_authoritative_commits(
     WorthQueryDeliveredAuthoritativeCommits,
     super::WorthQueryConditionalAuthoritativeDeliveryFailure,
 > {
-    let TouchedCommits {
-        commits,
-        next_cursor,
-        work_remaining,
-        caught_up_to_latest,
-    } = commits.batch;
-    for touched in &commits {
+    let batch = commits.batch;
+    for touched in batch.commits() {
         // Bridge deliveries only feed Signal-hosted nodes. Which wakes are
         // reconsidered is decided by the owner's retained touches.
         let mut delivered = match deliver_commit_dependencies(
@@ -140,10 +154,10 @@ pub(super) fn deliver_authoritative_commits(
         pending.owe(promote_performed_signal_deliveries(delivered, wakes));
         *cursor = Some(touched.position);
     }
-    *cursor = next_cursor;
+    *cursor = batch.next_cursor;
     Ok(WorthQueryDeliveredAuthoritativeCommits {
-        work_remaining,
-        caught_up_to_latest,
+        work_remaining: batch.work_remaining,
+        caught_up_to_latest: batch.caught_up_to_latest,
     })
 }
 

@@ -1,6 +1,7 @@
 //! Pinned persistent index containers and canonical value owners before decode.
 use super::*;
 use contracts::identity::data::record_ids::{EntityId, RelationId};
+use contracts::indexes::data::incoming_relation_aggregate::IncomingRelationAggregateState;
 use contracts::storage::data::authoritative_field_comparison_key::AuthoritativeFieldComparisonKey;
 use std::sync::Arc;
 use worth_relational_branch::internal_port::indexes::data::*;
@@ -33,6 +34,16 @@ pub(in super::super) fn quote(
                     scalar,
                 )?;
                 add(&mut bytes, legs(value.field("legs", request)?, request)?)?;
+                bytes
+            }
+            "IncomingRelationFieldAggregate" => {
+                let mut bytes = map::<EntityId, IncomingRelationAggregateState>(
+                    value.field("totals", request)?,
+                    request,
+                    scalar,
+                    scalar,
+                )?;
+                add(&mut bytes, leg(value.field("outgoing", request)?, request)?)?;
                 bytes
             }
             _ => return Err(malformed()),
@@ -79,40 +90,43 @@ fn map<K: Ord + Clone, R: Clone>(
     )?;
     Ok(bytes)
 }
-/// Every persistent container of both legs is priced as decode builds it:
-/// im Serde's intermediate Vec plus its node chunks, per outer map, inner map,
-/// relation set and inverse map. The owner's retained-size model is not a bound.
 fn legs(value: BorrowedPayload<'_>, request: &dyn PayloadCheckpoint) -> Result<u64, Refusal> {
     if value.is_none() {
         return Ok(0);
     }
     let mut bytes = shared::<JoinLegsState>()?;
     for side in ["left", "right"] {
-        let leg = value.field(side, request)?;
-        let outer = leg
-            .field("shared", request)?
-            .pairs(request, |_, externals| {
-                let inner = externals.pairs(request, |_, rows| {
-                    let relations = rows.elements(request, |_| Ok(()))?;
-                    add(&mut bytes, container::<RelationId, ()>(relations)?)
-                })?;
-                add(
-                    &mut bytes,
-                    container::<EntityId, im::OrdSet<RelationId>>(inner)?,
-                )
-            })?;
-        add(
-            &mut bytes,
-            container::<EntityId, im::OrdMap<EntityId, im::OrdSet<RelationId>>>(outer)?,
-        )?;
-        let inverse = leg
-            .field("relations", request)?
-            .pairs(request, |_, _| Ok(()))?;
-        add(
-            &mut bytes,
-            container::<RelationId, (EntityId, EntityId)>(inverse)?,
-        )?;
+        add(&mut bytes, leg(value.field(side, request)?, request)?)?;
     }
+    Ok(bytes)
+}
+/// Price im Serde's intermediate Vec and node chunks for the outer map,
+/// each inner map and relation set, and the inverse map.
+fn leg(value: BorrowedPayload<'_>, request: &dyn PayloadCheckpoint) -> Result<u64, Refusal> {
+    let mut bytes = 0;
+    let outer = value
+        .field("shared", request)?
+        .pairs(request, |_, externals| {
+            let inner = externals.pairs(request, |_, rows| {
+                let relations = rows.elements(request, |_| Ok(()))?;
+                add(&mut bytes, container::<RelationId, ()>(relations)?)
+            })?;
+            add(
+                &mut bytes,
+                container::<EntityId, im::OrdSet<RelationId>>(inner)?,
+            )
+        })?;
+    add(
+        &mut bytes,
+        container::<EntityId, im::OrdMap<EntityId, im::OrdSet<RelationId>>>(outer)?,
+    )?;
+    let inverse = value
+        .field("relations", request)?
+        .pairs(request, |_, _| Ok(()))?;
+    add(
+        &mut bytes,
+        container::<RelationId, (EntityId, EntityId)>(inverse)?,
+    )?;
     Ok(bytes)
 }
 /// One decoded im container: Serde's intermediate Vec of its entries plus

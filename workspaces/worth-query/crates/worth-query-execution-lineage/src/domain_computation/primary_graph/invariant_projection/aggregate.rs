@@ -3,8 +3,6 @@
 //! The public reader method is deliberately only the phase coordinator. Each
 //! phase owns a sealed output whose fields cannot be assembled by a sibling.
 
-pub mod cache_resolution;
-pub mod completed_scan;
 pub mod execution;
 pub mod validated_plan;
 

@@ -31,6 +31,9 @@ impl DerivedIndexGeneration {
 impl DerivedIndexEntries {
     pub(crate) fn owned_allocation_capacity_bytes(&self) -> u64 {
         match self {
+            Self::IncomingRelationFieldAggregate(index) => map_payload_bytes(&index.totals)
+                .saturating_add(index.totals.values().map(row_payload_bytes).sum())
+                .saturating_add(index.outgoing.owned_bytes()),
             Self::EntityField(entries) => comparison_entries_bytes(entries),
             Self::RelationField(entries) => comparison_entries_bytes(entries),
             Self::RelatedEntityOrdering(entries) => ordering_entries_bytes(entries),

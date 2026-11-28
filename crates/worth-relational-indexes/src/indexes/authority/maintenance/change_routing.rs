@@ -124,6 +124,10 @@ impl ChangeRouting {
         Ok(routed)
     }
 
+    pub(super) fn entity_changes(&self) -> impl Iterator<Item = &EntityChange> {
+        self.entities.values().flatten()
+    }
+
     pub(super) fn kinds(&self) -> impl Iterator<Item = (KindId, bool)> + '_ {
         self.entities
             .keys()

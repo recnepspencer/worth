@@ -175,6 +175,15 @@ fn index_packet_result_checked(
                 context,
             )?)
         }
+        DerivedIndexKind::IncomingRelationFieldAggregate { .. } => {
+            super::maintenance::incoming_relation_aggregate::reconstruction::packet(
+                lane,
+                execution,
+                projection,
+                &packet.definition,
+                context,
+            )?
+        }
         DerivedIndexKind::RelationJoin(definition) => DerivedIndexEntries::RelationJoin(
             build_relation_join_index_checked(lane, execution, projection, *definition, context)?,
         ),
@@ -228,6 +237,14 @@ fn index_packet_result(
             )?
             .into(),
         ),
+        DerivedIndexKind::IncomingRelationFieldAggregate { .. } => {
+            super::maintenance::incoming_relation_aggregate::reconstruction::serial(
+                lane,
+                execution,
+                projection,
+                &packet.definition,
+            )?
+        }
         DerivedIndexKind::RelationJoin(definition) => DerivedIndexEntries::RelationJoin(
             build_relation_join_index(lane, execution, projection, *definition)?,
         ),

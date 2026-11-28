@@ -21,6 +21,7 @@ pub mod field_changes;
 pub mod field_keys;
 pub mod field_routing;
 pub mod generation_reuse;
+pub(super) mod incoming_relation_aggregate;
 pub mod join;
 pub mod ordering;
 pub mod persistent_allocation;

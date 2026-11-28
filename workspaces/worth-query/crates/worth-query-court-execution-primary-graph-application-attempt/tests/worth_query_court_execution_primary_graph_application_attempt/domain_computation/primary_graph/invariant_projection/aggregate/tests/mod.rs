@@ -1,241 +1,76 @@
-//! Real-reader hostile proofs for aggregate execution, accounting, and cache reuse.
+//! Real-reader evidence for Native aggregate selection, refusals and branch isolation.
 
 use crate::domain_computation::primary_graph::invariant_projection::aggregate::tests::world::AggregateWorld;
 use worth_query_execution::facade::domain_computation::WorthQueryInvariantAggregateDenialKind;
 
 #[test]
-fn cold_warm_and_stale_snapshots_follow_real_coordinator_phases() {
+fn committed_reads_select_native_generations_before_and_after_edits() {
     let world = AggregateWorld::values([7]);
     world
         .with_host_advancement(|phase| {
-            let host_custody = phase.test_host_request_for_test();
-
-            let cold =
-                world.observe(&(world.fixture_phase(&host_custody)).test_host_request_for_test());
-            assert_eq!(cold.result, Ok((7, 1)));
-            assert_eq!(cold.work.aggregate_lookups(), 1);
-            assert_eq!(cold.work.aggregate_cache_hits(), 0);
-            assert_eq!(cold.work.aggregate_rebuild_input_rows(), 1);
-
-            let warm =
-                world.observe(&(world.fixture_phase(&host_custody)).test_host_request_for_test());
-            assert_eq!(warm.result, Ok((7, 1)));
-            assert_eq!(warm.work.aggregate_lookups(), 1);
-            assert_eq!(warm.work.aggregate_cache_hits(), 1);
-            assert_eq!(warm.work.aggregate_rebuild_input_rows(), 0);
-
-            world.replace_amount(&world.fixture_phase(&host_custody), "source-0", 11);
-            let stale =
-                world.observe(&(world.fixture_phase(&host_custody)).test_host_request_for_test());
-            assert_eq!(stale.result, Ok((11, 1)));
-            assert_eq!(stale.work.aggregate_lookups(), 1);
-            assert_eq!(stale.work.aggregate_cache_hits(), 0);
-            assert_eq!(stale.work.aggregate_rebuild_input_rows(), 1);
+            let custody = phase.test_host_request_for_test();
+            for expected in [7, 11] {
+                if expected == 11 {
+                    world.replace_amount(&world.fixture_phase(&custody), "source-0", expected);
+                }
+                let observed = world.observe(&custody);
+                assert_eq!(observed.result, Ok((expected, 1)));
+                assert_eq!(observed.work.aggregate_lookups(), 1);
+                assert_eq!(observed.work.aggregate_cache_hits(), 1);
+                assert_eq!(observed.work.aggregate_rebuild_input_rows(), 0);
+                assert_eq!(observed.work.adjacency_edges_inspected(), 0);
+            }
         })
-        .expect("the fixture block owns its installed host call")
+        .unwrap();
 }
 
 #[test]
-fn prelookup_and_midscan_budgets_deny_on_the_real_relational_reads() {
-    let host_request = worth_query_testkit_execution_primary_graph_application_attempt_2::test_request_policy::serial_request();
-    let execution = &worth_execution::ExecutionRequest::serial(&host_request);
+fn a_single_projection_work_unit_selects_the_native_aggregate() {
+    let host = worth_query_testkit_execution_primary_graph_application_attempt_2::test_request_policy::serial_request();
+    let execution = worth_execution::ExecutionRequest::serial(&host);
     let world = AggregateWorld::values([3, 4]);
-    let before_lookup = world.observe_bounded(execution, 0);
+    let before_lookup = world.observe_bounded(&execution, 0);
     assert!(before_lookup.exhausted);
     assert_eq!(
         before_lookup.denial,
         Some(WorthQueryInvariantAggregateDenialKind::WorkBudgetExceeded)
     );
     assert_eq!(before_lookup.work.aggregate_lookups(), 0);
-    assert_eq!(before_lookup.work.adjacency_edges_inspected(), 0);
-    let midscan = world.observe_bounded(execution, 3);
-    assert!(midscan.exhausted);
-    assert_eq!(
-        midscan.denial,
-        Some(WorthQueryInvariantAggregateDenialKind::WorkBudgetExceeded)
-    );
-    assert_eq!(midscan.work.aggregate_lookups(), 1);
-    assert_eq!(midscan.work.aggregate_cache_hits(), 0);
-    assert_eq!(midscan.work.aggregate_rebuild_input_rows(), 1);
-    assert_eq!(midscan.work.adjacency_lists_read(), 1);
-    assert_eq!(midscan.work.adjacency_edges_inspected(), 1);
-    assert_eq!(midscan.work.endpoint_records_read(), 0);
-    assert_eq!(midscan.work.field_reads(), 0);
-    world
-        .with_host_advancement(|phase| {
-            let host_custody = phase.test_host_request_for_test();
 
-            let retry =
-                world.observe(&(world.fixture_phase(&host_custody)).test_host_request_for_test());
-            assert_eq!(retry.result, Ok((7, 2)));
-            assert_eq!(retry.work.aggregate_cache_hits(), 0);
-            assert_eq!(retry.work.aggregate_rebuild_input_rows(), 2);
-        })
-        .expect("the fixture block owns its installed host call")
+    let selected = world.observe_bounded(&execution, 1);
+    assert!(!selected.exhausted, "{:?}", selected.denial);
+    assert_eq!(selected.denial, None);
+    assert_eq!(selected.work.aggregate_lookups(), 1);
+    assert_eq!(selected.work.aggregate_cache_hits(), 1);
+    assert_eq!(selected.work.adjacency_edges_inspected(), 0);
 }
 
 #[test]
-fn outgoing_and_field_budgets_count_only_performed_work_and_do_not_poison() {
-    let host_request = worth_query_testkit_execution_primary_graph_application_attempt_2::test_request_policy::serial_request();
-    let execution = &worth_execution::ExecutionRequest::serial(&host_request);
-    let outgoing_denial = AggregateWorld::values([7]).observe_bounded(execution, 3);
-    assert!(outgoing_denial.exhausted);
-    assert_eq!(
-        outgoing_denial.denial,
-        Some(WorthQueryInvariantAggregateDenialKind::WorkBudgetExceeded)
-    );
-    assert_eq!(outgoing_denial.work.aggregate_lookups(), 1);
-    assert_eq!(outgoing_denial.work.aggregate_rebuild_input_rows(), 1);
-    assert_eq!(outgoing_denial.work.adjacency_lists_read(), 2);
-    assert_eq!(outgoing_denial.work.adjacency_edges_inspected(), 1);
-    assert_eq!(outgoing_denial.work.endpoint_records_read(), 0);
-    assert_eq!(outgoing_denial.work.field_reads(), 0);
-    let field_world = AggregateWorld::values([7]);
-    let field_denial = field_world.observe_bounded(execution, 5);
-    assert!(field_denial.exhausted);
-    assert_eq!(
-        field_denial.denial,
-        Some(WorthQueryInvariantAggregateDenialKind::WorkBudgetExceeded)
-    );
-    assert_eq!(field_denial.work.aggregate_lookups(), 1);
-    assert_eq!(field_denial.work.aggregate_rebuild_input_rows(), 1);
-    assert_eq!(field_denial.work.adjacency_lists_read(), 2);
-    assert_eq!(field_denial.work.adjacency_edges_inspected(), 2);
-    assert_eq!(field_denial.work.endpoint_records_read(), 0);
-    assert_eq!(field_denial.work.field_reads(), 0);
-    field_world
-        .with_host_advancement(|phase| {
-            let host_custody = phase.test_host_request_for_test();
-
-            let field_retry = field_world.observe(&host_custody);
-            assert_eq!(field_retry.result, Ok((7, 1)));
-            assert_eq!(field_retry.work.aggregate_cache_hits(), 0);
-        })
-        .expect("the fixture block owns its installed host call")
-}
-
-#[test]
-fn partial_outgoing_denial_carries_exact_scan_work_and_does_not_poison() {
-    let host_request = worth_query_testkit_execution_primary_graph_application_attempt_2::test_request_policy::serial_request();
-    let execution = &worth_execution::ExecutionRequest::serial(&host_request);
-    let ambiguous_world = AggregateWorld::ambiguous(7);
-    let partial_outgoing = ambiguous_world.observe_bounded(execution, 6);
-    assert!(partial_outgoing.exhausted);
-    assert_eq!(
-        partial_outgoing.denial,
-        Some(WorthQueryInvariantAggregateDenialKind::WorkBudgetExceeded)
-    );
-    assert_eq!(partial_outgoing.work.aggregate_lookups(), 1);
-    assert_eq!(partial_outgoing.work.aggregate_rebuild_input_rows(), 1);
-    assert_eq!(partial_outgoing.work.adjacency_lists_read(), 2);
-    assert_eq!(partial_outgoing.work.adjacency_edges_inspected(), 3);
-    assert_eq!(partial_outgoing.work.endpoint_records_read(), 0);
-    assert_eq!(partial_outgoing.work.field_reads(), 0);
-    ambiguous_world
-        .with_host_advancement(|phase| {
-            let host_custody = phase.test_host_request_for_test();
-
-            let ambiguous_retry = ambiguous_world.observe(&host_custody);
-            assert_eq!(
-                ambiguous_retry.result,
-                Err(WorthQueryInvariantAggregateDenialKind::AmbiguousSourceRelation)
-            );
-            assert_eq!(ambiguous_retry.work.aggregate_cache_hits(), 0);
-            assert_eq!(ambiguous_retry.work.field_reads(), 0);
-        })
-        .expect("the fixture block owns its installed host call")
-}
-
-#[test]
-fn ambiguous_source_denial_records_work_and_never_poisons_the_cache() {
-    let world = AggregateWorld::ambiguous(7);
-    world
-        .with_host_advancement(|phase| {
-            let host_custody = phase.test_host_request_for_test();
-
-            assert_repeatable_denial(
-                &world.fixture_phase(&host_custody),
-                &world,
-                DenialWorkExpectation {
-                    kind: WorthQueryInvariantAggregateDenialKind::AmbiguousSourceRelation,
-                    rows: 1,
-                    adjacency_edges: 3,
-                    field_reads: 0,
-                },
-            );
-        })
-        .expect("the fixture block owns its installed host call")
-}
-
-#[test]
-fn absent_scalar_denial_records_work_and_never_poisons_the_cache() {
-    let world = AggregateWorld::missing_value();
-    world
-        .with_host_advancement(|phase| {
-            let host_custody = phase.test_host_request_for_test();
-
-            assert_repeatable_denial(
-                &world.fixture_phase(&host_custody),
-                &world,
-                DenialWorkExpectation {
-                    kind: WorthQueryInvariantAggregateDenialKind::InvalidScalar,
-                    rows: 1,
-                    adjacency_edges: 2,
-                    field_reads: 1,
-                },
-            );
-        })
-        .expect("the fixture block owns its installed host call")
-}
-
-#[test]
-fn arithmetic_overflow_records_every_examined_row_without_cache_poisoning() {
-    let world = AggregateWorld::values([i64::MAX, 1]);
-    world
-        .with_host_advancement(|phase| {
-            let host_custody = phase.test_host_request_for_test();
-
-            assert_repeatable_denial(
-                &world.fixture_phase(&host_custody),
-                &world,
-                DenialWorkExpectation {
-                    kind: WorthQueryInvariantAggregateDenialKind::ArithmeticOverflow,
-                    rows: 2,
-                    adjacency_edges: 4,
-                    field_reads: 2,
-                },
-            );
-        })
-        .expect("the fixture block owns its installed host call")
-}
-
-pub struct DenialWorkExpectation {
-    pub kind: WorthQueryInvariantAggregateDenialKind,
-    pub rows: usize,
-    pub adjacency_edges: usize,
-    pub field_reads: usize,
-}
-
-pub fn assert_repeatable_denial(
-    phase_custody: &worth_query_execution::facade::application_contribution::WorthQueryAdvancementPhase<'_>,
-    world: &AggregateWorld,
-    expected: DenialWorkExpectation,
-) {
-    for attempt in 0..2 {
-        let observed = world.observe(&(phase_custody).test_host_request_for_test());
-        assert_eq!(
-            observed.result,
-            Err(expected.kind),
-            "denial attempt {attempt}"
-        );
-        assert_eq!(observed.work.aggregate_lookups(), 1);
-        assert_eq!(observed.work.aggregate_cache_hits(), 0);
-        assert_eq!(observed.work.aggregate_rebuild_input_rows(), expected.rows);
-        assert_eq!(
-            observed.work.adjacency_edges_inspected(),
-            expected.adjacency_edges
-        );
-        assert_eq!(observed.work.field_reads(), expected.field_reads);
+fn overflow_missing_scalar_and_ambiguous_source_refuse_from_the_native_index() {
+    use WorthQueryInvariantAggregateDenialKind as Denial;
+    for (world, expected) in [
+        (
+            AggregateWorld::ambiguous(7),
+            Denial::AmbiguousSourceRelation,
+        ),
+        (AggregateWorld::missing_value(), Denial::InvalidScalar),
+        (
+            AggregateWorld::values([i64::MAX, 1]),
+            Denial::ArithmeticOverflow,
+        ),
+    ] {
+        world
+            .with_host_advancement(|phase| {
+                let custody = phase.test_host_request_for_test();
+                for _ in 0..2 {
+                    let observed = world.observe(&custody);
+                    assert_eq!(observed.result, Err(expected));
+                    assert_eq!(observed.work.aggregate_cache_hits(), 1);
+                    assert_eq!(observed.work.adjacency_edges_inspected(), 0);
+                    assert_eq!(observed.work.field_reads(), 0);
+                }
+            })
+            .unwrap();
     }
 }
 
@@ -272,3 +107,64 @@ fn a_fork_summarizes_only_its_own_contributions_after_its_parent_moves_on() {
 
 #[path = "world/mod.rs"]
 pub mod world;
+
+#[test]
+fn pre_r4b_readmission_accepts_an_absent_aggregate_catalog_and_binds_exact_upgrades() {
+    use self::world::AggregateSchema;
+    use worth_query_execution::court_doors_for_test::domain_computation::primary_graph::root::index_installation::{
+        install_primary_graph_indexes, register_primary_graph_indexes, IndexInstallationPosture,
+    };
+    use worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::installed_schema_layout;
+    use worth_relational::facade::indexes::DerivedIndexKind;
+    use worth_relational::facade::runtime::RelationalRuntimeApi;
+
+    let (mut layout, _) = installed_schema_layout::<AggregateSchema>();
+    let runtime = RelationalRuntimeApi::builder().build().unwrap();
+    let mut aggregate = None;
+    install_primary_graph_indexes(&mut layout, |definition| {
+        if matches!(
+            definition.kind,
+            DerivedIndexKind::IncomingRelationFieldAggregate { .. }
+        ) {
+            assert!(aggregate.replace(definition.clone()).is_none());
+            return Ok(definition);
+        }
+        Ok(runtime.index_authority().register(definition).unwrap())
+    })
+    .unwrap();
+
+    let before = runtime
+        .index_access()
+        .definition_lookup_snapshot()
+        .definition_count();
+    let (mut recovered, _) = installed_schema_layout::<AggregateSchema>();
+    let require_recovered = IndexInstallationPosture::RequireRecovered;
+    register_primary_graph_indexes(&mut recovered, &runtime, require_recovered).unwrap();
+    assert_eq!(recovered.incoming_sum_index_ids().next(), None);
+    assert_eq!(
+        runtime
+            .index_access()
+            .definition_lookup_snapshot()
+            .definition_count(),
+        before
+    );
+
+    let expected = aggregate.unwrap();
+    runtime
+        .index_authority()
+        .register(worth_relational::facade::indexes::DerivedIndexDefinition {
+            branch_scoped: false,
+            ..expected.clone()
+        })
+        .unwrap();
+    let denial =
+        register_primary_graph_indexes(&mut recovered, &runtime, require_recovered).unwrap_err();
+    assert!(denial.contains(&expected.name));
+
+    let installed = runtime.index_authority().register(expected).unwrap();
+    register_primary_graph_indexes(&mut recovered, &runtime, require_recovered).unwrap();
+    assert_eq!(
+        recovered.incoming_sum_index_ids().collect::<Vec<_>>(),
+        [installed.index_id]
+    );
+}

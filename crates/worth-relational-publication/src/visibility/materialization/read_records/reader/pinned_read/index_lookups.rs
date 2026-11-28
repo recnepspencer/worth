@@ -25,6 +25,21 @@ impl RelationalPinnedRead {
             indexes: &self.indexes,
         }
     }
+    /// Read the incoming aggregate carried by this immutable pin.
+    pub fn incoming_relation_aggregate(
+        &self,
+        execution: &ExecutionRequest<'_, '_>,
+        index: DerivedIndexId,
+        target: contracts::identity::data::EntityId,
+    ) -> Result<
+        contracts::indexes::data::incoming_relation_aggregate::IncomingRelationAggregate,
+        contracts::indexes::data::incoming_relation_aggregate::IncomingRelationAggregateDenial,
+    > {
+        worth_relational_indexes::internal_port::indexes::access::incoming_relation_aggregate::lookup(
+            self.index_lookup(), execution, index, target,
+        )
+    }
+
     /// Execute the snapshot-input lane against retained definitions and generations.
     /// Its established liveness/accounting policy is unchanged.
     pub fn execute_bounded_entity_field_lookup(
