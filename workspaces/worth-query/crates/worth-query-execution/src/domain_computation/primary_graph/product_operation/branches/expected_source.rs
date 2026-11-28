@@ -15,6 +15,7 @@ use worth_query_execution_attempt::facade::ports::PrimaryGraphProviderInternalPo
 use worth_query_execution_lineage::facade::ports::PrimaryGraphIntegrationHandleInternalPort as _;
 use worth_query_execution_query::facade::ports::ApplicationRuntimeCoreInternalPort as _;
 use worth_query_execution_runtime::facade::ports::ProductBranchLeaseInternalPort as _;
+use worth_runtime_bridge::facade::BridgePreviewSessionHandle;
 
 mod adoption;
 mod continuation;
@@ -37,6 +38,7 @@ pub struct WorthQueryExpectedProductBranch<'runtime, Schema> {
     application: &'runtime WorthQueryPrimaryGraphApplicationRuntime<Schema>,
     branch: WorthQueryProductBranch,
     source: WorthQueryProductBranchLease,
+    cleanup_pending: bool,
 }
 
 /// A failed close retains both the candidate and its exact source continuation.
@@ -123,6 +125,7 @@ impl<'runtime, Schema: ApplicationSchema> WorthQueryExpectedProductBranchFork<'r
             application: self.application,
             branch,
             source,
+            cleanup_pending: false,
         })
     }
 }
@@ -137,6 +140,7 @@ impl<'runtime, Schema: ApplicationSchema> WorthQueryExpectedProductBranch<'runti
             application,
             branch,
             source,
+            ..
         } = self;
         drop(source);
         super::WorthQueryOwnedProductHead::from_created_branch(application, branch)
@@ -172,13 +176,41 @@ impl<'runtime, Schema: ApplicationSchema> WorthQueryExpectedProductBranch<'runti
         WorthQueryProductBranchCloseReceipt,
         WorthQueryExpectedProductBranchCloseFailure<'runtime, Schema>,
     > {
-        let closed = self.application.on_branch(self.branch).close(phase);
+        self.close_with_preview(phase, None)
+    }
+
+    /// Release the preview's snapshot pin after product retirement has begun.
+    #[doc(hidden)]
+    pub fn close_with_preview(
+        mut self,
+        phase: &WorthQueryAdvancementPhase<'_>,
+        preview: Option<&mut BridgePreviewSessionHandle>,
+    ) -> Result<
+        WorthQueryProductBranchCloseReceipt,
+        WorthQueryExpectedProductBranchCloseFailure<'runtime, Schema>,
+    > {
+        let entry = self.application.on_branch(self.branch);
+        let closed = if self.cleanup_pending {
+            entry.resume_close(phase)
+        } else {
+            entry.close_releasing(phase, || {
+                if let Some(bridge) = preview {
+                    bridge.release_retained_source();
+                }
+            })
+        };
         match closed {
             Ok(receipt) => Ok(receipt),
-            Err(denial) => Err(WorthQueryExpectedProductBranchCloseFailure {
-                candidate: self,
-                denial,
-            }),
+            Err(denial) => {
+                self.cleanup_pending |= matches!(
+                    denial,
+                    WorthQueryApplicationProductBranchCloseDenial::OwnerCleanupPending(_)
+                );
+                Err(WorthQueryExpectedProductBranchCloseFailure {
+                    candidate: self,
+                    denial,
+                })
+            }
         }
     }
 }

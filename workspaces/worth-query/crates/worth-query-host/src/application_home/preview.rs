@@ -133,8 +133,7 @@ impl<'home, Schema: ApplicationSchema> WorthQueryPreviewFork<'home, Schema> {
             ExecutionAllocationPolicy::SystemAllocation,
             |phase| {
                 let candidate = slot.take().expect("advancement runs once");
-                drop(handle.take());
-                candidate.close(&phase)
+                candidate.close_with_preview(&phase, handle.get_mut())
             },
         );
         match result {

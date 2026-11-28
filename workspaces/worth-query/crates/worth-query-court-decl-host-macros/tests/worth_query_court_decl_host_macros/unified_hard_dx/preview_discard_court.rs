@@ -80,6 +80,29 @@ fn open_memory(clock: &WorthQueryAdmissionClock) -> DaymarkHome {
 }
 
 #[test]
+fn refused_preview_discard_preserves_the_original_liveness_until_retry() {
+    let clock = WorthQueryAdmissionClock::system();
+    let home = open_memory(&clock);
+    let principal = owner(&home, &clock);
+    let preview = home.fork_preview("pinned", PreviewMode::RelationalOnly).unwrap();
+    let branch = preview.branch().unwrap();
+    let observer = preview.bridge_handle(&home).unwrap().liveness_observer();
+    let session = home.session(&principal).on_branch(branch);
+    let pin = session.snapshot().unwrap();
+
+    let failure = preview.discard(&home).unwrap_err();
+    assert!(observer.admit_active_session().is_some());
+    let (preview, _) = failure.into_parts();
+    assert_eq!(preview.bridge_handle(&home).unwrap().liveness_observer(), observer);
+
+    drop(pin);
+    let receipt = preview.discard(&home).unwrap();
+    assert_eq!(receipt.product_branch(), branch);
+    assert_eq!(receipt.retired_component_count(), 1);
+    assert!(observer.admit_active_session().is_none());
+}
+
+#[test]
 fn preview_modes_isolate_components_and_release_live_observation() {
     use super::queries::LiveReadyTasks;
     use worth_query_host::facade::WorthQueryPreviewAdoptDenial;

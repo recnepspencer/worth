@@ -40,6 +40,7 @@ impl<'runtime, Schema: ApplicationSchema> WorthQueryApplicationProductBranches<'
                 application: application,
                 branch,
                 source,
+                cleanup_pending: false,
             }),
         })
     }

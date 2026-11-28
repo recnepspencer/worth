@@ -12,22 +12,29 @@ pub fn request(
     request_at(
         WorthQueryApplicationHomeLocation::Directory(location),
         false,
+        false,
     )
 }
 
 pub fn memory_request(
 ) -> WorthQueryApplicationHomeRequest<'static, TemporalHostSchema, TemporalInstallationProgram> {
-    request_at(WorthQueryApplicationHomeLocation::MemoryOnly, false)
+    request_at(WorthQueryApplicationHomeLocation::MemoryOnly, false, false)
+}
+
+pub fn writeback_memory_request(
+) -> WorthQueryApplicationHomeRequest<'static, TemporalHostSchema, TemporalInstallationProgram> {
+    request_at(WorthQueryApplicationHomeLocation::MemoryOnly, false, true)
 }
 
 pub fn colliding_memory_request(
 ) -> WorthQueryApplicationHomeRequest<'static, TemporalHostSchema, TemporalInstallationProgram> {
-    request_at(WorthQueryApplicationHomeLocation::MemoryOnly, true)
+    request_at(WorthQueryApplicationHomeLocation::MemoryOnly, true, false)
 }
 
 fn request_at(
     location: WorthQueryApplicationHomeLocation,
     colliding_intents: bool,
+    writeback_grant: bool,
 ) -> WorthQueryApplicationHomeRequest<'static, TemporalHostSchema, TemporalInstallationProgram> {
     let mut config = publication_limit::configuration();
     config.multi_intent_targets = colliding_intents;
@@ -57,6 +64,9 @@ fn request_at(
                 seed_colliding_intents(graph, &principal);
             } else {
                 seed_graph(graph, &principal, "ready", 0, 1, true);
+            }
+            if writeback_grant {
+                super::super::writeback_grant::seed(graph);
             }
             Ok(())
         },

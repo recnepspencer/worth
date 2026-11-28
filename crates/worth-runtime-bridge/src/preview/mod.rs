@@ -49,7 +49,7 @@ pub struct BridgePreviewSessionHandle {
     runtime_key: u64,
     branches: BridgePreviewBranchBinding,
     snapshot: TruthSnapshotIdentity,
-    _source: Option<std::sync::Arc<crate::facade::RelationalBridgeObservationLease>>,
+    retained_source: Option<std::sync::Arc<crate::facade::RelationalBridgeObservationLease>>,
 }
 
 /// Evidence that the exact preview session was finished for readmission.
@@ -76,7 +76,7 @@ impl RuntimeBridge {
             runtime_key: self.signal_runtime_key,
             branches,
             snapshot,
-            _source: None,
+            retained_source: None,
         }
     }
     /// Bind a preview and retain its admitted Relational snapshot for its lifetime.
@@ -87,7 +87,7 @@ impl RuntimeBridge {
         source: std::sync::Arc<crate::facade::RelationalBridgeObservationLease>,
     ) -> BridgePreviewSessionHandle {
         let mut session = self.begin_preview(identity, branches, *source.snapshot_identity());
-        session._source = Some(source);
+        session.retained_source = Some(source);
         session
     }
     /// Materialize the current main and the pinned preview with the same read
@@ -142,6 +142,12 @@ impl RuntimeBridge {
 }
 
 impl BridgePreviewSessionHandle {
+    /// Release the snapshot pin when its product branch begins retirement.
+    /// The session stays live until its owner finishes or discards it.
+    pub fn release_retained_source(&mut self) {
+        self.retained_source = None;
+    }
+
     pub fn session_identity(&self) -> &BridgePreviewSessionIdentity {
         self.liveness.session_identity()
     }

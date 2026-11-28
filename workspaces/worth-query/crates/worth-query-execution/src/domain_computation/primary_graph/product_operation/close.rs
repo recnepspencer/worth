@@ -4,7 +4,9 @@ use worth_query_execution_query::facade::ports::ApplicationRuntimeCoreInternalPo
 use worth_query_execution_runtime::facade::ports::AdvancementPhaseInternalPort as _;
 use worth_query_execution_runtime::facade::ports::ProductBranchCloseReceiptInternalPort as _;
 use worth_query_execution_runtime::facade::ports::ProductBranchInternalPort as _;
+use worth_query_execution_runtime::facade::ports::ProductBranchOwnerCleanupInternalPort as _;
 use worth_query_execution_runtime::facade::ports::ProductRuntimeBranchLifecycleInternalPort as _;
+use worth_query_execution_runtime::facade::ports::ProductRuntimeOwnerCleanupInternalPort as _;
 use worth_query_installation::facade::ApplicationSchema;
 
 use super::{
@@ -35,9 +37,47 @@ pub enum WorthQueryApplicationProductBranchCloseDenial {
 }
 
 impl<Schema: ApplicationSchema> WorthQueryProductEntry<'_, Schema> {
+    pub(super) fn resume_close(
+        self,
+        phase: &crate::domain_computation::primary_graph::WorthQueryAdvancementPhase<'_>,
+    ) -> Result<WorthQueryProductBranchCloseReceipt, WorthQueryApplicationProductBranchCloseDenial> {
+        let runtime = self.application.inner.runtime.product_runtime_ref();
+        phase
+            .execution_request_for(runtime)
+            .map_err(|_| WorthQueryApplicationProductBranchCloseDenial::ForeignPhase)?;
+        let cleanup = runtime
+            .pending_owner_cleanup()
+            .into_iter()
+            .find(|cleanup| {
+                cleanup.retired_application_occurrence().is_some_and(|occurrence| {
+                    occurrence.incarnation() == self.branch.occurrence()
+                })
+            })
+            .ok_or(WorthQueryApplicationProductBranchCloseDenial::Product(
+                WorthQueryProductBranchCloseDenial::AlreadyClosed,
+            ))?;
+        WorthQueryApplicationProductBranchCleanup::new(
+            cleanup,
+            self.application.inner.runtime.bridge_ref().conditional_operations(),
+            self.application.installed_program_support().map(|support| support.obligation_history()),
+        )
+        .retry_in_advancement(phase)
+        .map(|receipt| WorthQueryProductBranchCloseReceipt::from_owner_cleanup(self.branch, receipt))
+        .map_err(WorthQueryApplicationProductBranchCloseDenial::OwnerCleanupPending)
+    }
+
     pub fn close(
         self,
         phase: &crate::domain_computation::primary_graph::WorthQueryAdvancementPhase<'_>,
+    ) -> Result<WorthQueryProductBranchCloseReceipt, WorthQueryApplicationProductBranchCloseDenial>
+    {
+        self.close_releasing(phase, || {})
+    }
+
+    pub(super) fn close_releasing(
+        self,
+        phase: &crate::domain_computation::primary_graph::WorthQueryAdvancementPhase<'_>,
+        release_retired_pin: impl FnOnce(),
     ) -> Result<WorthQueryProductBranchCloseReceipt, WorthQueryApplicationProductBranchCloseDenial>
     {
         let execution = phase
@@ -109,6 +149,7 @@ impl<Schema: ApplicationSchema> WorthQueryProductEntry<'_, Schema> {
                 &execution,
             )
             .map_err(WorthQueryApplicationProductBranchCloseDenial::Product)?;
+        release_retired_pin();
         self.application
             .inner
             .runtime
