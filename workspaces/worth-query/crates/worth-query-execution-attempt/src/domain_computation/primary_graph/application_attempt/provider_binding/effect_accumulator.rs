@@ -35,6 +35,7 @@ pub(super) struct WorthQueryProviderEffectAccumulator<'facts, 'layout, Facts: Fa
 }
 
 pub struct WorthQueryRegisteredProviderEffects {
+    savepoint_transaction: Option<Box<crate::ports::SavepointTransaction>>,
     receipt_appendix: Option<crate::domain_computation::primary_graph::provider::ReceiptAppendix>,
     content_attachments: worth_relational::facade::content::RelationalContentAttachments,
     body_external_emission: Option<crate::domain_computation::primary_graph::operation_body::emission::BodyExternalEffectSelection>,
@@ -102,6 +103,7 @@ impl<'facts, 'layout, Facts: FactSequence + ?Sized>
         let emissions = WorthQueryAdmittedApplicationEmissionBatch::admit(emissions)
             .map_err(|_| invalid_emission_denial())?;
         Ok(WorthQueryRegisteredProviderEffects {
+            savepoint_transaction: None,
             receipt_appendix: None,
             content_attachments: Default::default(),
             body_external_emission: None,
@@ -117,6 +119,14 @@ impl<'facts, 'layout, Facts: FactSequence + ?Sized>
 }
 
 impl WorthQueryRegisteredProviderEffects {
+    pub(super) fn bind_savepoint_transaction(&mut self, transaction: Option<Box<crate::ports::SavepointTransaction>>) {
+        self.savepoint_transaction = transaction;
+    }
+
+    pub(super) fn take_savepoint_transaction(&mut self) -> Option<Box<crate::ports::SavepointTransaction>> {
+        self.savepoint_transaction.take()
+    }
+
     pub(super) fn receipt_appendix(
         &self,
     ) -> Option<crate::domain_computation::primary_graph::provider::ReceiptAppendix> {
@@ -202,6 +212,10 @@ impl WorthQueryRegisteredProviderEffects {
 
     pub(super) const fn batch(&self) -> &WorkerIntentBatch {
         &self.batch
+    }
+
+    pub(super) fn into_staged_batch(self) -> WorkerIntentBatch {
+        self.batch
     }
 
     pub(super) fn into_migration_batch(self) -> Result<WorkerIntentBatch, &'static str> {

@@ -64,7 +64,7 @@ impl EffectCore<'_> {
             reference,
             entity_name.to_string(),
             Some(created_effect),
-            Arc::clone(self.program),
+            self.grant_created_target(created_effect),
         ))
     }
 }

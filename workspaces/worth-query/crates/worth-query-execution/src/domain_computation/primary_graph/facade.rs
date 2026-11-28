@@ -122,7 +122,7 @@ pub use super::application_contribution::{
     WorthQueryWorkflowAssessmentOutputFamily, WorthQueryWorkflowAssessmentPosture,
 };
 pub use super::application_entry::mutation::{
-    CandidateWriter, DecisionReader, HandlerExecutionDenial, HandlerFailure, HandlerInterruption,
+    CandidateWriter, DecisionReader, HandlerExecutionDenial, HandlerFailure, HandlerInterruption, WorthQuerySavepointDenial,
     HandlerResult, MutationHandlerExecutionDenial, NamingScope, OperationHandler,
     WorthQueryCompletedMutationCandidate, WorthQueryDecisionPlan,
     WorthQueryMutationHandlerExecutionReport, WorthQueryMutationHandlerProjectionWork,

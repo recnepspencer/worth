@@ -52,6 +52,7 @@ impl EffectCore<'_> {
                 from: (*from.reference).clone(),
                 to: (*to.reference).clone(),
             });
+        self.grant_created_target(position);
         Ok(position)
     }
     /// Every handler, named, initialization, body-creation and fragment link

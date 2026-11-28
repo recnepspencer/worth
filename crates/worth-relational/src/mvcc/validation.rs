@@ -20,6 +20,8 @@ pub(crate) mod proposal_identity;
 #[path = "validation/proposal_revalidation.rs"]
 mod proposal_revalidation;
 mod proposal_round;
+#[path = "validation/scoped_validation.rs"]
+mod scoped_validation;
 #[path = "validation/proposal_identity/sequence.rs"]
 mod proposal_sequence;
 #[path = "validation/proposal_touches.rs"]

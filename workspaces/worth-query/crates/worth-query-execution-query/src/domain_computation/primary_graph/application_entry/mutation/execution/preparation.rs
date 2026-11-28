@@ -378,6 +378,7 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
                         identities,
                         decision,
                         &phase_request,
+                        Some(&|| runtime.issue_application_mutation_partition()),
                         runtime.installed_schema().value_bindings(),
                     )
                 })();

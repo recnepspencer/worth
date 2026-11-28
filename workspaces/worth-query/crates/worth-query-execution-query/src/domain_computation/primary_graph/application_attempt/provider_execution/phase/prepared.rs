@@ -137,6 +137,7 @@ impl<'a, 'phase, 'request, Schema, Operation, Input, Scope>
 }
 
 struct WorthQueryProviderAttemptPreparation {
+    savepoint_transaction: Option<Box<worth_query_execution_attempt::facade::ports::SavepointTransaction>>,
     workflow_origin: Option<crate::domain_computation::primary_graph::workflow::operation_output::WorkflowOperationOrigin>,
     local_action_settlement: Option<super::super::super::workflow_transition_program::LocalActionSettlementProof>,
     body_external_emission: Option<crate::domain_computation::primary_graph::operation_body::emission::BodyExternalEffectSelection>,
@@ -222,7 +223,11 @@ where
         Err(outcome) => return terminal(outcome),
     }
     .with_workflow_approval_authority(workflow_approval_authority);
-    let Some(mutation_partition) = application.issue_application_mutation_partition() else {
+    let mutation_partition = match &provider.savepoint_transaction {
+        Some(transaction) => Some(transaction.mutation_partition()),
+        None => application.issue_application_mutation_partition(),
+    };
+    let Some(mutation_partition) = mutation_partition else {
         return terminal(denied(DenialStage::ProposalBinding));
     };
     let effect_posture = provider.effect_posture;

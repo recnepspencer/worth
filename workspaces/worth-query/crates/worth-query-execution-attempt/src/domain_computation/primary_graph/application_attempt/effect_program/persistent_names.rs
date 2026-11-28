@@ -249,7 +249,7 @@ impl<Schema, Operation, Input, Scope>
                 subject_name: target.entity.to_owned(),
             })
         };
-        if !std::sync::Arc::ptr_eq(target.program, &self.program) || target.created_effect.is_none()
+        if target.created_effect.is_none() || self.validate_target(created, target.entity).is_err()
         {
             return Err(not_created());
         }
@@ -279,7 +279,7 @@ impl<Schema, Operation, Input, Scope>
                 subject_name: name.clone(),
             })
         };
-        if !std::sync::Arc::ptr_eq(created.program(), &self.program) {
+        if !std::sync::Arc::ptr_eq(created.program(), self.creation_grant(created.created_effect())) {
             return Err(not_created());
         }
         let Some(WorthQueryApplicationRealizedEffect::CreateRelation { kind, key, .. }) =

@@ -202,6 +202,7 @@ impl Record<ProjectFactsValue> for BoardBindings {
     fn record() -> impl Shape<ProjectFactsValue, Self> {
         field("ProjectKey", |row: &ProjectFactsValue| row.key)
             .equality_queryable(true)
+            .unique()
             .read_only()
             .build(|key, _: &mut ValueDecodeAdmission<'_>| {
                 Ok::<_, std::convert::Infallible>(ProjectFactsValue { key })

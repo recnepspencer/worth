@@ -343,6 +343,8 @@ where
 }
 
 pub mod admitted_operation_port;
+mod authoring_savepoint;
+pub use authoring_savepoint::*;
 pub mod authenticated_and_recovery_port;
 pub mod commit_and_retirement;
 mod complete_read_set_methods_port;

@@ -12,6 +12,7 @@ impl<Schema, Operation, Input, Scope>
         &mut self,
         change: WorthQueryAdmittedApplicationConditionalDefinition,
     ) -> Result<(), WorthQueryApplicationAttemptDenial> {
+        self.refuse_savepoint_effect("conditional definition change")?;
         if self.conditional_definition.is_some() {
             return Err(WorthQueryApplicationAttemptDenial::new(
                 WorthQueryApplicationAttemptDenialKind::DuplicateConditionalDefinitionChange,

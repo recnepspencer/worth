@@ -251,6 +251,7 @@ impl crate::runtime::RelationalRuntime {
             schema_origin: super::TransactionSchemaOrigin::BasisRoot,
             schema_authority: basis.owner_inner().root.retained_schema_authority(),
             overlay: super::DetachedRelationalTransactionOverlay::default(),
+            has_direct_reads: false,
             maximum_savepoints,
             footprint,
             savepoints: Vec::new(),

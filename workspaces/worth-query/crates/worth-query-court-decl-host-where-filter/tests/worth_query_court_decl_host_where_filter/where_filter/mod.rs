@@ -13,6 +13,7 @@ mod invalidation;
 mod optional_and_literals;
 mod portable;
 mod ranges;
+mod savepoints;
 mod text_search;
 
 use queries::{ByStatus, DueBy, Fit, LiteralFilter, OpenInbox, Search};

@@ -154,11 +154,13 @@ impl<Schema, Relation, From, To>
     }
 }
 
+#[derive(Clone)]
 pub struct WorthQueryApplicationOptionalFieldWrite {
     pub contract: PortableAspectContractBasis,
     pub value: Option<AspectValue>,
 }
 
+#[derive(Clone)]
 pub enum WorthQueryApplicationRealizedEffect {
     CreateEntity {
         kind: KindId,

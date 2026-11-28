@@ -38,6 +38,7 @@ pub struct BranchBoundRelationalTransaction {
     pub(crate) schema_origin: TransactionSchemaOrigin,
     pub(crate) schema_authority: std::sync::Arc<crate::branch::RelationalBranchRootSchemaAuthority>,
     pub(crate) overlay: DetachedRelationalTransactionOverlay,
+    pub(crate) has_direct_reads: bool,
     pub(crate) maximum_savepoints: usize,
     pub(crate) footprint: RelationalTransactionFootprint,
     pub(crate) savepoints: Vec<super::RelationalTransactionSavepoint>,
@@ -125,7 +126,7 @@ impl BranchBoundRelationalTransaction {
         Ok(())
     }
 
-    fn admit_materialization_batch(
+    pub(super) fn admit_materialization_batch(
         &self,
         batch: &WorkerIntentBatch,
     ) -> Result<(), super::RelationalTransactionStagingDenial> {

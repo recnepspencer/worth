@@ -49,8 +49,9 @@ impl<Schema, Operation, Input, Scope>
     ) -> Result<(), WorthQueryApplicationAttemptDenial> {
         self.reserve_effects(0)?;
         validate_role_name(&role.name)?;
-        self.output_correspondence
-            .validate_binding(&role, target, &self.program)?;
+        use super::super::super::EffectEntityBorrowedExt as _;
+        let grant = target.borrowed().created_effect.map_or(&self.program, |position| self.creation_grant(position));
+        self.output_correspondence.validate_binding(&role, target, grant)?;
         self.output_correspondence.insert_binding(role, target);
         Ok(())
     }

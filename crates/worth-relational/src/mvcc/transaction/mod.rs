@@ -27,6 +27,7 @@ mod preparation_round;
 mod read_view;
 mod region_demand;
 mod request_custody;
+mod restage;
 mod savepoint;
 pub(crate) use worth_relational_contracts::internal_port::mvcc::transaction::staging;
 

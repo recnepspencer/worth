@@ -12,7 +12,7 @@ use worth_query_decl::facade::{
 };
 use worth_query_host::facade::primary_graph::{
     CandidateWriter, DecisionReader, HandlerExecutionDenial, HandlerResult, OperationHandler,
-    WorthQueryOperationDurableCapability,
+    WorthQueryOperationDurableCapability, WorthQuerySavepointDenial,
 };
 use worth_query_testkit_host::facade::host::dispatch_home::notify::{
     BalanceDenialBinding, BalanceNoticeBinding, BalanceValueBinding,
@@ -159,6 +159,10 @@ impl OperationHandler<Schema, NoticeBinding> for NoticeHandler {
         _: (),
         writer: &mut CandidateWriter<'_, Schema, NoticeBinding>,
     ) -> HandlerResult<u64, ()> {
+        let refused = writer.with_savepoint::<(), WorthQuerySavepointDenial>(|_| {
+            panic!("a declared external effect must refuse before running its savepoint body")
+        });
+        assert!(matches!(refused, Err(WorthQuerySavepointDenial::ExternalEffect)));
         match writer.emit_external(NoticeEffect::reference(), *value) {
             Ok(()) => HandlerResult::Completed(*value),
             Err(cause) => HandlerResult::ExecutionDenied(HandlerExecutionDenial::new(cause)),

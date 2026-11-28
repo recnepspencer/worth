@@ -56,6 +56,7 @@ pub(super) struct EffectCore<'a> {
     facts: &'a crate::domain_computation::primary_graph::application_checkpoint::facts::FactPayload,
     routes: &'a super::super::CompletedFactRoutes,
     effects: &'a mut Vec<WorthQueryApplicationRealizedEffect>,
+    savepoints: &'a mut super::savepoint::AuthoringSavepoints,
     field_write_positions: &'a mut FieldWriteIndex,
     keys: &'a mut BTreeSet<(KindId, String)>,
     case_transitions: &'a mut super::case_transition::CaseTransitions,
@@ -67,6 +68,7 @@ pub(super) struct EffectCore<'a> {
 impl<S, O, I, Scope> WorthQueryApplicationEffectProgramBuilder<S, O, I, Scope> {
     #[inline(always)]
     pub(crate) fn native_effects(&mut self) -> EffectCore<'_> {
+        self.savepoints.body_changed();
         EffectCore {
             layout: &self.layout,
             program: &self.program,
@@ -77,6 +79,7 @@ impl<S, O, I, Scope> WorthQueryApplicationEffectProgramBuilder<S, O, I, Scope> {
             facts: &self.read_set.facts,
             routes: &self.read_set.effect_routes,
             effects: &mut self.effects,
+            savepoints: &mut self.savepoints,
             field_write_positions: &mut self.field_write_positions,
             keys: &mut self.keys,
             creation_partition: &mut self.creation_partition,
@@ -94,8 +97,18 @@ impl EffectCore<'_> {
         target: Target<'_>,
         entity: &str,
     ) -> Result<(), WorthQueryApplicationAttemptDenial> {
-        validate_target(self.program, target, entity)
+        let grant = target.created_effect.map_or(self.program, |position| self.savepoints.creation_grant(self.program, position));
+        validate_target(grant, target, entity)
     }
+    fn grant_created_target(&mut self, position: usize) -> Arc<()> {
+        if !self.savepoints.is_active() {
+            return Arc::clone(self.program);
+        }
+        let grant = Arc::new(());
+        self.savepoints.creation_grants.insert(position, Arc::clone(&grant));
+        grant
+    }
+
     pub fn admit_program_target(
         &self,
         target: &ApplicationOperationProgramTarget,

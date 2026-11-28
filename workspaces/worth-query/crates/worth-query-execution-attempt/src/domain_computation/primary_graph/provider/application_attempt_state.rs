@@ -187,6 +187,12 @@ impl WorthQueryPrimaryGraphApplicationAttemptStore {
         self.attempt_state(session)?.staged()
     }
 
+    pub(super) fn take_savepoint_transaction(
+        &mut self, session: WorthQueryProviderSessionView<'_>,
+    ) -> Option<Box<crate::ports::SavepointTransaction>> {
+        self.attempt_state_mut(session)?.attempt_mut().take_savepoint_transaction()
+    }
+
     pub(super) fn retain_invariant_approved(
         &mut self,
         session: WorthQueryProviderSessionView<'_>,

@@ -5,5 +5,5 @@ pub use crate::domain_computation::primary_graph::{
     MutationHandlerExecutionDenial, NamingScope, OperationHandler,
     WorthQueryCompletedMutationCandidate, WorthQueryDecisionPlan, WorthQueryHomeRetirementDenial,
     WorthQueryHomeRetirementOwner, WorthQueryOperationDurableCapability,
-    WorthQueryOperationHomeRetirementDenial, WorthQueryOperationHomeRetirementProgress,
+    WorthQueryOperationHomeRetirementDenial, WorthQueryOperationHomeRetirementProgress, WorthQuerySavepointDenial,
 };
