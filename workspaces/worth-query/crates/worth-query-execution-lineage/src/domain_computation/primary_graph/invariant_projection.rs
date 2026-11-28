@@ -48,7 +48,8 @@ pub mod work;
 pub use consumed_output::EvidenceView;
 pub use walk::{
     WorthQueryInvariantProjectionWalk, WorthQueryInvariantProjectionWalkIter,
-    WorthQueryInvariantProjectionWalkStep,
+    WorthQueryInvariantProjectionWalkStep, WorthQueryRelationWalkLimit,
+    WorthQueryRelationWalkLimits,
 };
 
 use std::cmp::Ordering;

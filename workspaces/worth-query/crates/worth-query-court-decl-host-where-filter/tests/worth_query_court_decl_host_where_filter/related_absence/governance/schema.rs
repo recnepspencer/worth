@@ -87,7 +87,27 @@ macro_rules! gov_entity {
 gov_entity!(ExternalMapping, (ExternalIdentity,), (MappingTarget,));
 gov_entity!(Principal, (PrincipalFacts,), (GrantGrantee, GrantGrantor));
 gov_entity!(Project, (ProjectFacts,), (Contains,));
-gov_entity!(Task, (TaskFacts,), (BlockedBy,));
+gov_entity!(
+    Task,
+    (TaskFacts,),
+    (WithAspects<BlockedBy, (Option<EdgeGate>,)>,)
+);
+pub struct EdgeGate;
+impl Aspect for EdgeGate {
+    const NAME: &'static str = "EdgeGate";
+    type Row = EdgeRow;
+}
+pub struct EdgeRow(u64);
+impl Record<EdgeRow> for GovBindings {
+    fn record() -> impl Shape<EdgeRow, Self> {
+        field("Strength", |row: &EdgeRow| row.0)
+            .equality_queryable(true)
+            .build(|strength, _: &mut ValueDecodeAdmission<'_>| {
+                Ok::<_, std::convert::Infallible>(EdgeRow(strength))
+            })
+    }
+}
+pub type EdgeStrength = RelationFieldSelection<GovModel, Task, BlockedBy, EdgeGate, u64>;
 gov_entity!(BoardGrant, (BoardGrantFacts,), (GrantResource, GrantParent));
 
 pub struct ExternalIdentity;

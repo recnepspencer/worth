@@ -10,6 +10,7 @@ pub use authorization_currentness::map_source_authorization_currentness;
 pub use authorization_currentness::validate_source_principal_facts;
 pub mod builder;
 pub mod descriptor;
+pub mod indexed_relation;
 pub mod retention;
 pub mod revisions;
 pub use allocation::SourceFactsAllocation;

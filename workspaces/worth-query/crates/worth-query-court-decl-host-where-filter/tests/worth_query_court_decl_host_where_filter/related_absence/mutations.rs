@@ -142,52 +142,59 @@ impl OperationHandler<Schema, MutateBinding> for MutateHandler {
         plan: Plan,
         writer: &mut CandidateWriter<'_, Schema, MutateBinding>,
     ) -> HandlerResult<Mutated, Denied> {
-        let effect = match plan {
-            Plan::SetStatus(target, status) => writer
-                .projected_entity(&target)
-                .map_err(HandlerExecutionDenial::new)
-                .and_then(|task| {
-                    writer
-                        .write_field(&task, Status::at("Status"), status)
-                        .map_err(HandlerExecutionDenial::new)
-                }),
-            Plan::SetNotes(target, notes) => writer
-                .projected_entity(&target)
-                .map_err(HandlerExecutionDenial::new)
-                .and_then(|task| {
-                    writer
-                        .write_field(&task, Notes::at("Notes"), notes)
-                        .map_err(HandlerExecutionDenial::new)
-                }),
-            Plan::Link(from, to) => writer
-                .projected_entity(&from)
-                .map_err(HandlerExecutionDenial::new)
-                .and_then(|from_h| {
-                    let to_h = writer
-                        .projected_entity(&to)
-                        .map_err(HandlerExecutionDenial::new)?;
-                    writer
-                        .link(
-                            BlockedBy::reference(),
-                            format!("blocked-{}-{}", input.task, input.other),
-                            &from_h,
-                            &to_h,
-                        )
-                        .map_err(HandlerExecutionDenial::new)
-                }),
-            Plan::Unlink(from, to) => writer
-                .projected_entity(&from)
-                .map_err(HandlerExecutionDenial::new)
-                .and_then(|from_h| {
-                    let to_h = writer
-                        .projected_entity(&to)
-                        .map_err(HandlerExecutionDenial::new)?;
-                    writer
-                        .unlink(BlockedBy::reference(), &from_h, &to_h)
-                        .map_err(HandlerExecutionDenial::new)
-                }),
-            Plan::Noop => Ok(()),
-        };
+        let effect =
+            match plan {
+                Plan::SetStatus(target, status) => writer
+                    .projected_entity(&target)
+                    .map_err(HandlerExecutionDenial::new)
+                    .and_then(|task| {
+                        writer
+                            .write_field(&task, Status::at("Status"), status)
+                            .map_err(HandlerExecutionDenial::new)
+                    }),
+                Plan::SetNotes(target, notes) => writer
+                    .projected_entity(&target)
+                    .map_err(HandlerExecutionDenial::new)
+                    .and_then(|task| {
+                        writer
+                            .write_field(&task, Notes::at("Notes"), notes)
+                            .map_err(HandlerExecutionDenial::new)
+                    }),
+                Plan::Link(from, to) => writer
+                    .projected_entity(&from)
+                    .map_err(HandlerExecutionDenial::new)
+                    .and_then(|from_h| {
+                        let to_h = writer
+                            .projected_entity(&to)
+                            .map_err(HandlerExecutionDenial::new)?;
+                        let edge = writer
+                            .link_for_initialization(
+                                BlockedBy::reference(),
+                                format!("blocked-{}-{}", input.task, input.other),
+                                &from_h,
+                                &to_h,
+                            )
+                            .map_err(HandlerExecutionDenial::new)?;
+                        writer.initialize_relation_field(
+                        &edge,
+                        Strength::at("Strength"),
+                        ApplicationEncodedScalarValue::<U64ApplicationValueBinding>::try_new(7)
+                            .expect("court strength encodes"),
+                    ).map_err(HandlerExecutionDenial::new)
+                    }),
+                Plan::Unlink(from, to) => writer
+                    .projected_entity(&from)
+                    .map_err(HandlerExecutionDenial::new)
+                    .and_then(|from_h| {
+                        let to_h = writer
+                            .projected_entity(&to)
+                            .map_err(HandlerExecutionDenial::new)?;
+                        writer
+                            .unlink(BlockedBy::reference(), &from_h, &to_h)
+                            .map_err(HandlerExecutionDenial::new)
+                    }),
+                Plan::Noop => Ok(()),
+            };
         match effect {
             Ok(()) => HandlerResult::Completed(Mutated),
             Err(cause) => HandlerResult::ExecutionDenied(cause),
@@ -307,6 +314,7 @@ impl worth_query_decl::facade::application_schema::fragment::Registration<Schema
             .operation_write(op, Status::at("Status"))
             .operation_write(op, Notes::at("Notes"))
             .operation_link(op, BlockedBy::reference())
+            .operation_initialize_relation_field(op, Strength::at("Strength"))
             .operation_unlink(op, BlockedBy::reference())
             .application_mutation_binding::<MutateBinding>()
             .declared_operation::<ObserveReadyOp>(
@@ -316,6 +324,14 @@ impl worth_query_decl::facade::application_schema::fragment::Registration<Schema
                     .no_aftermath()
                     .finish(),
             )
-            .application_mutation_binding::<ObserveBinding>())
+            .application_mutation_binding::<ObserveBinding>()
+            .declared_operation::<super::indexed_edge::source::ObserveStrengthOp>(
+                super::indexed_edge::source::ObserveStrengthOp::reference()
+                    .definition()
+                    .no_external_effect()
+                    .no_aftermath()
+                    .finish(),
+            )
+            .application_mutation_binding::<super::indexed_edge::source::ObserveStrengthBinding>())
     }
 }

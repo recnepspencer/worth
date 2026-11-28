@@ -5,6 +5,7 @@
 //! checks, and the 64-seed Differential Query DST + Reference Graph Oracle.
 mod dst;
 mod governance;
+mod indexed_edge;
 mod metering;
 mod mutations;
 mod queries;

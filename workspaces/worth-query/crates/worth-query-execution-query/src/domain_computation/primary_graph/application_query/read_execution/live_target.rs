@@ -55,17 +55,21 @@ pub fn read_live_target<
     let pinned = super::pin_runtime_read(
         runtime,
         execution,
+        graph,
         &super::read_plan::ReadPlan::of(plan),
         &extra,
         WorthQueryApplicationReadExecutionDenialKind::TargetIdentityIndexUnavailable,
     )?;
     let runtime = &pinned;
+    let capture_indexed_selection = super::relation_field_indexes(graph, contract)
+        .next()
+        .is_some();
     let selection = select_bounded_roots(
         runtime,
         execution,
         graph,
         &super::read_plan::ReadPlan::of(plan),
-        false,
+        capture_indexed_selection,
         None,
         super::ReadInterruption::Query(plan.controls.request_scope()),
     )?;
@@ -104,7 +108,7 @@ pub fn read_live_target<
         }
     };
     let admitted_before_materialization = selection.work_units.saturating_add(target_lookup_work);
-    let tree = materialize_result_tree(
+    let mut tree = materialize_result_tree(
         execution,
         runtime,
         plan.basis.snapshot_handle(),
@@ -120,6 +124,9 @@ pub fn read_live_target<
         None,
         None,
     )?;
+    if let Some(source) = &selection.result_set_source {
+        super::complete_source_selection(&mut tree.source_footprints, source);
+    }
     let actual_work = admitted_before_materialization.saturating_add(tree.work_units);
 
     Ok(RawLiveKernelOutcome {

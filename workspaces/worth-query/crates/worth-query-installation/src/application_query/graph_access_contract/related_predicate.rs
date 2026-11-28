@@ -22,6 +22,7 @@ pub struct WorthQueryInstalledRelatedTargetPredicate {
     expected: ApplicationQueryPredicateExpected,
     scalar_family: ScalarAspectType,
     presence: ApplicationFieldPresence,
+    relation_field: bool,
 }
 
 impl WorthQueryInstalledRelatedTargetPredicate {
@@ -34,7 +35,12 @@ impl WorthQueryInstalledRelatedTargetPredicate {
             expected: predicate.expected().clone(),
             scalar_family: predicate.scalar_family(),
             presence: predicate.presence(),
+            relation_field: predicate.is_relation_field(),
         }
+    }
+
+    pub const fn is_relation_field(&self) -> bool {
+        self.relation_field
     }
 
     pub fn field(&self) -> (&str, &str, &str) {
@@ -168,6 +174,9 @@ impl WorthQueryInstalledRelatedPredicate {
             for (target_index, target) in predicate.target_predicates.iter().enumerate() {
                 let tpath = format!("{path}.target-predicate[{target_index}]");
                 let (entity, aspect, field) = target.field();
+                if target.is_relation_field() {
+                    entries.push(text(format!("{tpath}.owner"), "relation"));
+                }
                 entries.extend([
                     text(format!("{tpath}.entity"), entity),
                     text(format!("{tpath}.aspect"), aspect),

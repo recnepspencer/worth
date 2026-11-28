@@ -14,6 +14,7 @@ mod components;
 mod evidence;
 mod managed_index;
 mod narrowing;
+pub(in crate::domain_computation::primary_graph::application_query) use narrowing::relation_field_indexes;
 mod native_evidence;
 mod orbit;
 mod path_union;

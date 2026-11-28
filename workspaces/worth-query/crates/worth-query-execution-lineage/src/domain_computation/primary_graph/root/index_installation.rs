@@ -108,7 +108,10 @@ fn install_primary_graph_base_indexes(
             unique_entity_kind: None,
         })?;
         binding_layout.index_id = installed.index_id;
-        indexes_by_locator.insert((None, binding_layout.identity_locator.clone()), installed.index_id);
+        indexes_by_locator.insert(
+            (None, binding_layout.identity_locator.clone()),
+            installed.index_id,
+        );
     }
     for ((entity, aspect, field), field_layout) in layout.equality_fields_mut() {
         let unique_entity_kind = field_layout.unique.then_some(field_layout.entity_kind);
@@ -130,6 +133,9 @@ fn install_primary_graph_base_indexes(
         };
         field_layout.equality_index_id = Some(index_id);
     }
+    layout.register_relation_equality_indexes(|definition| {
+        install(definition).map(|installed| installed.index_id)
+    })?;
     layout.register_continuation_orderings(|definition| {
         install(definition).map(|installed| installed.index_id)
     })?;
@@ -211,6 +217,7 @@ pub fn primary_index_inventory(
         .iter()
         .copied()
         .chain(layout.equality_index_ids())
+        .chain(layout.relation_equality_index_ids())
         .chain(layout.incoming_sum_index_ids())
         .chain(layout.continuation_ordering_index_ids())
         .chain(layout.capability_grant_join_index_ids())

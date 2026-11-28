@@ -44,6 +44,11 @@ macro_rules! project_task_query {
         }
     };
 }
+project_task_query!(
+    StrengthQuery,
+    "related-absence.strength.v1",
+    "blocked_by_strength"
+);
 project_task_query!(ReadyTasksQuery, "related-absence.ready.v1", "ready_tasks");
 project_task_query!(
     BlockedTasksQuery,
@@ -98,6 +103,16 @@ fn open_literal() -> ApplicationEncodedScalarValue<StringApplicationValueBinding
 fn open_project_tasks<Q: ApplicationQueryMarkerIdentity<Schema, ResultBinding = RowBinding>>(
     reference: ApplicationQueryReference<Schema, Q, Parameters, TaskRow, Project>,
 ) -> ApplicationQueryDefinitionBuilder<Schema, Q, Parameters, TaskRow, Project> {
+    projected_tasks(
+        reference,
+        ApplicationQueryLaneEligibility::one_shot().with_historical(),
+    )
+}
+
+fn projected_tasks<Q: ApplicationQueryMarkerIdentity<Schema, ResultBinding = RowBinding>>(
+    reference: ApplicationQueryReference<Schema, Q, Parameters, TaskRow, Project>,
+    lanes: ApplicationQueryLaneEligibility,
+) -> ApplicationQueryDefinitionBuilder<Schema, Q, Parameters, TaskRow, Project> {
     ApplicationQueryDefinitionBuilder::declare(reference)
         .root(Task::reference())
         .scope(Project::reference())
@@ -113,12 +128,32 @@ fn open_project_tasks<Q: ApplicationQueryMarkerIdentity<Schema, ResultBinding = 
         .cardinality(ApplicationQueryCardinality::Many)
         .disclosure(ApplicationQueryDisclosureContract::public())
         .basis_support(ApplicationQueryBasisSupport::current_and_pinned())
-        .lanes(ApplicationQueryLaneEligibility::one_shot().with_historical())
+        .lanes(lanes)
         .public()
         .root_path(
             ApplicationQueryRootPath::from(Project::reference()).forward(Contains::reference()),
         )
         .where_equal_value(Status::at("Status"), open_literal())
+}
+
+pub struct StrengthParam;
+pub fn strength_param(
+) -> ApplicationQueryParameterRef<StrengthQuery, StrengthParam, U64ApplicationValueBinding> {
+    ApplicationQueryParameterRef::from_query_identifier("strength")
+}
+pub fn blocked_by_strength(
+) -> ApplicationQueryDefinitionBuilder<Schema, StrengthQuery, Parameters, TaskRow, Project> {
+    projected_tasks(
+        StrengthQuery::reference(),
+        ApplicationQueryLaneEligibility::one_shot().with_live(),
+    )
+    .live_whole_result()
+    .parameter(strength_param())
+    .where_related_exists(
+        ApplicationQueryRelatedPredicate::forward(BlockedBy::reference())
+            .where_relation_field_equal(Strength::at("Strength"), strength_param()),
+    )
+    .order_by(key(), ApplicationQueryOrderingDirection::Ascending)
 }
 
 pub struct MaxDueParam;

@@ -26,9 +26,7 @@ pub enum FactTouchKey {
 }
 
 /// The keys of one fact, or `None` when it is conservative.
-pub fn fact_keys(
-    fact: &Fact,
-) -> Option<Vec<FactTouchKey>> {
+pub fn fact_keys(fact: &Fact) -> Option<Vec<FactTouchKey>> {
     use FactTouchKey::*;
     Some(match fact {
         Fact::Field { kind, locator, .. }
@@ -56,6 +54,7 @@ pub fn fact_keys(
         Fact::SourceEntity { .. } => vec![AnyKindPresence],
         // A walk reads which records of its entity kind are live and the
         // edges of its relation kind. A deletion marks it like every fact.
+        Fact::IndexedRelationSelection { observation } => vec![Relation(observation.kind())],
         Fact::StructuralWalk { observation } => vec![
             Kind(observation.key().entity_kind()),
             Relation(observation.key().relation_kind()),
@@ -95,9 +94,7 @@ pub fn touch_probe(touch: &Touch) -> TouchProbe {
 }
 
 /// The one record a single-record fact reads, if it reads exactly one.
-pub fn fact_record(
-    fact: &Fact,
-) -> Option<worth_relational::facade::identity::EntityId> {
+pub fn fact_record(fact: &Fact) -> Option<worth_relational::facade::identity::EntityId> {
     match fact {
         Fact::Entity { entity_id, .. }
         | Fact::Field { entity_id, .. }
@@ -139,10 +136,7 @@ pub fn relation_served(fact: &Fact) -> bool {
 /// Whether a certified touch could change what `fact` read. Field reads and
 /// indexed selections compare the field path; every other fact compares
 /// its keys, and a conservative fact always could.
-pub fn touch_changes(
-    touch: &Touch,
-    fact: &Fact,
-) -> bool {
+pub fn touch_changes(touch: &Touch, fact: &Fact) -> bool {
     let overlaps = |left: &worth_foundational::facade::AspectFieldLocator,
                     right: &worth_foundational::facade::AspectFieldLocator| {
         left.aspect().aspect_key() == right.aspect().aspect_key() && {

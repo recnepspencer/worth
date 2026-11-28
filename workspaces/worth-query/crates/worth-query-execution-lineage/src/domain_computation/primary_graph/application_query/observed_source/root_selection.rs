@@ -1,6 +1,8 @@
 use super::{WorthQueryObservedAdjacencyRevision, WorthQueryObservedFieldRevision};
+use crate::domain_computation::primary_graph::source_facts::indexed_relation::IndexedRelationObservation;
 use crate::domain_computation::primary_graph::source_facts::SourceFacts;
 use sha2::{Digest, Sha256};
+use std::sync::Arc;
 use worth_relational::facade::identity::EntityId;
 pub mod components;
 pub mod managed_index;
@@ -14,6 +16,7 @@ pub use orbit::DeclaredOrbitSelection;
 #[derive(Debug)]
 pub struct WorthQueryObservedRootSelection {
     facts: SourceFacts,
+    indexed_relations: Vec<Arc<IndexedRelationObservation>>,
     pub orbit: Option<DeclaredOrbitSelection>,
     pub components: Option<DeclaredComponentSelection>,
     pub managed_index: Option<DeclaredManagedIndexSelection>,
@@ -49,11 +52,28 @@ impl WorthQueryObservedRootSelection {
         }
         Self {
             facts,
+            indexed_relations: Vec::new(),
             orbit,
             components,
             managed_index,
             identity: digest.finalize().into(),
         }
+    }
+    pub fn retain_indexed_relations(
+        &mut self,
+        indexed_relations: Vec<Arc<IndexedRelationObservation>>,
+    ) {
+        let mut digest = Sha256::new();
+        digest.update(b"worth-query:root-indexed-relation-source:v1");
+        digest.update(self.identity);
+        for observation in &indexed_relations {
+            digest.update(observation.commitment());
+        }
+        self.identity = digest.finalize().into();
+        self.indexed_relations = indexed_relations;
+    }
+    pub fn indexed_relations(&self) -> &[Arc<IndexedRelationObservation>] {
+        &self.indexed_relations
     }
     pub const fn identity(&self) -> [u8; 32] {
         self.identity
@@ -109,6 +129,7 @@ impl PartialEq for WorthQueryObservedRootSelection {
     fn eq(&self, other: &Self) -> bool {
         self.identity == other.identity
             && self.facts == other.facts
+            && self.indexed_relations == other.indexed_relations
             && self.orbit == other.orbit
             && self.components == other.components
             && self.managed_index == other.managed_index

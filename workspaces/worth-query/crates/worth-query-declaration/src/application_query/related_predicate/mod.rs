@@ -47,6 +47,7 @@ pub struct ApplicationQueryRelatedTargetPredicate {
     expected: ApplicationQueryPredicateExpected,
     scalar_family: ScalarAspectType,
     presence: ApplicationFieldPresence,
+    relation_field: bool,
 }
 
 impl ApplicationQueryRelatedTargetPredicate {
@@ -66,6 +67,7 @@ impl ApplicationQueryRelatedTargetPredicate {
             expected: ApplicationQueryPredicateExpected::Parameter(parameter),
             scalar_family,
             presence,
+            relation_field: false,
         }
     }
 
@@ -85,7 +87,17 @@ impl ApplicationQueryRelatedTargetPredicate {
             expected: ApplicationQueryPredicateExpected::Value(value),
             scalar_family,
             presence,
+            relation_field: false,
         }
+    }
+
+    pub fn for_relation_field(mut self, _: ArchiveDecodeAuthority) -> Self {
+        self.relation_field = true;
+        self
+    }
+
+    pub const fn is_relation_field(&self) -> bool {
+        self.relation_field
     }
 
     pub fn field(&self) -> (&str, &str, &str) {

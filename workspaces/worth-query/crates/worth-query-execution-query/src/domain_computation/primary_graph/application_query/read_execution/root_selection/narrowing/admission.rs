@@ -197,7 +197,7 @@ impl<'a> PredicateAdmission<'a, '_> {
         ))
     }
 
-    fn expected(
+    pub(super) fn expected(
         &self,
         expected: &'a ApplicationQueryPredicateExpected,
     ) -> Result<&'a AspectValue, Denial> {

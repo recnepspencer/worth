@@ -3,6 +3,7 @@ use super::*;
 pub fn pin_runtime_read(
     runtime: &worth_relational::facade::runtime::RelationalRuntime,
     execution: &worth_execution::ExecutionRequest<'_, '_>,
+    graph: &crate::domain_computation::primary_graph::WorthQueryPrimaryGraphLayout,
     plan: &read_plan::ReadPlan<'_>,
     additional_indexes: &[worth_relational::facade::indexes::DerivedIndexId],
     additional_denial: WorthQueryApplicationReadExecutionDenialKind,
@@ -10,9 +11,12 @@ pub fn pin_runtime_read(
     worth_relational::facade::runtime::RelationalPinnedRead,
     WorthQueryApplicationReadExecutionDenial,
 > {
+    let indexes = root_selection::relation_field_indexes(graph, plan.contract)
+        .chain(additional_indexes.iter().copied())
+        .collect::<Vec<_>>();
     runtime
         .read_truth()
-        .pin_read_capability(plan.snapshot, additional_indexes, execution)
+        .pin_read_capability(plan.snapshot, &indexes, execution)
         .map_err(|denial| {
             use worth_relational::facade::runtime::RelationalPinnedReadAdmissionDenial as Pin;
             match denial {

@@ -32,6 +32,39 @@ impl<Schema: ApplicationSchema, Operation>
         WorthQueryInvariantProjectionWalk<Schema, Relation, Entity>,
         WorthQueryInvariantProjectionTraversalDenial,
     > {
+        self.decision_walk_with_limits(relation, direction, roots, None)
+    }
+
+    /// Record a complete walk within the caller's limits. Exhaustion stops
+    /// the decision because Native supplies no complete witness in that case.
+    pub fn decision_bounded_relation_walk<Relation: OperationReads<Operation>, Entity>(
+        &mut self,
+        relation: ApplicationRelationRef<Schema, Relation, Entity, Entity>,
+        direction: RelationDirection,
+        root: &WorthQueryInvariantEntityIdentity<Schema, Entity>,
+        limits: crate::domain_computation::primary_graph::invariant_projection::WorthQueryRelationWalkLimits,
+    ) -> Result<
+        WorthQueryInvariantProjectionWalk<Schema, Relation, Entity>,
+        WorthQueryInvariantProjectionTraversalDenial,
+    > {
+        self.decision_walk_with_limits(
+            relation,
+            direction,
+            std::slice::from_ref(root),
+            Some(limits),
+        )
+    }
+
+    fn decision_walk_with_limits<Relation: OperationReads<Operation>, Entity>(
+        &mut self,
+        relation: ApplicationRelationRef<Schema, Relation, Entity, Entity>,
+        direction: RelationDirection,
+        roots: &[WorthQueryInvariantEntityIdentity<Schema, Entity>],
+        limits: Option<crate::domain_computation::primary_graph::invariant_projection::WorthQueryRelationWalkLimits>,
+    ) -> Result<
+        WorthQueryInvariantProjectionWalk<Schema, Relation, Entity>,
+        WorthQueryInvariantProjectionTraversalDenial,
+    > {
         let execution = *self.reader.execution;
         let result = execution.run_native_with_checkpoint(|context| {
             let admission = self.admission_identity.ok_or_else(|| {
@@ -65,7 +98,7 @@ impl<Schema: ApplicationSchema, Operation>
                 .map_err(|cause| self.reader.walk_stop(cause, relation.name()))?;
             self.admit_decision_target(&relation_target(&relation))
                 .map_err(|denial| decision_traversal_denial(&denial))?;
-            let walk = self.reader.closure(relation, direction, roots)?;
+            let walk = self.reader.read_walk(relation, direction, roots, limits)?;
             if !walk.issued_at(
                 &self.reader.native.origin(self.reader.snapshot),
                 self.reader.authority_identity,

@@ -175,6 +175,7 @@ pub fn is_output_currentness_fact(fact: &WorthQueryApplicationObservedFact) -> b
             | WorthQueryApplicationObservedFact::ManagedIndexSource { .. }
             | WorthQueryApplicationObservedFact::SourceReadAuthorization { .. }
             | WorthQueryApplicationObservedFact::DerivedSource { .. }
+            | WorthQueryApplicationObservedFact::IndexedRelationSelection { .. }
             | WorthQueryApplicationObservedFact::StructuralWalk { .. }
             | WorthQueryApplicationObservedFact::ComponentSelection { .. }
             | WorthQueryApplicationObservedFact::Aggregate { .. }

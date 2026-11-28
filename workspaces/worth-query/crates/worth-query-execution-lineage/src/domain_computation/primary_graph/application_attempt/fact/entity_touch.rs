@@ -17,6 +17,12 @@ pub fn evaluate(fact: &WorthQueryApplicationObservedFact, candidate: EntityId) -
         }
         WorthQueryApplicationObservedFact::DerivedSource { observation } => observation.native().data().entity_dependencies()
             .binary_search_by_key(&candidate, |(entity,_)| *entity).is_ok(),
+        WorthQueryApplicationObservedFact::IndexedRelationSelection { observation } => {
+            observation.anchors().contains(&candidate)
+                || observation.matches().iter().any(|found| {
+                    found.relation.source == candidate || found.relation.target == candidate
+                })
+        }
         WorthQueryApplicationObservedFact::StructuralWalk { observation } => observation
             .native()
             .visits()

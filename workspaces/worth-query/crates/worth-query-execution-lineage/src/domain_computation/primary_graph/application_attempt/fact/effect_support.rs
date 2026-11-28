@@ -180,6 +180,9 @@ impl Fact {
                     complete,
                 )
             }
+            Self::IndexedRelationSelection { observation } => observation
+                .support_equal(after_own, complete, execution)
+                .map_err(source_stop),
             Self::StructuralWalk { observation } => observation
                 .support_equal_between(execution, after_own, complete)
                 .map_err(source_stop),

@@ -31,9 +31,7 @@ impl<'a> ResultSetFootprint<'a> {
         );
         // Single-row producer input also depends on the complete selection:
         // a new matching root invalidates reuse even if this row did not change.
-        super::super::super::read_execution::complete_single_source_selection(
-            &mut rows, &selection,
-        );
+        super::super::super::read_execution::complete_source_selection(&mut rows, &selection);
         Ok((rows, selection))
     }
     pub fn prepare(

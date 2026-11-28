@@ -52,7 +52,7 @@ fn internal_field_is_installed(
     (entity, aspect, field): (&str, &str, &str),
     members: &[ApplicationSchemaMember],
 ) -> bool {
-    members.iter().any(|member| {
+    let entity_field = members.iter().any(|member| {
         matches!(
             member,
             ApplicationSchemaMember::Field {
@@ -64,5 +64,28 @@ fn internal_field_is_installed(
                 && installed_aspect == aspect
                 && installed_field == field
         )
-    })
+    });
+    let relation_field = members.iter().any(|member| {
+        let ApplicationSchemaMember::RelationAspect { definition } = member else {
+            return false;
+        };
+        let parts = definition.parts();
+        parts.relation == entity
+            && parts.aspect == aspect
+            && parts
+                .fields
+                .iter()
+                .any(|declared| declared.field == field && declared.equality_queryable)
+    });
+    // The physical aspect address must resolve to one record role.
+    if relation_field {
+        !members.iter().any(|member| {
+            matches!(member,
+                ApplicationSchemaMember::Field { entity: owner, aspect: installed, .. }
+                if owner == entity && installed == aspect
+            )
+        })
+    } else {
+        entity_field
+    }
 }

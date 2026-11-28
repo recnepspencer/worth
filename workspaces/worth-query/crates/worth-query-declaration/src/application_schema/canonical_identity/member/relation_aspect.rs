@@ -59,7 +59,7 @@ pub(in crate::application_schema::canonical_identity) fn append_relation_field(
             unit: field.unit.as_deref(),
             frame: field.frame.as_deref(),
             writable: field.writable,
-            equality_queryable: false,
+            equality_queryable: field.equality_queryable,
             unique: false,
         },
     );

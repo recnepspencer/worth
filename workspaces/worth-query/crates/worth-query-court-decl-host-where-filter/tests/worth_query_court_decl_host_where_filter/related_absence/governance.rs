@@ -305,3 +305,26 @@ fn governed_related_absence_enforces_relation_and_target_only_field_disclosure()
         ));
     }
 }
+
+#[test]
+fn indexed_relation_field_disclosure_refuses_even_without_roots_or_edges() {
+    let host = install_governed();
+    let scope = request_scope();
+    let principal = authenticate_operator(host.installed_schema(), &scope);
+    for project in ["empty", "p1"] {
+        assert!(is_internal_computation_denied(
+            host.runtime()
+                .request(&principal, &scope)
+                .query(GovDeniedEdgeIntent {
+                    project: project.into()
+                })
+                .execute_governed(
+                    ReadBoard::reference(),
+                    InspectBoard::reference(),
+                    ReadBoardAccess {
+                        project: project.into()
+                    },
+                )
+        ));
+    }
+}

@@ -123,6 +123,7 @@ pub fn deep_clone_bytes(fact: &Fact) -> Option<u64> {
         | Fact::SourcePublication { .. }
         | Fact::DerivedSource { .. }
         | Fact::StructuralWalk { .. }
+        | Fact::IndexedRelationSelection { .. }
         | Fact::Aggregate { .. }
         | Fact::SourceEntity { .. }
         | Fact::Entity { .. }

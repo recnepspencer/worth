@@ -1,5 +1,5 @@
 //! Installed Host world and funded/pinned/mutation helpers for related-absence courts.
-use super::{mutations::*, queries::*, schema::*};
+use super::{indexed_edge::source::*, mutations::*, queries::*, schema::*};
 use worth_execution::{ExecutionAllocationPolicy, ExecutionResourceLease, LeaseRequest};
 use worth_foundational::{
     DeterminismContract, ExecutionBudget, ExecutionPosture, ExecutionRequestPolicy,
@@ -45,6 +45,8 @@ impl ApplicationProgramDefinition<Schema> for Program {
             .finish_action()
             .native_action::<ObserveBinding>()
             .finish_action()
+            .native_action::<ObserveStrengthBinding>()
+            .finish_action()
             .finish()]
     }
 }
@@ -55,7 +57,8 @@ impl WorthQueryApplicationContribution<Schema> for Contribution {
         setup: &mut WorthQueryApplicationContributionSetup<'_, Schema>,
     ) -> Result<(), WorthQueryPrimaryGraphInstallationDenial> {
         setup.handler::<MutateBinding, _>(MutateHandler)?;
-        setup.handler::<ObserveBinding, _>(ObserveHandler)
+        setup.handler::<ObserveBinding, _>(ObserveHandler)?;
+        setup.handler::<ObserveStrengthBinding, _>(ObserveStrengthHandler)
     }
 }
 pub type Host = WorthQueryProgramApplicationRuntime<Schema, Program>;
@@ -79,7 +82,14 @@ pub fn install(tasks: &[TaskSeed], blocked_by: &[(u64, u64)]) -> Host {
         Schema::declaration().unwrap(),
         ((),),
         ApplicationBuildIdentity::parse("68686868-6868-6868-6868-686868686868").unwrap(),
-        WorthQueryApplicationLimits::new(
+        app_limits(),
+        |_, graph, installed| seed_board(graph, installed, tasks, blocked_by),
+    )
+    .expect("related-absence board installs")
+}
+
+pub(super) fn app_limits() -> WorthQueryApplicationLimits {
+    WorthQueryApplicationLimits::new(
             world_resources(
                 128,
                 64 * 1024 * 1024,
@@ -88,59 +98,63 @@ pub fn install(tasks: &[TaskSeed], blocked_by: &[(u64, u64)]) -> Host {
             ),
             WorthQueryApplicationQueryResourceProfile::new(std::num::NonZeroUsize::new(64).unwrap()),
             SignalConditionalEvaluationBudget::development(),
-        ),
-        |_, graph, installed| {
-            graph.bind_principal(
-                &installed.principal_binding(PrincipalBinding::reference()).unwrap(),
-                WorthQueryApplicationPrincipalKey::new("board-author").unwrap(),
-                1_u64,
-                operator_identity(),
-                WorthQueryPrincipalMappingStatus::Enabled,
-            )?;
-            for project in [1_u64, 2] {
-                graph.bind_entity(
-                    WorthQueryApplicationEntitySeed::new(
-                        Project::reference(),
-                        entity_key!("project", project),
-                    )
-                    .field(ProjectKey::at("ProjectKey"), project),
-                )?;
-            }
-            for task in tasks {
-                let mut seed = WorthQueryApplicationEntitySeed::new(
-                    Task::reference(),
-                    entity_key!("task", task.key),
-                )
+        )
+}
+
+pub(super) fn seed_board(
+    graph: &mut WorthQueryPrimaryGraphBootstrap<Schema>,
+    installed: &worth_query_host::facade::domain::WorthQueryInstalledApplicationSchema<Schema>,
+    tasks: &[TaskSeed],
+    blocked_by: &[(u64, u64)],
+) -> Result<(), WorthQueryPrimaryGraphInstallationDenial> {
+    graph.bind_principal(
+        &installed
+            .principal_binding(PrincipalBinding::reference())
+            .unwrap(),
+        WorthQueryApplicationPrincipalKey::new("board-author").unwrap(),
+        1_u64,
+        operator_identity(),
+        WorthQueryPrincipalMappingStatus::Enabled,
+    )?;
+    for project in [1_u64, 2] {
+        graph.bind_entity(
+            WorthQueryApplicationEntitySeed::new(
+                Project::reference(),
+                entity_key!("project", project),
+            )
+            .field(ProjectKey::at("ProjectKey"), project),
+        )?;
+    }
+    for task in tasks {
+        let mut seed =
+            WorthQueryApplicationEntitySeed::new(Task::reference(), entity_key!("task", task.key))
                 .field(TaskKey::at("TaskKey"), task.key)
                 .field(Title::at("Title"), task.title.clone())
                 .field(Status::at("Status"), task.status.clone())
                 .field(Rank::at("Rank"), task.rank);
-                if let Some(notes) = &task.notes {
-                    seed = seed.field(Notes::at("Notes"), notes.clone());
-                }
-                if let Some(days) = task.due_days {
-                    seed = seed.field(Due::at("Due"), date(days));
-                }
-                graph.bind_entity(seed)?;
-                graph.bind_relation(WorthQueryApplicationRelationSeed::new(
-                    Contains::reference(),
-                    format!("contains-{}", task.key),
-                    entity_key!("project", task.project),
-                    entity_key!("task", task.key),
-                ))?;
-            }
-            for (idx, &(from, to)) in blocked_by.iter().enumerate() {
-                graph.bind_relation(WorthQueryApplicationRelationSeed::new(
-                    BlockedBy::reference(),
-                    format!("blocked-{idx}-{from}-{to}"),
-                    entity_key!("task", from),
-                    entity_key!("task", to),
-                ))?;
-            }
-            Ok(())
-        },
-    )
-    .expect("related-absence board installs")
+        if let Some(notes) = &task.notes {
+            seed = seed.field(Notes::at("Notes"), notes.clone());
+        }
+        if let Some(days) = task.due_days {
+            seed = seed.field(Due::at("Due"), date(days));
+        }
+        graph.bind_entity(seed)?;
+        graph.bind_relation(WorthQueryApplicationRelationSeed::new(
+            Contains::reference(),
+            format!("contains-{}", task.key),
+            entity_key!("project", task.project),
+            entity_key!("task", task.key),
+        ))?;
+    }
+    for (idx, &(from, to)) in blocked_by.iter().enumerate() {
+        graph.bind_relation(WorthQueryApplicationRelationSeed::new(
+            BlockedBy::reference(),
+            format!("blocked-{idx}-{from}-{to}"),
+            entity_key!("task", from),
+            entity_key!("task", to),
+        ))?;
+    }
+    Ok(())
 }
 
 pub fn run_mutate(host: &Host, input: MutateBoard, idem: u64) {

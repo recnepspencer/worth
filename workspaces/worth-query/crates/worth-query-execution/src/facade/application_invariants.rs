@@ -55,3 +55,8 @@ pub use worth_foundational::facade::RelationDirection;
 
 // Typed immutable content shared by the public reader doors.
 pub use crate::domain_computation::primary_graph::{AdmittedContent, ContentReadDenial};
+
+pub use crate::domain_computation::primary_graph::invariant_projection::{
+    WorthQueryInvariantProjectionTraversalDenial, WorthQueryInvariantProjectionTraversalDenialKind,
+    WorthQueryInvariantProjectionWalk, WorthQueryRelationWalkLimit, WorthQueryRelationWalkLimits,
+};

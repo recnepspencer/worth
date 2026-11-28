@@ -42,6 +42,12 @@ impl PreparedSourceFactMaterialization<'_, '_, '_> {
                     observation: std::sync::Arc::clone(observation),
                 });
             }
+            for observation in observed.indexed_relations {
+                control.poll(subject)?;
+                facts.push(Fact::IndexedRelationSelection {
+                    observation: std::sync::Arc::clone(observation),
+                });
+            }
             for observation in observed.walks.into_iter().flat_map(|walks| walks.values()) {
                 control.poll(subject)?;
                 facts.push(Fact::StructuralWalk {

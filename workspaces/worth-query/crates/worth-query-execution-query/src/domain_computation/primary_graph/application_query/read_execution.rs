@@ -16,6 +16,7 @@ mod pinning;
 pub mod prepared_pair;
 pub mod read_plan;
 use pinning::pin_runtime_read;
+pub(super) use root_selection::relation_field_indexes;
 mod root_selection;
 pub mod tree_materialization;
 pub mod work_observation;
@@ -35,9 +36,9 @@ pub use denial::{
     WorthQueryApplicationReadExecutionDenial, WorthQueryApplicationReadExecutionDenialKind,
 };
 pub use kernel_outcome::{
-    complete_single_source_selection, project_non_live_kernel_roots,
-    project_non_live_kernel_source, project_non_live_kernel_with_decode,
-    NonLiveKernelReceiptEvidence, ProjectedNonLiveKernelOutcome,
+    complete_source_selection, project_non_live_kernel_roots, project_non_live_kernel_source,
+    project_non_live_kernel_with_decode, NonLiveKernelReceiptEvidence,
+    ProjectedNonLiveKernelOutcome,
 };
 pub use live_target::read_live_target;
 use root_selection::select_bounded_roots;
@@ -135,6 +136,7 @@ pub fn read_bounded_plan_rows(
     let pinned = pin_runtime_read(
         runtime,
         execution,
+        graph,
         read,
         &[],
         WorthQueryApplicationReadExecutionDenialKind::PredicateIndexUnavailable,

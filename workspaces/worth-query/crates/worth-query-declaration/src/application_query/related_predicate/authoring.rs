@@ -8,13 +8,14 @@ use super::{
     WorthQueryPortableApplicationQueryRelatedPredicateParts,
 };
 use crate::application_query::{
-    ApplicationQueryParameterRef, ApplicationQueryWhereFilter, ApplicationQueryWhereFilterClauses,
-    ApplicationQueryWhereFilterDenial, ApplicationQueryWhereFilterProgram, RelationDirection,
+    ApplicationQueryParameterRef, ApplicationQueryPredicateExpected, ApplicationQueryWhereFilter,
+    ApplicationQueryWhereFilterClauses, ApplicationQueryWhereFilterDenial,
+    ApplicationQueryWhereFilterProgram, RelationDirection,
 };
 use crate::application_schema::{
-    fragment::RecordSelection, ApplicationEncodedScalarValue, ApplicationFieldBindingRecipe,
-    ApplicationFieldPresence, ApplicationReadableScalarValueBinding, ApplicationRelationRef,
-    ApplicationValueEncodeDenial,
+    fragment::{RecordSelection, RelationSelection},
+    ApplicationEncodedScalarValue, ApplicationFieldBindingRecipe, ApplicationFieldPresence,
+    ApplicationReadableScalarValueBinding, ApplicationRelationRef, ApplicationValueEncodeDenial,
 };
 
 /// Typed related-record predicate over one declared relation.
@@ -110,6 +111,73 @@ impl<Schema, Query, Root, Target> ApplicationQueryRelatedPredicate<Schema, Query
                 presence,
             ),
         );
+        self
+    }
+
+    /// Match edges by one declared equality-indexed payload field.
+    pub fn where_relation_field_equal<Field, Parameter, Binding>(
+        self,
+        field: Field,
+        parameter: ApplicationQueryParameterRef<Query, Parameter, Binding>,
+    ) -> Self
+    where
+        Field: RelationSelection<Binding = Binding>,
+        Binding: ApplicationReadableScalarValueBinding,
+    {
+        self.relation_field_equals(
+            field,
+            ApplicationQueryPredicateExpected::Parameter(parameter.name().to_owned()),
+        )
+    }
+
+    /// Match edges by a literal on one declared equality-indexed payload field.
+    pub fn where_relation_field_equal_value<Field, Binding>(
+        self,
+        field: Field,
+        value: ApplicationEncodedScalarValue<Binding>,
+    ) -> Self
+    where
+        Field: RelationSelection<Binding = Binding>,
+        Binding: ApplicationReadableScalarValueBinding,
+    {
+        self.relation_field_equals(
+            field,
+            ApplicationQueryPredicateExpected::Value(value.into_foundational_value()),
+        )
+    }
+
+    fn relation_field_equals<Field, Binding>(
+        mut self,
+        field: Field,
+        expected: ApplicationQueryPredicateExpected,
+    ) -> Self
+    where
+        Field: RelationSelection<Binding = Binding>,
+        Binding: ApplicationReadableScalarValueBinding,
+    {
+        let presence = match field.checked() {
+            Ok(checked) if checked.equality_queryable() && checked.recipe().unit().is_none() => {
+                checked.presence()
+            }
+            _ => {
+                self.invalid_literal_or_field = true;
+                ApplicationFieldPresence::Required
+            }
+        };
+        if (field.entity(), field.from(), field.to()) != (self.relation, self.from, self.to) {
+            self.invalid_literal_or_field = true;
+        }
+        self.field_expectations.push(field.expected_recipe());
+        self.target_predicates
+            .push(ApplicationQueryRelatedTargetPredicate {
+                entity: field.entity().to_owned(),
+                aspect: field.aspect().to_owned(),
+                field: field.field().to_owned(),
+                expected,
+                scalar_family: Binding::SCALAR_FAMILY,
+                presence,
+                relation_field: true,
+            });
         self
     }
 

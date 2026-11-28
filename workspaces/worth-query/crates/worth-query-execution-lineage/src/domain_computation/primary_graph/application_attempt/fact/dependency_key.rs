@@ -110,6 +110,10 @@ impl WorthQueryApplicationObservedFact {
             (Self::Aggregate { observation: a }, Self::Aggregate { observation: b }) => {
                 a.key() == b.key()
             }
+            (
+                Self::IndexedRelationSelection { observation: a },
+                Self::IndexedRelationSelection { observation: b },
+            ) => a.address() == b.address(),
             (Self::DerivedSource { observation: a }, Self::DerivedSource { observation: b }) => {
                 a.key() == b.key()
             }

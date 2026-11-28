@@ -56,6 +56,8 @@ pub enum WorthQueryInvariantProjectionTraversalDenialKind {
     MultipleSources,
     /// The traversal exceeded the projection's work budget.
     WorkBudgetExceeded,
+    /// The caller's depth or distinct-node bound prevented a complete walk.
+    WalkBoundExhausted(super::super::WorthQueryRelationWalkLimit),
 }
 
 /// Refusal of a relation traversal or mutation-target request in an invariant

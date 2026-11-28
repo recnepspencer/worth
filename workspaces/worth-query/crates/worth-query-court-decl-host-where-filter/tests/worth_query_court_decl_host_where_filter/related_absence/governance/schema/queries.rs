@@ -101,7 +101,30 @@ gov_query!(
     "related-absence.gov.deny-fld-b.v1"
 );
 
+gov_query!(
+    GovDeniedEdgeQuery,
+    "related-absence.gov.deny-edge.v1",
+    "gov_deny_edge",
+    GovDeniedEdgeIntent,
+    gov_deny_edge_scope,
+    GovDeniedEdgeIn,
+    GovDeniedEdgeBind,
+    "related-absence.gov.deny-edge-b.v1"
+);
+
 fn gov_def<
+    Q: ApplicationQueryMarkerIdentity<GovSchema, ResultBinding = GovRowBinding> + 'static,
+>(
+    reference: ApplicationQueryReference<GovSchema, Q, GovParams, GovRow, Project>,
+    disclosure: ApplicationQueryDisclosureContract,
+) -> ApplicationQueryDefinitionBuilder<GovSchema, Q, GovParams, GovRow, Project> {
+    gov_root(reference, disclosure).where_no_related(
+        ApplicationQueryRelatedPredicate::forward(BlockedBy::reference())
+            .where_equal_value(Gate::at("Gate"), str_val("blocking")),
+    )
+}
+
+fn gov_root<
     Q: ApplicationQueryMarkerIdentity<GovSchema, ResultBinding = GovRowBinding> + 'static,
 >(
     reference: ApplicationQueryReference<GovSchema, Q, GovParams, GovRow, Project>,
@@ -129,10 +152,6 @@ fn gov_def<
             ApplicationQueryRootPath::from(Project::reference()).forward(Contains::reference()),
         )
         .where_equal_value(Status::at("Status"), str_val("open"))
-        .where_no_related(
-            ApplicationQueryRelatedPredicate::forward(BlockedBy::reference())
-                .where_equal_value(Gate::at("Gate"), str_val("blocking")),
-        )
         .order_by(key(), ApplicationQueryOrderingDirection::Ascending)
 }
 
@@ -208,8 +227,39 @@ impl Registration<GovSchema> for GovQueries {
         )
         .use_field_by(Gate::at("Gate"), tag(2), all.clone())
         .unwrap()
-        .disclose_field_by(key::<GovDeniedFieldQuery>(), tag(1), all);
+        .disclose_field_by(key::<GovDeniedFieldQuery>(), tag(1), all.clone());
+        let deny_edge = root_disc(ApplicationQueryDisclosureContract::governed_by(
+            DenyFldDisclosure,
+            ReadBoard::reference(),
+        ))
+        .use_relation_by(
+            BlockedBy::reference(),
+            RelationDirection::Forward,
+            tag(1),
+            ApplicationQueryInfluenceContract::permit_all(),
+        )
+        .use_field_by(
+            EdgeStrength::at("Strength"),
+            tag(2),
+            ApplicationQueryInfluenceContract::permit_all(),
+        )
+        .unwrap()
+        .disclose_field_by(
+            key::<GovDeniedEdgeQuery>(),
+            tag(1),
+            ApplicationQueryInfluenceContract::permit_all(),
+        );
+        let edge_query = gov_root(GovDeniedEdgeQuery::reference(), deny_edge).where_no_related(
+            ApplicationQueryRelatedPredicate::forward(BlockedBy::reference())
+                .where_relation_field_equal_value(
+                    EdgeStrength::at("Strength"),
+                    ApplicationEncodedScalarValue::<U64ApplicationValueBinding>::try_new(7)
+                        .unwrap(),
+                ),
+        );
         Ok(builder
+            .application_query(edge_query)
+            .application_query_binding::<GovDeniedEdgeBind>()
             .application_query(gov_def(GovAllowedQuery::reference(), ok_disc))
             .application_query_binding::<GovAllowedBind>()
             .application_query(gov_def(GovMissingRelRuleQuery::reference(), no_rel_disc))

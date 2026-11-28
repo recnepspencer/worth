@@ -175,7 +175,7 @@ impl WorthQueryPrimaryGraphLayout {
         let lowered_contracts =
             lower_application_contract_bindings(native_contracts, value_bindings);
         let relation_payload =
-            relation_payload::ApplicationRelationPayloadLayout::lower(native_contracts)?;
+            relation_payload::ApplicationRelationPayloadLayout::lower(native_contracts, schema)?;
         let mut contracts_by_entity = lowered_contracts.by_entity;
         let mut contracts_by_relation = lowered_contracts.by_relation;
 

@@ -12,6 +12,7 @@ pub mod key;
 pub mod memory;
 pub mod read;
 pub use key::StructuralWalkKey;
+pub(crate) use read::BoundedWalkStop;
 pub use read::StructuralWalkQuery;
 
 #[derive(Debug)]

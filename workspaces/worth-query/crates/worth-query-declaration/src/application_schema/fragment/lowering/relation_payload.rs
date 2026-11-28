@@ -181,6 +181,7 @@ fn emit<S, Set: Record<A::Row>, R: Relation, A: Aspect>(
             unit: recipe.unit().map(|u| u.as_str().to_owned()),
             frame: recipe.frame().map(|f| f.as_str().to_owned()),
             writable: field.writable(),
+            equality_queryable: field.equality(),
         });
         revision_fields.push(ApplicationSchemaMember::Field {
             entity: R::NAME.to_owned(),

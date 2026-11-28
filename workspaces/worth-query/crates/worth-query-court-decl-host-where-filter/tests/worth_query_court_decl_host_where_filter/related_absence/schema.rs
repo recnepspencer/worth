@@ -134,7 +134,27 @@ macro_rules! entity {
 entity!(ExternalMapping, (ExternalIdentity,), (MappingTarget,));
 entity!(Principal, (PrincipalFacts,), ());
 entity!(Project, (ProjectFacts,), (Contains,));
-entity!(Task, (TaskFacts,), (BlockedBy,));
+entity!(
+    Task,
+    (TaskFacts,),
+    (WithAspects<BlockedBy, (Option<EdgeFacts>,)>,)
+);
+pub struct EdgeFacts;
+impl Aspect for EdgeFacts {
+    const NAME: &'static str = "EdgeFacts";
+    type Row = StrengthRow;
+}
+pub struct StrengthRow(u64);
+impl Record<StrengthRow> for BoardBindings {
+    fn record() -> impl Shape<StrengthRow, Self> {
+        field("Strength", |strength: &StrengthRow| strength.0)
+            .equality_queryable(true)
+            .build(|strength, _: &mut ValueDecodeAdmission<'_>| {
+                Ok::<_, std::convert::Infallible>(StrengthRow(strength))
+            })
+    }
+}
+pub type Strength = RelationFieldSelection<Board, Task, BlockedBy, EdgeFacts, u64>;
 impl Project {
     pub fn reference() -> ApplicationEntityRef<Schema, Self> {
         entity(Board, Self)

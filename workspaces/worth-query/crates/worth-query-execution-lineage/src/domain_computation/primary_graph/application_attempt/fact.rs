@@ -206,6 +206,12 @@ pub enum WorthQueryApplicationObservedFact {
         read: persistent_name_history::PersistentNameHistoryRead,
         answer: persistent_name_history::PersistentNameHistoryAnswer,
     },
+    /// Exact physical support of a selected edge equality, including absence.
+    IndexedRelationSelection {
+        observation: std::sync::Arc<
+            super::super::source_facts::indexed_relation::IndexedRelationObservation,
+        >,
+    },
     /// Exact result of a bounded equality-index selection.
     ///
     /// This is owner-issued for Query-native application programs whose

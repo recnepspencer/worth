@@ -89,6 +89,15 @@ pub fn append_fact(
         WorthQueryApplicationObservedFact::DerivedSource { observation } => {
             derived_source::append_values(entries, prefix, observation)
         }
+        WorthQueryApplicationObservedFact::IndexedRelationSelection { observation } => {
+            kind(entries, prefix, "indexed-relation-selection");
+            push(
+                entries,
+                format!("{prefix}.content"),
+                CanonicalBasisEntryKind::Value,
+                CanonicalBasisValue::BytesDigest(CanonicalDigestId::new(observation.commitment())),
+            );
+        }
         WorthQueryApplicationObservedFact::StructuralWalk { observation } => {
             structural_walk::append_values(entries, prefix, observation)
         }

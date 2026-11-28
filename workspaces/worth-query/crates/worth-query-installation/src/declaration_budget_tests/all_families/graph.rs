@@ -98,6 +98,7 @@ pub(super) fn extend(members: &mut Vec<ApplicationSchemaMember>) {
                         unit: None,
                         frame: None,
                         writable: false,
+                        equality_queryable: false,
                     }],
                 },
             ),

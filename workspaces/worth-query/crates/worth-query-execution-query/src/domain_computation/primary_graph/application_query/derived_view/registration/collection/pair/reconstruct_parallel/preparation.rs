@@ -142,13 +142,13 @@ impl<'a, S: ApplicationSchema, FQ, FP, FR, SQ, SP, SR, A, I, C>
                 execution,
                 self.first.basis.snapshot_handle(),
                 pin,
-                |_| Vec::new(),
+                |layout| crate::domain_computation::primary_graph::application_query::read_execution::relation_field_indexes(layout, self.first.query.read_family_binding().planning_contract()).collect(),
             ),
             None => self.first.graph_work.prepare_query_read(
                 self.first.basis.identity(),
                 execution,
                 self.first.basis.snapshot_handle(),
-                |_| Vec::new(),
+                |layout| crate::domain_computation::primary_graph::application_query::read_execution::relation_field_indexes(layout, self.first.query.read_family_binding().planning_contract()).collect(),
             ),
         }
         .map_err(|cause| {
@@ -160,13 +160,13 @@ impl<'a, S: ApplicationSchema, FQ, FP, FR, SQ, SP, SR, A, I, C>
                 execution,
                 self.second.basis.snapshot_handle(),
                 pin,
-                |_| Vec::new(),
+                |layout| crate::domain_computation::primary_graph::application_query::read_execution::relation_field_indexes(layout, self.second.query.read_family_binding().planning_contract()).collect(),
             ),
             None => self.second.graph_work.prepare_query_read(
                 self.second.basis.identity(),
                 execution,
                 self.second.basis.snapshot_handle(),
-                |_| Vec::new(),
+                |layout| crate::domain_computation::primary_graph::application_query::read_execution::relation_field_indexes(layout, self.second.query.read_family_binding().planning_contract()).collect(),
             ),
         }
         .map_err(|cause| {

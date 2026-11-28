@@ -34,13 +34,18 @@ pub fn visit<E>(
             path,
             ..
         } => {
-            if let RecordRef::Entity(entity) = record {
-                emit(Key::FieldRevision {
+            emit(match record {
+                RecordRef::Entity(entity) => Key::FieldRevision {
                     entity: *entity,
                     aspect: aspect.clone(),
                     path: path.clone(),
-                })?;
-            }
+                },
+                RecordRef::Relation(relation) => Key::RelationFieldRevision {
+                    relation: *relation,
+                    aspect: aspect.clone(),
+                    path: path.clone(),
+                },
+            })?;
         }
         Touch::RelationMembership {
             kind,

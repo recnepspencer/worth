@@ -52,7 +52,7 @@ where
             permission.name,
         ))
     })?;
-    complete_single_source_selection(&mut tree.source_footprints, source_selection);
+    complete_source_selection(&mut tree.source_footprints, source_selection);
     let mut values = decode_applied_rows::<Schema, Query, Value>(
         execution,
         decode,

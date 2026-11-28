@@ -11,6 +11,11 @@ use super::WorthQueryInvariantProjectionTraversalDenial as Denial;
 
 pub mod result;
 
+pub use worth_relational::facade::read::{
+    PinnedStructuralWalkBudget as WorthQueryRelationWalkLimits,
+    PinnedStructuralWalkLimit as WorthQueryRelationWalkLimit,
+};
+
 pub use result::{
     WorthQueryInvariantProjectionWalk, WorthQueryInvariantProjectionWalkIter,
     WorthQueryInvariantProjectionWalkStep,
@@ -34,11 +39,39 @@ impl<Schema: ApplicationSchema> WorthQueryApplicationInvariantProjectionReader<'
         direction: RelationDirection,
         roots: &[WorthQueryInvariantEntityIdentity<Schema, Entity>],
     ) -> Result<WorthQueryInvariantProjectionWalk<Schema, Relation, Entity>, Denial> {
+        self.read_walk(relation, direction, roots, None)
+    }
+
+    /// Traverse within a maximum hop depth and distinct-node count.
+    /// A complete walk retains the same facts as [Self::walk].
+    pub fn bounded_relation_walk<Relation, Entity>(
+        &mut self,
+        relation: ApplicationRelationRef<Schema, Relation, Entity, Entity>,
+        direction: RelationDirection,
+        root: &WorthQueryInvariantEntityIdentity<Schema, Entity>,
+        limits: WorthQueryRelationWalkLimits,
+    ) -> Result<WorthQueryInvariantProjectionWalk<Schema, Relation, Entity>, Denial> {
+        self.read_walk(
+            relation,
+            direction,
+            std::slice::from_ref(root),
+            Some(limits),
+        )
+    }
+
+    pub(crate) fn read_walk<Relation, Entity>(
+        &mut self,
+        relation: ApplicationRelationRef<Schema, Relation, Entity, Entity>,
+        direction: RelationDirection,
+        roots: &[WorthQueryInvariantEntityIdentity<Schema, Entity>],
+        limits: Option<WorthQueryRelationWalkLimits>,
+    ) -> Result<WorthQueryInvariantProjectionWalk<Schema, Relation, Entity>, Denial> {
         let observation = self.native_read().closure(
             relation.name(),
             relation.from(),
             direction,
             &super::native_read::TypedRoots(roots),
+            limits,
         )?;
         Ok(WorthQueryInvariantProjectionWalk::new(
             observation,
