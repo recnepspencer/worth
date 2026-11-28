@@ -19,30 +19,20 @@ pub fn validate_checkpoint_generation(
         DurabilityError::corrupt_checkpoint("checkpoint index generation has no definition")
     })?;
     use crate::branch::indexes::data::{DerivedIndexEntries as Entries, DerivedIndexKind as Kind};
-    let matching_kind = match (&definition.kind, &generation.entries) {
+    let matching_kind = matches!(
+        (&definition.kind, &generation.entries),
         (Kind::EntityField { .. }, Entries::EntityField(_))
-        | (Kind::RelationField { .. }, Entries::RelationField(_))
-        | (Kind::RelatedEntityOrdering { .. }, Entries::RelatedEntityOrdering(_))
-        | (Kind::RelationJoin(_), Entries::RelationJoin(_)) => true,
-        (
-            Kind::EntityField { .. },
-            Entries::RelationField(_)
-            | Entries::RelatedEntityOrdering(_)
-            | Entries::RelationJoin(_),
-        )
-        | (
-            Kind::RelationField { .. },
-            Entries::EntityField(_) | Entries::RelatedEntityOrdering(_) | Entries::RelationJoin(_),
-        )
-        | (
-            Kind::RelatedEntityOrdering { .. },
-            Entries::EntityField(_) | Entries::RelationField(_) | Entries::RelationJoin(_),
-        )
-        | (
-            Kind::RelationJoin(_),
-            Entries::EntityField(_) | Entries::RelationField(_) | Entries::RelatedEntityOrdering(_),
-        ) => false,
-    };
+            | (Kind::RelationField { .. }, Entries::RelationField(_))
+            | (
+                Kind::RelatedEntityOrdering { .. },
+                Entries::RelatedEntityOrdering(_)
+            )
+            | (Kind::RelationJoin(_), Entries::RelationJoin(_))
+            | (
+                Kind::IncomingRelationFieldAggregate { .. },
+                Entries::IncomingRelationFieldAggregate(_)
+            )
+    );
     if !matching_kind {
         return Err(DurabilityError::corrupt_checkpoint(
             "checkpoint index generation kind mismatches definition",
@@ -53,6 +43,13 @@ pub fn validate_checkpoint_generation(
     {
         return Err(DurabilityError::corrupt_checkpoint(
             "checkpoint join leg state is missing or inconsistent",
+        ));
+    }
+    if let Entries::IncomingRelationFieldAggregate(index) = &generation.entries
+        && !index.outgoing.consistent(lane)
+    {
+        return Err(DurabilityError::corrupt_checkpoint(
+            "checkpoint aggregate source membership is inconsistent",
         ));
     }
     let source = history

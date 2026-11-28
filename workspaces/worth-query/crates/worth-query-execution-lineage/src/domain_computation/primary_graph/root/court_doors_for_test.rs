@@ -31,15 +31,6 @@ impl WorthQueryPrimaryGraphIntegrationHandle {
     }
 }
 
-impl WorthQueryPrimaryGraphIntegrationHandle {
-    #[doc(hidden)]
-    pub fn aggregate_projections_for_test(
-        &self,
-    ) -> &Arc<Mutex<super::super::aggregate_projection::WorthQueryAggregateProjections>> {
-        &self.aggregate_projections
-    }
-}
-
 impl WorthQueryPrimaryGraph {
     #[doc(hidden)]
     pub fn managed_derived_views_for_test(&self) -> crate::ports::ManagedDerivedViewCourtDoor {

@@ -117,6 +117,13 @@ pub fn admit_supported_consequences<'a>(
                             && locator.field_path().fields().first() == Some(&change.field_key)
                     })
             }),
+            DerivedIndexKind::IncomingRelationFieldAggregate { source_field, op, .. } => {
+                matches!(op, worth_relational_contracts::internal_port::indexes::data::incoming_relation_aggregate::IncomingRelationAggregateOp::SumI64)
+                    && changes.iter().any(|change| {
+                        source_field.aspect().aspect_key() == &change.aspect_key
+                            && source_field.field_path().fields().first() == Some(&change.field_key)
+                    })
+            },
             DerivedIndexKind::RelationJoin(join) => changes.iter().any(|change| {
                 change.kind_id == join.shared_entity_kind()
                     || change.kind_id == join.left().external_entity_kind()
@@ -126,7 +133,8 @@ pub fn admit_supported_consequences<'a>(
         };
         if unsupported {
             return Err(
-                "codec transition has an unsupported ordering or join index consequence".into(),
+                "codec transition has an unsupported ordering, join or aggregate index consequence"
+                    .into(),
             );
         }
     }

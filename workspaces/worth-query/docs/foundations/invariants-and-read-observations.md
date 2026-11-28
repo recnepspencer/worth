@@ -43,9 +43,11 @@ The host's `primary_graph` facade also exposes
 `WorthQueryApplicationInvariantProjectionReader` and its installation-owned
 projection authority. Its main methods are `version`, `resolve_entity`,
 `resolve_optional_entity`, `field`, `relations_from`, `relations_to`, and
-`summarize_exclusive_incoming`. The latter uses the installed aggregate owner,
-including its cache and rebuild evidence. This reader observes a retained
-published snapshot; it is distinct from an installed rule's proposed-state view.
+`summarize_exclusive_incoming`. Relational maintains the installed signed sum
+on publication and selects its generation from the reader’s exact branch
+snapshot. Applied overlays and snapshots with discarded generations use a
+bounded native projection. The read reports ambiguous sources, missing signed
+values, and totals outside `i64` as typed refusals.
 
 ## Core Mental Model
 
@@ -322,7 +324,7 @@ fields is a field read; it is not an index lookup merely because it selects rows
 | `adjacency_edges_inspected()` | Relation records inspected, including declared kinds later filtered from a result |
 | `endpoint_records_read()` | Explicit entity/endpoint metadata observations, including acquired metadata subsequently rejected; internal record fetches solely to obtain a field do not add an endpoint observation |
 | `field_reads()` | Acquired field observations, including lawful absence and values whose decoding then fails |
-| `aggregate_lookups()`, `aggregate_cache_hits()`, `aggregate_rebuild_input_rows()` | Actual aggregate lookup, reuse and reconstruction observations |
+| `aggregate_lookups()`, `aggregate_cache_hits()`, `aggregate_rebuild_input_rows()` | Aggregate lookups, selections served by an installed generation and input rows examined by a native fallback projection |
 | `output_lineage_source_selections()`, `output_lineage_role_lookups()` | Output-lineage observation operations |
 
 Unavailable kinds stay zero. Counts saturate at `usize::MAX`; they do not admit

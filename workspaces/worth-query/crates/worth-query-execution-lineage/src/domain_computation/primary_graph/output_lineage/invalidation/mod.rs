@@ -1,6 +1,5 @@
 //! Derived consumed-fact postings and source-position-specific output marks.
 
-pub mod commit_touches;
 pub mod computation_changes;
 pub use computation_changes::ComputationChanges;
 pub use computation_changes::ComputationRegistration;
@@ -60,10 +59,6 @@ pub mod source_publication;
 pub mod touch_keys;
 pub mod verification;
 pub mod verified_current;
-
-pub use commit_touches::CommitTouchEntities;
-pub use commit_touches::CommitTouchInterest;
-pub use commit_touches::TouchedCommits;
 
 pub use derived::ConsumedOutputCurrentness;
 pub use derived::CurrentSettlementRegistrationCleanup;

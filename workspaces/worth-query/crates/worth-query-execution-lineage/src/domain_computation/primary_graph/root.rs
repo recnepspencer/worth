@@ -5,7 +5,7 @@ pub(crate) mod internal_port;
 pub mod runtime_access;
 pub mod snapshot_release;
 
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 
 use worth_query_execution_runtime::facade::ports::RelationalSourceOwnerInternalPort as _;
 use worth_query_installation::facade::ApplicationSchemaBindingIdentity;
@@ -33,7 +33,6 @@ pub struct WorthQueryPrimaryGraph {
     binding_identity: ApplicationSchemaBindingIdentity,
     pub(crate) layout: Arc<WorthQueryPrimaryGraphLayout>,
     source_owner: home_retirement::PrimaryGraphSourceCustody,
-    aggregate_projections: Arc<Mutex<super::aggregate_projection::WorthQueryAggregateProjections>>,
     output_lineage: super::output_lineage::SharedOutputLineage,
     managed_derived_views: Arc<dyn crate::ports::ManagedDerivedViewPort>,
     workflow_retention: Arc<dyn crate::ports::WorkflowRetentionPort>,
@@ -86,9 +85,6 @@ impl WorthQueryPrimaryGraph {
             binding_identity,
             layout,
             source_owner: home_retirement::PrimaryGraphSourceCustody::new(source_owner),
-            aggregate_projections: Arc::new(Mutex::new(
-                super::aggregate_projection::WorthQueryAggregateProjections::default(),
-            )),
             output_lineage: super::output_lineage::SharedOutputLineage::default(),
             managed_derived_views,
             workflow_retention: Arc::new(crate::ports::EmptyWorkflowRetentionPort),
@@ -151,7 +147,6 @@ impl WorthQueryPrimaryGraph {
             source_owner: self.source_owner.clone(),
             layout: Arc::clone(&self.layout),
             primary_index_ids,
-            aggregate_projections: Arc::clone(&self.aggregate_projections),
             output_lineage: self.output_lineage.clone(),
             managed_derived_views: Arc::clone(&self.managed_derived_views),
             workflow_retention: Arc::clone(&self.workflow_retention),
@@ -188,8 +183,6 @@ pub struct WorthQueryPrimaryGraphIntegrationHandle {
     pub(crate) source_owner: home_retirement::PrimaryGraphSourceCustody,
     pub(crate) layout: Arc<WorthQueryPrimaryGraphLayout>,
     pub(crate) primary_index_ids: Arc<[worth_relational::facade::indexes::DerivedIndexId]>,
-    pub(crate) aggregate_projections:
-        Arc<Mutex<super::aggregate_projection::WorthQueryAggregateProjections>>,
     pub output_lineage: super::output_lineage::SharedOutputLineage,
     pub(crate) managed_derived_views: Arc<dyn crate::ports::ManagedDerivedViewPort>,
     pub(crate) workflow_retention: Arc<dyn crate::ports::WorkflowRetentionPort>,

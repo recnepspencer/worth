@@ -56,13 +56,45 @@ pub fn register_primary_graph_indexes(
     posture: IndexInstallationPosture,
 ) -> Result<(), String> {
     let installation = IndexInstallation::new(runtime, posture);
-    install_primary_graph_indexes(layout, |definition| installation.install(definition))
+    install_primary_graph_base_indexes(layout, &mut |definition| installation.install(definition))?;
+    let mut missing = None;
+    layout.register_incoming_sum_indexes(|definition| {
+        if let IndexInstallation::RequireRecovered(lookup) = &installation
+            && lookup.candidate_count_for_name(&definition.name) == 0
+        {
+            missing.get_or_insert(definition.name);
+            return Ok(None);
+        }
+        installation
+            .install(definition)
+            .map(|installed| Some(installed.index_id))
+    })?;
+    // A pre-R4-B Home has no aggregate definitions and reads through the
+    // native snapshot projection until its next program transition.
+    if let Some(name) = missing
+        && layout.incoming_sum_index_ids().next().is_some()
+    {
+        return Err(format!(
+            "recovered runtime omitted Query index definition '{name}'"
+        ));
+    }
+    Ok(())
 }
 
 /// One Query definition compiler, with identity issuance supplied by its owner.
 pub fn install_primary_graph_indexes(
     layout: &mut WorthQueryPrimaryGraphLayout,
     mut install: impl FnMut(DerivedIndexDefinition) -> Result<DerivedIndexDefinition, String>,
+) -> Result<(), String> {
+    install_primary_graph_base_indexes(layout, &mut install)?;
+    layout.register_incoming_sum_indexes(|definition| {
+        install(definition).map(|installed| Some(installed.index_id))
+    })
+}
+
+fn install_primary_graph_base_indexes(
+    layout: &mut WorthQueryPrimaryGraphLayout,
+    install: &mut impl FnMut(DerivedIndexDefinition) -> Result<DerivedIndexDefinition, String>,
 ) -> Result<(), String> {
     let mut indexes_by_locator = BTreeMap::new();
     for (binding, binding_layout) in layout.principal_bindings_mut() {
@@ -161,7 +193,7 @@ pub fn install_primary_graph_indexes(
     )?;
     let read_indexes = worth_query_execution_layout::facade::WorkflowReadIndexes::install(
         layout.workflow(),
-        &mut install,
+        install,
     )?;
     layout.set_workflow_reads(read_indexes);
     Ok(())
@@ -179,6 +211,7 @@ pub fn primary_index_inventory(
         .iter()
         .copied()
         .chain(layout.equality_index_ids())
+        .chain(layout.incoming_sum_index_ids())
         .chain(layout.continuation_ordering_index_ids())
         .chain(layout.capability_grant_join_index_ids())
         .chain(

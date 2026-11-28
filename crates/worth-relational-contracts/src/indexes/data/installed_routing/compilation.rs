@@ -134,6 +134,54 @@ pub(super) fn compile<'a>(
                     pay,
                 )?;
             }
+            DerivedIndexKind::IncomingRelationFieldAggregate {
+                relation_kind,
+                source_field,
+                op,
+                ..
+            } => {
+                allocate::set(
+                    &mut routing.maintenance,
+                    Route::RelationKind(*relation_kind),
+                    1,
+                    pay,
+                )?;
+                allocate::push(
+                    &mut routing.relation_topology,
+                    *relation_kind,
+                    definition.index_id,
+                    1,
+                    pay,
+                )?;
+                allocate::push(
+                    &mut routing.relations,
+                    *relation_kind,
+                    definition.index_id,
+                    1,
+                    pay,
+                )?;
+                for plan in plans.entity_plans.values() {
+                    allocate::set(
+                        &mut routing.maintenance,
+                        Route::EntityKind(plan.kind_id),
+                        1,
+                        pay,
+                    )?;
+                    allocate::push(
+                        &mut routing.entities,
+                        plan.kind_id,
+                        definition.index_id,
+                        1,
+                        pay,
+                    )?;
+                    if matches!(op, super::super::incoming_relation_aggregate::IncomingRelationAggregateOp::SumI64) {
+                        allocate::scope(plan, source_field, pay)?;
+                        if crate::indexes::projected_field_values::field_projection_scope::entity_index_projection_scope(plan, source_field).is_some() {
+                            routing.route_field(true, plan.kind_id, source_field, definition.index_id, pay)?;
+                        }
+                    }
+                }
+            }
             DerivedIndexKind::RelationJoin(join) => {
                 for kind in [
                     join.shared_entity_kind(),

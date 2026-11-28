@@ -25,6 +25,7 @@ pub mod publication {
     pub mod cdc;
     pub mod live_publication_inputs;
     pub mod ownership;
+    pub mod touch_window;
 }
 pub mod runtime {
     pub mod state;

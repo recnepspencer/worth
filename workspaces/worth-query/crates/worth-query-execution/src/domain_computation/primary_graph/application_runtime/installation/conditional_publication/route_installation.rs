@@ -34,8 +34,9 @@ pub(super) fn install<S: ApplicationSchema + 'static>(
         .primary_provider
         .graph_ref()
         .source_owner_ref()
-        .invalidation_owner
-        .latest_position();
+        .with_runtime(&phase.execution_request(), |runtime| {
+            runtime.publication().commit_touches().latest_position()
+        });
     let conditional_operations =
         crate::domain_computation::primary_graph::conditional_operation::install_pending_bindings(
             bindings,

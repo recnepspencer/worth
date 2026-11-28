@@ -9,6 +9,7 @@ pub use worth_relational_contracts::internal_port::indexes::data::basis_checkpoi
 pub use worth_relational_contracts::internal_port::indexes::data::definition;
 pub use worth_relational_contracts::internal_port::indexes::data::execution_denial;
 pub use worth_relational_contracts::internal_port::indexes::data::publication_posture;
+pub mod incoming_relation_aggregate;
 pub mod join_leg_state;
 pub use join_leg_state::{ColdJoinLeg, JoinLegState, JoinLegsState};
 pub mod relation_join_index;
@@ -78,6 +79,7 @@ pub use relation_join::{
     RelationJoinSharedEndpoint,
 };
 
+use incoming_relation_aggregate::IncomingRelationAggregateIndex;
 use serde::{Deserialize, Serialize};
 
 use crate::history::data::coordinates::{BranchId, CommitId};
@@ -90,6 +92,7 @@ pub enum DerivedIndexEntries {
     RelationField(DerivedIndexEntryMap<AuthoritativeFieldComparisonKey, RelationId>),
     RelatedEntityOrdering(DerivedIndexEntryMap<EntityId, RelatedEntityOrderingEntry>),
     RelationJoin(RelationJoinIndex),
+    IncomingRelationFieldAggregate(IncomingRelationAggregateIndex),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

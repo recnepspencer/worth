@@ -3,7 +3,6 @@ pub mod aggregate_identity;
 #[cfg(test)]
 pub mod aggregate_identity_layout_tests;
 pub mod aggregate_observation;
-pub mod aggregate_projection;
 pub mod application_attempt;
 pub mod application_checkpoint;
 pub mod application_contribution;

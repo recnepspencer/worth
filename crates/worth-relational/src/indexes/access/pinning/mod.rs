@@ -11,6 +11,7 @@ pub use bounded_field_input::BoundedEntityFieldLookupRead;
 mod field_preparation;
 mod generation_observation;
 mod generation_reads;
+mod incoming_relation_aggregate;
 mod related_ordering;
 mod relation_join;
 mod snapshot_field;

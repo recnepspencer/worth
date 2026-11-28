@@ -3,6 +3,7 @@
 /// The native outcome that stopped authoritative change delivery during reconsideration.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum WorthQueryConditionalAuthoritativeDeliveryFailure {
+    TouchFeed(worth_relational::facade::transactions::RelationalExecutionDenialCause),
     Admission(worth_runtime_bridge::facade::BridgeConditionalDenial),
     Denied(worth_runtime_bridge::facade::BridgeCorrespondenceDeliveryDenial),
     Failed(worth_runtime_bridge::facade::BridgeCorrespondenceAdmissionFailure),

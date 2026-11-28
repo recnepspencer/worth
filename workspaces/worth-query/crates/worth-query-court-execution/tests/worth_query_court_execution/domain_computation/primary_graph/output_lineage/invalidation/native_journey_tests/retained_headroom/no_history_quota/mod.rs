@@ -1,11 +1,10 @@
 //! An absent position policy retains real, funded native source history.
+use worth_relational::facade::publication::{CommitTouchEntities, CommitTouchInterest, CommitTouchWindow};
 use crate::domain_computation::primary_graph::output_lineage::invalidation::native_journey_tests::retained_headroom::*;
 use worth_query_execution::court_doors_for_test::domain_computation::execution_runtime::product_world::resources::test_product_world_resources;
 use worth_query_execution::facade::integration::WorthQueryProductWorldResources;
 use worth_query_execution::facade::domain_computation::WorthQueryInvalidationResources;
 use worth_query_execution::court_doors_for_test::domain_computation::primary_graph::output_binding_identity::OutputBindingIdentity;
-use worth_query_execution::court_doors_for_test::domain_computation::primary_graph::output_lineage::invalidation::commit_touches::CommitTouchEntities;
-use worth_query_execution::court_doors_for_test::domain_computation::primary_graph::output_lineage::invalidation::commit_touches::CommitTouchInterest;
 
 #[test]
 fn no_position_policy_preserves_funded_history_and_original_reader_currentness() {
@@ -75,10 +74,16 @@ fn no_position_policy_preserves_funded_history_and_original_reader_currentness()
 
             assert!(matches!(currentness(owner, &after, &row), SourceSettlementCurrentness::Clean));
             assert_eq!(field_fact(&execution, runtime, &original_handle, entity, status.clone()), original_fact);
-            let batch = owner.touched_commits_after_for_test(after.branch_id(), historical.position(), after.commit_id(), 300,
-                CommitTouchInterest::new_for_test(CommitTouchEntities::Slice(&[]), true));
-            assert_eq!((*batch.commits_for_test()).len(), 300);
-            assert!((*batch.caught_up_to_latest_for_test()));
+            let feed = runtime.publication().commit_touches();
+            let batch = feed.touched_commits_after(&execution, CommitTouchWindow {
+                branch: Some(after.branch_id()),
+                after: historical.position(),
+                through: after.commit_id().and_then(|commit| feed.position_of(commit)),
+                maximum_commits: 300,
+                interest: CommitTouchInterest::EveryCommit(CommitTouchEntities::Slice(&[])),
+            }).unwrap();
+            assert_eq!(batch.commits().len(), 300);
+            assert!(batch.caught_up_to_latest);
             write_field(&execution, runtime, entity, status, "closed");
             let (changed_handle, changed) = snapshot(runtime);
             assert!(matches!(currentness(owner, &changed, &row), SourceSettlementCurrentness::Dirty(_)));

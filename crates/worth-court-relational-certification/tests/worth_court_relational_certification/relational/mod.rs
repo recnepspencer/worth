@@ -4,7 +4,9 @@ mod authored_retirement;
 mod authored_write_history;
 mod branch_basis_admission;
 mod cold_index_refresh;
+mod commit_touch_feed;
 pub(crate) mod durable_publication;
+mod incoming_relation_aggregates;
 #[path = "leased_preparation/mod.rs"]
 pub(crate) mod leased_preparation;
 mod lineage_checkpoint;

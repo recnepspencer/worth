@@ -1,15 +1,18 @@
 //! Validation and sealing of an aggregate projection plan.
 
+use worth_foundational::facade::AspectFieldLocator;
 use worth_query_installation::facade::{
     ApplicationRelationRef, ApplicationSchema, ApplicationSignedAggregateValueBinding,
 };
-use worth_relational::facade::identity::{EntityId, KindId, VersionId};
+use worth_relational::facade::{
+    identity::{EntityId, KindId},
+    indexes::DerivedIndexId,
+};
 
 use super::super::{
     WorthQueryApplicationInvariantProjectionReader, WorthQueryInvariantEntityIdentity,
 };
 use super::{denial, WorthQueryInvariantAggregateDenial, WorthQueryInvariantAggregateDenialKind};
-use crate::domain_computation::primary_graph::aggregate_projection::WorthQueryIncomingSumKey;
 
 /// A layout-checked, runtime-local aggregate request.
 ///
@@ -17,9 +20,11 @@ use crate::domain_computation::primary_graph::aggregate_projection::WorthQueryIn
 /// the sealed meaning through accessors but cannot assemble a substitute plan.
 #[derive(Debug)]
 pub struct ValidatedAggregatePlan {
-    key: WorthQueryIncomingSumKey,
+    relation: KindId,
+    source: KindId,
+    locator: AspectFieldLocator,
+    index: Option<DerivedIndexId>,
     target: EntityId,
-    version: VersionId,
     relation_member: String,
     field_member: String,
 }
@@ -54,33 +59,36 @@ impl ValidatedAggregatePlan {
             ));
         }
         Ok(Self {
-            key: WorthQueryIncomingSumKey {
-                relation_kind: relation_layout.kind,
-                source_kind,
-                target_kind: relation_layout.to,
-                field: field_locator,
-            },
+            relation: relation_layout.kind,
+            source: source_kind,
+            index: reader
+                .layout
+                .incoming_sum_index(relation_layout.kind, &field_locator),
+            locator: field_locator,
             target: target.entity_id,
-            version: reader.version(),
             relation_member: relation.name().to_owned(),
             field_member: field.field().to_owned(),
         })
     }
 
-    pub const fn key(&self) -> &WorthQueryIncomingSumKey {
-        &self.key
+    pub const fn relation_kind(&self) -> KindId {
+        self.relation
+    }
+
+    pub const fn source_kind(&self) -> KindId {
+        self.source
+    }
+
+    pub const fn locator(&self) -> &AspectFieldLocator {
+        &self.locator
+    }
+
+    pub const fn index(&self) -> Option<DerivedIndexId> {
+        self.index
     }
 
     pub const fn target(&self) -> EntityId {
         self.target
-    }
-
-    pub const fn version(&self) -> VersionId {
-        self.version
-    }
-
-    pub const fn source_kind(&self) -> KindId {
-        self.key.source_kind
     }
 
     pub fn relation_member(&self) -> &str {

@@ -1,7 +1,7 @@
 mod access;
 pub use worth_relational_publication::internal_port::publication::bundle;
 pub(crate) use worth_relational_publication::internal_port::publication::{
-    authority, canonical_history,
+    authority, canonical_history, touch_window,
 };
 pub mod cdc;
 pub(crate) mod ownership {

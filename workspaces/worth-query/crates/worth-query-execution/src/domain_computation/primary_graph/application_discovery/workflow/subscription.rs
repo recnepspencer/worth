@@ -4,8 +4,6 @@ use super::*;
 use crate::domain_computation::primary_graph::application_installation::WorthQueryWorkflowVocabulary;
 use crate::domain_computation::primary_graph::live_delivery::WorthQueryLiveSourcePoll;
 use crate::domain_computation::primary_graph::live_delivery::WorthQueryLiveSubscription;
-use crate::domain_computation::primary_graph::output_lineage::invalidation::CommitTouchEntities;
-use crate::domain_computation::primary_graph::output_lineage::invalidation::CommitTouchInterest;
 use crate::domain_computation::primary_graph::WorthQueryAdvancementPhase;
 use crate::domain_computation::primary_graph::WorthQuerySelectedProductOperation;
 use worth_query_admission::facade::authenticated_principal::WorthQueryAuthenticatedExternalPrincipal;
@@ -20,6 +18,9 @@ use worth_query_execution_runtime::facade::ports::AdvancementPhaseInternalPort a
 use worth_query_execution_runtime::facade::ports::ProductBranchLeaseInternalPort as _;
 use worth_query_installation::facade::ApplicationSchema;
 use worth_relational::facade::publication::PatchStreamPosition;
+use worth_relational::facade::publication::{
+    CommitTouchEntities, CommitTouchInterest, CommitTouchWindow,
+};
 /// Coarse invalidation of an immutable view. No mark refreshes its retained data or grants authority.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum WorthQueryWorkflowHistoryMark {
@@ -89,9 +90,11 @@ impl<S: ApplicationSchema> WorthQuerySelectedProductOperation<'_, S> {
                 .primary_provider_ref()
                 .graph_ref()
                 .source_owner_ref()
-                .invalidation_owner
-                .touch_position_at(basis.identity().branch_id(), commit, &execution)
-                .map_err(Denial::Work)?,
+                .with_runtime(&execution, |runtime| {
+                    runtime.publication().commit_touches().position_of(commit)
+                })
+                .ok_or(Denial::Corrupt)
+                .map(Some)?,
             None => None,
         };
         Ok(WorthQueryWorkflowHistorySubscription {
@@ -172,20 +175,33 @@ impl<S: ApplicationSchema> WorthQuerySelectedProductOperation<'_, S> {
             .primary_provider_ref()
             .graph_ref()
             .source_owner_ref()
-            .invalidation_owner
-            .touched_commits_after(
-                basis.identity().branch_id(),
-                interest.touches,
-                basis.commit_id(),
-                1,
-                CommitTouchInterest {
-                    entities: CommitTouchEntities::Slice(entities),
-                    every_commit: false,
-                },
-            );
+            .with_runtime(&execution, |runtime| {
+                let feed = runtime.publication().commit_touches();
+                let through = match basis.commit_id() {
+                    Some(commit) => feed.position_of(commit).ok_or(Denial::Corrupt)?,
+                    None => PatchStreamPosition(0),
+                };
+                feed.touched_commits_after(
+                    &execution,
+                    CommitTouchWindow {
+                        branch: Some(basis.identity().branch_id()),
+                        after: interest.touches,
+                        through: Some(through),
+                        maximum_commits: 1,
+                        interest: CommitTouchInterest::Entities(CommitTouchEntities::Slice(
+                            entities,
+                        )),
+                    },
+                )
+                .map_err(|cause| {
+                    cause
+                        .as_request_denial()
+                        .map_or(Denial::Corrupt, Denial::Work)
+                })
+            })?;
         interest.touches = batch.next_cursor;
         interest.cursor = next;
-        if !batch.commits.is_empty() {
+        if !batch.commits().is_empty() {
             Ok(WorthQueryWorkflowHistoryMark::Changed)
         } else if closed {
             Ok(WorthQueryWorkflowHistoryMark::Closed)

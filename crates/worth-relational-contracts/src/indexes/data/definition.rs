@@ -29,6 +29,13 @@ pub enum DerivedIndexKind {
         ordering: Vec<RelatedEntityOrderingField>,
     },
     RelationJoin(RelationJoinDefinition),
+    IncomingRelationFieldAggregate {
+        relation_kind: crate::identity::data::KindId,
+        target_kind: crate::identity::data::KindId,
+        #[serde(with = "crate::aspect_wire::serde_canonical_aspect_field_locator")]
+        source_field: AspectFieldLocator,
+        op: super::incoming_relation_aggregate::IncomingRelationAggregateOp,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -64,6 +71,9 @@ impl DerivedIndexDefinitionOwnerPort for DerivedIndexDefinition {
                         .sum::<u64>(),
                 ),
             DerivedIndexKind::RelationJoin(_) => 0,
+            DerivedIndexKind::IncomingRelationFieldAggregate { source_field, .. } => {
+                source_field.owned_allocation_capacity_bytes() as u64
+            }
         };
         (self.name.capacity() as u64).saturating_add(kind_bytes)
     }

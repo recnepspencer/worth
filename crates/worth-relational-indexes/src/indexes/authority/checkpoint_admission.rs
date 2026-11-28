@@ -111,6 +111,7 @@ pub fn verify_basis(
                 E::EntityField(rows) => rows.is_empty(),
                 E::RelationField(rows) => rows.is_empty(),
                 E::RelatedEntityOrdering(rows) => rows.is_empty(),
+                E::IncomingRelationFieldAggregate(rows) => rows.is_empty(),
                 E::RelationJoin(rows) => {
                     rows.is_empty()
                         && rows.legs().is_some_and(|legs| {

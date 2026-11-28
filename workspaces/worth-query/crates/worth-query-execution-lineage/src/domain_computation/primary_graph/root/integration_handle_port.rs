@@ -1,9 +1,8 @@
 //! Crate-boundary internal port for `WorthQueryPrimaryGraphIntegrationHandle`
 //! backing fields. Never exported on `worth-query-execution::facade` or Host.
 
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 
-use super::super::aggregate_projection::WorthQueryAggregateProjections;
 use super::super::output_lineage::SharedOutputLineage;
 use super::super::schema_layout::WorthQueryPrimaryGraphLayout;
 use super::application_publication::ApplicationPublication;
@@ -15,7 +14,6 @@ pub trait PrimaryGraphIntegrationHandleInternalPort {
     fn source_owner_ref(&self) -> &PrimaryGraphSourceCustody;
     fn layout_ref(&self) -> &Arc<WorthQueryPrimaryGraphLayout>;
     fn primary_index_ids_ref(&self) -> &Arc<[worth_relational::facade::indexes::DerivedIndexId]>;
-    fn aggregate_projections_ref(&self) -> &Arc<Mutex<WorthQueryAggregateProjections>>;
     fn output_lineage_ref(&self) -> &SharedOutputLineage;
 }
 
@@ -34,10 +32,6 @@ impl PrimaryGraphIntegrationHandleInternalPort for WorthQueryPrimaryGraphIntegra
 
     fn primary_index_ids_ref(&self) -> &Arc<[worth_relational::facade::indexes::DerivedIndexId]> {
         &self.primary_index_ids
-    }
-
-    fn aggregate_projections_ref(&self) -> &Arc<Mutex<WorthQueryAggregateProjections>> {
-        &self.aggregate_projections
     }
 
     fn output_lineage_ref(&self) -> &SharedOutputLineage {

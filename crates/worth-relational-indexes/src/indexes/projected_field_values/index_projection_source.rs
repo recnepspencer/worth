@@ -52,6 +52,10 @@ impl<'view> IndexProjectionSource<'view> {
         })
     }
 
+    pub(in crate::internal_port::indexes) fn view(&self) -> &VisibilityProjectionView {
+        self.projection
+    }
+
     pub(in crate::internal_port::indexes) fn schema_version(&self) -> Option<SchemaVersionId> {
         self.projection
             .selected_schema()

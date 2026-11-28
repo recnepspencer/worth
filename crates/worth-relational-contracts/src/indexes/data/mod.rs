@@ -6,6 +6,7 @@ pub mod entry_map;
 pub mod execution_denial;
 pub mod generation_residency;
 pub mod generation_selection_counters;
+pub mod incoming_relation_aggregate;
 pub mod installed_routing;
 pub mod maintenance;
 pub mod publication_posture;

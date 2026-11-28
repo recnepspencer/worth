@@ -99,6 +99,7 @@ impl<S: ApplicationSchemaComposition, P> HomeProgramInstallationCustody<S, P> {
     }
     pub(in crate::domain_computation::primary_graph::application_installation::home_preparation::source) fn install_temporal_bindings(
         &mut self,
+        phase: &crate::domain_computation::primary_graph::WorthQueryBootstrapAdvancementPhase<'_>,
     ) -> Result<(), D> {
         let meaning = self
             .meaning
@@ -109,8 +110,9 @@ impl<S: ApplicationSchemaComposition, P> HomeProgramInstallationCustody<S, P> {
             .provider
             .graph_ref()
             .source_owner_ref()
-            .invalidation_owner
-            .latest_position();
+            .with_runtime(&phase.execution_request(), |runtime| {
+                runtime.publication().commit_touches().latest_position()
+            });
         self.operations = Some(crate::domain_computation::primary_graph::conditional_operation::install_pending_bindings(
             std::mem::take(&mut self.temporal_pending),
             self.builder.as_mut().expect("same authored programme builder"),

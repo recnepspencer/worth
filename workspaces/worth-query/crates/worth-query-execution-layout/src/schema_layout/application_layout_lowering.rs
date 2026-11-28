@@ -77,30 +77,42 @@ pub(super) fn lower_fields(
                 entity,
                 aspect,
                 field,
+                scalar_family,
                 equality_queryable,
                 unique,
                 ..
-            } => Some((entity, aspect, field, equality_queryable, unique)),
+            } => Some((
+                entity,
+                aspect,
+                field,
+                scalar_family,
+                equality_queryable,
+                unique,
+            )),
             _ => None,
         })
-        .map(|(entity, aspect, field, equality_queryable, unique)| {
-            Ok((
-                (entity.clone(), aspect.clone(), field.clone()),
-                WorthQueryPrimaryFieldLayout {
-                    record_presence: value_bindings
-                        .fragments()
-                        .presence_field(entity, aspect)
-                        .map(|presence| {
-                            planned_field_locator(aspect, presence.recipe().locus().field())
-                        })
-                        .transpose()?,
-                    entity_kind: required_kind(entity_kinds, entity)?,
-                    locator: planned_field_locator(aspect, field)?,
-                    equality_queryable: *equality_queryable,
-                    equality_index_id: None,
-                    unique: *unique,
-                },
-            ))
-        })
+        .map(
+            |(entity, aspect, field, scalar_family, equality_queryable, unique)| {
+                Ok((
+                    (entity.clone(), aspect.clone(), field.clone()),
+                    WorthQueryPrimaryFieldLayout {
+                        record_presence: value_bindings
+                            .fragments()
+                            .presence_field(entity, aspect)
+                            .map(|presence| {
+                                planned_field_locator(aspect, presence.recipe().locus().field())
+                            })
+                            .transpose()?,
+                        entity_kind: required_kind(entity_kinds, entity)?,
+                        locator: planned_field_locator(aspect, field)?,
+                        equality_queryable: *equality_queryable,
+                        equality_index_id: None,
+                        signed_aggregate: *scalar_family
+                            == worth_foundational::facade::ScalarAspectType::Int64,
+                        unique: *unique,
+                    },
+                ))
+            },
+        )
         .collect()
 }

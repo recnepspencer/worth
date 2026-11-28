@@ -1,16 +1,7 @@
-//! An interrupted commit refresh must evict a previously materialized sum.
+//! An ordinary Relational writer advances the aggregate selected by Query.
 use crate::domain_computation::primary_graph::invariant_projection::aggregate::tests::world::AggregateWorld;
 use std::collections::BTreeMap;
-use worth_execution::ExecutionMap;
-use worth_execution::ExecutionWorkCeiling;
-use worth_execution::KeylessPartition;
-use worth_execution::MapKernelFailure;
-use worth_execution::MapKernelStop;
-use worth_execution::MapOutcome;
-use worth_execution::MapStop;
-use worth_execution::WorkCeilingDenial;
 use worth_foundational::facade::AspectValue;
-use worth_foundational::PartitionIdentity;
 use worth_relational::facade::transactions::AspectFieldPatch;
 use worth_relational::facade::transactions::EntityMutationIntent;
 use worth_relational::facade::transactions::MutationIntent;
@@ -18,7 +9,7 @@ use worth_relational::facade::transactions::UpdateEntityFieldsIntent;
 use worth_relational::facade::transactions::WorkerIntentBatch;
 
 #[test]
-fn exhausted_affected_source_read_cannot_stamp_an_old_sum_current() {
+fn native_publication_advances_query_without_a_query_commit_callback() {
     let world = AggregateWorld::values([7]);
     world
         .with_host_advancement(|phase| {
@@ -37,10 +28,6 @@ fn exhausted_affected_source_read_cannot_stamp_an_old_sum_current() {
             (*world.authority.graph_for_test()).with_runtime_for_test(&healthy, |runtime| {
                 let identity = runtime.main_branch_identity();
                 let (_, basis) = runtime.observe_branch(&identity).unwrap();
-                let before = runtime
-                    .snapshots()
-                    .snapshot_for_observation(&basis.observation())
-                    .unwrap();
                 let mut transaction = runtime
                     .begin_branch_transaction(
                         &basis,
@@ -64,60 +51,6 @@ fn exhausted_affected_source_read_cannot_stamp_an_old_sum_current() {
                     )
                     .unwrap();
                 let committed = transaction.commit(&healthy, runtime).unwrap();
-                let retained = (*(*world.authority.graph_for_test()).aggregate_projections_for_test()).lock().unwrap().clone();
-
-                worth_query_execution::test_read_stops::every_consult_under(&healthy, |request| retained.clone().refresh_after_commit_for_test(request, runtime, &before, &committed.snapshot, committed.patch()), worth_relational::facade::transactions::RelationalExecutionDenialCause::Cancelled, worth_relational::facade::transactions::RelationalExecutionDenialCause::WorkExhausted);
-                let map = ExecutionMap::<_, u64>::from_keyless_partitions(BTreeMap::from([(
-                    PartitionIdentity::new(0),
-                    KeylessPartition {
-                        value: (),
-                        kernel_scratch_bytes: 0,
-                        max_result_bytes: 0,
-                    },
-                )]))
-                .unwrap();
-
-                let refreshed = std::sync::atomic::AtomicBool::new(false);
-                let (outcome, report) = healthy
-                    .run(ExecutionWorkCeiling::new(Some(0)), |lease| {
-                        map.run(
-                            lease,
-                            |_, context| -> Result<u64, MapKernelFailure<MapKernelStop>> {
-                                assert_eq!(context.checkpoint(1), Err(MapKernelStop::WorkCeiling));
-                                assert_eq!(
-                                    healthy.consult(),
-                                    Err(WorkCeilingDenial::Stopped(MapKernelStop::WorkCeiling))
-                                );
-                                let stopped = (*(*world
-                                    .authority
-                                    .graph_for_test())
-                                    .aggregate_projections_for_test())
-                                    .lock()
-                                    .unwrap()
-                                    .refresh_after_commit_for_test(
-                                        &healthy,
-                                        runtime,
-                                        &before,
-                                        &committed.snapshot,
-                                        committed.patch(),
-                                    );
-                                assert_eq!(stopped, Err(worth_relational::facade::transactions::RelationalExecutionDenialCause::WorkExhausted));
-                                refreshed.store(true, std::sync::atomic::Ordering::SeqCst);
-                                Ok(0)
-                            },
-                        )
-                    })
-                    .unwrap();
-                assert!(matches!(
-                    outcome,
-                    MapOutcome::Stopped {
-                        reason: MapStop::WorkExhausted { .. },
-                        ..
-                    }
-                ));
-                assert!(refreshed.load(std::sync::atomic::Ordering::SeqCst));
-                assert_eq!(report.charged_work(), 0);
-                runtime.snapshots().release_snapshot(&before).unwrap();
                 worth_query_execution::court_doors_for_test::relational_snapshot_release::release_query_snapshot(
                     runtime,
                     &committed.snapshot,
@@ -126,4 +59,55 @@ fn exhausted_affected_source_read_cannot_stamp_an_old_sum_current() {
             assert_eq!(world.observe_on(&phase, world.main_branch()), Ok((11, 1)));
         })
         .expect("the aggregate refresh owns its host advancement");
+}
+
+#[test]
+fn a_discarded_generation_uses_the_bounded_native_projection() {
+    use super::{AggregateContribution, SourceAmount};
+    use worth_query_execution::facade::domain_computation::WorthQueryInvariantAggregateDenialKind;
+    use worth_relational::facade::indexes::DerivedIndexDiscardRequest;
+
+    let world = AggregateWorld::values([7]);
+    let host = worth_query_testkit_execution_primary_graph_application_attempt_2::test_request_policy::serial_request();
+    let execution = worth_execution::ExecutionRequest::serial(&host);
+    let layout = world.authority.layout_for_test();
+    let relation = layout
+        .relation(AggregateContribution::reference().name())
+        .unwrap();
+    let locator = layout
+        .field_locator_for_test(
+            "AggregateSource",
+            SourceAmount::at("SourceAmount").aspect(),
+            "SourceAmount",
+        )
+        .unwrap();
+    let index = layout.incoming_sum_index(relation.kind, locator).unwrap();
+    world
+        .authority
+        .graph_for_test()
+        .with_runtime_for_test(&execution, |runtime| {
+            let removed = runtime
+                .index_authority()
+                .discard_generations(DerivedIndexDiscardRequest::all_bases(index))
+                .unwrap();
+            assert!(removed.removed_generation_count() > 0);
+        });
+
+    let stopped = world.observe_bounded(&execution, 3);
+    assert!(stopped.exhausted);
+    assert_eq!(
+        stopped.denial,
+        Some(WorthQueryInvariantAggregateDenialKind::WorkBudgetExceeded)
+    );
+    assert_eq!(stopped.work.aggregate_rebuild_input_rows(), 1);
+    assert_eq!(stopped.work.field_reads(), 0);
+
+    world
+        .with_host_advancement(|phase| {
+            let observed = world.observe(&phase.test_host_request_for_test());
+            assert_eq!(observed.result, Ok((7, 1)));
+            assert_eq!(observed.work.aggregate_cache_hits(), 0);
+            assert_eq!(observed.work.aggregate_rebuild_input_rows(), 1);
+        })
+        .unwrap();
 }

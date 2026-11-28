@@ -122,28 +122,6 @@ impl<Schema: ApplicationSchema> WorthQueryApplicationInvariantProjectionAuthorit
         ) -> Output,
         retention_control: StorageControl<'_, '_>,
     ) -> Result<CompletedProjectionRead<Output>, WorthQueryInvariantProjectionDenial> {
-        // The applied reader's aggregate cache is private to this image. Its
-        // backing must not enter the committed version cache before publication.
-        let _applied_cache_memory = if matches!(&access, NativeReadAccess::Applied(..)) {
-            let bytes = (std::mem::size_of::<
-                std::sync::Mutex<
-                    super::super::super::aggregate_projection::WorthQueryAggregateProjections,
-                >,
-            >() + 2 * std::mem::size_of::<usize>()) as u64;
-            Some(
-                retention_control
-                    .policy()
-                    .reserve_memory(bytes)
-                    .map_err(|cause| {
-                        WorthQueryInvariantProjectionDenial::source_retention_denied(
-                            cause.into(),
-                            WorthQueryInvariantProjectionWork::default(),
-                        )
-                    })?,
-            )
-        } else {
-            None
-        };
         let decode_work = std::cell::Cell::new(None);
         let decode =
             super::super::super::value_decode::ValueDecodeState::new(self.value_bindings.clone());

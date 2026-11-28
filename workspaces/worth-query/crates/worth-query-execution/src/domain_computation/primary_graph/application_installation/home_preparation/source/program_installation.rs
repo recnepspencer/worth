@@ -121,7 +121,7 @@ pub(in crate::domain_computation::primary_graph::application_installation::home_
             BridgeConditionalRuntimeBuilder::with_owned_signal_graph(ctx.ordinary.clone(), budget)
                 .map_err(|cause| D::Bridge(Box::new(cause)))?,
         ));
-        ctx.install_temporal_bindings()?;
+        ctx.install_temporal_bindings(phase)?;
         let services = ctx.services.as_ref().expect("actual prepared services");
         let builder = ctx.builder.as_mut().expect("actual programme builder");
         let producers = ctx

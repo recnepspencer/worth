@@ -15,7 +15,6 @@ pub struct WorthQueryPendingApplicationPublication {
     pub(super) application: Option<WorthQueryPrimaryGraphCommittedApplication>,
     pub(super) emitted_effect_count: usize,
     pub(super) outcome_identity: crate::domain_computation::primary_graph::application_attempt::WorthQueryApplicationCommitOutcomeIdentity,
-    pub(super) aggregate_published: bool,
     pub(super) source_read_stop: Option<worth_relational::facade::transactions::RelationalExecutionDenialCause>,
     pub(super) receipt_basis_lease:
         Option<worth_relational::facade::branch::RelationalBranchRetentionLease>,
@@ -60,7 +59,6 @@ impl WorthQueryPendingApplicationPublication {
             application: Some(application),
             emitted_effect_count,
             outcome_identity,
-            aggregate_published: false,
             source_read_stop,
             receipt_basis_lease: None,
             required_prerequisites,

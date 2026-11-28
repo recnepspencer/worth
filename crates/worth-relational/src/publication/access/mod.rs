@@ -56,6 +56,10 @@ impl<'runtime> PublicationSurface<'runtime> {
         PublicationDiagnosticsAccess::new(self.runtime)
     }
 
+    pub fn commit_touches(&self) -> super::touch_window::CommitTouchFeed<'runtime> {
+        super::touch_window::CommitTouchFeed::new(&self.runtime.history)
+    }
+
     pub fn patch_stream(&self) -> PublicationPatchStreamAccess<'runtime> {
         PublicationPatchStreamAccess::new(self.runtime)
     }
