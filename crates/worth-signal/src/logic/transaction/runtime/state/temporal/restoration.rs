@@ -1,9 +1,12 @@
+#[cfg(test)]
 use crate::logic::transaction::runtime::state::{
     temporal_certification_builder, temporal_certification_bundle,
-    temporal_certification_bundle_parity_report, temporal_replay_parity_report,
-    ReconstructabilityRecord, TemporalCertificationBuilder, TemporalCertificationBundle,
-    TemporalCertificationBundleParityReport, TemporalCertificationRecord,
-    TemporalReplayParityReport,
+    temporal_certification_bundle_parity_report, TemporalCertificationBuilder,
+    TemporalCertificationBundle, TemporalCertificationBundleParityReport,
+    TemporalCertificationRecord,
+};
+use crate::logic::transaction::runtime::state::{
+    temporal_replay_parity_report, ReconstructabilityRecord, TemporalReplayParityReport,
 };
 
 use super::super::runtime_state::SignalRuntime;
@@ -23,6 +26,7 @@ where
         temporal_replay_parity_report(&expected.temporal, &replayed.temporal)
     }
 
+    #[cfg(test)]
     pub fn temporal_certification_bundle(
         &self,
         records: impl IntoIterator<Item = TemporalCertificationRecord>,
@@ -30,10 +34,12 @@ where
         temporal_certification_bundle(records)
     }
 
+    #[cfg(test)]
     pub fn temporal_certification_builder(&self) -> TemporalCertificationBuilder {
         temporal_certification_builder()
     }
 
+    #[cfg(test)]
     pub fn temporal_certification_bundle_parity_report(
         &mut self,
         expected: &TemporalCertificationBundle,

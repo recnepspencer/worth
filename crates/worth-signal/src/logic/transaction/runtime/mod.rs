@@ -23,18 +23,16 @@ pub use state::{
     PlannedSignalBranchRetirement, PlannedSignalBranchRetirementBatch, ReplayArtifactProofInput,
     ReplayArtifactProofReport, ReplayMismatchClass, ReplayParityProofReport, RuntimeProofReport,
     SignalBranchBasis, SignalBranchBasisArtifact, SignalBranchBasisAuthority,
-    SignalBranchBasisDenial, SignalBranchBasisIdentity,
-    SignalBranchBasisReady, SignalBranchForkDenial,
-    SignalBranchForkReceipt, SignalBranchForkRequest, SignalBranchForkRequestBasis,
-    SignalBranchHeadPosture, SignalBranchRestorePosture, SignalBranchRetirementBatchDenial,
-    SignalBranchRetirementBatchReceipt, SignalBranchRetirementDenial, SignalBranchRetirementReason,
-    SignalBranchRetirementReceipt, SignalBranchTransactionHead,
-    ValidatedBranchTargetedTransactionRequest, BRANCH_STATE_PROOF_BASIS_VERSION,
-    BRANCH_STATE_PROOF_SCHEMA_VERSION, SIGNAL_BRANCH_BASIS_SCHEMA_VERSION,
+    SignalBranchBasisDenial, SignalBranchBasisIdentity, SignalBranchBasisReady,
+    SignalBranchForkDenial, SignalBranchForkReceipt, SignalBranchForkRequest,
+    SignalBranchForkRequestBasis, SignalBranchHeadPosture, SignalBranchRestorePosture,
+    SignalBranchRetirementBatchDenial, SignalBranchRetirementBatchReceipt,
+    SignalBranchRetirementDenial, SignalBranchRetirementReason, SignalBranchRetirementReceipt,
+    SignalBranchTransactionHead, ValidatedBranchTargetedTransactionRequest,
+    BRANCH_STATE_PROOF_BASIS_VERSION, BRANCH_STATE_PROOF_SCHEMA_VERSION,
+    SIGNAL_BRANCH_BASIS_SCHEMA_VERSION,
 };
 pub use state::{
-    temporal_certification_builder, temporal_certification_bundle,
-    temporal_certification_bundle_parity_report, temporal_certification_record,
     temporal_replay_parity_report, BoundedJournalSegment, CheckpointBoundary, CheckpointRecord,
     DependencyIndexRebuildProof, JournalSegment, MatchingObserverSet, ObservationDeliveryMode,
     ObservationHandle, ObservationHandleId, ObservationListener, ObservationNotice,
@@ -43,13 +41,8 @@ pub use state::{
     ReplaySuffixRebuildProof, RequiredDerivedRebuildSet, RuntimeHistory, RuntimeMaterializer,
     RuntimeObserver, SignalObservationAdmissionDenial, SignalObservationCompletion,
     SignalObservationRequest, SignalObservationSession, SignalObservationSurface, SignalRuntime,
-    SignalRuntimeBuilder, TemporalCertificationBuilder, TemporalCertificationBundle,
-    TemporalCertificationBundleMismatchClass, TemporalCertificationBundleParityReport,
-    TemporalCertificationFailure, TemporalCertificationFamily, TemporalCertificationRecord,
-    TemporalCertificationSummary, TemporalReconstructabilityArtifact, TemporalReplayMismatchClass,
-    TemporalReplayParityReport, TemporalStateRebuildProof,
-    REQUIRED_TEMPORAL_CERTIFICATION_FAMILIES, TEMPORAL_CERTIFICATION_BUNDLE_PARITY_SCHEMA_VERSION,
-    TEMPORAL_CERTIFICATION_BUNDLE_SCHEMA_VERSION, TEMPORAL_REPLAY_PARITY_SCHEMA_VERSION,
+    SignalRuntimeBuilder, TemporalReconstructabilityArtifact, TemporalReplayMismatchClass,
+    TemporalReplayParityReport, TemporalStateRebuildProof, TEMPORAL_REPLAY_PARITY_SCHEMA_VERSION,
 };
 pub(crate) use state::{
     BranchState, SignalOwnerMetadataCloseBatch, SignalOwnerMetadataState, SignalOwnerPartition,
@@ -77,4 +70,19 @@ pub use state::{
 pub(crate) mod inline_type_budget;
 
 #[cfg(test)]
-pub use state::{SignalBranchBasisCompactExplanation, SignalBranchBasisValidationOutcome, StaleSignalBranchBasisArtifact};
+pub use state::{
+    SignalBranchBasisCompactExplanation, SignalBranchBasisValidationOutcome,
+    StaleSignalBranchBasisArtifact,
+};
+
+#[cfg(test)]
+pub use state::{
+    temporal_certification_builder, temporal_certification_bundle,
+    temporal_certification_bundle_parity_report, temporal_certification_record,
+    TemporalCertificationBuilder, TemporalCertificationBundle,
+    TemporalCertificationBundleMismatchClass, TemporalCertificationBundleParityReport,
+    TemporalCertificationFailure, TemporalCertificationFamily, TemporalCertificationRecord,
+    TemporalCertificationSummary, REQUIRED_TEMPORAL_CERTIFICATION_FAMILIES,
+    TEMPORAL_CERTIFICATION_BUNDLE_PARITY_SCHEMA_VERSION,
+    TEMPORAL_CERTIFICATION_BUNDLE_SCHEMA_VERSION,
+};

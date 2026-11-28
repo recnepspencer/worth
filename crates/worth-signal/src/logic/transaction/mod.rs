@@ -13,8 +13,6 @@ pub use runtime::{branch_state_proof_report, canonical_digest};
 #[allow(unused_imports)]
 pub use runtime::{
     replay_artifact_proof_report, replay_parity_proof_report, runtime_proof_report,
-    temporal_certification_builder, temporal_certification_bundle,
-    temporal_certification_bundle_parity_report, temporal_certification_record,
     temporal_replay_parity_report, AdvisoryRecord, BatchChangeSession, BoundedJournalSegment,
     BranchMutationLedger, BranchStateDenseGridProofBasis, BranchStateProofBasis,
     BranchStateProofReport, BranchTargetedTransactionDenial,
@@ -32,25 +30,20 @@ pub use runtime::{
     ReplayParityProofReport, ReplaySuffixRebuildProof, RequiredDerivedRebuildSet,
     RuntimeExecutionRequest, RuntimeHistory, RuntimeMaterializer, RuntimeObserver,
     RuntimeProofReport, SignalBranchBasis, SignalBranchBasisArtifact, SignalBranchBasisAuthority,
-    SignalBranchBasisDenial, SignalBranchBasisIdentity,
-    SignalBranchBasisReady, SignalBranchForkDenial,
-    SignalBranchForkReceipt, SignalBranchForkRequest, SignalBranchForkRequestBasis,
-    SignalBranchHeadPosture, SignalBranchRestorePosture, SignalBranchRetirementBatchDenial,
-    SignalBranchRetirementBatchReceipt, SignalBranchRetirementDenial, SignalBranchRetirementReason,
-    SignalBranchRetirementReceipt, SignalBranchTransactionHead, SignalObservationAdmissionDenial,
-    SignalObservationCompletion, SignalObservationRequest, SignalObservationSession,
-    SignalObservationSurface, SignalRuntime, SignalRuntimeBuilder, SignalRuntimeConfig,
-    SignalTransaction, TemporalCertificationBuilder,
-    TemporalCertificationBundle, TemporalCertificationBundleMismatchClass,
-    TemporalCertificationBundleParityReport, TemporalCertificationFailure,
-    TemporalCertificationFamily, TemporalCertificationRecord, TemporalCertificationSummary,
-    TemporalEligibilityFact, TemporalReconstructabilityArtifact, TemporalReplayMismatchClass,
-    TemporalReplayParityReport, TemporalStateRebuildProof, TemporalTransactionEvidence,
-    TransactionExecutionRequest, TransactionOutcome, TransactionReplayEntry, TransactionResult,
-    TransactionTiming, ValidatedBranchTargetedTransactionRequest, BRANCH_STATE_PROOF_BASIS_VERSION,
-    BRANCH_STATE_PROOF_SCHEMA_VERSION, REQUIRED_TEMPORAL_CERTIFICATION_FAMILIES,
-    SIGNAL_BRANCH_BASIS_SCHEMA_VERSION, TEMPORAL_CERTIFICATION_BUNDLE_PARITY_SCHEMA_VERSION,
-    TEMPORAL_CERTIFICATION_BUNDLE_SCHEMA_VERSION, TEMPORAL_REPLAY_PARITY_SCHEMA_VERSION,
+    SignalBranchBasisDenial, SignalBranchBasisIdentity, SignalBranchBasisReady,
+    SignalBranchForkDenial, SignalBranchForkReceipt, SignalBranchForkRequest,
+    SignalBranchForkRequestBasis, SignalBranchHeadPosture, SignalBranchRestorePosture,
+    SignalBranchRetirementBatchDenial, SignalBranchRetirementBatchReceipt,
+    SignalBranchRetirementDenial, SignalBranchRetirementReason, SignalBranchRetirementReceipt,
+    SignalBranchTransactionHead, SignalObservationAdmissionDenial, SignalObservationCompletion,
+    SignalObservationRequest, SignalObservationSession, SignalObservationSurface, SignalRuntime,
+    SignalRuntimeBuilder, SignalRuntimeConfig, SignalTransaction, TemporalEligibilityFact,
+    TemporalReconstructabilityArtifact, TemporalReplayMismatchClass, TemporalReplayParityReport,
+    TemporalStateRebuildProof, TemporalTransactionEvidence, TransactionExecutionRequest,
+    TransactionOutcome, TransactionReplayEntry, TransactionResult, TransactionTiming,
+    ValidatedBranchTargetedTransactionRequest, BRANCH_STATE_PROOF_BASIS_VERSION,
+    BRANCH_STATE_PROOF_SCHEMA_VERSION, SIGNAL_BRANCH_BASIS_SCHEMA_VERSION,
+    TEMPORAL_REPLAY_PARITY_SCHEMA_VERSION,
 };
 pub(crate) use runtime::{
     BranchState, SignalOwnerMetadataCloseBatch, SignalOwnerMetadataState, SignalOwnerPartition,
@@ -70,4 +63,19 @@ pub use runtime::{
 pub(crate) mod inline_type_budget;
 
 #[cfg(test)]
-pub use runtime::{SignalBranchBasisCompactExplanation, SignalBranchBasisValidationOutcome, StaleSignalBranchBasisArtifact};
+pub use runtime::{
+    SignalBranchBasisCompactExplanation, SignalBranchBasisValidationOutcome,
+    StaleSignalBranchBasisArtifact,
+};
+
+#[cfg(test)]
+pub use runtime::{
+    temporal_certification_builder, temporal_certification_bundle,
+    temporal_certification_bundle_parity_report, temporal_certification_record,
+    TemporalCertificationBuilder, TemporalCertificationBundle,
+    TemporalCertificationBundleMismatchClass, TemporalCertificationBundleParityReport,
+    TemporalCertificationFailure, TemporalCertificationFamily, TemporalCertificationRecord,
+    TemporalCertificationSummary, REQUIRED_TEMPORAL_CERTIFICATION_FAMILIES,
+    TEMPORAL_CERTIFICATION_BUNDLE_PARITY_SCHEMA_VERSION,
+    TEMPORAL_CERTIFICATION_BUNDLE_SCHEMA_VERSION,
+};

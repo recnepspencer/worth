@@ -1,10 +1,10 @@
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
-pub mod compile_time;
-pub mod matrix;
-pub mod performance;
-pub mod run;
+mod compile_time;
+mod matrix;
+mod performance;
+mod run;
 
 pub use compile_time::{
     async_node_compile_time_boundary_proof, AsyncNodeCompileTimeBoundaryProof,
@@ -78,7 +78,7 @@ pub enum AsyncNodeMilestoneDPerformanceClaimId {
     LegacyAliasCompatibilityBounded,
 }
 
-pub(crate) fn canonical_digest<T: Serialize>(value: &T) -> String {
+fn canonical_digest<T: Serialize>(value: &T) -> String {
     let bytes = serde_json::to_vec(value).expect("async-node certification digest serialization");
     let digest = Sha256::digest(bytes);
     format!("{digest:x}")

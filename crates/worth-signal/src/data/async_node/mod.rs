@@ -1,6 +1,7 @@
 mod admission;
 mod capable;
-mod certification;
+#[cfg(test)]
+pub(crate) mod certification;
 mod declaration;
 mod descriptor;
 mod equivalence;
@@ -19,22 +20,6 @@ pub use admission::{
     AsyncNodeRequestAdmissionReport, AsyncNodeRevalidationReport,
 };
 pub use capable::AsyncCapableNode;
-pub use certification::{
-    async_node_compile_time_boundary_proof, async_node_milestone_d_certification_run,
-    async_node_milestone_d_performance_closeout, async_node_milestone_d_scenario_matrix,
-    AsyncNodeCompileTimeBoundaryProof, AsyncNodeMilestoneDCertificationRun,
-    AsyncNodeMilestoneDCertificationRunSummary, AsyncNodeMilestoneDPerformanceClaimId,
-    AsyncNodeMilestoneDPerformanceCloseout, AsyncNodeMilestoneDPerformanceCloseoutRow,
-    AsyncNodeMilestoneDPerformanceCloseoutSummary, AsyncNodeMilestoneDScenarioEvidenceKind,
-    AsyncNodeMilestoneDScenarioId, AsyncNodeMilestoneDScenarioInputs,
-    AsyncNodeMilestoneDScenarioMatrix, AsyncNodeMilestoneDScenarioMatrixSummary,
-    AsyncNodeMilestoneDScenarioRow, ASYNC_NODE_COMPILE_TIME_BOUNDARY_PROOF_SCHEMA_VERSION,
-    ASYNC_NODE_MILESTONE_D_CERTIFICATION_RUN_SCHEMA_VERSION,
-    ASYNC_NODE_MILESTONE_D_PERFORMANCE_CLOSEOUT_SCHEMA_VERSION,
-    ASYNC_NODE_MILESTONE_D_SCENARIO_MATRIX_SCHEMA_VERSION,
-    REQUIRED_ASYNC_NODE_COMPILE_TIME_FIXTURES, REQUIRED_ASYNC_NODE_MILESTONE_D_PERFORMANCE_CLAIMS,
-    REQUIRED_ASYNC_NODE_MILESTONE_D_SCENARIOS,
-};
 pub use declaration::{AsyncNodeCapabilityDeclaration, ValidatedAsyncNodeCapabilityDeclaration};
 pub use descriptor::{
     AsyncNodeCapabilityAliasLoweringProof, FrozenAsyncNodeCapabilityDescriptor,
