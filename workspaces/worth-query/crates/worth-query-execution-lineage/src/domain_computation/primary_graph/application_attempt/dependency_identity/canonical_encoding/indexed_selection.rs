@@ -68,6 +68,9 @@ pub fn append(
         "branch-scoped",
         u64::from(definition.branch_scoped),
     );
+    if let Some(kind) = definition.unique_entity_kind {
+        number_u64(entries, prefix, "unique-entity-kind", u64::from(kind.as_u32()));
+    }
     push(
         entries,
         format!("{prefix}.aspect"),

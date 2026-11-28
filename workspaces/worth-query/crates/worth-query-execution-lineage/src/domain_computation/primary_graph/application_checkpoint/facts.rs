@@ -44,8 +44,9 @@ pub use stream::FactDecoder;
 /// Version 11 distinguishes lawful Optional whole-aspect absence from a
 /// missing field within a present aspect. Version12 joins that meaning with
 /// the independently tracked aspect-presence predicate at distinct tag11.
-/// Displaced inner versions10/11 are unsupported.
-pub const WIRE_VERSION: u16 = 12;
+/// Version 13 carries the exact unique entity-kind scope of indexed predicates.
+/// Displaced inner versions are unsupported.
+pub const WIRE_VERSION: u16 = 13;
 pub const MAXIMUM_FACT_BYTES: usize = 16 * 1024 * 1024;
 // SourceEntity is the smallest current fact: one tag and a 16-byte EntityId.
 const MINIMUM_FACT_WIRE_BYTES: usize = 17;

@@ -25,6 +25,7 @@ pub fn encode(bytes: &mut impl FactBytes, fact: &Fact) -> Option<()> {
     };
     if definition.index_id != *index_id
         || !matches!(&definition.kind, DerivedIndexKind::EntityField { field_locator } if field_locator == locator)
+        || definition.unique_entity_kind.is_some_and(|kind| kind != *entity_kind)
         || *candidate_limit == 0
         || *candidate_limit == usize::MAX
         || candidates.len() > *candidate_limit
@@ -37,6 +38,13 @@ pub fn encode(bytes: &mut impl FactBytes, fact: &Fact) -> Option<()> {
     put_u64(bytes, index_id.0);
     put_text(bytes, &definition.name)?;
     bytes.push(u8::from(definition.branch_scoped));
+    match definition.unique_entity_kind {
+        Some(kind) => {
+            bytes.push(1);
+            put_u32(bytes, kind.as_u32());
+        }
+        None => bytes.push(0),
+    }
     put_u32(bytes, entity_kind.as_u32());
     put_locator(bytes, locator)?;
     put_u32(bytes, u32::try_from(length).ok()?);
@@ -57,7 +65,15 @@ pub fn decode(cursor: &mut CheckpointCursor<'_>) -> Result<Fact, String> {
         1 => true,
         _ => return Err("checkpoint index definition scope is invalid".to_owned()),
     };
+    let unique_entity_kind = match cursor.next_byte()? {
+        0 => None,
+        1 => Some(KindId(cursor.next_u32()?)),
+        _ => return Err("checkpoint unique entity kind tag is invalid".to_owned()),
+    };
     let entity_kind = KindId(cursor.next_u32()?);
+    if unique_entity_kind.is_some_and(|kind| kind != entity_kind) {
+        return Err("checkpoint unique index kind disagrees with predicate entity kind".to_owned());
+    }
     let locator = next_locator(cursor)?;
     let length = usize::try_from(cursor.next_u32()?)
         .map_err(|_| "checkpoint predicate value length exceeds host".to_owned())?;
@@ -97,6 +113,7 @@ pub fn decode(cursor: &mut CheckpointCursor<'_>) -> Result<Fact, String> {
                 field_locator: locator.clone(),
             },
             branch_scoped,
+            unique_entity_kind,
         },
     );
     Ok(Fact::IndexedEntitySelection {
@@ -118,7 +135,7 @@ mod tests {
     };
     use worth_relational::facade::identity::{EntityId, PartitionId};
 
-    fn selection(candidates: Vec<EntityId>) -> Fact {
+    fn selection(unique_entity_kind: Option<KindId>, candidates: Vec<EntityId>) -> Fact {
         let locator = AspectFieldLocator::new(
             LocatorAuthority::Authoritative,
             AspectKey::new("predicate").unwrap(),
@@ -135,6 +152,7 @@ mod tests {
                             field_locator: locator.clone(),
                         },
                         branch_scoped: false,
+                        unique_entity_kind,
                     },
                 ),
             entity_kind: KindId(2),
@@ -146,9 +164,11 @@ mod tests {
     }
 
     #[test]
-    fn version_seven_preserves_absence_sets_and_exact_scalar_values() {
-        for candidates in [vec![], vec![EntityId::new(PartitionId(0), 2, 1)]] {
-            let fact = selection(candidates);
+    fn indexed_selection_round_trips_unscoped_absence_and_scoped_membership() {
+        for fact in [
+            selection(None, vec![]),
+            selection(Some(KindId(2)), vec![EntityId::new(PartitionId(0), 2, 1)]),
+        ] {
             let bytes = super::super::encode(std::slice::from_ref(&fact)).unwrap();
             assert_eq!(
                 super::super::decode(
@@ -165,19 +185,29 @@ mod tests {
             assert!(
                 super::super::decode_for_wire_version(
                     &bytes,
-                    6,
+                    12,
                     None,
                     worth_execution::ExecutionAllocationPolicy::SystemAllocation
                 )
                 .is_err(),
-                "older checkpoint versions cannot reinterpret the new fact tag"
+                "version 12 cannot reinterpret the scoped definition"
             );
         }
     }
 
     #[test]
+    fn dependency_identity_distinguishes_scoped_index_definitions() {
+        use crate::domain_computation::primary_graph::application_attempt::dependency_identity::content_rule;
+        let unscoped = content_rule::leaf(0, &selection(None, vec![])).unwrap().0;
+        let scoped = content_rule::leaf(0, &selection(Some(KindId(2)), vec![]))
+            .unwrap()
+            .0;
+        assert_ne!(unscoped, scoped);
+    }
+
+    #[test]
     fn forged_duplicate_membership_is_denied_on_decode() {
-        let fact = selection(vec![
+        let fact = selection(None, vec![
             EntityId::new(PartitionId(0), 2, 1),
             EntityId::new(PartitionId(0), 3, 1),
         ]);
@@ -211,6 +241,7 @@ mod tests {
     #[test]
     fn total_fact_capacity_does_not_widen_indexed_membership() {
         let mut fact = selection(
+            None,
             (1..=MAXIMUM_SET_ENTITIES + 1)
                 .map(|slot| EntityId::new(PartitionId(0), slot as u64, 1))
                 .collect(),
