@@ -10,7 +10,9 @@ use worth_foundational::facade::{
 };
 use worth_relational::facade::{
     config::{CascadeDeletePolicy, RelationalRuntimeProfile},
-    durability::RecoveryVerificationMode,
+    durability::{
+        RecoveryVerificationMode, RelationalCheckpointArtifactPolicy, RelationalCheckpointMember,
+    },
     history::{BranchId, CommitId},
     identity::{EntityId, KindId, RelationId},
     indexes::*,
@@ -261,34 +263,62 @@ fn fork_and_durable_tail_preserve_exact_branch_aggregate_state() {
         observe(execution, &producer, &branch, sum, target),
         Err(Denial::ArithmeticOverflow)
     );
-    medium.file_checkpoint(capture(execution, &producer));
+    let first_checkpoint = capture(execution, &producer);
+    let prior_members: Vec<_> = first_checkpoint
+        .members()
+        .iter()
+        .map(|member| match member {
+            RelationalCheckpointMember::New { locator, .. }
+            | RelationalCheckpointMember::Carried { locator } => *locator,
+        })
+        .collect();
+    medium.file_checkpoint(first_checkpoint);
     set_amount(execution, &producer, &branch, second, Some(-1));
 
-    let mut recovered = runtime(Some(&medium));
-    let plan = recovered
-        .durability()
-        .recovery_plan_from_source(
+    let recover = || {
+        let mut recovered = runtime(Some(&medium));
+        let plan = recovered
+            .durability()
+            .recovery_plan_from_source(
+                execution,
+                medium.recovery_source(),
+                RecoveryVerificationMode::NormalRecoveryVerification,
+            )
+            .unwrap();
+        recovered
+            .durability_recovery()
+            .recover(execution, plan)
+            .unwrap();
+        recovered
+    };
+    let recovered = recover();
+    // Capture before any read can materialize the carried generations.
+    let second_checkpoint = recovered
+        .durability_authority()
+        .native_checkpoint_with_policy(
             execution,
-            medium.recovery_source(),
-            RecoveryVerificationMode::NormalRecoveryVerification,
+            execution.allocation_policy(),
+            RelationalCheckpointArtifactPolicy::ExternalMembers {
+                current_members: &prior_members,
+                source: Some(medium.clone()),
+            },
         )
-        .unwrap();
-    recovered
-        .durability_recovery()
-        .recover(execution, plan)
-        .unwrap();
-    assert_eq!(
-        observe(execution, &recovered, &main_branch(), sum, target),
-        Err(Denial::ArithmeticOverflow)
-    );
-    assert_eq!(
-        observe(execution, &recovered, &branch, sum, target),
-        Ok((i64::MAX - 1, 2))
-    );
-    assert_eq!(
-        observe(execution, &recovered, &branch, count, target),
-        Ok((2, 2))
-    );
+        .expect("recapture recovered aggregate generations");
+    medium.file_checkpoint(second_checkpoint);
+    for runtime in [recovered, recover()] {
+        assert_eq!(
+            observe(execution, &runtime, &main_branch(), sum, target),
+            Err(Denial::ArithmeticOverflow)
+        );
+        assert_eq!(
+            observe(execution, &runtime, &branch, sum, target),
+            Ok((i64::MAX - 1, 2))
+        );
+        assert_eq!(
+            observe(execution, &runtime, &branch, count, target),
+            Ok((2, 2))
+        );
+    }
 }
 
 #[test]
