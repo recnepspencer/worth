@@ -28,6 +28,7 @@ pub struct BridgeDerivedWritebackEffect {
     strategy_class: crate::writeback::BridgeWritebackStrategyClass,
     strategy_descriptor_basis: BridgeWritebackStrategyDescriptorBasis,
     causality_digest: Arc<str>,
+    source_snapshot: crate::facade::TruthSnapshotIdentity,
     effect_intent: BridgeWritebackEffectIntent,
     effect_intent_digest: Arc<str>,
     canonical_basis: Arc<str>,
@@ -69,6 +70,7 @@ impl BridgeDerivedWritebackEffect {
             effect_class,
             strategy_class,
             strategy_descriptor_basis,
+            source_snapshot: *causality.truth_view_snapshot_identity(),
             causality_digest: Arc::from(causality.digest()),
             effect_intent_digest: Arc::from(effect_intent.digest()),
             effect_intent,
@@ -111,6 +113,10 @@ impl BridgeDerivedWritebackEffect {
 
     pub fn effect_intent(&self) -> &BridgeWritebackEffectIntent {
         &self.effect_intent
+    }
+
+    pub(crate) fn source_snapshot(&self) -> &crate::facade::TruthSnapshotIdentity {
+        &self.source_snapshot
     }
 
     pub fn causality_digest(&self) -> &str {

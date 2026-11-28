@@ -21,7 +21,13 @@ impl WorthQueryUserFacingRefusal for WorthQueryPreviewForkDenial {
                 cause.user_summary()
             }
             Self::Selection(_) => BUSY,
-            Self::Create(_)
+            Self::ForeignHome => PREVIEW_UNSETTLED,
+            Self::DurableSignalRetirementRequired { .. } => Summary::with_message(
+                Category::Unavailable,
+                "This Home cannot retire a preview with an isolated Signal branch.",
+            ),
+            Self::RecoveryMode(_)
+            | Self::Create(_)
             | Self::Recovery { .. }
             | Self::NoEffect(_)
             | Self::ReleasedOriginal(_) => PREVIEW_UNSETTLED,
@@ -40,6 +46,9 @@ impl WorthQueryUserFacingRefusal for WorthQueryPreviewAdoptDenial {
         match self {
             Self::Advancement(cause) => cause.user_summary(),
             Self::Adoption(_) => BUSY,
+            Self::ReadOverlay => {
+                Summary::with_message(Category::Validation, "A read overlay cannot be adopted.")
+            }
         }
     }
 }
@@ -53,6 +62,7 @@ impl WorthQueryUserFacingRefusal for WorthQueryPreviewDiscardDenial {
             ),
             Self::Advancement(cause) => cause.user_summary(),
             Self::Close(_) => BUSY,
+            Self::ForeignHome => PREVIEW_UNSETTLED,
         }
     }
 }

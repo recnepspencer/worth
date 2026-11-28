@@ -308,16 +308,21 @@ where
         .verified
         .take()
         .expect("committed typed projection");
+    let writeback_source = (kind == WorthQueryResourceFrameKind::Result
+        && occurrence.business_product.product_branch() == runtime.current_world())
+        .then(|| admission.report().admitted_completion().cloned())
+        .flatten();
     if let Some(result) = &mut occurrence.result {
         result.kind = kind;
         result.value = value;
+        result.writeback_source = writeback_source;
     } else {
         occurrence.result = Some(
             candidate
                 .result_slot
                 .take()
                 .expect("R slot admitted before Native stage")
-                .retain(kind, value),
+                .retain(kind, value, writeback_source),
         );
     }
     execution.consult().map_err(ResourceCause::Request)?;

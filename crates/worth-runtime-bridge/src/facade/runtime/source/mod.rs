@@ -12,7 +12,9 @@ mod async_completion_supersession;
 mod async_request_identity;
 mod async_retry_revalidation;
 mod async_writeback;
-pub use async_writeback::{BridgeAsyncWritebackOutcome, BridgeAsyncWritebackSubmission};
+pub use async_writeback::{
+    BridgeAsyncWritebackOutcome, BridgeAsyncWritebackSubmission, PreparedBridgeAsyncWriteback,
+};
 mod authoritative_profile;
 mod canonicalization;
 mod execution_basis_readmission;

@@ -7,13 +7,16 @@ impl RuntimeBridge {
     pub(super) fn dispatch_writeback_authority(
         &self,
         request: TruthWritebackRequest,
+        authority: Option<&dyn TruthWritebackAuthority>,
     ) -> Result<TruthWritebackReceipt, BridgeWritebackError> {
-        let authority = self.writeback_authority.as_ref().ok_or_else(|| {
-            BridgeWritebackError::new(
-                BridgeWritebackErrorKind::AuthorityDenied,
-                "runtime has no truth writeback authority bound",
-            )
-        })?;
+        let authority = authority
+            .or(self.writeback_authority.as_deref())
+            .ok_or_else(|| {
+                BridgeWritebackError::new(
+                    BridgeWritebackErrorKind::AuthorityDenied,
+                    "runtime has no truth writeback authority bound",
+                )
+            })?;
         let receipt = match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
             authority.execute_writeback(request.clone())
         })) {

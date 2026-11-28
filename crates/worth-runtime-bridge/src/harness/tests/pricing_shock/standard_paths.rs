@@ -84,8 +84,9 @@ fn pricing_shock_split_screen_keeps_main_and_speculative_truth_isolated() {
         &runtime,
         BridgePreviewSessionIdentity::from_stable_name("pricing:preview-compare"),
     );
-    let (main_eval, speculative_eval) = session
+    let (main_eval, speculative_eval) = runtime
         .compare_to_main(
+            &session,
             TruthBranchIdentity::from_relational_branch_id("main"),
             truth.rubber_read_packet(),
             execution,
@@ -116,8 +117,9 @@ fn pricing_shock_split_screen_keeps_main_and_speculative_truth_isolated() {
         session.branches().clone(),
         truth.main_snapshot().clone(),
     );
-    let denial = mismatched
+    let denial = runtime
         .compare_to_main(
+            &mismatched,
             TruthBranchIdentity::from_relational_branch_id("main"),
             truth.rubber_read_packet(),
             execution,

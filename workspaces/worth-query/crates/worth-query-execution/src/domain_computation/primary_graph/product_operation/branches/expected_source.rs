@@ -146,6 +146,14 @@ impl<'runtime, Schema: ApplicationSchema> WorthQueryExpectedProductBranch<'runti
         self.branch
     }
 
+    #[doc(hidden)]
+    pub fn belongs_to(
+        &self,
+        application: &WorthQueryPrimaryGraphApplicationRuntime<Schema>,
+    ) -> bool {
+        std::ptr::eq(self.application, application)
+    }
+
     /// Descriptive comparison data; the live source admission stays in this owner.
     pub fn expected_source(&self) -> WorthQueryProductBranchReadIdentity {
         WorthQueryProductBranchReadIdentity::from_observation(self.source.observation())

@@ -100,9 +100,10 @@ pub use exports_relational::*;
 pub use exports_subscription::*;
 pub use request::BridgeRouteRequest;
 pub use runtime::{
-    BridgeAsyncWritebackOutcome, BridgeAsyncWritebackSubmission, BridgeSignalRecipe,
-    BridgeSignalRecipeAsyncAdmission, BridgeSignalRecipeBinding, BridgeSignalRecipeObservation,
-    BridgeSignalWake, RuntimeBridge,
+    BridgeAsyncWritebackOutcome, BridgeAsyncWritebackSubmission, BridgeConditionalWritebackReceipt,
+    BridgeConditionalWritebackSource, BridgeSignalRecipe, BridgeSignalRecipeAsyncAdmission,
+    BridgeSignalRecipeBinding, BridgeSignalRecipeObservation, BridgeSignalWake,
+    PreparedBridgeAsyncWriteback, PreparedBridgeConditionalWriteback, RuntimeBridge,
 };
 pub use runtime::{
     BridgeHomeProgramMappingDenial, BridgeHomeRetirementDenial, BridgeHomeRetirementProgress,

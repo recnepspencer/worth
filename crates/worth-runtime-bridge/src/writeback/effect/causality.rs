@@ -65,6 +65,10 @@ impl BridgeWritebackNativeCausalityInputs {
         }
     }
 
+    pub(super) fn truth_view_snapshot_identity(&self) -> &TruthSnapshotIdentity {
+        &self.truth_view_snapshot_identity
+    }
+
     pub fn causality_identity(&self) -> &BridgeWritebackCausalityIdentity {
         &self.causality_identity
     }

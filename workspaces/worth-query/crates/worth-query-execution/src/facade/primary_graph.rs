@@ -176,6 +176,7 @@ pub use crate::domain_computation::primary_graph::{
     WorthQueryConditionalClockObservationFailure, WorthQueryConditionalClockObservationFailureKind,
     WorthQueryConditionalClockObservationOutcome, WorthQueryConditionalClockObservationPort,
     WorthQueryConditionalClockObservationReceipt, WorthQueryConditionalDefinitionPublicationDenial,
+    WorthQueryConditionalWritebackSource,
     WorthQueryConditionalDefinitionPublicationOutcome, WorthQueryConditionalExecutionCause,
     WorthQueryConditionalExecutionProvenance, WorthQueryConditionalExecutionTerminal,
     WorthQueryConditionalOriginalResolution, WorthQueryConditionalReentryFailure,

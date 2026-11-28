@@ -46,9 +46,10 @@ impl BridgePreviewBranchBinding {
 #[derive(Debug)]
 pub struct BridgePreviewSessionHandle {
     liveness: BridgePreviewSessionLivenessOwner,
-    runtime: RuntimeBridge,
+    runtime_key: u64,
     branches: BridgePreviewBranchBinding,
     snapshot: TruthSnapshotIdentity,
+    _source: Option<std::sync::Arc<crate::facade::RelationalBridgeObservationLease>>,
 }
 
 /// Evidence that the exact preview session was finished for readmission.
@@ -72,10 +73,71 @@ impl RuntimeBridge {
     ) -> BridgePreviewSessionHandle {
         BridgePreviewSessionHandle {
             liveness: BridgePreviewSessionLivenessOwner::new(identity),
-            runtime: self.clone(),
+            runtime_key: self.signal_runtime_key,
             branches,
             snapshot,
+            _source: None,
         }
+    }
+    /// Bind a preview and retain its admitted Relational snapshot for its lifetime.
+    pub fn begin_retained_preview(
+        &self,
+        identity: BridgePreviewSessionIdentity,
+        branches: BridgePreviewBranchBinding,
+        source: std::sync::Arc<crate::facade::RelationalBridgeObservationLease>,
+    ) -> BridgePreviewSessionHandle {
+        let mut session = self.begin_preview(identity, branches, *source.snapshot_identity());
+        session._source = Some(source);
+        session
+    }
+    /// Materialize the current main and the pinned preview with the same read
+    /// packet so the caller can compare their Relational values.
+    pub fn compare_to_main(
+        &self,
+        preview: &BridgePreviewSessionHandle,
+        main: TruthBranchIdentity,
+        packet: SnapshotReadPacket,
+        execution: ExecutionRequest<'_, '_>,
+    ) -> Result<(BridgeTruthViewEvaluation, BridgeTruthViewEvaluation), BridgeDeliveryError> {
+        if preview.runtime_key != self.signal_runtime_key {
+            return Err(BridgeDeliveryError::new(
+                BridgeDeliveryErrorKind::HistoricalBranchMismatch,
+                "preview belongs to a different Bridge runtime",
+            ));
+        }
+        crate::execution_contact::admit(execution).map_err(|cause| {
+            BridgeDeliveryError::new(
+                BridgeDeliveryErrorKind::ExecutionDenied(cause),
+                cause.label(),
+            )
+        })?;
+        if let Some(source) = (self.snapshot_read_source.as_ref() as &dyn std::any::Any)
+            .downcast_ref::<crate::facade::RuntimeBridgeRelationalSource>()
+            && !source
+                .snapshot_matches_branch(&preview.snapshot, preview.branches.relational())
+                .map_err(|error| {
+                    BridgeDeliveryError::new(error.delivery_kind(), error.to_string())
+                })?
+        {
+            return Err(BridgeDeliveryError::new(
+                BridgeDeliveryErrorKind::HistoricalBranchMismatch,
+                "preview snapshot belongs to a different Relational branch",
+            ));
+        }
+        let main = self.evaluate(
+            BridgeTruthViewEvaluationRequest::for_branch_head(main)
+                .with_read_packet(packet.clone()),
+            execution,
+        )?;
+        let preview = self.evaluate(
+            BridgeTruthViewEvaluationRequest::for_branch_snapshot(
+                preview.branches.relational().clone(),
+                preview.snapshot.clone(),
+            )
+            .with_read_packet(packet),
+            execution,
+        )?;
+        Ok((main, preview))
     }
 }
 
@@ -96,47 +158,23 @@ impl BridgePreviewSessionHandle {
         &self.snapshot
     }
 
-    /// Materialize the current main and the pinned preview with the same read
-    /// packet so the caller can compare their Relational values.
-    pub fn compare_to_main(
+    /// Bind the specialist activation descriptor to this preview's exact basis.
+    pub fn activate_subscription(
         &self,
-        main: TruthBranchIdentity,
-        packet: SnapshotReadPacket,
-        execution: ExecutionRequest<'_, '_>,
-    ) -> Result<(BridgeTruthViewEvaluation, BridgeTruthViewEvaluation), BridgeDeliveryError> {
-        crate::execution_contact::admit(execution).map_err(|cause| {
-            BridgeDeliveryError::new(
-                BridgeDeliveryErrorKind::ExecutionDenied(cause),
-                cause.label(),
-            )
-        })?;
-        if let Some(source) = (self.runtime.snapshot_read_source.as_ref() as &dyn std::any::Any)
-            .downcast_ref::<crate::facade::RuntimeBridgeRelationalSource>()
-            && !source
-                .snapshot_matches_branch(&self.snapshot, self.branches.relational())
-                .map_err(|error| {
-                    BridgeDeliveryError::new(error.delivery_kind(), error.to_string())
-                })?
+        ready: crate::facade::BridgeSubscriptionActivationReady,
+    ) -> Option<crate::facade::BridgePreviewActiveSubscription> {
+        let basis = ready.admitted().basis_binding();
+        if basis.snapshot_identity() != &self.snapshot
+            || basis
+                .branch_identity()
+                .is_some_and(|branch| branch != self.branches.relational())
         {
-            return Err(BridgeDeliveryError::new(
-                BridgeDeliveryErrorKind::HistoricalBranchMismatch,
-                "preview snapshot belongs to a different Relational branch",
-            ));
+            return None;
         }
-        let main = self.runtime.evaluate(
-            BridgeTruthViewEvaluationRequest::for_branch_head(main)
-                .with_read_packet(packet.clone()),
-            execution,
-        )?;
-        let preview = self.runtime.evaluate(
-            BridgeTruthViewEvaluationRequest::for_branch_snapshot(
-                self.branches.relational().clone(),
-                self.snapshot.clone(),
-            )
-            .with_read_packet(packet),
-            execution,
-        )?;
-        Ok((main, preview))
+        Some(crate::facade::BridgePreviewActiveSubscription::bind(
+            ready,
+            crate::facade::BridgeSubscriptionPreviewBasisBinding::from_session(self),
+        ))
     }
 
     pub fn discard(self) {}

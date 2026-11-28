@@ -119,6 +119,12 @@ impl BridgeAsyncCommittedWriteback {
         &self.causality_transfer
     }
 
+    pub fn feedback_context(&self) -> crate::facade::BridgeWritebackFeedbackContext {
+        crate::facade::BridgeWritebackFeedbackContext::from_provenance(
+            self.staged.loop_prevention().current_feedback_provenance(),
+        )
+    }
+
     pub fn counters(&self) -> &BridgeAsyncWritebackCounters {
         &self.counters
     }
@@ -254,6 +260,7 @@ impl BridgeAsyncWritebackCommitReport {
     pub(crate) fn commit(
         runtime: &RuntimeBridge,
         staged: &StagedBridgeAsyncWritebackEffect,
+        authority: Option<&dyn crate::facade::TruthWritebackAuthority>,
     ) -> Self {
         let completion = staged.admitted().completion();
         if completion.request_identity().bridge_runtime_key() != runtime.signal_runtime_key {
@@ -272,9 +279,6 @@ impl BridgeAsyncWritebackCommitReport {
                 BridgeAsyncWritebackCounters::rejected(),
             ));
         };
-        if let Some(digest) = retained_digest.as_ref() {
-            return Self::Noop(BridgeAsyncNoopWriteback::duplicate(staged, digest));
-        }
         match staged.loop_prevention().disposition() {
             BridgeWritebackLoopDisposition::CanonicalNoop => {
                 return Self::Noop(BridgeAsyncNoopWriteback::canonical(
@@ -296,12 +300,19 @@ impl BridgeAsyncWritebackCommitReport {
             }
             BridgeWritebackLoopDisposition::AllowAuthoritativeAttempt => {}
         }
-        match runtime.execute_writeback_authority(
+        if authority.is_none()
+            && let Some(digest) = retained_digest.as_ref()
+        {
+            return Self::Noop(BridgeAsyncNoopWriteback::duplicate(staged, digest));
+        }
+        match runtime.dispatch_admitted_writeback(
             staged.writeback_contract(),
             staged.effect(),
-            staged.idempotence(),
+            staged.loop_prevention(),
+            authority,
+            retained_digest.as_deref(),
         ) {
-            Ok((outcome, receipt)) => match outcome.outcome_class() {
+            Ok(receipt) => match receipt.outcome_class() {
                 BridgeWritebackOutcomeClass::AuthoritativeCommit => {
                     *retained_digest = Some(receipt.share_authoritative_artifact_digest());
                     Self::Committed(BridgeAsyncCommittedWriteback::new(staged, receipt))
@@ -309,7 +320,7 @@ impl BridgeAsyncWritebackCommitReport {
                 BridgeWritebackOutcomeClass::CanonicalNoop => {
                     Self::Noop(BridgeAsyncNoopWriteback::canonical(
                         staged,
-                        outcome.authoritative_artifact_digest(),
+                        receipt.authoritative_artifact_digest(),
                     ))
                 }
                 BridgeWritebackOutcomeClass::Rejected => unreachable!(

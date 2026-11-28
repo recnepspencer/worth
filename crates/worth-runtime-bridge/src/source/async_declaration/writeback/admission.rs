@@ -28,6 +28,7 @@ pub struct BridgeAsyncWritebackAdmissionRequest {
     effect_intent: BridgeWritebackEffectIntent,
     current_authoritative_truth_view_basis: BridgeAsyncRequestTruthViewBasis,
     current_authoritative_request: Option<AdmittedBridgeAsyncRequestIdentity>,
+    feedback: Option<crate::facade::BridgeWritebackFeedbackContext>,
 }
 
 impl BridgeAsyncWritebackAdmissionRequest {
@@ -42,6 +43,7 @@ impl BridgeAsyncWritebackAdmissionRequest {
             effect_intent,
             current_authoritative_truth_view_basis,
             current_authoritative_request: None,
+            feedback: None,
         }
     }
 
@@ -50,6 +52,14 @@ impl BridgeAsyncWritebackAdmissionRequest {
         request_identity: AdmittedBridgeAsyncRequestIdentity,
     ) -> Self {
         self.current_authoritative_request = Some(request_identity);
+        self
+    }
+
+    pub fn with_feedback(
+        mut self,
+        feedback: crate::facade::BridgeWritebackFeedbackContext,
+    ) -> Self {
+        self.feedback = Some(feedback);
         self
     }
 
@@ -222,6 +232,10 @@ impl AdmittedBridgeAsyncWriteback {
 
     pub fn admission_identity(&self) -> &BridgeAsyncWritebackAdmissionIdentity {
         &self.admission_identity
+    }
+
+    pub(crate) fn feedback(&self) -> Option<&crate::facade::BridgeWritebackFeedbackContext> {
+        self.request.feedback.as_ref()
     }
 
     pub fn completion(&self) -> &AdmittedBridgeAsyncCompletion {

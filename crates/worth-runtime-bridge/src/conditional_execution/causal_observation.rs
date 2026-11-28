@@ -66,6 +66,16 @@ impl BridgeConditionalCausalObservation {
         self.observation.signal.computed_evaluation()
     }
 
+    /// Project a writeback source only from an actual computed decision.
+    pub fn writeback_source(&self) -> Option<crate::facade::BridgeConditionalWritebackSource> {
+        self.computed_evaluation()?;
+        Some(crate::facade::BridgeConditionalWritebackSource {
+            snapshot: *self.bridge_snapshot_identity()?,
+            evaluation: Arc::clone(&self.observation.signal_execution_projection),
+            lease: None,
+        })
+    }
+
     pub fn signal_output_versions(&self) -> (u64, u64) {
         (
             self.observation.signal.output_version_before(),

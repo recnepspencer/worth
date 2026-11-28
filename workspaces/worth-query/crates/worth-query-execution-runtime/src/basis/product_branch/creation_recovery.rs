@@ -1,5 +1,6 @@
 //! Query-owned custody for a branch creation whose owner effects did not publish.
 
+use worth_query_declaration::facade::branch::WorthQueryProductBranchComponents;
 use worth_runtime_world::facade::{
     ProductUnpublishedOwnerEffects, ProductUnpublishedRecoveryHandle, RuntimeWorldRecoveryDenial,
     RuntimeWorldRecoveryPort,
@@ -61,11 +62,16 @@ impl WorthQueryProductBranchCreationRecoveryRelease {
 
 #[must_use = "creation recovery custody must be inspected, settled, or explicitly released"]
 pub struct WorthQueryProductBranchCreationRecovery {
-    expected_source: Option<Box<super::WorthQueryProductBranchLease>>,
+    expected_source: Option<Box<ExpectedSource>>,
     effects: Option<ProductUnpublishedOwnerEffects>,
     handle: ProductUnpublishedRecoveryHandle,
     recovery: RuntimeWorldRecoveryPort,
     runtime: crate::domain_computation::execution_runtime::product_world::WorthQueryProductRuntime,
+}
+
+struct ExpectedSource {
+    source: super::WorthQueryProductBranchLease,
+    components: WorthQueryProductBranchComponents,
 }
 
 impl WorthQueryProductBranchCreationRecovery {
@@ -87,9 +93,15 @@ impl WorthQueryProductBranchCreationRecovery {
     pub(super) fn retain_expected_source(
         mut self,
         source: super::WorthQueryProductBranchLease,
+        components: WorthQueryProductBranchComponents,
     ) -> Self {
-        self.expected_source = Some(Box::new(source));
+        self.expected_source = Some(Box::new(ExpectedSource { source, components }));
         self
+    }
+
+    /// The component choices the original expected-source creation admitted.
+    pub fn expected_components(&self) -> Option<WorthQueryProductBranchComponents> {
+        self.expected_source.as_ref().map(|expected| expected.components)
     }
 
     pub fn inspect(

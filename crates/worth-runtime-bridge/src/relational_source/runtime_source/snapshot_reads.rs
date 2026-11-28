@@ -6,6 +6,18 @@ use super::RuntimeBridgeRelationalSource;
 use crate::relational_source::snapshot_reading::RuntimePublicationSnapshotReader;
 
 impl RuntimeBridgeRelationalSource {
+    pub(crate) fn writeback_snapshot_commit(
+        &self,
+        identity: &TruthSnapshotIdentity,
+    ) -> Option<crate::facade::TruthCommitIdentity> {
+        self.observation_bindings
+            .resolve(identity)
+            .ok()?
+            .observation
+            .commit_id()
+            .map(crate::facade::TruthCommitIdentity::relational)
+    }
+
     pub(crate) fn snapshot_matches_branch(
         &self,
         identity: &TruthSnapshotIdentity,

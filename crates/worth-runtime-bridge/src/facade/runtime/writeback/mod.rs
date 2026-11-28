@@ -6,3 +6,9 @@ mod authority_execution;
 mod authority_failure_mapping;
 mod authority_loop_resolution;
 mod safety_gates;
+
+mod conditional;
+pub use conditional::{
+    BridgeConditionalWritebackReceipt, BridgeConditionalWritebackSource,
+    PreparedBridgeConditionalWriteback,
+};

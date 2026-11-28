@@ -18,6 +18,8 @@ pub(in crate::domain_computation::primary_graph::application_resource) struct Re
         WorthQueryResourceFrameKind,
     pub(in crate::domain_computation::primary_graph::application_resource) value:
         RetainedResourceValue,
+    pub(in crate::domain_computation::primary_graph::application_resource) writeback_source:
+        Option<worth_runtime_bridge::facade::AdmittedBridgeAsyncCompletion>,
     _slot: ResourceResultReservation,
 }
 
@@ -46,10 +48,12 @@ impl ResourceResultReservation {
         self,
         kind: WorthQueryResourceFrameKind,
         value: RetainedResourceValue,
+        writeback_source: Option<worth_runtime_bridge::facade::AdmittedBridgeAsyncCompletion>,
     ) -> RetainedResourceOutput {
         RetainedResourceOutput {
             kind,
             value,
+            writeback_source,
             _slot: self,
         }
     }

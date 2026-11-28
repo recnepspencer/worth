@@ -1,5 +1,6 @@
 //! Audit reads through a workflow Home's sessions: as-of snapshots, the
 //! governed record change log, and its refusal without metadata authority.
+use worth_query_host::facade::PreviewMode;
 use super::*;
 use document::record_history::{
     capability::{
@@ -92,8 +93,10 @@ fn an_as_of_snapshot_refuses_a_commit_outside_the_session_branch() {
     let trusted = trusted_now();
     let (home, _authentication) = open(&Location::MemoryOnly, &trusted);
     let (operator, _) = principals(&home);
-    let preview = home.fork_preview("what-if").unwrap();
-    let on_preview = home.session(&operator).on_branch(preview.branch());
+    let preview = home
+        .fork_preview("what-if", PreviewMode::RelationalOnly)
+        .unwrap();
+    let on_preview = home.session(&operator).on_branch(preview.branch().unwrap());
     let elsewhere = set_retention(&home, &on_preview, 9, 4201);
     let session = home.session(&operator);
     let Err(refused) = session.snapshot_at_commit(&elsewhere, HISTORY_WORK) else {

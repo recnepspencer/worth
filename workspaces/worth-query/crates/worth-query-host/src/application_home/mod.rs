@@ -41,8 +41,9 @@ pub use historical_cursor::{
     RetainedBasisToken, RetainedRevisionReceipt,
 };
 pub use preview::{
-    WorthQueryPreviewAdoptDenial, WorthQueryPreviewAdoptFailure, WorthQueryPreviewDiscardDenial,
-    WorthQueryPreviewDiscardFailure, WorthQueryPreviewFork, WorthQueryPreviewForkDenial,
+    PreviewMode, WorthQueryPreviewAdoptDenial, WorthQueryPreviewAdoptFailure,
+    WorthQueryPreviewDiscardDenial, WorthQueryPreviewDiscardFailure, WorthQueryPreviewFork,
+    WorthQueryPreviewForkDenial,
 };
 pub use refusal::{
     HomeCustodyReadmissionDenial, UnadmittedHomeQueryCustodyRefused, UnadmittedHomeQueryService,

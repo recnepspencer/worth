@@ -18,6 +18,22 @@ impl RuntimeBridge {
         declaration: BridgeWritebackDeclaration,
         lowered_policy: &LoweredBridgeExecutionPolicy,
     ) -> Result<AdmittedBridgeWritebackContract, BridgeWritebackError> {
+        if !self.policy.allow_replay_artifacts() {
+            return Err(BridgeWritebackError::new(
+                BridgeWritebackErrorKind::PolicyRejected,
+                "specialist writeback requires replay retention",
+            ));
+        }
+        self.admit_scoped_writeback_declaration(declaration, lowered_policy)
+    }
+
+    /// Scoped commit owners receive canonical receipts without requesting
+    /// Bridge's optional replay sidecars.
+    pub(crate) fn admit_scoped_writeback_declaration(
+        &self,
+        declaration: BridgeWritebackDeclaration,
+        lowered_policy: &LoweredBridgeExecutionPolicy,
+    ) -> Result<AdmittedBridgeWritebackContract, BridgeWritebackError> {
         let validated = self.validate_writeback_declaration(declaration)?;
         let authority_inputs = BridgeWritebackAuthorityInputs::new(
             self.policy.allow_replay_artifacts(),

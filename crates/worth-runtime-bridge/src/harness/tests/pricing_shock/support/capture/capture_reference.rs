@@ -14,8 +14,9 @@ fn capture_pricing_reference_bundle(
         .route_record_for_source_commit(route.result().result_summary().source_commit())
         .expect("pricing reference route should retain its route record");
     let preview = truth.begin_preview(runtime, preview_session_identity);
-    let (main_eval, speculative_eval) = preview
+    let (main_eval, speculative_eval) = runtime
         .compare_to_main(
+            &preview,
             TruthBranchIdentity::from_relational_branch_id("main"),
             truth.rubber_read_packet(),
             execution,

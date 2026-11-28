@@ -102,6 +102,7 @@ pub(super) fn retain_due(
         snapshot_capacity_backpressure: None,
         retention_capacity_backpressure: false,
         execution_provenance: Vec::new(),
+        writeback_sources: Vec::new(),
         granular_invalidations: Vec::new(),
         granular_invalidation_coverage:
             crate::domain_computation::primary_graph::WorthQueryGranularInvalidationCoverage::Exact,
@@ -126,6 +127,18 @@ pub(super) fn complete_clock_receipt(
     totals.accumulate(counts);
     receipt.execution_provenance =
         super::super::execution_provenance::execution_provenance(retained_wakes);
+    receipt.writeback_sources = retained_wakes
+        .iter()
+        .filter_map(|wake| match &wake.decision {
+            WorthQueryRetainedConditionalDecision::OperationCommitted(evidence, _) => {
+                evidence
+                    .retain_causal_observation()
+                    .writeback_source()
+                    .map(super::super::clock_observation::WorthQueryConditionalWritebackSource::from_decision)
+            }
+            _ => None,
+        })
+        .collect();
     retained_wakes.retain(|wake| {
         wake.continuation_identity.is_some()
             || !matches!(
@@ -201,6 +214,7 @@ pub(super) fn complete_continuation_receipt_for_test(
         snapshot_capacity_backpressure: None,
         retention_capacity_backpressure: false,
         execution_provenance: Vec::new(),
+        writeback_sources: Vec::new(),
         granular_invalidations: Vec::new(),
         granular_invalidation_coverage:
             crate::domain_computation::primary_graph::WorthQueryGranularInvalidationCoverage::Exact,

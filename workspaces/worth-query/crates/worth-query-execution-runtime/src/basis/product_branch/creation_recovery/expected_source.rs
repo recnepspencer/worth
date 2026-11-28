@@ -45,7 +45,7 @@ impl ProductBranchCreationRecoveryInternalPort for WorthQueryProductBranchCreati
             });
         };
         match self.continue_in_advancement(phase) {
-            Ok(outcome) => Ok((outcome, *source)),
+            Ok(outcome) => Ok((outcome, source.source)),
             Err(mut failure) => {
                 failure.recovery.expected_source = Some(source);
                 Err(failure)

@@ -2,12 +2,12 @@
 use super::*;
 use worth_foundational::facade::{AspectKey, FieldKey, ScalarAspectType};
 
-pub(super) fn snapshot() -> TruthSnapshotIdentity {
+pub(in crate::runtime_bridge) fn snapshot() -> TruthSnapshotIdentity {
     TruthSnapshotIdentity::from_relational_snapshot(RelationalBridgeSnapshotIdentityParts::new(
         1, 1,
     ))
 }
-pub(super) fn branch() -> TruthBranchIdentity {
+pub(in crate::runtime_bridge) fn branch() -> TruthBranchIdentity {
     TruthBranchIdentity::from_relational_branch_id("lowering")
 }
 pub(in crate::runtime_bridge) fn runtime() -> RuntimeBridge {

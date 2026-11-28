@@ -76,6 +76,7 @@ impl ErasedClockObservationReceipt {
             snapshot_capacity_backpressure,
             retention_capacity_backpressure,
             execution_provenance,
+            writeback_sources: Vec::new(),
             granular_invalidations,
             granular_invalidation_coverage,
         }

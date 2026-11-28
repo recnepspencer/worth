@@ -3,6 +3,7 @@
 //! so readying on one never makes the other refuse `ForeignSource`, in either
 //! order, and the active branch keeps answering after the preview handle is gone.
 
+use worth_query_host::facade::PreviewMode;
 use worth_query_host::facade::{
     primary_graph::WorthQueryManagedIndexLifecycle,
     product::WorthQueryProductBranch,
@@ -67,14 +68,14 @@ fn fork_before_ready(preview_first: bool) {
 
     let expected = ["t1".to_owned(), "t3".to_owned()];
     let preview = home
-        .fork_preview("preview")
+        .fork_preview("preview", PreviewMode::RelationalOnly)
         .expect("preview forks the vacant head");
     if preview_first {
-        assert_eq!(mill_keys(&home, Some(preview.branch())), expected);
+        assert_eq!(mill_keys(&home, Some(preview.branch().unwrap())), expected);
         assert_eq!(mill_keys(&home, None), expected);
     } else {
         assert_eq!(mill_keys(&home, None), expected);
-        assert_eq!(mill_keys(&home, Some(preview.branch())), expected);
+        assert_eq!(mill_keys(&home, Some(preview.branch().unwrap())), expected);
     }
     // This fixture's world resources refuse a preview close (even right after
     // the fork) with `CapacityExhausted`, so the handle is released instead.

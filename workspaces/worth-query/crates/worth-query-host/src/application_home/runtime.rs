@@ -112,11 +112,20 @@ impl<Schema, Program> WorthQueryApplicationHome<Schema, Program> {
     }
     /// The branch currently targeted by `home.session(...)` and `home.fork_preview(...)`.
     pub fn active_branch(&self) -> WorthQueryProductBranch {
-        *self
+        self.with_active_branch(|branch| branch)
+    }
+
+    pub(crate) fn with_active_branch<R>(
+        &self,
+        action: impl FnOnce(WorthQueryProductBranch) -> R,
+    ) -> R {
+        let head = self
             .active_head
             .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        action(*head)
     }
+
     pub fn home_identity(&self) -> Option<worth_foundational::facade::HomeIdentity> {
         self.directory.as_deref().map(DirectoryHome::home_identity)
     }

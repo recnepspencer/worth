@@ -9,6 +9,7 @@
 //! 4. Batched streaming relation attachment aborts on tight execution work ceilings
 //!    during traversal preparation and retained-target sort charging.
 
+use worth_query_host::facade::PreviewMode;
 use std::fmt::Write as _;
 use std::num::NonZeroUsize;
 
@@ -285,7 +286,9 @@ fn retained_basis_cursor_refused_prune_completes_without_deadlock_and_preserves_
     );
 
     // Adopt a preview to unblock the old active branch; reconciliation must close it.
-    let replacement = home.fork_preview("unblock-active").unwrap();
+    let replacement = home
+        .fork_preview("unblock-active", PreviewMode::RelationalOnly)
+        .unwrap();
     let old_active = home.adopt_preview(replacement).unwrap();
     home.reconcile_historical_branch_retirements(&session, budget);
     assert!(!store.pending_retire_branches().contains(&active_name));
@@ -310,10 +313,12 @@ fn retained_basis_cursor_open_in_advancement_automatically_retires_orphaned_bran
             .durable_historical_basis_store(budget)
             .unwrap()
             .unwrap();
-        let preview = home.fork_preview("advancement-orphan").unwrap();
+        let preview = home
+            .fork_preview("advancement-orphan", PreviewMode::RelationalOnly)
+            .unwrap();
         let name = session
             .clone()
-            .on_branch(preview.branch())
+            .on_branch(preview.branch().unwrap())
             .snapshot()
             .unwrap()
             .branch_identity()

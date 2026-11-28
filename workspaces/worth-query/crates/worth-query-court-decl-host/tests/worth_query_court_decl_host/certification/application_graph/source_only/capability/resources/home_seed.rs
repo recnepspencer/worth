@@ -311,3 +311,5 @@ fn directory_resource_handoff_preserves_original_custody_and_actual_release() {
 mod handoff_publication_refusal;
 #[path = "home_seed/process_kill.rs"]
 mod process_kill;
+#[path = "home_seed/writeback.rs"]
+mod writeback;

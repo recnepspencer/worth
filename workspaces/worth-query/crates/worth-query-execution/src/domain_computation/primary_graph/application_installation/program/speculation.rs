@@ -11,7 +11,12 @@ use worth_runtime_bridge::facade::{
 use worth_runtime_world::facade::CompositeCommitIdentity;
 
 use super::WorthQueryProgramApplicationRuntime;
-use crate::domain_computation::primary_graph::WorthQueryApplicationReadObservation;
+use crate::basis::{
+    WorthQueryProductBranch, WorthQueryProductBranchAdmissionDenial, WorthQueryProductBranchLease,
+};
+use crate::domain_computation::primary_graph::{
+    WorthQueryApplicationReadObservation, WorthQueryPrimaryGraphApplicationRuntime,
+};
 
 mod runtime_custody;
 use runtime_custody::PreviewRuntimeDestructionCustody;
@@ -199,26 +204,12 @@ where
                     WorthQueryApplicationPreviewReadmissionDenial::SourceUnavailable
                 }
             })?;
-        let source = selected.product().bridge_source();
-        let relational = selected.product().relational_basis().identity().branch_id();
-        let signal = selected.product().signal_basis();
         let handle = self
             .runtime()
-            .inner
-            .runtime
-            .bridge_ref()
-            .ordinary()
-            .begin_preview(
-                BridgePreviewSessionIdentity::from_stable_name(request.identity),
-                BridgePreviewBranchBinding::new(
-                    TruthBranchIdentity::relational(relational.clone()),
-                    BridgeSignalBranchIdentity::from_basis(signal),
-                ),
-                *source.snapshot_identity(),
-            );
+            .bind_preview(selected.product(), request.identity);
         Ok(WorthQueryApplicationPreviewSession {
             handle,
-            _source: source,
+            _source: selected.product().bridge_source(),
             _runtime: Box::new(self.clone()),
             runtime_authority: self.runtime().inner.runtime.authority_identity().as_u64(),
             source_commit: observation.selected_commit().clone(),
@@ -228,3 +219,33 @@ where
 }
 
 mod court_doors_for_test;
+
+impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema> {
+    /// Bind Bridge lifecycle evidence to one selected application occurrence.
+    #[doc(hidden)]
+    pub fn bind_branch_preview(
+        &self,
+        phase: &crate::domain_computation::primary_graph::WorthQueryAdvancementPhase<'_>,
+        branch: WorthQueryProductBranch,
+        identity: &str,
+    ) -> Result<BridgePreviewSessionHandle, WorthQueryProductBranchAdmissionDenial> {
+        let selected = self.on_branch(branch).select(phase)?;
+        Ok(self.bind_preview(selected.product(), identity))
+    }
+
+    fn bind_preview(
+        &self,
+        selected: &WorthQueryProductBranchLease,
+        identity: impl Into<std::sync::Arc<str>>,
+    ) -> BridgePreviewSessionHandle {
+        let relational = selected.relational_basis().identity().branch_id();
+        self.inner.runtime.bridge_ref().ordinary().begin_retained_preview(
+            BridgePreviewSessionIdentity::from_stable_name(identity),
+            BridgePreviewBranchBinding::new(
+                TruthBranchIdentity::relational(relational.clone()),
+                BridgeSignalBranchIdentity::from_basis(selected.signal_basis()),
+            ),
+            selected.bridge_source(),
+        )
+    }
+}

@@ -66,19 +66,6 @@ impl AdmittedBridgeWritebackContract {
             ));
         }
 
-        if !authority_inputs.replay_artifacts_permitted() {
-            return Err(crate::error::BridgeWritebackError::new(
-                crate::error::BridgeWritebackErrorKind::PolicyRejected,
-                format!(
-                    "Writeback declaration `{}` requires canonical replay artifacts but runtime policy disables replay retention.",
-                    validated_declaration
-                        .declaration()
-                        .declaration_identity()
-                        .as_str()
-                ),
-            ));
-        }
-
         let lowered_policy_digest = Arc::<str>::from(lowered_policy.digest().to_owned());
         let canonical_basis = Arc::<str>::from(format!(
             "admitted-bridge-writeback-contract|declaration={}|validated={}|diagnostics:{:?}|replay:{}|lowered-policy={}",

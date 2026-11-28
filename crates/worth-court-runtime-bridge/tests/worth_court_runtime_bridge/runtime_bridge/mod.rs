@@ -3,6 +3,7 @@ mod conditional_evaluations;
 pub(crate) mod no_inc_files;
 
 mod original_lowering;
+mod preview_subscription;
 
 mod signal_port;
 mod world_baseline;

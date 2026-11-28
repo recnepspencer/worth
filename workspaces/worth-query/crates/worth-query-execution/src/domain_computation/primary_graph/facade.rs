@@ -242,6 +242,7 @@ pub use super::conditional_operation::{
     WorthQueryConditionalClockObservationFailure, WorthQueryConditionalClockObservationFailureKind,
     WorthQueryConditionalClockObservationOutcome, WorthQueryConditionalClockObservationPort,
     WorthQueryConditionalClockObservationReceipt, WorthQueryConditionalExecutionCause,
+    WorthQueryConditionalWritebackSource,
     WorthQueryConditionalExecutionProvenance, WorthQueryConditionalExecutionTerminal,
     WorthQueryConditionalOriginalResolution, WorthQueryConditionalReentryFailure,
     WorthQueryConditionalRuntimeInspection, WorthQueryConditionalRuntimeInstallationDenial,

@@ -15,12 +15,36 @@ pub enum BridgeAsyncWritebackOutcome {
     Superseded(BridgeAsyncCompletionSupersessionEvidence),
 }
 
+/// A staged completion must return to its actual Bridge owner.
+pub struct PreparedBridgeAsyncWriteback {
+    bridge: RuntimeBridge,
+    staged: StagedBridgeAsyncWritebackEffect,
+}
+
+impl PreparedBridgeAsyncWriteback {
+    pub fn commit(
+        &self,
+        authority: &dyn TruthWritebackAuthority,
+    ) -> BridgeAsyncWritebackCommitReport {
+        BridgeAsyncWritebackCommitReport::commit(&self.bridge, &self.staged, Some(authority))
+    }
+}
+
 impl RuntimeBridge {
     /// Stages and commits an admitted completion or returns supersession evidence
     /// without staging a mutation. Admitted effects still pass loop prevention.
     pub fn writeback_async_completion(
         &self,
         submission: BridgeAsyncWritebackSubmission<'_>,
+    ) -> Result<BridgeAsyncWritebackOutcome, BridgeAsyncWritebackRejection> {
+        self.writeback_async_completion_using(submission, None)
+    }
+
+    /// Execute through a scoped truth owner supplied by the application runtime.
+    pub fn writeback_async_completion_using(
+        &self,
+        submission: BridgeAsyncWritebackSubmission<'_>,
+        authority: Option<&dyn TruthWritebackAuthority>,
     ) -> Result<BridgeAsyncWritebackOutcome, BridgeAsyncWritebackRejection> {
         let request = match submission {
             BridgeAsyncWritebackSubmission::Admitted(request) => request,
@@ -34,10 +58,22 @@ impl RuntimeBridge {
             }
         };
         let admitted = self.admit_async_writeback(request)?;
-        let staged = self.stage_async_writeback_effect(&admitted)?;
+        let staged = StagedBridgeAsyncWritebackEffect::stage(self, &admitted, authority.is_some())?;
         Ok(BridgeAsyncWritebackOutcome::Evaluated(
-            self.commit_async_writeback(&staged),
+            BridgeAsyncWritebackCommitReport::commit(self, &staged, authority),
         ))
+    }
+
+    pub(crate) fn prepare_scoped_async_writeback(
+        &self,
+        request: BridgeAsyncWritebackAdmissionRequest,
+    ) -> Result<PreparedBridgeAsyncWriteback, BridgeAsyncWritebackRejection> {
+        let admitted = self.admit_async_writeback(request)?;
+        let staged = StagedBridgeAsyncWritebackEffect::stage(self, &admitted, true)?;
+        Ok(PreparedBridgeAsyncWriteback {
+            bridge: self.clone(),
+            staged,
+        })
     }
 
     fn require_writeback_completion_owner(
@@ -75,7 +111,7 @@ impl RuntimeBridge {
         writeback: &AdmittedBridgeAsyncWriteback,
     ) -> Result<StagedBridgeAsyncWritebackEffect, BridgeAsyncWritebackRejection> {
         self.require_writeback_completion_owner(writeback.request_identity())?;
-        StagedBridgeAsyncWritebackEffect::stage(self, writeback)
+        StagedBridgeAsyncWritebackEffect::stage(self, writeback, false)
     }
 
     /// Commits one staged async writeback effect and returns explicit commit,
@@ -84,6 +120,6 @@ impl RuntimeBridge {
         &self,
         staged: &StagedBridgeAsyncWritebackEffect,
     ) -> BridgeAsyncWritebackCommitReport {
-        BridgeAsyncWritebackCommitReport::commit(self, staged)
+        BridgeAsyncWritebackCommitReport::commit(self, staged, None)
     }
 }

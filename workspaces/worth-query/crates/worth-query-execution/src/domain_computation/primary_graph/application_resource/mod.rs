@@ -16,7 +16,7 @@ pub use closed::{WorthQueryClosedResource, WorthQueryResourceCancellation};
 pub use request::{
     WorthQueryApplicationResourcesRequest, WorthQueryResourceCleanupDetail,
     WorthQueryResourceColdRelease, WorthQueryResourceRevalidation, WorthQueryResourceState,
-    WorthQueryResourceTerminal, WorthQueryRetainedResourceState,
+    WorthQueryResourceTerminal, WorthQueryResourceWritebackDenial, WorthQueryRetainedResourceState,
 };
 pub use selector::{WorthQueryApplicationResource, WorthQueryApplicationResourceReceipt};
 pub use stop::{
