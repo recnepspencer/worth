@@ -178,7 +178,7 @@ fn public_query_result_reconstructs_disposable_managed_view_from_owner_observati
                 WorkerIntentBatch::new("direct-world-change").push(MutationIntent::Entity(
                     EntityMutationIntent::UpdateFields(UpdateEntityFieldsIntent {
                         entity_id: account.entity_id_for_test(),
-                        fields,
+                        fields: fields.into(),
                     }),
                 )),
             )

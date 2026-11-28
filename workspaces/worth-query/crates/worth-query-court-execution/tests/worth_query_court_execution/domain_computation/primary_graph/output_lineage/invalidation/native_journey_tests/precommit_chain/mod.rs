@@ -55,7 +55,8 @@ pub fn publish_field(
                 fields: AspectFieldPatch::from(BTreeMap::from([(
                     locator,
                     AspectValue::String(InternedString::Raw(value.to_owned())),
-                )])),
+                )]))
+                .into(),
             }),
         ));
     publish_relational_mutation(execution, world, batch);

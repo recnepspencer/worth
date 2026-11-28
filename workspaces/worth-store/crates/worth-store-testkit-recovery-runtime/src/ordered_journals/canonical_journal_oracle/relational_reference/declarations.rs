@@ -168,7 +168,7 @@ pub fn update(entity_id: EntityId, step: usize) -> WorkerIntentBatch {
             worth_relational::facade::transactions::EntityMutationIntent::UpdateFields(
                 UpdateEntityFieldsIntent {
                     entity_id,
-                    fields: field_patch("name", &format!("renamed-{step}")),
+                    fields: field_patch("name", &format!("renamed-{step}")).into(),
                 },
             ),
         ),

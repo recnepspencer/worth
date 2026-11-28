@@ -139,7 +139,8 @@ fn aspect_history_projection_filter_matches_field_level_patch_locus() {
                             field_key("status"),
                         ),
                         string_aspect_value("ready"),
-                    ),
+                    )
+                    .into(),
                 }),
             )),
             worth_execution::ExecutionAllocationPolicy::SystemAllocation,

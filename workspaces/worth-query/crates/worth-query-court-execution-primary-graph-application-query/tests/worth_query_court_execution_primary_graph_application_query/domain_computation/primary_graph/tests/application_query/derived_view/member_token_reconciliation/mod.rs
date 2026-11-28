@@ -274,7 +274,7 @@ fn changed_member_token_for_same_entity_refreshes_entry_and_duplicate_members_fa
                 WorkerIntentBatch::new("member-token-change").push(MutationIntent::Entity(
                     EntityMutationIntent::UpdateFields(UpdateEntityFieldsIntent {
                         entity_id: key.root(),
-                        fields,
+                        fields: fields.into(),
                     }),
                 )),
             );

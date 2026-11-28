@@ -125,7 +125,7 @@ fn native_value_key_and_membership_edits_carry_unaffected_partitions() {
                 &execution, &world, WorkerIntentBatch::new("native-membership-edit").push(
                     MutationIntent::Entity(EntityMutationIntent::UpdateFields(UpdateEntityFieldsIntent {
                         entity_id: subject,
-                        fields: AspectFieldPatch::from(BTreeMap::from([(locator, StringApplicationValueBinding::encode(&source.to_owned()).unwrap())])),
+                        fields: AspectFieldPatch::from(BTreeMap::from([(locator, StringApplicationValueBinding::encode(&source.to_owned()).unwrap())])).into(),
                     }))));
         }).unwrap();
         let edited = native_attempt(&world, &installed, retained_prior(previous.sealed));

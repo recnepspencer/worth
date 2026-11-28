@@ -121,7 +121,8 @@ fn scoped_indexed_comparison_preserves_pinned_absence_limits_and_foreign_affinit
                         fields: AspectFieldPatch::from(BTreeMap::from([(
                             locator.clone(),
                             StringApplicationValueBinding::encode(&"open".to_owned()).unwrap(),
-                        )])),
+                        )]))
+                        .into(),
                     }),
                 )),
             );

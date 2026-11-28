@@ -203,6 +203,7 @@ where
     let merge_plan_started = monotonic_now();
     let (merged_plan, merged_plan_timing) = StagedPlanValidation {
         schema: draft.mutation_schema.registry(),
+        aspect_plans: draft.mutation_schema.aspect_plans(),
         cross_context: inputs.cross_context,
         instrumentation: inputs.working_state.instrumentation,
         coupled_commands: draft.coupled_commands,

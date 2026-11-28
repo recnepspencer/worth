@@ -237,7 +237,7 @@ pub(super) fn update_component(
         WorkerIntentBatch::new("update-cost").push(MutationIntent::Entity(
             EntityMutationIntent::UpdateFields(UpdateEntityFieldsIntent {
                 entity_id: entity,
-                fields: string_aspect_field_patch(fields),
+                fields: string_aspect_field_patch(fields).into(),
             }),
         )),
         ExecutionAllocationPolicy::SystemAllocation,

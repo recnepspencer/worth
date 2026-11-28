@@ -98,6 +98,7 @@ fn real_whole_and_field_set_clear_operations_keep_their_exact_publication_meanin
         .push_batch(
             WorkerIntentBatch::new("publication-clear-parity").push(MutationIntent::Entity(
                 EntityMutationIntent::ApplyAspectPatch(ApplyEntityAspectPatchIntent {
+                    mode: Default::default(),
                     entity_id: entity,
                     aspect_patch: update,
                 }),

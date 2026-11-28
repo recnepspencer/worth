@@ -25,11 +25,12 @@ fn clear(name: &str) -> PortableAspectPatchOperation {
     }
 }
 fn patch(id: EntityId, name: &str) -> WorthQueryLoweredProviderEffect {
-    WorthQueryLoweredProviderEffect::EntityAspectPatch {
-        entity_id: id,
-        operations: vec![clear(name)],
-        steps: vec![],
-    }
+    mutation(MutationIntent::Entity(
+        EntityMutationIntent::ApplyAspectPatch(ApplyEntityAspectPatchIntent::new(
+            id,
+            PortableRecordAspectPatch::new([clear(name)]),
+        )),
+    ))
 }
 fn mutation(intent: MutationIntent) -> WorthQueryLoweredProviderEffect {
     WorthQueryLoweredProviderEffect::Mutation {
@@ -42,16 +43,8 @@ fn delete(id: EntityId) -> MutationIntent {
         entity_id: id,
     }))
 }
-fn composed(id: EntityId, names: &[&str]) -> MutationIntent {
-    MutationIntent::Entity(EntityMutationIntent::ApplyAspectPatch(
-        ApplyEntityAspectPatchIntent {
-            entity_id: id,
-            aspect_patch: PortableRecordAspectPatch::new(names.iter().map(|name| clear(name))),
-        },
-    ))
-}
 #[test]
-fn first_patch_positions_preserve_plain_mutations_and_ordered_emissions() {
+fn authored_patches_and_emissions_keep_their_relative_order() {
     let a = EntityId::new(PartitionId::main(), 9, 2);
     let b = EntityId::new(PartitionId::main(), 9, 1);
     let single = EntityId::new(PartitionId::new(7), 9, 1);
@@ -68,7 +61,6 @@ fn first_patch_positions_preserve_plain_mutations_and_ordered_emissions() {
         mutation(edge.clone()),
         patch(b, "b-first"),
         patch(single, "single"),
-        WorthQueryLoweredProviderEffect::ObservedNoop { steps: vec![] },
         patch(a, "a-last"),
         WorthQueryLoweredProviderEffect::Emission(WorthQueryApplicationEmission::new::<Payload>(
             "last", 22,
@@ -77,16 +69,20 @@ fn first_patch_positions_preserve_plain_mutations_and_ordered_emissions() {
         mutation(delete(single)),
     ];
     let (intents, emissions, _) = materialize_commit_projections(effects).unwrap();
-    // Full literal intent order AND payloads; a single patch and a delete on
-    // that record both survive for Native's duplicate-target refusal.
+    let intent = |id, name| match patch(id, name) {
+        WorthQueryLoweredProviderEffect::Mutation { intent, .. } => intent,
+        _ => unreachable!(),
+    };
     assert_eq!(
         intents,
         vec![
-            composed(a, &["a-first", "a-last"]),
+            intent(a, "a-first"),
             delete(deleted),
             edge,
-            composed(b, &["b-first", "b-last"]),
-            composed(single, &["single"]),
+            intent(b, "b-first"),
+            intent(single, "single"),
+            intent(a, "a-last"),
+            intent(b, "b-last"),
             delete(single),
         ]
     );
@@ -99,21 +95,4 @@ fn first_patch_positions_preserve_plain_mutations_and_ordered_emissions() {
         (emissions[1].effect(), emissions[1].payload::<u64>()),
         ("last", Some(&22))
     );
-}
-
-#[test]
-fn delete_and_composed_patch_remain_distinct_in_either_authored_order() {
-    let id = EntityId::new(PartitionId::new(4), 8, 3);
-    for delete_first in [false, true] {
-        let mut effects = vec![patch(id, "first"), patch(id, "second")];
-        let at = if delete_first { 0 } else { 1 };
-        effects.insert(at, mutation(delete(id)));
-        let (intents, _, _) = materialize_commit_projections(effects).unwrap();
-        let expected = if delete_first {
-            vec![delete(id), composed(id, &["first", "second"])]
-        } else {
-            vec![composed(id, &["first", "second"]), delete(id)]
-        };
-        assert_eq!(intents, expected);
-    }
 }

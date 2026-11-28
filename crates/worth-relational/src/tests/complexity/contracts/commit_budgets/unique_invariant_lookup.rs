@@ -24,7 +24,8 @@ fn complexity_budget_unique_entity_invariant_does_not_scan_the_selected_state() 
                     crate::tests::support::aspect_key("name"),
                     crate::tests::support::field_key("name"),
                     "other",
-                ),
+                )
+                .into(),
             }),
         )),
         worth_execution::ExecutionAllocationPolicy::SystemAllocation,
@@ -72,7 +73,8 @@ fn complexity_budget_commit_boundary_unique_invariant_applies_the_selected_plan(
                     crate::tests::support::aspect_key("name"),
                     crate::tests::support::field_key("name"),
                     "other",
-                ),
+                )
+                .into(),
             }),
         )),
         worth_execution::ExecutionAllocationPolicy::SystemAllocation,

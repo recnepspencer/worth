@@ -300,7 +300,7 @@ fn worker_only_partition_run_retains_facts_reuses_and_observes_a_real_source_edi
                             fields: AspectFieldPatch::from(std::collections::BTreeMap::from([(
                                 locator,
                                 StringApplicationValueBinding::encode(&label.to_owned()).unwrap(),
-                            )])),
+                            )])).into(),
                         },
                     )),
                 ),

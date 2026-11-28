@@ -34,7 +34,8 @@ fn cdc_certification_savepoint_abandoned_work_never_leaks_into_stream_truth() {
                     crate::tests::support::aspect_key("name"),
                     crate::tests::support::field_key("name"),
                     "abandoned-left",
-                ),
+                )
+                .into(),
             }),
         )),
         worth_execution::ExecutionAllocationPolicy::SystemAllocation,
@@ -48,7 +49,8 @@ fn cdc_certification_savepoint_abandoned_work_never_leaks_into_stream_truth() {
                     crate::tests::support::aspect_key("name"),
                     crate::tests::support::field_key("name"),
                     "abandoned-right",
-                ),
+                )
+                .into(),
             }),
         )),
         worth_execution::ExecutionAllocationPolicy::SystemAllocation,
@@ -63,7 +65,8 @@ fn cdc_certification_savepoint_abandoned_work_never_leaks_into_stream_truth() {
                     crate::tests::support::aspect_key("name"),
                     crate::tests::support::field_key("name"),
                     "survived-left",
-                ),
+                )
+                .into(),
             }),
         )),
         worth_execution::ExecutionAllocationPolicy::SystemAllocation,
@@ -77,7 +80,8 @@ fn cdc_certification_savepoint_abandoned_work_never_leaks_into_stream_truth() {
                     crate::tests::support::aspect_key("name"),
                     crate::tests::support::field_key("name"),
                     "survived-right",
-                ),
+                )
+                .into(),
             }),
         )),
         worth_execution::ExecutionAllocationPolicy::SystemAllocation,

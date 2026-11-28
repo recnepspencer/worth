@@ -40,7 +40,7 @@ impl Projection<'_, '_, '_, '_, '_> {
             work(self.context, 1)?;
             match intent {
                 MutationIntent::Entity(Entity::UpdateFields(intent)) => {
-                    for locator in intent.fields.locators() {
+                    for locator in intent.fields.field_sets.locators() {
                         work(self.context, locator.field_path().fields().len() as u64)?;
                         if let [field] = locator.field_path().fields() {
                             self.field(

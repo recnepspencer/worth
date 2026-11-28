@@ -27,11 +27,12 @@ fn every_entity_intent_records_exactly_its_authoritative_locus() {
         .push(MutationIntent::Entity(EntityMutationIntent::UpdateFields(
             UpdateEntityFieldsIntent {
                 entity_id: update,
-                fields: AspectFieldPatch::default(),
+                fields: AspectFieldPatch::default().into(),
             },
         )))
         .push(MutationIntent::Entity(
             EntityMutationIntent::ApplyAspectPatch(ApplyEntityAspectPatchIntent {
+                mode: Default::default(),
                 entity_id: patch,
                 aspect_patch: PortableRecordAspectPatch::new([]),
             }),

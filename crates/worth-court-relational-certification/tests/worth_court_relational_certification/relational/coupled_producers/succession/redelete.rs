@@ -22,7 +22,8 @@ fn patch(entity_id: EntityId) -> MutationIntent {
     MutationIntent::Entity(EntityMutationIntent::UpdateFields(
         UpdateEntityFieldsIntent {
             entity_id,
-            fields: string_aspect_field_patch([(aspect_key("name"), field_key("name"), "patch")]),
+            fields: string_aspect_field_patch([(aspect_key("name"), field_key("name"), "patch")])
+                .into(),
         },
     ))
 }

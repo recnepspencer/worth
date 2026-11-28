@@ -163,7 +163,8 @@ pub(crate) fn update_entity_on_branch(
                     worth_relational::facade::transactions::EntityMutationIntent::UpdateFields(
                         UpdateEntityFieldsIntent {
                             entity_id,
-                            fields: string_field_patch(aspect_key("name"), field_key("name"), name),
+                            fields: string_field_patch(aspect_key("name"), field_key("name"), name)
+                                .into(),
                         },
                     ),
                 ),

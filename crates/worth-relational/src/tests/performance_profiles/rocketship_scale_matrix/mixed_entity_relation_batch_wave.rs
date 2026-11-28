@@ -113,7 +113,8 @@ pub(super) fn certify_hundred_k_nodes_pseudorealistic_mixed_entity_relation_batc
                                         entity.partition_id.0 as u64,
                                     ),
                                 ),
-                            ]),
+                            ])
+                            .into(),
                         },
                     )));
                 }

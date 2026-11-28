@@ -47,7 +47,8 @@ impl Context {
                     fields: AspectFieldPatch::from(BTreeMap::from([(
                         (*layout.operation_output.role_for_test()).clone(),
                         text_value("rewritten"),
-                    )])),
+                    )]))
+                    .into(),
                 },
             )),
             MutationIntent::Relation(RelationMutationIntent::UpdateEndpoints(

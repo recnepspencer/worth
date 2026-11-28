@@ -146,7 +146,7 @@ fn native_performed_origin_is_exact_and_an_ordinary_equal_write_revokes_retireme
             WorkerIntentBatch::new("ordinary-equal").push(MutationIntent::Entity(
                 EntityMutationIntent::UpdateFields(UpdateEntityFieldsIntent {
                     entity_id: entity,
-                    fields: name_field_patch("output"),
+                    fields: name_field_patch("output").into(),
                 }),
             )),
             worth_execution::ExecutionAllocationPolicy::SystemAllocation,

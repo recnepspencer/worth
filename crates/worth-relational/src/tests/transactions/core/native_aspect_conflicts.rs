@@ -238,7 +238,7 @@ fn compatibility_and_native_updates_on_one_target_have_one_conflict_law() {
     let compatibility = MutationIntent::Entity(EntityMutationIntent::UpdateFields(
         UpdateEntityFieldsIntent {
             entity_id: entity,
-            fields: name_field_patch("compatibility"),
+            fields: name_field_patch("compatibility").into(),
         },
     ));
     let native = entity_patch_intent(entity, whole_set(&contract, "native"));
@@ -343,6 +343,7 @@ fn entity_patch_intent(
 ) -> MutationIntent {
     MutationIntent::Entity(EntityMutationIntent::ApplyAspectPatch(
         ApplyEntityAspectPatchIntent {
+            mode: Default::default(),
             entity_id,
             aspect_patch,
         },

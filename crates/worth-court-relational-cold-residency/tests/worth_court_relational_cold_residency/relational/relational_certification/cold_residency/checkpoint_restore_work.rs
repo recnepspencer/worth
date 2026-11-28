@@ -124,7 +124,7 @@ fn update(
             WorkerIntentBatch::new("update").push(MutationIntent::Entity(
                 EntityMutationIntent::UpdateFields(UpdateEntityFieldsIntent {
                     entity_id,
-                    fields: field_patch("name", "name", value),
+                    fields: field_patch("name", "name", value).into(),
                 }),
             )),
             execution.allocation_policy(),

@@ -11,6 +11,7 @@ pub use crate::aspects::{
     admit_authoritative_record_aspect_state, aspects, classify_aspect_contract_evolution,
     current_foundational_allocation_watermark, export_portable_record_aspect_patch,
     export_portable_record_aspect_state, readmit_portable_record_aspect_patch,
+    readmit_portable_record_aspect_patch_with_optional_upsert,
     readmit_portable_record_aspect_state, validate_aspect_value, AbsenceLaw, AspectBinding,
     AspectContract, AspectContractFrontDoor, AspectContractIdentityStep, AspectContractRevision,
     AspectContractRevisionStep, AspectContractShapeStep, AspectEquivalenceBasis,

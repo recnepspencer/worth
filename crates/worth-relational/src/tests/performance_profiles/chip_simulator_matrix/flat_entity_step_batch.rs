@@ -70,7 +70,8 @@ pub(super) fn certify_flat_entity_step_batch(
                                     crate::tests::support::field_key("step"),
                                     crate::tests::support::usize_aspect_value(index),
                                 ),
-                            ]),
+                            ])
+                            .into(),
                         },
                     )));
                 }

@@ -1,9 +1,10 @@
 //! The single Native entity-aspect preparation used by judgment and mutation.
-use super::{field_authoring_candidate::FieldAuthoringDomain, record_aspect_patch};
+use super::{field_authoring_candidate, record_aspect_patch};
 use crate::authority::mutation::stale_targets::ensure_entity_target_is_current;
 use crate::contracts::identity::data::primitives::KindId;
 use crate::contracts::identity::data::record_ids::EntityId;
 use crate::contracts::schema::data::aspect_contracts::lowered_plan::AspectContractPlanCatalog;
+use crate::contracts::transactions::data::intents::field_authoring_patch::AspectMutationMode;
 use crate::contracts::transactions::data::intents::mutation_intent::{
     ApplyEntityAspectPatchIntent, UpdateEntityFieldsIntent,
 };
@@ -15,10 +16,15 @@ use crate::contracts::transactions::data::outcomes::conflict_class::{
     ConflictClass, EntityFieldUpdateMissingState,
 };
 use crate::contracts::transactions::data::outcomes::transaction_commit_error::TransactionCommitErrorOwnerPort as _;
-use worth_foundational::facade::PortablePatchReadmissionPurpose;
+use worth_foundational::facade::{AuthoritativeRecordAspectState, PortablePatchReadmissionPurpose};
 use worth_relational_storage::internal_port::storage::overlay::current_access::CurrentPartitionAccess;
 
-pub struct PreparedEntityAspectMutation {
+pub enum PreparedEntityAspectMutation {
+    Apply(PreparedEntityAspectUpdate),
+    ObservedNoop,
+}
+
+pub struct PreparedEntityAspectUpdate {
     pub(crate) kind_id: crate::contracts::identity::data::primitives::KindId,
     pub(crate) authoritative_aspect_state: Option<
         worth_relational_storage::internal_port::storage::substrate::storage_allocation::StorageAllocation<worth_relational_storage::internal_port::storage::substrate::record_arena::values::extra::EntityExtra>,
@@ -35,22 +41,25 @@ impl PreparedEntityAspectMutation {
         bool,
         crate::contracts::transactions::data::outcomes::transaction_commit_error::TransactionCommitError,
     >{
+        let Self::Apply(update) = self else {
+            return Ok(false);
+        };
         // The patch owner can change only these aspects. Untouched persistent
         // map entries never become whole-record comparison inputs.
-        let keys = self
+        let keys = update
             .patch
             .as_patch()
             .whole_aspect_sets()
             .map(|(key, _)| key)
-            .chain(self.patch.as_patch().whole_aspect_clears())
-            .chain(self.patch.as_patch().field_patches().map(|(key, _)| key));
+            .chain(update.patch.as_patch().whole_aspect_clears())
+            .chain(update.patch.as_patch().field_patches().map(|(key, _)| key));
         for key in keys {
-            let before = self
+            let before = update
                 .authoritative_aspect_state
                 .as_ref()
                 .and_then(|extra| extra.authoritative_aspect_state())
                 .and_then(|s| s.get(key));
-            let after = self
+            let after = update
                 .new_authoritative_aspect_state
                 .authoritative_aspect_state()
                 .and_then(|s| s.get(key));
@@ -93,13 +102,20 @@ pub fn prepare_fields(
         entity_id: intent.entity_id,
         kind_id,
     };
-    let patch = record_aspect_patch::readmit_field_authoring(
+    let plan = plans.entity_plans.get(&kind_id);
+    let input = field_authoring_candidate::lower_update(execution, &intent.fields, plan, kind_id)
+        .map_err(|denial| {
+        record_aspect_patch::MutationPatchDenial::candidate(target, denial)
+    })?;
+    let patch = readmit_entity(
         execution,
-        &intent.fields,
-        PortablePatchReadmissionPurpose::RecordMutation,
-        plans.entity_plans.get(&kind_id),
+        input,
+        plan,
         target,
-        FieldAuthoringDomain::Entity,
+        intent.fields.mode,
+        current
+            .as_ref()
+            .and_then(|extra| extra.authoritative_aspect_state()),
     )?;
     finish(execution, kind_id, current, patch, target)
 }
@@ -118,14 +134,44 @@ pub fn prepare_portable(
         entity_id: intent.entity_id,
         kind_id,
     };
-    let patch = record_aspect_patch::readmit_original_portable(
+    let input =
+        field_authoring_candidate::FieldCandidate::copy_portable(execution, &intent.aspect_patch)
+            .map_err(record_aspect_patch::MutationPatchDenial::from)?;
+    let patch = readmit_entity(
         execution,
-        &intent.aspect_patch,
-        PortablePatchReadmissionPurpose::RecordMutation,
+        input,
         plans.entity_plans.get(&kind_id),
         target,
+        intent.mode,
+        current
+            .as_ref()
+            .and_then(|extra| extra.authoritative_aspect_state()),
     )?;
     finish(execution, kind_id, current, patch, target)
+}
+
+pub(crate) fn readmit_entity(
+    execution: &worth_execution::ExecutionRequest<'_, '_>,
+    input: field_authoring_candidate::FieldCandidate,
+    plan: Option<
+        &crate::contracts::schema::data::aspect_contracts::lowered_plan::LoweredAspectContractPlan,
+    >,
+    target: RecordAspectPatchTarget,
+    mode: AspectMutationMode,
+    current: Option<&AuthoritativeRecordAspectState>,
+) -> Result<
+    crate::authority::mutation::outcomes::MutationAspectPatch,
+    record_aspect_patch::MutationPatchDenial,
+> {
+    let upsert_from = (mode == AspectMutationMode::UpsertOptionalOrNoopClear).then_some(current);
+    record_aspect_patch::controlled::readmit_with_presence(
+        execution,
+        input,
+        PortablePatchReadmissionPurpose::RecordMutation,
+        plan,
+        target,
+        upsert_from,
+    )
 }
 
 fn finish(
@@ -140,6 +186,9 @@ fn finish(
     PreparedEntityAspectMutation,
     crate::contracts::transactions::data::outcomes::transaction_commit_error::TransactionCommitError,
 >{
+    if patch.as_patch().is_empty() {
+        return Ok(PreparedEntityAspectMutation::ObservedNoop);
+    }
     let new_authoritative_aspect_state = record_aspect_patch::apply_entity(
         execution,
         authoritative_aspect_state
@@ -148,15 +197,17 @@ fn finish(
         &patch,
         target,
     )?;
-    Ok(PreparedEntityAspectMutation {
-        kind_id,
-        authoritative_aspect_state,
-        new_authoritative_aspect_state,
-        patch,
-    })
+    Ok(PreparedEntityAspectMutation::Apply(
+        PreparedEntityAspectUpdate {
+            kind_id,
+            authoritative_aspect_state,
+            new_authoritative_aspect_state,
+            patch,
+        },
+    ))
 }
 
-fn current(
+pub(crate) fn current(
     entity_id: EntityId,
     state: &impl CurrentPartitionAccess,
 ) -> Result<

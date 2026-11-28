@@ -10,7 +10,8 @@ fn summary_update(entity: EntityId, title: &str, status: &str) -> WorkerIntentBa
             fields: string_aspect_field_patch([
                 (aspect_key("summary"), field_key("title"), title),
                 (aspect_key("summary"), field_key("status"), status),
-            ]),
+            ])
+            .into(),
         }),
     ))
 }
@@ -18,7 +19,8 @@ fn summary_title_update(entity: EntityId, title: &str) -> WorkerIntentBatch {
     WorkerIntentBatch::new("summary-title").push(MutationIntent::Entity(
         EntityMutationIntent::UpdateFields(UpdateEntityFieldsIntent {
             entity_id: entity,
-            fields: string_aspect_field_patch([(aspect_key("summary"), field_key("title"), title)]),
+            fields: string_aspect_field_patch([(aspect_key("summary"), field_key("title"), title)])
+                .into(),
         }),
     ))
 }
@@ -64,6 +66,7 @@ fn summary_patch(entity: EntityId, fields: &[(&str, &str)]) -> WorkerIntentBatch
         .collect();
     WorkerIntentBatch::new("summary-patch").push(MutationIntent::Entity(
         EntityMutationIntent::ApplyAspectPatch(ApplyEntityAspectPatchIntent {
+            mode: Default::default(),
             entity_id: entity,
             aspect_patch: PortableRecordAspectPatch::new([
                 PortableAspectPatchOperation::PatchFields {

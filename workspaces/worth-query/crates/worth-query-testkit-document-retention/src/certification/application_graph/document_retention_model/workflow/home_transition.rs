@@ -123,7 +123,8 @@ pub fn plan(
         batch = batch.push(MutationIntent::Entity(EntityMutationIntent::UpdateFields(
             UpdateEntityFieldsIntent {
                 entity_id: row.entity_id,
-                fields: AspectFieldPatch::from_locator(field.clone(), AspectValue::UInt64(8)),
+                fields: AspectFieldPatch::from_locator(field.clone(), AspectValue::UInt64(8))
+                    .into(),
             },
         )));
     }

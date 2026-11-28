@@ -238,7 +238,7 @@ fn mixed_native_witness_retains_exact_retirement_and_refuses_tampered_recovery()
                             fields: AspectFieldPatch::from(BTreeMap::from([(
                                 label,
                                 AspectValue::String("primary".into()),
-                            )])),
+                            )])).into(),
                         }),
                     )),
                 );

@@ -106,7 +106,7 @@ pub fn set_label(
         WorkerIntentBatch::new("original-projection-label").push(MutationIntent::Entity(
             EntityMutationIntent::UpdateFields(UpdateEntityFieldsIntent {
                 entity_id: entity,
-                fields,
+                fields: fields.into(),
             }),
         )),
     );

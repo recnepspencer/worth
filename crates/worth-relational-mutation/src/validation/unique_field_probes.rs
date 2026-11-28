@@ -232,8 +232,12 @@ fn explicitly_written_entity(
     };
     Ok(match intent {
         EntityMutationIntent::UpdateFields(write) => {
-            charge(execution, map_search_work(write.fields.len()))?;
-            write.fields.get(locator).map(|_| write.entity_id)
+            charge(execution, map_search_work(write.fields.field_sets.len()))?;
+            write
+                .fields
+                .field_sets
+                .get(locator)
+                .map(|_| write.entity_id)
         }
         EntityMutationIntent::ApplyAspectPatch(write) => {
             let mut writes = false;

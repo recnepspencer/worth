@@ -16,6 +16,7 @@ use worth_testkit_relational::{
     aspect_storage::{aspect_key, field_key, publications::begin_main_transaction},
     shared_relational_certification_test_execution_policy::serial_request,
 };
+mod field_authoring;
 mod fixture;
 mod holes;
 mod scratch;
@@ -117,6 +118,7 @@ fn unique_entity_aspect_field_rejects_entity_aspect_patch() {
         .push_batch(
             WorkerIntentBatch::new("duplicate-patch").push(MutationIntent::Entity(
                 EntityMutationIntent::ApplyAspectPatch(ApplyEntityAspectPatchIntent {
+                    mode: Default::default(),
                     entity_id: second_id,
                     aspect_patch: patch,
                 }),

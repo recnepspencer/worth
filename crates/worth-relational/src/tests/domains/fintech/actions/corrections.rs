@@ -49,7 +49,8 @@ pub(crate) fn correct_trade_with_replacement(
                         crate::tests::support::field_key("corrected"),
                         crate::tests::support::bool_aspect_value(true),
                     ),
-                ]),
+                ])
+                .into(),
             }),
         )),
         worth_execution::ExecutionAllocationPolicy::SystemAllocation,

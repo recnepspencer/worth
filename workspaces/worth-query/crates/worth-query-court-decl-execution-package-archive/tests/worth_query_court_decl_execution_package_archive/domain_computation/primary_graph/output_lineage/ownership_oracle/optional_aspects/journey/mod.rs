@@ -249,6 +249,7 @@ pub fn materialize_source_in_phase<Schema: BirthSchema>(
     let batch =
         WorkerIntentBatch::new("materialize-optional-source-aspect").push(MutationIntent::Entity(
             EntityMutationIntent::ApplyAspectPatch(ApplyEntityAspectPatchIntent {
+                mode: Default::default(),
                 entity_id: source.entity_id_for_test(),
                 aspect_patch: patch,
             }),

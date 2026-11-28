@@ -141,7 +141,7 @@ pub(super) fn deny_invalid_child_value(
                 crate::transactions::data::EntityMutationIntent::UpdateFields(
                     crate::transactions::data::UpdateEntityFieldsIntent {
                         entity_id: child,
-                        fields: valid_field_patch(false),
+                        fields: valid_field_patch(false).into(),
                     },
                 ),
             )),

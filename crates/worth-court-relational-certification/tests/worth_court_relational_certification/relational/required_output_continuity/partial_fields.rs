@@ -96,6 +96,7 @@ fn genuine_whole_clear_can_leave_a_live_member_without_stored_payload() {
         &installed,
         WorkerIntentBatch::new("actual-last-optional-aspect-clear").push(MutationIntent::Entity(
             EntityMutationIntent::ApplyAspectPatch(ApplyEntityAspectPatchIntent {
+                mode: Default::default(),
                 entity_id: ids[0],
                 aspect_patch: PortableRecordAspectPatch::new([
                     PortableAspectPatchOperation::ClearWhole {
@@ -196,6 +197,7 @@ fn cold_succession_applies_partial_field_clear_without_requiring_a_full_rewrite(
         &installed,
         WorkerIntentBatch::new("real-optional-field-clear").push(MutationIntent::Entity(
             EntityMutationIntent::ApplyAspectPatch(ApplyEntityAspectPatchIntent {
+                mode: Default::default(),
                 entity_id: ids[0],
                 aspect_patch: PortableRecordAspectPatch::new([
                     PortableAspectPatchOperation::PatchFields {

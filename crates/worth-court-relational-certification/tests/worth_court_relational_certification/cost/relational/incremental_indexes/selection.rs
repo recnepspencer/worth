@@ -180,7 +180,7 @@ fn update(
             WorkerIntentBatch::new("scale-edit").push(MutationIntent::Entity(
                 EntityMutationIntent::UpdateFields(UpdateEntityFieldsIntent {
                     entity_id,
-                    fields: string_field_patch(aspect_key("name"), field_key("name"), value),
+                    fields: string_field_patch(aspect_key("name"), field_key("name"), value).into(),
                 }),
             )),
             ExecutionAllocationPolicy::SystemAllocation,

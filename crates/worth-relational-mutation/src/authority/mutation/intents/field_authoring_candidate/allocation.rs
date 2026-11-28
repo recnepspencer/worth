@@ -35,19 +35,20 @@ pub(super) fn input(
                 )?;
             } else {
                 add(&mut retained, backing::<FieldKey>(group.len())?)?;
-                add(
-                    &mut retained,
-                    backing::<PortableAspectFieldSet>(group.len())?,
-                )?;
+                let sets = group.iter().filter(|row| row.value.is_some()).count();
+                add(&mut retained, backing::<PortableAspectFieldSet>(sets)?)?;
+                add(&mut retained, backing::<FieldKey>(group.len() - sets)?)?;
             }
         }
         for row in group {
-            nested(
-                &mut retained,
-                row.value
-                    .clone_retained_storage_bytes()
-                    .ok_or(Cause::ChargedBytesOverflow)?,
-            )?;
+            if let Some(value) = row.value {
+                nested(
+                    &mut retained,
+                    value
+                        .clone_retained_storage_bytes()
+                        .ok_or(Cause::ChargedBytesOverflow)?,
+                )?;
+            }
             if !row.scalar {
                 nested(&mut retained, row.field.as_str().len())?;
                 if purpose != PortablePatchReadmissionPurpose::RecordCreation {
@@ -58,6 +59,19 @@ pub(super) fn input(
     }
     Ok((retained, transient))
 }
+
+pub(super) fn whole_clear_input<'a>(
+    clears: impl Iterator<Item = Result<&'a worth_relational_contracts::internal_port::schema::data::aspect_contracts::lowered_plan::LoweredAspectContractBinding, RecordAspectPatchDenial>>,
+) -> Result<u64, CandidateDenial> {
+    let mut bytes = 0;
+    for clear in clears {
+        let binding = clear?;
+        add(&mut bytes, backing::<PortableAspectPatchOperation>(1)?)?;
+        nested(&mut bytes, binding.aspect_key().as_str().len())?;
+    }
+    Ok(bytes)
+}
+
 /// Grow the SAME admitted bill under the SAME original request controls.
 pub(in crate::internal_port::authority::mutation::intents) fn resize(
     request: &ExecutionRequest<'_, '_>,
@@ -136,4 +150,44 @@ pub(in crate::internal_port::authority::mutation::intents) fn retained_patch_byt
         }
     }
     Ok(bytes)
+}
+
+/// Additional backing for promoted whole values during the same readmission.
+pub(in crate::internal_port::authority::mutation::intents) fn admit_optional_upsert(
+    request: &ExecutionRequest<'_, '_>,
+    memory: &mut Option<ExecutionMemoryReservation>,
+    candidate: &PortableRecordAspectPatch,
+    plan: &LoweredAspectContractPlan,
+    current: Option<&AuthoritativeRecordAspectState>,
+) -> Result<(), Cause> {
+    let mut bytes = memory.as_ref().map_or(0, ExecutionMemoryReservation::bytes);
+    for operation in candidate.operations() {
+        let PortableAspectPatchOperation::PatchFields {
+            basis, field_sets, ..
+        } = operation
+        else {
+            continue;
+        };
+        if field_sets.is_empty() || current.and_then(|state| state.get(basis.key())).is_some() {
+            continue;
+        }
+        let Some(binding) = plan.executable_bindings.iter().find(|binding| {
+            binding.aspect_key() == basis.key()
+                && binding.contract.absence() == AbsenceLaw::Optional
+        }) else {
+            continue;
+        };
+        nested(
+            &mut bytes,
+            StructAspectValue::sorted_construction_storage_bytes(field_sets.len())
+                .ok_or(Cause::ChargedBytesOverflow)?,
+        )?;
+        nested(
+            &mut bytes,
+            ContractValidatedAspectValue::admission_storage_bytes(&binding.contract)
+                .ok_or(Cause::ChargedBytesOverflow)?,
+        )?;
+        add(&mut bytes, backing::<ContractValidatedAspectValue>(2)?)?;
+    }
+    resize(request, memory, bytes)
 }

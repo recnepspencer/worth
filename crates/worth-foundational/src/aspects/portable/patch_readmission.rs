@@ -6,10 +6,12 @@ use super::{
     PortableAspectPatchOperation, PortableAspectReadmissionDenial, PortableRecordAspectPatch,
 };
 use crate::aspects::{
-    validate_aspect_value, AbsenceLaw, AspectContract, AspectMask, AuthoritativeRecordAspectPatch,
-    CanonicalFieldPath, FieldLevelAspectPatch, MutationMask,
+    validate_aspect_value, AbsenceLaw, AspectContract, AspectKey, AspectMask,
+    AuthoritativeRecordAspectPatch, AuthoritativeRecordAspectState, CanonicalFieldPath,
+    FieldLevelAspectPatch, MutationMask,
 };
 
+mod optional_upsert;
 mod storage_bounds;
 #[cfg(test)]
 mod tests;
@@ -31,7 +33,25 @@ pub fn readmit_portable_record_aspect_patch(
     purpose: PortablePatchReadmissionPurpose,
     contracts: &impl PortableAspectContractLookup,
 ) -> TransitionOutcome<AuthoritativeRecordAspectPatch, PortableAspectReadmissionDenial> {
-    match readmit_patch(candidate, purpose, contracts) {
+    match readmit_patch(candidate, purpose, contracts, None) {
+        Ok(patch) => TransitionOutcome::success(patch),
+        Err(denial) => TransitionOutcome::denied(denial),
+    }
+}
+
+/// Admit an entity mutation that may initialize an absent optional aspect.
+pub fn readmit_portable_record_aspect_patch_with_optional_upsert(
+    candidate: PortableRecordAspectPatch,
+    contracts: &impl PortableAspectContractLookup,
+    current: Option<&AuthoritativeRecordAspectState>,
+) -> TransitionOutcome<AuthoritativeRecordAspectPatch, PortableAspectReadmissionDenial> {
+    let absent = |key: &AspectKey| current.and_then(|state| state.get(key)).is_none();
+    match readmit_patch(
+        candidate,
+        PortablePatchReadmissionPurpose::RecordMutation,
+        contracts,
+        Some(&absent),
+    ) {
         Ok(patch) => TransitionOutcome::success(patch),
         Err(denial) => TransitionOutcome::denied(denial),
     }
@@ -41,6 +61,7 @@ fn readmit_patch(
     candidate: PortableRecordAspectPatch,
     purpose: PortablePatchReadmissionPurpose,
     contracts: &impl PortableAspectContractLookup,
+    optional_absence: Option<&dyn Fn(&AspectKey) -> bool>,
 ) -> Result<AuthoritativeRecordAspectPatch, PortableAspectReadmissionDenial> {
     let duplicate = first_duplicate(candidate.operations());
     let mut admitted = Vec::with_capacity(candidate.operations().len());
@@ -51,7 +72,9 @@ fn readmit_patch(
             ));
         }
         let contract = contract_for_readmission(operation.basis(), contracts)?;
-        let next = admit_operation(operation, &contract, purpose)?;
+        let absent_optional = contract.absence() == AbsenceLaw::Optional
+            && optional_absence.is_some_and(|absent| absent(contract.key()));
+        let next = admit_operation(operation, &contract, purpose, absent_optional)?;
         admitted.push(next);
     }
     Ok(AuthoritativeRecordAspectPatch::from_disjoint_patches(
@@ -85,6 +108,7 @@ fn admit_operation(
     operation: PortableAspectPatchOperation,
     contract: &AspectContract,
     purpose: PortablePatchReadmissionPurpose,
+    absent_optional: bool,
 ) -> Result<AuthoritativeRecordAspectPatch, PortableAspectReadmissionDenial> {
     match operation {
         PortableAspectPatchOperation::SetWhole { value, .. } => {
@@ -97,6 +121,9 @@ fn admit_operation(
         }
         PortableAspectPatchOperation::ClearWhole { .. } => {
             admit_whole_clear(contract, purpose)?;
+            if absent_optional {
+                return Ok(AuthoritativeRecordAspectPatch::empty());
+            }
             Ok(AuthoritativeRecordAspectPatch {
                 whole_aspect_clears: Box::new([contract.clone()]),
                 ..AuthoritativeRecordAspectPatch::empty()
@@ -127,6 +154,9 @@ fn admit_operation(
             let patch =
                 FieldLevelAspectPatch::from_owned_fields(contract, &mask, sets, field_clears)
                     .map_err(PortableAspectReadmissionDenial::PatchConstruction)?;
+            if absent_optional {
+                return optional_upsert::promote(patch);
+            }
             Ok(AuthoritativeRecordAspectPatch {
                 field_patches: Box::new([patch]),
                 ..AuthoritativeRecordAspectPatch::empty()

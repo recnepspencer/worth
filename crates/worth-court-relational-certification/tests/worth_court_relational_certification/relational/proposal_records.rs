@@ -116,7 +116,7 @@ pub(super) fn update_name(
             WorkerIntentBatch::new("update-entity").push(MutationIntent::Entity(
                 EntityMutationIntent::UpdateFields(UpdateEntityFieldsIntent {
                     entity_id,
-                    fields: field_patch("name", "name", value),
+                    fields: field_patch("name", "name", value).into(),
                 }),
             )),
             execution.allocation_policy(),

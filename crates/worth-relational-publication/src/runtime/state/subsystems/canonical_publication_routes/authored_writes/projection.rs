@@ -40,9 +40,10 @@ pub(super) fn append(
             // New records already have their actual resolved identities above.
             MutationIntent::Create(_) => {}
             MutationIntent::Entity(intent) => match intent {
-                EntityMutationIntent::UpdateFields(intent) => {
-                    output.fields(&RecordRef::Entity(intent.entity_id), &intent.fields)?
-                }
+                EntityMutationIntent::UpdateFields(intent) => output.fields(
+                    &RecordRef::Entity(intent.entity_id),
+                    &intent.fields.field_sets,
+                )?,
                 EntityMutationIntent::ApplyAspectPatch(intent) => {
                     output.aspects(&RecordRef::Entity(intent.entity_id), &intent.aspect_patch)?
                 }

@@ -101,7 +101,7 @@ pub(super) fn update(
         WorkerIntentBatch::new("actual Home administrative update").push(MutationIntent::Entity(
             EntityMutationIntent::UpdateFields(UpdateEntityFieldsIntent {
                 entity_id: id,
-                fields: AspectFieldPatch::from_locator(locator, value),
+                fields: AspectFieldPatch::from_locator(locator, value).into(),
             }),
         )),
     );

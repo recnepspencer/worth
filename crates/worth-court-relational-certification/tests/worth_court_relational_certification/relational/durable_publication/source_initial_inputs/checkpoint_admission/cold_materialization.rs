@@ -28,7 +28,7 @@ pub(crate) fn update(
             WorkerIntentBatch::new("retain-cold-backing").push(MutationIntent::Entity(
                 EntityMutationIntent::UpdateFields(UpdateEntityFieldsIntent {
                     entity_id: entity,
-                    fields: field_patch("name", "name", "edited"),
+                    fields: field_patch("name", "name", "edited").into(),
                 }),
             )),
             request.allocation_policy(),

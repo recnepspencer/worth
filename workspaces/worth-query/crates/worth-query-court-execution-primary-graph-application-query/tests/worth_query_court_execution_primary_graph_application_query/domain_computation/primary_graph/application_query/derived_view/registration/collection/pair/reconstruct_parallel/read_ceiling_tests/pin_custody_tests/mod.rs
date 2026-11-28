@@ -181,7 +181,8 @@ pub fn check(case: usize) {
                             locator,
                             StringApplicationValueBinding::encode(&"after-commit".to_owned())
                                 .unwrap(),
-                        )])),
+                        )]))
+                        .into(),
                     }),
                 )),
             );

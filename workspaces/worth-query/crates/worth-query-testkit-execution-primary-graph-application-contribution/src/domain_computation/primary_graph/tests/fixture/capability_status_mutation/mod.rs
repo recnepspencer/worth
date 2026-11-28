@@ -53,7 +53,7 @@ pub fn revoke_current_capability(
         WorkerIntentBatch::new("revoke-live-capability").push(MutationIntent::Entity(
             EntityMutationIntent::UpdateFields(UpdateEntityFieldsIntent {
                 entity_id: grant.entity_id_for_test(),
-                fields,
+                fields: fields.into(),
             }),
         )),
     );

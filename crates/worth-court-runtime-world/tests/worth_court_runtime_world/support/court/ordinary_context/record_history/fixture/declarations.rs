@@ -168,6 +168,7 @@ impl NativeHistoryCourt {
         for entity_id in &self.entities {
             batch = batch.push(MutationIntent::Entity(
                 EntityMutationIntent::ApplyAspectPatch(ApplyEntityAspectPatchIntent {
+                    mode: Default::default(),
                     entity_id: *entity_id,
                     aspect_patch: PortableRecordAspectPatch::new([
                         PortableAspectPatchOperation::SetWhole {
@@ -210,6 +211,7 @@ impl NativeHistoryCourt {
             .push_batch(
                 WorkerIntentBatch::new("retained-equal-value-write").push(MutationIntent::Entity(
                     EntityMutationIntent::ApplyAspectPatch(ApplyEntityAspectPatchIntent {
+                        mode: Default::default(),
                         entity_id: self.entities[0],
                         aspect_patch: PortableRecordAspectPatch::new([
                             PortableAspectPatchOperation::SetWhole {

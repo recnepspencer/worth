@@ -89,7 +89,8 @@ impl WorthQueryPrimaryGraphProvider {
                             fields: AspectFieldPatch::from(BTreeMap::from([(
                                 locator,
                                 AspectValue::UInt64(u64::MAX),
-                            )])),
+                            )]))
+                            .into(),
                         }),
                     )),
                     worth_execution::ExecutionAllocationPolicy::SystemAllocation,

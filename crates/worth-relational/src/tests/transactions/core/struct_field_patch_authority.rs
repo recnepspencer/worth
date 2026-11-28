@@ -50,7 +50,8 @@ fn update_entity_fields_applies_struct_contract_field_patch() {
                         FieldKey::new("title").expect("valid test field key"),
                     ),
                     AspectValue::String("after".into()),
-                ),
+                )
+                .into(),
             }),
         )),
         worth_execution::ExecutionAllocationPolicy::SystemAllocation,

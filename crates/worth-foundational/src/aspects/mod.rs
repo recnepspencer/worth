@@ -48,11 +48,13 @@ pub use patches::{
 };
 pub use portable::{
     export_portable_record_aspect_patch, export_portable_record_aspect_state,
-    readmit_portable_record_aspect_patch, readmit_portable_record_aspect_state,
-    PortableAspectContract, PortableAspectContractBasis, PortableAspectContractDenial,
-    PortableAspectContractLookup, PortableAspectExportDenial, PortableAspectFieldSet,
-    PortableAspectPatchOperation, PortableAspectReadmissionDenial, PortablePatchReadmissionPurpose,
-    PortableRecordAspectPatch, PortableRecordAspectState, PortableRecordAspectStateEntry,
+    readmit_portable_record_aspect_patch,
+    readmit_portable_record_aspect_patch_with_optional_upsert,
+    readmit_portable_record_aspect_state, PortableAspectContract, PortableAspectContractBasis,
+    PortableAspectContractDenial, PortableAspectContractLookup, PortableAspectExportDenial,
+    PortableAspectFieldSet, PortableAspectPatchOperation, PortableAspectReadmissionDenial,
+    PortablePatchReadmissionPurpose, PortableRecordAspectPatch, PortableRecordAspectState,
+    PortableRecordAspectStateEntry,
 };
 pub use state::{
     admit_authoritative_record_aspect_state, AuthoritativeRecordAspectState,

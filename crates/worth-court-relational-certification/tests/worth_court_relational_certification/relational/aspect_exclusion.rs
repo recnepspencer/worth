@@ -240,7 +240,7 @@ fn update(entity_id: EntityId, case: &str) -> MutationIntent {
     MutationIntent::Entity(EntityMutationIntent::UpdateFields(
         UpdateEntityFieldsIntent {
             entity_id,
-            fields: string_aspect_field_patch([(aspect_key(case), field_key(case), case)]),
+            fields: string_aspect_field_patch([(aspect_key(case), field_key(case), case)]).into(),
         },
     ))
 }
@@ -251,6 +251,7 @@ fn patch(
 ) -> MutationIntent {
     MutationIntent::Entity(EntityMutationIntent::ApplyAspectPatch(
         ApplyEntityAspectPatchIntent {
+            mode: Default::default(),
             entity_id,
             aspect_patch: PortableRecordAspectPatch::new(operations),
         },

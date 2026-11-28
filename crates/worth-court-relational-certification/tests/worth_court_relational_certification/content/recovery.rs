@@ -226,6 +226,7 @@ fn content_retained_selection_persists_restored_historical_bytes() {
         .push_batch(
             WorkerIntentBatch::new("replace-samples").push(MutationIntent::Entity(
                 EntityMutationIntent::ApplyAspectPatch(ApplyEntityAspectPatchIntent {
+                    mode: Default::default(),
                     entity_id: entity,
                     aspect_patch: create.aspect_patch,
                 }),

@@ -23,7 +23,8 @@ impl RelationalAuthoredCoupledProducerAssembly for WriteStatus<'_> {
                             aspect_key("status"),
                             field_key("status"),
                             "changed",
-                        )]),
+                        )])
+                        .into(),
                     }),
                 )),
             ],

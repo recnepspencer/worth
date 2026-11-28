@@ -105,7 +105,8 @@ fn program_activation_changed_after_preparation_cannot_readmit_the_old_program()
                         fields: AspectFieldPatch::from(BTreeMap::from([(
                             layout.program_revision_locator_into_for_test(),
                             program_revision_rendering(&unadmitted_program_revision()),
-                        )])),
+                        )]))
+                        .into(),
                     }),
                 )),
             )

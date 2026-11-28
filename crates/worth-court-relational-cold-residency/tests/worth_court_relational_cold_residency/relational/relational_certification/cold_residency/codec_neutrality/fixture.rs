@@ -351,7 +351,8 @@ pub(super) fn rewrite_output(execution: &worth_execution::ExecutionRequest<'_, '
                     fields: AspectFieldPatch::from_locator(
                         locator("derived"),
                         string(r#"{"old":41}"#),
-                    ),
+                    )
+                    .into(),
                 }),
             )),
             execution.allocation_policy(),

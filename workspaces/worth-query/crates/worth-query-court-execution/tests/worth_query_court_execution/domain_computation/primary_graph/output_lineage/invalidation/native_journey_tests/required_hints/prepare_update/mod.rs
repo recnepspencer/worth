@@ -20,7 +20,8 @@ pub fn prepare_update(
                     fields: AspectFieldPatch::from(BTreeMap::from([(
                         locator,
                         AspectValue::String(InternedString::Raw("closed".to_owned())),
-                    )])),
+                    )]))
+                    .into(),
                 }),
             )),
             worth_execution::ExecutionAllocationPolicy::SystemAllocation,

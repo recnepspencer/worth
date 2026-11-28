@@ -59,7 +59,8 @@ impl<Schema: ApplicationSchemaComposition, Program>
                     fields: AspectFieldPatch::from_locator(
                         locator,
                         program_revision_rendering(&self._pending._state.support.initial_revision),
-                    ),
+                    )
+                    .into(),
                 }),
             )),
         )

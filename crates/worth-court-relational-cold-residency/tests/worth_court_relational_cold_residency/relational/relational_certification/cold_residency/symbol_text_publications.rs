@@ -50,7 +50,10 @@ pub(super) fn publish_text(
             fields,
         })),
         TextMutation::Update(entity_id) => MutationIntent::Entity(
-            EntityMutationIntent::UpdateFields(UpdateEntityFieldsIntent { entity_id, fields }),
+            EntityMutationIntent::UpdateFields(UpdateEntityFieldsIntent {
+                entity_id,
+                fields: fields.into(),
+            }),
         ),
     };
     let mut txn = runtime

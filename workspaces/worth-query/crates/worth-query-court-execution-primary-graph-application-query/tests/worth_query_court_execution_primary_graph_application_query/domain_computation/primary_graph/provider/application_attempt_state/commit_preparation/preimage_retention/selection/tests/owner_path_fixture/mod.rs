@@ -142,7 +142,7 @@ pub fn validated_status_footprint(
                 WorkerIntentBatch::new("selection-owner-path").push(MutationIntent::Entity(
                     EntityMutationIntent::UpdateFields(UpdateEntityFieldsIntent {
                         entity_id: entity,
-                        fields,
+                        fields: fields.into(),
                     }),
                 )),
                 worth_execution::ExecutionAllocationPolicy::SystemAllocation,

@@ -23,6 +23,7 @@ struct Patches {
     fields: BTreeSet<(AspectKey, CanonicalFieldPath)>,
     repeated: bool,
     portable: bool,
+    mode: contracts::transactions::data::intents::field_authoring_patch::AspectMutationMode,
 }
 
 /// Each writer has already passed admission and actual application, including
@@ -115,7 +116,7 @@ fn quote_groups(
                 )?;
                 for key in field_patch(intent)
                     .into_iter()
-                    .flat_map(|p| p.fields.locators())
+                    .flat_map(|p| p.fields.field_sets.locators())
                 {
                     checkpoint(context, key.owned_allocation_capacity_bytes() as u64 + 1)
                         .map_err(custody::execution_stop)?;
@@ -179,11 +180,12 @@ fn disjoint_groups(
                 fields: BTreeSet::new(),
                 repeated: false,
                 portable: false,
+                mode: Default::default(),
             });
             let later = group.first != (batch_index, index);
             for key in field_patch(intent)
                 .into_iter()
-                .flat_map(|p| p.fields.locators())
+                .flat_map(|p| p.fields.field_sets.locators())
             {
                 checkpoint(context, key.owned_allocation_capacity_bytes() as u64 + 1)
                     .map_err(custody::execution_stop)?;
@@ -202,10 +204,18 @@ fn disjoint_groups(
             group.fields.extend(
                 field_patch(intent)
                     .into_iter()
-                    .flat_map(|p| p.fields.locators())
+                    .flat_map(|p| p.fields.field_sets.locators())
                     .map(|key| (key.aspect().aspect_key().clone(), key.field_path().clone())),
             );
-            group.portable |= field_patch(intent).is_none();
+            if let Some(patch) = field_patch(intent) {
+                group.portable |=
+                    !patch.fields.field_clears.is_empty() || !patch.fields.aspect_clears.is_empty();
+                if patch.fields.mode == contracts::transactions::data::intents::field_authoring_patch::AspectMutationMode::UpsertOptionalOrNoopClear {
+                    group.mode = patch.fields.mode;
+                }
+            } else {
+                group.portable = true;
+            }
             group.repeated |= later;
             repeated |= later;
         }
@@ -240,10 +250,13 @@ fn compose_batches(
                     intent.owned_allocation_capacity_bytes().saturating_add(1),
                 )
                 .map_err(custody::execution_stop)?;
-                fields
-                    .entry(patch.entity_id)
-                    .or_default()
-                    .extend(patch.fields.iter().map(|(l, v)| (l.clone(), v.clone())));
+                fields.entry(patch.entity_id).or_default().extend(
+                    patch
+                        .fields
+                        .field_sets
+                        .iter()
+                        .map(|(l, v)| (l.clone(), v.clone())),
+                );
             }
         }
     }
@@ -263,12 +276,9 @@ fn compose_batches(
                 if groups[&entity].first == (batch_index, index) {
                     intents.push(MutationIntent::Entity(
                         EntityMutationIntent::ApplyAspectPatch(
-                            contracts::transactions::data::intents::mutation_intent::ApplyEntityAspectPatchIntent {
-                                entity_id: entity,
-                                aspect_patch: portable
-                                    .remove(&entity)
-                                    .expect("first admitted aspect patch"),
-                            },
+                            portable
+                                .remove(&entity)
+                                .expect("first admitted aspect patch"),
                         ),
                     ));
                 }
@@ -279,11 +289,13 @@ fn compose_batches(
                     intents.push(MutationIntent::Entity(EntityMutationIntent::UpdateFields(
                         UpdateEntityFieldsIntent {
                             entity_id: patch.entity_id,
-                            fields: AspectFieldPatch::new(
-                                fields
-                                    .remove(&patch.entity_id)
-                                    .expect("first admitted field patch"),
-                            ),
+                            fields: contracts::transactions::data::intents::field_authoring_patch::FieldAuthoringPatch {
+                                field_sets: AspectFieldPatch::new(
+                                    fields.remove(&patch.entity_id).expect("first admitted field patch"),
+                                ),
+                                mode: groups[&patch.entity_id].mode,
+                                ..Default::default()
+                            },
                         },
                     )));
                 }

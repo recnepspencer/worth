@@ -195,6 +195,7 @@ fn entity_targets(intent: &EntityMutationIntent) -> Vec<ValidatedFieldMutationTa
     match intent {
         EntityMutationIntent::UpdateFields(update) => update
             .fields
+            .field_sets
             .locators()
             .cloned()
             .map(|locator| ValidatedFieldMutationTarget::ExactField {

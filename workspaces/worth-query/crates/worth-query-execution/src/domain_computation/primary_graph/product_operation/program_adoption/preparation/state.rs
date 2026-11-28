@@ -213,7 +213,8 @@ pub(super) fn prepare<Schema: ApplicationSchema, Operation, Input, Scope>(
                     fields: AspectFieldPatch::from(BTreeMap::from([(
                         layout.program_revision_locator.clone(),
                         target_rendering,
-                    )])),
+                    )]))
+                    .into(),
                 }),
             ));
         for entity_id in selection.entities {

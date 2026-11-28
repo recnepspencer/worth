@@ -31,7 +31,7 @@ fn discarded_preparation_never_becomes_an_authored_occurrence() {
             WorkerIntentBatch::new("authored-update").push(MutationIntent::Entity(
                 EntityMutationIntent::UpdateFields(UpdateEntityFieldsIntent {
                     entity_id: entity,
-                    fields: name_field_patch("discarded"),
+                    fields: name_field_patch("discarded").into(),
                 }),
             )),
             execution.allocation_policy(),

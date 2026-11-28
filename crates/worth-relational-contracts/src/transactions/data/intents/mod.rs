@@ -2,6 +2,7 @@ pub mod client_key_visit;
 pub mod client_keys;
 pub mod copy_storage;
 pub mod entity_references;
+pub mod field_authoring_patch;
 pub mod materialization_intent;
 pub mod mutation_intent;
 

@@ -210,7 +210,7 @@ impl World {
             WorkerIntentBatch::new("authored-input-edit").push(MutationIntent::Entity(
                 EntityMutationIntent::UpdateFields(UpdateEntityFieldsIntent {
                     entity_id: self.source,
-                    fields: fields(value),
+                    fields: fields(value).into(),
                 }),
             )),
             execution.allocation_policy(),

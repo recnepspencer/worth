@@ -134,7 +134,7 @@ pub fn change_account_status(
         WorkerIntentBatch::new("stale-query-scope").push(MutationIntent::Entity(
             EntityMutationIntent::UpdateFields(UpdateEntityFieldsIntent {
                 entity_id: account,
-                fields,
+                fields: fields.into(),
             }),
         )),
     );

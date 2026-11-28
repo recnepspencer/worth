@@ -257,7 +257,7 @@ impl AggregateWorld {
         let intent = MutationIntent::Entity(EntityMutationIntent::UpdateFields(
             UpdateEntityFieldsIntent {
                 entity_id: source,
-                fields,
+                fields: fields.into(),
             },
         ));
         self.commit_on(phase_custody, branch, "aggregate-stale-generation", intent);

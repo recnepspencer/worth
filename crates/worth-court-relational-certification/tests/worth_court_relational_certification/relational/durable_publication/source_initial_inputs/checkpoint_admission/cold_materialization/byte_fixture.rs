@@ -82,6 +82,7 @@ impl ByteHome {
             .push_batch(
                 WorkerIntentBatch::new("current-bytes").push(MutationIntent::Entity(
                     EntityMutationIntent::ApplyAspectPatch(ApplyEntityAspectPatchIntent {
+                        mode: Default::default(),
                         entity_id: entity,
                         aspect_patch: patch(&scalar, &structure, count, 0x51),
                     }),

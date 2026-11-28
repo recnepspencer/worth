@@ -72,7 +72,8 @@ fn body(id: EntityId, field: AspectFieldLocator, value: u64) -> Step {
             WorkerIntentBatch::new("authored-balance").push(MutationIntent::Entity(
                 EntityMutationIntent::UpdateFields(UpdateEntityFieldsIntent {
                     entity_id: id,
-                    fields: AspectFieldPatch::from_locator(field, AspectValue::UInt64(value)),
+                    fields: AspectFieldPatch::from_locator(field, AspectValue::UInt64(value))
+                        .into(),
                 }),
             )),
         ],

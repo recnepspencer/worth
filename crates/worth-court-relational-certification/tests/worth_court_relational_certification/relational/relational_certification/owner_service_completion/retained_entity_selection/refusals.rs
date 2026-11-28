@@ -42,7 +42,8 @@ fn stale_foreign_and_staged_inputs_refuse_before_selection_publication() {
                         aspect_key("name"),
                         field_key("label"),
                         "9",
-                    )]),
+                    )])
+                    .into(),
                 }),
             )),
             ExecutionAllocationPolicy::SystemAllocation,

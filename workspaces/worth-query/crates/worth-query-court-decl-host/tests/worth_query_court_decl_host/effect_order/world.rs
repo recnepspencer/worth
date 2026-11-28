@@ -61,6 +61,7 @@ pub fn create(key: &str, unique: &str, count: u64) -> MutationIntent {
 pub fn clear(id: EntityId, names: &[&str]) -> MutationIntent {
     MutationIntent::Entity(EntityMutationIntent::ApplyAspectPatch(
         ApplyEntityAspectPatchIntent {
+            mode: Default::default(),
             entity_id: id,
             aspect_patch: PortableRecordAspectPatch::new(names.iter().map(|name| {
                 PortableAspectPatchOperation::ClearWhole {
@@ -77,7 +78,8 @@ pub fn take(id: EntityId) -> MutationIntent {
             fields: AspectFieldPatch::from(std::collections::BTreeMap::from([(
                 schema::locator("Alias", "Unique"),
                 AspectValue::String("token".into()),
-            )])),
+            )]))
+            .into(),
         },
     ))
 }

@@ -273,7 +273,7 @@ pub fn change_account_status(
             MutationIntent::Entity(EntityMutationIntent::UpdateFields(
                 UpdateEntityFieldsIntent {
                     entity_id: account,
-                    fields,
+                    fields: fields.into(),
                 },
             )),
         ),

@@ -125,7 +125,7 @@ fn update_name(
     MutationIntent::Entity(EntityMutationIntent::UpdateFields(
         UpdateEntityFieldsIntent {
             entity_id,
-            fields: name_field_patch(value),
+            fields: name_field_patch(value).into(),
         },
     ))
 }

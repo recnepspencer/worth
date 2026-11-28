@@ -171,7 +171,8 @@ fn status(entity: EntityId, value: &str) -> WorkerIntentBatch {
     WorkerIntentBatch::new("status-write").push(MutationIntent::Entity(
         EntityMutationIntent::UpdateFields(UpdateEntityFieldsIntent {
             entity_id: entity,
-            fields: string_aspect_field_patch([(aspect_key("status"), field_key("status"), value)]),
+            fields: string_aspect_field_patch([(aspect_key("status"), field_key("status"), value)])
+                .into(),
         }),
     ))
 }

@@ -40,7 +40,7 @@ pub fn disable_mapping(
         WorkerIntentBatch::new("revoke-after-query-admission").push(MutationIntent::Entity(
             EntityMutationIntent::UpdateFields(UpdateEntityFieldsIntent {
                 entity_id: mapping_id,
-                fields,
+                fields: fields.into(),
             }),
         )),
     );

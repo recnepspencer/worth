@@ -92,7 +92,7 @@ pub(in crate::relational) fn update_entity_on_branch(
         WorkerIntentBatch::new(value).push(MutationIntent::Entity(
             EntityMutationIntent::UpdateFields(UpdateEntityFieldsIntent {
                 entity_id: entity,
-                fields: field_patch("name", "name", value),
+                fields: field_patch("name", "name", value).into(),
             }),
         )),
         request.allocation_policy(),

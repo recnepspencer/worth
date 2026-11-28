@@ -87,7 +87,7 @@ fn recapture_after_overwrite(bytes: usize) -> (usize, usize, u64, usize) {
         MutationIntent::Entity(EntityMutationIntent::UpdateFields(
             UpdateEntityFieldsIntent {
                 entity_id: entity,
-                fields: field_patch("name", "name", name),
+                fields: field_patch("name", "name", name).into(),
             },
         ))
     };

@@ -18,7 +18,8 @@ fn batch(id: worth_relational::facade::identity::EntityId) -> WorkerIntentBatch 
                     FieldKey::new("Balance").unwrap(),
                 ),
                 AspectValue::UInt64(29),
-            ),
+            )
+            .into(),
         }),
     ))
 }

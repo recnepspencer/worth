@@ -70,7 +70,8 @@ pub fn write_field(
                 fields: AspectFieldPatch::from(BTreeMap::from([(
                     locator,
                     AspectValue::String(InternedString::Raw(value.to_owned())),
-                )])),
+                )]))
+                .into(),
             }),
         )),
     );

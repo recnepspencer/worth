@@ -150,7 +150,7 @@ fn prepared_view_publication_preserves_unaffected_arc_and_colds_membership_chang
                     WorkerIntentBatch::new("view-selective-change").push(MutationIntent::Entity(
                         EntityMutationIntent::UpdateFields(UpdateEntityFieldsIntent {
                             entity_id,
-                            fields,
+                            fields: fields.into(),
                         }),
                     )),
                 );

@@ -86,10 +86,10 @@ pub(super) fn project<'p>(
             }
             continue;
         }
-        if !matches!(contract.shape(), AspectShape::Struct(_)) {
+        let AspectShape::Struct(shape) = contract.shape() else {
             sink.insert(ValidatedMutationTouch::UnrepresentableEntityMutation { kind });
             continue;
-        }
+        };
         work.owner_state_lookups += 2;
         let before = aspect(inputs.before, spec.entity_id, contract);
         let after = aspect(inputs.after, spec.entity_id, contract);
@@ -108,11 +108,22 @@ pub(super) fn project<'p>(
                 continue;
             }
         };
-        // All prior fields plus every supplied field, including equal rewrites. Admission still rejects duplicate entity intents.
+        // A clear on an absent optional aspect still requires the installed
+        // removal grant. The shape supplies the grant's field roster.
         let fields = before
             .into_iter()
             .flat_map(StructAspectValue::fields)
-            .chain(supplied.into_iter().flat_map(StructAspectValue::fields));
+            .chain(supplied.into_iter().flat_map(StructAspectValue::fields))
+            .map(|(field, _)| field)
+            .chain(
+                (before.is_none()
+                    && matches!(operation, Op::ClearWhole { .. })
+                    && contract.absence() == worth_foundational::facade::AbsenceLaw::Optional)
+                    .then_some(shape.fields())
+                    .into_iter()
+                    .flatten()
+                    .map(|field| field.key()),
+            );
         sink.whole_field(ValidatedEntityStructTouch {
             kind,
             entity: spec.entity_id,
@@ -121,7 +132,7 @@ pub(super) fn project<'p>(
             before_present: before.is_some(),
             after_present: after.is_some(),
         });
-        for (field, _) in fields {
+        for field in fields {
             if let Some(error) = sink.failure.take() {
                 return Err(error);
             }

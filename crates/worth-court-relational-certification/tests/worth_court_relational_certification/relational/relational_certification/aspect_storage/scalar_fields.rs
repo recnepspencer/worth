@@ -97,6 +97,7 @@ fn scalar_projection_uses_the_bound_field_and_refuses_aliases_and_stale_generati
                 WorkerIntentBatch::new("scalar-whole-touch").push(MutationIntent::Entity(
                     worth_relational::facade::transactions::EntityMutationIntent::ApplyAspectPatch(
                         worth_relational::facade::transactions::ApplyEntityAspectPatchIntent {
+                            mode: Default::default(),
                             entity_id: entity,
                             aspect_patch: PortableRecordAspectPatch::new([
                                 PortableAspectPatchOperation::SetWhole {

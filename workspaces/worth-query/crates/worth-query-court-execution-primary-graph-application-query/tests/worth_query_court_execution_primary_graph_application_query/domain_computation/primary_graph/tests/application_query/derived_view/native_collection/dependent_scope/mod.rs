@@ -45,7 +45,7 @@ fn dependent_second_scope_reconstructs_atomically_with_original_read_results() {
                         fields: AspectFieldPatch::from(BTreeMap::from([(
                             locator,
                             StringApplicationValueBinding::encode(&"unrelated".to_owned()).unwrap(),
-                        )])),
+                        )])).into(),
                     }),
                 )),
             );

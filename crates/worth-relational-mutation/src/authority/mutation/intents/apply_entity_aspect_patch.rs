@@ -1,6 +1,5 @@
-use super::entity_aspect_preparation::PreparedEntityAspectMutation;
+use super::entity_aspect_preparation::{PreparedEntityAspectMutation, PreparedEntityAspectUpdate};
 use crate::authority::mutation::outcomes::MutationOutcome;
-use crate::contracts::transactions::data::outcomes::transaction_commit_error::TransactionCommitError;
 use crate::authority::mutation::MutationWorkspace;
 use crate::contracts::identity::data::record_ids::EntityId;
 use crate::contracts::transactions::data::outcomes::commit_conflict::{
@@ -9,6 +8,7 @@ use crate::contracts::transactions::data::outcomes::commit_conflict::{
 use crate::contracts::transactions::data::outcomes::conflict_class::{
     ConflictClass, EntityFieldUpdateMissingState,
 };
+use crate::contracts::transactions::data::outcomes::transaction_commit_error::TransactionCommitError;
 use crate::contracts::transactions::data::outcomes::transaction_commit_error::TransactionCommitErrorOwnerPort as _;
 
 pub(super) fn apply(
@@ -17,12 +17,15 @@ pub(super) fn apply(
     workspace: &mut MutationWorkspace<'_>,
 ) -> Result<MutationOutcome, TransactionCommitError> {
     let slot = entity_id.slot_index();
-    let PreparedEntityAspectMutation {
+    let PreparedEntityAspectMutation::Apply(PreparedEntityAspectUpdate {
         kind_id,
         authoritative_aspect_state: old_state,
         new_authoritative_aspect_state: mut new_state,
         patch,
-    } = prepared;
+    }) = prepared
+    else {
+        return Ok(MutationOutcome::default());
+    };
     let version_id = workspace.version_id();
     workspace.with_context(|context| {
         context

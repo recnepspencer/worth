@@ -152,6 +152,7 @@ pub(super) fn replace(
     txn.push_batch(
         WorkerIntentBatch::new("replace-content").push(MutationIntent::Entity(
             EntityMutationIntent::ApplyAspectPatch(ApplyEntityAspectPatchIntent {
+                mode: Default::default(),
                 entity_id: entity,
                 aspect_patch: create.aspect_patch,
             }),

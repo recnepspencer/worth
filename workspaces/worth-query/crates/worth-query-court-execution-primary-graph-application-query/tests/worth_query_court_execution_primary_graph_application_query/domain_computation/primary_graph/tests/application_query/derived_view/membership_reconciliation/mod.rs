@@ -212,7 +212,7 @@ fn certified_membership_changes_retain_clean_arcs_and_read_only_new_or_dirty_ent
                     WorkerIntentBatch::new("view-reconcile-change").push(MutationIntent::Entity(
                         EntityMutationIntent::UpdateFields(UpdateEntityFieldsIntent {
                             entity_id: key.root(),
-                            fields,
+                            fields: fields.into(),
                         }),
                     )),
                 );

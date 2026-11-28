@@ -39,7 +39,7 @@ impl AuthoredSourceInputs {
             admission::work(budget, 1)?;
             match intent {
                 MutationIntent::Entity(Entity::UpdateFields(value)) => {
-                    if !value.fields.is_empty() {
+                    if !value.fields.field_sets.is_empty() {
                         result.record(
                             execution,
                             budget,

@@ -58,7 +58,8 @@ fn mixed_struct_patch_revises_only_the_field_with_a_new_value() {
                 fields: string_aspect_field_patch([
                     (aspect_key("summary"), field_key("title"), "same"),
                     (aspect_key("summary"), field_key("status"), "closed"),
-                ]),
+                ])
+                .into(),
             }),
         )),
         worth_execution::ExecutionAllocationPolicy::SystemAllocation,

@@ -46,7 +46,7 @@ pub(super) fn transaction_for_update(
             WorkerIntentBatch::new("candidate-index-update").push(MutationIntent::Entity(
                 EntityMutationIntent::UpdateFields(UpdateEntityFieldsIntent {
                     entity_id,
-                    fields: name_field_patch(name),
+                    fields: name_field_patch(name).into(),
                 }),
             )),
             worth_execution::ExecutionAllocationPolicy::SystemAllocation,

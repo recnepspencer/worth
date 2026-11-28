@@ -5,7 +5,7 @@ pub(super) fn lower_peak(source: &AspectFieldPatch, plan: &LoweredAspectContract
     if source.is_empty() {
         return 0; // Creation returns its actual empty candidate before scope entry.
     }
-    let rows = selection::select(source, plan, FieldAuthoringDomain::Entity).unwrap();
+    let rows = selection::select(source, &[], plan, FieldAuthoringDomain::Entity).unwrap();
     let (retained, transient) =
         allocation::input(&rows, PortablePatchReadmissionPurpose::RecordCreation).unwrap();
     retained
@@ -19,11 +19,17 @@ pub(super) fn lower_peak(source: &AspectFieldPatch, plan: &LoweredAspectContract
 }
 
 pub(super) fn full_peak(source: &AspectFieldPatch, plan: &LoweredAspectContractPlan) -> u64 {
-    let rows = selection::select(source, plan, FieldAuthoringDomain::Entity).unwrap();
+    let rows = selection::select(source, &[], plan, FieldAuthoringDomain::Entity).unwrap();
     let (retained, _) =
         allocation::input(&rows, PortablePatchReadmissionPurpose::RecordCreation).unwrap();
     let candidate = PortableRecordAspectPatch::new(
-        selection::build(&rows, PortablePatchReadmissionPurpose::RecordCreation).unwrap(),
+        selection::build(
+            &rows,
+            std::iter::empty(),
+            0,
+            PortablePatchReadmissionPurpose::RecordCreation,
+        )
+        .unwrap(),
     );
     lower_peak(source, plan).max(
         worth_relational_contracts::internal_port::schema::portable_patch::quote::readmission_bytes(retained, &candidate, Some(plan))

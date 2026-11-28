@@ -99,6 +99,7 @@ fn preexisting_duplicates_allow_unrelated_writes_and_repair() {
     let rewrite = |title| {
         WorkerIntentBatch::new("rewrite-duplicate").push(MutationIntent::Entity(
             EntityMutationIntent::ApplyAspectPatch(ApplyEntityAspectPatchIntent {
+                mode: Default::default(),
                 entity_id: old_id,
                 aspect_patch: whole_summary_patch(&summary_contract(), title, "closed"),
             }),
@@ -255,6 +256,7 @@ fn clearing_an_optional_field_frees_the_value_for_the_same_commit() {
             .push(create_summary(KindId(1), "successor", "new", "held"))
             .push(MutationIntent::Entity(
                 EntityMutationIntent::ApplyAspectPatch(ApplyEntityAspectPatchIntent {
+                    mode: Default::default(),
                     entity_id,
                     aspect_patch,
                 }),

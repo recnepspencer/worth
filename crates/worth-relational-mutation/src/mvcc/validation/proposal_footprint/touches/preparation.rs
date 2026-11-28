@@ -194,8 +194,7 @@ fn metered<T>(
 
 // One complete group per exact native entity/aspect. A whole-operation marker
 // is unsupported only when the entire group has no prior or supplied fields.
-// Duplicate operations for one aspect and duplicate entity intents remain refused
-// upstream; this projection never supplies sequence admission authority.
+// Entity edits have already gone through batch composition and admission.
 fn canonicalize_structs(
     touches: &mut Vec<ValidatedEntityStructTouch<'_>>,
     unrepresentable: &mut Vec<ValidatedMutationTouch>,

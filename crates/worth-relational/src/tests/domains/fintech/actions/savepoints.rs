@@ -59,7 +59,8 @@ pub(crate) fn rollback_case_trade_after_savepoint(
                         crate::tests::support::field_key("transient"),
                         crate::tests::support::bool_aspect_value(true),
                     ),
-                ]),
+                ])
+                .into(),
             }),
         )),
         worth_execution::ExecutionAllocationPolicy::SystemAllocation,
@@ -122,7 +123,8 @@ pub(crate) fn commit_case_trade_after_savepoint(
                         crate::tests::support::field_key("savepoint_applied"),
                         crate::tests::support::bool_aspect_value(true),
                     ),
-                ]),
+                ])
+                .into(),
             }),
         )),
         worth_execution::ExecutionAllocationPolicy::SystemAllocation,

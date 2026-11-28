@@ -37,6 +37,13 @@ impl OwnedNormalizedPlan {
                     checkpoint(context, units).map_err(stop)?;
                 }
                 self.plan.merged_intents.drain(..prefix);
+                self.later_batch_starts.retain_mut(|start| {
+                    if *start <= prefix {
+                        return false;
+                    }
+                    *start -= prefix;
+                    true
+                });
                 for intent in &mut self.plan.merged_intents {
                     checkpoint(context, 1).map_err(stop)?;
                     intent.visit_entity_references_mut(|reference| {

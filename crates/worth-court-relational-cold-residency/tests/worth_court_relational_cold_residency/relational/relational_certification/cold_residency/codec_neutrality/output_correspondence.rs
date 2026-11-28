@@ -142,7 +142,7 @@ fn companion_native_association_requires_exact_identity_kind_and_original_payloa
                                         "independent stable payload",
                                     ),
                                 ),
-                            ),
+                            ).into(),
                         },
                     ),
                 ),

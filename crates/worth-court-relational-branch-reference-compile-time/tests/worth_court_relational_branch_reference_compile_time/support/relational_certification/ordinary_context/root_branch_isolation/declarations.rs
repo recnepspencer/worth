@@ -101,7 +101,8 @@ pub(crate) fn advance_main_aurora_status(
                     worth_foundational::facade::InternedString::Raw("Held".to_owned()),
                 ),
             )]),
-        ),
+        )
+        .into(),
     };
     let batch = worth_relational::facade::transactions::WorkerIntentBatch::new(
         "main-advances-before-child-read",

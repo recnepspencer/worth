@@ -59,7 +59,7 @@ pub(super) fn update_entity(
         WorkerIntentBatch::new("update").push(MutationIntent::Entity(
             EntityMutationIntent::UpdateFields(UpdateEntityFieldsIntent {
                 entity_id,
-                fields: field_patch("name", "name", key),
+                fields: field_patch("name", "name", key).into(),
             }),
         )),
         Allocation::SystemAllocation,

@@ -225,7 +225,7 @@ pub fn change_principal_identity(
         WorkerIntentBatch::new("change-principal-identity").push(MutationIntent::Entity(
             EntityMutationIntent::UpdateFields(UpdateEntityFieldsIntent {
                 entity_id: principal_id,
-                fields,
+                fields: fields.into(),
             }),
         )),
     );
@@ -256,7 +256,7 @@ pub fn disable_mapping(
         WorkerIntentBatch::new("disable-mapping").push(MutationIntent::Entity(
             EntityMutationIntent::UpdateFields(UpdateEntityFieldsIntent {
                 entity_id: mapping_id,
-                fields,
+                fields: fields.into(),
             }),
         )),
     );

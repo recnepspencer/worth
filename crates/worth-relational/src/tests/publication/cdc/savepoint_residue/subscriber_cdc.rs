@@ -30,7 +30,8 @@ fn savepoint_abandoned_work_never_appears_in_subscriber_cdc() {
                     crate::tests::support::aspect_key("name"),
                     field_key("name"),
                     "abandoned-anchor",
-                ),
+                )
+                .into(),
             }),
         )),
         worth_execution::ExecutionAllocationPolicy::SystemAllocation,
@@ -45,7 +46,8 @@ fn savepoint_abandoned_work_never_appears_in_subscriber_cdc() {
                     crate::tests::support::aspect_key("name"),
                     field_key("name"),
                     "survived-anchor",
-                ),
+                )
+                .into(),
             }),
         )),
         worth_execution::ExecutionAllocationPolicy::SystemAllocation,

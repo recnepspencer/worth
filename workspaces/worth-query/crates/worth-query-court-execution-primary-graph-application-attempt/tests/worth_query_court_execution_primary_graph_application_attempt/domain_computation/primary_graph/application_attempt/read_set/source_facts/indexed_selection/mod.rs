@@ -242,7 +242,7 @@ pub fn set_unrelated_value(
         WorkerIntentBatch::new("indexed-selection-currentness").push(MutationIntent::Entity(
             EntityMutationIntent::UpdateFields(UpdateEntityFieldsIntent {
                 entity_id: account.entity_id_for_test(),
-                fields,
+                fields: fields.into(),
             }),
         )),
     );

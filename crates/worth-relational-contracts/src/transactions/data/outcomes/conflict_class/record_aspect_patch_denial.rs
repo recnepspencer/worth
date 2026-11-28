@@ -39,6 +39,11 @@ pub enum RecordAspectPatchDenial {
         aspect_key: AspectKey,
     },
     ReadmissionDenied(PortableAspectReadmissionDenial),
+    UndeclaredAspectClear(AspectKey),
+    OverlappingFieldAuthoring {
+        aspect_key: AspectKey,
+        field: worth_foundational::facade::FieldKey,
+    },
     ApplicationDenied(AuthoritativePatchApplicationDenial),
 }
 
@@ -76,6 +81,12 @@ pub(super) fn denial_detail(
             "{target} could not construct a native struct value for aspect `{}`",
             aspect_key.as_str()
         ),
+        RecordAspectPatchDenial::UndeclaredAspectClear(key) => {
+            format!("{target} cannot clear undeclared aspect {key:?}")
+        }
+        RecordAspectPatchDenial::OverlappingFieldAuthoring { aspect_key, field } => {
+            format!("{target} authored overlapping edits to {aspect_key:?}/{field:?}")
+        }
         RecordAspectPatchDenial::ReadmissionDenied(denial) => {
             format!("{target} aspect patch readmission was denied: {denial:?}")
         }

@@ -84,7 +84,8 @@ impl RelationalAuthoredCoupledProducerAssembly for Echo<'_> {
                             aspect_key("name"),
                             field_key("name"),
                             value.raw_text().expect("the fixture stores text"),
-                        )]),
+                        )])
+                        .into(),
                     }),
                 )),
             ],
@@ -134,7 +135,8 @@ fn run(execution: &ExecutionRequest<'_, '_>) {
                     aspect_key("name"),
                     field_key("name"),
                     "new-input",
-                )]),
+                )])
+                .into(),
             }),
         )),
         execution.allocation_policy(),

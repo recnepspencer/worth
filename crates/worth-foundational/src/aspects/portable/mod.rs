@@ -17,7 +17,8 @@ pub use patch_candidate::{
 };
 pub use patch_export::export_portable_record_aspect_patch;
 pub use patch_readmission::{
-    readmit_portable_record_aspect_patch, PortablePatchReadmissionPurpose,
+    readmit_portable_record_aspect_patch,
+    readmit_portable_record_aspect_patch_with_optional_upsert, PortablePatchReadmissionPurpose,
 };
 pub use state_candidate::{PortableRecordAspectState, PortableRecordAspectStateEntry};
 pub use state_export::export_portable_record_aspect_state;

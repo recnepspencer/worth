@@ -221,7 +221,10 @@ pub(crate) fn validate_status_update(
             .push(
                 worth_relational::facade::transactions::MutationIntent::Entity(
                     worth_relational::facade::transactions::EntityMutationIntent::UpdateFields(
-                        UpdateEntityFieldsIntent { entity_id, fields },
+                        UpdateEntityFieldsIntent {
+                            entity_id,
+                            fields: fields.into(),
+                        },
                     ),
                 ),
             ),

@@ -42,7 +42,7 @@ fn map_read_preserves_its_callers_work_stop_and_releases_transient_memory() {
                         fields: AspectFieldPatch::from(BTreeMap::from([(
                             locator,
                             StringApplicationValueBinding::encode(&"open".to_owned()).unwrap(),
-                        )])),
+                        )])).into(),
                     }),
                 )),
             );

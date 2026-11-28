@@ -129,9 +129,10 @@ pub fn probe_commands(
     if probe == 9 {
         for intent in round.iter_mut().flat_map(|batch| &mut batch.intents) {
             if let MutationIntent::Entity(EntityMutationIntent::UpdateFields(update)) = intent {
-                update.fields = AspectFieldPatch::new(
+                update.fields.field_sets = AspectFieldPatch::new(
                     update
                         .fields
+                        .field_sets
                         .iter()
                         .map(|(locator, value)| {
                             let moved = match value {

@@ -75,3 +75,19 @@ pub(super) fn portable(
     }
     Ok(())
 }
+
+pub(super) fn field_edits(
+    out: &mut BodyOutput<'_, '_, '_>,
+    patch: &worth_relational_contracts::internal_port::transactions::data::intents::field_authoring_patch::FieldAuthoringPatch,
+) -> Result<(), Denial> {
+    out.scalar(&patch.mode)?;
+    out.length(patch.field_clears.len())?;
+    for locator in &patch.field_clears {
+        write_aspect_field_locator(out, locator)?;
+    }
+    out.length(patch.aspect_clears.len())?;
+    for key in &patch.aspect_clears {
+        out.text(key.as_str())?;
+    }
+    Ok(())
+}

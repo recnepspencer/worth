@@ -57,7 +57,8 @@ pub(crate) fn repair_settlement_with_aspect_field_patches(
                         crate::tests::support::field_key("repair_completed"),
                         crate::tests::support::bool_aspect_value(true),
                     ),
-                ]),
+                ])
+                .into(),
             }),
         )),
         worth_execution::ExecutionAllocationPolicy::SystemAllocation,
@@ -88,7 +89,8 @@ pub(crate) fn repair_settlement_with_aspect_field_patches(
                         crate::tests::support::field_key("status"),
                         "applied",
                     ),
-                ]),
+                ])
+                .into(),
             }),
         )),
         worth_execution::ExecutionAllocationPolicy::SystemAllocation,
@@ -114,7 +116,8 @@ pub(crate) fn repair_settlement_with_aspect_field_patches(
                         crate::tests::support::field_key("event"),
                         "settlement-repaired",
                     ),
-                ]),
+                ])
+                .into(),
             }),
         )),
         worth_execution::ExecutionAllocationPolicy::SystemAllocation,

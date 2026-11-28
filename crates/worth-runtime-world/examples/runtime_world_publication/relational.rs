@@ -105,7 +105,7 @@ impl CargoRecords {
             WorkerIntentBatch::new("update-grain").push(MutationIntent::Entity(
                 EntityMutationIntent::UpdateFields(UpdateEntityFieldsIntent {
                     entity_id: self.grain,
-                    fields: patch(value),
+                    fields: patch(value).into(),
                 }),
             )),
             worth_execution::ExecutionAllocationPolicy::SystemAllocation,

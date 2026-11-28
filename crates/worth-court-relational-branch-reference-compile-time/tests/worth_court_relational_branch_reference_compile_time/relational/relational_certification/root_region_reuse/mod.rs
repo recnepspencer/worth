@@ -77,7 +77,8 @@ fn region_reuse_is_sensitive_to_empty_and_touched_deltas() {
                         entity_id: port_id,
                         fields: worth_relational::facade::transactions::AspectFieldPatch::new(
                             fields,
-                        ),
+                        )
+                        .into(),
                     },
                 ),
             ),

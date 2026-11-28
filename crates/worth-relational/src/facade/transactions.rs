@@ -38,3 +38,5 @@ pub use crate::validation::data::{
     InvariantViolationFields, RelationCardinalityBoundary, ResultCustomInvariantFailureKind,
 };
 pub use worth_foundational::facade::AspectFieldLocator;
+
+pub use crate::transactions::data::{AspectMutationMode, FieldAuthoringPatch};

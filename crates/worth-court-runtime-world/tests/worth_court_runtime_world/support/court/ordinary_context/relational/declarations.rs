@@ -262,7 +262,7 @@ impl CargoRecords {
             WorkerIntentBatch::new("update-cargo").push(MutationIntent::Entity(
                 EntityMutationIntent::UpdateFields(UpdateEntityFieldsIntent {
                     entity_id: self.ids[name],
-                    fields: patch(value),
+                    fields: patch(value).into(),
                 }),
             )),
             worth_execution::ExecutionAllocationPolicy::SystemAllocation,

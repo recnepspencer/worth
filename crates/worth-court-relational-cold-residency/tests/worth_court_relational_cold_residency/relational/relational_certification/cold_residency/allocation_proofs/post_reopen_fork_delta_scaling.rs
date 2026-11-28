@@ -242,7 +242,7 @@ fn run_post_reopen_pre_scheme_b_forks(
         WorkerIntentBatch::new("add-scheme-b").push(MutationIntent::Entity(
             EntityMutationIntent::UpdateFields(UpdateEntityFieldsIntent {
                 entity_id: base_entities[0],
-                fields: field_patch("name", "name", "add-scheme-b"),
+                fields: field_patch("name", "name", "add-scheme-b").into(),
             }),
         )),
         request.allocation_policy(),

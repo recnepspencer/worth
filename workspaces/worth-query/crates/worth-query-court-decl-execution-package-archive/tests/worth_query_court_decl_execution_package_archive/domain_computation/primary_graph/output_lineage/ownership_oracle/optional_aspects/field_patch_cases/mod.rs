@@ -121,9 +121,10 @@ fn absent_optional_struct_initialization_requires_complete_required_fields() {
         denial.commit_denial_kind(),
         Some(WorthQueryApplicationCommitDenialKind::ProviderRejected)
     );
-    let detail = format!("{denial:?}");
+    let detail = denial.subject();
     assert!(
-        detail.contains("ProposalBinding"),
+        detail.contains("stage: InvariantExecution")
+            && detail.contains(r#"MissingRequiredField(FieldKey("SourceContent"))"#),
         "Selection alone cannot initialize Required Content: {detail}"
     );
     assert_eq!(source_values(&runtime), (None, None));

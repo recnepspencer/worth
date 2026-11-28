@@ -194,7 +194,7 @@ pub fn edit_source_to<Schema: BirthSchema>(
                         fields: AspectFieldPatch::from(std::collections::BTreeMap::from([(
                             locator,
                             U64ApplicationValueBinding::encode(&value).unwrap(),
-                        )])),
+                        )])).into(),
                     }),
                 ));
             worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::product_publication::publish_relational_mutation_on_application(

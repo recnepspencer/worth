@@ -119,7 +119,7 @@ pub fn update_grant_field(
         batch.push(MutationIntent::Entity(EntityMutationIntent::UpdateFields(
             UpdateEntityFieldsIntent {
                 entity_id: grant,
-                fields: AspectFieldPatch::from(BTreeMap::from([(field, value)])),
+                fields: AspectFieldPatch::from(BTreeMap::from([(field, value)])).into(),
             },
         )))
     });

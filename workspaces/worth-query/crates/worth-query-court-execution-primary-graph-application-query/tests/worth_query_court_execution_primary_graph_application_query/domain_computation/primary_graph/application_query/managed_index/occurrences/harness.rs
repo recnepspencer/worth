@@ -317,7 +317,8 @@ impl Harness {
                 fields: AspectFieldPatch::from_locator(
                     self.label_locator.clone().unwrap(),
                     AspectValue::String(text.into()),
-                ),
+                )
+                .into(),
             },
         ))
     }

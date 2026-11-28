@@ -1,3 +1,4 @@
+use super::field_authoring_patch::{AspectMutationMode, FieldAuthoringPatch};
 use crate::internal_port::symbols::data::client_key::ClientKeyOwnerPort as _;
 
 use serde::{Deserialize, Serialize};
@@ -29,14 +30,34 @@ pub struct EntityAspectCreateIntent {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ApplyEntityAspectPatchIntent {
-    pub entity_id: crate::identity::data::EntityId,
+    pub entity_id: EntityId,
     pub aspect_patch: PortableRecordAspectPatch,
+    pub mode: AspectMutationMode,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct UpdateEntityFieldsIntent {
-    pub entity_id: crate::identity::data::EntityId,
-    pub fields: AspectFieldPatch,
+    pub entity_id: EntityId,
+    pub fields: FieldAuthoringPatch,
+}
+
+impl UpdateEntityFieldsIntent {
+    pub fn new(entity_id: EntityId, fields: AspectFieldPatch) -> Self {
+        Self {
+            entity_id,
+            fields: fields.into(),
+        }
+    }
+}
+
+impl ApplyEntityAspectPatchIntent {
+    pub fn new(entity_id: EntityId, aspect_patch: PortableRecordAspectPatch) -> Self {
+        Self {
+            entity_id,
+            aspect_patch,
+            mode: AspectMutationMode::RequirePresent,
+        }
+    }
 }
 
 /// A demand that one unchanged record be judged again under the rules this

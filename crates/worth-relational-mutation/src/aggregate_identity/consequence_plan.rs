@@ -237,7 +237,7 @@ fn update_row(
         MutationIntent::Entity(EntityMutationIntent::UpdateFields(
             UpdateEntityFieldsIntent {
                 entity_id: entity,
-                fields,
+                fields: fields.into(),
             },
         )),
         work,

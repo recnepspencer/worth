@@ -1,6 +1,5 @@
 use crate::domain_computation::primary_graph::application_checkpoint::facts::FactSequence;
 use crate::equality_type_id::EqualityTypeId as TypeId;
-use std::collections::BTreeSet;
 use std::sync::Arc;
 
 use worth_relational::facade::transactions::{MutationIntent, WorkerIntentBatch};
@@ -17,8 +16,6 @@ use crate::domain_computation::primary_graph::application_attempt::WorthQueryApp
 use crate::domain_computation::WorthQueryProvisionalEffectStep;
 
 pub mod commit_projections;
-#[cfg(test)]
-mod compound_patch_tests;
 pub mod expected_steps;
 pub mod persistent_names;
 #[cfg(test)]
@@ -35,7 +32,6 @@ pub(super) struct WorthQueryProviderEffectAccumulator<'facts, 'layout, Facts: Fa
     created: CreatedEffectReferences,
     contracts: &'layout super::effect_lowering::AspectContracts<'layout>,
     lowered: Vec<WorthQueryLoweredProviderEffect>,
-    composed_aspects: BTreeSet<worth_relational::facade::identity::EntityId>,
 }
 
 pub struct WorthQueryRegisteredProviderEffects {
@@ -76,15 +72,6 @@ impl<'facts, 'layout, Facts: FactSequence + ?Sized>
             mutation_partition,
             created: CreatedEffectReferences::new(effects, mutation_partition),
             lowered: Vec::with_capacity(effects.len()),
-            composed_aspects: effects
-                .iter()
-                .filter_map(|effect| match effect {
-                    WorthQueryApplicationRealizedEffect::RemoveAspect { entity_id, .. } => {
-                        Some(*entity_id)
-                    }
-                    _ => None,
-                })
-                .collect(),
         }
     }
 
@@ -92,19 +79,11 @@ impl<'facts, 'layout, Facts: FactSequence + ?Sized>
         &mut self,
         effect: WorthQueryApplicationRealizedEffect,
     ) -> Result<(), WorthQueryApplicationAttemptDenial> {
-        let composed_aspect_patch = match &effect {
-            WorthQueryApplicationRealizedEffect::UpdateEntity { entity_id, .. }
-            | WorthQueryApplicationRealizedEffect::PatchOptionalEntityFields {
-                entity_id, ..
-            } => self.composed_aspects.contains(entity_id),
-            _ => false,
-        };
         let lowered = lower_provider_effect(
             &self.facts,
             self.contracts,
             &self.created,
             self.mutation_partition,
-            composed_aspect_patch,
             effect,
         )?;
         self.lowered.push(lowered);

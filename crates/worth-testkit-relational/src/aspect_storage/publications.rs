@@ -64,6 +64,7 @@ pub fn commit_entity_patch(
         .push_batch(
             WorkerIntentBatch::new("native-entity-patch").push(MutationIntent::Entity(
                 EntityMutationIntent::ApplyAspectPatch(ApplyEntityAspectPatchIntent {
+                    mode: Default::default(),
                     entity_id,
                     aspect_patch,
                 }),

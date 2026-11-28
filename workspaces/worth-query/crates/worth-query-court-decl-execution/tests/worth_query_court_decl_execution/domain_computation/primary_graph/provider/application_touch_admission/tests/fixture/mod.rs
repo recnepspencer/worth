@@ -220,6 +220,7 @@ impl World {
                 WorkerIntentBatch::new("native-whole-struct-candidate").push(
                     MutationIntent::Entity(EntityMutationIntent::ApplyAspectPatch(
                         ApplyEntityAspectPatchIntent {
+                            mode: Default::default(),
                             entity_id: self.entity,
                             aspect_patch:
                                 worth_foundational::facade::PortableRecordAspectPatch::new(

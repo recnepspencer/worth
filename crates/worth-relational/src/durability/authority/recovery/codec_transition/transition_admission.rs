@@ -233,7 +233,8 @@ impl DurabilityRecoveryAuthority<'_> {
                 fields: AspectFieldPatch::from(std::collections::BTreeMap::from([(
                     activation.field_locator.clone(),
                     activation.replacement.clone(),
-                )])),
+                )]))
+                .into(),
             },
         )));
         transaction

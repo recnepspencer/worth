@@ -273,7 +273,7 @@ fn update(entity_id: EntityId, value: &str) -> WorkerIntentBatch {
     WorkerIntentBatch::new("fixed-scalar-edit").push(MutationIntent::Entity(
         EntityMutationIntent::UpdateFields(UpdateEntityFieldsIntent {
             entity_id,
-            fields: schema::patch("name", value),
+            fields: schema::patch("name", value).into(),
         }),
     ))
 }

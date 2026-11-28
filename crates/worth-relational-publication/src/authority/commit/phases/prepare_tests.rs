@@ -20,7 +20,7 @@ fn update_intent(partition: u32, slot: u64) -> MutationIntent {
     MutationIntent::Entity(EntityMutationIntent::UpdateFields(
         UpdateEntityFieldsIntent {
             entity_id: EntityId::new(PartitionId(partition), slot, 1),
-            fields: AspectFieldPatch::default(),
+            fields: AspectFieldPatch::default().into(),
         },
     ))
 }

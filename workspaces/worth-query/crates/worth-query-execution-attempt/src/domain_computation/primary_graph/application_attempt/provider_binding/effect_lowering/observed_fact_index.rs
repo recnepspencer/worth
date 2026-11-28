@@ -1,6 +1,6 @@
 use crate::domain_computation::primary_graph::application_checkpoint::facts::FactSequence;
 
-use worth_foundational::facade::{AspectFieldLocator, AspectKey};
+use worth_foundational::facade::AspectFieldLocator;
 use worth_relational::facade::identity::{EntityId, RelationId};
 
 use super::super::{
@@ -41,50 +41,23 @@ impl<'facts, Facts: FactSequence + ?Sized> ObservedFactIndex<'facts, Facts> {
         Self { facts, routes }
     }
 
-    pub(super) fn aspect_presence(
-        &self,
-        entity: EntityId,
-        aspect: &AspectKey,
-    ) -> Result<bool, WorthQueryApplicationAttemptDenial> {
-        self.routes
-            .aspect_presence(entity, aspect)
-            .ok_or_else(progression_denial)
-    }
-
-    pub(super) fn aspect_absent(
-        &self,
-        entity: EntityId,
-        locator: &AspectFieldLocator,
-    ) -> Result<bool, WorthQueryApplicationAttemptDenial> {
-        match self
-            .routes
-            .field(entity, locator)
-            .map(|i| self.facts.get(i).expect("indexed observed fact"))
-        {
-            Some(WorthQueryApplicationObservedFact::OptionalAspectAbsent { .. }) => Ok(true),
-            Some(
-                WorthQueryApplicationObservedFact::Field { .. }
-                | WorthQueryApplicationObservedFact::AbsentField { .. },
-            ) => Ok(false),
-            _ => Err(WorthQueryApplicationAttemptDenial::unobserved_field_write(
-                entity, locator,
-            )),
-        }
-    }
-
     pub(super) fn field_identity(
         &self,
         entity_id: EntityId,
         locator: &AspectFieldLocator,
     ) -> Result<String, WorthQueryApplicationAttemptDenial> {
+        self.field_fact(entity_id, locator)
+            .map(WorthQueryApplicationObservedFact::locator_identity)
+    }
+
+    pub(super) fn field_fact(
+        &self,
+        entity_id: EntityId,
+        locator: &AspectFieldLocator,
+    ) -> Result<&WorthQueryApplicationObservedFact, WorthQueryApplicationAttemptDenial> {
         self.routes
             .field(entity_id, locator)
-            .map(|position| {
-                self.facts
-                    .get(position)
-                    .expect("indexed observed fact")
-                    .locator_identity()
-            })
+            .map(|position| self.facts.get(position).expect("indexed observed fact"))
             .ok_or_else(|| {
                 WorthQueryApplicationAttemptDenial::unobserved_field_write(entity_id, locator)
             })

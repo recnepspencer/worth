@@ -63,7 +63,7 @@ fn transaction_inspection_savepoint_rollback_scrubs_abandoned_work_and_commit_tr
         WorkerIntentBatch::new("abandoned-update").push(MutationIntent::Entity(
             EntityMutationIntent::UpdateFields(UpdateEntityFieldsIntent {
                 entity_id: existing,
-                fields: field_patch("name", "name", "abandoned"),
+                fields: field_patch("name", "name", "abandoned").into(),
             }),
         )),
         worth_execution::ExecutionAllocationPolicy::SystemAllocation,
@@ -220,7 +220,7 @@ fn staging_inspection_counts_a_revalidation_demand_apart_from_the_mutations() {
             .push(MutationIntent::Entity(EntityMutationIntent::UpdateFields(
                 UpdateEntityFieldsIntent {
                     entity_id: rewritten,
-                    fields: field_patch("name", "name", "after"),
+                    fields: field_patch("name", "name", "after").into(),
                 },
             )))
             .push(MutationIntent::Entity(EntityMutationIntent::Revalidate(

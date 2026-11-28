@@ -24,7 +24,8 @@ pub fn change_label(
                 fields: AspectFieldPatch::from(BTreeMap::from([(
                     locator,
                     AspectValue::String(InternedString::Raw("changed-output".to_owned())),
-                )])),
+                )]))
+                .into(),
             }),
         ));
     let basis = runtime
