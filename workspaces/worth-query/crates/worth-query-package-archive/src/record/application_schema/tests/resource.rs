@@ -84,11 +84,12 @@ fn definition() -> ErasedApplicationResourceDefinition {
             ),
             failure: ApplicationResourceValueBindingReference::of::<StringApplicationValueBinding>(
             ),
-            retry: ApplicationResourceFixedDelayRetry {
+            policies: ApplicationResourceFixedDelayRetry {
                 maximum_attempts: core::num::NonZeroU32::new(3).unwrap(),
                 delay: core::time::Duration::from_millis(2),
-            },
-            attempt_timeout: core::time::Duration::from_millis(5),
+            }
+            .request_response_policies(core::time::Duration::from_millis(5))
+            .unwrap(),
             limits: ApplicationResourceLimits {
                 maximum_live: 2,
                 maximum_retained_results: 2,
@@ -137,6 +138,47 @@ fn resource_member_preserves_canonical_and_native_profiles_and_all_disclosure_sl
             "truncated prefix {prefix}"
         );
     }
+}
+
+#[test]
+fn extended_resource_policies_have_one_archive_encoding() {
+    let mut parts = definition().parts().clone();
+    let duration = |nanos| ResourcePolicyDuration::try_from(Duration::from_nanos(nanos)).unwrap();
+    parts.policies.retry.backoff = ResourceRetryBackoff::CappedExponentialBackoff {
+        initial_delay: duration(3),
+        multiplier: 2,
+        max_delay: duration(99),
+    };
+    parts.policies.retry.deterministic_jitter = Some(duration(2));
+    parts.policies.cancellation.grace_period = Some(duration(7));
+    parts.policies.timeout = ResourceTimeoutPolicy::TotalRequestLifetimeTimeout {
+        timeout: duration(1_023),
+    };
+    parts.policies.stale_after = ResourceStaleAfterPolicy::RuntimeStaleAfter {
+        stale_after: duration(1_064),
+    };
+    parts.policies.supersession =
+        ResourceSupersessionPolicy::OverlappingGenerationCancelsOldHostWork;
+    parts.policies.revalidation = ResourceRevalidationPolicy::ExplicitOrStaleAfterFulfilled;
+    parts.policies.observation = ResourceObservationPolicy::LifecycleOutputAndRetrySchedule;
+    parts.policies.output_continuity = ResourceOutputContinuityPolicy::HideAfterSupersession;
+    parts.policies.retention = ResourceRetentionPolicy::CompactSuperseded;
+    parts.policies.diagnostics = ResourceDiagnosticsPolicy::RetainedOnly;
+    parts.policies.replay = ResourceReplayPolicy::IdenticalOnly;
+    let member = ApplicationSchemaMember::ApplicationResource {
+        definition: ErasedApplicationResourceDefinition::from_untrusted_parts(
+            ARCHIVE_DECODE,
+            parts,
+        ),
+    };
+    let bytes = encode_member(&member);
+    assert_eq!(&bytes[..2], &60u16.to_be_bytes());
+    assert_eq!(decode_member(&bytes), member);
+    assert_eq!(encode_member(&decode_member(&bytes)), bytes);
+
+    let mut wrong_tag = bytes;
+    wrong_tag[..2].copy_from_slice(&39u16.to_be_bytes());
+    assert!(try_decode_member(&wrong_tag).is_err());
 }
 
 #[test]

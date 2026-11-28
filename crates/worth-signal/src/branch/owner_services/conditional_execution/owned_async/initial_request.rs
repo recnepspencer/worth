@@ -78,7 +78,7 @@ where
                 admission,
                 &binding.basis,
                 &self.definition,
-                binding.node,
+                binding.node(),
             )
         })?;
         Ok(SignalOwnedAsyncManagedAdmission::from_initial(

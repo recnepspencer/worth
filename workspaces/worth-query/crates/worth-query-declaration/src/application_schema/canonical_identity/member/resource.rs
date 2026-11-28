@@ -31,18 +31,18 @@ pub(super) fn append(
     ] {
         append_value(basis, &format!("{prefix}.{name}"), value);
     }
-    basis.u32(
-        format!("{prefix}.retry.maximum-attempts"),
-        parts.retry.maximum_attempts.get(),
-    );
-    basis.u64(
-        format!("{prefix}.retry.delay-ms"),
-        parts.retry.delay.as_millis() as u64,
-    );
-    basis.u64(
-        format!("{prefix}.timeout-ms"),
-        parts.attempt_timeout.as_millis() as u64,
-    );
+    if let Some((maximum_attempts, delay_ms, timeout_ms)) =
+        parts.policies.fixed_delay_archive_profile()
+    {
+        basis.u32(format!("{prefix}.retry.maximum-attempts"), maximum_attempts);
+        basis.u64(format!("{prefix}.retry.delay-ms"), delay_ms);
+        basis.u64(format!("{prefix}.timeout-ms"), timeout_ms);
+    } else {
+        basis.text(
+            format!("{prefix}.policies.v1"),
+            &serde_json::to_string(&parts.policies).expect("portable resource policies serialize"),
+        );
+    }
     basis.u32(format!("{prefix}.limits.live"), parts.limits.maximum_live);
     basis.u32(
         format!("{prefix}.limits.results"),

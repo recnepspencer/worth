@@ -68,17 +68,6 @@ pub mod application_inspection {
     };
 }
 
-/// Directional integration for retained legacy request occurrences.
-#[doc(hidden)]
-pub mod resource_custody {
-    pub use crate::domain_computation::primary_graph::application_resource::legacy_bridge::{
-        WorthQueryInstalledOwnedAsyncSource, WorthQueryOwnedAsyncRequestCustody,
-        WorthQueryOwnedAsyncRuntimeCause, WorthQueryOwnedAsyncRuntimeDenial,
-        WorthQueryOwnedAsyncRuntimeServices, WorthQueryOwnedAsyncRuntimeStop,
-        WorthQueryOwnedAsyncRuntimeTopology,
-    };
-}
-
 pub mod domain_computation;
 
 /// The execution runtime: product world and branch setup, performed-change

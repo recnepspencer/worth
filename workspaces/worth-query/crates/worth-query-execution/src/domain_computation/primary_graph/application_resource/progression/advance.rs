@@ -94,7 +94,7 @@ where
                 execution,
                 installed,
                 owner,
-                occurrence.native_slot.ok_or(ResourceCause::Unavailable)?,
+                occurrence.ingress_lane.ok_or(ResourceCause::Unavailable)?,
                 &mut occurrence.attempt,
                 &mut occurrence.provider_closed,
                 input,
@@ -137,12 +137,12 @@ where
         close::drain_candidate(runtime, row)?;
         close::close_provider(execution, installed, row)?;
         close::finish_native(runtime, row)?;
-        return row.finish_native_slot().map_err(ResourceCause::Storage);
+        return row.finish_ingress_lane().map_err(ResourceCause::Storage);
     }
-    let index = row
-        .occurrence()
-        .native_slot
+    row.occurrence()
+        .ingress_lane
         .ok_or(ResourceCause::Unavailable)?;
+    let source = installed.storage.source(row.key());
     let reading = installed.clock.observe().map_err(ResourceCause::Clock)?;
     execution.consult().map_err(ResourceCause::Request)?;
     let clock = runtime
@@ -163,7 +163,7 @@ where
                     .product_runtime_ref()
                     .advance_owned_async_source_clock(
                         &bridge,
-                        &installed.storage.nodes[index].declaration,
+                        &source.declaration,
                         selected,
                         reading.nanoseconds,
                     )
@@ -193,7 +193,7 @@ where
                 close::drain_candidate(runtime, row)?;
                 close::close_provider(execution, installed, row)?;
                 close::finish_native(runtime, row)?;
-                row.finish_native_slot().map_err(ResourceCause::Storage)?;
+                row.finish_ingress_lane().map_err(ResourceCause::Storage)?;
             }
             completion::Received::None | completion::Received::EffectsIndeterminate => {}
         }
@@ -315,7 +315,7 @@ pub(in crate::domain_computation::primary_graph::application_resource) fn revali
     installed: &InstalledResourceBinding<Schema, Binding>,
     row: &mut ResourceRowLease,
     selected: &crate::basis::WorthQueryProductBranchLease,
-) -> Result<(), ResourceCause>
+) -> Result<super::super::WorthQueryResourceRevalidation, ResourceCause>
 where
     Schema: ApplicationSchema,
     Binding: ApplicationResourceBinding<Schema>,
@@ -347,6 +347,13 @@ where
         occurrence.retry = None;
         occurrence.timeout = None;
     }
-    result.map_err(ResourceCause::Revalidation)?;
-    ensure_provider(runtime, execution, installed, row, None)
+    use super::super::WorthQueryResourceRevalidation as Outcome;
+    use worth_runtime_bridge::facade::BridgeOwnedAsyncManagedRevalidation as Native;
+    let outcome = match result.map_err(ResourceCause::Revalidation)? {
+        Native::Coalesced => Outcome::Coalesced,
+        Native::Denied => Outcome::Denied,
+        Native::Replaced(_) => Outcome::Replaced,
+    };
+    ensure_provider(runtime, execution, installed, row, None)?;
+    Ok(outcome)
 }

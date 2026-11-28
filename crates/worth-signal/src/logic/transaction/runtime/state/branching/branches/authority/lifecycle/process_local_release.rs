@@ -1,8 +1,6 @@
 use super::*;
 use crate::branch::owner_services::conditional_execution::SignalOwnedAsyncRetentionObligation;
-use crate::data::resource::{
-    DeniedResourceCompletion, InFlightResourceRequest, ResourceRetentionPolicyDeclaration,
-};
+use crate::data::resource::{DeniedResourceCompletion, InFlightResourceRequest};
 
 impl<D, I, T> BranchState<D, I, T>
 where
@@ -14,19 +12,7 @@ where
         &mut self,
         node: ResourceNodeId,
     ) -> Result<(), SignalConditionalServiceExecutionDenial> {
-        self.admit_owned_async_source(node)?;
-        if self
-            .derived
-            .resource
-            .descriptor_for_node(node)
-            .is_none_or(|descriptor| {
-                descriptor.retention_policy()
-                    != &ResourceRetentionPolicyDeclaration::TerminalSummariesOnly
-            })
-        {
-            return Err(SignalConditionalServiceExecutionDenial::DefinitionMismatch);
-        }
-        Ok(())
+        self.admit_owned_async_source(node)
     }
 
     pub(crate) fn release_process_local_owned_async(

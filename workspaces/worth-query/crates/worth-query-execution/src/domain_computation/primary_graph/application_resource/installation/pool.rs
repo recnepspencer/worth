@@ -1,6 +1,6 @@
 use super::super::{
     provider::{IngressBacking, WorthQueryApplicationResourceProvider},
-    storage::{NativeResourceSlot, ResourceStorage},
+    storage::{KeyedResourceSource, ResourceIngressLane, ResourceStorage},
 };
 use super::*;
 use crate::domain_computation::primary_graph::WorthQueryPrimaryGraphInstallationDenial as Denial;
@@ -8,6 +8,7 @@ use worth_execution::{ExecutionRequest, ExecutionRequestArrayBuilder};
 use worth_query_installation::facade::WorthQueryInstalledApplicationResource;
 use worth_runtime_bridge::facade::{
     BridgeConditionalRuntimeBuilder, BridgeOwnedAsyncRequestResponseDeclaration,
+    BridgeOwnedAsyncResourcePolicies,
 };
 
 pub(in crate::domain_computation::primary_graph::application_resource) struct InstalledResourceBinding<
@@ -52,10 +53,7 @@ impl<Schema: ApplicationSchema, Binding: ApplicationResourceBinding<Schema>>
                 .map_err(|cause| denial(format!("{cause:?}")))
             })
             .collect::<Result<BTreeMap<_, _>, _>>()?;
-        let delay = u64::try_from(parts.retry.delay.as_nanos())
-            .map_err(|_| denial("retry duration overflows source nanoseconds"))?;
-        let timeout = u64::try_from(parts.attempt_timeout.as_nanos())
-            .map_err(|_| denial("timeout duration overflows source nanoseconds"))?;
+        let policies = BridgeOwnedAsyncResourcePolicies::from(installed.policies());
         let limits = parts.limits;
         let live = usize::try_from(limits.maximum_live)
             .map_err(|_| denial("resource pool width overflow"))?;
@@ -76,39 +74,24 @@ impl<Schema: ApplicationSchema, Binding: ApplicationResourceBinding<Schema>>
         use sha2::{Digest, Sha256};
         let hash = Sha256::digest(identity.as_bytes());
         let payload_contract = u64::from_le_bytes(hash[..8].try_into().expect("SHA256 prefix"));
-        let mut nodes = ExecutionRequestArrayBuilder::allocate(*execution, live)
-            .map_err(|cause| denial(format!("{cause:?}")))?;
-        for ordinal in 0..live {
-            let ingress = IngressBacking::allocate(execution, slots, frame_bytes)
-                .map_err(|cause| denial(format!("{cause:?}")))?;
-            let source = BridgeOwnedAsyncRequestResponseDeclaration::new(
-                format!("{identity}:{ordinal}"),
-                payload_contract,
-                limits.maximum_frame_bytes,
-                parts.retry.maximum_attempts.get(),
-                delay,
-                timeout,
-            )
-            .with_managed_queue_capacity(
-                std::num::NonZeroU64::new(u64::from(limits.ingress_slots_per_request))
-                    .expect("installed finite ingress"),
-            )
-            .with_process_local_retention();
-            let description = source.description();
-            let declaration = builder
-                .install_owned_async_request_response(source)
-                .map_err(|cause| denial(format!("{cause:?}")))?;
-            nodes
-                .push(NativeResourceSlot::new(
-                    declaration,
-                    description,
-                    ingress,
-                    (ordinal + 1 < live).then_some(ordinal + 1),
-                ))
-                .map_err(|cause| denial(format!("{cause:?}")))?;
-        }
-        let nodes = nodes.seal().map_err(|cause| denial(format!("{cause:?}")))?;
-        let storage = ResourceStorage::allocate(execution, nodes, retained)
+        let lanes = allocate_ingress_lanes(execution, live, slots, frame_bytes)?;
+        let template = BridgeOwnedAsyncRequestResponseDeclaration::new(
+            identity.as_str(),
+            payload_contract,
+            limits.maximum_frame_bytes,
+            parts.policies.retry.maximum_attempts.get(),
+            // Delay and timeout come from the complete policy bundle.
+            0,
+            0,
+        )
+        .with_resource_policies(policies)
+        .with_managed_queue_capacity(
+            std::num::NonZeroU64::new(u64::from(limits.ingress_slots_per_request))
+                .expect("installed finite ingress"),
+        )
+        .with_process_local_retention();
+        let sources = install_keyed_sources(execution, builder, live + retained, &template)?;
+        let storage = ResourceStorage::allocate(execution, lanes, sources, retained)
             .map_err(|cause| denial(format!("{cause:?}")))?;
         Ok(Self {
             installed,
@@ -118,4 +101,50 @@ impl<Schema: ApplicationSchema, Binding: ApplicationResourceBinding<Schema>>
             prepared,
         })
     }
+}
+
+fn install_keyed_sources(
+    execution: &ExecutionRequest<'_, '_>,
+    builder: &mut BridgeConditionalRuntimeBuilder,
+    width: usize,
+    template: &BridgeOwnedAsyncRequestResponseDeclaration,
+) -> Result<worth_execution::ExecutionArray<KeyedResourceSource>, Denial> {
+    let mut sources = ExecutionRequestArrayBuilder::allocate(*execution, width)
+        .map_err(|cause| denial(format!("{cause:?}")))?;
+    for index in 0..width {
+        let key = u32::try_from(index).expect("installed row width fits u32");
+        let source = template.clone().for_keyed_node(key);
+        let description = source.description();
+        let declaration = builder
+            .install_owned_async_request_response(source)
+            .map_err(|cause| denial(format!("{cause:?}")))?;
+        sources
+            .push(KeyedResourceSource {
+                declaration,
+                description,
+            })
+            .map_err(|cause| denial(format!("{cause:?}")))?;
+    }
+    sources.seal().map_err(|cause| denial(format!("{cause:?}")))
+}
+
+fn allocate_ingress_lanes(
+    execution: &ExecutionRequest<'_, '_>,
+    live: usize,
+    slots: usize,
+    frame_bytes: usize,
+) -> Result<worth_execution::ExecutionArray<ResourceIngressLane>, Denial> {
+    let mut lanes = ExecutionRequestArrayBuilder::allocate(*execution, live)
+        .map_err(|cause| denial(format!("{cause:?}")))?;
+    for index in 0..live {
+        let ingress = IngressBacking::allocate(execution, slots, frame_bytes)
+            .map_err(|cause| denial(format!("{cause:?}")))?;
+        lanes
+            .push(ResourceIngressLane::new(
+                ingress,
+                (index + 1 < live).then_some(index + 1),
+            ))
+            .map_err(|cause| denial(format!("{cause:?}")))?;
+    }
+    lanes.seal().map_err(|cause| denial(format!("{cause:?}")))
 }

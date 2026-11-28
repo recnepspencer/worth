@@ -17,13 +17,16 @@ where
     pub(crate) fn readmit_owned_async_definition(
         &mut self,
         declaration: crate::data::resource::ResourceNodeDeclaration,
+        key: Option<&crate::data::output::KeyedComputation>,
     ) -> Result<
         crate::data::resource::LoweredResourceDescriptor,
         SignalConditionalServiceExecutionDenial,
     > {
         use SignalConditionalServiceExecutionDenial as D;
         let node = declaration.node();
-        if !self.graph().is_alive(node.node()) {
+        if !self.graph().is_alive(node.node())
+            || key.is_some_and(|key| !self.owns_resource_key(node, key))
+        {
             return Err(D::DefinitionMismatch);
         }
         if let Some(existing) = self.derived.resource.descriptor_for_node(node) {
@@ -65,6 +68,47 @@ where
             return Err(SignalConditionalServiceExecutionDenial::DefinitionMismatch);
         }
         Ok(())
+    }
+
+    pub(crate) fn admit_keyed_owned_async_source(
+        &mut self,
+        node: ResourceNodeId,
+        key: &crate::data::output::KeyedComputation,
+    ) -> Result<
+        crate::data::async_node::AsyncKeyedNodeCapabilityBinding,
+        SignalConditionalServiceExecutionDenial,
+    > {
+        use SignalConditionalServiceExecutionDenial as Denial;
+        if !self.owns_resource_key(node, key) {
+            return Err(Denial::DefinitionMismatch);
+        }
+        self.admit_owned_async_source(node)?;
+        let descriptor = self
+            .derived
+            .resource
+            .descriptor_for_node(node)
+            .ok_or(Denial::DefinitionMismatch)?;
+        Ok(
+            crate::data::async_node::AsyncKeyedNodeCapabilityBinding::new(
+                key.family.clone(),
+                key.key.clone(),
+                node.node(),
+                descriptor.lowered_policy_bundle().registry_digest().clone(),
+                descriptor.lowered_policy_bundle().bundle_digest().clone(),
+                descriptor.payload_contract_digest().clone(),
+            ),
+        )
+    }
+
+    fn owns_resource_key(
+        &self,
+        node: ResourceNodeId,
+        key: &crate::data::output::KeyedComputation,
+    ) -> bool {
+        self.authority
+            .config
+            .installed_keyed_node(&key.family, &key.key)
+            == Some(node.node())
     }
 
     pub(crate) fn admit_owned_async_completion(

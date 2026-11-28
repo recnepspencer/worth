@@ -8,6 +8,13 @@ pub struct WorthQueryResourceCleanupDetail {
     pub native_released: bool,
 }
 
+/// Cancellation evidence available through the admitted CleanupDetail facet.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct WorthQueryResourceCancellation {
+    /// The grace period reported by Signal for the cancelled request.
+    pub grace_period: Option<std::time::Duration>,
+}
+
 /// Actual resource cleanup evidence, retained even if the request later stops.
 pub struct WorthQueryClosedResource {
     #[expect(
@@ -26,6 +33,7 @@ pub struct WorthQueryClosedResource {
     )]
     action: crate::domain_computation::provider_session::WorthQueryResourceReadCompletion,
     detail: Option<WorthQueryResourceCleanupDetail>,
+    cancellation: Option<WorthQueryResourceCancellation>,
 }
 
 impl WorthQueryClosedResource {
@@ -33,12 +41,14 @@ impl WorthQueryClosedResource {
         native: Option<worth_runtime_bridge::facade::BridgeOwnedAsyncReleasedResource>,
         clock_only: Option<worth_signal::facade::TemporalClockAdvanceSummary>,
         action: crate::domain_computation::provider_session::WorthQueryResourceReadCompletion,
+        cancellation: Option<WorthQueryResourceCancellation>,
     ) -> Self {
         Self {
             native,
             clock_only,
             action,
             detail: None,
+            cancellation,
         }
     }
 
@@ -48,6 +58,12 @@ impl WorthQueryClosedResource {
     ) -> Self {
         self.detail = detail;
         self
+    }
+
+    /// The actual cancellation, disclosed only after CloseDetail is admitted.
+    pub fn cancellation(&self) -> Option<&WorthQueryResourceCancellation> {
+        self.detail.as_ref()?;
+        self.cancellation.as_ref()
     }
 
     /// Present only when the original Close also admitted CleanupDetail.
@@ -64,6 +80,7 @@ pub trait ClosedResourceInternalPort: Sized {
         native: Option<worth_runtime_bridge::facade::BridgeOwnedAsyncReleasedResource>,
         clock_only: Option<worth_signal::facade::TemporalClockAdvanceSummary>,
         action: crate::domain_computation::provider_session::WorthQueryResourceReadCompletion,
+        cancellation: Option<WorthQueryResourceCancellation>,
     ) -> Self;
     fn with_cleanup_detail(self, detail: Option<WorthQueryResourceCleanupDetail>) -> Self;
 }
@@ -73,8 +90,9 @@ impl ClosedResourceInternalPort for WorthQueryClosedResource {
         native: Option<worth_runtime_bridge::facade::BridgeOwnedAsyncReleasedResource>,
         clock_only: Option<worth_signal::facade::TemporalClockAdvanceSummary>,
         action: crate::domain_computation::provider_session::WorthQueryResourceReadCompletion,
+        cancellation: Option<WorthQueryResourceCancellation>,
     ) -> Self {
-        Self::from_completed_action(native, clock_only, action)
+        Self::from_completed_action(native, clock_only, action, cancellation)
     }
 
     fn with_cleanup_detail(self, detail: Option<WorthQueryResourceCleanupDetail>) -> Self {

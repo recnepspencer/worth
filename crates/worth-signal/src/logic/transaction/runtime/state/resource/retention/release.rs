@@ -21,10 +21,7 @@ impl ResourceRuntimeState {
         node: ResourceNodeId,
         handle: ResourceRequestHandle,
     ) -> Option<InFlightResourceRequest> {
-        let descriptor = self.descriptor_for_node(node)?;
-        if descriptor.retention_policy()
-            != &ResourceRetentionPolicyDeclaration::TerminalSummariesOnly
-            || self.active_request_by_node.get(&node) == Some(&handle.request_id())
+        if self.active_request_by_node.get(&node) == Some(&handle.request_id())
             || self
                 .pending_retry_by_request
                 .contains_key(&handle.request_id())
@@ -76,13 +73,29 @@ impl ResourceRuntimeState {
                 .clear_request_generation(generation);
         }
         self.take_terminal_record(id);
-        self.retained_in_flight_history_by_request.remove(&id);
-        self.pruned_in_flight_history_by_request.remove(&id);
-        self.absorb_released_lifecycle(Self::retention_availability_from_in_flight(
-            &descriptor,
-            terminal,
-            ResourceRetainedHistoryAvailabilityClass::TerminalSummaryOnly,
-        ));
+        self.retain_released_lifecycle(id, &descriptor, terminal);
+    }
+
+    fn retain_released_lifecycle(
+        &mut self,
+        id: ResourceRequestId,
+        descriptor: &LoweredResourceDescriptor,
+        terminal: InFlightResourceRequest,
+    ) {
+        let Some(class) =
+            Self::retention_availability_class_for_lifecycle(descriptor, terminal.lifecycle())
+        else {
+            self.retained_in_flight_history_by_request
+                .insert(id, terminal);
+            return;
+        };
+        let availability = Self::retention_availability_from_in_flight(descriptor, terminal, class);
+        if class == ResourceRetainedHistoryAvailabilityClass::TerminalSummaryOnly {
+            self.absorb_released_lifecycle(availability);
+        } else {
+            self.pruned_in_flight_history_by_request
+                .insert(id, availability);
+        }
     }
 
     pub(super) fn take_terminal_record(
@@ -106,14 +119,16 @@ impl ResourceRuntimeState {
                 .pruned_denied_completions_by_id
                 .get(&denied.denial_id())
                 == Some(&availability);
-        if denied.node() != Some(node)
-            || self.descriptor_for_node(node).is_none_or(|descriptor| {
-                descriptor.retention_policy()
-                    != &ResourceRetentionPolicyDeclaration::TerminalSummariesOnly
-            })
-            || !stored
-        {
+        let Some(descriptor) = self.descriptor_for_node(node) else {
             return false;
+        };
+        if denied.node() != Some(node) || !stored {
+            return false;
+        }
+        if descriptor.retention_decision_plan().class()
+            != ResourceRetentionDecisionClass::TerminalSummariesOnly
+        {
+            return true;
         }
         self.denied_completions.remove(&denied.denial_id());
         self.pruned_denied_completions_by_id
@@ -132,6 +147,12 @@ impl ResourceRuntimeState {
         node: ResourceNodeId,
         scheduled: &ScheduledResourceRetry,
     ) {
+        if self.descriptor_for_node(node).is_some_and(|descriptor| {
+            descriptor.retention_decision_plan().class()
+                != ResourceRetentionDecisionClass::TerminalSummariesOnly
+        }) {
+            return;
+        }
         let ordinal = scheduled.retry_ordinal();
         if let Some(retained) = self.retained_retry_lineage_by_ordinal.get(&ordinal) {
             assert_eq!(retained.node(), node);

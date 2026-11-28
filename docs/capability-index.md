@@ -1605,12 +1605,18 @@ predicate over the declared field dependencies.
 ### Managed asynchronous resources
 
 `decl::application_resource` declares process-local resource input/result/failure
-codecs, provider role, finite capacities, retry/timeout profile, four independent
+codecs, provider role, finite capacities, twelve asynchronous policy families, four independent
 action requirements and explicit disclosure slots. `schema.installed_resource`
 resolves this meaning against actual typed recipes and the installed principal
 and scope binding. A transported codec description grants no provider, action or
 completion authority. For Host entry, provider progression and cleanup, see
 [application resources](../workspaces/worth-query/docs/capabilities/application-resources.md).
+
+`ApplicationResourceDefinition::with_policies` selects the complete
+`AsyncResourcePolicies` bundle. Use the family-specific builders for local
+changes to retry, cancellation, revalidation, or other policies.
+`WorthQueryClosedResource::cancellation` exposes the Signal cancellation grace
+period with admitted CleanupDetail.
 
 Installed resource access purposes carry only their actual action and requested
 disclosure facets. Close has no Inspect or result obligation; detailed close adds

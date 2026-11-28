@@ -26,3 +26,5 @@ pub use retry::ApplicationResourceFixedDelayRetry;
 pub use value_binding::{
     ApplicationResourceValueBindingParts, ApplicationResourceValueBindingReference,
 };
+
+pub use worth_foundational::resource_policy::*;

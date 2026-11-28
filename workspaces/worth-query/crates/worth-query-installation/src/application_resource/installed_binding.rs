@@ -36,6 +36,11 @@ impl<Schema: ApplicationSchema, Binding: ApplicationResourceBinding<Schema>>
     pub fn definition(&self) -> &ErasedApplicationResourceDefinition {
         &self.compiled.definition
     }
+    pub fn policies(
+        &self,
+    ) -> &worth_query_declaration::facade::application_resource::AsyncResourcePolicies {
+        &self.compiled.definition.parts().policies
+    }
     pub fn access_binding(
         &self,
     ) -> &WorthQueryInstalledApplicationQueryBinding<Schema, Binding::Access> {

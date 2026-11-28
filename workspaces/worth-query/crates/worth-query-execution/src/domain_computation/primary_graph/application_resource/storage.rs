@@ -1,4 +1,4 @@
-//! Finite row, Native node and retained-result storage for one installed binding.
+//! Finite row, keyed ingress lane and retained-result storage for one installed binding.
 mod allocation;
 mod result_slot;
 mod row_lease;
@@ -27,11 +27,19 @@ pub(super) enum ResourceStorageDenial {
     RecoveryHandoffRequired,
 }
 
-pub(super) struct NativeResourceSlot {
-    pub(super) declaration: LoweredBridgeAsyncSourceDeclaration,
-    pub(super) source: worth_runtime_bridge::facade::BridgeOwnedAsyncDeclarationDescription,
-    pub(super) ingress: Arc<IngressBacking>,
+#[derive(Clone, Copy)]
+pub(super) struct ResourceIngressIndex(usize);
+
+pub(super) struct ResourceIngressLane {
+    ingress: Arc<IngressBacking>,
     next_free: Mutex<Option<usize>>,
+}
+
+/// Authored Signal key for one row. The live ingress budget is independent
+/// of this identity, so retaining a result cannot reserve a provider lane.
+pub(super) struct KeyedResourceSource {
+    pub(super) declaration: LoweredBridgeAsyncSourceDeclaration,
+    pub(super) description: worth_runtime_bridge::facade::BridgeOwnedAsyncDeclarationDescription,
 }
 
 struct RowSlot {
@@ -49,12 +57,13 @@ struct ResultSlot {
 
 struct FreeSlots {
     row: Option<usize>,
-    native: Option<usize>,
+    lane: Option<usize>,
     result: Option<usize>,
 }
 
 pub(super) struct ResourceStorage {
-    pub(super) nodes: ExecutionArray<NativeResourceSlot>,
+    lanes: ExecutionArray<ResourceIngressLane>,
+    sources: ExecutionArray<KeyedResourceSource>,
     rows: ExecutionArray<Mutex<RowSlot>>,
     results: ExecutionArray<Mutex<ResultSlot>>,
     free: Mutex<FreeSlots>,
@@ -165,18 +174,28 @@ impl ResourceStorage {
         }
     }
 
-    pub(super) fn take_native(&self) -> Result<usize, ResourceStorageDenial> {
+    pub(super) fn acquire_ingress_lane(
+        &self,
+    ) -> Result<ResourceIngressIndex, ResourceStorageDenial> {
         let mut free = lock(&self.free);
-        let index = free.native.ok_or(ResourceStorageDenial::LiveCapacity)?;
-        free.native = lock(&self.nodes[index].next_free).take();
-        Ok(index)
+        let index = free.lane.ok_or(ResourceStorageDenial::LiveCapacity)?;
+        free.lane = lock(&self.lanes[index].next_free).take();
+        Ok(ResourceIngressIndex(index))
     }
 
     /// Only genuine lower release and provider/queue cleanup may reach this.
-    fn return_native(&self, index: usize) {
+    pub(super) fn ingress(&self, index: ResourceIngressIndex) -> &Arc<IngressBacking> {
+        &self.lanes[index.0].ingress
+    }
+
+    pub(super) fn source(&self, key: ResourceRowKey) -> &KeyedResourceSource {
+        &self.sources[key.index]
+    }
+
+    fn return_ingress_lane(&self, ResourceIngressIndex(index): ResourceIngressIndex) {
         let mut free = lock(&self.free);
-        *lock(&self.nodes[index].next_free) = free.native;
-        free.native = Some(index);
+        *lock(&self.lanes[index].next_free) = free.lane;
+        free.lane = Some(index);
     }
 }
 

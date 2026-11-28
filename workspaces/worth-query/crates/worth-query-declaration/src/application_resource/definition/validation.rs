@@ -4,7 +4,9 @@ use crate::application_query::{
     ApplicationQueryAuthorizationRequirement, ApplicationQueryDisclosurePosture,
     ApplicationQueryDisclosureSelector,
 };
-use crate::application_resource::{ApplicationResourceAction, ApplicationResourceDisclosureFacet};
+use crate::application_resource::{
+    ApplicationResourceAction, ApplicationResourceDisclosureFacet, ResourceRetryBackoff,
+};
 
 use super::{
     ApplicationResourceDefinitionDenial as Denial, WorthQueryPortableApplicationResourceParts,
@@ -31,15 +33,14 @@ pub(super) fn validate(parts: &WorthQueryPortableApplicationResourceParts) -> Re
     {
         return Err(Denial::UnsupportedValueProfile);
     }
-    if ![parts.retry.delay, parts.attempt_timeout]
-        .into_iter()
-        .all(|duration| {
-            !duration.is_zero()
-                && duration.subsec_nanos().is_multiple_of(1_000_000)
-                && u64::try_from(duration.as_nanos()).is_ok()
-        })
-    {
-        return Err(Denial::InvalidTemporalPolicy);
+    match parts.policies.retry.backoff {
+        ResourceRetryBackoff::ExponentialBackoff { multiplier, .. }
+        | ResourceRetryBackoff::CappedExponentialBackoff { multiplier, .. }
+            if multiplier < 2 =>
+        {
+            return Err(Denial::InvalidTemporalPolicy)
+        }
+        _ => {}
     }
     if !parts.limits.is_valid() {
         return Err(Denial::InvalidLimits);

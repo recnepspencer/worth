@@ -210,15 +210,22 @@ fn definition(out: &mut Vec<u8>, declaration: &QueryOwnedAsyncDefinition) {
         QueryOwnedAsyncRetention::Mandatory => 0,
         QueryOwnedAsyncRetention::ProcessLocal => 1,
     };
-    // The low bit carries retention in both forms. The second bit announces
-    // the optional policy section, preserving the original policy-free frame.
-    out.push(retention | (u8::from(declaration.policies.is_some()) << 1));
+    // Preserve the original two low bits and reserve bit 2 for an authored key.
+    out.push(
+        retention
+            | (u8::from(declaration.policies.is_some()) << 1)
+            | (u8::from(declaration.keyed.is_some()) << 2),
+    );
     if let Some(policies) = &declaration.policies {
         blob(
             out,
             &serde_json::to_vec(policies)
                 .expect("Signal policy declarations contain serializable data"),
         );
+    }
+    if let Some(key) = &declaration.keyed {
+        blob(out, key.family.as_bytes());
+        out.extend_from_slice(&key.index.to_le_bytes());
     }
 }
 fn read_definition(reader: &mut Reader<'_>) -> Result<QueryOwnedAsyncDefinition, Denial> {
@@ -230,15 +237,24 @@ fn read_definition(reader: &mut Reader<'_>) -> Result<QueryOwnedAsyncDefinition,
     let timeout_ticks = read_number(reader)?;
     let managed_queue_capacity = NonZeroU64::new(read_number(reader)?);
     let retention_tag = reader.take::<1>()?[0];
-    let (retention, has_policies) = match retention_tag {
-        0 => (QueryOwnedAsyncRetention::Mandatory, false),
-        1 => (QueryOwnedAsyncRetention::ProcessLocal, false),
-        2 => (QueryOwnedAsyncRetention::Mandatory, true),
-        3 => (QueryOwnedAsyncRetention::ProcessLocal, true),
-        _ => return Err(Denial::MalformedFrame),
+    if retention_tag & !0b111 != 0 {
+        return Err(Denial::MalformedFrame);
+    }
+    let retention = if retention_tag & 1 == 0 {
+        QueryOwnedAsyncRetention::Mandatory
+    } else {
+        QueryOwnedAsyncRetention::ProcessLocal
     };
+    let has_policies = retention_tag & 2 != 0;
     let policies = if has_policies {
         Some(serde_json::from_slice(&read_blob(reader)?).map_err(|_| Denial::MalformedFrame)?)
+    } else {
+        None
+    };
+    let keyed = if retention_tag & 4 != 0 {
+        let family = String::from_utf8(read_blob(reader)?).map_err(|_| Denial::MalformedFrame)?;
+        let index = u32::from_le_bytes(reader.take()?);
+        Some(worth_runtime_bridge::facade::BridgeOwnedAsyncComputationKey { family, index })
     } else {
         None
     };
@@ -252,5 +268,6 @@ fn read_definition(reader: &mut Reader<'_>) -> Result<QueryOwnedAsyncDefinition,
         managed_queue_capacity,
         retention,
         policies,
+        keyed,
     })
 }

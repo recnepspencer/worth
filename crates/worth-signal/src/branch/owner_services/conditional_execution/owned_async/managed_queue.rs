@@ -54,7 +54,7 @@ where
                 admission,
                 &binding.basis,
                 &self.definition,
-                binding.node,
+                binding.node(),
                 &queue.binding,
             )
         })
@@ -72,7 +72,7 @@ where
                 admission,
                 &binding.basis,
                 &self.definition,
-                binding.node,
+                binding.node(),
                 queue_capacity,
             )
         })?;
@@ -113,7 +113,7 @@ where
                 admission,
                 &binding.basis,
                 &self.definition,
-                binding.node,
+                binding.node(),
                 &queue.binding,
                 width,
                 enqueue,

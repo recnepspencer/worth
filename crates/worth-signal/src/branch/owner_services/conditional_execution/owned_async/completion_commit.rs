@@ -51,7 +51,7 @@ where
                 admission,
                 &binding.basis,
                 &self.definition,
-                binding.node,
+                binding.node(),
                 admitted,
             )
         })?;
@@ -72,7 +72,7 @@ where
                 admission,
                 &binding.basis,
                 &self.definition,
-                binding.node,
+                binding.node(),
                 &mut committed.state,
             )
         })

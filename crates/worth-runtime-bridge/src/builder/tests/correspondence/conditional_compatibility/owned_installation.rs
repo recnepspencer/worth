@@ -165,14 +165,17 @@ fn foreign_bridge_cannot_continue_any_owned_request_stage() {
         .seal()
         .unwrap();
     let declaration = origin
-        .install_owned_async_request_response(BridgeOwnedAsyncRequestResponseDeclaration::new(
-            "foreign-continuation",
-            919,
-            512,
-            2,
-            2,
-            5,
-        ))
+        .install_owned_async_request_response(
+            BridgeOwnedAsyncRequestResponseDeclaration::new(
+                "foreign-continuation",
+                919,
+                512,
+                2,
+                2,
+                5,
+            )
+            .for_keyed_node(3),
+        )
         .unwrap();
     let origin = origin.seal().unwrap();
     let mut owner = origin
@@ -186,6 +189,11 @@ fn foreign_bridge_cannot_continue_any_owned_request_stage() {
             ),
         )
         .unwrap();
+    let key = owner
+        .keyed_capability()
+        .expect("the selected branch bound the installed key");
+    assert_eq!(key.family().as_str(), "foreign-continuation");
+    assert_eq!(key.key().as_str(), "3");
     let request = owner.retained_request().unwrap();
 
     let identical = match origin.admit_owned_async_supersession(&request, &request) {

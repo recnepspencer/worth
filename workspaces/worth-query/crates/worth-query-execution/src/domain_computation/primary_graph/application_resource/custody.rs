@@ -78,9 +78,7 @@ pub(super) fn retain<S: ApplicationSchema, B: ApplicationResourceBinding<S>>(
             .map(|(key, value)| (key.to_string(), value.clone()))
             .collect(),
         input: occurrence.input.value.clone(),
-        declaration: installed.storage.nodes[occurrence.native_slot.unwrap_or(0)]
-            .source
-            .clone(),
+        declaration: installed.storage.source(row.key()).description.clone(),
     };
     if let Some((identity, pending)) = history
         .retain_resource(request, original)

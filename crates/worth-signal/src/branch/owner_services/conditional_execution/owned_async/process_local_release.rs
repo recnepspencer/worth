@@ -76,7 +76,7 @@ where
                 admission,
                 &binding.basis,
                 &self.definition,
-                binding.node,
+                binding.node(),
                 queue_capacity,
             )
         })?;
@@ -155,7 +155,7 @@ where
                 admission,
                 &binding.basis,
                 &self.definition,
-                binding.node,
+                binding.node(),
                 owner.admitted.handle(),
                 completion.map(|value| value.state.handle),
                 owner.retention.as_ref(),
@@ -164,8 +164,8 @@ where
         .map_err(Denial::Service)
     }
 
-    /// Disposes only the actual denied admission's stored diagnostic record;
-    /// the live request and its cleanup capability remain untouched.
+    /// Settles the actual denied admission's diagnostic obligation according to
+    /// the installed retention policy. The live request keeps its cleanup capability.
     pub fn release_process_local_completion_denial(
         &self,
         completion: &SignalOwnedAsyncCompletionAdmission,
@@ -181,7 +181,7 @@ where
                 admission,
                 &binding.basis,
                 &self.definition,
-                binding.node,
+                binding.node(),
                 denied,
             )
         })

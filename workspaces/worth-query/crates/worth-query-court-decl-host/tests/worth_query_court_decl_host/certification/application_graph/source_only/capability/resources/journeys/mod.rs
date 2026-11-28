@@ -1,7 +1,7 @@
 pub(crate) use worth_query_testkit_certification_operation::facade::certification::source_only::capability::resources::journeys::*;
 
 #[test]
-fn installed_resource_finite_pool_keeps_retained_result_separate_from_reused_native_node() {
+fn installed_resource_keeps_a_retained_result_separate_from_reused_ingress() {
     let host = published();
     let scope = request_scope();
     let actor = host::authenticate(&host, 1, &scope);
@@ -83,6 +83,10 @@ fn installed_resource_finite_pool_keeps_retained_result_separate_from_reused_nat
             queue_drained: true,
             native_released: true,
         })
+    );
+    assert_eq!(
+        detailed.cancellation().unwrap().grace_period,
+        Some(std::time::Duration::from_millis(7)),
     );
     resources.close(&mut c).unwrap();
     assert!(

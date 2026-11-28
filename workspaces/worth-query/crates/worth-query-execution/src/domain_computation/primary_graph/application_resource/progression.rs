@@ -31,13 +31,13 @@ where
     Schema: ApplicationSchema,
     Binding: ApplicationResourceBinding<Schema>,
 {
-    let slot = installed.storage.take_native();
+    let slot = installed.storage.acquire_ingress_lane();
     if let Ok(index) = slot {
-        row.occurrence_mut().native_slot = Some(index);
+        row.occurrence_mut().ingress_lane = Some(index);
     }
     super::custody::retain(runtime, execution, installed, row)?;
-    let index = slot.map_err(ResourceCause::Storage)?;
-    let slot = &installed.storage.nodes[index];
+    slot.map_err(ResourceCause::Storage)?;
+    let source = installed.storage.source(row.key());
     execution.consult().map_err(ResourceCause::Request)?;
     let reading = installed.clock.observe().map_err(ResourceCause::Clock)?;
     execution.consult().map_err(ResourceCause::Request)?;
@@ -59,7 +59,7 @@ where
                     .product_runtime_ref()
                     .advance_owned_async_source_clock(
                         &bridge,
-                        &slot.declaration,
+                        &source.declaration,
                         &row.occurrence().business_product,
                         reading.nanoseconds,
                     )
@@ -87,7 +87,7 @@ where
                     .product_runtime_ref()
                     .admit_managed_owned_async_request(
                         &bridge,
-                        &slot.declaration,
+                        &source.declaration,
                         &row.occurrence().business_product,
                     )
             },
@@ -140,7 +140,7 @@ where
         execution,
         installed,
         owner,
-        occurrence.native_slot.ok_or(ResourceCause::Unavailable)?,
+        occurrence.ingress_lane.ok_or(ResourceCause::Unavailable)?,
         &mut occurrence.attempt,
         &mut occurrence.provider_closed,
         input,
@@ -151,7 +151,7 @@ fn start_provider_parts<Schema, Binding>(
     execution: &ExecutionRequest<'_, '_>,
     installed: &InstalledResourceBinding<Schema, Binding>,
     owner: &worth_runtime_bridge::facade::BridgeOwnedAsyncManagedRequestAdmission,
-    index: usize,
+    index: super::storage::ResourceIngressIndex,
     retained_attempt: &mut Option<super::provider::WorthQueryResourceProviderAttempt>,
     provider_closed: &mut bool,
     input: &ApplicationResourceInput<Schema, Binding>,
@@ -160,11 +160,11 @@ where
     Schema: ApplicationSchema,
     Binding: ApplicationResourceBinding<Schema>,
 {
-    let slot = &installed.storage.nodes[index];
     let attempt = super::provider::WorthQueryResourceProviderAttempt::issue(execution, owner)
         .map_err(ResourceCause::Attempt)?;
-    let writer = slot
-        .ingress
+    let writer = installed
+        .storage
+        .ingress(index)
         .open(&attempt)
         .map_err(ResourceCause::Ingress)?;
     // Before the provider is contacted, the installed row already owns the

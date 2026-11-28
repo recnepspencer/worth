@@ -3,7 +3,6 @@ mod action;
 mod admission;
 mod closed;
 mod custody;
-pub(crate) mod legacy_bridge;
 mod occurrence;
 mod progression;
 mod provider;
@@ -13,11 +12,11 @@ mod selector;
 mod stop;
 mod storage;
 mod value_capture;
-pub use closed::WorthQueryClosedResource;
+pub use closed::{WorthQueryClosedResource, WorthQueryResourceCancellation};
 pub use request::{
     WorthQueryApplicationResourcesRequest, WorthQueryResourceCleanupDetail,
-    WorthQueryResourceColdRelease, WorthQueryResourceState, WorthQueryResourceTerminal,
-    WorthQueryRetainedResourceState,
+    WorthQueryResourceColdRelease, WorthQueryResourceRevalidation, WorthQueryResourceState,
+    WorthQueryResourceTerminal, WorthQueryRetainedResourceState,
 };
 pub use selector::{WorthQueryApplicationResource, WorthQueryApplicationResourceReceipt};
 pub use stop::{

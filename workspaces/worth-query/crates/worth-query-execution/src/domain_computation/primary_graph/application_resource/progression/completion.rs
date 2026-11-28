@@ -31,15 +31,16 @@ where
     }
     let key = row.key();
     let occurrence = row.occurrence_mut();
-    let Some(index) = occurrence.native_slot else {
+    let Some(index) = occurrence.ingress_lane else {
         return Ok(Received::None);
     };
     let Some(attempt) = occurrence.attempt.as_ref() else {
         return Ok(Received::None);
     };
     if occurrence.candidate.is_none() {
-        let frame = installed.storage.nodes[index]
-            .ingress
+        let frame = installed
+            .storage
+            .ingress(index)
             .take_frame(attempt)
             .map_err(ResourceCause::Ingress)?;
         let Some(frame) = frame else {

@@ -4,6 +4,7 @@ mod inspection;
 mod opening;
 mod owned_effect;
 mod progression;
+pub use progression::WorthQueryResourceRevalidation;
 mod retained;
 pub use retained::{
     WorthQueryResourceColdRelease, WorthQueryResourceTerminal, WorthQueryRetainedResourceState,

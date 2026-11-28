@@ -25,11 +25,12 @@ where
     pub(in crate::branch::owner_services) fn readmit_owned_async_definition(
         &mut self,
         declaration: crate::data::resource::ResourceNodeDeclaration,
+        key: Option<&crate::data::output::KeyedComputation>,
     ) -> Result<
         crate::data::resource::LoweredResourceDescriptor,
         SignalConditionalServiceExecutionDenial,
     > {
-        self.state.readmit_owned_async_definition(declaration)
+        self.state.readmit_owned_async_definition(declaration, key)
     }
 
     pub(in crate::branch::owner_services) fn admit_owned_async_source(
@@ -37,6 +38,17 @@ where
         node: ResourceNodeId,
     ) -> Result<(), SignalConditionalServiceExecutionDenial> {
         self.state.admit_owned_async_source(node)
+    }
+
+    pub(in crate::branch::owner_services) fn admit_keyed_owned_async_source(
+        &mut self,
+        node: ResourceNodeId,
+        key: &crate::data::output::KeyedComputation,
+    ) -> Result<
+        crate::data::async_node::AsyncKeyedNodeCapabilityBinding,
+        SignalConditionalServiceExecutionDenial,
+    > {
+        self.state.admit_keyed_owned_async_source(node, key)
     }
 
     pub(in crate::branch::owner_services) fn admit_owned_async_completion(

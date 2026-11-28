@@ -19,7 +19,7 @@ where
                     admission,
                     &binding.basis,
                     &self.definition,
-                    binding.node,
+                    binding.node(),
                     owner.admitted.handle(),
                     coordinate,
                 )
@@ -40,7 +40,7 @@ where
                     admission,
                     &binding.basis,
                     &self.definition,
-                    binding.node,
+                    binding.node(),
                     owner.admitted.handle(),
                 )
             })
@@ -70,7 +70,7 @@ where
                     admission,
                     &target.basis,
                     &self.definition,
-                    target.node,
+                    target.node(),
                     owner.admitted.handle(),
                     queue,
                     schedule,
@@ -96,7 +96,7 @@ where
                     admission,
                     &target.basis,
                     &self.definition,
-                    target.node,
+                    target.node(),
                     owner.admitted.handle(),
                     queue,
                     intent,
@@ -126,7 +126,7 @@ where
                 admission,
                 &binding.basis,
                 &self.definition,
-                binding.node,
+                binding.node(),
                 cleanup,
             )
         })?;
@@ -185,7 +185,7 @@ where
         if !owner.basis_has_owner_affinity(&prior.basis)
             || prior.incarnation != self.incarnation
             || prior.basis.owner_branch_id() != target.basis.owner_branch_id()
-            || prior.node != target.node
+            || prior.node() != target.node()
             || !prior.definition.is_claimed_by(&self.claimant)
         {
             return Err(SignalConditionalServiceExecutionDenial::DefinitionMismatch);

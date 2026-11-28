@@ -74,9 +74,10 @@ pub(in crate::domain_computation::primary_graph::application_resource) fn freeze
     };
     if !row.occurrence().ingress_frozen {
         let occurrence = row.occurrence();
-        let ingress = match (occurrence.native_slot, occurrence.attempt.as_ref()) {
-            (Some(index), Some(attempt)) => installed.storage.nodes[index]
-                .ingress
+        let ingress = match (occurrence.ingress_lane, occurrence.attempt.as_ref()) {
+            (Some(index), Some(attempt)) => installed
+                .storage
+                .ingress(index)
                 .freeze_for_handoff(attempt)
                 .map_err(ResourceCause::Ingress)?,
             _ => Vec::new(),

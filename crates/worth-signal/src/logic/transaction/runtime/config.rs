@@ -179,6 +179,26 @@ impl<T: Copy + Ord> SignalRuntimeConfig<T> {
         Ok(family)
     }
 
+    pub(crate) fn installed_keyed_node(
+        &self,
+        family: &ComputationFamily,
+        key: &ComputationKey,
+    ) -> Option<NodeId> {
+        let family = *self.key_registry.family_lookup.get(family)?;
+        let key = *self.key_registry.key_lookup.get(key)?;
+        self.keyed_nodes.get(&(family, key)).copied()
+    }
+
+    pub(super) fn remove_keyed_node(&mut self, family: &ComputationFamily, key: &ComputationKey) {
+        let family = *self
+            .key_registry
+            .family_lookup
+            .get(family)
+            .expect("resolved family");
+        let key = *self.key_registry.key_lookup.get(key).expect("resolved key");
+        self.keyed_nodes.remove(&(family, key));
+    }
+
     pub(super) fn resolve_defined_node(
         &mut self,
         graph: &mut SignalGraph,

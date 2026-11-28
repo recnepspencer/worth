@@ -19,8 +19,9 @@ mod wake_observation_for_test;
 
 pub use completion_commit::BridgeOwnedAsyncCommittedCompletion;
 pub use declaration::{
-    BridgeOwnedAsyncDeclarationDescription, BridgeOwnedAsyncRequestResponseDeclaration,
-    BridgeOwnedAsyncResourcePolicies, BridgeOwnedAsyncRetention,
+    BridgeOwnedAsyncComputationKey, BridgeOwnedAsyncDeclarationDescription,
+    BridgeOwnedAsyncRequestResponseDeclaration, BridgeOwnedAsyncResourcePolicies,
+    BridgeOwnedAsyncRetention,
 };
 pub(super) use installation::BridgeInstalledOwnedAsyncDeclaration;
 pub use managed_request::{BridgeOwnedAsyncManagedDenial, BridgeOwnedAsyncManagedRequestAdmission};
@@ -38,3 +39,5 @@ fn foreign_continuation_denial() -> crate::facade::BridgeAsyncCompletionRejectio
 #[cfg(test)]
 #[path = "owned_async_inline_type_budget.rs"]
 pub(crate) mod inline_type_budget;
+
+mod portable_policies;

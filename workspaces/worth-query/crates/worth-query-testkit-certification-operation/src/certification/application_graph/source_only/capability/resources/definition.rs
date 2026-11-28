@@ -64,4 +64,30 @@ pub fn definition() -> ApplicationResourceDefinition<CapabilitySchema, Resource>
         disclosure,
     )
     .unwrap()
+    .with_retry(ResourceRetryPolicy {
+        maximum_attempts: core::num::NonZeroU32::new(3).unwrap(),
+        backoff: ResourceRetryBackoff::ExponentialBackoff {
+            initial_delay: milliseconds(2),
+            multiplier: 2,
+        },
+        deterministic_jitter: Some(milliseconds(1)),
+    })
+    .with_cancellation(ResourceCancellationPolicy {
+        grace_period: Some(milliseconds(7)),
+        ..ResourceCancellationPolicy::default()
+    })
+    .with_stale_after(ResourceStaleAfterPolicy::RuntimeStaleAfter {
+        stale_after: milliseconds(50),
+    })
+    .with_revalidation(ResourceRevalidationPolicy::ExplicitOrStaleAfterFulfilled)
+    .with_supersession(ResourceSupersessionPolicy::OverlappingGenerationCancelsOldHostWork)
+    .with_observation(ResourceObservationPolicy::LifecycleOutputAndRetrySchedule)
+    .with_output_continuity(ResourceOutputContinuityPolicy::KeepLastGood)
+    .with_retention(ResourceRetentionPolicy::RetainAllTransitions)
+    .with_diagnostics(ResourceDiagnosticsPolicy::RetainedOnly)
+    .with_replay(ResourceReplayPolicy::IdenticalOnly)
+}
+
+fn milliseconds(value: u64) -> ResourcePolicyDuration {
+    ResourcePolicyDuration::try_from(core::time::Duration::from_millis(value)).unwrap()
 }
