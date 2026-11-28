@@ -42,6 +42,7 @@ impl<Snapshot> RelationalPinnedRead<Snapshot> {
     ) -> Result<PinnedAggregateRead, PinnedAggregateReadDenial> {
         read_aggregate_scope(
             self.pinned_basis(),
+            self.runtime_instance_id(),
             self.candidate_aggregate(),
             execution,
             scope,
@@ -62,6 +63,7 @@ impl<Snapshot> RelationalPinnedRead<Snapshot> {
     ) -> Result<PinnedAggregateRead<NativeMemberKey>, PinnedAggregateReadDenial> {
         read_aggregate_scope(
             self.pinned_basis(),
+            self.runtime_instance_id(),
             self.candidate_aggregate(),
             execution,
             scope,

@@ -24,11 +24,26 @@ pub fn read(
             ..query
         },
     );
-    let units = match &selected {
-        Ok(body) => body.native().work_units(),
-        Err(stop) => stop.work,
+    let (units, reads) = match &selected {
+        Ok(body) => (body.native().work_units(), body.native().reads()),
+        Err(stop) => (stop.work, stop.reads),
     };
-    let charged = charge_identity(work, units, subject);
+    let charged = usize::try_from(units)
+        .map_err(|_| {
+            read_execution_denial(
+                WorthQueryApplicationReadExecutionDenialKind::WorkLimitExceeded,
+                subject,
+            )
+        })
+        .and_then(|units| {
+            work.charge_native_source(
+                reads.source.adjacency_lists,
+                reads.source.relation_records,
+                reads.source.entity_records,
+                units,
+                subject,
+            )
+        });
     if let Some(stop) = interruption.denial() {
         return Err(stop);
     }
@@ -43,27 +58,4 @@ pub fn read(
         ),
         _ => super::path_union::traversal_denial(subject),
     })
-}
-
-fn charge_identity(
-    work: &mut RootSelectionWork<'_>,
-    units: u64,
-    subject: &str,
-) -> Result<(), WorthQueryApplicationReadExecutionDenial> {
-    let units = usize::try_from(units).map_err(|_| {
-        read_execution_denial(
-            WorthQueryApplicationReadExecutionDenialKind::WorkLimitExceeded,
-            subject,
-        )
-    })?;
-    work.work_units = work.work_units.checked_add(units).ok_or_else(|| {
-        read_execution_denial(
-            WorthQueryApplicationReadExecutionDenialKind::WorkLimitExceeded,
-            subject,
-        )
-    })?;
-    if let Some(spent) = work.spent {
-        spent.charge(units, subject)?;
-    }
-    work.checkpoint(subject)
 }

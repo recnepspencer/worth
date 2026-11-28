@@ -194,6 +194,7 @@ pub(super) fn append(
     Ok(ChangedProjection {
         transition: result,
         member_assignments: new_membership,
+        prior_rows: cohorts.rows,
         prior_memberships: cohorts.memberships,
     })
 }

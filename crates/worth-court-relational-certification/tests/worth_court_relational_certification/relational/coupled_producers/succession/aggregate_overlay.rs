@@ -5,6 +5,7 @@ use super::*;
 use crate::relational::coupled_producers::fixture::orbit::{
     AggregateGraph, AGGREGATE, MEMBER, NEXT,
 };
+use worth_relational::facade::runtime::PinnedAggregateReadOptions;
 
 #[test]
 fn stored_components_report_an_unavailable_endpoint_in_the_requested_cohort() {
@@ -34,11 +35,24 @@ fn assert_retracted_aggregate(graph: AggregateGraph) {
                 let b = append_member(&world, execution, candidate, orbit)?;
                 append_links(&world, execution, candidate, y, y_next, b, orbit)?;
                 let current = candidate.pin_source(execution)?;
-                let scope = |member| PinnedAggregateReadScope::for_definition(AGGREGATE, member);
+                let options = PinnedAggregateReadOptions {
+                    include_successor_walk_edges: orbit,
+                    include_touched_revision_witness: true,
+                };
+                let scope = |member| {
+                    PinnedAggregateReadScope::for_definition(AGGREGATE, member)
+                        .with_options(options)
+                };
                 let projected = |member: EntityId| {
                     PinnedAggregateReadScope::for_member_definition(AGGREGATE, member.into())
+                        .with_options(options)
                 };
-                let reached = current.read_aggregate(execution, scope(y)).unwrap();
+                let reached = current
+                    .read_aggregate(
+                        execution,
+                        PinnedAggregateReadScope::for_definition(AGGREGATE, y),
+                    )
+                    .unwrap();
                 assert_eq!(reached.len(), 2);
                 assert!(reached.contains(y) && reached.contains(b));
                 let independent = current.read_aggregate(execution, scope(a)).unwrap();
@@ -65,6 +79,8 @@ fn assert_retracted_aggregate(graph: AggregateGraph) {
                 assert_eq!(unaffected.identity(), independent.identity());
                 assert_eq!(unaffected.len(), 1);
                 assert!(unaffected.contains(&a.into()));
+                let witness = unaffected.touched_witness().unwrap();
+                assert_eq!(witness.touched_entities.len(), 1);
                 let overlay = pin.coupled_chain_overlay().unwrap();
                 assert_eq!(overlay.unavailable_entity(), None);
                 assert_eq!(
@@ -142,15 +158,14 @@ fn append_links(
     b: EntityId,
     orbit: bool,
 ) -> Result<(), Failure> {
-    let batch = create("link-witness")
-        .push(MutationIntent::Relation(
-            RelationMutationIntent::UpdateEndpoints(UpdateRelationEndpointsIntent {
-                relation_id: y_next,
-                kind_id: NEXT,
-                source: EntityReference::Existing(y),
-                target: EntityReference::Existing(b),
-            }),
-        ));
+    let batch = create("link-witness").push(MutationIntent::Relation(
+        RelationMutationIntent::UpdateEndpoints(UpdateRelationEndpointsIntent {
+            relation_id: y_next,
+            kind_id: NEXT,
+            source: EntityReference::Existing(y),
+            target: EntityReference::Existing(b),
+        }),
+    ));
     let batch = if orbit {
         batch
     } else {

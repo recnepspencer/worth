@@ -49,7 +49,9 @@ pub(in crate::internal_port::aggregate_identity) fn collect(
     let mut pending = vec![member.clone()];
     // A split needs the sibling fragments in the prior cohort. A merge needs
     // the other prior owners from the proposed cohort. Close over both images.
+    let mut selected_witness = None;
     while let Some(member) = pending.pop() {
+        let capture = work.witness.take();
         prior.discover(
             before,
             None,
@@ -59,6 +61,7 @@ pub(in crate::internal_port::aggregate_identity) fn collect(
             &mut pending,
             work,
         )?;
+        work.witness = capture;
         proposed.discover(
             after,
             Some(&endpoints),
@@ -68,7 +71,11 @@ pub(in crate::internal_port::aggregate_identity) fn collect(
             &mut pending,
             work,
         )?;
+        if let Some(capture) = work.witness.take() {
+            selected_witness = Some(capture);
+        }
     }
+    work.witness = selected_witness;
     if let ([old], [current]) = (prior.groups.as_slice(), proposed.groups.as_slice())
         && same_members(old, current, work)?
     {
@@ -87,7 +94,7 @@ pub(in crate::internal_port::aggregate_identity) fn collect(
     }
 }
 
-fn same_members(
+pub(in crate::internal_port::aggregate_identity) fn same_members(
     old: &BTreeSet<Member>,
     current: &BTreeSet<Member>,
     work: &mut AggregateWork<'_, '_, '_, '_>,

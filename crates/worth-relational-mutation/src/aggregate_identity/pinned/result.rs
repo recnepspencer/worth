@@ -2,6 +2,7 @@
 use super::*;
 use std::collections::BTreeSet;
 use std::sync::Arc;
+pub(super) use worth_relational_branch::internal_port::visibility::materialization::read_records::reader::query_execution::pinned_walk::outcome::PinnedStructuralWalk;
 use worth_execution::{ChargedBytes, ExecutionMemoryReservation};
 use worth_foundational::facade::{AggregateDefinitionIdentity, AggregateIdentity};
 
@@ -9,6 +10,8 @@ pub(super) struct Value {
     pub(super) definition: AggregateDefinitionIdentity,
     pub(super) identity: AggregateIdentity,
     pub(super) members: BTreeSet<NativeMemberKey>,
+    pub(super) walk: Option<PinnedStructuralWalk>,
+    pub(super) witness: Option<PinnedAggregateTouchedWitness>,
     pub(super) lineage: BTreeSet<super::super::AggregateLineageEvent>,
 }
 impl ChargedBytes for Value {
@@ -21,6 +24,11 @@ impl ChargedBytes for Value {
                         extent::tree_entry::<super::super::AggregateLineageEvent, ()>(),
                     ),
             )
+            .saturating_add(self.witness.as_ref().map_or(0, witness::retained_bytes))
+            .saturating_add(self.walk.as_ref().map_or(0, |walk| {
+                std::mem::size_of_val(walk.visits()) as u64
+                    + std::mem::size_of_val(walk.relations()) as u64
+            }))
             .saturating_add(controls())
     }
 }
@@ -84,6 +92,13 @@ impl<Projection> PinnedAggregateRead<Projection> {
             .lineage
             .iter()
             .map(super::super::AggregateReadLineageEvent::new)
+    }
+    /// Complete physical successor facts in the structural-walk comparison format.
+    pub fn successor_walk(&self) -> Option<&PinnedStructuralWalk> {
+        self.0.value.walk.as_ref()
+    }
+    pub fn touched_witness(&self) -> Option<&PinnedAggregateTouchedWitness> {
+        self.0.value.witness.as_ref()
     }
     pub fn reads(&self) -> AggregateReadObservations {
         self.0.reads

@@ -228,6 +228,14 @@ fn tagged_group(
     Ok(group.into_iter().map(Member::Entity).collect())
 }
 
+pub(super) fn single_seed(
+    member: &Member,
+    work: &mut AggregateWork<'_, '_, '_, '_>,
+) -> BuildResult<BTreeSet<Member>> {
+    work.retain(extent::tree_entry::<Member, ()>())?;
+    Ok(BTreeSet::from([member.clone()]))
+}
+
 pub(super) fn member_groups(
     seeds: &BTreeSet<Member>,
     view: &InvariantStateView<'_>,
@@ -306,6 +314,31 @@ fn groups_with_endpoints(
         groups.push(members);
     }
     Ok(groups)
+}
+
+fn source_candidates(
+    view: &InvariantStateView<'_>,
+    entity: EntityId,
+    kind: crate::contracts::identity::data::primitives::KindId,
+    outgoing: bool,
+    work: &mut AggregateWork<'_, '_, '_, '_>,
+) -> BuildResult<BTreeSet<RelationId>> {
+    use worth_relational_storage::internal_port::storage::partition::AdjacencyDirection;
+    let direction = if outgoing {
+        AdjacencyDirection::Outgoing
+    } else {
+        AdjacencyDirection::Incoming
+    };
+    let ids = view.try_kind_relation_candidates(entity, kind, direction, |units, bytes| {
+        work.checkpoint(units)?;
+        if bytes != 0 {
+            work.retain(bytes)?;
+        }
+        Ok::<_, worth_execution::MapKernelFailure<PlanDenial>>(())
+    })?;
+    work.acquired_source(Acquisition::Adjacency)?;
+    work.witness_adjacency(view, entity, outgoing, kind)?;
+    Ok(ids)
 }
 
 pub(super) fn outgoing(

@@ -5,6 +5,26 @@ use crate::identity::data::{EntityId, RelationId};
 use super::StructuralStateView;
 
 impl StructuralStateView<'_> {
+    // Pinned aggregate reads have one immutable root, including a retracted root.
+    pub fn pinned_adjacency_revision<Stop>(
+        &self,
+        entity: EntityId,
+        kind: crate::identity::data::KindId,
+        direction: crate::storage::partition::AdjacencyDirection,
+        mut checkpoint: impl FnMut(u64) -> Result<(), Stop>,
+    ) -> Result<Option<crate::identity::data::VersionId>, Stop> {
+        let Some(partition) = self.state().get_current_partition(entity.partition_id) else {
+            return Ok(None);
+        };
+        let table = partition.adjacency(direction);
+        checkpoint(table.navigation_work_bound() as u64)?;
+        let Some(entry) = table.get(entity.slot_index()) else {
+            return Ok(None);
+        };
+        checkpoint(entry.structural_revision_navigation_work_bound() as u64)?;
+        Ok(entry.structural_revision(kind))
+    }
+
     /// O(log slots + log kinds + degree(kind)) navigation, plus the ordered
     /// answer's insertion work/backing. The kind memberships are carried by
     /// storage's synchronous Maintained owner, never reprojected by this read.

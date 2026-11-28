@@ -6,10 +6,7 @@ use super::{
 };
 use crate::domain_computation::primary_graph::aggregate_identity::WorthQueryAggregateIdentity;
 use crate::domain_computation::primary_graph::structural_walk::StructuralWalkObservation;
-use worth_execution::MapKernelContext;
-use worth_query_declaration::facade::application_schema::RelationDirection;
 use worth_query_installation::facade::{ApplicationRelationRef, ApplicationSchema};
-use worth_relational::facade::transactions::RelationalExecutionDenialCause as Cause;
 pub mod result;
 pub use result::WorthQueryInvariantProjectionOrbit;
 
@@ -45,29 +42,14 @@ impl<Schema: ApplicationSchema> WorthQueryApplicationInvariantProjectionReader<'
                 relation.name(),
                 None,
             )?;
-            let anchor = WorthQueryInvariantEntityIdentity {
-                entity_id: aggregate.native().anchor(),
-                kind: layout.from,
-                entity: member.entity.clone(),
-                authority_identity: self.authority_identity,
-                phase: self.native.candidate_identity().map(|id| id.qualification()),
-                _marker: std::marker::PhantomData,
-            };
-            // Both Native pins are admitted at this reader's same immutable snapshot.
-            // The ordinary walk owns complete physical-edge and realized-scope admission.
-            let walk = self.walk(relation, RelationDirection::Forward, &anchor)?;
-            if walk.len() != aggregate.native().len()
-                || walk.relations().len() != aggregate.native().len()
-            {
-                return Err(Denial::new(Kind::InvalidOrbit, relation.name()));
-            }
-            for entity in walk.entities() {
-                self.orbit_checkpoint(context, relation.name())?;
-                if !aggregate.native().contains(entity.entity_id) {
-                    return Err(Denial::new(Kind::InvalidOrbit, relation.name()));
-                }
-            }
-            self.orbit_checkpoint(context, relation.name())?;
+            let observation = StructuralWalkObservation::from_orbit(
+                std::sync::Arc::clone(&aggregate), &execution, context, None,
+            ).map_err(|cause| self.walk_stop(cause, relation.name()))?;
+            self.admit_aggregate_entities(&aggregate, context, relation.name())?;
+            let walk = super::WorthQueryInvariantProjectionWalk::new(
+                observation, Some(member), self.authority_identity,
+                self.native.candidate_identity().map(|id| id.qualification()),
+            );
             Ok(WorthQueryInvariantProjectionOrbit::new(
                 aggregate,
                 walk,
@@ -89,14 +71,5 @@ impl<Schema: ApplicationSchema> WorthQueryApplicationInvariantProjectionReader<'
         member: &WorthQueryInvariantEntityIdentity<Schema, Entity>,
     ) -> Result<WorthQueryAggregateIdentity<Schema, Relation>, Denial> {
         Ok(self.orbit(relation, member)?.identity().clone())
-    }
-
-    fn orbit_checkpoint(
-        &mut self,
-        context: &mut MapKernelContext<'_, '_>,
-        subject: &str,
-    ) -> Result<(), Denial> {
-        StructuralWalkObservation::checkpoint(context)
-            .map_err(|cause: Cause| self.walk_stop(cause, subject))
     }
 }

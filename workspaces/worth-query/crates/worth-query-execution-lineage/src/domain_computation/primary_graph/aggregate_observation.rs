@@ -3,7 +3,10 @@ use std::sync::Arc;
 use worth_execution::{ExecutionRequest, MapKernelContext, WorkCeilingDenial};
 use worth_relational::facade::{
     identity::{EntityId, KindId},
-    runtime::{PinnedAggregateRead, PinnedAggregateReadDenial, RelationalPinnedRead},
+    runtime::{
+        PinnedAggregateRead, PinnedAggregateReadDenial, PinnedAggregateReadOptions,
+        RelationalPinnedRead,
+    },
     snapshots::SnapshotHandle,
     transactions::RelationalExecutionDenialCause as Cause,
 };
@@ -50,7 +53,11 @@ impl AggregateObservation {
         let mut scope = query
             .selection
             .scope(query.member)
-            .with_work_limit(query.maximum_work);
+            .with_work_limit(query.maximum_work)
+            .with_options(PinnedAggregateReadOptions {
+                include_successor_walk_edges: query.selection.orbit_relation().is_some(),
+                include_touched_revision_witness: true,
+            });
         if let Some(control) = query.control {
             scope = scope.with_control(control);
         }

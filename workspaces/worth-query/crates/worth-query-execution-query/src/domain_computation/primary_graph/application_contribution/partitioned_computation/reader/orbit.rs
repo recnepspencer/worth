@@ -6,7 +6,7 @@ use crate::domain_computation::primary_graph::{
 impl<Schema: ApplicationSchema, Operation>
     WorthQueryComputationReader<'_, '_, '_, Schema, Operation>
 {
-    /// Read a complete orbit and retain both original Native observations.
+    /// Read a complete orbit and retain its original Native identity and successor facts.
     pub fn orbit<Relation: OperationReads<Operation>, Entity>(
         &mut self,
         relation: ApplicationRelationRef<Schema, Relation, Entity, Entity>,

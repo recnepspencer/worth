@@ -130,8 +130,8 @@ joins otherwise separate rings without changing their successor law. Its former
 successor lookup is deleted. Application read observations describe business
 walk/field acquisitions; private Native identity preparation is outside them.
 Ordinary projection readers also expose `reader.orbit(Next::reference(), &member)`
-and `orbit_of(..)`. The result retains actual Native aggregate and complete walk
-owners from the selected snapshot. `members()`, `member(index)`, `relations()`,
+and `orbit_of(..)`. One traversal of the selected snapshot supplies the Native aggregate and complete
+walk facts. `members()`, `member(index)`, `relations()`,
 `identity()` and `len()` borrow that materialized result without graph reads.
 Operation readers require `OperationReads` for the relation and admit every
 returned member through the original projection's realized scope. These are

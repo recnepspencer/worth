@@ -82,16 +82,38 @@ impl<Schema: ApplicationSchema> WorthQueryApplicationInvariantProjectionReader<'
         )
     }
 
+    pub(crate) fn admit_aggregate_entities<Member>(
+        &mut self,
+        aggregate: &AggregateObservation<Member>,
+        context: &mut worth_execution::MapKernelContext<'_, '_>,
+        subject: &str,
+    ) -> Result<(), Denial> {
+        let witness = aggregate
+            .native()
+            .touched_witness()
+            .ok_or_else(|| Denial::new(Kind::InvalidComponent, subject))?;
+        self.realized_scope
+            .admit_entities(
+                witness.touched_entities.iter().map(|&(entity, _)| entity),
+                self.execution,
+                context,
+            )
+            .map_err(|cause| self.walk_stop(cause, subject))
+    }
+
     fn finish_aggregate_read<Member>(
         &mut self,
         result: Result<std::sync::Arc<AggregateObservation<Member>>, PinnedAggregateReadDenial>,
         selection: AggregateSelection,
         subject: &str,
     ) -> Result<std::sync::Arc<AggregateObservation<Member>>, Denial> {
-        let work = match &result {
-            Ok(value) => value.native().work_units(),
-            Err(denial) => denial.work,
+        let (work, reads) = match &result {
+            Ok(value) => (value.native().work_units(), value.native().reads()),
+            Err(denial) => (denial.work, denial.reads),
         };
+        self.work
+            .record_adjacencies(reads.source.adjacency_lists, reads.source.relation_records);
+        self.work.record_endpoints(reads.source.entity_records);
         if let Err(PinnedAggregateReadDenial {
             kind: PinnedAggregateReadDenialKind::Read(cause),
             ..
@@ -99,8 +121,7 @@ impl<Schema: ApplicationSchema> WorthQueryApplicationInvariantProjectionReader<'
         {
             self.native_read_stop.get_or_insert(*cause);
         }
-        // Debit actual work to the existing projection allowance. Private identity
-        // acquisitions are not business endpoint/edge diagnostic observations.
+        // Private identity acquisitions count toward the original allowance.
         if !usize::try_from(work).is_ok_and(|work| self.work_budget.consume(work)) {
             self.work_budget.mark_exceeded();
             return Err(Denial::new(Kind::WorkBudgetExceeded, subject));

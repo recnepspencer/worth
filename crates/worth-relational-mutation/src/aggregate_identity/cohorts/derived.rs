@@ -97,6 +97,7 @@ pub(in crate::internal_port::aggregate_identity) fn groups(
         endpoints.map(|scope| scope.mark_unavailable),
         work,
         |_, source| {
+            source.capture_successors = !components;
             discovery::collect(registry, &handle, seeds, components, source)
                 .map(|discovery| discovery.groups)
         },

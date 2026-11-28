@@ -1,9 +1,10 @@
 pub use crate::aggregate_identity::{
-    AggregateCensusRead, AggregateCensusReadIdentity, AggregateRead, AggregateReadCollection,
-    AggregateReadDenial, AggregateReadLineageEvent, AggregateReadObservations, AggregateReadPort,
-    PinnedAggregateLineageRead, PinnedAggregateLineageScope, PinnedAggregateRead,
-    PinnedAggregateReadDenial, PinnedAggregateReadDenialKind, PinnedAggregateReadScope,
-    PreparedAggregateCensus,
+    AdjacencyRevision, AggregateCensusRead, AggregateCensusReadIdentity, AggregateRead,
+    AggregateReadCollection, AggregateReadDenial, AggregateReadLineageEvent,
+    AggregateReadObservations, AggregateReadPort, EntityRevision, PinnedAggregateLineageRead,
+    PinnedAggregateLineageScope, PinnedAggregateRead, PinnedAggregateReadDenial,
+    PinnedAggregateReadDenialKind, PinnedAggregateReadOptions, PinnedAggregateReadScope,
+    PinnedAggregateTouchedWitness, PreparedAggregateCensus, RelationEdgeStep,
 };
 pub use crate::derived_relation::{
     DerivedRelationAdjacency, DerivedRelationChangeData, DerivedRelationData,

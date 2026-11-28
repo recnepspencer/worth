@@ -17,10 +17,30 @@ pub use read::StructuralWalkQuery;
 #[derive(Debug)]
 pub struct StructuralWalkObservation {
     query: StructuralWalkKey,
-    native: PinnedStructuralWalk,
+    native: WalkBacking,
     commitment: [u8; 32],
     snapshot: super::projection_read_origin::ProjectionReadOrigin,
     _memory: Option<ExecutionMemoryReservation>,
+}
+enum WalkBacking {
+    Walk(PinnedStructuralWalk),
+    Orbit(Arc<super::aggregate_observation::AggregateObservation>),
+}
+impl WalkBacking {
+    fn native(&self) -> &PinnedStructuralWalk {
+        match self {
+            Self::Walk(walk) => walk,
+            Self::Orbit(aggregate) => aggregate
+                .native()
+                .successor_walk()
+                .expect("captured physical orbit"),
+        }
+    }
+}
+impl std::fmt::Debug for WalkBacking {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        self.native().fmt(formatter)
+    }
 }
 impl StructuralWalkObservation {
     /// Fallible storage comparison; graph currentness still performs a fresh Native read.
@@ -39,8 +59,8 @@ impl StructuralWalkObservation {
             || a.relation_kind() != b.relation_kind()
             || a.direction() != b.direction()
             || a.roots().len() != b.roots().len()
-            || self.native.visits().len() != other.native.visits().len()
-            || self.native.relations().len() != other.native.relations().len()
+            || self.native().visits().len() != other.native().visits().len()
+            || self.native().relations().len() != other.native().relations().len()
         {
             return Ok(false);
         }
@@ -50,13 +70,13 @@ impl StructuralWalkObservation {
                 return Ok(false);
             }
         }
-        self.native.same_facts_with_poll(&other.native, poll)
+        self.native().same_facts_with_poll(other.native(), poll)
     }
     pub fn key(&self) -> &StructuralWalkKey {
         &self.query
     }
     pub fn native(&self) -> &PinnedStructuralWalk {
-        &self.native
+        self.native.native()
     }
     pub fn commitment(&self) -> [u8; 32] {
         self.commitment
@@ -77,8 +97,8 @@ impl PartialEq for StructuralWalkObservation {
     fn eq(&self, other: &Self) -> bool {
         self.commitment == other.commitment
             && self.query == other.query
-            && self.native.visits() == other.native.visits()
-            && self.native.relations() == other.native.relations()
+            && self.native().visits() == other.native().visits()
+            && self.native().relations() == other.native().relations()
     }
 }
 impl Eq for StructuralWalkObservation {}

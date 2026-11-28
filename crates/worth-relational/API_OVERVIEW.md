@@ -55,6 +55,14 @@ real stored lineage and merge-only resolution at that same exact root. Existing
 relation-based selection remains orbit-only. These lower-owner reads grant no
 application disclosure or write authority.
 
+Use `PinnedAggregateReadScope::with_options` on `read_aggregate` or
+`read_projected_aggregate` to retain structural witnesses under the same request.
+Orbit edges start at the least member key, follow actual successors, and include
+the closing edge. Derived orbit edges carry logical member keys. Touched revisions
+describe the selected image, including kind-specific empty adjacency and any
+retracted chain image. Open links on a retracted pin still yield
+`MemberUnavailable` and identify the unavailable endpoint on its chain overlay.
+
 The accepted scalar orbit JSON/MessagePack and canonical identity bytes are
 unchanged. Component source declarations have a distinct object grammar and
 canonical domain. See the

@@ -9,7 +9,6 @@ use crate::domain_computation::primary_graph::{
 };
 use worth_query_declaration::facade::application_schema::ApplicationComponentSetRef;
 use worth_query_installation::facade::ApplicationSchema;
-pub mod physical_reads;
 pub mod result;
 pub use result::WorthQueryInvariantProjectionComponent;
 
@@ -36,7 +35,7 @@ impl<Schema: ApplicationSchema> WorthQueryApplicationInvariantProjectionReader<'
                 set.name(),
                 None,
             )?;
-            self.admit_component_members::<Entity>(&layout, &aggregate, context, set.name())?;
+            self.admit_aggregate_entities(&aggregate, context, set.name())?;
             Ok(WorthQueryInvariantProjectionComponent::new(
                 aggregate,
                 &layout,

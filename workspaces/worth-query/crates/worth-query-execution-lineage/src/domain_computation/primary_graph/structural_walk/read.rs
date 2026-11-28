@@ -53,13 +53,18 @@ impl StructuralWalkObservation {
         // These observations survive any later header or final-handoff failure.
         let reads = native.reads();
         let work = native.work_units();
-        Self::retain(native, origin, execution, &query, context).map_err(|cause| {
-            PinnedStructuralWalkDenial {
-                kind: PinnedStructuralWalkDenialKind::Read(cause),
-                endpoint: None,
-                reads,
-                work,
-            }
+        Self::retain(
+            WalkBacking::Walk(native),
+            origin.retained(),
+            execution,
+            &query,
+            context,
+        )
+        .map_err(|cause| PinnedStructuralWalkDenial {
+            kind: PinnedStructuralWalkDenialKind::Read(cause),
+            endpoint: None,
+            reads,
+            work,
         })
     }
 
@@ -87,15 +92,47 @@ impl StructuralWalkObservation {
             context,
         )
     }
-    // The only constructor is private to the actual-read owner. It accepts only
-    // the successful Native body from read(), never caller-supplied evidence.
+    /// Lower the orbit's actual Native evidence into the ordinary walk commitment.
+    pub fn from_orbit(
+        aggregate: Arc<super::super::aggregate_observation::AggregateObservation>,
+        execution: &ExecutionRequest<'_, '_>,
+        context: &mut MapKernelContext<'_, '_>,
+        control: Option<&dyn Fn() -> Result<(), Cause>>,
+    ) -> Result<Arc<Self>, Cause> {
+        let root = aggregate.native().anchor();
+        let key = aggregate.key();
+        let query = StructuralWalkQuery {
+            relation: key.subject(),
+            roots: std::slice::from_ref(&root),
+            entity_kind: key.entity_kind(),
+            relation_kind: key
+                .selection
+                .orbit_relation()
+                .ok_or(Cause::ExpectedIdentitiesNotCanonical)?,
+            direction: RelationDirection::Forward,
+            maximum_work: None,
+            control,
+        };
+        if aggregate.native().successor_walk().is_none() {
+            return Err(Cause::ExpectedIdentitiesNotCanonical);
+        }
+        Self::retain(
+            WalkBacking::Orbit(Arc::clone(&aggregate)),
+            aggregate.source().clone(),
+            execution,
+            &query,
+            context,
+        )
+    }
+
     fn retain(
-        native: PinnedStructuralWalk,
-        origin: crate::domain_computation::primary_graph::projection_read_origin::ProjectionReadOriginRef<'_>,
+        backing: WalkBacking,
+        origin: crate::domain_computation::primary_graph::projection_read_origin::ProjectionReadOrigin,
         execution: &ExecutionRequest<'_, '_>,
         query: &StructuralWalkQuery<'_>,
         context: &mut MapKernelContext<'_, '_>,
     ) -> Result<Arc<Self>, Cause> {
+        let native = backing.native();
         let mut count = 0usize;
         for visit in native.visits() {
             Self::checkpoint(context)?;
@@ -165,9 +202,9 @@ impl StructuralWalkObservation {
         )?;
         Ok(Arc::new(Self {
             query,
-            native,
+            native: backing,
             commitment,
-            snapshot: origin.retained(),
+            snapshot: origin,
             _memory: memory,
         }))
     }
@@ -228,9 +265,9 @@ impl StructuralWalkObservation {
         }
         let result = match control {
             Some(control) => self
-                .native
+                .native()
                 .remains_equal_on_pin_with_control(pin, execution, control),
-            None => self.native.remains_equal_on_pin(pin, execution),
+            None => self.native().remains_equal_on_pin(pin, execution),
         };
         result.map_err(|denial| match denial {
             RelationalReadDenial::Execution(cause) => Failure::Execution(cause),

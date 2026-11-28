@@ -13,6 +13,7 @@ pub(crate) enum AggregateGraph {
     Orbit,
     Components,
     DerivedComponents,
+    DerivedOrbit,
 }
 
 impl World {
@@ -91,7 +92,10 @@ pub(super) fn register(
         version,
         name: "aggregate-edges".into(),
     };
-    let registry = if matches!(graph, AggregateGraph::DerivedComponents) {
+    let registry = if matches!(
+        graph,
+        AggregateGraph::DerivedComponents | AggregateGraph::DerivedOrbit
+    ) {
         registry
             .register_derived_relations(vec![DerivedRelationDefinitionParts {
                 identity: derived.clone(),
@@ -102,7 +106,25 @@ pub(super) fn register(
                     from: MEMBER,
                     to: MEMBER,
                 }],
-                laws: None,
+                laws: matches!(graph, AggregateGraph::DerivedOrbit).then_some(
+                    worth_relational::facade::schema::DerivedRelationGraphLaws {
+                        self_edges_allowed: true,
+                        cross_context_policy: CrossContextPolicy::AllowExplicit,
+                        cardinality: worth_foundational::facade::RelationCardinality::new(
+                            Some(1),
+                            Some(1),
+                            Some(1),
+                            Some(1),
+                            None,
+                            None,
+                        ),
+                        acyclic: false,
+                        symmetric: false,
+                        orbit: true,
+                        same_partition_endpoints: false,
+                        reaches_at_least: None,
+                    },
+                ),
             }])
             .unwrap()
     } else {
@@ -112,6 +134,9 @@ pub(super) fn register(
         definition: AGGREGATE,
         source: match graph {
             AggregateGraph::Orbit => AggregateIdentitySource::Orbit(NEXT),
+            AggregateGraph::DerivedOrbit => AggregateIdentitySource::DerivedOrbit {
+                derived_orbit: derived,
+            },
             AggregateGraph::Components => AggregateIdentitySource::Components {
                 relations: vec![NEXT],
             },

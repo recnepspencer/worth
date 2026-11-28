@@ -12,17 +12,30 @@ impl WorthQueryRealizedProjectionScope {
         execution: &ExecutionRequest<'_, '_>,
         context: &mut MapKernelContext<'_, '_>,
     ) -> Result<(), Cause> {
+        self.admit_entities(
+            visits.iter().map(|visit| visit.entity.entity_id),
+            execution,
+            context,
+        )
+    }
+
+    pub(crate) fn admit_entities(
+        &mut self,
+        entities: impl Iterator<Item = worth_relational::facade::identity::EntityId> + Clone,
+        execution: &ExecutionRequest<'_, '_>,
+        context: &mut MapKernelContext<'_, '_>,
+    ) -> Result<(), Cause> {
         let mut main_new = 0_usize;
         let mut call_new = 0_usize;
-        for visit in visits {
+        for entity in entities.clone() {
             checkpoint(context)?;
-            if !self.entity_ids.contains(&visit.entity.entity_id) {
+            if !self.entity_ids.contains(&entity) {
                 main_new = main_new.checked_add(1).ok_or(Cause::ChargedBytesOverflow)?;
             }
             if self
                 .call
                 .as_ref()
-                .is_some_and(|call| !call.contains(&visit.entity.entity_id))
+                .is_some_and(|call| !call.contains(&entity))
             {
                 call_new = call_new.checked_add(1).ok_or(Cause::ChargedBytesOverflow)?;
             }
@@ -50,9 +63,9 @@ impl WorthQueryRealizedProjectionScope {
             }
             self.walk_scope_bytes = bytes;
         }
-        for visit in visits {
+        for entity in entities {
             checkpoint(context)?;
-            self.record(visit.entity.entity_id);
+            self.record(entity);
         }
         Ok(())
     }

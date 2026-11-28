@@ -29,8 +29,10 @@ pub mod transition;
 pub use observations::AggregateReadObservations;
 pub use pinned::{read_aggregate_lineage, read_aggregate_scope};
 pub use pinned::{
-    PinnedAggregateLineageRead, PinnedAggregateLineageScope, PinnedAggregateRead,
-    PinnedAggregateReadDenial, PinnedAggregateReadDenialKind, PinnedAggregateReadScope,
+    AdjacencyRevision, EntityRevision, PinnedAggregateLineageRead, PinnedAggregateLineageScope,
+    PinnedAggregateRead, PinnedAggregateReadDenial, PinnedAggregateReadDenialKind,
+    PinnedAggregateReadOptions, PinnedAggregateReadScope, PinnedAggregateTouchedWitness,
+    RelationEdgeStep,
 };
 pub use preparation::AggregateAdmission;
 pub use proposal::{AggregateInvocation, AggregateProposal, AggregateProposalBorrow};

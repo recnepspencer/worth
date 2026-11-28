@@ -1,4 +1,4 @@
-//! Record the two actual Native observations that jointly answer an orbit.
+//! Record aggregate identity and structural facts from one Native orbit read.
 
 use super::super::decision_reads::structural_walks::WalkRecordDenial;
 use super::*;

@@ -15,6 +15,7 @@ use worth_foundational::facade::AggregateDefinitionIdentity;
 pub(super) struct ChangedProjection {
     pub(super) transition: AggregateTransition,
     pub(super) member_assignments: BTreeMap<Member, usize>,
+    pub(super) prior_rows: BTreeMap<AggregateIdentity, super::cohorts::StoredAggregate>,
     // Complete prior membership is the proof that an absent assignment is
     // affected/deleted rather than permission to fall back to old identity.
     pub(super) prior_memberships: BTreeMap<Member, (RelationId, AggregateIdentity)>,
@@ -70,6 +71,7 @@ impl ChangedProjection {
             + self.transition.lineage.len() as u64
                 * extent::tree_entry::<super::AggregateLineageEvent, ()>()
             + self.member_assignments.len() as u64 * extent::tree_entry::<Member, usize>()
+            + self.prior_rows.len() as u64 * extent::stored_row()
             + self.prior_memberships.len() as u64 * extent::membership()
     }
 }

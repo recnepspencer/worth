@@ -37,6 +37,55 @@ impl<Schema: ApplicationSchema, Operation: ApplicationOperationMarkerIdentity<Sc
         root: NativeMemberKey,
         shape: Shape,
     ) -> Result<PinnedDerivedRelationRead, Denial> {
+        let definition = self.admit_derived_sources(relation)?;
+        let native={
+            let pin=self.reader.native.pin(self.reader.snapshot, self.reader.execution)
+                .map_err(|cause| match cause {
+                    worth_relational::facade::runtime::RelationalPinnedReadAdmissionDenial::Request(stop)=>
+                        self.reader.walk_stop(stop,relation.name()),
+                    _=>Denial::new(Kind::EndpointUnavailable,relation.name()),
+                })?;
+            pin.derived_source(self.reader.execution,&definition,root, shape,
+                self.reader.work_budget.remaining())
+        }.map_err(|cause|self.derived_denial(cause,relation.name()))?;
+        let reads = native.data().reads();
+        self.reader
+            .work
+            .record_adjacencies(reads.adjacency_lists, reads.relation_records);
+        self.reader.work.record_endpoints(reads.entity_records);
+        if !self.reader.work_budget.consume(native.work_units()) {
+            return Err(Denial::new(Kind::WorkBudgetExceeded, relation.name()));
+        }
+        // This finite replay allowance covers each actual physical adjacency's
+        // existing frontier metric plus its empty-read admission. It is not a
+        // claim that the extra admission fits the caller's original work limit.
+        let maximum_work_units = native.work_units().checked_add(1).ok_or_else(|| {
+            self.reader
+                .walk_stop(Cause::WorkCounterOverflow, relation.name())
+        })?;
+        self.record_derived_support(
+            relation.name(),
+            native.data().entity_dependencies().iter().copied(),
+            native.data().adjacency_dependencies().iter().map(|probe| {
+                (
+                    probe.anchor,
+                    probe.relation,
+                    if probe.outgoing {
+                        Direction::Outgoing
+                    } else {
+                        Direction::Incoming
+                    },
+                )
+            }),
+            maximum_work_units,
+        )?;
+        Ok(native)
+    }
+
+    pub(crate) fn admit_derived_sources<Relation: OperationReads<Operation>, From, To>(
+        &mut self,
+        relation: ApplicationDerivedRelationRef<Schema, Relation, From, To>,
+    ) -> Result<worth_relational::facade::schema::DerivedRelationHandle, Denial> {
         let denied = || Denial::new(Kind::UndeclaredDecisionTarget, relation.name());
         self.admission_identity.ok_or_else(denied)?;
         self.admitted_contracts.as_ref().ok_or_else(denied)?;
@@ -93,65 +142,66 @@ impl<Schema: ApplicationSchema, Operation: ApplicationOperationMarkerIdentity<Sc
             })
             .map_err(|_| denied())?;
         }
-        let native={
-            let pin=self.reader.native.pin(self.reader.snapshot, self.reader.execution)
-                .map_err(|cause| match cause {
-                    worth_relational::facade::runtime::RelationalPinnedReadAdmissionDenial::Request(stop)=>
-                        self.reader.walk_stop(stop,relation.name()),
-                    _=>Denial::new(Kind::EndpointUnavailable,relation.name()),
-                })?;
-            pin.derived_source(self.reader.execution,&definition,root, shape,
-                self.reader.work_budget.remaining())
-        }.map_err(|cause|self.derived_denial(cause,relation.name()))?;
-        let reads = native.data().reads();
-        self.reader
-            .work
-            .record_adjacencies(reads.adjacency_lists, reads.relation_records);
-        self.reader.work.record_endpoints(reads.entity_records);
-        if !self.reader.work_budget.consume(native.work_units()) {
-            return Err(Denial::new(Kind::WorkBudgetExceeded, relation.name()));
-        }
-        // This finite replay allowance covers each actual physical adjacency's
-        // existing frontier metric plus its empty-read admission. It is not a
-        // claim that the extra admission fits the caller's original work limit.
-        let maximum_work_units = native.work_units().checked_add(1).ok_or_else(|| {
-            self.reader
-                .walk_stop(Cause::WorkCounterOverflow, relation.name())
-        })?;
-        for (entity, kind) in native.data().entity_dependencies() {
+        Ok(definition)
+    }
+
+    pub(crate) fn record_derived_support(
+        &mut self,
+        relation: &str,
+        entities: impl IntoIterator<
+            Item = (
+                worth_relational::facade::identity::EntityId,
+                worth_relational::facade::identity::KindId,
+            ),
+        >,
+        adjacencies: impl IntoIterator<
+            Item = (
+                worth_relational::facade::identity::EntityId,
+                worth_relational::facade::identity::KindId,
+                Direction,
+            ),
+        >,
+        maximum_work_units: usize,
+    ) -> Result<(), Denial> {
+        let denied = || Denial::new(Kind::UndeclaredDecisionTarget, relation);
+        let sources = Arc::clone(
+            &self
+                .reader
+                .layout
+                .derived_relation(relation)
+                .ok_or_else(denied)?
+                .sources,
+        );
+        for (entity, kind) in entities {
             self.reader
                 .execution
                 .check_live()
-                .map_err(|cause| self.reader.walk_stop(cause.into(), relation.name()))?;
-            let name = self.reader.layout.entity_name(*kind).ok_or_else(denied)?;
-            self.reader.realized_scope.record(*entity);
+                .map_err(|cause| self.reader.walk_stop(cause.into(), relation))?;
+            let name = self.reader.layout.entity_name(kind).ok_or_else(denied)?;
+            self.reader.realized_scope.record(entity);
             self.decision_facts.record(
                 Fact::Entity {
                     entity: name.to_owned(),
-                    entity_id: *entity,
+                    entity_id: entity,
                 },
                 DecisionReadOutcome::Observed,
             );
         }
-        for probe in native.data().adjacency_dependencies() {
+        for (anchor, relation_kind, direction) in adjacencies {
             self.reader
                 .execution
                 .check_live()
-                .map_err(|cause| self.reader.walk_stop(cause.into(), relation.name()))?;
+                .map_err(|cause| self.reader.walk_stop(cause.into(), relation))?;
             let name = sources
                 .iter()
-                .find(|(_, kind, _, _)| *kind == probe.relation)
+                .find(|(_, kind, _, _)| *kind == relation_kind)
                 .map(|(name, _, _, _)| name)
                 .ok_or_else(denied)?;
             self.decision_facts.record(
                 Fact::Adjacency {
                     relation: name.to_string(),
-                    anchor: probe.anchor,
-                    direction: if probe.outgoing {
-                        Direction::Outgoing
-                    } else {
-                        Direction::Incoming
-                    },
+                    anchor,
+                    direction,
                     maximum_work_units,
                 },
                 DecisionReadOutcome::Observed,
@@ -160,8 +210,8 @@ impl<Schema: ApplicationSchema, Operation: ApplicationOperationMarkerIdentity<Sc
         self.reader
             .execution
             .check_live()
-            .map_err(|cause| self.reader.walk_stop(cause.into(), relation.name()))?;
-        Ok(native)
+            .map_err(|cause| self.reader.walk_stop(cause.into(), relation))?;
+        Ok(())
     }
 
     pub(crate) fn fail_derived<Entity>(

@@ -1,4 +1,4 @@
-//! Both actual Native owners survive borrowed, allocation-free typed iteration.
+//! The Native aggregate and its successor facts back allocation-free typed iteration.
 use super::super::{
     WorthQueryInvariantEntityIdentity, WorthQueryInvariantProjectionWalk,
     WorthQueryInvariantRelation,

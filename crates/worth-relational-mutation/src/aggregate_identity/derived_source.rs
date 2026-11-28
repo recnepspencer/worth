@@ -34,6 +34,7 @@ pub(super) fn with_views<T>(
         work: &work,
         failure: &failure,
         reads: Reads::default(),
+        capture_successors: false,
     };
     let mut after = StateSource {
         view: after,
@@ -42,6 +43,7 @@ pub(super) fn with_views<T>(
         work: &work,
         failure: &failure,
         reads: Reads::default(),
+        capture_successors: false,
     };
     let result = read(&mut before, &mut after);
     // The private callback cannot swallow a real original funding refusal.
@@ -59,6 +61,7 @@ pub(super) struct StateSource<'view, 'state, 'borrow, 'work, 'scope, 'authority,
     work: &'view RefCell<&'borrow mut AggregateWork<'work, 'scope, 'authority, 'memory>>,
     failure: &'view RefCell<Option<MapKernelFailure<PlanDenial>>>,
     reads: Reads,
+    pub(super) capture_successors: bool,
 }
 impl StateSource<'_, '_, '_, '_, '_, '_, '_> {
     fn funded<T>(&self, result: BuildResult<T>) -> Result<T, Denial> {
@@ -73,7 +76,7 @@ impl StateSource<'_, '_, '_, '_, '_, '_, '_> {
         })
     }
     fn acquired(&self, kind: Acquisition) -> Result<(), Denial> {
-        let result = self.work.borrow_mut().acquired(kind);
+        let result = self.work.borrow_mut().acquired_source(kind);
         self.funded(result)
     }
 
@@ -147,6 +150,7 @@ impl SourceRead for StateSource<'_, '_, '_, '_, '_, '_, '_> {
             return Err(DefinitionDenial::RecordUnavailable.into());
         };
         self.acquired(Acquisition::Entity)?;
+        self.funded(self.work.borrow_mut().witness_entity(&entity))?;
         self.reads.entity_records = self
             .reads
             .entity_records
@@ -155,6 +159,12 @@ impl SourceRead for StateSource<'_, '_, '_, '_, '_, '_, '_> {
         Ok(entity.kind_id)
     }
     fn adjacency(&mut self, probe: Adjacency) -> Result<Vec<StructuralRelationRecord>, Denial> {
+        self.funded(self.work.borrow_mut().witness_adjacency(
+            self.view,
+            probe.anchor,
+            probe.outgoing,
+            probe.relation,
+        ))?;
         let count = self
             .view
             .relation_candidate_count(probe.anchor, probe.outgoing);
@@ -217,6 +227,27 @@ impl SourceRead for StateSource<'_, '_, '_, '_, '_, '_, '_> {
         }
         self.exclude_retired_edges(&mut records)?;
         Ok(records)
+    }
+    fn record_successor(
+        &mut self,
+        source: &crate::contracts::graph_member::key::NativeMemberKey,
+        endpoints: &[crate::contracts::graph_member::key::NativeMemberKey],
+    ) -> Result<(), Denial> {
+        if self.capture_successors && self.work.borrow().wants_successors() {
+            let result = match endpoints {
+                [target] => {
+                    self.work
+                        .borrow_mut()
+                        .successor(super::pinned::RelationEdgeStep::Derived {
+                            source: source.clone(),
+                            target: target.clone(),
+                        })
+                }
+                _ => self.work.borrow().invalid(PlanDenial::InvalidPermutation),
+            };
+            self.funded(result)?;
+        }
+        Ok(())
     }
     fn reads(&self) -> Reads {
         self.reads
