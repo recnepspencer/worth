@@ -18,13 +18,13 @@ use crate::runtime::web_callbacks;
 mod aspects;
 mod branches;
 pub(crate) mod certification_digest;
-mod debug;
 mod diagnostics;
 mod envelopes;
 mod evaluation;
 mod keyed_families;
 mod keyed_runtime;
 mod observation_listeners;
+#[cfg(test)]
 mod runtime_async_lifecycle_certification;
 mod signals;
 mod snapshots;
@@ -201,12 +201,18 @@ impl RuntimeCore {
         if standing_demand.is_empty() {
             return Ok(());
         }
-        let evaluator = self.evaluator();
+        let evaluator = evaluation::evaluator(
+            &self.store,
+            &self.callback_diagnostics,
+            &self.nodes_by_id,
+            &self.catalog,
+        );
         let _ = self
             .runtime
             .targets(standing_demand)
             .read_many(&self.store, &evaluator)
             .map_err(WorthSignalJsError::from)?;
+        drop(evaluator);
         self.runtime.clear_live_branch_mutation_residue();
         self.apply_pending_callback_dependency_patches()?;
         Ok(())

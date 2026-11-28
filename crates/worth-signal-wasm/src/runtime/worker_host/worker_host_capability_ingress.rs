@@ -7,7 +7,7 @@ use crate::expression::model::SignalValue;
 use crate::recipe::model::SetValue;
 
 use super::{
-    canonical_worker_certification_digest, WorkerHostBoundaryCausality,
+    canonical_certification_digest, WorkerHostBoundaryCausality,
     WorkerHostBoundaryPerformanceEnvelope,
 };
 
@@ -111,23 +111,21 @@ impl WorkerHostCapabilityIngressReport {
             runtime_admitted_update_count,
             runtime_mutation_breadth,
             performance,
-            host_capability_envelope_digest: canonical_worker_certification_digest(
-                &coalesced_updates,
-            )?,
-            lifecycle_digest: canonical_worker_certification_digest(&(
+            host_capability_envelope_digest: canonical_certification_digest(&coalesced_updates)?,
+            lifecycle_digest: canonical_certification_digest(&(
                 "hostCapabilityIngressLifecycle",
                 causality,
             ))?,
-            truth_digest: canonical_worker_certification_digest(&(
+            truth_digest: canonical_certification_digest(&(
                 "hostCapabilityIngressTruth",
                 &coalesced_updates,
             ))?,
             worker_first_truth_digest,
-            coalescing_digest: canonical_worker_certification_digest(&(
+            coalescing_digest: canonical_certification_digest(&(
                 "lastUpdatePerCapabilityRegistration",
                 &coalesced_updates,
             ))?,
-            host_boundary_artifact_digest: canonical_worker_certification_digest(&(
+            host_boundary_artifact_digest: canonical_certification_digest(&(
                 "hostCapabilityBoundaryArtifacts",
                 submitted_artifact_counts,
                 coalesced_artifact_counts,

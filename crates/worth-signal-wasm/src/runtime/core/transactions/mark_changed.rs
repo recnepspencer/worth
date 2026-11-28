@@ -4,7 +4,6 @@ use crate::boundary::errors::WorthSignalJsError;
 use crate::runtime::summaries::RunSummary;
 
 use super::super::aspects::{bump_aspects, normalize_aspects};
-use super::super::debug::wasm_debug;
 use super::super::{RuntimeCore, DEFAULT_ASPECT};
 use crate::recipe::model::WasmAspectId;
 
@@ -42,10 +41,14 @@ impl RuntimeCore {
         aspects: Vec<Aspect>,
     ) -> Result<RunSummary, WorthSignalJsError> {
         let node = self.node_for_id(id)?;
-        let started_at = self.runtime.time_sampler().monotonic();
         let previous = self.lock_store()?.clone();
         let store = self.store.clone();
-        let evaluator = self.evaluator();
+        let evaluator = super::super::evaluation::evaluator(
+            &self.store,
+            &self.callback_diagnostics,
+            &self.nodes_by_id,
+            &self.catalog,
+        );
         let standing_demand = self.standing_demand_nodes();
 
         let branch = self.runtime.current_branch();
@@ -89,12 +92,6 @@ impl RuntimeCore {
                 let active_branch_id = self.runtime.current_branch().id.0;
                 self.branch_states
                     .insert(active_branch_id, self.snapshot_branch_state());
-                wasm_debug(format!(
-                    "[worth-signals-wasm] tx:regions-done touched={} evaluated={} elapsed_ms={:.1}",
-                    result.touched_nodes,
-                    result.evaluation_summary.nodes_evaluated,
-                    self.perf_elapsed_ms(started_at)
-                ));
                 Ok(RunSummary {
                     touched_nodes: result.touched_nodes,
                     nodes_evaluated: result.evaluation_summary.nodes_evaluated,
@@ -108,11 +105,6 @@ impl RuntimeCore {
                 })
             }
             Err(err) => {
-                wasm_debug(format!(
-                    "[worth-signals-wasm] tx:regions-error elapsed_ms={:.1} denial={:?}",
-                    self.perf_elapsed_ms(started_at),
-                    err
-                ));
                 self.restore_store(previous)?;
                 Err(WorthSignalJsError::invalid_input(format!(
                     "Signal branch advance denied: {err:?}"

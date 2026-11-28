@@ -58,7 +58,6 @@ import type {
   WorkerHostEffectRequest,
   WorkerHostEffectRequestEnvelope,
   WorkerLifecycleControlPacket,
-  WorkerMainThreadHostBridgeCertificationPackage,
   WorkerObservationDeliveryAttachRequest,
   WorkerObservationDeliveryDetachRequest,
   WorkerObservationDeliveryPacket,
@@ -250,7 +249,6 @@ export class SignalWorkerRuntime {
   admitHostEffectAcknowledgement(
     acknowledgement: WorkerHostEffectAcknowledgement,
   ): WorkerHostEffectAcknowledgementReport;
-  certifyMainThreadHostBridge(): WorkerMainThreadHostBridgeCertificationPackage;
   attachObservationDelivery(request: WorkerObservationDeliveryAttachRequest): WorkerLifecycleControlPacket;
   detachObservationDelivery(request: WorkerObservationDeliveryDetachRequest): WorkerLifecycleControlPacket;
   why(id: string): WhySummary;

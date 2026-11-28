@@ -6,7 +6,7 @@ use crate::boundary::errors::WorthSignalJsError;
 use crate::expression::model::SignalValue;
 
 use super::{
-    canonical_worker_certification_digest, committed_truth_digest_for_runtime,
+    canonical_certification_digest, committed_truth_digest_for_runtime,
     WorkerHostBoundaryPerformanceEnvelope, WorkerRuntimeShell,
 };
 
@@ -40,21 +40,6 @@ pub struct WorkerOutputDeliveryPacket {
     pub outputs: Vec<WorkerDeliveredOutput>,
 }
 
-#[derive(Debug, Clone, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct WorkerOutputDeliveryCertificationPackage {
-    pub certification_family: &'static str,
-    pub covered_suite_count: u64,
-    pub output_delivery_packet_count: u64,
-    pub output_delivery_breadth: u64,
-    pub output_payload_byte_count: u64,
-    pub worker_first_truth_digest: String,
-    pub output_digest: String,
-    pub boundary_performance_digest: String,
-    pub packet_digest: String,
-    pub certification_digest: String,
-}
-
 impl WorkerOutputDeliveryPacket {
     pub(in crate::runtime::worker_host) fn from_outputs(
         outputs: Vec<WorkerDeliveredOutput>,
@@ -64,13 +49,13 @@ impl WorkerOutputDeliveryPacket {
         let output_payload_byte_count = outputs.iter().fold(0_u64, |total, output| {
             total.saturating_add(output.payload_byte_count)
         });
-        let output_digest = canonical_worker_certification_digest(&outputs)?;
+        let output_digest = canonical_certification_digest(&outputs)?;
         let boundary_performance = WorkerHostBoundaryPerformanceEnvelope::output_delivery(
             output_delivery_breadth,
             output_payload_byte_count,
             output_digest.as_str(),
         )?;
-        let packet_digest = canonical_worker_certification_digest(&(
+        let packet_digest = canonical_certification_digest(&(
             "outputDelivery",
             "CommittedOutputDelivery",
             output_delivery_breadth,
@@ -96,40 +81,6 @@ impl WorkerOutputDeliveryPacket {
     }
 }
 
-impl WorkerOutputDeliveryCertificationPackage {
-    pub(in crate::runtime::worker_host) fn from_worker_retained_packet(
-        shell: &WorkerRuntimeShell,
-    ) -> Result<Self, WorthSignalJsError> {
-        let packet = shell.latest_worker_output_delivery_packet()?;
-        let worker_first_truth_digest = committed_truth_digest_for_runtime(&shell.core)?;
-        if packet.worker_first_truth_digest != worker_first_truth_digest {
-            return Err(WorthSignalJsError::invalid_input(
-                "worker output delivery certification requires current delivery evidence",
-            ));
-        }
-        let certification_digest = canonical_worker_certification_digest(&(
-            "workerOutputDeliveryCertification",
-            packet.output_digest.as_str(),
-            packet.boundary_performance.performance_digest.as_str(),
-            packet.packet_digest.as_str(),
-            worker_first_truth_digest.as_str(),
-        ))?;
-
-        Ok(Self {
-            certification_family: "workerOutputDeliveryCertification",
-            covered_suite_count: 1,
-            output_delivery_packet_count: packet.output_delivery_packet_count,
-            output_delivery_breadth: packet.output_delivery_breadth,
-            output_payload_byte_count: packet.output_payload_byte_count,
-            worker_first_truth_digest,
-            output_digest: packet.output_digest.clone(),
-            boundary_performance_digest: packet.boundary_performance.performance_digest.clone(),
-            packet_digest: packet.packet_digest.clone(),
-            certification_digest,
-        })
-    }
-}
-
 impl WorkerRuntimeShell {
     pub fn deliver_outputs(
         &mut self,
@@ -145,26 +96,8 @@ impl WorkerRuntimeShell {
             outputs,
             committed_truth_digest_for_runtime(&self.core)?,
         )?;
-        self.latest_worker_output_delivery_packet = Some(packet.clone());
+
         Ok(packet)
-    }
-
-    pub fn certify_worker_output_delivery(
-        &self,
-    ) -> Result<WorkerOutputDeliveryCertificationPackage, WorthSignalJsError> {
-        WorkerOutputDeliveryCertificationPackage::from_worker_retained_packet(self)
-    }
-
-    pub(in crate::runtime::worker_host) fn latest_worker_output_delivery_packet(
-        &self,
-    ) -> Result<&WorkerOutputDeliveryPacket, WorthSignalJsError> {
-        self.latest_worker_output_delivery_packet
-            .as_ref()
-            .ok_or_else(|| {
-                WorthSignalJsError::invalid_input(
-                    "worker output delivery certification requires delivery evidence",
-                )
-            })
     }
 
     fn deliver_output_value(

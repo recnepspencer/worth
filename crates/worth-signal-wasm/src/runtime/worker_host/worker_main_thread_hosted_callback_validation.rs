@@ -1,6 +1,6 @@
 use crate::boundary::errors::WorthSignalJsError;
 
-use super::canonical_worker_certification_digest;
+use super::canonical_certification_digest;
 use super::worker_main_thread_hosted_callback_boundary::{
     WorkerMainThreadHostedCallbackOutcome, WorkerMainThreadHostedCallbackRequestEnvelope,
     WorkerMainThreadHostedCallbackResult,
@@ -55,7 +55,7 @@ pub(super) fn validate_main_thread_hosted_callback_request_envelope(
             "main-thread-hosted callback request closed input count must match the closed frontier",
         ));
     }
-    let expected_request_digest = canonical_worker_certification_digest(&(
+    let expected_request_digest = canonical_certification_digest(&(
         "mainThreadHostedCallbackRequest",
         request.callback_id.as_str(),
         &request.closed_input_ids,

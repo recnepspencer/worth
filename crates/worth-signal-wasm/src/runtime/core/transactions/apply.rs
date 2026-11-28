@@ -6,7 +6,6 @@ use worth_signal::facade::{specialist::EvaluationVerdict, SignalError};
 use crate::boundary::errors::WorthSignalJsError;
 use crate::runtime::summaries::RunSummary;
 
-use super::super::debug::wasm_debug;
 use super::super::keyed_families::set_rgba_signal_value;
 use super::super::state::{DenseGridFamily, PendingCallbackDependencyPatch, SharedStore};
 use super::super::RuntimeCore;
@@ -38,18 +37,16 @@ impl RuntimeCore {
         &mut self,
         ops: Vec<TransactionOp>,
     ) -> Result<RunSummary, WorthSignalJsError> {
-        let started_at = self.runtime.time_sampler().monotonic();
-        wasm_debug(format!("[worth-signals-wasm] tx:start ops={}", ops.len()));
         let previous = self.lock_store()?.clone();
         let changes = self.collect_changes(&ops)?;
-        wasm_debug(format!(
-            "[worth-signals-wasm] tx:collect-done changes={} elapsed_ms={:.1}",
-            changes.len(),
-            self.perf_elapsed_ms(started_at)
-        ));
         let store = self.store.clone();
         let dense_grids = self.dense_grids.clone();
-        let evaluator = self.evaluator();
+        let evaluator = super::super::evaluation::evaluator(
+            &self.store,
+            &self.callback_diagnostics,
+            &self.nodes_by_id,
+            &self.catalog,
+        );
         let standing_demand = self.standing_demand_nodes();
         let committed_dependency_patches = Arc::new(Mutex::new(
             None::<(Vec<PendingCallbackDependencyPatch>, u64)>,
@@ -70,12 +67,9 @@ impl RuntimeCore {
             &mut self.store,
             &basis,
             move |tx| {
-                wasm_debug("[worth-signals-wasm] tx:apply-start");
                 apply_set_changes(tx, &store, &dense_grids, &changes)?;
 
-                wasm_debug("[worth-signals-wasm] tx:evaluate-dirty-start");
                 tx.evaluate_dirty(&evaluator)?;
-                wasm_debug("[worth-signals-wasm] tx:evaluate-dirty-done");
                 // Computed recipes are on-demand; watchers and published outputs
                 // are demand. Recompute the demanded nodes this change reaches so
                 // commit delivers them and the committed truth includes them.
@@ -107,12 +101,6 @@ impl RuntimeCore {
                 self.branch_states
                     .insert(active_branch_id, self.snapshot_branch_state());
                 self.notify_diagnostics_subscribers();
-                wasm_debug(format!(
-                    "[worth-signals-wasm] tx:done touched={} evaluated={} elapsed_ms={:.1}",
-                    result.touched_nodes,
-                    result.evaluation_summary.nodes_evaluated,
-                    self.perf_elapsed_ms(started_at)
-                ));
                 Ok(RunSummary {
                     touched_nodes: result.touched_nodes,
                     nodes_evaluated: result.evaluation_summary.nodes_evaluated,
@@ -126,11 +114,6 @@ impl RuntimeCore {
                 })
             }
             Err(err) => {
-                wasm_debug(format!(
-                    "[worth-signals-wasm] tx:error elapsed_ms={:.1} denial={:?}",
-                    self.perf_elapsed_ms(started_at),
-                    err
-                ));
                 self.restore_store(previous)?;
                 Err(WorthSignalJsError::invalid_input(format!(
                     "Signal branch advance denied: {err:?}"
@@ -140,11 +123,17 @@ impl RuntimeCore {
     }
 
     pub fn evaluate_dirty(&mut self) -> Result<RunSummary, WorthSignalJsError> {
-        let evaluator = self.evaluator();
+        let evaluator = super::super::evaluation::evaluator(
+            &self.store,
+            &self.callback_diagnostics,
+            &self.nodes_by_id,
+            &self.catalog,
+        );
         let report = self
             .runtime
             .evaluate_dirty(&self.store, &evaluator)
             .map_err(WorthSignalJsError::from)?;
+        drop(evaluator);
         self.notify_diagnostics_subscribers();
         Ok(RunSummary {
             touched_nodes: report.task_count,

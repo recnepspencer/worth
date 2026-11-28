@@ -231,6 +231,7 @@ pub struct WebPerformanceSummary {
     pub compatibility_read_breadth: u64,
 }
 
+#[cfg(test)]
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct RuntimeAsyncLifecycleCertification {

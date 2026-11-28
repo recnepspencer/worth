@@ -2,8 +2,8 @@ use wasm_bindgen::prelude::*;
 
 use crate::boundary::serde::{from_js, to_js};
 use crate::runtime::worker_host::{
-    WorkerLifecycleControlCertificationPackage, WorkerLifecycleControlPacket,
-    WorkerObservationDeliveryAttachRequest, WorkerObservationDeliveryDetachRequest,
+    WorkerLifecycleControlPacket, WorkerObservationDeliveryAttachRequest,
+    WorkerObservationDeliveryDetachRequest,
 };
 
 use super::types::SignalWorkerRuntime;
@@ -25,12 +25,6 @@ impl SignalWorkerRuntime {
         let packet = self.detach_observation_delivery_for_test(request)?;
         to_js(&packet).map_err(JsValue::from)
     }
-
-    #[wasm_bindgen(js_name = certifyWorkerLifecycleControl)]
-    pub fn certify_worker_lifecycle_control(&self) -> Result<JsValue, JsValue> {
-        let package = self.certify_worker_lifecycle_control_for_test()?;
-        to_js(&package).map_err(JsValue::from)
-    }
 }
 
 impl SignalWorkerRuntime {
@@ -51,15 +45,6 @@ impl SignalWorkerRuntime {
         self.shell
             .borrow_mut()
             .detach_observation_delivery(request)
-            .map_err(JsValue::from)
-    }
-
-    pub(crate) fn certify_worker_lifecycle_control_for_test(
-        &self,
-    ) -> Result<WorkerLifecycleControlCertificationPackage, JsValue> {
-        self.shell
-            .borrow()
-            .certify_worker_lifecycle_control()
             .map_err(JsValue::from)
     }
 }

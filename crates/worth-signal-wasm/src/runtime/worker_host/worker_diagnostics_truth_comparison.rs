@@ -5,17 +5,17 @@ use crate::boundary::errors::WorthSignalJsError;
 use crate::runtime::core::RuntimeCore;
 
 use super::{
-    canonical_worker_certification_digest, WorkerRuntimeDiagnosticsTruthReport, WorkerRuntimeShell,
+    canonical_certification_digest, WorkerRuntimeDiagnosticsTruthReport, WorkerRuntimeShell,
 };
 
 pub(crate) fn compare_worker_diagnostics_truth(
     worker_shell: &WorkerRuntimeShell,
     compatibility_runtime: &RuntimeCore,
 ) -> Result<WorkerRuntimeDiagnosticsTruthReport, WorthSignalJsError> {
-    let worker_first_diagnostics_digest = canonical_worker_certification_digest(
+    let worker_first_diagnostics_digest = canonical_certification_digest(
         &StableDiagnosticsTruthProjection::from(worker_shell.core.diagnostics_summary_now()?),
     )?;
-    let compatibility_mode_diagnostics_digest = canonical_worker_certification_digest(
+    let compatibility_mode_diagnostics_digest = canonical_certification_digest(
         &StableDiagnosticsTruthProjection::from(compatibility_runtime.diagnostics_summary_now()?),
     )?;
 

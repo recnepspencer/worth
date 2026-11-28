@@ -90,12 +90,6 @@ impl SignalWorkerRuntime {
         to_js(&report).map_err(JsValue::from)
     }
 
-    #[wasm_bindgen(js_name = certifyMainThreadHostBridge)]
-    pub fn certify_main_thread_host_bridge(&self) -> Result<JsValue, JsValue> {
-        let package = self.certify_main_thread_host_bridge_for_test()?;
-        to_js(&package).map_err(JsValue::from)
-    }
-
     #[wasm_bindgen(js_name = issueMainThreadHostedCallbackRequest)]
     pub fn issue_main_thread_hosted_callback_request(
         &self,
@@ -117,12 +111,6 @@ impl SignalWorkerRuntime {
             from_js(result).map_err(JsValue::from)?;
         let report = self.admit_main_thread_hosted_callback_result_for_test(request, result)?;
         to_js(&report).map_err(JsValue::from)
-    }
-
-    #[wasm_bindgen(js_name = certifyMainThreadHostedCallbackExecution)]
-    pub fn certify_main_thread_hosted_callback_execution(&self) -> Result<JsValue, JsValue> {
-        let package = self.certify_main_thread_hosted_callback_execution_for_test()?;
-        to_js(&package).map_err(JsValue::from)
     }
 
     #[wasm_bindgen(js_name = exportWorkerRuntimeEnvelope)]
@@ -185,24 +173,6 @@ impl SignalWorkerRuntime {
         store_runtime_envelope(artifact).map_err(JsValue::from)
     }
 
-    #[wasm_bindgen(js_name = certifyWorkerCallbackCapabilityExport)]
-    pub fn certify_worker_callback_capability_export(&self) -> Result<JsValue, JsValue> {
-        let package = self.certify_worker_callback_capability_export_for_test()?;
-        to_js(&package).map_err(JsValue::from)
-    }
-
-    #[wasm_bindgen(js_name = certifyWorkerCallbackPhase4Closeout)]
-    pub fn certify_worker_callback_phase4_closeout(&self) -> Result<JsValue, JsValue> {
-        let package = self.certify_worker_callback_phase4_closeout_for_test()?;
-        to_js(&package).map_err(JsValue::from)
-    }
-
-    #[wasm_bindgen(js_name = certifyWorkerImportExportCallbackUnavailability)]
-    pub fn certify_worker_import_export_callback_unavailability(&self) -> Result<JsValue, JsValue> {
-        let package = self.certify_worker_import_export_callback_unavailability_for_test()?;
-        to_js(&package).map_err(JsValue::from)
-    }
-
     #[wasm_bindgen(js_name = admitWorkerRuntimeEnvelopeImport)]
     pub fn admit_worker_runtime_envelope_import(
         &self,
@@ -247,22 +217,10 @@ impl SignalWorkerRuntime {
         to_js(&packet).map_err(JsValue::from)
     }
 
-    #[wasm_bindgen(js_name = certifyWorkerObservationDelivery)]
-    pub fn certify_worker_observation_delivery(&self) -> Result<JsValue, JsValue> {
-        let package = self.certify_worker_observation_delivery_for_test()?;
-        to_js(&package).map_err(JsValue::from)
-    }
-
     #[wasm_bindgen(js_name = deliverOutputs)]
     pub fn deliver_outputs(&self, request: JsValue) -> Result<JsValue, JsValue> {
         let request: WorkerOutputDeliveryRequest = from_js(request).map_err(JsValue::from)?;
         let packet = self.deliver_outputs_for_test(request)?;
         to_js(&packet).map_err(JsValue::from)
-    }
-
-    #[wasm_bindgen(js_name = certifyWorkerOutputDelivery)]
-    pub fn certify_worker_output_delivery(&self) -> Result<JsValue, JsValue> {
-        let package = self.certify_worker_output_delivery_for_test()?;
-        to_js(&package).map_err(JsValue::from)
     }
 }

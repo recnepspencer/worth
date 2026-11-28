@@ -125,13 +125,7 @@ impl RuntimeCore {
             })?
             .into_parts();
         self.restore_runtime_store_snapshot(state)?;
-        let snapshot_key = (snapshot.meta.branch_id.0, snapshot.meta.snapshot_id.0);
-        self.runtime_snapshots
-            .insert(snapshot_key, snapshot.clone());
-        self.admitted_runtime_snapshots
-            .insert(snapshot_key, admitted_snapshot);
-        self.snapshot_states
-            .insert(snapshot_key, self.snapshot_branch_state());
+        self.retain_runtime_snapshot(admitted_snapshot, self.snapshot_branch_state());
         self.branch_states
             .insert(snapshot.meta.branch_id.0, self.snapshot_branch_state());
         Ok(())

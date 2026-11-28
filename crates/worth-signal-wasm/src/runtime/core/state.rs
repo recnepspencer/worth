@@ -144,25 +144,6 @@ pub(super) struct DenseGridFamily {
     pub(super) produced_aspects: Vec<Aspect>,
 }
 
-#[derive(Debug, Default, Clone, Copy)]
-pub(crate) struct KeyedEnsureStats {
-    pub(super) source_hits: usize,
-    pub(super) source_created: usize,
-    pub(super) recipe_hits: usize,
-    pub(super) recipe_created: usize,
-}
-
-#[derive(Debug, Default, Clone, Copy)]
-pub(super) struct PackedFieldReadStats {
-    pub(super) key_reads: usize,
-    pub(super) source_reads: usize,
-    pub(super) recipe_reads: usize,
-    pub(super) recipe_cold_reads: usize,
-    pub(super) runtime_read_ms: f64,
-    pub(super) field_extract_ms: f64,
-    pub(super) fields_packed: usize,
-}
-
 #[derive(Debug, Clone)]
 pub(super) struct KeyedTarget {
     pub(super) id: String,

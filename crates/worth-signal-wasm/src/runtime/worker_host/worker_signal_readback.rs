@@ -6,7 +6,7 @@ use crate::boundary::errors::WorthSignalJsError;
 use crate::expression::model::SignalValue;
 
 use super::{
-    canonical_worker_certification_digest, committed_truth_digest_for_runtime,
+    canonical_certification_digest, committed_truth_digest_for_runtime,
     WorkerHostBoundaryPerformanceEnvelope, WorkerRuntimeShell,
 };
 
@@ -49,13 +49,13 @@ impl WorkerSignalReadbackPacket {
         let signal_payload_byte_count = signals.iter().fold(0_u64, |total, signal| {
             total.saturating_add(signal.payload_byte_count)
         });
-        let signal_digest = canonical_worker_certification_digest(&signals)?;
+        let signal_digest = canonical_certification_digest(&signals)?;
         let boundary_performance = WorkerHostBoundaryPerformanceEnvelope::signal_readback(
             signal_readback_breadth,
             signal_payload_byte_count,
             signal_digest.as_str(),
         )?;
-        let packet_digest = canonical_worker_certification_digest(&(
+        let packet_digest = canonical_certification_digest(&(
             "signalReadback",
             "CommittedSignalReadback",
             signal_readback_breadth,

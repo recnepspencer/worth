@@ -64,9 +64,11 @@ registry and never expire.
 
 A runtime snapshot belongs to the branch it was captured on. Restoring it
 reactivates that branch first, so a snapshot taken before a branch was
-created or switched to remains restorable afterwards. A restore that
-is refused (unknown snapshot, callback unavailability) leaves the active
-branch unchanged.
+created or switched to can be restored while it is retained. The runtime
+keeps the 64 most recent same-runtime snapshots per branch, regardless of
+whether they were captured using `snapshot()` or `branch_snapshot()`. An
+evicted snapshot ID is refused as `invalidInput`. A refused restore leaves
+the active branch unchanged.
 
 Capturing a snapshot, branch snapshot, branch-state proof, or replay view is
 an observation. Restoring a snapshot reinstates the branch state it captured.

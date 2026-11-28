@@ -3,8 +3,7 @@ use worth_signal::facade::history::{RuntimeBranch, RuntimeSnapshot};
 
 use crate::boundary::serde::{from_js, to_js};
 use crate::runtime::worker_host::{
-    WorkerBranchTruthEnvelope, WorkerReplayCheckpointRetainedHistoryCertificationPackage,
-    WorkerReplayCheckpointRetainedHistoryReport, WorkerReplayRestoreCapabilityCertificationPackage,
+    WorkerBranchTruthEnvelope, WorkerReplayCheckpointRetainedHistoryReport,
     WorkerReplayRestoreCapabilityReport,
 };
 
@@ -42,12 +41,6 @@ impl SignalWorkerRuntime {
         to_js(&report).map_err(JsValue::from)
     }
 
-    #[wasm_bindgen(js_name = certifyWorkerReplayRestoreCapability)]
-    pub fn certify_worker_replay_restore_capability(&self) -> Result<JsValue, JsValue> {
-        let package = self.certify_worker_replay_restore_capability_for_test()?;
-        to_js(&package).map_err(JsValue::from)
-    }
-
     #[wasm_bindgen(js_name = recordWorkerReplayCheckpointRetainedHistory)]
     pub fn record_worker_replay_checkpoint_retained_history(
         &self,
@@ -58,12 +51,6 @@ impl SignalWorkerRuntime {
         let report =
             self.record_worker_replay_checkpoint_retained_history_for_test(branch_id, checkpoint)?;
         to_js(&report).map_err(JsValue::from)
-    }
-
-    #[wasm_bindgen(js_name = certifyWorkerReplayCheckpointRetainedHistory)]
-    pub fn certify_worker_replay_checkpoint_retained_history(&self) -> Result<JsValue, JsValue> {
-        let package = self.certify_worker_replay_checkpoint_retained_history_for_test()?;
-        to_js(&package).map_err(JsValue::from)
     }
 }
 
@@ -109,15 +96,6 @@ impl SignalWorkerRuntime {
             .map_err(JsValue::from)
     }
 
-    pub(crate) fn certify_worker_replay_restore_capability_for_test(
-        &self,
-    ) -> Result<WorkerReplayRestoreCapabilityCertificationPackage, JsValue> {
-        self.shell
-            .borrow_mut()
-            .certify_worker_replay_restore_capability()
-            .map_err(JsValue::from)
-    }
-
     pub(crate) fn record_worker_replay_checkpoint_retained_history_for_test(
         &self,
         branch_id: u64,
@@ -126,15 +104,6 @@ impl SignalWorkerRuntime {
         self.shell
             .borrow_mut()
             .record_worker_replay_checkpoint_retained_history(branch_id, checkpoint)
-            .map_err(JsValue::from)
-    }
-
-    pub(crate) fn certify_worker_replay_checkpoint_retained_history_for_test(
-        &self,
-    ) -> Result<WorkerReplayCheckpointRetainedHistoryCertificationPackage, JsValue> {
-        self.shell
-            .borrow_mut()
-            .certify_worker_replay_checkpoint_retained_history()
             .map_err(JsValue::from)
     }
 }

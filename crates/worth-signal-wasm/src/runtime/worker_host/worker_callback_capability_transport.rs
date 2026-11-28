@@ -9,24 +9,8 @@ pub(crate) use crate::runtime::core::RuntimeEnvelopeCallbackReattachment;
 use crate::runtime::summaries::RuntimeStoreSnapshot;
 
 use super::{
-    canonical_worker_certification_digest, committed_truth_digest_for_runtime, WorkerRuntimeShell,
+    canonical_certification_digest, committed_truth_digest_for_runtime, WorkerRuntimeShell,
 };
-
-#[derive(Debug, Clone, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct WorkerCallbackCapabilityExportCertificationPackage {
-    pub certification_family: &'static str,
-    pub covered_suite_count: u64,
-    pub exported_callback_count: u64,
-    pub unavailable_callback_count: u64,
-    pub host_capability_transport_count: u64,
-    pub fallback_count: u64,
-    pub placement_digest: String,
-    pub replay_import_compatibility_digest: String,
-    pub capability_transport_digest: String,
-    pub certification_digest: String,
-    pub unavailable_callbacks: Vec<UnavailableCallbackArtifact>,
-}
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -43,44 +27,6 @@ pub struct WorkerRuntimeEnvelopeImportReport {
     pub import_digest: String,
 }
 
-impl WorkerCallbackCapabilityExportCertificationPackage {
-    pub(in crate::runtime::worker_host) fn from_runtime_export(
-        shell: &mut WorkerRuntimeShell,
-    ) -> Result<Self, WorthSignalJsError> {
-        let envelope = shell.core.export_runtime_envelope()?;
-        let placement = shell.core.worker_callback_placement_eligibility()?;
-        let unavailable_callbacks = envelope.definitions.unavailable_callbacks;
-        let host_capability_transport_count =
-            host_capability_transport_count(&unavailable_callbacks);
-        let capability_transport_digest = canonical_worker_certification_digest(&(
-            "workerCallbackCapabilityExport",
-            &unavailable_callbacks,
-            host_capability_transport_count,
-            0_u64,
-        ))?;
-        let certification_digest = canonical_worker_certification_digest(&(
-            "workerCallbackCapabilityExportCertification",
-            placement.placement_digest.as_str(),
-            placement.replay_import_compatibility_digest.as_str(),
-            capability_transport_digest.as_str(),
-        ))?;
-
-        Ok(Self {
-            certification_family: "workerCallbackCapabilityExportCertification",
-            covered_suite_count: 1,
-            exported_callback_count: unavailable_callbacks.len() as u64,
-            unavailable_callback_count: unavailable_callbacks.len() as u64,
-            host_capability_transport_count,
-            fallback_count: 0,
-            placement_digest: placement.placement_digest,
-            replay_import_compatibility_digest: placement.replay_import_compatibility_digest,
-            capability_transport_digest,
-            certification_digest,
-            unavailable_callbacks,
-        })
-    }
-}
-
 impl WorkerRuntimeEnvelopeImportReport {
     pub(in crate::runtime::worker_host) fn rejected_callbacks(
         unavailable_callbacks: &[UnavailableCallbackArtifact],
@@ -92,7 +38,7 @@ impl WorkerRuntimeEnvelopeImportReport {
             .collect::<Vec<_>>();
         let host_capability_transport_count =
             host_capability_transport_count(unavailable_callbacks);
-        let import_digest = canonical_worker_certification_digest(&(
+        let import_digest = canonical_certification_digest(&(
             "workerRuntimeEnvelopeImport",
             "Denied",
             &rejected_callback_ids,
@@ -123,7 +69,7 @@ impl WorkerRuntimeEnvelopeImportReport {
         host_capability_transport_count: u64,
         worker_first_truth_digest: String,
     ) -> Result<Self, WorthSignalJsError> {
-        let import_digest = canonical_worker_certification_digest(&(
+        let import_digest = canonical_certification_digest(&(
             "workerRuntimeEnvelopeImport",
             import_outcome,
             Vec::<String>::new(),
@@ -177,15 +123,6 @@ impl WorkerRuntimeShell {
         self.core.export_exact_runtime_restore_artifact()
     }
 
-    pub fn certify_worker_callback_capability_export(
-        &mut self,
-    ) -> Result<WorkerCallbackCapabilityExportCertificationPackage, WorthSignalJsError> {
-        let package =
-            WorkerCallbackCapabilityExportCertificationPackage::from_runtime_export(self)?;
-        self.latest_worker_callback_capability_export_certification = Some(package.clone());
-        Ok(package)
-    }
-
     pub fn admit_worker_runtime_envelope_import(
         &mut self,
         envelope: RuntimeEnvelope,
@@ -195,12 +132,11 @@ impl WorkerRuntimeShell {
                 &envelope,
                 committed_truth_digest_for_runtime(&self.core)?,
             )?;
-            self.latest_worker_runtime_envelope_import_report = Some(report.clone());
-            self.latest_worker_runtime_envelope_import_denial_report = Some(report.clone());
+
             return Ok(report);
         }
         self.core.replace_runtime_envelope(envelope)?;
-        self.clear_worker_boundary_certification_evidence();
+
         let report = WorkerRuntimeEnvelopeImportReport::admitted(
             "Admitted",
             Vec::new(),
@@ -208,7 +144,7 @@ impl WorkerRuntimeShell {
             0,
             committed_truth_digest_for_runtime(&self.core)?,
         )?;
-        self.latest_worker_runtime_envelope_import_report = Some(report.clone());
+
         Ok(report)
     }
 
@@ -217,7 +153,7 @@ impl WorkerRuntimeShell {
         artifact: ExactRuntimeRestoreArtifact,
     ) -> Result<WorkerRuntimeEnvelopeImportReport, WorthSignalJsError> {
         self.core.replace_runtime_envelope_exact(artifact)?;
-        self.clear_worker_boundary_certification_evidence();
+
         let report = WorkerRuntimeEnvelopeImportReport::admitted(
             "AdmittedExact",
             Vec::new(),
@@ -225,7 +161,7 @@ impl WorkerRuntimeShell {
             0,
             committed_truth_digest_for_runtime(&self.core)?,
         )?;
-        self.latest_worker_runtime_envelope_import_report = Some(report.clone());
+
         Ok(report)
     }
 
@@ -239,13 +175,12 @@ impl WorkerRuntimeShell {
                 &definitions.unavailable_callbacks,
                 committed_truth_digest_for_runtime(&self.core)?,
             )?;
-            self.latest_worker_runtime_envelope_import_report = Some(report.clone());
-            self.latest_worker_runtime_envelope_import_denial_report = Some(report.clone());
+
             return Ok(report);
         }
         self.core
             .replace_runtime_envelope_portable_artifact(definitions, state)?;
-        self.clear_worker_boundary_certification_evidence();
+
         let report = WorkerRuntimeEnvelopeImportReport::admitted(
             "Admitted",
             Vec::new(),
@@ -253,7 +188,7 @@ impl WorkerRuntimeShell {
             0,
             committed_truth_digest_for_runtime(&self.core)?,
         )?;
-        self.latest_worker_runtime_envelope_import_report = Some(report.clone());
+
         Ok(report)
     }
 
@@ -264,12 +199,6 @@ impl WorkerRuntimeShell {
     ) -> Result<WorkerRuntimeEnvelopeImportReport, WorthSignalJsError> {
         let host_capability_transport_count =
             host_capability_transport_count(&envelope.definitions.unavailable_callbacks);
-        let retained_export = self
-            .latest_worker_callback_capability_export_certification
-            .clone();
-        let retained_denial = self
-            .latest_worker_runtime_envelope_import_denial_report
-            .clone();
         let reattached_callback_ids = envelope
             .definitions
             .unavailable_callbacks
@@ -279,9 +208,7 @@ impl WorkerRuntimeShell {
         let reattached_callback_count = self
             .core
             .replace_runtime_envelope_with_callback_reattachments(envelope, reattachments)?;
-        self.clear_worker_boundary_certification_evidence();
-        self.latest_worker_callback_capability_export_certification = retained_export;
-        self.latest_worker_runtime_envelope_import_denial_report = retained_denial;
+
         let import_outcome = if reattached_callback_count == 0 {
             "Admitted"
         } else {
@@ -294,8 +221,7 @@ impl WorkerRuntimeShell {
             host_capability_transport_count,
             committed_truth_digest_for_runtime(&self.core)?,
         )?;
-        self.latest_worker_runtime_envelope_import_report = Some(report.clone());
-        self.latest_worker_runtime_envelope_import_reattachment_report = Some(report.clone());
+
         Ok(report)
     }
 }

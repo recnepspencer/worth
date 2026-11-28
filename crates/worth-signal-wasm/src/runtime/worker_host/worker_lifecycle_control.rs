@@ -4,7 +4,7 @@ use worth_signal::facade::runtime::ObservationHandle;
 use crate::boundary::errors::WorthSignalJsError;
 
 use super::{
-    canonical_worker_certification_digest, committed_truth_digest_for_runtime,
+    canonical_certification_digest, committed_truth_digest_for_runtime,
     WorkerHostBoundaryCausality, WorkerHostBoundaryPerformanceEnvelope, WorkerRuntimeShell,
 };
 
@@ -38,23 +38,6 @@ pub struct WorkerLifecycleControlPacket {
     pub causality: WorkerHostBoundaryCausality,
     pub boundary_performance: WorkerHostBoundaryPerformanceEnvelope,
     pub packet_digest: String,
-}
-
-#[derive(Debug, Clone, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct WorkerLifecycleControlCertificationPackage {
-    pub certification_family: &'static str,
-    pub covered_suite_count: u64,
-    pub lifecycle_event: &'static str,
-    pub observer_attached_count: u64,
-    pub observer_detached_count: u64,
-    pub detach_denial_count: u64,
-    pub active_observer_count: u64,
-    pub worker_first_truth_digest: String,
-    pub lifecycle_digest: String,
-    pub boundary_performance_digest: String,
-    pub packet_digest: String,
-    pub certification_digest: String,
 }
 
 pub(in crate::runtime::worker_host) struct WorkerObservationDeliverySubscription {
@@ -128,12 +111,12 @@ impl WorkerLifecycleControlPacket {
     fn from_lifecycle_event(
         evidence: WorkerLifecycleEventEvidence,
     ) -> Result<Self, WorthSignalJsError> {
-        let lifecycle_digest = canonical_worker_certification_digest(&evidence)?;
+        let lifecycle_digest = canonical_certification_digest(&evidence)?;
         let boundary_performance = WorkerHostBoundaryPerformanceEnvelope::lifecycle_control(
             lifecycle_digest.as_str(),
             evidence.runtime_admitted_item_count,
         )?;
-        let packet_digest = canonical_worker_certification_digest(&(
+        let packet_digest = canonical_certification_digest(&(
             "lifecycleControl",
             evidence.lifecycle_event,
             lifecycle_digest.as_str(),
@@ -157,43 +140,6 @@ impl WorkerLifecycleControlPacket {
             causality: evidence.causality,
             boundary_performance,
             packet_digest,
-        })
-    }
-}
-
-impl WorkerLifecycleControlCertificationPackage {
-    pub(in crate::runtime::worker_host) fn from_worker_retained_packet(
-        shell: &WorkerRuntimeShell,
-    ) -> Result<Self, WorthSignalJsError> {
-        let packet = shell.latest_worker_lifecycle_control_packet()?;
-        let worker_first_truth_digest = committed_truth_digest_for_runtime(&shell.core)?;
-        if packet.worker_first_truth_digest != worker_first_truth_digest {
-            return Err(WorthSignalJsError::invalid_input(
-                "worker lifecycle control certification requires current lifecycle evidence",
-            ));
-        }
-        let certification_digest = canonical_worker_certification_digest(&(
-            "workerLifecycleControlCertification",
-            packet.lifecycle_event,
-            packet.lifecycle_digest.as_str(),
-            packet.boundary_performance.performance_digest.as_str(),
-            packet.packet_digest.as_str(),
-            worker_first_truth_digest.as_str(),
-        ))?;
-
-        Ok(Self {
-            certification_family: "workerLifecycleControlCertification",
-            covered_suite_count: 1,
-            lifecycle_event: packet.lifecycle_event,
-            observer_attached_count: packet.observer_attached_count,
-            observer_detached_count: packet.observer_detached_count,
-            detach_denial_count: packet.detach_denial_count,
-            active_observer_count: packet.active_observer_count,
-            worker_first_truth_digest,
-            lifecycle_digest: packet.lifecycle_digest.clone(),
-            boundary_performance_digest: packet.boundary_performance.performance_digest.clone(),
-            packet_digest: packet.packet_digest.clone(),
-            certification_digest,
         })
     }
 }
@@ -230,7 +176,7 @@ impl WorkerRuntimeShell {
             committed_truth_digest_for_runtime(&self.core)?,
             self.next_host_boundary_causality(),
         )?;
-        self.latest_worker_lifecycle_control_packet = Some(packet.clone());
+
         Ok(packet)
     }
 
@@ -259,14 +205,8 @@ impl WorkerRuntimeShell {
                 self.next_host_boundary_causality(),
             )?,
         };
-        self.latest_worker_lifecycle_control_packet = Some(packet.clone());
-        Ok(packet)
-    }
 
-    pub fn certify_worker_lifecycle_control(
-        &self,
-    ) -> Result<WorkerLifecycleControlCertificationPackage, WorthSignalJsError> {
-        WorkerLifecycleControlCertificationPackage::from_worker_retained_packet(self)
+        Ok(packet)
     }
 
     pub(in crate::runtime::worker_host) fn has_observation_delivery_subscription(&self) -> bool {
@@ -292,22 +232,10 @@ impl WorkerRuntimeShell {
                 }
             })
             .collect::<Vec<_>>();
-        canonical_worker_certification_digest(&ActiveObservationDeliveryLifecycle {
+        canonical_certification_digest(&ActiveObservationDeliveryLifecycle {
             lifecycle_artifact: "observationDeliverySubscription",
             subscriptions,
         })
-    }
-
-    pub(in crate::runtime::worker_host) fn latest_worker_lifecycle_control_packet(
-        &self,
-    ) -> Result<&WorkerLifecycleControlPacket, WorthSignalJsError> {
-        self.latest_worker_lifecycle_control_packet
-            .as_ref()
-            .ok_or_else(|| {
-                WorthSignalJsError::invalid_input(
-                    "worker lifecycle control certification requires lifecycle evidence",
-                )
-            })
     }
 }
 
