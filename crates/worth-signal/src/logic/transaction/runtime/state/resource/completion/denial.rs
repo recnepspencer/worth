@@ -57,6 +57,7 @@ impl ResourceRuntimeState {
                 CompletionDenialClass::Retired | CompletionDenialClass::Impossible => {}
             }
         }
+        self.compact_automatic_denial_tail(telemetry.as_deref_mut());
         let performance = ResourceBoundaryPerformanceEnvelope::completion_admission(0, 1, 0)
             .with_density_strategy(ResourceDensityStrategy::scalar_completion());
         let performance = if count_scalar_boundary {

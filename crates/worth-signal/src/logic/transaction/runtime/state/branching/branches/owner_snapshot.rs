@@ -147,6 +147,7 @@ where
             .then_some(snapshot.runtime_telemetry)
             .flatten();
         let mut restored = snapshot_state.into_branch_state(graph, runtime_telemetry);
+        restored.disable_automatic_lifecycle_retention();
         if restored.branch_id() != self.branch_id() {
             return Err(SignalError::internal(
                 "owner snapshot state changed branch identity during restore",

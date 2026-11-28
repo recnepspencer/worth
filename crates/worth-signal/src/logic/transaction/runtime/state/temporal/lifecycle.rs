@@ -215,7 +215,7 @@ impl TemporalRuntimeState {
                 self.clock_basis.current_tick(),
                 reason,
             );
-            self.retired_wakes.insert(wake_id, retired.clone());
+            self.retain_retired_wake(&retired);
             if let Some(telemetry) = telemetry {
                 telemetry.retired_wake_count += 1;
                 telemetry.ready_queue_width = telemetry
@@ -240,7 +240,7 @@ impl TemporalRuntimeState {
                 self.clock_basis.current_tick(),
                 reason,
             );
-            self.retired_wakes.insert(wake_id, retired.clone());
+            self.retain_retired_wake(&retired);
             if let Some(telemetry) = telemetry {
                 telemetry.retired_wake_count += 1;
             }

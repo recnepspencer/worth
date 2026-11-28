@@ -1,4 +1,4 @@
-use crate::data::resource::FrozenResourcePolicyRegistry;
+use crate::data::resource::{FrozenResourcePolicyRegistry, ResourceRetentionCompactionBudget};
 use crate::data::tier::TierPolicy;
 use crate::runtime_policy::SignalRuntimePolicy;
 use crate::schema::data::SignalSchemaRegistry;
@@ -20,6 +20,21 @@ where
     /// Bound the total heavy branch snapshot states retained by this runtime.
     pub fn maximum_stored_branch_snapshots(mut self, maximum: usize) -> Self {
         self.maximum_stored_branch_snapshots = maximum;
+        self
+    }
+
+    /// Cap the ordinary runtime's exact retired wake receipts (default 256).
+    pub fn retired_temporal_wake_limit(mut self, limit: u32) -> Self {
+        self.retired_temporal_wake_limit = limit;
+        self
+    }
+
+    /// Install automatic resource history limits. Each omitted limit defaults to 256.
+    pub fn resource_retention_compaction_budget(
+        mut self,
+        budget: ResourceRetentionCompactionBudget,
+    ) -> Self {
+        self.resource_retention_budget = budget;
         self
     }
 

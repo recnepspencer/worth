@@ -202,8 +202,11 @@ where
         next_branch_id: u64,
         retention: SignalBranchRetentionRegistry,
         selected_branch_id: SignalBranchId,
-        cells: Vec<SignalOwnerCellSeed<D, I, T>>,
+        mut cells: Vec<SignalOwnerCellSeed<D, I, T>>,
     ) -> Self {
+        for (_, state, _, _) in &mut cells {
+            state.disable_automatic_lifecycle_retention();
+        }
         Self {
             metadata,
             next_branch_id,

@@ -1,6 +1,9 @@
 //! Readmission preserves constructor invariants even for checksummed source.
 use sha2::{Digest, Sha256};
-use worth_execution::{CancellationToken, ExecutionRequest, SerialMemoryBudget, SerialRequest};
+use worth_execution::{
+    write_framed_envelope, CancellationToken, ExecutionRequest, FramedEnvelopeError,
+    FramedEnvelopeSpec, SerialMemoryBudget, SerialRequest, FRAMED_ENVELOPE_HEADER_BYTES,
+};
 use worth_foundational::facade::{
     DurableSignalAdmissionIdentity, DurableSignalBranchIdentity, DurableSignalCellIncarnation,
     DurableSignalGeneration, DurableSignalOwnerIdentity, HomeIdentity, SignalBranchAdvanceIdentity,
@@ -32,10 +35,8 @@ fn branch() -> DurableSignalBranchIdentity {
     )
 }
 fn reseal(bytes: &mut [u8]) {
-    let mut checksum = Sha256::new();
-    checksum.update(&bytes[8..24]);
-    checksum.update(&bytes[56..]);
-    bytes[24..56].copy_from_slice(&checksum.finalize());
+    let checksum = Sha256::digest(&bytes[FRAMED_ENVELOPE_HEADER_BYTES..]);
+    bytes[20..FRAMED_ENVELOPE_HEADER_BYTES].copy_from_slice(&checksum);
 }
 
 #[test]
@@ -160,4 +161,47 @@ fn graph_readmission_reconstructs_valid_scoped_declarations() {
             .as_bytes(),
         image.as_bytes()
     );
+}
+
+#[test]
+fn shared_stream_writer_produces_readmittable_graph_images() {
+    let funding = request();
+    let execution = ExecutionRequest::serial(&funding);
+    let image = SignalGraph::new()
+        .capture_authored_image(&execution, branch())
+        .unwrap();
+    let mut payload = image.as_bytes()[FRAMED_ENVELOPE_HEADER_BYTES..].to_vec();
+    let spec = FramedEnvelopeSpec {
+        magic: *b"WSIGAUTH",
+        supported_versions: &[2],
+        max_payload_bytes: 44,
+    };
+    for profile_matches in [true, false] {
+        let mut frame = Vec::new();
+        write_framed_envelope(
+            spec,
+            2,
+            &execution,
+            |sink| sink(&payload),
+            &mut |bytes| -> Result<(), FramedEnvelopeError> {
+                frame.extend_from_slice(bytes);
+                Ok(())
+            },
+        )
+        .unwrap();
+        let readmitted = SignalAuthoredImage::readmit_bytes(&execution, &frame);
+        if profile_matches {
+            assert_eq!(frame, image.as_bytes());
+            assert_eq!(readmitted.unwrap().branch(), branch());
+            payload[..4].fill(0);
+        } else {
+            assert!(matches!(
+                readmitted,
+                Err(SignalAuthoredImageDenial::StorageProfileMismatch {
+                    recorded_aspects: 0,
+                    ..
+                })
+            ));
+        }
+    }
 }

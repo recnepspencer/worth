@@ -167,3 +167,90 @@ fn resource_retention_budget_prunes_retry_lineage_with_typed_availability() {
         "replay must count omitted retry evidence without reconstructing it"
     );
 }
+
+#[test]
+fn ordinary_retry_lineage_expires_without_losing_the_pending_retry() {
+    const RETRIES: u64 = 2_048;
+    const LIMIT: u32 = 3;
+    let mut graph = SignalGraph::new();
+    let node = graph.node().build();
+    let mut runtime = TestRuntime::builder(graph)
+        .with_kernel_defaults()
+        .resource_retention_compaction_budget(
+            ResourceRetentionCompactionBudget::unbounded()
+                .with_retained_lifecycle_history_limit(1)
+                .with_retained_retry_lineage_limit(LIMIT)
+                .with_pruned_availability_limits(2, 2, 2),
+        )
+        .build();
+    runtime
+        .declare_resource_node(retry_timeout_resource_declaration(node, 3, 7))
+        .unwrap();
+    let mut first = None;
+    let mut last = None;
+
+    for _ in 0..RETRIES {
+        let request = runtime
+            .admit_resource_request(ResourceRequestIntent::new(ResourceNodeId::from_node(node)))
+            .unwrap()
+            .admitted_request();
+        let timeout = runtime
+            .in_flight_resource_request(request.handle())
+            .unwrap()
+            .timeout_wake_id()
+            .unwrap();
+        let ready = advance_to_wake(&mut runtime, timeout, 3);
+        runtime
+            .admit_resource_timeout(request.handle(), ready)
+            .unwrap();
+        let schedule = runtime
+            .schedule_resource_retry(request.handle(), ResourceRetryReason::TimedOut)
+            .unwrap();
+        let retry = schedule.scheduled_retry().unwrap();
+        first.get_or_insert(retry.retry_ordinal());
+        last = Some(retry.retry_ordinal());
+        let ready = advance_to_wake(&mut runtime, retry.backoff_wake_id(), 7);
+        let admitted = runtime
+            .admit_scheduled_resource_retry(request.handle(), ready)
+            .unwrap();
+        let handle = admitted
+            .admitted_retry()
+            .unwrap()
+            .admitted_request()
+            .handle();
+        runtime
+            .cancel_resource_request(handle, ResourceCancellationReason::HostRequested)
+            .unwrap();
+        assert!(
+            runtime
+                .resource_runtime_summary()
+                .retained_retry_lineage_count()
+                <= u64::from(LIMIT)
+        );
+    }
+
+    let replay = runtime.reconstruct_resource_replay_summary();
+    assert_eq!(replay.retained_retry_lineage_width(), LIMIT);
+    assert_eq!(
+        u64::from(replay.retry_lineage_unavailable_count()),
+        RETRIES - u64::from(LIMIT)
+    );
+    assert!(runtime
+        .retained_retry_lineage_availability(first.unwrap())
+        .is_none());
+    assert!(runtime.retained_retry_lineage(last.unwrap()).is_some());
+}
+
+fn advance_to_wake(
+    runtime: &mut TestRuntime,
+    wake: TemporalWakeId,
+    delay: u64,
+) -> ReadyTemporalWake {
+    runtime
+        .advance_clock(ClockAdvanceRequest::new(
+            ClockDomain::MonotonicExecution,
+            ClockTick::new(runtime.clock_basis().current_tick().get() + delay),
+        ))
+        .unwrap();
+    runtime.promote_temporal_wake_ready(wake).unwrap()
+}

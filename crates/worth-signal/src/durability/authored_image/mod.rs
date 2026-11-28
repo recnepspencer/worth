@@ -26,7 +26,7 @@ use worth_foundational::facade::{BoundaryProtocolIdentity, BoundaryProtocolVersi
 
 pub const SIGNAL_AUTHORED_IMAGE_PROTOCOL: BoundaryProtocolIdentity =
     BoundaryProtocolIdentity::new("worth.signal.authored-image");
-pub const SIGNAL_AUTHORED_IMAGE_VERSION: BoundaryProtocolVersion = BoundaryProtocolVersion::new(1);
+pub const SIGNAL_AUTHORED_IMAGE_VERSION: BoundaryProtocolVersion = BoundaryProtocolVersion::new(2);
 
 pub(super) fn validate_bytes(
     bytes: &[u8],
@@ -55,15 +55,7 @@ impl SignalAuthoredImage {
         execution: &ExecutionRequest<'_, '_>,
         bytes: &[u8],
     ) -> Result<Self, SignalAuthoredImageDenial> {
-        execution
-            .run_native_with_checkpoint(|context| context.checkpoint(bytes.len() as u64))
-            .map_err(SignalAuthoredImageDenial::Request)?
-            .0
-            .map_err(|cause| {
-                SignalAuthoredImageDenial::Request(worth_execution::WorkCeilingDenial::Stopped(
-                    cause,
-                ))
-            })?;
+        admit_work(execution, bytes.len())?;
         let payload = framing::payload(AuthoredSectionKind::Graph, bytes)?;
         let branch = codec::validate(payload)?;
         let mut out =

@@ -32,6 +32,12 @@ where
         runtime
             .resource
             .set_policy_registry(self.resource_policy_registry);
+        runtime
+            .resource
+            .install_automatic_retention(self.resource_retention_budget);
+        runtime
+            .temporal
+            .set_automatic_retention(Some(self.retired_temporal_wake_limit));
         runtime.set_fallback_comparator(self.fallback_comparator);
         runtime
             .graph

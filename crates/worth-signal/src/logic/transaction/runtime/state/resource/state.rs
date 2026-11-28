@@ -6,9 +6,9 @@ use crate::data::resource::{
     ResourceCompletionOrdinal, ResourceDescriptorId, ResourceGeneration, ResourceLifecycleOrdinal,
     ResourceLifecycleSummary, ResourceNodeId, ResourceRejectionOrdinal, ResourceRequestId,
     ResourceRetainedDeniedCompletionAvailability, ResourceRetainedHistoryAvailability,
-    ResourceRetainedRetryLineageAvailability, ResourceRetryOrdinal,
-    ResourceSafePointObservationOrdinal, ResourceSupersessionOrdinal, ResourceTimeoutOrdinal,
-    RetainedResourceRetryLineage, ScheduledResourceRetry,
+    ResourceRetainedRetryLineageAvailability, ResourceRetentionCompactionBudget,
+    ResourceRetryOrdinal, ResourceSafePointObservationOrdinal, ResourceSupersessionOrdinal,
+    ResourceTimeoutOrdinal, RetainedResourceRetryLineage, ScheduledResourceRetry,
 };
 use crate::data::temporal::TemporalWakeId;
 
@@ -84,6 +84,7 @@ pub(in crate::logic::transaction::runtime) struct ResourceRuntimeState {
     pub(super) expired_denied_availability: RetentionOmission,
     pub(super) latest_denied_completion_by_node:
         crate::data::persistent_ord_map::PersistentOrdMap<ResourceNodeId, DeniedResourceCompletion>,
+    pub(super) automatic_retention: Option<ResourceRetentionCompactionBudget>,
     pub(super) latest_branch_restore_report: Option<ResourceBranchRestoreReport>,
 }
 
@@ -125,6 +126,7 @@ impl Default for ResourceRuntimeState {
             pruned_denied_completions_by_id: Default::default(),
             expired_denied_availability: Default::default(),
             latest_denied_completion_by_node: Default::default(),
+            automatic_retention: None,
             latest_branch_restore_report: None,
         }
     }
@@ -176,6 +178,7 @@ impl ResourceRuntimeState {
             latest_denied_completion_by_node: self
                 .latest_denied_completion_by_node
                 .fork_persistent(),
+            automatic_retention: self.automatic_retention,
             latest_branch_restore_report: self.latest_branch_restore_report,
         }
     }
@@ -232,6 +235,7 @@ impl ResourceRuntimeState {
             latest_denied_completion_by_node: self
                 .latest_denied_completion_by_node
                 .fork_storage_identity(),
+            automatic_retention: self.automatic_retention,
             latest_branch_restore_report: self.latest_branch_restore_report,
         }
     }
