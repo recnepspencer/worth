@@ -15,6 +15,9 @@ use contracts::transactions::data::outcomes::transaction_commit_error::Transacti
 use contracts::transactions::data::primitives::RecordRef;
 use worth_execution::ExecutionRequest;
 use worth_relational_contracts::internal_port as contracts;
+use worth_relational_branch::internal_port::visibility::materialization::read_records::projection::coupled_availability::CoupledReadAvailability;
+use std::sync::Arc;
+use worth_relational_mutation::internal_port::aggregate_identity::proposal::pin_read::RetractedAggregateRead;
 use worth_relational_mutation::internal_port::mvcc::validation::proposal_footprint::touches::{
     project_applied_intents, ValidatedMutationTouch,
 };
@@ -45,19 +48,37 @@ impl RelationalCoupledAppendTouches {
 /// relation records whose live adjacency differs between the head pre-pin and
 /// the current candidate (#277); `prior_touches` are the union of
 /// Native-certified touches across all earlier rounds of this chain.
-#[derive(Clone)]
+#[derive(Debug)]
 pub struct RelationalCoupledChainOverlay {
     head_pre_pin: RelationalPinnedRead<RelationalAppliedCandidateReadIdentity>,
-    exclusive_entities: Vec<EntityId>,
+    pub(crate) aggregate: RetractedAggregateRead,
+    pub(crate) availability: Arc<CoupledReadAvailability>,
     relations: Vec<RelationalCoupledOverlayRelation>,
     prior_touches: Vec<ValidatedMutationTouch>,
 }
 impl RelationalCoupledChainOverlay {
+    pub fn covers(&self, entity: EntityId) -> bool {
+        self.availability.entities().binary_search(&entity).is_ok()
+    }
+
+    pub fn covers_relation(
+        &self,
+        relation: contracts::identity::data::record_ids::RelationId,
+    ) -> bool {
+        self.relations
+            .binary_search_by_key(&relation, |entry| entry.id())
+            .is_ok()
+    }
+
+    pub fn unavailable_entity(&self) -> Option<EntityId> {
+        self.availability.unavailable()
+    }
+
     pub fn head_pre_pin(&self) -> &RelationalPinnedRead<RelationalAppliedCandidateReadIdentity> {
         &self.head_pre_pin
     }
     pub fn exclusive_entities(&self) -> &[EntityId] {
-        &self.exclusive_entities
+        self.availability.entities()
     }
     /// The chain's relations with changed live adjacency, sorted by id. Each is
     /// exclusive to the chain: a later member's write to one stops the round
@@ -96,7 +117,7 @@ pub fn append_touches(
 /// any round of it changed, its relations whose live adjacency differs, and
 /// every superseded and live round's exact touches. Stops with
 /// `IntervenedOutput` if a later live member changed a record of the chain.
-pub fn chain_overlay(
+pub fn pin_chain_overlay(
     execution: &ExecutionRequest<'_, '_>,
     state: &WorkingState,
     part: &CoupledPublicationPart,
@@ -106,7 +127,14 @@ pub fn chain_overlay(
         RelationalPinnedRead<RelationalAppliedCandidateReadIdentity>,
         TransactionCommitError,
     >,
-) -> Result<RelationalCoupledChainOverlay, TransactionCommitError> {
+    retracted: impl FnOnce() -> Result<
+        (
+            RelationalPinnedRead<RelationalAppliedCandidateReadIdentity>,
+            RetractedAggregateRead,
+        ),
+        TransactionCommitError,
+    >,
+) -> Result<RelationalPinnedRead<RelationalAppliedCandidateReadIdentity>, TransactionCommitError> {
     let source = part
         .publication
         .producing_meaning()
@@ -151,10 +179,12 @@ pub fn chain_overlay(
         &part.chain.head_input,
         &current()?,
     )?;
-    Ok(RelationalCoupledChainOverlay {
+    let (read, aggregate) = retracted()?;
+    Ok(read.retain_coupled_chain(RelationalCoupledChainOverlay {
+        aggregate,
         head_pre_pin: part.chain.head_input.clone(),
-        exclusive_entities,
+        availability: Arc::new(CoupledReadAvailability::new(exclusive_entities)),
         relations,
         prior_touches,
-    })
+    }))
 }

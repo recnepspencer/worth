@@ -32,11 +32,7 @@ impl<'r> DecisionReadBasis<'r> {
         let native = reader.reader().native();
         let basis = match *native {
             NativeProjectionRead::Committed(runtime) => Self::Committed(runtime),
-            NativeProjectionRead::Applied {
-                before,
-                candidate,
-                own_outputs,
-            } => {
+            NativeProjectionRead::Applied { before, candidate } => {
                 // The candidate must be built on exactly the borrowed basis.
                 if candidate
                     .candidate_identity()
@@ -51,7 +47,6 @@ impl<'r> DecisionReadBasis<'r> {
                     participants: access.applied_participants.ok_or_else(unavailable)?,
                     before,
                     candidate,
-                    own: own_outputs,
                 })
             }
         };

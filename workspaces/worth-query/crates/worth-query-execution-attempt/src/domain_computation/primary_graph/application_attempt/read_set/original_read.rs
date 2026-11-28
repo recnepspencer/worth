@@ -74,8 +74,10 @@ impl CompletedOriginalRead {
         control: StorageControl<'_, '_>,
     ) -> Result<bool, StoreDenial> {
         control.check_live()?;
-        Ok(self.lease.applied_qualification()
-            == Some(candidate.candidate_identity().qualification()))
+        Ok(self
+            .lease
+            .applied_projection()
+            .is_some_and(|original| original.same_applied_read(candidate)))
     }
 
     pub fn matches_source(

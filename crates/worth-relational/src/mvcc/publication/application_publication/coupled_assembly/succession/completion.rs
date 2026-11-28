@@ -11,12 +11,21 @@ impl RelationalAuthoredCoupledCandidate<'_> {
         &self,
         execution: &ExecutionRequest<'_, '_>,
     ) -> Result<crate::content::RelationalContentAttachments, TransactionCommitError> {
+        self.live_attachments_except(execution, None)
+    }
+
+    pub(super) fn live_attachments_except(
+        &self,
+        execution: &ExecutionRequest<'_, '_>,
+        except: Option<usize>,
+    ) -> Result<crate::content::RelationalContentAttachments, TransactionCommitError> {
         let mut union = self.prefix_content.clone();
-        let members = self
-            .stages
-            .iter()
-            .map(|stage| &stage.content)
-            .chain(self.parts.iter().map(|part| &part.content));
+        let members = self.stages.iter().map(|stage| &stage.content).chain(
+            self.parts
+                .iter()
+                .enumerate()
+                .filter_map(|(index, part)| (Some(index) != except).then_some(&part.content)),
+        );
         for content in members {
             union
                 .attach_retained_once(execution, content)
@@ -34,6 +43,25 @@ impl RelationalAuthoredCoupledCandidate<'_> {
         attachments: &crate::content::RelationalContentAttachments,
     ) -> Result<crate::content::publication::ContentPublication, RelationalCoupledAssemblyFailure>
     {
+        self.content_at(
+            execution,
+            attachments,
+            &self.mutation.state,
+            &self.mutation.outcome.effect.publication.changed_records,
+        )
+        .map_err(RelationalCoupledAssemblyFailure::from_apply)
+    }
+
+    pub(super) fn content_at(
+        &self,
+        execution: &ExecutionRequest<'_, '_>,
+        attachments: &crate::content::RelationalContentAttachments,
+        state: &crate::storage::overlay::WorkingState,
+        changed_records: &[crate::transactions::data::primitives::RecordRef],
+    ) -> Result<
+        crate::content::publication::ContentPublication,
+        worth_relational_mutation::internal_port::authority::mutation::round_denial::MutationApplyDenial,
+    >{
         let runtime = self
             .runtime
             .with_candidate_symbols(self.mutation.candidate_symbols());
@@ -47,12 +75,11 @@ impl RelationalAuthoredCoupledCandidate<'_> {
             &self.binding.owners.before().owner_inner().root,
             &self.prepared.schema_authority,
             attachments,
-            &self.mutation.state,
-            &self.mutation.outcome.effect.publication.changed_records,
+            state,
+            changed_records,
             self.identity.proposed_version_id(),
             interpretation.restoration_content(),
         )
-        .map_err(RelationalCoupledAssemblyFailure::from_apply)
     }
 
     /// Recapture the aggregate proposal over the live accumulators.

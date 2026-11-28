@@ -5,7 +5,7 @@ use crate::domain_computation::primary_graph::application_attempt::retained_deci
 };
 use worth_query_execution_runtime::facade::ports::ProductBranchLeaseInternalPort as _;
 use worth_relational::facade::runtime::{
-    RelationalAppliedCandidateReadIdentity, RelationalAppliedCandidateReadQualification,
+    RelationalAppliedCandidateReadIdentity,
     RelationalPinnedRead,
 };
 
@@ -13,7 +13,7 @@ use worth_relational::facade::runtime::{
 /// The independently admitted before product supplies authorization only.
 pub struct AppliedOperationProjection<Schema, Operation> {
     pub admission: WorthQueryOperationAdmissionIdentity,
-    pub candidate: RelationalAppliedCandidateReadQualification,
+    pub read: RelationalPinnedRead<RelationalAppliedCandidateReadIdentity>,
     pub scope: super::super::WorthQueryRealizedProjectionScope,
     pub facts: DecisionReads,
     pub source_facts: RetainedSourceFacts,
@@ -35,7 +35,7 @@ impl<Schema: ApplicationSchema> WorthQueryApplicationInvariantProjectionAuthorit
         admission: &A,
         before: &RelationalPinnedRead,
         candidate: &RelationalPinnedRead<RelationalAppliedCandidateReadIdentity>,
-        own_outputs: Option<&crate::domain_computation::primary_graph::invariant_projection::read_basis::OwnOutputOverlay>,
+        own_outputs: Option<&RelationalPinnedRead<RelationalAppliedCandidateReadIdentity>>,
         predecessor_access: Option<&dyn SourceQueryReaderPort>,
         source_context_use: Option<&std::cell::Cell<crate::domain_computation::primary_graph::handler::DecisionContextUse>>,
         projection: impl FnOnce(
@@ -79,7 +79,7 @@ impl<Schema: ApplicationSchema> WorthQueryApplicationInvariantProjectionAuthorit
         admission: &dyn AdmittedOperationPort,
         before: &RelationalPinnedRead,
         candidate: &RelationalPinnedRead<RelationalAppliedCandidateReadIdentity>,
-        own_outputs: Option<&crate::domain_computation::primary_graph::invariant_projection::read_basis::OwnOutputOverlay>,
+        own_outputs: Option<&RelationalPinnedRead<RelationalAppliedCandidateReadIdentity>>,
         predecessor_access: Option<&dyn SourceQueryReaderPort>,
         source_context_use: Option<&std::cell::Cell<crate::domain_computation::primary_graph::handler::DecisionContextUse>>,
         projection: impl FnOnce(
@@ -143,7 +143,7 @@ impl<Schema: ApplicationSchema> WorthQueryApplicationInvariantProjectionAuthorit
             output,
             AppliedOperationProjection {
                 admission: admission.admission_identity(),
-                candidate: candidate.candidate_identity().qualification(),
+                read: own_outputs.unwrap_or(candidate).clone(),
                 scope: completed.realized_scope,
                 facts,
                 source_facts: completed.dependent_source_facts,

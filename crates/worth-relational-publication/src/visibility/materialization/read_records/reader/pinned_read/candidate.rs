@@ -68,11 +68,23 @@ pub struct AppliedCandidateCapture<'a> {
 }
 
 impl RelationalPinnedRead<RelationalAppliedCandidateReadIdentity> {
+    pub(crate) fn retain_coupled_chain(mut self, chain: RelationalCoupledChainOverlay) -> Self {
+        self.coupled_chain = Some(Arc::new(chain));
+        self
+    }
+
     pub(crate) fn applied_before_root(&self) -> u64 {
         self.applied_changes
             .as_ref()
             .expect("Native issued an applied read")
             .before_root
+    }
+
+    /// Whether both capabilities retain the very same read image. A chain
+    /// pin and its unretracted assembly source share a proposal revision but
+    /// cannot witness equality of each other's observations.
+    pub fn same_applied_read(&self, other: &Self) -> bool {
+        self.snapshot == other.snapshot && self.basis.root().id() == other.basis.root().id()
     }
 
     pub const fn candidate_identity(&self) -> &RelationalAppliedCandidateReadIdentity {
@@ -282,6 +294,7 @@ impl RelationalPinnedRead<RelationalAppliedCandidateReadIdentity> {
         )?;
         Ok(Self {
             aggregate_naming: None,
+            coupled_chain: None,
             applied_changes: Some(applied_changes),
             current_version: identity.proposal.proposed_version_id(),
             instrumentation: instrumentation.clone(),

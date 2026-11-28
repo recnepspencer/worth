@@ -17,6 +17,25 @@ pub(super) fn read(
     let Some(changed) = &definition.changed else {
         return Ok(None);
     };
+    read_change(
+        changed,
+        (&candidate.before, candidate.before_version),
+        contract,
+        member,
+        work,
+    )
+}
+
+pub(super) fn read_change(
+    changed: &super::super::projection::ChangedProjection,
+    before: (
+        &std::sync::Arc<worth_relational_branch::internal_port::branch::root::RelationalBranchRoot>,
+        worth_relational_contracts::internal_port::identity::data::primitives::VersionId,
+    ),
+    contract: &AggregateIdentityContractDeclaration,
+    member: &NativeMemberKey,
+    work: &mut funding::AggregateWork<'_, '_, '_, '_>,
+) -> BuildResult<Option<result::Value>> {
     super::super::membership::key_lookup(
         member,
         changed
@@ -50,9 +69,10 @@ pub(super) fn read(
         let Some(prior_member) = prior_member else {
             return work.invalid(PlanDenial::InvalidStoredIdentity);
         };
-        let before = RelationalBranchRootState::new(std::sync::Arc::clone(&candidate.before));
-        let view = InvariantStateView::new(&before, candidate.before_version);
-        let registry = candidate.before.schema_authority().registry();
+        let (root, version) = before;
+        let before = RelationalBranchRootState::new(std::sync::Arc::clone(root));
+        let view = InvariantStateView::new(&before, version);
+        let registry = root.schema_authority().registry();
         let group =
             super::super::stored_read::collect(&view, contract, registry, prior_member, work)?;
         if group.stored.record.identity != assignment.identity {

@@ -32,9 +32,6 @@ pub struct PrimaryDecisionReadSetComparison<'provider> {
             worth_relational::facade::runtime::RelationalAppliedCandidateReadIdentity,
         >,
     >,
-    /// A successor round's own-output view (§1.5): facts of records its
-    /// chain wrote exclusively compare at the chain head's pre-pin.
-    own_outputs: Option<crate::domain_computation::primary_graph::invariant_projection::read_basis::OwnOutputOverlay>,
 }
 
 impl WorthQueryPrimaryGraphProvider {
@@ -88,7 +85,11 @@ impl WorthQueryPrimaryGraphProvider {
         candidate: &worth_relational::facade::runtime::RelationalPinnedRead<
             worth_relational::facade::runtime::RelationalAppliedCandidateReadIdentity,
         >,
-        own_outputs: Option<&crate::domain_computation::primary_graph::invariant_projection::read_basis::OwnOutputOverlay>,
+        own_outputs: Option<
+            &worth_relational::facade::runtime::RelationalPinnedRead<
+                worth_relational::facade::runtime::RelationalAppliedCandidateReadIdentity,
+            >,
+        >,
         control: StorageControl<'_, '_>,
     ) -> Result<WorthQueryDecisionReadSetFreshnessOutcome, WorthQueryDecisionReadSetFailure> {
         authority.validate_decision_read_set_receipt(&receipt)?;
@@ -97,9 +98,8 @@ impl WorthQueryPrimaryGraphProvider {
             self,
             authority.session(),
             control,
-            Some(candidate.clone()),
+            Some(own_outputs.unwrap_or(candidate).clone()),
         )?;
-        comparison.own_outputs = own_outputs.cloned();
         authority.compare_primary_read_set(execution, receipt, &mut comparison, control)
     }
 
@@ -111,7 +111,11 @@ impl WorthQueryPrimaryGraphProvider {
             &worth_relational::facade::runtime::RelationalPinnedRead<
                 worth_relational::facade::runtime::RelationalAppliedCandidateReadIdentity,
             >,
-            Option<&crate::domain_computation::primary_graph::invariant_projection::read_basis::OwnOutputOverlay>,
+            Option<
+                &worth_relational::facade::runtime::RelationalPinnedRead<
+                    worth_relational::facade::runtime::RelationalAppliedCandidateReadIdentity,
+                >,
+            >,
         )>,
         control: StorageControl<'_, '_>,
     ) -> Result<WorthQueryDecisionReadSetFreshnessOutcome, WorthQueryDecisionReadSetFailure> {
@@ -150,7 +154,11 @@ impl WorthQueryPrimaryGraphProvider {
                 worth_relational::facade::runtime::RelationalAppliedCandidateReadIdentity,
             >,
         >,
-        own_outputs: Option<&crate::domain_computation::primary_graph::invariant_projection::read_basis::OwnOutputOverlay>,
+        own_outputs: Option<
+            &worth_relational::facade::runtime::RelationalPinnedRead<
+                worth_relational::facade::runtime::RelationalAppliedCandidateReadIdentity,
+            >,
+        >,
         control: StorageControl<'_, '_>,
     ) -> Result<WorthQueryDecisionReadSetFreshnessOutcome, WorthQueryDecisionReadSetFailure> {
         authority.validate_fresh_decision_read_set(&fresh)?;
@@ -159,9 +167,8 @@ impl WorthQueryPrimaryGraphProvider {
             self,
             authority.session(),
             control,
-            applied.cloned(),
+            own_outputs.or(applied).cloned(),
         )?;
-        comparison.own_outputs = own_outputs.cloned();
         authority.recompare_primary_read_set(execution, fresh, &mut comparison, control)
     }
 }
@@ -268,7 +275,6 @@ impl<'provider> PrimaryDecisionReadSetComparison<'provider> {
             snapshot: Some(snapshot),
             selections: PreparedSelections::new(),
             applied,
-            own_outputs: None,
         };
         check_control(control)?;
         Ok(comparison)
@@ -309,7 +315,6 @@ impl<'provider> PrimaryDecisionReadSetComparison<'provider> {
                     runtime,
                     snapshot,
                     self.applied.as_ref(),
-                    self.own_outputs.as_ref(),
                     control,
                 ),
                 _ => fact

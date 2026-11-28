@@ -119,7 +119,9 @@ fn rounds(
             }
             // Round 1's touched entities: x, the spare and its replacement.
             let replacement = candidate
-                .chain_overlay(execution, 0)?
+                .pin_chain(execution, 0)?
+                .coupled_chain_overlay()
+                .expect("chain pin")
                 .exclusive_entities()
                 .iter()
                 .copied()
@@ -243,7 +245,9 @@ fn second_updates(updates: &[bool]) -> (Result<Run, TransactionCommitError>, Ent
         )?;
         let x = outputs_of(candidate, execution, world, "owned")?[0];
         let replacement = candidate
-            .chain_overlay(execution, 0)?
+            .pin_chain(execution, 0)?
+            .coupled_chain_overlay()
+            .expect("chain pin")
             .exclusive_entities()
             .iter()
             .copied()

@@ -310,6 +310,7 @@ impl WalkGraph {
             execution,
             scope,
             PinnedProjectionSource {
+                coupled_availability: None,
                 resident: &self.basis,
                 runtime_identity: 1,
                 current_version: self.basis.version_id(),

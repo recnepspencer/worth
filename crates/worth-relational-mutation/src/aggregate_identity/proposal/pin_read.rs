@@ -73,3 +73,88 @@ impl AggregateProposalBorrow<'_> {
         ))
     }
 }
+
+/// The aggregate projection of a chain read is prepared only on aggregate
+/// access. The retracted graph may be transiently open elsewhere in the
+/// assembly, where no aggregate was requested.
+pub struct RetractedAggregateRead {
+    before: Arc<worth_relational_branch::internal_port::branch::root::RelationalBranchRoot>,
+    version: crate::contracts::identity::data::primitives::VersionId,
+    occurrence: crate::contracts::history::data::coordinates::CommitId,
+    has_entity_deletions: bool,
+}
+
+impl RetractedAggregateRead {
+    pub fn new(
+        selected: &SelectedRelationalBranchState,
+        identity: &RelationalMutationProposalIdentity,
+        has_entity_deletions: bool,
+    ) -> Self {
+        Self {
+            before: Arc::clone(selected.state().root()),
+            version: selected.version_id(),
+            occurrence: identity.commit_id(),
+            has_entity_deletions,
+        }
+    }
+
+    pub(in crate::internal_port::aggregate_identity) fn before(
+        &self,
+    ) -> (
+        &Arc<worth_relational_branch::internal_port::branch::root::RelationalBranchRoot>,
+        crate::contracts::identity::data::primitives::VersionId,
+    ) {
+        (&self.before, self.version)
+    }
+
+    pub(in crate::internal_port::aggregate_identity) fn projection(
+        &self,
+        after: &crate::validation::engine::state_view::InvariantStateView<'_>,
+        contract: &AggregateIdentityContractDeclaration,
+        member: &crate::contracts::graph_member::key::NativeMemberKey,
+        mark_unavailable: &dyn Fn(crate::contracts::identity::data::record_ids::EntityId),
+        work: &mut super::super::funding::AggregateWork<'_, '_, '_, '_>,
+    ) -> super::super::funding::BuildResult<ScopedProjection> {
+        use super::super::{cohorts::scoped, consequence_plan};
+        use crate::validation::engine::state_view::InvariantStateView;
+        use worth_relational_branch::internal_port::branch::root::RelationalBranchRootState;
+        let root = RelationalBranchRootState::new(Arc::clone(&self.before));
+        let before = InvariantStateView::new(&root, self.version);
+        let registry = self.before.schema_authority().registry();
+        match scoped::collect(
+            contract,
+            registry,
+            &before,
+            after,
+            member,
+            self.has_entity_deletions,
+            mark_unavailable,
+            work,
+        )? {
+            scoped::ScopedCohorts::Unchanged(members) => Ok(ScopedProjection::Unchanged(members)),
+            scoped::ScopedCohorts::Changed(cohorts) => consequence_plan::append(
+                &mut consequence_plan::ConsequencePlan::default(),
+                contract,
+                registry,
+                self.occurrence,
+                cohorts,
+                after,
+                work,
+            )
+            .map(ScopedProjection::Changed),
+        }
+    }
+}
+
+pub(in crate::internal_port::aggregate_identity) enum ScopedProjection {
+    Unchanged(std::collections::BTreeSet<crate::contracts::graph_member::key::NativeMemberKey>),
+    Changed(super::super::projection::ChangedProjection),
+}
+
+impl std::fmt::Debug for RetractedAggregateRead {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter
+            .debug_struct("RetractedAggregateRead")
+            .finish_non_exhaustive()
+    }
+}

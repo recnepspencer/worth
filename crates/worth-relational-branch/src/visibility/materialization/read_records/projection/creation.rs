@@ -28,6 +28,7 @@ impl VisibilityProjectionView {
             .is_none()
             .then(|| std::sync::Arc::new(inputs.empty_history_schema.clone()));
         Self {
+            coupled_availability: None,
             runtime_identity: inputs.runtime_identity,
             current_version: inputs.history.current_version_id(),
             instrumentation: inputs.instrumentation.clone(),

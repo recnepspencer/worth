@@ -213,7 +213,7 @@ impl<Schema: ApplicationSchema, Operation>
         let record = self
             .reader
             .native
-            .projection_of_relation(self.reader.snapshot, relation_id)
+            .projection(self.reader.snapshot)
             .map(|view| {
                 view.relation_record_with_projection_scope(
                     &execution,

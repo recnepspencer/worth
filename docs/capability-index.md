@@ -172,6 +172,12 @@ named earlier in the same occurrence: `same_commit_entity_name` /
 `same_commit_relation_name` return a `WorthQuerySameCommitName<K>` that is
 only a discriminator value, and the name it stands for is the one the
 two-commit route gives.
+For a reopened coupled producer, Relational’s `RelationalAuthoredCoupledCandidate::pin_chain`
+issues the exact applied image with that producer chain’s writes retracted.
+Query decision reads use this pin for fields, walks, aggregates, derived
+relations, indexed selection and managed Source and Parent reads. The pin
+retains later independent writes and their adjacency revisions. A historical
+predecessor read continues to use its publication’s retained input image.
 Groups are named at runtime ([#334](https://github.com/recnepspencer/worth/issues/334)):
 an operation declares a `WorthQueryGroupPartition<G>` (`G: ApplicationGroupKind`)
 through `declare_group_partition` or a naming scope's `declare_groups`, naming

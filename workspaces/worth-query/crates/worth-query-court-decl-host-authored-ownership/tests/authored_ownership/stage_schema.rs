@@ -66,6 +66,20 @@ impl OperationUnlinks<coupled::producer::Operation> for OwnCell {}
 pub fn declare<S: Scenario>(
     schema: ApplicationSchemaDeclarationBuilder<S>,
 ) -> ApplicationSchemaDeclarationBuilder<S> {
+    let schema = if matches!(S::MODE, 26 | 64) {
+        schema
+            .derived_relation(
+                DerivedCell::reference(),
+                ApplicationDerivedRelation::relation(OwnCell::reference()),
+                ApplicationRelationGraphLaws::unbounded(),
+            )
+            .operation_read_derived_relation(
+                coupled::producer::Operation::reference(),
+                DerivedCell::reference(),
+            )
+    } else {
+        schema
+    };
     if matches!(S::MODE, 42 | 64) {
         return schema
             .operation_link(
@@ -87,19 +101,10 @@ pub fn declare<S: Scenario>(
     }
     if S::MODE == 26 {
         return schema
-            .derived_relation(
-                DerivedCell::reference(),
-                ApplicationDerivedRelation::relation(OwnCell::reference()),
-                ApplicationRelationGraphLaws::unbounded(),
-            )
             .derived_components(ApplicationDerivedComponentSetDefinition::new(
                 Components::reference(),
                 DerivedCell::reference(),
             ))
-            .operation_read_derived_relation(
-                coupled::producer::Operation::reference(),
-                DerivedCell::reference(),
-            )
             .operation_link(
                 ApplicationOperationRef::<S, producer::Operation, query::Input>::from_declaration(),
                 OwnCell::reference(),

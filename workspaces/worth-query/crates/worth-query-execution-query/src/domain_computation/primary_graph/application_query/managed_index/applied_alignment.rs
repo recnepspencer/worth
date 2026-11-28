@@ -22,8 +22,6 @@ pub struct AppliedManagedIndexRead<'a> {
         &'a dyn crate::domain_computation::primary_graph::provider::AppliedOutputParticipants,
     pub before: &'a RelationalPinnedRead,
     pub candidate: &'a RelationalPinnedRead<RelationalAppliedCandidateReadIdentity>,
-    /// A successor round's own-output view (PR C §1.5), when it reads.
-    pub own: Option<&'a crate::domain_computation::primary_graph::invariant_projection::read_basis::OwnOutputOverlay>,
 }
 
 impl AppliedManagedIndexRead<'_> {

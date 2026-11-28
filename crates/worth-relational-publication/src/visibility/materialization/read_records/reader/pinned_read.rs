@@ -15,6 +15,8 @@ use worth_relational_branch::internal_port as branch;
 use worth_relational_contracts::internal_port as contracts;
 use worth_relational_indexes::internal_port::indexes::access::selected_index::PinnedIndex;
 
+use crate::mvcc::publication::application_publication::coupled_assembly::touch_projection::RelationalCoupledChainOverlay;
+
 mod aggregate_membership;
 pub mod aggregate_reads;
 use worth_relational_lineage::internal_port::runtime::state::subsystems::lineage::naming_basis_binding::LineageNamingBasisBinding;
@@ -38,6 +40,7 @@ pub use contracts::indexes::data::applied_candidate_qualification::RelationalApp
 #[derive(Clone, Debug)]
 pub struct RelationalPinnedRead<Snapshot = SnapshotHandle> {
     pub(super) aggregate_naming: Option<LineageNamingBasisBinding>,
+    pub(super) coupled_chain: Option<Arc<RelationalCoupledChainOverlay>>,
     pub(super) applied_changes: Option<candidate::changes::SharedAppliedReadChanges>,
     pub(super) current_version: contracts::identity::data::primitives::VersionId,
     pub(super) instrumentation:
@@ -69,6 +72,7 @@ impl<Snapshot> RelationalPinnedRead<Snapshot> {
     pub fn into_projection_read(self) -> RelationalPinnedRead<()> {
         let Self {
             aggregate_naming,
+            coupled_chain,
             applied_changes,
             current_version,
             instrumentation,
@@ -79,6 +83,7 @@ impl<Snapshot> RelationalPinnedRead<Snapshot> {
         } = self;
         RelationalPinnedRead {
             aggregate_naming,
+            coupled_chain,
             applied_changes,
             current_version,
             instrumentation,
@@ -88,6 +93,11 @@ impl<Snapshot> RelationalPinnedRead<Snapshot> {
             indexes,
         }
     }
+    /// The certified chain removed from this applied observation, if any.
+    pub fn coupled_chain_overlay(&self) -> Option<&RelationalCoupledChainOverlay> {
+        self.coupled_chain.as_deref()
+    }
+
     /// Descriptive context of the retained root. This does not issue a snapshot
     /// handle; applied roots retain their explicit applied evidence basis.
     pub fn read_context(&self) -> &QueryPlanContextId {
@@ -293,6 +303,7 @@ impl<'a, Snapshot> From<&'a RelationalPinnedRead<Snapshot>>
 {
     fn from(read: &'a RelationalPinnedRead<Snapshot>) -> Self {
         Self {
+            coupled_availability: read.coupled_chain_overlay().map(|chain| &chain.availability),
             resident: read.resident_basis(),
             runtime_identity: read.runtime_instance_id(),
             current_version: read.pinned_current_version(),
@@ -354,6 +365,7 @@ impl<Snapshot> RelationalPinnedReadOwnerPort<Snapshot> for RelationalPinnedRead<
             context,
             indexes,
             aggregate_naming,
+            coupled_chain: None,
             applied_changes: None,
         }
     }

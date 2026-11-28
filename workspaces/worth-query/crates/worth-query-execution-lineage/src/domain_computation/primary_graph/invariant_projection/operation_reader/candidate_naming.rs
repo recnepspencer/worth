@@ -222,14 +222,7 @@ impl<Schema: ApplicationSchema, Operation>
             return Ok(CandidateRecord::Unaltered);
         };
         let execution = reader.execution;
-        let at_candidate = match record {
-            LineageRecordTarget::Entity(entity) => {
-                reader.native.projection_of(reader.snapshot, entity)
-            }
-            LineageRecordTarget::Relation(relation) => reader
-                .native
-                .projection_of_relation(reader.snapshot, relation),
-        };
+        let at_candidate = reader.native.projection(reader.snapshot);
         let live = |view: Option<VisibilityProjectionView>| -> Result<bool, _> {
             let Some(view) = view else {
                 return Ok(false);

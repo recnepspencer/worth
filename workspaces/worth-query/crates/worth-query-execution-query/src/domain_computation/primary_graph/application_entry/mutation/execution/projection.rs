@@ -12,7 +12,7 @@ pub enum PreparedMutationProjection<Schema, Operation> {
     Applied {
         decision: AppliedOperationProjection<Schema, Operation>,
         pin: RelationalPinnedRead<RelationalAppliedCandidateReadIdentity>,
-        own_outputs: Option<crate::domain_computation::primary_graph::invariant_projection::read_basis::OwnOutputOverlay>,
+        own_outputs: Option<RelationalPinnedRead<RelationalAppliedCandidateReadIdentity>>,
     },
 }
 impl<Schema: ApplicationSchema, Operation> PreparedMutationProjection<Schema, Operation> {

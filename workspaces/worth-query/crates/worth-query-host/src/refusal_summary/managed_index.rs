@@ -80,7 +80,6 @@ fn refused(refusal: Refusal) -> Summary {
         | Refusal::ForeignBasis
         | Refusal::ForeignGraph
         | Refusal::ForeignReadProof
-        | Refusal::ForeignReadIntent
-        | Refusal::PriorEffectRead => INTERNAL,
+        | Refusal::ForeignReadIntent => INTERNAL,
     }
 }

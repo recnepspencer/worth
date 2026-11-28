@@ -107,7 +107,12 @@ fn preserve_chain(rounds: &[(&str, bool)]) -> (Result<Observed, Cause>, Vec<Over
                 preserve_round(output(&prior), value, unlink(on)),
             )?;
             for &(value, on) in &rounds[1..] {
-                *seen.borrow_mut() = candidate.chain_overlay(execution, 0)?.relations().to_vec();
+                *seen.borrow_mut() = candidate
+                    .pin_chain(execution, 0)?
+                    .coupled_chain_overlay()
+                    .expect("chain pin")
+                    .relations()
+                    .to_vec();
                 successor(
                     execution,
                     candidate,
@@ -144,7 +149,12 @@ fn a_chain_overlay_exposes_the_relation_its_birth_round_linked() {
                     &none(),
                     rounds::linked_round(&world, &keys, "round-1", PartitionId::main(), &keys),
                 )?;
-                *seen.borrow_mut() = candidate.chain_overlay(execution, 0)?.relations().to_vec();
+                *seen.borrow_mut() = candidate
+                    .pin_chain(execution, 0)?
+                    .coupled_chain_overlay()
+                    .expect("chain pin")
+                    .relations()
+                    .to_vec();
                 Ok(())
             }),
         )
@@ -202,6 +212,7 @@ fn a_moved_relation_exposes_both_live_sides() {
             execution,
             &assemble(|execution, candidate| {
                 let relation_id = link_of(execution, candidate, output(&prior));
+                let baseline = candidate.pin_source(execution)?;
                 let moved = update(output(&prior), "round-1").push(MutationIntent::Relation(
                     RelationMutationIntent::UpdateEndpoints(UpdateRelationEndpointsIntent {
                         relation_id,
@@ -216,7 +227,33 @@ fn a_moved_relation_exposes_both_live_sides() {
                     &none(),
                     vec![moved],
                 )?;
-                *seen.borrow_mut() = candidate.chain_overlay(execution, 0)?.relations().to_vec();
+                let raw = candidate.pin_source(execution)?;
+                let served = candidate.pin_chain(execution, 0)?;
+                assert!(!served.same_applied_read(&raw));
+                assert!(served.same_applied_read(&served.clone()));
+                let origin = output(&prior);
+                let before = baseline.project_candidate();
+                let view = served.project_candidate();
+                let outgoing = |view: &VisibilityProjectionView| {
+                    view.outgoing_relations_of_kind(execution, origin, LINK)
+                        .unwrap()
+                };
+                assert_eq!(outgoing(&view), outgoing(&before));
+                assert_eq!(outgoing(&view)[0].target, world.source);
+                let direction = RelationalAdjacencyDirection::Outgoing;
+                assert_eq!(
+                    view.read_exact_adjacency_structural_revision(
+                        execution, origin, LINK, direction
+                    )
+                    .unwrap(),
+                    before
+                        .read_exact_adjacency_structural_revision(
+                            execution, origin, LINK, direction
+                        )
+                        .unwrap(),
+                );
+                *seen.borrow_mut() = served.coupled_chain_overlay().unwrap().relations().to_vec();
+                assert_walks(execution, &served, origin, relation_id, world.source);
                 Ok(())
             }),
         )
@@ -228,4 +265,62 @@ fn a_moved_relation_exposes_both_live_sides() {
         seen[0].current().expect("live after").target(),
         world.carrier
     );
+}
+
+fn assert_walks(
+    execution: &ExecutionRequest<'_, '_>,
+    pin: &RelationalPinnedRead<RelationalAppliedCandidateReadIdentity>,
+    root: EntityId,
+    relation: RelationId,
+    target: EntityId,
+) {
+    use worth_foundational::facade::RelationDirection;
+    use worth_relational::facade::read::{
+        BoundedPinnedStructuralWalk, PinnedStructuralWalkBudget, PinnedStructuralWalkLimit,
+    };
+    use worth_relational::facade::transactions::RelationalExecutionDenialCause;
+    let scope = || {
+        PinnedStructuralWalkScope::new(
+            std::slice::from_ref(&root),
+            KindId(1),
+            LINK,
+            RelationDirection::Forward,
+        )
+    };
+    let walk = pin.complete_relation_walk(execution, scope()).unwrap();
+    assert_eq!(
+        walk.visits()
+            .iter()
+            .map(|row| row.entity.entity_id)
+            .collect::<Vec<_>>(),
+        [root, target]
+    );
+    assert_eq!(walk.relations()[0].relation_id, relation);
+
+    let budget = PinnedStructuralWalkBudget {
+        maximum_depth: 3,
+        maximum_nodes: 1,
+    };
+    assert!(matches!(
+        pin.bounded_relation_walk(execution, scope(), budget),
+        Ok(BoundedPinnedStructuralWalk::BudgetExhausted {
+            limit: PinnedStructuralWalkLimit::Nodes,
+            ..
+        })
+    ));
+    let cancellation = worth_execution::CancellationSource::new();
+    let host = request().with_cancellation(cancellation.token());
+    cancellation.cancel();
+    let stopped = ExecutionRequest::serial(&host);
+    assert_eq!(
+        pin.complete_relation_walk(&stopped, scope())
+            .unwrap_err()
+            .kind,
+        PinnedStructuralWalkDenialKind::Read(RelationalExecutionDenialCause::Cancelled)
+    );
+    assert!(matches!(
+        pin.project_candidate()
+            .outgoing_relations_of_kind(&stopped, root, LINK),
+        Err(RelationalExecutionDenialCause::Cancelled)
+    ));
 }

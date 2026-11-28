@@ -2,7 +2,7 @@
 use super::*;
 
 /// The world with a second owned producer family, `second`.
-pub(super) fn two_routes(mut world: World) -> World {
+pub(in super::super) fn two_routes(mut world: World) -> World {
     world.installed = world.installed.clone().with_source_scope_owned_producers([
         ("owned".into(), KindId(1)),
         ("second".into(), KindId(1)),
@@ -26,7 +26,7 @@ fn posture(
 
 /// One round of chain `index` (0: `owned`, 1: `second`) creating `keys`,
 /// plus `extra` batches.
-pub(super) fn round(
+pub(in super::super) fn round(
     world: &World,
     execution: &ExecutionRequest<'_, '_>,
     candidate: &mut Candidate<'_>,

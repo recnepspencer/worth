@@ -14,6 +14,26 @@ impl RelationalAuthoredCoupledCandidate<'_> {
         super::segment::live_spans(&self.prefix_span, &self.stages, &self.parts, index)
     }
 
+    /// Preserve revision stamps and journal marks owned by other live writers.
+    pub(super) fn retraction_neighbors(
+        &self,
+        execution: &ExecutionRequest<'_, '_>,
+        index: usize,
+    ) -> Result<OtherTouches, TransactionCommitError> {
+        let effect = &self.mutation.outcome.effect;
+        let mut others = OtherTouches::default();
+        for other in self.live_spans_except(Some(index)) {
+            self.charge(execution, other.adjacency.len() + other.records.len())?;
+            for delta in &effect.adjacency.deltas[other.adjacency] {
+                others.note(Some(delta), None);
+            }
+            for record in &effect.publication.changed_records[other.records] {
+                others.note(None, Some(record));
+            }
+        }
+        Ok(others)
+    }
+
     /// Retract part `index`'s live round: its records, adjacency deltas,
     /// accumulator entries, bindings, fresh custody, index entries and
     /// content leave the candidate, which then reads as it did before the
@@ -38,26 +58,14 @@ impl RelationalAuthoredCoupledCandidate<'_> {
         let effect = &self.mutation.outcome.effect;
         let records = effect.publication.changed_records[span.records.clone()].to_vec();
         let deltas = effect.adjacency.deltas[span.adjacency.clone()].to_vec();
-        let mut others = OtherTouches::default();
-        for other in self.live_spans_except(Some(index)) {
-            for delta in &effect.adjacency.deltas[other.adjacency.clone()] {
-                others.note(Some(delta), None);
-            }
-            for record in &effect.publication.changed_records[other.records.clone()] {
-                others.note(None, Some(record));
-            }
-        }
-        self.charge(
-            execution,
-            records.len() + deltas.len() + others.anchors.len(),
-        )?;
+        let others = self.retraction_neighbors(execution, index)?;
+        self.charge(execution, records.len() + deltas.len())?;
         let chain = &self.parts[index].chain;
-        let root = chain.head_input.resident_basis().basis();
         retract_chain_segment(
             execution,
             &mut self.mutation.state,
             &RetractionBase {
-                image: root,
+                image: chain.head_input.resident_basis().basis(),
                 journal: &chain.head_journal,
             },
             &records,

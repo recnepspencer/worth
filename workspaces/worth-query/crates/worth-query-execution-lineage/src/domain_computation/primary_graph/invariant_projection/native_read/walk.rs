@@ -4,7 +4,6 @@ use super::super::{
     WorthQueryInvariantProjectionTraversalDenialKind as Kind,
 };
 use super::*;
-mod guard;
 use crate::domain_computation::primary_graph::structural_walk::{
     memory, StructuralWalkObservation, StructuralWalkQuery,
 };
@@ -171,14 +170,12 @@ impl NativeRead<'_, '_> {
                         Denial::new(Kind::WorkBudgetExceeded, relation)
                     }
                     PinnedStructuralWalkDenialKind::EndpointUnavailable => {
-                        self.guard_failed_walk(denial.endpoint, &seeds, layout.kind, relation)?;
                         Denial::new(Kind::EndpointUnavailable, relation)
                     }
                     _ => Denial::new(Kind::EndpointUnavailable, relation),
                 });
             }
         };
-        self.guard_walk(&walk, layout.kind, direction, relation, context)?;
         Ok(walk)
     }
     fn record_walk_reads(&mut self, reads: PinnedStructuralWalkReads) {

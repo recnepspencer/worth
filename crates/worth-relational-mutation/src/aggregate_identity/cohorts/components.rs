@@ -7,6 +7,7 @@ pub(super) fn groups(
     seeds: &BTreeSet<EntityId>,
     view: &InvariantStateView<'_>,
     contract: &AggregateIdentityContractDeclaration,
+    endpoints: Option<&scoped::EndpointAvailability<'_, '_>>,
     work: &mut AggregateWork<'_, '_, '_, '_>,
 ) -> BuildResult<Vec<BTreeSet<EntityId>>> {
     let mut visited = BTreeSet::new();
@@ -28,6 +29,7 @@ pub(super) fn groups(
             &mut CouplingRead {
                 view,
                 contract,
+                endpoints,
                 work,
             },
         )?;
@@ -44,6 +46,7 @@ pub(super) fn groups(
 struct CouplingRead<'a, 'state, 'work, 'scope, 'authority, 'memory> {
     view: &'a InvariantStateView<'state>,
     contract: &'a AggregateIdentityContractDeclaration,
+    endpoints: Option<&'a scoped::EndpointAvailability<'a, 'state>>,
     work: &'a mut AggregateWork<'work, 'scope, 'authority, 'memory>,
 }
 impl BreadthFirstRead for CouplingRead<'_, '_, '_, '_, '_, '_> {
@@ -72,6 +75,9 @@ impl BreadthFirstRead for CouplingRead<'_, '_, '_, '_, '_, '_> {
                 }
                 let neighbor = if outgoing { edge.target } else { edge.source };
                 let Some(metadata) = self.view.entity_metadata(neighbor) else {
+                    if let Some(endpoints) = self.endpoints {
+                        endpoints.accept_absent(neighbor, self.work)?;
+                    }
                     continue;
                 };
                 self.work.acquired(Acquisition::Entity)?;

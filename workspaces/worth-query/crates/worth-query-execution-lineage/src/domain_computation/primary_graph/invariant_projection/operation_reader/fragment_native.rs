@@ -97,11 +97,7 @@ impl NativeFragmentRead<'_, '_> {
         // A record the successor's own chain wrote is read as it was at the
         // chain head's pre-pin (#277), as the recorded fact and its
         // recomparison read it.
-        let present = match self
-            .native
-            .native
-            .projection_of(self.native.snapshot, identity.entity_id)
-        {
+        let present = match self.native.native.projection(self.native.snapshot) {
             Some(view) => observe_aspect_presence_in_view(
                 &view,
                 self.native.execution,
@@ -116,9 +112,6 @@ impl NativeFragmentRead<'_, '_> {
             Ok(None) => {
                 // No such record where it was read: for a covered record that
                 // is the head pre-pin, so the chain created it (#277).
-                if let Some(own) = self.native.native.own_outputs() {
-                    own.mark_incoherent(identity.entity_id);
-                }
                 self.decision
                     .record_outcome(key, DecisionReadOutcome::Failed);
                 return Err(missing(aspect.path()));

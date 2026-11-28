@@ -99,20 +99,25 @@ impl VisibilityProjectionView {
             .map_err(RelationalBorrowedRecordReadDenial::Execution)?;
         let root = basis.projection_root();
         let Some(partition) = self.admitted_head_region(entity.partition_id) else {
+            self.mark_coupled_entity_unavailable(entity);
             return Ok(None);
         };
         let Some(slot) = partition.entity_arena().get_slot(entity.slot_index()) else {
+            self.mark_coupled_entity_unavailable(entity);
             return Ok(None);
         };
         if !slot.is_live()
             || (!entity.generation.is_zero() && slot.generation() != entity.generation_value())
         {
+            self.mark_coupled_entity_unavailable(entity);
             return Ok(None);
         }
         let Some(kind_id) = slot.kind_id() else {
+            self.mark_coupled_entity_unavailable(entity);
             return Ok(None);
         };
         if !(*root.schema_authority().registry().owner_entity_kinds()).contains_key(&kind_id) {
+            self.mark_coupled_entity_unavailable(entity);
             return Ok(None);
         }
         let metadata = RelationalEntityMetadata {

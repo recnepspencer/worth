@@ -1,10 +1,13 @@
 //! The #277 own-chain fold retires the exact prior unique-key holder.
 use super::*;
 use worth_relational::facade::indexes::{
-    DerivedIndexBuildRequest, DerivedIndexDefinition, DerivedIndexId, DerivedIndexKind,
+    AppliedEntityFieldMatch, BoundedIndexParityMode, DerivedIndexBuildRequest,
+    DerivedIndexDefinition, DerivedIndexId, DerivedIndexKind,
 };
 use worth_relational::facade::transactions::InvariantViolationFields;
-use worth_testkit_relational::aspect_storage::aspect_field_locator;
+use worth_testkit_relational::aspect_storage::{
+    aspect_field_locator, publications::string_aspect_value,
+};
 
 #[test]
 fn a_coupled_successor_can_claim_a_key_its_own_chain_retires() {
@@ -45,6 +48,24 @@ fn a_coupled_successor_can_claim_a_key_its_own_chain_retires() {
         );
         assert_eq!(generations.generations.len(), 1);
 
+        let snapshot = world
+            .runtime
+            .snapshots()
+            .snapshot_for_observation(&basis.observation())
+            .unwrap();
+        let before = world
+            .runtime
+            .read_truth()
+            .pin_read_capability(&snapshot, &[index.index_id], execution)
+            .unwrap();
+        let lookup = before
+            .prepare_entity_field_lookup(
+                index.index_id,
+                KindId(1),
+                &aspect_field_locator(aspect_key("name"), field_key("name")),
+                execution,
+            )
+            .unwrap();
         let delete = || {
             MutationIntent::Entity(EntityMutationIntent::Delete(DeleteEntityIntent {
                 entity_id: holder,
@@ -67,6 +88,39 @@ fn a_coupled_successor_can_claim_a_key_its_own_chain_retires() {
                     &none(),
                     round("intermediate"),
                 )?;
+                let raw = candidate.pin_source(execution)?;
+                let served = candidate.pin_chain(execution, 0)?;
+                let found = |pin: &RelationalPinnedRead<RelationalAppliedCandidateReadIdentity>,
+                             value| {
+                    pin.lookup_applied_entity_field(
+                        execution,
+                        &lookup,
+                        &string_aspect_value(value),
+                        BoundedIndexParityMode::Production,
+                        1,
+                    )
+                    .unwrap()
+                    .selection()
+                };
+                assert_eq!(
+                    found(&raw, "intermediate"),
+                    AppliedEntityFieldMatch::Unique(output(&prior))
+                );
+                assert_eq!(
+                    found(&served, "intermediate"),
+                    AppliedEntityFieldMatch::Absent
+                );
+                assert_eq!(
+                    found(&served, "owned-output"),
+                    AppliedEntityFieldMatch::Unique(output(&prior))
+                );
+                if retire_holder {
+                    assert_eq!(found(&raw, "held"), AppliedEntityFieldMatch::Absent);
+                    assert_eq!(
+                        found(&served, "held"),
+                        AppliedEntityFieldMatch::Unique(holder)
+                    );
+                }
                 successor(
                     execution,
                     candidate,

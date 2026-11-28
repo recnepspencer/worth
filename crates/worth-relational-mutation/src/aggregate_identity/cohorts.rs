@@ -13,6 +13,8 @@ use crate::contracts::schema::data::RelationalSchemaRegistry;
 pub mod checked_components;
 pub mod components;
 pub mod derived;
+mod orbit;
+pub(super) mod scoped;
 pub mod stored;
 use crate::contracts::structural_traversal::{walk as walk_native_breadth_first, BreadthFirstRead};
 use crate::contracts::transactions::data::primitives::RecordRef;
@@ -231,10 +233,11 @@ pub(super) fn member_groups(
     view: &InvariantStateView<'_>,
     contract: &AggregateIdentityContractDeclaration,
     registry: &RelationalSchemaRegistry,
+    endpoints: Option<&scoped::EndpointAvailability<'_, '_>>,
     work: &mut AggregateWork<'_, '_, '_, '_>,
 ) -> BuildResult<Vec<BTreeSet<Member>>> {
     if contract.source.derived_relation().is_some() {
-        return derived::groups(registry, contract, seeds, view, work);
+        return derived::groups(registry, contract, seeds, view, endpoints, work);
     }
     let mut physical = BTreeSet::new();
     for member in seeds {
@@ -244,7 +247,7 @@ pub(super) fn member_groups(
         work.retain(extent::seed())?;
         physical.insert(entity);
     }
-    groups(&physical, view, contract, &BTreeMap::new(), work)?
+    groups_with_endpoints(&physical, view, contract, &BTreeMap::new(), endpoints, work)?
         .into_iter()
         .map(|group| tagged_group(group, work))
         .collect()
@@ -257,11 +260,22 @@ pub(super) fn groups(
     additions: &BTreeMap<EntityId, BTreeSet<RelationId>>,
     work: &mut AggregateWork<'_, '_, '_, '_>,
 ) -> BuildResult<Vec<BTreeSet<EntityId>>> {
+    groups_with_endpoints(seeds, view, contract, additions, None, work)
+}
+
+fn groups_with_endpoints(
+    seeds: &BTreeSet<EntityId>,
+    view: &InvariantStateView<'_>,
+    contract: &AggregateIdentityContractDeclaration,
+    additions: &BTreeMap<EntityId, BTreeSet<RelationId>>,
+    endpoints: Option<&scoped::EndpointAvailability<'_, '_>>,
+    work: &mut AggregateWork<'_, '_, '_, '_>,
+) -> BuildResult<Vec<BTreeSet<EntityId>>> {
     if contract.source.stored_relations().is_none() {
         return work.invalid(PlanDenial::DefinitionUnavailable);
     }
     if matches!(contract.source, AggregateIdentitySource::Components { .. }) {
-        return components::groups(seeds, view, contract, work);
+        return components::groups(seeds, view, contract, endpoints, work);
     }
     let mut visited = BTreeSet::new();
     let mut groups = Vec::new();
@@ -276,10 +290,11 @@ pub(super) fn groups(
         work.acquired(Acquisition::Entity)?;
         let members = walk_native_breadth_first(
             &[seed],
-            &mut OrbitRead {
+            &mut orbit::OrbitRead {
                 view,
                 contract,
                 additions,
+                endpoints,
                 work,
             },
         )?;
@@ -291,58 +306,6 @@ pub(super) fn groups(
         groups.push(members);
     }
     Ok(groups)
-}
-
-struct OrbitRead<'a, 'state, 'work, 'scope, 'authority, 'memory> {
-    view: &'a InvariantStateView<'state>,
-    contract: &'a AggregateIdentityContractDeclaration,
-    additions: &'a BTreeMap<EntityId, BTreeSet<RelationId>>,
-    work: &'a mut AggregateWork<'work, 'scope, 'authority, 'memory>,
-}
-impl BreadthFirstRead for OrbitRead<'_, '_, '_, '_, '_, '_> {
-    type Error = worth_execution::MapKernelFailure<PlanDenial>;
-    fn seed(&mut self, _: EntityId) -> BuildResult<()> {
-        self.work.checkpoint(1)
-    }
-    fn retain(&mut self, _: EntityId, _: usize) -> BuildResult<()> {
-        self.work.retain(extent::frontier_vertex())
-    }
-    fn expand(
-        &mut self,
-        entity: EntityId,
-        _: usize,
-        mut enqueue: impl FnMut(&mut Self, EntityId) -> BuildResult<()>,
-    ) -> BuildResult<()> {
-        self.work.checkpoint(1)?;
-        let metadata = self.view.entity_metadata(entity);
-        if metadata.is_some() {
-            self.work.acquired(Acquisition::Entity)?;
-        }
-        if metadata.is_none_or(|entry| entry.kind_id != self.contract.member_kind) {
-            return self.work.invalid(PlanDenial::InvalidPermutation);
-        }
-        let ids = outgoing(self.view, entity, self.work)?;
-        let mut edges = BTreeSet::new();
-        for id in ids
-            .into_iter()
-            .chain(self.additions.get(&entity).into_iter().flatten().copied())
-        {
-            self.work.checkpoint(1)?;
-            let Some(edge) = self.view.relation_metadata(id) else {
-                continue;
-            };
-            self.work.acquired(Acquisition::Relation)?;
-            if Some(edge.kind_id) == self.contract.source.orbit_relation() && edge.source == entity
-            {
-                self.work.retain(extent::successor_edge())?;
-                edges.insert((id, edge.target));
-            }
-        }
-        if edges.len() != 1 {
-            return self.work.invalid(PlanDenial::InvalidPermutation);
-        }
-        enqueue(self, edges.first().expect("exactly one successor").1)
-    }
 }
 
 pub(super) fn outgoing(

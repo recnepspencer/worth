@@ -1,6 +1,7 @@
 //! Ordinary aggregate acquisition from the existing owner-issued immutable pin.
 use super::funding::{self, BuildResult, FundingFailure, PlanDenial};
 use super::observations::{Acquisition, AggregateReadObservations};
+use super::proposal::pin_read::{RetractedAggregateRead, ScopedProjection};
 use super::retention_extent as extent;
 use crate::contracts::execution::denial_cause::RelationalExecutionDenialCause as Cause;
 use crate::contracts::graph_member::key::{NativeMemberKey, ProjectedMemberCoordinate};
@@ -102,6 +103,8 @@ pub fn read_aggregate_scope<Projection>(
     candidate: Option<&super::AggregateCandidateRead>,
     execution: &ExecutionRequest<'_, '_>,
     scope: PinnedAggregateReadScope<'_, Projection>,
+    retracted: Option<&RetractedAggregateRead>,
+    mark_unavailable: impl Fn(EntityId),
     named_read: impl FnOnce(
         &super::AggregateGroupScheme,
         &NativeMemberKey,
@@ -117,21 +120,57 @@ pub fn read_aggregate_scope<Projection>(
             let registry = root.schema_authority().registry();
             if let Some(scheme) = contract.group_scheme(registry) {
                 member::validate_coordinate(registry, contract, &scope.member, funded)?;
-                member::validate_resident_kind(view, contract, &scope.member, funded)?;
+                if !member::validate_resident_kind(view, contract, &scope.member, funded)? {
+                    mark_unavailable(scope.member.carrier());
+                    return funded.invalid(PlanDenial::MemberUnavailable);
+                }
                 return named::read(
                     contract.definition,
                     named_read(&scheme, &scope.member),
                     funded,
                 );
             }
-            member::validate(view, registry, contract, &scope.member, funded)?;
-            if let Some(candidate) = candidate
-                && let Some(value) = proposed::read(candidate, contract, &scope.member, funded)?
-            {
-                return Ok(value);
-            }
-            let group =
-                super::stored_read::collect(view, contract, registry, scope.member, funded)?;
+            member::validate(view, registry, contract, &scope.member, funded).map_err(
+                |failure| {
+                    if matches!(
+                        failure,
+                        MapKernelFailure::Domain(PlanDenial::MemberUnavailable)
+                    ) {
+                        mark_unavailable(scope.member.carrier());
+                    }
+                    failure
+                },
+            )?;
+            let group = if let Some(retracted) = retracted {
+                match retracted.projection(
+                    view,
+                    contract,
+                    &scope.member,
+                    &mark_unavailable,
+                    funded,
+                )? {
+                    ScopedProjection::Changed(change) => {
+                        return proposed::read_change(
+                            &change,
+                            retracted.before(),
+                            contract,
+                            &scope.member,
+                            funded,
+                        )?
+                        .ok_or(MapKernelFailure::Domain(PlanDenial::MemberUnavailable));
+                    }
+                    ScopedProjection::Unchanged(members) => {
+                        super::stored_read::from_members(view, contract, registry, members, funded)?
+                    }
+                }
+            } else {
+                if let Some(candidate) = candidate
+                    && let Some(value) = proposed::read(candidate, contract, &scope.member, funded)?
+                {
+                    return Ok(value);
+                }
+                super::stored_read::collect(view, contract, registry, scope.member, funded)?
+            };
             let lineage =
                 super::stored_lineage::read(view, &group.stored, contract, registry, funded)?;
             funded.checkpoint(0)?;
