@@ -3,6 +3,7 @@ use crate::data::telemetry::CheckpointTelemetry;
 use super::runtime_state::SignalRuntime;
 
 mod diagnostics;
+pub use diagnostics::SignalRuntimeDiagnosticsSummary;
 mod materialized;
 mod metrics;
 mod ordinary;

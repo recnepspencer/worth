@@ -39,23 +39,11 @@ where
 
     pub fn metrics(&self) -> RuntimeMetrics {
         let graph_metrics = self.graph().metrics();
-        RuntimeMetrics {
-            evaluation: merge_evaluation_telemetry(
-                graph_metrics.evaluation,
-                self.runtime.telemetry.evaluation,
-            ),
-            invalidation: merge_invalidation_telemetry(
-                graph_metrics.invalidation,
-                self.runtime.telemetry.invalidation,
-            ),
-            transaction: self.runtime.telemetry.transaction,
-            planner: graph_metrics.planner,
-            execution: graph_metrics.execution,
-            storage: graph_metrics.storage,
-            checkpoint: self.composed_checkpoint_telemetry(),
-            temporal: self.runtime.telemetry.temporal,
-            host_computed: graph_metrics.host_computed,
-        }
+        compose_runtime_metrics(
+            graph_metrics,
+            &self.runtime.telemetry,
+            self.composed_checkpoint_telemetry(),
+        )
     }
 
     pub fn checkpoint_record(&self) -> CheckpointRecord {
@@ -200,5 +188,59 @@ where
 
     pub fn to_dot(&self) -> String {
         self.graph().to_dot()
+    }
+}
+
+/// A read-only snapshot of one live Signal branch's policy and diagnostics.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SignalRuntimeDiagnosticsSummary {
+    pub graph: GraphSummary,
+    pub metrics: RuntimeMetrics,
+    pub parallel_admission: crate::runtime_policy::ParallelAdmissionPolicy,
+}
+
+impl<D, I, T> crate::logic::transaction::BranchState<D, I, T>
+where
+    D: Copy + Ord + std::fmt::Debug + 'static,
+    I: Copy + Ord,
+    T: Copy + Ord,
+{
+    pub(crate) fn runtime_diagnostics(&self) -> SignalRuntimeDiagnosticsSummary {
+        let observer = self.graph().observe();
+        let graph = observer.diagnostics_summary(observer.diagnostics_profile());
+        let telemetry = self.runtime_telemetry();
+        let checkpoint = self.checkpoint().telemetry().checkpoint;
+        let metrics = compose_runtime_metrics(
+            observer.metrics(),
+            telemetry,
+            crate::data::telemetry::CheckpointTelemetry {
+                checkpoint_flushes: checkpoint.checkpoint_flushes,
+                checkpoint_flush_nanos: checkpoint.checkpoint_flush_nanos,
+                ..telemetry.checkpoint
+            },
+        );
+        SignalRuntimeDiagnosticsSummary {
+            graph,
+            metrics,
+            parallel_admission: self.graph().installed_runtime_policy().parallel_admission(),
+        }
+    }
+}
+
+fn compose_runtime_metrics(
+    graph: crate::presentation::metrics::GraphMetrics,
+    runtime: &crate::data::telemetry::RuntimeTelemetry,
+    checkpoint: crate::data::telemetry::CheckpointTelemetry,
+) -> RuntimeMetrics {
+    RuntimeMetrics {
+        evaluation: merge_evaluation_telemetry(graph.evaluation, runtime.evaluation),
+        invalidation: merge_invalidation_telemetry(graph.invalidation, runtime.invalidation),
+        transaction: runtime.transaction,
+        planner: graph.planner,
+        execution: graph.execution,
+        storage: graph.storage,
+        checkpoint,
+        temporal: runtime.temporal,
+        host_computed: graph.host_computed,
     }
 }

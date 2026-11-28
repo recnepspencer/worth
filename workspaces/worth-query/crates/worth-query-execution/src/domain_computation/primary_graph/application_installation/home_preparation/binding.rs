@@ -84,6 +84,7 @@ impl<Schema: ApplicationSchemaComposition, Program> ReadmittedHomeNativeMeaning<
         super::super::super::managed_bridge::home_definition::prepare_home_bridge_definition(
             &self.state.installed,
             &self.schema.layout,
+            self.state.limits.bridge_policy,
         )
     }
 }

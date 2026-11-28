@@ -189,10 +189,8 @@ impl<S: ApplicationSchemaComposition, P> HomeProgramInstallationCustody<S, P> {
             cause,
         }
     }
-    pub(super) fn conditional_budget(
-        &self,
-    ) -> worth_signal::facade::runtime::SignalConditionalEvaluationBudget {
-        self.core.limits.conditionals
+    pub(super) fn signal_policy(&self) -> worth_signal::facade::SignalRuntimePolicy {
+        self.core.limits.signal_policy()
     }
     pub(super) fn finish(
         mut self: Box<Self>,

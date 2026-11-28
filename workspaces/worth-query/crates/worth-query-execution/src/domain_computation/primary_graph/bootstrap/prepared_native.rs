@@ -170,6 +170,8 @@ impl PreparedPrimaryGraphMeaning {
             graph,
             resource_support: self.resource_support,
             product_world_resources,
+            bridge_policy: worth_runtime_bridge::facade::BridgeRuntimePolicy::operational(),
+            signal_policy: None,
             rows: Vec::new(),
             external_identities: BTreeSet::new(),
             principal_identities: BTreeSet::new(),

@@ -46,7 +46,10 @@ impl SignalGraphInstallationBindings {
         graph.schema_registry = Arc::clone(&self.schema_registry);
         graph.aspect_lowering_owner = self.lowering_owner.clone();
         graph.authorization_policy_identities = self.authorization_policies.clone();
-        graph.observation.install_policy(self.runtime_policy);
+        graph.install_compiled_runtime_policy(
+            self.runtime_policy.requested_policy(),
+            self.runtime_policy,
+        );
         graph.rebind_observation_capture_state();
         graph.initial_empty_origin = false;
         SignalGraph::readmit_authored_rows(graph, execution, image)

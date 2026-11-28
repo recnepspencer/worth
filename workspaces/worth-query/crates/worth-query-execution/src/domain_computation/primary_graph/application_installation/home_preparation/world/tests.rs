@@ -76,7 +76,8 @@ fn refused_home_world_attachment_retains_nonempty_provider_instances() {
                 .graph
                 .integration_handle()
                 .relational_bridge_source(),
-            state.limits.conditionals,
+            state.limits.bridge_policy,
+            state.limits.signal_policy(),
         )
         .unwrap()
         .seal()

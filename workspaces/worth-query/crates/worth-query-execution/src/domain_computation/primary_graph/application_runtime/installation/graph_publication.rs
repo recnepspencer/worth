@@ -13,6 +13,8 @@ pub(super) struct PublishedNativeGraph {
     publication: super::super::WorthQueryPrimaryGraphPublication,
     bridge_layout: std::sync::Arc<super::super::super::WorthQueryPrimaryGraphLayout>,
     product_world_resources: crate::domain_computation::execution_runtime::product_world::WorthQueryProductWorldResources,
+    bridge_policy: worth_runtime_bridge::facade::BridgeRuntimePolicy,
+    signal_policy: Option<worth_signal::facade::SignalRuntimePolicy>,
     recovered_relational_authority: Option<worth_relational::facade::durability::RecoveredRelationalRuntimeAuthority>,
     checkpoint_restore_work: Option<worth_relational::facade::durability::CheckpointRestoreWork>,
 }
@@ -31,6 +33,8 @@ pub(super) fn publish_native<S: ApplicationSchema>(
     let product_world_resources = bootstrap.product_world_resources.clone();
     let recovered_relational_authority = bootstrap.take_recovered_relational_authority();
     let checkpoint_restore_work = bootstrap.recovered_checkpoint_restore_work();
+    let bridge_policy = bootstrap.bridge_policy;
+    let signal_policy = bootstrap.signal_policy;
     let (publication, resource_support) =
         bootstrap.publish_with_resource_support(phase, &mut runtime, &authority)?;
     Ok(storage.fill(PublishedNativeGraph {
@@ -40,6 +44,8 @@ pub(super) fn publish_native<S: ApplicationSchema>(
         publication,
         bridge_layout,
         product_world_resources,
+        bridge_policy,
+        signal_policy,
         recovered_relational_authority,
         checkpoint_restore_work,
     }))
@@ -69,6 +75,8 @@ pub(super) fn install_bridge<S: ApplicationSchema>(
         publication,
         bridge_layout,
         product_world_resources,
+        bridge_policy,
+        signal_policy,
         recovered_relational_authority,
         checkpoint_restore_work,
     } = seed.consume();
@@ -107,7 +115,11 @@ pub(super) fn install_bridge<S: ApplicationSchema>(
         installed_schema,
         &bridge_layout,
         relational_source.clone(),
-        conditional_evaluation_budget,
+        bridge_policy,
+        signal_policy.unwrap_or_else(|| {
+            worth_signal::facade::SignalRuntimePolicy::development()
+                .with_conditional_evaluation_budget(conditional_evaluation_budget)
+        }),
     )?;
     let truth_partition_role = graph.truth_partition_role().cloned();
     let maximum_concurrent_graph_work = runtime

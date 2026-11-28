@@ -234,3 +234,5 @@ pub use crate::data::retained_storage::{
     signal_request_charges_on_this_thread_for_test,
     signal_request_refusals_on_this_thread_for_test, SignalRequestWorkObservation,
 };
+
+pub use crate::logic::transaction::SignalRuntimeDiagnosticsSummary;

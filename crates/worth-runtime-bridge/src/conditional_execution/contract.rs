@@ -73,10 +73,24 @@ impl BridgeOwnedSignalRuntime {
     }
 
     pub(super) fn new(
-        mut bridge: RuntimeBridge,
-        mut graph: Box<SignalGraph>,
+        bridge: RuntimeBridge,
+        graph: Box<SignalGraph>,
         evaluation_budget: worth_signal::facade::runtime::SignalConditionalEvaluationBudget,
     ) -> Result<Self, BridgeConditionalDenial> {
+        Self::with_policy(
+            bridge,
+            graph,
+            worth_signal::facade::SignalRuntimePolicy::development()
+                .with_conditional_evaluation_budget(evaluation_budget),
+        )
+    }
+
+    pub(super) fn with_policy(
+        mut bridge: RuntimeBridge,
+        mut graph: Box<SignalGraph>,
+        policy: worth_signal::facade::SignalRuntimePolicy,
+    ) -> Result<Self, BridgeConditionalDenial> {
+        let evaluation_budget = policy.conditional_evaluation_budget;
         let retention =
             super::retention::BridgeRetentionLedger::new(bridge.policy.conditional_retention())
                 .map_err(super::observation_retention::retention_denial)?;
@@ -99,10 +113,7 @@ impl BridgeOwnedSignalRuntime {
                 )
             })?;
         let signal_runtime = SignalRuntime::builder_from_boxed_graph(graph);
-        let signal_runtime = signal_runtime.runtime_policy(
-            worth_signal::facade::runtime::SignalRuntimePolicy::development()
-                .with_conditional_evaluation_budget(evaluation_budget),
-        );
+        let signal_runtime = signal_runtime.runtime_policy(policy);
         let signal_runtime = signal_runtime.with_kernel_defaults();
         let signal_runtime = signal_runtime.build_validated().map_err(|error| {
             BridgeConditionalDenial::new(

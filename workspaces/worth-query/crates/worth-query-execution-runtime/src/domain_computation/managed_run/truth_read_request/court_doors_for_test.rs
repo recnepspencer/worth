@@ -23,6 +23,6 @@ impl WorthQueryManagedTruthReadRequest {
         BridgeDeliveryIntent,
         Option<worth_runtime_world::facade::ProductBranchObservation>,
     ) {
-        Self::into_parts(self)
+        Self::into_parts(self, BridgeDiagnosticsTier::Standard)
     }
 }

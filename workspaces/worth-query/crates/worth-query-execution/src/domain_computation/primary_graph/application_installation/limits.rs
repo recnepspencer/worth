@@ -2,7 +2,8 @@ use crate::domain_computation::execution_runtime::{
     product_world::WorthQueryProductWorldResources, WorthQueryApplicationQueryResourceProfile,
     WorthQueryOutputDemandResourceProfile,
 };
-use worth_signal::facade::runtime::SignalConditionalEvaluationBudget;
+use worth_runtime_bridge::facade::BridgeRuntimePolicy;
+use worth_signal::facade::{runtime::SignalConditionalEvaluationBudget, SignalRuntimePolicy};
 
 use super::WorthQueryApplicationProfile;
 
@@ -18,6 +19,8 @@ pub struct WorthQueryApplicationLimits {
     pub(super) output_demands: WorthQueryOutputDemandResourceProfile,
     pub(super) queries: WorthQueryApplicationQueryResourceProfile,
     pub(super) conditionals: SignalConditionalEvaluationBudget,
+    pub(super) bridge_policy: BridgeRuntimePolicy,
+    signal_policy: Option<SignalRuntimePolicy>,
     pub(super) profile: WorthQueryApplicationProfile,
     pub(super) maximum_publication_records: Option<std::num::NonZeroUsize>,
     pub(super) residency_budget: Option<worth_relational::facade::config::ResidencyBudget>,
@@ -44,10 +47,31 @@ impl WorthQueryApplicationLimits {
             queries,
             output_demands: WorthQueryOutputDemandResourceProfile::standard(),
             conditionals,
+            bridge_policy: BridgeRuntimePolicy::operational(),
+            signal_policy: None,
             profile: WorthQueryApplicationProfile::GeneralPurpose,
             maximum_publication_records: None,
             residency_budget: None,
         }
+    }
+
+    /// Installs the runtime baseline used by the application's Bridge.
+    pub fn with_bridge_policy(mut self, policy: BridgeRuntimePolicy) -> Self {
+        self.bridge_policy = policy;
+        self
+    }
+
+    /// Installs Signal policy and its conditional evaluation budget.
+    pub fn with_signal_policy(mut self, policy: SignalRuntimePolicy) -> Self {
+        self.conditionals = policy.conditional_evaluation_budget;
+        self.signal_policy = Some(policy);
+        self
+    }
+
+    pub(super) fn signal_policy(&self) -> SignalRuntimePolicy {
+        self.signal_policy
+            .unwrap_or_else(SignalRuntimePolicy::development)
+            .with_conditional_evaluation_budget(self.conditionals)
     }
 
     /// Replaces the native graph-work admission profile.

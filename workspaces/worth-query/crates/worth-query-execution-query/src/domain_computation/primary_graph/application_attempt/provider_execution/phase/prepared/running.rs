@@ -8,7 +8,7 @@ use worth_query_execution_runtime::facade::ports::ProductBranchLeaseInternalPort
 use worth_query_execution_runtime::facade::ports::ProductRuntimeInternalPort as _;
 use worth_query_installation::facade::ApplicationSchema;
 use worth_runtime_bridge::facade::{
-    BridgeDeliveryIntent, BridgeDiagnosticsTier, BridgeReplayMode, BridgeTruthViewSelector,
+    BridgeDeliveryIntent, BridgeReplayMode, BridgeTruthViewSelector,
     HistoricalEvaluationDeclaration, SnapshotReadPacket,
 };
 
@@ -193,15 +193,13 @@ where
         .bridge_source_observation()
         .snapshot_identity()
         .clone();
-    application
-        .runtime
-        .bridge
-        .ordinary()
+    let bridge = application.runtime.bridge.ordinary();
+    bridge
         .plan_truth_view_packet(
             HistoricalEvaluationDeclaration::new(
                 BridgeTruthViewSelector::branch_snapshot(branch, bridge_snapshot),
                 BridgeReplayMode::Disabled,
-                BridgeDiagnosticsTier::Standard,
+                bridge.policy().diagnostics_tier(),
                 BridgeDeliveryIntent::PrepareSignalEvaluation,
             ),
             SnapshotReadPacket::new(Vec::new()),

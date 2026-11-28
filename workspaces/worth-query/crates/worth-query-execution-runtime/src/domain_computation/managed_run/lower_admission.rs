@@ -178,7 +178,7 @@ fn admit_native_execution_basis(
         });
     }
     let (descriptor, packet, replay, diagnostics, delivery, product_observation) =
-        request.into_parts();
+        request.into_parts(bridge.policy().diagnostics_tier());
     let branch = worth_runtime_bridge::facade::TruthBranchIdentity::relational(
         descriptor.branch_id().clone(),
     );

@@ -4,6 +4,8 @@ mod checkpoint;
 mod close;
 mod close_policy;
 mod desktop_open;
+mod home_config;
+pub use home_config::WorthQueryHomeConfig;
 mod discard;
 mod dispatch_journal;
 mod failure_close;
@@ -25,7 +27,7 @@ pub use close::{
 };
 pub use close_policy::WorthQueryHomeClosePolicyRefused;
 pub use desktop_open::{
-    WorthQueryDirectoryOpenDenial, WorthQueryHomeConfig, DEFAULT_HOST_EXECUTION_POLICY,
+    WorthQueryDirectoryOpenDenial, DEFAULT_HOST_EXECUTION_POLICY,
     DEFAULT_HOST_EXECUTION_WORK_CEILING,
 };
 pub use discard::{discard_home, WorthQueryApplicationHomeDiscardDenial};
@@ -76,3 +78,5 @@ pub use worth_store_application::{
     ApplicationHomePhysicalRefusal, ApplicationHomePhysicalRefusalKind,
     ApplicationHomePhysicalStage,
 };
+
+mod runtime_diagnostics;

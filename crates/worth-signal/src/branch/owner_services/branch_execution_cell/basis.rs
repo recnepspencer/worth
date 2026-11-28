@@ -16,6 +16,19 @@ where
         &self,
         admission: &SignalOwnerOperationAdmission<'_>,
     ) -> Result<SignalBranchObservation, SignalBranchBasisObservationDenial> {
+        self.inspect_live_state(admission, |state| state.observation())
+            .and_then(|observation| {
+                observation.map_err(|error| {
+                    SignalBranchBasisObservationDenial::InvalidOwnerObservation { error }
+                })
+            })
+    }
+
+    pub(in crate::branch::owner_services) fn inspect_live_state<R>(
+        &self,
+        admission: &SignalOwnerOperationAdmission<'_>,
+        inspect: impl FnOnce(&SignalBranchCellState<D, I, T>) -> R,
+    ) -> Result<R, SignalBranchBasisObservationDenial> {
         self.validate_admission(admission)
             .map_err(|denial| map_basis_cell_denial(denial, self.branch_id))?;
         let _cell_hold = admission
@@ -31,9 +44,7 @@ where
             .map_err(|denial| map_basis_cell_denial(denial, self.branch_id))?;
         self.require_live_posture()
             .map_err(|denial| map_basis_cell_denial(denial, self.branch_id))?;
-        state
-            .observation()
-            .map_err(|error| SignalBranchBasisObservationDenial::InvalidOwnerObservation { error })
+        Ok(inspect(&state))
     }
 }
 
