@@ -2,13 +2,14 @@
 //! [`WorthQueryOrderedIndexAdapter`]. Any corner coordinate may be an
 //! Optional field: a row with an absent coordinate is sparse.
 use super::box_nd::impl_box_domain;
-use super::coord::{WorthQueryAxisEnvelope, WorthQueryOrderedCoord, WorthQueryRangeInclusion};
 use super::probes::WorthQueryBox3DProbe;
 use super::WorthQueryOrderedIndexAdapter;
+use super::{WorthQueryAxisEnvelope, WorthQueryOrderedCoord, WorthQueryRangeInclusion};
 use std::marker::PhantomData;
 use worth_query_declaration::facade::{
     application_query::ApplicationManagedIndexBinding, application_schema::ApplicationSchema,
 };
+use worth_relational::facade::indexes::AxisBoxDomain;
 
 /// Fixed-size `Copy` associative 3D AABB envelope summary.
 pub type WorthQueryBox3DEnvelope<C> = WorthQueryAxisEnvelope<C, 3>;
@@ -27,7 +28,7 @@ where
     max_x: MaxX,
     max_y: MaxY,
     max_z: MaxZ,
-    inclusion: WorthQueryRangeInclusion,
+    bounds: AxisBoxDomain<C, 3>,
     _marker: PhantomData<fn() -> (S, I, C)>,
 }
 
@@ -67,16 +68,22 @@ where
             max_x: max.0,
             max_y: max.1,
             max_z: max.2,
-            inclusion,
+            bounds: AxisBoxDomain::new(inclusion),
             _marker: PhantomData,
         })
     }
 }
 
+fn probe_bounds<C: WorthQueryOrderedCoord>(
+    probe: &impl WorthQueryBox3DProbe<C>,
+) -> ([C; 3], [C; 3]) {
+    probe.box_3d_bounds()
+}
+
 impl_box_domain!(
     WorthQueryBox3DDomain,
     WorthQueryBox3DProbe,
-    box_3d_bounds,
+    probe_bounds,
     3,
     [(MinX, min_x), (MinY, min_y), (MinZ, min_z)],
     [(MaxX, max_x), (MaxY, max_y), (MaxZ, max_z)]

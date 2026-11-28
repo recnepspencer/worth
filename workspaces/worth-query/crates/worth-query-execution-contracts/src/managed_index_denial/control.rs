@@ -91,3 +91,25 @@ impl<'a> WorthQueryManagedIndexControl<'a> {
 }
 
 mod court_doors_for_test;
+
+impl worth_relational::facade::indexes::NodePageControl for WorthQueryManagedIndexControl<'_> {
+    type Error = Stop;
+
+    fn checkpoint(&self, work: u64) -> Result<(), Stop> {
+        self.checkpoint(work)
+    }
+
+    fn poll(&self) -> Result<(), Stop> {
+        self.poll()
+    }
+
+    fn refuse(&self, denial: worth_relational::facade::indexes::NodePageDenial) -> Stop {
+        use worth_relational::facade::indexes::NodePageDenial;
+        self.refuse(match denial {
+            NodePageDenial::CapacityOverflow => Stop::CapacityOverflow,
+            NodePageDenial::Storage(cause) => Stop::Storage(cause),
+            NodePageDenial::Request(cause) => Stop::Request(cause),
+            NodePageDenial::Ordered(cause) => cause.into(),
+        })
+    }
+}

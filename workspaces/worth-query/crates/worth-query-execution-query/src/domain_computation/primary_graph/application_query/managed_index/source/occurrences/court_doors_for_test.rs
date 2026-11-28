@@ -57,14 +57,7 @@ impl PersistentSourceRows {
             .filter(|row| Some(*row) != omitted_routed_row);
         let changed_records =
             override_records.unwrap_or_else(|| scope.changed_occurrence_record_entities());
-        self.dependencies
-            .check_complete_inputs(
-                changed_rows,
-                changed_records,
-                &self.entries,
-                changed_keys,
-                &scope.read_budget(),
-            )
+        self.check_complete_inputs(changed_rows, changed_records, changed_keys, scope)
             .map_err(MaterialDenial::into_native)
     }
 

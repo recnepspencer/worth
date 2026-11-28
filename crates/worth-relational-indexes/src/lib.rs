@@ -11,3 +11,37 @@ use internal_port::*;
 
 use worth_relational_branch::internal_port as branch;
 use worth_relational_contracts::internal_port as contracts;
+
+mod augmented_tree;
+mod avl_balance;
+
+pub use augmented_tree::{
+    augment_insert, augment_remove, fold_copy_summaries, AugmentedIndexDenial, AugmentedNode,
+    AugmentedTreeEdit, AugmentedTreeFault, RelationalAugmentedIndex,
+    RelationalAugmentedIndexDomain,
+};
+
+mod inverse_predicate_tree;
+pub use inverse_predicate_tree::{
+    InversePredicateTree, InversePredicateTreeDenial, PredicateSummary, RetiredPredicate,
+};
+
+mod occurrence_postings;
+pub use occurrence_postings::{OccurrenceCompletenessDenial, OccurrencePostings};
+
+mod checked_summary_tree;
+pub use checked_summary_tree::{verify_checked_summaries, CheckedSummarySourceTree};
+
+mod stock_domains;
+pub use stock_domains::{
+    compare_text_metered, decode_f64_box, encode_f64_box, prefix_bounds_may_match_metered,
+    prefix_order_metered, prefix_watch_bounds_may_match_metered, AxisBounds, AxisBoxDomain,
+    AxisBoxKey, AxisEnvelope, Interval1DDomain, OrderedCoordinate, PrefixOrder, RangeInclusion,
+    StockIndexDenial, TextPrefixDomain, TextPrefixKey,
+};
+
+mod node_pages;
+pub use node_pages::{
+    NodePageControl, NodePageDenial, NodePages, NodeRead, PageEdit, PageInspection,
+    PageSealObservation, PAGE_SIZE,
+};

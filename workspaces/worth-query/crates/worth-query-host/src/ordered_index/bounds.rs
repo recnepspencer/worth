@@ -98,32 +98,9 @@ impl WorthQueryOrderedSlotBounds {
     }
 }
 
-/// Byte normalization policy for metered UTF-8 ordering and prefix matching.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum WorthQueryOrderedTextOrder {
-    /// Exact UTF-8 byte ordering without case folding or allocation.
-    ExactUtf8,
-    /// ASCII-lowercased UTF-8 byte ordering (preserves UTF-8 character boundaries, zero allocation).
-    AsciiCaseInsensitive,
-}
-
-impl WorthQueryOrderedTextOrder {
-    #[inline]
-    const fn normalize(self, byte: u8) -> u8 {
-        match self {
-            Self::ExactUtf8 => byte,
-            Self::AsciiCaseInsensitive => byte.to_ascii_lowercase(),
-        }
-    }
-}
-
-/// Ordering of a candidate text key relative to a prefix probe.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum WorthQueryOrderedPrefixOrder {
-    Before,
-    Matches,
-    After,
-}
+pub use worth_relational::facade::indexes::{
+    PrefixOrder as WorthQueryOrderedPrefixOrder, TextPrefixDomain as WorthQueryOrderedTextOrder,
+};
 
 /// Translates a projection denial into a latched controlled provider stop without swallowing
 /// original `ValueDecode` / `WorkCeiling` refusals.
@@ -175,51 +152,28 @@ where
         .map_err(|cause| map_projection_denial(cause, control))
 }
 
-/// Metered byte-by-byte UTF-8 comparison charging 1 work unit per compared byte.
-/// Complexity: O(min(|left|, |right|)) time, O(1) space.
 pub fn compare_text_metered<D>(
     left: &str,
     right: &str,
     order: WorthQueryOrderedTextOrder,
     control: &WorthQueryManagedIndexControl<'_>,
 ) -> Result<Ordering, Stop<D>> {
-    for (a, b) in left.bytes().zip(right.bytes()) {
-        control.checkpoint(1)?;
-        let cmp = order.normalize(a).cmp(&order.normalize(b));
-        if cmp != Ordering::Equal {
-            return Ok(cmp);
-        }
-    }
-    control.checkpoint(1)?;
-    Ok(left.len().cmp(&right.len()))
+    worth_relational::facade::indexes::compare_text_metered(left, right, order, |work| {
+        Ok(control.checkpoint(work)?)
+    })
 }
 
-/// Metered prefix ordering (`Before` / `Matches` / `After`) charging 1 work unit per probe byte.
-/// Complexity: O(|prefix|) time, O(1) space.
 pub fn prefix_order_metered<D>(
     key: &str,
     prefix: &str,
     order: WorthQueryOrderedTextOrder,
     control: &WorthQueryManagedIndexControl<'_>,
 ) -> Result<WorthQueryOrderedPrefixOrder, Stop<D>> {
-    control.checkpoint(1)?;
-    let key_bytes = key.as_bytes();
-    for (index, prefix_byte) in prefix.bytes().enumerate() {
-        control.checkpoint(1)?;
-        let Some(&key_byte) = key_bytes.get(index) else {
-            return Ok(WorthQueryOrderedPrefixOrder::Before);
-        };
-        match order.normalize(key_byte).cmp(&order.normalize(prefix_byte)) {
-            Ordering::Less => return Ok(WorthQueryOrderedPrefixOrder::Before),
-            Ordering::Greater => return Ok(WorthQueryOrderedPrefixOrder::After),
-            Ordering::Equal => {}
-        }
-    }
-    Ok(WorthQueryOrderedPrefixOrder::Matches)
+    worth_relational::facade::indexes::prefix_order_metered(key, prefix, order, |work| {
+        Ok(control.checkpoint(work)?)
+    })
 }
 
-/// Sound prefix pruning check over `[lower, upper]` text bounds.
-/// Complexity: O(|prefix|) time, O(1) space.
 pub fn prefix_bounds_may_match_metered<D>(
     lower: &str,
     upper: &str,
@@ -227,15 +181,15 @@ pub fn prefix_bounds_may_match_metered<D>(
     order: WorthQueryOrderedTextOrder,
     control: &WorthQueryManagedIndexControl<'_>,
 ) -> Result<bool, Stop<D>> {
-    Ok(
-        prefix_order_metered(lower, prefix, order, control)? != WorthQueryOrderedPrefixOrder::After
-            && prefix_order_metered(upper, prefix, order, control)?
-                != WorthQueryOrderedPrefixOrder::Before,
+    worth_relational::facade::indexes::prefix_bounds_may_match_metered(
+        lower,
+        upper,
+        prefix,
+        order,
+        |work| Ok(control.checkpoint(work)?),
     )
 }
 
-/// Sound inverse-watch pruning check asking whether any UTF-8 prefix of `row` lies in `[lower, upper]`.
-/// Complexity: O(|lower| + |upper|) time, O(1) space.
 pub fn prefix_watch_bounds_may_match_metered<D>(
     lower: &str,
     upper: &str,
@@ -243,29 +197,13 @@ pub fn prefix_watch_bounds_may_match_metered<D>(
     order: WorthQueryOrderedTextOrder,
     control: &WorthQueryManagedIndexControl<'_>,
 ) -> Result<bool, Stop<D>> {
-    control.checkpoint(1)?;
-    let row_bytes = row.as_bytes();
-    for (index, lower_byte) in lower.bytes().enumerate() {
-        control.checkpoint(1)?;
-        let Some(&row_byte) = row_bytes.get(index) else {
-            return Ok(false);
-        };
-        match order.normalize(row_byte).cmp(&order.normalize(lower_byte)) {
-            Ordering::Less => return Ok(false),
-            Ordering::Greater => {
-                let mut end = index + 1;
-                while !row.is_char_boundary(end) {
-                    control.checkpoint(1)?;
-                    end += 1;
-                }
-                return Ok(
-                    compare_text_metered(&row[..end], upper, order, control)? != Ordering::Greater
-                );
-            }
-            Ordering::Equal => {}
-        }
-    }
-    Ok(true)
+    worth_relational::facade::indexes::prefix_watch_bounds_may_match_metered(
+        lower,
+        upper,
+        row,
+        order,
+        |work| Ok(control.checkpoint(work)?),
+    )
 }
 
 /// Compares one projected text field across two genuine source rows using borrow-confined

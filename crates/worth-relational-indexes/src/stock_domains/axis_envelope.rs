@@ -1,10 +1,10 @@
 //! Sealed coordinate ordering, half-open/closed range inclusion, and fixed-size
 //! `Copy` AABB envelopes for stock checked ordered managed-index adapters.
+use crate::PredicateSummary;
 use std::cmp::Ordering;
-use worth_query_declaration::facade::application_schema::{
+use worth_foundational::facade::{
     CanonicalDate, CanonicalF64, CanonicalTimestamp, FiniteCanonicalF64,
 };
-use worth_query_execution::facade::primary_graph::WorthQueryManagedIndexPredicateSummary;
 
 mod private {
     pub trait Sealed {}
@@ -12,16 +12,16 @@ mod private {
 
 /// Range and bounding-box boundary inclusion semantics.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum WorthQueryRangeInclusion {
+pub enum RangeInclusion {
     /// Half-open `[min, max)`: valid iff `min < max`; overlaps iff `a.min < b.max && b.min < a.max`.
     HalfOpen,
     /// Closed `[min, max]`: valid iff `min <= max`; overlaps iff `a.min <= b.max && b.min <= a.max`.
     Closed,
 }
 
-impl WorthQueryRangeInclusion {
+impl RangeInclusion {
     /// Returns `true` iff `[lo, hi)` (HalfOpen) or `[lo, hi]` (Closed) is valid and non-empty.
-    pub fn is_valid_span<C: WorthQueryOrderedCoord>(self, lo: C, hi: C) -> bool {
+    pub fn is_valid_span<C: OrderedCoordinate>(self, lo: C, hi: C) -> bool {
         if !lo.is_valid_coord() || !hi.is_valid_coord() {
             return false;
         }
@@ -32,13 +32,7 @@ impl WorthQueryRangeInclusion {
     }
 
     /// Returns `true` iff both spans are valid non-empty and overlap under `self`.
-    pub fn spans_overlap<C: WorthQueryOrderedCoord>(
-        self,
-        a_lo: C,
-        a_hi: C,
-        b_lo: C,
-        b_hi: C,
-    ) -> bool {
+    pub fn spans_overlap<C: OrderedCoordinate>(self, a_lo: C, a_hi: C, b_lo: C, b_hi: C) -> bool {
         if !self.is_valid_span(a_lo, a_hi) || !self.is_valid_span(b_lo, b_hi) {
             return false;
         }
@@ -56,12 +50,12 @@ impl WorthQueryRangeInclusion {
 
 /// Typed domain denial returned by stock ordered managed-index adapters.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum WorthQueryStockIndexDenial {
+pub enum StockIndexDenial {
     /// Probe carried empty, reversed, or NaN bounds for the configured inclusion mode.
     InvalidProbeBounds,
 }
 
-impl std::fmt::Display for WorthQueryStockIndexDenial {
+impl std::fmt::Display for StockIndexDenial {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             Self::InvalidProbeBounds => {
@@ -71,7 +65,7 @@ impl std::fmt::Display for WorthQueryStockIndexDenial {
     }
 }
 
-impl std::error::Error for WorthQueryStockIndexDenial {}
+impl std::error::Error for StockIndexDenial {}
 
 /// Sealed canonical coordinate types supported by stock interval and box indexes.
 ///
@@ -79,7 +73,7 @@ impl std::error::Error for WorthQueryStockIndexDenial {}
 /// over finite values only (canonicalizing `-0.0` to `+0.0` for associative
 /// envelope `Eq`, and rejecting `NaN`, `+Infinity`, and `-Infinity` consistently
 /// across codec and adapter boundaries) rather than raw IEEE-754 `u64` bit order.
-pub trait WorthQueryOrderedCoord: Copy + Eq + Send + Sync + private::Sealed + 'static {
+pub trait OrderedCoordinate: Copy + Eq + Send + Sync + private::Sealed + 'static {
     fn is_valid_coord(self) -> bool;
     fn normalize_endpoint(self) -> Self;
     fn coord_cmp(self, other: Self) -> Ordering;
@@ -107,7 +101,7 @@ macro_rules! impl_ord_coord {
     ($($ty:ty),+ $(,)?) => {
         $(
             impl private::Sealed for $ty {}
-            impl WorthQueryOrderedCoord for $ty {
+            impl OrderedCoordinate for $ty {
                 #[inline]
                 fn is_valid_coord(self) -> bool {
                     true
@@ -128,7 +122,7 @@ macro_rules! impl_ord_coord {
 impl_ord_coord!(i64, u64, CanonicalDate, CanonicalTimestamp);
 
 impl private::Sealed for CanonicalF64 {}
-impl WorthQueryOrderedCoord for CanonicalF64 {
+impl OrderedCoordinate for CanonicalF64 {
     #[inline]
     fn is_valid_coord(self) -> bool {
         FiniteCanonicalF64::from_f64(self.as_f64()).is_some()
@@ -157,18 +151,21 @@ impl WorthQueryOrderedCoord for CanonicalF64 {
     }
 }
 
-/// Fixed-size `Copy` associative N-dimensional AABB envelope (`D` in `{1, 2, 3}`).
+/// Fixed-size `Copy` associative N-dimensional AABB envelope for `D` nonzero axes.
 ///
 /// Invalid, empty, or reversed source rows contribute [`Self::Empty`], which is
 /// the associative identity of [`Self::combine`] and never matches any probe.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum WorthQueryAxisEnvelope<C: WorthQueryOrderedCoord, const D: usize> {
+pub enum AxisEnvelope<C: OrderedCoordinate, const D: usize> {
     Empty,
     NonEmpty { min: [C; D], max: [C; D] },
 }
 
-impl<C: WorthQueryOrderedCoord, const D: usize> WorthQueryAxisEnvelope<C, D> {
-    pub fn from_bounds(min: [C; D], max: [C; D], inclusion: WorthQueryRangeInclusion) -> Self {
+impl<C: OrderedCoordinate, const D: usize> AxisEnvelope<C, D> {
+    pub fn from_bounds(min: [C; D], max: [C; D], inclusion: RangeInclusion) -> Self {
+        if D == 0 {
+            return Self::Empty;
+        }
         let mut norm_min = min;
         let mut norm_max = max;
         for i in 0..D {
@@ -208,12 +205,7 @@ impl<C: WorthQueryOrderedCoord, const D: usize> WorthQueryAxisEnvelope<C, D> {
         }
     }
 
-    pub fn may_overlap_bounds(
-        self,
-        min: [C; D],
-        max: [C; D],
-        inclusion: WorthQueryRangeInclusion,
-    ) -> bool {
+    pub fn may_overlap_bounds(self, min: [C; D], max: [C; D], inclusion: RangeInclusion) -> bool {
         let Self::NonEmpty {
             min: smin,
             max: smax,
@@ -221,7 +213,7 @@ impl<C: WorthQueryOrderedCoord, const D: usize> WorthQueryAxisEnvelope<C, D> {
         else {
             return false;
         };
-        (0..D).all(|i| inclusion.spans_overlap(smin[i], smax[i], min[i], max[i]))
+        D != 0 && (0..D).all(|i| inclusion.spans_overlap(smin[i], smax[i], min[i], max[i]))
     }
 
     pub fn lex_cmp(a_min: [C; D], a_max: [C; D], b_min: [C; D], b_max: [C; D]) -> Ordering {
@@ -242,10 +234,7 @@ impl<C: WorthQueryOrderedCoord, const D: usize> WorthQueryAxisEnvelope<C, D> {
 
     /// Envelope of one row's bounds; a row without bounds (an absent
     /// Optional endpoint) contributes [`Self::Empty`].
-    pub fn from_row_bounds(
-        bounds: Option<([C; D], [C; D])>,
-        inclusion: WorthQueryRangeInclusion,
-    ) -> Self {
+    pub fn from_row_bounds(bounds: Option<([C; D], [C; D])>, inclusion: RangeInclusion) -> Self {
         bounds.map_or(Self::Empty, |(min, max)| {
             Self::from_bounds(min, max, inclusion)
         })
@@ -263,8 +252,8 @@ impl<C: WorthQueryOrderedCoord, const D: usize> WorthQueryAxisEnvelope<C, D> {
         }
     }
 
-    pub fn bounds_valid(min: [C; D], max: [C; D], inclusion: WorthQueryRangeInclusion) -> bool {
-        (0..D).all(|i| inclusion.is_valid_span(min[i], max[i]))
+    pub fn bounds_valid(min: [C; D], max: [C; D], inclusion: RangeInclusion) -> bool {
+        D != 0 && (0..D).all(|i| inclusion.is_valid_span(min[i], max[i]))
     }
 
     pub fn bounds_overlap(
@@ -272,15 +261,13 @@ impl<C: WorthQueryOrderedCoord, const D: usize> WorthQueryAxisEnvelope<C, D> {
         a_max: [C; D],
         b_min: [C; D],
         b_max: [C; D],
-        inclusion: WorthQueryRangeInclusion,
+        inclusion: RangeInclusion,
     ) -> bool {
-        (0..D).all(|i| inclusion.spans_overlap(a_min[i], a_max[i], b_min[i], b_max[i]))
+        D != 0 && (0..D).all(|i| inclusion.spans_overlap(a_min[i], a_max[i], b_min[i], b_max[i]))
     }
 }
 
-impl<C: WorthQueryOrderedCoord, const D: usize> WorthQueryManagedIndexPredicateSummary
-    for WorthQueryAxisEnvelope<C, D>
-{
+impl<C: OrderedCoordinate, const D: usize> PredicateSummary for AxisEnvelope<C, D> {
     fn merge(own: &Self, children: [Option<&Self>; 2]) -> Self {
         children
             .into_iter()
@@ -309,14 +296,14 @@ mod tests {
         assert_eq!(nzero.min_coord(pzero), pzero);
         assert_eq!(pzero.min_coord(nzero), pzero);
         assert!(!nan.is_valid_coord());
-        assert!(!WorthQueryRangeInclusion::Closed.is_valid_span(neg1, nan));
-        assert!(!WorthQueryRangeInclusion::HalfOpen.is_valid_span(nan, pos1));
+        assert!(!RangeInclusion::Closed.is_valid_span(neg1, nan));
+        assert!(!RangeInclusion::HalfOpen.is_valid_span(nan, pos1));
     }
 
     #[test]
     fn half_open_and_closed_reject_empty_or_reversed_spans_and_preserve_associativity() {
-        let ho = WorthQueryRangeInclusion::HalfOpen;
-        let cl = WorthQueryRangeInclusion::Closed;
+        let ho = RangeInclusion::HalfOpen;
+        let cl = RangeInclusion::Closed;
 
         // Degenerate [10, 10) must NOT match [5, 15) under HalfOpen, but [10, 10] MUST under Closed.
         assert!(!ho.spans_overlap(10i64, 10, 5, 15));
@@ -327,10 +314,10 @@ mod tests {
         assert!(!ho.spans_overlap(0i64, 10, 10, 20));
         assert!(cl.spans_overlap(0i64, 10, 10, 20));
 
-        let empty = WorthQueryAxisEnvelope::from_bounds([10i64, 0], [10, 5], ho);
-        assert_eq!(empty, WorthQueryAxisEnvelope::Empty);
-        let a = WorthQueryAxisEnvelope::from_bounds([-5i64, 2], [3, 8], ho);
-        let b = WorthQueryAxisEnvelope::from_bounds([0i64, -4], [10, 1], ho);
+        let empty = AxisEnvelope::from_bounds([10i64, 0], [10, 5], ho);
+        assert_eq!(empty, AxisEnvelope::Empty);
+        let a = AxisEnvelope::from_bounds([-5i64, 2], [3, 8], ho);
+        let b = AxisEnvelope::from_bounds([0i64, -4], [10, 1], ho);
         assert_eq!(empty.combine(a), a);
         assert_eq!(a.combine(empty), a);
         assert_eq!(a.combine(b), b.combine(a));
@@ -339,15 +326,14 @@ mod tests {
     #[test]
     fn stock_summaries_are_copy_eq_send_sync_static() {
         fn assert_copy_summary<T: Copy + Eq + Send + Sync + 'static>() {}
-        assert_copy_summary::<crate::ordered_index::WorthQueryOrderedSlotBounds>();
-        assert_copy_summary::<WorthQueryAxisEnvelope<i64, 1>>();
-        assert_copy_summary::<WorthQueryAxisEnvelope<u64, 1>>();
-        assert_copy_summary::<WorthQueryAxisEnvelope<CanonicalDate, 1>>();
-        assert_copy_summary::<WorthQueryAxisEnvelope<CanonicalTimestamp, 1>>();
-        assert_copy_summary::<WorthQueryAxisEnvelope<CanonicalF64, 1>>();
-        assert_copy_summary::<WorthQueryAxisEnvelope<i64, 2>>();
-        assert_copy_summary::<WorthQueryAxisEnvelope<CanonicalF64, 2>>();
-        assert_copy_summary::<WorthQueryAxisEnvelope<i64, 3>>();
-        assert_copy_summary::<WorthQueryAxisEnvelope<CanonicalF64, 3>>();
+        assert_copy_summary::<AxisEnvelope<i64, 1>>();
+        assert_copy_summary::<AxisEnvelope<u64, 1>>();
+        assert_copy_summary::<AxisEnvelope<CanonicalDate, 1>>();
+        assert_copy_summary::<AxisEnvelope<CanonicalTimestamp, 1>>();
+        assert_copy_summary::<AxisEnvelope<CanonicalF64, 1>>();
+        assert_copy_summary::<AxisEnvelope<i64, 2>>();
+        assert_copy_summary::<AxisEnvelope<CanonicalF64, 2>>();
+        assert_copy_summary::<AxisEnvelope<i64, 3>>();
+        assert_copy_summary::<AxisEnvelope<CanonicalF64, 3>>();
     }
 }

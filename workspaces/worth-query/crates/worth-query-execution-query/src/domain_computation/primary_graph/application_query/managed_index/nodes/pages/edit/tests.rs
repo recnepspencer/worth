@@ -1,11 +1,14 @@
 //! Physical edit custody only; no Source or audience authority is constructed.
-use super::*;
+use super::super::super::Stop;
+use super::super::{inspection::PageInspection, NodePages, PageEdit};
 use crate::domain_computation::primary_graph::application_query::managed_index::{
     invocation::controlled, WorthQueryManagedIndexWorkDenial as Denial,
 };
+use std::{cell::RefCell, ops::Deref};
 use worth_execution::{
-    CancellationSource, ExecutionWorkCeiling, SerialMemoryBudget, SerialRequest,
+    CancellationSource, ExecutionRequest, ExecutionWorkCeiling, SerialMemoryBudget, SerialRequest,
 };
+use worth_relational::facade::indexes::PAGE_SIZE;
 
 #[test]
 fn working_page_reuses_initialized_allocation_and_preserves_tombstones() {
@@ -22,15 +25,7 @@ fn working_page_reuses_initialized_allocation_and_preserves_tombstones() {
         let base = NodePages::from_scratch(&execution, &cells, control)?;
         let mut edit = PageEdit::new(base.clone(), execution);
         edit.replace(0, Some(90), control)?;
-        let page = Rc::clone(edit.touched.get(&0).unwrap());
-        let pointer = page
-            .open
-            .borrow()
-            .builder
-            .as_ref()
-            .unwrap()
-            .elements()
-            .as_ptr();
+        let pointer = edit.get(1, control)?.unwrap().deref() as *const u64;
         for value in 0..128 {
             edit.replace(1, Some(value), control)?;
             assert_eq!(edit.get(1, control)?.map(|node| *node), Some(value));
@@ -42,32 +37,18 @@ fn working_page_reuses_initialized_allocation_and_preserves_tombstones() {
             "tombstone overrides actual base"
         );
         assert_eq!(base.get(0, control)?, Some(&0));
-        assert_eq!(edit.touched.len(), 1);
         assert_eq!(
-            page.open
-                .borrow()
-                .builder
-                .as_ref()
-                .unwrap()
-                .elements()
-                .as_ptr(),
+            edit.get(1, control)?.unwrap().deref() as *const u64,
             pointer
         );
         let frozen = edit.seal(control)?;
-        assert!(
-            page.open.borrow().builder.is_none(),
-            "seal moves the sole builder"
-        );
-        assert_eq!(
-            frozen.page_values(0, control)?.unwrap().elements().as_ptr(),
-            pointer
-        );
+        assert_eq!(frozen.get(1, control)?.unwrap() as *const u64, pointer);
         assert_eq!(frozen.get(0, control)?, None);
         assert_eq!(frozen.get(1, control)?, Some(&127));
         assert_eq!(base.get(1, control)?, Some(&1));
         assert!(std::ptr::eq(
-            base.page_values(1, control)?.unwrap(),
-            frozen.page_values(1, control)?.unwrap()
+            base.get(1 * PAGE_SIZE, control)?.unwrap(),
+            frozen.get(1 * PAGE_SIZE, control)?.unwrap()
         ));
         Ok(())
     })
@@ -102,7 +83,6 @@ fn edit_invoice(writes: usize, distinct: bool) -> u64 {
                         control,
                     )?;
                 }
-                assert_eq!(edit.touched.len(), if distinct { writes } else { 1 });
                 let frozen = edit.seal(control)?;
                 assert_eq!(
                     frozen.get(
@@ -166,7 +146,7 @@ fn seal_invoice(
     );
     let execution = ExecutionRequest::serial(&request);
     let edit = prepared(base, count, execution);
-    let allocations = Rc::clone(&edit.sealed_branches);
+    let allocations = edit.observe_seal();
     let (result, report) = ExecutionWorkCeiling::new(ceiling)
         .run_with_checkpoint(None, Some(&request), |_| {
             controlled(&execution, |control| edit.seal(control).map_err(Into::into))
@@ -181,8 +161,8 @@ fn seal_invoice(
             );
             assert_eq!(base.get(0, control)?, Some(&0));
             assert!(std::ptr::eq(
-                base.page_values(255, control)?.unwrap(),
-                frozen.page_values(255, control)?.unwrap()
+                base.get(255 * PAGE_SIZE, control)?.unwrap(),
+                frozen.get(255 * PAGE_SIZE, control)?.unwrap()
             ));
             Ok(())
         })
@@ -193,7 +173,11 @@ fn seal_invoice(
         0,
         "no partial output or prepared scratch grant survives either outcome"
     );
-    (result, allocations.get(), report.charged_work())
+    (
+        result,
+        allocations.allocated_branches(),
+        report.charged_work(),
+    )
 }
 
 #[test]
@@ -226,17 +210,19 @@ fn working_page_batch_seals_shared_directory_ancestors_once() {
         let mut growth = PageEdit::new(base.clone(), execution);
         growth.replace(512 * PAGE_SIZE, Some(89), control)?;
         growth.replace(513 * PAGE_SIZE, Some(97), control)?;
-        let allocations = Rc::clone(&growth.sealed_branches);
+        let allocations = growth.observe_seal();
         let growth = growth.seal(control)?;
         assert_eq!(
-            allocations.get(),
+            allocations.allocated_branches(),
             2,
             "one adjacent-page branch and one root; absent bit levels have no cells"
         );
-        assert_eq!(growth.root.as_ref().unwrap().height, 10);
+        let mut grown = PageInspection::default();
+        growth.inspect_pages(&mut grown);
+        assert_eq!(grown.references, 258);
         assert!(std::ptr::eq(
-            base.page_values(0, control)?.unwrap(),
-            growth.page_values(0, control)?.unwrap()
+            base.get(0 * PAGE_SIZE, control)?.unwrap(),
+            growth.get(0 * PAGE_SIZE, control)?.unwrap()
         ));
         drop(growth);
         let mut left = PageEdit::new(base.clone(), execution);
@@ -261,28 +247,30 @@ fn working_page_batch_seals_shared_directory_ancestors_once() {
         assert_eq!(right.get(512 * PAGE_SIZE, control)?, None);
         assert_eq!(base.get(513 * PAGE_SIZE, control)?, None);
         assert_eq!(left.get(513 * PAGE_SIZE, control)?, Some(&97));
-        assert!(!Arc::ptr_eq(
-            base.root.as_ref().unwrap(),
-            right.root.as_ref().unwrap()
+        assert!(!std::ptr::eq(
+            base.get(0, control)?.unwrap(),
+            right.get(0, control)?.unwrap()
         ));
         assert!(std::ptr::eq(
-            base.page_values(255, control)?.unwrap(),
-            left.page_values(255, control)?.unwrap()
+            base.get(255 * PAGE_SIZE, control)?.unwrap(),
+            left.get(255 * PAGE_SIZE, control)?.unwrap()
         ));
         let mut empty_growth = PageEdit::new(base.clone(), execution);
         empty_growth.replace(4096 * PAGE_SIZE, Some(1), control)?;
         empty_growth.replace(4096 * PAGE_SIZE, None, control)?;
-        let allocations = Rc::clone(&empty_growth.sealed_branches);
+        let allocations = empty_growth.observe_seal();
         let empty_growth = empty_growth.seal(control)?;
         assert_eq!(
-            allocations.get(),
+            allocations.allocated_branches(),
             0,
             "empty growth allocates no final or discarded wrappers"
         );
-        assert!(Arc::ptr_eq(
-            empty_growth.root.as_ref().unwrap(),
-            base.root.as_ref().unwrap()
-        ));
+        assert!({
+            let mut inspection = PageInspection::default();
+            base.inspect_pages(&mut inspection);
+            empty_growth.inspect_pages(&mut inspection);
+            inspection.distinct() == 256
+        });
         Ok(())
     })
     .unwrap();

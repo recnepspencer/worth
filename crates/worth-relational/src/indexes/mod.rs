@@ -4,3 +4,29 @@ pub(crate) use worth_relational_branch::internal_port::indexes::{data, retained_
 pub(crate) use worth_relational_indexes::internal_port::indexes::projected_field_values;
 pub(crate) mod access;
 pub(crate) mod authority;
+
+pub use worth_relational_indexes::{
+    augment_insert, augment_remove, fold_copy_summaries, AugmentedIndexDenial, AugmentedNode,
+    AugmentedTreeEdit, AugmentedTreeFault, RelationalAugmentedIndex,
+    RelationalAugmentedIndexDomain,
+};
+
+pub use worth_relational_indexes::{
+    InversePredicateTree, InversePredicateTreeDenial, PredicateSummary, RetiredPredicate,
+};
+
+pub use worth_relational_indexes::{OccurrenceCompletenessDenial, OccurrencePostings};
+
+pub use worth_relational_indexes::{verify_checked_summaries, CheckedSummarySourceTree};
+
+pub use worth_relational_indexes::{
+    compare_text_metered, decode_f64_box, encode_f64_box, prefix_bounds_may_match_metered,
+    prefix_order_metered, prefix_watch_bounds_may_match_metered, AxisBounds, AxisBoxDomain,
+    AxisBoxKey, AxisEnvelope, Interval1DDomain, OrderedCoordinate, PrefixOrder, RangeInclusion,
+    StockIndexDenial, TextPrefixDomain, TextPrefixKey,
+};
+
+pub use worth_relational_indexes::{
+    NodePageControl, NodePageDenial, NodePages, NodeRead, PageEdit, PageInspection,
+    PageSealObservation, PAGE_SIZE,
+};

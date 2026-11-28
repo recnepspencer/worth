@@ -3,15 +3,10 @@ use super::*;
 use std::collections::BTreeSet;
 use worth_execution::ExecutionWorkCeiling;
 
-fn cells(root: &Option<Arc<Directory<u64>>>) -> usize {
-    root.as_ref().map_or(0, |node| {
-        1 + match &node.entry {
-            Entry::Page(_) => 0,
-            Entry::Branch { left, right } => {
-                cells(&Some(left.clone())) + cells(&Some(right.clone()))
-            }
-        }
-    })
+fn cells(pages: &NodePages<u64>) -> usize {
+    let mut inspection = inspection::PageInspection::default();
+    pages.inspect_pages(&mut inspection);
+    inspection.branches() + inspection.references
 }
 fn physical(keys: [usize; 3]) -> (u64, u64) {
     let cancel = CancellationSource::new();
@@ -25,7 +20,7 @@ fn physical(keys: [usize; 3]) -> (u64, u64) {
         edit.seal(control).map_err(Into::into)
     })
     .unwrap();
-    assert_eq!(cells(&original.root), 5);
+    assert_eq!(cells(&original), 5);
     let memory = backing.memory().unwrap().charged_memory_bytes();
     let ((), report) = ExecutionWorkCeiling::new(None)
         .run_with_checkpoint(None, Some(&backing), |_| {
@@ -41,23 +36,22 @@ fn physical(keys: [usize; 3]) -> (u64, u64) {
                 let sibling = edit.seal(control)?;
                 assert_eq!(sibling.get(keys[1] * PAGE_SIZE, control)?, Some(&99));
                 assert_eq!(original.get(keys[1] * PAGE_SIZE, control)?, Some(&11));
-                assert!(Arc::ptr_eq(
-                    leaf_at(&original, keys[0]),
-                    leaf_at(&sibling, keys[0])
-                ));
+                assert!(shares_value(
+                    &original,
+                    &sibling,
+                    keys[0] * PAGE_SIZE,
+                    control
+                )?);
                 let mut edit = PageEdit::new(original.clone(), execution);
                 edit.replace(keys[1] * PAGE_SIZE, None, control)?;
                 let two = edit.seal(control)?;
-                assert_eq!(cells(&two.root), 3);
+                assert_eq!(cells(&two), 3);
                 assert_eq!(two.get(keys[1] * PAGE_SIZE, control)?, None);
                 let mut edit = PageEdit::new(two, execution);
                 edit.replace(keys[2] * PAGE_SIZE, None, control)?;
                 let one = edit.seal(control)?;
-                assert_eq!(cells(&one.root), 1);
-                assert!(Arc::ptr_eq(
-                    one.root.as_ref().unwrap(),
-                    leaf_at(&original, keys[0])
-                ));
+                assert_eq!(cells(&one), 1);
+                assert!(shares_value(&original, &one, keys[0] * PAGE_SIZE, control)?);
                 assert_eq!(one.get(keys[2] * PAGE_SIZE, control)?, None);
                 // Nearby absent pages cannot alias a compressed leaf or skipped interval.
                 assert_eq!(original.get((keys[2] - 1) * PAGE_SIZE, control)?, None);
@@ -73,9 +67,9 @@ fn physical(keys: [usize; 3]) -> (u64, u64) {
 }
 #[test]
 fn compressed_live_pages_skip_historical_coordinate_gaps_and_collapse_retirements() {
-    let max = usize::MAX >> PAGE_BITS;
+    let max = usize::MAX / PAGE_SIZE;
     let mut reports = Vec::new();
-    for bit in [2, 8, 24, usize::BITS - PAGE_BITS - 1] {
+    for bit in [2, 8, 24, usize::BITS - PAGE_SIZE.ilog2() - 1] {
         reports.push(physical([0, 1usize << bit, (1usize << bit) + 2]));
     }
     reports.push(physical([0, max - 2, max]));
@@ -100,7 +94,7 @@ fn compressed_live_pages_skip_historical_coordinate_gaps_and_collapse_retirement
         assert_eq!(new.get((max - 2) * PAGE_SIZE, control)?, Some(&5));
         assert_eq!(new.get(2 * PAGE_SIZE, control)?, Some(&7));
         assert_eq!(old.get(2 * PAGE_SIZE, control)?, None);
-        assert!(Arc::ptr_eq(leaf_at(&old, max - 2), leaf_at(&new, max - 2)));
+        assert!(shares_value(&old, &new, (max - 2) * PAGE_SIZE, control)?);
         Ok(())
     })
     .unwrap();
@@ -139,10 +133,7 @@ fn genuine_node_churn_keeps_live_backing_bounded_without_reusing_issued_ids() {
             let id = edit.push(10_000 + value)?;
             let next = edit.seal(&turn_execution, Some(root))?;
             assert_eq!(next.len(), 2);
-            assert!(
-                cells(&next.pages.root) <= 3,
-                "only two live pages can remain"
-            );
+            assert!(cells(&next.pages) <= 3, "only two live pages can remain");
             assert_eq!(next.get(root, turn_control)?, &5);
             assert_eq!(next.get(id, turn_control)?, &(10_000 + value));
             Ok((next, id))
@@ -163,7 +154,7 @@ fn genuine_node_churn_keeps_live_backing_bounded_without_reusing_issued_ids() {
         last.ordinal > 4096,
         "the real shared issuer advanced through all retirements"
     );
-    assert_eq!(cells(&current.pages.root), 3);
+    assert_eq!(cells(&current.pages), 3);
     for id in retired.into_iter().step_by(31).chain([sibling_id]) {
         assert_unwritten(&current, id);
     }

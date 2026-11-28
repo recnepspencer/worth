@@ -12,6 +12,7 @@ mod lineage;
 pub mod pages;
 use lineage::NodeLineage;
 use pages::{NodePages, PageEdit};
+use worth_relational::facade::indexes::NodeRead;
 
 /// A node coordinate issued by one genuine provider-build session.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -32,20 +33,6 @@ pub struct WorthQueryManagedIndexNodeWriter<'a, Node: Clone> {
     changed: Option<ExecutionOrderedMap<usize, ()>>,
     before_sources: Option<&'a super::source_structure::SourceTree>,
     control: &'a WorthQueryManagedIndexControl<'a>,
-}
-
-pub enum NodeRead<'a, Node> {
-    Scratch(Ref<'a, Node>),
-    Retained(&'a Node),
-}
-impl<Node> std::ops::Deref for NodeRead<'_, Node> {
-    type Target = Node;
-    fn deref(&self) -> &Node {
-        match self {
-            Self::Scratch(node) => node,
-            Self::Retained(node) => node,
-        }
-    }
 }
 
 enum Writing<'a, Node> {

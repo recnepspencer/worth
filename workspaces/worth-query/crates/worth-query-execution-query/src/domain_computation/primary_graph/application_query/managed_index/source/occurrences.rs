@@ -1,4 +1,6 @@
 //! Immutable material from actual Native Source loans, never a retained read grant.
+use crate::domain_computation::primary_graph::application_query::derived_view::ViewDependency;
+
 use super::super::source_rows::{SourceImageRows, SourceImageView};
 use super::projection::{project, project_observed, Entry, ProjectionMembership};
 use crate::domain_computation::primary_graph::{
@@ -14,10 +16,11 @@ use worth_execution::{ExecutionOrderedMap, ExecutionRequest};
 mod court_doors_for_test;
 mod delta;
 mod postings;
-use postings::{ordered_denial, OccurrencePostings};
+use postings::ordered_denial;
 use worth_query_installation::facade::{
     WorthQueryInstalledApplicationValueBindingCatalog, WorthQueryInstalledGraphReadContract,
 };
+use worth_relational::facade::indexes::OccurrencePostings;
 use worth_relational::facade::{
     identity::EntityId,
     runtime::{
@@ -161,7 +164,13 @@ impl PersistentSourceRows {
             if entries.contains_key(&entity) {
                 return Err(ManagedIndexSourcePreparationDenial::ForeignSource.into());
             }
-            dependencies.insert_entry(entity, &entry.dependencies, execution)?;
+            dependencies
+                .insert_entry(
+                    entity,
+                    entry.dependencies.iter().map(ViewDependency::entity),
+                    execution,
+                )
+                .map_err(|cause| ordered_denial(execution, cause))?;
             entries
                 .insert_cloned_native_for_request(&entity, &entry.into_arc(execution)?, *execution)
                 .map_err(|cause| ordered_denial(execution, cause))?;
@@ -242,8 +251,12 @@ impl PersistentSourceRows {
             changed_keys.insert(entity);
         }
         if !inherited {
-            self.dependencies
-                .check_complete(scope, &self.entries, &changed_keys)?;
+            self.check_complete_inputs(
+                scope.changed_entities(),
+                scope.changed_occurrence_record_entities(),
+                &changed_keys,
+                scope,
+            )?;
         }
         let mut delta = delta::SourceDelta::new(inherited);
         for (before, proposed) in changed {
@@ -266,7 +279,13 @@ impl PersistentSourceRows {
                 let old = entries
                     .get(&before.entity())
                     .expect("checked retained occurrence");
-                dependencies.remove_entry(before.entity(), &old.dependencies, execution)?;
+                dependencies
+                    .remove_entry(
+                        before.entity(),
+                        old.dependencies.iter().map(ViewDependency::entity),
+                        execution,
+                    )
+                    .map_err(|cause| ordered_denial(execution, cause))?;
             }
             if let Some(proposed) = proposed {
                 let entity = proposed.entity();
@@ -279,7 +298,13 @@ impl PersistentSourceRows {
                     ProjectionMembership::Inverse(proposed),
                 )?;
                 delta.observe(execution, scope, retained.as_deref(), Some(&entry))?;
-                dependencies.insert_entry(entity, &entry.dependencies, execution)?;
+                dependencies
+                    .insert_entry(
+                        entity,
+                        entry.dependencies.iter().map(ViewDependency::entity),
+                        execution,
+                    )
+                    .map_err(|cause| ordered_denial(execution, cause))?;
                 entries
                     .insert_cloned_native_for_request(
                         &entity,

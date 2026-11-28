@@ -2,22 +2,22 @@
 use super::*;
 use std::ops::Range;
 
-pub struct Batch<'pages, 'control, 'call, 'request, Node> {
-    pub pages: &'pages [(usize, &'pages WorkingPage<'request, Node>)],
-    pub execution: ExecutionRequest<'request, 'request>,
-    pub control: &'control WorthQueryManagedIndexControl<'call>,
-    pub allocations: &'control Cell<usize>,
+pub(super) struct Batch<'pages, 'control, 'request, Node, M> {
+    pub(super) pages: &'pages [(usize, &'pages WorkingPage<'request, Node>)],
+    pub(super) execution: ExecutionRequest<'request, 'request>,
+    pub(super) control: &'control M,
+    pub(super) allocations: &'control Cell<usize>,
 }
-impl<Node: Clone> Batch<'_, '_, '_, '_, Node> {
-    fn key_at(&self, rank: usize) -> Result<usize, Stop> {
+impl<Node: Clone, M: NodePageControl> Batch<'_, '_, '_, Node, M> {
+    fn key_at(&self, rank: usize) -> Result<usize, M::Error> {
         self.control.checkpoint(size_of::<usize>() as u64)?;
         Ok(self.pages[rank].0)
     }
-    pub fn subtree(
+    pub(super) fn subtree(
         &self,
         previous: Option<Arc<Directory<Node>>>,
         window: Range<usize>,
-    ) -> Result<Option<Arc<Directory<Node>>>, Stop> {
+    ) -> Result<Option<Arc<Directory<Node>>>, M::Error> {
         self.control.checkpoint(1)?;
         if window.is_empty() {
             return Ok(previous);
@@ -61,7 +61,7 @@ impl<Node: Clone> Batch<'_, '_, '_, '_, Node> {
         }
         Ok(result)
     }
-    fn page(&self, rank: usize, key: usize) -> Result<Option<Arc<Directory<Node>>>, Stop> {
+    fn page(&self, rank: usize, key: usize) -> Result<Option<Arc<Directory<Node>>>, M::Error> {
         self.control
             .checkpoint(size_of_val(&self.pages[rank]) as u64)?;
         let page = self.pages[rank].1;
@@ -74,7 +74,7 @@ impl<Node: Clone> Batch<'_, '_, '_, '_, Node> {
         };
         let values = builder
             .seal()
-            .map_err(|cause| self.control.refuse(Stop::Storage(cause)))?;
+            .map_err(|cause| self.control.refuse(NodePageDenial::Storage(cause)))?;
         if occupied == 0 {
             Ok(None)
         } else {

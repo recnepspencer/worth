@@ -3,14 +3,13 @@
 //! Consumers implement [`WorthQueryOrderedIndexDomain`] (and optionally
 //! [`WorthQueryOrderedIndexPredicateDomain`] for inverse watch routing) with only
 //! metered row comparison, associative summary, and exact probe matching.
-//! [`WorthQueryOrderedIndexAdapter`] owns the AVL tree, incremental updates,
-//! deterministic slot tie-breaking, and summary propagation.
+//! The adapter binds genuine Query Source fields and provider lifecycle to
+//! Relational's metered AVL edits, slot tie-breaking, and summary fold.
 
 mod bounds;
 mod box_2d;
 mod box_3d;
 mod box_nd;
-mod coord;
 mod interval_1d;
 mod key_field;
 mod probes;
@@ -41,10 +40,6 @@ pub use bounds::{
 };
 pub use box_2d::{WorthQueryBox2DDomain, WorthQueryBox2DEnvelope, WorthQueryBox2DIndex};
 pub use box_3d::{WorthQueryBox3DDomain, WorthQueryBox3DEnvelope, WorthQueryBox3DIndex};
-pub use coord::{
-    WorthQueryAxisEnvelope, WorthQueryOrderedCoord, WorthQueryRangeInclusion,
-    WorthQueryStockIndexDenial,
-};
 pub use interval_1d::{
     WorthQueryInterval1DDomain, WorthQueryInterval1DEnvelope, WorthQueryInterval1DIndex,
 };
@@ -57,6 +52,10 @@ pub use probes::{
 };
 pub use sources::{WorthQueryOrderedIndexNode, WorthQueryOrderedIndexSources};
 pub use text_prefix::{WorthQueryTextPrefixDomain, WorthQueryTextPrefixIndex};
+pub use worth_relational::facade::indexes::{
+    AxisEnvelope as WorthQueryAxisEnvelope, OrderedCoordinate as WorthQueryOrderedCoord,
+    RangeInclusion as WorthQueryRangeInclusion, StockIndexDenial as WorthQueryStockIndexDenial,
+};
 
 /// Pure metered domain contract for a checked ordered managed index.
 ///
@@ -202,7 +201,7 @@ where
     ) -> Result<Self::Summary, WorthQueryManagedIndexProviderStop<Self::Denial>> {
         tree::fold_summaries(
             &self.domain,
-            parts,
+            [parts[1], parts[0], parts[2]],
             &WorthQueryOrderedIndexSources::from_summary(sources),
             control,
         )
@@ -214,7 +213,7 @@ where
         control: &WorthQueryManagedIndexControl<'_>,
     ) -> Result<&'node Self::Summary, WorthQueryManagedIndexProviderStop<Self::Denial>> {
         control.checkpoint(1)?;
-        Ok(&node.summary)
+        Ok(node.summary())
     }
 
     fn summary_may_match(
@@ -286,8 +285,8 @@ where
     {
         control.checkpoint(1)?;
         Ok(WorthQueryManagedIndexNodeRegion::new(
-            Some(node.source),
-            [node.left, node.right],
+            Some(node.source()),
+            node.children(),
         ))
     }
 

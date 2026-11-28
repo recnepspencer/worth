@@ -35,3 +35,29 @@ pub use crate::runtime::{
     PreparedRelationalIndexDefinitions, RelationalIndexDefinitionPreparation,
     RelationalIndexDefinitionPreparationDenial,
 };
+
+pub use crate::indexes::{
+    augment_insert, augment_remove, fold_copy_summaries, AugmentedIndexDenial, AugmentedNode,
+    AugmentedTreeEdit, AugmentedTreeFault, RelationalAugmentedIndex,
+    RelationalAugmentedIndexDomain,
+};
+
+pub use crate::indexes::{
+    InversePredicateTree, InversePredicateTreeDenial, PredicateSummary, RetiredPredicate,
+};
+
+pub use crate::indexes::{OccurrenceCompletenessDenial, OccurrencePostings};
+
+pub use crate::indexes::{verify_checked_summaries, CheckedSummarySourceTree};
+
+pub use crate::indexes::{
+    compare_text_metered, decode_f64_box, encode_f64_box, prefix_bounds_may_match_metered,
+    prefix_order_metered, prefix_watch_bounds_may_match_metered, AxisBounds, AxisBoxDomain,
+    AxisBoxKey, AxisEnvelope, Interval1DDomain, OrderedCoordinate, PrefixOrder, RangeInclusion,
+    StockIndexDenial, TextPrefixDomain, TextPrefixKey,
+};
+
+pub use crate::indexes::{
+    NodePageControl, NodePageDenial, NodePages, NodeRead, PageEdit, PageInspection,
+    PageSealObservation, PAGE_SIZE,
+};

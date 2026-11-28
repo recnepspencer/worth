@@ -1,7 +1,7 @@
 //! Framework-only AVL links, ordered extrema and qualified summary repair.
 use super::*;
-impl<P, R, S: Summary> PredicateTree<P, R, S> {
-    pub fn repair(&mut self, id: WatchSlot) {
+impl<Id: Copy + Ord, P, R, S: PredicateSummary> InversePredicateTree<Id, P, R, S> {
+    pub(super) fn repair(&mut self, id: Id) {
         let node = self.node(id);
         let [left, right] = node.children;
         let height = self.height(left).max(self.height(right)) + 1;
@@ -22,7 +22,7 @@ impl<P, R, S: Summary> PredicateTree<P, R, S> {
         node.aggregate = aggregate;
     }
 
-    pub fn replace_link(&mut self, old: WatchSlot, new: Option<WatchSlot>) {
+    pub(super) fn replace_link(&mut self, old: Id, new: Option<Id>) {
         let parent = self.node(old).parent;
         if let Some(parent) = parent {
             let side = usize::from(self.node(parent).children[1] == Some(old));
@@ -35,7 +35,7 @@ impl<P, R, S: Summary> PredicateTree<P, R, S> {
         }
     }
 
-    fn rotate(&mut self, old: WatchSlot, side: usize) -> WatchSlot {
+    fn rotate(&mut self, old: Id, side: usize) -> Id {
         let raised = self.node(old).children[side].expect("rotation's taller child exists");
         let middle = self.node(raised).children[1 - side];
         self.replace_link(old, Some(raised));
@@ -50,13 +50,13 @@ impl<P, R, S: Summary> PredicateTree<P, R, S> {
         raised
     }
 
-    pub fn rebalance(&mut self, mut next: Option<WatchSlot>) {
+    pub(super) fn rebalance(&mut self, mut next: Option<Id>) {
         while let Some(id) = next {
             self.repair(id);
             let [left, right] = self.node(id).children;
-            let balance = i16::from(self.height(left)) - i16::from(self.height(right));
-            let root = if balance.abs() > 1 {
-                let side = usize::from(balance < 0);
+            let root = if let Some(side) =
+                crate::avl_balance::heavy_child(self.height(left), self.height(right))
+            {
                 let child = self.node(id).children[side].expect("imbalanced side has a child");
                 let grandchildren = self.node(child).children;
                 if self.height(grandchildren[1 - side]) > self.height(grandchildren[side]) {

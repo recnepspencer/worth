@@ -13,23 +13,17 @@ use worth_query_host::facade::{
 #[cfg(test)]
 mod court;
 
+#[derive(worth_query_decl::facade::WorthManagedIndex)]
+#[worth_index(
+    schema = Catalog,
+    entity = Edge,
+    source = source::SourceBinding,
+    probe_binding = CoordinatesBinding,
+    name = "public_geometry_boxes",
+    provider = "maintained-geometry.closed-box2.v1",
+    provider_version = 1
+)]
 pub(super) struct PublicBoxes;
-impl ApplicationManagedIndexBinding<Catalog> for PublicBoxes {
-    type SourceBinding = source::SourceBinding;
-    type ProbeBinding = CoordinatesBinding;
-    type Entity = Edge;
-    const NAME: &'static str = "public_geometry_boxes";
-    const PROVIDER: &'static str = provider::PROVIDER_IDENTITY;
-    const PROVIDER_VERSION: u32 = provider::PROVIDER_VERSION;
-    const STRUCTURE: ApplicationManagedIndexSourceStructure =
-        ApplicationManagedIndexSourceStructure::BinarySourceTree;
-    const MEMBERSHIP: ApplicationManagedIndexMembership =
-        ApplicationManagedIndexMembership::CheckedSummarySourceTree;
-    const MAINTENANCE: ApplicationManagedIndexMaintenance =
-        ApplicationManagedIndexMaintenance::Native {
-            cold: ApplicationManagedIndexColdSource::AdmitRebuild,
-        };
-}
 
 worth_query_application_query!(pub PublicQuery for Catalog,
     identity "maintained-geometry.public-only-query.v1", parameters source::ParametersBinding,

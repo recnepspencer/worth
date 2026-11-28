@@ -1,5 +1,4 @@
 //! Only actual changed support and its complete final ancestor closure is requalified.
-use super::super::WorthQueryManagedIndexWorkDenial as Denial;
 use super::*;
 
 impl SourceTree {
@@ -55,45 +54,4 @@ impl SourceTree {
         }
         Ok(())
     }
-}
-
-pub fn postorder(
-    tree: &SourceTree,
-    affected: Option<&Map<usize, ()>>,
-    control: &Control<'_>,
-    qualify: &mut dyn FnMut(usize) -> Result<(), Denial>,
-) -> Result<(), Denial> {
-    let (mut previous, mut current) = (None, tree.root());
-    while let Some(ordinal) = current {
-        control.checkpoint(1)?;
-        let parent = tree.parent(ordinal, control)?;
-        let region = tree.region(ordinal, control)?;
-        let [left, right] = region.children;
-        let next = if previous == parent {
-            let skip = if let Some(affected) = affected {
-                maps::lookup(control, affected.len(), size_of::<usize>())?;
-                !affected.contains_key(&ordinal)
-            } else {
-                false
-            };
-            if skip {
-                parent
-            } else if let Some(child) = left.or(right) {
-                Some(child)
-            } else {
-                qualify(ordinal)?;
-                parent
-            }
-        } else if previous == left && right.is_some() {
-            right
-        } else if previous == left || previous == right {
-            qualify(ordinal)?;
-            parent
-        } else {
-            return Err(control.refuse(Stop::IncompleteTraversal).into());
-        };
-        previous = current;
-        current = next;
-    }
-    control.poll().map_err(Into::into)
 }

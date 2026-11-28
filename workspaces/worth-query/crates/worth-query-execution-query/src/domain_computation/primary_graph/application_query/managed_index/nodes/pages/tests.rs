@@ -1,4 +1,5 @@
 //! Physical node backing only: no source, graph identity or read authority is fabricated.
+use super::super::{Stop, WorthQueryManagedIndexControl};
 use super::super::{
     WorthQueryManagedIndexNodeId as NodeId, WorthQueryManagedIndexNodeWriter as Writer,
     WorthQueryManagedIndexNodes as Nodes,
@@ -8,16 +9,19 @@ use crate::domain_computation::primary_graph::application_query::managed_index::
     invocation::controlled, WorthQueryManagedIndexWorkDenial,
 };
 use crate::domain_computation::provider_session::WorthQueryPreparedProductReadSessionIdentity;
+use std::cell::RefCell;
 use std::num::NonZeroUsize;
-use worth_execution::{CancellationSource, MapKernelStop, SerialRequest, WorkCeilingDenial};
+use worth_execution::{
+    CancellationSource, ExecutionRequest, MapKernelStop, SerialRequest, WorkCeilingDenial,
+};
 use worth_foundational::{
     DeterminismContract, ExecutionBudget, ExecutionPosture, ExecutionRequestPolicy,
 };
+use worth_relational::facade::indexes::PAGE_SIZE;
 
 mod chain {
     //! Count actual immutable page identities across retained versions and key shares.
     use super::*;
-    use std::collections::BTreeSet;
 
     mod cost {
         use super::*;
@@ -38,38 +42,26 @@ mod chain {
                         edit.replace(step % PAGE_SIZE, Some(10000 + step as u64), control)?;
                         versions.push(edit.seal(control)?);
                     }
-                    let mut pages = BTreeSet::new();
+                    let mut pages = inspection::PageInspection::default();
                     for version in &versions {
-                        collect(version.root.as_ref().unwrap(), &mut pages);
+                        version.inspect_pages(&mut pages);
                     }
-                    assert!(pages.len() <= 32 + count * 2);
+                    assert!(pages.distinct() <= 32 + count * 2);
                     assert!(
-                        pages.len() < versions.len() * 32 / 2,
+                        pages.distinct() < versions.len() * 32 / 2,
                         "retaining versions must share untouched pages"
                     );
-                    let shares = versions.clone();
-                    for version in &shares {
-                        collect(version.root.as_ref().unwrap(), &mut pages);
+                    for share in versions.clone() {
+                        share.inspect_pages(&mut pages);
                     }
                     assert!(
-                        pages.len() <= 32 + count * 2,
+                        pages.distinct() <= 32 + count * 2,
                         "sharing across keys/forks must not copy a page"
                     );
                     assert_eq!(versions[0].get(0, control)?, Some(&0));
                     Ok(())
                 })
                 .unwrap();
-            }
-        }
-    }
-    fn collect(node: &Arc<Directory<u64>>, pages: &mut BTreeSet<usize>) {
-        match &node.entry {
-            Entry::Page(_) => {
-                pages.insert(Arc::as_ptr(node) as usize);
-            }
-            Entry::Branch { left, right } => {
-                collect(left, pages);
-                collect(right, pages);
             }
         }
     }
@@ -88,16 +80,16 @@ fn request(cancel: &CancellationSource) -> SerialRequest {
     )
 }
 
-fn leaf_at(pages: &NodePages<u64>, page: usize) -> &Arc<Directory<u64>> {
-    let mut current = pages.root.as_ref().unwrap();
-    while let Entry::Branch { left, right } = &current.entry {
-        current = if page & (1 << (current.height - 1)) == 0 {
-            left
-        } else {
-            right
-        };
-    }
-    current
+fn shares_value(
+    left: &NodePages<u64>,
+    right: &NodePages<u64>,
+    ordinal: usize,
+    control: &WorthQueryManagedIndexControl<'_>,
+) -> Result<bool, Stop> {
+    Ok(std::ptr::eq(
+        left.get(ordinal, control)?.unwrap(),
+        right.get(ordinal, control)?.unwrap(),
+    ))
 }
 
 #[test]
@@ -110,7 +102,7 @@ fn isolated_node_pages_share_unchanged_backing_and_release_staged_edits() {
             .map(|index| RefCell::new(Some(index as u64)))
             .collect::<Vec<_>>();
         let original = NodePages::from_scratch(&execution, &values, control)?;
-        let original_page = Arc::downgrade(leaf_at(&original, 0));
+        let original_bytes = backing.memory().unwrap().charged_memory_bytes();
         let mut candidate = PageEdit::new(original.clone(), execution);
         candidate.replace(2, Some(999), control)?;
         candidate.replace(PAGE_SIZE + 7, None, control)?;
@@ -125,8 +117,8 @@ fn isolated_node_pages_share_unchanged_backing_and_release_staged_edits() {
             None
         );
         let candidate = candidate.seal(control)?;
-        assert!(!Arc::ptr_eq(leaf_at(&original, 0), leaf_at(&candidate, 0)));
-        assert!(Arc::ptr_eq(leaf_at(&original, 3), leaf_at(&candidate, 3)));
+        assert!(!shares_value(&original, &candidate, 0, control)?);
+        assert!(shares_value(&original, &candidate, 3 * PAGE_SIZE, control)?);
         {
             let mut inspection = inspection::PageInspection::default();
             original.inspect_pages(&mut inspection);
@@ -142,23 +134,25 @@ fn isolated_node_pages_share_unchanged_backing_and_release_staged_edits() {
             assert_eq!(inspection.distinct(), 10);
             assert_eq!(inspection.references, 16);
         }
-        let staged_page = Arc::downgrade(leaf_at(&candidate, 0));
         drop(candidate);
-        assert!(staged_page.upgrade().is_none());
-        assert!(original_page.upgrade().is_some());
+        assert_eq!(
+            backing.memory().unwrap().charged_memory_bytes(),
+            original_bytes
+        );
         // Growth crosses the old directory's address range without copying its leaves.
         let mut successor = PageEdit::new(original.clone(), execution);
         successor.replace(8 * PAGE_SIZE + 1, Some(500), control)?;
         let successor = successor.seal(control)?;
-        assert!(Arc::ptr_eq(leaf_at(&original, 3), leaf_at(&successor, 3)));
+        assert!(shares_value(&original, &successor, 3 * PAGE_SIZE, control)?);
         assert_eq!(successor.get(8 * PAGE_SIZE + 1, control)?, Some(&500));
         empty_inserted_page_is_pruned(&execution, &original, control)?;
         drop(successor);
         drop(original);
-        assert!(original_page.upgrade().is_none());
+
         Ok(())
     })
     .unwrap();
+    assert_eq!(backing.memory().unwrap().charged_memory_bytes(), 0);
     sibling_writers_seal_distinct_coordinates();
 }
 
@@ -216,7 +210,7 @@ fn empty_inserted_page_is_pruned(
     let edited = edited.seal(control)?;
     assert_eq!(edited.get(ordinal, control)?.copied(), None);
     assert!(
-        Arc::ptr_eq(leaf_at(original, 3), leaf_at(&edited, 3)),
+        shares_value(original, &edited, 3 * PAGE_SIZE, control)?,
         "untouched page stays shared"
     );
     Ok(())
