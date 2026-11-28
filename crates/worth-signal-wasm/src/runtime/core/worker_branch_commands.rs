@@ -97,7 +97,12 @@ impl RuntimeCore {
             let changes = self.collect_changes(&request.transaction_ops)?;
             let store = self.store.clone();
             let dense_grids = self.dense_grids.clone();
-            let evaluator = self.evaluator();
+            let evaluator = super::evaluation::evaluator(
+                &self.store,
+                &self.callback_diagnostics,
+                &self.nodes_by_id,
+                &self.catalog,
+            );
             let standing_demand = self.standing_demand_nodes();
             let dependency_patches = Arc::new(Mutex::new(
                 None::<(Vec<PendingCallbackDependencyPatch>, u64)>,

@@ -12,6 +12,7 @@ fn compute_without_publication(core: &RuntimeCore, node: NodeId) -> EvaluationOu
         &core.store,
         &core.callback_diagnostics,
         &core.nodes_by_id,
+        &core.catalog,
     )
     .unwrap()
 }
@@ -99,5 +100,54 @@ fn unpublished_recipe_retry_uses_graph_baseline_even_when_condition_is_false() {
                 );
             }
         }
+    }
+}
+
+#[test]
+fn evaluation_resolves_named_reads_to_their_catalog_edges() {
+    use crate::recipe::model::{RecipeReadSpec, SourceSpec, TransactionOp};
+
+    let mut core = RuntimeCore::new(RuntimePolicySpec::default()).unwrap();
+    for (id, value) in [("z-source", 3.0), ("unrelated", 40.0), ("a-source", 7.0)] {
+        core.define_source(SourceSpec {
+            id: id.into(),
+            initial: SignalValue::Number(value),
+            produces_aspects: None,
+        })
+        .unwrap();
+    }
+    core.define_recipe(RecipeSpec {
+        id: "total".into(),
+        reads: ["a-source", "z-source"]
+            .map(|id| RecipeReadSpec::LegacyId(id.into()))
+            .into(),
+        expr: Expr::Sum {
+            args: ["a-source", "z-source"]
+                .map(|id| Expr::Read { id: id.into() })
+                .into(),
+        },
+        when: None,
+        identity: None,
+        produces_aspects: None,
+    })
+    .unwrap();
+
+    assert_eq!(core.read_value("total").unwrap(), SignalValue::Number(10.0));
+    for (id, value, expected) in [
+        ("unrelated", 100.0, 10.0),
+        ("z-source", 5.0, 12.0),
+        ("a-source", 11.0, 16.0),
+    ] {
+        core.apply_transaction(vec![TransactionOp::Set {
+            id: id.into(),
+            value: SignalValue::Number(value),
+            aspect: None,
+            aspects: None,
+        }])
+        .unwrap();
+        assert_eq!(
+            core.read_value("total").unwrap(),
+            SignalValue::Number(expected)
+        );
     }
 }

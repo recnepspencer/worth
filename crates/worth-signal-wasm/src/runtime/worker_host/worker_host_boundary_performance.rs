@@ -2,7 +2,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::boundary::errors::WorthSignalJsError;
 
-use super::canonical_worker_certification_digest;
+use super::canonical_certification_digest;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -252,7 +252,7 @@ impl WorkerHostBoundaryPerformanceEnvelope {
             ambient_worker_read_count: counts.ambient_worker_read_count,
             diagnostics_cold_reconstruction_count: counts.diagnostics_cold_reconstruction_count,
             payload_identity_byte_count: counts.payload_identity_byte_count,
-            performance_digest: canonical_worker_certification_digest(&counts)?,
+            performance_digest: canonical_certification_digest(&counts)?,
         })
     }
 }

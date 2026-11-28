@@ -97,33 +97,23 @@ fn reattachment_with_reads(
 }
 
 #[test]
-fn worker_callback_capability_export_certifies_unavailable_portable_callback() {
+fn worker_callback_capability_export_reports_unavailable_portable_callback() {
     let mut shell = hosted_callback_shell();
 
-    let package = shell.certify_worker_callback_capability_export().unwrap();
-
+    let envelope = shell.export_worker_runtime_envelope().unwrap();
+    let callbacks = envelope.definitions.unavailable_callbacks;
+    assert_eq!(callbacks.len(), 1);
+    let callback = &callbacks[0];
+    assert_eq!(callback.id, "hostedCallback");
     assert_eq!(
-        package.certification_family,
-        "workerCallbackCapabilityExportCertification"
-    );
-    assert_eq!(package.covered_suite_count, 1);
-    assert_eq!(package.exported_callback_count, 1);
-    assert_eq!(package.unavailable_callback_count, 1);
-    assert_eq!(package.host_capability_transport_count, 1);
-    assert_eq!(package.fallback_count, 0);
-    assert_eq!(package.unavailable_callbacks[0].id, "hostedCallback");
-    assert_eq!(
-        package.unavailable_callbacks[0].reason,
+        callback.reason,
         "computeCallbackUnavailableForPortableExport"
     );
+    assert_eq!(callback.host_capability_transports.len(), 1);
     assert_eq!(
-        package.unavailable_callbacks[0].host_capability_transports[0].portable_import_outcome,
+        callback.host_capability_transports[0].portable_import_outcome,
         "Denied"
     );
-    assert_digest_shape(&package.placement_digest);
-    assert_digest_shape(&package.replay_import_compatibility_digest);
-    assert_digest_shape(&package.capability_transport_digest);
-    assert_digest_shape(&package.certification_digest);
 }
 
 #[test]

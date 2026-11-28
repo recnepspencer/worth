@@ -38,7 +38,12 @@ impl RuntimeCore {
         );
         drop(store);
 
-        let evaluator = self.evaluator();
+        let evaluator = super::super::super::evaluation::evaluator(
+            &self.store,
+            &self.callback_diagnostics,
+            &self.nodes_by_id,
+            &self.catalog,
+        );
         self.runtime
             .read(node, &self.store, &evaluator)
             .map_err(WorthSignalJsError::from)?;

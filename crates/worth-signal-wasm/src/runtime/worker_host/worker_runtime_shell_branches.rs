@@ -26,7 +26,7 @@ impl WorkerRuntimeShell {
         request: WorkerForkBranchRequest,
     ) -> Result<WorkerForkBranchReceipt, WorthSignalJsError> {
         let receipt = self.core.fork_worker_branch(request)?;
-        self.clear_worker_boundary_certification_evidence();
+
         Ok(receipt)
     }
 
@@ -35,7 +35,7 @@ impl WorkerRuntimeShell {
         request: WorkerApplyTransactionToBranchRequest,
     ) -> Result<WorkerApplyTransactionToBranchReceipt, WorthSignalJsError> {
         let receipt = self.core.apply_transaction_to_worker_branch(request)?;
-        self.clear_worker_boundary_certification_evidence();
+
         Ok(receipt)
     }
 
@@ -44,7 +44,7 @@ impl WorkerRuntimeShell {
         request: WorkerRetireBranchRequest,
     ) -> Result<WorkerRetireBranchReceipt, WorthSignalJsError> {
         let receipt = self.core.retire_worker_branch(request)?;
-        self.clear_worker_boundary_certification_evidence();
+
         Ok(receipt)
     }
 
@@ -53,7 +53,7 @@ impl WorkerRuntimeShell {
         request: WorkerRetireBranchesRequest,
     ) -> Result<WorkerRetireBranchesReceipt, WorthSignalJsError> {
         let receipt = self.core.retire_worker_branches(request)?;
-        self.clear_worker_boundary_certification_evidence();
+
         Ok(receipt)
     }
 
@@ -62,7 +62,7 @@ impl WorkerRuntimeShell {
         request: WorkerCloseoutEffectBranchRequest,
     ) -> Result<WorkerCloseoutEffectBranchReceipt, WorthSignalJsError> {
         let receipt = self.core.closeout_worker_effect_branch(request)?;
-        self.clear_worker_boundary_certification_evidence();
+
         Ok(receipt)
     }
 
@@ -78,13 +78,13 @@ impl WorkerRuntimeShell {
             committed_truth_digest,
             run_summary,
         );
-        self.clear_worker_boundary_certification_evidence();
+
         Ok(envelope)
     }
 
     pub fn create_branch(&mut self, name: String) -> Result<RuntimeBranch, WorthSignalJsError> {
         let branch = self.core.create_branch(name)?;
-        self.clear_worker_boundary_certification_evidence();
+
         Ok(branch)
     }
 
@@ -101,7 +101,7 @@ impl WorkerRuntimeShell {
         branch_id: u64,
     ) -> Result<WorkerBranchTruthEnvelope, WorthSignalJsError> {
         self.core.switch_branch(branch_id)?;
-        self.clear_worker_boundary_certification_evidence();
+
         self.branch_truth_envelope()
     }
 
@@ -110,7 +110,7 @@ impl WorkerRuntimeShell {
         branch_id: u64,
     ) -> Result<RuntimeSnapshot, WorthSignalJsError> {
         let snapshot = self.core.branch_snapshot(branch_id)?;
-        self.clear_worker_boundary_certification_evidence();
+
         Ok(snapshot)
     }
 
@@ -143,7 +143,7 @@ impl WorkerRuntimeShell {
         &mut self,
     ) -> Result<RuntimeSnapshotEnvelope, WorthSignalJsError> {
         let snapshot = self.core.snapshot()?;
-        self.clear_worker_boundary_certification_evidence();
+
         Ok(snapshot)
     }
 
@@ -152,7 +152,7 @@ impl WorkerRuntimeShell {
         snapshot: RuntimeSnapshotEnvelope,
     ) -> Result<WorkerBranchTruthEnvelope, WorthSignalJsError> {
         self.core.restore_snapshot(snapshot)?;
-        self.clear_worker_boundary_certification_evidence();
+
         self.branch_truth_envelope()
     }
 
@@ -162,7 +162,7 @@ impl WorkerRuntimeShell {
         snapshot: RuntimeSnapshot,
     ) -> Result<WorkerBranchTruthEnvelope, WorthSignalJsError> {
         self.core.restore_branch_snapshot(branch_id, snapshot)?;
-        self.clear_worker_boundary_certification_evidence();
+
         self.branch_truth_envelope_for_branch(branch_id)
     }
 
@@ -173,7 +173,7 @@ impl WorkerRuntimeShell {
     ) -> Result<WorkerBranchTruthEnvelope, WorthSignalJsError> {
         self.core
             .restore_branch_snapshot_by_id(branch_id, snapshot_id)?;
-        self.clear_worker_boundary_certification_evidence();
+
         self.branch_truth_envelope_for_branch(branch_id)
     }
 

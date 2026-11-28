@@ -6,18 +6,14 @@ use crate::runtime::adapters::RuntimeEnvelope;
 use crate::runtime::summaries::RuntimeSnapshotEnvelope;
 use crate::runtime::worker_host::{
     WorkerBrowserHistoryIngress, WorkerBrowserHistoryIngressReport,
-    WorkerCallbackCapabilityExportCertificationPackage,
-    WorkerCallbackPhase4CloseoutCertificationPackage, WorkerCommittedTransactionEnvelope,
-    WorkerGraphPublicationSummary, WorkerHostCapabilityIngressBatch,
-    WorkerHostCapabilityIngressReport, WorkerHostEffectAcknowledgement,
-    WorkerHostEffectAcknowledgementReport, WorkerHostEffectRequest,
-    WorkerHostEffectRequestEnvelope, WorkerImportExportCallbackUnavailabilityCertificationPackage,
-    WorkerMainThreadHostBridgeCertificationPackage, WorkerMainThreadHostedCallbackRequestEnvelope,
-    WorkerMainThreadHostedCallbackResult, WorkerMainThreadHostedCallbackResultReport,
-    WorkerObservationDeliveryCertificationPackage, WorkerObservationDeliveryPacket,
-    WorkerOutputDeliveryCertificationPackage, WorkerOutputDeliveryPacket,
-    WorkerOutputDeliveryRequest, WorkerPortableGraphPublication, WorkerRuntimeBootstrapRecord,
-    WorkerRuntimeEnvelopeImportReport, WorkerRuntimeShellLock,
+    WorkerCommittedTransactionEnvelope, WorkerGraphPublicationSummary,
+    WorkerHostCapabilityIngressBatch, WorkerHostCapabilityIngressReport,
+    WorkerHostEffectAcknowledgement, WorkerHostEffectAcknowledgementReport,
+    WorkerHostEffectRequest, WorkerHostEffectRequestEnvelope,
+    WorkerMainThreadHostedCallbackRequestEnvelope, WorkerMainThreadHostedCallbackResult,
+    WorkerMainThreadHostedCallbackResultReport, WorkerObservationDeliveryPacket,
+    WorkerOutputDeliveryPacket, WorkerOutputDeliveryRequest, WorkerPortableGraphPublication,
+    WorkerRuntimeBootstrapRecord, WorkerRuntimeEnvelopeImportReport, WorkerRuntimeShellLock,
 };
 
 impl SignalWorkerRuntime {
@@ -93,15 +89,6 @@ impl SignalWorkerRuntime {
             .map_err(JsValue::from)
     }
 
-    pub(crate) fn certify_main_thread_host_bridge_for_test(
-        &self,
-    ) -> Result<WorkerMainThreadHostBridgeCertificationPackage, JsValue> {
-        self.shell
-            .borrow()
-            .certify_main_thread_host_bridge()
-            .map_err(JsValue::from)
-    }
-
     pub(crate) fn issue_main_thread_hosted_callback_request_for_test(
         &self,
         callback_id: String,
@@ -120,18 +107,6 @@ impl SignalWorkerRuntime {
         self.shell
             .borrow_mut()
             .admit_main_thread_hosted_callback_result(request, result)
-            .map_err(JsValue::from)
-    }
-
-    pub(crate) fn certify_main_thread_hosted_callback_execution_for_test(
-        &self,
-    ) -> Result<
-        crate::runtime::worker_host::WorkerMainThreadHostedCallbackExecutionCertificationPackage,
-        JsValue,
-    > {
-        self.shell
-            .borrow()
-            .certify_main_thread_hosted_callback_execution()
             .map_err(JsValue::from)
     }
 
@@ -172,33 +147,6 @@ impl SignalWorkerRuntime {
             .map_err(JsValue::from)
     }
 
-    pub(crate) fn certify_worker_callback_capability_export_for_test(
-        &self,
-    ) -> Result<WorkerCallbackCapabilityExportCertificationPackage, JsValue> {
-        self.shell
-            .borrow_mut()
-            .certify_worker_callback_capability_export()
-            .map_err(JsValue::from)
-    }
-
-    pub(crate) fn certify_worker_callback_phase4_closeout_for_test(
-        &self,
-    ) -> Result<WorkerCallbackPhase4CloseoutCertificationPackage, JsValue> {
-        self.shell
-            .borrow()
-            .certify_worker_callback_phase4_closeout()
-            .map_err(JsValue::from)
-    }
-
-    pub(crate) fn certify_worker_import_export_callback_unavailability_for_test(
-        &self,
-    ) -> Result<WorkerImportExportCallbackUnavailabilityCertificationPackage, JsValue> {
-        self.shell
-            .borrow_mut()
-            .certify_worker_import_export_callback_unavailability()
-            .map_err(JsValue::from)
-    }
-
     pub(crate) fn admit_worker_runtime_envelope_import_for_test(
         &self,
         envelope: RuntimeEnvelope,
@@ -228,15 +176,6 @@ impl SignalWorkerRuntime {
             .map_err(JsValue::from)
     }
 
-    pub(crate) fn certify_worker_observation_delivery_for_test(
-        &self,
-    ) -> Result<WorkerObservationDeliveryCertificationPackage, JsValue> {
-        self.shell
-            .borrow()
-            .certify_worker_observation_delivery()
-            .map_err(JsValue::from)
-    }
-
     pub(crate) fn deliver_outputs_for_test(
         &self,
         request: WorkerOutputDeliveryRequest,
@@ -244,15 +183,6 @@ impl SignalWorkerRuntime {
         self.shell
             .borrow_mut()
             .deliver_outputs(request)
-            .map_err(JsValue::from)
-    }
-
-    pub(crate) fn certify_worker_output_delivery_for_test(
-        &self,
-    ) -> Result<WorkerOutputDeliveryCertificationPackage, JsValue> {
-        self.shell
-            .borrow()
-            .certify_worker_output_delivery()
             .map_err(JsValue::from)
     }
 }

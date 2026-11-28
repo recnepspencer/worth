@@ -33,7 +33,8 @@ use crate::runtime::summaries::CallbackFailureSummary;
 
 use super::aspects::{bump_aspects, defaulted_produced_aspects, resolve_selected_aspects};
 use super::state::{
-    PendingCallbackDependencyPatch, SharedCallbackDiagnostics, SharedStore, StoredRecipeDefinition,
+    CatalogEntry, PendingCallbackDependencyPatch, SharedCallbackDiagnostics, SharedStore,
+    StoredRecipeDefinition,
 };
 use super::DEFAULT_ASPECT;
 
@@ -88,11 +89,28 @@ pub(super) fn canonicalize_callback_reads(mut read_ids: Vec<String>) -> Vec<Reci
     read_ids.into_iter().map(RecipeReadSpec::LegacyId).collect()
 }
 
+pub(super) fn evaluator<'a>(
+    store: &SharedStore,
+    callback_diagnostics: &SharedCallbackDiagnostics,
+    nodes_by_id: &'a BTreeMap<NodeId, String>,
+    catalog: &'a BTreeMap<String, CatalogEntry>,
+) -> impl for<'ctx> Fn(
+    &mut EvaluationContext<'ctx, SharedStore>,
+) -> Result<EvaluationOutput, SignalError>
+       + Sync
+       + use<'a> {
+    let store = store.clone();
+    let callback_diagnostics = callback_diagnostics.clone();
+    move |view| evaluate_node(view, &store, &callback_diagnostics, nodes_by_id, catalog)
+}
+
+// Resolve each declared or dynamic read edge in O(log catalog size).
 pub(super) fn evaluate_node(
     view: &mut EvaluationContext<'_, SharedStore>,
     store: &SharedStore,
     callback_diagnostics: &SharedCallbackDiagnostics,
     nodes_by_id: &BTreeMap<NodeId, String>,
+    catalog: &BTreeMap<String, CatalogEntry>,
 ) -> Result<EvaluationOutput, SignalError> {
     let Some(id) = nodes_by_id.get(&view.node()) else {
         return Err(SignalError::invalid_input(
@@ -116,13 +134,7 @@ pub(super) fn evaluate_node(
 
     let mut read_values = BTreeMap::new();
     for read in &reads {
-        let Some(read_node) = nodes_by_id.iter().find_map(|(node, candidate)| {
-            if candidate == read.id() {
-                Some(*node)
-            } else {
-                None
-            }
-        }) else {
+        let Some(read_node) = catalog.get(read.id()).map(|entry| entry.node) else {
             return Err(SignalError::invalid_input(format!(
                 "recipe `{id}` references unknown read `{}`",
                 read.id()
@@ -232,13 +244,7 @@ pub(super) fn evaluate_node(
             if next_reads != callback.reads {
                 let mut next_dependencies = Vec::with_capacity(next_reads.len());
                 for read in &next_reads {
-                    let Some(read_node) = nodes_by_id.iter().find_map(|(node, candidate)| {
-                        if candidate == read.id() {
-                            Some(*node)
-                        } else {
-                            None
-                        }
-                    }) else {
+                    let Some(read_node) = catalog.get(read.id()).map(|entry| entry.node) else {
                         return Err(SignalError::invalid_input(format!(
                             "callback recipe `{}` references unknown dynamic read `{}`",
                             callback.id,

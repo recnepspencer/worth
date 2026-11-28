@@ -292,10 +292,6 @@ class WorkerRuntimeBridge {
     return this.#request("admitHostEffectAcknowledgement", acknowledgement);
   }
 
-  certifyMainThreadHostBridge() {
-    return this.#request("certifyMainThreadHostBridge");
-  }
-
   deliverLatestObservation() {
     return this.#request("deliverLatestObservation");
   }

@@ -4,7 +4,7 @@ use crate::boundary::errors::WorthSignalJsError;
 use crate::recipe::model::TransactionOp;
 
 use super::{
-    canonical_worker_certification_digest, WorkerCommittedTransactionEnvelope,
+    canonical_certification_digest, WorkerCommittedTransactionEnvelope,
     WorkerDiagnosticsHistoryReadPacket, WorkerDiagnosticsSummaryReadPacket,
     WorkerOutputDeliveryPacket, WorkerOutputDeliveryRequest, WorkerRuntimeShell,
 };
@@ -55,14 +55,14 @@ impl WorkerCommittedProjectionPacket {
             "diagnostics history",
         )?;
 
-        let projection_digest = canonical_worker_certification_digest(&(
+        let projection_digest = canonical_certification_digest(&(
             "workerCommittedProjection",
             transaction.committed_truth_digest.as_str(),
             outputs.output_digest.as_str(),
             diagnostics_summary.diagnostics_summary_digest.as_str(),
             diagnostics_history.diagnostics_history_digest.as_str(),
         ))?;
-        let packet_digest = canonical_worker_certification_digest(&(
+        let packet_digest = canonical_certification_digest(&(
             "workerCommittedProjectionPacket",
             worker_first_truth_digest.as_str(),
             projection_digest.as_str(),

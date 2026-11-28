@@ -30,7 +30,6 @@ fn worker_output_delivery_packets_requested_public_outputs() {
     let packet = worker_shell
         .deliver_outputs(output_request(&["doubleCounter"]))
         .unwrap();
-    let certification = worker_shell.certify_worker_output_delivery().unwrap();
 
     assert_eq!(packet.envelope_family, "outputDelivery");
     assert_eq!(packet.delivery_mode, "CommittedOutputDelivery");
@@ -46,11 +45,8 @@ fn worker_output_delivery_packets_requested_public_outputs() {
     assert!(packet.output_payload_byte_count >= 2);
     assert_eq!(packet.boundary_performance.bridge_envelope_count, 1);
     assert_eq!(packet.boundary_performance.submitted_item_count, 1);
-    assert_eq!(certification.output_delivery_breadth, 1);
-    assert_eq!(certification.packet_digest, packet.packet_digest);
     assert_digest_shape(&packet.output_digest);
     assert_digest_shape(&packet.packet_digest);
-    assert_digest_shape(&certification.certification_digest);
 }
 
 #[test]
@@ -112,19 +108,4 @@ fn worker_output_delivery_rejects_unknown_and_non_output_ids() {
 
     assert!(unknown_error.message.contains("not a published output"));
     assert!(source_error.message.contains("not a published output"));
-}
-
-#[test]
-fn worker_output_delivery_certification_rejects_cleared_delivery_evidence() {
-    let mut worker_shell = worker_shell_with_counter_graph();
-    worker_shell
-        .deliver_outputs(output_request(&["doubleCounter"]))
-        .unwrap();
-    worker_shell
-        .apply_committed_transaction(set_counter(8.0))
-        .unwrap();
-
-    let error = worker_shell.certify_worker_output_delivery().unwrap_err();
-
-    assert!(error.message.contains("delivery evidence"));
 }

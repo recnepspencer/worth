@@ -5,7 +5,7 @@ use crate::expression::model::SignalValue;
 use crate::recipe::model::SetValue;
 
 use super::{
-    canonical_worker_certification_digest, WorkerHostBoundaryCausality,
+    canonical_certification_digest, WorkerHostBoundaryCausality,
     WorkerHostBoundaryPerformanceEnvelope,
 };
 
@@ -121,7 +121,7 @@ impl WorkerHostEffectRequestEnvelope {
         Ok(Self {
             envelope_family: "hostEffectEgress",
             causality: causality.clone(),
-            request_digest: canonical_worker_certification_digest(&request)?,
+            request_digest: canonical_certification_digest(&request)?,
             host_execution_boundary: "mainThreadHostEffect",
             performance: WorkerHostBoundaryPerformanceEnvelope::host_effect_request(
                 request.closed_payload_identity.as_str(),
@@ -147,16 +147,14 @@ impl WorkerHostEffectAcknowledgementReport {
             envelope_family: "hostEffectEgress",
             causality: causality.clone(),
             acknowledged_request_digest: acknowledgement.payload().request_digest.clone(),
-            acknowledgement_digest: canonical_worker_certification_digest(
-                acknowledgement.payload(),
-            )?,
+            acknowledgement_digest: canonical_certification_digest(acknowledgement.payload())?,
             host_effect_lifecycle_artifact: host_effect_lifecycle_artifact.to_owned(),
-            lifecycle_integrity_digest: canonical_worker_certification_digest(&(
+            lifecycle_integrity_digest: canonical_certification_digest(&(
                 acknowledgement.payload().request_digest.as_str(),
                 host_effect_lifecycle_artifact,
                 causality,
             ))?,
-            worth_proof_readmission_digest: canonical_worker_certification_digest(&(
+            worth_proof_readmission_digest: canonical_certification_digest(&(
                 "WorthProofHostEffectBoundaryReadmission",
                 std::any::type_name::<BridgedHostEffectAcknowledgement>(),
                 std::any::type_name::<ReadmittedHostEffectAcknowledgement>(),

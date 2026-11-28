@@ -4,7 +4,7 @@ use crate::boundary::errors::WorthSignalJsError;
 use crate::runtime::core::RuntimeCore;
 
 use super::{
-    canonical_worker_certification_digest, certify_worker_compatibility,
+    canonical_certification_digest, certify_worker_compatibility,
     publish_definition_envelope_into_worker_runtime, WorkerCompatibilityCertificationReport,
     WorkerCompatibilityCertificationScenario,
 };
@@ -60,11 +60,11 @@ pub fn certify_worker_unavailable_compatibility_artifact(
         .committed_truth_report
         .compatibility_mode_truth_digest
         .clone();
-    let compatibility_truth_digest = canonical_worker_certification_digest(&(
+    let compatibility_truth_digest = canonical_certification_digest(&(
         "workerUnavailableCompatibilityTruth",
         &compatibility_report,
     ))?;
-    let deployment_posture_digest = canonical_worker_certification_digest(&(
+    let deployment_posture_digest = canonical_certification_digest(&(
         "workerUnavailableDeploymentPosture",
         policy.worker_support_posture,
         policy.selected_deployment_posture,
@@ -72,7 +72,7 @@ pub fn certify_worker_unavailable_compatibility_artifact(
         policy.compatibility_artifact,
         policy.incompatibility_artifact,
     ))?;
-    let fallback_policy_digest = canonical_worker_certification_digest(&(
+    let fallback_policy_digest = canonical_certification_digest(&(
         "workerUnavailableFallbackPolicy",
         policy.fallback_policy,
         policy.hidden_fallback_allowed,
@@ -81,7 +81,7 @@ pub fn certify_worker_unavailable_compatibility_artifact(
         placement.denial_digest.as_str(),
         placement.fallback_digest.as_str(),
     ))?;
-    let historical_capability_digest = canonical_worker_certification_digest(&(
+    let historical_capability_digest = canonical_certification_digest(&(
         "workerUnavailableHistoricalCapabilityPosture",
         placement.callback_declaration_count,
         placement.main_thread_hosted_callback_count,
@@ -94,7 +94,7 @@ pub fn certify_worker_unavailable_compatibility_artifact(
         placement.placement_identity_digest.as_str(),
         policy.incompatibility_artifact,
     ))?;
-    let certification_digest = canonical_worker_certification_digest(&(
+    let certification_digest = canonical_certification_digest(&(
         "workerUnavailableCompatibilityCertification",
         compatibility_truth_digest.as_str(),
         deployment_posture_digest.as_str(),

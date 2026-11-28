@@ -9,9 +9,8 @@ use crate::runtime::core::{
 
 use super::worker_main_thread_hosted_callback_validation::validate_main_thread_hosted_callback_result;
 use super::{
-    canonical_worker_certification_digest, committed_truth_digest_for_runtime,
-    WorkerHostBoundaryCausality, WorkerHostBoundaryPerformanceEnvelope,
-    WorkerMainThreadHostedCallbackExecutionCertificationPackage, WorkerRuntimeShell,
+    canonical_certification_digest, committed_truth_digest_for_runtime,
+    WorkerHostBoundaryCausality, WorkerHostBoundaryPerformanceEnvelope, WorkerRuntimeShell,
 };
 
 type CurrentHostedCallbackBoundaryBasis = worth_proof::FreshnessScopedBasis<
@@ -143,8 +142,8 @@ impl WorkerMainThreadHostedCallbackRequestEnvelope {
             .map(WorkerMainThreadHostedCallbackInput::from)
             .collect::<Vec<_>>();
         let closed_payload_digest =
-            canonical_worker_certification_digest(&("closedCallbackInputs", &bridged_inputs))?;
-        let request_digest = canonical_worker_certification_digest(&(
+            canonical_certification_digest(&("closedCallbackInputs", &bridged_inputs))?;
+        let request_digest = canonical_certification_digest(&(
             "mainThreadHostedCallbackRequest",
             callback_id.as_str(),
             &closed_input_ids,
@@ -184,13 +183,13 @@ impl WorkerMainThreadHostedCallbackResultReport {
             causality,
             callback_id: result.payload().callback_id.clone(),
             acknowledged_request_digest: result.payload().request_digest.clone(),
-            result_digest: canonical_worker_certification_digest(result.payload())?,
+            result_digest: canonical_certification_digest(result.payload())?,
             callback_execution_artifact: result
                 .payload()
                 .outcome
                 .callback_execution_artifact()
                 .to_owned(),
-            closed_request_result_digest: canonical_worker_certification_digest(&(
+            closed_request_result_digest: canonical_certification_digest(&(
                 request.request_digest.as_str(),
                 result.payload().artifact_identity.as_str(),
                 runtime_admitted_result_count,
@@ -236,8 +235,7 @@ impl WorkerRuntimeShell {
             request.host_capability_read_count,
             self.next_host_boundary_causality(),
         )?;
-        self.latest_main_thread_hosted_callback_request = Some(envelope.clone());
-        self.latest_main_thread_hosted_callback_report = None;
+
         Ok(envelope)
     }
 
@@ -272,7 +270,7 @@ impl WorkerRuntimeShell {
             )?
         };
         let worker_first_truth_digest = committed_truth_digest_for_runtime(&self.core)?;
-        self.clear_worker_boundary_certification_evidence();
+
         let report = WorkerMainThreadHostedCallbackResultReport::from_readmitted_result(
             &request,
             readmitted_result,
@@ -281,20 +279,8 @@ impl WorkerRuntimeShell {
             runtime_mutation_breadth,
             worker_first_truth_digest,
         )?;
-        self.latest_main_thread_hosted_callback_request = Some(request);
-        self.latest_main_thread_hosted_callback_report = Some(report.clone());
-        Ok(report)
-    }
 
-    pub fn certify_main_thread_hosted_callback_execution(
-        &self,
-    ) -> Result<WorkerMainThreadHostedCallbackExecutionCertificationPackage, WorthSignalJsError>
-    {
-        WorkerMainThreadHostedCallbackExecutionCertificationPackage::from_execution_evidence(
-            &self.core,
-            self.latest_main_thread_hosted_callback_request()?,
-            self.latest_main_thread_hosted_callback_report()?,
-        )
+        Ok(report)
     }
 
     #[cfg(test)]
@@ -309,30 +295,6 @@ impl WorkerRuntimeShell {
         >,
     ) -> Result<(), WorthSignalJsError> {
         self.core.define_web_computed_native_callback(id, callback)
-    }
-
-    fn latest_main_thread_hosted_callback_request(
-        &self,
-    ) -> Result<&WorkerMainThreadHostedCallbackRequestEnvelope, WorthSignalJsError> {
-        self.latest_main_thread_hosted_callback_request
-            .as_ref()
-            .ok_or_else(|| {
-                WorthSignalJsError::invalid_input(
-                    "main-thread-hosted callback certification requires retained request evidence",
-                )
-            })
-    }
-
-    fn latest_main_thread_hosted_callback_report(
-        &self,
-    ) -> Result<&WorkerMainThreadHostedCallbackResultReport, WorthSignalJsError> {
-        self.latest_main_thread_hosted_callback_report
-            .as_ref()
-            .ok_or_else(|| {
-                WorthSignalJsError::invalid_input(
-                    "main-thread-hosted callback certification requires retained result evidence",
-                )
-            })
     }
 }
 

@@ -5,7 +5,7 @@ use crate::runtime::adapters::{RuntimeDefinitionEnvelope, UnavailableCallbackArt
 pub(crate) use crate::runtime::core::DefinitionEnvelopeCallbackReattachment;
 
 use super::{
-    canonical_worker_certification_digest, committed_truth_digest_for_runtime, WorkerRuntimeShell,
+    canonical_certification_digest, committed_truth_digest_for_runtime, WorkerRuntimeShell,
 };
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -34,7 +34,7 @@ impl WorkerDefinitionEnvelopePublicationReport {
         worker_first_truth_digest: String,
     ) -> Result<Self, WorthSignalJsError> {
         let reattached_callback_count = reattached_callback_ids.len() as u64;
-        let publication_digest = canonical_worker_certification_digest(&(
+        let publication_digest = canonical_certification_digest(&(
             "workerDefinitionEnvelopePublication",
             publication_outcome,
             published_source_count,
@@ -80,7 +80,7 @@ impl WorkerRuntimeShell {
         let reattached_callback_count = self
             .core
             .publish_definition_envelope_with_callback_reattachments(envelope, reattachments)?;
-        self.clear_worker_boundary_certification_evidence();
+
         let publication_outcome = if reattached_callback_count == 0 {
             "Admitted"
         } else {
@@ -94,7 +94,7 @@ impl WorkerRuntimeShell {
             host_capability_transport_count,
             committed_truth_digest_for_runtime(&self.core)?,
         )?;
-        self.latest_worker_definition_publication_report = Some(report.clone());
+
         Ok(report)
     }
 }

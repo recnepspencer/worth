@@ -1,7 +1,7 @@
 use crate::boundary::errors::WorthSignalJsError;
 
 use super::{
-    canonical_worker_certification_digest, WorkerCommittedTransactionEnvelope,
+    canonical_certification_digest, WorkerCommittedTransactionEnvelope,
     WorkerGraphPublicationSummary, WorkerRuntimeNonHostIsolationReport,
 };
 
@@ -24,8 +24,8 @@ impl WorkerRuntimeNonHostIsolationReport {
             && publication_summary.published_recipe_count >= declared_independent_region_count
             && publication_summary.denied_callback_count == 0;
         let placement_frontier_digest =
-            canonical_worker_certification_digest(&independent_region_recipe_ids)?;
-        let worker_breadth_digest = canonical_worker_certification_digest(&(
+            canonical_certification_digest(&independent_region_recipe_ids)?;
+        let worker_breadth_digest = canonical_certification_digest(&(
             publication_summary.published_source_count,
             publication_summary.published_recipe_count,
             worker_envelope.run_summary.touched_nodes,
@@ -33,7 +33,7 @@ impl WorkerRuntimeNonHostIsolationReport {
             worker_envelope.run_summary.nodes_recomputed,
         ))?;
         let main_thread_hosted_digest =
-            canonical_worker_certification_digest(&("mainThreadHostedBoundaryAbsent", 0_u64))?;
+            canonical_certification_digest(&("mainThreadHostedBoundaryAbsent", 0_u64))?;
 
         Ok(Self {
             declared_independent_region_count,

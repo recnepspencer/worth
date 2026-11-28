@@ -30,9 +30,6 @@ fn worker_diagnostics_summary_cost_honesty_keeps_cold_reconstruction_zero() {
     let rich_packet = worker_shell.read_diagnostics_history().unwrap();
 
     let summary_packet = worker_shell.read_diagnostics_summary().unwrap();
-    let certification = worker_shell
-        .certify_worker_diagnostics_summary_read()
-        .unwrap();
 
     assert_eq!(rich_packet.envelope_family, "diagnosticsHistoryRead");
     assert_eq!(rich_packet.read_mode, "RichDiagnosticsHistoryRead");
@@ -58,12 +55,9 @@ fn worker_diagnostics_summary_cost_honesty_keeps_cold_reconstruction_zero() {
     );
     assert_eq!(summary_packet.boundary_performance.bridge_envelope_count, 1);
     assert_eq!(summary_packet.boundary_performance.submitted_item_count, 1);
-    assert_eq!(certification.diagnostics_cold_reconstruction_count, 0);
-    assert_eq!(certification.packet_digest, summary_packet.packet_digest);
     assert_digest_shape(&summary_packet.diagnostics_summary_digest);
     assert_digest_shape(&summary_packet.rich_read_availability_digest);
     assert_digest_shape(&summary_packet.packet_digest);
-    assert_digest_shape(&certification.certification_digest);
 }
 
 #[test]
@@ -104,19 +98,4 @@ fn worker_diagnostics_summary_read_matches_compatibility_summary_truth() {
             .diagnostics_cold_reconstruction_count,
         0
     );
-}
-
-#[test]
-fn worker_diagnostics_summary_certification_rejects_cleared_read_evidence() {
-    let mut worker_shell = worker_shell_with_counter_graph();
-    worker_shell.read_diagnostics_summary().unwrap();
-    worker_shell
-        .apply_committed_transaction(set_counter(11.0))
-        .unwrap();
-
-    let error = worker_shell
-        .certify_worker_diagnostics_summary_read()
-        .unwrap_err();
-
-    assert!(error.message.contains("summary evidence"));
 }

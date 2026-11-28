@@ -1,15 +1,10 @@
-use worth_signal::facade::specialist::EvaluationOutput;
-use worth_signal::facade::{EvaluationContext, SignalError};
-
 use crate::boundary::errors::WorthSignalJsError;
 use crate::expression::model::SignalValue;
 use crate::runtime::specialist::VersionSummary;
 use crate::runtime::summaries::CallbackDependencyPatchSummary;
 
 use super::super::aspects::aspect_versions_summary;
-use super::super::debug::wasm_debug;
-use super::super::evaluation::evaluate_node;
-use super::super::state::{PendingCallbackDependencyPatch, SharedStore};
+use super::super::state::PendingCallbackDependencyPatch;
 use super::super::{RuntimeCore, DEFAULT_ASPECT};
 
 impl RuntimeCore {
@@ -24,7 +19,7 @@ impl RuntimeCore {
     }
 
     pub fn take_debug_events(&mut self) -> Vec<String> {
-        super::super::debug::take_wasm_debug_events()
+        Vec::new()
     }
 
     pub fn read_value(&mut self, id: &str) -> Result<SignalValue, WorthSignalJsError> {
@@ -39,10 +34,16 @@ impl RuntimeCore {
             worth_signal::facade::core::mark_dirty(self.runtime.graph_mut(), node, DEFAULT_ASPECT)
                 .map_err(WorthSignalJsError::from)?;
         }
-        let evaluator = self.evaluator();
+        let evaluator = super::super::evaluation::evaluator(
+            &self.store,
+            &self.callback_diagnostics,
+            &self.nodes_by_id,
+            &self.catalog,
+        );
         self.runtime
             .read(node, &self.store, &evaluator)
             .map_err(WorthSignalJsError::from)?;
+        drop(evaluator);
         self.runtime.clear_live_branch_mutation_residue();
         self.apply_pending_callback_dependency_patches()?;
         let store = self.lock_store()?;
@@ -96,19 +97,19 @@ impl RuntimeCore {
             nodes.push(node);
         }
 
-        let read_started_at = self.runtime.time_sampler().monotonic();
-        let evaluator = self.evaluator();
+        let evaluator = super::super::evaluation::evaluator(
+            &self.store,
+            &self.callback_diagnostics,
+            &self.nodes_by_id,
+            &self.catalog,
+        );
         let _ = self
             .runtime
             .read_many(&nodes, &self.store, &evaluator)
             .map_err(WorthSignalJsError::from)?;
+        drop(evaluator);
         self.runtime.clear_live_branch_mutation_residue();
         self.apply_pending_callback_dependency_patches()?;
-        wasm_debug(format!(
-            "[worth-signals-wasm] read-many ids={} elapsed_ms={:.1}",
-            ids.len(),
-            self.perf_elapsed_ms(read_started_at)
-        ));
 
         let store = self.lock_store()?;
         ids.into_iter()
@@ -125,13 +126,19 @@ impl RuntimeCore {
         ids: Vec<String>,
     ) -> Result<Vec<VersionSummary>, WorthSignalJsError> {
         let mut versions = Vec::with_capacity(ids.len());
-        let evaluator = self.evaluator();
         for id in ids {
+            let evaluator = super::super::evaluation::evaluator(
+                &self.store,
+                &self.callback_diagnostics,
+                &self.nodes_by_id,
+                &self.catalog,
+            );
             let node = self.node_for_id(&id)?;
             let version = self
                 .runtime
                 .read(node, &self.store, &evaluator)
                 .map_err(WorthSignalJsError::from)?;
+            drop(evaluator);
             self.runtime.clear_live_branch_mutation_residue();
             self.apply_pending_callback_dependency_patches()?;
             let produced_aspects = self.catalog.get(&id).map(|entry| {
@@ -148,19 +155,6 @@ impl RuntimeCore {
             });
         }
         Ok(versions)
-    }
-
-    pub(in crate::runtime::core) fn evaluator(
-        &self,
-    ) -> impl for<'ctx> Fn(
-        &mut EvaluationContext<'ctx, SharedStore>,
-    ) -> Result<EvaluationOutput, SignalError>
-           + Sync
-           + use<> {
-        let store = self.store.clone();
-        let callback_diagnostics = self.callback_diagnostics.clone();
-        let nodes_by_id = self.nodes_by_id.clone();
-        move |view| evaluate_node(view, &store, &callback_diagnostics, &nodes_by_id)
     }
 
     pub(in crate::runtime::core) fn apply_pending_callback_dependency_patches(
@@ -257,10 +251,6 @@ impl RuntimeCore {
                     runtime_read_breadth: patch.runtime_read_breadth as u64,
                 },
                 patch.runtime_read_breadth as u64,
-            ));
-            wasm_debug(format!(
-                "[worth-signals-wasm] callback-patch id={} added={} removed={} retained={} runtime_reads={}",
-                patch.id, added, removed, retained, patch.runtime_read_breadth
             ));
         }
         let mut diagnostics = self.lock_callback_diagnostics()?;

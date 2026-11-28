@@ -2,7 +2,7 @@ use crate::boundary::errors::WorthSignalJsError;
 use crate::runtime::core::RuntimeCore;
 
 use super::{
-    canonical_worker_certification_digest, WorkerRuntimeObservationTruthReport, WorkerRuntimeShell,
+    canonical_certification_digest, WorkerRuntimeObservationTruthReport, WorkerRuntimeShell,
 };
 
 pub(crate) fn compare_worker_observation_truth(
@@ -10,9 +10,9 @@ pub(crate) fn compare_worker_observation_truth(
     compatibility_runtime: &RuntimeCore,
 ) -> Result<WorkerRuntimeObservationTruthReport, WorthSignalJsError> {
     let worker_first_observation_digest =
-        canonical_worker_certification_digest(&worker_shell.core.latest_observation()?)?;
+        canonical_certification_digest(&worker_shell.core.latest_observation()?)?;
     let compatibility_mode_observation_digest =
-        canonical_worker_certification_digest(&compatibility_runtime.latest_observation()?)?;
+        canonical_certification_digest(&compatibility_runtime.latest_observation()?)?;
 
     Ok(WorkerRuntimeObservationTruthReport {
         observation_truth_matches: worker_first_observation_digest

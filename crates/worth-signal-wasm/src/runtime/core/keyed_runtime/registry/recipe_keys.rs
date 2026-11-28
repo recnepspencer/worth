@@ -5,7 +5,6 @@ use crate::recipe::model::{
 };
 
 use super::super::super::keyed_families::{composite_keyed_id, rewrite_keyed_expr};
-use super::super::super::state::KeyedEnsureStats;
 use super::super::super::RuntimeCore;
 
 impl RuntimeCore {
@@ -14,18 +13,8 @@ impl RuntimeCore {
         family_id: &str,
         key: &str,
     ) -> Result<String, WorthSignalJsError> {
-        self.ensure_recipe_key_with_stats(family_id, key, &mut KeyedEnsureStats::default())
-    }
-
-    fn ensure_recipe_key_with_stats(
-        &mut self,
-        family_id: &str,
-        key: &str,
-        stats: &mut KeyedEnsureStats,
-    ) -> Result<String, WorthSignalJsError> {
         let composite_id = composite_keyed_id(family_id, key);
         if self.catalog.contains_key(&composite_id) {
-            stats.recipe_hits = stats.recipe_hits.saturating_add(1);
             return Ok(composite_id);
         }
         let family = {
@@ -69,9 +58,9 @@ impl RuntimeCore {
                 let source_id = composite_keyed_id(family_id, key);
                 if !self.catalog.contains_key(&source_id) {
                     if self.lock_store()?.source_families.contains_key(family_id) {
-                        self.ensure_source_key_with_stats(family_id, key, None, stats)?;
+                        self.ensure_source_key(family_id, key, None)?;
                     } else {
-                        self.ensure_recipe_key_with_stats(family_id, key, stats)?;
+                        self.ensure_recipe_key(family_id, key)?;
                     }
                 }
             }
@@ -98,7 +87,6 @@ impl RuntimeCore {
             produces_aspects: family.spec.produces_aspects.clone(),
         };
         self.define_recipe(recipe)?;
-        stats.recipe_created = stats.recipe_created.saturating_add(1);
         Ok(composite_id)
     }
 
@@ -106,12 +94,11 @@ impl RuntimeCore {
         &mut self,
         family_id: &str,
         key: &str,
-        stats: &mut KeyedEnsureStats,
     ) -> Result<String, WorthSignalJsError> {
         if self.lock_store()?.recipe_families.contains_key(family_id) {
-            self.ensure_recipe_key_with_stats(family_id, key, stats)
+            self.ensure_recipe_key(family_id, key)
         } else {
-            self.ensure_source_key_with_stats(family_id, key, None, stats)
+            self.ensure_source_key(family_id, key, None)
         }
     }
 }

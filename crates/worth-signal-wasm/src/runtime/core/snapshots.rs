@@ -1,8 +1,11 @@
+use worth_signal::facade::branch::AdmittedSignalBranchSnapshot;
 use worth_signal::facade::history::{RuntimeBranchId, RuntimeSnapshot};
 
 use crate::boundary::errors::WorthSignalJsError;
+use crate::boundary::restore_tokens::MAXIMUM_PENDING_RESTORE_TOKENS;
 use crate::runtime::summaries::{ReplaySummary, RuntimeSnapshotEnvelope};
 
+use super::state::BranchRuntimeState;
 use super::RuntimeCore;
 
 impl RuntimeCore {
@@ -28,13 +31,7 @@ impl RuntimeCore {
             })?
             .into_parts();
         let snapshot = admitted_snapshot.snapshot().clone();
-        let snapshot_key = runtime_snapshot_key(&snapshot);
-        self.admitted_runtime_snapshots
-            .insert(snapshot_key, admitted_snapshot);
-        self.runtime_snapshots
-            .insert(snapshot_key, snapshot.clone());
-        self.snapshot_states
-            .insert(snapshot_key, self.snapshot_branch_state());
+        self.retain_runtime_snapshot(admitted_snapshot, self.snapshot_branch_state());
         Ok(RuntimeSnapshotEnvelope {
             snapshot,
             state: self.lock_store()?.snapshot(&self.catalog),
@@ -112,14 +109,34 @@ impl RuntimeCore {
             })?
             .into_parts();
         let snapshot = admitted_snapshot.snapshot().clone();
-        let snapshot_key = runtime_snapshot_key(&snapshot);
-        self.admitted_runtime_snapshots
-            .insert(snapshot_key, admitted_snapshot);
-        self.runtime_snapshots
-            .insert(snapshot_key, snapshot.clone());
-        self.snapshot_states
-            .insert(snapshot_key, self.state_for_branch(branch_id));
+        self.retain_runtime_snapshot(admitted_snapshot, self.state_for_branch(branch_id));
         Ok(snapshot)
+    }
+
+    pub(super) fn retain_runtime_snapshot(
+        &mut self,
+        admitted: AdmittedSignalBranchSnapshot,
+        state: BranchRuntimeState,
+    ) {
+        let key = runtime_snapshot_key(admitted.snapshot());
+        self.runtime_snapshots
+            .insert(key, admitted.snapshot().clone());
+        self.admitted_runtime_snapshots.insert(key, admitted);
+        self.snapshot_states.insert(key, state);
+
+        // Native snapshot IDs increase in capture order, including after
+        // reconstructing the first snapshot of a pristine runtime.
+        let branch = key.0;
+        let mut retained = self
+            .runtime_snapshots
+            .range((branch, 0)..=(branch, u64::MAX));
+        if let Some((&oldest, _)) = retained.next()
+            && retained.nth(MAXIMUM_PENDING_RESTORE_TOKENS - 1).is_some()
+        {
+            self.runtime_snapshots.remove(&oldest);
+            self.admitted_runtime_snapshots.remove(&oldest);
+            self.snapshot_states.remove(&oldest);
+        }
     }
 
     pub fn branch_snapshot_id(&mut self, branch_id: u64) -> Result<u64, WorthSignalJsError> {
@@ -151,6 +168,11 @@ impl RuntimeCore {
         snapshot: RuntimeSnapshot,
     ) -> Result<(), WorthSignalJsError> {
         let snapshot_key = runtime_snapshot_key(&snapshot);
+        let admitted_snapshot = self
+            .admitted_runtime_snapshots
+            .get(&snapshot_key)
+            .ok_or_else(|| unavailable_snapshot(snapshot_key))?;
+        require_exact_snapshot_payload(&snapshot, admitted_snapshot.snapshot())?;
         let state = self
             .snapshot_states
             .get(&snapshot_key)
@@ -162,11 +184,7 @@ impl RuntimeCore {
                 ))
             })?;
         self.ensure_callback_snapshot_availability(&state.store)?;
-        let admitted_snapshot = self
-            .admitted_runtime_snapshots
-            .get(&snapshot_key)
-            .ok_or_else(|| unavailable_snapshot(snapshot_key))?;
-        require_exact_snapshot_payload(&snapshot, admitted_snapshot.snapshot())?;
+        let admitted_snapshot = &self.admitted_runtime_snapshots[&snapshot_key];
         let basis = self.native_branch_basis_by_id(branch_id)?;
         self.runtime
             .restore_signal_branch(&basis, admitted_snapshot)
@@ -226,4 +244,80 @@ fn unavailable_snapshot((branch_id, snapshot_id): (u64, u64)) -> WorthSignalJsEr
     WorthSignalJsError::invalid_input(format!(
         "snapshot `{branch_id}:{snapshot_id}` is not admitted by this runtime"
     ))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::boundary::restore_tokens::{load_snapshot, store_snapshot};
+
+    #[test]
+    fn snapshot_capture_retains_the_latest_64_per_branch_in_all_registries() {
+        let mut core = RuntimeCore::new(Default::default()).unwrap();
+        let root_id = core.current_branch().id.0;
+        let active_id = core.create_branch("feature".into()).unwrap().id.0;
+        core.switch_branch(active_id).unwrap();
+
+        for branch_id in [root_id, active_id] {
+            let mut captures = Vec::new();
+            for index in 0..200 {
+                let snapshot = if branch_id == active_id && index % 2 == 0 {
+                    core.snapshot().unwrap().snapshot
+                } else {
+                    core.branch_snapshot(branch_id).unwrap()
+                };
+                let key = runtime_snapshot_key(&snapshot);
+                captures.push((key, store_snapshot(snapshot).unwrap()));
+                let first_retained = captures.len().saturating_sub(64);
+                let expected = captures[first_retained..]
+                    .iter()
+                    .map(|(key, _)| *key)
+                    .collect::<Vec<_>>();
+                let range = (branch_id, 0)..=(branch_id, u64::MAX);
+                assert_eq!(
+                    core.runtime_snapshots
+                        .range(range.clone())
+                        .map(|(key, _)| *key)
+                        .collect::<Vec<_>>(),
+                    expected,
+                );
+                assert_eq!(
+                    core.admitted_runtime_snapshots
+                        .range(range.clone())
+                        .map(|(key, _)| *key)
+                        .collect::<Vec<_>>(),
+                    expected,
+                );
+                assert_eq!(
+                    core.snapshot_states
+                        .range(range)
+                        .map(|(key, _)| *key)
+                        .collect::<Vec<_>>(),
+                    expected,
+                );
+            }
+            let (evicted, token) = &captures[135];
+            assert_eq!(
+                load_snapshot(token).unwrap_err().code,
+                "restoreTokenNotPending"
+            );
+            assert_eq!(
+                core.restore_branch_snapshot_by_id(branch_id, evicted.1)
+                    .unwrap_err()
+                    .code,
+                "invalidInput",
+            );
+            let (oldest, token) = &captures[136];
+            assert_eq!(
+                runtime_snapshot_key(&load_snapshot(token).unwrap()),
+                *oldest
+            );
+            core.restore_branch_snapshot_by_id(branch_id, oldest.1)
+                .unwrap();
+            core.restore_branch_snapshot_by_id(branch_id, captures[199].0 .1)
+                .unwrap();
+        }
+
+        assert_eq!(core.snapshot_owner_registry_counts(), (128, 128, 128));
+    }
 }

@@ -2,7 +2,6 @@ use crate::boundary::errors::WorthSignalJsError;
 use crate::expression::model::SignalValue;
 use crate::recipe::model::SourceSpec;
 
-use super::super::super::state::KeyedEnsureStats;
 use super::super::super::RuntimeCore;
 
 impl RuntimeCore {
@@ -12,19 +11,8 @@ impl RuntimeCore {
         key: &str,
         initial: Option<SignalValue>,
     ) -> Result<String, WorthSignalJsError> {
-        self.ensure_source_key_with_stats(family_id, key, initial, &mut KeyedEnsureStats::default())
-    }
-
-    pub(super) fn ensure_source_key_with_stats(
-        &mut self,
-        family_id: &str,
-        key: &str,
-        initial: Option<SignalValue>,
-        stats: &mut KeyedEnsureStats,
-    ) -> Result<String, WorthSignalJsError> {
         if let Some(grid) = self.dense_grids.get(family_id) {
             if let Some(index) = grid.key_to_index.get(key) {
-                stats.source_hits = stats.source_hits.saturating_add(1);
                 return Ok(grid.ids[*index].clone());
             }
             return Err(WorthSignalJsError::invalid_input(format!(
@@ -34,7 +22,6 @@ impl RuntimeCore {
 
         let composite_id = crate::runtime::core::keyed_families::composite_keyed_id(family_id, key);
         if self.catalog.contains_key(&composite_id) {
-            stats.source_hits = stats.source_hits.saturating_add(1);
             return Ok(composite_id);
         }
         let spec = {
@@ -49,7 +36,6 @@ impl RuntimeCore {
             }
         };
         self.define_source(spec)?;
-        stats.source_created = stats.source_created.saturating_add(1);
         Ok(composite_id)
     }
 }

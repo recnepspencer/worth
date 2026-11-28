@@ -4,7 +4,7 @@ import { Worker as NodeWorker } from "node:worker_threads";
 
 import { loadSignalsModule } from "../../module_loading/load_signals_module.mjs";
 
-test("createWorkerRuntimeBridge exposes host ingress, host effect, and host-bridge certification lanes", async () => {
+test("createWorkerRuntimeBridge exposes host ingress and host effect lanes", async () => {
   const previousWorker = globalThis.Worker;
   globalThis.Worker = NodeWorker;
   const {
@@ -58,7 +58,6 @@ test("createWorkerRuntimeBridge exposes host ingress, host effect, and host-brid
       outcome: "unavailable",
       artifactIdentity: "searchInputUnavailable",
     });
-    const certification = await bridge.certifyMainThreadHostBridge();
 
     assert.equal(hostCapabilityReport.envelopeFamily, "hostCapabilityIngress");
     assert.equal(hostCapabilityReport.runtimeAdmittedUpdateCount, 1);
@@ -81,20 +80,8 @@ test("createWorkerRuntimeBridge exposes host ingress, host effect, and host-brid
       hostEffectAcknowledgement.hostEffectLifecycleArtifact,
       "hostEffectUnavailable",
     );
-    assert.equal(certification.certificationFamily, "mainThreadHostBridgeCertification");
-    assert.equal(
-      certification.hostCapabilityEnvelopeDigest,
-      hostCapabilityReport.hostCapabilityEnvelopeDigest,
-    );
-    assert.equal(
-      certification.browserHistoryReplayRestoreDigest,
-      browserHistoryReport.replayRestoreDigest,
-    );
-    assert.equal(
-      certification.hostEffectAcknowledgedRequestDigest,
-      hostEffectAcknowledgement.acknowledgedRequestDigest,
-    );
-    assert.equal(certification.ambientHostReadDenied, true);
+    assert.equal(hostEffectAcknowledgement.acknowledgedRequestDigest, hostEffectRequest.requestDigest);
+    assert.equal("certifyMainThreadHostBridge" in bridge, false);
   } finally {
     await bridge.terminate();
     await cleanup();

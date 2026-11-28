@@ -150,32 +150,6 @@ export interface WorkerFirstRuntimeEnvelopeArtifact extends RuntimeEnvelope {
   runtimeEnvelopePortableWire: string;
 }
 
-export interface WorkerMainThreadHostBridgeCertificationPackage {
-  certificationFamily: "mainThreadHostBridgeCertification";
-  coveredSuiteCount: number;
-  hostCapabilityEnvelopeDigest: string;
-  hostCapabilityLifecycleDigest: string;
-  hostCapabilityTruthDigest: string;
-  hostCapabilityCoalescingDigest: string;
-  hostCapabilityArtifactDigest: string;
-  browserHistoryEnvelopeDigest: string;
-  browserHistoryRouteTruthDigest: string;
-  browserHistoryContinuityDigest: string;
-  browserHistoryReplayRestoreDigest: string;
-  hostEffectRequestDigest: string;
-  hostEffectAcknowledgedRequestDigest: string;
-  hostEffectAcknowledgementDigest: string;
-  hostEffectLifecycleArtifact: string;
-  hostEffectLifecycleIntegrityDigest: string;
-  WorthProofReadmissionDigest: string;
-  hostBoundaryCausalityDigest: string;
-  boundaryPerformanceDigest: string;
-  workerFirstTruthDigest: string;
-  ambientHostReadDenied: boolean;
-  hostAcknowledgementIsAuthoritative: boolean;
-  certificationDigest: string;
-}
-
 export interface CreateWorkerRuntimeBridgeOptions {
   workerUrl?: string | URL;
   /** Optional explicit WASM URL forwarded to the worker before runtime bootstrap. */
@@ -272,7 +246,6 @@ export interface WorkerRuntimeBridge {
   admitHostEffectAcknowledgement(
     acknowledgement: WorkerHostEffectAcknowledgement,
   ): Promise<WorkerHostEffectAcknowledgementReport>;
-  certifyMainThreadHostBridge(): Promise<WorkerMainThreadHostBridgeCertificationPackage>;
   deliverLatestObservation(): Promise<WorkerObservationDeliveryPacket>;
   deliverOutputs(request: WorkerOutputDeliveryRequest): Promise<WorkerOutputDeliveryPacket>;
   readSignals(request: WorkerSignalReadbackRequest): Promise<WorkerSignalReadbackPacket>;

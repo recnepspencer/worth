@@ -5,7 +5,7 @@ use crate::expression::model::SignalValue;
 use crate::recipe::model::SetValue;
 
 use super::{
-    canonical_worker_certification_digest, WorkerHostBoundaryCausality,
+    canonical_certification_digest, WorkerHostBoundaryCausality,
     WorkerHostBoundaryPerformanceEnvelope,
 };
 
@@ -54,19 +54,19 @@ impl WorkerBrowserHistoryIngressReport {
         Ok(Self {
             envelope_family: "browserHistoryIngress",
             causality: causality.clone(),
-            browser_history_envelope_digest: canonical_worker_certification_digest(&ingress)?,
-            route_truth_digest: canonical_worker_certification_digest(&(
+            browser_history_envelope_digest: canonical_certification_digest(&ingress)?,
+            route_truth_digest: canonical_certification_digest(&(
                 ingress.navigation_kind.as_str(),
                 ingress.route_identity.as_str(),
             ))?,
-            continuity_digest: canonical_worker_certification_digest(&(
+            continuity_digest: canonical_certification_digest(&(
                 "runtimeOwnedRouteContinuity",
                 ingress.raw_location.as_str(),
                 ingress.route_identity.as_str(),
                 runtime_admitted_continuity_count,
                 causality.clone(),
             ))?,
-            replay_restore_digest: canonical_worker_certification_digest(&(
+            replay_restore_digest: canonical_certification_digest(&(
                 "runtimeOwnedRouteReplayRestore",
                 ingress.navigation_kind.as_str(),
                 ingress.raw_location.as_str(),

@@ -7,7 +7,6 @@ use crate::expression::model::SignalValue;
 use super::super::super::aspects::{
     aspect_mask_from_list, checked_grid_cells, defaulted_produced_aspects, initial_aspect_version,
 };
-use super::super::super::debug::wasm_debug;
 use super::super::super::keyed_families::{object_number_field, parse_tile_key};
 use super::super::super::state::{CatalogEntry, DenseGridFamily, StoredSource};
 use super::super::super::{RuntimeCore, DEFAULT_ASPECT};
@@ -29,14 +28,6 @@ impl RuntimeCore {
             }
             return Ok(existing.clone());
         }
-
-        let started_at = self.runtime.time_sampler().monotonic();
-        wasm_debug(format!(
-            "[worth-signals-wasm] dense-grid:init family={family_id} size={}x{} cells={}",
-            width,
-            height,
-            checked_grid_cells(width, height)?
-        ));
 
         let initial = {
             let store = self.lock_store()?;
@@ -86,12 +77,6 @@ impl RuntimeCore {
             nodes.push(node);
             key_to_index.insert(key, index);
             pending_sources.push((id, initial.clone()));
-
-            if index > 0 && index % 10_000 == 0 {
-                wasm_debug(format!(
-                    "[worth-signals-wasm] dense-grid:init progress family={family_id} built={index}"
-                ));
-            }
         }
 
         if !pending_sources.is_empty() {
@@ -117,10 +102,6 @@ impl RuntimeCore {
         });
         self.dense_grids
             .insert(family_id.to_owned(), family.clone());
-        wasm_debug(format!(
-            "[worth-signals-wasm] dense-grid:ready family={family_id} elapsed_ms={:.1}",
-            self.perf_elapsed_ms(started_at)
-        ));
         Ok(family)
     }
 
@@ -132,10 +113,6 @@ impl RuntimeCore {
     ) -> Result<(), WorthSignalJsError> {
         if let Some(existing) = self.dense_grids.get(family_id) {
             if existing.width == width && existing.height == height {
-                wasm_debug(format!(
-                    "[worth-signals-wasm] dense-grid:coords family={family_id} size={}x{} reused",
-                    width, height
-                ));
                 return Ok(());
             }
             return Err(WorthSignalJsError::invalid_input(format!(
@@ -144,7 +121,6 @@ impl RuntimeCore {
             )));
         }
 
-        let started_at = self.runtime.time_sampler().monotonic();
         let grid_cells = checked_grid_cells(width, height)?;
         let mut ids = Vec::with_capacity(grid_cells);
         let mut nodes = Vec::with_capacity(grid_cells);
@@ -209,12 +185,6 @@ impl RuntimeCore {
                 produced_aspects: vec![DEFAULT_ASPECT],
             }),
         );
-        wasm_debug(format!(
-            "[worth-signals-wasm] dense-grid:coords family={family_id} size={}x{} elapsed_ms={:.1}",
-            width,
-            height,
-            self.perf_elapsed_ms(started_at)
-        ));
         Ok(())
     }
 
@@ -256,12 +226,6 @@ impl RuntimeCore {
             return Ok(false);
         }
 
-        wasm_debug(format!(
-            "[worth-signals-wasm] keyed-set:coords-fast-path family={family_id} size={}x{} entries={}",
-            width,
-            height,
-            values.len()
-        ));
         self.seed_keyed_grid_coords(family_id, width, height)?;
         Ok(true)
     }
