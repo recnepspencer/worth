@@ -5,7 +5,7 @@ pub use native::{AugmentedIndexDenial, RelationalAugmentedIndex, RelationalAugme
 
 use core::cmp::Ordering;
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Copy, Debug)]
 pub struct AugmentedNode<Id, Slot, Summary> {
     source: Slot,
     own_summary: Summary,
@@ -13,6 +13,14 @@ pub struct AugmentedNode<Id, Slot, Summary> {
     left: Option<Id>,
     right: Option<Id>,
     height: u8,
+}
+
+// A retained page may clone its node values. For ordinary domains this must
+// copy the inline fields without invoking any user-authored Clone code.
+impl<Id: Copy, Slot: Copy, Summary: Copy> Clone for AugmentedNode<Id, Slot, Summary> {
+    fn clone(&self) -> Self {
+        *self
+    }
 }
 
 impl<Id: Copy, Slot: Copy, Summary> AugmentedNode<Id, Slot, Summary> {
@@ -103,4 +111,37 @@ pub fn fold_copy_summaries<S: Copy, E>(
         });
     }
     Ok(combined)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[derive(Copy)]
+    struct Inline(u64);
+
+    #[expect(
+        clippy::non_canonical_clone_impl,
+        reason = "detect any user clone invoked by node backing"
+    )]
+    impl Clone for Inline {
+        fn clone(&self) -> Self {
+            panic!("an ordinary node copy must not invoke the domain's Clone")
+        }
+    }
+
+    #[test]
+    fn cloning_an_ordinary_node_copies_inline_summary_without_calling_domain_clone() {
+        let node = AugmentedNode {
+            source: 0usize,
+            own_summary: Inline(7),
+            summary: Inline(11),
+            left: None::<usize>,
+            right: None,
+            height: 1,
+        };
+        // Retained node pages call Clone when constructing their staged copy.
+        let copied = Clone::clone(&node);
+        assert_eq!((copied.own_summary.0, copied.summary.0), (7, 11));
+    }
 }
