@@ -30,6 +30,7 @@ pub use worth_query_execution::facade::domain_computation::WorthQueryManagedDeri
 pub use worth_query_execution::facade::domain_computation::WorthQueryManagedDerivedViewDenial;
 pub use worth_query_execution::facade::domain_computation::WorthQueryPrincipalResolutionMode;
 
+#[derive(Eq, PartialEq)]
 pub struct SceneLabel(String);
 
 impl WorthQueryManagedDerivedValue for SceneLabel {

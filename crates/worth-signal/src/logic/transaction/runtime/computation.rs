@@ -1,4 +1,5 @@
 mod commit_evaluation;
+mod observed_output;
 
 use crate::data::aspect::AspectVersion;
 use crate::data::comparator::VersionComparatorPolicy;

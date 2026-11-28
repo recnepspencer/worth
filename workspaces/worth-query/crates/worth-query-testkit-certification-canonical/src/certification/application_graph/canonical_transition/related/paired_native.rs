@@ -12,7 +12,7 @@ pub use worth_query_host::facade::{
     declaration::{application_query::*, application_schema::ApplicationScalarValueBinding},
     primary_graph::*,
 };
-#[derive(Debug, PartialEq)]
+#[derive(Debug, Eq, PartialEq)]
 pub struct PairTotals {
     pub first: i64,
     pub second: i64,

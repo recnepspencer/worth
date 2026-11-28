@@ -46,6 +46,10 @@ impl PartitionInterner {
     pub fn token_count(&self) -> usize {
         self.segments.len()
     }
+
+    pub(crate) fn contains_segment(&self, segment: &str) -> bool {
+        self.segment_lookup.get(segment).is_some()
+    }
     pub(super) fn intern_segment(&mut self, segment: &str) -> PartitionTokenId {
         if let Some(id) = self.segment_lookup.get(segment).copied() {
             return id;

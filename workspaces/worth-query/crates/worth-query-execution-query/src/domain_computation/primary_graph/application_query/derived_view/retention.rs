@@ -13,11 +13,12 @@ use worth_runtime_world::facade::{
 };
 
 use super::dependency::ViewDependency;
-use super::publication::DependencyIndex;
-use super::registry::ManagedDerivedViewRegistry;
+use super::{registry::ManagedDerivedViewRegistry, WorthQueryManagedDerivedViewKey};
+use worth_runtime_bridge::facade::{BridgeScopedRecipe, BridgeScopedRecipeKey};
 
 use worth_query_execution_lineage::facade::domain_computation::primary_graph::application_query::derived_view::retention::denial;
-mod member_token;
+mod image;
+mod member_binding;
 mod publication;
 mod reconcile;
 mod reconstruction_observation;
@@ -30,38 +31,36 @@ pub use storage_quote::WorthQueryManagedDerivedStorageQuote;
 pub use denial::{
     WorthQueryManagedDerivedCollectionBatchRefreshDenial, WorthQueryManagedDerivedViewDenial,
 };
-use member_token::token_charge;
-pub use member_token::RetainedMemberToken;
-pub use member_token::WorthQueryManagedDerivedMemberToken;
+pub use member_binding::PreparedMemberBinding;
+pub use member_binding::WorthQueryManagedDerivedMemberToken;
 
 /// A projected value declares its retained heap footprint. Query charges
-/// entry and source-provenance overhead in addition to this payload.
-pub trait WorthQueryManagedDerivedValue: Send + Sync + 'static {
+/// entry and source-provenance overhead in addition to this payload. Equality
+/// must cover every observable distinction in the projected value.
+pub trait WorthQueryManagedDerivedValue: Eq + Send + Sync + 'static {
     fn retained_bytes(&self) -> usize;
 }
 
 struct RetainedEntry<Value> {
-    value: Arc<Value>,
     dependencies: BTreeSet<ViewDependency>,
+    recipe: BridgeScopedRecipeKey<Value>,
 }
 
-struct RetainedView<Key, Value> {
+struct ViewState<Value> {
     current_commit: CompositeCommitIdentity,
-    membership_key: Option<Key>,
-    member_tokens: Option<BTreeMap<EntityId, RetainedMemberToken>>,
+    membership_key: Option<WorthQueryManagedDerivedViewKey>,
     membership: BTreeSet<ViewDependency>,
-    entries: BTreeMap<Key, RetainedEntry<Value>>,
-    index: DependencyIndex<Key>,
-    dirty: BTreeSet<Key>,
+    entries: BTreeMap<WorthQueryManagedDerivedViewKey, RetainedEntry<Value>>,
+    recipe: Option<BridgeScopedRecipe>,
+    membership_recipe: Option<BridgeScopedRecipeKey<()>>,
     charged_bytes: usize,
     revision: u64,
     revision_exhausted: bool,
     cold: bool,
-    membership_dirty: bool,
     disposed: bool,
 }
 
-pub struct ManagedDerivedViewState<Key, Value> {
+pub struct ManagedDerivedViewState<Value> {
     pub runtime_authority: u64,
     pub binding: ApplicationSchemaBindingIdentity,
     pub query: WorthQueryInstalledApplicationQueryIdentity,
@@ -71,12 +70,11 @@ pub struct ManagedDerivedViewState<Key, Value> {
     pub product_branch: ProductBranchIdentity,
     pub incarnation: ProductBranchIncarnation,
     pub limits: ManagedStoragePolicy,
-    retained: Mutex<RetainedView<Key, Value>>,
+    retained: Mutex<ViewState<Value>>,
 }
 
-impl<Key, Value> ManagedDerivedViewState<Key, Value>
+impl<Value> ManagedDerivedViewState<Value>
 where
-    Key: Clone + Ord,
     Value: WorthQueryManagedDerivedValue,
 {
     pub fn new(
@@ -101,19 +99,17 @@ where
             product_branch,
             incarnation,
             limits,
-            retained: Mutex::new(RetainedView {
+            retained: Mutex::new(ViewState {
                 current_commit: commit,
                 membership_key: None,
-                member_tokens: None,
                 membership: BTreeSet::new(),
                 entries: BTreeMap::new(),
-                index: DependencyIndex::default(),
-                dirty: BTreeSet::new(),
+                recipe: None,
+                membership_recipe: None,
                 charged_bytes: 0,
                 revision: 0,
                 revision_exhausted: false,
                 cold: true,
-                membership_dirty: false,
                 disposed: false,
             }),
         }
@@ -121,9 +117,13 @@ where
 
     pub fn reconstruct(
         &self,
-        membership_key: Key,
-        member_tokens: Option<BTreeMap<EntityId, RetainedMemberToken>>,
-        entries: Vec<(Key, Value, BTreeSet<ViewDependency>)>,
+        membership_key: WorthQueryManagedDerivedViewKey,
+        member_tokens: Option<BTreeMap<EntityId, PreparedMemberBinding>>,
+        entries: Vec<(
+            WorthQueryManagedDerivedViewKey,
+            Value,
+            BTreeSet<ViewDependency>,
+        )>,
         membership: BTreeSet<ViewDependency>,
         observed_commit: &CompositeCommitIdentity,
     ) -> Result<(), WorthQueryManagedDerivedViewDenial> {
@@ -157,7 +157,7 @@ where
         }
         // Complete the checked owner quote before copying values into retained
         // Arcs or constructing the dependency index.
-        let bytes = image_quote::<Key, Value>(
+        let bytes = image_quote::<WorthQueryManagedDerivedViewKey, Value>(
             entries
                 .iter()
                 .map(|(_, value, dependencies)| (value, dependencies)),
@@ -171,34 +171,16 @@ where
         let mut replacement = BTreeMap::new();
         for (key, value, dependencies) in entries {
             if replacement
-                .insert(
-                    key,
-                    RetainedEntry {
-                        value: Arc::new(value),
-                        dependencies,
-                    },
-                )
+                .insert(key, (Arc::new(value), dependencies))
                 .is_some()
             {
                 return Err(WorthQueryManagedDerivedViewDenial::IncompleteDependencies);
             }
         }
-        let index = DependencyIndex::build(
-            &membership,
-            replacement
-                .iter()
-                .map(|(key, entry)| (key, &entry.dependencies)),
-        );
-        retained.entries = replacement;
-        retained.membership_key = Some(membership_key);
-        retained.member_tokens = member_tokens;
-        retained.membership = membership;
-        retained.index = index;
-        retained.dirty.clear();
+        retained.replace_image(membership_key, member_tokens, membership, replacement)?;
         retained.charged_bytes = bytes;
         retained.advance_revision();
         retained.cold = false;
-        retained.membership_dirty = false;
         Ok(())
     }
 
@@ -212,7 +194,7 @@ where
 
     pub fn get(
         &self,
-        key: &Key,
+        key: &WorthQueryManagedDerivedViewKey,
         commit: &CompositeCommitIdentity,
     ) -> Result<Option<Arc<Value>>, WorthQueryManagedDerivedViewDenial> {
         let retained = self
@@ -220,14 +202,13 @@ where
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         verify_observation(&retained, commit)?;
-        if retained.dirty.contains(key) {
+        let Some(entry) = retained.entries.get(key) else {
+            return Ok(None);
+        };
+        if !retained.entry_current(entry) {
             return Err(WorthQueryManagedDerivedViewDenial::EntryRefreshRequired);
         }
-        let entry = retained.entries.get(key);
-        if entry.is_some_and(|entry| entry.dependencies.is_empty()) {
-            return Err(WorthQueryManagedDerivedViewDenial::IncompleteDependencies);
-        }
-        Ok(entry.map(|entry| Arc::clone(&entry.value)))
+        Ok(Some(Arc::clone(entry.recipe.retained_output())))
     }
 
     pub fn discard(&self) {
@@ -235,16 +216,9 @@ where
             .retained
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
-        retained.entries.clear();
-        retained.membership_key = None;
-        retained.member_tokens = None;
-        retained.membership.clear();
-        retained.index = DependencyIndex::default();
-        retained.dirty.clear();
-        retained.charged_bytes = 0;
+        retained.clear_image();
         retained.advance_revision();
         retained.cold = true;
-        retained.membership_dirty = false;
     }
 
     pub(crate) fn rebase_cold(&self, commit: CompositeCommitIdentity) {
@@ -252,21 +226,23 @@ where
             .retained
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
-        retained.entries.clear();
-        retained.membership_key = None;
-        retained.member_tokens = None;
-        retained.membership.clear();
-        retained.index = DependencyIndex::default();
-        retained.dirty.clear();
-        retained.charged_bytes = 0;
+        retained.clear_image();
         retained.advance_revision();
         retained.cold = true;
-        retained.membership_dirty = false;
         retained.current_commit = commit;
     }
 }
 
-impl<Key, Value> RetainedView<Key, Value> {
+impl<Value> ViewState<Value> {
+    fn clear_image(&mut self) {
+        self.entries.clear();
+        self.membership_key = None;
+        self.membership.clear();
+        self.recipe = None;
+        self.membership_recipe = None;
+        self.charged_bytes = 0;
+    }
+
     fn advance_revision(&mut self) {
         match self.revision.checked_add(1) {
             Some(next) => self.revision = next,
@@ -278,8 +254,8 @@ impl<Key, Value> RetainedView<Key, Value> {
     }
 }
 
-fn verify_observation<Key, Value>(
-    retained: &RetainedView<Key, Value>,
+fn verify_observation<Value>(
+    retained: &ViewState<Value>,
     commit: &CompositeCommitIdentity,
 ) -> Result<(), WorthQueryManagedDerivedViewDenial> {
     if retained.disposed {
@@ -291,7 +267,7 @@ fn verify_observation<Key, Value>(
     if retained.cold {
         return Err(WorthQueryManagedDerivedViewDenial::ColdReconstructionRequired);
     }
-    if retained.membership_dirty {
+    if !retained.membership_current() {
         return Err(WorthQueryManagedDerivedViewDenial::MembershipReconciliationRequired);
     }
     if &retained.current_commit != commit {
@@ -303,14 +279,14 @@ fn verify_observation<Key, Value>(
     Ok(())
 }
 
-pub struct WorthQueryManagedDerivedView<Query, Key, Value> {
-    pub(crate) state: Arc<ManagedDerivedViewState<Key, Value>>,
+pub struct WorthQueryManagedDerivedView<Query, Value> {
+    pub(crate) state: Arc<ManagedDerivedViewState<Value>>,
     pub(crate) id: u64,
     pub(crate) registry: Weak<ManagedDerivedViewRegistry>,
     pub(crate) _query: PhantomData<fn() -> Query>,
 }
 
-impl<Query, Key, Value> Drop for WorthQueryManagedDerivedView<Query, Key, Value> {
+impl<Query, Value> Drop for WorthQueryManagedDerivedView<Query, Value> {
     fn drop(&mut self) {
         if let Some(registry) = self.registry.upgrade() {
             registry.unregister(self.id);
@@ -320,25 +296,20 @@ impl<Query, Key, Value> Drop for WorthQueryManagedDerivedView<Query, Key, Value>
             .retained
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
-        retained.entries.clear();
-        retained.member_tokens = None;
-        retained.membership.clear();
-        retained.index = DependencyIndex::default();
-        retained.dirty.clear();
+        retained.clear_image();
         retained.disposed = true;
     }
 }
 
 /// A point-in-time view observation. It never asserts future currentness.
-pub struct WorthQueryManagedDerivedViewSnapshot<Key, Value> {
-    pub(crate) state: Arc<ManagedDerivedViewState<Key, Value>>,
+pub struct WorthQueryManagedDerivedViewSnapshot<Value> {
+    pub(crate) state: Arc<ManagedDerivedViewState<Value>>,
     pub(crate) commit: CompositeCommitIdentity,
-    pub(crate) _entry: PhantomData<fn() -> (Key, Value)>,
+    pub(crate) _entry: PhantomData<fn() -> Value>,
 }
 
-impl<Key, Value> WorthQueryManagedDerivedViewSnapshot<Key, Value>
+impl<Value> WorthQueryManagedDerivedViewSnapshot<Value>
 where
-    Key: Clone + Ord,
     Value: WorthQueryManagedDerivedValue,
 {
     /// The commit this snapshot observed. Comparing it with a fresh selected
@@ -348,14 +319,16 @@ where
         &self.commit
     }
 
-    pub fn get(&self, key: &Key) -> Result<Option<Arc<Value>>, WorthQueryManagedDerivedViewDenial> {
+    pub fn get(
+        &self,
+        key: &WorthQueryManagedDerivedViewKey,
+    ) -> Result<Option<Arc<Value>>, WorthQueryManagedDerivedViewDenial> {
         self.state.get(key, &self.commit)
     }
 }
 
-impl<Query, Key, Value> WorthQueryManagedDerivedView<Query, Key, Value>
+impl<Query, Value> WorthQueryManagedDerivedView<Query, Value>
 where
-    Key: Clone + Ord,
     Value: WorthQueryManagedDerivedValue,
 {
     pub fn discard(&self) {

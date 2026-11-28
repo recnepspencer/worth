@@ -4,8 +4,13 @@ use worth_foundational::facade::{
     AspectFieldLocator, AspectKey, CanonicalFieldPath, FieldKey, LocatorAuthority,
 };
 use worth_relational::facade::identity::{EntityId, KindId, PartitionId};
+use worth_runtime_bridge::facade::{BridgeScopedRecipe, BridgeScopedRecipeKey};
 
-use super::{DependencyIndex, ViewChange, ViewDependency};
+use super::ViewChange;
+use crate::domain_computation::primary_graph::application_query::derived_view::{
+    scope::{changed_region, subscriptions},
+    ViewDependency,
+};
 
 fn entity(slot: u64) -> EntityId {
     EntityId::new(PartitionId::main(), slot, 1)
@@ -19,162 +24,89 @@ fn field(aspect: &AspectKey, name: &str) -> AspectFieldLocator {
     )
 }
 
+fn install(
+    recipe: &mut BridgeScopedRecipe,
+    dependency: ViewDependency,
+) -> BridgeScopedRecipeKey<()> {
+    let key = recipe
+        .insert(
+            subscriptions(&BTreeSet::from([dependency])),
+            None,
+            std::sync::Arc::new(()),
+        )
+        .unwrap();
+    assert!(recipe.is_current(&key));
+    key
+}
+
+fn invalidate(recipe: &mut BridgeScopedRecipe, changes: &[ViewChange]) {
+    let (targets, _) = recipe
+        .prepare(changes.iter().map(changed_region), 100_000)
+        .unwrap();
+    recipe.apply(targets).unwrap();
+}
+
 #[test]
 fn exact_field_change_preserves_sibling_and_other_occurrence() {
     let aspect = AspectKey::new("frame").unwrap();
     let width = field(&aspect, "width");
     let height = field(&aspect, "height");
-    let entries = [
-        (
-            1,
-            BTreeSet::from([ViewDependency::Field(entity(2), width.clone())]),
-        ),
-        (
-            2,
-            BTreeSet::from([ViewDependency::Field(entity(2), height.clone())]),
-        ),
-        (
-            3,
-            BTreeSet::from([ViewDependency::Field(entity(3), width.clone())]),
-        ),
-        (
-            4,
-            BTreeSet::from([ViewDependency::Aspect(entity(2), aspect.clone())]),
-        ),
-    ];
-    let index = DependencyIndex::build(
-        &BTreeSet::from([ViewDependency::Entity(entity(1))]),
-        entries
-            .iter()
-            .map(|(key, dependencies)| (key, dependencies)),
+    let mut graph = BridgeScopedRecipe::new().unwrap();
+    let exact = install(&mut graph, ViewDependency::Field(entity(2), width.clone()));
+    let sibling = install(&mut graph, ViewDependency::Field(entity(2), height));
+    let foreign = install(&mut graph, ViewDependency::Field(entity(3), width.clone()));
+    let whole = install(
+        &mut graph,
+        ViewDependency::Aspect(entity(2), aspect.clone()),
     );
-    let affected = index
-        .affected(
-            &[ViewChange::Field(
-                entity(2),
-                aspect.clone(),
-                width.field_path().clone(),
-            )],
-            16,
-        )
-        .unwrap();
-    assert_eq!(affected.entries, BTreeSet::from([1, 4]));
-    assert!(!affected.membership);
-    assert!(index
-        .affected(
-            &[ViewChange::Field(
-                entity(2),
-                aspect,
-                height.field_path().clone()
-            )],
-            1
-        )
-        .is_none());
+    let mutation = ViewChange::Field(entity(2), aspect, width.field_path().clone());
+    assert!(graph.prepare([changed_region(&mutation)], 1).is_err());
+    invalidate(&mut graph, &[mutation]);
+    assert!(!graph.is_current(&exact));
+    assert!(!graph.is_current(&whole));
+    assert!(graph.is_current(&sibling));
+    assert!(graph.is_current(&foreign));
 }
 
 #[test]
-fn structural_changes_include_all_fields_membership_and_both_endpoint_directions() {
+fn structural_changes_route_to_fields_and_exact_adjacency_directions() {
     let aspect = AspectKey::new("frame").unwrap();
     let kind = KindId::new(7);
-    let entries = [
-        (
-            1,
-            BTreeSet::from([ViewDependency::Field(entity(2), field(&aspect, "width"))]),
-        ),
-        (
-            2,
-            BTreeSet::from([ViewDependency::Adjacency(entity(3), kind, 1)]),
-        ),
-    ];
-    let index = DependencyIndex::build(
-        &BTreeSet::from([ViewDependency::Adjacency(entity(1), kind, 0)]),
-        entries
-            .iter()
-            .map(|(key, dependencies)| (key, dependencies)),
+    let mut graph = BridgeScopedRecipe::new().unwrap();
+    let field = install(
+        &mut graph,
+        ViewDependency::Field(entity(2), field(&aspect, "width")),
     );
-    assert_eq!(
-        index
-            .affected(&[ViewChange::Aspect(entity(2), aspect)], 16)
-            .unwrap()
-            .entries,
-        BTreeSet::from([1])
-    );
-    let affected = index
-        .affected(
-            &[
-                ViewChange::Adjacency(entity(1), kind, 0),
-                ViewChange::Adjacency(entity(3), kind, 1),
-            ],
-            16,
+    let membership = install(&mut graph, ViewDependency::Adjacency(entity(1), kind, 0));
+    let inbound = install(&mut graph, ViewDependency::Adjacency(entity(3), kind, 1));
+    invalidate(&mut graph, &[ViewChange::Aspect(entity(2), aspect)]);
+    assert!(!graph.is_current(&field));
+    assert!(graph.is_current(&membership));
+    assert!(graph.is_current(&inbound));
+    invalidate(&mut graph, &[ViewChange::Adjacency(entity(3), kind, 0)]);
+    assert!(graph.is_current(&inbound));
+    invalidate(&mut graph, &[ViewChange::Entity(entity(3))]);
+    assert!(!graph.is_current(&inbound));
+    invalidate(&mut graph, &[ViewChange::Adjacency(entity(1), kind, 0)]);
+    assert!(!graph.is_current(&membership));
+}
+
+#[test]
+fn equivalent_refresh_replaces_the_observed_scope() {
+    let mut graph = BridgeScopedRecipe::new().unwrap();
+    let mut key = install(&mut graph, ViewDependency::Entity(entity(2)));
+    let initial = std::sync::Arc::clone(key.retained_output());
+    invalidate(&mut graph, &[ViewChange::Entity(entity(2))]);
+    let carried = graph
+        .settle(
+            key.prepare_output(()),
+            subscriptions(&BTreeSet::from([ViewDependency::Entity(entity(3))])),
         )
         .unwrap();
-    assert!(affected.membership);
-    assert_eq!(affected.entries, BTreeSet::from([2]));
-    assert_eq!(
-        index
-            .affected(&[ViewChange::Entity(entity(2))], 16)
-            .unwrap()
-            .entries,
-        BTreeSet::from([1])
-    );
-}
-
-#[test]
-fn replacing_an_entry_dependency_removes_the_old_body_set_edge() {
-    let old = ViewDependency::Entity(entity(2));
-    let new = ViewDependency::Entity(entity(3));
-    let membership = BTreeSet::from([ViewDependency::Entity(entity(1))]);
-    let mut index = DependencyIndex::build(&membership, [(&7, &BTreeSet::from([old.clone()]))]);
-    let retained = index.clone();
-    index.remove_entry(&7, &BTreeSet::from([old]));
-    index.insert_entry(&new, &7);
-    // Maintenance changes one successor. The retained committed posting image
-    // still routes its original full-generation entry and not the new entity.
-    assert_eq!(
-        retained
-            .affected(&[ViewChange::Entity(entity(2))], 16)
-            .unwrap()
-            .entries,
-        BTreeSet::from([7])
-    );
-    assert!(retained
-        .affected(&[ViewChange::Entity(entity(3))], 16)
-        .unwrap()
-        .entries
-        .is_empty());
-    assert!(index
-        .affected(&[ViewChange::Entity(entity(2))], 16)
-        .unwrap()
-        .entries
-        .is_empty());
-    assert_eq!(
-        index
-            .affected(&[ViewChange::Entity(entity(3))], 16)
-            .unwrap()
-            .entries,
-        BTreeSet::from([7])
-    );
-}
-
-#[test]
-fn replacing_aspect_dependency_removes_old_aspect_edge() {
-    let aspect = AspectKey::new("body").unwrap();
-    let old = ViewDependency::Aspect(entity(2), aspect.clone());
-    let new = ViewDependency::Aspect(entity(3), aspect.clone());
-    let membership = BTreeSet::from([ViewDependency::Entity(entity(1))]);
-    let mut index = DependencyIndex::build(&membership, [(&7, &BTreeSet::from([old.clone()]))]);
-    index.remove_entry(&7, &BTreeSet::from([old]));
-    index.insert_entry(&new, &7);
-    assert!(index
-        .affected(&[ViewChange::Aspect(entity(2), aspect.clone())], 16)
-        .unwrap()
-        .entries
-        .is_empty());
-    assert_eq!(
-        index
-            .affected(&[ViewChange::Aspect(entity(3), aspect)], 16)
-            .unwrap()
-            .entries,
-        BTreeSet::from([7])
-    );
+    assert!(std::sync::Arc::ptr_eq(&initial, &carried));
+    assert!(graph.is_current(&key));
+    invalidate(&mut graph, &[ViewChange::Entity(entity(2))]);
+    assert!(graph.is_current(&key));
+    invalidate(&mut graph, &[ViewChange::Entity(entity(3))]);
+    assert!(!graph.is_current(&key));
 }

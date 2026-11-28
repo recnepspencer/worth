@@ -1,7 +1,6 @@
-//! Exact member-scope tokens retained alongside Query-issued entry identities.
+//! Quote and prepare exact input bindings for the member recipes.
 
-use std::any::Any;
-use std::collections::BTreeMap;
+use worth_runtime_bridge::facade::BridgeScopedRecipeInput;
 
 use worth_relational::facade::identity::EntityId;
 
@@ -17,18 +16,18 @@ impl WorthQueryManagedDerivedMemberToken for String {
     }
 }
 
-pub struct RetainedMemberToken {
-    value: Box<dyn Any + Send + Sync>,
+pub struct PreparedMemberBinding {
+    input: BridgeScopedRecipeInput,
     pub charged_bytes: usize,
 }
 
-impl RetainedMemberToken {
+impl PreparedMemberBinding {
     pub fn clone_admitted<Member: WorthQueryManagedDerivedMemberToken>(
         value: &Member,
     ) -> Result<Self, super::WorthQueryManagedDerivedViewDenial> {
         let charged_bytes = Self::clone_quote(value)?;
         Ok(Self {
-            value: Box::new(value.clone()),
+            input: BridgeScopedRecipeInput::capture(value.clone()),
             charged_bytes,
         })
     }
@@ -44,13 +43,7 @@ impl RetainedMemberToken {
             .ok_or(super::WorthQueryManagedDerivedViewDenial::RetainedBytesExceeded)
     }
 
-    pub fn matches<Member: WorthQueryManagedDerivedMemberToken>(&self, other: &Member) -> bool {
-        self.value.downcast_ref::<Member>() == Some(other)
+    pub(super) fn into_input(self) -> BridgeScopedRecipeInput {
+        self.input
     }
-}
-
-pub fn token_charge(tokens: &BTreeMap<EntityId, RetainedMemberToken>) -> usize {
-    tokens.values().fold(0usize, |bytes, token| {
-        bytes.saturating_add(token.charged_bytes)
-    })
 }

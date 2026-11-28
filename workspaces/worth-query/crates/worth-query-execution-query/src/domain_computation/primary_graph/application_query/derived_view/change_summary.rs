@@ -74,11 +74,7 @@ pub fn changes_from_summary(
 
 #[cfg(test)]
 mod tests {
-    use std::collections::BTreeSet;
-
-    use worth_foundational::facade::{
-        AspectFieldLocator, AspectKey, CanonicalFieldPath, FieldKey, LocatorAuthority,
-    };
+    use worth_foundational::facade::{AspectKey, CanonicalFieldPath, FieldKey};
     use worth_relational::facade::{
         history::{BranchId, CommitId},
         identity::{EntityId, KindId, PartitionId, RelationId, VersionId},
@@ -91,9 +87,6 @@ mod tests {
     };
 
     use super::{changes_from_summary, ViewChange};
-    use crate::domain_computation::primary_graph::application_query::derived_view::{
-        dependency::ViewDependency, publication::DependencyIndex,
-    };
 
     fn entity(slot: u64) -> EntityId {
         EntityId::new(PartitionId::main(), slot, 1)
@@ -183,57 +176,15 @@ mod tests {
     }
 
     #[test]
-    fn scope_free_updated_entity_preserves_value_and_lifecycle_dependencies() {
-        let changed = entity(2);
-        let sibling = entity(3);
-        let membership = entity(1);
+    fn scope_free_updated_entity_emits_no_change() {
         let sealed = summary(vec![PreparedRelationalRecordChange {
-            target: RecordRef::Entity(changed),
+            target: RecordRef::Entity(entity(2)),
             structural_change: RecordStructuralChange::Updated,
             aspect_scopes: vec![],
             before_endpoints: None,
             after_endpoints: None,
         }]);
-        let changes = changes_from_summary(&sealed, 0).unwrap();
-        assert!(changes.is_empty());
-        let changed_aspect = AspectKey::new("body").unwrap();
-        let siblings_aspect = AspectKey::new("body").unwrap();
-        let membership_dependencies = BTreeSet::from([ViewDependency::Entity(membership)]);
-        let entry_dependencies = [
-            (
-                1,
-                BTreeSet::from([ViewDependency::Aspect(changed, changed_aspect)]),
-            ),
-            (
-                2,
-                BTreeSet::from([ViewDependency::Aspect(sibling, siblings_aspect)]),
-            ),
-            (3, BTreeSet::from([ViewDependency::Entity(changed)])),
-            (
-                4,
-                BTreeSet::from([ViewDependency::Adjacency(changed, KindId::new(9), 0)]),
-            ),
-            (
-                5,
-                BTreeSet::from([ViewDependency::Field(
-                    changed,
-                    AspectFieldLocator::new(
-                        LocatorAuthority::Authoritative,
-                        AspectKey::new("placement").unwrap(),
-                        CanonicalFieldPath::single(FieldKey::new("x").unwrap()),
-                    ),
-                )]),
-            ),
-        ];
-        let index = DependencyIndex::build(
-            &membership_dependencies,
-            entry_dependencies.iter().map(|(key, deps)| (key, deps)),
-        );
-        let affected = index.affected(&changes, 8).unwrap();
-        assert!(affected.entries.is_empty());
-        assert!(!affected.membership);
-        let structural = index.affected(&[ViewChange::Entity(changed)], 8).unwrap();
-        assert_eq!(structural.entries, BTreeSet::from([1, 3, 4, 5]));
+        assert!(changes_from_summary(&sealed, 0).unwrap().is_empty());
     }
 
     #[test]

@@ -54,7 +54,7 @@ pub fn run<T>(
 use crate::domain_computation::primary_graph::application_query::derived_view::{
     dependency::ViewDependency,
     retention::{
-        storage_quote, RetainedMemberToken, WorthQueryManagedDerivedMemberToken,
+        storage_quote, PreparedMemberBinding, WorthQueryManagedDerivedMemberToken,
         WorthQueryManagedDerivedValue,
     },
 };
@@ -97,7 +97,7 @@ pub fn retain_member_token<Member: WorthQueryManagedDerivedMemberToken>(
     hold: &mut ExecutionMemoryReservation,
     member: &Member,
 ) -> Result<(), Denial> {
-    retain(hold, RetainedMemberToken::clone_quote(member)?)
+    retain(hold, PreparedMemberBinding::clone_quote(member)?)
 }
 pub fn retain_entry<Key: Clone + Ord, Value: WorthQueryManagedDerivedValue>(
     hold: &mut ExecutionMemoryReservation,
@@ -136,7 +136,7 @@ pub fn retain_image<Key: Clone + Ord, Value: WorthQueryManagedDerivedValue>(
     hold: &mut ExecutionMemoryReservation,
     entries: &[(Key, Value, BTreeSet<ViewDependency>)],
     membership: &BTreeSet<ViewDependency>,
-    tokens: &BTreeMap<EntityId, RetainedMemberToken>,
+    tokens: &BTreeMap<EntityId, PreparedMemberBinding>,
 ) -> Result<(), Denial> {
     let bytes = storage_quote::image_quote::<Key, Value>(
         entries

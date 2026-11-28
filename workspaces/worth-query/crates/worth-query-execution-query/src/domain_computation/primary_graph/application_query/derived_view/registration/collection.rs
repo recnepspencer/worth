@@ -3,9 +3,7 @@
 use worth_query_declaration::facade::{
     application_query::ApplicationDerivedViewDefinition, application_schema::ApplicationSchema,
 };
-use worth_query_installation::facade::{
-    WorthQueryInstalledApplicationQuery, WorthQueryInstalledApplicationQueryAuthorization,
-};
+use worth_query_installation::facade::WorthQueryInstalledApplicationQuery;
 
 use super::WorthQueryPrimaryGraphApplicationRuntime;
 pub use super::{Denial, WorthQueryManagedDerivedValue, WorthQueryManagedDerivedView};
@@ -60,15 +58,7 @@ where
     where
         Value: WorthQueryManagedDerivedValue,
     {
-        self.installed_schema
-            .validate_installed_query(entry_query)
-            .map_err(|_| Denial::ForeignInstallation)?;
-        if !matches!(
-            entry_query.authorization(),
-            WorthQueryInstalledApplicationQueryAuthorization::Public
-        ) {
-            return Err(Denial::AuthorizationRequired);
-        }
+        self.validate_view_source(entry_query)?;
         self.open_managed_derived_view_with_entry_query(
             definition,
             membership_query,

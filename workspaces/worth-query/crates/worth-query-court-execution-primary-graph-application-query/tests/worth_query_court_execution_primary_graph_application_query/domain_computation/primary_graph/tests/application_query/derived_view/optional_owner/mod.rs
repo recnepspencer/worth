@@ -21,6 +21,7 @@ pub use worth_relational::facade::transactions::EntityReference;
 pub use worth_relational::facade::transactions::RelationMutationIntent;
 pub use worth_relational::facade::transactions::RelationSpec;
 
+#[derive(Eq, PartialEq)]
 pub struct Owner(Option<EntityId>);
 impl WorthQueryManagedDerivedValue for Owner {
     fn retained_bytes(&self) -> usize {

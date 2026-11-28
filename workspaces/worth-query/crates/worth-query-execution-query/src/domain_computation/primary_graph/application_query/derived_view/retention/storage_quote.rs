@@ -35,7 +35,7 @@ pub fn image_quote<'a, Key: Clone + Ord, Value: WorthQueryManagedDerivedValue>(
     entries: impl Iterator<Item = (&'a Value, &'a BTreeSet<ViewDependency>)>,
     count: usize,
     membership: &BTreeSet<ViewDependency>,
-    tokens: Option<&BTreeMap<EntityId, RetainedMemberToken>>,
+    tokens: Option<&BTreeMap<EntityId, PreparedMemberBinding>>,
 ) -> Result<usize, WorthQueryManagedDerivedViewDenial> {
     let mut bytes = std::mem::size_of::<Key>();
     let mut actual = 0usize;
@@ -53,7 +53,7 @@ pub fn image_quote<'a, Key: Clone + Ord, Value: WorthQueryManagedDerivedValue>(
     if actual != count {
         return Err(WorthQueryManagedDerivedViewDenial::IncompleteDependencies);
     }
-    let dirty = count
+    let invalidation = count
         .checked_mul(std::mem::size_of::<Key>() + 4 * std::mem::size_of::<usize>())
         .ok_or(WorthQueryManagedDerivedViewDenial::RetainedBytesExceeded)?;
     let tokens = tokens.map_or(Ok(0), |tokens| {
@@ -64,7 +64,7 @@ pub fn image_quote<'a, Key: Clone + Ord, Value: WorthQueryManagedDerivedValue>(
         })
     })?;
     bytes
-        .checked_add(dirty)
+        .checked_add(invalidation)
         .and_then(|n| n.checked_add(tokens))
         .ok_or(WorthQueryManagedDerivedViewDenial::RetainedBytesExceeded)
 }
@@ -77,9 +77,26 @@ fn dependency_quote<Key: Clone + Ord>(
         .try_fold(0usize, |bytes, dependency| {
             bytes
                 .checked_add(dependency.retained_bytes())?
-                .checked_add(DependencyIndex::<Key>::entry_insertion_bound(dependency))
+                .checked_add(subscription_quote::<Key>(dependency))
         })
         .ok_or(WorthQueryManagedDerivedViewDenial::RetainedBytesExceeded)
+}
+
+fn subscription_quote<Key>(dependency: &ViewDependency) -> usize {
+    // Reserve the dependency edge, its snapshot and its reverse-scope posting.
+    let paths = if matches!(
+        dependency,
+        ViewDependency::Aspect(..) | ViewDependency::Field(..)
+    ) {
+        4
+    } else {
+        3
+    };
+    dependency
+        .retained_bytes()
+        .saturating_mul(paths)
+        .saturating_add(std::mem::size_of::<Key>().saturating_mul(paths))
+        .saturating_add(128)
 }
 
 pub fn entry_quote<Key: Clone + Ord, Value: WorthQueryManagedDerivedValue>(
@@ -94,9 +111,7 @@ pub fn entry_quote<Key: Clone + Ord, Value: WorthQueryManagedDerivedValue>(
         .ok_or(WorthQueryManagedDerivedViewDenial::RetainedBytesExceeded)
 }
 
-impl<Key: Clone + Ord, Value: WorthQueryManagedDerivedValue>
-    WorthQueryManagedDerivedViewSnapshot<Key, Value>
-{
+impl<Value: WorthQueryManagedDerivedValue> WorthQueryManagedDerivedViewSnapshot<Value> {
     /// Describes the owner's actual selected image; it grants no future access.
     pub fn storage_quote(
         &self,

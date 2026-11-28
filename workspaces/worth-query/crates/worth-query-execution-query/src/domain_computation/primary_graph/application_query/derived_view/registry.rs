@@ -1,6 +1,7 @@
-use std::any::Any;
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex, Weak};
+
+use super::publication::PreparedViewTransition;
 
 const MAXIMUM_REGISTERED_VIEWS: usize = 64;
 mod certification;
@@ -30,16 +31,19 @@ pub trait RegisteredDerivedView: Send + Sync {
         before: &worth_runtime_world::facade::CompositeCommitIdentity,
         changes: &[super::publication::ViewChange],
         maximum_work_units: usize,
-    ) -> Option<(Box<dyn Any + Send>, usize)>;
+    ) -> Option<PreparedViewTransition>;
     fn apply_transition(
         &self,
-        prepared: Option<Box<dyn Any + Send>>,
+        prepared: Option<PreparedViewTransition>,
         after: &worth_runtime_world::facade::CompositeCommitIdentity,
     );
 }
 
 pub struct PreparedManagedViewPublication {
-    views: Vec<(Arc<dyn RegisteredDerivedView>, Option<Box<dyn Any + Send>>)>,
+    views: Vec<(
+        Arc<dyn RegisteredDerivedView>,
+        Option<PreparedViewTransition>,
+    )>,
 }
 
 impl PreparedManagedViewPublication {
@@ -132,10 +136,9 @@ impl ManagedDerivedViewRegistry {
                 }
                 plan
             };
-            let plan = plan.map(|(plan, work)| {
-                remaining = remaining.saturating_sub(work.saturating_add(1));
-                plan
-            });
+            if let Some(plan) = &plan {
+                remaining = remaining.saturating_sub(plan.work_units.saturating_add(1));
+            }
             prepared.push((view, plan));
         }
         PreparedManagedViewPublication { views: prepared }

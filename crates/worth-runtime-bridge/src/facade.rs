@@ -86,6 +86,10 @@ pub use crate::authorization::{
     BridgeAuthorizationRuleDecisionEvidence, BridgeAuthorizationRuleEffect,
     BridgeAuthorizationRuleObservation, BridgeAuthorizationRuntime, BridgeRecordedActorComparison,
 };
+pub use crate::correspondence::scoped_recipe::{
+    BridgeScopedRecipe, BridgeScopedRecipeInput, BridgeScopedRecipeInvalidation,
+    BridgeScopedRecipeKey, BridgeScopedRecipeOutput,
+};
 pub use crate::correspondence::{
     AdmittedRuntimeWorldCorrespondenceBasis, BridgeCorrespondenceAdmissionIdentity,
     RuntimeWorldCorrespondenceAdmissionDenial,

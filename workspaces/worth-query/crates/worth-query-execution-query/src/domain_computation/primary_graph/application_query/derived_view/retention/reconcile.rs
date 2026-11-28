@@ -7,7 +7,7 @@ use worth_relational::facade::identity::EntityId;
 use worth_runtime_world::facade::CompositeCommitIdentity;
 
 use super::{
-    token_charge, ManagedDerivedViewState, RetainedEntry, RetainedMemberToken, ViewDependency,
+    ManagedDerivedViewState, PreparedMemberBinding, ViewDependency,
     WorthQueryManagedDerivedMemberToken, WorthQueryManagedDerivedValue,
     WorthQueryManagedDerivedViewDenial as Denial,
 };
@@ -17,7 +17,7 @@ pub struct MembershipReconciliationPlan {
     revision: u64,
     commit: CompositeCommitIdentity,
     membership_key: WorthQueryManagedDerivedViewKey,
-    tokens: BTreeMap<EntityId, RetainedMemberToken>,
+    tokens: BTreeMap<EntityId, PreparedMemberBinding>,
     members: BTreeSet<EntityId>,
     required: BTreeSet<EntityId>,
 }
@@ -36,7 +36,7 @@ impl MembershipReconciliationPlan {
     }
 }
 
-impl<Value> ManagedDerivedViewState<WorthQueryManagedDerivedViewKey, Value>
+impl<Value> ManagedDerivedViewState<Value>
 where
     Value: WorthQueryManagedDerivedValue,
 {
@@ -65,46 +65,49 @@ where
         if retained.membership_key.as_ref() != Some(membership_key) {
             return Err(Denial::ForeignQuery);
         }
-        if !retained.membership_dirty {
+        if retained.membership_current() {
             return Err(Denial::MembershipReconciliationRequired);
         }
         if self.limits.rejects_entries(members.len()) {
             return Err(Denial::EntryCapacityExceeded);
         }
-        let old_tokens = retained
-            .member_tokens
+        if !retained
+            .membership_recipe
             .as_ref()
-            .ok_or(Denial::ColdReconstructionRequired)?;
-        if old_tokens.len() != retained.entries.len() {
-            return Err(Denial::IncompleteDependencies);
+            .is_some_and(|key| key.has_input_binding())
+        {
+            return Err(Denial::ColdReconstructionRequired);
         }
-        let mut known = BTreeSet::new();
-        for key in retained.entries.keys() {
-            if !known.insert(key.root()) {
+        let mut known = BTreeMap::new();
+        for (key, entry) in &retained.entries {
+            if !entry.recipe.has_input_binding() {
+                return Err(Denial::ColdReconstructionRequired);
+            }
+            if known.insert(key.root(), entry).is_some() {
                 return Err(Denial::IncompleteDependencies);
             }
         }
-        let dirty_roots = retained
-            .dirty
-            .iter()
-            .map(|key| key.root())
-            .collect::<BTreeSet<_>>();
         let required = members
             .iter()
             .filter(|(root, token)| {
-                !known.contains(root)
-                    || dirty_roots.contains(root)
-                    || !old_tokens.get(root).is_some_and(|old| old.matches(*token))
+                !known.get(root).is_some_and(|entry| {
+                    retained.entry_current(entry) && entry.recipe.matches_input(*token)
+                })
             })
             .map(|(root, _)| *root)
             .collect();
-        let tokens = members
-            .iter()
-            .map(|(root, token)| Ok((*root, RetainedMemberToken::clone_admitted(token)?)))
-            .collect::<Result<BTreeMap<_, _>, Denial>>()?;
-        if self.limits.rejects_bytes(token_charge(&tokens)) {
+        let token_bytes = members.values().try_fold(0usize, |bytes, token| {
+            bytes
+                .checked_add(PreparedMemberBinding::clone_quote(token)?)
+                .ok_or(Denial::RetainedBytesExceeded)
+        })?;
+        if self.limits.rejects_bytes(token_bytes) {
             return Err(Denial::RetainedBytesExceeded);
         }
+        let tokens = members
+            .iter()
+            .map(|(root, token)| Ok((*root, PreparedMemberBinding::clone_admitted(token)?)))
+            .collect::<Result<BTreeMap<_, _>, Denial>>()?;
         Ok(MembershipReconciliationPlan {
             revision: retained.revision,
             commit: commit.clone(),
@@ -147,7 +150,7 @@ where
         {
             return Err(Denial::StaleSource);
         }
-        if !retained.membership_dirty
+        if retained.membership_current()
             || retained.membership_key.as_ref() != Some(&plan.membership_key)
             || membership.is_empty()
         {
@@ -166,14 +169,6 @@ where
         if supplied != plan.required {
             return Err(Denial::IncompleteDependencies);
         }
-        let removed = retained
-            .entries
-            .iter()
-            .filter(|(key, _)| {
-                !plan.members.contains(&key.root()) || plan.required.contains(&key.root())
-            })
-            .map(|(key, _)| key.clone())
-            .collect::<Vec<_>>();
         let removed_members = retained
             .entries
             .keys()
@@ -185,7 +180,7 @@ where
             .filter(|(key, _)| {
                 plan.members.contains(&key.root()) && !plan.required.contains(&key.root())
             })
-            .map(|(_, entry)| (entry.value.as_ref(), &entry.dependencies));
+            .map(|(_, entry)| (entry.recipe.retained_output().as_ref(), &entry.dependencies));
         let incoming = entries
             .iter()
             .map(|(_, value, dependencies)| (value, dependencies));
@@ -198,34 +193,33 @@ where
         if self.limits.rejects_bytes(required_bytes) {
             return Err(Denial::RetainedBytesExceeded);
         }
-        let old_membership = std::mem::take(&mut retained.membership);
-        retained.index.remove_membership(&old_membership);
-        for key in removed {
-            let old = retained
-                .entries
-                .remove(&key)
-                .expect("planned retained entry");
-            retained.index.remove_entry(&key, &old.dependencies);
-        }
-        for dependency in &membership {
-            retained.index.insert_membership(dependency);
-        }
-        retained.membership = membership;
-        retained.member_tokens = Some(plan.tokens);
-        for (key, value, dependencies) in entries {
-            for dependency in &dependencies {
-                retained.index.insert_entry(dependency, &key);
-            }
-            retained.entries.insert(
-                key,
-                RetainedEntry {
-                    value: Arc::new(value),
-                    dependencies,
-                },
-            );
-        }
-        retained.dirty.clear();
-        retained.membership_dirty = false;
+        let mut replacement = retained
+            .entries
+            .iter()
+            .filter(|(key, _)| {
+                plan.members.contains(&key.root()) && !plan.required.contains(&key.root())
+            })
+            .map(|(key, entry)| {
+                (
+                    key.clone(),
+                    (
+                        Arc::clone(entry.recipe.retained_output()),
+                        entry.dependencies.clone(),
+                    ),
+                )
+            })
+            .collect::<BTreeMap<_, _>>();
+        replacement.extend(
+            entries
+                .into_iter()
+                .map(|(key, value, dependencies)| (key, (Arc::new(value), dependencies))),
+        );
+        retained.replace_image(
+            plan.membership_key,
+            Some(plan.tokens),
+            membership,
+            replacement,
+        )?;
         retained.charged_bytes = required_bytes;
         retained.advance_revision();
         Ok((retained.entries.keys().cloned().collect(), removed_members))

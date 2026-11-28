@@ -7,7 +7,7 @@ use super::{
 };
 use crate::basis::WorthQueryProductBranchLease;
 use crate::domain_computation::primary_graph::application_query::derived_view::retention::{
-    RetainedMemberToken, WorthQueryManagedDerivedMemberToken,
+    PreparedMemberBinding, WorthQueryManagedDerivedMemberToken,
 };
 use crate::domain_computation::primary_graph::application_query::one_shot::outcome::finalize_one_shot_with_decode;
 use crate::domain_computation::primary_graph::application_query::DispatchWitness;
@@ -141,7 +141,7 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
                             })?;
                             authorization.push(pair.admit(&request, self, root, context)?);
                             owner_stage::retain_member_token(&mut owner_hold, &member)?;
-                            tokens.insert(root, RetainedMemberToken::clone_admitted(&member)?);
+                            tokens.insert(root, PreparedMemberBinding::clone_admitted(&member)?);
                             plans.push(pair);
                         }
                         Ok(())

@@ -3,9 +3,7 @@
 use worth_query_declaration::facade::{
     application_query::ApplicationDerivedViewDefinition, application_schema::ApplicationSchema,
 };
-use worth_query_installation::facade::{
-    WorthQueryInstalledApplicationQuery, WorthQueryInstalledApplicationQueryAuthorization,
-};
+use worth_query_installation::facade::WorthQueryInstalledApplicationQuery;
 
 use super::WorthQueryPrimaryGraphApplicationRuntime;
 pub use super::{
@@ -78,27 +76,8 @@ where
     where
         Value: WorthQueryManagedDerivedValue,
     {
-        for valid in [
-            self.installed_schema
-                .validate_installed_query(first_query)
-                .is_ok(),
-            self.installed_schema
-                .validate_installed_query(second_query)
-                .is_ok(),
-        ] {
-            if !valid {
-                return Err(Denial::ForeignInstallation);
-            }
-        }
-        if !matches!(
-            first_query.authorization(),
-            WorthQueryInstalledApplicationQueryAuthorization::Public
-        ) || !matches!(
-            second_query.authorization(),
-            WorthQueryInstalledApplicationQueryAuthorization::Public
-        ) {
-            return Err(Denial::AuthorizationRequired);
-        }
+        self.validate_view_source(first_query)?;
+        self.validate_view_source(second_query)?;
         self.open_managed_derived_view_with_entry_query(
             definition,
             membership_query,
@@ -154,27 +133,8 @@ where
     where
         Value: WorthQueryManagedDerivedValue,
     {
-        for valid in [
-            self.installed_schema
-                .validate_installed_query(first_query)
-                .is_ok(),
-            self.installed_schema
-                .validate_installed_query(second_query)
-                .is_ok(),
-        ] {
-            if !valid {
-                return Err(Denial::ForeignInstallation);
-            }
-        }
-        if !matches!(
-            first_query.authorization(),
-            WorthQueryInstalledApplicationQueryAuthorization::Public
-        ) || !matches!(
-            second_query.authorization(),
-            WorthQueryInstalledApplicationQueryAuthorization::Public
-        ) {
-            return Err(Denial::AuthorizationRequired);
-        }
+        self.validate_view_source(first_query)?;
+        self.validate_view_source(second_query)?;
         self.open_managed_derived_view_with_policy(
             name,
             membership_query,
