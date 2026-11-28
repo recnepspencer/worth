@@ -1,16 +1,20 @@
 mod authority;
+#[cfg(test)]
 mod certification;
+#[cfg(test)]
 mod certification_summary;
 mod checkpoint_journal;
 mod proof;
 mod temporal_evidence;
 
 pub(in crate::logic::transaction::runtime) use authority::{AuthorityState, DerivedState};
+#[cfg(test)]
 pub use certification::{
     temporal_certification_builder, temporal_certification_record, TemporalCertificationBuilder,
     TemporalCertificationFailure, TemporalCertificationFamily, TemporalCertificationRecord,
     REQUIRED_TEMPORAL_CERTIFICATION_FAMILIES,
 };
+#[cfg(test)]
 pub use certification_summary::{
     temporal_certification_bundle, temporal_certification_bundle_parity_report,
     TemporalCertificationBundle, TemporalCertificationBundleMismatchClass,

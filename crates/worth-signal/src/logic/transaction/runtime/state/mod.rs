@@ -43,13 +43,12 @@ pub use branching::{
     BranchTargetedTransactionRequest, ExecutedBranchTargetedTransactionReceipt,
     LoweredBranchTargetedTransactionPlan, PlannedSignalBranchRetirement,
     PlannedSignalBranchRetirementBatch, SignalBranchBasis, SignalBranchBasisArtifact,
-    SignalBranchBasisAuthority, SignalBranchBasisDenial,
-    SignalBranchBasisIdentity, SignalBranchBasisReady,
-    SignalBranchForkDenial, SignalBranchForkReceipt, SignalBranchForkRequest,
-    SignalBranchForkRequestBasis, SignalBranchHeadPosture, SignalBranchRestorePosture,
-    SignalBranchRetirementBatchDenial, SignalBranchRetirementBatchReceipt,
-    SignalBranchRetirementDenial, SignalBranchRetirementReason, SignalBranchRetirementReceipt,
-    SignalBranchTransactionHead,
+    SignalBranchBasisAuthority, SignalBranchBasisDenial, SignalBranchBasisIdentity,
+    SignalBranchBasisReady, SignalBranchForkDenial, SignalBranchForkReceipt,
+    SignalBranchForkRequest, SignalBranchForkRequestBasis, SignalBranchHeadPosture,
+    SignalBranchRestorePosture, SignalBranchRetirementBatchDenial,
+    SignalBranchRetirementBatchReceipt, SignalBranchRetirementDenial, SignalBranchRetirementReason,
+    SignalBranchRetirementReceipt, SignalBranchTransactionHead,
     ValidatedBranchTargetedTransactionRequest, SIGNAL_BRANCH_BASIS_SCHEMA_VERSION,
 };
 pub use builder::SignalRuntimeBuilder;
@@ -64,17 +63,10 @@ pub use observation::{
 pub use observer::{RuntimeMaterializer, RuntimeObserver};
 #[allow(unused_imports)]
 pub use reconstructability::{
-    temporal_certification_builder, temporal_certification_bundle,
-    temporal_certification_bundle_parity_report, temporal_certification_record,
     temporal_replay_parity_report, BoundedJournalSegment, CheckpointBoundary,
     DependencyIndexRebuildProof, ReconstructabilityProof, ReplaySuffixRebuildProof,
-    RequiredDerivedRebuildSet, TemporalCertificationBuilder, TemporalCertificationBundle,
-    TemporalCertificationBundleMismatchClass, TemporalCertificationBundleParityReport,
-    TemporalCertificationFailure, TemporalCertificationFamily, TemporalCertificationRecord,
-    TemporalCertificationSummary, TemporalReconstructabilityArtifact, TemporalReplayMismatchClass,
-    TemporalReplayParityReport, TemporalStateRebuildProof,
-    REQUIRED_TEMPORAL_CERTIFICATION_FAMILIES, TEMPORAL_CERTIFICATION_BUNDLE_PARITY_SCHEMA_VERSION,
-    TEMPORAL_CERTIFICATION_BUNDLE_SCHEMA_VERSION, TEMPORAL_REPLAY_PARITY_SCHEMA_VERSION,
+    RequiredDerivedRebuildSet, TemporalReconstructabilityArtifact, TemporalReplayMismatchClass,
+    TemporalReplayParityReport, TemporalStateRebuildProof, TEMPORAL_REPLAY_PARITY_SCHEMA_VERSION,
 };
 #[allow(unused_imports)]
 pub use reconstructability::{CheckpointRecord, JournalSegment, ReconstructabilityRecord};
@@ -96,4 +88,19 @@ pub use branching::{
 pub(crate) mod inline_type_budget;
 
 #[cfg(test)]
-pub use branching::{SignalBranchBasisCompactExplanation, SignalBranchBasisValidationOutcome, StaleSignalBranchBasisArtifact};
+pub use branching::{
+    SignalBranchBasisCompactExplanation, SignalBranchBasisValidationOutcome,
+    StaleSignalBranchBasisArtifact,
+};
+
+#[cfg(test)]
+pub use reconstructability::{
+    temporal_certification_builder, temporal_certification_bundle,
+    temporal_certification_bundle_parity_report, temporal_certification_record,
+    TemporalCertificationBuilder, TemporalCertificationBundle,
+    TemporalCertificationBundleMismatchClass, TemporalCertificationBundleParityReport,
+    TemporalCertificationFailure, TemporalCertificationFamily, TemporalCertificationRecord,
+    TemporalCertificationSummary, REQUIRED_TEMPORAL_CERTIFICATION_FAMILIES,
+    TEMPORAL_CERTIFICATION_BUNDLE_PARITY_SCHEMA_VERSION,
+    TEMPORAL_CERTIFICATION_BUNDLE_SCHEMA_VERSION,
+};

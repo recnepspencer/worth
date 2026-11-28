@@ -1,5 +1,6 @@
 mod cancellation;
-mod certification;
+#[cfg(test)]
+pub(crate) mod certification;
 mod completion;
 mod declaration;
 mod denial;
@@ -27,49 +28,6 @@ pub use cancellation::{
     CancelledResourceRequest, DeniedResourceCancellation, ResourceCancellationDenialClass,
     ResourceCancellationGraceWindow, ResourceCancellationReason,
     ResourceDependentCancellationPropagation, ResourceHostCancellationAdvisory,
-};
-pub use certification::{
-    resource_certification_builder, resource_certification_bundle,
-    resource_certification_bundle_parity_report, resource_milestone_b_certification_run,
-    resource_milestone_b_hostile_scenario_evidence, resource_milestone_b_performance_closeout,
-    resource_milestone_b_scenario_matrix, resource_milestone_c_certification_run,
-    resource_milestone_c_policy_certification_builder,
-    resource_milestone_c_policy_certification_bundle,
-    resource_milestone_c_policy_performance_closeout, resource_milestone_c_policy_scenario_matrix,
-    ResourceCertificationBuilder, ResourceCertificationBundle,
-    ResourceCertificationBundleMismatchClass, ResourceCertificationBundleParityReport,
-    ResourceCertificationFailure, ResourceCertificationFamily, ResourceCertificationRecord,
-    ResourceCertificationSummary, ResourceMilestoneBCertificationRun,
-    ResourceMilestoneBCertificationRunSummary, ResourceMilestoneBHostileScenarioEvidence,
-    ResourceMilestoneBHostileScenarioEvidenceRow, ResourceMilestoneBPerformanceClaimId,
-    ResourceMilestoneBPerformanceCloseout, ResourceMilestoneBPerformanceCloseoutRow,
-    ResourceMilestoneBPerformanceCloseoutSummary, ResourceMilestoneBScenarioEvidenceKind,
-    ResourceMilestoneBScenarioId, ResourceMilestoneBScenarioMatrix,
-    ResourceMilestoneBScenarioMatrixSummary, ResourceMilestoneBScenarioRow,
-    ResourceMilestoneCCertificationRun, ResourceMilestoneCCertificationRunSummary,
-    ResourceMilestoneCPolicyCertificationBuilder, ResourceMilestoneCPolicyCertificationBundle,
-    ResourceMilestoneCPolicyCertificationFamily, ResourceMilestoneCPolicyCertificationRecord,
-    ResourceMilestoneCPolicyCertificationSummary, ResourceMilestoneCPolicyPerformanceClaimId,
-    ResourceMilestoneCPolicyPerformanceCloseout, ResourceMilestoneCPolicyPerformanceCloseoutRow,
-    ResourceMilestoneCPolicyPerformanceCloseoutSummary,
-    ResourceMilestoneCPolicyScenarioEvidenceKind, ResourceMilestoneCPolicyScenarioId,
-    ResourceMilestoneCPolicyScenarioMatrix, ResourceMilestoneCPolicyScenarioMatrixSummary,
-    ResourceMilestoneCPolicyScenarioRow, REQUIRED_RESOURCE_CERTIFICATION_FAMILIES,
-    REQUIRED_RESOURCE_MILESTONE_B_HOSTILE_SCENARIOS,
-    REQUIRED_RESOURCE_MILESTONE_B_PERFORMANCE_CLAIMS, REQUIRED_RESOURCE_MILESTONE_B_SCENARIOS,
-    REQUIRED_RESOURCE_MILESTONE_C_POLICY_CERTIFICATION_FAMILIES,
-    REQUIRED_RESOURCE_MILESTONE_C_POLICY_PERFORMANCE_CLAIMS,
-    REQUIRED_RESOURCE_MILESTONE_C_POLICY_SCENARIOS,
-    RESOURCE_CERTIFICATION_BUNDLE_PARITY_SCHEMA_VERSION,
-    RESOURCE_CERTIFICATION_BUNDLE_SCHEMA_VERSION,
-    RESOURCE_MILESTONE_B_CERTIFICATION_RUN_SCHEMA_VERSION,
-    RESOURCE_MILESTONE_B_HOSTILE_SCENARIO_EVIDENCE_SCHEMA_VERSION,
-    RESOURCE_MILESTONE_B_PERFORMANCE_CLOSEOUT_SCHEMA_VERSION,
-    RESOURCE_MILESTONE_B_SCENARIO_MATRIX_SCHEMA_VERSION,
-    RESOURCE_MILESTONE_C_CERTIFICATION_RUN_SCHEMA_VERSION,
-    RESOURCE_MILESTONE_C_POLICY_CERTIFICATION_BUNDLE_SCHEMA_VERSION,
-    RESOURCE_MILESTONE_C_POLICY_PERFORMANCE_CLOSEOUT_SCHEMA_VERSION,
-    RESOURCE_MILESTONE_C_POLICY_SCENARIO_MATRIX_SCHEMA_VERSION,
 };
 pub use completion::{
     AdmittedResourceCompletion, CommittedResourceCompletionArtifact, DeniedResourceCompletion,

@@ -2377,6 +2377,16 @@ Bank account activity accepts recorded original receipt data through
 `at_original_receipt` with fresh authorization and bounded current owner history;
 receipt data cannot recreate a performed owner or revive unavailable history.
 
+## Native Signal owner facade
+
+Platform integrators can import `Recipe`, `KeyedRecipe`, and
+`KeyedRecipeInstance` for recipe definition and binding, `ObservationPolicy`,
+`ObservationListener`, and `ObservationHandle` for managed observation, and
+`AsyncCapableNode` and `OutputEquivalencePolicy` for node contracts directly
+from `worth_signal::facade`. Graph and runtime diagnostics expose
+`NodeExplanation`, `GraphMetrics`, and `RuntimeMetrics` through the same facade.
+See the [Signal owner facade](../crates/worth-signal/src/facade.rs).
+
 ## Browser signal facade
 
 The JavaScript `worth-signals-wasm` facade declares browser endpoint resources.

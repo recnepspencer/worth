@@ -1,3 +1,4 @@
+#[cfg(test)]
 pub mod boundaries;
 #[cfg(test)]
 pub mod harness;
