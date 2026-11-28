@@ -31,6 +31,28 @@ pub(super) fn validate(
         let target_entity = predicate.target_entity();
         for target in predicate.target_predicates() {
             let (entity, aspect, field) = target.field();
+            if target.is_relation_field() {
+                if !members.iter().any(|member| match member {
+                    ApplicationSchemaMember::RelationAspect { definition } => {
+                        let parts = definition.parts();
+                        parts.relation == predicate.relation()
+                            && parts.from == predicate.from()
+                            && parts.to == predicate.to()
+                            && parts.aspect == aspect
+                            && parts.fields.iter().any(|declared| {
+                                declared.field == field
+                                    && declared.equality_queryable
+                                    && declared.unit.is_none()
+                                    && declared.scalar_family == target.scalar_family()
+                                    && declared.presence == target.presence()
+                            })
+                    }
+                    _ => false,
+                }) {
+                    return Err(ApplicationSchemaDeclarationDenial::InvalidApplicationQuery);
+                }
+                continue;
+            }
             if entity != target_entity
                 || !target_field_matches(
                     members,

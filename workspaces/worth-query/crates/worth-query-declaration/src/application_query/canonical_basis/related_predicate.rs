@@ -33,6 +33,9 @@ pub(super) fn append_related_predicates(
         for (target_index, target) in predicate.target_predicates().iter().enumerate() {
             let tpath = format!("{path}.target-predicate[{target_index}]");
             let (entity, aspect, field) = target.field();
+            if target.is_relation_field() {
+                entries.push(text(format!("{tpath}.owner"), "relation"));
+            }
             entries.extend([
                 text(format!("{tpath}.entity"), entity),
                 text(format!("{tpath}.aspect"), aspect),

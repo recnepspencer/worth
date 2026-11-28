@@ -5,7 +5,7 @@ use super::super::{
 };
 use super::*;
 use crate::domain_computation::primary_graph::structural_walk::{
-    memory, StructuralWalkObservation, StructuralWalkQuery,
+    memory, BoundedWalkStop, StructuralWalkObservation, StructuralWalkQuery,
 };
 use worth_execution::{MapKernelContext, WorkCeilingDenial};
 use worth_query_declaration::facade::application_schema::RelationDirection;
@@ -42,11 +42,12 @@ impl NativeRead<'_, '_> {
         entity: &str,
         direction: RelationDirection,
         roots: &dyn WalkRoots,
+        limits: Option<super::super::WorthQueryRelationWalkLimits>,
     ) -> Result<Arc<StructuralWalkObservation>, Denial> {
         let execution = *self.execution;
         let result = execution.run_native_with_checkpoint(|context| {
             let observation =
-                self.read_complete_walk(relation, entity, direction, roots, context)?;
+                self.read_walk(relation, entity, direction, roots, limits, context)?;
             self.scope
                 .admit_walk(observation.native().visits(), &execution, context)
                 .map_err(|cause| self.walk_stop(cause, relation))?;
@@ -71,8 +72,13 @@ impl NativeRead<'_, '_> {
         let execution = *self.execution;
         let subject = relation;
         let result = execution.run_native_with_checkpoint(|context| {
-            let walk =
-                self.closure(relation, source, RelationDirection::Forward, &OneRoot(from))?;
+            let walk = self.closure(
+                relation,
+                source,
+                RelationDirection::Forward,
+                &OneRoot(from),
+                None,
+            )?;
             for visit in walk.native().visits() {
                 self.walk_checkpoint(context, subject)?;
                 if visit.entity.entity_id == to.entity_id {
@@ -86,12 +92,13 @@ impl NativeRead<'_, '_> {
             Err(stop) => Err(self.walk_stop(Cause::from(stop), subject)),
         }
     }
-    fn read_complete_walk(
+    fn read_walk(
         &mut self,
         relation: &str,
         entity: &str,
         direction: RelationDirection,
         roots: &dyn WalkRoots,
+        limits: Option<super::super::WorthQueryRelationWalkLimits>,
         context: &mut MapKernelContext<'_, '_>,
     ) -> Result<Arc<StructuralWalkObservation>, Denial> {
         let layout = self
@@ -137,24 +144,38 @@ impl NativeRead<'_, '_> {
                 _ => Denial::new(Kind::EndpointUnavailable, relation),
             }
                 })?;
-        let observed = StructuralWalkObservation::read_projected(
-            &pin,
-            self.native.origin(self.snapshot),
-            self.execution,
-            StructuralWalkQuery {
-                relation,
-                roots: &seeds,
-                entity_kind: layout.from,
-                relation_kind: layout.kind,
-                direction,
-                maximum_work: self.budget.remaining(),
-                control: None,
-            },
-            context,
-        );
+        let origin = self.native.origin(self.snapshot);
+        let query = StructuralWalkQuery {
+            relation,
+            roots: &seeds,
+            entity_kind: layout.from,
+            relation_kind: layout.kind,
+            direction,
+            maximum_work: self.budget.remaining(),
+            control: None,
+        };
+        let observed = match limits {
+            Some(limits) => StructuralWalkObservation::read_bounded(
+                &pin,
+                origin,
+                self.execution,
+                query,
+                limits,
+                context,
+            ),
+            None => StructuralWalkObservation::read_projected(
+                &pin,
+                origin,
+                self.execution,
+                query,
+                context,
+            )
+            .map_err(BoundedWalkStop::from),
+        };
         let (reads, work) = match &observed {
             Ok(walk) => (walk.native().reads(), walk.native().work_units()),
-            Err(denial) => (denial.reads, denial.work),
+            Err(BoundedWalkStop::Native(denial)) => (denial.reads, denial.work),
+            Err(BoundedWalkStop::Limit { reads, work, .. }) => (*reads, *work),
         };
         self.record_walk_reads(reads);
         if !self.budget.consume(work) {
@@ -162,7 +183,10 @@ impl NativeRead<'_, '_> {
         }
         let walk = match observed {
             Ok(walk) => walk,
-            Err(denial) => {
+            Err(BoundedWalkStop::Limit { limit, .. }) => {
+                return Err(Denial::new(Kind::WalkBoundExhausted(limit), relation));
+            }
+            Err(BoundedWalkStop::Native(denial)) => {
                 return Err(match denial.kind {
                     PinnedStructuralWalkDenialKind::Read(cause) => self.walk_stop(cause, relation),
                     PinnedStructuralWalkDenialKind::WorkLimitExceeded => {

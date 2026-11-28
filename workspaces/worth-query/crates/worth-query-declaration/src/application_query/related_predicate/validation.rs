@@ -135,10 +135,23 @@ fn validate_one_with_lookup(
     if predicate.root_entity() != root_entity {
         return Err(Denial::RelatedPredicateEndpointMismatch);
     }
+    if predicate
+        .target_predicates()
+        .iter()
+        .any(|field| field.is_relation_field())
+        && (predicate.target_predicates().len() != 1 || predicate.target_where_filter().is_some())
+    {
+        return Err(Denial::RelatedPredicateUnsupportedShape);
+    }
     reject_contradictory_target_literals(predicate.target_predicates())?;
     let target_entity = predicate.target_entity();
     for target in predicate.target_predicates() {
-        validate_target_predicate(target, target_entity, lookup)?;
+        let owner = if target.is_relation_field() {
+            predicate.relation()
+        } else {
+            target_entity
+        };
+        validate_target_predicate(target, owner, lookup)?;
     }
     if let Some(filter) = predicate.target_where_filter() {
         for operand in filter.operands() {

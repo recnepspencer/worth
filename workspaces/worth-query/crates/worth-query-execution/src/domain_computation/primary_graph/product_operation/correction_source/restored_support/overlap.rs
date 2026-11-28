@@ -170,6 +170,9 @@ pub fn select(
             Fact::Adjacency { .. } => return Err(unsupported("Adjacency", fact)),
             Fact::DerivedSource { .. } => return Err(unsupported("DerivedSource", fact)),
             Fact::StructuralWalk { .. } => return Err(unsupported("StructuralWalk", fact)),
+            Fact::IndexedRelationSelection { .. } => {
+                return Err(unsupported("IndexedRelationSelection", fact));
+            }
             Fact::Aggregate { .. } => return Err(unsupported("Aggregate", fact)),
             Fact::PersistentGroup { .. } => return Err(unsupported("PersistentGroup", fact)),
             Fact::PersistentNameHistory { .. } => {

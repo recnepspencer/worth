@@ -125,6 +125,22 @@ worth_query_query_binding!(pub ExactReadyBinding for ExactReadyIntent, schema Sc
     principal_entity Principal, principal_identity u64, identity_binding U64ApplicationValueBinding,
     scope TaskKey, field TaskKey::at("TaskKey"), value exact_task_id, limits results 64);
 
+#[derive(Clone, Debug, WorthValue)]
+pub struct StrengthIntent {
+    pub project: u64,
+    pub strength: u64,
+}
+fn strength_project(input: StrengthIntent) -> u64 {
+    input.project
+}
+worth_query_structured_value_binding!(pub StrengthInput for StrengthIntent { identity: "related-absence.strength-input.v1" });
+worth_query_query_binding!(pub StrengthBinding for StrengthIntent, schema Schema,
+    identity "related-absence.strength-bind.v1", input StrengthInput,
+    query StrengthQuery, parameters ParametersBinding => |input: &StrengthIntent| ApplicationQueryParameterSet::new().bind(strength_param(), input.strength).unwrap(),
+    result RowBinding, principal PrincipalBinding, mapping ExternalMapping,
+    principal_entity Principal, principal_identity u64, identity_binding U64ApplicationValueBinding,
+    scope ProjectKey, field ProjectKey::at("ProjectKey"), value strength_project, limits results 64);
+
 pub struct Registered;
 impl worth_query_decl::facade::application_schema::fragment::Registration<Schema> for Registered {
     fn register(
@@ -132,6 +148,8 @@ impl worth_query_decl::facade::application_schema::fragment::Registration<Schema
     ) -> Result<ApplicationSchemaDeclarationBuilder<Schema>, ApplicationSchemaDeclarationDenial>
     {
         Ok(builder
+            .application_query(blocked_by_strength())
+            .application_query_binding::<StrengthBinding>()
             .application_query(ready_tasks())
             .application_query_binding::<ReadyBinding>()
             .application_query(blocked_tasks())

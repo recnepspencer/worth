@@ -13,6 +13,7 @@ pub struct ApplicationRelationFieldDefinition {
     pub unit: Option<String>,
     pub frame: Option<String>,
     pub writable: bool,
+    pub equality_queryable: bool,
 }
 
 impl ApplicationRelationFieldDefinition {

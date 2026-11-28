@@ -229,6 +229,38 @@ where
                 projection.key(|| Key::EntityLifecycle(relation.to))?;
             }
         }
+        Fact::IndexedRelationSelection { observation } => {
+            projection.key(|| Key::IndexDefinition(observation.index()))?;
+            let (aspect, path) = locator_parts(observation.locator());
+            projection.key(|| Key::IndexMembership {
+                index: observation.index(),
+                kind: observation.kind(),
+                aspect: aspect.clone(),
+                path: path.clone(),
+                key: observation.key().clone(),
+            })?;
+            let direction = match observation.direction() {
+                worth_foundational::facade::RelationDirection::Forward => Direction::Outgoing,
+                worth_foundational::facade::RelationDirection::Reverse => Direction::Incoming,
+            };
+            for found in observation.matches() {
+                projection.key(|| Key::EntityLifecycle(found.relation.source))?;
+                projection.key(|| Key::EntityLifecycle(found.relation.target))?;
+                projection.key(|| Key::RelationFieldRevision {
+                    relation: found.relation.relation_id,
+                    aspect: aspect.clone(),
+                    path: path.clone(),
+                })?;
+            }
+            for &anchor in observation.anchors() {
+                projection.key(|| Key::EntityLifecycle(anchor))?;
+                projection.key(|| Key::Adjacency {
+                    kind: observation.kind(),
+                    anchor,
+                    direction,
+                })?;
+            }
+        }
         Fact::IndexedEntitySelection {
             index_id,
             entity_kind,

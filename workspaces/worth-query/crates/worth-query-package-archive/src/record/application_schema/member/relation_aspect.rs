@@ -31,12 +31,29 @@ pub(super) fn require_supported_field_codec(
         .map_err(|_| Denial::new(Kind::InvalidRecordShape))
 }
 
+pub(super) const LEGACY_TAG: u16 = 37;
+pub(super) const INDEXED_TAG: u16 = 61;
+
+pub(super) fn tag(definition: &ErasedApplicationRelationAspectDefinition) -> u16 {
+    if definition
+        .parts()
+        .fields
+        .iter()
+        .any(|field| field.equality_queryable)
+    {
+        INDEXED_TAG
+    } else {
+        LEGACY_TAG
+    }
+}
+
 pub(super) fn write(
     output: &mut dyn BinaryEncodingSink,
     definition: &ErasedApplicationRelationAspectDefinition,
 ) -> Result<(), Denial> {
     require_supported_field_codec(definition)?;
     let parts = definition.parts();
+    let indexed = tag(definition) == INDEXED_TAG;
     for name in [&parts.relation, &parts.from, &parts.to, &parts.aspect] {
         output.text(name)?;
     }
@@ -54,11 +71,16 @@ pub(super) fn write(
         write_optional(output, field.frame.as_ref(), |output, value| {
             output.text(value)
         })?;
-        foundational_value::write_bool(output, field.writable)
+        foundational_value::write_bool(output, field.writable)?;
+        if indexed {
+            foundational_value::write_bool(output, field.equality_queryable)?;
+        }
+        Ok(())
     })
 }
 
 pub(super) fn decode(
+    tag: u16,
     input: &mut BinaryInput<'_>,
     budget: &mut RecordDecodeAttempt,
 ) -> Result<ErasedApplicationRelationAspectDefinition, Denial> {
@@ -79,6 +101,7 @@ pub(super) fn decode(
             unit: decode_optional(input, |input| Ok(input.text()?.to_owned()))?,
             frame: decode_optional(input, |input| Ok(input.text()?.to_owned()))?,
             writable: foundational_value::decode_bool(input)?,
+            equality_queryable: tag == INDEXED_TAG && foundational_value::decode_bool(input)?,
         })
     })?;
     let definition = ErasedApplicationRelationAspectDefinition::from_untrusted_parts(
@@ -94,6 +117,9 @@ pub(super) fn decode(
             fields,
         },
     );
+    if self::tag(&definition) != tag {
+        return Err(Denial::new(Kind::InvalidRecordShape));
+    }
     definition
         .validate()
         .map_err(|_| Denial::new(Kind::InvalidRecordShape))?;

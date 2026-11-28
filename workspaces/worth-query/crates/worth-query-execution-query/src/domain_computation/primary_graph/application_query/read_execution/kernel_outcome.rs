@@ -252,11 +252,13 @@ pub fn project_non_live_kernel_source(
 }
 
 /// A single source row carries the complete selection that admitted that row.
-pub fn complete_single_source_selection(
+pub fn complete_source_selection(
     rows: &mut [super::super::observed_source::WorthQueryObservedSourceFootprint],
     selection: &std::sync::Arc<super::super::observed_source::WorthQueryObservedRootSelection>,
 ) {
-    if let [row] = rows {
-        row.root_selection = Some(std::sync::Arc::clone(selection));
+    if rows.len() == 1 || !selection.indexed_relations().is_empty() {
+        for row in rows {
+            row.root_selection = Some(std::sync::Arc::clone(selection));
+        }
     }
 }

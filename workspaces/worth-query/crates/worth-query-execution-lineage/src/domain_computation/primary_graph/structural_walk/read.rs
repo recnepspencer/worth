@@ -3,6 +3,9 @@ use super::*;
 use crate::domain_computation::primary_graph::application_attempt::WorthQuerySourceCurrentnessFailure as Failure;
 use worth_execution::ExecutionRequest;
 use worth_foundational::facade::RelationDirection;
+use worth_relational::facade::read::{
+    BoundedPinnedStructuralWalk, PinnedStructuralWalkBudget, PinnedStructuralWalkLimit,
+};
 use worth_relational::facade::{
     identity::{EntityId, KindId},
     read::RelationalReadDenial,
@@ -39,17 +42,41 @@ impl StructuralWalkObservation {
         query: StructuralWalkQuery<'_>,
         context: &mut MapKernelContext<'_, '_>,
     ) -> Result<Arc<Self>, PinnedStructuralWalkDenial> {
-        let mut scope = PinnedStructuralWalkScope::new(
-            query.roots,
-            query.entity_kind,
-            query.relation_kind,
-            query.direction,
-        )
-        .with_work_limit(query.maximum_work);
-        if let Some(control) = query.control {
-            scope = scope.with_control(control);
+        let native = pin.complete_relation_walk(execution, walk_scope(&query))?;
+        Self::retain_pinned(native, origin, execution, &query, context)
+    }
+
+    pub(crate) fn read_bounded<Phase>(
+        pin: &RelationalPinnedRead<Phase>,
+        origin: crate::domain_computation::primary_graph::projection_read_origin::ProjectionReadOriginRef<'_>,
+        execution: &ExecutionRequest<'_, '_>,
+        query: StructuralWalkQuery<'_>,
+        limits: PinnedStructuralWalkBudget,
+        context: &mut MapKernelContext<'_, '_>,
+    ) -> Result<Arc<Self>, BoundedWalkStop> {
+        match pin.bounded_relation_walk(execution, walk_scope(&query), limits)? {
+            BoundedPinnedStructuralWalk::Complete(native) => Ok(Self::retain_pinned(
+                native, origin, execution, &query, context,
+            )?),
+            BoundedPinnedStructuralWalk::BudgetExhausted {
+                limit,
+                reads,
+                work_units,
+            } => Err(BoundedWalkStop::Limit {
+                limit,
+                reads,
+                work: work_units,
+            }),
         }
-        let native = pin.complete_relation_walk(execution, scope)?;
+    }
+
+    fn retain_pinned(
+        native: worth_relational::facade::runtime::PinnedStructuralWalk,
+        origin: crate::domain_computation::primary_graph::projection_read_origin::ProjectionReadOriginRef<'_>,
+        execution: &ExecutionRequest<'_, '_>,
+        query: &StructuralWalkQuery<'_>,
+        context: &mut MapKernelContext<'_, '_>,
+    ) -> Result<Arc<Self>, PinnedStructuralWalkDenial> {
         // These observations survive any later header or final-handoff failure.
         let reads = native.reads();
         let work = native.work_units();
@@ -57,7 +84,7 @@ impl StructuralWalkObservation {
             WalkBacking::Walk(native),
             origin.retained(),
             execution,
-            &query,
+            query,
             context,
         )
         .map_err(|cause| PinnedStructuralWalkDenial {
@@ -275,4 +302,33 @@ impl StructuralWalkObservation {
             RelationalReadDenial::SymbolUnavailable(_) => Failure::Unavailable,
         })
     }
+}
+
+pub(crate) enum BoundedWalkStop {
+    Native(PinnedStructuralWalkDenial),
+    Limit {
+        limit: PinnedStructuralWalkLimit,
+        reads: worth_relational::facade::runtime::PinnedStructuralWalkReads,
+        work: usize,
+    },
+}
+
+impl From<PinnedStructuralWalkDenial> for BoundedWalkStop {
+    fn from(denial: PinnedStructuralWalkDenial) -> Self {
+        Self::Native(denial)
+    }
+}
+
+fn walk_scope<'a>(query: &StructuralWalkQuery<'a>) -> PinnedStructuralWalkScope<'a> {
+    let mut scope = PinnedStructuralWalkScope::new(
+        query.roots,
+        query.entity_kind,
+        query.relation_kind,
+        query.direction,
+    )
+    .with_work_limit(query.maximum_work);
+    if let Some(control) = query.control {
+        scope = scope.with_control(control);
+    }
+    scope
 }

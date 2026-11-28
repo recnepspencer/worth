@@ -80,6 +80,10 @@ impl WorthQueryApplicationObservedFact {
                     super::WorthQuerySourceCurrentnessFailure::WorkBudgetExceeded => SelfDenial::new(super::super::WorthQueryApplicationAttemptDenialKind::DecisionFactBudgetExceeded,"derived source comparison"),
                     super::WorthQuerySourceCurrentnessFailure::Unavailable => SelfDenial::new(super::super::WorthQueryApplicationAttemptDenialKind::MissingAuthoritativeFact,"derived source comparison"),
                 })?,
+            Self::IndexedRelationSelection { observation } => match applied {
+                Some(pin) => observation.equal_on_pin(pin, execution),
+                None => observation.remains_equal(runtime, execution, snapshot),
+            }.map_err(super::effect_support::source_stop)?,
             Self::StructuralWalk { observation } => match applied {
                 None => observation.remains_equal(runtime,execution,snapshot),
                 Some(pin) => crate::domain_computation::primary_graph::source_read_verification::SourceReadVerification::open_applied(runtime, snapshot, pin).check_walk(observation, execution, None),

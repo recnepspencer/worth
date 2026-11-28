@@ -19,7 +19,12 @@ impl OperationHandler<WalkSchema, CheckWalkBinding> for CheckWalkHandler {
             reader.field(&root, NodeKey::at("NodeKey"))?;
             reader.field(&root, Active::at("Active"))?;
             let walk = reader
-                .walk(Next::reference(), Forward, &root)
+                .bounded_relation_walk(
+                    Next::reference(), Forward, &root,
+                    worth_query_execution::facade::application_invariants::WorthQueryRelationWalkLimits {
+                        maximum_depth: 3, maximum_nodes: 4,
+                    },
+                )
                 .map_err(HandlerExecutionDenial::new)?;
             let last = walk.entities().last().expect("the valid root is visited");
             let duplicate = reader

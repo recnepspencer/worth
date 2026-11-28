@@ -15,6 +15,8 @@ mod netting;
 mod orbits;
 mod redelete;
 mod refusals;
+mod relation_index_overlay;
+mod relation_index_pinned;
 mod relation_overlay;
 mod review_c3a;
 mod review_c3b;

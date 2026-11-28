@@ -94,6 +94,7 @@ impl ChargedBytes for WorthQueryApplicationObservedFact {
             | Self::SourcePublication { .. }
             | Self::DerivedSource { .. }
             | Self::StructuralWalk { .. }
+            | Self::IndexedRelationSelection { .. }
             | Self::Aggregate { .. }
             | Self::SourceEntity { .. }
             | Self::Entity { .. }

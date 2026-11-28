@@ -224,8 +224,10 @@ pub(super) fn decode(
 
         36 => history::decode(input, budget)
             .map(|definition| ApplicationSchemaMember::ApplicationHistoryQuery { definition }),
-        37 => relation_aspect::decode(input, budget)
-            .map(|definition| ApplicationSchemaMember::RelationAspect { definition }),
+        tag @ (relation_aspect::LEGACY_TAG | relation_aspect::INDEXED_TAG) => {
+            relation_aspect::decode(tag, input, budget)
+                .map(|definition| ApplicationSchemaMember::RelationAspect { definition })
+        }
         40 => Ok(ApplicationSchemaMember::OperationComponentRead {
             definition: super::super::operation_component_read::decode(input, budget)?,
         }),
@@ -266,7 +268,7 @@ pub(super) fn member_tag(member: &ApplicationSchemaMember) -> u16 {
         ApplicationSchemaMember::ApplicationResource { definition } => resource::tag(definition),
 
         ApplicationSchemaMember::ApplicationHistoryQuery { .. } => 36,
-        ApplicationSchemaMember::RelationAspect { .. } => 37,
+        ApplicationSchemaMember::RelationAspect { definition } => relation_aspect::tag(definition),
         ApplicationSchemaMember::OperationComponentRead { .. } => 40,
         ApplicationSchemaMember::ComponentSet { .. } => 38,
         ApplicationSchemaMember::ApplicationMutation { .. } => 31,

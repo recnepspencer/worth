@@ -5,6 +5,7 @@ use worth_execution::ExecutionRequest;
 use worth_query_execution::facade::domain_computation::WorthQueryInvariantProjectionDenialKind;
 use worth_query_execution::facade::domain_computation::WorthQueryInvariantProjectionTraversalDenialKind;
 use worth_query_execution::facade::domain_computation::WorthQueryOperationProjectionDenialKind;
+use worth_query_execution::facade::application_invariants::WorthQueryRelationWalkLimits;
 use worth_execution::CancellationSource;
 use worth_execution::ExecutionAllocationPolicy as Allocation;
 use worth_execution::SerialMemoryBudget;
@@ -89,6 +90,29 @@ fn operation_walks_preserve_pinned_results_and_exact_acquisitions() {
                 snapshot.work().adjacency_edges_inspected(),
                 work.adjacency_edges_inspected()
             );
+            world.invariant.project(&phase, |reader| {
+                        let root = reader.resolve_entity(NodeKey::at("NodeKey"), 0).unwrap();
+                        use worth_query_execution::facade::application_invariants::{
+                            WorthQueryRelationWalkLimit as Limit, WorthQueryRelationWalkLimits as Limits,
+                        };
+                        let complete = reader.walk(Next::reference(), Forward, &root).unwrap();
+                        for (limits, expected) in [
+                            (Limits { maximum_depth: 2, maximum_nodes: 5 }, Limit::Depth),
+                            (Limits { maximum_depth: 3, maximum_nodes: 4 }, Limit::Nodes),
+                        ] {
+                            let stop = reader.bounded_relation_walk(Next::reference(), Forward, &root, limits).unwrap_err();
+                            assert_eq!(stop.kind(), WorthQueryInvariantProjectionTraversalDenialKind::WalkBoundExhausted(expected));
+                        }
+                        let bounded = reader.bounded_relation_walk(
+                            Next::reference(), Forward, &root,
+                            Limits { maximum_depth: 3, maximum_nodes: 5 },
+                        ).unwrap();
+                        assert_eq!(
+                            bounded.iter().map(|step| (step.distance(), step.entity().entity_id())).collect::<Vec<_>>(),
+                            complete.iter().map(|step| (step.distance(), step.entity().entity_id())).collect::<Vec<_>>(),
+                        );
+                        assert_eq!(bounded.relations().len(), 7);
+            }, Allocation::SystemAllocation).unwrap();
             world
                 .invariant
                 .project_admitted_operation(
@@ -170,7 +194,15 @@ fn operation_walks_keep_foreign_checks_and_original_cancellation() {
                     |reader, local| {
                         assert_eq!(
                             reader
-                                .walk(Next::reference(), Forward, &root)
+                                .bounded_relation_walk(
+                                    Next::reference(),
+                                    Forward,
+                                    &root,
+                                    WorthQueryRelationWalkLimits {
+                                        maximum_depth: 0,
+                                        maximum_nodes: 1
+                                    },
+                                )
                                 .unwrap_err()
                                 .kind(),
                             WorthQueryInvariantProjectionTraversalDenialKind::ForeignIdentity

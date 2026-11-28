@@ -22,6 +22,7 @@ pub enum SourceFactLocator {
     Aggregate(crate::domain_computation::primary_graph::aggregate_observation::AggregateKey),
     DerivedSource(crate::domain_computation::primary_graph::derived_source::DerivedSourceKey),
     StructuralWalk(crate::domain_computation::primary_graph::structural_walk::StructuralWalkKey),
+    IndexedRelation([u8; 32]),
     Entity(EntityId),
     /// A projected group name's member: every group holding it.
     MemberGroups([u8; 32]),
@@ -43,6 +44,9 @@ impl SourceFactLocator {
             Fact::ComponentSelection { observation } => Self::Components(observation.key().clone()),
             Fact::Aggregate { observation } => Self::Aggregate(observation.key().clone()),
             Fact::DerivedSource { observation } => Self::DerivedSource(observation.key().clone()),
+            Fact::IndexedRelationSelection { observation } => {
+                Self::IndexedRelation(*observation.address())
+            }
             Fact::StructuralWalk { observation } => Self::StructuralWalk(observation.key().clone()),
             Fact::SourceEntity { entity_id } => Self::Entity(*entity_id),
             Fact::PersistentNameHistory { read, .. } => match read.question {

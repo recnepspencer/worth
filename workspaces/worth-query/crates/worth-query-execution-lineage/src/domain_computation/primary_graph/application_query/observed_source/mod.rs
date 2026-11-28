@@ -193,6 +193,18 @@ impl<Query> WorthQueryObservedSource<Query> {
         footprint.complete && footprint.root_selection.is_some()
     }
 
+    pub fn relation_field_index_generations(
+        &self,
+    ) -> impl Iterator<Item = worth_relational::facade::indexes::DerivedIndexGenerationId> + '_
+    {
+        self.source_meaning
+            .footprint()
+            .root_selection
+            .iter()
+            .flat_map(|selection| selection.indexed_relations())
+            .filter_map(|observation| observation.generation())
+    }
+
     pub fn partition_identity(&self) -> [u8; 32] {
         *self.parameter_binding_identity.bytes()
     }

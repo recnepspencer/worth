@@ -16,6 +16,7 @@ pub struct FactSource<'a> {
             crate::domain_computation::primary_graph::derived_source::DerivedSourceDependencies,
         >,
     >,
+    pub indexed_relations: &'a [Arc<crate::domain_computation::primary_graph::source_facts::indexed_relation::IndexedRelationObservation>],
     pub walks: Option<&'a Arc<StructuralWalkDependencies>>,
     pub aggregate: Option<&'a Arc<AggregateObservation>>,
     pub components: Option<&'a Arc<ComponentSelection>>,
@@ -27,6 +28,7 @@ impl<'a> FactSource<'a> {
             member_groups: &value.member_groups,
             aspects: &value.aspects,
             adjacencies: &value.adjacencies,
+            indexed_relations: &[],
             walks: None,
             derived: None,
             aggregate: None,
@@ -39,6 +41,7 @@ impl<'a> FactSource<'a> {
             member_groups: &[],
             aspects: &value.aspects,
             adjacencies: &value.adjacencies,
+            indexed_relations: value.indexed_relations(),
             walks: value.walks.as_ref(),
             derived: value.derived.as_ref(),
             aggregate: value.orbit.as_ref().map(|x| &x.aggregate),
@@ -51,6 +54,7 @@ impl<'a> FactSource<'a> {
             .checked_add(self.member_groups.len())?
             .checked_add(self.aspects.len())?
             .checked_add(self.adjacencies.len())?
+            .checked_add(self.indexed_relations.len())?
             .checked_add(self.walks.map_or(0, |x| x.values().len()))?
             .checked_add(self.derived.map_or(0, |x| x.values().len()))?
             .checked_add(usize::from(self.aggregate.is_some()))?

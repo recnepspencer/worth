@@ -47,6 +47,10 @@ impl WorthQueryApplicationObservedFact {
             Self::StructuralWalk { observation } => {
                 observation.remains_equal(runtime, execution, snapshot)
             }
+            Self::IndexedRelationSelection { observation } => match applied {
+                Some(pin) => observation.equal_on_pin(pin, execution),
+                None => observation.remains_equal(runtime, execution, snapshot),
+            },
             Self::SourcePublication { observation } => {
                 observation.remains_equal(runtime, execution, snapshot)
             }

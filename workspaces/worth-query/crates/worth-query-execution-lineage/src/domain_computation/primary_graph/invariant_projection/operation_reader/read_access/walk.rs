@@ -27,6 +27,21 @@ impl<Schema: ApplicationSchema, Operation>
         self.reader.walk(relation, direction, root)
     }
 
+    /// Inspect complete reachability within the supplied hop and node bounds.
+    pub fn bounded_relation_walk<Relation: OperationReads<Operation>, Entity>(
+        &mut self,
+        relation: ApplicationRelationRef<Schema, Relation, Entity, Entity>,
+        direction: RelationDirection,
+        root: &WorthQueryInvariantEntityIdentity<Schema, Entity>,
+        limits: crate::domain_computation::primary_graph::invariant_projection::WorthQueryRelationWalkLimits,
+    ) -> Result<
+        WorthQueryInvariantProjectionWalk<Schema, Relation, Entity>,
+        WorthQueryInvariantProjectionTraversalDenial,
+    > {
+        self.reader
+            .bounded_relation_walk(relation, direction, root, limits)
+    }
+
     /// Inspect one complete multi-root walk without recording decision dependencies.
     pub fn closure<Relation, Entity>(
         &mut self,

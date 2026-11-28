@@ -40,6 +40,7 @@ pub fn read_continuation_page<
     let pinned = pin_runtime_read(
         runtime,
         execution,
+        graph,
         &read_plan::ReadPlan::of(plan),
         &[index_id],
         WorthQueryApplicationReadExecutionDenialKind::ContinuationIndexUnavailable,

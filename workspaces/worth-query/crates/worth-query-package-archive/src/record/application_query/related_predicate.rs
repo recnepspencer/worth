@@ -154,7 +154,7 @@ fn write_target_predicate(
             if parameter.is_empty() {
                 return Err(Denial::new(Kind::InvalidRecordShape));
             }
-            output.u8(0)?;
+            output.u8(if target.is_relation_field() { 2 } else { 0 })?;
             output.text(parameter)
         }
         ApplicationQueryPredicateExpected::Value(expected) => {
@@ -164,7 +164,7 @@ fn write_target_predicate(
             ) {
                 return Err(Denial::new(Kind::InvalidRecordShape));
             }
-            output.u8(1)?;
+            output.u8(if target.is_relation_field() { 3 } else { 1 })?;
             foundational_value::write_aspect_value(output, expected)
         }
     }
@@ -183,8 +183,9 @@ fn decode_target_predicate(
         2 => ApplicationFieldPresence::Defaulted,
         _ => return Err(Denial::new(Kind::UnsupportedRecordVariant)),
     };
-    match input.u8()? {
-        0 => {
+    let tag = input.u8()?;
+    let predicate = match tag {
+        0 | 2 => {
             let parameter = input.text()?.to_owned();
             if parameter.is_empty() {
                 return Err(Denial::new(Kind::InvalidRecordShape));
@@ -201,7 +202,7 @@ fn decode_target_predicate(
                 ),
             )
         }
-        1 => {
+        1 | 3 => {
             let expected = foundational_value::decode_aspect_value(input)?;
             if !ApplicationQueryRelatedTargetPredicate::literal_value_is_valid(
                 &expected,
@@ -222,7 +223,12 @@ fn decode_target_predicate(
             )
         }
         _ => Err(Denial::new(Kind::UnsupportedRecordVariant)),
-    }
+    }?;
+    Ok(if tag >= 2 {
+        predicate.for_relation_field(ARCHIVE_DECODE)
+    } else {
+        predicate
+    })
 }
 
 #[cfg(test)]

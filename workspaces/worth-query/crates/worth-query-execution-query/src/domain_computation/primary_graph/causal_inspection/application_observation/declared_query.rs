@@ -21,6 +21,14 @@ pub struct WorthQueryApplicationQueryObservation {
 }
 
 impl WorthQueryApplicationQueryObservation {
+    /// Native generations used to evaluate retained relation payload predicates.
+    pub fn relation_field_index_generations(
+        &self,
+    ) -> impl Iterator<Item = worth_relational::facade::indexes::DerivedIndexGenerationId> + '_
+    {
+        self.source.relation_field_index_generations()
+    }
+
     pub(in crate::domain_computation::primary_graph) fn from_disclosed_source<
         Query,
         QueryResult,

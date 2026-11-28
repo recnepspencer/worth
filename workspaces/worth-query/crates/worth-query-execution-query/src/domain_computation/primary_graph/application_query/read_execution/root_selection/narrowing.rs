@@ -14,6 +14,8 @@ use worth_relational::facade::runtime::{
 };
 
 mod admission;
+mod indexed_relation;
+pub(in crate::domain_computation::primary_graph::application_query) use indexed_relation::relation_field_indexes;
 
 /// Continue after structural selection on the very same immutable pin.
 #[allow(clippy::too_many_arguments)]
@@ -55,8 +57,22 @@ pub fn narrow_selected_roots<ReadIdentity>(
     let related = contract
         .related_predicates()
         .iter()
+        .filter(|term| indexed_relation::field(term).is_none())
         .map(|term| admission.related(term))
         .collect::<Result<Vec<_>, _>>()?;
+    let indexed =
+        indexed_relation::narrow(runtime, execution, &admission, &mut selection, &mut work)?;
+    if related.is_empty()
+        && contract.where_filter().is_none()
+        && (contract.root_paths().is_empty() || contract.predicates().is_empty())
+    {
+        selection.retain_indexed_relations(indexed, execution, plan.name)?;
+        selection.predicate_work_units = selection
+            .predicate_work_units
+            .saturating_add(work.predicate_work_units);
+        selection.work_units = work.work_units;
+        return Ok(selection);
+    }
     let scope = QueryCollectionScope {
         candidates: &selection.candidates,
         kind,
@@ -86,6 +102,7 @@ pub fn narrow_selected_roots<ReadIdentity>(
         .reads
         .record_adjacencies(result.adjacency_lists, result.relation_reads);
     selection.record_native_witness(execution, graph, plan, &result.witness, &mut work, subject)?;
+    selection.retain_indexed_relations(indexed, execution, subject)?;
     let allocation = SourceFactsAllocation::open(execution).map_err(stop)?;
     allocation
         .claim_slice::<worth_relational::facade::identity::EntityId>(execution, result.rows().len())

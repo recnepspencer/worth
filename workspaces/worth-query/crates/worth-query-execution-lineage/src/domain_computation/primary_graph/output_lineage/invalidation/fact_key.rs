@@ -1,6 +1,6 @@
 use worth_foundational::facade::{AspectKey, CanonicalFieldPath};
 use worth_relational::facade::{
-    identity::{EntityId, KindId, LineageId},
+    identity::{EntityId, KindId, LineageId, RelationId},
     indexes::DerivedIndexId,
     storage::AuthoritativeFieldComparisonKey,
 };
@@ -23,6 +23,11 @@ pub enum FactPostingKey {
     },
     FieldRevision {
         entity: EntityId,
+        aspect: AspectKey,
+        path: CanonicalFieldPath,
+    },
+    RelationFieldRevision {
+        relation: RelationId,
         aspect: AspectKey,
         path: CanonicalFieldPath,
     },

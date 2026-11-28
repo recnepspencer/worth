@@ -26,6 +26,7 @@ pub mod derived_source;
 pub mod frontier_reads;
 pub mod index_lookups;
 mod relation_aspects;
+pub mod relation_field_lookup;
 
 pub use candidate::RelationalAppliedCandidateReadIdentity;
 use contracts::indexes::data::applied_candidate_qualification::CandidateReadPhase;

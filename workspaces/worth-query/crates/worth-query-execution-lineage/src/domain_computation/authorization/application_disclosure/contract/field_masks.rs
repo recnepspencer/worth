@@ -53,9 +53,25 @@ fn admit_categories<E>(
                 parts: &[text],
             })
         })
-        .map_err(CompilationStop::Admission)?
-        .ok_or_else(|| denial(field.1))?;
-    let contract = &binding.contract;
+        .map_err(CompilationStop::Admission)?;
+    let contract = if let Some(binding) = binding {
+        &binding.contract
+    } else if matches!(
+        selector,
+        ApplicationQueryDisclosureSelector::InternalField { .. }
+    ) {
+        layout
+            .indexed_relation_field_contract_with_admission(field, &mut |entries, text| {
+                admit(CompilationWork::Lookup {
+                    entries,
+                    parts: &[text],
+                })
+            })
+            .map_err(CompilationStop::Admission)?
+            .ok_or_else(|| denial(field.1))?
+    } else {
+        return Err(denial(field.1).into());
+    };
     let projection = selector.projection_mask().ok_or_else(|| denial(field.2))?;
     let diagnostic = selector.diagnostic_mask().ok_or_else(|| denial(field.2))?;
     pay(
@@ -69,7 +85,7 @@ fn admit_categories<E>(
     let bound_scalar = matches!(contract.shape(), AspectShape::Scalar(_));
     let (projection, diagnostic) = if bound_scalar {
         let worth_foundational::facade::AspectBinding::EntityField { field: physical } =
-            &binding.binding
+            &binding.ok_or_else(|| denial(field.1))?.binding
         else {
             return Err(denial(field.1).into());
         };

@@ -20,6 +20,24 @@ impl<Schema: ApplicationSchema, Binding: ApplicationMutationBinding<Schema>>
             crate::domain_computation::primary_graph::WorthQueryAdvancementDenial::Resource(cause)),relation.name()))?;
         self.reader.decision_walk(relation, direction, root)
     }
+    /// Read and record complete reachability within the supplied limits.
+    /// Exhaustion refuses the decision with the limiting bound.
+    pub fn bounded_relation_walk<Relation: OperationReads<Binding::Operation>, Entity>(
+        &mut self,
+        relation: ApplicationRelationRef<Schema, Relation, Entity, Entity>,
+        direction: RelationDirection,
+        root: &WorthQueryInvariantEntityIdentity<Schema, Entity>,
+        limits: worth_query_execution_lineage::facade::primary_graph::invariant_projection::WorthQueryRelationWalkLimits,
+    ) -> Result<
+        WorthQueryInvariantProjectionWalk<Schema, Relation, Entity>,
+        WorthQueryInvariantProjectionTraversalDenial,
+    > {
+        let _execution = self.execution().execution_request().map_err(|cause| WorthQueryInvariantProjectionTraversalDenial::new(
+            crate::domain_computation::primary_graph::WorthQueryInvariantProjectionTraversalDenialKind::ExecutionRequest(
+            crate::domain_computation::primary_graph::WorthQueryAdvancementDenial::Resource(cause)),relation.name()))?;
+        self.reader
+            .decision_bounded_relation_walk(relation, direction, root, limits)
+    }
     /// Read one complete multi-root structural dependency.
     pub fn closure<Relation: OperationReads<Binding::Operation>, Entity>(
         &mut self,

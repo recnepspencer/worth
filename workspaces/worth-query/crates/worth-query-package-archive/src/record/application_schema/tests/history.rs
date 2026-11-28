@@ -97,6 +97,7 @@ fn relation_aspect() -> ErasedApplicationRelationAspectDefinition {
                 unit: Some("worth.units.count.v1".to_owned()),
                 frame: None,
                 writable: true,
+                equality_queryable: false,
             }],
         },
     )
@@ -239,4 +240,30 @@ fn legacy_entity_body_refuses_a_relation_locus_hidden_in_a_child_of_a_peer() {
         WorthQueryPackageArchiveDenialKind::InvalidRecordShape
     );
     assert!(output.into_bytes().is_empty());
+}
+
+#[test]
+fn indexed_relation_payload_roundtrips_without_reinterpreting_old_members() {
+    let ordinary = relation_aspect();
+    let mut parts = ordinary.parts().clone();
+    parts.fields[0].equality_queryable = true;
+    let indexed =
+        ErasedApplicationRelationAspectDefinition::from_untrusted_parts(ARCHIVE_DECODE, parts);
+    let encode =
+        |definition| encode_member(&ApplicationSchemaMember::RelationAspect { definition });
+    let original = encode(ordinary.clone());
+    let carried = encode(indexed.clone());
+    assert_ne!(original, carried);
+    assert_eq!(
+        decode_member(&original),
+        ApplicationSchemaMember::RelationAspect {
+            definition: ordinary
+        }
+    );
+    assert_eq!(
+        decode_member(&carried),
+        ApplicationSchemaMember::RelationAspect {
+            definition: indexed
+        }
+    );
 }
