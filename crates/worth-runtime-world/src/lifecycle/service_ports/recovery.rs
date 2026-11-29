@@ -166,6 +166,18 @@ impl RuntimeWorldRecoveryPort {
     > {
         self.service()?.inspect_effects(handle)
     }
+    pub fn inspect_effects_with_request(
+        &self,
+        request: &worth_execution::ExecutionRequest<'_, '_>,
+        handle: &crate::recovery::ProductUnpublishedRecoveryHandle,
+    ) -> Result<
+        crate::recovery::ProductUnpublishedOwnerEffects,
+        crate::recovery::RuntimeWorldRecoveryRequestDenial,
+    > {
+        use crate::recovery::RuntimeWorldRecoveryRequestDenial as Denial;
+        request.consult().map_err(Denial::Request)?;
+        self.inspect_effects(handle).map_err(Denial::Recovery)
+    }
     pub fn release_effects(
         &self,
         execution: &worth_execution::ExecutionRequest<'_, '_>,
@@ -198,6 +210,18 @@ impl RuntimeWorldRecoveryPort {
         crate::recovery::RuntimeWorldRecoveryDenial,
     > {
         self.service()?.continue_effects(effects)
+    }
+    pub fn continue_effects_with_request(
+        &self,
+        request: &worth_execution::ExecutionRequest<'_, '_>,
+        effects: crate::recovery::ProductUnpublishedOwnerEffects,
+    ) -> Result<
+        crate::recovery::RecoveryContinuationContract,
+        crate::recovery::RuntimeWorldRecoveryRequestDenial,
+    > {
+        use crate::recovery::RuntimeWorldRecoveryRequestDenial as Denial;
+        request.consult().map_err(Denial::Request)?;
+        self.continue_effects(effects).map_err(Denial::Recovery)
     }
     pub fn recover_performed(
         &self,

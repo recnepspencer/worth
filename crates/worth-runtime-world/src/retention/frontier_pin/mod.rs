@@ -6,6 +6,8 @@
 //! imports Store: a pin is an opaque [`PinId`] plus a sealed
 //! [`HomeRootManifest`].
 mod manifest;
+mod request_port;
+pub use request_port::RuntimeWorldFrontierRetention;
 #[cfg(test)]
 mod tests;
 
@@ -87,6 +89,8 @@ impl LeaseTransition {
 /// Typed retention refusal. A refusal writes no durable pin.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum RetentionPortDenial {
+    AlreadyInstalled,
+    RequestStopped(worth_execution::WorkCeilingDenial),
     PinNotFound,
     /// The named parent pin is missing or no longer `Active`.
     ParentPinNotActive,
@@ -187,6 +191,16 @@ pub trait RuntimeWorldRetentionPort: Send + Sync {
 use worth_execution::report::Disposition::*;
 
 crate::denial_report::world_denial_report!(RetentionPortDenial, "retention", {
+    Self::AlreadyInstalled => (
+        "already_installed",
+        "The World already has a physical frontier retention owner.",
+        (Conflict, Final)
+    ),
+    Self::RequestStopped(cause) => (
+        "request_stopped",
+        "The original execution request stopped frontier retention.",
+        (from cause)
+    ),
     Self::PinNotFound => ("pin_not_found", "The requested frontier pin is unavailable.", (NotFound, Final)),
     Self::ParentPinNotActive => (
         "parent_pin_not_active",

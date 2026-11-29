@@ -20,6 +20,7 @@ pub(crate) trait RuntimeWorldInspectionService:
 
     fn performed_publication_page(
         &self,
+        request: Option<&worth_execution::ExecutionRequest<'_, '_>>,
         after: Option<&crate::history::RuntimeWorldPublicationCursor>,
         maximum: NonZeroUsize,
     ) -> Result<crate::history::RuntimeWorldPublicationPage, CompositeHistoryCatalogDenial>;

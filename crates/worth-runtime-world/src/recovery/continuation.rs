@@ -15,15 +15,17 @@ pub enum ProductUnpublishedNextAction {
 /// promote a partial record to performed publication.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RecoveryContinuationContract {
-    actions: Vec<ProductUnpublishedNextAction>,
+    actions: super::product_unpublished::RetainedNextActions,
 }
 
 impl RecoveryContinuationContract {
-    pub(crate) fn new(actions: Vec<ProductUnpublishedNextAction>) -> Self {
-        Self { actions }
+    pub(crate) fn new(actions: &[ProductUnpublishedNextAction]) -> Self {
+        Self {
+            actions: super::product_unpublished::RetainedNextActions::from_slice(actions),
+        }
     }
 
     pub fn actions(&self) -> &[ProductUnpublishedNextAction] {
-        &self.actions
+        self.actions.as_slice()
     }
 }

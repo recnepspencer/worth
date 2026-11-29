@@ -73,8 +73,39 @@ impl RuntimeWorldInspectionPort {
         RuntimeWorldServiceDenial<CompositeHistoryCatalogDenial>,
     > {
         self.service()?
-            .performed_publication_page(after, maximum)
+            .performed_publication_page(None, after, maximum)
             .map_err(RuntimeWorldServiceDenial::Denied)
+    }
+
+    /// Inspect the canonical publication frontier under the original request.
+    pub fn performed_publication_page_with_request(
+        &self,
+        request: &worth_execution::ExecutionRequest<'_, '_>,
+        after: Option<&crate::history::RuntimeWorldPublicationCursor>,
+        maximum: NonZeroUsize,
+    ) -> Result<
+        crate::history::RuntimeWorldFundedPublicationPage,
+        RuntimeWorldServiceDenial<CompositeHistoryCatalogDenial>,
+    > {
+        self.service()?
+            .performed_publication_page(Some(request), after, maximum)
+            .map(crate::history::RuntimeWorldFundedPublicationPage::from_page)
+            .map_err(RuntimeWorldServiceDenial::Denied)
+    }
+
+    pub fn inspect_retention_with_request(
+        &self,
+        request: &worth_execution::ExecutionRequest<'_, '_>,
+        key: &crate::inspection::RuntimeWorldRetentionKey,
+    ) -> Result<
+        Option<crate::inspection::RuntimeWorldRetentionEntry>,
+        RuntimeWorldServiceDenial<crate::inspection::RuntimeWorldRetentionInspectionDenial>,
+    > {
+        use crate::inspection::RuntimeWorldRetentionInspectionDenial as Denial;
+        request
+            .consult()
+            .map_err(|cause| RuntimeWorldServiceDenial::Denied(Denial::Request(cause)))?;
+        self.inspect_retention(key)
     }
 
     pub fn inspect_retention(

@@ -5,7 +5,9 @@ mod plan;
 mod lowered;
 mod retained_source;
 pub(crate) use retained_source::BranchCreationSourceKind;
-pub use retained_source::RetainedProductBranchCreationSource;
+pub use retained_source::{
+    RetainedProductBranchCreationSource, RuntimeWorldRetainedBranchAdmissionDenial,
+};
 
 pub use plan::{
     ProductBranchCreationPlans, RelationalBranchCreationPlan, SignalBranchCreationPlan,

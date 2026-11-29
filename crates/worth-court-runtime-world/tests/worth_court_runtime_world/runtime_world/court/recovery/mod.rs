@@ -60,7 +60,9 @@ fn partial_recovery_preserves_movement_rejects_foreign_and_only_releases_obligat
         ),
         Err(RuntimeWorldRecoveryDenial::CallerCapabilityLive)
     ));
-    let continuation = recovery.continue_effects(effects).unwrap();
+    let continuation = recovery
+        .continue_effects_with_request(request_execution, effects)
+        .unwrap();
     assert!(continuation
         .actions()
         .contains(&ProductUnpublishedNextAction::ReleaseObligations));
@@ -88,7 +90,9 @@ fn partial_recovery_preserves_movement_rejects_foreign_and_only_releases_obligat
         ),
         Err(RuntimeWorldRecoveryDenial::TooYoung)
     ));
-    let inspected = recovery.inspect_effects(&handle).unwrap();
+    let inspected = recovery
+        .inspect_effects_with_request(request_execution, &handle)
+        .unwrap();
     drop(inspected);
     let cleanup = recovery
         .release_effects(

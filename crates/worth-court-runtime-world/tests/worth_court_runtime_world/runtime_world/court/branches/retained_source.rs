@@ -92,7 +92,9 @@ fn moved_native_source_forks_exact_old_truth_without_replacing_current_or_siblin
         .runtime
         .branch_identity(&BranchId("current-only".into()))
         .is_err());
-    let retained = branch.admit_retained_branch_source(&root).unwrap();
+    let retained = branch
+        .admit_retained_branch_source_with_request(execution, &root)
+        .unwrap();
     let RuntimeWorldBranchCreationOutcome::Performed(child) = branch
         .create_product_branch_from_retained_source(
             execution,

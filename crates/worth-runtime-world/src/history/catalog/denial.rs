@@ -5,6 +5,8 @@ use crate::identity::{CompositeCommitIdentity, RuntimeWorldOwnerIdentity};
 /// missing retained history must be handled as unavailable by the caller.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum CompositeHistoryCatalogDenial {
+    InspectionRequest(worth_execution::WorkCeilingDenial),
+    InspectionBackingUnavailable,
     Cancelled,
     DeadlineElapsed,
     ForeignOwner {
@@ -44,6 +46,16 @@ use worth_execution::report::Disposition::*;
 use worth_execution::report::RetryHint::AfterBasisAdvance;
 
 crate::denial_report::world_denial_report!(CompositeHistoryCatalogDenial, "history", {
+    Self::InspectionRequest(cause) => (
+        "inspection_request",
+        "The original execution request stopped World history inspection.",
+        (from cause)
+    ),
+    Self::InspectionBackingUnavailable => (
+        "inspection_backing_unavailable",
+        "The World history inspection page could not allocate its backing.",
+        (Exhausted, Final)
+    ),
     Self::Cancelled => ("cancelled", "The history operation was cancelled.", (Cancelled, Final)),
     Self::DeadlineElapsed => (
         "deadline_elapsed",

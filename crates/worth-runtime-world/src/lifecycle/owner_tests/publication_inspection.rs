@@ -20,7 +20,7 @@ fn performed_publication_page_resumes_and_protects_canonical_owner_evidence() {
     let root_page = owner
         .state
         .history
-        .performed_publication_page(None, one)
+        .performed_publication_page(None, None, one)
         .unwrap();
     assert_eq!(root_page.examined(), 1);
     assert!(root_page.rows().is_empty());
@@ -36,7 +36,7 @@ fn performed_publication_page_resumes_and_protects_canonical_owner_evidence() {
     let publication_page = owner
         .state
         .history
-        .performed_publication_page(Some(&cursor), one)
+        .performed_publication_page(None, Some(&cursor), one)
         .unwrap();
     assert_eq!(publication_page.examined(), 1);
     assert!(publication_page.next_after().is_none());

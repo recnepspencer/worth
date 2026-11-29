@@ -321,9 +321,7 @@ where
         drop(self.state.recovery.inspect_record(&handle)?);
         let settlement_required = effects.progress().relational_requires_settlement();
         if !settlement_required {
-            let actions = effects.next_actions().to_vec();
-            drop(effects);
-            return Ok(RecoveryContinuationContract::new(actions));
+            return Ok(RecoveryContinuationContract::new(effects.next_actions()));
         }
 
         drop(effects);
@@ -373,9 +371,9 @@ where
             return Err(RuntimeWorldRecoveryDenial::SettlementEvidenceUnavailable);
         }
 
-        let actions = record.next_actions().to_vec();
+        let continuation = RecoveryContinuationContract::new(record.next_actions());
         update.finish();
-        Ok(RecoveryContinuationContract::new(actions))
+        Ok(continuation)
     }
     fn recover_performed(
         &self,

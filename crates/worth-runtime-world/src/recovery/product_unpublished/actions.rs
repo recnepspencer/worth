@@ -7,7 +7,7 @@ use crate::publication::{
 /// legally offer, so a retained list is never silently truncated.
 const RETAINED_NEXT_ACTION_CAPACITY: usize = 5;
 
-#[derive(Debug)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct RetainedNextActions {
     actions: [ProductUnpublishedNextAction; RETAINED_NEXT_ACTION_CAPACITY],
     length: u8,
@@ -31,11 +31,11 @@ impl RetainedNextActions {
             actions[1] = ProductUnpublishedNextAction::ReopenRequired;
             Self { actions, length: 2 }
         } else {
-            Self::from_vec(next_actions_for_progress(progress, cause))
+            Self::from_slice(&next_actions_for_progress(progress, cause))
         }
     }
 
-    fn from_vec(actions: Vec<ProductUnpublishedNextAction>) -> Self {
+    pub(crate) fn from_slice(actions: &[ProductUnpublishedNextAction]) -> Self {
         assert!(
             actions.len() <= RETAINED_NEXT_ACTION_CAPACITY,
             "retained recovery actions exceed the fixed contract bound"
@@ -44,7 +44,7 @@ impl RetainedNextActions {
             actions: [ProductUnpublishedNextAction::Inspect; RETAINED_NEXT_ACTION_CAPACITY],
             length: actions.len() as u8,
         };
-        retained.actions[..actions.len()].copy_from_slice(&actions);
+        retained.actions[..actions.len()].copy_from_slice(actions);
         retained
     }
 

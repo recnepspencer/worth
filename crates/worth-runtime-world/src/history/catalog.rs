@@ -49,8 +49,8 @@ pub(crate) use history_retirement::{PendingDurableHistoryRetirement, RetiredHist
 pub use metadata::HistoryMetadataLedger;
 pub(super) use metadata::HistoryReservationMetadata;
 pub use publication_page::{
-    RuntimeWorldPublicationCursor, RuntimeWorldPublicationFrontier, RuntimeWorldPublicationPage,
-    RuntimeWorldPublicationRow,
+    RuntimeWorldFundedPublicationPage, RuntimeWorldPublicationCursor,
+    RuntimeWorldPublicationFrontier, RuntimeWorldPublicationPage, RuntimeWorldPublicationRow,
 };
 pub use publication_protection::RuntimeWorldPerformedPublicationProtection;
 pub(in crate::history) use reachability::{

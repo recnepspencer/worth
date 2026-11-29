@@ -40,8 +40,9 @@ pub use worth_signal::facade::{SignalError, SignalTransaction};
 pub use crate::basis::AdmittedCompositeRuntimeWorldBasis;
 
 pub use crate::branch::{
-    CurrentProductHead, NoEffectRuntimeWorldBootstrap, ObservedProductBranches,
-    OwnerRetirementWork, PerformedRuntimeWorldBootstrap, PreparedProductExactHistoryPage,
+    CurrentProductHead, InstalledProductBranchMetadata, InstalledProductBranches,
+    NoEffectRuntimeWorldBootstrap, ObservedProductBranches, OwnerRetirementWork,
+    PerformedRuntimeWorldBootstrap, PreparedProductExactHistoryPage,
     ProductBranchAncestorSelection, ProductBranchAncestorSelectionDenial,
     ProductBranchCreationIntent, ProductBranchCreationPlans, ProductBranchCurrentnessDenial,
     ProductBranchCurrentnessFailure, ProductBranchHistoryTraversal, ProductBranchInventoryDenial,
@@ -53,7 +54,8 @@ pub use crate::branch::{
     RelationalBranchCreationPlan, RetainedProductBranchCreationSource, RuntimeWorldBootstrapIntent,
     RuntimeWorldBootstrapNoEffectCause, RuntimeWorldBootstrapOutcome,
     RuntimeWorldBranchAdmissionDenial, RuntimeWorldBranchRetirementDenial,
-    SignalBranchCreationPlan, WorldDurableBootstrapOutcome, WorldDurableBootstrapRefusal,
+    RuntimeWorldRetainedBranchAdmissionDenial, SignalBranchCreationPlan,
+    WorldDurableBootstrapOutcome, WorldDurableBootstrapRefusal,
 };
 
 pub use crate::budget::{
@@ -68,10 +70,11 @@ pub use crate::history::{
     CompositeAncestorSelectionDenial, CompositeCallerCorrelation, CompositeCommitParent,
     CompositeCommitProvenance, CompositeComponentChangePosture, CompositeHistoryCatalogDenial,
     CompositeHistoryTraversal, CompositeRuntimeWorldCommit, CompositeSignalPublicationIdentity,
-    HistoryReclamationDenial, RuntimeWorldPerformedPublicationProtection,
-    RuntimeWorldPublicationCursor, RuntimeWorldPublicationFrontier, RuntimeWorldPublicationPage,
-    RuntimeWorldPublicationRow, WorldObservedHomePublication, WorldObservedMemoryPublication,
-    WorldReadmittedPublication, WorldReadmittedPublicationDenial,
+    HistoryReclamationDenial, RuntimeWorldFundedPublicationPage,
+    RuntimeWorldPerformedPublicationProtection, RuntimeWorldPublicationCursor,
+    RuntimeWorldPublicationFrontier, RuntimeWorldPublicationPage, RuntimeWorldPublicationRow,
+    WorldObservedHomePublication, WorldObservedMemoryPublication, WorldReadmittedPublication,
+    WorldReadmittedPublicationDenial,
 };
 
 pub use crate::identity::{
@@ -104,11 +107,11 @@ pub use crate::lifecycle::{
     RuntimeWorldLifecyclePort, RuntimeWorldObservationPort,
     RuntimeWorldOwnedAsyncManagedRevalidationDenial, RuntimeWorldOwnedAsyncRequestAdmissionDenial,
     RuntimeWorldOwner, RuntimeWorldOwnerBuilder, RuntimeWorldOwnerLifecycleObservation,
-    RuntimeWorldOwnerUnavailable, RuntimeWorldPublicationPort, RuntimeWorldRecoveryPort,
-    RuntimeWorldResultSnapshotCleanup, RuntimeWorldResultSnapshotCleanupDenial,
-    RuntimeWorldResultSnapshotCleanupProgress, RuntimeWorldServiceDenial,
-    RuntimeWorldUnboundHomeBuilder, WorldHomeProgramBindingDenial,
-    WorldSignalForkPreparationDenial, WorldSignalLegDenial,
+    RuntimeWorldOwnerUnavailable, RuntimeWorldPublicationPort, RuntimeWorldRecoveredCustodyReport,
+    RuntimeWorldRecoveryPort, RuntimeWorldResultSnapshotCleanup,
+    RuntimeWorldResultSnapshotCleanupDenial, RuntimeWorldResultSnapshotCleanupProgress,
+    RuntimeWorldRetainedRecordReport, RuntimeWorldServiceDenial, RuntimeWorldUnboundHomeBuilder,
+    WorldHomeProgramBindingDenial, WorldSignalForkPreparationDenial, WorldSignalLegDenial,
 };
 
 pub use crate::publication::{
@@ -127,22 +130,23 @@ pub use crate::publication::{
 pub use crate::recovery::{
     PerformedPublicationRecoveryDenial, ProductUnpublishedCause, ProductUnpublishedCleanup,
     ProductUnpublishedNextAction, ProductUnpublishedOwnerEffects, ProductUnpublishedRecoveryHandle,
-    RecoveryContinuationContract, RuntimeWorldRecoveryDenial,
+    RecoveryContinuationContract, RuntimeWorldRecoveryDenial, RuntimeWorldRecoveryRequestDenial,
     RuntimeWorldSettledRelationalAdoptionDenial, WorldRecoveredContinuationDenial,
     WorldRecoveredContinuationOutcome, WorldRecoveredReleaseOutcome,
     WorldRecoveredUnpublishedEffects, WorldReleasedEffects, WorldReleasedOriginal,
 };
 
 pub use crate::inspection::{
-    RuntimeWorldHistorySnapshot, RuntimeWorldRecoveredOriginal, RuntimeWorldRecoveryCursor,
-    RuntimeWorldRecoveryPage, RuntimeWorldRecoveryRecordState,
+    RuntimeWorldHistorySnapshot, RuntimeWorldRecoveredOriginal, RuntimeWorldRecoveryCosts,
+    RuntimeWorldRecoveryCursor, RuntimeWorldRecoveryPage, RuntimeWorldRecoveryRecordState,
+    RuntimeWorldRecoveryRow, RuntimeWorldRecoverySnapshot, RuntimeWorldRetentionEntry,
     RuntimeWorldRetentionInspectionDenial, RuntimeWorldRetentionKey, RuntimeWorldRetentionSnapshot,
 };
 
 pub use crate::retention::frontier_pin::{
     FrontierPinCustody, HomeFrontierComponents, HomeRootManifest, LeaseState, LeaseTransition,
     NestedDropPolicy, PhysicalRootPointer, PinId, PinScope, PinSpec, PinnedFrontierLease,
-    RetentionPortDenial, RuntimeWorldRetentionPort,
+    RetentionPortDenial, RuntimeWorldFrontierRetention, RuntimeWorldRetentionPort,
 };
 pub use crate::retention::historical_cursor::{
     AdmittedHistoricalProjection, BranchOriginIdentity, CanonicalCursorKey, CanonicalKeyDomain,

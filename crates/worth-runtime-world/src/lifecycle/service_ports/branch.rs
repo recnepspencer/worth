@@ -106,6 +106,21 @@ impl RuntimeWorldBranchPort {
             .map_err(super::super::RuntimeWorldServiceDenial::Denied)
     }
 
+    /// Inspect the retained exact source under the original execution request.
+    pub fn admit_retained_branch_source_with_request(
+        &self,
+        request: &worth_execution::ExecutionRequest<'_, '_>,
+        source: &crate::branch::ProductBranchObservation,
+    ) -> Result<
+        crate::branch::RetainedProductBranchCreationSource,
+        crate::branch::RuntimeWorldRetainedBranchAdmissionDenial,
+    > {
+        use crate::branch::RuntimeWorldRetainedBranchAdmissionDenial as Denial;
+        request.consult().map_err(Denial::Request)?;
+        self.admit_retained_branch_source(source)
+            .map_err(Denial::Branch)
+    }
+
     /// Create independent component forks from the admitted retained source.
     /// This process-local profile requires ForkExact for both components and
     /// Signal's original exact-source admission. Partial effects retain the

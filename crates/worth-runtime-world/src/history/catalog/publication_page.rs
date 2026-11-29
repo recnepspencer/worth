@@ -4,6 +4,11 @@ mod close_admission;
 use std::num::NonZeroUsize;
 use std::ops::Bound;
 use std::sync::Arc;
+use worth_execution::{
+    ExecutionMemoryReservation, ExecutionRequest, MapKernelContext, WorkCeilingDenial,
+};
+
+use CompositeHistoryCatalogDenial as Denial;
 
 use crate::history::retention::{CompositeHistoryProtectionObligation, HistoryProtectionClass};
 use crate::history::{CanonicalPublicationEnvelope, CompositeRuntimeWorldCommit};
@@ -75,6 +80,7 @@ pub struct RuntimeWorldPublicationPage {
     next_after: Option<RuntimeWorldPublicationCursor>,
     examined: usize,
     pending: bool,
+    _memory: Option<ExecutionMemoryReservation>,
 }
 
 impl RuntimeWorldPublicationPage {
@@ -98,6 +104,25 @@ impl RuntimeWorldPublicationPage {
     }
 }
 
+/// A request-funded publication page. Its backing stays with the page for
+/// the lifetime of borrowed rows, even when only a prefix is observed.
+#[derive(Debug)]
+pub struct RuntimeWorldFundedPublicationPage(RuntimeWorldPublicationPage);
+
+impl RuntimeWorldFundedPublicationPage {
+    pub(crate) fn from_page(page: RuntimeWorldPublicationPage) -> Self {
+        Self(page)
+    }
+}
+
+impl std::ops::Deref for RuntimeWorldFundedPublicationPage {
+    type Target = RuntimeWorldPublicationPage;
+
+    fn deref(&self) -> &Self::Target {
+        &self.0
+    }
+}
+
 impl CompositeHistoryCatalog {
     #[expect(
         clippy::disallowed_methods,
@@ -109,9 +134,28 @@ impl CompositeHistoryCatalog {
 
     pub(crate) fn performed_publication_page(
         &self,
+        request: Option<&ExecutionRequest<'_, '_>>,
         after: Option<&RuntimeWorldPublicationCursor>,
         maximum: NonZeroUsize,
-    ) -> Result<RuntimeWorldPublicationPage, CompositeHistoryCatalogDenial> {
+    ) -> Result<RuntimeWorldPublicationPage, Denial> {
+        let Some(request) = request else {
+            return self.scan_publication_page(None, after, maximum);
+        };
+        request.consult().map_err(Denial::InspectionRequest)?;
+        let (page, _) = request
+            .run_native_with_checkpoint(|context| {
+                self.scan_publication_page(Some((*request, context)), after, maximum)
+            })
+            .map_err(Denial::InspectionRequest)?;
+        page
+    }
+
+    fn scan_publication_page(
+        &self,
+        mut stage: Option<(ExecutionRequest<'_, '_>, &mut MapKernelContext<'_, '_>)>,
+        after: Option<&RuntimeWorldPublicationCursor>,
+        maximum: NonZeroUsize,
+    ) -> Result<RuntimeWorldPublicationPage, Denial> {
         let state = lock_state(&self.state);
         let affinity = self.allocation_affinity();
         let frontier = match after {
@@ -137,7 +181,21 @@ impl CompositeHistoryCatalog {
             .as_ref()
             .map_or(Bound::Unbounded, Bound::Included);
         let mut positions = state.inspection_order.range((start, end)).peekable();
-        let mut rows = Vec::with_capacity(maximum.get().min(state.entries.len()));
+        let capacity = maximum.get().min(state.entries.len());
+        let memory = match &stage {
+            Some((request, context)) if capacity != 0 => {
+                let bytes = capacity
+                    .checked_mul(std::mem::size_of::<RuntimeWorldPublicationRow>())
+                    .ok_or(Denial::ArithmeticOverflow)?;
+                request
+                    .reserve_retained_memory_in_stage(context, bytes as u64)
+                    .map_err(Denial::InspectionRequest)?
+            }
+            _ => None,
+        };
+        let mut rows = Vec::new();
+        rows.try_reserve_exact(capacity)
+            .map_err(|_| Denial::InspectionBackingUnavailable)?;
         let mut examined = 0;
         let mut pending = false;
         let mut last = None;
@@ -145,6 +203,9 @@ impl CompositeHistoryCatalog {
             let Some(identity) = positions.next() else {
                 break;
             };
+            if let Some((_, context)) = &mut stage {
+                charge_position(context)?;
+            }
             examined += 1;
             last = Some(identity.clone());
             if state.retiring.contains(identity) {
@@ -201,8 +262,18 @@ impl CompositeHistoryCatalog {
             next_after,
             examined,
             pending,
+            _memory: memory,
         })
     }
+}
+
+fn charge_position(context: &mut MapKernelContext<'_, '_>) -> Result<(), Denial> {
+    let checked = if context.has_accounting() {
+        context.checkpoint(1)
+    } else {
+        context.poll()
+    };
+    checked.map_err(|cause| Denial::InspectionRequest(WorkCeilingDenial::Stopped(cause)))
 }
 
 fn validate_frontier(

@@ -25,6 +25,7 @@ impl RuntimeWorldRetentionKey {
 }
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum RuntimeWorldRetentionInspectionDenial {
+    Request(worth_execution::WorkCeilingDenial),
     ForeignOwner,
 }
 /// Live claims sharing one exact component owner's lease.
@@ -77,6 +78,11 @@ impl RuntimeWorldRetentionSnapshot {
 use worth_execution::report::Disposition::Reauthorize;
 
 crate::denial_report::world_denial_report!(RuntimeWorldRetentionInspectionDenial, "retention_inspection", {
+    Self::Request(cause) => (
+        "request",
+        "The original execution request stopped World retention inspection.",
+        (from cause)
+    ),
     Self::ForeignOwner => (
         "foreign_owner",
         "The retention inspection key belongs to a different World owner.",

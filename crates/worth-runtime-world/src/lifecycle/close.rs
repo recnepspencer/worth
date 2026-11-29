@@ -21,7 +21,9 @@ pub use result_snapshots::{
     RuntimeWorldResultSnapshotCleanupProgress,
 };
 
-pub use report::{RuntimeWorldCloseReport, RuntimeWorldRecoveredCustodyReport};
+pub use report::{
+    RuntimeWorldCloseReport, RuntimeWorldRecoveredCustodyReport, RuntimeWorldRetainedRecordReport,
+};
 
 /// Internal close progression for a managed Runtime World owner. The state
 /// is explicit so close cannot be represented by a boolean with no transition
