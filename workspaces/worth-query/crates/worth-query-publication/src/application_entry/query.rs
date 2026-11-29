@@ -30,7 +30,7 @@ mod governed;
 mod governed_history;
 pub use governed_history::{
     WorthQueryGovernedHistoryCompleteness, WorthQueryGovernedHistoryDenial,
-    WorthQueryGovernedHistoryLimits, WorthQueryResolvedHistoryOccurrence,
+    WorthQueryGovernedHistoryLimits, WorthQueryRetainedGovernedHistory, WorthQueryResolvedHistoryOccurrence,
 };
 mod live_admission;
 mod live_open;

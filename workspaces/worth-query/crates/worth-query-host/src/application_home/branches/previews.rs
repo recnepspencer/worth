@@ -8,8 +8,8 @@ use worth_query_execution::facade::product::{
 };
 
 use crate::application_home::{
-    PreviewMode, WorthQueryPreviewAdoptFailure, WorthQueryPreviewDiscardFailure,
-    WorthQueryPreviewFork, WorthQueryPreviewForkDenial,
+    PreviewMode, WorthQueryPreviewAdoptFailure, WorthQueryPreviewDiscardDenial,
+    WorthQueryPreviewDiscardFailure, WorthQueryPreviewFork, WorthQueryPreviewForkDenial,
 };
 
 use super::HomeBranches;
@@ -48,5 +48,13 @@ impl<'home, Schema: ApplicationSchema, Program> HomeBranches<'home, Schema, Prog
         preview: WorthQueryPreviewFork<'home, Schema>,
     ) -> Result<WorthQueryProductBranch, WorthQueryPreviewAdoptFailure<'home, Schema>> {
         self.home.adopt_preview(preview)
+    }
+
+    /// Close a replaced or otherwise inactive branch under Home completion.
+    pub fn close_branch(
+        &self,
+        branch: WorthQueryProductBranch,
+    ) -> Result<WorthQueryProductBranchCloseReceipt, WorthQueryPreviewDiscardDenial> {
+        self.home.close_branch(branch)
     }
 }

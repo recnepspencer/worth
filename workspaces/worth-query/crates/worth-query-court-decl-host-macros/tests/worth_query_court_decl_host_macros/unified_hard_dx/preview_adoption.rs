@@ -1,17 +1,16 @@
 //! Directory Home acceptance court for preview forks.
-use worth_query_host::facade::WorthQueryHomeCloseOptions;
 use worth_foundational::facade::CanonicalDate;
 use worth_query_host::facade::PreviewMode;
+use worth_query_host::facade::WorthQueryHomeCloseOptions;
 use worth_query_host::facade::{
-    admission::authenticated_principal::WorthQueryAdmissionClock,
-    WorthQueryRefusalCategory,
+    admission::authenticated_principal::WorthQueryAdmissionClock, WorthQueryRefusalCategory,
     WorthQueryUserFacingRefusal,
 };
 
 use super::actions::{RescheduleTask, SetTaskState};
 use super::courts::{open_daymark, temp_home_path};
 use super::program::owner;
-use super::queries::ReadTaskDetails;
+use super::queries::{ReadTaskDetails, ReadTaskDetailsBinding};
 
 #[test]
 fn preview_adoption_refuses_a_stale_head_and_persists_an_adopted_edit() {
@@ -48,8 +47,14 @@ fn preview_adoption_refuses_a_stale_head_and_persists_an_adopted_edit() {
         // Fresh preview fork -> edit on preview -> root untouched -> adopt_preview -> active sees it.
         let session = home.session(&me);
         let gesture = session.workspace().begin_gesture("What-If").unwrap();
-        let original = gesture.product_ref().expect("a Directory gesture retains a durable source");
-        assert_eq!(original.selected_commit().ordinal(), gesture.source().selected_commit().ordinal());
+        let original = gesture
+            .product_ref()
+            .unwrap()
+            .expect("a Directory gesture retains a durable source");
+        assert_eq!(
+            original.selected_commit().ordinal(),
+            gesture.source().selected_commit().ordinal()
+        );
         let preview_session = gesture.select_workspace_target();
         let _ = preview_session
             .run(RescheduleTask {
@@ -57,10 +62,16 @@ fn preview_adoption_refuses_a_stale_head_and_persists_an_adopted_edit() {
                 due_date: Some(CanonicalDate::parse_iso("2026-12-01").unwrap()),
             })
             .unwrap();
-        let main_before = home
-            .session(&me)
-            .query(ReadTaskDetails { task: 3 })
-            .unwrap();
+        let main_before = session
+            .workflows()
+            .with_request(|request, phase| {
+                request
+                    .query(ReadTaskDetails { task: 3 })
+                    .execute_in_advancement(phase)
+            })
+            .unwrap()
+            .unwrap()
+            .into_rows();
         assert_eq!(
             main_before[0].due_date,
             Some(CanonicalDate::parse_iso("2026-11-29").unwrap())
@@ -70,13 +81,26 @@ fn preview_adoption_refuses_a_stale_head_and_persists_an_adopted_edit() {
         assert_ne!(previous, home.active_branch());
         let main_after = home
             .session(&me)
-            .query(ReadTaskDetails { task: 3 })
+            .query_with_context(ReadTaskDetails { task: 3 })
             .unwrap();
+        assert!(main_after.observed_sources()[0]
+            .expression_context()
+            .is_some());
+        let original = main_after.receipt().inspect().observation().unwrap();
+        let reuse = home
+            .session(&me)
+            .audit()
+            .explain_reuse::<ReadTaskDetailsBinding>(original)
+            .unwrap();
+        assert_eq!(
+            reuse,
+            worth_query_host::facade::causal_inspection::WorthQueryInspectionSupplierEvidence::NotRetained,
+        );
+        let main_after = main_after.into_rows();
         assert_eq!(
             main_after[0].due_date,
             Some(CanonicalDate::parse_iso("2026-12-01").unwrap())
         );
-
     }
     home.close_with(WorthQueryHomeCloseOptions::DEFAULT)
         .unwrap()

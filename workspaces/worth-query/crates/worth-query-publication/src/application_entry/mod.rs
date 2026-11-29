@@ -116,7 +116,7 @@ pub use elevation_close::{
 pub use elevation_request::WorthQueryApplicationElevationRequestDenial;
 pub use inbound_occurrence::{
     WorthQueryApplicationInboundOccurrences, WorthQueryApplicationInboundOccurrencesExt,
-    WorthQueryApplicationInboundReceive,
+    WorthQueryApplicationInboundReceive, WorthQueryInboundTerminalObservation,
 };
 pub use live::{
     WorthQueryApplicationLiveLimits, WorthQueryApplicationLiveNextDenial,
@@ -180,7 +180,7 @@ pub use programs::{
 pub use query::{
     WorthQueryApplicationProjectionRetentionRequest, WorthQueryApplicationQueryRequest,
     WorthQueryGovernedHistoryCompleteness, WorthQueryGovernedHistoryDenial,
-    WorthQueryGovernedHistoryLimits, WorthQueryResolvedHistoryOccurrence, WorthQueryProjectedQuery, WorthQueryProjectedQueryBinding,
+    WorthQueryGovernedHistoryLimits, WorthQueryRetainedGovernedHistory, WorthQueryResolvedHistoryOccurrence, WorthQueryProjectedQuery, WorthQueryProjectedQueryBinding,
     WorthQueryProjectedValue,
 };
 pub use query_batch::{

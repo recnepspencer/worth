@@ -4,6 +4,7 @@ use worth_query_declaration::facade::{
     application_query::{ApplicationHistoryQueryBinding, HistoryRefValue}, application_schema::ApplicationSchema,
 };
 use worth_query_execution_runtime::facade::ports::ProductObservationLeaseInternalPort as _;
+use worth_query_execution_runtime::facade::ports::ProductRuntimeInternalPort as _;
 
 use super::{
     cursor::HistoryPosition, storage, transition, HistoryMetadataAdmission, SubjectPlan,
@@ -135,6 +136,20 @@ pub(super) fn page<Schema: ApplicationSchema, History: ApplicationHistoryQueryBi
         )?),
         _ => None,
     };
+    // Resolve the optional Directory key outside the Native borrow, before
+    // the final current authorization check for the staged reference.
+    let producer = staged
+        .as_ref()
+        .and_then(|transition| transition.page.producer_occurrence())
+        .map(|occurrence| {
+            let history = application
+                .runtime
+                .product_runtime
+                .owner_ref()
+                .history_custody_port();
+            super::reference::occurrence_reference(&history, &execution, occurrence)
+        })
+        .transpose()?;
     let (mut accepted, _, proof) = execute_authorized_read_with_access(
         &execution,
         application,
@@ -151,9 +166,10 @@ pub(super) fn page<Schema: ApplicationSchema, History: ApplicationHistoryQueryBi
     // admission facts/canonical work of either separate governance decision.
     accepted.page.authorization_work =
         authorization_work.with_execution_security_product_resolution();
-    complete::<Schema, History>(execution, application, plan, proof)?;
     let successor = original.successor(accepted.position)?;
     accepted.page.continuation = successor.continuation();
+    accepted.page.producer = producer;
+    complete::<Schema, History>(execution, application, plan, proof)?;
     execution
         .run_native(|_| (accepted.page, successor))
         .map(|(accepted, _)| accepted)

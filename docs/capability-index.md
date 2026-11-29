@@ -2657,6 +2657,27 @@ package surface, separate from the native query facades indexed above.
   pins from the same physical Store. `capture_and_pin_frontier_in` and
   `expire_lease_in` use the caller's request for each durable pin transition.
 
+- Query Host exposes the installed owner through `home.storage().frontier_pins()`.
+  Use `pin` and `expire` for request-funded transitions, `read` for a
+  fresh reader loan, and `list` for a bounded examination of the current
+  pin table. Pass the page's `next_after()` to continue, including on a
+  page with zero frontier pins. Directory pins survive reopen.
+- Close a replaced branch with `home.branches().close_branch(branch)`.
+  `archive` keeps the exact World head of an inactive branch, and
+  `observe_archived` retains that head for inspection or an independent
+  `fork_retained_branch`. A workspace gesture's `product_ref()` is
+  issued by World from its original retained source.
+- Use `home.inbound().observe_terminal(source, correlation)` to inspect
+  a performed inbound completion under its installed verifier. Use
+  `session.audit().explain_reuse::<Binding>(original)` for the supplier
+  evidence on a freshly disclosed query observation. Directory history
+  occurrence references use the same persisted Home key after reopen.
+  An audit reader can retain bounded, live history positions in a
+  `session.audit().history_continuations::<History>(capacity)` registry.
+  `start_record_history` opens an exact basis. `continue_record_history`
+  consumes the page's continuation after freshly admitting both grants.
+  Drop the registry or discard a continuation to release its pinned basis.
+
 - Call `home.inspect_retained_storage()` or `home.inspect_retained_storage_with_scope(scope)` to census resident authoritative
   storage. It reports current, held, reclaimable and catalog bytes. The same
   settled publication snapshot reports logical bytes summed per live branch
@@ -2671,6 +2692,9 @@ package surface, separate from the native query facades indexed above.
   and components describe the undirected graph induced by the query's
   disclosed roots. Keep the result-set observation for vertex membership and
   the vertex observations for adjacency revisions, including empty lists.
+  `session.graph().closure(..)` returns the reflexive transitive set of
+  the disclosed directed relation and refuses when the walk bounds prevent
+  a complete result.
   [Host connectivity](../workspaces/worth-query/crates/worth-query-host/src/session/connectivity.rs)
 - Use `audit::WorthQueryEntityLineageRequest` with a typed entity history
   declaration and the subject and metadata grants. `resolve_at` selects

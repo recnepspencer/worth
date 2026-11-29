@@ -72,7 +72,7 @@ fn pricing_shock_split_screen_keeps_main_and_speculative_truth_isolated() {
     let execution = worth_execution::ExecutionRequest::serial(&serial_request);
 
     let scenario = generated_pricing_scenario();
-    let truth = RelationalPricing::new(
+    let mut truth = RelationalPricing::new(
         execution,
         scenario.main_steel_cost,
         scenario.main_rubber_cost,
@@ -84,10 +84,19 @@ fn pricing_shock_split_screen_keeps_main_and_speculative_truth_isolated() {
         &runtime,
         BridgePreviewSessionIdentity::from_stable_name("pricing:preview-compare"),
     );
-    let (main_eval, speculative_eval) = runtime
-        .compare_to_main(
+    let selected_main = truth.retain_main_observation();
+    let earlier_head = *truth.main_snapshot();
+    truth.publish_main_cost(
+        execution,
+        PricingMaterial::Rubber,
+        scenario.interleaved_main_rubber_cost,
+    );
+    assert_ne!(truth.main_snapshot(), &earlier_head);
+    let report = runtime
+        .compare_to_main_snapshot(
             &session,
             TruthBranchIdentity::from_relational_branch_id("main"),
+            &selected_main,
             truth.rubber_read_packet(),
             execution,
         )
@@ -96,8 +105,8 @@ fn pricing_shock_split_screen_keeps_main_and_speculative_truth_isolated() {
         .route(truth.steel_commit.clone(), execution)
         .expect("main branch routing should remain live while speculation is open");
 
-    let main_rubber_cost = read_cost(&main_eval, execution);
-    let speculative_rubber_cost = read_cost(&speculative_eval, execution);
+    let main_rubber_cost = read_cost(&report.main, execution);
+    let speculative_rubber_cost = read_cost(&report.preview, execution);
 
     assert_eq!(
         session.branches().relational().relational_branch_id(),
@@ -105,11 +114,11 @@ fn pricing_shock_split_screen_keeps_main_and_speculative_truth_isolated() {
     );
     assert_eq!(session.branches().signal().as_str(), "signal:pricing-shock");
     assert_eq!(
-        main_eval.snapshot_identity().canonical_label(),
-        truth.main_snapshot().canonical_label()
+        report.main.snapshot_identity().canonical_label(),
+        selected_main.snapshot_identity().canonical_label()
     );
     assert_eq!(
-        speculative_eval.snapshot_identity().canonical_label(),
+        report.preview.snapshot_identity().canonical_label(),
         truth.shock_snapshot().canonical_label()
     );
     let mismatched = runtime.begin_preview(

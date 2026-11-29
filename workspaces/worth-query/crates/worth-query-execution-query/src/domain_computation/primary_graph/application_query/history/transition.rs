@@ -113,6 +113,7 @@ impl WorldTransition {
         };
         Ok(HistoryTransition {
             page: Page {
+                producer: None,
                 continuation: None,
                 source_visits: self.world.page.source_visits(),
                 complete: matches!(&position, HistoryPosition::Complete),
@@ -166,6 +167,7 @@ pub fn prepare_native(
     };
     Ok(HistoryTransition {
         page: Page {
+            producer: None,
             continuation: None,
             complete,
             source_visits: native.source_visits(),
@@ -181,6 +183,7 @@ pub fn prepare_native(
 pub fn complete() -> HistoryTransition {
     HistoryTransition {
         page: Page {
+            producer: None,
             continuation: None,
             world: None,
             native: None,

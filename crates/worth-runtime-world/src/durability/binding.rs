@@ -120,6 +120,14 @@ impl WorldDurableMediumBinding {
             .unwrap_or_else(|| self.medium.binding())
     }
 
+    pub(crate) fn blind_history_occurrence(
+        &self,
+        request: &ExecutionRequest<'_, '_>,
+        commit: worth_foundational::facade::DurableCompositeCommitIdentity,
+    ) -> Result<[u8; 32], WorldDurableMediumDenial> {
+        self.medium.blind_history_occurrence(request, commit)
+    }
+
     pub(crate) fn install_home_binding(&self, binding: WorldDurableHomeBinding) {
         self.current_home_binding
             .set(binding)

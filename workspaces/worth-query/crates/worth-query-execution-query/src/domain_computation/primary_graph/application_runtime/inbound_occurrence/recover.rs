@@ -33,6 +33,7 @@ use crate::domain_computation::application_aftermath::{
 use crate::domain_computation::execution_runtime::product_world::WorthQueryReservedProductPublicationReceipt;
 use crate::domain_computation::WorthQueryProductUnpublishedApplication;
 
+mod atomic;
 mod custody_cleanup;
 mod progression;
 

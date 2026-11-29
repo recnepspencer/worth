@@ -45,8 +45,11 @@ where
             .branches
             .branch_cell(source.branch_identity())
             .ok_or(RuntimeWorldBranchAdmissionDenial::RetiredBranch)?;
-        if cell.is_retired_or_retiring()
-            || cell.atomic_snapshot().lifecycle_incarnation() != source.lifecycle_incarnation()
+        let (head, archived) = cell
+            .inventory_head()
+            .ok_or(RuntimeWorldBranchAdmissionDenial::RetiredBranch)?;
+        if head.lifecycle_incarnation() != source.lifecycle_incarnation()
+            || (archived && !head.matches_observation(source))
         {
             return Err(RuntimeWorldBranchAdmissionDenial::RetiredBranch);
         }

@@ -8,7 +8,7 @@ use worth_query_host::facade::{
     WorthQueryHomeConfig, WorthQueryHomeOpenDisposition,
 };
 
-use super::actions::RescheduleTask;
+use super::actions::{RescheduleTask, SetTaskState};
 use super::program::{owner, seed, DaymarkHome, DaymarkRuntime};
 use super::queries::ReadTaskDetails;
 
@@ -24,8 +24,35 @@ fn target_dx_3_memory_home_preview_discard_and_close_branch() {
     {
         let me = owner(&home, &clock);
         let session = home.session(&me);
+        let scope = session.fresh_scope();
+        let request = session.request(&scope);
+        let Ok(description) = request
+            .mutate(SetTaskState {
+                task: 1,
+                state: "DONE".to_owned(),
+            })
+            .without_source()
+            .idempotency_owned(1_u64)
+        else {
+            panic!("capture the original mutation and key");
+        };
+        let retained = session
+            .retain_action::<_, super::program::SetTaskStateAction>(description)
+            .unwrap_or_else(|(_, denial)| panic!("retain the installed action: {denial}"));
+        let worth_query_host::facade::application_entry::WorthQuerySourceOnlyAdvance::Completed(
+            done,
+        ) = retained.advance(&request)
+        else {
+            panic!("the retained action must complete");
+        };
+        assert!(done.close(&request).is_ok());
+        assert_eq!(
+            session.query(ReadTaskDetails { task: 1 }).unwrap()[0].state,
+            "DONE"
+        );
+
         let discarded = session.workspace().begin_gesture("Discard-Me").unwrap();
-        assert!(discarded.product_ref().is_none());
+        assert!(discarded.product_ref().unwrap().is_none());
         let _ = discarded
             .select_workspace_target()
             .run(RescheduleTask {
@@ -56,7 +83,7 @@ fn target_dx_3_memory_home_preview_discard_and_close_branch() {
             })
             .unwrap();
         let previous = home.adopt_preview(adopted).unwrap();
-        let closed_prev = home.close_branch(previous).unwrap();
+        let closed_prev = home.branches().close_branch(previous).unwrap();
         assert_eq!(closed_prev.product_branch(), previous);
         let after = home
             .session(&me)

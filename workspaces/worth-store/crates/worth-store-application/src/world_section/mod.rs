@@ -6,6 +6,7 @@ mod attachment;
 pub(crate) mod checkpoint;
 mod close;
 mod definition;
+mod history_reference_key;
 pub(crate) mod native_selection;
 pub(crate) use close::{HomeBridgeCloseCustody, RetiredHomeBridgeComposition};
 pub use close::{WorldHomeClosePosture, WorldHomeCloseRefused, WorldSealedApplicationHome};
@@ -48,6 +49,7 @@ pub(crate) struct ApplicationWorldMedium {
     placement: AdmittedRecordPlacementPolicy,
     publications: Arc<WorldPublications>,
     checkpoint: std::sync::Weak<crate::checkpoint::owner::HomeCheckpointOwner>,
+    history_reference_key: std::sync::Mutex<Option<history_reference_key::HistoryReferenceKey>>,
 }
 impl ApplicationWorldMedium {
     fn serving(
@@ -74,6 +76,13 @@ impl std::fmt::Debug for ApplicationWorldMedium {
 impl worth_runtime_world::facade::RuntimeWorldDurableMedium for ApplicationWorldMedium {
     fn binding(&self) -> &WorldDurableHomeBinding {
         &self.binding
+    }
+    fn blind_history_occurrence(
+        &self,
+        request: &worth_execution::ExecutionRequest<'_, '_>,
+        commit: worth_foundational::facade::DurableCompositeCommitIdentity,
+    ) -> Result<[u8; 32], worth_runtime_world::facade::WorldDurableMediumDenial> {
+        history_reference_key::blind(self, request, commit)
     }
     fn retire_for_home(
         &self,

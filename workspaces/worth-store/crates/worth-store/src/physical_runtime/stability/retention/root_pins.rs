@@ -285,4 +285,12 @@ impl RootPinTable {
         self.with_restored(|core| Ok(core.live_pin_ids()))
             .unwrap_or_default()
     }
+
+    pub(in crate::physical_runtime) fn live_pin_ids_after(
+        &self,
+        after: Option<RootPinId>,
+        maximum: usize,
+    ) -> Result<Vec<RootPinId>, RootPinDenial> {
+        self.with_restored(|core| Ok(core.live_pin_ids_after(after, maximum)))
+    }
 }

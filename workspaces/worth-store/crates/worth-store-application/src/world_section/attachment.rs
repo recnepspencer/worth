@@ -99,6 +99,7 @@ impl UnclaimedWorldSlot {
                 placement: crate::open::physical_admission::placement(),
                 publications: Arc::new(super::WorldPublications::default()),
                 checkpoint: Arc::downgrade(checkpoint),
+                history_reference_key: std::sync::Mutex::new(None),
             }),
         })
     }

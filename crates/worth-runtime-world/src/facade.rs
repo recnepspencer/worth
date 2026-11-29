@@ -144,9 +144,10 @@ pub use crate::inspection::{
 };
 
 pub use crate::retention::frontier_pin::{
-    FrontierPinCustody, HomeFrontierComponents, HomeRootManifest, LeaseState, LeaseTransition,
-    NestedDropPolicy, PhysicalRootPointer, PinId, PinScope, PinSpec, PinnedFrontierLease,
-    RetentionPortDenial, RuntimeWorldFrontierRetention, RuntimeWorldRetentionPort,
+    FrontierPinCustody, FrontierPinPage, HomeFrontierComponents, HomeRootManifest, LeaseState,
+    LeaseTransition, NestedDropPolicy, PhysicalRootPointer, PinId, PinScope, PinSpec,
+    PinnedFrontierLease, RetentionPortDenial, RuntimeWorldFrontierRetention,
+    RuntimeWorldRetentionPort,
 };
 pub use crate::retention::historical_cursor::{
     AdmittedHistoricalProjection, BranchOriginIdentity, CanonicalCursorKey, CanonicalKeyDomain,
