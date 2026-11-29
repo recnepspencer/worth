@@ -295,3 +295,9 @@ fn issue_owner_identity() -> Result<RuntimeWorldOwnerIdentity, RuntimeWorldIdent
         }
     }
 }
+
+use worth_execution::report::Disposition::Final;
+
+crate::denial_report::world_denial_report!(RuntimeWorldIdentityExhaustion, "identity", {
+    Self { .. } => ("exhausted", "The World identity sequence is exhausted.", (Exhausted, Final)),
+});

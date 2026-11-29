@@ -5,7 +5,7 @@ use worth_execution::report::{DenialClass, Disposition, ReportCode, Reportable, 
 use super::RuntimeWorldOwnerUnavailable;
 
 /// Separates weak-owner loss from an available service's domain denial.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum RuntimeWorldServiceDenial<D> {
     OwnerUnavailable(super::RuntimeWorldOwnerUnavailable),
     Denied(D),
@@ -16,11 +16,11 @@ impl<D> From<super::RuntimeWorldOwnerUnavailable> for RuntimeWorldServiceDenial<
     }
 }
 
-impl<D: fmt::Display> fmt::Display for RuntimeWorldServiceDenial<D> {
+impl<D> fmt::Display for RuntimeWorldServiceDenial<D> {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::OwnerUnavailable(cause) => cause.fmt(formatter),
-            Self::Denied(cause) => cause.fmt(formatter),
+            Self::Denied(_) => formatter.write_str("The World service denied the request."),
         }
     }
 }
@@ -63,14 +63,8 @@ impl<D: Reportable> Reportable for RuntimeWorldServiceDenial<D> {
 
 crate::denial_report::world_denial_report!(RuntimeWorldOwnerUnavailable, "service", {
     Self { .. } => (
-        "owner_unavailable",
-        Unavailable,
-        Disposition::Retry(RetryHint::WithFreshAuthority),
-        "The World owner is unavailable."
-    ),
+        "owner_unavailable", "The World owner is unavailable.", (Unavailable, Disposition::Retry(RetryHint::WithFreshAuthority))),
 });
-
-impl Error for RuntimeWorldOwnerUnavailable {}
 
 #[cfg(test)]
 mod tests;

@@ -15,3 +15,7 @@ impl RefusedWorldRootReadmission {
         self.basis.owner_identity().durable().is_some()
     }
 }
+
+crate::denial_report::world_denial_report!(RefusedWorldRootReadmission, "root_readmission", {
+    Self { cause, .. } => ("refused", "The World root could not be readmitted.", (from cause.as_ref())),
+});

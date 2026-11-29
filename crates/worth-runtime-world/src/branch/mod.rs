@@ -40,7 +40,9 @@ pub use creation::{
     SignalBranchCreationPlan,
 };
 pub(crate) use currentness_scope::ProductBranchCurrentnessScope;
-pub use currentness_scope::{CurrentProductHead, ProductBranchCurrentnessFailure};
+pub use currentness_scope::{
+    CurrentProductHead, ProductBranchCurrentnessDenial, ProductBranchCurrentnessFailure,
+};
 pub use custody::{
     ComponentBranchTarget, CustodyComponent, OwnerCreatedComponentCustodyRecord,
     OwnerRetirementWork, ProductBranchRetirementReport,

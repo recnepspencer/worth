@@ -30,3 +30,18 @@ impl ProductBranchName {
         &self.0
     }
 }
+
+use worth_execution::report::Disposition::CorrectInput;
+
+crate::denial_report::world_denial_report!(ProductBranchNameDenial, "branch_name", {
+    Self::Empty => (
+        "empty",
+        "A branch name must contain a non-whitespace character.",
+        (InvalidInput, CorrectInput)
+    ),
+    Self::TooLong { .. } => (
+        "too_long",
+        "The branch name exceeds the supported length.",
+        (InvalidInput, CorrectInput)
+    ),
+});

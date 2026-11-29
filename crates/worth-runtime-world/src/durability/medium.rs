@@ -167,6 +167,8 @@ pub enum WorldDurableMediumDenial {
     StaleCheckpoint,
     CheckpointSelectionRequired,
     CheckpointOriginRetention,
+    /// Adapter-supplied detail. Display and operator reports withhold it.
+    /// The adapter supplies text here, so there is no original Error to borrow.
     Storage(String),
 }
 impl From<WorldDurableFrameDenial> for WorldDurableMediumDenial {
@@ -219,3 +221,76 @@ pub trait RuntimeWorldDurableMedium: Debug + Send + Sync {
         execution: &ExecutionRequest<'_, '_>,
     ) -> WorldPublicationObservation;
 }
+
+use worth_execution::report::Disposition::{CorrectInput, Escalate, Final, Retry};
+use worth_execution::report::RetryHint::{AfterBackoff, WithFreshAuthority};
+
+crate::denial_report::world_denial_report!(WorldDurableMediumDenial, "durable_medium", {
+    Self::NameAllocation => (
+        "name_allocation",
+        "Durable World name backing could not be allocated.",
+        (Exhausted, Final)
+    ),
+    Self::OccurrenceReopenRequired => (
+        "occurrence_reopen_required",
+        "Reopen the Home to reconcile the durable World occurrence.",
+        (Indeterminate, Escalate)
+    ),
+    Self::Allocation(cause) => (
+        "allocation",
+        "Durable World backing could not be allocated.",
+        (with crate::denial_report::allocation_posture(cause)); cause
+    ),
+    Self::Backing(cause) => (
+        "backing",
+        "The durable World request array was refused.",
+        (with crate::denial_report::array_posture(cause)); crate::denial_report::array_source(cause)
+    ),
+    Self::Ordered(cause) => (
+        "ordered",
+        "The durable World ordered backing update was refused.",
+        (with crate::denial_report::ordered_posture(cause)); crate::denial_report::ordered_source(cause)?
+    ),
+    Self::Request(cause) => ("request", "The execution request stopped durable World work.", (from cause)),
+    Self::Frame(cause) => ("frame", "Durable World frame validation failed.", (from cause)),
+    Self::NativeDescription(cause) => (
+        "native_description",
+        "Relational refused the recorded component description.",
+        (via crate::denial_report::recorded_component(cause))
+    ),
+    Self::Unavailable => (
+        "unavailable",
+        "The required durable World medium data is unavailable.",
+        (Unavailable, Final)
+    ),
+    Self::PublicationBusy => (
+        "publication_busy",
+        "A durable World publication is in progress.",
+        (Conflict, Retry(AfterBackoff))
+    ),
+    Self::PublicationUnresolved => (
+        "publication_unresolved",
+        "Reopen the Home to resolve the submitted World publication.",
+        (Indeterminate, Escalate)
+    ),
+    Self::StaleCheckpoint => (
+        "stale_checkpoint",
+        "The durable World checkpoint selection is stale.",
+        (Conflict, Retry(WithFreshAuthority))
+    ),
+    Self::CheckpointSelectionRequired => (
+        "checkpoint_selection_required",
+        "Reclamation requires an admitted World checkpoint selection.",
+        (InvalidInput, CorrectInput)
+    ),
+    Self::CheckpointOriginRetention => (
+        "checkpoint_origin_retention",
+        "The World checkpoint origin is still retained.",
+        (Conflict, Retry(AfterBackoff))
+    ),
+    Self::Storage(_) => (
+        "storage",
+        "The storage owner refused durable World work.",
+        (ExternalEffect, Escalate)
+    ),
+});

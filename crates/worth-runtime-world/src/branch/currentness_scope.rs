@@ -32,7 +32,6 @@ pub struct CurrentProductHead<'guard> {
 
 /// A displaced or retired expected head enters no guarded section and returns
 /// the caller's prepared custody unchanged.
-#[derive(Debug)]
 pub enum ProductBranchCurrentnessFailure<Argument> {
     AdmissionDenied {
         denial:
@@ -186,3 +185,6 @@ impl CurrentProductHead<'_> {
         self.expected
     }
 }
+
+mod denial_report;
+pub use denial_report::ProductBranchCurrentnessDenial;

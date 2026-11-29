@@ -184,3 +184,14 @@ impl std::fmt::Debug for RuntimeWorldHomeRetirement {
             .finish_non_exhaustive()
     }
 }
+
+crate::denial_report::world_denial_report!(RuntimeWorldHomeRetirementDenial, "home_retirement", {
+    Self::Close(cause) => ("close", "The World owner could not close for Home retirement.", (from cause)),
+    Self::Medium(cause) => ("medium", "The durable medium refused World Home retirement.", (from cause)),
+    Self::Bridge(cause) => ("bridge", "Bridge refused World Home retirement.", (from cause)),
+    Self::NativeServices(cause) => (
+        "native_services",
+        "Relational services could not be retired with the World Home.",
+        (via crate::denial_report::native_service_retirement(cause))
+    ),
+});

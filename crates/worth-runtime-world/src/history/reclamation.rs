@@ -164,3 +164,54 @@ impl RetiredBranchHistoryRelease {
         self.held.as_ref()
     }
 }
+
+use worth_execution::report::Disposition::Escalate;
+#[cfg(test)]
+use worth_execution::report::Disposition::{CorrectInput, Final, Reauthorize};
+
+crate::denial_report::world_denial_report!(HistoryReclamationDenial, "history_reclamation", {
+    Self::Request(cause) => (
+        "request",
+        "The execution request stopped World history reclamation.",
+        (from cause)
+    ),
+    Self::OwnerUnavailable(cause) => (
+        "owner_unavailable",
+        "The World history reclamation owner is unavailable.",
+        (from cause)
+    ),
+    Self::PartialPublication { indeterminate: true, request_stop, .. } => (
+        "partial_publication",
+        "Reopen the Home to settle the pending history reclamation frame.",
+        (Indeterminate, Escalate); request_stop.as_ref()?
+    ),
+    Self::PartialPublication { indeterminate: false, request_stop: Some(cause), .. } => (
+        "partial_publication",
+        "The execution request stopped after partial history reclamation.",
+        (from cause)
+    ),
+    Self::PartialPublication { indeterminate: false, request_stop: None, .. } => (
+        "partial_publication",
+        "History reclamation completed only a prefix of the requested work.",
+        (ExternalEffect, Escalate)
+    ),
+    Self::Catalog(cause) => ("catalog", "The history catalog refused reclamation.", (from cause)),
+    #[cfg(test)]
+    Self::ForeignCandidate { .. } => (
+        "foreign_candidate",
+        "The reclamation candidate belongs to another World owner.",
+        (Authorization, Reauthorize)
+    ),
+    #[cfg(test)]
+    Self::DuplicateCandidate(_) => (
+        "duplicate_candidate",
+        "A history reclamation candidate was selected twice.",
+        (InvalidInput, CorrectInput)
+    ),
+    #[cfg(test)]
+    Self::UnknownCandidate(_) => (
+        "unknown_candidate",
+        "The history reclamation candidate is unavailable.",
+        (NotFound, Final)
+    ),
+});

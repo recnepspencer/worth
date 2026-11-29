@@ -284,3 +284,82 @@ fn managed_revalidation_product_denial(
         Cause::NoCommittedSource => Denial::NoCommittedSource,
     }
 }
+
+use worth_execution::report::Disposition::{CorrectInput, Escalate, Final, Reauthorize, Retry};
+use worth_execution::report::RetryHint::WithFreshAuthority;
+
+crate::denial_report::world_denial_report!(RuntimeWorldOwnedAsyncRequestAdmissionDenial, "owned_async_request", {
+    Self::StaleIncarnation => (
+        "stale_incarnation",
+        "The owned async request belongs to a stale World incarnation.",
+        (Conflict, Retry(WithFreshAuthority))
+    ),
+    Self::OwnerUnavailable => (
+        "owner_unavailable",
+        "The World owner is unavailable for the owned async request.",
+        (Unavailable, Retry(WithFreshAuthority))
+    ),
+    Self::DurablePublicationRequired => (
+        "durable_publication_required",
+        "The owned async request requires a durable World publication.",
+        (InvalidInput, CorrectInput)
+    ),
+    Self::ForeignOwner => (
+        "foreign_owner",
+        "The owned async request belongs to another World owner.",
+        (Authorization, Reauthorize)
+    ),
+    Self::RelationalSourceMismatch => (
+        "relational_source_mismatch",
+        "The owned async request source disagrees with Relational evidence.",
+        (Invariant, Escalate)
+    ),
+    Self::NoCommittedSource => (
+        "no_committed_source",
+        "The owned async request has no committed World source.",
+        (NotFound, Final)
+    ),
+    Self::Bridge(cause) => (
+        "bridge",
+        "Bridge refused the owned async request.",
+        (with crate::denial_report::async_request_posture(cause))
+    ),
+});
+
+crate::denial_report::world_denial_report!(RuntimeWorldOwnedAsyncManagedRevalidationDenial, "owned_async_revalidation", {
+    Self::StaleIncarnation => (
+        "stale_incarnation",
+        "The owned async request belongs to a stale World incarnation.",
+        (Conflict, Retry(WithFreshAuthority))
+    ),
+    Self::OwnerUnavailable => (
+        "owner_unavailable",
+        "The World owner is unavailable for the owned async request.",
+        (Unavailable, Retry(WithFreshAuthority))
+    ),
+    Self::DurablePublicationRequired => (
+        "durable_publication_required",
+        "The owned async request requires a durable World publication.",
+        (InvalidInput, CorrectInput)
+    ),
+    Self::ForeignOwner => (
+        "foreign_owner",
+        "The owned async request belongs to another World owner.",
+        (Authorization, Reauthorize)
+    ),
+    Self::RelationalSourceMismatch => (
+        "relational_source_mismatch",
+        "The owned async request source disagrees with Relational evidence.",
+        (Invariant, Escalate)
+    ),
+    Self::NoCommittedSource => (
+        "no_committed_source",
+        "The owned async request has no committed World source.",
+        (NotFound, Final)
+    ),
+    Self::Bridge(cause) => (
+        "bridge",
+        "Bridge refused managed async revalidation.",
+        (via crate::denial_report::managed_async(cause))
+    ),
+});

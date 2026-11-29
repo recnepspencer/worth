@@ -97,3 +97,28 @@ fn policy_denial(denial: ExecutionPolicyDenial) -> RuntimeWorldBuildDenial {
         }
     }
 }
+
+use worth_execution::report::Disposition::{Final, Reauthorize};
+
+crate::denial_report::world_denial_report!(RuntimeWorldBuildDenial, "build", {
+    Self::IdentityExhaustion(cause) => (
+        "identity_exhaustion",
+        "The World could not issue an identity during construction.",
+        (from cause)
+    ),
+    Self::ExecutionPolicyWorkersExceedAuthority => (
+        "execution_policy_workers_exceed_authority",
+        "The execution policy exceeds the authority's worker limit.",
+        (Exhausted, Final)
+    ),
+    Self::ExecutionPolicyMemoryExceedsAuthority => (
+        "execution_policy_memory_exceeds_authority",
+        "The execution policy exceeds the authority's memory limit.",
+        (Exhausted, Final)
+    ),
+    Self::ExecutionPolicyContractUnavailable => (
+        "execution_policy_contract_unavailable",
+        "The execution authority has no registered policy equivalence contract.",
+        (Authorization, Reauthorize)
+    ),
+});

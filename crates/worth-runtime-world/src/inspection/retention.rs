@@ -73,3 +73,13 @@ impl RuntimeWorldRetentionSnapshot {
         self.active_publication_attempts
     }
 }
+
+use worth_execution::report::Disposition::Reauthorize;
+
+crate::denial_report::world_denial_report!(RuntimeWorldRetentionInspectionDenial, "retention_inspection", {
+    Self::ForeignOwner => (
+        "foreign_owner",
+        "The retention inspection key belongs to a different World owner.",
+        (Authorization, Reauthorize)
+    ),
+});

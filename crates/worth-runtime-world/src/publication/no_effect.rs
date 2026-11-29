@@ -66,3 +66,93 @@ impl NoEffectCompositePublication {
         self.observed_head.as_ref()
     }
 }
+
+use worth_execution::report::Disposition::{CorrectInput, Escalate, Final, Reauthorize, Retry};
+use worth_execution::report::RetryHint::{AfterBackoff, AfterBasisAdvance, WithFreshAuthority};
+
+crate::denial_report::world_denial_report!(NoEffectCause, "no_effect", {
+    Self::DurableOpenRequired => (
+        "durable_open_required",
+        "The publication must have a durable World open.",
+        (InvalidInput, CorrectInput)
+    ),
+    Self::ExecutionRequest(cause) => (
+        "execution_request",
+        "The execution request refused the World publication before effect.",
+        (from cause)
+    ),
+    Self::StaleExpectedProductHead => (
+        "stale_expected_product_head",
+        "The expected World product head has moved.",
+        (Conflict, Retry(AfterBasisAdvance))
+    ),
+    Self::CancelledBeforeEffect => (
+        "cancelled_before_effect",
+        "The World publication was cancelled before effect.",
+        (Cancelled, Final)
+    ),
+    Self::DeadlineBeforeEffect => (
+        "deadline_before_effect",
+        "The World publication deadline elapsed before effect.",
+        (DeadlineElapsed, Final)
+    ),
+    Self::OwnerDeniedBeforeEffect => (
+        "owner_denied_before_effect",
+        "A component owner refused the World publication before effect.",
+        (Conflict, Final)
+    ),
+    Self::RelationalDenied(cause) => (
+        "relational_denied",
+        "Relational denied the World publication before effect.",
+        (with crate::denial_report::publication_admission(cause)); cause.as_ref()
+    ),
+    Self::CurrentReadDependency(cause) => (
+        "current_read_dependency",
+        "The current read dependency refused the World publication.",
+        (from cause)
+    ),
+    Self::StaleIncarnation => (
+        "stale_incarnation",
+        "The World publication targets a stale branch incarnation.",
+        (Conflict, Retry(WithFreshAuthority))
+    ),
+    Self::CorrespondenceRebindRequired => (
+        "correspondence_rebind_required",
+        "Rebind the component correspondence before attempting World publication.",
+        (Authorization, Reauthorize)
+    ),
+    Self::CorrespondenceAdmissionDenied(cause) => (
+        "correspondence_admission_denied",
+        "Bridge refused the World publication correspondence.",
+        (with crate::denial_report::correspondence_posture(cause)); cause
+    ),
+    Self::ReferenceGenerationExhausted => (
+        "reference_generation_exhausted",
+        "The World reference generation sequence is exhausted.",
+        (Exhausted, Final)
+    ),
+    Self::CapacityExhausted => (
+        "capacity_exhausted",
+        "No World publication capacity is available.",
+        (Exhausted, Retry(AfterBackoff))
+    ),
+    Self::OwnerUnavailable => (
+        "owner_unavailable",
+        "The World publication owner is unavailable.",
+        (Unavailable, Retry(WithFreshAuthority))
+    ),
+    Self::RelationalDeferred(cause) => (
+        "relational_deferred",
+        "Relational deferred the World publication before effect.",
+        (with crate::denial_report::publication_deferred(cause)); cause
+    ),
+    Self::PreEffectFailure => (
+        "pre_effect_failure",
+        "The World publication failed before effect.",
+        (Defect, Escalate)
+    ),
+});
+
+crate::denial_report::world_denial_report!(NoEffectCompositePublication, "publication", {
+    Self { cause, .. } => ("no_effect", "The World publication ended before any effect.", (from cause)),
+});

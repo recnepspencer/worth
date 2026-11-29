@@ -123,3 +123,30 @@ impl ProductHeadRetentionTransfer {
         (self.obligation, self.receipt)
     }
 }
+
+use worth_execution::report::Disposition::{Escalate, Final, Reauthorize};
+
+crate::denial_report::world_denial_report!(RetentionTransferDenial, "retention_transfer", {
+    Self::BasisMismatch => (
+        "basis_mismatch",
+        "The retention transfer basis failed validation.",
+        (Invariant, Escalate)
+    ),
+    #[cfg(test)]
+    Self::ReleaseDestination => (
+        "release_destination",
+        "The retention transfer destination could not be released.",
+        (ExternalEffect, Escalate)
+    ),
+    Self::UnknownPin => ("unknown_pin", "The retention transfer pin is unavailable.", (NotFound, Final)),
+    Self::ForeignOwner => (
+        "foreign_owner",
+        "The retention transfer pin belongs to a different World owner.",
+        (Authorization, Reauthorize)
+    ),
+    Self::DependencyCountExhausted => (
+        "dependency_count_exhausted",
+        "The retention transfer dependency count is exhausted.",
+        (Exhausted, Final)
+    ),
+});

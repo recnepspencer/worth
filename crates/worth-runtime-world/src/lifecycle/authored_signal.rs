@@ -139,3 +139,29 @@ impl RuntimeWorldAuthoredSignalAttachment<(), (), (), (), ()> {
         )
     }
 }
+
+use worth_execution::report::Disposition::{Reauthorize, Retry};
+use worth_execution::report::RetryHint::WithFreshAuthority;
+
+crate::denial_report::world_denial_report!(RuntimeWorldAuthoredSignalAttachmentDenial, "authored_signal_attachment", {
+    Self::Request(cause) => (
+        "request",
+        "The execution request stopped the authored Signal attachment.",
+        (from cause)
+    ),
+    Self::Signal(cause) => (
+        "signal",
+        "Signal refused the authored attachment.",
+        (via crate::denial_report::signal_advance(cause))
+    ),
+    Self::ForeignHome => (
+        "foreign_home",
+        "The authored Signal source belongs to a different Home.",
+        (Authorization, Reauthorize)
+    ),
+    Self::StaleIncarnation => (
+        "stale_incarnation",
+        "The authored Signal source belongs to a stale Home incarnation.",
+        (Conflict, Retry(WithFreshAuthority))
+    ),
+});

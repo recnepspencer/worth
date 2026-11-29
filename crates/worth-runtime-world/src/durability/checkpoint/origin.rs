@@ -271,3 +271,35 @@ fn drain_origin(
         |stop| Denial::RecoveredCustody(Close::Execution(stop)),
     )
 }
+
+use worth_execution::report::Disposition::{CorrectInput, Final, Retry};
+use worth_execution::report::RetryHint::AfterBackoff;
+
+crate::denial_report::world_denial_report!(WorldCheckpointOriginRetirementDenial, "checkpoint_origin_retirement", {
+    Self::Busy => ("busy", "The World checkpoint origin is busy.", (Conflict, Retry(AfterBackoff))),
+    Self::NotHomeBound => (
+        "not_home_bound",
+        "Checkpoint origin retirement requires an attached Home.",
+        (InvalidInput, CorrectInput)
+    ),
+    Self::OwnerNotClosed => (
+        "owner_not_closed",
+        "Close the World owner before retiring the checkpoint origin.",
+        (Conflict, Final)
+    ),
+    Self::NotInstalled => (
+        "not_installed",
+        "The World checkpoint origin is not installed.",
+        (NotFound, Final)
+    ),
+    Self::AlreadyRetired => (
+        "already_retired",
+        "The World checkpoint origin is already retired.",
+        (Conflict, Final)
+    ),
+    Self::RecoveredCustody(cause) => (
+        "recovered_custody",
+        "The World could not release recovered checkpoint custody.",
+        (from cause)
+    ),
+});

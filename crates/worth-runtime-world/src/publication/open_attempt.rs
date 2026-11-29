@@ -109,17 +109,13 @@ impl WorldPendingOpenAttempt {
                 | WorldDurablePublicationStop::BlockedByPriorBarrier {
                     evidence_required: false,
                 },
-            ) => {
-                WorldOpenAttemptOutcome::Unresolved(self)
-            }
+            ) => WorldOpenAttemptOutcome::Unresolved(self),
             Err(
                 WorldDurablePublicationStop::EvidenceRequired
                 | WorldDurablePublicationStop::BlockedByPriorBarrier {
                     evidence_required: true,
                 },
-            ) => {
-                WorldOpenAttemptOutcome::EvidenceRequired(self)
-            }
+            ) => WorldOpenAttemptOutcome::EvidenceRequired(self),
             Err(WorldDurablePublicationStop::Refused(cause)) => {
                 self.original.custody.retain_durable_open(None);
                 WorldOpenAttemptOutcome::Refused(WorldOpenAttemptRefusal::Durable(
@@ -153,3 +149,43 @@ impl WorldOpenedPublicationAttempt {
         self.original.custody.unpublished_recovery_handle()
     }
 }
+
+use worth_execution::report::Disposition::{CorrectInput, Reauthorize};
+
+crate::denial_report::world_denial_report!(WorldOpenAttemptRefusal, "open_attempt", {
+    Self::TransitionAdmission(cause) => (
+        "transition_admission",
+        "Admission refused the Home transition for this World open.",
+        (with crate::denial_report::home_transition_admission(cause))
+    ),
+    Self::NotHomeBound => (
+        "not_home_bound",
+        "A durable World publication open requires an attached Home.",
+        (InvalidInput, CorrectInput)
+    ),
+    Self::ProgramSourceOwnerRequired => (
+        "program_source_owner_required",
+        "A World publication open requires an admitted program source owner.",
+        (Authorization, Reauthorize)
+    ),
+    Self::ProgramSource(_) => (
+        "program_source",
+        "Admission refused the World publication program source.",
+        (Authorization, Reauthorize)
+    ),
+    Self::Reservation(cause) => (
+        "reservation",
+        "The World publication open could not reserve capacity.",
+        (from cause)
+    ),
+    Self::Durable(cause) => (
+        "durable",
+        "The durable medium refused the World publication open.",
+        (from cause)
+    ),
+    Self::IdentityScope => (
+        "identity_scope",
+        "The open attempt identity is outside the World publication scope.",
+        (Authorization, Reauthorize)
+    ),
+});

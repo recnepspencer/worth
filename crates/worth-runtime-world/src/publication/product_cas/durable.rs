@@ -219,3 +219,95 @@ impl WorldPendingDurablePublication {
         }
     }
 }
+
+use worth_execution::report::Disposition::{CorrectInput, Escalate, Final, Reauthorize, Retry};
+use worth_execution::report::RetryHint::WithFreshAuthority;
+
+crate::denial_report::world_denial_report!(WorldDurablePublicationDenial, "durable_publication", {
+    Self::ConditionalDefinitionRequired => (
+        "conditional_definition_required",
+        "Durable World publication requires a conditional definition.",
+        (InvalidInput, CorrectInput)
+    ),
+    Self::ConditionalDefinitionExpectedProduct => (
+        "conditional_definition_expected_product",
+        "The conditional definition requires the expected product head.",
+        (InvalidInput, CorrectInput)
+    ),
+    Self::BridgeDefinitionOwnerRequired => (
+        "bridge_definition_owner_required",
+        "Durable World definition publication requires a Bridge definition owner.",
+        (Authorization, Reauthorize)
+    ),
+    Self::BridgeDefinitionPreparation(cause) => (
+        "bridge_definition_preparation",
+        "Bridge refused durable World definition preparation.",
+        (via crate::denial_report::bridge_definition(cause))
+    ),
+    Self::OwnerUnavailable => (
+        "owner_unavailable",
+        "The durable World publication owner is unavailable.",
+        (Unavailable, Retry(WithFreshAuthority))
+    ),
+    Self::ForeignOwner => (
+        "foreign_owner",
+        "The durable publication belongs to another World owner.",
+        (Authorization, Reauthorize)
+    ),
+    Self::StaleIncarnation => (
+        "stale_incarnation",
+        "The durable World publication targets a stale branch incarnation.",
+        (Conflict, Retry(WithFreshAuthority))
+    ),
+    Self::Native(cause) => (
+        "native",
+        "Relational refused the durable publication component.",
+        (via crate::denial_report::recorded_component(cause))
+    ),
+    Self::OriginalNativeEvidenceRequired => (
+        "original_native_evidence_required",
+        "The original Relational evidence is required to settle the publication.",
+        (Indeterminate, Escalate)
+    ),
+    Self::OriginalSignalEvidenceRequired => (
+        "original_signal_evidence_required",
+        "The original Signal evidence is required to settle the publication.",
+        (Indeterminate, Escalate)
+    ),
+    Self::Medium(cause) => ("medium", "The durable medium refused World publication.", (from cause)),
+    Self::MovementAdmission => (
+        "movement_admission",
+        "Admission refused the durable World product movement.",
+        (Invariant, Escalate)
+    ),
+    Self::EvidenceRequired => (
+        "evidence_required",
+        "Evidence is required to settle the original World publication.",
+        (Indeterminate, Escalate)
+    ),
+    Self::Indeterminate => (
+        "indeterminate",
+        "The durable World publication fate is unresolved.",
+        (Indeterminate, Escalate)
+    ),
+    Self::CancelledAfterEffect => (
+        "cancelled_after_effect",
+        "The durable World publication was cancelled after a component effect.",
+        (Cancelled, Final)
+    ),
+    Self::DeadlineAfterEffect => (
+        "deadline_after_effect",
+        "The durable World publication deadline elapsed after a component effect.",
+        (DeadlineElapsed, Final)
+    ),
+    Self::PlannedSignalLeg(cause) => (
+        "planned_signal_leg",
+        "The planned Signal leg could not be made durable before effect.",
+        (from cause)
+    ),
+    Self::UnrecordableSignalLeg => (
+        "unrecordable_signal_leg",
+        "The planned Signal leg cannot be recorded for durable World publication.",
+        (InvalidInput, CorrectInput)
+    ),
+});
