@@ -7,6 +7,9 @@ use worth_runtime_bridge::facade::{
     RuntimeWorldBaselineRefusal, RuntimeWorldCorrespondenceAdmissionDenial,
 };
 
+mod authored;
+mod conditional;
+
 pub(crate) fn correspondence_posture(cause: &RuntimeWorldCorrespondenceAdmissionDenial) -> Posture {
     use RuntimeWorldCorrespondenceAdmissionDenial as Denial;
     match cause {
@@ -42,10 +45,10 @@ pub(crate) fn bridge_definition(cause: &BridgeDurableDefinitionPublicationDenial
         }
         Denial::ProjectionSlotOccupied { .. } => ((Conflict, Retry(AfterBackoff)), None),
         Denial::SourceBasisMismatch | Denial::PlannedLegChanged => ((Invariant, Escalate), None),
-        Denial::Branch(_)
-        | Denial::Conditional(_)
-        | Denial::Readmission(_)
-        | Denial::Section(_) => ((Unavailable, Final), None),
+        Denial::Branch(denial) => (authored::branch_posture(denial), None),
+        Denial::Conditional(denial) => (conditional::posture(denial), None),
+        Denial::Readmission(denial) => authored::readmission(denial),
+        Denial::Section(denial) => authored::section(denial),
     }
 }
 
@@ -55,7 +58,8 @@ pub(crate) fn bridge_fork(cause: &BridgeDurableForkPublicationDenial) -> Cause<'
         Denial::Signal(signal) => signal_advance(signal),
         Denial::TargetOccupied { .. } => ((Conflict, Final), None),
         Denial::SourceChanged => ((Conflict, Retry(WithFreshAuthority)), None),
-        Denial::Branch(_) | Denial::Readmission(_) => ((Unavailable, Final), None),
+        Denial::Branch(denial) => (authored::branch_posture(denial), None),
+        Denial::Readmission(denial) => authored::readmission(denial),
     }
 }
 
@@ -98,6 +102,25 @@ pub(crate) fn managed_async(
             super::signal::conditional_service(denial)
         }
         Denial::Signal(Queue::ReleaseRequired) => ((Conflict, Final), None),
-        Denial::Signal(Queue::Queue(_) | Queue::SafePoint(_)) => ((Unavailable, Final), None),
+        Denial::Signal(Queue::Queue(denial)) => (queue_posture(denial.class()), None),
+        Denial::Signal(Queue::SafePoint(denial)) => {
+            use worth_signal::facade::ResourceSafePointObservationDenialClass as Class;
+            let posture = match denial.class() {
+                Class::RequestUnavailable | Class::QueueUnavailable => (NotFound, Final),
+            };
+            (posture, None)
+        }
+    }
+}
+
+fn queue_posture(class: worth_signal::facade::ResourceManagedQueueDenialClass) -> Posture {
+    use worth_signal::facade::ResourceManagedQueueDenialClass as Class;
+    match class {
+        Class::ZeroCapacity | Class::ZeroMutationWidth => (InvalidInput, CorrectInput),
+        Class::RequestUnavailable | Class::QueueUnavailable => (NotFound, Final),
+        Class::RequestNotActive | Class::QueueAlreadyBound => (Conflict, Final),
+        Class::BindingMismatch => (Authorization, Reauthorize),
+        Class::CapacityExceeded => (Exhausted, Retry(AfterBackoff)),
+        Class::DepthUnderflow => (Defect, Escalate),
     }
 }

@@ -176,6 +176,8 @@ impl RuntimeWorldCloseContract {
 use worth_execution::report::Disposition::{Escalate, Final, Retry};
 use worth_execution::report::RetryHint::{AfterBackoff, AfterBasisAdvance, WithFreshAuthority};
 
+use worth_relational::facade::change_source::RelationalRetainedObservationRetirementDenial;
+
 crate::denial_report::world_denial_report!(RuntimeWorldCloseDenial, "close", {
     Self::CloseNotCompleted => (
         "close_not_completed",
@@ -228,7 +230,12 @@ crate::denial_report::world_denial_report!(RuntimeWorldCloseDenial, "close", {
         "World close progress failed its invariant.",
         (Defect, Escalate)
     ),
-    Self::RecoveredNativeRetirement(_) => (
+    Self::RecoveredNativeRetirement(RelationalRetainedObservationRetirementDenial::OwnerUnavailable) => (
+        "recovered_native_retirement",
+        "Relational refused retirement of the recovered observation.",
+        (Unavailable, Retry(WithFreshAuthority))
+    ),
+    Self::RecoveredNativeRetirement(RelationalRetainedObservationRetirementDenial::RegistrationMismatch | RelationalRetainedObservationRetirementDenial::AccountingMismatch) => (
         "recovered_native_retirement",
         "Relational refused retirement of the recovered observation.",
         (Invariant, Escalate)

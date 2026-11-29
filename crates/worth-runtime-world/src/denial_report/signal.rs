@@ -4,6 +4,11 @@ use worth_execution::report::Disposition::*;
 use worth_execution::report::RetryHint::*;
 use worth_signal::facade::{branch, durability};
 
+mod branch_denial;
+mod conditional;
+pub(super) use branch_denial::{basis_observation, basis_readmission};
+pub(super) use conditional::{conditional_contract, conditional_installation};
+
 pub(crate) fn signal_advance(cause: &durability::SignalDurableAdvanceDenial) -> Cause<'_> {
     use durability::SignalDurableAdvanceDenial as Denial;
     match cause {
@@ -36,12 +41,12 @@ pub(crate) fn signal_advance(cause: &durability::SignalDurableAdvanceDenial) -> 
         }
         Denial::CompositePublicationRequired
         | Denial::ConditionalDefinitionPublicationRequired
-        | Denial::ConditionalDefinitionMismatch
-        | Denial::ConditionalInstallation(_)
-        | Denial::ConditionalContract(_) => ((InvalidInput, CorrectInput), None),
-        Denial::Mutation(_) | Denial::Fork(_) | Denial::DefinitionSectionRefused => {
-            ((Unavailable, Final), None)
-        }
+        | Denial::ConditionalDefinitionMismatch => ((InvalidInput, CorrectInput), None),
+        Denial::ConditionalInstallation(denial) => conditional_installation(denial),
+        Denial::ConditionalContract(denial) => (conditional_contract(denial), None),
+        Denial::Mutation(denial) => branch_denial::mutation(denial),
+        Denial::Fork(denial) => branch_denial::fork(denial),
+        Denial::DefinitionSectionRefused => ((Unavailable, Final), None),
     }
 }
 
@@ -71,12 +76,12 @@ pub(crate) fn signal_source(cause: &durability::SignalDurableSourceDenial) -> Ca
         Denial::Frame(frame) => signal_frame(frame),
         Denial::Image(image) => signal_image(image),
         Denial::OwnerUnavailable(owner) => ((Unavailable, Retry(WithFreshAuthority)), Some(owner)),
-        Denial::HomeIncarnation(_) => ((Conflict, Retry(WithFreshAuthority)), None),
+        Denial::HomeIncarnation(denial) => (home_incarnation(denial), None),
         Denial::ForeignOwner | Denial::ForeignBasis => ((Authorization, Reauthorize), None),
         Denial::SourceNotInstalled => ((NotFound, Final), None),
-        Denial::CatalogUnavailable | Denial::Admission(_) | Denial::Observation(_) => {
-            ((Unavailable, Final), None)
-        }
+        Denial::CatalogUnavailable => ((Unavailable, Final), None),
+        Denial::Admission(denial) => basis_readmission(denial),
+        Denial::Observation(denial) => basis_observation(denial),
         Denial::DescriptorMismatch | Denial::CatalogOrdering => ((Invariant, Escalate), None),
         Denial::CatalogReentry | Denial::CatalogInvariantViolation => ((Defect, Escalate), None),
     }
@@ -142,7 +147,7 @@ fn signal_medium(cause: &durability::SignalDurableMediumDenial) -> Cause<'_> {
         Denial::ForeignOwner | Denial::PublicationRetryOwnerMismatch { .. } => {
             ((Authorization, Reauthorize), None)
         }
-        Denial::HomeIncarnation(_) => ((Conflict, Retry(WithFreshAuthority)), None),
+        Denial::HomeIncarnation(denial) => (home_incarnation(denial), None),
         Denial::OwnerAlreadyReadmitted(_) => ((Conflict, Final), None),
         Denial::OwnerAdmissionBusy | Denial::PublicationBusy => {
             ((Conflict, Retry(AfterBackoff)), None)
@@ -158,7 +163,7 @@ fn signal_medium(cause: &durability::SignalDurableMediumDenial) -> Cause<'_> {
     }
 }
 
-fn signal_frame(cause: &durability::SignalDurableFrameDenial) -> Cause<'_> {
+pub(super) fn signal_frame(cause: &durability::SignalDurableFrameDenial) -> Cause<'_> {
     use durability::SignalDurableFrameDenial as Denial;
     match cause {
         Denial::Request(request) => inherited(request),
@@ -173,7 +178,7 @@ fn signal_frame(cause: &durability::SignalDurableFrameDenial) -> Cause<'_> {
     }
 }
 
-fn signal_image(cause: &durability::SignalAuthoredImageDenial) -> Cause<'_> {
+pub(super) fn signal_image(cause: &durability::SignalAuthoredImageDenial) -> Cause<'_> {
     use durability::SignalAuthoredImageDenial as Denial;
     match cause {
         Denial::Request(request) => inherited(request),
@@ -190,12 +195,12 @@ fn signal_image(cause: &durability::SignalAuthoredImageDenial) -> Cause<'_> {
         | Denial::TierVocabulary(_) => ((InvalidInput, CorrectInput), None),
         Denial::ConditionalLoweringOwnerMissing
         | Denial::ConditionalNodeMissing
-        | Denial::ConditionalDefinitionMissing
-        | Denial::ConditionalInstallation(_) => ((Invariant, Escalate), None),
+        | Denial::ConditionalDefinitionMissing => ((Invariant, Escalate), None),
+        Denial::ConditionalInstallation(denial) => (conditional_contract(denial), None),
     }
 }
 
-fn backing_cause(backing: &worth_execution::ExecutionRequestArrayDenial) -> Cause<'_> {
+pub(super) fn backing_cause(backing: &worth_execution::ExecutionRequestArrayDenial) -> Cause<'_> {
     (
         execution::array_posture(backing),
         Some(execution::array_source(backing)),
@@ -209,14 +214,17 @@ pub(super) fn conditional_service(
     match cause {
         Denial::OwnerUnavailable(owner) => ((Unavailable, Retry(WithFreshAuthority)), Some(owner)),
         Denial::SlotAdmission(error) => inherited(error),
-        Denial::ObservationAdmission(error) => ((Unavailable, Final), Some(error)),
+        Denial::ObservationAdmission(error) => {
+            (conditional::observation_admission(error), Some(error))
+        }
         Denial::StaleBasisAdmission => ((Conflict, Retry(WithFreshAuthority)), None),
         Denial::SlotBusy => ((Conflict, Retry(AfterBackoff)), None),
         Denial::DefinitionReadmissionRequired => ((Indeterminate, Escalate), None),
         Denial::EvaluationIdentityExhausted | Denial::AdmissionCapacityExhausted => {
             ((Exhausted, Final), None)
         }
-        Denial::OwnerAdmission(_) | Denial::AdmissionUnavailable => ((Unavailable, Final), None),
+        Denial::OwnerAdmission(denial) => basis_observation(denial),
+        Denial::AdmissionUnavailable => ((Unavailable, Final), None),
         Denial::NestedOperationScopeMismatch | Denial::SourceAuthorityMismatch => {
             ((Authorization, Reauthorize), None)
         }
@@ -224,5 +232,13 @@ pub(super) fn conditional_service(
         | Denial::MissingSourceEvidence
         | Denial::UnexpectedSourceEvidence => ((InvalidInput, CorrectInput), None),
         Denial::SlotPoisoned | Denial::UnconsumedUnwind => ((Defect, Escalate), None),
+    }
+}
+
+fn home_incarnation(cause: &worth_proof::HomeIncarnationDenial) -> super::Posture {
+    use worth_proof::HomeIncarnationDenial as Denial;
+    match cause {
+        Denial::ForeignHome => (Authorization, Reauthorize),
+        Denial::StaleIncarnation => (Conflict, Retry(WithFreshAuthority)),
     }
 }

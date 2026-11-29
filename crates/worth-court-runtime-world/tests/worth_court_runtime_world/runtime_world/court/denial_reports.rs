@@ -329,3 +329,5 @@ fn signal_readmission_preserves_the_execution_error_under_its_vocabulary() {
     assert_eq!(report.denial_class(), DenialClass::Cancelled);
     assert_eq!(report.disposition(), Disposition::Final);
 }
+
+mod nested_posture;

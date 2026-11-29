@@ -150,14 +150,14 @@ pub(crate) fn publication_admission(
         | Denial::OwnerMismatch
         | Denial::HomeProgramContractsRequired
         | Denial::HomeProgramIndexDefinitionsRequired
-        | Denial::RecoveredCodecTransitionRequired
-        | Denial::HomeProgramTransition(_) => (Authorization, Reauthorize),
+        | Denial::RecoveredCodecTransitionRequired => (Authorization, Reauthorize),
         Denial::ScopedCutoverDurabilityUnsupported
         | Denial::RetainedEntitySelectionDurabilityUnsupported => (InvalidInput, CorrectInput),
         Denial::UniqueFieldConflict(_) => (Conflict, CorrectInput),
         Denial::UniqueFieldIndexUnavailable { .. } => (Unavailable, Escalate),
-        Denial::CanonicalArtifactEncoding(_) => (Defect, Escalate),
-        Denial::DurablePublicationRefused(_) => (ExternalEffect, Escalate),
+        Denial::CanonicalArtifactEncoding(cause) => commit_encoding(cause),
+        Denial::DurablePublicationRefused(cause) => durable_publication(cause),
+        Denial::HomeProgramTransition(cause) => home_write(cause),
         Denial::CurrentReadDependency(cause) => publication_read_dependency(cause),
     }
 }
@@ -236,4 +236,62 @@ pub(crate) fn recovery_stop_posture(cause: &durability::RelationalRecoveryStop) 
         Stop::AdmissionImage(_) => return (Invariant, Escalate),
     };
     (reportable.denial_class(), reportable.disposition())
+}
+
+fn home_write(cause: &durability::RelationalHomeProgramWriteDenial) -> super::Posture {
+    use durability::RelationalHomeProgramWriteDenial as Denial;
+    match cause {
+        Denial::TransitionRequired => (Authorization, Reauthorize),
+        Denial::Admission(cause) => super::home_transition_admission(cause),
+        Denial::BodyMismatch | Denial::UnsupportedBody | Denial::TransitionNotRequested => {
+            (InvalidInput, CorrectInput)
+        }
+        Denial::BodyCapacityOverflow => (Exhausted, Final),
+        Denial::BodyEncoding => (Defect, Escalate),
+        Denial::TransitionAlreadyBound => (Conflict, Reauthorize),
+        Denial::MediumMoved => (Unavailable, Final),
+    }
+}
+
+fn commit_encoding(
+    cause: &durability::RelationalCanonicalCommitArtifactEncodeDenial,
+) -> super::Posture {
+    use durability::RelationalCanonicalCommitArtifactEncodeDenial as Denial;
+    match cause {
+        Denial::Request(request) => (request.denial_class(), request.disposition()),
+        Denial::Allocation(allocation) => execution::allocation_posture(allocation),
+        Denial::Readmission(stop) => recovery_stop_posture(stop),
+        Denial::StorageUnavailable(_) => (Unavailable, Escalate),
+        Denial::FrameSizeOverflow | Denial::SizeLimit { .. } => (Exhausted, CorrectInput),
+        Denial::Frame(_)
+        | Denial::PayloadEncoding { .. }
+        | Denial::CountEmissionMismatch { .. } => (Defect, Escalate),
+        // Future encoding denials retain the original typed source.
+        _ => (Defect, Escalate),
+    }
+}
+
+fn transition_encoding(
+    cause: &durability::RelationalBranchTransitionArtifactEncodeDenial,
+) -> super::Posture {
+    use durability::RelationalBranchTransitionArtifactEncodeDenial as Denial;
+    match cause {
+        Denial::Allocation(allocation) => execution::allocation_posture(allocation),
+        Denial::FrameSizeOverflow => (Exhausted, CorrectInput),
+        Denial::PayloadEncoding { .. } | Denial::CountEmissionMismatch { .. } => (Defect, Escalate),
+        // Future encoding denials retain the original typed source.
+        _ => (Defect, Escalate),
+    }
+}
+
+fn durable_publication(cause: &durability::RelationalDurablePublicationRefusal) -> super::Posture {
+    use durability::RelationalDurablePublicationRefusal as Denial;
+    match cause {
+        Denial::HomeProgramTransition(cause) => home_write(cause),
+        Denial::Encoding(cause) => commit_encoding(cause),
+        Denial::TransitionEncoding(cause) => transition_encoding(cause),
+        Denial::MediumMoved => (Unavailable, Final),
+        Denial::ProvenNoEffect { .. } => (ExternalEffect, Escalate),
+        _ => (Defect, Escalate),
+    }
 }

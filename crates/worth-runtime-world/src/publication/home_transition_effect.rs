@@ -46,13 +46,20 @@ pub enum WorldHomeTransitionEffectOutcome {
 use worth_execution::report::Disposition::{CorrectInput, Escalate, Final, Reauthorize, Retry};
 use worth_execution::report::RetryHint::AfterBackoff;
 
+use worth_foundational::facade::HomeProgramTransitionDescriptionDenial;
+
 crate::denial_report::world_denial_report!(WorldHomeTransitionEffectDenial, "home_transition_effect", {
     Self::Admission(cause) => (
         "admission",
         "Admission refused the World Home transition effect.",
         (with crate::denial_report::home_transition_admission(cause))
     ),
-    Self::Plan(_) => (
+    Self::Plan(HomeProgramTransitionDescriptionDenial::ForeignHome | HomeProgramTransitionDescriptionDenial::ForeignBranch) => (
+        "plan",
+        "The Home program transition description is invalid.",
+        (Authorization, Reauthorize)
+    ),
+    Self::Plan(HomeProgramTransitionDescriptionDenial::StepOutOfRange) => (
         "plan",
         "The Home program transition description is invalid.",
         (InvalidInput, CorrectInput)

@@ -152,6 +152,8 @@ impl WorldOpenedPublicationAttempt {
 
 use worth_execution::report::Disposition::{CorrectInput, Reauthorize};
 
+use worth_proof::BranchProgramSourceAdmissionDenial;
+
 crate::denial_report::world_denial_report!(WorldOpenAttemptRefusal, "open_attempt", {
     Self::TransitionAdmission(cause) => (
         "transition_admission",
@@ -168,7 +170,12 @@ crate::denial_report::world_denial_report!(WorldOpenAttemptRefusal, "open_attemp
         "A World publication open requires an admitted program source owner.",
         (Authorization, Reauthorize)
     ),
-    Self::ProgramSource(_) => (
+    Self::ProgramSource(BranchProgramSourceAdmissionDenial::SourceMismatch) => (
+        "program_source",
+        "Admission refused the World publication program source.",
+        (InvalidInput, CorrectInput)
+    ),
+    Self::ProgramSource(BranchProgramSourceAdmissionDenial::ForeignOwner) => (
         "program_source",
         "Admission refused the World publication program source.",
         (Authorization, Reauthorize)
