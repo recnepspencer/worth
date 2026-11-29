@@ -55,7 +55,11 @@ macro_rules! entity_decl {
     };
 }
 entity_decl!(ExternalMapping, (ExternalIdentity,), (MappingTarget,));
-entity_decl!(Principal, (PrincipalFacts,), ());
+entity_decl!(
+    Principal,
+    (PrincipalFacts,),
+    (super::authorization::WorkspaceEditor,)
+);
 entity_decl!(Workspace, (WorkspaceFacts,), (ContainsTask,));
 entity_decl!(TaskItem, (TaskFacts,), ());
 

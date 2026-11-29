@@ -1,4 +1,5 @@
 //! Public Decl+Host courts & 64-seed DST for `WorthQueryOrderedIndexAdapter`.
+mod authorization;
 mod courts;
 mod courts_edges;
 mod courts_rollback;
@@ -102,7 +103,7 @@ pub struct Contribution;
 impl ApplicationSchemaContribution<DaymarkSchema> for Contribution {
     const IDENTITY: ApplicationSchemaContributionIdentity =
         ApplicationSchemaContributionIdentity::new("ordered-index-adapter.contribution.v1");
-    type Members = (Daymark, Contracts);
+    type Members = (Daymark, Contracts, authorization::EditorAuthorization);
 }
 impl WorthQueryApplicationContribution<DaymarkSchema> for Contribution {
     type Configuration = Option<courts_rollback::TitlePassObserver>;
@@ -236,6 +237,12 @@ pub(super) fn seed_workspace(
         )
         .field(WorkspaceKeyField::at("WorkspaceKey"), "main".to_owned()),
     )?;
+    graph.bind_relation(WorthQueryApplicationRelationSeed::new(
+        authorization::WorkspaceEditor::reference(),
+        "operator-edits-main",
+        WorthQueryApplicationEntityKey::new("operator").unwrap(),
+        WorthQueryApplicationEntityKey::new("main").unwrap(),
+    ))?;
     for &(key, title, start_min, end_min) in initial_tasks {
         let id = format!("task-{key}");
         graph.bind_entity(
