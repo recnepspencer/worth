@@ -1,23 +1,19 @@
 use super::super::{WorthQueryActiveDirectGraphExecution, WorthQueryActiveWorkflowGraphExecution};
 use super::WorthQueryReadmissionEvidence;
 
-#[must_use = "a readmitted direct execution must enter the managed-run lifecycle"]
-pub struct WorthQueryReadmittedDirectGraphExecution {
-    active: WorthQueryActiveDirectGraphExecution,
+pub type WorthQueryReadmittedDirectGraphExecution =
+    ReadmittedGraphExecution<WorthQueryActiveDirectGraphExecution>;
+pub type WorthQueryReadmittedWorkflowGraphExecution =
+    ReadmittedGraphExecution<WorthQueryActiveWorkflowGraphExecution>;
+
+#[must_use = "a readmitted execution must enter the managed-run lifecycle"]
+pub struct ReadmittedGraphExecution<Active> {
+    active: Active,
     evidence: WorthQueryReadmissionEvidence,
 }
 
-#[must_use = "a readmitted workflow execution must enter the managed-run lifecycle"]
-pub struct WorthQueryReadmittedWorkflowGraphExecution {
-    active: WorthQueryActiveWorkflowGraphExecution,
-    evidence: WorthQueryReadmissionEvidence,
-}
-
-impl WorthQueryReadmittedDirectGraphExecution {
-    pub(super) fn new(
-        active: WorthQueryActiveDirectGraphExecution,
-        evidence: WorthQueryReadmissionEvidence,
-    ) -> Self {
+impl<Active> ReadmittedGraphExecution<Active> {
+    pub(super) fn new(active: Active, evidence: WorthQueryReadmissionEvidence) -> Self {
         Self { active, evidence }
     }
 
@@ -25,32 +21,11 @@ impl WorthQueryReadmittedDirectGraphExecution {
         self.evidence
     }
 
-    pub const fn active(&self) -> &WorthQueryActiveDirectGraphExecution {
+    pub const fn active(&self) -> &Active {
         &self.active
     }
 
-    pub fn into_active(self) -> WorthQueryActiveDirectGraphExecution {
-        self.active
-    }
-}
-
-impl WorthQueryReadmittedWorkflowGraphExecution {
-    pub(super) fn new(
-        active: WorthQueryActiveWorkflowGraphExecution,
-        evidence: WorthQueryReadmissionEvidence,
-    ) -> Self {
-        Self { active, evidence }
-    }
-
-    pub const fn readmission_evidence(&self) -> WorthQueryReadmissionEvidence {
-        self.evidence
-    }
-
-    pub const fn active(&self) -> &WorthQueryActiveWorkflowGraphExecution {
-        &self.active
-    }
-
-    pub fn into_active(self) -> WorthQueryActiveWorkflowGraphExecution {
+    pub fn into_active(self) -> Active {
         self.active
     }
 }

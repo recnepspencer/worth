@@ -1,19 +1,6 @@
-//! Direct-lane completion outcomes and their consuming continuation transition.
-
-use super::super::{
-    WorthQueryCancelled, WorthQueryConverged, WorthQueryDirectConvergenceTerminal,
-    WorthQueryExhausted, WorthQueryFeasibleIncumbent, WorthQueryIndeterminate,
-    WorthQueryOscillating, WorthQueryStableWithoutProof,
-};
+use super::super::outcomes::WorthQueryConvergenceIterationOutcome;
 use super::WorthQueryIteratingDirectConvergenceEpoch;
+use crate::domain_computation::managed_run::execution_lane::Direct;
 
-pub enum WorthQueryDirectConvergenceIterationOutcome {
-    Continue(WorthQueryIteratingDirectConvergenceEpoch),
-    Converged(WorthQueryDirectConvergenceTerminal<WorthQueryConverged>),
-    StableWithoutProof(WorthQueryDirectConvergenceTerminal<WorthQueryStableWithoutProof>),
-    FeasibleIncumbent(WorthQueryDirectConvergenceTerminal<WorthQueryFeasibleIncumbent>),
-    Oscillating(WorthQueryDirectConvergenceTerminal<WorthQueryOscillating>),
-    Exhausted(WorthQueryDirectConvergenceTerminal<WorthQueryExhausted>),
-    Cancelled(WorthQueryDirectConvergenceTerminal<WorthQueryCancelled>),
-    Indeterminate(WorthQueryDirectConvergenceTerminal<WorthQueryIndeterminate>),
-}
+pub type WorthQueryDirectConvergenceIterationOutcome =
+    WorthQueryConvergenceIterationOutcome<WorthQueryIteratingDirectConvergenceEpoch, Direct>;

@@ -7,10 +7,7 @@ use worth_runtime_bridge::facade::{
 
 use super::retained_graph_execution::WorthQueryRetainedManagedGraphExecution;
 use super::workflow::WorthQueryWorkflowRunAffinity;
-use super::{
-    WorthQueryManagedRunCounters, WorthQueryPausedWorkflowGraphExecution,
-    WorthQueryYieldTransitionCounters,
-};
+use super::{WorthQueryManagedRunCounters, WorthQueryYieldTransitionCounters};
 use crate::domain_computation::artifact_owner::{
     WorthQueryArtifactOccurrenceLedger, WorthQueryFrozenWorkflowArtifactAuthority,
     WorthQueryWorkflowArtifactRegistryEvidence,
@@ -25,41 +22,17 @@ pub enum WorthQueryWorkflowYieldDenialKind {
     RetainedBytesExceeded,
 }
 
-pub struct WorthQueryWorkflowYieldDenied {
-    pub(super) kind: WorthQueryWorkflowYieldDenialKind,
-    pub(super) detail: Arc<str>,
-    pub(super) paused: WorthQueryPausedWorkflowGraphExecution,
-    pub(super) counters: WorthQueryYieldTransitionCounters,
-}
+pub type WorthQueryWorkflowYieldDenied = super::yield_denial::YieldDenied<
+    super::execution_lane::Workflow,
+    WorthQueryWorkflowYieldDenialKind,
+>;
 
-impl WorthQueryWorkflowYieldDenied {
-    pub const fn kind(&self) -> WorthQueryWorkflowYieldDenialKind {
-        self.kind
-    }
-
-    pub fn detail(&self) -> &str {
-        &self.detail
-    }
-
-    pub const fn counters(&self) -> WorthQueryYieldTransitionCounters {
-        self.counters
-    }
-
-    pub fn run_counters(&self) -> &WorthQueryManagedRunCounters {
-        self.paused.active.running.counters()
-    }
-
-    pub fn into_paused(self) -> WorthQueryPausedWorkflowGraphExecution {
-        self.paused
-    }
-}
-
-#[must_use = "yield outcomes must be resolved into yielded, denied, or recovery authority"]
-pub enum WorthQueryWorkflowYieldOutcome {
-    Yielded(WorthQueryYieldedWorkflowRun),
-    Denied(WorthQueryWorkflowYieldDenied),
-    RecoveryRequired(super::WorthQueryWorkflowYieldRecoveryRequired),
-}
+pub type WorthQueryWorkflowYieldOutcome =
+    crate::domain_computation::managed_run::outcomes::WorthQueryYieldOutcome<
+        WorthQueryYieldedWorkflowRun,
+        WorthQueryWorkflowYieldDenied,
+        super::WorthQueryWorkflowYieldRecoveryRequired,
+    >;
 
 #[must_use = "yielded workflow run retains exact cleanup or same-runtime readmission authority"]
 pub struct WorthQueryYieldedWorkflowRun {

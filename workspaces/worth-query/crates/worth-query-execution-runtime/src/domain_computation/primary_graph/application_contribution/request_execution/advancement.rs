@@ -2,10 +2,8 @@
 
 use super::super::execution_denial;
 use super::{Form, QueryRequestExecution, Resource};
-use crate::domain_computation::primary_graph::{
-    WorthQueryManagedComputationCheckpointDenial, WorthQueryManagedComputationInterruption,
-};
-use worth_execution::{ExecutionRequest, ExecutionWorkCeiling, WorkCeilingDenial};
+use crate::domain_computation::primary_graph::WorthQueryManagedComputationInterruption;
+use worth_execution::{ExecutionRequest, ExecutionWorkCeiling};
 
 /// Why an advancement could not return its ordinary result.
 #[derive(Debug, Clone, Copy, Eq, PartialEq)]
@@ -39,6 +37,7 @@ impl WorthQueryAdvancementDenial {
                     true
                 }
                 crate::domain_computation::primary_graph::WorthQueryMemoryLimitLevel::Policy
+                | crate::domain_computation::primary_graph::WorthQueryMemoryLimitLevel::PolicyAncestor(_)
                 | crate::domain_computation::primary_graph::WorthQueryMemoryLimitLevel::Declared => {
                     false
                 }
@@ -142,26 +141,7 @@ impl QueryRequestExecution<'_> {
     }
 }
 
-pub fn advancement_denial(denial: WorkCeilingDenial) -> WorthQueryAdvancementDenial {
-    use WorthQueryAdvancementDenial as Denial;
-    match denial {
-        WorkCeilingDenial::Admission(cause) => {
-            Denial::Resource(execution_denial::lease_denial(cause))
-        }
-        WorkCeilingDenial::Stopped(stop) => match execution_denial::checkpoint_denial(stop) {
-            WorthQueryManagedComputationCheckpointDenial::Resource(cause) => {
-                Denial::Resource(cause)
-            }
-            WorthQueryManagedComputationCheckpointDenial::Interrupted(cause) => {
-                Denial::Interrupted(cause)
-            }
-            WorthQueryManagedComputationCheckpointDenial::NestedPatternStopped => {
-                Denial::NestedStopped
-            }
-        },
-        WorkCeilingDenial::Panicked => Denial::Panicked,
-    }
-}
+pub use execution_denial::advancement_scope_stop as advancement_denial;
 
 /// Installation runs serially under the host's memory and aggregate work bounds.
 /// Custody is per thread; another thread's public call owns its own request.
@@ -220,11 +200,9 @@ impl WorthQueryAdvancementDenial {
             WorthQueryProviderSessionDenialKind as Kind,
         };
         match self {
-            Self::Resource(denial) => Ok(Kind::ExecutionResource {
-                denial,
-                partition_identity: None,
-                policy_ancestor: None,
-            }),
+            Self::Resource(denial) => {
+                Ok(worth_query_execution_contracts::facade::provider_resource_kind(denial, None))
+            }
             Self::Interrupted(WorthQueryManagedComputationInterruption::Cancelled) => {
                 Err(Control::Cancelled)
             }

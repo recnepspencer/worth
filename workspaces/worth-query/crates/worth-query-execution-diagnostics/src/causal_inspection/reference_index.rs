@@ -205,7 +205,7 @@ pub fn causal_evidence_reference_index_record(
     family: CausalEvidenceFamily,
     reference_digest: impl Into<CausalEvidenceReferenceInput>,
 ) -> Result<CausalEvidenceReferenceIndexRecord, CausalInspectionConstructionStop> {
-    let expected_owner = owner_for_family(family);
+    let expected_owner = CausalEvidenceFamily::owner(family);
     if owner != expected_owner {
         return Err((CausalEvidenceReferenceIndexError::new(
             CausalEvidenceReferenceIndexErrorKind::EvidenceOwnerMismatch,
@@ -221,32 +221,6 @@ pub fn causal_evidence_reference_index_record(
         family,
         reference_digest,
     )?)
-}
-
-pub(super) fn owner_for_family(family: CausalEvidenceFamily) -> CausalEvidenceOwner {
-    match family {
-        CausalEvidenceFamily::QueryInspection
-        | CausalEvidenceFamily::QueryMutationCausality
-        | CausalEvidenceFamily::QueryMutationProvenance
-        | CausalEvidenceFamily::Policy
-        | CausalEvidenceFamily::Redaction
-        | CausalEvidenceFamily::Provenance => CausalEvidenceOwner::Query,
-        CausalEvidenceFamily::RelationalAuthority | CausalEvidenceFamily::RelationalDecision => {
-            CausalEvidenceOwner::Relational
-        }
-        CausalEvidenceFamily::SignalInvalidation
-        | CausalEvidenceFamily::SignalEvaluation
-        | CausalEvidenceFamily::SignalForensicAvailability
-        | CausalEvidenceFamily::SignalReplayCursor
-        | CausalEvidenceFamily::SignalLineage
-        | CausalEvidenceFamily::SignalProvenance
-        | CausalEvidenceFamily::Lineage => CausalEvidenceOwner::Signal,
-        CausalEvidenceFamily::BridgeRoute
-        | CausalEvidenceFamily::BridgeEvaluation
-        | CausalEvidenceFamily::BridgeSourceMaterialization
-        | CausalEvidenceFamily::BridgeSourceFailure
-        | CausalEvidenceFamily::BridgeContinuity => CausalEvidenceOwner::RuntimeBridge,
-    }
 }
 
 fn index_identity(

@@ -140,7 +140,7 @@ pub(in crate::http::server) fn execution_resource(denial: Resource) -> BankHttpD
             ..
         } => (BankHttpDenialKind::Unavailable, BankHttpNextAction::Retry),
         Resource::MemoryLimit {
-            level: Level::Policy,
+            level: Level::Policy | Level::PolicyAncestor(_),
             ..
         }
         | Resource::MemoryLimit {

@@ -51,3 +51,8 @@ pub mod structural_walk_memory {
     pub use crate::structural_walk_memory::*;
 }
 pub use crate::verification_capacity_stop::*;
+
+pub use crate::execution_denial::{
+    bridge_execution_kind, checkpoint_denial, interruption_stop, lease_denial, memory_denial,
+    provider_resource_kind,
+};

@@ -1,18 +1,20 @@
-use super::direct_graph_execution::{
-    WorthQueryActiveDirectGraphExecution, WorthQueryDirectGraphStepOutcome,
-};
+//! Retains a published chunk until the consumer acknowledges or abandons it.
+
+use super::graph_execution::{ActiveGraphExecution, GraphStep};
+use super::graph_execution_lane::GraphExecutionLane;
+
 use super::interruption_classification::consumer_terminal_kind;
 use super::WorthQueryManagedRunTerminalKind;
 use crate::domain_computation::provider_session::graph_provider::bounded_step::WorthQueryGraphProviderStepCompletion;
 use crate::domain_computation::{WorthQueryGraphProviderStepReport, WorthQueryGraphReadMaterial};
 
-pub(super) struct WorthQueryPendingDirectGraphQueueState {
+pub(super) struct PendingGraphQueueState {
     occupancy: worth_runtime_bridge::facade::BridgeManagedQueueOccupancy,
     depth: u64,
     capacity: u64,
 }
 
-impl WorthQueryPendingDirectGraphQueueState {
+impl PendingGraphQueueState {
     pub(super) const fn new(
         occupancy: worth_runtime_bridge::facade::BridgeManagedQueueOccupancy,
         depth: u64,
@@ -27,20 +29,20 @@ impl WorthQueryPendingDirectGraphQueueState {
 }
 
 #[must_use = "pending graph chunk must be acknowledged or explicitly abandoned"]
-pub struct WorthQueryPendingDirectGraphChunk {
-    active: WorthQueryActiveDirectGraphExecution,
+pub struct PendingGraphChunk<Lane: GraphExecutionLane> {
+    active: ActiveGraphExecution<Lane>,
     report: WorthQueryGraphProviderStepReport,
     material: WorthQueryGraphReadMaterial,
-    queue: WorthQueryPendingDirectGraphQueueState,
+    queue: PendingGraphQueueState,
     retained_bytes: usize,
 }
 
-impl WorthQueryPendingDirectGraphChunk {
+impl<Lane: GraphExecutionLane> PendingGraphChunk<Lane> {
     pub(super) fn new(
-        active: WorthQueryActiveDirectGraphExecution,
+        active: ActiveGraphExecution<Lane>,
         report: WorthQueryGraphProviderStepReport,
         material: WorthQueryGraphReadMaterial,
-        queue: WorthQueryPendingDirectGraphQueueState,
+        queue: PendingGraphQueueState,
         retained_bytes: usize,
     ) -> Self {
         Self {
@@ -74,7 +76,7 @@ impl WorthQueryPendingDirectGraphChunk {
         self.active.request_cancellation(reason)
     }
 
-    pub fn acknowledge(self) -> WorthQueryDirectGraphStepOutcome {
+    pub fn acknowledge(self) -> GraphStep<Lane> {
         let Self {
             mut active,
             report,
@@ -85,14 +87,14 @@ impl WorthQueryPendingDirectGraphChunk {
         let before = match active.observe_safe_point() {
             Ok(observation) => observation,
             Err(_) => {
-                release_or_retain_queue(&mut active, queue.occupancy);
+                active.release_or_retain_queue(queue.occupancy);
                 drop(material);
                 let _ = active.release_pending_chunk(retained_bytes);
                 return active.abandoned_terminal(WorthQueryManagedRunTerminalKind::Failed);
             }
         };
         let terminal = consumer_terminal_kind(&before);
-        let released = release_or_retain_queue(&mut active, queue.occupancy);
+        let released = active.release_or_retain_queue(queue.occupancy);
         if !released {
             drop(material);
             let _ = active.release_pending_chunk(retained_bytes);
@@ -115,7 +117,7 @@ impl WorthQueryPendingDirectGraphChunk {
         }
     }
 
-    pub fn abandon(self) -> WorthQueryDirectGraphStepOutcome {
+    pub fn abandon(self) -> GraphStep<Lane> {
         let Self {
             mut active,
             report: _,
@@ -123,20 +125,9 @@ impl WorthQueryPendingDirectGraphChunk {
             queue,
             retained_bytes,
         } = self;
-        release_or_retain_queue(&mut active, queue.occupancy);
+        active.release_or_retain_queue(queue.occupancy);
         drop(material);
         let _ = active.release_pending_chunk(retained_bytes);
         active.abandoned_terminal(WorthQueryManagedRunTerminalKind::Failed)
     }
-}
-
-fn release_or_retain_queue(
-    active: &mut WorthQueryActiveDirectGraphExecution,
-    occupancy: worth_runtime_bridge::facade::BridgeManagedQueueOccupancy,
-) -> bool {
-    let running = &mut active.running;
-    running
-        .affinity
-        .provider_work_mut()
-        .release_or_retain_queue_occupancy(&mut running.bridge_basis, occupancy)
 }

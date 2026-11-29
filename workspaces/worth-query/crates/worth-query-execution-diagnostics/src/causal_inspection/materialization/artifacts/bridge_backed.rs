@@ -2,6 +2,9 @@ use crate::evidence_identity::WorthQueryEvidenceIdentityDerivationDenial;
 mod artifact_union;
 
 pub use artifact_union::QueryCausalInspectionArtifact;
+mod payload;
+pub(in crate::causal_inspection::materialization) use payload::BridgeBackedCausalArtifact;
+pub use payload::{AdmittedQueryCausalInspectionArtifact, AdvisoryQueryCausalInspectionArtifact};
 
 use crate::evidence_identity::{
     WorthQueryEvidenceIdentity, WorthQueryEvidenceScope, WorthQueryEvidenceTag,
@@ -9,26 +12,10 @@ use crate::evidence_identity::{
 
 use worth_runtime_bridge::facade::{
     BridgeCausalEvidenceBinding, BridgeCausalEvidenceBindingClass, BridgeCausalEvidenceFamily,
-    BridgeCausalEvidenceOwner, BridgeCausalExplanationEnvelope,
+    BridgeCausalEvidenceOwner,
 };
 
-use super::super::super::identity::{
-    compose_bridge_causal_envelope_identity, compose_bridge_causal_envelope_receipt_identity,
-    compose_bridge_causal_explanation_envelope_identity, CausalInspectionArtifactIdentity,
-    CausalInspectionOutcomeIdentity,
-};
-use super::super::super::observation_identity::{
-    CausalObservationReceiptIdentity, CausalResultShapeContextIdentity,
-};
-use super::super::{
-    CausalBridgeReadmissionProof, CausalInspectionArtifactKind,
-    CausalInspectionBoundaryEnvelopeCategory, CausalInspectionPerformanceEnvelope,
-    CausalInspectionRedactionPolicy, CausalMaterializationReceipt,
-    QueryCausalTemporalAsyncExplanation,
-};
-use super::built::BuiltBridgeBackedArtifact;
-use super::denied::DeniedQueryCausalInspectionArtifact;
-
+use super::super::CausalInspectionRedactionPolicy;
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct QueryCausalEvidenceReferenceArtifact {
     owner: BridgeCausalEvidenceOwner,
@@ -214,150 +201,5 @@ fn bridge_causal_evidence_binding_class_label(
         BridgeCausalEvidenceBindingClass::ExternalAuthorityReference => {
             "external_authority_reference"
         }
-    }
-}
-
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub struct AdmittedQueryCausalInspectionArtifact {
-    query_admission_identity: CausalInspectionOutcomeIdentity,
-    query_observation_identity: CausalObservationReceiptIdentity,
-    result_shape_context_identity: CausalResultShapeContextIdentity,
-    bridge_identity: WorthQueryEvidenceIdentity,
-    bridge_envelope_identity: WorthQueryEvidenceIdentity,
-    bridge_receipt_identity: WorthQueryEvidenceIdentity,
-    boundary_categories: Vec<CausalInspectionBoundaryEnvelopeCategory>,
-    evidence_references: Vec<QueryCausalEvidenceReferenceArtifact>,
-    temporal_async_explanation: QueryCausalTemporalAsyncExplanation,
-    performance: CausalInspectionPerformanceEnvelope,
-    receipt: CausalMaterializationReceipt,
-    readmission_proof: CausalBridgeReadmissionProof,
-    causal_identity: CausalInspectionArtifactIdentity,
-    artifact_identity: CausalInspectionArtifactIdentity,
-}
-
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub struct AdvisoryQueryCausalInspectionArtifact {
-    query_advisory_identity: CausalInspectionOutcomeIdentity,
-    query_observation_identity: CausalObservationReceiptIdentity,
-    result_shape_context_identity: CausalResultShapeContextIdentity,
-    advisory_reason: String,
-    bridge_identity: WorthQueryEvidenceIdentity,
-    bridge_envelope_identity: WorthQueryEvidenceIdentity,
-    bridge_receipt_identity: WorthQueryEvidenceIdentity,
-    boundary_categories: Vec<CausalInspectionBoundaryEnvelopeCategory>,
-    evidence_references: Vec<QueryCausalEvidenceReferenceArtifact>,
-    temporal_async_explanation: QueryCausalTemporalAsyncExplanation,
-    performance: CausalInspectionPerformanceEnvelope,
-    receipt: CausalMaterializationReceipt,
-    readmission_proof: CausalBridgeReadmissionProof,
-    causal_identity: CausalInspectionArtifactIdentity,
-    artifact_identity: CausalInspectionArtifactIdentity,
-}
-
-impl AdmittedQueryCausalInspectionArtifact {
-    pub(in crate::causal_inspection::materialization) fn from_parts(
-        query_admission_identity: &CausalInspectionOutcomeIdentity,
-        query_observation_identity: &CausalObservationReceiptIdentity,
-        result_shape_context_identity: &CausalResultShapeContextIdentity,
-        envelope: &BridgeCausalExplanationEnvelope,
-        temporal_async_explanation: QueryCausalTemporalAsyncExplanation,
-        built: BuiltBridgeBackedArtifact,
-    ) -> Result<Self, WorthQueryEvidenceIdentityDerivationDenial> {
-        let bridge_identity = compose_bridge_causal_envelope_identity(envelope.identity())?;
-        let bridge_envelope_identity =
-            compose_bridge_causal_explanation_envelope_identity(envelope)?;
-        let bridge_receipt_identity =
-            compose_bridge_causal_envelope_receipt_identity(envelope.receipt())?;
-        Ok(Self {
-            query_admission_identity: query_admission_identity.clone(),
-            query_observation_identity: query_observation_identity.clone(),
-            result_shape_context_identity: result_shape_context_identity.clone(),
-            bridge_identity,
-            bridge_envelope_identity,
-            bridge_receipt_identity,
-            boundary_categories: built.boundary_categories,
-            evidence_references: built.evidence_references,
-            temporal_async_explanation,
-            performance: built.performance,
-            receipt: built.receipt,
-            readmission_proof: built.readmission_proof,
-            causal_identity: built.causal_identity,
-            artifact_identity: built.artifact_identity,
-        })
-    }
-
-    pub fn query_admission_for_reporting(&self) -> &str {
-        self.query_admission_identity.as_str()
-    }
-
-    pub fn query_admission_identity(&self) -> &CausalInspectionOutcomeIdentity {
-        &self.query_admission_identity
-    }
-
-    pub fn query_observation_for_reporting(&self) -> &str {
-        self.query_observation_identity.as_str()
-    }
-
-    pub(crate) fn query_observation_identity(&self) -> &CausalObservationReceiptIdentity {
-        &self.query_observation_identity
-    }
-
-    pub fn result_shape_context_for_reporting(&self) -> &str {
-        self.result_shape_context_identity.as_str()
-    }
-}
-
-impl AdvisoryQueryCausalInspectionArtifact {
-    pub(in crate::causal_inspection::materialization) fn from_parts(
-        query_advisory_identity: &CausalInspectionOutcomeIdentity,
-        query_observation_identity: &CausalObservationReceiptIdentity,
-        result_shape_context_identity: &CausalResultShapeContextIdentity,
-        advisory_reason: String,
-        envelope: &BridgeCausalExplanationEnvelope,
-        temporal_async_explanation: QueryCausalTemporalAsyncExplanation,
-        built: BuiltBridgeBackedArtifact,
-    ) -> Result<Self, WorthQueryEvidenceIdentityDerivationDenial> {
-        let bridge_identity = compose_bridge_causal_envelope_identity(envelope.identity())?;
-        let bridge_envelope_identity =
-            compose_bridge_causal_explanation_envelope_identity(envelope)?;
-        let bridge_receipt_identity =
-            compose_bridge_causal_envelope_receipt_identity(envelope.receipt())?;
-        Ok(Self {
-            query_advisory_identity: query_advisory_identity.clone(),
-            query_observation_identity: query_observation_identity.clone(),
-            result_shape_context_identity: result_shape_context_identity.clone(),
-            advisory_reason,
-            bridge_identity,
-            bridge_envelope_identity,
-            bridge_receipt_identity,
-            boundary_categories: built.boundary_categories,
-            evidence_references: built.evidence_references,
-            temporal_async_explanation,
-            performance: built.performance,
-            receipt: built.receipt,
-            readmission_proof: built.readmission_proof,
-            causal_identity: built.causal_identity,
-            artifact_identity: built.artifact_identity,
-        })
-    }
-
-    pub fn query_advisory_for_reporting(&self) -> &str {
-        self.query_advisory_identity.as_str()
-    }
-
-    pub fn query_observation_for_reporting(&self) -> &str {
-        self.query_observation_identity.as_str()
-    }
-
-    pub(crate) fn query_observation_identity(&self) -> &CausalObservationReceiptIdentity {
-        &self.query_observation_identity
-    }
-
-    pub fn result_shape_context_for_reporting(&self) -> &str {
-        self.result_shape_context_identity.as_str()
-    }
-
-    pub fn advisory_reason(&self) -> &str {
-        &self.advisory_reason
     }
 }

@@ -23,11 +23,11 @@ impl WorthQueryDirectYieldCleanupPermit {
     }
 }
 
-#[must_use = "direct yielded-run cleanup outcomes must be resolved"]
-pub enum WorthQueryDirectYieldCleanupOutcome {
-    Complete(WorthQueryDirectYieldCleanupReceipt),
-    RecoveryRequired(WorthQueryDirectYieldCleanupReceipt),
-}
+pub type WorthQueryDirectYieldCleanupOutcome =
+    crate::domain_computation::managed_run::outcomes::WorthQueryCleanupOutcome<
+        WorthQueryDirectYieldCleanupReceipt,
+        std::convert::Infallible,
+    >;
 
 struct WorthQueryDirectYieldCleanupAssociation {
     logical_run_identity: std::sync::Arc<str>,

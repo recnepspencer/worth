@@ -12,103 +12,104 @@ use super::request::{
 };
 use crate::evidence_identity::WorthQueryEvidenceIdentityDerivationDenial;
 
+use std::marker::PhantomData;
+
 #[derive(Clone, Debug, Eq, PartialEq)]
-pub struct AdmittedCausalInspection {
+pub struct Admitted;
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct Advisory;
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct Denied;
+
+pub type AdmittedCausalInspection = CausalInspectionAdmission<Admitted>;
+pub type AdvisoryCausalInspection = CausalInspectionAdmission<Advisory>;
+pub type DeniedCausalInspection = CausalInspectionAdmission<Denied>;
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct CausalInspectionAdmission<Posture> {
+    data: AdmissionData,
+    posture: PhantomData<Posture>,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+struct AdmissionData {
     subject: CausalInspectionAdmissionSubject,
     decision: CausalInspectionAdmissionDecision,
     decision_trace: CausalDecisionTraceIndex,
     receipt: CausalInspectionAdmissionReceipt,
     counters: CausalInspectionAdmissionCounters,
-    admitted_inspection_digest: CausalInspectionOutcomeIdentity,
+    identity: CausalInspectionOutcomeIdentity,
 }
 
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub struct AdvisoryCausalInspection {
-    subject: CausalInspectionAdmissionSubject,
-    decision: CausalInspectionAdmissionDecision,
-    decision_trace: CausalDecisionTraceIndex,
-    receipt: CausalInspectionAdmissionReceipt,
-    counters: CausalInspectionAdmissionCounters,
-    advisory_inspection_digest: CausalInspectionOutcomeIdentity,
+impl<Posture> CausalInspectionAdmission<Posture> {
+    fn new(data: AdmissionData) -> Self {
+        Self {
+            data,
+            posture: PhantomData,
+        }
+    }
+
+    pub fn subject(&self) -> &CausalInspectionAdmissionSubject {
+        &self.data.subject
+    }
+
+    pub fn decision(&self) -> &CausalInspectionAdmissionDecision {
+        &self.data.decision
+    }
+
+    pub fn decision_trace(&self) -> &CausalDecisionTraceIndex {
+        &self.data.decision_trace
+    }
+
+    pub fn receipt(&self) -> &CausalInspectionAdmissionReceipt {
+        &self.data.receipt
+    }
+
+    pub fn counters(&self) -> &CausalInspectionAdmissionCounters {
+        &self.data.counters
+    }
+
+    pub fn inspection_for_reporting(&self) -> &str {
+        self.data.identity.as_str()
+    }
 }
 
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub struct DeniedCausalInspection {
-    subject: CausalInspectionAdmissionSubject,
-    decision: CausalInspectionAdmissionDecision,
-    decision_trace: CausalDecisionTraceIndex,
-    receipt: CausalInspectionAdmissionReceipt,
-    counters: CausalInspectionAdmissionCounters,
-    denied_inspection_digest: CausalInspectionOutcomeIdentity,
-}
-
-macro_rules! inspection_accessors {
-    ($ty:ty, $digest_name:ident) => {
-        impl $ty {
-            pub fn subject(&self) -> &CausalInspectionAdmissionSubject {
-                &self.subject
+macro_rules! inspection_identity_accessors {
+    ($posture:ty, $identity:ident, $digest:ident, $report:ident) => {
+        impl CausalInspectionAdmission<$posture> {
+            pub(super) fn $identity(&self) -> &CausalInspectionOutcomeIdentity {
+                &self.data.identity
             }
 
-            pub fn decision(&self) -> &CausalInspectionAdmissionDecision {
-                &self.decision
+            pub fn $digest(&self) -> &str {
+                self.inspection_for_reporting()
             }
 
-            pub fn decision_trace(&self) -> &CausalDecisionTraceIndex {
-                &self.decision_trace
-            }
-
-            pub fn receipt(&self) -> &CausalInspectionAdmissionReceipt {
-                &self.receipt
-            }
-
-            pub fn counters(&self) -> &CausalInspectionAdmissionCounters {
-                &self.counters
-            }
-
-            pub fn $digest_name(&self) -> &str {
-                self.$digest_name.as_str()
-            }
-
-            pub fn inspection_for_reporting(&self) -> &str {
-                self.$digest_name.as_str()
+            pub fn $report(&self) -> &str {
+                self.inspection_for_reporting()
             }
         }
     };
 }
 
-inspection_accessors!(AdmittedCausalInspection, admitted_inspection_digest);
-inspection_accessors!(AdvisoryCausalInspection, advisory_inspection_digest);
-inspection_accessors!(DeniedCausalInspection, denied_inspection_digest);
-
-impl AdmittedCausalInspection {
-    pub(super) fn admitted_inspection_identity(&self) -> &CausalInspectionOutcomeIdentity {
-        &self.admitted_inspection_digest
-    }
-
-    pub fn admitted_inspection_for_reporting(&self) -> &str {
-        self.admitted_inspection_digest()
-    }
-}
-
-impl AdvisoryCausalInspection {
-    pub(super) fn advisory_inspection_identity(&self) -> &CausalInspectionOutcomeIdentity {
-        &self.advisory_inspection_digest
-    }
-
-    pub fn advisory_inspection_for_reporting(&self) -> &str {
-        self.advisory_inspection_digest()
-    }
-}
-
-impl DeniedCausalInspection {
-    pub(super) fn denied_inspection_identity(&self) -> &CausalInspectionOutcomeIdentity {
-        &self.denied_inspection_digest
-    }
-
-    pub fn denied_inspection_for_reporting(&self) -> &str {
-        self.denied_inspection_digest()
-    }
-}
+inspection_identity_accessors!(
+    Admitted,
+    admitted_inspection_identity,
+    admitted_inspection_digest,
+    admitted_inspection_for_reporting
+);
+inspection_identity_accessors!(
+    Advisory,
+    advisory_inspection_identity,
+    advisory_inspection_digest,
+    advisory_inspection_for_reporting
+);
+inspection_identity_accessors!(
+    Denied,
+    denied_inspection_identity,
+    denied_inspection_digest,
+    denied_inspection_for_reporting
+);
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum CausalInspectionProofFlow {
@@ -143,54 +144,24 @@ pub fn admit_causal_inspection(
     let trace = decision_trace(&request, &decision)?;
     let counters = CausalInspectionAdmissionCounters::new(decision.kind(), &trace)?;
     let receipt = CausalInspectionAdmissionReceipt::new(&subject, &decision, &trace, &counters)?;
-    Ok(match decision.kind() {
+    let kind = decision.kind();
+    let data = AdmissionData {
+        identity: inspection_digest(kind, &subject, &decision, &trace, &receipt)?,
+        subject,
+        decision,
+        decision_trace: trace,
+        receipt,
+        counters,
+    };
+    Ok(match kind {
         CausalInspectionAdmissionDecisionKind::Success => {
-            CausalInspectionProofFlow::Admitted(AdmittedCausalInspection {
-                admitted_inspection_digest: inspection_digest(
-                    CausalInspectionAdmissionDecisionKind::Success,
-                    &subject,
-                    &decision,
-                    &trace,
-                    &receipt,
-                )?,
-                subject,
-                decision,
-                decision_trace: trace,
-                receipt,
-                counters,
-            })
+            CausalInspectionProofFlow::Admitted(AdmittedCausalInspection::new(data))
         }
         CausalInspectionAdmissionDecisionKind::Advisory => {
-            CausalInspectionProofFlow::Advisory(AdvisoryCausalInspection {
-                advisory_inspection_digest: inspection_digest(
-                    CausalInspectionAdmissionDecisionKind::Advisory,
-                    &subject,
-                    &decision,
-                    &trace,
-                    &receipt,
-                )?,
-                subject,
-                decision,
-                decision_trace: trace,
-                receipt,
-                counters,
-            })
+            CausalInspectionProofFlow::Advisory(AdvisoryCausalInspection::new(data))
         }
         CausalInspectionAdmissionDecisionKind::Violation => {
-            CausalInspectionProofFlow::Denied(DeniedCausalInspection {
-                denied_inspection_digest: inspection_digest(
-                    CausalInspectionAdmissionDecisionKind::Violation,
-                    &subject,
-                    &decision,
-                    &trace,
-                    &receipt,
-                )?,
-                subject,
-                decision,
-                decision_trace: trace,
-                receipt,
-                counters,
-            })
+            CausalInspectionProofFlow::Denied(DeniedCausalInspection::new(data))
         }
     })
 }

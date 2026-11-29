@@ -31,12 +31,11 @@ pub use inspection::{
     WorthQueryWorkflowReadmissionCleanupPendingInspection,
 };
 
-#[must_use = "workflow readmission cleanup retains its receipt or unfinished cleanup authority"]
-pub enum WorthQueryWorkflowReadmissionCleanupOutcome {
-    Complete(WorthQueryWorkflowReadmissionCleanupReceipt),
-    Pending(WorthQueryWorkflowReadmissionCleanupPending),
-    RecoveryRequired(WorthQueryWorkflowReadmissionCleanupReceipt),
-}
+pub type WorthQueryWorkflowReadmissionCleanupOutcome =
+    crate::domain_computation::managed_run::outcomes::WorthQueryCleanupOutcome<
+        WorthQueryWorkflowReadmissionCleanupReceipt,
+        WorthQueryWorkflowReadmissionCleanupPending,
+    >;
 
 #[must_use = "workflow readmission cleanup must be finished"]
 pub struct WorthQueryWorkflowReadmissionCleanupRequired {

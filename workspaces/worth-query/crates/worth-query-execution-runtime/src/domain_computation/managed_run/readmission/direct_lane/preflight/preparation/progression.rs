@@ -253,6 +253,8 @@ fn commit_direct(
             bridge_basis,
             relational_basis: state.relational_basis,
             counters: state.run_counters,
+            artifacts: (),
+            provider_artifact_occurrences: (),
         },
         execution,
     );

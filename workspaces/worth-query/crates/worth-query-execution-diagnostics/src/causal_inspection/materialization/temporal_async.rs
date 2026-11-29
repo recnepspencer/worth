@@ -3,9 +3,6 @@ use crate::evidence_identity::{
     WorthQueryEvidenceIdentity, WorthQueryEvidenceScope, WorthQueryEvidenceTag,
 };
 
-use super::super::admission::{
-    AdmittedCausalInspection, AdvisoryCausalInspection, DeniedCausalInspection,
-};
 use super::super::inventory::CausalEvidenceFamily;
 use super::super::receipt_types::{CausalInspectionReason, CausalObservationOutcome};
 use worth_runtime_bridge::facade::BridgeCausalEvidenceFamily;
@@ -118,40 +115,6 @@ impl QueryCausalTemporalAsyncExplanation {
     pub fn explanation_identity(&self) -> &WorthQueryEvidenceIdentity {
         &self.explanation_identity
     }
-}
-
-pub(crate) fn project_admitted_temporal_async_explanation(
-    inspection: &AdmittedCausalInspection,
-) -> Result<QueryCausalTemporalAsyncExplanation, WorthQueryEvidenceIdentityDerivationDenial> {
-    QueryCausalTemporalAsyncExplanation::project(
-        inspection.subject().inspection_reason(),
-        inspection.subject().observation_outcome(),
-        inspection.subject().resolved_evidence_families(),
-        None,
-    )
-}
-
-pub(crate) fn project_advisory_temporal_async_explanation(
-    inspection: &AdvisoryCausalInspection,
-) -> Result<QueryCausalTemporalAsyncExplanation, WorthQueryEvidenceIdentityDerivationDenial> {
-    QueryCausalTemporalAsyncExplanation::project(
-        inspection.subject().inspection_reason(),
-        inspection.subject().observation_outcome(),
-        inspection.subject().resolved_evidence_families(),
-        None,
-    )
-}
-
-pub(crate) fn project_denied_temporal_async_explanation(
-    inspection: &DeniedCausalInspection,
-    bridge_denial_family: Option<BridgeCausalEvidenceFamily>,
-) -> Result<QueryCausalTemporalAsyncExplanation, WorthQueryEvidenceIdentityDerivationDenial> {
-    QueryCausalTemporalAsyncExplanation::project(
-        inspection.subject().inspection_reason(),
-        inspection.subject().observation_outcome(),
-        inspection.subject().resolved_evidence_families(),
-        bridge_denial_family,
-    )
 }
 
 #[derive(Clone, Copy)]

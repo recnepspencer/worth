@@ -1,28 +1,22 @@
+use super::yield_eligibility::{preflight_yield, yield_preflight_kind, YieldPreflightDenial};
 use super::{WorthQueryPausedWorkflowGraphExecution, WorthQueryWorkflowYieldDenialKind};
 
 pub(super) fn classify_workflow_yield_denial(
     paused: &WorthQueryPausedWorkflowGraphExecution,
 ) -> Option<(WorthQueryWorkflowYieldDenialKind, &'static str)> {
     let running = &paused.active.running;
-    if !running.installation_is_current() {
-        return Some((
-            WorthQueryWorkflowYieldDenialKind::InstallationGenerationStale,
-            "the installed workflow generation changed after the run was admitted",
-        ));
-    }
-    if !running.yield_is_installed() {
-        return Some((
-            WorthQueryWorkflowYieldDenialKind::YieldNotInstalled,
-            "the admitted resource envelope does not install provider checkpoint yield",
-        ));
-    }
-    if !paused.safe_point.checkpoint_available() {
-        return Some((
-            WorthQueryWorkflowYieldDenialKind::CheckpointUnavailable,
-            "the consumed provider safe point reported no checkpoint availability",
-        ));
-    }
-    None
+    let denial = preflight_yield(
+        running.installation_is_current(),
+        || running.yield_is_installed(),
+        &paused.safe_point,
+    )
+    .err()?;
+    let detail =
+        denial.detail("the installed workflow generation changed after the run was admitted");
+    Some((
+        yield_preflight_kind!(WorthQueryWorkflowYieldDenialKind, denial),
+        detail,
+    ))
 }
 
 pub(super) fn classify_workflow_retained_bytes_denial(

@@ -1,25 +1,17 @@
+use super::super::super::admission::{AdmissionLifecycleEvent, AdmissionLifecycleEventKind};
+use super::super::super::completion::TerminalProviderWorkEvent;
+use super::super::super::epoch::IterationBeganEvent;
+use super::super::super::readmission::ReadmittedLifecycleEvent;
+use super::super::super::readmission_cleanup::{
+    ReadmissionCleanupLifecycleEvent, ReadmissionCleanupLifecycleEventKind,
+};
+use super::super::super::yield_cleanup::YieldCleanupLifecycleEvent;
+use super::super::super::yield_iteration::YieldedLifecycleEvent;
+use super::super::super::yield_recovery::RecoveryCleanupLifecycleEvent;
 use super::super::report_history::{ReportHistoryLifecycleEvent, ReportHistoryLifecycleEventKind};
 use super::WorthQueryConvergenceEpochCounters;
 use crate::domain_computation::convergence_epoch::domain_assessment_transition::{
     DomainAssessmentLifecycleEvent, DomainAssessmentLifecycleEventKind,
-};
-use crate::domain_computation::convergence_epoch::iteration_owner::{
-    direct::{
-        DirectAdmissionLifecycleEvent, DirectAdmissionLifecycleEventKind,
-        DirectIterationBeganEvent, DirectReadmissionCleanupLifecycleEvent,
-        DirectReadmissionCleanupLifecycleEventKind, DirectReadmittedLifecycleEvent,
-        DirectTerminalProviderWorkEvent, DirectYieldCleanupLifecycleEvent,
-        DirectYieldCleanupLifecycleEventKind, DirectYieldRecoveryCleanupLifecycleEvent,
-        DirectYieldRecoveryCleanupLifecycleEventKind, DirectYieldedLifecycleEvent,
-    },
-    workflow::{
-        WorkflowAdmissionLifecycleEvent, WorkflowAdmissionLifecycleEventKind,
-        WorkflowIterationBeganEvent, WorkflowReadmissionCleanupLifecycleEvent,
-        WorkflowReadmissionCleanupLifecycleEventKind, WorkflowReadmittedLifecycleEvent,
-        WorkflowTerminalProviderWorkEvent, WorkflowYieldCleanupLifecycleEvent,
-        WorkflowYieldCleanupLifecycleEventKind, WorkflowYieldRecoveryCleanupLifecycleEvent,
-        WorkflowYieldRecoveryCleanupLifecycleEventKind, WorkflowYieldedLifecycleEvent,
-    },
 };
 use crate::domain_computation::convergence_epoch::{
     direct_cleanup::{
@@ -40,77 +32,34 @@ pub trait WorthQueryConvergenceLifecycleEvent: sealed::Sealed {
 
 pub trait WorthQueryConvergenceAdmissionStartEvent: WorthQueryConvergenceLifecycleEvent {}
 
-impl sealed::Sealed for DirectAdmissionLifecycleEvent {}
+impl sealed::Sealed for AdmissionLifecycleEvent {}
 
-impl WorthQueryConvergenceLifecycleEvent for DirectAdmissionLifecycleEvent {
+impl WorthQueryConvergenceLifecycleEvent for AdmissionLifecycleEvent {
     fn apply(self, counters: &mut WorthQueryConvergenceEpochCounters) {
         match self.into_kind() {
-            DirectAdmissionLifecycleEventKind::OperationChecked => {
+            AdmissionLifecycleEventKind::OperationChecked => {
                 counters.checked_operation_authority();
             }
-            DirectAdmissionLifecycleEventKind::ContractChecked => {
+            AdmissionLifecycleEventKind::ContractChecked => {
                 counters.checked_contract_authority();
             }
-            DirectAdmissionLifecycleEventKind::ManagedRunChecked => {
+            AdmissionLifecycleEventKind::ManagedRunChecked => {
                 counters.checked_managed_run_authority();
             }
-            DirectAdmissionLifecycleEventKind::GraphChecked => counters.checked_graph_authority(),
+            AdmissionLifecycleEventKind::GraphChecked => counters.checked_graph_authority(),
         }
     }
 }
 
-impl WorthQueryConvergenceAdmissionStartEvent for DirectAdmissionLifecycleEvent {}
+impl WorthQueryConvergenceAdmissionStartEvent for AdmissionLifecycleEvent {}
 
-impl sealed::Sealed for WorkflowAdmissionLifecycleEvent {}
+impl sealed::Sealed for TerminalProviderWorkEvent {}
 
-impl WorthQueryConvergenceLifecycleEvent for WorkflowAdmissionLifecycleEvent {
+impl WorthQueryConvergenceLifecycleEvent for TerminalProviderWorkEvent {
     fn apply(self, counters: &mut WorthQueryConvergenceEpochCounters) {
-        match self.into_kind() {
-            WorkflowAdmissionLifecycleEventKind::OperationChecked => {
-                counters.checked_operation_authority();
-            }
-            WorkflowAdmissionLifecycleEventKind::ContractChecked => {
-                counters.checked_contract_authority();
-            }
-            WorkflowAdmissionLifecycleEventKind::ManagedRunChecked => {
-                counters.checked_managed_run_authority();
-            }
-            WorkflowAdmissionLifecycleEventKind::GraphChecked => counters.checked_graph_authority(),
-        }
+        counters.reconciled_provider_work_total(self.completed_work_units());
     }
 }
-
-impl WorthQueryConvergenceAdmissionStartEvent for WorkflowAdmissionLifecycleEvent {}
-
-macro_rules! impl_began_iteration_event {
-    ($event:ty) => {
-        impl sealed::Sealed for $event {}
-
-        impl WorthQueryConvergenceLifecycleEvent for $event {
-            fn apply(self, counters: &mut WorthQueryConvergenceEpochCounters) {
-                counters.began_iteration();
-            }
-        }
-    };
-}
-
-impl_began_iteration_event!(DirectIterationBeganEvent);
-impl_began_iteration_event!(WorkflowIterationBeganEvent);
-
-macro_rules! impl_terminal_provider_work_event {
-    ($event:ty) => {
-        impl sealed::Sealed for $event {}
-
-        impl WorthQueryConvergenceLifecycleEvent for $event {
-            fn apply(self, counters: &mut WorthQueryConvergenceEpochCounters) {
-                counters.reconciled_provider_work_total(self.completed_work_units());
-            }
-        }
-    };
-}
-
-impl_terminal_provider_work_event!(DirectTerminalProviderWorkEvent);
-impl_terminal_provider_work_event!(WorkflowTerminalProviderWorkEvent);
 
 macro_rules! impl_simple_lifecycle_event {
     ($event:ty, $counter_method:ident) => {
@@ -124,10 +73,7 @@ macro_rules! impl_simple_lifecycle_event {
     };
 }
 
-impl_simple_lifecycle_event!(DirectYieldedLifecycleEvent, yielded);
-impl_simple_lifecycle_event!(WorkflowYieldedLifecycleEvent, yielded);
-impl_simple_lifecycle_event!(DirectReadmittedLifecycleEvent, readmitted);
-impl_simple_lifecycle_event!(WorkflowReadmittedLifecycleEvent, readmitted);
+impl_simple_lifecycle_event!(YieldedLifecycleEvent, yielded);
 
 impl sealed::Sealed for DirectTerminalCleanupLifecycleEvent {}
 
@@ -151,80 +97,13 @@ impl WorthQueryConvergenceLifecycleEvent for WorkflowTerminalCleanupLifecycleEve
     }
 }
 
-impl sealed::Sealed for DirectYieldCleanupLifecycleEvent {}
+impl sealed::Sealed for ReadmissionCleanupLifecycleEvent {}
 
-impl WorthQueryConvergenceLifecycleEvent for DirectYieldCleanupLifecycleEvent {
+impl WorthQueryConvergenceLifecycleEvent for ReadmissionCleanupLifecycleEvent {
     fn apply(self, counters: &mut WorthQueryConvergenceEpochCounters) {
         match self.into_kind() {
-            DirectYieldCleanupLifecycleEventKind::Attempted => counters.attempted_cleanup(),
-            DirectYieldCleanupLifecycleEventKind::Completed => counters.completed_cleanup(),
-        }
-    }
-}
-
-impl sealed::Sealed for WorkflowYieldCleanupLifecycleEvent {}
-
-impl WorthQueryConvergenceLifecycleEvent for WorkflowYieldCleanupLifecycleEvent {
-    fn apply(self, counters: &mut WorthQueryConvergenceEpochCounters) {
-        match self.into_kind() {
-            WorkflowYieldCleanupLifecycleEventKind::Attempted => counters.attempted_cleanup(),
-            WorkflowYieldCleanupLifecycleEventKind::Completed => counters.completed_cleanup(),
-        }
-    }
-}
-
-impl sealed::Sealed for DirectReadmissionCleanupLifecycleEvent {}
-
-impl WorthQueryConvergenceLifecycleEvent for DirectReadmissionCleanupLifecycleEvent {
-    fn apply(self, counters: &mut WorthQueryConvergenceEpochCounters) {
-        match self.into_kind() {
-            DirectReadmissionCleanupLifecycleEventKind::Attempted => counters.attempted_cleanup(),
-            DirectReadmissionCleanupLifecycleEventKind::Completed => counters.completed_cleanup(),
-        }
-    }
-}
-
-impl sealed::Sealed for WorkflowReadmissionCleanupLifecycleEvent {}
-
-impl WorthQueryConvergenceLifecycleEvent for WorkflowReadmissionCleanupLifecycleEvent {
-    fn apply(self, counters: &mut WorthQueryConvergenceEpochCounters) {
-        match self.into_kind() {
-            WorkflowReadmissionCleanupLifecycleEventKind::Attempted => {
-                counters.attempted_cleanup();
-            }
-            WorkflowReadmissionCleanupLifecycleEventKind::Completed => {
-                counters.completed_cleanup();
-            }
-        }
-    }
-}
-
-impl sealed::Sealed for DirectYieldRecoveryCleanupLifecycleEvent {}
-
-impl WorthQueryConvergenceLifecycleEvent for DirectYieldRecoveryCleanupLifecycleEvent {
-    fn apply(self, counters: &mut WorthQueryConvergenceEpochCounters) {
-        match self.into_kind() {
-            DirectYieldRecoveryCleanupLifecycleEventKind::Attempted => {
-                counters.attempted_cleanup();
-            }
-            DirectYieldRecoveryCleanupLifecycleEventKind::Completed => {
-                counters.completed_cleanup();
-            }
-        }
-    }
-}
-
-impl sealed::Sealed for WorkflowYieldRecoveryCleanupLifecycleEvent {}
-
-impl WorthQueryConvergenceLifecycleEvent for WorkflowYieldRecoveryCleanupLifecycleEvent {
-    fn apply(self, counters: &mut WorthQueryConvergenceEpochCounters) {
-        match self.into_kind() {
-            WorkflowYieldRecoveryCleanupLifecycleEventKind::Attempted => {
-                counters.attempted_cleanup();
-            }
-            WorkflowYieldRecoveryCleanupLifecycleEventKind::Completed => {
-                counters.completed_cleanup();
-            }
+            ReadmissionCleanupLifecycleEventKind::Attempted => counters.attempted_cleanup(),
+            ReadmissionCleanupLifecycleEventKind::Completed => counters.completed_cleanup(),
         }
     }
 }
@@ -256,3 +135,25 @@ impl WorthQueryConvergenceLifecycleEvent for ReportHistoryLifecycleEvent {
         }
     }
 }
+
+impl_simple_lifecycle_event!(ReadmittedLifecycleEvent, readmitted);
+
+impl_simple_lifecycle_event!(IterationBeganEvent, began_iteration);
+
+macro_rules! count_cleanup {
+    ($event:ident) => {
+        impl sealed::Sealed for $event {}
+
+        impl WorthQueryConvergenceLifecycleEvent for $event {
+            fn apply(self, counters: &mut WorthQueryConvergenceEpochCounters) {
+                match self {
+                    Self::Attempted => counters.attempted_cleanup(),
+                    Self::Completed => counters.completed_cleanup(),
+                }
+            }
+        }
+    };
+}
+
+count_cleanup!(YieldCleanupLifecycleEvent);
+count_cleanup!(RecoveryCleanupLifecycleEvent);

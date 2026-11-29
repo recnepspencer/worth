@@ -1,12 +1,7 @@
-use std::sync::Arc;
-
 use super::retained_graph_execution::WorthQueryRetainedManagedGraphExecution;
 use super::run_affinity::WorthQueryDirectRunAffinity;
 use super::WorthQueryManagedRelationalObservation;
-use super::{
-    WorthQueryManagedRunCounters, WorthQueryPausedDirectGraphExecution,
-    WorthQueryYieldTransitionCounters,
-};
+use super::{WorthQueryManagedRunCounters, WorthQueryYieldTransitionCounters};
 use worth_runtime_bridge::facade::BridgeYieldedExecutionBasis;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -16,41 +11,17 @@ pub enum WorthQueryDirectYieldDenialKind {
     CheckpointUnavailable,
 }
 
-pub struct WorthQueryDirectYieldDenied {
-    pub(super) kind: WorthQueryDirectYieldDenialKind,
-    pub(super) detail: Arc<str>,
-    pub(super) paused: WorthQueryPausedDirectGraphExecution,
-    pub(super) counters: WorthQueryYieldTransitionCounters,
-}
+pub type WorthQueryDirectYieldDenied = super::yield_denial::YieldDenied<
+    super::execution_lane::Direct,
+    WorthQueryDirectYieldDenialKind,
+>;
 
-impl WorthQueryDirectYieldDenied {
-    pub const fn kind(&self) -> WorthQueryDirectYieldDenialKind {
-        self.kind
-    }
-
-    pub fn detail(&self) -> &str {
-        &self.detail
-    }
-
-    pub const fn counters(&self) -> WorthQueryYieldTransitionCounters {
-        self.counters
-    }
-
-    pub fn run_counters(&self) -> &WorthQueryManagedRunCounters {
-        &self.paused.active.running.counters
-    }
-
-    pub fn into_paused(self) -> WorthQueryPausedDirectGraphExecution {
-        self.paused
-    }
-}
-
-#[must_use = "yield outcomes must be resolved into yielded, denied, or recovery authority"]
-pub enum WorthQueryDirectYieldOutcome {
-    Yielded(WorthQueryYieldedDirectRun),
-    Denied(WorthQueryDirectYieldDenied),
-    RecoveryRequired(super::WorthQueryDirectYieldRecoveryRequired),
-}
+pub type WorthQueryDirectYieldOutcome =
+    crate::domain_computation::managed_run::outcomes::WorthQueryYieldOutcome<
+        WorthQueryYieldedDirectRun,
+        WorthQueryDirectYieldDenied,
+        super::WorthQueryDirectYieldRecoveryRequired,
+    >;
 
 #[must_use = "yielded direct run retains exact cleanup or same-runtime readmission authority"]
 pub struct WorthQueryYieldedDirectRun {
