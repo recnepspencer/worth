@@ -253,7 +253,7 @@ fn c28_quiescent_child() {
                 .home
                 .world()
                 .branch_port()
-                .retire_product_branch(&moved)
+                .retire_product_branch_with_request(&moved, &execution)
                 .unwrap();
             drop((root1, moved, report));
         }
@@ -270,21 +270,21 @@ fn c28_quiescent_child() {
                 .home
                 .world()
                 .branch_port()
-                .retire_product_branch(&moved)
+                .retire_product_branch_with_request(&moved, &execution)
                 .unwrap();
             drop((moved, root2));
             let branch_release = fixture
                 .home
                 .world()
                 .recovery_port()
-                .release_retired_branch_history(report.retired_head())
+                .release_retired_branch_history_with_request(report.retired_head(), &execution)
                 .unwrap();
             assert_eq!(branch_release.reclaimed_commits().len(), 2);
             let interior = fixture
                 .home
                 .world()
                 .recovery_port()
-                .retire_changed_history()
+                .retire_changed_history_with_request(&execution)
                 .unwrap();
             assert_eq!(interior.len(), 2);
             drop(report);
@@ -298,7 +298,7 @@ fn c28_quiescent_child() {
                 .home
                 .world()
                 .branch_port()
-                .retire_product_branch(&parent_a)
+                .retire_product_branch_with_request(&parent_a, &execution)
                 .unwrap();
             drop((parent_a, report));
             let reused_a = super::create_branch_with_fork_prefix(

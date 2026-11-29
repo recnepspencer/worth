@@ -182,6 +182,10 @@ impl CompositeAttemptProgress {
         self.relational.posture()
     }
 
+    pub(crate) fn set_relational(&mut self, relational: RelationalAttemptProgress) {
+        self.relational = relational;
+    }
+
     pub(crate) fn set_signal(&mut self, signal: SignalAttemptProgress) {
         self.signal = signal;
     }

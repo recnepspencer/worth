@@ -1,7 +1,6 @@
 use std::sync::{Arc, Barrier};
 
 use super::*;
-use crate::lifecycle::RuntimeWorldBranchService;
 
 #[test]
 fn retirement_tombstones_a_cell_already_held_by_a_ready_publisher() {
@@ -15,7 +14,7 @@ fn retirement_tombstones_a_cell_already_held_by_a_ready_publisher() {
     let history_before = owner.state.history.len();
     let gate = Arc::new(Barrier::new(2));
 
-    let (report, outcome) = std::thread::scope(|scope| {
+    let (retired_head, outcome) = std::thread::scope(|scope| {
         let publisher_gate = Arc::clone(&gate);
         let publisher_cell = cell.clone();
         let publisher = scope.spawn(move || {
@@ -26,12 +25,17 @@ fn retirement_tombstones_a_cell_already_held_by_a_ready_publisher() {
             )
         });
 
-        let report = RuntimeWorldBranchService::retire_product_branch(&*owner, &expected)
+        let (_, _, retirement, _) = owner
+            .state
+            .branches
+            .retire(&expected)
             .expect("retirement wins before the parked publisher resumes");
-        assert_eq!(report.retired_head(), expected.selected_commit());
+        let (retired_head, released_head) = retirement.into_parts();
+        drop(released_head);
+        assert_eq!(&retired_head, expected.selected_commit());
         gate.wait();
         (
-            report,
+            retired_head,
             publisher
                 .join()
                 .expect("the publisher returns a typed loss"),
@@ -52,7 +56,7 @@ fn retirement_tombstones_a_cell_already_held_by_a_ready_publisher() {
     assert_eq!(owner.state.history.len(), history_before);
     assert_eq!(
         cell.atomic_snapshot().selected_commit(),
-        report.retired_head()
+        &retired_head
     );
     assert!(matches!(
         cell.observe(&owner.state.history, &owner.state.retention),

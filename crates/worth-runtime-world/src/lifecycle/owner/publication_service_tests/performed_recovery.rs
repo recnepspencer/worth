@@ -179,7 +179,6 @@ fn caller_drop_and_concurrent_recovery_share_one_delivery_lane() {
 #[test]
 fn delivery_protects_retired_history_and_releases_its_envelope_charge_once() {
     use crate::history::CompositeHistoryReclamationRequest;
-    use crate::lifecycle::RuntimeWorldBranchService;
     let (fixture, owner, expected) = setup();
     let cell = owner.state.branches.root_cell().unwrap();
     let ready = ready_relational(&fixture, &owner, &expected, "delivery-reclamation");
@@ -190,11 +189,7 @@ fn delivery_protects_retired_history_and_releases_its_envelope_charge_once() {
     };
     let identity = performed.commit().identity().clone();
     let root = expected.selected_commit().clone();
-    assert!(owner
-        .retire_product_branch(&expected)
-        .unwrap()
-        .owner_retirement_work()
-        .is_empty());
+    drop(owner.state.branches.retire(&expected).unwrap());
     drop(cell);
     drop(expected);
     let request = || {
@@ -225,7 +220,6 @@ fn delivery_protects_retired_history_and_releases_its_envelope_charge_once() {
 /// it, which takes the closed branch's history with it.
 #[test]
 fn recovery_cleanup_walks_an_unpublished_successor_through_its_closed_branch() {
-    use crate::lifecycle::RuntimeWorldBranchService;
     let (fixture, owner, expected) = setup();
     let cell = owner.state.branches.root_cell().unwrap();
     let ready = ready_relational(&fixture, &owner, &expected, "closed-unwind");
@@ -240,7 +234,7 @@ fn recovery_cleanup_walks_an_unpublished_successor_through_its_closed_branch() {
     let unpublished = record.successor_commit().unwrap().clone();
     drop(record);
     let head = expected.selected_commit().clone();
-    drop(owner.retire_product_branch(&expected).unwrap());
+    drop(owner.state.branches.retire(&expected).unwrap());
     drop((cell, expected));
     let (released, held) = owner
         .state
@@ -270,7 +264,6 @@ fn recovery_cleanup_walks_an_unpublished_successor_through_its_closed_branch() {
 /// successor, and retiring the branch gives it up.
 #[test]
 fn an_installed_head_owns_its_ancestry_until_the_branch_retires() {
-    use crate::lifecycle::RuntimeWorldBranchService;
     let (fixture, owner, expected) = setup();
     let walk = |head: &crate::identity::CompositeCommitIdentity| {
         owner
@@ -300,7 +293,7 @@ fn an_installed_head_owns_its_ancestry_until_the_branch_retires() {
         (0, None),
         "the successor took the seat"
     );
-    drop(owner.retire_product_branch(&expected).unwrap());
+    drop(owner.state.branches.retire(&expected).unwrap());
     drop((cell, expected));
     let (released, held) = walk(&head);
     assert_eq!((released.len(), held), (2, None), "the head and its root");

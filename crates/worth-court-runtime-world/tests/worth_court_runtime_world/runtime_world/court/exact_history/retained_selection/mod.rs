@@ -19,8 +19,13 @@ fn retained_selection_proves_only_endpoint_ancestry_after_real_retirement() {
     drop((first, second, middle));
     let retired = court
         .world
-        .lifecycle_port()
-        .retire_unprotected_history(head.selected_commit())
+        .recovery_port()
+        .retire_unprotected_history_with_request(
+            head.selected_commit(),
+            &worth_execution::ExecutionRequest::serial(
+                &crate::test_execution_policy::serial_request(),
+            ),
+        )
         .unwrap();
     assert!(
         retired.contains(&removed),
@@ -83,7 +88,12 @@ fn retained_selection_proves_only_endpoint_ancestry_after_real_retirement() {
     let retired_sibling = court
         .world
         .branch_port()
-        .retire_product_branch(&sibling)
+        .retire_product_branch_with_request(
+            &sibling,
+            &worth_execution::ExecutionRequest::serial(
+                &crate::test_execution_policy::serial_request(),
+            ),
+        )
         .unwrap();
     assert_eq!(retired_sibling.owner_retirement_work().len(), 1);
     drop(retired_sibling);

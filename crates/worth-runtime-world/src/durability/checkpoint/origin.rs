@@ -1,6 +1,7 @@
 //! The durable Branch recipe owns its exact Native input independently of history.
 use crate::durability::WorldDurableMediumBinding;
 use crate::retention::HistoryRetentionObligation;
+use worth_execution::CooperativeRetirementState;
 use worth_execution::{drain_cooperative_retirement, try_lock_retirement, CooperativeStep};
 mod occurrences;
 use occurrences::CheckpointOccurrences;
@@ -36,9 +37,13 @@ pub(crate) enum WorldCheckpointOriginState {
 #[derive(Debug)]
 pub(crate) struct WorldCheckpointOrigin {
     pub(super) commit_ordinal: u64,
+    retirement: CooperativeRetirementState<CheckpointOriginCustody, CheckpointOriginCustody>,
+}
+
+#[derive(Debug)]
+struct CheckpointOriginCustody {
     basis: crate::basis::NativeBasisRetirement,
     retired_components: Option<crate::retention::component_obligation::RetiringHistoryComponents>,
-    pub(super) complete: bool,
     pins: HistoryRetentionObligation,
 }
 impl WorldCheckpointOrigin {
@@ -60,22 +65,39 @@ impl WorldCheckpointOrigin {
         );
         Self {
             commit_ordinal,
-            basis: crate::basis::NativeBasisRetirement::new(basis.relational_basis().clone()),
-            retired_components: None,
-            complete: false,
-            pins,
+            retirement: CooperativeRetirementState::Retiring(Some(CheckpointOriginCustody {
+                basis: crate::basis::NativeBasisRetirement::new(basis.relational_basis().clone()),
+                retired_components: None,
+                pins,
+            })),
         }
     }
+
     pub(crate) fn advance_retirement(
         &mut self,
         request: &worth_execution::ExecutionRequest<'_, '_>,
         native: &worth_relational::facade::runtime::RelationalRuntime,
     ) -> Result<bool, crate::lifecycle::RuntimeWorldCloseDenial> {
         use crate::lifecycle::RuntimeWorldCloseDenial as Denial;
+        let step = self.retirement.advance_with(
+            request,
+            |custody, request| custody.advance(request, native),
+            Ok,
+        )?;
+        Ok(step
+            .into_progress(Denial::Busy, Denial::Execution)?
+            .is_some())
+    }
+}
+
+impl CheckpointOriginCustody {
+    fn advance(
+        &mut self,
+        request: &worth_execution::ExecutionRequest<'_, '_>,
+        native: &worth_relational::facade::runtime::RelationalRuntime,
+    ) -> Result<CooperativeStep<()>, crate::lifecycle::RuntimeWorldCloseDenial> {
+        use crate::lifecycle::RuntimeWorldCloseDenial as Denial;
         use worth_relational::facade::branch::RelationalBranchBasisRetirementDenial as NativeDenial;
-        if self.complete {
-            return Ok(true);
-        }
         request.consult().map_err(Denial::Execution)?;
         if self.retired_components.is_none() {
             self.retired_components = Some(
@@ -93,7 +115,7 @@ impl WorldCheckpointOrigin {
                 NativeDenial::ForeignOwner => Denial::CloseProgressInvariant,
             })?
         {
-            return Ok(false);
+            return Ok(CooperativeStep::Continue);
         }
         if !self
             .retired_components
@@ -101,10 +123,9 @@ impl WorldCheckpointOrigin {
             .expect("original component phases")
             .advance(request)?
         {
-            return Ok(false);
+            return Ok(CooperativeStep::Continue);
         }
-        self.complete = true;
-        Ok(true)
+        Ok(CooperativeStep::Complete(()))
     }
 }
 

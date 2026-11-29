@@ -91,7 +91,14 @@ fn reuse_fork_matrix_retirement_and_aba_preserve_exact_owner_bindings() {
             root.selected_commit(),
             "creation does not publish source"
         );
-        let report = branch_port.retire_product_branch(&child).unwrap();
+        let report = branch_port
+            .retire_product_branch_with_request(
+                &child,
+                &worth_execution::ExecutionRequest::serial(
+                    &crate::test_execution_policy::serial_request(),
+                ),
+            )
+            .unwrap();
         assert_eq!(
             report.owner_retirement_work().len(),
             usize::from(relational) + usize::from(signal),
@@ -119,7 +126,14 @@ fn reuse_fork_matrix_retirement_and_aba_preserve_exact_owner_bindings() {
             recreated.lifecycle_incarnation()
         );
         assert!(
-            branch_port.retire_product_branch(&child).is_err(),
+            branch_port
+                .retire_product_branch_with_request(
+                    &child,
+                    &worth_execution::ExecutionRequest::serial(
+                        &crate::test_execution_policy::serial_request()
+                    )
+                )
+                .is_err(),
             "old incarnation cannot retire new child"
         );
         let receipt = court.publish_cargo(&recreated, "5");

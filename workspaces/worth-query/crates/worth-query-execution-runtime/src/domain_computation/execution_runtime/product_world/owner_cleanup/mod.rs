@@ -126,9 +126,15 @@ impl WorthQueryProductBranchOwnerCleanup {
         &self,
         retirements: &mut OwnerCleanupRetirements,
     ) -> Result<(), WorthQueryProductBranchOwnerCleanupDenial> {
+        use WorthQueryProductBranchOwnerCleanupDenial::Execution;
         self.runtime
-            .owner_cleanup
-            .release_history(self.identity, &self.runtime, retirements, None)
+            .with_advancement(|phase| {
+                let execution = phase
+                    .checked_execution_request_for(&self.runtime)
+                    .map_err(Execution)?;
+                self.release_retired_history_with_request(&execution, retirements)
+            })
+            .map_err(Execution)?
     }
 
     pub(crate) fn release_retired_history_with_request(
@@ -140,7 +146,7 @@ impl WorthQueryProductBranchOwnerCleanup {
             self.identity,
             &self.runtime,
             retirements,
-            Some(execution),
+            execution,
         )
     }
 
@@ -280,7 +286,7 @@ impl WorthQueryProductBranchOwnerCleanupRecord {
                 .checked_add(1)
                 .ok_or(WorthQueryProductBranchOwnerCleanupDenial::WorldHistoryUnavailable)?,
         )?;
-        self.release_retired_history(runtime, Some(execution))?;
+        self.release_retired_history(runtime, execution)?;
         while let Some(work) = self.pending.first() {
             checkpoint(1)?;
             runtime.retire_owner_component(execution, work, retirements)?;

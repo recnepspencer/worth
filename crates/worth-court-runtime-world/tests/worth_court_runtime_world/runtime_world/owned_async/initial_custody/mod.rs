@@ -10,7 +10,13 @@ fn unqueued_initial_supersession_preserves_witness_and_exact_old_cleanup() {
     let source = court.lease(&selected);
     let mut prior = court
         .world
-        .admit_unqueued_owned_async_request(&court.bridge, &court.declaration, &selected, &source)
+        .publication_port()
+        .admit_unqueued_owned_async_request(
+            &court.bridge.conditional_execution_view(),
+            &court.declaration,
+            &selected,
+            &source,
+        )
         .unwrap();
     assert!(prior.refusal().is_none());
     let original = prior.retained_request().unwrap();
@@ -25,7 +31,13 @@ fn unqueued_initial_supersession_preserves_witness_and_exact_old_cleanup() {
     let successor_wake = before.next_wake_id();
     let mut successor = court
         .world
-        .admit_unqueued_owned_async_request(&court.bridge, &court.declaration, &selected, &source)
+        .publication_port()
+        .admit_unqueued_owned_async_request(
+            &court.bridge.conditional_execution_view(),
+            &court.declaration,
+            &selected,
+            &source,
+        )
         .unwrap();
     assert!(successor.refusal().is_none());
     assert!(successor.admitted_current_occurrence());

@@ -13,9 +13,8 @@ use worth_runtime_bridge::facade::{
 use worth_runtime_world::facade::{
     PreparedProductExactHistoryPage, ProductBranchCreationIntent, ProductBranchHistoryTraversal,
     ProductBranchIdentity, ProductBranchIncarnation, ProductBranchObservation,
-    ProductBranchReferenceDescription, ProductBranchRetirementReport, ProductExactHistoryCursor,
-    ProductExactHistoryDenial, RuntimeWorldBranchRetirementDenial, RuntimeWorldCancellationToken,
-    RuntimeWorldOwnedAsyncRequestAdmissionDenial, RuntimeWorldServiceDenial,
+    ProductBranchReferenceDescription, ProductExactHistoryCursor, ProductExactHistoryDenial,
+    RuntimeWorldCancellationToken, RuntimeWorldOwnedAsyncRequestAdmissionDenial,
 };
 
 use super::super::branch_close::{
@@ -40,14 +39,6 @@ pub trait ProductRuntimeBranchLifecycleInternalPort {
         cancellation: &RuntimeWorldCancellationToken,
         output_lineage: Option<Arc<dyn ForkLineagePort>>,
     ) -> Result<WorthQueryProductBranchCreationOutcome, WorthQueryProductBranchCreationDenial>;
-
-    fn retire_product_branch(
-        &self,
-        observed: &WorthQueryProductBranchLease,
-    ) -> Result<
-        ProductBranchRetirementReport,
-        RuntimeWorldServiceDenial<RuntimeWorldBranchRetirementDenial>,
-    >;
 
     fn begin_product_branch_close(
         &self,
@@ -172,16 +163,6 @@ impl ProductRuntimeBranchLifecycleInternalPort for WorthQueryProductRuntime {
             cancellation,
             output_lineage,
         )
-    }
-
-    fn retire_product_branch(
-        &self,
-        observed: &WorthQueryProductBranchLease,
-    ) -> Result<
-        ProductBranchRetirementReport,
-        RuntimeWorldServiceDenial<RuntimeWorldBranchRetirementDenial>,
-    > {
-        Self::retire_product_branch(self, observed)
     }
 
     fn begin_product_branch_close(

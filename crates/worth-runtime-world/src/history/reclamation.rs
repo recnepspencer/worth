@@ -102,9 +102,10 @@ impl HistoryReclamationOutcome {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum HistoryReclamationDenial {
+    Request(worth_execution::ExecutionStop),
     OwnerUnavailable(crate::lifecycle::RuntimeWorldOwnerUnavailable),
-    /// At least one durable `HistoryRetired` frame committed and was applied
-    /// before a later frame failed. `reclaimed` lists the committed prefix;
+    /// A frame failed after a committed prefix or a request stopped with a
+    /// frame still pending. `reclaimed` lists the committed prefix;
     /// `resume_from` gives the exact next unremoved commit when a retired-branch
     /// walk already removed its starting head; `indeterminate` is true only when
     /// the failing frame's journal fate is unresolved and remains fenced until
@@ -113,6 +114,7 @@ pub enum HistoryReclamationDenial {
         reclaimed: Vec<CompositeCommitIdentity>,
         resume_from: Option<CompositeCommitIdentity>,
         indeterminate: bool,
+        request_stop: Option<worth_execution::ExecutionStop>,
     },
     Catalog(CompositeHistoryCatalogDenial),
     // A batch's candidates are refused whole; only the tests' batches name them.
@@ -142,6 +144,10 @@ impl RetiredBranchHistoryRelease {
         held: Option<CompositeCommitIdentity>,
     ) -> Self {
         Self { reclaimed, held }
+    }
+
+    pub(crate) fn into_reclaimed(self) -> Vec<CompositeCommitIdentity> {
+        self.reclaimed
     }
 
     /// Commits removed by this walk, newest first.

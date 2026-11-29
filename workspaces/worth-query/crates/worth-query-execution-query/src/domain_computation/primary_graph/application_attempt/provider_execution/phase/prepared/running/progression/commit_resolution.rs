@@ -220,8 +220,10 @@ pub fn finish_authorized_compare(
             )
         }
         WorthQueryProviderCompareAndCommitOutcome::NoEffect(no_effect) => {
-            if let Some(denial) = no_effect.native_unique_field_denial() {
-                return world_no_effect::native_unique_field_refused(denial, context.provider.graph_ref().layout_ref());
+            if let worth_runtime_world::facade::NoEffectCause::RelationalDenied(denial) = no_effect.cause()
+                && let Some(refusal) = world_no_effect::native_unique_field_refused(&denial, context.provider.graph_ref().layout_ref())
+            {
+                return refusal;
             }
             world_no_effect::classify(no_effect)
         }

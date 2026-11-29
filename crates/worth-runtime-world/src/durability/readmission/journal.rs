@@ -51,7 +51,7 @@ impl WorldCheckpointImage {
             WorldReadmissionDenial::Medium(WorldDurableMediumDenial::Request(cause))
         })?;
         if self.coverage.journal(journal).position.checked_add(1) != Some(position)
-            || <[u8; 32]>::from(Sha256::digest(bytes)) != digest
+            || journal_digest(bytes) != digest
         {
             return Err(WorldReadmissionDenial::JournalSourceMismatch);
         }
@@ -317,4 +317,10 @@ impl WorldCheckpointImage {
         }
         Ok(())
     }
+}
+
+fn journal_digest(bytes: &[u8]) -> [u8; 32] {
+    let mut digest = Sha256Digest::default();
+    digest.update(bytes);
+    digest.finish()
 }

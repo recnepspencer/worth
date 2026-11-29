@@ -16,8 +16,6 @@ pub(super) struct HomeOwnerRetirementProgress {
     root: Option<crate::history::CompositeCommitRetirement>,
     after: Option<crate::identity::CompositeCommitIdentity>,
     pending: Option<crate::history::HistoryHomeRetirement>,
-    pending_complete: bool,
-    complete: bool,
     retired: Vec<crate::history::HistoryHomeRetirement>,
     _funding: Option<worth_execution::ExecutionMemoryReservation>,
 }
@@ -83,9 +81,6 @@ where
         .try_lock()
         .map_err(|_| Denial::Close(CloseDenial::Busy))?;
     let progress = &mut task.home;
-    if progress.complete {
-        return Ok(true);
-    }
     checkpoint_close_step(request, 1).map_err(Denial::Close)?;
     if !progress.root_started {
         progress.root = state
@@ -111,7 +106,6 @@ where
             .history
             .try_begin_next_home_retirement(progress.after.as_ref())
             .map_err(Denial::Close)?;
-        progress.pending_complete = false;
         if progress.pending.is_none() {
             if let Some(original) = state.bridge.take() {
                 match original.into_home_retirement(request, native) {
@@ -145,23 +139,20 @@ where
                     .retire_medium_for_home(request)
                     .map_err(Denial::Medium)?;
             }
-            progress.complete = true;
             return Ok(true);
-        }
-    }
-    if !progress.pending_complete {
-        progress.pending_complete = progress
-            .pending
-            .as_mut()
-            .expect("same pending original")
-            .advance(request, native)
-            .map_err(Denial::Close)?;
-        if !progress.pending_complete {
-            return Ok(false);
         }
     }
     if progress.retired.len() == progress.retired.capacity() {
         return Err(Denial::Close(CloseDenial::CloseProgressInvariant));
+    }
+    if !progress
+        .pending
+        .as_mut()
+        .expect("same pending original")
+        .advance(request, native)
+        .map_err(Denial::Close)?
+    {
+        return Ok(false);
     }
     let pending = progress
         .pending

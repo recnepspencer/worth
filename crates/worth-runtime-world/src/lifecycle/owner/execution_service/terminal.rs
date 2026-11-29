@@ -1,8 +1,7 @@
 use crate::branch::ProductBranchReferenceSnapshot;
 use crate::publication::{
     CompositeAttemptProgress, NoEffectCause, NoEffectCompositePublication, OwnerExecutionOutcome,
-    RelationalAttemptProgress, ReservedCompositePublicationAttempt,
-    RuntimeWorldCancellationBoundary, RuntimeWorldCancellationToken,
+    RelationalAttemptProgress, ReservedCompositePublicationAttempt, RuntimeWorldCancellationToken,
 };
 use crate::recovery::ProductUnpublishedCause;
 
@@ -23,10 +22,7 @@ where
         progress: CompositeAttemptProgress,
         cancellation: &RuntimeWorldCancellationToken,
     ) -> OwnerExecutionOutcome {
-        if cancellation
-            .check(RuntimeWorldCancellationBoundary::BeforeProductMovement)
-            .is_err()
-        {
+        if cancellation.check().is_err() {
             attempt.observe_cancellation();
             return self.retain_after_effect(
                 attempt,

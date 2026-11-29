@@ -6,10 +6,11 @@ impl WorthQueryProductRuntime {
     pub fn retire_product_branch_for_test(
         &self,
         observed: &WorthQueryProductBranchLease,
+        execution: &worth_execution::ExecutionRequest<'_, '_>,
     ) -> Result<
         ProductBranchRetirementReport,
         RuntimeWorldServiceDenial<RuntimeWorldBranchRetirementDenial>,
     > {
-        Self::retire_product_branch(self, observed)
+        self.retire_product_branch_with_request(observed, execution)
     }
 }

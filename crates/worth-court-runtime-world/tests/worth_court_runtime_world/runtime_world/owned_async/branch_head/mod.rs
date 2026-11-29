@@ -10,8 +10,8 @@ fn observed_empty_head_preserves_snapshot_without_claiming_a_commit() {
         .commit_id()
         .is_none());
     assert!(matches!(
-        court.world.admit_unqueued_owned_async_request(
-            &court.bridge,
+        court.world.publication_port().admit_unqueued_owned_async_request(
+            &court.bridge.conditional_execution_view(),
             &court.declaration,
             &court.empty,
             &source,
@@ -24,8 +24,9 @@ fn observed_empty_head_preserves_snapshot_without_claiming_a_commit() {
     assert!(matches!(
         court
             .world
+            .publication_port()
             .admit_unqueued_owned_async_request_at_branch_head(
-                &court.bridge,
+                &court.bridge.conditional_execution_view(),
                 &court.declaration,
                 &foreign.empty,
                 &foreign_source,
@@ -36,9 +37,9 @@ fn observed_empty_head_preserves_snapshot_without_claiming_a_commit() {
     ));
     assert!(matches!(
         court
-            .world
+            .world.publication_port()
             .admit_unqueued_owned_async_request_at_branch_head(
-                &court.bridge,
+                &court.bridge.conditional_execution_view(),
                 &court.declaration,
                 &court.empty,
                 &foreign_source,
@@ -48,8 +49,9 @@ fn observed_empty_head_preserves_snapshot_without_claiming_a_commit() {
 
     let mut owner = court
         .world
+        .publication_port()
         .admit_unqueued_owned_async_request_at_branch_head(
-            &court.bridge,
+            &court.bridge.conditional_execution_view(),
             &court.declaration,
             &court.empty,
             &source,
@@ -78,9 +80,9 @@ fn observed_empty_head_preserves_snapshot_without_claiming_a_commit() {
     // A foreign source refusal cannot supersede the genuine active occurrence.
     assert!(matches!(
         court
-            .world
+            .world.publication_port()
             .admit_unqueued_owned_async_request_at_branch_head(
-                &court.bridge,
+                &court.bridge.conditional_execution_view(),
                 &court.declaration,
                 &court.empty,
                 &foreign_source,

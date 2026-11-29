@@ -101,11 +101,14 @@ fn c4b4_world_branch_child() {
                     .home
                     .world()
                     .branch_port()
-                    .retire_product_branch(&target)
+                    .retire_product_branch_with_request(&target, &exec)
                     .unwrap();
                 ret_ord = Some(report.retired_head().ordinal());
                 assert!(matches!(
-                    fx.home.world().branch_port().retire_product_branch(&target),
+                    fx.home
+                        .world()
+                        .branch_port()
+                        .retire_product_branch_with_request(&target, &exec),
                     Err(RuntimeWorldServiceDenial::Denied(
                         RuntimeWorldBranchRetirementDenial::AlreadyRetired
                     ))
@@ -141,14 +144,14 @@ fn c4b4_world_branch_child() {
                     .home
                     .world()
                     .recovery_port()
-                    .release_retired_branch_history(&head)
+                    .release_retired_branch_history_with_request(&head, &exec)
                     .unwrap();
                 reclaimed = r1.reclaimed_commits().iter().map(|c| c.ordinal()).collect();
                 let r2 = fx
                     .home
                     .world()
                     .recovery_port()
-                    .release_retired_branch_history(&head)
+                    .release_retired_branch_history_with_request(&head, &exec)
                     .unwrap();
                 assert!(r2.reclaimed_commits().is_empty(), "zero double disposal");
             }
@@ -158,14 +161,14 @@ fn c4b4_world_branch_child() {
                     .home
                     .world()
                     .recovery_port()
-                    .retire_changed_history()
+                    .retire_changed_history_with_request(&exec)
                     .unwrap();
                 reclaimed = r1.iter().map(|c| c.ordinal()).collect();
                 let r2 = fx
                     .home
                     .world()
                     .recovery_port()
-                    .retire_changed_history()
+                    .retire_changed_history_with_request(&exec)
                     .unwrap();
                 assert!(r2.is_empty(), "zero double changed-history disposal");
             }

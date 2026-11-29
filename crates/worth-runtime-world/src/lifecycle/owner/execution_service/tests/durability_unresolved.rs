@@ -237,14 +237,22 @@ impl crate::durability::RuntimeWorldDurableMedium for ScriptedHistoryMedium {
             WorldDurableMediumDenial as Denial, WorldPublicationCompletion as Completion,
             WorldPublicationObservation as Obs,
         };
-        use sha2::{Digest, Sha256};
+        use worth_foundational::Sha256Digest;
         match self.answers.lock().unwrap().pop_front().unwrap_or(ScriptedHistoryAnswer::Commit) {
             ScriptedHistoryAnswer::Commit => {
                 let mut pos = self.next_position.lock().unwrap();
                 let current = std::num::NonZeroU64::new(*pos).unwrap();
                 *pos += 1;
-                let digest = worth_foundational::facade::CanonicalDigestId::new(Sha256::digest(subject.as_bytes()).into());
-                Obs::Finished(Completion::committed(worth_foundational::facade::WorldDurableJournal::Custody, current, digest))
+                let digest = worth_foundational::facade::CanonicalDigestId::new({
+                    let mut digest = Sha256Digest::default();
+                    digest.update(subject.as_bytes());
+                    digest.finish()
+                });
+                Obs::Finished(Completion::committed(
+                    worth_foundational::facade::WorldDurableJournal::Custody,
+                    current,
+                    digest,
+                ))
             }
             ScriptedHistoryAnswer::Busy => Obs::Finished(Completion::proven_no_effect(Denial::PublicationBusy)),
             ScriptedHistoryAnswer::Unresolved => Obs::Finished(Completion::indeterminate(Denial::PublicationUnresolved)),
@@ -311,17 +319,17 @@ fn second_frame_busy_and_indeterminate_history_retirement_account_prefix_and_fen
     let medium = ScriptedHistoryMedium::new(vec![ScriptedHistoryAnswer::Commit, ScriptedHistoryAnswer::Busy]);
     let binding = Arc::new(WorldDurableMediumBinding::new(medium.clone(), &exec).unwrap());
     let pending = owner.state.history.begin_durable_retire_unprotected_history(chain.last().unwrap().identity()).unwrap();
-    let err = owner.drive_durable_history_retirement_with_chunk_size(&binding, pending, 2).unwrap_err();
+    let err = owner.drive_durable_history_retirement_with_chunk_size(&binding, pending, 2, &exec).unwrap_err();
     assert!(matches!(
         err,
-        HistoryReclamationDenial::PartialPublication { ref reclaimed, resume_from: None, indeterminate: false }
+        HistoryReclamationDenial::PartialPublication { ref reclaimed, resume_from: None, indeterminate: false, request_stop: None }
             if reclaimed == &[chain[1].identity().clone(), chain[2].identity().clone()]
     ));
     assert!(owner.state.history.lookup(chain[1].identity()).is_none() && owner.state.history.lookup(chain[2].identity()).is_none());
     drop(owner.state.history.protect_explicit_commit(chain[3].as_ref()).expect("suffix unfenced"));
     medium.answers.lock().unwrap().push_back(ScriptedHistoryAnswer::Commit);
     let retry = owner.state.history.begin_durable_retire_unprotected_history(chain.last().unwrap().identity()).unwrap();
-    let (reclaimed, held) = owner.drive_durable_history_retirement_with_chunk_size(&binding, retry, 2).unwrap();
+    let (reclaimed, held) = owner.drive_durable_history_retirement_with_chunk_size(&binding, retry, 2, &exec).unwrap();
     assert!(held.is_none());
     assert_eq!(reclaimed, vec![chain[3].identity().clone(), chain[4].identity().clone()]);
 
@@ -330,10 +338,10 @@ fn second_frame_busy_and_indeterminate_history_retirement_account_prefix_and_fen
     let medium2 = ScriptedHistoryMedium::new(vec![ScriptedHistoryAnswer::Commit, ScriptedHistoryAnswer::Unresolved]);
     let binding2 = Arc::new(WorldDurableMediumBinding::new(medium2, &exec).unwrap());
     let pending2 = owner2.state.history.begin_durable_retire_unprotected_history(chain2.last().unwrap().identity()).unwrap();
-    let err2 = owner2.drive_durable_history_retirement_with_chunk_size(&binding2, pending2, 2).unwrap_err();
+    let err2 = owner2.drive_durable_history_retirement_with_chunk_size(&binding2, pending2, 2, &exec).unwrap_err();
     assert!(matches!(
         err2,
-        HistoryReclamationDenial::PartialPublication { ref reclaimed, resume_from: None, indeterminate: true }
+        HistoryReclamationDenial::PartialPublication { ref reclaimed, resume_from: None, indeterminate: true, request_stop: None }
             if reclaimed == &[chain2[1].identity().clone(), chain2[2].identity().clone()]
     ));
     assert!(owner2.state.history.lookup(chain2[1].identity()).is_none());
@@ -345,7 +353,7 @@ fn second_frame_busy_and_indeterminate_history_retirement_account_prefix_and_fen
     let same_binding_retry = owner2.state.history.begin_durable_retire_unprotected_history(chain2.last().unwrap().identity()).unwrap();
     assert_eq!(same_binding_retry.remaining(), &[chain2[5].identity().clone(), chain2[6].identity().clone()]);
     assert!(matches!(
-        owner2.drive_durable_history_retirement_with_chunk_size(&binding2, same_binding_retry, 2),
+        owner2.drive_durable_history_retirement_with_chunk_size(&binding2, same_binding_retry, 2, &exec),
         Err(HistoryReclamationDenial::OwnerUnavailable(_))
     ));
     drop(owner2.state.history.protect_explicit_commit(chain2[5].as_ref()).expect("same-binding retry left frame 3 unfenced"));
@@ -353,7 +361,7 @@ fn second_frame_busy_and_indeterminate_history_retirement_account_prefix_and_fen
     let retry2 = owner2.state.history.begin_durable_retire_unprotected_history(chain2.last().unwrap().identity()).unwrap();
     assert_eq!(retry2.remaining(), &[chain2[5].identity().clone(), chain2[6].identity().clone()]);
     let fresh = Arc::new(WorldDurableMediumBinding::new(ScriptedHistoryMedium::new(vec![ScriptedHistoryAnswer::Commit]), &exec).unwrap());
-    let (reclaimed2, _) = owner2.drive_durable_history_retirement_with_chunk_size(&fresh, retry2, 2).unwrap();
+    let (reclaimed2, _) = owner2.drive_durable_history_retirement_with_chunk_size(&fresh, retry2, 2, &exec).unwrap();
     assert_eq!(reclaimed2, vec![chain2[5].identity().clone(), chain2[6].identity().clone()]);
     assert!(matches!(
         owner2.state.history.protect_explicit_commit(chain2[3].as_ref()),

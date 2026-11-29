@@ -13,6 +13,7 @@ use super::super::ports::{RuntimeWorldBranchCreationOutcome, RuntimeWorldBranchC
 use super::RuntimeWorldOwnerRoot;
 
 mod creation;
+mod creation_forks;
 mod durable_creation;
 mod exact_history;
 mod history;

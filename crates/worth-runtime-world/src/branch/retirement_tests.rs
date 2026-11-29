@@ -140,6 +140,8 @@ fn reuse_selects_the_exact_commit_with_fresh_branch_and_lifecycle_identities() {
 
 #[test]
 fn observation_issues_the_current_exact_branch_image_and_retirement_denies_new_reads() {
+    let funding = crate::test_execution_policy::serial_request();
+    let execution = worth_execution::ExecutionRequest::serial(&funding);
     let (_fixture, owner, root) = setup(3);
     let child = create_reused_branch(&owner, &root, reuse_intent("child"));
     let observed =
@@ -147,8 +149,9 @@ fn observation_issues_the_current_exact_branch_image_and_retirement_denies_new_r
             .expect("live child observation");
     assert_eq!(observed, child);
 
-    let _report = RuntimeWorldBranchService::retire_product_branch(&owner, &child)
-        .expect("product retirement removes only the product reference");
+    let _report =
+        RuntimeWorldBranchService::retire_product_branch_with_request(&owner, &child, &execution)
+            .expect("product retirement removes only the product reference");
     assert!(matches!(
         RuntimeWorldObservationService::observe_product_branch(&owner, child.branch_identity()),
         Err(RuntimeWorldBranchAdmissionDenial::RetiredBranch)
@@ -185,6 +188,8 @@ pub(super) fn owner_lifecycles(
 
 #[test]
 fn retirement_releases_product_capacity_without_releasing_live_observation_custody() {
+    let funding = crate::test_execution_policy::serial_request();
+    let execution = worth_execution::ExecutionRequest::serial(&funding);
     let (_fixture, owner, root) = setup(3);
     let child = create_reused_branch(&owner, &root, reuse_intent("reusable"));
     let child_id = child.branch_identity().clone();
@@ -193,7 +198,8 @@ fn retirement_releases_product_capacity_without_releasing_live_observation_custo
     let lifecycles_before = owner_lifecycles(&owner);
 
     let _report =
-        RuntimeWorldBranchService::retire_product_branch(&owner, &child).expect("retire child");
+        RuntimeWorldBranchService::retire_product_branch_with_request(&owner, &child, &execution)
+            .expect("retire child");
     assert_eq!(owner.state.branches.branch_count(), 1);
     assert_eq!(
         owner.state.retention.active_component_obligation_count(),
@@ -205,7 +211,7 @@ fn retirement_releases_product_capacity_without_releasing_live_observation_custo
         "retiring a product reference is not owner lifecycle movement"
     );
     assert!(matches!(
-        RuntimeWorldBranchService::retire_product_branch(&owner, &child),
+        RuntimeWorldBranchService::retire_product_branch_with_request(&owner, &child, &execution),
         Err(RuntimeWorldBranchRetirementDenial::AlreadyRetired)
     ));
 
@@ -216,8 +222,12 @@ fn retirement_releases_product_capacity_without_releasing_live_observation_custo
     // Identity is keyed by name, incarnation by occurrence.
     assert_eq!(replacement.branch_identity(), &child_id);
     assert_ne!(replacement.lifecycle_incarnation(), child_lifecycle);
-    let _report = RuntimeWorldBranchService::retire_product_branch(&owner, &replacement)
-        .expect("replacement retirement");
+    let _report = RuntimeWorldBranchService::retire_product_branch_with_request(
+        &owner,
+        &replacement,
+        &execution,
+    )
+    .expect("replacement retirement");
     drop(replacement);
     assert_eq!(owner.state.branches.branch_count(), 1);
     assert_eq!(owner.state.branches.reserved_branch_count(), 0);
@@ -226,23 +236,25 @@ fn retirement_releases_product_capacity_without_releasing_live_observation_custo
 
 #[test]
 fn an_observed_retired_occurrence_needs_no_historical_name_index() {
+    let funding = crate::test_execution_policy::serial_request();
+    let execution = worth_execution::ExecutionRequest::serial(&funding);
     let (_fixture, owner, root) = setup(2);
     let first = create_reused_branch(&owner, &root, reuse_intent("first"));
     assert!(owner
-        .retire_product_branch(&first)
+        .retire_product_branch_with_request(&first, &execution)
         .unwrap()
         .owner_retirement_work()
         .is_empty());
     for index in 0..64 {
         let child = create_reused_branch(&owner, &root, reuse_intent(&format!("child-{index}")));
         assert!(owner
-            .retire_product_branch(&child)
+            .retire_product_branch_with_request(&child, &execution)
             .unwrap()
             .owner_retirement_work()
             .is_empty());
     }
     assert!(matches!(
-        owner.retire_product_branch(&first),
+        owner.retire_product_branch_with_request(&first, &execution),
         Err(RuntimeWorldBranchRetirementDenial::AlreadyRetired)
     ));
     assert_eq!(owner.state.branches.branch_count(), 1);
@@ -351,7 +363,11 @@ fn foreign_basis_is_rejected_before_branch_reservation() {
         Err(RuntimeWorldBranchAdmissionDenial::ForeignOwner)
     ));
     assert!(matches!(
-        RuntimeWorldBranchService::retire_product_branch(&owner, &foreign_root,),
+        RuntimeWorldBranchService::retire_product_branch_with_request(
+            &owner,
+            &foreign_root,
+            &execution
+        ),
         Err(RuntimeWorldBranchRetirementDenial::OwnerUnavailable)
     ));
     assert_eq!(owner.state.branches.reserved_branch_count(), 0);

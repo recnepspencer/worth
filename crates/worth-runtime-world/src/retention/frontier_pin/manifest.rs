@@ -1,9 +1,18 @@
 //! The sealed whole-Home frontier a pin captures.
-use sha2::{Digest, Sha256};
-use worth_foundational::facade::HomeIncarnation;
+use worth_execution::{
+    fill_admitted_framed_buffer, inspect_framed_envelope, ExecutionAllocationPolicy,
+    ExecutionByteBuffer, FramedEnvelopeError, FramedEnvelopeSpec, FRAMED_ENVELOPE_HEADER_BYTES,
+};
+use worth_foundational::{facade::HomeIncarnation, Sha256Digest};
 
-pub const HOME_ROOT_MANIFEST_VERSION: u16 = 1;
-const ENCODED_BYTES: usize = 2 + 8 + 8 + 4 * 16 + 32 + 32;
+// Version 1 was an unframed frontier. Only the framed version is admitted.
+pub const HOME_ROOT_MANIFEST_VERSION: u16 = 2;
+const PAYLOAD_BYTES: usize = 8 + 8 + 4 * 16 + 32;
+const FRAME: FramedEnvelopeSpec = FramedEnvelopeSpec {
+    magic: *b"WRTHHRMF",
+    supported_versions: &[HOME_ROOT_MANIFEST_VERSION as u32],
+    max_payload_bytes: PAYLOAD_BYTES as u64,
+};
 
 /// One component's exact coordinate inside a published physical root: the
 /// root generation and the component's durable head position in that root.
@@ -106,62 +115,73 @@ impl HomeRootManifest {
         self.manifest_digest
     }
 
-    /// Canonical fixed-size encoding, digest included.
+    /// Canonical versioned frame of the fixed-size frontier.
     pub fn encode(&self) -> Vec<u8> {
-        let mut bytes = self.encode_fields();
-        bytes.extend_from_slice(&self.manifest_digest);
-        bytes
+        // The synchronous retention port encodes a fixed-size frontier. Its
+        // complete backing is reserved before the frame writer runs.
+        let mut frame = ExecutionByteBuffer::allocate(
+            FRAMED_ENVELOPE_HEADER_BYTES + PAYLOAD_BYTES,
+            ExecutionAllocationPolicy::SystemAllocation,
+        )
+        .expect("the fixed-size frontier frame has a valid allocation");
+        let payload = self.encode_fields();
+        fill_admitted_framed_buffer(
+            FRAME,
+            self.format_version.into(),
+            &mut frame,
+            |sink| sink(&payload),
+            |_| FramedEnvelopeError::Allocation,
+        )
+        .expect("the valid frontier frame fits its admitted backing");
+        frame.bytes().to_vec()
     }
 
-    /// Decode and verify the seal; any mismatch is refused.
+    /// Decode the canonical frame and reject unsupported or damaged bytes.
     pub fn decode(bytes: &[u8]) -> Option<Self> {
-        if bytes.len() != ENCODED_BYTES {
-            return None;
-        }
-        let u64_at =
-            |at: usize| u64::from_le_bytes(bytes[at..at + 8].try_into().unwrap_or_default());
-        let pointer =
-            |at: usize| PhysicalRootPointer::from_retention_owner(u64_at(at), u64_at(at + 8));
-        let format_version = u16::from_le_bytes([bytes[0], bytes[1]]);
-        if format_version != HOME_ROOT_MANIFEST_VERSION {
-            return None;
-        }
-        let manifest = Self {
-            format_version,
-            home_incarnation: HomeIncarnation::from_recorded(u64_at(2))?,
-            frontier_sequence: u64_at(10),
-            native_root: pointer(18),
-            world_root: pointer(34),
-            signal_root: pointer(50),
-            product_map_root: pointer(66),
-            installed_program_digest: bytes[82..114].try_into().ok()?,
-            manifest_digest: bytes[114..146].try_into().ok()?,
-        };
-        (manifest.digest_fields() == manifest.manifest_digest).then_some(manifest)
+        let (version, payload) =
+            inspect_framed_envelope(FRAME, bytes, |_| Ok::<_, FramedEnvelopeError>(())).ok()?;
+        let payload: &[u8; PAYLOAD_BYTES] = payload.try_into().ok()?;
+        let u64_at = |at| u64::from_le_bytes(payload[at..at + 8].try_into().unwrap());
+        let pointer = |at| PhysicalRootPointer::from_retention_owner(u64_at(at), u64_at(at + 8));
+        Some(Self {
+            format_version: version as u16,
+            home_incarnation: HomeIncarnation::from_recorded(u64_at(0))?,
+            frontier_sequence: u64_at(8),
+            native_root: pointer(16),
+            world_root: pointer(32),
+            signal_root: pointer(48),
+            product_map_root: pointer(64),
+            installed_program_digest: payload[80..].try_into().unwrap(),
+            manifest_digest: bytes[..FRAMED_ENVELOPE_HEADER_BYTES]
+                .last_chunk::<32>()
+                .copied()?,
+        })
     }
 
-    fn encode_fields(&self) -> Vec<u8> {
-        let mut bytes = Vec::with_capacity(ENCODED_BYTES);
-        bytes.extend_from_slice(&self.format_version.to_le_bytes());
-        bytes.extend_from_slice(&self.home_incarnation.get().to_le_bytes());
-        bytes.extend_from_slice(&self.frontier_sequence.to_le_bytes());
-        for pointer in [
-            self.native_root,
-            self.world_root,
-            self.signal_root,
-            self.product_map_root,
-        ] {
-            bytes.extend_from_slice(&pointer.root_generation.to_le_bytes());
-            bytes.extend_from_slice(&pointer.position.to_le_bytes());
+    fn encode_fields(&self) -> [u8; PAYLOAD_BYTES] {
+        let mut bytes = [0; PAYLOAD_BYTES];
+        let coordinates = [
+            self.home_incarnation.get(),
+            self.frontier_sequence,
+            self.native_root.root_generation(),
+            self.native_root.position(),
+            self.world_root.root_generation(),
+            self.world_root.position(),
+            self.signal_root.root_generation(),
+            self.signal_root.position(),
+            self.product_map_root.root_generation(),
+            self.product_map_root.position(),
+        ];
+        for (field, value) in bytes[..80].chunks_exact_mut(8).zip(coordinates) {
+            field.copy_from_slice(&value.to_le_bytes());
         }
-        bytes.extend_from_slice(&self.installed_program_digest);
+        bytes[80..].copy_from_slice(&self.installed_program_digest);
         bytes
     }
 
     fn digest_fields(&self) -> [u8; 32] {
-        let mut hasher = Sha256::new();
-        hasher.update(b"worth.home-root-manifest.v1");
-        hasher.update(self.encode_fields());
-        hasher.finalize().into()
+        let mut digest = Sha256Digest::default();
+        digest.update(&self.encode_fields());
+        digest.finish()
     }
 }

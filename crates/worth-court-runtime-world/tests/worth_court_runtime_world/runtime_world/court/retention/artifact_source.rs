@@ -72,6 +72,7 @@ impl Fixture {
             true,
             RuntimeWorldBudgets::without_policy_limits(),
             true,
+            None,
         )
     }
     pub(super) fn new(request: &ExecutionRequest<'_, '_>) -> Self {
@@ -91,13 +92,26 @@ impl Fixture {
         journal: bool,
         budgets: RuntimeWorldBudgets,
     ) -> Self {
-        Self::fresh_owned(request, journal, budgets, false)
+        Self::fresh_owned(request, journal, budgets, false, None)
+    }
+    pub(super) fn leased_journal(
+        request: &ExecutionRequest<'_, '_>,
+        authority: Arc<worth_execution::ExecutionAuthority>,
+    ) -> Self {
+        Self::fresh_owned(
+            request,
+            true,
+            RuntimeWorldBudgets::without_policy_limits(),
+            false,
+            Some(authority),
+        )
     }
     fn fresh_owned(
         request: &ExecutionRequest<'_, '_>,
         journal: bool,
         budgets: RuntimeWorldBudgets,
         bridge: bool,
+        authority: Option<Arc<worth_execution::ExecutionAuthority>>,
     ) -> Self {
         let (mut native, medium) =
             worth_testkit_relational::initial_input_source::initialized(request);
@@ -131,6 +145,7 @@ impl Fixture {
             kind,
             signal_medium,
             budgets,
+            authority,
         )
         .unwrap()
     }
@@ -185,6 +200,7 @@ impl Fixture {
             kind,
             signal_medium,
             RuntimeWorldBudgets::without_policy_limits(),
+            None,
         )
     }
     fn attach(
@@ -196,6 +212,7 @@ impl Fixture {
         kind: OwnerKind,
         signal_medium: Arc<signal_medium::Medium>,
         budgets: RuntimeWorldBudgets,
+        authority: Option<Arc<worth_execution::ExecutionAuthority>>,
     ) -> Result<Self, WorldReadmissionDenial> {
         let native = Arc::new(native);
         let source =
@@ -259,6 +276,11 @@ impl Fixture {
                 DeterminismContract::CanonicalBitwise,
                 std::num::NonZeroUsize::MIN,
             ));
+        let builder = if let Some(authority) = authority {
+            builder.with_execution_authority(authority)
+        } else {
+            builder
+        };
         let world = match admission {
             Admission::Fresh(admission) => builder.admit_fresh_world_home(
                 native.owner_component_services(),

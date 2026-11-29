@@ -252,7 +252,14 @@ fn retirement_before_caller_drop_does_not_erase_actual_installation() {
         .install_creation_cell(reservation, &cancellation.token())
         .unwrap();
     let old_incarnation = child.lifecycle_incarnation();
-    let retired = owner.retire_product_branch(&child).unwrap();
+    let retired = owner
+        .retire_product_branch_with_request(
+            &child,
+            &worth_execution::ExecutionRequest::serial(
+                &crate::test_execution_policy::serial_request(),
+            ),
+        )
+        .unwrap();
     assert_eq!(retired.owner_retirement_work().len(), 2);
     drop(child);
     let replacement = owner

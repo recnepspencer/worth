@@ -1,6 +1,5 @@
 mod home_owner;
 mod home_owner_progress;
-use crate::history::HistoryReclamationDenial;
 pub use home_owner::{
     RetiredRuntimeWorldHome, RuntimeWorldHomeRetirement, RuntimeWorldHomeRetirementDenial,
     RuntimeWorldHomeRetirementProgress,
@@ -9,7 +8,7 @@ mod admission;
 #[path = "close/drain.rs"]
 mod drain;
 #[path = "close/history_reclamation.rs"]
-mod history_reclamation;
+pub(super) mod history_reclamation;
 pub(crate) use admission::{checkpoint as checkpoint_close_step, RecoveredCloseReceipt};
 mod recovered;
 mod recovered_native;
@@ -120,64 +119,6 @@ where
         request: &worth_execution::ExecutionRequest<'_, '_>,
     ) -> Result<RuntimeWorldCloseReport, RuntimeWorldCloseDenial> {
         RuntimeWorldOwnerRoot::close(self, request)
-    }
-    fn retire_changed_history(
-        &self,
-    ) -> Result<Vec<crate::identity::CompositeCommitIdentity>, HistoryReclamationDenial> {
-        self.retire_changed_history_inner(None)
-    }
-    fn retire_changed_history_with_request(
-        &self,
-        execution: &worth_execution::ExecutionRequest<'_, '_>,
-    ) -> Result<Vec<crate::identity::CompositeCommitIdentity>, HistoryReclamationDenial> {
-        self.retire_changed_history_inner(Some(execution))
-    }
-    fn retire_unprotected_history(
-        &self,
-        keep: &crate::identity::CompositeCommitIdentity,
-    ) -> Result<Vec<crate::identity::CompositeCommitIdentity>, HistoryReclamationDenial> {
-        let _operation = self
-            .reserve_recovery_operation_if_open_and_bootstrapped()
-            .map_err(|_| {
-                HistoryReclamationDenial::OwnerUnavailable(
-                    super::RuntimeWorldOwnerUnavailable::new(),
-                )
-            })?;
-        if let Some(binding) = self.state.durable.as_ref() {
-            let pending = self
-                .state
-                .history
-                .begin_durable_retire_unprotected_history(keep)
-                .map_err(HistoryReclamationDenial::Catalog)?;
-            let (reclaimed, _) = self.drive_durable_history_retirement(binding, pending, None)?;
-            Ok(reclaimed)
-        } else {
-            let retired = self
-                .state
-                .history
-                .retire_unprotected_history(keep)
-                .map_err(HistoryReclamationDenial::Catalog)?;
-            Ok(self.reclaim_retired_entries(retired))
-        }
-    }
-    fn release_retired_branch_history(
-        &self,
-        from: &crate::identity::CompositeCommitIdentity,
-    ) -> Result<crate::history::RetiredBranchHistoryRelease, HistoryReclamationDenial> {
-        self.release_retired_branch_history_inner(from, None)
-    }
-    fn release_retired_branch_history_with_request(
-        &self,
-        from: &crate::identity::CompositeCommitIdentity,
-        execution: &worth_execution::ExecutionRequest<'_, '_>,
-    ) -> Result<crate::history::RetiredBranchHistoryRelease, HistoryReclamationDenial> {
-        self.release_retired_branch_history_inner(from, Some(execution))
-    }
-    fn retained_commits(
-        &self,
-        candidates: &[crate::identity::CompositeCommitIdentity],
-    ) -> Vec<crate::identity::CompositeCommitIdentity> {
-        self.state.history.retained_commits(candidates)
     }
 }
 

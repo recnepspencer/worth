@@ -6,7 +6,7 @@ use crate::history::{CompositeHistoryCatalog, CompositeRuntimeWorldCommit};
 use crate::identity::{
     ProductBranchIdentity, ProductBranchIncarnation, ProductBranchReferenceGeneration,
 };
-use crate::publication::{ActiveAttemptCustody, RetainedCommitDisposition};
+use crate::publication::ActiveAttemptCustody;
 use crate::recovery::{ProductUnpublishedCause, ProductUnpublishedOwnerEffects};
 use crate::retention::RuntimeWorldRetentionOwner;
 
@@ -78,8 +78,7 @@ impl ForkedBranchFinalization {
         observed: Option<ProductBranchReferenceSnapshot>,
     ) -> ProductUnpublishedOwnerEffects {
         drop(self.reservation);
-        self.custody
-            .retain(cause, observed, RetainedCommitDisposition::InstallSuccessor)
+        self.custody.retain_creation(cause, observed)
     }
 }
 

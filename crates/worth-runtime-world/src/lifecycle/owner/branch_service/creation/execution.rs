@@ -1,12 +1,8 @@
 use crate::basis::AdmittedCompositeRuntimeWorldBasis;
-use crate::branch::{
-    ComponentBranchTarget, OwnerCreatedComponentCustodyRecord, ReservedCustodySlot,
-    RuntimeWorldBranchAdmissionDenial,
-};
+use crate::branch::RuntimeWorldBranchAdmissionDenial;
 use crate::identity::{ProductBranchIdentity, ProductBranchIncarnation};
 use crate::publication::{
     CompositeAttemptProgress, ReservedBranchCreationAttempt, RuntimeWorldCancellationToken,
-    SignalAttemptProgress,
 };
 use crate::recovery::{ProductUnpublishedCause, ProductUnpublishedOwnerEffects};
 
@@ -19,14 +15,15 @@ mod boundary_control;
 #[path = "execution/custody_tests.rs"]
 mod custody_tests;
 #[path = "execution/forks.rs"]
-mod forks;
+pub(in crate::lifecycle::owner::branch_service) mod forks;
 #[cfg(test)]
 #[path = "execution/owner_contact_tests.rs"]
 mod owner_contact_tests;
 #[path = "execution/terminal.rs"]
 mod terminal;
 
-use forks::{fork_relational, fork_signal, ForkFailure, RelationalForkFailure};
+use super::super::creation_forks::CreationOwnerForks;
+pub(in crate::lifecycle::owner::branch_service) use terminal::CreationDenialNaming;
 
 /// Where the two owner fork calls of one creation ended.
 pub(super) enum BranchCreationExecution {
@@ -42,10 +39,10 @@ pub(super) enum BranchCreationExecution {
 /// The destination identity the created custody records are keyed by. It is
 /// issued before the first owner fork, so a performed fork is always
 /// attributable to an exact product-branch occurrence.
-pub(super) struct CreationDestination {
+pub(in crate::lifecycle::owner::branch_service) struct CreationDestination {
     pub(super) witness: std::sync::Arc<crate::branch::registry::ProductBranchInstallationWitness>,
-    pub(super) branch: ProductBranchIdentity,
-    pub(super) incarnation: ProductBranchIncarnation,
+    pub(in crate::lifecycle::owner::branch_service) branch: ProductBranchIdentity,
+    pub(in crate::lifecycle::owner::branch_service) incarnation: ProductBranchIncarnation,
 }
 
 /// Run the Relational fork, then the Signal fork, in that fixed order. No
@@ -69,78 +66,19 @@ where
         return BranchCreationExecution::NoEffect(denial);
     }
 
-    let relational = match fork_relational(owner, execution, &mut attempt, destination) {
-        Ok(progress) => progress,
-        Err(RelationalForkFailure::Denied(ForkFailure { denial })) => {
-            return BranchCreationExecution::NoEffect(denial)
-        }
-        Err(RelationalForkFailure::Unresolved(unresolved)) => {
-            let progress = CompositeAttemptProgress::new(
-                crate::publication::RelationalAttemptProgress::durability_unresolved(unresolved),
-                SignalAttemptProgress::untouched(),
-            );
-            return terminal::retain_or_no_effect(
-                owner,
-                terminal::SettledCreationAttempt { attempt, progress },
-                terminal::CreationDenialNaming {
-                    cause: ProductUnpublishedCause::RelationalDurabilityUnresolved,
-                    denial: RuntimeWorldBranchAdmissionDenial::OwnerUnavailable,
-                },
-            );
-        }
+    let forks = CreationOwnerForks::Memory {
+        attempt: &mut attempt,
+        destination,
     };
-    let progress = CompositeAttemptProgress::new(relational, SignalAttemptProgress::untouched());
-
-    #[cfg(test)]
-    boundary_control::pause_between_creation_forks(owner.owner_identity());
-
-    if let Err(naming) = owner.creation_boundary_gate(&attempt, cancellation) {
-        return terminal::retain_or_no_effect(
-            owner,
-            terminal::SettledCreationAttempt { attempt, progress },
-            naming,
-        );
-    }
-
-    let signal = match fork_signal(owner, &mut attempt, destination, cancellation) {
-        Ok(progress) => progress,
-        Err(ForkFailure { denial }) => {
-            return terminal::retain_or_no_effect(
-                owner,
-                terminal::SettledCreationAttempt { attempt, progress },
-                terminal::CreationDenialNaming {
-                    cause: if denial == RuntimeWorldBranchAdmissionDenial::CancelledBeforeEffect {
-                        ProductUnpublishedCause::CancellationAfterEffect
-                    } else {
-                        ProductUnpublishedCause::SiblingOwnerDenied
-                    },
-                    denial,
-                },
-            )
-        }
-    };
-    let (relational, _) = progress.into_parts();
-    let progress = CompositeAttemptProgress::new(relational, signal);
-
-    terminal::settle_creation(
-        owner,
-        terminal::SettledCreationAttempt { attempt, progress },
-        cancellation,
-    )
+    let result = owner.drive_creation_forks(execution, forks, cancellation);
+    terminal::finish_creation(owner, attempt, result, cancellation)
 }
 
-/// Attribute one performed owner fork to the destination product branch. The
-/// slot was charged before the fork, so installation is total.
-fn install_custody(
-    slot: ReservedCustodySlot,
-    destination: &CreationDestination,
-    target: ComponentBranchTarget,
+#[cfg(test)]
+pub(in crate::lifecycle::owner::branch_service) fn pause_between_forks(
+    owner: crate::identity::RuntimeWorldOwnerIdentity,
 ) {
-    slot.install(OwnerCreatedComponentCustodyRecord::new(
-        destination.branch.clone(),
-        destination.incarnation,
-        target,
-    ));
+    boundary_control::pause_between_creation_forks(owner);
 }
 
 impl<D, I, E, Ctx, T> RuntimeWorldOwnerRoot<D, I, E, Ctx, T>
@@ -187,7 +125,7 @@ where
     /// after effect; a displaced or retired source head is retained as a
     /// stale product head, and the displaced one alone carries the head that
     /// won.
-    fn creation_boundary_gate(
+    pub(in crate::lifecycle::owner::branch_service) fn creation_boundary_gate(
         &self,
         attempt: &ReservedBranchCreationAttempt,
         cancellation: &RuntimeWorldCancellationToken,

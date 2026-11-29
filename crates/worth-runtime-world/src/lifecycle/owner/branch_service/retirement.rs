@@ -14,7 +14,7 @@ where
     pub(super) fn retire_observed_branch(
         &self,
         observed: &ProductBranchObservation,
-        execution: Option<&worth_execution::ExecutionRequest<'_, '_>>,
+        execution: &worth_execution::ExecutionRequest<'_, '_>,
     ) -> Result<ProductBranchRetirementReport, RuntimeWorldBranchRetirementDenial> {
         if let Err(cause) = self
             .owner_identity()
@@ -39,6 +39,9 @@ where
         let _operation = self
             .reserve_creation_operation()
             .map_err(|()| RuntimeWorldBranchRetirementDenial::OwnerUnavailable)?;
+        execution
+            .consult()
+            .map_err(RuntimeWorldBranchRetirementDenial::Request)?;
         let released_product_reference = branch.clone();
         let mut owner_retirement_work = self
             .state
@@ -80,7 +83,7 @@ where
         &self,
         binding: &std::sync::Arc<crate::durability::WorldDurableMediumBinding>,
         observed: &ProductBranchObservation,
-        caller_execution: Option<&worth_execution::ExecutionRequest<'_, '_>>,
+        execution: &worth_execution::ExecutionRequest<'_, '_>,
     ) -> Result<
         (
             crate::branch::ProductBranchReferenceCell,
@@ -112,19 +115,6 @@ where
             permit.proven_no_effect();
             return Err(RuntimeWorldBranchRetirementDenial::AlreadyRetired);
         }
-        let policy = self.state.execution.request_policy();
-        let fallback_serial = worth_execution::SerialRequest::from_policy(
-            &policy,
-            worth_execution::CancellationSource::new().token(),
-            None,
-        );
-        let execution = caller_execution
-            .copied()
-            .unwrap_or_else(|| worth_execution::ExecutionRequest::serial(&fallback_serial));
-        if let Err(denial) = execution.consult() {
-            permit.proven_no_effect();
-            return Err(RuntimeWorldBranchRetirementDenial::Request(denial));
-        }
         let head = match WorldHeadInput::from_snapshot(&snapshot) {
             Ok(head) => head,
             Err(_) => {
@@ -137,7 +127,7 @@ where
                 head,
                 retiring_incarnation: binding.binding().incarnation(),
             },
-            &execution,
+            execution,
         ) {
             Ok(subject) => subject,
             Err(crate::durability::WorldDurableMediumDenial::Request(denial)) => {
@@ -149,29 +139,28 @@ where
                 return Err(RuntimeWorldBranchRetirementDenial::CapacityExhausted);
             }
         };
-        loop {
-            match binding.publish(&subject, &execution) {
-                Ok(_committed) => break,
-                Err(Stop::Pending) => std::thread::yield_now(),
-                Err(Stop::Refused(refusal)) => {
-                    permit.proven_no_effect();
-                    return Err(match refusal.into_cause() {
-                        crate::durability::WorldDurableMediumDenial::Request(denial) => {
-                            RuntimeWorldBranchRetirementDenial::Request(denial)
-                        }
-                        _ => RuntimeWorldBranchRetirementDenial::OwnerUnavailable,
-                    });
-                }
-                Err(Stop::Busy | Stop::BlockedByPriorBarrier { .. }) => {
-                    permit.proven_no_effect();
-                    return Err(RuntimeWorldBranchRetirementDenial::OwnerUnavailable);
-                }
-                Err(Stop::Unresolved | Stop::EvidenceRequired) => {
-                    // Dropping permit without proven_no_effect retains
-                    // RetirementRecoveryRequired on the cell until reopen.
-                    drop(permit);
-                    return Err(RuntimeWorldBranchRetirementDenial::OwnerUnavailable);
-                }
+        use crate::durability::WorldDurableSettlementStop as Settlement;
+        match binding.publish_until_settled(&subject, execution, None) {
+            Ok(_) => {}
+            Err(Settlement::PendingRequest(denial)) => {
+                // The branch must stay fenced until reopen settles this frame.
+                return Err(RuntimeWorldBranchRetirementDenial::PendingRequest(denial));
+            }
+            Err(Settlement::Publication(Stop::Refused(refusal))) => {
+                permit.proven_no_effect();
+                return Err(match refusal.into_cause() {
+                    crate::durability::WorldDurableMediumDenial::Request(denial) => {
+                        RuntimeWorldBranchRetirementDenial::Request(denial)
+                    }
+                    _ => RuntimeWorldBranchRetirementDenial::OwnerUnavailable,
+                });
+            }
+            Err(Settlement::Publication(Stop::Busy | Stop::BlockedByPriorBarrier { .. })) => {
+                permit.proven_no_effect();
+                return Err(RuntimeWorldBranchRetirementDenial::OwnerUnavailable);
+            }
+            Err(Settlement::Publication(_)) => {
+                return Err(RuntimeWorldBranchRetirementDenial::OwnerUnavailable);
             }
         }
         self.state

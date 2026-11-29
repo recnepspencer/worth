@@ -54,10 +54,7 @@ where
             attempt.deadline(),
         );
         let pre_lock_stop = || -> Result<(), NoEffectCause> {
-            if cancellation
-                .check(crate::publication::RuntimeWorldCancellationBoundary::BeforeFirstOwnerEffect)
-                .is_err()
-            {
+            if cancellation.check().is_err() {
                 return Err(NoEffectCause::CancelledBeforeEffect);
             }
             if !self.current_product_head_is(expected_head) {

@@ -1,8 +1,8 @@
 use crate::branch::ProductBranchObservation;
 use crate::lifecycle::RuntimeWorldInstant;
 use crate::publication::{
-    NoEffectCause, ReservedCompositePublicationAttempt, RuntimeWorldCancellationBoundary,
-    RuntimeWorldCancellationToken, SignalComponentPlanPosture,
+    NoEffectCause, ReservedCompositePublicationAttempt, RuntimeWorldCancellationToken,
+    SignalComponentPlanPosture,
 };
 use crate::recovery::ProductUnpublishedCause;
 
@@ -22,10 +22,7 @@ where
         cancellation: &RuntimeWorldCancellationToken,
     ) -> Result<(), NoEffectCause> {
         let plan = attempt.plan();
-        if cancellation
-            .check(RuntimeWorldCancellationBoundary::BeforeFirstOwnerEffect)
-            .is_err()
-        {
+        if cancellation.check().is_err() {
             return Err(NoEffectCause::CancelledBeforeEffect);
         }
         if self.deadline_expired(attempt.deadline()) {
@@ -84,10 +81,7 @@ where
         cancellation: &RuntimeWorldCancellationToken,
     ) -> Result<(), NoEffectCause> {
         let expired = self.deadline_expired(deadline);
-        if cancellation
-            .check(RuntimeWorldCancellationBoundary::BeforeFirstOwnerEffect)
-            .is_err()
-        {
+        if cancellation.check().is_err() {
             return Err(NoEffectCause::CancelledBeforeEffect);
         }
         if expired {
@@ -96,10 +90,7 @@ where
         if !self.current_product_head_is(expected_head) {
             return Err(NoEffectCause::StaleExpectedProductHead);
         }
-        if cancellation
-            .check(RuntimeWorldCancellationBoundary::BeforeFirstOwnerEffect)
-            .is_err()
-        {
+        if cancellation.check().is_err() {
             return Err(NoEffectCause::CancelledBeforeEffect);
         }
         Ok(())
@@ -115,10 +106,7 @@ where
     ) -> Result<(), (ProductUnpublishedCause, NoEffectCause)> {
         #[cfg(test)]
         super::rehearsal::reach_between_owner_effects(self.owner_identity());
-        if cancellation
-            .check(RuntimeWorldCancellationBoundary::BetweenOwnerEffects)
-            .is_err()
-        {
+        if cancellation.check().is_err() {
             return Err((
                 ProductUnpublishedCause::CancellationAfterEffect,
                 NoEffectCause::CancelledBeforeEffect,

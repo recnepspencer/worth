@@ -242,7 +242,7 @@ fn durable_branch_retirement_survives_graceful_reopen_with_history_readable() {
         .home
         .world()
         .branch_port()
-        .retire_product_branch(&sibling_moved)
+        .retire_product_branch_with_request(&sibling_moved, &execution)
         .unwrap();
     assert_eq!(report.released_product_reference(), &retired_branch_id);
     assert_eq!(report.retired_head().ordinal(), retired_commit_ordinal);
@@ -251,7 +251,7 @@ fn durable_branch_retirement_survives_graceful_reopen_with_history_readable() {
             .home
             .world()
             .branch_port()
-            .retire_product_branch(&sibling_moved),
+            .retire_product_branch_with_request(&sibling_moved, &execution),
         Err(RuntimeWorldServiceDenial::Denied(
             RuntimeWorldBranchRetirementDenial::AlreadyRetired
         ))
@@ -320,7 +320,7 @@ fn durable_branch_retirement_survives_graceful_reopen_with_history_readable() {
         .home
         .world()
         .branch_port()
-        .retire_product_branch(&recreated)
+        .retire_product_branch_with_request(&recreated, &execution)
         .unwrap();
     assert_eq!(
         recreated_report.released_product_reference(),

@@ -23,6 +23,7 @@ pub fn classify(terminal: NoEffectCompositePublication) -> Outcome {
         )) => return Outcome::TimedOut,
         Cause::ExecutionRequest(cause) => QueryCause::ExecutionRequest(cause),
         Cause::OwnerDeniedBeforeEffect => QueryCause::OwnerDeniedBeforeEffect,
+        Cause::RelationalDenied(denial) => relational_cause(&denial),
         Cause::CurrentReadDependency(cause) => QueryCause::CurrentReadDependency(cause),
         Cause::StaleIncarnation => QueryCause::StaleIncarnation,
         Cause::CorrespondenceRebindRequired => QueryCause::CorrespondenceRebindRequired,
@@ -38,11 +39,30 @@ pub fn classify(terminal: NoEffectCompositePublication) -> Outcome {
     Outcome::NoEffect(WorthQueryApplicationNoEffect::from_world(terminal, cause))
 }
 
+fn relational_cause(
+    denial: &worth_relational::facade::mvcc::RelationalPublicationDenial,
+) -> QueryCause {
+    use worth_relational::facade::mvcc::RelationalPublicationDenial as Native;
+    use worth_runtime_world::facade::CurrentProductReadDependencyDenial as Read;
+    match denial {
+        Native::OwnerUnavailable { .. } => QueryCause::OwnerUnavailable,
+        Native::CurrentReadDependency(denial) => {
+            QueryCause::CurrentReadDependency(Read::Native(*denial))
+        }
+        Native::ScopedCutoverDurabilityUnsupported => {
+            QueryCause::CurrentReadDependency(Read::DurabilityUnsupported)
+        }
+        Native::CutoverDeadlineElapsed => {
+            QueryCause::CurrentReadDependency(Read::CutoverDeadlineElapsed)
+        }
+        _ => QueryCause::OwnerDeniedBeforeEffect,
+    }
+}
 
 pub(super) fn native_unique_field_refused(
     denial: &worth_relational::facade::mvcc::RelationalPublicationDenial,
     layout: &worth_query_execution_layout::facade::schema_layout::WorthQueryPrimaryGraphLayout,
-) -> Outcome {
+) -> Option<Outcome> {
     use crate::domain_computation::primary_graph::{
         WorthQueryApplicationCommitDenial as Commit, WorthQueryApplicationCommitDenialStage as Stage,
     };
@@ -54,11 +74,16 @@ pub(super) fn native_unique_field_refused(
             ).with_declared_unique_key(layout)
         }
         Native::UniqueFieldIndexUnavailable { .. } => {
-            return Outcome::Denied(Commit::unique_field_index_unavailable(Stage::ProviderCommit));
+            return Some(Outcome::Denied(Commit::unique_field_index_unavailable(
+                Stage::ProviderCommit,
+            )));
         }
-        _ => unreachable!("World retains only unique-field denials in this channel"),
+        _ => return None,
     };
-    Outcome::Denied(Commit::invariant_execution_denied(Stage::ProviderCommit, failure))
+    Some(Outcome::Denied(Commit::invariant_execution_denied(
+        Stage::ProviderCommit,
+        failure,
+    )))
 }
 
 

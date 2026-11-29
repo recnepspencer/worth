@@ -8,8 +8,6 @@ use worth_relational::facade::mvcc::{RelationalPublicationDeferred, RelationalPu
 pub(super) struct RelationalExecutionFailure {
     pub(super) cause: ProductUnpublishedCause,
     pub(super) no_effect: NoEffectCause,
-    pub(super) native_unique_field_denial:
-        Option<std::sync::Arc<worth_relational::facade::mvcc::RelationalPublicationDenial>>,
     pub(super) partial: RelationalAttemptProgress,
 }
 
@@ -92,39 +90,7 @@ where
             RelationalPublicationOutcome::Stale(_) => {
                 Err(pre_effect_failure(NoEffectCause::StaleExpectedProductHead))
             }
-            RelationalPublicationOutcome::Denied(denial) => {
-                let cause = match &denial {
-                    worth_relational::facade::mvcc::RelationalPublicationDenial::OwnerUnavailable { .. } => NoEffectCause::OwnerUnavailable,
-                    worth_relational::facade::mvcc::RelationalPublicationDenial::CurrentReadDependency(denial) => NoEffectCause::CurrentReadDependency(crate::publication::CurrentProductReadDependencyDenial::Native(*denial)),
-                    worth_relational::facade::mvcc::RelationalPublicationDenial::ScopedCutoverDurabilityUnsupported => NoEffectCause::CurrentReadDependency(crate::publication::CurrentProductReadDependencyDenial::DurabilityUnsupported),
-                    worth_relational::facade::mvcc::RelationalPublicationDenial::CutoverDeadlineElapsed => NoEffectCause::CurrentReadDependency(crate::publication::CurrentProductReadDependencyDenial::CutoverDeadlineElapsed),
-                    worth_relational::facade::mvcc::RelationalPublicationDenial::CanonicalArtifactEncoding(_)
-                    | worth_relational::facade::mvcc::RelationalPublicationDenial::RetainedEntitySelectionDurabilityUnsupported
-                    | worth_relational::facade::mvcc::RelationalPublicationDenial::RecoveredCodecTransitionRequired
-                    | worth_relational::facade::mvcc::RelationalPublicationDenial::HomeProgramContractsRequired
-                    | worth_relational::facade::mvcc::RelationalPublicationDenial::HomeProgramIndexDefinitionsRequired
-                    | worth_relational::facade::mvcc::RelationalPublicationDenial::UniqueFieldConflict(_)
-                    | worth_relational::facade::mvcc::RelationalPublicationDenial::UniqueFieldIndexUnavailable { .. }
-                    | worth_relational::facade::mvcc::RelationalPublicationDenial::StaleIndexDefinitions
-                    | worth_relational::facade::mvcc::RelationalPublicationDenial::IndexDefinitionPublicationContended
-                    | worth_relational::facade::mvcc::RelationalPublicationDenial::HomeProgramTransition(_)
-                    | worth_relational::facade::mvcc::RelationalPublicationDenial::StaleInvariantGeneration { .. }
-                    | worth_relational::facade::mvcc::RelationalPublicationDenial::StaleConfigurationEpoch
-                    | worth_relational::facade::mvcc::RelationalPublicationDenial::ForeignRuntime { .. }
-                    | worth_relational::facade::mvcc::RelationalPublicationDenial::OwnerMismatch
-                    | worth_relational::facade::mvcc::RelationalPublicationDenial::Archived
-                    | worth_relational::facade::mvcc::RelationalPublicationDenial::Deleting
-                    | worth_relational::facade::mvcc::RelationalPublicationDenial::DurablePublicationRefused(_) => NoEffectCause::OwnerDeniedBeforeEffect,
-                };
-                let mut failure = pre_effect_failure(cause);
-                if matches!(denial,
-                    worth_relational::facade::mvcc::RelationalPublicationDenial::UniqueFieldConflict(_)
-                        | worth_relational::facade::mvcc::RelationalPublicationDenial::UniqueFieldIndexUnavailable { .. }
-                ) {
-                    failure.native_unique_field_denial = Some(std::sync::Arc::new(denial));
-                }
-                Err(failure)
-            }
+            RelationalPublicationOutcome::Denied(denial) => Err(relational_denied(denial)),
             RelationalPublicationOutcome::Deferred(deferred) => {
                 Err(pre_effect_failure(deferred_no_effect(deferred)))
             }
@@ -139,11 +105,16 @@ where
     }
 }
 
+fn relational_denied(
+    denial: worth_relational::facade::mvcc::RelationalPublicationDenial,
+) -> RelationalExecutionFailure {
+    pre_effect_failure(NoEffectCause::RelationalDenied(std::sync::Arc::new(denial)))
+}
+
 fn pre_effect_failure(no_effect: NoEffectCause) -> RelationalExecutionFailure {
     RelationalExecutionFailure {
         cause: ProductUnpublishedCause::SiblingOwnerDenied,
         no_effect,
-        native_unique_field_denial: None,
         partial: RelationalAttemptProgress::untouched(),
     }
 }
@@ -157,7 +128,6 @@ fn durability_unresolved(
     RelationalExecutionFailure {
         cause: ProductUnpublishedCause::RelationalDurabilityUnresolved,
         no_effect: NoEffectCause::PreEffectFailure,
-        native_unique_field_denial: None,
         partial: RelationalAttemptProgress::durability_unresolved(unresolved),
     }
 }
@@ -181,6 +151,33 @@ fn deferred_no_effect(deferred: RelationalPublicationDeferred) -> NoEffectCause 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn relational_refusal_keeps_unique_invariant_and_archive_evidence() {
+        use worth_relational::facade::{
+            identity::KindId, indexes::DerivedIndexId, mvcc::RelationalPublicationDenial as Denial,
+        };
+        let denials = [
+            Denial::UniqueFieldIndexUnavailable {
+                index_id: DerivedIndexId(17),
+                entity_kind_id: KindId(23),
+            },
+            Denial::StaleInvariantGeneration {
+                expected_generation: 7,
+                actual_generation: 9,
+            },
+            Denial::Archived,
+        ];
+        for denial in denials {
+            let failure = relational_denied(denial.clone());
+            let no_effect =
+                crate::publication::NoEffectCompositePublication::new(failure.no_effect, None);
+            assert!(matches!(
+                no_effect.cause(),
+                NoEffectCause::RelationalDenied(original) if *original == denial
+            ));
+        }
+    }
 
     #[test]
     fn native_retention_backpressure_is_world_capacity_exhaustion() {

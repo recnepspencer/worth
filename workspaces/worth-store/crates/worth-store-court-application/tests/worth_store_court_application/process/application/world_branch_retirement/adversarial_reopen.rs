@@ -41,14 +41,14 @@ fn retiring_parent_keeps_surviving_child_and_reused_parent_name_reopenable() {
         .home
         .world()
         .branch_port()
-        .retire_product_branch(&a1)
+        .retire_product_branch_with_request(&a1, &execution)
         .unwrap();
     drop((a1, child_b1));
     let released = fixture
         .home
         .world()
         .recovery_port()
-        .release_retired_branch_history(report.retired_head())
+        .release_retired_branch_history_with_request(report.retired_head(), &execution)
         .unwrap();
     assert_eq!(released.reclaimed_commits().len(), 1);
     assert_eq!(released.reclaimed_commits()[0].ordinal(), a1_ordinal);
@@ -177,7 +177,7 @@ fn released_unpublished_with_native_effect_reopens_after_predecessor_disposal() 
         .home
         .world()
         .recovery_port()
-        .retire_changed_history()
+        .retire_changed_history_with_request(&execution)
         .unwrap();
     assert!(disposed.iter().any(|c| c.ordinal() == predecessor_ordinal));
     crate::process::application::world_occurrence_readmission::close(fixture.home, &execution);
@@ -258,7 +258,7 @@ fn released_unpublished_no_effect_reopens_after_predecessor_disposal() {
         .home
         .world()
         .recovery_port()
-        .retire_changed_history()
+        .retire_changed_history_with_request(&execution)
         .unwrap();
     assert!(disposed.iter().any(|c| c.ordinal() == predecessor_ordinal));
     crate::process::application::world_occurrence_readmission::close(fixture.home, &execution);

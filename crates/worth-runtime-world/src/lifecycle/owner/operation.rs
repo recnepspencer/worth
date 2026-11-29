@@ -3,7 +3,7 @@ use crate::lifecycle::RuntimeWorldInstant;
 use crate::publication::{
     LoweredOwnerComponentPlan, NoEffectCause, NoEffectCompositePublication,
     ReservedAttemptCapacities, ReservedAttemptCapacityInputs, ReservedCompositePublicationAttempt,
-    ResolvedExpectedProductHead, RuntimeWorldCancellationBoundary, RuntimeWorldCancellationToken,
+    ResolvedExpectedProductHead, RuntimeWorldCancellationToken,
 };
 
 use super::RuntimeWorldOwnerRoot;
@@ -180,10 +180,7 @@ where
         cancellation: &RuntimeWorldCancellationToken,
         deadline: Option<RuntimeWorldInstant>,
     ) -> Option<NoEffectCause> {
-        if cancellation
-            .check(RuntimeWorldCancellationBoundary::BeforeReservation)
-            .is_err()
-        {
+        if cancellation.check().is_err() {
             return Some(NoEffectCause::CancelledBeforeEffect);
         }
         deadline

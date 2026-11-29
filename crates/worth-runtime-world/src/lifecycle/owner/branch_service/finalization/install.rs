@@ -2,7 +2,6 @@ use crate::branch::registry::{
     ProductBranchSourceInstallDenial, ProductBranchSourceInstallFailure,
 };
 use crate::lifecycle::RuntimeWorldBranchCreationOutcome;
-use crate::publication::RetainedCommitDisposition;
 use crate::recovery::ProductUnpublishedCause;
 
 use super::state::{ForkedBranchFinalization, ObservedForkedBranch};
@@ -48,11 +47,9 @@ impl ObservedForkedBranch {
                         (ProductUnpublishedCause::StaleProductHead, Some(observed))
                     }
                 };
-                RuntimeWorldBranchCreationOutcome::ProductUnpublished(custody.retain(
-                    cause,
-                    observed,
-                    RetainedCommitDisposition::InstallSuccessor,
-                ))
+                RuntimeWorldBranchCreationOutcome::ProductUnpublished(
+                    custody.retain_creation(cause, observed),
+                )
             }
         }
     }

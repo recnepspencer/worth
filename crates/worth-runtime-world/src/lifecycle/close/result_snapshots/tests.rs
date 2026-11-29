@@ -4,6 +4,13 @@ use crate::branch::reference_test_fixture::{real_fixture, RealReferenceFixture};
 use crate::facade::*;
 use worth_execution::{CancellationSource, ExecutionRequest};
 
+fn cursor(task: &RuntimeWorldResultSnapshotCleanup) -> &SnapshotCursor {
+    let CooperativeRetirementState::Retiring(Some(cursor)) = &task.retirement else {
+        panic!("cleanup has an active cursor");
+    };
+    cursor
+}
+
 type Owner = RuntimeWorldOwner<(), (), (), (), ()>;
 struct Clock;
 impl RuntimeWorldClockSource for Clock {
@@ -113,16 +120,16 @@ fn result_cleanup_initialization_stop_and_current_refusals_keep_original_custody
         RuntimeWorldResultSnapshotCleanupProgress::Advanced
     ));
     assert!(
-        task.current.is_none(),
+        cursor(&task).current.is_none(),
         "first exact root slot has no Native result"
     );
     task.advance(&request, fixture.relational_runtime())
         .unwrap();
     assert!(Arc::ptr_eq(
-        &task.current.as_ref().unwrap().original,
+        &cursor(&task).current.as_ref().unwrap().original,
         &result
     ));
-    let cursor = task.after.clone();
+    let previous = cursor(&task).after.clone();
     assert!(matches!(
         task.advance(
             &ExecutionRequest::serial(&stopped),
@@ -130,8 +137,8 @@ fn result_cleanup_initialization_stop_and_current_refusals_keep_original_custody
         ),
         Err(RuntimeWorldResultSnapshotCleanupDenial::Stopped(_))
     ));
-    assert!(task.current.as_ref().unwrap().observer.is_some());
-    assert_eq!(task.after, cursor);
+    assert!(cursor(&task).current.as_ref().unwrap().observer.is_some());
+    assert_eq!(cursor(&task).after, previous);
     let foreign = worth_relational::facade::runtime::RelationalRuntimeApi::builder()
         .build()
         .unwrap();
@@ -141,8 +148,8 @@ fn result_cleanup_initialization_stop_and_current_refusals_keep_original_custody
             NativeDenial::OwnerBindingMismatch
         ))
     ));
-    assert!(task.current.as_ref().unwrap().observer.is_some());
-    assert_eq!(task.after, cursor);
+    assert!(cursor(&task).current.as_ref().unwrap().observer.is_some());
+    assert_eq!(cursor(&task).after, previous);
     let report = drive(&mut task, &request, fixture.relational_runtime());
     assert_eq!((report.released(), report.already_released()), (1, 0));
     let report = drive(
@@ -170,7 +177,7 @@ fn result_cleanup_lost_observer_rejoins_same_cell_and_observes_complete_before_l
     task.advance(&request, native).unwrap();
     task.advance(&request, native).unwrap();
     // Actual removal is performed, but its returned observer is lost.
-    let original = task.current.as_ref().unwrap().original.clone();
+    let original = cursor(&task).current.as_ref().unwrap().original.clone();
     let observer = task
         .native
         .begin_commit_result_snapshot_cleanup(original.clone());
@@ -181,7 +188,7 @@ fn result_cleanup_lost_observer_rejoins_same_cell_and_observes_complete_before_l
             ..
         }
     ));
-    assert!(task.current.as_ref().unwrap().observer.is_none());
+    assert!(cursor(&task).current.as_ref().unwrap().observer.is_none());
     assert!(Arc::ptr_eq(&original, &result));
     let mut observer = task.native.begin_commit_result_snapshot_cleanup(original);
     loop {
@@ -208,14 +215,12 @@ fn result_cleanup_lost_observer_rejoins_same_cell_and_observes_complete_before_l
         other => panic!("last captured result must terminalize without another check: {other:?}"),
     };
     assert_eq!((report.released(), report.already_released()), (0, 1));
-    assert!(task.current.is_none());
-    assert_eq!(
-        (
-            drive(&mut task, &request, native).released(),
-            task.counts.already_released
-        ),
-        (0, 1)
-    );
+    assert!(matches!(
+        task.retirement,
+        CooperativeRetirementState::Retired { .. }
+    ));
+    let repeated = drive(&mut task, &request, native);
+    assert_eq!((repeated.released(), repeated.already_released()), (0, 1));
 }
 
 #[test]

@@ -1,7 +1,7 @@
 //! Original durable branch creation, held only by the existing attempt row.
 use crate::branch::registry::{ProductBranchInstallationWitness, ProductBranchRegistryReservation};
 use crate::publication::durable_signal::{WorldDurableSignalAdvance, WorldDurableSignalBacking};
-use crate::{branch::*, durability::*, identity::*, publication::*};
+use crate::{branch::*, durability::*, identity::*};
 use std::sync::Arc;
 use worth_relational::facade::branch::{
     AdmittedRelationalForkSourceBasis, RelationalCommittedTransitionEvidence,
@@ -42,7 +42,6 @@ pub(crate) struct WorldDurableCreationCustody {
     pub(super) signal_prepared: Option<crate::lifecycle::PreparedWorldSignalFork>,
     pub(super) signal_backing: Option<WorldDurableSignalBacking>,
     pub(super) signal_task: Option<Arc<WorldDurableSignalAdvance>>,
-    pub(crate) progress: CompositeAttemptProgress,
     pub(super) selected: Option<WorldDurableArtifact>,
     pub(super) release_subject: Option<WorldDurableArtifact>,
     pub(super) unsubmitted:
@@ -53,6 +52,12 @@ pub(crate) struct WorldDurableCreationCustody {
     pub(super) _funding: Option<worth_execution::ExecutionMemoryReservation>,
 }
 impl WorldDurableCreationCustody {
+    pub(in crate::lifecycle::owner::branch_service) fn destination(
+        &self,
+    ) -> (&ProductBranchIdentity, ProductBranchIncarnation) {
+        (&self.branch, self.incarnation)
+    }
+
     pub(crate) fn preparation_denial(
         &self,
     ) -> Option<&crate::lifecycle::WorldSignalForkPreparationDenial> {

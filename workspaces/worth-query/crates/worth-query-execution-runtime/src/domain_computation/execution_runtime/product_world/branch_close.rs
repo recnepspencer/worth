@@ -90,7 +90,12 @@ impl WorthQueryProductRuntime {
         branch: WorthQueryProductBranch,
         scope: WorthQueryProductBranchCloseScope,
     ) -> Result<WorthQueryPendingProductBranchClose, WorthQueryProductBranchCloseDenial> {
-        self.begin_product_branch_close_inner(branch, scope, None)
+        use WorthQueryProductBranchCloseDenial::Request;
+        self.with_advancement(|phase| {
+            let execution = phase.checked_execution_request_for(self).map_err(Request)?;
+            self.begin_product_branch_close_with_request(branch, scope, &execution)
+        })
+        .map_err(Request)?
     }
 
     pub(crate) fn begin_product_branch_close_with_request(
@@ -98,15 +103,6 @@ impl WorthQueryProductRuntime {
         branch: WorthQueryProductBranch,
         scope: WorthQueryProductBranchCloseScope,
         execution: &worth_execution::ExecutionRequest<'_, '_>,
-    ) -> Result<WorthQueryPendingProductBranchClose, WorthQueryProductBranchCloseDenial> {
-        self.begin_product_branch_close_inner(branch, scope, Some(execution))
-    }
-
-    fn begin_product_branch_close_inner(
-        &self,
-        branch: WorthQueryProductBranch,
-        scope: WorthQueryProductBranchCloseScope,
-        execution: Option<&worth_execution::ExecutionRequest<'_, '_>>,
     ) -> Result<WorthQueryPendingProductBranchClose, WorthQueryProductBranchCloseDenial> {
         let observed = self
             .admit_product_occurrence(branch.occurrence())
@@ -124,11 +120,9 @@ impl WorthQueryProductRuntime {
             }
         }
         .map_err(|_| WorthQueryProductBranchCloseDenial::CleanupCapacityExhausted)?;
-        let report = match execution {
-            Some(execution) => self.retire_product_branch_with_request(&observed, execution),
-            None => self.retire_product_branch(&observed),
-        }
-        .map_err(map_retirement_denial)?;
+        let report = self
+            .retire_product_branch_with_request(&observed, execution)
+            .map_err(map_retirement_denial)?;
         drop(observed);
         Ok(WorthQueryPendingProductBranchClose {
             runtime: self.clone(),
@@ -151,7 +145,10 @@ fn map_retirement_denial(
             )
         }
         RuntimeWorldServiceDenial::OwnerUnavailable(_)
-        | RuntimeWorldServiceDenial::Denied(RuntimeWorldBranchRetirementDenial::OwnerUnavailable) => {
+        | RuntimeWorldServiceDenial::Denied(
+            RuntimeWorldBranchRetirementDenial::OwnerUnavailable
+            | RuntimeWorldBranchRetirementDenial::PendingRequest(_),
+        ) => {
             WorthQueryProductBranchCloseDenial::OwnerUnavailable
         }
         RuntimeWorldServiceDenial::Denied(RuntimeWorldBranchRetirementDenial::AlreadyRetired) => {

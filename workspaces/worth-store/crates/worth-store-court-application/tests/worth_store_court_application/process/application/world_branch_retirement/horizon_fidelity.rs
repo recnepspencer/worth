@@ -34,7 +34,7 @@ fn horizon_replay_preserves_exact_publication_facts_splice_distance_and_fork_bou
         .home
         .world()
         .branch_port()
-        .retire_product_branch(&src1)
+        .retire_product_branch_with_request(&src1, &execution)
         .unwrap();
     drop((src1, src_report, pin_p));
 
@@ -43,7 +43,7 @@ fn horizon_replay_preserves_exact_publication_facts_splice_distance_and_fork_bou
         .home
         .world()
         .recovery_port()
-        .retire_changed_history()
+        .retire_changed_history_with_request(&execution)
         .unwrap();
     assert!(disposed.iter().any(|c| c.ordinal() == q_ordinal));
     assert!(disposed.iter().any(|c| c.ordinal() == src1_ordinal));
@@ -200,14 +200,14 @@ fn horizon_replay_preserves_exact_publication_facts_splice_distance_and_fork_bou
         .home
         .world()
         .branch_port()
-        .retire_product_branch(&hc_obs)
+        .retire_product_branch_with_request(&hc_obs, &execution)
         .unwrap();
     drop(hc_obs);
     let hc_release = reopened
         .home
         .world()
         .recovery_port()
-        .release_retired_branch_history(hc_report.retired_head())
+        .release_retired_branch_history_with_request(hc_report.retired_head(), &execution)
         .unwrap();
     assert_eq!(hc_release.reclaimed_commits().len(), 1);
     assert_eq!(hc_release.reclaimed_commits()[0].ordinal(), hchild_ordinal);
@@ -235,11 +235,21 @@ fn exact_reuse_branch_and_signal_only_fork_preserve_horizon_splice_distance_and_
     let q_ordinal = q.selected_commit().ordinal();
     let reused_at_q = create_branch(&fx1, &execution, &q, "reuse-at-q", false, false);
     assert_eq!(reused_at_q.selected_commit().ordinal(), q_ordinal);
-    let reused_at_q_report = fx1.home.world().branch_port().retire_product_branch(&reused_at_q).unwrap();
+    let reused_at_q_report = fx1
+        .home
+        .world()
+        .branch_port()
+        .retire_product_branch_with_request(&reused_at_q, &execution)
+        .unwrap();
     drop((reused_at_q, reused_at_q_report));
     let r_parent = publish_round(&fx1, &execution, q, 2);
     let r_parent_ordinal = r_parent.selected_commit().ordinal();
-    let disposed1 = fx1.home.world().recovery_port().retire_changed_history().unwrap();
+    let disposed1 = fx1
+        .home
+        .world()
+        .recovery_port()
+        .retire_changed_history_with_request(&execution)
+        .unwrap();
     assert!(disposed1.iter().any(|c| c.ordinal() == q_ordinal));
     let parent_before: Vec<u64> = fx1.home.world().observation_port()
         .trace_product_branch_ancestry(&execution, r_parent.lifecycle_incarnation(), None).unwrap()
@@ -270,11 +280,21 @@ fn exact_reuse_branch_and_signal_only_fork_preserve_horizon_splice_distance_and_
     let q2_ordinal = q2.selected_commit().ordinal();
     let reused_live0 = create_branch(&fx2, &execution, &q2, "exact-reuse-live", false, false);
     assert_eq!(reused_live0.selected_commit().ordinal(), q2_ordinal);
-    let src2_report = fx2.home.world().branch_port().retire_product_branch(&q2).unwrap();
+    let src2_report = fx2
+        .home
+        .world()
+        .branch_port()
+        .retire_product_branch_with_request(&q2, &execution)
+        .unwrap();
     drop((q2, src2_report));
     let reused_live1 = publish_round(&fx2, &execution, reused_live0, 2);
     let reused_live1_ordinal = reused_live1.selected_commit().ordinal();
-    let disposed2 = fx2.home.world().recovery_port().retire_changed_history().unwrap();
+    let disposed2 = fx2
+        .home
+        .world()
+        .recovery_port()
+        .retire_changed_history_with_request(&execution)
+        .unwrap();
     assert!(disposed2.iter().any(|c| c.ordinal() == q2_ordinal));
     let reused_trace_before: Vec<u64> = fx2.home.world().inspection_port()
         .trace_ancestry(reused_live1.selected_commit().clone(), max).unwrap()
@@ -313,9 +333,19 @@ fn exact_reuse_branch_and_signal_only_fork_preserve_horizon_splice_distance_and_
     let sig_src1_ordinal = sig_src1.selected_commit().ordinal();
     let sig_only = create_branch(&sig_fx, &execution, &sig_src1, "sig-only-child", false, true);
     let sig_only_ordinal = sig_only.selected_commit().ordinal();
-    let sig_src_report = sig_fx.home.world().branch_port().retire_product_branch(&sig_src1).unwrap();
+    let sig_src_report = sig_fx
+        .home
+        .world()
+        .branch_port()
+        .retire_product_branch_with_request(&sig_src1, &execution)
+        .unwrap();
     drop((sig_src1, sig_src_report));
-    let sig_disposed = sig_fx.home.world().recovery_port().retire_changed_history().unwrap();
+    let sig_disposed = sig_fx
+        .home
+        .world()
+        .recovery_port()
+        .retire_changed_history_with_request(&execution)
+        .unwrap();
     assert!(sig_disposed.iter().any(|c| c.ordinal() == sig_src1_ordinal));
     drop((sig_root1, sig_only));
     crate::process::application::world_occurrence_readmission::close(sig_fx.home, &execution);

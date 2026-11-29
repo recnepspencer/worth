@@ -112,8 +112,11 @@ where
                     {
                         return Err(Denial::NativeEffectMismatch);
                     }
-                    use sha2::Digest;
-                    let actual: [u8; 32] = sha2::Sha256::digest(expected.elements()).into();
+                    let actual: [u8; 32] = {
+                        let mut digest = worth_foundational::Sha256Digest::default();
+                        digest.update(expected.elements());
+                        digest.finish()
+                    };
                     authority
                         .admit_step(admission, &commitment, &actual)
                         .map_err(Denial::Admission)?;

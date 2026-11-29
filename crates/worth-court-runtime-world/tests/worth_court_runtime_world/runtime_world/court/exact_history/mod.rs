@@ -125,12 +125,22 @@ fn exact_product_pages_keep_the_pinned_fork_ancestry_and_stage_owner_positions()
     let retired_child = court
         .world
         .branch_port()
-        .retire_product_branch(&child)
+        .retire_product_branch_with_request(
+            &child,
+            &worth_execution::ExecutionRequest::serial(
+                &crate::test_execution_policy::serial_request(),
+            ),
+        )
         .unwrap();
     let retired_sibling = court
         .world
         .branch_port()
-        .retire_product_branch(&sibling)
+        .retire_product_branch_with_request(
+            &sibling,
+            &worth_execution::ExecutionRequest::serial(
+                &crate::test_execution_policy::serial_request(),
+            ),
+        )
         .unwrap();
     assert_eq!(retired_child.owner_retirement_work().len(), 1);
     assert_eq!(retired_sibling.owner_retirement_work().len(), 1);
@@ -171,8 +181,13 @@ fn exact_product_history_protects_the_next_parent_and_refuses_retired_gaps() {
     drop((first, second, third, first_head, second_head));
     let retired = court
         .world
-        .lifecycle_port()
-        .retire_unprotected_history(head.selected_commit())
+        .recovery_port()
+        .retire_unprotected_history_with_request(
+            head.selected_commit(),
+            &worth_execution::ExecutionRequest::serial(
+                &crate::test_execution_policy::serial_request(),
+            ),
+        )
         .unwrap();
     assert!(retired.contains(&removed));
     assert!(
@@ -198,8 +213,13 @@ fn exact_product_history_protects_the_next_parent_and_refuses_retired_gaps() {
     drop((page, inherited));
     let retired = court
         .world
-        .lifecycle_port()
-        .retire_unprotected_history(head.selected_commit())
+        .recovery_port()
+        .retire_unprotected_history_with_request(
+            head.selected_commit(),
+            &worth_execution::ExecutionRequest::serial(
+                &crate::test_execution_policy::serial_request(),
+            ),
+        )
         .unwrap();
     assert!(
         retired.contains(&next),

@@ -71,7 +71,7 @@ recreated name. The live registry needs no historical retired-name set.
 
 ## Public history and maintenance
 
-`lifecycle_port().retire_changed_history()` performs owner-wide automatic
+`recovery_port().retire_changed_history_with_request(execution)` performs owner-wide automatic
 retirement from changed reachability slots. Unchanged protected history is not
 walked. A commit retires only with no direct protection, no forming child, one
 actual installed child and no unconsumed publication delivery. Dropping a read

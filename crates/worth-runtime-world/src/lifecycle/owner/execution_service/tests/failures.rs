@@ -219,13 +219,14 @@ fn retired_branch_second_frame_busy_returns_resume_commit_and_treats_fence_as_he
         .begin_durable_release_retired_branch_history(chain[4].identity())
         .unwrap();
     let err = owner
-        .drive_durable_history_retirement_with_chunk_size(&binding, pending, 2)
+        .drive_durable_history_retirement_with_chunk_size(&binding, pending, 2, &exec)
         .unwrap_err();
     let resume_from = match err {
         HistoryReclamationDenial::PartialPublication {
             reclaimed,
             resume_from: Some(next),
             indeterminate: false,
+            request_stop: None,
         } => {
             assert_eq!(
                 reclaimed,
@@ -246,7 +247,7 @@ fn retired_branch_second_frame_busy_returns_resume_commit_and_treats_fence_as_he
         .begin_durable_release_retired_branch_history(&resume_from)
         .unwrap();
     let (reclaimed_suffix, held) = owner
-        .drive_durable_history_retirement_with_chunk_size(&binding, retry, 2)
+        .drive_durable_history_retirement_with_chunk_size(&binding, retry, 2, &exec)
         .unwrap();
     assert!(held.is_none());
     assert_eq!(
@@ -269,13 +270,14 @@ fn retired_branch_second_frame_busy_returns_resume_commit_and_treats_fence_as_he
         .begin_durable_release_retired_branch_history(chain2[4].identity())
         .unwrap();
     let err2 = owner2
-        .drive_durable_history_retirement_with_chunk_size(&binding2, pending2, 2)
+        .drive_durable_history_retirement_with_chunk_size(&binding2, pending2, 2, &exec)
         .unwrap_err();
     let fenced_head = match err2 {
         HistoryReclamationDenial::PartialPublication {
             reclaimed,
             resume_from: Some(next),
             indeterminate: true,
+            request_stop: None,
         } => {
             assert_eq!(
                 reclaimed,
@@ -292,7 +294,7 @@ fn retired_branch_second_frame_busy_returns_resume_commit_and_treats_fence_as_he
         .begin_durable_release_retired_branch_history(&fenced_head)
         .unwrap();
     let (reclaimed_fenced, held_fenced) = owner2
-        .drive_durable_history_retirement_with_chunk_size(&binding2, hit_fence, 2)
+        .drive_durable_history_retirement_with_chunk_size(&binding2, hit_fence, 2, &exec)
         .unwrap();
     assert!(reclaimed_fenced.is_empty());
     assert_eq!(

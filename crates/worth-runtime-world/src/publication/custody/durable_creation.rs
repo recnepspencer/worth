@@ -79,7 +79,6 @@ impl std::ops::DerefMut for ActiveDurableCreationLease {
 impl Drop for ActiveDurableCreationLease {
     fn drop(&mut self) {
         let body = self.original.take().expect("restore once");
-        let progress = Arc::new(body.progress.retained_image());
         let mut state = self.record.state();
         let creation = state
             .resources
@@ -95,7 +94,6 @@ impl Drop for ActiveDurableCreationLease {
         } else {
             Some(body)
         };
-        state.progress = progress;
         drop(state);
         drop(retirement);
     }

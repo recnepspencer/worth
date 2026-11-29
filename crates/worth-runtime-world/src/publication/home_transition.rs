@@ -12,10 +12,14 @@ pub fn home_transition_caller_association_commitment(
     step: HomeProgramTransitionStepAssociation,
     original: &CompositeAttemptAssociation,
 ) -> Result<[u8; 32], crate::durability::WorldDurableMediumDenial> {
-    use sha2::{Digest, Sha256};
+    use worth_foundational::Sha256Digest;
     let bytes =
         crate::durability::encode_home_transition_association(request, plan, step, original)?;
-    Ok(Sha256::digest(bytes.elements()).into())
+    Ok({
+        let mut digest = Sha256Digest::default();
+        digest.update(bytes.elements());
+        digest.finish()
+    })
 }
 
 /// Only the verified Home receiver supplies an original assigned open.

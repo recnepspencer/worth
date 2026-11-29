@@ -1,4 +1,3 @@
-use crate::history::HistoryReclamationDenial;
 use worth_signal::facade::{SignalError, SignalTransaction};
 
 #[cfg(test)]
@@ -251,10 +250,6 @@ pub(crate) trait RuntimeWorldBranchService:
 
     /// Retire the installed occurrence proved by this observation. Later head
     /// movement is allowed; a recreated name is a different occurrence.
-    fn retire_product_branch(
-        &self,
-        observed: &ProductBranchObservation,
-    ) -> Result<ProductBranchRetirementReport, RuntimeWorldBranchRetirementDenial>;
 
     /// Retire the installed occurrence under the caller's active execution request.
     fn retire_product_branch_with_request(
@@ -318,34 +313,4 @@ pub(crate) trait RuntimeWorldLifecycleService:
         &self,
         request: &worth_execution::ExecutionRequest<'_, '_>,
     ) -> Result<RuntimeWorldCloseReport, RuntimeWorldCloseDenial>;
-    /// Owner-wide automatic retirement of changed, eligible history interiors.
-    fn retire_changed_history(
-        &self,
-    ) -> Result<Vec<crate::identity::CompositeCommitIdentity>, HistoryReclamationDenial>;
-    fn retire_changed_history_with_request(
-        &self,
-        execution: &worth_execution::ExecutionRequest<'_, '_>,
-    ) -> Result<Vec<crate::identity::CompositeCommitIdentity>, HistoryReclamationDenial>;
-    /// Retire the unprotected history behind `keep` and reclaim the pins only
-    /// that history held. Returns the retired commits, oldest first.
-    fn retire_unprotected_history(
-        &self,
-        keep: &crate::identity::CompositeCommitIdentity,
-    ) -> Result<Vec<crate::identity::CompositeCommitIdentity>, HistoryReclamationDenial>;
-    /// Release the history only a closed branch needed, from `from` toward
-    /// the root, and reclaim the pins only that history held.
-    fn release_retired_branch_history(
-        &self,
-        from: &crate::identity::CompositeCommitIdentity,
-    ) -> Result<crate::history::RetiredBranchHistoryRelease, HistoryReclamationDenial>;
-    fn release_retired_branch_history_with_request(
-        &self,
-        from: &crate::identity::CompositeCommitIdentity,
-        execution: &worth_execution::ExecutionRequest<'_, '_>,
-    ) -> Result<crate::history::RetiredBranchHistoryRelease, HistoryReclamationDenial>;
-    /// The commits of `candidates` history still retains.
-    fn retained_commits(
-        &self,
-        candidates: &[crate::identity::CompositeCommitIdentity],
-    ) -> Vec<crate::identity::CompositeCommitIdentity>;
 }

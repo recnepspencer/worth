@@ -1,6 +1,6 @@
 /// Why a generated output publication had no effect. In every case no owner and
 /// no product reference moved.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, Eq, PartialEq)]
 pub enum WorthQueryGeneratedOutputPublicationNoEffectCause {
     StaleIncarnation,
     DurableOpenRequired,
@@ -14,6 +14,7 @@ pub enum WorthQueryGeneratedOutputPublicationNoEffectCause {
     DeadlineBeforeEffect,
     /// An owner refused the publication before any effect.
     OwnerDeniedBeforeEffect,
+    RelationalDenied(std::sync::Arc<worth_relational::facade::mvcc::RelationalPublicationDenial>),
     /// The separately admitted current control input no longer permits the
     /// original publication. This is distinct from a stale write target.
     CurrentReadDependency(worth_runtime_world::facade::CurrentProductReadDependencyDenial),
@@ -37,7 +38,7 @@ pub enum WorthQueryGeneratedOutputPublicationNoEffectCause {
 
 /// A generated output publication that had no effect: nothing was published.
 /// Read the reason with [`cause`](Self::cause).
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, Eq, PartialEq)]
 pub struct WorthQueryGeneratedOutputPublicationNoEffect {
     cause: WorthQueryGeneratedOutputPublicationNoEffectCause,
 }
@@ -55,18 +56,18 @@ impl WorthQueryGeneratedOutputPublicationNoEffect {
         Self { cause }
     }
 
-    pub const fn cause(&self) -> WorthQueryGeneratedOutputPublicationNoEffectCause {
-        self.cause
+    pub fn cause(&self) -> WorthQueryGeneratedOutputPublicationNoEffectCause {
+        self.cause.clone()
     }
 }
 
-pub(in super::super) const fn map_world_cause(
+pub(in super::super) fn map_world_cause(
     cause: worth_runtime_world::facade::NoEffectCause,
 ) -> WorthQueryGeneratedOutputPublicationNoEffectCause {
     map_cause(cause)
 }
 
-const fn map_cause(
+fn map_cause(
     cause: worth_runtime_world::facade::NoEffectCause,
 ) -> WorthQueryGeneratedOutputPublicationNoEffectCause {
     use worth_runtime_world::facade::NoEffectCause as WorldCause;
@@ -91,6 +92,9 @@ const fn map_cause(
         }
         WorldCause::OwnerDeniedBeforeEffect => {
             WorthQueryGeneratedOutputPublicationNoEffectCause::OwnerDeniedBeforeEffect
+        }
+        WorldCause::RelationalDenied(cause) => {
+            WorthQueryGeneratedOutputPublicationNoEffectCause::RelationalDenied(cause)
         }
         WorldCause::CurrentReadDependency(cause) => {
             WorthQueryGeneratedOutputPublicationNoEffectCause::CurrentReadDependency(cause)

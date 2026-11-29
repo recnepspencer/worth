@@ -3,9 +3,9 @@ use crate::durability::{
     RecoveredCustodyDisposition, WorldCheckpointImage, WorldDurableMediumDenial as Medium,
     WorldReadmissionDenial as Denial, WorldRecord,
 };
-use sha2::{Digest, Sha256};
 use std::sync::Arc;
 use worth_execution::{ExecutionOrderedMap, ExecutionRequest, ExecutionRequestArrayBuilder};
+use worth_foundational::Sha256Digest;
 use worth_foundational::facade::CanonicalDigestId;
 use worth_relational::facade::{
     durability::{
@@ -118,7 +118,11 @@ pub(in crate::durability) fn prepare(
         };
         let association =
             super::super::encode_association(request, &open.association).map_err(Denial::Medium)?;
-        let caller = CanonicalDigestId::new(Sha256::digest(association.elements()).into());
+        let caller = CanonicalDigestId::new({
+            let mut digest = Sha256Digest::default();
+            digest.update(association.elements());
+            digest.finish()
+        });
         originals
             .push(
                 RelationalWorldOriginalDescription::from_recorded(

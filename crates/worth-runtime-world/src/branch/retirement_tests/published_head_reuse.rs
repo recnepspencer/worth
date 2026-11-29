@@ -97,13 +97,23 @@ fn retirement_accepts_an_older_head_from_the_same_installed_occurrence() {
         current.lifecycle_incarnation()
     );
     let report = owner
-        .retire_product_branch(&first)
+        .retire_product_branch_with_request(
+            &first,
+            &worth_execution::ExecutionRequest::serial(
+                &crate::test_execution_policy::serial_request(),
+            ),
+        )
         .expect("the live occurrence accepts an older observation");
     assert_eq!(report.retired_head(), current.selected_commit());
     assert_ne!(report.retired_head(), first.selected_commit());
     assert!(report.owner_retirement_work().is_empty());
     assert!(matches!(
-        owner.retire_product_branch(&current),
+        owner.retire_product_branch_with_request(
+            &current,
+            &worth_execution::ExecutionRequest::serial(
+                &crate::test_execution_policy::serial_request()
+            )
+        ),
         Err(super::RuntimeWorldBranchRetirementDenial::AlreadyRetired)
     ));
     assert_eq!(owner.state.branches.branch_count(), 0);
