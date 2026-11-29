@@ -11,19 +11,11 @@ use crate::budget::{
 };
 use crate::lifecycle::{
     RuntimeWorldBranchCreationOutcome, RuntimeWorldBranchCreationRequest,
-    RuntimeWorldBranchService, RuntimeWorldClock, RuntimeWorldClockSource, RuntimeWorldInstant,
+    RuntimeWorldBranchService, RuntimeWorldClock,
 };
 use crate::publication::RuntimeWorldCancellationSource;
 
 type TestOwner = super::super::RuntimeWorldOwnerRoot<(), (), (), (), ()>;
-
-struct FixedClock;
-
-impl RuntimeWorldClockSource for FixedClock {
-    fn now(&self) -> RuntimeWorldInstant {
-        RuntimeWorldInstant::from_ticks(7)
-    }
-}
 
 fn budgets() -> RuntimeWorldBudgets {
     RuntimeWorldBudgets::install(RuntimeWorldBudgetInstallation {
@@ -72,9 +64,15 @@ fn setup() -> (
     ProductBranchObservation,
 ) {
     let mut fixture = crate::branch::reference_test_fixture::real_fixture(8, 8);
-    let owner =
-        TestOwner::new(fixture.owner_inputs(budgets(), RuntimeWorldClock::from_source(FixedClock)))
-            .expect("managed branch owner");
+    let owner = TestOwner::new(fixture.owner_inputs(
+        budgets(),
+        RuntimeWorldClock::new(std::sync::Arc::new(
+            worth_execution::time::TimeSampler::new(std::sync::Arc::new(
+                worth_execution::time::ControlledTime::at_unix_secs(0),
+            )),
+        )),
+    ))
+    .expect("managed branch owner");
     let root = match owner.bootstrap_root(fixture.bootstrap_intent()) {
         RuntimeWorldBootstrapOutcome::Performed(performed) => performed.product_branch().clone(),
         RuntimeWorldBootstrapOutcome::NoEffect(no_effect) => {

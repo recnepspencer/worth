@@ -10,6 +10,7 @@ pub enum WorthQueryAuthenticationAdapterFailureKind {
     Cancelled,
     DeadlineExceeded,
     ProtocolViolation,
+    ClockUnavailable(worth_foundational::time::TimeUnavailable),
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -42,6 +43,7 @@ pub enum WorthQueryAuthenticationDenialKind {
     AudienceMismatch,
     MethodMismatch,
     ValidationTimeInFuture,
+    ClockUnavailable(worth_foundational::time::TimeUnavailable),
     Expired,
     Cancelled,
     DeadlineExceeded,
@@ -59,6 +61,15 @@ impl WorthQueryAuthenticationDenial {
 
     pub const fn kind(self) -> WorthQueryAuthenticationDenialKind {
         self.kind
+    }
+
+    pub(super) fn adapter_failed(failure: WorthQueryAuthenticationAdapterFailure) -> Self {
+        Self::new(match failure.kind() {
+            WorthQueryAuthenticationAdapterFailureKind::ClockUnavailable(cause) => {
+                WorthQueryAuthenticationDenialKind::ClockUnavailable(cause)
+            }
+            kind => WorthQueryAuthenticationDenialKind::AdapterFailed(kind),
+        })
     }
 
     pub(super) const fn interrupted(interruption: WorthQueryRequestInterruption) -> Self {

@@ -30,6 +30,13 @@ impl ScriptedRoute {
 }
 
 impl BankRailCompletionRoute for ScriptedRoute {
+    fn request_clock(
+        &self,
+    ) -> worth_query_host::facade::admission::authenticated_principal::WorthQueryAdmissionClock
+    {
+        worth_query_host::facade::admission::authenticated_principal::WorthQueryAdmissionClock::system()
+    }
+
     fn receive_and_sign(
         &self,
         _: &[u8],
@@ -281,6 +288,13 @@ async fn persistent_republication_is_bounded_per_owner_cue() {
 }
 
 impl BankRailCompletionRoute for CountingRoute {
+    fn request_clock(
+        &self,
+    ) -> worth_query_host::facade::admission::authenticated_principal::WorthQueryAdmissionClock
+    {
+        worth_query_host::facade::admission::authenticated_principal::WorthQueryAdmissionClock::system()
+    }
+
     fn receive_and_sign(
         &self,
         _: &[u8],

@@ -25,6 +25,10 @@ const CLOCK_WRONG: Summary = Summary::with_message(
     Category::PermissionDenied,
     "Your sign-in isn't valid at this time. Check this computer's clock and sign in again.",
 );
+const CLOCK_UNAVAILABLE: Summary = Summary::with_message(
+    Category::Unavailable,
+    "The app could not read its clock. Try signing in again.",
+);
 const SETUP_DEFECT: Summary = Summary::with_message(
     Category::Internal,
     "The app's sign-in setup is invalid. Please report this problem.",
@@ -81,6 +85,7 @@ impl WorthQueryUserFacingRefusal for WorthQueryAuthenticationDenial {
             Authentication::ValidationTimeInFuture => CLOCK_WRONG,
             Authentication::AudienceMismatch | Authentication::MethodMismatch => SIGN_IN_AGAIN,
             Authentication::ForeignClock => SETUP_DEFECT,
+            Authentication::ClockUnavailable(_) => CLOCK_UNAVAILABLE,
             Authentication::AdapterFailed(failure) => adapter_failure(failure),
         }
     }
@@ -101,6 +106,7 @@ fn adapter_failure(failure: AdapterFailure) -> Summary {
         ),
         AdapterFailure::Cancelled => CANCELLED,
         AdapterFailure::DeadlineExceeded => TIMED_OUT,
+        AdapterFailure::ClockUnavailable(_) => CLOCK_UNAVAILABLE,
         AdapterFailure::ProtocolViolation => VERSION_MISMATCH,
     }
 }

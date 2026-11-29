@@ -46,7 +46,7 @@ mod execution;
 mod historical_snapshot;
 mod home_access;
 mod keyed_refusal;
-mod lease;
+pub(crate) mod lease;
 mod live_governed;
 mod live_open;
 mod live_slot;

@@ -1,5 +1,6 @@
 use worth_relational::facade::branch::{
-    AdmittedRelationalBranchBasis, RelationalBranchBasisDenial,
+    AdmittedRelationalBranchBasis, RelationalBranchBasisDenial, RelationalBranchBasisMismatchAxis,
+    RelationalBranchIdentityDenial,
 };
 use worth_relational::facade::history::BranchId;
 use worth_relational::facade::runtime::RelationalRuntime;
@@ -11,13 +12,14 @@ impl WorthQueryRelationalSourceOwner {
     pub fn current_truth_snapshot(
         &self,
         branch: &TruthBranchIdentity,
-    ) -> Option<TruthSnapshotIdentity> {
-        self.bridge_head
+    ) -> Result<Option<TruthSnapshotIdentity>, RelationalBranchBasisDenial> {
+        Ok(self
+            .bridge_head
             .lock()
-            .expect("Bridge head custody is available")
+            .map_err(|_| RelationalBranchBasisDenial::OwnerUnavailable)?
             .as_ref()
             .filter(|head| head.branch_identity() == branch)
-            .map(|head| head.snapshot_identity().clone())
+            .map(|head| head.snapshot_identity().clone()))
     }
 
     pub fn bind_current_truth_head(
@@ -39,9 +41,7 @@ impl WorthQueryRelationalSourceOwner {
             execution
                 .check_live()
                 .map_err(super::source_owner::branch_read_stop)?;
-            let identity = runtime
-                .branch_identity(branch)
-                .map_err(|_| RelationalBranchBasisDenial::UnknownBranch(branch.clone()))?;
+            let identity = runtime.branch_identity(branch).map_err(identity_denial)?;
             runtime.observe_branch(&identity).map(|(_, basis)| basis)
         })?;
         let head = self.source.bind_branch_head_basis_for_bridge(&basis)?;
@@ -49,7 +49,7 @@ impl WorthQueryRelationalSourceOwner {
         *self
             .bridge_head
             .lock()
-            .expect("Bridge head custody is available") = Some(head);
+            .map_err(|_| RelationalBranchBasisDenial::OwnerUnavailable)? = Some(head);
         Ok(snapshot)
     }
 
@@ -65,7 +65,7 @@ impl WorthQueryRelationalSourceOwner {
         *self
             .bridge_head
             .lock()
-            .expect("Bridge head custody is available") = Some(head);
+            .map_err(|_| RelationalBranchBasisDenial::OwnerUnavailable)? = Some(head);
         Ok(snapshot)
     }
 }
@@ -88,5 +88,23 @@ impl From<crate::domain_computation::primary_graph::WorthQueryForeignAdvancement
         denial: crate::domain_computation::primary_graph::WorthQueryForeignAdvancementPhase,
     ) -> Self {
         Self::ForeignPhase(denial)
+    }
+}
+
+fn identity_denial(denial: RelationalBranchIdentityDenial) -> RelationalBranchBasisDenial {
+    match denial {
+        RelationalBranchIdentityDenial::UnknownBranch(branch) => {
+            RelationalBranchBasisDenial::UnknownBranch(branch)
+        }
+        RelationalBranchIdentityDenial::ForeignRuntime {
+            expected_runtime_instance_id,
+            actual_runtime_instance_id,
+        } => RelationalBranchBasisDenial::ForeignRuntime {
+            expected_runtime_instance_id,
+            actual_runtime_instance_id,
+        },
+        RelationalBranchIdentityDenial::IdentityMismatch => {
+            RelationalBranchBasisDenial::MixedAxis(RelationalBranchBasisMismatchAxis::Branch)
+        }
     }
 }

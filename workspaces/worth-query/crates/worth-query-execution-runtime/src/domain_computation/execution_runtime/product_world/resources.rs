@@ -4,8 +4,6 @@ use worth_execution::ExecutionAuthority;
 use worth_foundational::ExecutionRequestPolicy;
 use worth_runtime_world::facade::RuntimeWorldBudgets;
 
-use super::WorthQueryProductWorldClock;
-
 /// Exhaustive live resources for one Query-owned Product World.
 ///
 /// This value is supplied by the caller and consumed at World construction.
@@ -14,7 +12,7 @@ use super::WorthQueryProductWorldClock;
 #[derive(Clone)]
 pub struct WorthQueryProductWorldResources {
     budgets: RuntimeWorldBudgets,
-    clock: WorthQueryProductWorldClock,
+    clock: worth_query_admission::facade::authenticated_principal::WorthQueryAdmissionClock,
     invalidation: super::super::WorthQueryInvalidationResources,
     execution: WorthQueryProductExecution,
 }
@@ -36,7 +34,7 @@ impl WorthQueryProductWorldResources {
 
     pub fn install(
         budgets: worth_runtime_world::facade::RuntimeWorldBudgetInstallation,
-        clock: WorthQueryProductWorldClock,
+        clock: worth_query_admission::facade::authenticated_principal::WorthQueryAdmissionClock,
         invalidation: super::super::WorthQueryInvalidationResources,
         policy: ExecutionRequestPolicy,
     ) -> Result<Self, worth_runtime_world::facade::RuntimeWorldBudgetDenial> {
@@ -46,7 +44,7 @@ impl WorthQueryProductWorldResources {
 
     pub fn new(
         budgets: RuntimeWorldBudgets,
-        clock: WorthQueryProductWorldClock,
+        clock: worth_query_admission::facade::authenticated_principal::WorthQueryAdmissionClock,
         invalidation: super::super::WorthQueryInvalidationResources,
         policy: ExecutionRequestPolicy,
     ) -> Self {
@@ -59,6 +57,19 @@ impl WorthQueryProductWorldResources {
                 policy,
             },
         }
+    }
+
+    pub fn execution_funding(&self) -> (ExecutionRequestPolicy, Option<Arc<ExecutionAuthority>>) {
+        (self.execution.policy, self.execution.authority.clone())
+    }
+
+    pub fn admission_clock(&self) -> &worth_execution::MonotonicClock {
+        &self.clock
+    }
+
+    pub fn with_admission_clock(mut self, clock: worth_execution::MonotonicClock) -> Self {
+        self.clock = clock;
+        self
     }
 
     /// Supplies the host's process authority. Cloned resources share it, and
@@ -82,14 +93,14 @@ impl WorthQueryProductWorldResources {
         &self,
         clock: &worth_query_admission::facade::authenticated_principal::WorthQueryAdmissionClock,
     ) -> bool {
-        self.clock.admission_clock.same_clock(clock)
+        self.clock.same_clock(clock)
     }
 
     pub(crate) fn into_parts(
         self,
     ) -> (
         RuntimeWorldBudgets,
-        WorthQueryProductWorldClock,
+        worth_query_admission::facade::authenticated_principal::WorthQueryAdmissionClock,
         super::super::WorthQueryInvalidationResources,
         WorthQueryProductExecution,
     ) {
@@ -148,7 +159,7 @@ pub fn test_product_world_resources_with_history_limit_for_test(
             },
         })
         .expect("the test Product World budget is valid"),
-        WorthQueryProductWorldClock::start(clock),
+        clock,
         super::super::WorthQueryInvalidationResources::new(),
         ExecutionRequestPolicy::new(
             worth_foundational::ExecutionPosture::Serial,

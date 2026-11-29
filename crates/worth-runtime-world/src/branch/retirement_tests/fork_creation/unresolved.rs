@@ -118,7 +118,11 @@ fn an_unresolved_durable_fork_retains_its_attempt_until_reopen() {
     );
     let owner = TestOwner::new(fixture.owner_inputs(
         fork_budgets(3, 4),
-        RuntimeWorldClock::from_source(super::super::FixedClock),
+        RuntimeWorldClock::new(std::sync::Arc::new(
+            worth_execution::time::TimeSampler::new(std::sync::Arc::new(
+                worth_execution::time::ControlledTime::at_unix_secs(0),
+            )),
+        )),
     ))
     .unwrap();
     let initial = bootstrap_root(&owner, &mut fixture);

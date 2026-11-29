@@ -9,7 +9,7 @@ static NEXT_BOOT: AtomicU64 = AtomicU64::new(1);
     deprecated,
     reason = "fetch_update supports the workspace Rust 1.94 minimum"
 )]
-pub(super) fn next_boot() -> (BootEpoch, u64) {
+pub(crate) fn next_boot() -> (BootEpoch, u64) {
     let id = NEXT_BOOT
         .fetch_update(Ordering::Relaxed, Ordering::Relaxed, |id| id.checked_add(1))
         .expect("clock boot identities exhausted");

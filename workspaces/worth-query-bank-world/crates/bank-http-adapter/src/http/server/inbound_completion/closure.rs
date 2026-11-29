@@ -66,13 +66,14 @@ impl BankRailCompletionContinuation {
         reason = "async-runtime async-blocking=1: Bank process and HTTP transport own this Tokio or dedicated process executor thread."
     )]
     pub async fn continue_once(&self) -> BankRailCloseAssessment {
-        let Some(deadline) = worth_query_host::facade::admission::authenticated_principal::WorthQueryAdmissionClock::system().now().checked_add(self.maximum_deadline) else {
+        let clock = self.route.request_clock();
+        let Some(deadline) = clock.now().checked_add(self.maximum_deadline) else {
             return BankRailCloseAssessment::Unavailable;
         };
         let route = Arc::clone(&self.route);
         let batch = tokio::task::spawn_blocking(move || {
             let cancellation = WorthQueryCancellationSource::new();
-            let request = WorthQueryRequestScope::new(Some(deadline), cancellation.token(), worth_query_host::facade::admission::authenticated_principal::WorthQueryAdmissionClock::system());
+            let request = WorthQueryRequestScope::new(Some(deadline), cancellation.token(), clock);
             route.maintain_custody(&request)
         })
         .await;

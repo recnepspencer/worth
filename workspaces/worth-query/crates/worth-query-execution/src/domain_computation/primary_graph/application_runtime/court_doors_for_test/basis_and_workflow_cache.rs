@@ -123,7 +123,10 @@ mod domain_computation_primary_graph_application_runtime_certification_controls_
         #[doc(hidden)]
         pub fn primary_truth_snapshot_for_test(
             &self,
-        ) -> Option<worth_runtime_bridge::facade::TruthSnapshotIdentity> {
+        ) -> Result<
+            Option<worth_runtime_bridge::facade::TruthSnapshotIdentity>,
+            worth_relational::facade::branch::RelationalBranchBasisDenial,
+        > {
             self.inner.primary_truth_snapshot_for_test()
         }
         #[doc(hidden)]

@@ -34,9 +34,11 @@ where
         WorthQueryApplicationHome<B, BP>,
         WorthQueryHomeProgramTransitionOpenRefused<A, AP, B, BP>,
     > {
+        let before = super::super::close_policy::HomeCloseFunding::from_limits(&self.transition.predecessor.limits);
+        let after = super::super::close_policy::HomeCloseFunding::from_limits(&self.limits);
         worth_execution::run_with_execution_stack(move || {
             self.open_in_advancement_on_execution_stack(phase)
-        })
+        }).map_err(|refusal| refusal.with_close_funding(before, after))
     }
 
     #[inline(never)]

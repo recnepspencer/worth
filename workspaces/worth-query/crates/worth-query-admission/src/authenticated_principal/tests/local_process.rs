@@ -115,3 +115,44 @@ fn local_principal_mints_one_finite_admitted_proof_on_the_installed_clock() {
         "a local proof expires on the installed clock"
     );
 }
+
+#[test]
+fn sampled_wall_errors_and_reboot_close_local_admission() {
+    use std::sync::Arc;
+    use worth_execution::time::{ControlledTime, TimeSampler};
+    use worth_foundational::time::TimeUnavailable;
+
+    let time = Arc::new(ControlledTime::at_unix_secs(100));
+    let clock = WorthQueryAdmissionClock::from_sampler(Arc::new(TimeSampler::new(time.clone())));
+    let adapter = admit(
+        local(Board, LocalProcess, Duration::from_secs(5)),
+        clock.clone(),
+    );
+    let scope = WorthQueryRequestScope::new(
+        Some(clock.now() + Duration::from_secs(10)),
+        WorthQueryCancellationSource::new().token(),
+        clock,
+    );
+
+    let proof = adapter.authenticate_local(&scope).unwrap();
+    assert_eq!(
+        proof.validated_at(),
+        std::time::UNIX_EPOCH + Duration::from_secs(100)
+    );
+    time.advance(Duration::from_secs(5));
+    assert!(proof.is_expired());
+    assert_eq!(scope.interruption(), None);
+    let fresh = adapter.authenticate_local(&scope).unwrap();
+
+    time.set_wall_available(false);
+    let unavailable =
+        WorthQueryAuthenticationDenialKind::ClockUnavailable(TimeUnavailable::WallUnavailable);
+    assert_eq!(denial(&adapter, &scope), (unavailable, unavailable));
+    time.set_wall_available(true);
+    time.reboot_epoch();
+    assert!(fresh.is_expired());
+    assert_eq!(
+        scope.interruption(),
+        Some(WorthQueryRequestInterruption::DeadlineExceeded)
+    );
+}

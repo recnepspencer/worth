@@ -61,9 +61,14 @@ struct SettledRelationalEvidence {
 
 fn derivation_owner() -> (RealReferenceFixture, TestOwner) {
     let mut fixture = reference_test_fixture::real_fixture(12, 12);
-    let owner = TestOwner::new(
-        fixture.owner_inputs(budgets(4), RuntimeWorldClock::from_source(FixedClock)),
-    )
+    let owner = TestOwner::new(fixture.owner_inputs(
+        budgets(4),
+        RuntimeWorldClock::new(std::sync::Arc::new(
+            worth_execution::time::TimeSampler::new(std::sync::Arc::new(
+                worth_execution::time::ControlledTime::at_unix_secs(0),
+            )),
+        )),
+    ))
     .expect("managed owner construction");
     (fixture, owner)
 }

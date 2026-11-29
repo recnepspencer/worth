@@ -19,7 +19,6 @@ use worth_query_installation::facade::ApplicationSchema;
 
 use std::collections::BTreeMap;
 use worth_foundational::facade::{AspectValue, InternedString};
-
 use super::WorthQueryPrimaryGraphApplicationRuntime;
 mod native_field_write;
 mod owned_publication;
@@ -27,7 +26,9 @@ mod publication;
 mod signal_publication;
 mod workflow_approval;
 mod workflow_definition;
+use worth_runtime_bridge::facade::TruthSnapshotIdentity;
 use worth_relational::facade::{
+    branch::RelationalBranchBasisDenial,
     identity::PartitionId,
     symbols::ClientKey,
     transactions::{
@@ -174,7 +175,7 @@ where
     #[doc(hidden)]
     pub fn primary_truth_snapshot_for_test(
         &self,
-    ) -> Option<worth_runtime_bridge::facade::TruthSnapshotIdentity> {
+    ) -> Result<Option<TruthSnapshotIdentity>, RelationalBranchBasisDenial> {
         self.runtime
             .primary_provider
             .graph_ref()

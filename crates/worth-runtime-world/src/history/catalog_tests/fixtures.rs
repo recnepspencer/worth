@@ -51,12 +51,6 @@ pub(super) fn history_contract(
         budgets.history_metadata_bytes(),
     )
 }
-struct FixedClock;
-impl crate::lifecycle::RuntimeWorldClockSource for FixedClock {
-    fn now(&self) -> crate::lifecycle::RuntimeWorldInstant {
-        crate::lifecycle::RuntimeWorldInstant::from_ticks(0)
-    }
-}
 pub(super) struct HistoryFixture {
     pub(super) authority: RuntimeWorldOwnerConstructionContract,
     pub(super) retention: crate::retention::RuntimeWorldRetentionOwner<(), (), ()>,
@@ -107,7 +101,11 @@ pub(super) fn linear_history(
     let authority = RuntimeWorldOwnerConstructionContract::new().unwrap();
     let inputs = components.owner_inputs(
         history_budgets(length as u64, u64::MAX),
-        crate::lifecycle::RuntimeWorldClock::from_source(FixedClock),
+        crate::lifecycle::RuntimeWorldClock::new(std::sync::Arc::new(
+            worth_execution::time::TimeSampler::new(std::sync::Arc::new(
+                worth_execution::time::ControlledTime::at_unix_secs(0),
+            )),
+        )),
     );
     let (_, relational, signal, correspondence, _, _) = components.bootstrap_intent().into_parts();
     let basis = crate::basis::admit_current(

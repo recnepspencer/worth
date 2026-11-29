@@ -45,7 +45,7 @@ where
     }
 
     pub fn advance_authentication_clock_for_test(&self, duration: Duration) {
-        self.authentication_clock.advance_for_test(duration);
+        self.authentication_clock.advance(duration);
     }
 }
 

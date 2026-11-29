@@ -1,5 +1,5 @@
 use super::preparation_test_support::{fork_both_intent, reservation_counts, setup, signal_intent};
-use crate::lifecycle::{RuntimeWorldInstant, RuntimeWorldPreparationService};
+use crate::lifecycle::RuntimeWorldPreparationService;
 use crate::publication::{
     CompositePublicationCostCounters, CompositePublicationIntent, NoEffectCause,
     RuntimeWorldCancellationSource,
@@ -138,7 +138,7 @@ fn cancellation_and_deadline_win_before_any_capacity_is_reserved() {
         expected,
         signal_intent(),
         &cancellation.token(),
-        Some(RuntimeWorldInstant::from_ticks(0)),
+        Some(owner.state.clock.now()),
     )
     .expect_err("expired deadline is no-effect");
     assert_eq!(denied.cause(), NoEffectCause::DeadlineBeforeEffect);

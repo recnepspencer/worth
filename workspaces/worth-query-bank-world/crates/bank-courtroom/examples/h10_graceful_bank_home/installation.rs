@@ -160,6 +160,7 @@ impl Inputs {
         let authentication = bank_server::install_approval_authentication(
             schema,
             bank_server::BankApprovalAuthenticationConfiguration::denying(),
+            home.primary_graph().runtime_clock(),
         )
         .unwrap();
         let workflow =

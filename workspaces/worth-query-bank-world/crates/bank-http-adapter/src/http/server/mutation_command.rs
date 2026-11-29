@@ -41,6 +41,7 @@ pub(super) struct AdmittedMutationCommand {
 pub(super) fn admit(
     request: BankHttpMutationRequest,
     maximum_deadline: Duration,
+    clock: &worth_execution::MonotonicClock,
 ) -> Result<AdmittedMutationCommand, BankHttpMutationOutcome> {
     let (protocol, request_id, credential, custody_id, sequence, deadline, command) = match request
     {
@@ -250,7 +251,7 @@ pub(super) fn admit(
         request_id,
         deadline_milliseconds: deadline,
     }
-    .admit(maximum_deadline)
+    .admit(maximum_deadline, clock)
     .map_err(|error| BankHttpMutationOutcome::Rejected {
         request_id: error.request_id,
         denial: error.denial,

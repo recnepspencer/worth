@@ -9,8 +9,7 @@ use crate::branch::reference_test_fixture::{self, RealReferenceFixture};
 use crate::branch::{ProductBranchObservation, RuntimeWorldBootstrapOutcome};
 
 use crate::lifecycle::{
-    RuntimeWorldClock, RuntimeWorldClockSource, RuntimeWorldPreparationService,
-    RuntimeWorldRecoveryService,
+    RuntimeWorldClock, RuntimeWorldPreparationService, RuntimeWorldRecoveryService,
 };
 use crate::publication::{
     CompositeAttemptProgress, CompositePublicationIntent, RelationalAttemptProgress,
@@ -27,14 +26,6 @@ use test_budgets::budgets;
 
 pub(super) type TestOwner = super::super::RuntimeWorldOwnerRoot<(), (), (), (), ()>;
 
-struct FixedClock;
-
-impl RuntimeWorldClockSource for FixedClock {
-    fn now(&self) -> crate::lifecycle::RuntimeWorldInstant {
-        crate::lifecycle::RuntimeWorldInstant::from_ticks(7)
-    }
-}
-
 fn setup_with_recovery_limit(
     maximum_recovery_records: u64,
 ) -> (
@@ -46,7 +37,11 @@ fn setup_with_recovery_limit(
     let owner = Arc::new(
         TestOwner::new(fixture.owner_inputs(
             budgets(maximum_recovery_records),
-            RuntimeWorldClock::from_source(FixedClock),
+            RuntimeWorldClock::new(std::sync::Arc::new(
+                worth_execution::time::TimeSampler::new(std::sync::Arc::new(
+                    worth_execution::time::ControlledTime::at_unix_secs(0),
+                )),
+            )),
         ))
         .expect("managed owner construction"),
     );

@@ -6,7 +6,9 @@ mod encoding;
 
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
-use std::time::{Duration, Instant};
+use std::time::Duration;
+use worth_execution::time::TimeSampler;
+use worth_foundational::time::MonotonicInstant;
 
 use serde::{Deserialize, Serialize};
 use tokio::sync::Notify;
@@ -33,15 +35,15 @@ pub struct RailCompletionDeliveryPosture {
 struct Obligation {
     signed: SignedRailCompletion,
     attempts: u32,
-    next_attempt: Instant,
-    deadline: Instant,
+    next_attempt: MonotonicInstant,
+    deadline: MonotonicInstant,
     exhausted: bool,
     in_flight: bool,
 }
 
 enum SenderTurn {
     Due(RailCorrelation, SignedRailCompletion),
-    WaitUntil(Instant),
+    WaitFor(Duration),
     Idle,
 }
 
@@ -56,12 +58,14 @@ pub(super) struct CompletionDelivery {
     configuration: RailCompletionDeliveryConfiguration,
     custody: Mutex<Custody>,
     wake: Notify,
+    sampler: Arc<TimeSampler>,
     client: reqwest::Client,
 }
 
 impl CompletionDelivery {
     pub(super) fn new(
         configuration: RailCompletionDeliveryConfiguration,
+        sampler: Arc<TimeSampler>,
     ) -> Result<Arc<Self>, RailCompletionDeliveryConfigurationDenial> {
         configuration.validate()?;
         let mut builder = reqwest::Client::builder()
@@ -80,6 +84,7 @@ impl CompletionDelivery {
             configuration,
             custody: Mutex::new(Custody::default()),
             wake: Notify::new(),
+            sampler,
             client,
         }))
     }
@@ -87,13 +92,18 @@ impl CompletionDelivery {
     pub(super) fn reserve(
         self: &Arc<Self>,
     ) -> Result<Option<DeliveryReservation>, DeliveryRecordDenial> {
-        let issued = worth_execution::time::system_time_sampler()
+        let issued = self
+            .sampler
             .wall()
             .map_err(|_| DeliveryRecordDenial::ClockUnavailable)?
             .unix_nanos()
             / 1_000_000_000;
         issued
             .checked_add(self.configuration.validity_seconds)
+            .ok_or(DeliveryRecordDenial::ClockUnavailable)?;
+        let start = self.sampler.monotonic();
+        let deadline = start
+            .checked_add(Duration::from_secs(self.configuration.validity_seconds))
             .ok_or(DeliveryRecordDenial::ClockUnavailable)?;
         let mut custody = self.lock();
         if custody.reserved + custody.obligations.len() >= self.configuration.maximum_pending {
@@ -104,6 +114,8 @@ impl CompletionDelivery {
             owner: Arc::clone(self),
             active: true,
             issued,
+            start,
+            deadline,
         }))
     }
 
@@ -179,9 +191,8 @@ impl CompletionDelivery {
             Obligation {
                 signed,
                 attempts: 0,
-                next_attempt: worth_execution::MonotonicClock::system().now(),
-                deadline: worth_execution::MonotonicClock::system().now()
-                    + Duration::from_secs(self.configuration.validity_seconds),
+                next_attempt: reservation.start,
+                deadline: reservation.deadline,
                 exhausted: false,
                 in_flight: false,
             },
@@ -199,9 +210,9 @@ impl CompletionDelivery {
                     let result = self.contact(&signed).await;
                     self.finish_attempt(&correlation, result);
                 }
-                SenderTurn::WaitUntil(instant) => tokio::select! {
+                SenderTurn::WaitFor(delay) => tokio::select! {
                     () = self.wake.notified() => {},
-                    () = tokio::time::sleep_until(instant.into()) => {},
+                    () = tokio::time::sleep(delay) => {},
                 },
                 SenderTurn::Idle => self.wake.notified().await,
             }
@@ -209,24 +220,28 @@ impl CompletionDelivery {
     }
 
     fn next_turn(&self) -> SenderTurn {
-        let now = worth_execution::MonotonicClock::system().now();
+        let now = self.sampler.monotonic();
         let mut custody = self.lock();
-        let mut next_wake: Option<Instant> = None;
+        let mut next_wake: Option<Duration> = None;
         for (correlation, obligation) in &mut custody.obligations {
-            if !obligation.exhausted && now >= obligation.deadline {
-                obligation.exhausted = true;
+            if obligation.exhausted || obligation.in_flight {
+                continue;
             }
-            if !obligation.exhausted && !obligation.in_flight && obligation.next_attempt <= now {
+            let remaining = remaining_until(obligation.deadline, now);
+            if remaining.is_zero() {
+                obligation.exhausted = true;
+                continue;
+            }
+            let until_attempt = remaining_until(obligation.next_attempt, now);
+            if until_attempt.is_zero() {
                 obligation.in_flight = true;
                 obligation.attempts += 1;
                 return SenderTurn::Due(correlation.clone(), obligation.signed.clone());
             }
-            if !obligation.exhausted && !obligation.in_flight {
-                let wake = obligation.next_attempt.min(obligation.deadline);
-                next_wake = Some(next_wake.map_or(wake, |current| current.min(wake)));
-            }
+            let wake = until_attempt.min(remaining);
+            next_wake = Some(next_wake.map_or(wake, |current| current.min(wake)));
         }
-        next_wake.map_or(SenderTurn::Idle, SenderTurn::WaitUntil)
+        next_wake.map_or(SenderTurn::Idle, SenderTurn::WaitFor)
     }
 
     async fn contact(&self, signed: &SignedRailCompletion) -> Option<RailCustodyAckPosture> {
@@ -270,8 +285,9 @@ impl CompletionDelivery {
             return;
         }
         obligation.in_flight = false;
+        let now = self.sampler.monotonic();
         if obligation.attempts >= self.configuration.maximum_attempts
-            || worth_execution::MonotonicClock::system().now() >= obligation.deadline
+            || remaining_until(obligation.deadline, now).is_zero()
         {
             obligation.exhausted = true;
             return;
@@ -281,9 +297,16 @@ impl CompletionDelivery {
             .configuration
             .retry_delay_millis
             .saturating_mul(1 << shift);
-        obligation.next_attempt =
-            worth_execution::MonotonicClock::system().now() + Duration::from_millis(delay);
+        if let Some(next) = now.checked_add(Duration::from_millis(delay)) {
+            obligation.next_attempt = next;
+        } else {
+            obligation.exhausted = true;
+        }
     }
+}
+
+fn remaining_until(deadline: MonotonicInstant, now: MonotonicInstant) -> Duration {
+    deadline.checked_duration_since(now).unwrap_or_default()
 }
 
 /// Capacity reserved before rail consequence application. Dropping an unused
@@ -292,6 +315,8 @@ pub(super) struct DeliveryReservation {
     owner: Arc<CompletionDelivery>,
     active: bool,
     issued: u64,
+    start: MonotonicInstant,
+    deadline: MonotonicInstant,
 }
 
 impl DeliveryReservation {

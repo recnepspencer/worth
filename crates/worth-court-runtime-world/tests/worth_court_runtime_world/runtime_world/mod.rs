@@ -1,7 +1,6 @@
 //! Fast integration courts.
 #[allow(unused_imports)]
 use {
-    crate::runtime_world_context::root::FixedClock,
     worth_relational::facade::mvcc::RelationalTransactionIntent,
     worth_runtime_world::facade::CompositeComponentIntent,
     worth_runtime_world::facade::CompositePublicationIntent,
@@ -196,10 +195,12 @@ fn cancellation_has_a_named_pre_effect_source_and_token() {
 
 #[test]
 fn clock_is_explicit_and_only_reports_deadline_time() {
-    let clock = worth_runtime_world::facade::RuntimeWorldClock::from_source(FixedClock);
+    let time = std::sync::Arc::new(worth_execution::time::ControlledTime::at_unix_secs(0));
+    let sampler = std::sync::Arc::new(worth_execution::time::TimeSampler::new(time));
+    let clock = worth_runtime_world::facade::RuntimeWorldClock::new(sampler.clone());
     assert_eq!(
         clock.now(),
-        worth_runtime_world::facade::RuntimeWorldInstant::from_ticks(42),
+        worth_runtime_world::facade::RuntimeWorldInstant::from_monotonic(sampler.monotonic()),
     );
 }
 #[path = "basis_history/mod.rs"]

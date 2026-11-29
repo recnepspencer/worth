@@ -17,7 +17,7 @@ pub struct WorthQueryProductPublicationBinding {
     publication: RuntimeWorldPublicationPort<(), (), (), (), ()>,
     recovery: RuntimeWorldRecoveryPort,
     observation_port: RuntimeWorldObservationPort,
-    clock: crate::domain_computation::execution_runtime::product_world::WorthQueryProductWorldClock,
+    clock: worth_query_admission::facade::authenticated_principal::WorthQueryAdmissionClock,
     root_identity: Arc<WorthQueryProductRootIdentity>,
 }
 
@@ -28,7 +28,7 @@ impl WorthQueryProductPublicationBinding {
         publication: RuntimeWorldPublicationPort<(), (), (), (), ()>,
         recovery: RuntimeWorldRecoveryPort,
         observation_port: RuntimeWorldObservationPort,
-        clock: crate::domain_computation::execution_runtime::product_world::WorthQueryProductWorldClock,
+        clock: worth_query_admission::facade::authenticated_principal::WorthQueryAdmissionClock,
         root_identity: Arc<WorthQueryProductRootIdentity>,
         branch_program_owner: Option<Arc<worth_proof::InstalledBranchProgramSourceOwner>>,
     ) -> Self {
@@ -68,14 +68,16 @@ impl WorthQueryProductPublicationBinding {
         &self,
         clock: &worth_query_admission::facade::authenticated_principal::WorthQueryAdmissionClock,
     ) -> bool {
-        self.clock.admission_clock.same_clock(clock)
+        self.clock.same_clock(clock)
     }
 
     pub(crate) fn deadline(
         &self,
         deadline: worth_execution::MonotonicDeadline,
     ) -> Option<worth_runtime_world::facade::RuntimeWorldInstant> {
-        self.clock.deadline(deadline)
+        deadline
+            .coordinate_on(&self.clock)
+            .map(worth_runtime_world::facade::RuntimeWorldInstant::from_monotonic)
     }
 }
 

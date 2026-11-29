@@ -1,9 +1,9 @@
 //! Expected-source preview forks ("what-if" branches) with atomic adoption,
 //! custody-preserving continuation recovery, and active-branch close protection.
 use std::sync::OnceLock;
+use std::time::Duration;
 use worth_runtime_bridge::facade::BridgePreviewSessionHandle;
 
-use worth_execution::ExecutionAllocationPolicy;
 use worth_query_admission::facade::authenticated_principal::{
     WorthQueryAdmissionClock, WorthQueryCancellationSource, WorthQueryRequestScope,
 };
@@ -93,9 +93,8 @@ impl<'home, Schema: ApplicationSchema> WorthQueryPreviewFork<'home, Schema> {
             return Ok(handle);
         }
         let handle = graph
-            .with_funded_application_completion(
-                &fresh_preview_scope(),
-                ExecutionAllocationPolicy::SystemAllocation,
+            .with_application_completion(
+                &fresh_preview_scope(graph.runtime_clock().admission_clock()),
                 |phase| graph.bind_branch_preview(&phase, self.selected_branch(), &self.label),
             )
             .map_err(WorthQueryPreviewForkDenial::Advancement)?
@@ -127,11 +126,10 @@ impl<'home, Schema: ApplicationSchema> WorthQueryPreviewFork<'home, Schema> {
             expected,
         } = self;
         let mut slot = Some(expected);
-        let scope = fresh_preview_scope();
-        let result = home.primary_graph().with_funded_application_completion(
-            &scope,
-            ExecutionAllocationPolicy::SystemAllocation,
-            |phase| {
+        let scope = fresh_preview_scope(home.primary_graph().runtime_clock().admission_clock());
+        let result = home
+            .primary_graph()
+            .with_application_completion(&scope, |phase| {
                 let candidate = slot.take().expect("advancement runs once");
                 candidate.close_with_preview(&phase, handle.get_mut())
             },
@@ -163,28 +161,38 @@ impl<'home, Schema: ApplicationSchema> WorthQueryPreviewFork<'home, Schema> {
     }
 }
 
-fn fresh_preview_scope() -> WorthQueryRequestScope {
+fn fresh_preview_scope(clock: &WorthQueryAdmissionClock) -> WorthQueryRequestScope {
     WorthQueryRequestScope::new(
         None,
         WorthQueryCancellationSource::new().token(),
-        WorthQueryAdmissionClock::system(),
+        clock.clone(),
+    )
+}
+
+fn preview_creation_scope(clock: &WorthQueryAdmissionClock) -> WorthQueryRequestScope {
+    const DEFAULT_PREVIEW_CREATION_LIMIT: Duration = Duration::from_secs(15);
+    WorthQueryRequestScope::new(
+        Some(clock.now() + DEFAULT_PREVIEW_CREATION_LIMIT),
+        WorthQueryCancellationSource::new().token(),
+        clock.clone(),
     )
 }
 
 impl<Schema: ApplicationSchema, Program> WorthQueryApplicationHome<Schema, Program> {
-    /// Forks a new preview branch from the Home's exact current active head,
-    /// completing Directory Home product publication when needed.
+    /// Forks a new preview branch from the Home's exact current active head.
+    /// A busy publication can complete within the default Home request deadline.
     pub fn fork_preview(
         &self,
         label: impl Into<String>,
         mode: PreviewMode,
     ) -> Result<WorthQueryPreviewFork<'_, Schema>, WorthQueryPreviewForkDenial> {
-        let scope = fresh_preview_scope();
+        let scope = preview_creation_scope(self.primary_graph().runtime_clock().admission_clock());
         self.fork_preview_with_scope(label, mode, &scope)
     }
 
-    /// Forks a new preview branch under an explicit [`WorthQueryRequestScope`],
-    /// preserving exact recovery custody on pre-entry refusal.
+    /// Forks a new preview branch under an explicit [`WorthQueryRequestScope`].
+    /// A timed scope can wait for busy publication until cancellation or its deadline.
+    /// An untimed scope returns busy publication custody for a later attempt.
     pub fn fork_preview_with_scope(
         &self,
         label: impl Into<String>,
@@ -206,7 +214,7 @@ impl<Schema: ApplicationSchema, Program> WorthQueryApplicationHome<Schema, Progr
         label: impl Into<String>,
         ordinal: u64,
     ) -> Result<WorthQueryPreviewFork<'_, Schema>, WorthQueryPreviewForkDenial> {
-        let scope = fresh_preview_scope();
+        let scope = preview_creation_scope(self.primary_graph().runtime_clock().admission_clock());
         let label = label.into();
         let mode = PreviewMode::RelationalOnly;
         let expected = fork_expected_from_active_with_scope(self, &scope, Some(ordinal), mode)?;
@@ -260,11 +268,10 @@ impl<Schema: ApplicationSchema, Program> WorthQueryApplicationHome<Schema, Progr
             expected,
         } = preview;
         let mut slot = Some(expected);
-        let scope = fresh_preview_scope();
-        let result = self.primary_graph().with_funded_application_completion(
-            &scope,
-            ExecutionAllocationPolicy::SystemAllocation,
-            |phase| {
+        let scope = fresh_preview_scope(self.primary_graph().runtime_clock().admission_clock());
+        let result = self
+            .primary_graph()
+            .with_application_completion(&scope, |phase| {
                 let candidate = slot.take().expect("advancement runs once");
                 let mut head = self
                     .active_head
@@ -316,19 +323,15 @@ impl<Schema: ApplicationSchema, Program> WorthQueryApplicationHome<Schema, Progr
         if *head == branch {
             return Err(WorthQueryPreviewDiscardDenial::ActiveBranchProtected);
         }
-        let scope = fresh_preview_scope();
+        let scope = fresh_preview_scope(self.primary_graph().runtime_clock().admission_clock());
         let result = self
             .primary_graph()
-            .with_funded_application_completion(
-                &scope,
-                ExecutionAllocationPolicy::SystemAllocation,
-                |phase| {
-                    self.primary_graph()
-                        .on_branch(branch)
-                        .close(&phase)
-                        .map_err(WorthQueryPreviewDiscardDenial::Close)
-                },
-            )
+            .with_application_completion(&scope, |phase| {
+                self.primary_graph()
+                    .on_branch(branch)
+                    .close(&phase)
+                    .map_err(WorthQueryPreviewDiscardDenial::Close)
+            })
             .map_err(WorthQueryPreviewDiscardDenial::Advancement)?;
         drop(head);
         result

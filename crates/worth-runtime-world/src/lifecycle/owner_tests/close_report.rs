@@ -63,7 +63,11 @@ fn reused_children() -> (
     let mut fixture = crate::branch::reference_test_fixture::real_fixture(8, 8);
     let owner = RuntimeWorldOwnerRoot::new(fixture.owner_inputs(
         crate::budget::RuntimeWorldBudgets::without_policy_limits(),
-        RuntimeWorldClock::from_source(super::FixedClock),
+        RuntimeWorldClock::new(std::sync::Arc::new(
+            worth_execution::time::TimeSampler::new(std::sync::Arc::new(
+                worth_execution::time::ControlledTime::at_unix_secs(0),
+            )),
+        )),
     ))
     .unwrap();
     let root = match owner.bootstrap_root(fixture.bootstrap_intent()) {

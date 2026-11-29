@@ -20,7 +20,7 @@ pub(super) async fn account_activity_stream(
         Ok(Json(request)) => request,
         Err(_) => return denial_response(malformed()),
     };
-    let admitted = match admit_request(request, state.maximum_deadline) {
+    let admitted = match admit_request(request, state.maximum_deadline, &state.clock) {
         Ok(request) => request,
         Err(denial) => return denial_response(denial),
     };
@@ -41,6 +41,7 @@ pub(super) async fn account_activity_stream(
 fn admit_request(
     request: BankHttpAccountActivityStreamRequest,
     maximum_deadline: std::time::Duration,
+    clock: &worth_execution::MonotonicClock,
 ) -> Result<AdmittedAccountActivityStreamRequest, BankHttpDenial> {
     let basis = UnadmittedBankHttpRequestBasis {
         protocol: request.protocol,
@@ -48,7 +49,7 @@ fn admit_request(
         account: request.account,
         deadline_milliseconds: request.controls.deadline_milliseconds,
     }
-    .admit(maximum_deadline)
+    .admit(maximum_deadline, clock)
     .map_err(|rejected| rejected.denial)?;
     if request.source_buffer_capacity == 0 {
         return Err(malformed());

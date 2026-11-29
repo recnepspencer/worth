@@ -104,7 +104,11 @@ pub(super) fn setup_with_custody_budget(
     let mut fixture = crate::branch::reference_test_fixture::real_fixture(12, 12);
     let owner = TestOwner::new(fixture.owner_inputs(
         fork_budgets(live_branches, custody_records),
-        RuntimeWorldClock::from_source(super::FixedClock),
+        RuntimeWorldClock::new(std::sync::Arc::new(
+            worth_execution::time::TimeSampler::new(std::sync::Arc::new(
+                worth_execution::time::ControlledTime::at_unix_secs(0),
+            )),
+        )),
     ))
     .expect("managed branch owner");
     let initial = bootstrap_root(&owner, &mut fixture);

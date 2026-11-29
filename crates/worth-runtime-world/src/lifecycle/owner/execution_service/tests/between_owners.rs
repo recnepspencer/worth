@@ -76,9 +76,10 @@ fn cancellation_between_the_relational_effect_and_the_signal_advance_retains_onl
 #[test]
 fn deadline_between_the_relational_effect_and_the_signal_advance_retains_only_the_relational_effect(
 ) {
-    let clock = MutableClock::new(0);
-    let (fixture, owner, expected) =
-        setup_with_clock(RuntimeWorldClock::from_source(clock.clone()));
+    let clock = Arc::new(worth_execution::time::ControlledTime::at_unix_secs(0));
+    let (fixture, owner, expected) = setup_with_clock(RuntimeWorldClock::new(std::sync::Arc::new(
+        worth_execution::time::TimeSampler::new(clock.clone()),
+    )));
     let serial_request = worth_execution::SerialRequest::from_memory(
         worth_execution::SerialMemoryBudget::from_policy(&owner.state.execution.request_policy()),
         worth_execution::CancellationToken::new(),
@@ -95,7 +96,14 @@ fn deadline_between_the_relational_effect_and_the_signal_advance_retains_only_th
                 fixture.prepare_relational_owner_candidate(&execution, "deadline-between-owners"),
             ),
         &cancellation.token(),
-        Some(crate::lifecycle::RuntimeWorldInstant::from_ticks(5)),
+        Some(
+            owner
+                .state
+                .clock
+                .now()
+                .checked_add(std::time::Duration::from_nanos(5))
+                .unwrap(),
+        ),
     )
     .expect("the future deadline admits the complete attempt reservation");
     let (rehearsal, reached) = arm_rehearsal(
@@ -109,7 +117,7 @@ fn deadline_between_the_relational_effect_and_the_signal_advance_retains_only_th
         let rehearsal_ref = &rehearsal;
         let expirer = scope.spawn(move || {
             await_boundary(&reached);
-            clock_ref.set(5);
+            clock_ref.advance(std::time::Duration::from_nanos(5));
             rehearsal_ref.release();
         });
         let outcome = RuntimeWorldOwnerExecutionService::execute_with_signal(

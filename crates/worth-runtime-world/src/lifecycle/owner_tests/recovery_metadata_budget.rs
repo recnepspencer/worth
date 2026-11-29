@@ -4,17 +4,9 @@ use crate::budget::{
     RuntimeWorldObservationBudgetInstallation, RuntimeWorldPublicationBudgetInstallation,
     RuntimeWorldRecoveryBudgetInstallation, RuntimeWorldRetentionBudgetInstallation,
 };
-use crate::lifecycle::{RuntimeWorldClock, RuntimeWorldClockSource, RuntimeWorldInstant};
+use crate::lifecycle::RuntimeWorldClock;
 
 type TestOwner = super::super::RuntimeWorldOwnerRoot<(), (), (), (), ()>;
-
-struct FixedClock;
-
-impl RuntimeWorldClockSource for FixedClock {
-    fn now(&self) -> RuntimeWorldInstant {
-        RuntimeWorldInstant::from_ticks(7)
-    }
-}
 
 fn budgets(metadata_bytes: u64) -> RuntimeWorldBudgets {
     RuntimeWorldBudgets::install(RuntimeWorldBudgetInstallation {
@@ -49,9 +41,14 @@ fn budgets(metadata_bytes: u64) -> RuntimeWorldBudgets {
 #[test]
 fn owner_constructor_installs_the_configured_recovery_metadata_ceiling() {
     let mut fixture = crate::branch::reference_test_fixture::real_fixture(4, 4);
-    let owner = TestOwner::new(
-        fixture.owner_inputs(budgets(37), RuntimeWorldClock::from_source(FixedClock)),
-    )
+    let owner = TestOwner::new(fixture.owner_inputs(
+        budgets(37),
+        RuntimeWorldClock::new(std::sync::Arc::new(
+            worth_execution::time::TimeSampler::new(std::sync::Arc::new(
+                worth_execution::time::ControlledTime::at_unix_secs(0),
+            )),
+        )),
+    ))
     .expect("managed owner construction");
     assert!(
         matches!(

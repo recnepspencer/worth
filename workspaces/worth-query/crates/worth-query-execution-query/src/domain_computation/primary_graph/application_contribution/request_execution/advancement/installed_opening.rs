@@ -105,6 +105,17 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
         })
     }
 
+    /// Transfers an effectful call's exact outcome under installed Home funding.
+    pub fn with_application_completion<R>(
+        &self,
+        request: &WorthQueryRequestScope,
+        body: impl for<'scope> FnOnce(WorthQueryAdvancementPhase<'scope>) -> R,
+    ) -> Result<R, WorthQueryAdvancementDenial> {
+        self.runtime
+            .product_runtime
+            .with_request_advancement_retaining(request, true, body)
+    }
+
     /// Runs an effectful application call under the original request and funding.
     /// Once its callback returns, transfers that exact owned outcome even if
     /// nested work stopped. This is not a commit certificate and does not clear

@@ -234,6 +234,14 @@ mod domain_computation_primary_graph_application_contribution_request_execution_
             self.inner
                 .with_funded_application_advancement::<R>(request, allocation_policy, body)
         }
+        pub fn with_application_completion<R>(
+            &self,
+            request: &WorthQueryRequestScope,
+            body: impl for<'scope> FnOnce(WorthQueryAdvancementPhase<'scope>) -> R,
+        ) -> Result<R, WorthQueryAdvancementDenial> {
+            self.inner.with_application_completion(request, body)
+        }
+
         pub fn with_funded_application_completion<R>(
             &self,
             request: &WorthQueryRequestScope,

@@ -14,9 +14,9 @@ use super::{
     WorthQueryAuthenticationAdapter, WorthQueryAuthenticationAdapterAdmission,
     WorthQueryAuthenticationAdapterAdmissionDenial, WorthQueryAuthenticationAdapterFailure,
     WorthQueryAuthenticationAdapterFailureKind, WorthQueryAuthenticationAudience,
-    WorthQueryAuthenticationDenial, WorthQueryAuthenticationDenialKind,
-    WorthQueryAuthenticationFuture, WorthQueryAuthenticationMethod, WorthQueryRequestScope,
-    WorthQueryValidatedExternalPrincipal, WorthQueryValidatedExternalPrincipalDenial,
+    WorthQueryAuthenticationDenial, WorthQueryAuthenticationFuture, WorthQueryAuthenticationMethod,
+    WorthQueryRequestScope, WorthQueryValidatedExternalPrincipal,
+    WorthQueryValidatedExternalPrincipalDenial,
 };
 
 /// Every local-process adapter shares one configuration; its audience and
@@ -112,15 +112,18 @@ impl WorthQueryLocalProcessPrincipal {
     /// The local process vouches for itself now, for the configured lifetime.
     fn candidate(
         &self,
+        clock: &WorthQueryAdmissionClock,
     ) -> Result<WorthQueryValidatedExternalPrincipal, WorthQueryAuthenticationAdapterFailure> {
         let protocol_violation = || {
             WorthQueryAuthenticationAdapterFailure::new(
                 WorthQueryAuthenticationAdapterFailureKind::ProtocolViolation,
             )
         };
-        let validated_at = worth_execution::time::system_time_sampler()
-            .system_time()
-            .map_err(|_| protocol_violation())?;
+        let validated_at = clock.sampler().system_time().map_err(|cause| {
+            WorthQueryAuthenticationAdapterFailure::new(
+                WorthQueryAuthenticationAdapterFailureKind::ClockUnavailable(cause),
+            )
+        })?;
         let expires_at = validated_at
             .checked_add(self.lifetime)
             .ok_or_else(protocol_violation)?;
@@ -146,9 +149,9 @@ impl WorthQueryAuthenticationAdapter for WorthQueryLocalProcessPrincipal {
     fn validate<'a>(
         &'a self,
         _credential: (),
-        _scope: &'a WorthQueryRequestScope,
+        scope: &'a WorthQueryRequestScope,
     ) -> WorthQueryAuthenticationFuture<'a> {
-        Box::pin(std::future::ready(self.candidate()))
+        Box::pin(std::future::ready(self.candidate(scope.clock())))
     }
 }
 
@@ -162,11 +165,10 @@ impl<Schema> WorthQueryAdmittedAuthenticationAdapter<Schema, WorthQueryLocalProc
     ) -> Result<WorthQueryAuthenticatedExternalPrincipal<Schema>, WorthQueryAuthenticationDenial>
     {
         self.admit_scope(scope)?;
-        let candidate = self.adapter().candidate().map_err(|failure| {
-            WorthQueryAuthenticationDenial::new(WorthQueryAuthenticationDenialKind::AdapterFailed(
-                failure.kind(),
-            ))
-        })?;
+        let candidate = self
+            .adapter()
+            .candidate(self.clock())
+            .map_err(WorthQueryAuthenticationDenial::adapter_failed)?;
         self.admit_candidate(candidate)
     }
 }

@@ -17,6 +17,7 @@ impl BankHttpMutationContinuation {
         let request = match super::recovery_routes::admit_recovery(
             request,
             self.transport.maximum_deadline,
+            self.runtime().request_clock(),
         ) {
             Ok(request) => request,
             Err((request_id, denial)) => {
@@ -59,6 +60,7 @@ impl BankHttpMutationContinuation {
         let request = match super::recovery_routes::admit_recovery(
             request,
             self.transport.maximum_deadline,
+            self.runtime().request_clock(),
         ) {
             Ok(request) => request,
             Err((request_id, denial)) => {

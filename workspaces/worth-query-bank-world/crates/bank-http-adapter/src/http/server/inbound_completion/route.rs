@@ -93,6 +93,9 @@ impl From<WorthQueryInboundMaintenanceReport> for BankRailMaintenanceBatch {
 pub(in crate::http::server) trait BankRailCompletionRoute:
     Send + Sync
 {
+    fn request_clock(
+        &self,
+    ) -> worth_query_host::facade::admission::authenticated_principal::WorthQueryAdmissionClock;
     fn receive_and_sign(
         &self,
         envelope: &[u8],
@@ -223,6 +226,13 @@ impl<A: BankRailCompletionRuntime> BankRailCompletionRoute for InstalledRoute<A>
                     .runtime()
                     .observe_payment_rail_completion(&self.payment, correlation_token)
             })
+    }
+
+    fn request_clock(
+        &self,
+    ) -> worth_query_host::facade::admission::authenticated_principal::WorthQueryAdmissionClock
+    {
+        self.application.runtime().request_clock().clone()
     }
 
     fn receive_and_sign(

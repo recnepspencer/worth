@@ -130,11 +130,7 @@ where
             .adapter
             .validate(credential, scope)
             .await
-            .map_err(|failure| {
-                WorthQueryAuthenticationDenial::new(
-                    WorthQueryAuthenticationDenialKind::AdapterFailed(failure.kind()),
-                )
-            })?;
+            .map_err(WorthQueryAuthenticationDenial::adapter_failed)?;
         if let Some(interruption) = scope.interruption() {
             return Err(WorthQueryAuthenticationDenial::interrupted(interruption));
         }
@@ -157,6 +153,10 @@ where
         }
     }
 
+    pub(super) fn clock(&self) -> &super::WorthQueryAdmissionClock {
+        &self.clock
+    }
+
     pub(super) fn admit_candidate(
         &self,
         candidate: super::WorthQueryValidatedExternalPrincipal,
@@ -172,12 +172,12 @@ where
                 WorthQueryAuthenticationDenialKind::MethodMismatch,
             ));
         }
-        let wall_now = worth_execution::time::system_time_sampler()
-            .system_time()
-            .map_err(|_| {
-                WorthQueryAuthenticationDenial::new(WorthQueryAuthenticationDenialKind::Expired)
-            })?;
         let monotonic_now = self.clock.now();
+        let wall_now = self.clock.sampler().system_time().map_err(|cause| {
+            WorthQueryAuthenticationDenial::new(
+                WorthQueryAuthenticationDenialKind::ClockUnavailable(cause),
+            )
+        })?;
         if candidate.validated_at() > wall_now {
             return Err(WorthQueryAuthenticationDenial::new(
                 WorthQueryAuthenticationDenialKind::ValidationTimeInFuture,
@@ -189,9 +189,19 @@ where
             .map_err(|_| {
                 WorthQueryAuthenticationDenial::new(WorthQueryAuthenticationDenialKind::Expired)
             })?;
+        if remaining.is_zero() {
+            return Err(WorthQueryAuthenticationDenial::new(
+                WorthQueryAuthenticationDenialKind::Expired,
+            ));
+        }
         let valid_until = monotonic_now.checked_add(remaining).ok_or_else(|| {
             WorthQueryAuthenticationDenial::new(WorthQueryAuthenticationDenialKind::Expired)
         })?;
+        if self.clock.deadline_at(valid_until).is_elapsed() {
+            return Err(WorthQueryAuthenticationDenial::new(
+                WorthQueryAuthenticationDenialKind::Expired,
+            ));
+        }
         let (identity, audience, method, validated_at, expires_at, attributes) =
             candidate.into_parts();
         Ok(WorthQueryAuthenticatedExternalPrincipal::mint(

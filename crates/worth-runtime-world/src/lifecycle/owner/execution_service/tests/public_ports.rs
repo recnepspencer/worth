@@ -7,7 +7,14 @@ pub(super) fn public_world() -> (
     ProductBranchObservation,
 ) {
     let mut fixture = reference_test_fixture::real_fixture(12, 12);
-    let inputs = fixture.owner_inputs(budgets(4), RuntimeWorldClock::from_source(FixedClock));
+    let inputs = fixture.owner_inputs(
+        budgets(4),
+        RuntimeWorldClock::new(std::sync::Arc::new(
+            worth_execution::time::TimeSampler::new(std::sync::Arc::new(
+                worth_execution::time::ControlledTime::at_unix_secs(0),
+            )),
+        )),
+    );
     let owner = RuntimeWorldOwner::builder()
         .with_execution_policy(inputs.execution.request_policy())
         .with_bridge_correspondence(inputs.bridge)

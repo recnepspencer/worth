@@ -46,6 +46,7 @@ fn attach(
         let approval = crate::approval_authentication::install_approval_authentication(
             schema,
             BankApprovalAuthenticationConfiguration::denying(),
+            program.runtime().runtime_clock(),
         )
         .map_err(BankIdentityRuntimeBuildError::WorkflowAuthenticationInstallation)?;
         let workflow =

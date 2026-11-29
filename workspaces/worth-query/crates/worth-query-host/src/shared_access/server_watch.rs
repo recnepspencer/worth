@@ -148,7 +148,7 @@ where
         request_scope: &WorthQueryRequestScope,
         limits: RemoteServerLimits,
     ) -> Result<Vec<u8>, SharedAccessDenial> {
-        if self.is_expired_at(current_unix_secs()?) {
+        if self.is_expired_at(current_unix_secs(request_scope.clock().sampler())?) {
             return Err(SharedAccessDenial::AuthenticationRefused(
                 AuthenticationRefusalReason::TokenExpired,
             ));

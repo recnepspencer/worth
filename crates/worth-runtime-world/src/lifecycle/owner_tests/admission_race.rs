@@ -17,7 +17,11 @@ fn setup() -> (
     let owner = Arc::new(
         TestOwner::new(fixture.owner_inputs(
             super::bootstrap_budgets(),
-            crate::lifecycle::RuntimeWorldClock::from_source(super::FixedClock),
+            crate::lifecycle::RuntimeWorldClock::new(std::sync::Arc::new(
+                worth_execution::time::TimeSampler::new(std::sync::Arc::new(
+                    worth_execution::time::ControlledTime::at_unix_secs(0),
+                )),
+            )),
         ))
         .expect("managed owner construction"),
     );

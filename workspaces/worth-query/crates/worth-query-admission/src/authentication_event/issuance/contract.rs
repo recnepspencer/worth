@@ -1,10 +1,7 @@
 use std::future::Future;
 use std::pin::Pin;
 
-use worth_query_installation::facade::WorthQueryNamedClockFailureKind;
-
 use crate::authenticated_principal::WorthQueryRequestScope;
-use crate::authentication_event::clock::AuthenticationEventClockDenial;
 use crate::authentication_event::intent::WorthQueryAuthenticationEventChallenge;
 
 pub type WorthQueryAuthenticationEventFuture<'a> = Pin<
@@ -51,7 +48,6 @@ pub enum WorthQueryAuthenticationEventDenial {
     EntropyUnavailable,
     IdentityExhausted,
     ClockRangeExceeded,
-    ClockUnavailable(WorthQueryNamedClockFailureKind),
     ClockIdentityChanged,
     ClockRegressed,
     VerifierFailed(WorthQueryAuthenticationEventVerifierFailure),
@@ -66,14 +62,3 @@ impl std::fmt::Display for WorthQueryAuthenticationEventDenial {
 }
 
 impl std::error::Error for WorthQueryAuthenticationEventDenial {}
-
-impl From<AuthenticationEventClockDenial> for WorthQueryAuthenticationEventDenial {
-    fn from(value: AuthenticationEventClockDenial) -> Self {
-        match value {
-            AuthenticationEventClockDenial::InvalidInstallation => Self::InvalidInstallation,
-            AuthenticationEventClockDenial::Source(kind) => Self::ClockUnavailable(kind),
-            AuthenticationEventClockDenial::IdentityChanged => Self::ClockIdentityChanged,
-            AuthenticationEventClockDenial::Regressed => Self::ClockRegressed,
-        }
-    }
-}

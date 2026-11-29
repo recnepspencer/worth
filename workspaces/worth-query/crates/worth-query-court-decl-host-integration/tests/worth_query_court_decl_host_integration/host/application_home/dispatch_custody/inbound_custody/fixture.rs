@@ -37,7 +37,10 @@ impl Owners {
             self.handlers.clone(),
             seed,
         )
-        .with_authorization_time_source(self.now.clone());
+        .with_authorization_time_source(
+                worth_query_host::facade::primary_graph::WorthQueryRuntimeClock::from(self.now.clone())
+                    .with_admission_clock(worth_query_host::facade::admission::authenticated_principal::WorthQueryAdmissionClock::system()),
+            );
         let home = with_bootstrap_advancement_from_request(execution, |phase| {
             request.open_in_advancement(&phase)
         })

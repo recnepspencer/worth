@@ -77,7 +77,7 @@ pub fn world_resources_with_capacity(
                     .owner_created_component_custody_records,
             },
         },
-        runtime::WorthQueryProductWorldClock::start(clock),
+        clock,
         runtime::WorthQueryInvalidationResources::new(),
         execution_policy,
     )

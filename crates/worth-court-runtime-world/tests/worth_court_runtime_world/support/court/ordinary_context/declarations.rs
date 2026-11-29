@@ -85,7 +85,11 @@ impl CompositeSupplyChainCourt {
             bridge,
             installed,
             limits,
-            RuntimeWorldClock::from_source(crate::court::ordinary_context::budgets::CourtClock),
+            RuntimeWorldClock::new(std::sync::Arc::new(
+                worth_execution::time::TimeSampler::new(std::sync::Arc::new(
+                    worth_execution::time::ControlledTime::at_unix_secs(0),
+                )),
+            )),
         )
     }
     pub(crate) fn from_installed_graph_with_clock(

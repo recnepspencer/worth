@@ -11,8 +11,8 @@ use crate::budget::{
     RuntimeWorldRecoveryBudgetInstallation, RuntimeWorldRetentionBudgetInstallation,
 };
 use crate::lifecycle::{
-    RuntimeWorldClock, RuntimeWorldClockSource, RuntimeWorldCloseDenial,
-    RuntimeWorldOwnerExecutionService, RuntimeWorldPreparationService,
+    RuntimeWorldClock, RuntimeWorldCloseDenial, RuntimeWorldOwnerExecutionService,
+    RuntimeWorldPreparationService,
 };
 
 use crate::publication::{
@@ -22,14 +22,6 @@ use crate::publication::{
 use crate::recovery::ProductUnpublishedCause;
 
 type TestOwner = super::super::RuntimeWorldOwnerRoot<(), (), (), (), ()>;
-
-struct FixedClock;
-
-impl RuntimeWorldClockSource for FixedClock {
-    fn now(&self) -> crate::lifecycle::RuntimeWorldInstant {
-        crate::lifecycle::RuntimeWorldInstant::from_ticks(7)
-    }
-}
 
 fn budgets() -> RuntimeWorldBudgets {
     RuntimeWorldBudgets::install(RuntimeWorldBudgetInstallation {
@@ -70,8 +62,15 @@ fn setup() -> (
 ) {
     let mut fixture = reference_test_fixture::real_fixture(8, 8);
     let owner = Arc::new(
-        TestOwner::new(fixture.owner_inputs(budgets(), RuntimeWorldClock::from_source(FixedClock)))
-            .expect("managed owner construction"),
+        TestOwner::new(fixture.owner_inputs(
+            budgets(),
+            RuntimeWorldClock::new(std::sync::Arc::new(
+                worth_execution::time::TimeSampler::new(std::sync::Arc::new(
+                    worth_execution::time::ControlledTime::at_unix_secs(0),
+                )),
+            )),
+        ))
+        .expect("managed owner construction"),
     );
     let performed = match owner.bootstrap_root(fixture.bootstrap_intent()) {
         crate::branch::RuntimeWorldBootstrapOutcome::Performed(performed) => performed,

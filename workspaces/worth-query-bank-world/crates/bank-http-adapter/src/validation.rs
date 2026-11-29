@@ -22,9 +22,10 @@ pub(crate) async fn validate_credential(
     credential: AuthentikOidcCredential,
     scope: &WorthQueryRequestScope,
 ) -> Result<WorthQueryValidatedExternalPrincipal, WorthQueryAuthenticationAdapterFailure> {
+    let now = sampled_wall(scope)?;
     let local = {
         let client = adapter.client.read().await;
-        validate_id_token(&client, &credential)
+        validate_id_token(&client, &credential, now)
     };
     let mut local = match local {
         Err(LocalValidationError::MissingSigningKey) => {
@@ -33,7 +34,7 @@ pub(crate) async fn validate_credential(
         result => result,
     }
     .map_err(LocalValidationError::failure)?;
-    require_unexpired(local.expires_at, sampled_wall()?)?;
+    require_unexpired(local.expires_at, sampled_wall(scope)?)?;
 
     let introspection = {
         let client = adapter.client.read().await;
@@ -47,7 +48,7 @@ pub(crate) async fn validate_credential(
                 failure(WorthQueryAuthenticationAdapterFailureKind::DependencyUnavailable)
             })?
     };
-    let validated_at = sampled_wall()?;
+    let validated_at = sampled_wall(scope)?;
     require_unexpired(local.expires_at, validated_at)?;
     validate_introspection(adapter, &local, &introspection)?;
     if let Some(introspection_expiry) = introspection.exp().map(SystemTime::from) {
@@ -73,10 +74,12 @@ pub(crate) async fn validate_credential(
     .map_err(|_| failure(WorthQueryAuthenticationAdapterFailureKind::ProtocolViolation))
 }
 
-fn sampled_wall() -> Result<SystemTime, WorthQueryAuthenticationAdapterFailure> {
-    worth_execution::time::system_time_sampler()
-        .system_time()
-        .map_err(|_| failure(WorthQueryAuthenticationAdapterFailureKind::DependencyUnavailable))
+fn sampled_wall(
+    scope: &WorthQueryRequestScope,
+) -> Result<SystemTime, WorthQueryAuthenticationAdapterFailure> {
+    scope.clock().sampler().system_time().map_err(|cause| {
+        failure(WorthQueryAuthenticationAdapterFailureKind::ClockUnavailable(cause))
+    })
 }
 
 fn require_unexpired(
@@ -130,7 +133,11 @@ async fn validate_after_missing_key(
         .map_err(LocalValidationError::Interrupted)?;
     {
         let client = adapter.client.read().await;
-        match validate_id_token(&client, credential) {
+        match validate_id_token(
+            &client,
+            credential,
+            sampled_wall(scope).map_err(LocalValidationError::Clock)?,
+        ) {
             Ok(validated) => return Ok(validated),
             Err(LocalValidationError::MissingSigningKey) => {}
             Err(other) => return Err(other),
@@ -149,16 +156,22 @@ async fn validate_after_missing_key(
         .jwks_refresh_count
         .fetch_add(1, std::sync::atomic::Ordering::AcqRel);
     let client = adapter.client.read().await;
-    validate_id_token(&client, credential)
+    validate_id_token(
+        &client,
+        credential,
+        sampled_wall(scope).map_err(LocalValidationError::Clock)?,
+    )
 }
 
 fn validate_id_token(
     client: &AuthentikClient,
     credential: &AuthentikOidcCredential,
+    now: SystemTime,
 ) -> Result<LocallyValidatedIdentity, LocalValidationError> {
     let verifier = client
         .id_token_verifier()
-        .set_allowed_algs(AuthentikOidcAdapter::allowed_signing_algorithms());
+        .set_allowed_algs(AuthentikOidcAdapter::allowed_signing_algorithms())
+        .set_time_fn(move || now.into());
     let claims = credential
         .id_token
         .claims(&verifier, &credential.nonce)
@@ -216,6 +229,7 @@ struct LocallyValidatedIdentity {
 
 enum LocalValidationError {
     MissingSigningKey,
+    Clock(WorthQueryAuthenticationAdapterFailure),
     Expired,
     Rejected,
     DependencyUnavailable,
@@ -235,6 +249,7 @@ impl LocalValidationError {
 
     fn failure(self) -> WorthQueryAuthenticationAdapterFailure {
         match self {
+            Self::Clock(cause) => cause,
             Self::Expired => failure(WorthQueryAuthenticationAdapterFailureKind::CredentialExpired),
             Self::DependencyUnavailable => {
                 failure(WorthQueryAuthenticationAdapterFailureKind::DependencyUnavailable)

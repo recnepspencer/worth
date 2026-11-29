@@ -69,12 +69,13 @@ pub(in crate::http::server) async fn receive(
     };
     let cancellation = WorthQueryCancellationSource::new();
     let _cancel_on_drop = CancelOnDrop(cancellation.clone());
-    let deadline = worth_query_host::facade::admission::authenticated_principal::WorthQueryAdmissionClock::system().now() + state.maximum_deadline;
+    let clock = state.route.request_clock();
+    let deadline = clock.now() + state.maximum_deadline;
     let wake = state.wake;
     let route = state.route;
     let task = tokio::task::spawn_blocking(move || {
         let _slot = slot;
-        let request = WorthQueryRequestScope::new(Some(deadline), cancellation.token(), worth_query_host::facade::admission::authenticated_principal::WorthQueryAdmissionClock::system());
+        let request = WorthQueryRequestScope::new(Some(deadline), cancellation.token(), clock);
         let result = route.receive_and_sign(&envelope, &request);
         if result
             .as_ref()

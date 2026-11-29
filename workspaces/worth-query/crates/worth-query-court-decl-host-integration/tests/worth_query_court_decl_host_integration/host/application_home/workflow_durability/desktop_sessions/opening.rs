@@ -46,7 +46,10 @@ pub(super) fn open(
             .support(document::actor_generation::validated_actor_program())
             .support(document::model_lifecycle::validated_model_lifecycle_program()),
     )
-    .with_authorization_time_source(trusted.clone())
+    .with_authorization_time_source(
+        worth_query_host::facade::primary_graph::WorthQueryRuntimeClock::from(trusted.clone())
+            .with_admission_clock(WorthQueryAdmissionClock::system()),
+    )
     .with_initial_state(document::host::seed_host);
     let home = match location {
         Location::MemoryOnly => WorthQueryApplicationHome::open_memory(config),

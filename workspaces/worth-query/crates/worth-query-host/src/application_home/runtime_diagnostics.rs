@@ -51,20 +51,28 @@ impl<Schema: ApplicationSchema, Program> WorthQueryApplicationHome<Schema, Progr
     ) -> Result<WorthQueryRetainedStorageDiagnostics, WorthQueryRetainedStorageDiagnosticsDenial>
     {
         use worth_query_admission::facade::authenticated_principal::{
-            WorthQueryAdmissionClock, WorthQueryCancellationSource, WorthQueryRequestScope,
+            WorthQueryCancellationSource, WorthQueryRequestScope,
         };
         let scope = WorthQueryRequestScope::new(
             None,
             WorthQueryCancellationSource::new().token(),
-            WorthQueryAdmissionClock::system(),
+            self.primary_graph()
+                .runtime_clock()
+                .admission_clock()
+                .clone(),
         );
+        self.inspect_retained_storage_with_scope(&scope)
+    }
+
+    /// Inspect storage under the caller's cancellation and deadline.
+    pub fn inspect_retained_storage_with_scope(
+        &self,
+        scope: &worth_query_admission::facade::authenticated_principal::WorthQueryRequestScope,
+    ) -> Result<WorthQueryRetainedStorageDiagnostics, WorthQueryRetainedStorageDiagnosticsDenial>
+    {
         let graph = self.primary_graph();
         graph
-            .with_funded_application_advancement(
-                &scope,
-                worth_execution::ExecutionAllocationPolicy::SystemAllocation,
-                |phase| graph.inspect_retained_storage(&phase),
-            )
+            .with_application_advancement(scope, |phase| graph.inspect_retained_storage(&phase))
             .map_err(WorthQueryRetainedStorageDiagnosticsDenial::Advancement)?
     }
 }

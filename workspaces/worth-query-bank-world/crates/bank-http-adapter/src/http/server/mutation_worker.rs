@@ -61,8 +61,11 @@ pub(super) async fn run<A: BankHttpApplicationAuthenticator>(
                 cancellation,
                 response,
             } => {
-                let scope =
-                    WorthQueryRequestScope::new(Some(command.deadline), cancellation.token(), worth_query_host::facade::admission::authenticated_principal::WorthQueryAdmissionClock::system());
+                let scope = WorthQueryRequestScope::new(
+                    Some(command.deadline),
+                    cancellation.token(),
+                    application.runtime().request_clock().clone(),
+                );
                 let outcome = super::mutation_advancement::execute(
                     application.as_ref(),
                     &mut records,

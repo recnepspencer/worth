@@ -199,12 +199,6 @@ where
 #[cfg(test)]
 mod tests {
     use super::*;
-    struct Clock;
-    impl crate::lifecycle::RuntimeWorldClockSource for Clock {
-        fn now(&self) -> crate::lifecycle::RuntimeWorldInstant {
-            crate::lifecycle::RuntimeWorldInstant::from_ticks(0)
-        }
-    }
     fn owner() -> (
         crate::branch::reference_test_fixture::RealReferenceFixture,
         crate::lifecycle::RuntimeWorldOwnerRoot<(), (), (), (), ()>,
@@ -212,7 +206,11 @@ mod tests {
         let mut fixture = crate::branch::reference_test_fixture::real_fixture(8, 8);
         let owner = crate::lifecycle::RuntimeWorldOwnerRoot::new(fixture.owner_inputs(
             crate::budget::RuntimeWorldBudgets::without_policy_limits(),
-            crate::lifecycle::RuntimeWorldClock::from_source(Clock),
+            crate::lifecycle::RuntimeWorldClock::new(std::sync::Arc::new(
+                worth_execution::time::TimeSampler::new(std::sync::Arc::new(
+                    worth_execution::time::ControlledTime::at_unix_secs(0),
+                )),
+            )),
         ))
         .unwrap();
         (fixture, owner)

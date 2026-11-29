@@ -42,6 +42,6 @@ pub fn request_lapse(
             }
         });
     }
-    (request.clock().now() >= authentication_valid_until)
+    (request.clock().deadline_at(authentication_valid_until).is_elapsed())
         .then_some(WorthQueryAdmissionLapse::AuthenticationExpired)
 }

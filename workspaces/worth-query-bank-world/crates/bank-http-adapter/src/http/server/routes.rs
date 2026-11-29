@@ -41,6 +41,7 @@ pub(super) struct BankHttpRouteState {
     pub(super) rail_slots: std::sync::Arc<tokio::sync::Semaphore>,
     pub(super) rail_maintenance_wake: std::sync::Arc<tokio::sync::Notify>,
     pub(super) maximum_deadline: Duration,
+    pub(super) clock: worth_execution::MonotonicClock,
 }
 
 impl BankHttpRouteState {
@@ -55,6 +56,7 @@ impl BankHttpRouteState {
         rail_slots: std::sync::Arc<tokio::sync::Semaphore>,
         rail_maintenance_wake: std::sync::Arc<tokio::sync::Notify>,
         maximum_deadline: Duration,
+        clock: worth_execution::MonotonicClock,
     ) -> Self {
         Self {
             queue,
@@ -67,6 +69,7 @@ impl BankHttpRouteState {
             rail_slots,
             rail_maintenance_wake,
             maximum_deadline,
+            clock,
         }
     }
 }
@@ -113,7 +116,7 @@ async fn account_summary(
         Ok(Json(request)) => request,
         Err(_) => return response(malformed(None)),
     };
-    let admitted = match admit_request(request, state.maximum_deadline) {
+    let admitted = match admit_request(request, state.maximum_deadline, &state.clock) {
         Ok(request) => request,
         Err(rejected) => {
             return response(denied(rejected.request_id, rejected.denial));
@@ -125,6 +128,7 @@ async fn account_summary(
 fn admit_request(
     request: BankHttpAccountSummaryRequest,
     maximum_deadline: Duration,
+    clock: &worth_execution::MonotonicClock,
 ) -> Result<AdmittedAccountSummaryRequest, super::request_admission::RejectedBankHttpRequest> {
     let basis = UnadmittedBankHttpRequestBasis {
         protocol: request.protocol,
@@ -132,7 +136,7 @@ fn admit_request(
         account: request.account,
         deadline_milliseconds: request.controls.deadline_milliseconds,
     }
-    .admit(maximum_deadline)?;
+    .admit(maximum_deadline, clock)?;
     Ok(AdmittedAccountSummaryRequest {
         request_id: basis.request_id,
         credential: request.credential,

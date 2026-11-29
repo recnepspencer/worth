@@ -68,8 +68,7 @@ pub use application_query::{
 };
 pub use approval_authentication::{
     install_approval_authentication, BankApprovalAuthenticationConfiguration,
-    BankApprovalAuthenticationOwner, BankApprovalClock, BankApprovalClockSource,
-    BankApprovalCredential, BankApprovalVerifier,
+    BankApprovalAuthenticationOwner, BankApprovalCredential, BankApprovalVerifier,
 };
 pub use approved_payment_workflow::{
     BankApprovedPaymentApplyOutcome, BankApprovedPaymentAssessment,

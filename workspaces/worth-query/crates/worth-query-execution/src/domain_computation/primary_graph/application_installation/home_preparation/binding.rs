@@ -115,7 +115,7 @@ impl<Schema: ApplicationSchemaComposition, Program> HomeApplicationState<Schema,
         let (budgets, clock, _, execution) = self.limits.world.clone().into_parts();
         (
             budgets,
-            worth_runtime_world::facade::RuntimeWorldClock::from_source(clock),
+            worth_runtime_world::facade::RuntimeWorldClock::new(clock.sampler().clone()),
             execution.policy,
             execution.authority,
             self.limits.conditionals,

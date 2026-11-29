@@ -1,21 +1,18 @@
 use std::future::Future;
 use std::num::NonZeroUsize;
 use std::pin::pin;
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::task::{Context, Poll, Waker};
 use std::time::Duration;
 
+use worth_execution::time::{ControlledTime, TimeSampler};
 use worth_foundational::facade::CanonicalDigestId;
 use worth_query_declaration::facade::application_schema::{
     ApplicationSchema, ApplicationSchemaDeclaration, ApplicationSchemaDeclarationBuilder,
 };
 use worth_query_declaration::facade::authentication::WorthQueryExternalPrincipalIdentity;
-use worth_query_installation::facade::{
-    WorthQueryClockCoordinate, WorthQueryClockSourceIdentity, WorthQueryClockTimelineIdentity,
-    WorthQueryNamedClock, WorthQueryNamedClockFailure, WorthQueryNamedClockReading,
-    WorthQueryNamedClockSource,
-};
+use worth_query_installation::facade::WorthQueryClockSourceIdentity;
 use worth_query_installation::facade::{
     WorthQueryInstallationAdmissionProfile, WorthQueryInstallationGeneration,
     WorthQueryInstallationRuntimeIdentity, WorthQueryPortableDomainIdentity,
@@ -89,59 +86,6 @@ impl WorthQueryAuthenticationAdapter for PrincipalAdapter {
             )
             .unwrap())
         })
-    }
-}
-
-struct AuthenticationClock;
-
-impl WorthQueryNamedClock for AuthenticationClock {
-    const PORTABLE_IDENTITY: &'static str = "test.authentication-clock.v1";
-}
-
-#[derive(Clone)]
-struct ClockSource {
-    now: Arc<AtomicU64>,
-    sequence: Arc<AtomicU64>,
-    changed_identity: Arc<AtomicBool>,
-}
-
-impl ClockSource {
-    fn new() -> Self {
-        Self {
-            now: Arc::new(AtomicU64::new(1_000)),
-            sequence: Arc::new(AtomicU64::new(1)),
-            changed_identity: Arc::new(AtomicBool::new(false)),
-        }
-    }
-
-    fn advance(&self, nanoseconds: u64) {
-        self.now.fetch_add(nanoseconds, Ordering::SeqCst);
-    }
-}
-
-impl WorthQueryNamedClockSource<AuthenticationClock> for ClockSource {
-    const SEMANTIC_IDENTITY: &'static str = "test.clock-source.v1";
-
-    fn source_identity(&self) -> WorthQueryClockSourceIdentity {
-        WorthQueryClockSourceIdentity::declare("source-a").unwrap()
-    }
-
-    fn timeline_identity(&self) -> WorthQueryClockTimelineIdentity {
-        let identity = if self.changed_identity.load(Ordering::SeqCst) {
-            "timeline-b"
-        } else {
-            "timeline-a"
-        };
-        WorthQueryClockTimelineIdentity::declare(identity).unwrap()
-    }
-
-    fn observe(
-        &self,
-    ) -> Result<WorthQueryNamedClockReading<AuthenticationClock>, WorthQueryNamedClockFailure> {
-        Ok(WorthQueryNamedClockReading::new(
-            self.sequence.fetch_add(1, Ordering::SeqCst),
-            WorthQueryClockCoordinate::from_nanoseconds(self.now.load(Ordering::SeqCst)),
-        ))
     }
 }
 
@@ -280,16 +224,17 @@ fn block_on<F: Future>(future: F) -> F::Output {
 fn admitted_event_binds_exact_intent_principal_and_single_use() {
     let schema = installed_schema();
     let principal = principal(&schema);
-    let source = ClockSource::new();
+    let source = Arc::new(ControlledTime::at_unix_secs(0));
     let nonces = Arc::new(Mutex::new(Vec::new()));
     let policy = WorthQueryAuthenticationEventPolicy::new(
         Duration::from_nanos(100),
         WorthQueryAuthenticationEventReuse::SingleUse,
     )
     .unwrap();
-    let owner = install_authentication_event_owner::<TestSchema, AuthenticationClock, _, _>(
+    let owner = install_authentication_event_owner::<TestSchema, _>(
         &schema,
-        source,
+        Arc::new(TimeSampler::new(source)),
+        WorthQueryClockSourceIdentity::declare("event-test").unwrap(),
         EventVerifier {
             observed_nonces: Arc::clone(&nonces),
         },
@@ -306,7 +251,7 @@ fn admitted_event_binds_exact_intent_principal_and_single_use() {
     ))
     .ok()
     .unwrap();
-    assert_eq!(event.issued_at_nanoseconds(), 1_000);
+    assert_eq!(event.issued_at_nanoseconds(), 0);
     assert_eq!(event.policy(), policy);
     assert_eq!(
         owner
@@ -350,17 +295,17 @@ fn admitted_event_binds_exact_intent_principal_and_single_use() {
         .readmit_consumed_for_signing(proof, &principal, &intended, &scope())
         .ok()
         .unwrap();
-    let foreign_owner =
-        install_authentication_event_owner::<TestSchema, AuthenticationClock, _, _>(
-            &schema,
-            ClockSource::new(),
-            EventVerifier {
-                observed_nonces: Arc::new(Mutex::new(Vec::new())),
-            },
-            policy,
-            NonZeroUsize::new(2).unwrap(),
-        )
-        .unwrap();
+    let foreign_owner = install_authentication_event_owner::<TestSchema, _>(
+        &schema,
+        Arc::new(TimeSampler::new(Arc::new(ControlledTime::at_unix_secs(0)))),
+        WorthQueryClockSourceIdentity::declare("event-test").unwrap(),
+        EventVerifier {
+            observed_nonces: Arc::new(Mutex::new(Vec::new())),
+        },
+        policy,
+        NonZeroUsize::new(2).unwrap(),
+    )
+    .unwrap();
     assert_eq!(
         foreign_owner
             .readmit_consumed_for_signing(proof, &principal, &intended, &scope())

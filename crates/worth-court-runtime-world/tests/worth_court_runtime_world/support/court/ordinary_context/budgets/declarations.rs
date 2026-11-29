@@ -32,9 +32,3 @@ pub(crate) fn limited(history: u64, pins: u64) -> RuntimeWorldBudgets {
     })
     .unwrap()
 }
-pub(crate) struct CourtClock;
-impl RuntimeWorldClockSource for CourtClock {
-    fn now(&self) -> RuntimeWorldInstant {
-        RuntimeWorldInstant::from_ticks(100)
-    }
-}

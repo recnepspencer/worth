@@ -22,7 +22,7 @@ use crate::application_home::DEFAULT_HOST_EXECUTION_POLICY;
 /// Computes the default bounded policy for a new [`WorthQueryHostSession`],
 /// staying within both [`DEFAULT_HOST_EXECUTION_POLICY`] and the Home's
 /// installed execution policy.
-pub(super) fn default_session_policy(
+pub(crate) fn default_session_policy(
     installed: Option<ExecutionRequestPolicy>,
 ) -> ExecutionRequestPolicy {
     let Some(installed) = installed else {
@@ -63,36 +63,44 @@ pub(super) fn default_session_policy(
     )
 }
 
-fn constrain_against_installed_serial(
+pub(crate) fn validate_installed_execution_policy(
     requested: ExecutionRequestPolicy,
     installed: ExecutionRequestPolicy,
-) -> Result<ExecutionRequestPolicy, LeaseDenial> {
+) -> Result<(), LeaseDenial> {
     if requested.determinism() != installed.determinism() {
         return Err(LeaseDenial::EquivalenceContractUnavailable);
     }
-    if requested.max_workers().get() > installed.max_workers().get() {
+    if requested.max_workers() > installed.max_workers() {
         return Err(LeaseDenial::WorkerLimitExceedsParent);
     }
     let installed_budget = installed.accounting();
     let requested_budget = requested.accounting();
-    let installed_memory = installed_budget.and_then(|b| b.charged_memory_bytes());
-    let requested_memory = requested_budget.and_then(|b| b.charged_memory_bytes());
-    if let Some(parent) = installed_memory
-        && requested_memory.is_none_or(|child| child > parent)
+    if let Some(parent) = installed_budget.and_then(|b| b.charged_memory_bytes())
+        && requested_budget
+            .and_then(|b| b.charged_memory_bytes())
+            .is_none_or(|child| child > parent)
     {
         return Err(LeaseDenial::MemoryLimitExceedsParent);
     }
-    let effective_memory = requested_memory.or(installed_memory);
-
-    let installed_work = installed_budget.and_then(|b| b.work_ceiling());
-    let requested_work = requested_budget.and_then(|b| b.work_ceiling());
-    if let Some(parent) = installed_work
-        && requested_work.is_none_or(|child| child > parent)
+    if let Some(parent) = installed_budget.and_then(|b| b.work_ceiling())
+        && requested_budget
+            .and_then(|b| b.work_ceiling())
+            .is_none_or(|child| child > parent)
     {
         return Err(LeaseDenial::WorkLimitExceedsParent);
     }
-    let effective_work = requested_work.or(installed_work);
+    Ok(())
+}
 
+pub(crate) fn constrain_against_installed_serial(
+    requested: ExecutionRequestPolicy,
+    installed: ExecutionRequestPolicy,
+) -> Result<ExecutionRequestPolicy, LeaseDenial> {
+    validate_installed_execution_policy(requested, installed)?;
+    let installed_budget = installed.accounting();
+    let requested_budget = requested.accounting();
+    let effective_memory = requested_budget.and_then(|b| b.charged_memory_bytes());
+    let effective_work = requested_budget.and_then(|b| b.work_ceiling());
     let effective = if effective_memory.is_some()
         || effective_work.is_some()
         || requested_budget.is_some()
@@ -113,11 +121,18 @@ fn constrain_against_installed_serial(
     Ok(effective)
 }
 
-pub(super) fn open_policy_lease<'a, Schema: ApplicationSchema>(
+pub(crate) fn open_policy_lease<'a, Schema: ApplicationSchema>(
     graph: &'a WorthQueryPrimaryGraphApplicationRuntime<Schema>,
     policy: ExecutionRequestPolicy,
     scope: &WorthQueryRequestScope,
 ) -> Result<ExecutionResourceLease<'a>, WorthQueryAdvancementDenial> {
+    let installed =
+        graph
+            .installed_execution_policy()
+            .ok_or(WorthQueryAdvancementDenial::Resource(
+                WorthQueryManagedComputationResourceDenial::NoActiveExecutionScope,
+            ))?;
+    validate_installed_execution_policy(policy, installed).map_err(map_lease_denial)?;
     let request = LeaseRequest {
         policy,
         cancellation: scope.cancellation().execution_token(),
@@ -126,12 +141,6 @@ pub(super) fn open_policy_lease<'a, Schema: ApplicationSchema>(
     match graph.request_execution_lease(request.clone()) {
         Ok(lease) => Ok(lease),
         Err(WorthQueryExecutionLeaseDenial::Unavailable) => {
-            let installed =
-                graph
-                    .installed_execution_policy()
-                    .ok_or(WorthQueryAdvancementDenial::Resource(
-                        WorthQueryManagedComputationResourceDenial::NoActiveExecutionScope,
-                    ))?;
             let bounded =
                 constrain_against_installed_serial(policy, installed).map_err(map_lease_denial)?;
             ExecutionResourceLease::serial(LeaseRequest {

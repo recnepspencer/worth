@@ -20,8 +20,8 @@ use worth_signal::facade::runtime::SignalConditionalEvaluationBudget;
 
 use super::WorthQueryApplicationLimits;
 use crate::domain_computation::execution_runtime::{
-    product_world::{WorthQueryProductWorldClock, WorthQueryProductWorldResources},
-    WorthQueryApplicationQueryResourceProfile, WorthQueryInvalidationResources,
+    product_world::WorthQueryProductWorldResources, WorthQueryApplicationQueryResourceProfile,
+    WorthQueryInvalidationResources,
 };
 
 impl WorthQueryApplicationLimits {
@@ -42,7 +42,7 @@ impl WorthQueryApplicationLimits {
         Self::new(
             WorthQueryProductWorldResources::new(
                 RuntimeWorldBudgets::without_policy_limits(),
-                WorthQueryProductWorldClock::start(clock),
+                clock,
                 WorthQueryInvalidationResources::new(),
                 Self::SERIAL_EXECUTION_POLICY,
             ),
@@ -185,7 +185,7 @@ impl WorthQueryBoundedApplicationLimits {
     pub fn install(self) -> Result<WorthQueryApplicationLimits, RuntimeWorldBudgetDenial> {
         WorthQueryProductWorldResources::install(
             self.budgets,
-            WorthQueryProductWorldClock::start(self.clock),
+            self.clock,
             WorthQueryInvalidationResources::new(),
             self.execution,
         )

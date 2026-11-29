@@ -4,7 +4,6 @@
 use worth_runtime_world::facade::RuntimeWorldBudgets;
 
 use super::resources::{WorthQueryProductExecution, WorthQueryProductWorldResources};
-use super::WorthQueryProductWorldClock;
 
 pub trait ProductWorldResourcesInternalPort: Sized {
     fn admits_clock(
@@ -16,7 +15,7 @@ pub trait ProductWorldResourcesInternalPort: Sized {
         self,
     ) -> (
         RuntimeWorldBudgets,
-        WorthQueryProductWorldClock,
+        worth_query_admission::facade::authenticated_principal::WorthQueryAdmissionClock,
         super::super::WorthQueryInvalidationResources,
         WorthQueryProductExecution,
     );
@@ -34,7 +33,7 @@ impl ProductWorldResourcesInternalPort for WorthQueryProductWorldResources {
         self,
     ) -> (
         RuntimeWorldBudgets,
-        WorthQueryProductWorldClock,
+        worth_query_admission::facade::authenticated_principal::WorthQueryAdmissionClock,
         super::super::WorthQueryInvalidationResources,
         WorthQueryProductExecution,
     ) {

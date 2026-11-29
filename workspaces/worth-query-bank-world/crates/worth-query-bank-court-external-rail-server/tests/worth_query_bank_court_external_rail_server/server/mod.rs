@@ -9,4 +9,5 @@ pub(crate) mod ordinary_mutations;
 pub(crate) mod ordinary_reads;
 pub(crate) mod parallel_history;
 pub(crate) mod public_create_personal_account;
+pub(crate) mod sampled_approval;
 pub(crate) mod workflow_continuations;

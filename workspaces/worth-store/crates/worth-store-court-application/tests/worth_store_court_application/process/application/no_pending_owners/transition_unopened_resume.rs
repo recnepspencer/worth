@@ -124,7 +124,11 @@ fn an_intent_only_restart_starts_its_original_assignment_once_and_keeps_refused_
                 grant.admission(),
                 permit,
                 &cancellation.token(),
-                Some(worth_runtime_world::facade::RuntimeWorldInstant::from_ticks(0)),
+                Some(
+                    worth_runtime_world::facade::RuntimeWorldInstant::from_monotonic(
+                        worth_execution::time::system_time_sampler().monotonic(),
+                    ),
+                ),
             )
             .unwrap_err();
         match cause {

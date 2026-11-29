@@ -20,9 +20,15 @@ fn no_policy_world_keeps_distinct_originals_history_and_final_drop_custody() {
     ] {
         assert_eq!(policy.get(), None);
     }
-    let owner =
-        TestOwner::new(fixture.owner_inputs(budgets, RuntimeWorldClock::from_source(FixedClock)))
-            .unwrap();
+    let owner = TestOwner::new(fixture.owner_inputs(
+        budgets,
+        RuntimeWorldClock::new(std::sync::Arc::new(
+            worth_execution::time::TimeSampler::new(std::sync::Arc::new(
+                worth_execution::time::ControlledTime::at_unix_secs(0),
+            )),
+        )),
+    ))
+    .unwrap();
     let mut current = match owner.bootstrap_root(fixture.bootstrap_intent()) {
         RuntimeWorldBootstrapOutcome::Performed(performed) => performed.product_branch().clone(),
         other => panic!("real bootstrap: {other:?}"),

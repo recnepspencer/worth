@@ -13,12 +13,6 @@ mod maintenance_allowance;
 #[path = "readmission/selected_source.rs"]
 mod selected_source;
 
-struct Clock;
-impl RuntimeWorldClockSource for Clock {
-    fn now(&self) -> RuntimeWorldInstant {
-        RuntimeWorldInstant::from_ticks(0)
-    }
-}
 struct UnboundDelivery;
 impl InvalidationSink for UnboundDelivery {
     fn deliver_invalidation(
@@ -89,7 +83,11 @@ fn recipe(
     let builder = RuntimeWorldOwner::builder()
         .with_authored_signal(Arc::clone(&attachment))
         .with_budgets(RuntimeWorldBudgets::without_policy_limits())
-        .with_clock(RuntimeWorldClock::from_source(Clock))
+        .with_clock(RuntimeWorldClock::new(std::sync::Arc::new(
+            worth_execution::time::TimeSampler::new(std::sync::Arc::new(
+                worth_execution::time::ControlledTime::at_unix_secs(0),
+            )),
+        )))
         .with_execution_policy(worth_foundational::ExecutionRequestPolicy::new(
             worth_foundational::ExecutionPosture::Serial,
             worth_foundational::DeterminismContract::CanonicalBitwise,

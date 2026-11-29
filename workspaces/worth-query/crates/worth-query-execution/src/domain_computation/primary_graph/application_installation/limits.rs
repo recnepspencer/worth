@@ -27,6 +27,31 @@ pub struct WorthQueryApplicationLimits {
 }
 
 impl WorthQueryApplicationLimits {
+    pub fn execution_funding(
+        &self,
+    ) -> (
+        worth_foundational::ExecutionRequestPolicy,
+        Option<std::sync::Arc<worth_execution::ExecutionAuthority>>,
+    ) {
+        self.world.execution_funding()
+    }
+
+    pub fn admission_clock(&self) -> &worth_execution::MonotonicClock {
+        self.world.admission_clock()
+    }
+
+    pub(super) fn bind_runtime_clock(
+        mut self,
+        source: Option<&crate::domain_computation::runtime_time::WorthQueryRuntimeClock>,
+    ) -> Self {
+        if let Some(source) = source {
+            self.world = self
+                .world
+                .with_admission_clock(source.admission_clock().clone());
+        }
+        self
+    }
+
     /// Installs the caller's process execution authority in the application's
     /// World on fresh installation or checkpoint reopen, without changing policy.
     pub fn with_execution_authority(

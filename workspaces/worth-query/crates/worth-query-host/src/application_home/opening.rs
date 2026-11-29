@@ -27,8 +27,13 @@ where
         WorthQueryApplicationHome<Schema, Program>,
         WorthQueryApplicationHomeOpenRefused<Schema, Program>,
     > {
+        let funding = super::close_policy::HomeCloseFunding::from_limits(&self.limits);
         worth_execution::run_with_execution_stack(move || {
             self.open_in_advancement_on_execution_stack(phase)
+        })
+        .map_err(|mut refusal| {
+            refusal.funding = Some(Box::new(funding));
+            refusal
         })
     }
 

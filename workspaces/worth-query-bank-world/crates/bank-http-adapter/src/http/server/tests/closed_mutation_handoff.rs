@@ -22,7 +22,8 @@ async fn lost_closed_source_handoff_restores_the_actual_owner_and_its_capacity()
     let scope = WorthQueryRequestScope::new(None, cancellation.token(), worth_query_host::facade::admission::authenticated_principal::WorthQueryAdmissionClock::system());
     let principal = application.authenticate(&scope).await;
     let request = application.runtime.request(&principal, &scope);
-    let create = admit(decode(create("closed-handoff", 17)), Duration::from_secs(5)).unwrap();
+    let clock = application.runtime.request_clock().clone();
+    let create = admit(decode(create("closed-handoff", 17)), Duration::from_secs(5), &clock).unwrap();
     let MutationCommand::Create {
         input,
         key,
@@ -67,6 +68,7 @@ async fn lost_closed_source_handoff_restores_the_actual_owner_and_its_capacity()
         admit(
             decode(command("closed-handoff", "close", 2)),
             Duration::from_secs(5),
+            &clock,
         )
         .unwrap(),
         cancellation.clone(),
@@ -88,6 +90,7 @@ async fn lost_closed_source_handoff_restores_the_actual_owner_and_its_capacity()
         admit(
             decode(command("closed-handoff", "close", 3)),
             Duration::from_secs(5),
+            &clock,
         )
         .unwrap(),
         cancellation.clone(),
@@ -117,6 +120,7 @@ async fn lost_closed_source_handoff_restores_the_actual_owner_and_its_capacity()
         admit(
             decode(command("closed-handoff", "close", 3)),
             Duration::from_secs(5),
+            &clock,
         )
         .unwrap(),
         cancellation,

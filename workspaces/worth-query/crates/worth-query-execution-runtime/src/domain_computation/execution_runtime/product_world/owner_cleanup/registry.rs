@@ -230,24 +230,6 @@ impl WorthQueryProductBranchOwnerCleanupRegistry {
         occurrences
     }
 
-    pub(super) fn retry(
-        &self,
-        identity: u64,
-        runtime: &WorthQueryProductRuntime,
-        retirements: &mut OwnerCleanupRetirements,
-    ) -> Result<WorthQueryProductBranchOwnerCleanupReceipt, WorthQueryProductBranchOwnerCleanupDenial>
-    {
-        use WorthQueryProductBranchOwnerCleanupDenial::Execution;
-        runtime
-            .with_advancement(|phase| {
-                let execution = phase
-                    .checked_execution_request_for(runtime)
-                    .map_err(Execution)?;
-                self.retry_admitted(&execution, identity, runtime, retirements, |_| Ok(()))
-            })
-            .map_err(Execution)?
-    }
-
     pub(super) fn retry_admitted(
         &self,
         execution: &worth_execution::ExecutionRequest<'_, '_>,

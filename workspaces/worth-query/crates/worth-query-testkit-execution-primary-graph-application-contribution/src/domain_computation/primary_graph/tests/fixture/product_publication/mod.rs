@@ -22,7 +22,7 @@ pub fn publish_relational_mutation_on_application<
     let request = worth_query_admission::facade::authenticated_principal::WorthQueryRequestScope::new(
         None,
         worth_query_admission::facade::authenticated_principal::WorthQueryCancellationSource::new().token(),
-        (*(*application.product_runtime().clock_for_test()).admission_clock_for_test()).clone(),
+        application.product_runtime().clock_for_test().clone(),
     );
 
     let (prepared, _before_lease) =

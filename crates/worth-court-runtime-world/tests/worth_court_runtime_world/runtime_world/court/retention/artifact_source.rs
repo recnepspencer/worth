@@ -11,12 +11,6 @@ pub(super) mod bridge_owner;
 mod journal;
 pub(super) mod signal_medium;
 pub(super) use journal::Recorder;
-struct Clock;
-impl RuntimeWorldClockSource for Clock {
-    fn now(&self) -> RuntimeWorldInstant {
-        RuntimeWorldInstant::from_ticks(0)
-    }
-}
 pub(super) struct UnboundDelivery;
 impl InvalidationSink for UnboundDelivery {
     fn deliver_invalidation(
@@ -270,7 +264,11 @@ impl Fixture {
         let builder = RuntimeWorldOwner::builder()
             .with_authored_signal(attachment)
             .with_budgets(budgets)
-            .with_clock(RuntimeWorldClock::from_source(Clock))
+            .with_clock(RuntimeWorldClock::new(std::sync::Arc::new(
+                worth_execution::time::TimeSampler::new(std::sync::Arc::new(
+                    worth_execution::time::ControlledTime::at_unix_secs(0),
+                )),
+            )))
             .with_execution_policy(ExecutionRequestPolicy::for_workers(
                 ExecutionPosture::Serial,
                 DeterminismContract::CanonicalBitwise,

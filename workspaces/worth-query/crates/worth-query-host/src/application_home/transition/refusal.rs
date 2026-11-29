@@ -138,6 +138,23 @@ impl<A: ApplicationSchemaComposition, AP, B: ApplicationSchemaComposition, BP>
     pub fn into_phase(self) -> Box<WorthQueryHomeProgramTransitionOpenPhase<A, AP, B, BP>> {
         self.phase
     }
+    pub(super) fn with_close_funding(
+        mut self,
+        before: super::super::close_policy::HomeCloseFunding,
+        after: super::super::close_policy::HomeCloseFunding,
+    ) -> Self {
+        match self.phase.as_mut() {
+            WorthQueryHomeProgramTransitionOpenPhase::Predecessor { refused, .. } => {
+                refused.funding = Some(Box::new(before));
+            }
+            WorthQueryHomeProgramTransitionOpenPhase::Successor(refused) => {
+                refused.funding = Some(Box::new(after));
+            }
+            _ => {}
+        }
+        self
+    }
+
     #[inline(never)]
     pub(super) fn predecessor(
         refused: WorthQueryApplicationHomeOpenRefused<A, AP>,

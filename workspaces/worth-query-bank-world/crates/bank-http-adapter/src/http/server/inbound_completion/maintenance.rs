@@ -6,6 +6,7 @@ use std::time::{Duration, UNIX_EPOCH};
 
 use tokio::sync::{watch, Notify};
 use tokio::task::JoinHandle;
+use worth_execution::{MonotonicClock, MonotonicDeadline};
 use worth_query_host::facade::admission::authenticated_principal::{
     WorthQueryCancellationSource, WorthQueryRequestScope,
 };
@@ -30,7 +31,8 @@ pub(in crate::http::server) fn start_maintenance(
     maximum_deadline: Duration,
 ) -> JoinHandle<io::Result<()>> {
     tokio::spawn(async move {
-        let mut next_expiry = None;
+        let clock = route.request_clock();
+        let mut next_expiry: Option<MonotonicDeadline> = None;
         loop {
             tokio::select! {
                 changed = shutdown.changed() => {
@@ -38,8 +40,8 @@ pub(in crate::http::server) fn start_maintenance(
                 }
                 _ = wake.notified() => {}
                 _ = async {
-                    match next_expiry {
-                        Some(expiry) => tokio::time::sleep_until(expiry).await,
+                    match &next_expiry {
+                        Some(expiry) => tokio::time::sleep(expiry.remaining()).await,
                         None => std::future::pending::<()>().await,
                     }
                 } => { next_expiry = None; }
@@ -54,13 +56,18 @@ pub(in crate::http::server) fn start_maintenance(
                 if *shutdown.borrow() {
                     return Ok(());
                 }
-                let Some(deadline) = worth_query_host::facade::admission::authenticated_principal::WorthQueryAdmissionClock::system().now().checked_add(maximum_deadline) else {
+                let Some(deadline) = clock.now().checked_add(maximum_deadline) else {
                     return Err(io::Error::other("rail maintenance deadline overflow"));
                 };
                 let route = Arc::clone(&route);
+                let request_clock = clock.clone();
                 let batch = tokio::task::spawn_blocking(move || {
                     let cancellation = WorthQueryCancellationSource::new();
-                    let request = WorthQueryRequestScope::new(Some(deadline), cancellation.token(), worth_query_host::facade::admission::authenticated_principal::WorthQueryAdmissionClock::system());
+                    let request = WorthQueryRequestScope::new(
+                        Some(deadline),
+                        cancellation.token(),
+                        request_clock,
+                    );
                     route.maintain_custody(&request)
                 })
                 .await
@@ -93,10 +100,14 @@ pub(in crate::http::server) fn start_maintenance(
                     .map(|lanes| lanes[0].saturating_add(lanes[1]))
                     .sum::<usize>();
                 unexamined = Some(remaining);
-                next_expiry = report.next_expiry_unix_seconds.and_then(expiry_instant);
+                next_expiry = report
+                    .next_expiry_unix_seconds
+                    .and_then(|expiry| expiry_deadline(&clock, expiry));
                 if !made_progress
                     && report.blocked > 0
-                    && next_expiry.is_some_and(|expiry| expiry <= tokio::time::Instant::now())
+                    && next_expiry
+                        .as_ref()
+                        .is_some_and(MonotonicDeadline::is_elapsed)
                 {
                     next_expiry = None;
                 }
@@ -118,17 +129,13 @@ pub(in crate::http::server) fn start_maintenance(
     })
 }
 
-fn expiry_instant(expiry_unix_seconds: u64) -> Option<tokio::time::Instant> {
+fn expiry_deadline(clock: &MonotonicClock, expiry_unix_seconds: u64) -> Option<MonotonicDeadline> {
     let expiry =
         UNIX_EPOCH.checked_add(Duration::from_secs(expiry_unix_seconds.checked_add(1)?))?;
     let delay = expiry
-        .duration_since(
-            worth_execution::time::system_time_sampler()
-                .system_time()
-                .ok()?,
-        )
+        .duration_since(clock.sampler().system_time().ok()?)
         .unwrap_or(Duration::ZERO);
-    tokio::time::Instant::now().checked_add(delay)
+    Some(clock.deadline_at(clock.now().checked_add(delay)?))
 }
 
 #[cfg(test)]

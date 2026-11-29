@@ -80,7 +80,8 @@ where
             &scope_key,
             &principal,
         )?;
-        let (_cancel, request_scope) = owner_request_scope();
+        let (_cancel, request_scope) =
+            owner_request_scope(self.primary_graph().runtime_clock().admission_clock());
         let owner = Program::authenticate_owner(
             self.runtime().runtime().installed_schema(),
             &request_scope,
@@ -127,6 +128,11 @@ where
                 SourceExpectation = worth_query_declaration::facade::application_operation::NoApplicationMutationSource,
             >,
 {
+        let graph = self.primary_graph();
+        let policy =
+            crate::session::lease::default_session_policy(graph.installed_execution_policy());
+        let lease = crate::session::lease::open_policy_lease(graph, policy, request_scope)
+            .map_err(|err| SharedAccessDenial::GrantMutationRefused(format!("{err:?}")))?;
         let outcome = self
             .runtime()
             .request(owner, request_scope)
@@ -134,7 +140,7 @@ where
             .mutate(intent)
             .without_source()
             .idempotency(key)
-            .execute_in_program(self.runtime(), ExecutionAllocationPolicy::SystemAllocation)
+            .execute_in_program(self.runtime(), ExecutionAllocationPolicy::Execution(&lease))
             .map_err(|err| SharedAccessDenial::GrantMutationRefused(format!("{err:?}")))?;
         require_committed_changes(outcome)
     }
@@ -160,13 +166,19 @@ where
             >,
 {
         let seq = NEXT_REVOKE_SEQUENCE.fetch_add(1, Ordering::Relaxed);
-        let (_cancel, request_scope) = owner_request_scope();
+        let (_cancel, request_scope) =
+            owner_request_scope(self.primary_graph().runtime_clock().admission_clock());
         let owner = Program::authenticate_owner(
             self.runtime().runtime().installed_schema(),
             &request_scope,
         )?;
         let intent = Program::build_revoke_mutation_intent(grant_id)?;
         let key = Program::revoke_idempotency_key(grant_id, seq);
+        let graph = self.primary_graph();
+        let policy =
+            crate::session::lease::default_session_policy(graph.installed_execution_policy());
+        let lease = crate::session::lease::open_policy_lease(graph, policy, &request_scope)
+            .map_err(|err| SharedAccessDenial::GrantMutationRefused(format!("{err:?}")))?;
         let outcome = self
             .runtime()
             .request(&owner, &request_scope)
@@ -174,7 +186,7 @@ where
             .mutate(intent)
             .without_source()
             .idempotency(&key)
-            .execute_in_program(self.runtime(), ExecutionAllocationPolicy::SystemAllocation)
+            .execute_in_program(self.runtime(), ExecutionAllocationPolicy::Execution(&lease))
             .map_err(|err| SharedAccessDenial::GrantMutationRefused(format!("{err:?}")))?;
         let _ = require_committed_changes(outcome)?;
         Ok(())
@@ -211,15 +223,14 @@ where
     }
 }
 
-fn owner_request_scope() -> (WorthQueryCancellationSource, WorthQueryRequestScope) {
+fn owner_request_scope(
+    clock: &WorthQueryAdmissionClock,
+) -> (WorthQueryCancellationSource, WorthQueryRequestScope) {
     let cancellation = WorthQueryCancellationSource::new();
     let scope = WorthQueryRequestScope::new(
-        Some(
-            worth_execution::MonotonicClock::system().now()
-                + Duration::from_secs(OWNER_OPERATION_DEADLINE_SECS),
-        ),
+        Some(clock.now() + Duration::from_secs(OWNER_OPERATION_DEADLINE_SECS)),
         cancellation.token(),
-        WorthQueryAdmissionClock::system(),
+        clock.clone(),
     );
     (cancellation, scope)
 }

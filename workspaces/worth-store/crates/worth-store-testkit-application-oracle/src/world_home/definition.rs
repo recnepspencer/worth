@@ -20,12 +20,6 @@ impl InvalidationSink for UnboundDelivery {
         ))
     }
 }
-struct Clock;
-impl RuntimeWorldClockSource for Clock {
-    fn now(&self) -> RuntimeWorldInstant {
-        RuntimeWorldInstant::from_ticks(100)
-    }
-}
 
 pub(super) fn authored() -> ApplicationWorldDefinition<(), (), (), (), ()> {
     authored_with_history_limit(16)
@@ -60,7 +54,11 @@ pub(super) fn authored_with_signal(
         ));
     let world = RuntimeWorldOwner::builder()
         .with_budgets(budgets(limit))
-        .with_clock(RuntimeWorldClock::from_source(Clock))
+        .with_clock(RuntimeWorldClock::new(std::sync::Arc::new(
+            worth_execution::time::TimeSampler::new(std::sync::Arc::new(
+                worth_execution::time::ControlledTime::at_unix_secs(0),
+            )),
+        )))
         .with_execution_policy(ExecutionRequestPolicy::new(
             ExecutionPosture::Serial,
             DeterminismContract::CanonicalBitwise,

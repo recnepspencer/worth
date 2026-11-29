@@ -9,7 +9,12 @@ use worth_foundational::facade::{CanonicalDate, CanonicalTimestamp};
 
 /// The calendar could not name the local date of an instant.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub struct WorthQueryCapabilityCalendarDenial;
+pub enum WorthQueryCapabilityCalendarDenial {
+    OffsetOutOfRange,
+    InstantOutOfRange,
+    MalformedZone,
+    SystemZoneUnreadable(std::io::ErrorKind),
+}
 
 /// Maps a trusted UTC instant to the local civil date it falls on.
 pub trait WorthQueryCapabilityCalendar: Send + Sync + 'static {

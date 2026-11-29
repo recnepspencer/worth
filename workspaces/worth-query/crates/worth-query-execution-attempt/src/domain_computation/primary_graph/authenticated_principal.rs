@@ -161,7 +161,7 @@ impl<Schema, Principal, PrincipalIdentity>
     }
 
     pub fn is_expired(&self) -> bool {
-        self.external.clock().now() >= self.external.valid_until()
+        self.external.is_expired()
     }
 
     pub const fn examined_candidate_count(&self) -> usize {

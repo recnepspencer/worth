@@ -7,8 +7,7 @@ use crate::budget::{
 };
 use crate::identity::RuntimeWorldIdentityFamily;
 use crate::lifecycle::{
-    RuntimeWorldClock, RuntimeWorldClockSource, RuntimeWorldCloseDenial,
-    RuntimeWorldOwnerLifecycleObservation,
+    RuntimeWorldClock, RuntimeWorldCloseDenial, RuntimeWorldOwnerLifecycleObservation,
 };
 
 use super::RuntimeWorldOwnerConstructionContract;
@@ -71,14 +70,6 @@ fn owner_issuer_keeps_families_scoped_and_checked() {
     assert!(issuer.publication_attempt().is_err());
 }
 
-struct FixedClock;
-
-impl RuntimeWorldClockSource for FixedClock {
-    fn now(&self) -> crate::lifecycle::RuntimeWorldInstant {
-        crate::lifecycle::RuntimeWorldInstant::from_ticks(7)
-    }
-}
-
 fn bootstrap_budgets() -> RuntimeWorldBudgets {
     bootstrap_budgets_with_retention(6, 4)
 }
@@ -126,7 +117,11 @@ fn bootstrap_installs_one_coherent_root_and_second_call_is_no_contact() {
     let mut fixture = crate::branch::reference_test_fixture::real_fixture(4, 4);
     let owner = super::RuntimeWorldOwnerRoot::new(fixture.owner_inputs(
         bootstrap_budgets(),
-        RuntimeWorldClock::from_source(FixedClock),
+        RuntimeWorldClock::new(std::sync::Arc::new(
+            worth_execution::time::TimeSampler::new(std::sync::Arc::new(
+                worth_execution::time::ControlledTime::at_unix_secs(0),
+            )),
+        )),
     ))
     .expect("managed owner construction");
     let intent = fixture.bootstrap_intent();
@@ -166,7 +161,11 @@ fn failed_basis_admission_restores_root_capacity_and_allows_retry() {
     let foreign = crate::branch::reference_test_fixture::real_fixture(4, 4);
     let owner = super::RuntimeWorldOwnerRoot::new(fixture.owner_inputs(
         bootstrap_budgets(),
-        RuntimeWorldClock::from_source(FixedClock),
+        RuntimeWorldClock::new(std::sync::Arc::new(
+            worth_execution::time::TimeSampler::new(std::sync::Arc::new(
+                worth_execution::time::ControlledTime::at_unix_secs(0),
+            )),
+        )),
     ))
     .expect("managed owner construction");
     let before_retention = owner.state.retention.cost_snapshot();
@@ -199,7 +198,11 @@ fn closed_owner_rejects_preparation_without_consuming_capacity() {
     let mut fixture = crate::branch::reference_test_fixture::real_fixture(4, 4);
     let owner = super::RuntimeWorldOwnerRoot::new(fixture.owner_inputs(
         bootstrap_budgets(),
-        RuntimeWorldClock::from_source(FixedClock),
+        RuntimeWorldClock::new(std::sync::Arc::new(
+            worth_execution::time::TimeSampler::new(std::sync::Arc::new(
+                worth_execution::time::ControlledTime::at_unix_secs(0),
+            )),
+        )),
     ))
     .expect("managed owner construction");
     let performed = match owner.bootstrap_root(fixture.bootstrap_intent()) {
@@ -248,7 +251,11 @@ fn owner_reservation_owns_all_real_capacity_and_drops_it_as_one_attempt() {
     let mut fixture = crate::branch::reference_test_fixture::real_fixture(4, 4);
     let owner = super::RuntimeWorldOwnerRoot::new(fixture.owner_inputs(
         bootstrap_budgets(),
-        RuntimeWorldClock::from_source(FixedClock),
+        RuntimeWorldClock::new(std::sync::Arc::new(
+            worth_execution::time::TimeSampler::new(std::sync::Arc::new(
+                worth_execution::time::ControlledTime::at_unix_secs(0),
+            )),
+        )),
     ))
     .expect("managed owner construction");
     let performed = match owner.bootstrap_root(fixture.bootstrap_intent()) {

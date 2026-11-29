@@ -17,6 +17,7 @@ pub use query_custody::{UnadmittedHomeQueryCustodyRefused, UnadmittedHomeQuerySe
 /// propagation does not reserve a full Native/World custody value on every frame.
 pub struct WorthQueryApplicationHomeOpenRefused<Schema: ApplicationSchemaComposition, Program> {
     phase: Box<WorthQueryApplicationHomeOpenRefusedPhase<Schema, Program>>,
+    pub(super) funding: Option<Box<super::close_policy::HomeCloseFunding>>,
 }
 
 impl<Schema: ApplicationSchemaComposition, Program>
@@ -28,6 +29,7 @@ impl<Schema: ApplicationSchemaComposition, Program>
     ) -> Self {
         Self {
             phase: Box::new(phase),
+            funding: None,
         }
     }
 

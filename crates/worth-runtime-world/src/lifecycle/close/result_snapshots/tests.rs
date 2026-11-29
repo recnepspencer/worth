@@ -12,17 +12,15 @@ fn cursor(task: &RuntimeWorldResultSnapshotCleanup) -> &SnapshotCursor {
 }
 
 type Owner = RuntimeWorldOwner<(), (), (), (), ()>;
-struct Clock;
-impl RuntimeWorldClockSource for Clock {
-    fn now(&self) -> RuntimeWorldInstant {
-        RuntimeWorldInstant::from_ticks(0)
-    }
-}
 fn published_delivery() -> (RealReferenceFixture, Owner, ConsumedCompositePublication) {
     let mut fixture = real_fixture(12, 12);
     let inputs = fixture.owner_inputs(
         RuntimeWorldBudgets::without_policy_limits(),
-        RuntimeWorldClock::from_source(Clock),
+        RuntimeWorldClock::new(std::sync::Arc::new(
+            worth_execution::time::TimeSampler::new(std::sync::Arc::new(
+                worth_execution::time::ControlledTime::at_unix_secs(0),
+            )),
+        )),
     );
     let owner = RuntimeWorldOwner::builder()
         .with_execution_policy(inputs.execution.request_policy())

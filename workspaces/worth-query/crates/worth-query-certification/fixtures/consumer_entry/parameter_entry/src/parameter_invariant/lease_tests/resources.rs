@@ -7,7 +7,6 @@ use worth_query_host::facade::runtime::RuntimeWorldPublicationBudgetInstallation
 use worth_query_host::facade::runtime::RuntimeWorldRecoveryBudgetInstallation;
 use worth_query_host::facade::runtime::RuntimeWorldRetentionBudgetInstallation;
 use worth_query_host::facade::runtime::WorthQueryInvalidationResources;
-use worth_query_host::facade::runtime::WorthQueryProductWorldClock;
 use worth_query_host::facade::runtime::WorthQueryProductWorldResources;
 
 pub(super) fn world_resources() -> WorthQueryProductWorldResources {
@@ -40,7 +39,7 @@ pub(super) fn world_resources() -> WorthQueryProductWorldResources {
                 owner_created_component_custody_records: 32,
             },
         },
-        WorthQueryProductWorldClock::start(worth_query_host::facade::admission::authenticated_principal::WorthQueryAdmissionClock::system()),
+        worth_query_host::facade::admission::authenticated_principal::WorthQueryAdmissionClock::system(),
         WorthQueryInvalidationResources::new(),
         execution_policy,
     )

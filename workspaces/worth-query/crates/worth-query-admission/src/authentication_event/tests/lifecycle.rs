@@ -6,15 +6,16 @@ use super::*;
 fn named_clock_expiry_reuse_revocation_and_capacity_are_owner_decisions() {
     let schema = installed_schema();
     let principal = principal(&schema);
-    let source = ClockSource::new();
+    let source = Arc::new(ControlledTime::at_unix_secs(0));
     let policy = WorthQueryAuthenticationEventPolicy::new(
         Duration::from_nanos(10),
         WorthQueryAuthenticationEventReuse::AtMost(NonZeroU32::new(2).unwrap()),
     )
     .unwrap();
-    let owner = install_authentication_event_owner::<TestSchema, AuthenticationClock, _, _>(
+    let owner = install_authentication_event_owner::<TestSchema, _>(
         &schema,
-        source.clone(),
+        Arc::new(TimeSampler::new(source.clone())),
+        WorthQueryClockSourceIdentity::declare("event-test").unwrap(),
         EventVerifier {
             observed_nonces: Arc::new(Mutex::new(Vec::new())),
         },
@@ -76,7 +77,7 @@ fn named_clock_expiry_reuse_revocation_and_capacity_are_owner_decisions() {
     ))
     .ok()
     .unwrap();
-    source.advance(10);
+    source.advance(Duration::from_nanos(10));
     assert_eq!(
         owner
             .consume_for_signing(&expiring, &principal, &intended, &scope())
@@ -113,7 +114,7 @@ fn named_clock_expiry_reuse_revocation_and_capacity_are_owner_decisions() {
         .consume_for_signing(&checked_then_delayed, &principal, &intended, &scope())
         .ok()
         .unwrap();
-    source.advance(10);
+    source.advance(Duration::from_nanos(10));
     assert_eq!(
         owner
             .readmit_consumed_for_signing(consumed, &principal, &intended, &scope())
@@ -123,18 +124,19 @@ fn named_clock_expiry_reuse_revocation_and_capacity_are_owner_decisions() {
 }
 
 #[test]
-fn rejected_credential_and_clock_regression_fail_closed() {
+fn rejected_credential_and_reboot_fail_closed() {
     let schema = installed_schema();
     let principal = principal(&schema);
-    let source = ClockSource::new();
+    let source = Arc::new(ControlledTime::at_unix_secs(0));
     let policy = WorthQueryAuthenticationEventPolicy::new(
         Duration::from_nanos(100),
         WorthQueryAuthenticationEventReuse::SingleUse,
     )
     .unwrap();
-    let owner = install_authentication_event_owner::<TestSchema, AuthenticationClock, _, _>(
+    let owner = install_authentication_event_owner::<TestSchema, _>(
         &schema,
-        source.clone(),
+        Arc::new(TimeSampler::new(source.clone())),
+        WorthQueryClockSourceIdentity::declare("event-test").unwrap(),
         EventVerifier {
             observed_nonces: Arc::new(Mutex::new(Vec::new())),
         },
@@ -163,15 +165,7 @@ fn rejected_credential_and_clock_regression_fail_closed() {
     ))
     .ok()
     .unwrap();
-    source.now.store(999, Ordering::SeqCst);
-    assert_eq!(
-        owner
-            .consume_for_signing(&event, &principal, &intended, &scope())
-            .err(),
-        Some(WorthQueryAuthenticationEventDenial::ClockRegressed)
-    );
-    source.now.store(1_000, Ordering::SeqCst);
-    source.changed_identity.store(true, Ordering::SeqCst);
+    source.reboot_epoch();
     assert_eq!(
         owner
             .consume_for_signing(&event, &principal, &intended, &scope())
@@ -189,9 +183,10 @@ fn unfinished_verification_reserves_capacity_and_drop_releases_it() {
         WorthQueryAuthenticationEventReuse::SingleUse,
     )
     .unwrap();
-    let owner = install_authentication_event_owner::<TestSchema, AuthenticationClock, _, _>(
+    let owner = install_authentication_event_owner::<TestSchema, _>(
         &schema,
-        ClockSource::new(),
+        Arc::new(TimeSampler::new(Arc::new(ControlledTime::at_unix_secs(0)))),
+        WorthQueryClockSourceIdentity::declare("event-test").unwrap(),
         EventVerifier {
             observed_nonces: Arc::new(Mutex::new(Vec::new())),
         },
@@ -239,9 +234,10 @@ fn revocation_during_external_verification_cannot_later_issue_event() {
         WorthQueryAuthenticationEventReuse::SingleUse,
     )
     .unwrap();
-    let owner = install_authentication_event_owner::<TestSchema, AuthenticationClock, _, _>(
+    let owner = install_authentication_event_owner::<TestSchema, _>(
         &schema,
-        ClockSource::new(),
+        Arc::new(TimeSampler::new(Arc::new(ControlledTime::at_unix_secs(0)))),
+        WorthQueryClockSourceIdentity::declare("event-test").unwrap(),
         EventVerifier {
             observed_nonces: Arc::new(Mutex::new(Vec::new())),
         },
@@ -285,9 +281,10 @@ fn revocation_after_consumption_denies_publication_readmission() {
     )
     .unwrap();
     let owner = Arc::new(
-        install_authentication_event_owner::<TestSchema, AuthenticationClock, _, _>(
+        install_authentication_event_owner::<TestSchema, _>(
             &schema,
-            ClockSource::new(),
+            Arc::new(TimeSampler::new(Arc::new(ControlledTime::at_unix_secs(0)))),
+            WorthQueryClockSourceIdentity::declare("event-test").unwrap(),
             EventVerifier {
                 observed_nonces: Arc::new(Mutex::new(Vec::new())),
             },

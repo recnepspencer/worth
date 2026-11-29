@@ -148,7 +148,11 @@ fn install_runtime(
 ) -> BankIdentityRuntime {
     match authorization_time {
         Some(source) => {
-            BankIdentityRuntime::install_world_with_authorization_time_source(seed, source)
+            BankIdentityRuntime::install_world_with_authorization_time_source(
+                seed,
+                worth_query_host::facade::primary_graph::WorthQueryRuntimeClock::from(source)
+                    .with_admission_clock(worth_query_host::facade::admission::authenticated_principal::WorthQueryAdmissionClock::system()),
+            )
         }
         None => BankIdentityRuntime::install_world(seed),
     }

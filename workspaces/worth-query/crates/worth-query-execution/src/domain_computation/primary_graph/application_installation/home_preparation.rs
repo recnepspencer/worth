@@ -115,6 +115,12 @@ where
         ApplicationProgramOutputsShape<Schema> + WorthQueryApplicationProgramRoots<Schema>,
     Program::Contributions: WorthQueryApplicationContributionTuple<Schema>,
 {
+    let limits = limits.bind_runtime_clock(authorization_time_source.as_ref());
+    let authorization_time_source = Some(authorization_time_source.unwrap_or_else(|| {
+        crate::domain_computation::runtime_time::WorthQueryRuntimeClock::from_admission_clock(
+            limits.admission_clock().clone(),
+        )
+    }));
     let mut admitted = None;
     let prepared_meaning::PreparedInstalledMeaning {
         runtime,

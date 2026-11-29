@@ -176,33 +176,6 @@ impl WorthQueryProductBranchOwnerCleanup {
             })
             .collect()
     }
-
-    pub fn retry(
-        self,
-    ) -> Result<
-        WorthQueryProductBranchOwnerCleanupReceipt,
-        WorthQueryProductBranchOwnerCleanupFailure,
-    > {
-        let mut retirements = OwnerCleanupRetirements::default();
-        self.retry_with_retirements(&mut retirements)
-    }
-
-    pub fn retry_with_retirements(
-        self,
-        retirements: &mut OwnerCleanupRetirements,
-    ) -> Result<
-        WorthQueryProductBranchOwnerCleanupReceipt,
-        WorthQueryProductBranchOwnerCleanupFailure,
-    > {
-        let registry = self.runtime.owner_cleanup.clone();
-        match registry.retry(self.identity, &self.runtime, retirements) {
-            Ok(receipt) => Ok(receipt),
-            Err(denial) => Err(WorthQueryProductBranchOwnerCleanupFailure {
-                denial,
-                cleanup: self,
-            }),
-        }
-    }
 }
 
 #[derive(Debug)]

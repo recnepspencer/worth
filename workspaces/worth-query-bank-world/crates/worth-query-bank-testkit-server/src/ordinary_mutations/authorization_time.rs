@@ -20,7 +20,10 @@ pub fn runtime_with_authorization_time(
     seed: BankWorldSeed,
     source: impl Into<WorthQueryRuntimeClock>,
 ) -> TestIdentityWorld {
-    let runtime = BankIdentityRuntime::install_world_with_authorization_time_source(seed, source)
+    let runtime = BankIdentityRuntime::install_world_with_authorization_time_source(
+        seed,
+        source.into().with_admission_clock(worth_query_host::facade::admission::authenticated_principal::WorthQueryAdmissionClock::system()),
+    )
         .expect("bank test runtime should install with authorization time");
     test_world(runtime)
 }

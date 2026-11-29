@@ -5,7 +5,6 @@ use worth_query_declaration::facade::{
     application_capability::{ApplicationCapabilityRef, ApplicationCapabilityRequest},
     application_schema::{ApplicationOperationMarkerIdentity, ApplicationOperationRef},
 };
-use worth_query_execution::facade::primary_graph::WorthQueryApprovedElevation;
 
 impl<Schema, Intent> WorthQueryApplicationQueryRequest<'_, '_, '_, Schema, Intent>
 where
@@ -40,53 +39,18 @@ where
         Input: ApplicationCapabilityRequest<Schema, Capability, Scope = Scope<Schema, Intent>>
             + 'static,
     {
-        self.next_with_approval(
-            watch,
-            None,
-            capability,
-            operation,
-            input,
-            worth_query_execution::facade::runtime::ExecutionAllocationPolicy::SystemAllocation,
-        )
-    }
-
-    fn next_with_approval<I, Capability, Operation, Input>(
-        self,
-        watch: &mut WorthQueryManagedIndexWatch<Schema, I>,
-        approved: Option<&WorthQueryApprovedElevation>,
-        capability: ApplicationCapabilityRef<Schema, Capability>,
-        operation: ApplicationOperationRef<Schema, Operation, Input>,
-        input: Input,
-        allocation_policy: worth_query_execution::facade::runtime::ExecutionAllocationPolicy<
-            '_,
-            '_,
-        >,
-    ) -> Result<
-        WorthQueryManagedIndexWatchOutcome<
-            Query<Schema, Intent::Binding>,
-            Row<Schema, Intent::Binding>,
-        >,
-        WorthQueryApplicationRequestQueryDenial,
-    >
-    where
-        I: ApplicationManagedIndexBinding<Schema>,
-        Operation: ApplicationOperationMarkerIdentity<Schema> + 'static,
-        Operation::InputBinding: ApplicationStructuredValueBinding<Value = Input>,
-        Input: ApplicationCapabilityRequest<Schema, Capability, Scope = Scope<Schema, Intent>>
-            + 'static,
-    {
         let application = self.application;
         let request = self.scope;
         let mut completed = None;
         let advancement = application
-            .with_funded_application_advancement(request, allocation_policy, |phase| {
+            .with_application_advancement(request, |phase| {
                 if self.retained.is_some() {
                     completed = Some(Err(WorthQueryApplicationRequestQueryDenial::RequestMode));
                     return;
                 }
                 completed = Some(self.with_admitted_governed_query(
                     &phase,
-                    approved,
+                    None,
                     capability,
                     operation,
                     input,

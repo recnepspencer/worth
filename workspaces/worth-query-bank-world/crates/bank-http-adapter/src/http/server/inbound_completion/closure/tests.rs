@@ -12,6 +12,13 @@ struct RetainedRoute {
 }
 
 impl BankRailCompletionRoute for RetainedRoute {
+    fn request_clock(
+        &self,
+    ) -> worth_query_host::facade::admission::authenticated_principal::WorthQueryAdmissionClock
+    {
+        worth_query_host::facade::admission::authenticated_principal::WorthQueryAdmissionClock::system()
+    }
+
     fn receive_and_sign(
         &self,
         _: &[u8],

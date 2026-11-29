@@ -2,10 +2,11 @@ use std::collections::{BTreeSet, HashMap, HashSet};
 use std::sync::atomic::AtomicBool;
 use std::sync::Arc;
 
+use worth_execution::time::TimeSampler;
+use worth_foundational::time::{MonotonicElapsedError, MonotonicInstant};
 use worth_query_declaration::facade::authentication::WorthQueryExternalPrincipalIdentity;
-use worth_query_installation::facade::{WorthQueryNamedClock, WorthQueryNamedClockSource};
 
-use super::{AuthenticationEventClock, WorthQueryAuthenticationEventDenial};
+use super::WorthQueryAuthenticationEventDenial;
 
 pub(super) struct RetainedAuthenticationEvent {
     pub(super) principal: WorthQueryExternalPrincipalIdentity,
@@ -14,8 +15,10 @@ pub(super) struct RetainedAuthenticationEvent {
     pub(super) revoked: Arc<AtomicBool>,
 }
 
-pub(super) struct AuthenticationEventState<Clock, Source> {
-    pub(super) clock: AuthenticationEventClock<Clock, Source>,
+pub(super) struct AuthenticationEventState {
+    sampler: Arc<TimeSampler>,
+    origin: MonotonicInstant,
+    last_reading: u64,
     next_identity: u64,
     pub(super) events: HashMap<u64, RetainedAuthenticationEvent>,
     pub(super) pending: HashMap<u64, WorthQueryExternalPrincipalIdentity>,
@@ -23,20 +26,36 @@ pub(super) struct AuthenticationEventState<Clock, Source> {
     pub(super) expiry_order: BTreeSet<(u64, u64)>,
 }
 
-impl<Clock, Source> AuthenticationEventState<Clock, Source>
-where
-    Clock: WorthQueryNamedClock,
-    Source: WorthQueryNamedClockSource<Clock>,
-{
-    pub(super) fn new(clock: AuthenticationEventClock<Clock, Source>) -> Self {
+impl AuthenticationEventState {
+    pub(super) fn new(sampler: Arc<TimeSampler>) -> Self {
         Self {
-            clock,
+            origin: sampler.monotonic(),
+            sampler,
+            last_reading: 0,
             next_identity: 1,
             events: HashMap::new(),
             pending: HashMap::new(),
             invalidated_pending: HashSet::new(),
             expiry_order: BTreeSet::new(),
         }
+    }
+
+    pub(super) fn observe_time(&mut self) -> Result<u64, WorthQueryAuthenticationEventDenial> {
+        use WorthQueryAuthenticationEventDenial as Denial;
+        let elapsed = self
+            .sampler
+            .monotonic()
+            .checked_duration_since(self.origin)
+            .map_err(|cause| match cause {
+                MonotonicElapsedError::BootEpochMismatch(_) => Denial::ClockIdentityChanged,
+                MonotonicElapsedError::EarlierIsLater => Denial::ClockRegressed,
+            })?;
+        let now = u64::try_from(elapsed.as_nanos()).map_err(|_| Denial::ClockRangeExceeded)?;
+        if now < self.last_reading {
+            return Err(Denial::ClockRegressed);
+        }
+        self.last_reading = now;
+        Ok(now)
     }
 
     pub(super) fn next_identity(&mut self) -> Result<u64, WorthQueryAuthenticationEventDenial> {

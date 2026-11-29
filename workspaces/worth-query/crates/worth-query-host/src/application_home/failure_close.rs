@@ -39,6 +39,7 @@ pub struct WorthQueryApplicationHomeOpeningCloseRefused<
     Program,
 > {
     custody: Box<OpeningCloseCustody<Schema, Program>>,
+    pub(super) funding: Option<Box<super::close_policy::HomeCloseFunding>>,
 }
 impl<Schema: ApplicationSchemaComposition, Program>
     WorthQueryApplicationHomeOpeningCloseRefused<Schema, Program>
@@ -47,6 +48,7 @@ impl<Schema: ApplicationSchemaComposition, Program>
     fn from_custody(custody: OpeningCloseCustody<Schema, Program>) -> Self {
         Self {
             custody: Box::new(custody),
+            funding: None,
         }
     }
 }
@@ -66,13 +68,18 @@ impl<Schema: ApplicationSchemaComposition, Program: 'static>
     WorthQueryApplicationHomeOpenRefused<Schema, Program>
 {
     pub fn close(
-        self,
+        mut self,
         request: &ExecutionRequest<'_, '_>,
     ) -> Result<
         WorthQueryApplicationHomeOpeningClosed,
         WorthQueryApplicationHomeOpeningCloseRefused<Schema, Program>,
     > {
+        let funding = self.funding.take();
         worth_execution::run_with_execution_stack(move || self.close_on_execution_stack(request))
+            .map_err(|mut refusal| {
+                refusal.funding = funding;
+                refusal
+            })
     }
 
     #[inline(never)]
@@ -175,11 +182,16 @@ impl<Schema: ApplicationSchemaComposition, Program: 'static>
     WorthQueryApplicationHomeOpeningCloseRefused<Schema, Program>
 {
     pub fn try_close(
-        self,
+        mut self,
         request: &ExecutionRequest<'_, '_>,
     ) -> Result<WorthQueryApplicationHomeOpeningClosed, Self> {
+        let funding = self.funding.take();
         worth_execution::run_with_execution_stack(move || {
             self.try_close_on_execution_stack(request)
+        })
+        .map_err(|mut refusal| {
+            refusal.funding = funding;
+            refusal
         })
     }
 

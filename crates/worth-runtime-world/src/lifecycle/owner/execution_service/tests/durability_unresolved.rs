@@ -81,9 +81,14 @@ fn unresolved_relational_durability_retains_a_possible_effect() {
     let mut fixture =
         reference_test_fixture::real_fixture_with_relational_runtime(relational, 12, 12);
     let owner = Arc::new(
-        TestOwner::new(
-            fixture.owner_inputs(budgets(4), RuntimeWorldClock::from_source(FixedClock)),
-        )
+        TestOwner::new(fixture.owner_inputs(
+            budgets(4),
+            RuntimeWorldClock::new(std::sync::Arc::new(
+                worth_execution::time::TimeSampler::new(std::sync::Arc::new(
+                    worth_execution::time::ControlledTime::at_unix_secs(0),
+                )),
+            )),
+        ))
         .expect("managed owner construction"),
     );
     let expected = match owner.bootstrap_root(fixture.bootstrap_intent()) {
@@ -272,7 +277,11 @@ pub(super) fn setup_history_chain(
     let mut fx = reference_test_fixture::real_fixture(32, 32);
     let owner = TestOwner::new(fx.owner_inputs(
         crate::budget::RuntimeWorldBudgets::without_policy_limits(),
-        RuntimeWorldClock::from_source(FixedClock),
+        RuntimeWorldClock::new(std::sync::Arc::new(
+            worth_execution::time::TimeSampler::new(std::sync::Arc::new(
+                worth_execution::time::ControlledTime::at_unix_secs(0),
+            )),
+        )),
     ))
     .unwrap();
     let RuntimeWorldBootstrapOutcome::Performed(performed) = owner.bootstrap_root(fx.bootstrap_intent()) else {

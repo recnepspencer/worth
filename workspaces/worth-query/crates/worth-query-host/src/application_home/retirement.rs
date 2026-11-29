@@ -45,6 +45,9 @@ pub enum WorthQueryHomeRetirement<Schema: ApplicationSchema, Program> {
 pub enum WorthQueryHomeRetirementStop {
     /// The policy's execution lease was refused before closing began.
     Admission(LeaseDenial),
+    Interrupted(
+        worth_query_admission::facade::authenticated_principal::WorthQueryRequestInterruption,
+    ),
     /// Native has not yet finished closing; retry the returned retirement.
     CloseIncomplete,
 }
@@ -68,6 +71,12 @@ impl<Schema: ApplicationSchema, Program: 'static> WorthQueryHomeRetirement<Schem
             Self::Open(home) => match home.close_clean_with_policy(policy) {
                 Ok(_) => return Ok(()),
                 Err(Refused::Admission { owner, cause }) => (Self::Open(owner), cause),
+                Err(Refused::Interrupted { owner, cause }) => {
+                    return Err((
+                        Self::Open(owner),
+                        WorthQueryHomeRetirementStop::Interrupted(cause),
+                    ))
+                }
                 Err(Refused::Close(closing)) => return Err(Self::continuing(closing)),
             },
             Self::Closing(closing) => match closing.try_close_with_policy(policy) {
@@ -76,6 +85,12 @@ impl<Schema: ApplicationSchema, Program: 'static> WorthQueryHomeRetirement<Schem
                     return Ok(());
                 }
                 Err(Refused::Admission { owner, cause }) => (Self::Closing(owner), cause),
+                Err(Refused::Interrupted { owner, cause }) => {
+                    return Err((
+                        Self::Closing(owner),
+                        WorthQueryHomeRetirementStop::Interrupted(cause),
+                    ))
+                }
                 Err(Refused::Close(closing)) => return Err(Self::continuing(closing)),
             },
         };

@@ -5,6 +5,61 @@ use crate::domain_computation::primary_graph::WorthQueryAdvancementPhase;
 use worth_execution::ExecutionWorkCeiling;
 
 impl WorthQueryProductBranchOwnerCleanup {
+    pub fn retry(
+        self,
+    ) -> Result<
+        WorthQueryProductBranchOwnerCleanupReceipt,
+        WorthQueryProductBranchOwnerCleanupFailure,
+    > {
+        let mut retirements = OwnerCleanupRetirements::default();
+        self.retry_with_retirements(&mut retirements)
+    }
+
+    pub fn retry_with_retirements(
+        self,
+        retirements: &mut OwnerCleanupRetirements,
+    ) -> Result<
+        WorthQueryProductBranchOwnerCleanupReceipt,
+        WorthQueryProductBranchOwnerCleanupFailure,
+    > {
+        self.with_retry_request(None, |execution| {
+            self.retry_admitted(execution, retirements)
+        })
+        .and_then(|outcome| outcome)
+        .map_err(|denial| self.failure(denial))
+    }
+
+    pub(crate) fn with_retry_request<R>(
+        &self,
+        scope: Option<
+            &worth_query_admission::facade::authenticated_principal::WorthQueryRequestScope,
+        >,
+        body: impl FnOnce(&worth_execution::ExecutionRequest<'_, '_>) -> R,
+    ) -> Result<R, WorthQueryProductBranchOwnerCleanupDenial> {
+        use worth_query_admission::facade::authenticated_principal::{
+            WorthQueryCancellationSource, WorthQueryRequestScope,
+        };
+        let default_scope;
+        let scope = match scope {
+            Some(scope) => scope,
+            None => {
+                default_scope = WorthQueryRequestScope::new(
+                    None,
+                    WorthQueryCancellationSource::new().token(),
+                    self.runtime.fields().clock.clone(),
+                );
+                &default_scope
+            }
+        };
+        self.runtime
+            .with_request_advancement_retaining(scope, true, |phase| {
+                self.execution_for(&phase)
+                    .map(|request| body(&request))
+                    .map_err(WorthQueryProductBranchOwnerCleanupDenial::Execution)
+            })
+            .map_err(WorthQueryProductBranchOwnerCleanupDenial::Execution)?
+    }
+
     pub fn retry_in_advancement(
         self,
         phase: &WorthQueryAdvancementPhase<'_>,
@@ -46,6 +101,16 @@ impl WorthQueryProductBranchOwnerCleanup {
         WorthQueryProductBranchOwnerCleanupReceipt,
         WorthQueryProductBranchOwnerCleanupFailure,
     > {
+        self.retry_admitted(execution, retirements)
+            .map_err(|denial| self.failure(denial))
+    }
+
+    pub(crate) fn retry_admitted(
+        &self,
+        execution: &worth_execution::ExecutionRequest<'_, '_>,
+        retirements: &mut OwnerCleanupRetirements,
+    ) -> Result<WorthQueryProductBranchOwnerCleanupReceipt, WorthQueryProductBranchOwnerCleanupDenial>
+    {
         let mut attempted = None;
         let outcome = execution.in_scope(|lease| {
             ExecutionWorkCeiling::new(execution.work_ceiling()).run_with_checkpoint(
@@ -71,27 +136,21 @@ impl WorthQueryProductBranchOwnerCleanup {
         // Registry completion is an actual effect, not a prospective result that
         // a later original-request poll can turn into an unusable retry handle.
         if matches!(attempted, Some(Ok(_))) {
-            return attempted
-                .expect("captured completed cleanup")
-                .map_err(|denial| self.failure(denial));
+            return attempted.expect("captured completed cleanup");
         }
         match outcome {
-            Ok(Ok(_)) => attempted
-                .expect("completed scope ran cleanup")
-                .map_err(|denial| self.failure(denial)),
+            Ok(Ok(_)) => attempted.expect("completed scope ran cleanup"),
             Ok(Err(worth_execution::WorkCeilingDenial::Stopped(
                 worth_execution::MapKernelStop::NestedStopped,
             )))
             | Err(worth_execution::WorkCeilingDenial::Stopped(
                 worth_execution::MapKernelStop::NestedStopped,
-            )) if attempted.is_some() => attempted
-                .expect("actual classified refusal")
-                .map_err(|denial| self.failure(denial)),
-            Ok(Err(denial)) | Err(denial) => Err(self.failure(
-                WorthQueryProductBranchOwnerCleanupDenial::Execution(
+            )) if attempted.is_some() => attempted.expect("actual classified refusal"),
+            Ok(Err(denial)) | Err(denial) => {
+                Err(WorthQueryProductBranchOwnerCleanupDenial::Execution(
                     execution_denial::advancement_scope_stop(denial),
-                ),
-            )),
+                ))
+            }
         }
     }
 

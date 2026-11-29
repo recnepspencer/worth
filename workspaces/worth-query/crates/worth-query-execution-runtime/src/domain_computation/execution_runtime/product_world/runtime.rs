@@ -6,7 +6,7 @@ use std::sync::Arc;
 
 use super::{
     activation::WorthQueryProductActivationRegistry,
-    owner_cleanup::WorthQueryProductBranchOwnerCleanupRegistry, WorthQueryProductWorldClock,
+    owner_cleanup::WorthQueryProductBranchOwnerCleanupRegistry,
 };
 
 #[derive(Debug)]
@@ -22,7 +22,8 @@ pub(crate) struct WorthQueryProductRuntimeFields {
     pub(super) adoption_preparation: Arc<super::adoption_preparation::AdoptionPreparationControl>,
     pub(crate) owner: super::world_ports::WorthQueryProductWorldPorts,
     pub(crate) activations: Arc<WorthQueryProductActivationRegistry>,
-    pub(crate) clock: WorthQueryProductWorldClock,
+    pub(crate) clock:
+        worth_query_admission::facade::authenticated_principal::WorthQueryAdmissionClock,
     pub(crate) relational_lifecycle: RelationalBranchLifecyclePort,
     pub(crate) signal_basis: worth_signal::facade::branch::SignalBranchBasisPort<(), (), ()>,
     pub(crate) signal_lifecycle: super::signal_lifecycle::SignalLifecycleServices,
@@ -90,7 +91,7 @@ impl WorthQueryProductRuntime {
         owner: super::world_ports::WorthQueryProductWorldPorts,
         source: RuntimeBridgeRelationalSource,
         activations: WorthQueryProductActivationRegistry,
-        clock: WorthQueryProductWorldClock,
+        clock: worth_query_admission::facade::authenticated_principal::WorthQueryAdmissionClock,
         relational_lifecycle: RelationalBranchLifecyclePort,
         signal_basis: worth_signal::facade::branch::SignalBranchBasisPort<(), (), ()>,
         signal_lifecycle: super::signal_lifecycle::SignalLifecycleServices,

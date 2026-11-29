@@ -42,7 +42,9 @@ impl WorthQueryProductRuntime {
 
 impl WorthQueryProductRuntime {
     #[doc(hidden)]
-    pub fn clock_for_test(&self) -> &WorthQueryProductWorldClock {
+    pub fn clock_for_test(
+        &self,
+    ) -> &worth_query_admission::facade::authenticated_principal::WorthQueryAdmissionClock {
         &self.fields().clock
     }
 }

@@ -61,7 +61,6 @@ where
     where
         Program: ApplicationProgramDefinition<Schema>,
     {
-        use worth_query_execution::facade::runtime::ExecutionAllocationPolicy;
         let application = self.application;
         let scope = self.scope.clone();
         application
@@ -108,13 +107,19 @@ where
                 .map_err(WorthQueryCurrentBodyRequirementAssessmentDenial::Request)?;
                 source::bind(&phase, &mut self, &mut admission)
                     .map_err(WorthQueryCurrentBodyRequirementAssessmentDenial::Request)?;
+                let execution = phase.checked_execution_request_for(application.product_runtime())
+                    .map_err(|cause| {
+                        WorthQueryCurrentBodyRequirementAssessmentDenial::Request(
+                            WorthQueryApplicationRequestMutationDenial::ExecutionRequest(cause),
+                        )
+                    })?;
                 let findings = application
                     .assess_admitted_operation_body_requirements(
                         &phase,
                         &admission,
                         &installed,
                         projection,
-                        ExecutionAllocationPolicy::SystemAllocation,
+                        execution.allocation_policy(),
                     )
                     .map_err(WorthQueryCurrentBodyRequirementAssessmentDenial::Native)?;
                 Ok(findings)
