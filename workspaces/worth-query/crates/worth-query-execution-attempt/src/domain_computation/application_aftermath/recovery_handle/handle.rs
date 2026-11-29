@@ -5,7 +5,7 @@ use worth_query_execution_lineage::facade::ports::{
     CommitAuthorityBindingInternalPort as _, RetainedGovernedInputInternalPort as _,
 };
 use worth_query_execution_runtime::facade::ports::{
-    AdvancementPhaseInternalPort as _, RecoveryHandleRegistryInternalPort as _,
+    mark_recovery_terminal, AdvancementPhaseInternalPort as _,
 };
 
 use worth_proof::LinearResource;
@@ -215,7 +215,7 @@ impl WorthQueryRecoveryHandle {
             .lifecycle
             .take()
             .expect("consuming handle owns one linear resource");
-        if !self.registry.mark_terminal(self.slot, terminal) {
+        if !mark_recovery_terminal(&self.registry, self.slot, terminal) {
             let recorded = self
                 .registry
                 .terminal_of(self.slot)
@@ -290,7 +290,7 @@ impl Drop for WorthQueryRecoveryHandle {
                 .terminal_of(self.slot)
                 .unwrap_or(RecoveryClaimDisposition::Disposed);
             let receipt = resource.terminate(terminal);
-            let _ = self.registry.mark_terminal(self.slot, *receipt.terminal());
+            let _ = mark_recovery_terminal(&self.registry, self.slot, *receipt.terminal());
         }
     }
 }

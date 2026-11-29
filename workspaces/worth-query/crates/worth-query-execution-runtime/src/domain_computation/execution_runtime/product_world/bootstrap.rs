@@ -19,7 +19,7 @@ impl WorthQueryProductRuntime {
             worth_relational::facade::durability::RecoveredRelationalRuntimeAuthority,
         >,
     ) -> Result<Self, WorthQueryProductRuntimeInstallationDenial> {
-        let (budgets, clock, _invalidation_resources, execution) = resources.into_parts();
+        let (budgets, clock, _invalidation_resources, execution) = super::resources::into_world_installation_resources(resources);
         let super::WorthQueryProductRelationalInstallation {
             services: relational_services,
             basis: relational_basis,

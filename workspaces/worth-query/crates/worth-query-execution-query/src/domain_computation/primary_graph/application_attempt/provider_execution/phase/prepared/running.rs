@@ -6,9 +6,10 @@ use worth_query_admission::facade::basis::{
 };
 use worth_query_execution_attempt::facade::ports::AdmittedOperationExecutionPort as _;
 use worth_query_execution_runtime::facade::ports::AdvancementPhaseInternalPort as _;
-use worth_query_execution_runtime::facade::ports::ExecutionRuntimeInternalPort as _;
 use worth_query_execution_runtime::facade::ports::ProductBranchLeaseInternalPort as _;
-use worth_query_execution_runtime::facade::ports::ProductRuntimeInternalPort as _;
+use worth_query_execution_runtime::facade::ports::{
+    start_reserved_direct_resource_attempt, ProductRuntimeInternalPort as _,
+};
 use worth_query_installation::facade::ApplicationSchema;
 use worth_runtime_bridge::facade::{
     BridgeDeliveryIntent, BridgeReplayMode, BridgeTruthViewSelector,
@@ -121,11 +122,12 @@ where
         .graph_work_mut()
         .take_operation_capacity()
         .ok_or_else(|| denied(DenialStage::ResourceAdmission))?;
-    let attempt = application
-        .runtime
-        .execution()
-        .start_reserved_direct_resource_attempt(&operation, reserved)
-        .map_err(|_| denied(DenialStage::ResourceAdmission))?;
+    let attempt = start_reserved_direct_resource_attempt(
+        application.runtime.execution(),
+        &operation,
+        reserved,
+    )
+    .map_err(|_| denied(DenialStage::ResourceAdmission))?;
     let read_request = WorthQueryManagedTruthReadRequest::for_product(
         lease.product(),
         SnapshotReadPacket::new(Vec::new()),

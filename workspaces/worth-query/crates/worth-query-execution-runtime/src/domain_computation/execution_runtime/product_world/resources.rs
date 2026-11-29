@@ -89,27 +89,21 @@ impl WorthQueryProductWorldResources {
         self.invalidation.clone()
     }
 
-    pub(crate) fn admits_clock(
-        &self,
-        clock: &worth_query_admission::facade::authenticated_principal::WorthQueryAdmissionClock,
-    ) -> bool {
-        self.clock.same_clock(clock)
-    }
-
-    pub(crate) fn into_parts(
-        self,
-    ) -> (
-        RuntimeWorldBudgets,
-        worth_query_admission::facade::authenticated_principal::WorthQueryAdmissionClock,
-        super::super::WorthQueryInvalidationResources,
-        WorthQueryProductExecution,
-    ) {
-        (self.budgets, self.clock, self.invalidation, self.execution)
-    }
-
     pub(crate) const fn budgets(&self) -> &RuntimeWorldBudgets {
         &self.budgets
     }
+}
+
+/// Transfer the configured resources to the World installation owner.
+pub fn into_world_installation_resources(
+    resources: WorthQueryProductWorldResources,
+) -> (
+    RuntimeWorldBudgets,
+    worth_query_admission::facade::authenticated_principal::WorthQueryAdmissionClock,
+    super::super::WorthQueryInvalidationResources,
+    WorthQueryProductExecution,
+) {
+    (resources.budgets, resources.clock, resources.invalidation, resources.execution)
 }
 
 pub fn product_world_resources_for_test(

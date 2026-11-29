@@ -7,7 +7,6 @@ use crate::domain_computation::execution_runtime::product_world::WorthQueryProdu
 use worth_query_execution_attempt::facade::ports::PrimaryGraphProviderInternalPort as _;
 use worth_query_execution_lineage::facade::ports::PrimaryGraphIntegrationHandleInternalPort as _;
 use worth_query_execution_query::facade::ports::QueryExecutionRuntimeInternalPort as _;
-use worth_query_execution_runtime::facade::ports::ProductWorldResourcesInternalPort as _;
 
 pub(in crate::domain_computation::primary_graph) struct HomeApplicationServices<
     Schema: ApplicationSchema,
@@ -38,7 +37,8 @@ pub(in crate::domain_computation::primary_graph) fn prepare_home_application_ser
 ) -> Result<HomeApplicationServices<Schema>, WorthQueryPrimaryGraphInstallationDenial> {
     if !bootstrap
         .product_world_resources
-        .admits_clock(authorization_clock.admission_clock())
+        .admission_clock()
+        .same_clock(authorization_clock.admission_clock())
     {
         return Err(WorthQueryPrimaryGraphInstallationDenial::new(
             WorthQueryPrimaryGraphInstallationDenialKind::AdmissionClockMismatch,

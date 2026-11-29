@@ -29,7 +29,7 @@ impl WorthQueryRecoveryHandleRegistry {
         slot: WorthQueryRecoveryRegistrySlot,
         terminal: RecoveryClaimDisposition,
     ) -> bool {
-        Self::mark_terminal(self, slot, terminal)
+        mark_recovery_terminal(self, slot, terminal)
     }
 }
 
