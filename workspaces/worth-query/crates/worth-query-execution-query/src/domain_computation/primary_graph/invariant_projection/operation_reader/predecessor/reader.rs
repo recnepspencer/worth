@@ -13,13 +13,11 @@ pub struct BeforeDecisionReader<'borrow, 'reader, 'runtime, S, O> {
         O,
         false,
     >,
-    pub(crate) execution: worth_execution::ExecutionRequest<'runtime, 'runtime>,
-    pub(crate) version: worth_relational::facade::identity::VersionId,
 }
 impl<S: ApplicationSchema, O> BeforeDecisionReader<'_, '_, '_, S, O> {
     /// Descriptive version of this actual data basis, never a Current certificate.
     pub fn version(&self) -> worth_relational::facade::identity::VersionId {
-        self.version
+        self.reader.version()
     }
 
     /// Reacquire the same full-generation identity at the predecessor's basis.
@@ -28,10 +26,14 @@ impl<S: ApplicationSchema, O> BeforeDecisionReader<'_, '_, '_, S, O> {
         entity: ApplicationEntityRef<S, E>,
         current: &WorthQueryInvariantEntityIdentity<S, E>,
     ) -> Result<BeforeEntity<S, E>, WorthQueryCurrentOutputDenial> {
-        use worth_query_execution_lineage::facade::ports::InvariantEntityIdentityInternalPort as _;
-        let _ = entity;
+        let id = current.entity_id();
+        let historical = worth_foundational::facade::EntityId::new(
+            worth_foundational::facade::PartitionId(id.partition_value()),
+            id.local_slot_value(),
+            id.generation_value(),
+        );
         self.reader
-            .live_current_identity(&self.execution, E::IDENTIFIER, current.entity_id())
+            .resolve_historical_entity(entity, historical)
             .map(|identity| BeforeEntity { identity })
     }
     pub fn field<E, A, F, V>(
