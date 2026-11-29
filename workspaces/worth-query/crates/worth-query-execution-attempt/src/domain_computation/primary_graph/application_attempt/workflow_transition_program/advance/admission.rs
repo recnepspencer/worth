@@ -6,35 +6,30 @@ use super::{
     WorthQueryInstalledApplicationWorkflowSpec, WorthQueryProjectedApplicationMutation,
 };
 
-impl<Schema, Operation, Input, Scope>
-    WorthQueryCompleteApplicationReadSet<
+pub fn authorize_advance<Capability, Spec, Schema, Operation, Input, Scope>(
+    reads: &WorthQueryCompleteApplicationReadSet<
         Schema,
         Operation,
         Input,
         Scope,
         WorthQueryProjectedApplicationMutation,
-    >
+    >,
+    installed: &WorthQueryInstalledApplicationWorkflowSpec<Schema, Spec>,
+) -> Result<(), WorthQueryApplicationAttemptDenial>
 where
     Schema: ApplicationSchema,
     Operation: ApplicationOperationMarkerIdentity<Schema> + 'static,
+    Capability: ApplicationCapabilityMarkerIdentity<Schema = Schema> + 'static,
+    Spec: ApplicationWorkflowSpec<Schema = Schema>,
 {
-    pub(crate) fn authorize_advance<Capability, Spec>(
-        &self,
-        installed: &WorthQueryInstalledApplicationWorkflowSpec<Schema, Spec>,
-    ) -> Result<(), WorthQueryApplicationAttemptDenial>
-    where
-        Capability: ApplicationCapabilityMarkerIdentity<Schema = Schema> + 'static,
-        Spec: ApplicationWorkflowSpec<Schema = Schema>,
+    if !installed.advance_binding_matches::<Capability, Operation>()
+        || reads.admission.installed_capability_identity()
+            != Some(*installed.advance_capability_identity_bytes())
     {
-        if !installed.advance_binding_matches::<Capability, Operation>()
-            || self.admission.installed_capability_identity()
-                != Some(*installed.advance_capability_identity_bytes())
-        {
-            return Err(denial(
-                WorthQueryApplicationAttemptDenialKind::WorkflowTransitionAuthorityMismatch,
-                self.admission.operation(),
-            ));
-        }
-        Ok(())
+        return Err(denial(
+            WorthQueryApplicationAttemptDenialKind::WorkflowTransitionAuthorityMismatch,
+            reads.admission.operation(),
+        ));
     }
+    Ok(())
 }

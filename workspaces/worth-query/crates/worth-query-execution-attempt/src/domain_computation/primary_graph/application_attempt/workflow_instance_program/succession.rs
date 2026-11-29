@@ -131,70 +131,66 @@ pub fn mismatch(subject: &str) -> WorthQueryApplicationAttemptDenial {
     )
 }
 
-impl<Schema, Operation, Input, Scope>
-    super::super::WorthQueryCompleteApplicationReadSet<
+pub fn into_required_workflow_succession<Binding, Role, Spec, Schema, Operation, Input, Scope>(
+    mut reads: super::super::WorthQueryCompleteApplicationReadSet<
         Schema,
         Operation,
         Input,
         Scope,
         super::super::WorthQueryProjectedApplicationMutation,
-    >
+    >,
+    execution: &worth_execution::ExecutionRequest<'_, '_>,
+    installed: &worth_query_installation::facade::WorthQueryInstalledApplicationWorkflowSpec<
+        Schema,
+        Spec,
+    >,
+    predecessor: WorkflowSuccessionTarget<Schema>,
+    identities: &worth_query_declaration::facade::application_operation::ApplicationMutationIdentities<
+            '_,
+            Schema,
+            Binding,
+        >,
+    support: &crate::domain_computation::primary_graph::program_occurrence::WorthQueryInstalledProgramSupport<Schema>,
+    time: &WorkflowPreparationTime,
+) -> Result<RequiredWorkflowSuccession, WorthQueryApplicationAttemptDenial>
 where
+    Binding: ApplicationMutationBinding<Schema, Operation = Operation, Input = Input>,
+    Role: WorthQueryApplicationOutputRole<
+        Schema = Schema,
+        Contract = Binding::Output,
+        Action = worth_query_declaration::facade::application_operation::WorthQueryPreserveOutput,
+    >,
+    Spec: ApplicationWorkflowSpec<Schema = Schema>,
     Schema: ApplicationSchema,
     Operation:
         worth_query_declaration::facade::application_schema::ApplicationOperationMarkerIdentity<
                 Schema,
             > + 'static,
 {
-    pub(crate) fn into_required_workflow_succession<Binding, Role, Spec>(
-        mut self,
-        execution: &worth_execution::ExecutionRequest<'_, '_>,
-        installed: &worth_query_installation::facade::WorthQueryInstalledApplicationWorkflowSpec<
-            Schema,
-            Spec,
-        >,
-        predecessor: WorkflowSuccessionTarget<Schema>,
-        identities: &worth_query_declaration::facade::application_operation::ApplicationMutationIdentities<
-            '_,
-            Schema,
-            Binding,
-        >,
-        support: &crate::domain_computation::primary_graph::program_occurrence::WorthQueryInstalledProgramSupport<Schema>,
-        time: &WorkflowPreparationTime,
-    ) -> Result<RequiredWorkflowSuccession, WorthQueryApplicationAttemptDenial>
-    where
-        Binding: ApplicationMutationBinding<Schema, Operation = Operation, Input = Input>,
-        Role: WorthQueryApplicationOutputRole<
-            Schema = Schema,
-            Contract = Binding::Output,
-            Action = worth_query_declaration::facade::application_operation::WorthQueryPreserveOutput,
-        >,
-        Spec: ApplicationWorkflowSpec<Schema = Schema>,
-{
-        let capability = installed
-            .succession_capability_identity_bytes::<Binding, Role>()
-            .copied()
-            .ok_or_else(|| mismatch("succession binding is not installed"))?;
-        if !self.admits_enrollment_input(capability, identities.input_identity()) {
-            return Err(mismatch(
-                "succession requires its exact fresh capability and input",
-            ));
-        }
-        let (compiled, carry, output_match, predecessor) =
-            self.observe_succession_basis(execution, installed, predecessor, support, time)?;
-        let (instance_identity, identity) = super::intent_identity::succession_identity(
-            &compiled,
-            predecessor.entity_id(),
-            self.admission.scope_entity_id(),
-            *identities.key_identity(),
-            *identities.input_identity(),
-            Binding::IDENTITY,
-            Role::NAME,
-        )
-        .map_err(|()| mismatch("succession intent identity unavailable"))?;
-        let branch = self.lease.product().product_branch();
-        let scope = self.admission.operation_scope_binding().clone();
-        let authority = WorkflowSuccessionAuthority {
+    let capability = installed
+        .succession_capability_identity_bytes::<Binding, Role>()
+        .copied()
+        .ok_or_else(|| mismatch("succession binding is not installed"))?;
+    if !reads.admits_enrollment_input(capability, identities.input_identity()) {
+        return Err(mismatch(
+            "succession requires its exact fresh capability and input",
+        ));
+    }
+    let (compiled, carry, output_match, predecessor) =
+        reads.observe_succession_basis(execution, installed, predecessor, support, time)?;
+    let (instance_identity, identity) = super::intent_identity::succession_identity(
+        &compiled,
+        predecessor.entity_id(),
+        reads.admission.scope_entity_id(),
+        *identities.key_identity(),
+        *identities.input_identity(),
+        Binding::IDENTITY,
+        Role::NAME,
+    )
+    .map_err(|()| mismatch("succession intent identity unavailable"))?;
+    let branch = reads.lease.product().product_branch();
+    let scope = reads.admission.operation_scope_binding().clone();
+    let authority = WorkflowSuccessionAuthority {
             branch,
             scope: scope.clone(),
             predecessor: predecessor.entity_id(),
@@ -205,30 +201,29 @@ where
             identity,
             instance_identity: instance_identity.clone(),
             capability,
-            facts: self.facts.iter().cloned().collect(),
+            facts: reads.facts.iter().cloned().collect(),
             compiled: compiled.clone(),
             carry,
-            refusal: self.new_commit_refusal,
+            refusal: reads.new_commit_refusal,
             subject: super::super::effect_program::output_correspondence::WorthQueryApplicationOutputCorrespondenceCandidate::succession_subject::<Schema, Binding, Role>,
             output_match,
         };
-        Ok(RequiredWorkflowSuccession {
-            branch,
-            binding_type: TypeId::of::<Binding>(),
-            role_type: TypeId::of::<Role>(),
-            spec_type: TypeId::of::<Spec>(),
-            binding: Binding::IDENTITY,
-            input_identity: *identities.input_identity(),
-            key_identity: *identities.key_identity(),
-            identity,
-            instance_identity,
-            scope,
-            compiled,
-            identity_locator: self.lease.layout.workflow().instance.identity.clone(),
-            authority: Arc::new(WorkflowSuccessionAuthoritySlot {
-                authority: Mutex::new(Some(authority)),
-            }),
-            subject_in_receipt: publication::subject_in_receipt::<Schema, Binding, Role>,
-        })
-    }
+    Ok(RequiredWorkflowSuccession {
+        branch,
+        binding_type: TypeId::of::<Binding>(),
+        role_type: TypeId::of::<Role>(),
+        spec_type: TypeId::of::<Spec>(),
+        binding: Binding::IDENTITY,
+        input_identity: *identities.input_identity(),
+        key_identity: *identities.key_identity(),
+        identity,
+        instance_identity,
+        scope,
+        compiled,
+        identity_locator: reads.lease.layout.workflow().instance.identity.clone(),
+        authority: Arc::new(WorkflowSuccessionAuthoritySlot {
+            authority: Mutex::new(Some(authority)),
+        }),
+        subject_in_receipt: publication::subject_in_receipt::<Schema, Binding, Role>,
+    })
 }

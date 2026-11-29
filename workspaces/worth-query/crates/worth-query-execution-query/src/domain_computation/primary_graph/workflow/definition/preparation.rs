@@ -1,10 +1,10 @@
+use worth_query_execution_attempt::facade::ports::workflow_read_set;
 use worth_query_declaration::facade::application_program::ApplicationWorkflowSpec;
 use worth_query_declaration::facade::{
     application_capability::ApplicationCapabilityMarkerIdentity,
     application_schema::ApplicationOperationMarkerIdentity,
 };
 use worth_query_execution_attempt::facade::ports::AdmittedOperationExecutionPort as _;
-use worth_query_execution_attempt::facade::ports::CompleteReadSetWorkflowInternalPort as _;
 use worth_query_execution_attempt::facade::ports::ProjectedReadSetInternalPort as _;
 use worth_query_execution_runtime::facade::ports::ProductBranchLeaseInternalPort as _;
 use worth_query_installation::facade::{
@@ -109,8 +109,8 @@ where
                 crate::facade::runtime::ExecutionAllocationPolicy::SystemAllocation,
             )
             .map_err(WorkflowDefinitionPreparationDenial::Attempt)?;
-        read_set
-            .materialize_workflow_definition_publication::<Capability, Spec>(
+        workflow_read_set::materialize_workflow_definition_publication::<Capability, Spec, _, _, _, _>(
+            read_set,
                 execution,
                 bound,
                 expected_predecessor,

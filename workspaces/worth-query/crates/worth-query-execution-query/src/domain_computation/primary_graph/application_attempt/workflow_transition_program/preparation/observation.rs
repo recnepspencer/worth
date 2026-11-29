@@ -5,7 +5,8 @@ use crate::domain_computation::primary_graph::application_attempt::workflow_dead
 use crate::domain_computation::primary_graph::{
     WorthQueryCompleteApplicationReadSet, WorthQueryProjectedApplicationMutation,
 };
-use worth_query_execution_attempt::facade::ports::CompleteReadSetWorkflowInternalPort as _;
+use worth_query_execution_attempt::facade::ports::workflow_read_set;
+use worth_query_execution_attempt::facade::ports::AdmittedOperationExecutionPort as _;
 use worth_query_execution_attempt::facade::ports::ProjectedReadSetInternalPort as _;
 use worth_query_execution_attempt::facade::ports::{
     CompleteReadSetInternalPort as _, EffectProgramInternalPort as _,
@@ -101,14 +102,14 @@ impl<S: ApplicationSchema> WorthQuerySelectedProductOperation<'_, S> {
     {
         let admitted_time = WorkflowPreparationTime::from_admitted_at(admission.admitted_at());
         let read_set = self.prepare_transition_observation(execution, installed, admission)?;
-        read_set
-            .materialize_admitted_workflow_transition::<Spec>(
-                execution,
-                installed,
-                instance,
-                request_kind,
-                &admitted_time,
-            )
-            .map_err(WorkflowTransitionPreparationDenial::Attempt)
+        workflow_read_set::materialize_admitted_workflow_transition::<Spec, _, _, _, _>(
+            read_set,
+            execution,
+            installed,
+            instance,
+            request_kind,
+            &admitted_time,
+        )
+        .map_err(WorkflowTransitionPreparationDenial::Attempt)
     }
 }

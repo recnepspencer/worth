@@ -49,262 +49,253 @@ use lineage::successor_identity;
 pub mod successor;
 use successor::successor_effects;
 
-impl<Schema, Operation, Input, Scope>
-    WorthQueryCompleteApplicationReadSet<
+pub fn materialize_workflow_instance_migration<Capability, Spec, Schema, Operation, Input, Scope>(
+    mut reads: WorthQueryCompleteApplicationReadSet<
         Schema,
         Operation,
         Input,
         Scope,
         WorthQueryProjectedApplicationMutation,
-    >
+    >,
+    execution: &worth_execution::ExecutionRequest<'_, '_>,
+    installed: &WorthQueryInstalledApplicationWorkflowSpec<Schema, Spec>,
+    succession: WorkflowSuccession,
+    source: PublishedWorkflowInstanceRef,
+    target: PublishedWorkflowDefinitionRef,
+    resume_at: &str,
+    start_key_identity: [u8; 32],
+    time: &WorkflowPreparationTime,
+) -> Result<
+    PreparedWorkflowInstanceStart<Schema, Operation, Input, Scope>,
+    WorthQueryApplicationAttemptDenial,
+>
 where
     Schema: ApplicationSchema,
     Operation: ApplicationOperationMarkerIdentity<Schema> + 'static,
+    Capability: ApplicationCapabilityMarkerIdentity<Schema = Schema> + 'static,
+    Spec: ApplicationWorkflowSpec<Schema = Schema>,
 {
-    pub(crate) fn materialize_workflow_instance_migration<Capability, Spec>(
-        mut self,
-        execution: &worth_execution::ExecutionRequest<'_, '_>,
-        installed: &WorthQueryInstalledApplicationWorkflowSpec<Schema, Spec>,
-        succession: WorkflowSuccession,
-        source: PublishedWorkflowInstanceRef,
-        target: PublishedWorkflowDefinitionRef,
-        resume_at: &str,
-        start_key_identity: [u8; 32],
-        time: &WorkflowPreparationTime,
-    ) -> Result<
-        PreparedWorkflowInstanceStart<Schema, Operation, Input, Scope>,
-        WorthQueryApplicationAttemptDenial,
-    >
-    where
-        Capability: ApplicationCapabilityMarkerIdentity<Schema = Schema> + 'static,
-        Spec: ApplicationWorkflowSpec<Schema = Schema>,
-    {
-        let branch = self.lease.product().product_branch();
-        let fork = match succession {
-            WorkflowSuccession::Migration => {
-                self.authorize_instance_start::<Capability, Spec>(installed, source.branch())?;
-                self.authorize_instance_start::<Capability, Spec>(installed, target.branch())?;
-                None
+    let branch = reads.lease.product().product_branch();
+    let fork = match succession {
+        WorkflowSuccession::Migration => {
+            reads.authorize_instance_start::<Capability, Spec>(installed, source.branch())?;
+            reads.authorize_instance_start::<Capability, Spec>(installed, target.branch())?;
+            None
+        }
+        // The fork's copy records the branch it was started on, and the
+        // target names a definition the fork holds: its own, or one it
+        // copied from that branch. Fork truth decides both below.
+        WorkflowSuccession::ForkContinuation => {
+            reads.authorize_instance_start::<Capability, Spec>(installed, branch)?;
+            // An instance on its own branch moves only by migration.
+            let own_branch = source.branch() == branch;
+            // A definition from any third branch is not one the fork holds.
+            let foreign_target = target.branch() != branch && target.branch() != source.branch();
+            if own_branch || foreign_target {
+                return Err(WorthQueryApplicationAttemptDenial::new(
+                    WorthQueryApplicationAttemptDenialKind::WorkflowInstanceAffinityMismatch,
+                    reads.admission.operation(),
+                ));
             }
-            // The fork's copy records the branch it was started on, and the
-            // target names a definition the fork holds: its own, or one it
-            // copied from that branch. Fork truth decides both below.
-            WorkflowSuccession::ForkContinuation => {
-                self.authorize_instance_start::<Capability, Spec>(installed, branch)?;
-                // An instance on its own branch moves only by migration.
-                let own_branch = source.branch() == branch;
-                // A definition from any third branch is not one the fork holds.
-                let foreign_target =
-                    target.branch() != branch && target.branch() != source.branch();
-                if own_branch || foreign_target {
-                    return Err(WorthQueryApplicationAttemptDenial::new(
-                        WorthQueryApplicationAttemptDenialKind::WorkflowInstanceAffinityMismatch,
-                        self.admission.operation(),
-                    ));
-                }
-                Some(branch.occurrence_ordinal())
-            }
-        };
-        let source = source.copied_onto(branch);
-        let target = PublishedWorkflowDefinitionRef::retained(
-            branch,
-            target.entity_id(),
-            target.content_identity().clone(),
-        );
-        let layout = self.lease.layout.workflow().clone();
-        let compile = |published: &PublishedWorkflowDefinitionRef, posture| {
-            reconstruct_compiled_definition(
-                execution,
-                self.lease.handle(),
-                self.lease.snapshot(),
-                &layout,
-                published,
-                installed.program_revision(),
-                Spec::IDENTITY.as_str(),
-                installed.support_identity_bytes(),
-                usize::from(installed.resources().maximum_definition_nodes()),
-                usize::from(installed.resources().maximum_definition_connections()),
-                posture,
-            )
-        };
-        let (mut from, mut facts) = compile(
-            &PublishedWorkflowDefinitionRef::retained(
-                source.branch(),
-                source.definition_entity_id(),
-                source.definition_content_identity().clone(),
-            ),
-            WorkflowDefinitionCompilationPosture::Retained,
-        )?;
-        let (to, target_facts) = compile(&target, WorkflowDefinitionCompilationPosture::Current)?;
-        facts.extend(target_facts);
-        // The identity needs only the resumed target, so a replay derives it
-        // without re-admitting a source that has already ended.
-        let resumed = to
-            .resumed_at(resume_at)
-            .ok_or_else(|| unmapped("the resume node is not in the target definition"))?;
-        let subject = self.admission.scope_entity_id();
-        let discovery_intent = intent_identity::migration_identity(
-            &resumed,
-            source.entity_id(),
-            fork,
-            subject,
-            start_key_identity,
+            Some(branch.occurrence_ordinal())
+        }
+    };
+    let source = source.copied_onto(branch);
+    let target = PublishedWorkflowDefinitionRef::retained(
+        branch,
+        target.entity_id(),
+        target.content_identity().clone(),
+    );
+    let layout = reads.lease.layout.workflow().clone();
+    let compile = |published: &PublishedWorkflowDefinitionRef, posture| {
+        reconstruct_compiled_definition(
+            execution,
+            reads.lease.handle(),
+            reads.lease.snapshot(),
+            &layout,
+            published,
+            installed.program_revision(),
+            Spec::IDENTITY.as_str(),
+            installed.support_identity_bytes(),
+            usize::from(installed.resources().maximum_definition_nodes()),
+            usize::from(installed.resources().maximum_definition_connections()),
+            posture,
         )
-        .map_err(|()| {
-            WorthQueryApplicationAttemptDenial::new(
-                WorthQueryApplicationAttemptDenialKind::WorkflowInstanceIntentIdentityUnavailable,
-                self.admission.operation(),
-            )
-        })?;
-        let maximum_transitions = usize::try_from(
-            installed
-                .resources()
-                .maximum_retained_transitions_per_instance(),
+    };
+    let (mut from, mut facts) = compile(
+        &PublishedWorkflowDefinitionRef::retained(
+            source.branch(),
+            source.definition_entity_id(),
+            source.definition_content_identity().clone(),
+        ),
+        WorkflowDefinitionCompilationPosture::Retained,
+    )?;
+    let (to, target_facts) = compile(&target, WorkflowDefinitionCompilationPosture::Current)?;
+    facts.extend(target_facts);
+    // The identity needs only the resumed target, so a replay derives it
+    // without re-admitting a source that has already ended.
+    let resumed = to
+        .resumed_at(resume_at)
+        .ok_or_else(|| unmapped("the resume node is not in the target definition"))?;
+    let subject = reads.admission.scope_entity_id();
+    let discovery_intent = intent_identity::migration_identity(
+        &resumed,
+        source.entity_id(),
+        fork,
+        subject,
+        start_key_identity,
+    )
+    .map_err(|()| {
+        WorthQueryApplicationAttemptDenial::new(
+            WorthQueryApplicationAttemptDenialKind::WorkflowInstanceIntentIdentityUnavailable,
+            reads.admission.operation(),
         )
-        .unwrap_or(usize::MAX);
-        let handle = self.lease.handle();
-        let snapshot = self.lease.snapshot();
-        let observed = handle.with_runtime(execution, |runtime| {
-            let mut observed =
-                super::super::workflow_instance_observation::observe_workflow_instance(execution,
-                    handle,
-                    runtime,
-                    snapshot,
-                    &layout,
-                    &source,
-                    subject,
-                    from.lineage(),
-                    &mut from,
-                    maximum_transitions,
-                    installed.resources().history_reconstruction_budget(),
-                    super::super::workflow_instance_observation::WorkflowInstanceObservationPurpose::Advance,
-                )?;
-            let allowance = observed.ensure_step_left()?;
-            observed.ensure_history(execution,
+    })?;
+    let maximum_transitions = usize::try_from(
+        installed
+            .resources()
+            .maximum_retained_transitions_per_instance(),
+    )
+    .unwrap_or(usize::MAX);
+    let handle = reads.lease.handle();
+    let snapshot = reads.lease.snapshot();
+    let observed = handle.with_runtime(execution, |runtime| {
+        let mut observed =
+            super::super::workflow_instance_observation::observe_workflow_instance(execution,
                 handle,
                 runtime,
                 snapshot,
                 &layout,
-                source.entity_id(),
+                &source,
+                subject,
+                from.lineage(),
+                &mut from,
                 maximum_transitions,
-                &from,
+                installed.resources().history_reconstruction_budget(),
+                super::super::workflow_instance_observation::WorkflowInstanceObservationPurpose::Advance,
             )?;
-            // An external operation its owner still holds would settle into an
-            // ended source. Migration waits for it, as cancellation does.
-            facts.push(fence_owner_custody(execution,
-                runtime,
-                snapshot,
-                &layout,
-                source.entity_id(),
+        let allowance = observed.ensure_step_left()?;
+        observed.ensure_history(execution,
+            handle,
+            runtime,
+            snapshot,
+            &layout,
+            source.entity_id(),
+            maximum_transitions,
+            &from,
+        )?;
+        // An external operation its owner still holds would settle into an
+        // ended source. Migration waits for it, as cancellation does.
+        facts.push(fence_owner_custody(execution,
+            runtime,
+            snapshot,
+            &layout,
+            source.entity_id(),
+            &observed.transitions,
+            "an external operation must settle under the source before migration",
+        )?);
+        let inherited = performed::inherited_effects(execution,
+            runtime,
+            snapshot,
+            &layout,
+            source.entity_id(),
+            maximum_transitions,
+            &mut facts,
+            WorthQueryApplicationAttemptDenialKind::WorkflowInstanceMigrationUnmapped,
+        )?;
+        let deadlines = (
+            instance_deadline(execution, runtime, snapshot, &layout, source.entity_id(), &mut facts)?,
+            definition_deadline(execution, runtime, snapshot, &layout, resumed.definition(), &mut facts)?,
+        );
+        Ok::<_, WorthQueryApplicationAttemptDenial>((observed, inherited, deadlines, allowance))
+    });
+    let mut source_deadline = None;
+    let effects = match observed {
+        // A source this request already migrated emits nothing. Its false
+        // readiness fact never becomes true again, so the program resolves
+        // the exact replay; it never commits empty. Any other request for
+        // a migrated source is refused as migrated.
+        Err(ended)
+            if ended.kind() == WorthQueryApplicationAttemptDenialKind::WorkflowInstanceMigrated =>
+        {
+            let successor = handle.with_runtime(execution, |runtime| {
+                successor_identity(execution, runtime, snapshot, &layout, source.entity_id())
+            })?;
+            if successor.as_deref() != Some(discovery_intent.lookup_identity()) {
+                return Err(ended);
+            }
+            facts.push(WorthQueryApplicationObservedFact::Field {
+                entity_id: source.entity_id(),
+                kind: layout.instance.entity_kind,
+                locator: layout.instance.state.clone(),
+                value: AspectValue::UInt64(WorkflowInstanceState::Ready.persisted_tag()),
+            });
+            Vec::new()
+        }
+        Err(denial) => return Err(denial),
+        Ok((observed, inherited, (inherited_deadline, declared_deadline), allowance)) => {
+            let Some(live_membership) = observed.live_membership else {
+                return Err(unmapped("a completed instance has no work left to migrate"));
+            };
+            // A successor cannot outrun its source's deadline, and never
+            // begins once that deadline has passed.
+            source_deadline = inherited_deadline
+                .map(|deadline| time.admit_deadline(deadline))
+                .transpose()?;
+            let settled = observed
+                .transitions
+                .iter()
+                .map(|transition| transition.settlement)
+                .collect::<Vec<_>>();
+            let mut performed = performed::own_effects(
                 &observed.transitions,
-                "an external operation must settle under the source before migration",
-            )?);
-            let inherited = performed::inherited_effects(execution,
-                runtime,
-                snapshot,
-                &layout,
-                source.entity_id(),
-                maximum_transitions,
-                &mut facts,
+                &from,
                 WorthQueryApplicationAttemptDenialKind::WorkflowInstanceMigrationUnmapped,
             )?;
-            let deadlines = (
-                instance_deadline(execution, runtime, snapshot, &layout, source.entity_id(), &mut facts)?,
-                definition_deadline(execution, runtime, snapshot, &layout, resumed.definition(), &mut facts)?,
-            );
-            Ok::<_, WorthQueryApplicationAttemptDenial>((observed, inherited, deadlines, allowance))
-        });
-        let mut source_deadline = None;
-        let effects = match observed {
-            // A source this request already migrated emits nothing. Its false
-            // readiness fact never becomes true again, so the program resolves
-            // the exact replay; it never commits empty. Any other request for
-            // a migrated source is refused as migrated.
-            Err(ended)
-                if ended.kind()
-                    == WorthQueryApplicationAttemptDenialKind::WorkflowInstanceMigrated =>
-            {
-                let successor = handle.with_runtime(execution, |runtime| {
-                    successor_identity(execution, runtime, snapshot, &layout, source.entity_id())
-                })?;
-                if successor.as_deref() != Some(discovery_intent.lookup_identity()) {
-                    return Err(ended);
-                }
-                facts.push(WorthQueryApplicationObservedFact::Field {
-                    entity_id: source.entity_id(),
-                    kind: layout.instance.entity_kind,
-                    locator: layout.instance.state.clone(),
-                    value: AspectValue::UInt64(WorkflowInstanceState::Ready.persisted_tag()),
-                });
-                Vec::new()
-            }
-            Err(denial) => return Err(denial),
-            Ok((observed, inherited, (inherited_deadline, declared_deadline), allowance)) => {
-                let Some(live_membership) = observed.live_membership else {
-                    return Err(unmapped("a completed instance has no work left to migrate"));
-                };
-                // A successor cannot outrun its source's deadline, and never
-                // begins once that deadline has passed.
-                source_deadline = inherited_deadline
-                    .map(|deadline| time.admit_deadline(deadline))
-                    .transpose()?;
-                let settled = observed
-                    .transitions
-                    .iter()
-                    .map(|transition| transition.settlement)
-                    .collect::<Vec<_>>();
-                let mut performed = performed::own_effects(
-                    &observed.transitions,
-                    &from,
-                    WorthQueryApplicationAttemptDenialKind::WorkflowInstanceMigrationUnmapped,
-                )?;
-                performed.extend(inherited);
-                admit_workflow_migration(
-                    succession, &from, &resumed, &settled, &performed, allowance,
-                )?;
-                let carry = WorkflowLineageCarry {
-                    inherited_steps: observed.lineage_steps(),
-                    inherited_evidence_bytes: observed.lineage_evidence_bytes(),
-                    deadline: time.start_deadline(inherited_deadline, declared_deadline)?,
-                };
-                facts.extend(observed.facts);
-                let start_revision = self.lease.handle().with_runtime(execution, |runtime|
-                    crate::domain_computation::primary_graph::workflow::instance::start_provenance::admit(
-                        execution, runtime, self.lease.product().relational_basis(), resumed.program_revision()))?;
-                successor_effects(
-                    &layout,
-                    &resumed,
-                    discovery_intent.lookup_identity(),
-                    &start_revision,
-                    self.lease.product().product_branch().occurrence_ordinal(),
-                    subject,
-                    (source.entity_id(), live_membership, carry),
-                    &performed,
-                    crate::domain_computation::primary_graph::workflow::actor::record::WorkflowAdmittedActor::from_admission(&self.admission),
-                )?
-            }
-        };
-        check_request_live(
-            self.admission.publication_request(),
-            self.admission.operation(),
-        )?;
-        self.append_completed_facts(
-            facts,
-            worth_execution::ExecutionAllocationPolicy::SystemAllocation,
-        )?;
-        self.workflow_deadline = source_deadline;
+            performed.extend(inherited);
+            admit_workflow_migration(succession, &from, &resumed, &settled, &performed, allowance)?;
+            let carry = WorkflowLineageCarry {
+                inherited_steps: observed.lineage_steps(),
+                inherited_evidence_bytes: observed.lineage_evidence_bytes(),
+                deadline: time.start_deadline(inherited_deadline, declared_deadline)?,
+            };
+            facts.extend(observed.facts);
+            let start_revision = reads.lease.handle().with_runtime(execution, |runtime|
+                crate::domain_computation::primary_graph::workflow::instance::start_provenance::admit(
+                    execution, runtime, reads.lease.product().relational_basis(), resumed.program_revision()))?;
+            successor_effects(
+                &layout,
+                &resumed,
+                discovery_intent.lookup_identity(),
+                &start_revision,
+                reads.lease.product().product_branch().occurrence_ordinal(),
+                subject,
+                (source.entity_id(), live_membership, carry),
+                &performed,
+                crate::domain_computation::primary_graph::workflow::actor::record::WorkflowAdmittedActor::from_admission(&reads.admission),
+            )?
+        }
+    };
+    check_request_live(
+        reads.admission.publication_request(),
+        reads.admission.operation(),
+    )?;
+    reads.append_completed_facts(
+        facts,
+        worth_execution::ExecutionAllocationPolicy::SystemAllocation,
+    )?;
+    reads.workflow_deadline = source_deadline;
 
-        Ok(PreparedWorkflowInstanceStart {
-            program_revision: *resumed.program_revision(),
-            definition: resumed.definition(),
-            definition_content_identity: resumed.content_identity().clone(),
-            discovery_intent,
-            instance_identity_locator: layout.instance.identity.clone(),
-            start_path: resumed.start_path().to_owned(),
-            supersession: None,
-            program: WorthQueryApplicationEffectProgram::workflow_effects(self, effects, None),
-        })
-    }
+    Ok(PreparedWorkflowInstanceStart {
+        program_revision: *resumed.program_revision(),
+        definition: resumed.definition(),
+        definition_content_identity: resumed.content_identity().clone(),
+        discovery_intent,
+        instance_identity_locator: layout.instance.identity.clone(),
+        start_path: resumed.start_path().to_owned(),
+        supersession: None,
+        program: WorthQueryApplicationEffectProgram::workflow_effects(reads, effects, None),
+    })
 }
 
 fn unmapped(subject: &'static str) -> WorthQueryApplicationAttemptDenial {

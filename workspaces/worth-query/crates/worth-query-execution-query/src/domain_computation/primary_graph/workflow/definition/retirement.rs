@@ -1,5 +1,6 @@
 //! Definition retirement preparation for one selected branch occurrence.
 
+use worth_query_execution_attempt::facade::ports::workflow_read_set;
 use crate::domain_computation::primary_graph::WorthQueryAdvancementDenialCommitExt as _;
 use crate::domain_computation::primary_graph::WorthQueryAdvancementPhase;
 use worth_query_declaration::facade::{
@@ -8,13 +9,10 @@ use worth_query_declaration::facade::{
     application_schema::ApplicationOperationMarkerIdentity,
 };
 use worth_query_execution_attempt::facade::ports::AdmittedOperationExecutionPort as _;
-use worth_query_execution_attempt::facade::ports::CompleteReadSetWorkflowInternalPort as _;
 use worth_query_execution_attempt::facade::ports::ProjectedReadSetInternalPort as _;
 use worth_query_execution_runtime::facade::ports::AdvancementPhaseInternalPort as _;
 use worth_query_execution_runtime::facade::ports::ProductBranchLeaseInternalPort as _;
-use worth_query_installation::facade::{
-    ApplicationSchema, WorthQueryInstalledApplicationWorkflowSpec,
-};
+use worth_query_installation::facade::{ApplicationSchema, WorthQueryInstalledApplicationWorkflowSpec};
 
 use super::{WorkflowDefinitionBindingDenial, WorkflowDefinitionPreparationDenial};
 use crate::basis::WorthQueryProductBranchReadIdentity;
@@ -95,8 +93,8 @@ where
                 crate::facade::runtime::ExecutionAllocationPolicy::SystemAllocation,
             )
             .map_err(WorkflowDefinitionPreparationDenial::Attempt)?;
-        read_set
-            .materialize_workflow_definition_retirement::<Capability, Spec>(
+        workflow_read_set::materialize_workflow_definition_retirement::<Capability, Spec, _, _, _, _>(
+            read_set,
                 execution,
                 installed,
                 definition,
