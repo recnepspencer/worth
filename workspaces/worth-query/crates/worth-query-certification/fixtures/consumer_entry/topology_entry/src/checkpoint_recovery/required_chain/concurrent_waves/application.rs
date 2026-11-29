@@ -48,8 +48,8 @@ impl OperationHandler<CheckpointSchema, PlanarMutationBinding<CheckpointSchema>>
             PlanarMutationBinding<CheckpointSchema>,
         >>::decide(&PlanarHandler, input, reader)
         {
-            HandlerResult::Completed(()) => {}
-            result => return WorthQueryDecisionPlan::immediate(result),
+            Ok(()) => {}
+            result => return WorthQueryDecisionPlan::immediate(HandlerResult::from_result(result)),
         }
         match self.0.prepare(&input.scope_key) {
             Ok(prepared) => prepared.into_decision_plan(|computed| {

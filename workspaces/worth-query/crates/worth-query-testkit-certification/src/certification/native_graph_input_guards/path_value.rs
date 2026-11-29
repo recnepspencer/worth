@@ -15,6 +15,9 @@ impl ApplicationStructuredValueBinding for BumpInput {
     type Value = BumpRow;
     const IDENTITY_NAME: &'static str = "worth.query.path-value.input.v1";
     const RETAIN_CANONICAL_INPUT: bool = true;
+    const DECLARED_INPUT_FIELDS: &'static [ApplicationDeclaredInputMember] = &[
+        ApplicationDeclaredInputMember::required_from_binding_macro("value", |input: &BumpRow| &raw const input.value),
+    ];
     fn validate(_: &BumpRow) -> Result<(), ApplicationValueValidationDenial> {
         Ok(())
     }

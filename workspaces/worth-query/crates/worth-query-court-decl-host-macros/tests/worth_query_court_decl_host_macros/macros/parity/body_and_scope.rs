@@ -75,7 +75,8 @@ mod written {
 
     worth_query_structured_value_binding!(pub PinInboxInput for WrittenPinInboxTitle {
         identity: worth_query_identity!(FIXED_ACTION, input),
-        capture_input: true
+        capture_input: true,
+        fields: [required("expected", expected: String), required("title", title: String)]
     });
     worth_query_operation!(pub PinInboxTask for Schema, input PinInboxInput;
         access { read_fields: [TaskKey::at("TaskKey")]; };

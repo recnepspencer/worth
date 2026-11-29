@@ -2999,7 +2999,7 @@ impl<Schema: TopologySchemaBinding> OperationHandler<Schema, RegionTotalsDemandB
         } else {
             WorthQueryDecisionPlan::immediate(HandlerResult::Completed(()))
         };
-        let decided = self.decide(input, reader);
+        let decided = HandlerResult::from_result(self.decide(input, reader));
         plan.and_then(move |()| decided)
     }
 

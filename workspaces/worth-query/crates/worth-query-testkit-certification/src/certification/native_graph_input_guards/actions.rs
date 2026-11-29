@@ -48,6 +48,9 @@ impl ApplicationStructuredValueBinding for SaveInput {
     type Value = SaveRow;
     const IDENTITY_NAME: &'static str = "worth.query.path-input.save.v1";
     const RETAIN_CANONICAL_INPUT: bool = true;
+    const DECLARED_INPUT_FIELDS: &'static [ApplicationDeclaredInputMember] = &[
+        ApplicationDeclaredInputMember::required_from_binding_macro("value", |input: &SaveRow| &raw const input.value),
+    ];
     fn validate(_: &SaveRow) -> Result<(), ApplicationValueValidationDenial> {
         Ok(())
     }

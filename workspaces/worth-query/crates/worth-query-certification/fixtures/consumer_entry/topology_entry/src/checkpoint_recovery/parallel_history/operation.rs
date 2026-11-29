@@ -145,7 +145,7 @@ impl OperationHandler<Schema, Binding<Schema>> for Handler {
             partitions: input.partitions.clone(),
         };
         let prepared = self.0.prepare(reader, &facts);
-        let decided = self.decide(input, reader);
+        let decided = HandlerResult::from_result(self.decide(input, reader));
         let finish = move |computed: Result<
             WorthQueryCompletedPartitionedComputation<
                 Schema,

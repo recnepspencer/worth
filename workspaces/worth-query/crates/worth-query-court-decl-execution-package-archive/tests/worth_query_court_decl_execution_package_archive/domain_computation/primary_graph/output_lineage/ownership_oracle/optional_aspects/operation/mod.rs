@@ -1,4 +1,4 @@
-use worth_query_execution::facade::primary_graph::HandlerFailure;
+pub use worth_query_execution::facade::primary_graph::HandlerFailure;
 use crate::domain_computation::primary_graph::output_lineage::ownership_oracle::optional_aspects::*;
 use crate::domain_computation::primary_graph::output_lineage::ownership_oracle::fixture_values::outcome::PlanarAdjustmentResult;
 use crate::domain_computation::primary_graph::output_lineage::ownership_oracle::fixture_values::PlanarMutationDenial;

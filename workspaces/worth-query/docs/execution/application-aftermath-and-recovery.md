@@ -103,7 +103,8 @@ its borrowed receipt and denial do not reconstruct the carrier.
 
 A fresh native request with the original intent, key and conditions calls
 `request.advanced().mutate(intent)` and then
-`retry_discovered_output_retention(failure, application)`. Refusal returns the
+`retry_discovered_output_retention_in_advancement(&phase, failure, application)`
+within a caller-funded advancement. Refusal returns the
 same failure alongside the current typed denial. Successful retry returns the
 performed discovered source; its existing `start_required_outputs` preserves
 that owner if starting fails. A terminal native posture is not permission for

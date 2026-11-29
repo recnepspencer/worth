@@ -177,10 +177,9 @@ fn scope_value(input: &DeriveInput, action: &ActionDeclaration) -> Option<TokenS
     })
 }
 
-/// Compile-time-typed `<field>_input()` accessors verified against this
-/// action's authoritative `InputBinding` declared field inventory. Each
-/// accessor inherits its field's own visibility so private member types on
-/// `pub` action structs never trigger `E0446`.
+/// Emits nominal `<field>_input()` selectors with the declared wire name.
+/// Body authoring checks them against the binding's field inventory. Each
+/// accessor inherits its field's visibility, including private field types.
 fn input_fields(input: &DeriveInput, action: &ActionDeclaration) -> Option<TokenStream> {
     if action.input_fields.is_empty() {
         return None;

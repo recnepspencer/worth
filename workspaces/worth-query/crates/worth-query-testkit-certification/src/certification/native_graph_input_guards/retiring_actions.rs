@@ -30,6 +30,9 @@ impl ApplicationStructuredValueBinding for KeepInput {
     type Value = KeepSnapshot;
     const IDENTITY_NAME: &'static str = "worth.query.retiring.keep-input.v1";
     const RETAIN_CANONICAL_INPUT: bool = true;
+    const DECLARED_INPUT_FIELDS: &'static [ApplicationDeclaredInputMember] = &[
+        ApplicationDeclaredInputMember::required_from_binding_macro("value", |input: &KeepSnapshot| &raw const input.value),
+    ];
     fn validate(_: &KeepSnapshot) -> Result<(), ApplicationValueValidationDenial> {
         Ok(())
     }
@@ -38,6 +41,9 @@ impl ApplicationStructuredValueBinding for RetireInput {
     type Value = RetireSnapshot;
     const IDENTITY_NAME: &'static str = "worth.query.retiring.retire-input.v1";
     const RETAIN_CANONICAL_INPUT: bool = true;
+    const DECLARED_INPUT_FIELDS: &'static [ApplicationDeclaredInputMember] = &[
+        ApplicationDeclaredInputMember::required_from_binding_macro("value", |input: &RetireSnapshot| &raw const input.value),
+    ];
     fn validate(_: &RetireSnapshot) -> Result<(), ApplicationValueValidationDenial> {
         Ok(())
     }

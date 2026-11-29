@@ -1,6 +1,6 @@
 //! Nominal input member selectors used by authored operation bodies.
 
-use std::marker::PhantomData;
+use std::{any::TypeId, marker::PhantomData};
 
 use crate::application_query::ApplicationQueryRootPath;
 use crate::application_schema::{
@@ -40,6 +40,29 @@ impl<B, V, const OPTIONAL: bool> InputMember<B, V, OPTIONAL> {
         self.member
     }
 }
+impl<B: ApplicationStructuredValueBinding, V: 'static, const OPTIONAL: bool>
+    InputMember<B, V, OPTIONAL>
+{
+    fn checked_member(self) -> Result<&'static str, Denial> {
+        let member = self.member;
+        if member.is_empty() || member.trim() != member {
+            return Err(Denial::InvalidInputMember);
+        }
+
+        let mut matches = B::DECLARED_INPUT_FIELDS
+            .iter()
+            .filter(|declared| declared.member() == member);
+        let declared = matches.next().ok_or(Denial::InvalidInputMember)?;
+        if declared.value_type_id() != TypeId::of::<V>()
+            || declared.is_optional() != OPTIONAL
+            || matches.next().is_some()
+        {
+            return Err(Denial::InvalidInputMember);
+        }
+        Ok(member)
+    }
+}
+
 impl<B: ApplicationStructuredValueBinding, V> InputMember<B, V> {
     /// Declares the wire name of a required member. The field selection is
     /// checked by the compiler and is never invoked when an operation runs.
@@ -83,7 +106,7 @@ where
         field: Field,
         input: InputMember<Operation::InputBinding, Field::Value>,
     ) -> Result<Self, Denial> {
-        self.expect_member(field, input.member())
+        self.expect_member(field, input.checked_member()?)
     }
 
     /// Assigns a scope scalar from one typed required input field.
@@ -92,7 +115,7 @@ where
         field: Field,
         input: InputMember<Operation::InputBinding, Field::Value>,
     ) -> Result<Self, Denial> {
-        self.assign_member(field, input.member())
+        self.assign_member(field, input.checked_member()?)
     }
 
     /// Sets an optional scope scalar from one typed required input field.
@@ -101,7 +124,7 @@ where
         field: Field,
         input: InputMember<Operation::InputBinding, Field::Value>,
     ) -> Result<Self, Denial> {
-        self.set_optional_input(field, input.member())
+        self.set_optional_input(field, input.checked_member()?)
     }
 
     /// Replaces an optional scope scalar from one typed `Option<T>` input field.
@@ -110,7 +133,7 @@ where
         field: Field,
         input: InputMember<Operation::InputBinding, Field::Value, true>,
     ) -> Result<Self, Denial> {
-        self.assign_optional_input(field, input.member())
+        self.assign_optional_input(field, input.checked_member()?)
     }
 
     pub fn expect_typed_optional_input<Field: RecordSelection>(
@@ -118,7 +141,7 @@ where
         field: Field,
         input: InputMember<Operation::InputBinding, Field::Value, true>,
     ) -> Result<Self, Denial> {
-        self.expect_optional_input(field, input.member())
+        self.expect_optional_input(field, input.checked_member()?)
     }
 
     /// Requires a present terminal field along `path` equal to one typed input field.
@@ -133,7 +156,7 @@ where
         Selected: OperationReads<Operation>,
         F: RecordSelection<Entity = Selected>,
     {
-        self.expect_input_from_path(path, field, input.member())
+        self.expect_input_from_path(path, field, input.checked_member()?)
     }
 
     /// Replaces a nullable at-most-one outgoing reference from a typed `Option<T>` input field.
@@ -151,7 +174,7 @@ where
         F: RecordSelection<Entity = Selected>,
         F::Binding: ApplicationIdentityScalarValueBinding,
     {
-        self.replace_relation_from_input(relation, identity, input.member(), key.as_str())
+        self.replace_relation_from_input(relation, identity, input.checked_member()?, key.as_str())
     }
 
     /// Links or unlinks one exact edge from a typed required identity and a typed bool input.
@@ -173,8 +196,8 @@ where
         self.toggle_relation_from_input(
             relation,
             identity,
-            target.member(),
-            linked.member(),
+            target.checked_member()?,
+            linked.checked_member()?,
             key.as_str(),
         )
     }
@@ -192,7 +215,7 @@ where
         field: Selection,
         input: InputMember<Operation::InputBinding, Selection::Value>,
     ) -> Result<Self, Denial> {
-        self.initialize_input(field, input.member())
+        self.initialize_input(field, input.checked_member()?)
     }
 
     /// Initializes an optional created field from one typed `Option<T>` input field.
@@ -201,6 +224,6 @@ where
         field: Selection,
         input: InputMember<Operation::InputBinding, Selection::Value, true>,
     ) -> Result<Self, Denial> {
-        self.initialize_optional_input(field, input.member())
+        self.initialize_optional_input(field, input.checked_member()?)
     }
 }

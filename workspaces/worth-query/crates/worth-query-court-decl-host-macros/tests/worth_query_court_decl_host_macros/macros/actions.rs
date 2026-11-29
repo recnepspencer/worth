@@ -92,7 +92,8 @@ pub struct Complete {
 }
 worth_query_structured_value_binding!(pub CompleteInput for Complete {
     identity: worth_query_identity!(COMPLETE, input),
-    capture_input: true
+    capture_input: true,
+    fields: [required("done", done: bool)]
 });
 worth_query_operation!(pub CompleteTask for Schema, input CompleteInput;
     access { read_fields: [TaskKey::at("TaskKey")]; };

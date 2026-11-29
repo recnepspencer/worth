@@ -112,7 +112,8 @@ pub struct RenameTask {
 }
 worth_query_structured_value_binding!(pub RenameTaskInput for RenameTask {
     identity: "ordered-index-adapter.rename-task-input.v1",
-    capture_input: true
+    capture_input: true,
+    fields: [required("title", title: String)]
 });
 worth_query_operation!(pub RenameTaskOp for DaymarkSchema, input RenameTaskInput;
     access { read_fields: [TaskKeyField::at("TaskKey")]; };
@@ -133,7 +134,10 @@ pub fn rename_task_definition(
 ) -> ApplicationOperationDefinition<DaymarkSchema, RenameTaskOp, RenameTask> {
     let body = RenameTaskOp::reference()
         .body()
-        .assign_input(TaskTitleField::at("TaskTitle"), worth_query_host::facade::declaration::application_schema::InputMember::required("title", |input| &input.title))
+        .assign_input(
+            TaskTitleField::at("TaskTitle"),
+            InputMember::required("title", |input: &RenameTask| &input.title),
+        )
         .unwrap()
         .finish()
         .unwrap();

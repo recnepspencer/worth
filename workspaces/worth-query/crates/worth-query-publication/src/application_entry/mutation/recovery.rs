@@ -96,7 +96,7 @@ where
     /// subsequent publication/cleanup reports a failure. Retain that posture
     /// and use [`Self::resolve_idempotency_in_program`] for a fresh read.
     pub fn recover_unpublished_in_program<Program>(
-        mut self,
+        self,
         recovery: &WorthQueryProductUnpublishedRecovery,
         application: &'application WorthQueryProgramApplicationRuntime<Schema, Program>,
     ) -> Result<
@@ -148,7 +148,7 @@ where
     /// Resolves the original admission against the caller's checked advancement.
     /// The result describes the record without resuming pending work.
     pub fn resolve_idempotency<Program>(
-        mut self,
+        self,
         phase: &worth_query_execution::facade::application_contribution::WorthQueryAdvancementPhase<
             '_,
         >,

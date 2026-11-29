@@ -194,7 +194,8 @@ pub struct RenameEntry {
 }
 worth_query_structured_value_binding!(pub RenameEntryInput for RenameEntry {
     identity: "managed-probe-watch.rename-input.v1",
-    capture_input: true
+    capture_input: true,
+    fields: [required("name", name: String)]
 });
 worth_query_operation!(pub RenameEntryOp for CatalogSchema, input RenameEntryInput;
     access { read_fields: [EntryKeyField::at("EntryKey")]; };
@@ -215,7 +216,10 @@ pub fn rename_entry_definition(
 ) -> ApplicationOperationDefinition<CatalogSchema, RenameEntryOp, RenameEntry> {
     let body = RenameEntryOp::reference()
         .body()
-        .assign_input(EntryNameField::at("EntryName"), worth_query_host::facade::declaration::application_schema::InputMember::required("name", |input| &input.name))
+        .assign_input(
+            EntryNameField::at("EntryName"),
+            InputMember::required("name", |input: &RenameEntry| &input.name),
+        )
         .unwrap()
         .finish()
         .unwrap();

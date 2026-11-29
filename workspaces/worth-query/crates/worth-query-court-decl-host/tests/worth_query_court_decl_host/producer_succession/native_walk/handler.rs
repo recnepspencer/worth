@@ -35,7 +35,7 @@ impl OperationHandler<Schema, preserve::Binding> for Handler {
             Ok(prepared) => prepared.into_decision_plan(move |completed| match completed {
                 Ok(completed) => {
                     completed.complete().unwrap();
-                    decision
+                    HandlerResult::from_result(decision)
                 }
                 Err(cause) => HandlerResult::ExecutionDenied(HandlerExecutionDenial::new(cause)),
             }),

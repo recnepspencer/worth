@@ -56,8 +56,8 @@ impl OperationHandler<CheckpointSchema, PlanarMutationBinding<CheckpointSchema>>
             PlanarMutationBinding<CheckpointSchema>,
         >>::decide(&PlanarHandler, input, reader)
         {
-            HandlerResult::Completed(()) => {}
-            result => return WorthQueryDecisionPlan::immediate(result),
+            Ok(()) => {}
+            result => return WorthQueryDecisionPlan::immediate(HandlerResult::from_result(result)),
         }
         // This is an ordinary field read: it declares no producer prerequisite.
         let next = if let Some(key) = computation::ordinary_predecessor(&input.scope_key) {

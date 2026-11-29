@@ -143,7 +143,7 @@ impl OperationHandler<Schema, Binding<Schema>> for Handler {
         input: &Input,
         reader: &mut DecisionReader<'_, '_, '_, Schema, Binding<Schema>>,
     ) -> WorthQueryDecisionPlan<Decision<Schema>, Denied> {
-        let decided = self.decide(input, reader);
+        let decided = HandlerResult::from_result(self.decide(input, reader));
         if self
             .control
             .fails(input.key, super::control::Phase::Prepare)

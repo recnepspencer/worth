@@ -3,7 +3,7 @@
 //! - `pub` action structs with private `Serialize` member types (zero `E0446`)
 //! - typed `InputMember` selectors and the bound input's serialized field names
 use super::super::actions::{
-    Rename, RenameInput, RenameTask, Reschedule, RescheduleInput,
+    Rename, RenameTask, Reschedule, RescheduleTask,
 };
 use super::super::schema::*;
 use worth_foundational::facade::ScalarAspectType;
@@ -184,6 +184,52 @@ fn private_member_compiles_without_e0446_and_unverified_selectors_are_refused() 
         )
         .finish()
         .expect("public field on action with private member admits");
+
+    let invalid = Some(ApplicationOperationBodyAuthoringDenial::InvalidInputMember);
+    assert_eq!(
+        UnshapedRenameOp::reference()
+            .body()
+            .assign_input(
+                TaskFacts::title(),
+                InputMember::required("title", |input: &Rename| &input.title),
+            )
+            .err(),
+        invalid
+    );
+    assert_eq!(
+        RenameTask::reference()
+            .typed_body()
+            .assign_input(
+                TaskFacts::title(),
+                InputMember::required("titel", |input: &Rename| &input.title),
+            )
+            .finish()
+            .err(),
+        invalid
+    );
+    assert_eq!(
+        RenameTask::reference()
+            .body()
+            .expect_input(
+                TaskFacts::title(),
+                InputMember::required("task", |input: &Rename| &input.title),
+            )
+            .err(),
+        invalid
+    );
+    // The witness still has the right scalar type. Only the declared optionality differs.
+    assert_eq!(
+        RescheduleTask::reference()
+            .body()
+            .set_typed_optional_input(
+                TaskFacts::due(),
+                InputMember::required("due", |input: &Reschedule| {
+                    input.due.as_ref().expect("the witness is never invoked")
+                }),
+            )
+            .err(),
+        invalid
+    );
 
     let valid_for_rename = Rename::title_input();
     assert!(RenameTask::reference()

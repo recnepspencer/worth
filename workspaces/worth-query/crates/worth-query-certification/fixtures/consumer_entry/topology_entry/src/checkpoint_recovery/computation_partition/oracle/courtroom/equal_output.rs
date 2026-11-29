@@ -6,7 +6,7 @@ use worth_query_decl::facade::application_operation::ApplicationMutationBinding;
 use worth_query_consumer_values::{PlanarAdjustmentResult, PlanarMutationDenial, PositiveLength};
 use worth_query_host::facade::application_contribution::*;
 use worth_query_host::facade::primary_graph::{
-    CandidateWriter, DecisionReader, HandlerResult, OperationHandler,
+    CandidateWriter, DecisionReader, HandlerFailure, OperationHandler,
 };
 
 mod counted_producer;

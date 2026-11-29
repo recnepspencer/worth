@@ -29,6 +29,9 @@ impl ApplicationStructuredValueBinding for Input {
     type Value = Select;
     const IDENTITY_NAME: &'static str = "worth.query.reuse.input.v1";
     const RETAIN_CANONICAL_INPUT: bool = true;
+    const DECLARED_INPUT_FIELDS: &'static [ApplicationDeclaredInputMember] = &[
+        ApplicationDeclaredInputMember::required_from_binding_macro("row_value", |input: &Select| &raw const input.row_value),
+    ];
     fn validate(_: &Select) -> Result<(), ApplicationValueValidationDenial> {
         Ok(())
     }

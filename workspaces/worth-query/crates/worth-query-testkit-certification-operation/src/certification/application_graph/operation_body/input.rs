@@ -5,7 +5,7 @@ pub use std::sync::{
     Arc,
 };
 pub use worth_query_host::facade::declaration::application_schema::{
-    ApplicationStructuredValueBinding, ApplicationValueValidationDenial,
+    ApplicationDeclaredInputMember, ApplicationStructuredValueBinding, ApplicationValueValidationDenial,
 };
 
 #[derive(Clone, Default)]
@@ -28,11 +28,39 @@ impl Serialize for SetRetentionInput {
         record.end()
     }
 }
+const DRAFT_NOTE: ApplicationDeclaredInputMember =
+    ApplicationDeclaredInputMember::required_from_binding_macro(
+        "draft_note",
+        |input: &SetRetentionInput| &raw const input.draft_note,
+    );
+const RETENTION_DAYS: ApplicationDeclaredInputMember =
+    ApplicationDeclaredInputMember::required_from_binding_macro(
+        "retention_days",
+        |input: &SetRetentionInput| &raw const input.retention_days,
+    );
+// These two declared numeric names deliberately disagree with the custom
+// serializer, so the courts still exercise native capture validation.
+const WRONG_FAMILY: ApplicationDeclaredInputMember =
+    ApplicationDeclaredInputMember::required_from_binding_macro(
+        "identity",
+        |input: &SetRetentionInput| &raw const input.retention_days,
+    );
+const MISSING_MEMBER: ApplicationDeclaredInputMember =
+    ApplicationDeclaredInputMember::required_from_binding_macro(
+        "missing",
+        |input: &SetRetentionInput| &raw const input.retention_days,
+    );
+
 pub struct BodyInputBinding<const MODE: u64>;
 impl<const MODE: u64> ApplicationStructuredValueBinding for BodyInputBinding<MODE> {
     type Value = SetRetentionInput;
     const IDENTITY_NAME: &'static str = "worth.query.body-court.input.v1";
     const RETAIN_CANONICAL_INPUT: bool = MODE != 103;
+    const DECLARED_INPUT_FIELDS: &'static [ApplicationDeclaredInputMember] = match MODE {
+        111 => &[DRAFT_NOTE, RETENTION_DAYS, WRONG_FAMILY],
+        112 => &[DRAFT_NOTE, RETENTION_DAYS, MISSING_MEMBER],
+        _ => &[DRAFT_NOTE, RETENTION_DAYS],
+    };
     fn validate(_: &SetRetentionInput) -> Result<(), ApplicationValueValidationDenial> {
         Ok(())
     }
