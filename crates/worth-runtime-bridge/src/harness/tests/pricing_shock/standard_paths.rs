@@ -154,11 +154,14 @@ fn pricing_shock_split_screen_keeps_main_and_speculative_truth_isolated() {
         .route(truth.steel_commit.clone(), execution)
         .expect("main branch routing should remain live while speculation is open");
 
-    let main_rubber_cost = read_cost(report.main(), execution);
-    let speculative_rubber_cost = read_cost(report.preview(), execution);
     let mut differences = report.differences();
     let (main, preview) = differences.next().expect("the changed rubber cost");
     assert_eq!(main.correlation_id(), preview.correlation_id());
+    assert_eq!(recorded_cost(main), scenario.main_rubber_cost.to_string());
+    assert_eq!(
+        recorded_cost(preview),
+        scenario.speculative_rubber_cost.to_string()
+    );
     assert!(differences.next().is_none());
     let unchanged = runtime
         .compare_to_main_snapshot(
@@ -201,11 +204,6 @@ fn pricing_shock_split_screen_keeps_main_and_speculative_truth_isolated() {
     assert_eq!(
         denial.kind(),
         BridgeDeliveryErrorKind::HistoricalBranchMismatch
-    );
-    assert_eq!(main_rubber_cost, scenario.main_rubber_cost.to_string());
-    assert_eq!(
-        speculative_rubber_cost,
-        scenario.speculative_rubber_cost.to_string()
     );
     assert_eq!(
         live_main_route

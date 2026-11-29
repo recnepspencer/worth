@@ -112,10 +112,16 @@ where
                 Stop::Authorization(denial)
             }
         })?;
-    if operation.contracts().authorization()
-        != WorthQueryInstalledApplicationOperationAuthorization::Abilities
-        || operation.contracts().ability_requirements().is_empty()
-    {
+    let supported = match operation.contracts().authorization() {
+        WorthQueryInstalledApplicationOperationAuthorization::Abilities => {
+            !operation.contracts().ability_requirements().is_empty()
+        }
+        WorthQueryInstalledApplicationOperationAuthorization::Principal => {
+            operation.contracts().ability_requirements().is_empty()
+        }
+        WorthQueryInstalledApplicationOperationAuthorization::Capability => false,
+    };
+    if !supported {
         return Err(Stop::UnsupportedAuthorization);
     }
 
