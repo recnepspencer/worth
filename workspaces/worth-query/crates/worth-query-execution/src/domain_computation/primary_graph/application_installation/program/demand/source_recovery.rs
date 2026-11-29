@@ -35,14 +35,14 @@ where
                 "selected output root is not installed for this program",
             ));
         }
-        let receipt = self.backing.runtime().resolve_output_source_replay(
+        let receipt = self.backing.runtime().inner.resolve_output_source_replay(
             phase,
             selector,
             crate::domain_computation::primary_graph::application_output_demand::PreparedOutputRootKind::Required(TypeId::of::<Root>()),
             RootConnectionRef::<Schema, Root>::declaration().identity(),
         )?;
         let (observation, prepared) = self.backing.runtime()
-            .recover_prepared_output_source(&receipt, TypeId::of::<Root>())
+            .inner.recover_prepared_output_source(&receipt, TypeId::of::<Root>())
             .ok_or_else(|| {
                 WorthQueryOutputDemandDenial::new(
                     crate::domain_computation::primary_graph::WorthQueryOutputDemandDenialKind::RetainedBasisUnavailable,

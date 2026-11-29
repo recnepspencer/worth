@@ -99,6 +99,7 @@ impl WorthQueryWorkflowAdvanceAdapter {
             workflow_execution_requirements: required.workflow_execution_requirements().clone(),
         };
         let prepared = selected
+            .inner
             .prepare_local_workflow_transition::<B::Operation, B::Input, _, Spec>(
                 &execution,
                 installed,
@@ -130,7 +131,9 @@ impl WorthQueryWorkflowAdvanceAdapter {
             None => prepared.settle::<B>(runtime.inner(), receipt),
         }
         .map_err(D::Attempt)?;
-        Ok(runtime.compare_and_commit_workflow_advance(&execution, phase, prepared, binding))
+        Ok(runtime
+            .inner
+            .compare_and_commit_workflow_advance(&execution, phase, prepared, binding))
     }
 }
 fn validate_original<S, Spec>(

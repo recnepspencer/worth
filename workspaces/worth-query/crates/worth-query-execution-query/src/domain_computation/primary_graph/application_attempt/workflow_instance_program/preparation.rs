@@ -1,6 +1,7 @@
 use worth_query_execution_attempt::facade::ports::AdmittedOperationExecutionPort as _;
 use crate::domain_computation::primary_graph::application_attempt::workflow_deadline::WorkflowPreparationTime;
-use worth_query_execution_attempt::facade::ports::CompleteReadSetWorkflowInternalPort as _;
+use worth_query_execution_attempt::facade::ports::workflow_read_set;
+use worth_query_execution_attempt::facade::ports::AdmittedOperationExecutionPort as _;
 use worth_query_execution_attempt::facade::ports::ProjectedReadSetInternalPort as _;
 use worth_query_execution_attempt::facade::ports::{
     CompleteReadSetInternalPort as _, EffectProgramInternalPort as _,
@@ -13,9 +14,7 @@ use worth_query_declaration::facade::{
     application_program::ApplicationWorkflowSpec,
     application_schema::ApplicationOperationMarkerIdentity,
 };
-use worth_query_installation::facade::{
-    ApplicationSchema, WorthQueryInstalledApplicationWorkflowSpec,
-};
+use worth_query_installation::facade::{ApplicationSchema, WorthQueryInstalledApplicationWorkflowSpec};
 
 use super::{
     PreparedWorkflowInstanceCancellation, PreparedWorkflowInstanceStart,
@@ -86,15 +85,15 @@ where
         Spec: ApplicationWorkflowSpec<Schema = Schema>,
     {
         let admitted_time = WorkflowPreparationTime::from_admitted_at(admission.admitted_at());
-        self.begin_instance_read_set(execution, installed, admission)?
-            .materialize_workflow_instance_start::<Capability, Spec>(
-                execution,
-                installed,
-                published,
-                start_key_identity,
-                &admitted_time,
-            )
-            .map_err(WorkflowInstancePreparationDenial::Attempt)
+        workflow_read_set::materialize_workflow_instance_start::<Capability, Spec, _, _, _, _>(
+            self.begin_instance_read_set(execution, installed, admission)?,
+            execution,
+            installed,
+            published,
+            start_key_identity,
+            &admitted_time,
+        )
+        .map_err(WorkflowInstancePreparationDenial::Attempt)
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -118,18 +117,18 @@ where
         Spec: ApplicationWorkflowSpec<Schema = Schema>,
     {
         let admitted_time = WorkflowPreparationTime::from_admitted_at(admission.admitted_at());
-        self.begin_instance_read_set(execution, installed, admission)?
-            .materialize_workflow_instance_migration::<Capability, Spec>(
-                execution,
-                installed,
-                succession,
-                source,
-                target,
-                resume_at,
-                start_key_identity,
-                &admitted_time,
-            )
-            .map_err(WorkflowInstancePreparationDenial::Attempt)
+        workflow_read_set::materialize_workflow_instance_migration::<Capability, Spec, _, _, _, _>(
+            self.begin_instance_read_set(execution, installed, admission)?,
+            execution,
+            installed,
+            succession,
+            source,
+            target,
+            resume_at,
+            start_key_identity,
+            &admitted_time,
+        )
+        .map_err(WorkflowInstancePreparationDenial::Attempt)
     }
 
     pub fn prepare_workflow_instance_cancellation<Capability, Operation, Input, Scope, Spec>(
@@ -148,8 +147,8 @@ where
         Operation: ApplicationOperationMarkerIdentity<Schema> + 'static,
         Spec: ApplicationWorkflowSpec<Schema = Schema>,
     {
-        self.begin_instance_read_set(execution, installed, admission)?
-            .materialize_workflow_instance_cancellation::<Capability, Spec>(
+        workflow_read_set::materialize_workflow_instance_cancellation::<Capability, Spec, _, _, _, _>(
+            self.begin_instance_read_set(execution, installed, admission)?,
                 execution,
                 installed,
                 instance,

@@ -29,42 +29,6 @@ mod domain_computation_primary_graph_application_runtime_recovery_custody_readmi
 }
 
 #[allow(unused_imports, dead_code)]
-mod domain_computation_primary_graph_application_runtime_recovery_custody_settlement {
-    use crate::domain_computation::application_aftermath::WorthQueryRecoveryHandleDenial as Denial;
-    use crate::domain_computation::primary_graph::application_runtime::WorthQueryPrimaryGraphApplicationRuntime;
-    use crate::domain_computation::primary_graph::product_operation::context::WorthQuerySelectedProductOperation;
-    use worth_execution::ExecutionRequest;
-    use worth_query_installation::facade::ApplicationSchema;
-    impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema> {
-        pub(crate) fn settle_recovery_custody(
-            &self,
-            execution: &ExecutionRequest<'_, '_>,
-        ) -> Result<(), Denial> {
-            self.inner.settle_recovery_custody(execution)
-        }
-    }
-}
-
-#[allow(unused_imports, dead_code)]
-mod domain_computation_primary_graph_application_runtime_recovery_custody_source {
-    use crate::domain_computation::application_aftermath::WorthQueryRecoveryHandleDenial as Denial;
-    use crate::domain_computation::primary_graph::application_runtime::WorthQueryPrimaryGraphApplicationRuntime;
-    use crate::domain_computation::primary_graph::product_operation::context::WorthQuerySelectedProductOperation;
-    use worth_query_installation::facade::ApplicationSchema;
-    use worth_runtime_world::facade::WorldProgramActivationHistory;
-    impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema> {
-        pub(crate) fn admit_recovery_claim_sources(
-            &self,
-            originals: &WorldProgramActivationHistory,
-            execution: &worth_execution::ExecutionRequest<'_, '_>,
-        ) -> Result<(), Denial> {
-            self.inner
-                .admit_recovery_claim_sources(originals, execution)
-        }
-    }
-}
-
-#[allow(unused_imports, dead_code)]
 mod domain_computation_primary_graph_application_runtime_inbound_occurrence_cleanup {
     use std::num::NonZeroUsize;
     use worth_query_execution_query::facade::domain_computation::primary_graph::application_runtime::inbound_occurrence::receive::WorthQueryInboundAdmissionDenial as Denial;

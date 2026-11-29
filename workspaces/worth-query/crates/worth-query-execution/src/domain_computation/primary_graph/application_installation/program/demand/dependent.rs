@@ -62,6 +62,7 @@ where
         }
         self.backing
             .runtime()
+            .inner
             .admit_dependent_output_demand::<Family<Schema, ConnectionDemand<Schema, Connection>>>(
                 execution,
                 source,

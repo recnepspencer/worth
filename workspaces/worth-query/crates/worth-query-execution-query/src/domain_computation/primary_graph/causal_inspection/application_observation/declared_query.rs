@@ -68,7 +68,16 @@ impl std::fmt::Debug for WorthQueryApplicationQueryObservation {
     }
 }
 
-mod court_doors_for_test;
+mod court_doors_for_test {
+    use super::*;
+
+    impl WorthQueryApplicationQueryObservation {
+        #[doc(hidden)]
+        pub fn source_for_test(&self) -> &WorthQueryObservedSource<()> {
+            &self.source
+        }
+    }
+}
 
 /// Crate-boundary port for `WorthQueryApplicationQueryObservation` consumed by
 /// `worth-query-execution`. Never exported on `worth-query-execution::facade`

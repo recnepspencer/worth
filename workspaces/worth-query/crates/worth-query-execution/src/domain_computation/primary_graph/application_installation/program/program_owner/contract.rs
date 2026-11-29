@@ -189,7 +189,7 @@ pub trait WorthQueryProgramOwner<Schema>: sealed::WorthQueryProgramOwnership {
             source,
             allocation_policy,
         );
-        self.owned_runtime().retained_commit_outcome(outcome)
+        self.owned_runtime().inner.retained_commit_outcome(outcome)
     }
 
     /// Commits one action through the presented program and retains its
@@ -227,6 +227,7 @@ pub trait WorthQueryProgramOwner<Schema>: sealed::WorthQueryProgramOwnership {
             })
             .unwrap_or_else(|denial| {
                 self.runtime()
+                    .inner
                     .retained_commit_outcome(denial.into_commit_outcome())
             })
     }

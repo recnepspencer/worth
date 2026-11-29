@@ -188,7 +188,7 @@ impl WorthQueryRecoveryHandleRegistry {
     /// already-terminal handle from resurrecting a spent commit: `ensure_live`
     /// denies, the denial relinquishes, and there is nothing to give back.
     ///
-    /// Unlike [`Self::mark_terminal`] this records no `terminated` entry. A
+    /// Unlike [`mark_recovery_terminal`] this records no `terminated` entry. A
     /// relinquished slot is unobservable â€” its handle is gone, `terminal_of` is
     /// reached only from `consume` and `Drop`, and a retry gets a fresh slot â€”
     /// so an entry would be pure residue. It would also be residue a caller
@@ -243,40 +243,6 @@ impl WorthQueryRecoveryHandleRegistry {
         slots
     }
 
-    /// Retire a slot and record why.
-    ///
-    /// Slot-addressed rather than handle-addressed, and the terminal kind is
-    /// the caller's to choose â€” so this is a privileged operation taking an
-    /// identity instead of the resource. Crate-private: the only production
-    /// callers are `WorthQueryRecoveryHandle::consume` and its `Drop`, both of
-    /// which hold the handle itself and name the terminal the runtime caused.
-    pub(crate) fn mark_terminal(
-        &self,
-        slot: WorthQueryRecoveryRegistrySlot,
-        terminal: RecoveryClaimDisposition,
-    ) -> bool {
-        let mut state = self.state.lock().expect("recovery registry lock");
-        if state.live.remove(&slot).is_some() {
-            // The claim itself stays in `claimed_commits`: this slot reached a
-            // real terminal, so the commit's one recovery was exercised and no
-            // second handle may be minted for it. Only `relinquish` gives a
-            // claim back.
-            if let Some(claim) = state.claims_by_slot.remove(&slot) {
-                state.terminal_by_claim.insert(claim, terminal);
-            }
-            if let Some(recorded) = state.durable.remove(&slot) {
-                state
-                    .deferred
-                    .entry(recorded.identity)
-                    .or_insert(DeferredRecoveryDisposition { recorded, terminal });
-            }
-            state.terminated.insert(slot, terminal);
-            true
-        } else {
-            false
-        }
-    }
-
     pub fn terminal_of(
         &self,
         slot: WorthQueryRecoveryRegistrySlot,
@@ -305,22 +271,31 @@ mod recorded_observation;
 mod durable;
 pub use durable::DeferredRecoveryDisposition;
 
-/// Crate-boundary port for owner-checked recovery terminal recording.
-/// Never exported on `worth-query-execution::facade` or Host.
-pub trait RecoveryHandleRegistryInternalPort {
-    fn mark_terminal(
-        &self,
-        slot: WorthQueryRecoveryRegistrySlot,
-        terminal: RecoveryClaimDisposition,
-    ) -> bool;
-}
-
-impl RecoveryHandleRegistryInternalPort for WorthQueryRecoveryHandleRegistry {
-    fn mark_terminal(
-        &self,
-        slot: WorthQueryRecoveryRegistrySlot,
-        terminal: RecoveryClaimDisposition,
-    ) -> bool {
-        Self::mark_terminal(self, slot, terminal)
+/// Records a real terminal for the slot carried by the consuming recovery
+/// handle. This operation stays in the execution-internal ports facade.
+pub fn mark_recovery_terminal(
+    registry: &WorthQueryRecoveryHandleRegistry,
+    slot: WorthQueryRecoveryRegistrySlot,
+    terminal: RecoveryClaimDisposition,
+) -> bool {
+    let mut state = registry.state.lock().expect("recovery registry lock");
+    if state.live.remove(&slot).is_some() {
+        // The claim itself stays in `claimed_commits`: this slot reached a
+        // real terminal, so the commit's one recovery was exercised and no
+        // second handle may be minted for it. Only `relinquish` gives a
+        // claim back.
+        if let Some(claim) = state.claims_by_slot.remove(&slot) {
+            state.terminal_by_claim.insert(claim, terminal);
+        }
+        if let Some(recorded) = state.durable.remove(&slot) {
+            state
+                .deferred
+                .entry(recorded.identity)
+                .or_insert(DeferredRecoveryDisposition { recorded, terminal });
+        }
+        state.terminated.insert(slot, terminal);
+        true
+    } else {
+        false
     }
 }

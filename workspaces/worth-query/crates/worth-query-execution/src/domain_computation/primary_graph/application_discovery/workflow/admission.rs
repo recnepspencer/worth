@@ -48,6 +48,7 @@ where
         .map_err(Denial::Phase)?;
     // The selected native principal owner prepares only its installed identity index.
     let principal = selected
+        .inner
         .resolve_authenticated_principal_issued(
             &execution,
             installed.principal_binding(),

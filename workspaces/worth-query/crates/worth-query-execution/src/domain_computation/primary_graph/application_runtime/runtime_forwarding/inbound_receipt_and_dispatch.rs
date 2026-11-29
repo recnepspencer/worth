@@ -77,62 +77,6 @@ mod domain_computation_primary_graph_application_runtime_inbound_occurrence_sour
 }
 
 #[allow(unused_imports, dead_code)]
-mod domain_computation_primary_graph_application_runtime_inbound_occurrence_home_custody_dispatch_readmission {
-    use crate::domain_computation::primary_graph::application_runtime::WorthQueryPrimaryGraphApplicationRuntime;
-    use crate::domain_computation::primary_graph::product_operation::context::WorthQuerySelectedProductOperation;
-    use crate::domain_computation::primary_graph::WorthQueryInboundAdmissionDenial as Denial;
-    use worth_query_installation::facade::ApplicationSchema;
-    impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema> {
-        pub(crate) fn readmit_dispatch_completion_custody(
-            &self,
-            execution: &worth_execution::ExecutionRequest<'_, '_>,
-        ) -> Result<(), Denial> {
-            self.inner.readmit_dispatch_completion_custody(execution)
-        }
-    }
-}
-
-#[allow(unused_imports, dead_code)]
-mod domain_computation_primary_graph_application_runtime_inbound_occurrence_home_custody_terminal_sources {
-    use crate::domain_computation::primary_graph::application_runtime::WorthQueryPrimaryGraphApplicationRuntime;
-    use crate::domain_computation::primary_graph::product_operation::context::WorthQuerySelectedProductOperation;
-    use worth_query_installation::facade::ApplicationSchema;
-    impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema> {
-        pub(crate) fn readmit_inbound_terminal_sources(&self, execution: &worth_execution::ExecutionRequest<'_, '_>, unpublished_native: &std::collections::BTreeSet<
-                worth_relational::facade::history::CommitId,
-            >) -> Result<
-            (),
-            crate::domain_computation::primary_graph::provider::WorthQueryInboundTerminalIndexDenial,
-        >{
-            self.inner
-                .readmit_inbound_terminal_sources(execution, unpublished_native)
-        }
-    }
-}
-
-#[allow(unused_imports, dead_code)]
-mod domain_computation_primary_graph_application_runtime_inbound_occurrence_home_custody_unpublished {
-    use crate::domain_computation::primary_graph::application_runtime::WorthQueryPrimaryGraphApplicationRuntime;
-    use crate::domain_computation::primary_graph::product_operation::context::WorthQuerySelectedProductOperation;
-    use crate::domain_computation::primary_graph::provider::WorthQueryCanonicalCompletionRow;
-    use crate::domain_computation::primary_graph::WorthQueryInboundAdmissionDenial as Denial;
-    use worth_query_installation::facade::ApplicationSchema;
-    use worth_runtime_world::facade::WorldRecoveredUnpublishedEffects;
-    impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema> {
-        pub(crate) fn admit_recovered_inbound_completion(
-            &self,
-            execution: &worth_execution::ExecutionRequest<'_, '_>,
-            effects: &WorldRecoveredUnpublishedEffects,
-            entity: worth_relational::facade::identity::EntityId,
-            row: WorthQueryCanonicalCompletionRow,
-        ) -> Result<(), Denial> {
-            self.inner
-                .admit_recovered_inbound_completion(execution, effects, entity, row)
-        }
-    }
-}
-
-#[allow(unused_imports, dead_code)]
 mod domain_computation_primary_graph_application_runtime_inbound_occurrence_receive_phases {
     use worth_query_installation::facade::ApplicationSchema;
     use worth_query_execution_query::facade::domain_computation::primary_graph::application_runtime::inbound_occurrence::receive::WorthQueryInboundAdmissionDenial as Denial;

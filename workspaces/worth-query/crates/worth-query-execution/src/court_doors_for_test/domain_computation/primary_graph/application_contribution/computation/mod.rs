@@ -1,9 +1,14 @@
 //! Doors under `domain_computation::primary_graph::application_contribution::computation`.
-#[path = "nested_failure/mod.rs"]
-pub mod nested_failure;
-#[path = "prepared_request/mod.rs"]
-pub mod prepared_request;
+pub mod nested_failure {
+    pub use crate::domain_computation::primary_graph::application_contribution::computation::nested_failure::MemberComputeFailure;
+
+    pub use crate::domain_computation::primary_graph::application_contribution::computation::nested_failure::TakenNestedFailure;
+}
+pub mod prepared_request {
+    pub use crate::domain_computation::primary_graph::application_contribution::computation::prepared_request::PreparedCompute;
+}
 #[path = "wave_dispatch/mod.rs"]
 pub mod wave_dispatch;
-#[path = "worker_custody/mod.rs"]
-pub mod worker_custody;
+pub mod worker_custody {
+    pub use crate::domain_computation::primary_graph::application_contribution::computation::worker_custody::active;
+}

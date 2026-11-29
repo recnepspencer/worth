@@ -51,7 +51,7 @@ pub(super) fn mechanism<'a, S: ApplicationSchema>(
                     .and_then(|value| value.commit_evidence().workflow_origin())
                     .is_some() =>
         {
-            match source.application.resolve_correction_external_settlement(source.occurrence().memory().expect("workflow origin belongs to real Memory evidence")) {
+            match source.application.inner.resolve_correction_external_settlement(source.occurrence().memory().expect("workflow origin belongs to real Memory evidence")) {
                 Ok(true) => {},
                 Ok(false) => return Err(Denial::Workflow(
                     crate::domain_computation::primary_graph::WorthQueryApplicationAttemptDenial::new(

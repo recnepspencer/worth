@@ -1,9 +1,12 @@
 //! Doors under `domain_computation::primary_graph::application_contribution::partitioned_computation`.
 #[path = "incremental/mod.rs"]
 pub mod incremental;
-#[path = "installed/mod.rs"]
-pub mod installed;
-#[path = "preparation_work/mod.rs"]
-pub mod preparation_work;
-#[path = "routing/mod.rs"]
-pub mod routing;
+pub mod installed {
+    pub use crate::domain_computation::primary_graph::application_contribution::partitioned_computation::installed::ComputationRetention;
+}
+pub mod preparation_work {
+    pub use crate::domain_computation::primary_graph::application_contribution::partitioned_computation::preparation_work::PreparationWork;
+}
+pub mod routing {
+    pub use crate::domain_computation::primary_graph::application_contribution::partitioned_computation::routing::ComputationPartitionRouting;
+}

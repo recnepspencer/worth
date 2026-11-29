@@ -10,7 +10,8 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
         request
             .consult()
             .map_err(WorthQueryHomeRetirementDenial::Execution)?;
-        self.settle_recovery_custody(request)
+        self.inner
+            .settle_recovery_custody(request)
             .map_err(WorthQueryHomeRetirementDenial::RecoveryCustody)?;
         let operations = self
             .conditional_cleanup

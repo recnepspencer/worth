@@ -320,7 +320,7 @@ where
         let pub_port = product.owner_ref().publication_port();
         let token = worth_runtime_world::facade::RuntimeWorldCancellationSource::new().token();
         for _ in 0..1_000 {
-            let _ = self.runtime.issue_application_mutation_partition();
+            let _ = self.runtime.inner.issue_application_mutation_partition();
         }
         for _ in 0..1_000 {
             let prepared = pub_port

@@ -41,4 +41,17 @@ fn same_key(left: &WorthQueryOutputDemandKey, right: &WorthQueryOutputDemandKey)
         && left.source_epoch().same_occurrence(right.source_epoch())
 }
 
-mod court_doors_for_test;
+mod court_doors_for_test {
+    use super::*;
+
+    impl PerformedMembers {
+        #[doc(hidden)]
+        pub fn attach_successor_for_test(
+            &mut self,
+            readiness: FreshReadiness,
+            successor: &WorthQueryOutputDemandKey,
+        ) -> Result<PublicationReadiness, WorthQueryOutputDemandDenial> {
+            Self::attach_successor(self, readiness, successor)
+        }
+    }
+}

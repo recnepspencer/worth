@@ -2,7 +2,7 @@
 use super::*;
 use worth_foundational::facade::{ApplicationHomeBinding, CanonicalDigestId, HomeProgramBinding};
 use worth_proof::AdmittedApplicationHomeBinding;
-use worth_query_execution_runtime::facade::ports::ProductWorldResourcesInternalPort as _;
+use worth_query_execution_runtime::facade::ports::into_world_installation_resources;
 use worth_query_installation::facade::{
     WorthQueryHomeBindingAdmission, WorthQueryHomeBindingDenial,
 };
@@ -112,7 +112,7 @@ impl<Schema: ApplicationSchemaComposition, Program> HomeApplicationState<Schema,
         Option<std::sync::Arc<worth_execution::ExecutionAuthority>>,
         worth_signal::facade::runtime::SignalConditionalEvaluationBudget,
     ) {
-        let (budgets, clock, _, execution) = self.limits.world.clone().into_parts();
+        let (budgets, clock, _, execution) = into_world_installation_resources(self.limits.world.clone());
         (
             budgets,
             worth_runtime_world::facade::RuntimeWorldClock::new(clock.sampler().clone()),

@@ -187,11 +187,14 @@ fn refused_home_world_attachment_retains_nonempty_provider_instances() {
         else {
             panic!("refusal must retain the original preparation before assembly")
         };
-        assert!(
-            cause
-                .to_string()
-                .contains("exact installed Native/Bridge basis"),
-            "must reach the actual World check: {cause}"
+        assert_eq!(
+            cause.kind(),
+            WorthQueryPrimaryGraphInstallationDenialKind::RuntimeBridgeRejected
+        );
+        assert_eq!(
+            cause.subject(),
+            "Home requires the exact installed Native/Bridge basis and authored Signal owner",
+            "must reach the actual World check"
         );
         assert_eq!(
             prepared

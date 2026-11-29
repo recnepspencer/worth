@@ -34,6 +34,7 @@ where
                     .runtime
                     .backing
                     .runtime()
+                    .inner
                     .refuse_mandatory_review(program, cause.into())
             }
         };
@@ -61,6 +62,7 @@ where
         self.runtime
             .backing
             .runtime()
+            .inner
             .compare_and_commit_mandatory_review_for_program(
                 execution,
                 phase,
@@ -120,6 +122,7 @@ where
         self.runtime
             .backing
             .runtime()
+            .inner
             .compare_and_commit_capability_delegation_for_program(
                 execution,
                 phase,
@@ -178,6 +181,7 @@ where
         self.runtime
             .backing
             .runtime()
+            .inner
             .compare_and_commit_capability_revocation_for_program(
                 execution,
                 phase,

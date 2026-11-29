@@ -77,6 +77,7 @@ where
     )
     .map_err(InspectionAdmissionDenial::Authorization)?;
     let (authorization, _) = runtime
+        .inner
         .observe_issued_query_read_authorization(execution, installed.query(), &root, reserved)
         .map_err(InspectionAdmissionDenial::Authorization)?;
     let disclosure = compile_inspection_disclosure_contract(&contract, execution, memory)
@@ -86,6 +87,7 @@ where
     let product = selected.product().read_lease();
     if let Some(capability) = metadata.authorization_mut() {
         runtime
+            .inner
             .refresh_capability_authorization_for_prepared_read(
                 execution, capability, reserved, &product,
             )
@@ -97,6 +99,7 @@ where
         .primary_graph()
         .ok_or(InspectionAdmissionDenial::MissingGraph)?;
     let security = runtime
+        .inner
         .admit_product_security_basis(execution, &product)
         .map_err(InspectionAdmissionDenial::Security)?;
     let resolution = graph.retain_entity_resolution_context();
@@ -168,6 +171,7 @@ where
             .map_err(InspectionAdmissionDenial::DiagnosticPreparation)?;
             if let Some(capability) = diagnostic.authorization_mut() {
                 runtime
+                    .inner
                     .refresh_capability_authorization_for_prepared_read(
                         execution, capability, reserved, &product,
                     )

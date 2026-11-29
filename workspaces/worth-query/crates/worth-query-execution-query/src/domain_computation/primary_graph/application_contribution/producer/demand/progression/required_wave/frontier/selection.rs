@@ -98,4 +98,13 @@ impl RequiredFrontier {
     }
 }
 
-mod court_doors_for_test;
+mod court_doors_for_test {
+    use super::*;
+
+    impl<Ready> MemberInput<Ready> {
+        #[doc(hidden)]
+        pub fn native_for_test(ready: Ready) -> Self {
+            Self::native(ready)
+        }
+    }
+}

@@ -53,6 +53,7 @@ impl<'runtime, Schema: ApplicationSchema> WorthQueryApplicationProductBranches<'
             return Err(Denial::UnsupportedDescriptionVersion { supported, actual });
         }
         let product = application
+            .inner
             .admit_with_observation_room(|| {
                 application
                     .inner

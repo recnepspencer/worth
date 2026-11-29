@@ -4,7 +4,7 @@ pub(crate) mod installation_authority;
 mod output_demand_resources;
 pub mod product_world;
 mod runtime_identity;
-mod runtime_root;
+pub(crate) mod runtime_root;
 pub mod source_invalidation;
 
 pub use application_query_resources::WorthQueryApplicationQueryResourceProfile;

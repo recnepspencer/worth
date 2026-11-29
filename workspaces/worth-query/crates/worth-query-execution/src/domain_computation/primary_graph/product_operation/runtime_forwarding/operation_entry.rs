@@ -141,25 +141,6 @@ mod domain_computation_primary_graph_product_operation_operation {
     }
 }
 
-#[allow(unused_imports, dead_code)]
-mod domain_computation_primary_graph_product_operation_security_basis {
-    use crate::basis::WorthQueryProductBranchAdmissionDenial;
-    use worth_query_installation::facade::ApplicationSchema;
-    use worth_query_execution_query::facade::domain_computation::primary_graph::product_operation::security_basis::WorthQueryProductObservationSource;
-    use worth_query_execution_query::facade::domain_computation::primary_graph::product_operation::security_basis::WorthQueryProductSecurityBasis;
-    use crate::domain_computation::primary_graph::application_runtime::WorthQueryPrimaryGraphApplicationRuntime;
-    use crate::domain_computation::primary_graph::product_operation::context::WorthQuerySelectedProductOperation;
-    impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema> {
-        pub(crate) fn admit_product_security_basis(
-            &self,
-            execution: &worth_execution::ExecutionRequest<'_, '_>,
-            product: &impl WorthQueryProductObservationSource,
-        ) -> Result<WorthQueryProductSecurityBasis<'static>, WorthQueryProductBranchAdmissionDenial>
-        {
-            self.inner.admit_product_security_basis(execution, product)
-        }
-    }
-}
 
 #[allow(unused_imports, dead_code)]
 mod domain_computation_primary_graph_product_operation_shared_query_basis {
@@ -179,20 +160,6 @@ mod domain_computation_primary_graph_product_operation_shared_query_basis {
             self.inner
                 .prepare_shared_query_basis()
                 .map_err(|(inner, stop)| (Self::from_inner(application, inner), stop))
-        }
-    }
-    impl<Schema> WorthQueryPrimaryGraphApplicationRuntime<Schema> {
-        pub(crate) fn retain_selected_query_basis_admitted(
-            &self,
-            shared: &SharedSelectedProductOperation<'_, Schema>,
-        ) -> Result<
-            (
-                WorthQueryProductObservationLease,
-                WorthQueryApplicationBasisLease,
-            ),
-            SelectedQueryBasisRetentionStop,
-        > {
-            self.inner.retain_selected_query_basis_admitted(shared)
         }
     }
 }

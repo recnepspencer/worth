@@ -103,7 +103,7 @@ where
                     )
                 })?;
             let record = selected
-                .resolve_entity_with_request(execution,
+                .inner.resolve_entity_with_request(execution,
                     identity_field,
                     value,
                     request,

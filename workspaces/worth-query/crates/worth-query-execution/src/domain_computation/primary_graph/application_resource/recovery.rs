@@ -63,6 +63,7 @@ pub(super) fn require_unresolved<Schema: ApplicationSchema>(
     // This is the actual current terminal/outcome owner, before consulting a
     // historical outbox row that may already have been lawfully released.
     runtime
+        .inner
         .refuse_completed_external_effect(record)
         .map_err(ResourceCause::EffectTerminal)?;
     // The retained exact-commit read proves original record/correlation/commit

@@ -1,10 +1,15 @@
 //! Doors under `domain_computation::primary_graph::application_contribution`.
 #[path = "computation/mod.rs"]
 pub mod computation;
-#[path = "conditional/mod.rs"]
-pub mod conditional;
-#[path = "native_field_contract/mod.rs"]
-pub mod native_field_contract;
+pub mod conditional {
+    pub mod output_readiness_contract {
+        pub use crate::domain_computation::primary_graph::application_contribution::conditional::output_readiness_contract::denial;
+    }
+    pub use crate::domain_computation::primary_graph::application_contribution::conditional::DeclaredConditionalBinding;
+}
+pub mod native_field_contract {
+    pub use crate::domain_computation::primary_graph::application_contribution::native_field_contract::FieldExpectation;
+}
 #[path = "partitioned_computation/mod.rs"]
 pub mod partitioned_computation;
 #[path = "producer/mod.rs"]

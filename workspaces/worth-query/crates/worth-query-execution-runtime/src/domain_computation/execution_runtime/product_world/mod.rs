@@ -27,7 +27,6 @@ pub(crate) mod receipt_internal_port;
 pub mod relational_publication;
 pub mod request_control;
 pub mod resources;
-pub(crate) mod resources_internal_port;
 mod retirement;
 pub(crate) mod runtime;
 mod shared_root;

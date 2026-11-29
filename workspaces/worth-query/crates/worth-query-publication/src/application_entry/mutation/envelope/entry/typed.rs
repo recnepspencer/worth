@@ -5,7 +5,9 @@ use crate::application_entry::mutation::{
     WorthQueryApplicationMutationRequest,
 };
 use worth_query_execution::facade::application_installation::WorthQueryProgramOwner;
-use worth_query_execution::publication_boundary::authored_edit::AuthoredEditStageContext;
+use worth_query_execution::publication_boundary::authored_edit::{
+    AuthoredEditStageCapture as _, AuthoredEditStageContext,
+};
 type Failure = crate::application_entry::WorthQueryPerformedMutationExecutionDenial;
 impl<S, P, K, I, R> EditEntry<S, P, K> for TypedEntry<S, I, R>
 where

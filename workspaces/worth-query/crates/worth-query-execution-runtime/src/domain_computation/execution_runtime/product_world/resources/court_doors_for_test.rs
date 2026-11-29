@@ -18,7 +18,7 @@ impl WorthQueryProductWorldResources {
         super::super::super::WorthQueryInvalidationResources,
         WorthQueryProductExecution,
     ) {
-        Self::into_parts(self)
+        super::into_world_installation_resources(self)
     }
 }
 

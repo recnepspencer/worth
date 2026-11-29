@@ -142,7 +142,7 @@ where
             .output_demand_resource_profile()
             .constrain(limits);
         self.backing.runtime()
-            .admit_required_output_demand::<
+            .inner.admit_required_output_demand::<
                 Family<Schema, WorthQueryProgramRootDemand<Schema, Root>>,
             >(execution, source, limits)
             .map(|admitted| WorthQueryAdmittedProgramOutput {
@@ -180,6 +180,7 @@ where
         }
         self.backing
             .runtime()
+            .inner
             .ensure_recovered_output_source_bound(phase, prepared, source)
     }
 
@@ -209,6 +210,7 @@ where
         }
         self.backing
             .runtime()
+            .inner
             .validate_recovered_output_source_currentness(prepared, retained, current)
     }
 
@@ -235,6 +237,7 @@ where
         }
         self.backing
             .runtime()
+            .inner
             .bind_prepared_output_source(phase, prepared, source)
     }
 
@@ -279,12 +282,12 @@ where
             .runtime()
             .output_demand_resource_profile()
             .constrain(limits);
-        self.backing.runtime().validate_recovered_output_root_kind(
+        self.backing.runtime().inner.validate_recovered_output_root_kind(
             source_receipt,
             crate::domain_computation::primary_graph::application_output_demand::PreparedOutputRootKind::Required(TypeId::of::<Root>()),
         )?;
         self.backing.runtime()
-            .admit_recovered_output_demand::<
+            .inner.admit_recovered_output_demand::<
                 Family<Schema, WorthQueryProgramRootDemand<Schema, Root>>,
             >(execution,
                 source,

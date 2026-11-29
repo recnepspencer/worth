@@ -110,35 +110,6 @@ mod domain_computation_primary_graph_application_contribution_producer_demand_pr
                 delivery_branch,
             )
         }
-        #[allow(clippy::too_many_arguments)]
-        pub(crate) fn advance_program_output_demand<Family>(
-            &self,
-            execution: &worth_execution::ExecutionRequest<'_, '_>,
-            phase: &WorthQueryAdvancementPhase<'_>,
-            demand: &mut WorthQueryAdmittedOutputDemand<Schema, Family>,
-            principal: &WorthQueryAuthenticatedExternalPrincipal<Schema>,
-            request_scope: &WorthQueryRequestScope,
-            delivery_branch: crate::basis::WorthQueryProductBranch,
-            disclosure: crate::domain_computation::primary_graph::WorthQueryApplicationOutputDemandSource<
-                FamilySourceQuery<Schema, Family>,
-                FamilySourceValue<Schema, Family>,
-            >,
-        ) -> Result<WorthQueryOutputDemandAdvance, WorthQueryOutputDemandDenial>
-        where
-            Family: WorthQueryProducerOutputFamily<Schema>,
-            FamilySourceValue<Schema, Family>: 'static,
-            FamilySourceQuery<Schema, Family>: 'static,
-        {
-            self.inner.advance_program_output_demand::<Family>(
-                execution,
-                phase,
-                demand,
-                principal,
-                request_scope,
-                delivery_branch,
-                disclosure,
-            )
-        }
     }
 }
 

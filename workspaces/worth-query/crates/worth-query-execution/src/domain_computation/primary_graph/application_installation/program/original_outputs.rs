@@ -86,6 +86,7 @@ impl<S: ApplicationSchema + 'static, P: ApplicationProgramDefinition<S>>
             .select_application_read_observation(phase, &endpoint)
             .map_err(Denial::Observation)?;
         let (output, memory) = selected
+            .inner
             .qualify_completed_output_set(
                 phase,
                 access,

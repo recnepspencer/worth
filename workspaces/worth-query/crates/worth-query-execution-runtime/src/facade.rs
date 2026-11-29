@@ -20,14 +20,14 @@ pub mod ports {
     pub use crate::domain_computation::execution_runtime::product_world::publication_binding::internal_port::ProductPublicationBindingInternalPort;
     pub use crate::domain_computation::execution_runtime::product_world::publication_binding::selected_program::SelectedProgramInspectionInternalPort;
     pub use crate::domain_computation::execution_runtime::product_world::receipt_internal_port::ProductPublicationReceiptInternalPort;
-    pub use crate::domain_computation::execution_runtime::product_world::resources_internal_port::ProductWorldResourcesInternalPort;
+    pub use crate::domain_computation::execution_runtime::product_world::resources::into_world_installation_resources;
     pub use crate::domain_computation::execution_runtime::product_world::runtime::branch_lifecycle_internal_port::ProductRuntimeBranchLifecycleInternalPort;
     pub use crate::domain_computation::execution_runtime::product_world::runtime::internal_port::ProductRuntimeInternalPort;
     pub use crate::domain_computation::execution_runtime::product_world::signal_lifecycle::SignalLifecycleServices;
     pub use crate::domain_computation::execution_runtime::product_world::source_owner::RelationalSourceOwnerInternalPort;
     pub use crate::domain_computation::execution_runtime::product_world::world_ports::WorthQueryProductWorldPorts;
     pub use crate::domain_computation::managed_run::provider_plan_admission::RunningDirectRunInternalPort;
-    pub use crate::domain_computation::managed_run::recovery_registry::RecoveryHandleRegistryInternalPort;
+    pub use crate::domain_computation::managed_run::recovery_registry::mark_recovery_terminal;
     pub use crate::domain_computation::managed_run::truth_read_request::ManagedTruthReadRequestInternalPort;
     pub use crate::domain_computation::operation_binding::authority::application_binding::ApplicationOperationBindingInternalPort;
     pub use crate::domain_computation::provider_session::decision_read_set::capture_internal_port::{
@@ -39,7 +39,10 @@ pub mod ports {
         SessionBoundReadsCommitInternalPort, SessionPrepareOutcomeInternalPort,
     };
     pub use crate::domain_computation::provider_session::protocol::readmission::prepared::ProviderSessionGrantInternalPort;
-    pub use crate::execution_runtime_internal_port::ExecutionRuntimeInternalPort;
+    pub use crate::domain_computation::execution_resource_attempt::start_reserved_direct_resource_attempt;
+    pub use crate::domain_computation::execution_runtime::runtime_root::{
+        install_primary_graph_any, primary_graph_any, primary_graph_any_mut,
+    };
     pub use crate::managed_run_custody_port::ExecutionRuntimeManagedRunCustodyPort;
     pub use crate::ports::*;
     pub use crate::product_world_internal_port::{

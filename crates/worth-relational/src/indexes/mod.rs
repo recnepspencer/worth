@@ -33,3 +33,8 @@ pub use worth_relational_indexes::{
 
 pub(crate) use worth_relational_contracts::internal_port::indexes::data::incoming_relation_aggregate;
 pub(crate) use worth_relational_indexes::internal_port::indexes::access::incoming_relation_aggregate::scan as incoming_relation_sum_scan;
+
+pub use worth_relational_contracts::internal_port::branch::root::schema::standard_tree_quote::{
+    point_lookup_work as standard_tree_point_lookup_work,
+    retained_tree_entry_bytes as standard_tree_retained_entry_bytes,
+};

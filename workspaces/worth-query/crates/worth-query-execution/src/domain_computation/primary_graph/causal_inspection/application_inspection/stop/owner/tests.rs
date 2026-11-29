@@ -73,7 +73,7 @@ fn inspection_preserves_security_cause() {
     let security = crate::basis::WorthQueryProductBranchAdmissionDenial::Refused(
         crate::basis::WorthQueryProductBranchAdmissionRefusalKind::RetiredBranch,
     );
-    let refusal = denial(InspectionAdmissionDenial::Security(security));
+    let refusal = denial(InspectionAdmissionDenial::Security(security.clone()));
     assert!(
         matches!(refusal.owner_refusal(), Some(Refusal::Security(actual)) if *actual == security)
     );
@@ -153,8 +153,10 @@ fn inspection_preserves_outer_selection_cause() {
     let selection = crate::basis::WorthQueryProductBranchAdmissionDenial::Refused(
         crate::basis::WorthQueryProductBranchAdmissionRefusalKind::ForeignOwner,
     );
-    let refusal =
-        WorthQueryApplicationInspectionDenial::new(InspectionCause::Selection(selection), None);
+    let refusal = WorthQueryApplicationInspectionDenial::new(
+        InspectionCause::Selection(selection.clone()),
+        None,
+    );
     assert!(
         matches!(refusal.owner_refusal(), Some(Refusal::Security(actual)) if *actual == selection)
     );

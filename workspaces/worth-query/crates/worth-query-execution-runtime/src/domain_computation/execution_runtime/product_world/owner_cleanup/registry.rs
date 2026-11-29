@@ -1,4 +1,4 @@
-use std::collections::BTreeMap;
+use std::collections::{btree_map::Entry, BTreeMap};
 use std::sync::{Arc, Mutex, OnceLock, Weak};
 
 use super::follower::WorthQueryProductRetentionFollower;
@@ -112,13 +112,11 @@ impl WorthQueryProductBranchOwnerCleanupRegistry {
     }
 
     pub(super) fn pending_identities(&self) -> Vec<u64> {
-        let mut identities: Vec<_> = lock(&self.state).entries.keys().copied().collect();
-        identities.sort_unstable();
-        identities
+        lock(&self.state).entries.keys().copied().collect()
     }
 
     pub(super) fn pending_workspace_identities(&self) -> Vec<u64> {
-        let mut identities: Vec<_> = lock(&self.state)
+        lock(&self.state)
             .entries
             .iter()
             .filter_map(|(identity, entry)| {
@@ -128,9 +126,7 @@ impl WorthQueryProductBranchOwnerCleanupRegistry {
                 )
                 .then_some(*identity)
             })
-            .collect();
-        identities.sort_unstable();
-        identities
+            .collect()
     }
 
     pub(super) fn pending_work(
@@ -255,12 +251,10 @@ impl WorthQueryProductBranchOwnerCleanupRegistry {
         ) {
             Ok(receipt) => {
                 let mut state = lock(&self.state);
-                if state
-                    .entries
-                    .get(&identity)
-                    .is_some_and(|installed| Arc::ptr_eq(installed, &entry))
+                if let Entry::Occupied(installed) = state.entries.entry(identity)
+                    && Arc::ptr_eq(installed.get(), &entry)
                 {
-                    state.entries.remove(&identity);
+                    installed.remove();
                 }
                 drop(state);
                 record.complete();

@@ -151,4 +151,16 @@ impl<Schema: ApplicationSchema, Binding: ApplicationMutationBinding<Schema>>
     }
 }
 
-mod court_doors_for_test;
+mod court_doors_for_test {
+    use super::*;
+
+    impl<'a, Schema> ConditionalDefinitionAdmission<'a, Schema> {
+        #[doc(hidden)]
+        pub fn new_for_test(
+            application: &'a dyn crate::ports::ApplicationRuntimeRef<Schema>,
+            product: Option<&'a WorthQueryProductBranchLease>,
+        ) -> Self {
+            Self::new(application.runtime_inner(), product)
+        }
+    }
+}
