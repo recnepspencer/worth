@@ -281,10 +281,10 @@ mod tests {
     }
 
     fn wait_for(path: &Path) {
-        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
+        let deadline = worth_execution::MonotonicClock::system().now() + std::time::Duration::from_secs(20);
         while !path.exists() {
             assert!(
-                std::time::Instant::now() < deadline,
+                worth_execution::MonotonicClock::system().now() < deadline,
                 "timed out waiting for {path:?}"
             );
             std::thread::sleep(std::time::Duration::from_millis(10));

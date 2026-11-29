@@ -1,5 +1,5 @@
 use std::path::Path;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 use worth_foundational::CanonicalDigestId;
 
 use super::super::process_execution::{fresh_identity, hex, run_offline_observer, run_subject};
@@ -66,7 +66,7 @@ pub(in crate::c9_integrity_localization) fn run(observer_executable: &Path) {
     };
     let child = &mut producer_process.child;
     let pid = child.id();
-    let deadline = Instant::now() + Duration::from_secs(30);
+    let deadline = worth_execution::MonotonicClock::system().now() + Duration::from_secs(30);
     loop {
         if request.report.with_extension("ready").is_file() {
             break;
@@ -74,7 +74,7 @@ pub(in crate::c9_integrity_localization) fn run(observer_executable: &Path) {
         if let Some(status) = child.try_wait().unwrap() {
             panic!("pending producer exited before gate: {status}");
         }
-        if Instant::now() >= deadline {
+        if worth_execution::MonotonicClock::system().now() >= deadline {
             child.kill().unwrap();
             child.wait().unwrap();
             panic!("pending producer failed to reach durable journal/target boundary");

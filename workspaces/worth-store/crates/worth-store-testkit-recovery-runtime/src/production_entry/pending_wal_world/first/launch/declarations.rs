@@ -72,16 +72,16 @@ pub fn first_with_segment_bytes(
     let mut child = command.spawn().unwrap();
     // The 66-chunk world performs many separately bounded operations. Guard
     // stalled progress, rather than treating their sum as one operation.
-    let mut deadline = std::time::Instant::now() + std::time::Duration::from_secs(240);
+    let mut deadline = worth_execution::MonotonicClock::system().now() + std::time::Duration::from_secs(240);
     let mut last_progress = String::new();
     while !marker.is_file() {
         if let Ok(progress) = std::fs::read_to_string(marker.with_extension("progress"))
             && progress != last_progress
         {
             last_progress = progress;
-            deadline = std::time::Instant::now() + std::time::Duration::from_secs(240);
+            deadline = worth_execution::MonotonicClock::system().now() + std::time::Duration::from_secs(240);
         }
-        if child.try_wait().unwrap().is_some() || std::time::Instant::now() >= deadline {
+        if child.try_wait().unwrap().is_some() || worth_execution::MonotonicClock::system().now() >= deadline {
             let _ = child.kill();
             let output = child.wait_with_output().unwrap();
             panic!(

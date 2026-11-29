@@ -15,6 +15,10 @@ const HEADER: &str = "#[worth_query(schema = S, context = C, namespace = NS, inp
 fn an_action_without_exactly_one_scope_or_with_a_malformed_key_is_refused() {
     let cases = [
         (
+            format!("#[worth_query(principal_only)] {HEADER} struct Rename {{ task: u64 }}"),
+            "unknown key for #[derive(WorthQueryAction)]",
+        ),
+        (
             format!("{HEADER} struct Rename {{ task: u64 }}"),
             "missing action scope",
         ),
@@ -216,7 +220,8 @@ fn a_scope_value_function_and_body_defaults_and_typed_inputs_expand_cleanly() {
         "{expanded}"
     );
     assert!(
-        expanded.contains("InputMember :: required (\"title\" , | input : & Self | & input . title)"),
+        expanded
+            .contains("InputMember :: required (\"title\" , | input : & Self | & input . title)"),
         "{expanded}"
     );
     assert!(

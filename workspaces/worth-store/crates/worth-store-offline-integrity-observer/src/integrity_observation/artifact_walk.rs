@@ -1,4 +1,5 @@
-use std::{collections::BTreeSet, time::Instant};
+use super::observation_clock::monotonic_now;
+use std::collections::BTreeSet;
 
 use super::namespace_identity_walk::observe_namespace_identity;
 use super::report_boundary::prove_report_destination;
@@ -20,7 +21,7 @@ pub enum OfflineIntegrityObservationDenial {
 pub fn observe_store(
     request: &OfflineIntegrityObservationRequest,
 ) -> Result<OfflineIntegrityReport, OfflineIntegrityObservationDenial> {
-    let started = Instant::now();
+    let started = monotonic_now();
     let (store_root, _) = prove_report_destination(
         request.store_root(),
         request.report_destination(),

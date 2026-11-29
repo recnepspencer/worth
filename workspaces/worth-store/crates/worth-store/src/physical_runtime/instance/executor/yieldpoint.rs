@@ -1,5 +1,5 @@
 use std::sync::{Arc, Condvar, Mutex, Weak};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum CertificationPhysicalExecutionCheckpoint {
@@ -44,14 +44,14 @@ impl CertificationPhysicalExecutionRelease {
     }
 
     pub fn await_resumption(&self) -> bool {
-        let deadline = Instant::now() + Duration::from_secs(5);
+        let deadline = worth_execution::MonotonicClock::system().now() + Duration::from_secs(5);
         let mut progress = self
             .shared
             .progress
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
         while progress.arrivals.get(self.arrival_index) != Some(&ArrivalProgress::Resumed) {
-            let Some(remaining) = deadline.checked_duration_since(Instant::now()) else {
+            let Some(remaining) = deadline.checked_duration_since(worth_execution::MonotonicClock::system().now()) else {
                 return false;
             };
             let (next, wait) = self
@@ -162,14 +162,14 @@ impl CertificationPhysicalExecutionPauseGate {
         if expected == 0 {
             return true;
         }
-        let deadline = Instant::now() + Duration::from_secs(5);
+        let deadline = worth_execution::MonotonicClock::system().now() + Duration::from_secs(5);
         let mut progress = self
             .shared
             .progress
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
         while progress.arrivals.len() < expected {
-            let Some(remaining) = deadline.checked_duration_since(Instant::now()) else {
+            let Some(remaining) = deadline.checked_duration_since(worth_execution::MonotonicClock::system().now()) else {
                 return false;
             };
             let (next, wait) = self

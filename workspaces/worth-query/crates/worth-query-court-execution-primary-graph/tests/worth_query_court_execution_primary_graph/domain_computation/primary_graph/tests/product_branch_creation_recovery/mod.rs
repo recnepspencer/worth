@@ -28,9 +28,10 @@ fn real_sibling_denial_is_inspectable_releasable_and_leaves_no_recovery_orphan()
     let Err(refusal) = continued else {
         panic!("ordinary recovery cannot manufacture an expected-source candidate");
     };
+    // The in-memory fork retains its owner effects without a resumable creation.
     assert_eq!(
         refusal.denial(),
-        worth_query_execution::facade::product::WorthQueryProductBranchRecoveryDenial::OriginalSourceUnavailable
+        worth_query_execution::facade::product::WorthQueryProductBranchRecoveryDenial::Missing
     );
     let recovery = refusal.into_recovery();
     let inspection = recovery

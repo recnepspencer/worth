@@ -104,7 +104,7 @@ mod serial {
                 assert_eq!(cause, Resource::WorkExhausted);
             }
             assert_eq!(partition_identity, None);
-            assert_eq!(policy_ancestor, None);
+            assert_eq!(policy_ancestor, zero_memory.then_some(0));
             assert_eq!(reads(), before);
             assert_eq!(seeds, 0);
             assert_eq!(reports().len(), 1);

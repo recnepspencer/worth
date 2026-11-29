@@ -1,5 +1,5 @@
 use std::process::Command;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use sha2::Digest;
 
@@ -312,13 +312,13 @@ fn run_probe_child() {
 }
 
 fn wait_for_paths(child: &mut std::process::Child, paths: &[&std::path::Path]) {
-    let deadline = Instant::now() + Duration::from_secs(10);
+    let deadline = worth_execution::MonotonicClock::system().now() + Duration::from_secs(10);
     while !paths.iter().all(|path| path.is_file()) {
         assert!(
             child.try_wait().unwrap().is_none(),
             "probe child exited early"
         );
-        assert!(Instant::now() < deadline, "probe child readiness timed out");
+        assert!(worth_execution::MonotonicClock::system().now() < deadline, "probe child readiness timed out");
         std::thread::sleep(Duration::from_millis(5));
     }
 }

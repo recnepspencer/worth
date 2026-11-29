@@ -42,7 +42,6 @@ pub(super) fn write(
         binding.completed_external_reconciliation(),
         |output, procedure| output.text(procedure.procedure_slot()),
     )?;
-    write_optional(output, binding.reapplication_source(), write_type_identity)?;
     super::super::super::coupled_outputs::write(output, binding.coupled_outputs())
 }
 
@@ -74,7 +73,6 @@ pub(super) fn decode(
                 })?;
                 Ok(expression)
             })?,
-            reapplication_source: decode_optional(input, decode_type_identity)?,
         },
     );
     Ok(binding.with_coupled_outputs(super::super::super::coupled_outputs::decode(input, budget)?))

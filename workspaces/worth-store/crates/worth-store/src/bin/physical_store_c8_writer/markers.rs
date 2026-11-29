@@ -1,5 +1,5 @@
 use std::path::Path;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 pub(super) fn write_setup_progress(
     start: &Path,
@@ -33,9 +33,9 @@ pub(super) fn write_reached(
 }
 
 pub(super) fn wait_for_parent(marker: &Path) {
-    let deadline = Instant::now() + Duration::from_secs(30);
+    let deadline = worth_execution::MonotonicClock::system().now() + Duration::from_secs(30);
     while !marker.exists() {
-        if Instant::now() >= deadline {
+        if worth_execution::MonotonicClock::system().now() >= deadline {
             panic!("C8 writer start marker timeout: {}", marker.display());
         }
         std::thread::sleep(Duration::from_millis(20));

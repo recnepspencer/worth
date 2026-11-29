@@ -141,7 +141,6 @@ pub struct DeclaredCorrectionBinding {
     authored_identity: Option<super::DeclaredAuthoredCorrection>,
     coupled_outputs: Vec<crate::application_program::DeclaredCoupledOutputConnection>,
     completed_external_reconciliation: Option<super::super::DeclaredReconciliationProcedure>,
-    reapplication_source: Option<WorthQueryPortableTypeIdentity>,
 }
 
 impl DeclaredCorrectionBinding {
@@ -163,7 +162,6 @@ impl DeclaredCorrectionBinding {
             authored_identity: parts.authored_identity,
             coupled_outputs: Vec::new(),
             completed_external_reconciliation: parts.completed_external_reconciliation,
-            reapplication_source: parts.reapplication_source,
         }
     }
 
@@ -225,7 +223,6 @@ impl DeclaredCorrectionBinding {
                 visitor.finish()
             },
             completed_external_reconciliation: reconciliation,
-            reapplication_source: None,
             source_output_fields: outputs
                 .into_iter()
                 .map(|field| {
@@ -296,9 +293,6 @@ impl DeclaredCorrectionBinding {
     ) -> Option<&super::super::DeclaredReconciliationProcedure> {
         self.completed_external_reconciliation.as_ref()
     }
-    pub fn reapplication_source(&self) -> Option<&WorthQueryPortableTypeIdentity> {
-        self.reapplication_source.as_ref()
-    }
 }
 
 /// Authority-free fields decoded from a portable inverse association.
@@ -314,5 +308,4 @@ pub struct DeclaredCorrectionBindingParts {
     pub source_output_fields: Vec<super::DeclaredCorrectionOutputField>,
     pub authored_identity: Option<super::DeclaredAuthoredCorrection>,
     pub completed_external_reconciliation: Option<super::super::DeclaredReconciliationProcedure>,
-    pub reapplication_source: Option<WorthQueryPortableTypeIdentity>,
 }

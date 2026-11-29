@@ -73,7 +73,15 @@ impl std::fmt::Display for ApplicationAuthorizationRuleDenial {
     }
 }
 
-impl std::error::Error for ApplicationAuthorizationRuleDenial {}
+impl std::error::Error for ApplicationAuthorizationRuleDenial {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            Self::FieldUnavailable { cause, .. } => Some(cause.as_ref()),
+            Self::ValueRejected { cause, .. } => Some(cause),
+            _ => None,
+        }
+    }
+}
 
 impl From<ApplicationAuthorizationRuleDenial> for ApplicationSchemaDeclarationDenial {
     fn from(denial: ApplicationAuthorizationRuleDenial) -> Self {

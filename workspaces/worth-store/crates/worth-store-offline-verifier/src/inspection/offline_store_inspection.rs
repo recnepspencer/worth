@@ -6,15 +6,17 @@ use crate::media_acquisition::{
     acquire_read_only_media, OfflineMediaAcquisitionDenial, UntrustedOfflineMediaSet,
 };
 
+use worth_foundational::time::TimeUnavailable;
+
 pub trait OfflineInspectionClock: Send + Sync {
-    fn now(&self) -> std::time::SystemTime;
+    fn now(&self) -> Result<std::time::SystemTime, TimeUnavailable>;
 }
 
-struct SystemInspectionClock;
+pub(super) struct SystemInspectionClock;
 
 impl OfflineInspectionClock for SystemInspectionClock {
-    fn now(&self) -> std::time::SystemTime {
-        std::time::SystemTime::now()
+    fn now(&self) -> Result<std::time::SystemTime, TimeUnavailable> {
+        worth_execution::time::system_time_sampler().system_time()
     }
 }
 
@@ -86,12 +88,12 @@ impl OfflineStoreInspection {
     }
 
     fn fresh_session(self) -> Result<OfflineInspectionSession, OfflineMediaAcquisitionDenial> {
-        let started_at = std::time::Instant::now();
+        let started_at = worth_execution::MonotonicClock::system().now();
         super::reject_inspection_interruption_at(
             self.budget,
             &self.cancellation,
             started_at,
-            self.clock.now(),
+            self.clock.as_ref(),
         )
         .map_err(OfflineMediaAcquisitionDenial::Interrupted)?;
         OfflineInspectionSession::new(

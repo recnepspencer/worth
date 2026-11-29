@@ -139,10 +139,7 @@ fn a_malformed_role_enum_is_refused() {
         ),
         ("enum Role {}", "needs at least one variant, each a role"),
         ("struct Role;", "applies only to enums"),
-        (
-            "enum Role<T> { A(T) }",
-            "does not support generic parameters",
-        ),
+        ("enum Role<T> { A(T) }", "a role's index is a"),
     ];
     for (source, expected) in cases {
         let message = refusal(source);

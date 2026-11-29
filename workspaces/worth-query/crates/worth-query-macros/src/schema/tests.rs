@@ -61,7 +61,7 @@ fn a_marker_without_exactly_one_role_or_with_a_foreign_key_is_refused() {
         ),
         (
             "#[worth_query(entity, aspects(A))] struct Task<T>(T);",
-            "does not support generic parameters",
+            "declares a marker; use a unit struct",
         ),
     ];
     for (source, expected) in cases {
@@ -79,7 +79,9 @@ fn a_derived_schema_root_dispatches_declared_correction_members() {
     let expansion = expand(&input).expect("the schema root expands").to_string();
     assert!(
         expansion.contains("fn visit_compensating_action")
-            && expansion.contains("visit_compensating_action (Self , source_binding , visitor)"),
+            && expansion.contains(
+                "visit_compensating_action_type :: < Self , _ , _ > (source_binding , visitor)"
+            ),
         "{expansion}"
     );
 }

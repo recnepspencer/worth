@@ -40,6 +40,7 @@ libc = "=0.2.190"
 winapi-util = "0.1"
 winx = "=0.36.4"
 [dev-dependencies]
+worth-execution = { path = "../../../../crates/worth-execution" }
 "stats_alloc" = "0.1.10"
 "worth-store-aspect-native" = { "workspace" = true }
 "worth-store-security" = { "workspace" = true, "features" = ["certification-test-authority"] }

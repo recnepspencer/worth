@@ -220,10 +220,10 @@ fn directory_reopen_refuses_the_original_cancelled_phase() {
     let Err(refused) = result else {
         panic!("the original cancellation refuses reopen");
     };
-    let detail = refused.detail();
-    assert!(
-        detail.contains("Cancelled") || detail.contains("Cancel"),
-        "reopen preserves the original cancellation refusal: {detail}"
+    assert_eq!(
+        worth_execution::report::Reportable::denial_class(refused.as_ref()),
+        worth_execution::report::DenialClass::Cancelled,
+        "reopen preserves the original request's cancellation"
     );
     let cleanup_cancel = CancellationSource::new();
     let cleanup = SerialRequest::from_policy(

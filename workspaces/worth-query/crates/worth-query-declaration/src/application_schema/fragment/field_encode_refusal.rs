@@ -26,4 +26,8 @@ impl std::fmt::Display for FieldEncodeRefusal {
         )
     }
 }
-impl std::error::Error for FieldEncodeRefusal {}
+impl std::error::Error for FieldEncodeRefusal {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        Some(&self.cause)
+    }
+}

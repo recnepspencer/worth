@@ -111,7 +111,7 @@ fn verify_materialized_backup_with_auxiliary_components(
     cancellation: crate::OfflineInspectionCancellation,
     admitted_auxiliary_components: &[OfflineMediaClosureEntry],
 ) -> Result<StructurallyVerifiedBackupBundle, BackupStructuralVerificationDenial> {
-    let started_at = std::time::Instant::now();
+    let started_at = worth_execution::MonotonicClock::system().now();
     let inspection_budget = budget.inspection();
     reject_verification_interruption(inspection_budget, &cancellation, started_at)?;
     let current = BackupBundleFormatAuthority::canonical()

@@ -8,7 +8,9 @@ use super::super::recovery_handle::{
     RelinquishOnDenial, WorthQueryRecoveryHandle, WorthQueryRecoveryHandleBinding,
     WorthQueryRecoveryHandleDenial, WorthQueryRecoveryHandleDenialKind,
 };
-use super::authority::{require_fresh_effect_authority, WorthQueryRecoveryEffectAuthority};
+use super::authority::{
+    admit_funded_effect, relinquish_effect_refusal, WorthQueryRecoveryEffectAuthority,
+};
 
 /// Proof that compensate was admitted against the installed mechanism axis.
 #[derive(Debug)]
@@ -27,8 +29,8 @@ impl WorthQueryRecoveryCompensateAdmission {
 /// `authority` must be fresh effect authority minted for this exact handle, and
 /// the operation's installed aftermath must declare a compensation mechanism.
 /// The returned admission is proof to proceed; this call performs no
-/// compensating change itself. On denial the handle is relinquished, not
-/// consumed.
+/// compensating change itself. Other admission refusals relinquish a live
+/// claim. A witnessed expiry records a terminal claim.
 pub fn compensate_recovery_handle(
     phase: &crate::domain_computation::primary_graph::WorthQueryAdvancementPhase<'_>,
     handle: WorthQueryRecoveryHandle,
@@ -37,8 +39,8 @@ pub fn compensate_recovery_handle(
     WorthQueryRecoveryCompensateAdmission,
     super::super::recovery_handle::WorthQueryRecoveryTransitionDenial,
 > {
+    let handle = admit_funded_effect(phase, handle, authority, relinquish_effect_refusal)?;
     let handle = handle.admit(|handle| {
-        require_fresh_effect_authority(handle, authority)?;
         match handle.binding().installed_aftermath().mechanism() {
             Some(InstalledCorrectionMechanism::Compensation(_)) => Ok(()),
             None => {

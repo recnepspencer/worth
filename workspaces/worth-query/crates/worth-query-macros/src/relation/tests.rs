@@ -37,7 +37,7 @@ fn malformed_relations_are_refused() {
         ),
         (
             "#[worth_query(to = Task)] struct Contains<T>(T);",
-            "does not support generic parameters",
+            "declares a marker; use a unit struct",
         ),
     ];
     for (source, expected) in cases {

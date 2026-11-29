@@ -26,6 +26,7 @@ use syn::DeriveInput;
 mod emit;
 mod grammar;
 mod hygiene;
+mod project_impl;
 #[cfg(test)]
 mod tests;
 

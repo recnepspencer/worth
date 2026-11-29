@@ -1,4 +1,4 @@
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use crate::physical_runtime::{
     durability::{DisplacedArtifact, RetiredArtifact},
@@ -46,7 +46,7 @@ pub(super) fn retire_batch(
         receipt.retirement = BlobReclaimRetirement::Completed;
         return;
     }
-    let started = Instant::now();
+    let started = worth_execution::MonotonicClock::system().now();
     let duration = Duration::from_millis(budget.deadline().signal_deadline().get());
     for _ in 0..budget.maximum_work() {
         if started.elapsed() >= duration {

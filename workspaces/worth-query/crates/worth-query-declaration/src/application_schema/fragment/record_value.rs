@@ -67,6 +67,7 @@ impl<Set: Scalar<T>, T: 'static> ScalarValue<T> for Set {
                 ColumnPosture::ReadOnly
             },
             within_optional_record: false,
+            optional_record_type: None,
             equality: false,
             unique: false,
         });

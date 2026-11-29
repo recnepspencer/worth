@@ -11,6 +11,7 @@ use std::collections::BTreeSet;
 use syn::meta::ParseNestedMeta;
 use syn::{DeriveInput, FieldsNamed, Ident, LitStr, Path, Type, Visibility};
 
+mod identity;
 mod scope;
 pub(super) use scope::Scope;
 use scope::StructScopeKeys;
@@ -34,15 +35,22 @@ const STRUCT_KEYS: &[&str] = &[
     "member",
     "input",
     "operation",
+    "rename",
+    "legacy_ids",
     "binding",
     "delivery",
+    "delivery_mode",
+    "composition",
     "result",
     "decision",
     "outputs",
+    "coupled_outputs",
+    "require_from_query",
     "inspection_disclosure",
     "body",
     "program",
     "access",
+    "authorize",
     "principal_scope",
     "scope",
     "scope_value",
@@ -58,11 +66,16 @@ pub(super) struct ActionDeclaration {
     pub(super) namespace: DeclaredNamespace,
     pub(super) input: Ident,
     pub(super) operation: Ident,
+    pub(super) identities: identity::ActionIdentities,
     pub(super) binding: Ident,
     pub(super) delivery: Option<Ident>,
+    pub(super) delivery_mode: Option<Type>,
+    pub(super) composition: Option<(Type, Type)>,
     pub(super) result: Type,
     pub(super) decision: Type,
     pub(super) outputs: Option<Type>,
+    pub(super) coupled_outputs: Option<TokenStream>,
+    pub(super) require_from_query: Option<Type>,
     /// The source disclosure binding naming the query that explains what
     /// this action wrote, forwarded as `inspection_disclosure`.
     pub(super) inspection_disclosure: Option<Type>,
@@ -71,6 +84,7 @@ pub(super) struct ActionDeclaration {
     pub(super) body: bool,
     pub(super) program: bool,
     pub(super) access: Option<TokenStream>,
+    pub(super) abilities: Vec<Type>,
     pub(super) capabilities: Vec<(Ident, Vec<Type>)>,
     pub(super) scope: Scope,
     /// Named fields of the input struct, each receiving a typed `<field>_input()`.
@@ -94,13 +108,19 @@ struct Keys {
     member: Once<RawMember>,
     input: Once<Ident>,
     operation: Once<Ident>,
+    identities: identity::ActionIdentityKeys,
     binding: Once<Ident>,
     delivery: Once<Ident>,
+    delivery_mode: Once<Type>,
+    composition: Once<(Type, Type)>,
     result: Once<Type>,
     decision: Once<Type>,
     outputs: Once<Type>,
+    coupled_outputs: Once<TokenStream>,
+    require_from_query: Once<Type>,
     inspection_disclosure: Once<Type>,
     access: Once<TokenStream>,
+    abilities: Once<Vec<Type>>,
     scope: StructScopeKeys,
     validate: Once<Path>,
     body: bool,
@@ -112,6 +132,21 @@ impl ActionDeclaration {
     pub(super) fn parse(input: &DeriveInput, fields: Option<&FieldsNamed>) -> syn::Result<Self> {
         let mut keys = Keys::new();
         visit_keys(&input.attrs, |key, meta| keys.read(key, meta))?;
+        keys.delivery_mode.refuse_unless(
+            keys.delivery.is_set(),
+            "an action without a delivery marker",
+        )?;
+        keys.composition.refuse_unless(
+            keys.delivery.is_set(),
+            "an action without a delivery marker",
+        )?;
+        let access = keys.access.optional();
+        if keys.abilities.is_set() && access.as_ref().is_some_and(has_ability_clause) {
+            return Err(syn::Error::new(
+                input.ident.span(),
+                "declare authorization once with authorize(...) or requires_abilities",
+            ));
+        }
         let missing = input.ident.span();
         let scope = scope::scope(input, fields, keys.scope.resolve()?)?;
         let schema = keys.schema.required(missing, DERIVE)?;
@@ -139,6 +174,9 @@ impl ActionDeclaration {
         let mut seen_wires = BTreeSet::new();
         if let Some(named) = fields {
             for field in &named.named {
+                if crate::grammar::is_phantom_data(&field.ty) {
+                    continue;
+                }
                 let Some(wire_name) = field_wire_name(field, rename_rule)? else {
                     continue;
                 };
@@ -178,16 +216,22 @@ impl ActionDeclaration {
             ),
             input: keys.input.required(missing, DERIVE)?,
             operation: keys.operation.required(missing, DERIVE)?,
+            identities: keys.identities.finish(),
             binding: keys.binding.required(missing, DERIVE)?,
             delivery: keys.delivery.optional(),
+            delivery_mode: keys.delivery_mode.optional(),
+            composition: keys.composition.optional(),
             result,
             decision,
             outputs: keys.outputs.optional(),
+            coupled_outputs: keys.coupled_outputs.optional(),
+            require_from_query: keys.require_from_query.optional(),
             inspection_disclosure: keys.inspection_disclosure.optional(),
             validate: keys.validate.optional(),
             body: keys.body,
             program: keys.program,
-            access: keys.access.optional(),
+            access,
+            abilities: keys.abilities.optional().unwrap_or_default(),
             capabilities: keys.capabilities,
             input_fields,
         })
@@ -203,13 +247,19 @@ impl Keys {
             member: Once::new("member"),
             input: Once::new("input"),
             operation: Once::new("operation"),
+            identities: identity::ActionIdentityKeys::new(),
             binding: Once::new("binding"),
             delivery: Once::new("delivery"),
+            delivery_mode: Once::new("delivery_mode"),
+            composition: Once::new("composition"),
             result: Once::new("result"),
             decision: Once::new("decision"),
             outputs: Once::new("outputs"),
+            coupled_outputs: Once::new("coupled_outputs"),
+            require_from_query: Once::new("require_from_query"),
             inspection_disclosure: Once::new("inspection_disclosure"),
             access: Once::new("access"),
+            abilities: Once::new("authorize"),
             scope: StructScopeKeys::new(),
             validate: Once::new("validate"),
             body: false,
@@ -226,13 +276,26 @@ impl Keys {
             "member" => self.member.set(meta, parse_member(meta)?),
             "input" => self.input.set(meta, value(meta)?),
             "operation" => self.operation.set(meta, value(meta)?),
+            "rename" => self.identities.rename(meta),
+            "legacy_ids" => self.identities.legacy_ids(meta),
             "binding" => self.binding.set(meta, value(meta)?),
             "delivery" => self.delivery.set(meta, value(meta)?),
+            "delivery_mode" => self.delivery_mode.set(meta, value(meta)?),
+            "composition" => self.composition.set(meta, composition(meta)?),
             "result" => self.result.set(meta, value(meta)?),
             "decision" => self.decision.set(meta, value(meta)?),
             "outputs" => self.outputs.set(meta, value(meta)?),
+            "coupled_outputs" => self.coupled_outputs.set(meta, token_group(meta)?),
+            "require_from_query" => self.require_from_query.set(meta, value(meta)?),
             "inspection_disclosure" => self.inspection_disclosure.set(meta, value(meta)?),
             "access" => self.access.set(meta, token_group(meta)?),
+            "authorize" => {
+                let abilities = type_list(meta)?;
+                if abilities.is_empty() {
+                    return Err(meta.error("authorize requires at least one ability type"));
+                }
+                self.abilities.set(meta, abilities)
+            }
             "principal_scope" => self.scope.principal.set(meta, value(meta)?),
             "scope" => self.scope.selection.set(meta, value(meta)?),
             "scope_value" => self.scope.function.set(meta, value(meta)?),
@@ -267,4 +330,25 @@ fn validator(meta: &ParseNestedMeta<'_>) -> syn::Result<Path> {
             "`validate` takes a function path, such as `validate = rules::check_title`",
         )
     })
+}
+
+fn has_ability_clause(access: &TokenStream) -> bool {
+    access.clone().into_iter().any(
+        |token| matches!(token, proc_macro2::TokenTree::Ident(key) if key == "requires_abilities"),
+    )
+}
+
+fn composition(meta: &ParseNestedMeta<'_>) -> syn::Result<(Type, Type)> {
+    let content;
+    syn::parenthesized!(content in meta.input);
+    let instance = content.parse()?;
+    content.parse::<syn::Token![,]>()?;
+    let feature = content.parse()?;
+    if content.peek(syn::Token![,]) {
+        content.parse::<syn::Token![,]>()?;
+    }
+    if !content.is_empty() {
+        return Err(content.error("composition expects the instance type and owning feature type"));
+    }
+    Ok((instance, feature))
 }

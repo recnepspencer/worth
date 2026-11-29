@@ -76,7 +76,11 @@ impl std::fmt::Display for WorthQueryApplicationQueryInstallationDenial {
     }
 }
 
-impl std::error::Error for WorthQueryApplicationQueryInstallationDenial {}
+impl std::error::Error for WorthQueryApplicationQueryInstallationDenial {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        self.canonical_denial.as_ref().map(|cause| cause as _)
+    }
+}
 
 use crate::graph_obligation::WorthQueryGraphObligationInstallationDenial;
 use worth_foundational::facade::CanonicalDigestDerivationDenial;

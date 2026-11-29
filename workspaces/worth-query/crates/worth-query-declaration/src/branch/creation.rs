@@ -10,12 +10,12 @@ pub enum WorthQueryProductBranchComponentPosture {
 /// The initial value selects nothing. Each method chooses one component, and
 /// runtime admission rejects an incomplete pair before owner work begins.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-pub struct WorthQueryProductBranchComponents {
+pub struct WorthQueryProductBranchOwners {
     relational: Option<WorthQueryProductBranchComponentPosture>,
     signal: Option<WorthQueryProductBranchComponentPosture>,
 }
 
-impl WorthQueryProductBranchComponents {
+impl WorthQueryProductBranchOwners {
     pub const fn new() -> Self {
         Self {
             relational: None,

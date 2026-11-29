@@ -333,6 +333,9 @@ fn unified_predicates_optional_params_related_and_live_whole_result_expand_clean
          where_equal(state = \"OPEN\"), where_optional(priority = priority), \
          where_lte_optional(due_date = due_before), \
          where_no_related(BlockedBy, state = \"OPEN\"), \
+         where_none(BlockedBy, max_related = 8, state = \"OPEN\", \
+             where_relation_field_equal(Edge::rank() = min_rank)), \
+         walk(Contains), closure(Contains), reaches(Contains), \
          where_related_exists(BlockedBy, incoming, where_gt(rank = min_rank)), \
          order_by(TaskRow::key(), asc), live = whole_result, limits = 64)] \
          pub struct ReadyTasks { \
@@ -345,9 +348,8 @@ fn unified_predicates_optional_params_related_and_live_whole_result_expand_clean
     .unwrap();
     let expanded = expand(&input).unwrap().to_string();
     for needle in [
-        "type __WorthQuerySchema_1 = __WorthQuerySchema ;",
         "ApplicationQueryParameterRef :: optional (\"priority\")",
-        "bind_optional (ReadyTasksQuery :: priority ()",
+        "bind_optional (< ReadyTasksQuery > :: priority ()",
         "live_whole_result ()",
         "with_live ()",
         "try_where_equal_value (TaskFacts :: state ()",
@@ -357,6 +359,10 @@ fn unified_predicates_optional_params_related_and_live_whole_result_expand_clean
         "ApplicationQueryComparisonOp :: LessThanOrEqual",
         "where_no_related",
         "where_related_exists",
+        "where_none",
+        "where_relation_field_equal (Edge :: rank () , Self :: min_rank ()",
+        "forward_closure",
+        "reverse_closure",
         "ApplicationQueryRelatedPredicate :: reverse (< BlockedBy > :: reference ())",
         "order_by (TaskRow :: key () , :: worth_query_decl :: facade :: application_query :: ApplicationQueryOrderingDirection :: Ascending)",
     ] {

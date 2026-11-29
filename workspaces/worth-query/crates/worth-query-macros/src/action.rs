@@ -39,6 +39,7 @@ use proc_macro2::TokenStream;
 use syn::DeriveInput;
 
 mod emit;
+mod emit_generic;
 mod grammar;
 mod serde_names;
 #[cfg(test)]

@@ -36,11 +36,6 @@ fn malformed_managed_indexes_are_refused() {
             "declares a marker; use a unit struct",
         ),
         (
-            "#[worth_query(schema = S, entity = E, source = Src, probe = P)] \
-             struct Generic<T>;",
-            "does not support generic parameters",
-        ),
-        (
             "#[worth_query(schema = S, entity = E, source = Src, probe = P, bad = 1)] \
              struct UnknownKey;",
             "unknown key for #[derive(WorthManagedIndex)]",
@@ -146,4 +141,21 @@ fn valid_managed_index_expands_with_checked_tree_defaults_and_overrides() {
         expanded_dx.contains("with_predicate_routing"),
         "{expanded_dx}"
     );
+}
+
+#[test]
+fn typed_predecessor_and_child_key_lower_to_admitted_source_routes() {
+    let input = syn::parse_quote! {
+        #[worth_index(
+            schema = Schema, entity = Task, source = ReadTasks, probe = String,
+            source_scope = ordered_predecessor(Previous<T>),
+            kind = text_prefix(child_key(TaskView::child(), ChildView::label()))
+        )]
+        pub struct ByLabel<T: 'static>(core::marker::PhantomData<T>);
+    };
+    let code = super::expand(&input).unwrap().to_string();
+    assert!(code.contains(":: OrderedPredecessor"));
+    assert!(code.contains("ORDERED_PREDECESSOR_RELATION"));
+    assert!(code.contains("Previous < T > as"));
+    assert!(code.contains("WorthQueryOrderedChildKey :: new"));
 }

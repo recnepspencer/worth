@@ -151,6 +151,8 @@ pub mod result_shape {
     pub use crate::result_shape::*;
 }
 
+pub use worth_foundational::expression_api as expressions;
+
 /// Portable conditional authoring vocabulary.
 pub mod conditional {
     pub use crate::conditional::*;

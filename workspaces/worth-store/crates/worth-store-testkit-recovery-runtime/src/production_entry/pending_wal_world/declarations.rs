@@ -160,9 +160,9 @@ impl PendingWalWorld {
             .stderr(std::process::Stdio::piped())
             .spawn()
             .unwrap();
-        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(240);
+        let deadline = worth_execution::MonotonicClock::system().now() + std::time::Duration::from_secs(240);
         while !marker.is_file() {
-            if child.try_wait().unwrap().is_some() || std::time::Instant::now() >= deadline {
+            if child.try_wait().unwrap().is_some() || worth_execution::MonotonicClock::system().now() >= deadline {
                 let _ = child.kill();
                 let output = child.wait_with_output().unwrap();
                 panic!(

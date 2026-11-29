@@ -11,6 +11,41 @@ use crate::{
 };
 
 #[test]
+fn unavailable_wall_clock_refuses_start_with_an_absolute_deadline() {
+    use worth_foundational::time::TimeUnavailable;
+
+    struct UnavailableClock;
+    impl crate::OfflineInspectionClock for UnavailableClock {
+        fn now(&self) -> Result<std::time::SystemTime, TimeUnavailable> {
+            Err(TimeUnavailable::WallUnavailable)
+        }
+    }
+
+    let directory = tempfile::tempdir().expect("temp directory");
+    let page = directory.path().join("primary.page");
+    let bytes = [7_u8; 32];
+    std::fs::write(&page, bytes).expect("page media");
+    let media = UntrustedOfflineMediaSet::from_root(
+        directory.path(),
+        content_closure("closed-producer", [(&page, &bytes)]),
+    );
+    let budget = OfflineInspectionBudget::bounded(16, 256)
+        .expect("budget")
+        .with_deadline(std::time::UNIX_EPOCH + std::time::Duration::from_secs(10))
+        .expect("deadline");
+
+    assert!(matches!(
+        OfflineStoreInspection::open(media)
+            .budget(budget)
+            .clock(std::sync::Arc::new(UnavailableClock))
+            .start(),
+        Err(crate::OfflineMediaAcquisitionDenial::Interrupted(
+            OfflineInspectionDenial::TimeUnavailable(TimeUnavailable::WallUnavailable)
+        ))
+    ));
+}
+
+#[test]
 fn real_media_walk_stays_within_buffer_budget_and_composes_canonical_truth() {
     let directory = tempfile::tempdir().expect("temp directory");
     let page = directory.path().join("primary.page");

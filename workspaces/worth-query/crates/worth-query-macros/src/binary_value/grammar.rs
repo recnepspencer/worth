@@ -1,6 +1,6 @@
 //! Attribute and struct-shape validation for `#[derive(WorthBinaryValue)]`.
 use super::DERIVE;
-use crate::grammar::{no_generics, peeled, unknown_key, value, visit_keys_for, Once};
+use crate::grammar::{peeled, unknown_key, value, visit_keys_for, Once};
 use crate::identifier_token::validate_identifier_token;
 use quote::format_ident;
 use syn::meta::ParseNestedMeta;
@@ -50,7 +50,6 @@ struct StructKeys {
 
 impl BinaryValueDeclaration {
     pub(super) fn parse(input: &DeriveInput) -> syn::Result<Self> {
-        no_generics(input, DERIVE)?;
         let shape = parse_shape(input)?;
         let mut keys = StructKeys {
             identity: Once::new("identity"),

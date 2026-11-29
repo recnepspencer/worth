@@ -1,7 +1,7 @@
 use std::collections::VecDeque;
 use std::sync::Arc;
 use std::sync::Mutex;
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use worth_execution::time::{system_time_sampler, ControlledTime, RawClockAdapter};
 use worth_foundational::time::{BootEpoch, ClockSourceIdentity, TimeUnavailable};
 use worth_query_execution::facade::primary_graph::WorthQueryRuntimeClock;
@@ -38,6 +38,11 @@ impl AuthorizationTimeController {
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner()) =
             AuthorizationTimeState::Held(sample);
+    }
+
+    /// Advance the runtime's elapsed time without changing wall observations.
+    pub fn advance_monotonic(&self, delta: Duration) {
+        self.timeline.advance(delta);
     }
 
     pub fn script(&self, samples: impl IntoIterator<Item = SystemTime>) {

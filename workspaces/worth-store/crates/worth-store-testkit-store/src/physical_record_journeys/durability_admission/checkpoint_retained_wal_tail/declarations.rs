@@ -109,7 +109,7 @@ pub fn release_foreground_arrivals(
     gate: &CertificationPhysicalExecutionPauseGate,
     completion: &std::sync::mpsc::Receiver<()>,
 ) {
-    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
+    let deadline = worth_execution::MonotonicClock::system().now() + std::time::Duration::from_secs(30);
     let mut next_arrival = 1;
     loop {
         match completion.try_recv() {
@@ -125,7 +125,7 @@ pub fn release_foreground_arrivals(
             next_arrival += 1;
         } else {
             assert!(
-                std::time::Instant::now() < deadline,
+                worth_execution::MonotonicClock::system().now() < deadline,
                 "foreground rotations stalled behind checkpoint capture"
             );
             std::thread::yield_now();

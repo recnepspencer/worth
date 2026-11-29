@@ -82,8 +82,8 @@ impl<F: Fragment> View<'_, F, Writing<'_>> {
     }
 
     /// Updates an existing row using only the selected columns.
-    /// Use a whole-row write to initialize a new entity or replace a nested
-    /// optional record. A partial edit cannot switch an exclusive case.
+    /// An optional record can be replaced as a unit. Use a whole-row write
+    /// to initialize a new entity or switch an exclusive case.
     pub fn apply_edit<E, A, EntityWitness, AspectWitness>(
         &mut self,
         target: &CandidateEntity<E>,
@@ -95,7 +95,8 @@ impl<F: Fragment> View<'_, F, Writing<'_>> {
         A: Aspect + In<F::Members, (EntityWitness, AspectWitness), (F, E)>,
     {
         let definition = installed_aspect::<E, A>(self.definition)?;
-        let changes = edit.into_changes().map(|(column, value)| {
+        let (scalar, records) = edit.into_changes();
+        let mut changes = scalar.map(|(column, value)| {
             let field = self.definition.selected_column(column).ok_or_else(|| FragmentDenial::InvalidField {
                 path: column.field().to_owned(),
             })?;
@@ -110,6 +111,16 @@ impl<F: Fragment> View<'_, F, Writing<'_>> {
             }
             Ok((field, value))
         }).collect::<Result<Vec<_>, _>>()?;
+        for record in records {
+            for (field, value) in record.resolve(definition)? {
+                if !field.writable() {
+                    return Err(FragmentDenial::ReadOnly {
+                        path: field.path().to_owned(),
+                    });
+                }
+                changes.push((field, value));
+            }
+        }
         self.access.port.edit(&target.erased, definition, changes)
     }
 

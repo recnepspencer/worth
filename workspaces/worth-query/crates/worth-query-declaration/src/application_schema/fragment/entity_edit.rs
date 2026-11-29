@@ -1,5 +1,7 @@
 //! Typed partial record changes, encoded before any candidate effect is retained.
-use super::{ColumnIdentity, RecordRefusal, RecordRefusalKind, RecordSelection};
+use super::{
+    ColumnIdentity, OptionalRecordEdit, RecordRefusal, RecordRefusalKind, RecordSelection,
+};
 use crate::application_schema::{ApplicationScalarValueBinding, ApplicationValue};
 use std::{collections::BTreeMap, marker::PhantomData};
 
@@ -17,6 +19,7 @@ pub enum FieldEdit<T> {
 /// requests untouched.
 pub struct EntityEdit<F, E, A> {
     changes: BTreeMap<&'static str, (ColumnIdentity, Option<ApplicationValue>)>,
+    pub(super) records: BTreeMap<&'static str, OptionalRecordEdit>,
     member: PhantomData<fn() -> (F, E, A)>,
 }
 
@@ -30,6 +33,7 @@ impl<F, E, A> EntityEdit<F, E, A> {
     pub const fn new() -> Self {
         Self {
             changes: BTreeMap::new(),
+            records: BTreeMap::new(),
             member: PhantomData,
         }
     }
@@ -57,7 +61,12 @@ impl<F, E, A> EntityEdit<F, E, A> {
     }
 
     #[doc(hidden)]
-    pub fn into_changes(self) -> impl Iterator<Item = (ColumnIdentity, Option<ApplicationValue>)> {
-        self.changes.into_values()
+    pub fn into_changes(
+        self,
+    ) -> (
+        impl Iterator<Item = (ColumnIdentity, Option<ApplicationValue>)>,
+        impl Iterator<Item = OptionalRecordEdit>,
+    ) {
+        (self.changes.into_values(), self.records.into_values())
     }
 }

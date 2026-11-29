@@ -68,9 +68,9 @@ pub fn kill(role: &str) -> KilledMove {
         .spawn()
         .unwrap();
     let reached = directory.path().join("reached");
-    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(120);
+    let deadline = worth_execution::MonotonicClock::system().now() + std::time::Duration::from_secs(120);
     while !reached.exists() {
-        if child.try_wait().unwrap().is_some() || std::time::Instant::now() >= deadline {
+        if child.try_wait().unwrap().is_some() || worth_execution::MonotonicClock::system().now() >= deadline {
             let _ = child.kill();
             let output = child.wait_with_output().unwrap();
             panic!(

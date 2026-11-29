@@ -5,13 +5,13 @@ use syn::meta::ParseNestedMeta;
 use syn::parse::{Parse, ParseStream};
 use syn::punctuated::Punctuated;
 use syn::spanned::Spanned;
-use syn::{Expr, Ident, Path, Token, Type};
+use syn::{Expr, Ident, LitInt, Path, Token, Type};
 
 mod plan_clauses;
 mod resolve;
 pub(super) use plan_clauses::{
-    parse_live_mode, parse_order_by, parse_root_path, LiveMode, OrderBySpec, OrderDirection,
-    RootPathSpec,
+    parse_live_mode, parse_order_by, parse_root_path, parse_transitive_path, LiveMode, OrderBySpec,
+    OrderDirection, RootPathSpec,
 };
 pub(super) use resolve::{resolve_predicates, resolve_related_predicates};
 
@@ -74,6 +74,8 @@ pub(super) struct RawRelatedPredicate {
     pub(super) relation: Type,
     pub(super) direction: TraversalDirection,
     pub(super) target_fields: Option<Path>,
+    pub(super) max_related: Option<LitInt>,
+    pub(super) relation_predicates: Vec<RawRelationPredicate>,
     pub(super) target_predicates: Vec<RawPredicate>,
     pub(super) span: Span,
 }
@@ -83,7 +85,14 @@ pub(super) struct QueryRelatedPredicate {
     pub(super) relation: Type,
     pub(super) direction: TraversalDirection,
     pub(super) target_predicates: Vec<QueryPredicate>,
+    pub(super) max_related: Option<LitInt>,
+    pub(super) relation_predicates: Vec<QueryPredicate>,
     pub(super) span: Span,
+}
+
+pub(super) struct RawRelationPredicate {
+    pub(super) predicate: RawPredicate,
+    pub(super) literal: bool,
 }
 
 pub(super) fn predicate_key(key: &str) -> Option<(ComparisonOp, bool)> {
@@ -169,6 +178,7 @@ fn parse_assignments(
 pub(super) fn parse_related_predicate(
     meta: &ParseNestedMeta<'_>,
     exists: bool,
+    bounded_absence: bool,
 ) -> syn::Result<RawRelatedPredicate> {
     let content;
     syn::parenthesized!(content in meta.input);
@@ -183,6 +193,8 @@ pub(super) fn parse_related_predicate(
     let mut direction: Option<TraversalDirection> = None;
     let mut target_fields: Option<Path> = None;
     let mut target_predicates = Vec::new();
+    let mut relation_predicates = Vec::new();
+    let mut max_related = None;
     while !content.is_empty() {
         let _: Token![,] = content.parse()?;
         if content.is_empty() {
@@ -201,7 +213,25 @@ pub(super) fn parse_related_predicate(
         }
         if content.peek(Ident) && content.peek2(syn::token::Paren) {
             let key_ident: Ident = content.fork().parse()?;
-            if let Some((op, optional_param)) = predicate_key(&key_ident.unraw().to_string()) {
+            let key = key_ident.unraw().to_string();
+            if matches!(
+                key.as_str(),
+                "where_relation_field_equal" | "where_relation_field_equal_value"
+            ) {
+                let _: Ident = content.parse()?;
+                let inner;
+                syn::parenthesized!(inner in content);
+                relation_predicates.extend(
+                    parse_assignments(&inner, ComparisonOp::Equal, false, key_ident.span())?
+                        .into_iter()
+                        .map(|predicate| RawRelationPredicate {
+                            predicate,
+                            literal: key == "where_relation_field_equal_value",
+                        }),
+                );
+                continue;
+            }
+            if let Some((op, optional_param)) = predicate_key(&key) {
                 let _: Ident = content.parse()?;
                 let inner;
                 syn::parenthesized!(inner in content);
@@ -232,6 +262,32 @@ pub(super) fn parse_related_predicate(
                 }
                 continue;
             }
+            if name == "max_related" {
+                if !bounded_absence || max_related.is_some() {
+                    return Err(syn::Error::new(
+                        ident.span(),
+                        "`max_related` is declared once, in `where_none`",
+                    ));
+                }
+                let Expr::Lit(syn::ExprLit {
+                    lit: syn::Lit::Int(limit),
+                    ..
+                }) = assign.rhs
+                else {
+                    return Err(syn::Error::new_spanned(
+                        assign.rhs,
+                        "expected a positive u32 limit",
+                    ));
+                };
+                if limit.base10_parse::<std::num::NonZeroU32>().is_err() {
+                    return Err(syn::Error::new_spanned(
+                        limit,
+                        "expected a positive u32 limit",
+                    ));
+                }
+                max_related = Some(limit);
+                continue;
+            }
             if name == "direction" {
                 let Some(dir_ident) = bare_expr_ident(&assign.rhs) else {
                     return Err(syn::Error::new_spanned(
@@ -257,12 +313,20 @@ pub(super) fn parse_related_predicate(
             span: assign.span,
         });
     }
+    if bounded_absence && max_related.is_none() {
+        return Err(syn::Error::new(
+            span,
+            "`where_none` requires `max_related = N`",
+        ));
+    }
     Ok(RawRelatedPredicate {
         exists,
         relation,
         direction: direction.unwrap_or(TraversalDirection::Forward),
         target_fields,
         target_predicates,
+        relation_predicates,
+        max_related,
         span,
     })
 }

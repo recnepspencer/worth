@@ -1,34 +1,24 @@
 //! Lowers `#[derive(WorthManagedIndex)]` into `ApplicationManagedIndexBinding<Schema>`
 //! (and optional `WorthQueryApplicationManagedIndexRegistration<Schema>` when `kind = ..`
 //! is declared) with two-layer `const _: ()` hygiene.
+mod child_key;
+
 use super::grammar::{bare_ident, IndexProviderKind, ManagedIndexDeclaration, ProbeSpec};
 use super::hygiene::HygienicNames;
 use crate::facade_paths::{declaration, host};
+use crate::grammar::Header;
 use proc_macro2::TokenStream;
 use quote::{quote, quote_spanned};
 use syn::spanned::Spanned;
 use syn::{DeriveInput, Expr};
 
 pub(super) fn managed_index(input: &DeriveInput, spec: &ManagedIndexDeclaration) -> TokenStream {
-    let (decl, ident) = (declaration(), &input.ident);
+    let header = Header::new(input);
+    let (parameters, arguments, constraints) = header.split();
+    let (decl, ident) = (declaration(), header.ident);
     let aq = quote!(#decl::application_query);
     let aschema = quote!(#decl::application_schema);
     let names = HygienicNames::new(input, spec);
-    let HygienicNames {
-        index_alias,
-        schema_alias,
-        entity_alias,
-        source_alias,
-        probe_alias,
-        source_scope_const,
-        structure_const,
-        membership_const,
-        maintenance_const,
-        refinement_const,
-        install_fn: _,
-        setup_param: _,
-    } = &names;
-
     let (schema, entity, source) = (&spec.schema, &spec.entity, &spec.source);
     let probe_type = match &spec.probe {
         ProbeSpec::ValueType(ty) => quote_spanned! {ty.span()=>
@@ -36,8 +26,19 @@ pub(super) fn managed_index(input: &DeriveInput, spec: &ManagedIndexDeclaration)
         },
         ProbeSpec::BindingType(ty) => quote_spanned!(ty.span()=> #ty),
     };
-    let (name, provider, version) = (&spec.name, &spec.provider, spec.provider_version);
-    let source_scope_val = source_scope_expr(&aq, spec.source_scope.as_ref());
+    let (name, provider_name, version) = (&spec.name, &spec.provider, spec.provider_version);
+    let (source_scope_val, ordered_relation) = if let Some(relation) = &spec.ordered_predecessor {
+        (
+            quote!(#aq::ApplicationManagedIndexSourceScope::OrderedPredecessor),
+            quote!(const ORDERED_PREDECESSOR_RELATION: ::core::option::Option<&'static str> =
+                ::core::option::Option::Some(<#relation as #aschema::fragment::Relation>::NAME);),
+        )
+    } else {
+        (
+            source_scope_expr(&aq, spec.source_scope.as_ref()),
+            TokenStream::new(),
+        )
+    };
     let structure_val = structure_expr(&aq, spec.structure.as_ref());
     let membership_val = membership_expr(&aq, spec.membership.as_ref());
     let maintenance_val = maintenance_expr(&aq, spec.maintenance.as_ref());
@@ -45,65 +46,46 @@ pub(super) fn managed_index(input: &DeriveInput, spec: &ManagedIndexDeclaration)
         || quote!(::core::option::Option::None),
         |expr| quote!(#expr),
     );
-    let (outer_install_helper, inner_registration_impl) = spec.kind.as_ref().map_or_else(
-        || (TokenStream::new(), TokenStream::new()),
-        |kind| emit_provider_registration(kind, spec.register_refinement, &names),
-    );
-
+    let provider = spec
+        .kind
+        .as_ref()
+        .map(|kind| emit_provider_registration(&header, spec, kind, &names));
     quote! {
-        const _: () = {
-            type #index_alias = #ident;
-            type #schema_alias = #schema;
-            type #entity_alias = #entity;
-            type #source_alias = #source;
-            type #probe_alias = #probe_type;
-            const #source_scope_const: #aq::ApplicationManagedIndexSourceScope = #source_scope_val;
-            const #structure_const: #aq::ApplicationManagedIndexSourceStructure = #structure_val;
-            const #membership_const: #aq::ApplicationManagedIndexMembership = #membership_val;
-            const #maintenance_const: #aq::ApplicationManagedIndexMaintenance = #maintenance_val;
-            const #refinement_const: ::core::option::Option<#aq::ApplicationManagedIndexRefinement> =
+        impl #parameters #aq::ApplicationManagedIndexBinding<#schema>
+            for #ident #arguments #constraints
+        {
+            type SourceBinding = #source;
+            type ProbeBinding = #probe_type;
+            type Entity = #entity;
+            const NAME: &'static str = #name;
+            const PROVIDER: &'static str = #provider_name;
+            const PROVIDER_VERSION: u32 = #version;
+            const SOURCE_SCOPE: #aq::ApplicationManagedIndexSourceScope = #source_scope_val;
+            #ordered_relation
+            const STRUCTURE: #aq::ApplicationManagedIndexSourceStructure = #structure_val;
+            const MEMBERSHIP: #aq::ApplicationManagedIndexMembership = #membership_val;
+            const MAINTENANCE: #aq::ApplicationManagedIndexMaintenance = #maintenance_val;
+            const REFINEMENT: ::core::option::Option<#aq::ApplicationManagedIndexRefinement> =
                 #refinement_val;
-            #outer_install_helper
+        }
 
-            const _: () = {
-                impl #aq::ApplicationManagedIndexBinding<#schema_alias> for #index_alias {
-                    type SourceBinding = #source_alias;
-                    type ProbeBinding = #probe_alias;
-                    type Entity = #entity_alias;
-                    const NAME: &'static str = #name;
-                    const PROVIDER: &'static str = #provider;
-                    const PROVIDER_VERSION: u32 = #version;
-                    const SOURCE_SCOPE: #aq::ApplicationManagedIndexSourceScope =
-                        #source_scope_const;
-                    const STRUCTURE: #aq::ApplicationManagedIndexSourceStructure = #structure_const;
-                    const MEMBERSHIP: #aq::ApplicationManagedIndexMembership = #membership_const;
-                    const MAINTENANCE: #aq::ApplicationManagedIndexMaintenance = #maintenance_const;
-                    const REFINEMENT: ::core::option::Option<
-                        #aq::ApplicationManagedIndexRefinement,
-                    > = #refinement_const;
-                }
-
-                #inner_registration_impl
-            };
-        };
+        #provider
     }
 }
 
 fn emit_provider_registration(
+    header: &Header<'_>,
+    spec: &ManagedIndexDeclaration,
     kind: &IndexProviderKind,
-    with_refinement: bool,
     names: &HygienicNames,
-) -> (TokenStream, TokenStream) {
+) -> TokenStream {
     let host_facade = host();
     let contrib = quote!(#host_facade::application_contribution);
     let pg = quote!(#host_facade::primary_graph);
     let oi = quote!(#host_facade::ordered_index);
-    let (index_alias, schema_alias, install_fn, setup_param) = (
-        &names.index_alias,
-        &names.schema_alias,
-        &names.install_fn,
-        &names.setup_param,
-    );
+    let (parameters, arguments, constraints) = header.split();
+    let (index, schema, setup_param) = (header.ident, &spec.schema, &names.setup_param);
+    let key = |expression: &Expr| child_key::key(expression, &oi);
     let (provider_expr, with_watches) = match kind {
         IndexProviderKind::TextPrefix { field, exact } => {
             let ctor = if *exact {
@@ -111,9 +93,11 @@ fn emit_provider_registration(
             } else {
                 quote!(ascii_case_insensitive)
             };
+            let field = key(field);
             (quote!(#oi::WorthQueryTextPrefixIndex::#ctor(#field)), true)
         }
         IndexProviderKind::Interval1D { start, end, closed } => {
+            let (start, end) = (key(start), key(end));
             let ctor = if *closed {
                 quote!(closed)
             } else {
@@ -131,6 +115,7 @@ fn emit_provider_registration(
             max_y,
             closed,
         } => {
+            let (min_x, min_y, max_x, max_y) = (key(min_x), key(min_y), key(max_x), key(max_y));
             let ctor = if *closed {
                 quote!(closed)
             } else {
@@ -142,6 +127,7 @@ fn emit_provider_registration(
             )
         }
         IndexProviderKind::Box3D { min, max, closed } => {
+            let (min, max) = (key(min), key(max));
             let ctor = if *closed {
                 quote!(closed)
             } else {
@@ -152,35 +138,27 @@ fn emit_provider_registration(
         IndexProviderKind::Custom { provider, watches } => (quote!(#provider), *watches),
     };
     let routing = with_watches.then(|| quote!(.with_predicate_routing()));
-    let refinement = with_refinement.then(|| quote!(.with_refinement()));
-    let install_call = quote! {
-        #setup_param
-            .managed_index_provider::<#index_alias, _>(#provider_expr)
-            #routing
-            #refinement
-            .install()
-    };
-    let outer_helper = quote! {
-        #[allow(dead_code, non_snake_case)]
-        fn #setup_param() {}
-        fn #install_fn(
-            #setup_param: &mut #contrib::WorthQueryApplicationContributionSetup<'_, #schema_alias>,
-        ) -> ::core::result::Result<(), #pg::WorthQueryPrimaryGraphInstallationDenial> {
-            #install_call
-        }
-    };
-    let inner_impl = quote! {
-        #[allow(dead_code, non_snake_case)]
-        fn #setup_param() {}
-        impl #contrib::WorthQueryApplicationManagedIndexRegistration<#schema_alias> for #index_alias {
-            fn install_managed_index(
-                #setup_param: &mut #contrib::WorthQueryApplicationContributionSetup<'_, #schema_alias>,
-            ) -> ::core::result::Result<(), #pg::WorthQueryPrimaryGraphInstallationDenial> {
-                #install_fn(#setup_param)
+    let refinement = spec.register_refinement.then(|| quote!(.with_refinement()));
+    quote! {
+        const _: () = {
+            #[allow(dead_code, non_snake_case)]
+            fn #setup_param() {}
+
+            impl #parameters #contrib::WorthQueryApplicationManagedIndexRegistration<#schema>
+                for #index #arguments #constraints
+            {
+                fn install_managed_index(
+                    #setup_param: &mut #contrib::WorthQueryApplicationContributionSetup<'_, #schema>,
+                ) -> ::core::result::Result<(), #pg::WorthQueryPrimaryGraphInstallationDenial> {
+                    #setup_param
+                        .managed_index_provider::<Self, _>(#provider_expr)
+                        #routing
+                        #refinement
+                        .install()
+                }
             }
-        }
-    };
-    (outer_helper, inner_impl)
+        };
+    }
 }
 
 fn source_scope_expr(aq: &TokenStream, expr: Option<&Expr>) -> TokenStream {

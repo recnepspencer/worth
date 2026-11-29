@@ -133,6 +133,9 @@ pub(super) fn parse_fields(
     let mut probe_count = 0usize;
     if let Some(fields) = fields {
         for field in &fields.named {
+            if crate::grammar::is_phantom_data(&field.ty) {
+                continue;
+            }
             parse_field(
                 field,
                 &mut scope,

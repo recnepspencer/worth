@@ -1,6 +1,6 @@
 use std::{
     sync::{Arc, Condvar, Mutex},
-    time::{Duration, Instant},
+    time::Duration,
 };
 
 pub struct CertificationPhysicalSignalPauseGate {
@@ -37,14 +37,14 @@ impl CertificationPhysicalSignalPauseGate {
     }
 
     pub fn await_arrivals(&self, expected: usize) -> bool {
-        let deadline = Instant::now() + Duration::from_secs(5);
+        let deadline = worth_execution::MonotonicClock::system().now() + Duration::from_secs(5);
         let mut progress = self
             .shared
             .progress
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
         while progress.arrivals < expected {
-            let Some(remaining) = deadline.checked_duration_since(Instant::now()) else {
+            let Some(remaining) = deadline.checked_duration_since(worth_execution::MonotonicClock::system().now()) else {
                 return false;
             };
             let (next, wait) = self

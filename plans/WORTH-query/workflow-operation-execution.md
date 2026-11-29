@@ -46,14 +46,14 @@ boundary proof, not HTTP, browser, external-provider, or Store durability eviden
 
 ## Declaration and installed meaning
 
-`ApplicationMutationBinding::workflow_execution_requirements()` returns an optional
-`ApplicationWorkflowExecutionRequirements` declaration. The optional macro clause
-`workflow_requirements` projects to that same method; it is not a separate registry.
+A mutation binding declares its workflow evidence through
+`ApplicationWorkflowExecutionRequirements`. The `workflow_requirements` macro
+clause sets the binding's declaration.
 
 ```rust,ignore
 // A new occurrence-bound information step:
 workflow_authority required,
-workflow_requirements ApplicationWorkflowExecutionRequirements::new(),
+workflow_requirements ApplicationWorkflowExecutionRequirements::occurrence_only(),
 
 // An operation requiring a specific native review capability instead:
 workflow_authority required,

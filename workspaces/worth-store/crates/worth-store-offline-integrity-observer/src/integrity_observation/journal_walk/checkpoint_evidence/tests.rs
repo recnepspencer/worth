@@ -1,17 +1,15 @@
 #![allow(dead_code)]
 #[path = "fixtures.rs"]
 mod fixtures;
-#[path = "temporary_root.rs"]
-mod temporary_root;
 
 use super::*;
+use crate::integrity_observation::observation_clock::monotonic_now;
+use crate::integrity_observation::temporary_root::TemporaryRoot;
 use crate::integrity_observation::{
     journal_walk::observe_journals, retirement_evidence::RetirementEvidence,
     root_protocol_walk::observe_root_protocol, OfflineIntegrityObservationLimits,
 };
 use crate::literal_vectors::{checkpoint_records, oracle};
-use std::time::Instant;
-use temporary_root::TemporaryRoot;
 
 const STORE: [u8; 16] = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16];
 
@@ -55,7 +53,7 @@ fn observe(
     let root = std::fs::canonicalize(&fixture.store).unwrap();
     let limits =
         OfflineIntegrityObservationLimits::new(200, 1 << 20, 8, 8, 0, 30_000, 1 << 20).unwrap();
-    let mut walk = BoundedMediaWalk::new(limits, root.clone(), Instant::now());
+    let mut walk = BoundedMediaWalk::new(limits, root.clone(), monotonic_now());
     let roots = observe_root_protocol(&root, Some(STORE), &mut walk).unwrap();
     let selected = roots
         .roots
@@ -197,7 +195,7 @@ fn observe_schema_three_no_release(wrong_root: bool) -> SelectedCheckpointEviden
     let root = std::fs::canonicalize(&fixture.store).unwrap();
     let limits =
         OfflineIntegrityObservationLimits::new(200, 1 << 20, 8, 8, 0, 30_000, 1 << 20).unwrap();
-    let mut walk = BoundedMediaWalk::new(limits, root.clone(), Instant::now());
+    let mut walk = BoundedMediaWalk::new(limits, root.clone(), monotonic_now());
     let roots = observe_root_protocol(&root, Some(STORE), &mut walk).unwrap();
     let selected = roots
         .roots

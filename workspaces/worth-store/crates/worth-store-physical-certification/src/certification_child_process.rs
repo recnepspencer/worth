@@ -2,7 +2,6 @@ use std::io::{Read, Write};
 use std::path::Path;
 use std::process::Command;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::time::{SystemTime, UNIX_EPOCH};
 
 use sha2::{Digest, Sha256};
 
@@ -35,13 +34,9 @@ pub(crate) fn fresh_challenge(
     digest.update(domain);
     digest.update(std::process::id().to_be_bytes());
     digest.update(NEXT.fetch_add(1, Ordering::Relaxed).to_be_bytes());
-    digest.update(
-        SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .unwrap_or_default()
-            .as_nanos()
-            .to_be_bytes(),
-    );
+    let mut entropy = [0; 32];
+    getrandom::fill(&mut entropy).expect("certification challenge requires OS entropy");
+    digest.update(entropy);
     digest.update(subject);
     digest.update(executable_identity);
     digest.finalize().into()

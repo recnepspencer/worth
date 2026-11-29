@@ -43,6 +43,7 @@ impl FragmentCatalog {
                 internal_presence: super::super::record_presence::is_marker(&column.path),
                 posture: column.posture,
                 within_optional_record: column.within_optional_record,
+                optional_record_type: column.optional_record_type,
                 equality: column.equality,
                 unique: column.unique,
             })

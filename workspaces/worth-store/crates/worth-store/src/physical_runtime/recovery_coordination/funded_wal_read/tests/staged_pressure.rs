@@ -5,7 +5,7 @@ use crate::physical_runtime::{
     certification::{MediaFaultDirective, MediaFaultSchedule, MediaOperationRole, MediaPauseGate},
     ArtifactTreeListingAllocationBoundary, BoundedRecoveryFilesystemDiscovery,
 };
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 pub(super) fn listing_pause() -> (MediaPauseGate, MediaFaultSchedule) {
     // Existing-root qualification lists root and namespace before actual WAL.
@@ -79,9 +79,9 @@ pub(super) fn read_after_boundary_pressure(
                 )
                 .map_err(GrantedReadStop::unread)
         });
-        let deadline = Instant::now() + Duration::from_secs(10);
+        let deadline = worth_execution::MonotonicClock::system().now() + Duration::from_secs(10);
         while gate.reached_context().is_none() {
-            if worker.is_finished() || Instant::now() >= deadline {
+            if worker.is_finished() || worth_execution::MonotonicClock::system().now() >= deadline {
                 gate.release();
                 panic!("actual media pause was not reached: {:?}", worker.join());
             }

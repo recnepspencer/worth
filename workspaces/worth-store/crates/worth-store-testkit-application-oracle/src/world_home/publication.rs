@@ -36,13 +36,13 @@ impl WorldHomeFixture {
             cancellation,
             None,
         );
-        let backstop = std::time::Instant::now() + std::time::Duration::from_secs(30);
+        let backstop = worth_execution::MonotonicClock::system().now() + std::time::Duration::from_secs(30);
         let opened = loop {
             match outcome {
                 WorldOpenAttemptOutcome::Opened(opened) => break opened,
                 WorldOpenAttemptOutcome::Pending(pending) => {
                     assert!(
-                        std::time::Instant::now() < backstop,
+                        worth_execution::MonotonicClock::system().now() < backstop,
                         "actual World open did not settle"
                     );
                     execution
@@ -79,13 +79,13 @@ impl WorldHomeFixture {
             .world()
             .publication_port()
             .execute_durable_without_signal(*execution, prepared, cancellation);
-        let backstop = std::time::Instant::now() + std::time::Duration::from_secs(30);
+        let backstop = worth_execution::MonotonicClock::system().now() + std::time::Duration::from_secs(30);
         loop {
             match outcome {
                 WorldDurablePublicationOutcome::Performed(performed) => return performed,
                 WorldDurablePublicationOutcome::Pending(pending) => {
                     assert!(
-                        std::time::Instant::now() < backstop,
+                        worth_execution::MonotonicClock::system().now() < backstop,
                         "actual World occurrence did not settle"
                     );
                     std::thread::sleep(std::time::Duration::from_millis(1));

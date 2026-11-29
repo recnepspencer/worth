@@ -1,6 +1,5 @@
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::OnceLock;
-use std::time::{SystemTime, UNIX_EPOCH};
 
 use sha2::{Digest, Sha256};
 use worth_store_authority::ControlStoreSelectionCoordinates;
@@ -115,13 +114,9 @@ fn process_start_nonce() -> [u8; 32] {
     let mut digest = Sha256::new();
     digest.update(b"worth-store-operational-control-process-start-v1");
     digest.update(std::process::id().to_be_bytes());
-    digest.update(
-        SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .unwrap_or_default()
-            .as_nanos()
-            .to_be_bytes(),
-    );
+    let mut entropy = [0; 32];
+    getrandom::fill(&mut entropy).expect("process identity requires OS entropy");
+    digest.update(entropy);
     if let Ok(executable) = std::env::current_exe() {
         digest.update(executable.as_os_str().as_encoded_bytes());
     }

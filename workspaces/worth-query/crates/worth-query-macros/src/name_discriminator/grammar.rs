@@ -1,6 +1,6 @@
 //! Discriminator keys, and the variants and fields whose names are persisted.
 use super::DERIVE;
-use crate::grammar::{enum_variants, no_generics, unknown_key, value, visit_keys, wire_name, Once};
+use crate::grammar::{enum_variants, unknown_key, value, visit_keys, wire_name, Once};
 use std::collections::BTreeSet;
 use syn::meta::ParseNestedMeta;
 use syn::punctuated::Punctuated;
@@ -53,10 +53,7 @@ impl DiscriminatorDeclaration {
         let identity = identity.required(input.ident.span(), DERIVE)?;
         refuse_malformed_identity(&identity)?;
         let shape = match &input.data {
-            Data::Struct(data) => {
-                no_generics(input, DERIVE)?;
-                Shape::Struct(members(&data.fields)?)
-            }
+            Data::Struct(data) => Shape::Struct(members(&data.fields)?),
             Data::Enum(_) => Shape::Enum(variants(input)?),
             Data::Union(data) => {
                 return Err(syn::Error::new(

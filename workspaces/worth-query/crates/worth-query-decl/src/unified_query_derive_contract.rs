@@ -175,14 +175,39 @@
 //!     result = TaskViewBinding, root = Task, scope = K, fields = TaskFacts, limits = 8,
 //!     where_equal(state = "OPEN"),
 //!     where_lte_optional(due_date = r#type),
-//!     live = whole_result,
+//!     live = whole_result, audit_history,
 //! )]
-//! pub struct HygienicLiveQuery {
+//! pub struct HygienicLiveQuery<T: 'static, const N: usize> {
 //!     #[worth_query(scope)] pub k: u64,
 //!     pub r#type: Option<CanonicalDate>,
+//!     pub marker: core::marker::PhantomData<T>,
 //! }
-//! let q = HygienicLiveQuery { k: 1, r#type: Some(CanonicalDate::parse_iso("2026-11-24").unwrap()) };
-//! let _ = q.parameters();
+//! let q = HygienicLiveQuery::<(), 4> {
+//!     k: 1,
+//!     r#type: Some(CanonicalDate::parse_iso("2026-11-24").unwrap()),
+//!     marker: core::marker::PhantomData,
+//! };
+//! let _ = q.prepare_parameters().unwrap();
+//! let _ = ApplicationSchemaDeclarationBuilder::<S>::query::<HygienicLiveQueryQuery<(), 4>>;
+//! fn audit_subject<H: ApplicationHistoryQueryBinding<S, SubjectRead = HygienicLiveQueryBinding<(), 4>>>() {}
+//! audit_subject::<HygienicLiveQueryQueryHistory<(), 4>>();
+//!
+//! #[derive(worth_query_decl::facade::WorthQueryResource)]
+//! #[worth_query(schema = S, identity = "doc.uni.hyg.resource", access = HygienicLiveQueryBinding<(), 4>,
+//!     input = U64ApplicationValueBinding, result = U64ApplicationValueBinding,
+//!     failure = U64ApplicationValueBinding, provider = (), scope = resource_scope,
+//!     query_parameters = resource_parameters)]
+//! pub struct TaskResource;
+//! fn resource_scope(key: &u64) -> ApplicationQueryFieldScope<K> {
+//!     ApplicationQueryFieldScope::new(K::at("K"), *key)
+//! }
+//! fn resource_parameters(_: &u64) -> ApplicationQueryParameterSet<HygienicLiveQueryQuery<(), 4>> {
+//!     ApplicationQueryParameterSet::new()
+//! }
+//! assert_eq!(
+//!     <TaskResource as worth_query_decl::facade::application_resource::ApplicationResourceBinding<S>>::IDENTITY,
+//!     "doc.uni.hyg.resource"
+//! );
 //! ```
 //!
 //! Related-record comparison filters enforce nominal `Field::Entity = Target`

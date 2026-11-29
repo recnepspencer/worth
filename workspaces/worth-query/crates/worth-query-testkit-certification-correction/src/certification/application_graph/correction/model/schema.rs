@@ -7,6 +7,8 @@ pub use super::write_admission::{
     DelegatedCounter,
 };
 use super::{correction::RegisterEdit, other_edit, principal_status, query};
+
+mod operation_authorization;
 pub use storage_model::{
     Calculated, Ceiling, ExternalIdentity, ExternalIdentityField, ExternalMapping, Key,
     MappingStatusField, MappingTarget, Number, NumberFacts, NumericModel, NumericModelBindings,
@@ -92,6 +94,7 @@ impl Registration<NumericSchema> for Contracts {
         ApplicationSchemaDeclarationDenial,
     > {
         Ok({
+            let schema = operation_authorization::declare(schema);
             let schema = super::causal_inspection::declare(schema);
             let schema = super::deferred_completion::reciprocal::declare(schema);
             let schema = super::operand_edit::declare(schema);

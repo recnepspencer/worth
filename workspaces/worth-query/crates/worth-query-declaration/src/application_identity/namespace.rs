@@ -134,6 +134,7 @@ impl ApplicationIdentityNamespace {
         parameters => Parameters,
         binding => Binding,
         query => Query,
+        history => History,
         handler => Handler,
         idempotency => Idempotency,
         denial => Denial,

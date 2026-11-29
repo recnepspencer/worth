@@ -235,7 +235,7 @@ macro_rules! worth_query_mutation_binding {
         }
     };
     (@binding
-        $vis:vis $Binding:ident for $Input:ty, schema $Schema:ty,
+        $vis:vis $Binding:ident $(generics [$($parameters:tt)*] [$($arguments:tt)*] [$($constraints:tt)*])? for $Input:ty, schema $Schema:ty,
         identity $identity:expr, input $InputBinding:path, operation $Operation:path,
         result $ResultBinding:path,
         idempotency $IdempotencyKey:ty, identity $idempotency_identity:expr,
@@ -247,6 +247,7 @@ macro_rules! worth_query_mutation_binding {
         inspection_disclosure $($InspectionDisclosure:ty)?,
         $(coupled_outputs $(|$coupled_visitor:ident| $coupled_outputs:block)?,)?
         outputs $Output:ty,
+        $(source $SourceExpectation:ty,)?
         principal $PrincipalBinding:ty, mapping $Mapping:ty, principal_entity $Principal:ty,
         principal_identity $PrincipalIdentity:ty, identity_binding $PrincipalIdentityBinding:ty,
         scope_binding $ScopeBinding:ty,
@@ -255,13 +256,14 @@ macro_rules! worth_query_mutation_binding {
         $(principal_reference $principal_reference:expr_2021,)?
 
     ) => {
-        $vis struct $Binding;
+        $crate::worth_query_mutation_binding!(@binding_marker $vis $Binding, $Input
+            $(, [$($parameters)*] [$($constraints)*])?);
 
-        impl $crate::facade::application_operation::ApplicationMutationAdmissionBinding<$Schema> for $Binding {
+        impl $($($parameters)*)? $crate::facade::application_operation::ApplicationMutationAdmissionBinding<$Schema> for $Binding $($($arguments)* $($constraints)*)? {
             type Admission = $crate::worth_query_mutation_binding!(@admission $($Admission)?);
         }
-        impl $crate::facade::application_operation::ApplicationMutationBinding<$Schema>
-            for $Binding
+        impl $($($parameters)*)? $crate::facade::application_operation::ApplicationMutationBinding<$Schema>
+            for $Binding $($($arguments)* $($constraints)*)?
         {
             type Input = $Input;
             type InputBinding = $InputBinding;
@@ -279,7 +281,7 @@ macro_rules! worth_query_mutation_binding {
             type Principal = $Principal;
             type PrincipalIdentity = $PrincipalIdentity;
             type PrincipalIdentityBinding = $PrincipalIdentityBinding;
-            type SourceExpectation = $crate::facade::application_operation::NoApplicationMutationSource;
+            type SourceExpectation = $crate::worth_query_mutation_binding!(@source $($SourceExpectation)?);
 
             const IDENTITY: &'static str = $identity;
             const HANDLER_IDENTITY: &'static str = $handler_identity;
@@ -306,6 +308,14 @@ macro_rules! worth_query_mutation_binding {
                 )
             }
         }
+    };
+    (@source $Source:ty) => { $Source };
+    (@source) => { $crate::facade::application_operation::NoApplicationMutationSource };
+    (@binding_marker $vis:vis $Binding:ident, $Input:ty) => {
+        $vis struct $Binding;
+    };
+    (@binding_marker $vis:vis $Binding:ident, $Input:ty, [$($parameters:tt)*] [$($constraints:tt)*]) => {
+        $vis struct $Binding $($parameters)* (::core::marker::PhantomData<fn() -> $Input>) $($constraints)*;
     };
     (@principal_reference [$reference:expr_2021] $PrincipalBinding:ty) => { $reference };
     (@principal_reference [] $PrincipalBinding:ty) => { <$PrincipalBinding>::reference() };

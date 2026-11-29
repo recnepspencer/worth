@@ -187,14 +187,11 @@ impl OfflineInspectionSession {
     }
 
     fn reject_interruption(&self) -> Result<(), OfflineInspectionDenial> {
-        if self.cancellation.is_cancelled() {
-            return Err(OfflineInspectionDenial::Cancelled);
-        }
-        if let Some(deadline) = self.budget.deadline()
-            && self.clock.now() >= deadline
-        {
-            return Err(OfflineInspectionDenial::AbsoluteDeadlineReached { deadline });
-        }
+        crate::inspection::interruption::reject_inspection_cancellation_or_deadline(
+            self.budget,
+            &self.cancellation,
+            self.clock.as_ref(),
+        )?;
         if let Some(limit) = self.budget.max_elapsed() {
             let elapsed = self
                 .elapsed_before_resume

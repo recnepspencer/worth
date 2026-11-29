@@ -144,10 +144,6 @@ fn a_malformed_discriminator_is_refused() {
             "#[worth_query(identity = \"a\")] union Side { a: u8 }",
             "applies only to structs and enums",
         ),
-        (
-            "#[worth_query(identity = \"a\")] struct Side<T>(T);",
-            "does not support generic parameters",
-        ),
     ];
     for (source, expected) in cases {
         let message = refusal(source);

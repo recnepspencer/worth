@@ -10,8 +10,6 @@ fn refusal(source: &str) -> String {
 
 #[test]
 fn a_record_missing_a_mapping_or_with_an_unsupported_shape_is_refused() {
-    let seventeen: String = (0..17).map(|index| format!("f{index}: u64,")).collect();
-    let too_wide = format!("#[worth_query(bindings = C, aspect = A)] struct Row {{ {seventeen} }}");
     let cases = [
         (
             "#[worth_query(aspect = A)] struct Row { key: u64 }".to_owned(),
@@ -43,11 +41,6 @@ fn a_record_missing_a_mapping_or_with_an_unsupported_shape_is_refused() {
                 .to_owned(),
             "unknown key for #[derive(WorthQueryRecord)]",
         ),
-        (
-            "#[worth_query(bindings = C, aspect = A)] struct Row {}".to_owned(),
-            "at least one field",
-        ),
-        (too_wide, "at most 16 fields"),
         (
             "#[worth_query(bindings = C, aspect = A)] struct Row(u64);".to_owned(),
             "requires a struct with named fields",

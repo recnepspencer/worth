@@ -38,13 +38,13 @@ pub(super) fn launch(
 }
 pub(super) fn wait(process: &mut ArtifactProcessChild) {
     let child = &mut process.child;
-    let deadline = Instant::now() + Duration::from_secs(120);
+    let deadline = worth_execution::MonotonicClock::system().now() + Duration::from_secs(120);
     loop {
         if let Some(status) = child.try_wait().unwrap() {
             assert!(status.success(), "artifact process: {status}");
             return;
         }
-        if Instant::now() >= deadline {
+        if worth_execution::MonotonicClock::system().now() >= deadline {
             child.kill().unwrap();
             panic!("bounded artifact process deadline exceeded");
         }
@@ -53,13 +53,13 @@ pub(super) fn wait(process: &mut ArtifactProcessChild) {
 }
 pub(super) fn wait_ready(process: &mut ArtifactProcessChild, ready: &Path) {
     let child = &mut process.child;
-    let deadline = Instant::now() + Duration::from_secs(120);
+    let deadline = worth_execution::MonotonicClock::system().now() + Duration::from_secs(120);
     while !ready.is_file() {
         assert!(
             child.try_wait().unwrap().is_none(),
             "inspector exited before ready"
         );
-        if Instant::now() >= deadline {
+        if worth_execution::MonotonicClock::system().now() >= deadline {
             child.kill().unwrap();
             panic!("inspector ready deadline exceeded");
         }

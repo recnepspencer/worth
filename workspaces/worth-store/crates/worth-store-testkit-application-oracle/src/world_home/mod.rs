@@ -84,7 +84,7 @@ impl WorldHomeFixture {
         use worth_runtime_world::facade::WorldDurableBootstrapOutcome as Outcome;
         let port = self.home.world().publication_port();
         let mut outcome = self.begin_bootstrap_root(execution);
-        let backstop = std::time::Instant::now() + std::time::Duration::from_secs(30);
+        let backstop = worth_execution::MonotonicClock::system().now() + std::time::Duration::from_secs(30);
         loop {
             match outcome {
                 Outcome::Performed(performed) => return performed,
@@ -93,7 +93,7 @@ impl WorldHomeFixture {
                         .consult()
                         .expect("original bootstrap request remains live");
                     assert!(
-                        std::time::Instant::now() < backstop,
+                        worth_execution::MonotonicClock::system().now() < backstop,
                         "actual World bootstrap did not settle"
                     );
                     std::thread::sleep(std::time::Duration::from_millis(1));

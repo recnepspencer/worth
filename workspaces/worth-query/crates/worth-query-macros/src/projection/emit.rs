@@ -2,15 +2,19 @@
 //! the public items a hand-written projection declares with full identifier hygiene.
 use super::grammar::{Cardinality, ProjectionDeclaration, Slot, SlotIdentity, SlotKind, Traversal};
 use super::hygiene::ProjectionHygiene;
+use super::project_impl::project;
 use crate::case::snake_case;
 use crate::facade_paths::{declaration, fragment, host};
+use crate::grammar::Header;
 use proc_macro2::TokenStream;
 use quote::{format_ident, quote, quote_spanned};
 use syn::spanned::Spanned;
 use syn::DeriveInput;
 
 pub(super) fn projection(input: &DeriveInput, projection: &ProjectionDeclaration) -> TokenStream {
-    let (decl, row, vis) = (declaration(), &input.ident, &input.vis);
+    let header = Header::new(input);
+    let (parameters, arguments, constraints) = header.split();
+    let (decl, row, vis) = (declaration(), header.ident, header.visibility);
     let names = ProjectionHygiene::new(input, projection);
     let module = format_ident!("{}_slots", snake_case(&row.to_string()), span = row.span());
     let markers = projection.slots.iter().map(|slot| {
@@ -43,7 +47,7 @@ pub(super) fn projection(input: &DeriveInput, projection: &ProjectionDeclaration
     let projects_names = projects_names(input, projection);
     let self_binding = projection.namespace.as_ref().map(|namespace| {
         quote! {
-            impl #decl::application_schema::ApplicationStructuredValueBinding for #row {
+            impl #parameters #decl::application_schema::ApplicationStructuredValueBinding for #row #arguments #constraints {
                 type Value = Self;
                 const IDENTITY_NAME: &'static str = #decl::worth_query_identity!(#namespace, result);
                 fn validate(_: &Self::Value) -> ::core::result::Result<(), #decl::application_schema::ApplicationValueValidationDenial> {
@@ -52,13 +56,7 @@ pub(super) fn projection(input: &DeriveInput, projection: &ProjectionDeclaration
             }
         }
     });
-    let (schema, root) = (&projection.schema, &projection.root);
-    let (schema_alias, root_alias, row_local, related_local) = (
-        &names.schema_alias,
-        &names.root_alias,
-        &names.row_local,
-        &names.related_local,
-    );
+    let (row_local, related_local) = (&names.row_local, &names.related_local);
     let doc = format!("Result slot markers of `{row}`, one per projected field.");
     quote! {
         #[doc = #doc]
@@ -68,24 +66,19 @@ pub(super) fn projection(input: &DeriveInput, projection: &ProjectionDeclaration
         #(#identities)*
         #self_binding
         const _: () = {
-            type #schema_alias = #schema;
-            type #root_alias = #root;
+            #[allow(dead_code, non_snake_case)]
+            fn #row_local() {}
+            #[allow(dead_code, non_snake_case)]
+            fn #related_local() {}
 
-            const _: () = {
-                #[allow(dead_code, non_snake_case)]
-                fn #row_local() {}
-                #[allow(dead_code, non_snake_case)]
-                fn #related_local() {}
-
-                impl #row {
-                    #(#selectors)*
-                    #builder
-                    #shape
-                    #project_row
-                    #projects_names
-                }
-                #project
-            };
+            impl #parameters #row #arguments #constraints {
+                #(#selectors)*
+                #builder
+                #shape
+                #project_row
+                #projects_names
+            }
+            #project
         };
     }
 }
@@ -99,17 +92,21 @@ fn field_selector(
     names: &ProjectionHygiene,
 ) -> TokenStream {
     let (query, vis) = (declaration(), &input.vis);
-    let (schema_alias, q_ty) = (&names.schema_alias, &names.q_ty);
+    let (schema_alias, q_ty) = (&names.schema_type, &names.q_ty);
     let SlotKind::Field {
         selection,
         column,
         optional,
+        optional_aspect,
+        ..
     } = &slot.kind
     else {
         unreachable!("field selectors select fields")
     };
     let (selector, output, marker) = (&slot.selector, &slot.output, &slot.marker);
-    let reference = if *optional {
+    let reference = if *optional_aspect {
+        quote!(#query::application_query::ApplicationQueryOptionalAspectFieldRef)
+    } else if *optional {
         quote!(#query::application_query::ApplicationQueryOptionalResultFieldRef)
     } else {
         quote!(#query::application_query::ApplicationQueryResultFieldRef)
@@ -135,7 +132,7 @@ fn relation_selector(
         unreachable!("relation selectors select relations")
     };
     let (decl, frag, vis) = (declaration(), fragment(), &input.vis);
-    let (schema_alias, root_alias, q_ty) = (&names.schema_alias, &names.root_alias, &names.q_ty);
+    let (schema_alias, root_alias, q_ty) = (&names.schema_type, &names.root_type, &names.q_ty);
     let relation = &traversal.relation;
     let (selector, output, marker) = (&slot.selector, &slot.output, &slot.marker);
     let to = quote!(<#relation as #frag::Relation>::To);
@@ -174,9 +171,9 @@ fn relation_selector(
     }
 }
 
-fn query_bounds(names: &ProjectionHygiene) -> TokenStream {
+pub(super) fn query_bounds(names: &ProjectionHygiene) -> TokenStream {
     let decl = declaration();
-    let (schema_alias, q_ty) = (&names.schema_alias, &names.q_ty);
+    let (schema_alias, q_ty) = (&names.schema_type, &names.q_ty);
     let marker = quote!(#decl::application_query::ApplicationQueryMarkerIdentity<#schema_alias>);
     quote! {
         #q_ty: #marker,
@@ -194,8 +191,8 @@ fn result_shape_builder(
 ) -> TokenStream {
     let (decl, frag, vis) = (declaration(), fragment(), &input.vis);
     let (schema_alias, root_alias, q_ty, b_ty) = (
-        &names.schema_alias,
-        &names.root_alias,
+        &names.schema_type,
+        &names.root_type,
         &names.q_ty,
         &names.b_ty,
     );
@@ -203,8 +200,20 @@ fn result_shape_builder(
     let members = projection.slots.iter().map(|slot| {
         let selector = &slot.selector;
         match &slot.kind {
+            SlotKind::Field {
+                optional_aspect: true,
+                ..
+            } => {
+                quote!(.optional_aspect_field(Self::#selector::<#q_ty>()))
+            }
             SlotKind::Field { optional: true, .. } => {
                 quote!(.optional_field(Self::#selector::<#q_ty>()))
+            }
+            SlotKind::Field {
+                relation_payload: true,
+                ..
+            } => {
+                quote!(.relation_field(Self::#selector::<#q_ty>()))
             }
             SlotKind::Field { .. } => quote!(.field(Self::#selector::<#q_ty>())),
             SlotKind::Relation(Traversal { child, nested, .. }) => quote_spanned! {child.span()=>
@@ -242,7 +251,7 @@ fn result_shape(
     names: &ProjectionHygiene,
 ) -> TokenStream {
     let (decl, vis) = (declaration(), &input.vis);
-    let (schema_alias, root_alias, q_ty) = (&names.schema_alias, &names.root_alias, &names.q_ty);
+    let (schema_alias, root_alias, q_ty) = (&names.schema_type, &names.root_type, &names.q_ty);
     let bounds = query_bounds(names);
     let marker = quote!(#decl::application_query::ApplicationQueryMarkerIdentity<#schema_alias>);
     quote! {
@@ -271,8 +280,8 @@ fn project_row(
 ) -> TokenStream {
     let (decl, graph, vis) = (declaration(), host(), &input.vis);
     let (schema_alias, root_alias, q_ty, row_local, related_local) = (
-        &names.schema_alias,
-        &names.root_alias,
+        &names.schema_type,
+        &names.root_type,
         &names.q_ty,
         &names.row_local,
         &names.related_local,
@@ -281,8 +290,20 @@ fn project_row(
     let reads = projection.slots.iter().map(|slot| {
         let (member, selector, span) = (&slot.member, &slot.selector, slot.value.span());
         let read = match &slot.kind {
+            SlotKind::Field {
+                optional_aspect: true,
+                ..
+            } => {
+                quote_spanned!(span=> #row_local.optional_aspect_field(Self::#selector::<#q_ty>())?)
+            }
             SlotKind::Field { optional: true, .. } => {
                 quote_spanned!(span=> #row_local.optional_field(Self::#selector::<#q_ty>())?)
+            }
+            SlotKind::Field {
+                relation_payload: true,
+                ..
+            } => {
+                quote_spanned!(span=> #row_local.relation_field(Self::#selector::<#q_ty>())?)
             }
             SlotKind::Field { .. } => {
                 quote_spanned!(span=> #row_local.field(Self::#selector::<#q_ty>())?)
@@ -320,6 +341,7 @@ fn project_row(
         }
     });
     let reads = reads.chain(names_reads);
+    let skipped = &projection.skipped;
     quote! {
         /// Reads one row of a query, at the root or under a parent's relation.
         #vis fn project_row<#q_ty>(
@@ -328,7 +350,7 @@ fn project_row(
         where
             #q_ty: #decl::application_query::ApplicationQueryMarkerIdentity<#schema_alias>,
         {
-            ::core::result::Result::Ok(Self { #(#reads,)* })
+            ::core::result::Result::Ok(Self { #(#reads,)* #(#skipped: ::core::marker::PhantomData,)* })
         }
     }
 }
@@ -355,38 +377,5 @@ fn projects_names(input: &DeriveInput, projection: &ProjectionDeclaration) -> To
         #vis const PROJECTS_PERSISTENT_NAMES: bool = #own #(|| <#nested>::PROJECTS_PERSISTENT_NAMES)*;
         /// Whether this projection, or a related row it nests, projects a group name.
         #vis const PROJECTS_GROUP_NAMES: bool = #own_groups #(|| <#nested_groups>::PROJECTS_GROUP_NAMES)*;
-    }
-}
-
-fn project(
-    input: &DeriveInput,
-    projection: &ProjectionDeclaration,
-    names: &ProjectionHygiene,
-) -> TokenStream {
-    let (graph, row) = (host(), &input.ident);
-    let (schema_alias, q_ty, row_local) = (&names.schema_alias, &names.q_ty, &names.row_local);
-    let bounds = query_bounds(names);
-    let members = projection
-        .slots
-        .iter()
-        .map(|s| &s.member)
-        .chain(projection.names.iter().map(|n| &n.member));
-    quote! {
-        impl #graph::primary_graph::KnownProjectedHeapBytes for #row {
-            fn known_heap_bytes(&self) -> usize {
-                0usize #(.saturating_add(#graph::primary_graph::KnownProjectedHeapBytes::known_heap_bytes(&self.#members)))*
-            }
-        }
-        impl<#q_ty> #graph::primary_graph::WorthQueryApplicationProjection<#schema_alias, #q_ty> for #row
-        where #bounds {
-            const PROJECTS_PERSISTENT_NAMES: bool = <#row>::PROJECTS_PERSISTENT_NAMES;
-            const PROJECTS_GROUP_NAMES: bool = <#row>::PROJECTS_GROUP_NAMES;
-            fn project(#row_local: &#graph::primary_graph::WorthQueryApplicationProjectionRow<'_, #schema_alias, #q_ty>) -> ::core::result::Result<Self, #graph::primary_graph::WorthQueryApplicationProjectionDenial> {
-                Self::project_row(#row_local)
-            }
-            fn projected_heap_bytes(&self) -> usize {
-                <#row as #graph::primary_graph::KnownProjectedHeapBytes>::known_heap_bytes(self)
-            }
-        }
     }
 }
