@@ -1,17 +1,20 @@
-//! Workflow yield ownership, including subordinate readmission transitions.
-
-use super::association::{WorkflowAssociatedYieldOutcome, WorkflowIterationAssociation};
-use crate::domain_computation::{WorthQueryWorkflowYieldDenied, WorthQueryYieldedWorkflowRun};
-
-mod cleanup;
-mod readmission;
-mod recovery;
-
-pub use cleanup::{
-    WorthQueryWorkflowConvergenceYieldCleanupOutcome,
-    WorthQueryWorkflowConvergenceYieldCleanupPending,
-    WorthQueryWorkflowConvergenceYieldCleanupReceipt,
+use super::super::{
+    readmission::YieldedConvergenceIteration, yield_cleanup, yield_iteration, yield_recovery,
 };
+use crate::domain_computation::managed_run::{
+    execution_lane::Workflow, outcomes::WorthQueryYieldOutcome,
+    paused_graph_execution::PausedGraphExecution,
+};
+use crate::domain_computation::{
+    WorthQueryWorkflowYieldDenied, WorthQueryWorkflowYieldRecoveryRequired,
+    WorthQueryYieldedWorkflowRun,
+};
+use yield_iteration::YieldLane;
+use yield_recovery::YieldRecoveryLane;
+
+mod readmission;
+mod test_phase_custody;
+
 pub use readmission::{
     WorthQueryReadmittedWorkflowConvergenceIteration,
     WorthQueryWorkflowConvergenceReadmissionCleanupOutcome,
@@ -26,92 +29,64 @@ pub use readmission::{
     WorthQueryWorkflowConvergenceYieldReassembled,
     WorthQueryWorkflowConvergenceYieldReassemblyOutcome,
 };
-pub use recovery::{
-    WorthQueryWorkflowConvergenceYieldRecoveryCleanupOutcome,
-    WorthQueryWorkflowConvergenceYieldRecoveryCleanupPending,
-    WorthQueryWorkflowConvergenceYieldRecoveryCleanupReceipt,
-    WorthQueryWorkflowConvergenceYieldRecoveryRequired,
-    WorthQueryWorkflowConvergenceYieldRunningRecovery,
-    WorthQueryWorkflowConvergenceYieldTerminalCleanupRequired,
-};
 
-#[must_use = "workflow convergence yield outcome must be resolved"]
-pub enum WorthQueryWorkflowConvergenceYieldOutcome {
-    Yielded(WorthQueryYieldedWorkflowConvergenceIteration),
-    Denied(WorthQueryDeniedWorkflowConvergenceYield),
-    RecoveryRequired(WorthQueryWorkflowConvergenceYieldRecoveryRequired),
-}
+pub type WorthQueryYieldedWorkflowConvergenceIteration = YieldedConvergenceIteration<Workflow>;
+pub type WorthQueryDeniedWorkflowConvergenceYield =
+    yield_iteration::ConvergenceYieldDenied<Workflow>;
+pub type WorthQueryWorkflowConvergenceYieldOutcome =
+    yield_iteration::ConvergenceYieldOutcome<Workflow>;
+pub type WorthQueryWorkflowConvergenceYieldCleanupOutcome =
+    yield_cleanup::WorkflowConvergenceYieldCleanupOutcome;
+pub type WorthQueryWorkflowConvergenceYieldCleanupReceipt =
+    yield_cleanup::ConvergenceYieldReceipt<Workflow, yield_cleanup::NormalCleanup>;
+pub type WorthQueryWorkflowConvergenceYieldRecoveryRequired =
+    yield_recovery::ConvergenceYieldRecovery<Workflow>;
+pub type WorthQueryWorkflowConvergenceYieldRunningRecovery =
+    yield_recovery::YieldRunningRecovery<Workflow>;
+pub type WorthQueryWorkflowConvergenceYieldTerminalCleanupRequired =
+    yield_recovery::YieldTerminalCleanup<Workflow>;
+pub type WorthQueryWorkflowConvergenceYieldRecoveryCleanupReceipt =
+    yield_cleanup::ConvergenceYieldReceipt<Workflow, yield_cleanup::RecoveryCleanup>;
 
-#[must_use = "workflow convergence yield denial retains paused iteration authority"]
-pub struct WorthQueryDeniedWorkflowConvergenceYield {
-    association: WorkflowIterationAssociation<WorthQueryWorkflowYieldDenied>,
-}
+impl YieldLane for Workflow {
+    type Denial = WorthQueryWorkflowYieldDenied;
 
-impl WorthQueryDeniedWorkflowConvergenceYield {
-    #[must_use = "retry returns the exact paused workflow convergence iteration"]
-    pub fn retry(self) -> super::WorthQueryPausedWorkflowConvergenceIteration {
-        super::WorthQueryPausedWorkflowConvergenceIteration {
-            association: self.association.retry(),
-        }
+    fn yield_managed(
+        paused: PausedGraphExecution<Self>,
+    ) -> WorthQueryYieldOutcome<WorthQueryYieldedWorkflowRun, Self::Denial, Self::Recovery> {
+        paused.yield_run()
+    }
+
+    fn into_paused(denial: Self::Denial) -> PausedGraphExecution<Self> {
+        denial.into_paused()
     }
 }
 
-pub struct WorthQueryYieldedWorkflowConvergenceIteration {
-    association: WorkflowIterationAssociation<WorthQueryYieldedWorkflowRun>,
+impl YieldRecoveryLane for Workflow {
+    type Recovery = WorthQueryWorkflowYieldRecoveryRequired;
+
+    fn running_attempt_recoverable(recovery: &Self::Recovery) -> bool {
+        recovery.running_attempt_recoverable()
+    }
+
+    fn resume(recovery: Self::Recovery) -> Result<PausedGraphExecution<Self>, Self::Recovery> {
+        recovery.into_paused()
+    }
 }
 
-impl WorthQueryYieldedWorkflowConvergenceIteration {
-    pub fn epoch_identity(&self) -> &str {
-        self.association.epoch_identity()
-    }
-
-    pub fn logical_run_identity(&self) -> &str {
-        self.association.logical_run_identity()
-    }
-
-    pub fn graph_authority_identity(&self) -> &str {
-        self.association.graph_authority_identity()
-    }
-
-    pub fn readmit_same_runtime(
+impl WorthQueryWorkflowConvergenceYieldTerminalCleanupRequired {
+    pub fn finish(
         self,
-        phase: &crate::domain_computation::primary_graph::WorthQueryAdvancementPhase<'_>,
-
-        query_runtime: &crate::domain_computation::WorthQueryExecutionRuntime,
-        bridge_runtime: &worth_runtime_bridge::facade::RuntimeBridge,
-    ) -> WorthQueryWorkflowConvergenceReadmissionOutcome {
-        readmission::admit_associated_readmission(self.association.readmit_same_runtime(
-            phase,
-            query_runtime,
-            bridge_runtime,
-        ))
-    }
-
-    pub fn cleanup(self) -> WorthQueryWorkflowConvergenceYieldCleanupOutcome {
-        cleanup::admit_associated_cleanup(self.association.cleanup())
+    ) -> Result<
+        WorthQueryWorkflowConvergenceYieldRecoveryCleanupOutcome,
+        WorthQueryWorkflowConvergenceYieldRunningRecovery,
+    > {
+        self.finish_recovery(yield_recovery::finish_workflow_recovery)
     }
 }
 
-pub(super) fn admit_associated_yield(
-    outcome: WorkflowAssociatedYieldOutcome,
-) -> WorthQueryWorkflowConvergenceYieldOutcome {
-    match outcome {
-        WorkflowAssociatedYieldOutcome::Yielded(association) => {
-            WorthQueryWorkflowConvergenceYieldOutcome::Yielded(
-                WorthQueryYieldedWorkflowConvergenceIteration { association },
-            )
-        }
-        WorkflowAssociatedYieldOutcome::Denied(association) => {
-            WorthQueryWorkflowConvergenceYieldOutcome::Denied(
-                WorthQueryDeniedWorkflowConvergenceYield { association },
-            )
-        }
-        WorkflowAssociatedYieldOutcome::RecoveryRequired(recovery) => {
-            WorthQueryWorkflowConvergenceYieldOutcome::RecoveryRequired(
-                recovery::admit_associated_recovery(recovery),
-            )
-        }
-    }
-}
-
-mod test_phase_custody;
+pub use yield_cleanup::WorkflowConvergenceYieldCleanupPending as WorthQueryWorkflowConvergenceYieldCleanupPending;
+pub use yield_recovery::{
+    WorkflowYieldRecoveryCleanupOutcome as WorthQueryWorkflowConvergenceYieldRecoveryCleanupOutcome,
+    WorkflowYieldRecoveryCleanupPending as WorthQueryWorkflowConvergenceYieldRecoveryCleanupPending,
+};

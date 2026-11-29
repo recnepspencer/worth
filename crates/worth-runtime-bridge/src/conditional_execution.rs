@@ -33,7 +33,7 @@ mod evaluation_reuse;
 mod evaluation_session;
 mod execution;
 mod execution_view;
-pub use execution_view::BridgeConditionalExecutionView;
+pub use execution_view::{observe_conditional_views_for_test, BridgeConditionalExecutionView};
 mod installation_admission;
 mod installation_extension;
 mod installed_lowering;
@@ -130,7 +130,9 @@ pub use managed_time::{
     BridgeManagedTemporalIntentReconciliationParts, BridgeTemporalCondition,
     BridgeTemporalEventResetReport,
 };
-pub use managed_wake_execution::BridgeManagedConditionalExecutionRequest;
+pub use managed_wake_execution::{
+    BridgeManagedConditionalComputeInput, BridgeManagedConditionalExecutionRequest,
+};
 pub use output_comparison::{
     BridgeExactOutputComparison, BridgeOutputComparisonDenial, BridgeOutputComparisonStage,
 };
@@ -140,7 +142,7 @@ pub use owned_async::{
     BridgeOwnedAsyncManagedRequestAdmission, BridgeOwnedAsyncManagedRevalidation,
     BridgeOwnedAsyncReleasedResource, BridgeOwnedAsyncRequestResponseDeclaration,
     BridgeOwnedAsyncResourcePolicies, BridgeOwnedAsyncResourceReleaseRefusal,
-    BridgeOwnedAsyncRetention,
+    BridgeOwnedAsyncResourceStep, BridgeOwnedAsyncRetention, BridgeOwnedAsyncRetryProgress,
 };
 pub use owned_async_observation::{
     BridgeAsyncEffectsIndeterminateObservation, BridgeOwnedAsyncCompletionAdmission,

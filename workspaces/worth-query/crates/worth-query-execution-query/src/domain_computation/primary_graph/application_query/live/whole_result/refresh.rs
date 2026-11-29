@@ -8,7 +8,7 @@ use worth_query_execution_lineage::facade::ports::PrimaryGraphIntegrationHandleI
 use worth_query_execution_runtime::facade::ports::ProductObservationLeaseInternalPort as _;
 use worth_runtime_world::facade::CompositeCommitIdentity;
 
-use super::footprint::WholeResultInvalidationFootprint;
+use super::recipe::WholeResultInvalidationRecipe;
 use super::{
     WholeResultLiveStageForTest, WholeResultStageObserver,
     WorthQueryApplicationWholeResultLiveLease, WorthQueryApplicationWholeResultLiveOutcome,
@@ -121,8 +121,13 @@ where
         };
         let layout = runtime.runtime.primary_provider.graph_ref().layout_ref();
         observer.on_stage(WholeResultLiveStageForTest::BeforeFootprintCapture);
-        let next_footprint = match WholeResultInvalidationFootprint::capture(
+        let Some(previous) = self.footprint.as_ref() else {
+            return self
+                .terminate_outcome(WorthQueryApplicationWholeResultLiveOutcome::Unavailable);
+        };
+        let next_footprint = match WholeResultInvalidationRecipe::capture(
             execution,
+            Ok(previous.recipe_owner()),
             layout,
             self.query.name(),
             self.controls.request(),

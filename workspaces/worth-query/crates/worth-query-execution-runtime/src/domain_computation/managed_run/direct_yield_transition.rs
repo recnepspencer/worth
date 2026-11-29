@@ -85,6 +85,8 @@ impl WorthQueryDirectYieldBridgePending {
             bridge_basis,
             relational_basis,
             counters,
+            artifacts: (),
+            provider_artifact_occurrences: (),
         } = running;
         Self {
             affinity,
@@ -111,6 +113,8 @@ impl WorthQueryDirectYieldBridgePending {
                     bridge_basis: failure.into_basis(),
                     relational_basis: self.relational_basis,
                     counters: self.run_counters,
+                    artifacts: (),
+                    provider_artifact_occurrences: (),
                 };
                 return Err(running_recovery(
                     WorthQueryYieldRecoveryKind::BridgeTerminalization(kind),

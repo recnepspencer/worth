@@ -60,7 +60,7 @@ pub fn select(
             Effect::UpdateEntity {
                 entity, entity_id, ..
             }
-            | Effect::PatchOptionalEntityFields {
+            | Effect::PatchEntityFields {
                 entity, entity_id, ..
             } if rule.subjects().iter().any(|field| field.entity() == entity) => *entity_id,
             Effect::DeleteEntity { entity_id } => {
@@ -101,7 +101,7 @@ pub fn select(
         for field in rule.subjects() {
             if match effect {
                 Effect::UpdateEntity { entity, .. }
-                | Effect::PatchOptionalEntityFields { entity, .. } => entity != field.entity(),
+                | Effect::PatchEntityFields { entity, .. } => entity != field.entity(),
                 _ => false,
             } {
                 continue;
@@ -111,7 +111,7 @@ pub fn select(
                 .ok_or_else(unavailable)?;
             let next = match effect {
                 Effect::UpdateEntity { fields, .. } => fields.get(locator).map(Some),
-                Effect::PatchOptionalEntityFields { fields, .. } => {
+                Effect::PatchEntityFields { fields, .. } => {
                     fields.get(locator).map(|write| write.value.as_ref())
                 }
                 _ => unreachable!("source field effect selected"),

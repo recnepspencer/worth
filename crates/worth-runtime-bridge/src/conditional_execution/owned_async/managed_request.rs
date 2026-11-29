@@ -23,11 +23,13 @@ pub enum BridgeOwnedAsyncManagedDenial {
 /// Dropping this value does not cancel, drain or retire its native request.
 pub struct BridgeOwnedAsyncManagedRequestAdmission {
     pub(super) authority: Arc<()>,
+    pub(super) bridge_runtime_key: u64,
     pub(super) port: BridgeConditionalSignalPort,
     pub(super) native: SignalOwnedAsyncManagedAdmission,
     pub(super) business: Option<crate::facade::BridgeAsyncRequestAdmissionRequest>,
     pub(super) request: Option<Arc<BridgeOwnedAsyncRequestAdmission>>,
     pub(super) refusal: Option<BridgeOwnedAsyncManagedDenial>,
+    pub(super) timing: Option<super::timing::ManagedTiming>,
 }
 
 impl BridgeOwnedAsyncManagedRequestAdmission {

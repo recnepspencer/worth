@@ -72,6 +72,18 @@ impl ObservedSourcePublication {
     ) -> Option<&worth_relational::facade::runtime::RelationalAppliedCandidateReadIdentity> {
         self.read_closure.applied_candidate()
     }
+    pub fn applied_current_in(
+        &self,
+        execution: &worth_execution::ExecutionRequest<'_, '_>,
+        runtime: &RelationalRuntime,
+        before: &SnapshotHandle,
+        candidate: &worth_relational::facade::runtime::RelationalPinnedRead<
+            worth_relational::facade::runtime::RelationalAppliedCandidateReadIdentity,
+        >,
+    ) -> Result<bool, crate::domain_computation::primary_graph::WorthQueryApplicationAttemptDenial> {
+        self.read_closure.applied_current_in(execution, runtime, before, candidate)
+    }
+
     pub fn applied_support_equal(
         &self,
         execution: &worth_execution::ExecutionRequest<'_, '_>,

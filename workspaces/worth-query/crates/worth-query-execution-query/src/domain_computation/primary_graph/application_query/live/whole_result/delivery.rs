@@ -14,7 +14,7 @@ use worth_runtime_bridge::facade::BridgeExecutionBasisTerminalDisposition;
 use worth_runtime_world::facade::CompositeCommitIdentity;
 
 use super::super::outcome::WorthQueryApplicationLiveOverflow;
-use super::footprint::WholeResultFootprintStatus;
+use super::recipe::WholeResultFootprintStatus;
 use super::{
     CallbackStageObserver, NoopStageObserver, WholeResultLiveStageForTest,
     WholeResultStageObserver, WorthQueryApplicationWholeResultLiveLease,
@@ -332,21 +332,20 @@ where
                 }
             };
             let batch = batch_cell.batch();
-            let envelope = if batch_cell.has_coalesced_deliveries() {
+            let publication = if batch_cell.has_coalesced_deliveries() {
                 None
             } else {
                 batch
                     .publication()
                     .original_movement()
                     .and_then(|movement| movement.component_results().relational_commit_result())
-                    .map(|commit| commit.envelope())
             };
             let status = match self.verify_batch_footprint(
                 runtime,
                 execution,
                 batch.product(),
                 request,
-                envelope,
+                publication,
             ) {
                 Ok(status) => status,
                 Err(outcome) => return outcome,

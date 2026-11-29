@@ -96,3 +96,6 @@ impl<Event> Drop for BridgeLivePublicationWindow<Event> {
 
 #[cfg(test)]
 mod tests;
+
+mod group;
+pub use group::{BridgeLivePublicationDispatch, BridgeLivePublicationGroup};

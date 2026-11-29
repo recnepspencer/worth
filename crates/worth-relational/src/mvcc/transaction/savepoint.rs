@@ -1,5 +1,6 @@
 use crate::transactions::data::{
-    CommitConflict, ConflictClass, RollbackOutcome, RollbackSummary, SavepointId,
+    CommitConflict, ConflictClass, MutationIntent, RollbackOutcome, RollbackSummary, SavepointId,
+    TransactionCommitError,
 };
 use worth_relational_contracts::internal_port::mvcc::transaction::staging::RelationalTransactionStagingDenialOwnerPort as _;
 use worth_relational_contracts::internal_port::transactions::data::outcomes::commit_conflict::CommitConflictOwnerPort as _;
@@ -11,6 +12,8 @@ pub(crate) struct RelationalTransactionSavepoint {
     content: crate::content::RelationalContentAttachments,
     id: SavepointId,
     retained_batch_count: usize,
+    first_batch_len: usize,
+    revisions: Vec<(usize, MutationIntent)>,
     footprint: super::RelationalTransactionFootprint,
     index: super::staging_storage::OrderedStore<super::index_row::IndexRow>,
     normalization_generation: u64,
@@ -25,6 +28,11 @@ impl RelationalTransactionSavepoint {
             content: transaction.content.clone(),
             id,
             retained_batch_count: transaction.batches().len(),
+            first_batch_len: transaction
+                .batches()
+                .first()
+                .map_or(0, |batch| batch.intents.len()),
+            revisions: Vec::new(),
             footprint: transaction.footprint.clone(),
             index: transaction.overlay.index.clone(),
             normalization_generation: transaction.overlay.normalization_generation,
@@ -42,6 +50,13 @@ impl RelationalTransactionSavepoint {
 
     pub(crate) fn footprint(&self) -> &super::RelationalTransactionFootprint {
         &self.footprint
+    }
+    fn record_revision(&mut self, slot: usize, prior: MutationIntent) {
+        if slot < self.first_batch_len
+            && !self.revisions.iter().any(|(recorded, _)| *recorded == slot)
+        {
+            self.revisions.push((slot, prior));
+        }
     }
 }
 
@@ -77,14 +92,59 @@ impl super::BranchBoundRelationalTransaction {
         {
             return Err(invalid_savepoint(savepoint_id));
         }
-        let mut released = self
+        self.reserve_parent_authoring_undo(savepoint_id)?;
+        let released = self
             .savepoints
             .pop()
             .expect("most recent savepoint checked");
         if let Some(parent) = self.savepoints.last_mut()
             && parent.replaced_body.is_none()
         {
-            parent.replaced_body = released.replaced_body.take();
+            parent.replaced_body = released.replaced_body;
+            for (slot, prior) in released.revisions {
+                parent.record_revision(slot, prior);
+            }
+        }
+        Ok(())
+    }
+
+    pub(super) fn reserve_authoring_undo(
+        &mut self,
+        additional: usize,
+    ) -> Result<(), TransactionCommitError> {
+        if let Some(point) = self.savepoints.last_mut()
+            && point.replaced_body.is_none()
+        {
+            point.revisions.try_reserve(additional).map_err(|_| {
+                worth_relational_contracts::internal_port::transactions::data::outcomes::transaction_commit_error::origin_denial(
+                    "ordinary authoring undo storage exhausted",
+                )
+            })?;
+        }
+        Ok(())
+    }
+
+    pub(super) fn record_authoring_undo(&mut self, slot: usize, prior: MutationIntent) {
+        if let Some(point) = self.savepoints.last_mut()
+            && point.replaced_body.is_none()
+        {
+            point.record_revision(slot, prior);
+        }
+    }
+
+    fn reserve_parent_authoring_undo(&mut self, id: SavepointId) -> Result<(), CommitConflict> {
+        let Some((released, ancestors)) = self.savepoints.split_last_mut() else {
+            return Err(invalid_savepoint(id));
+        };
+        if let Some(parent) = ancestors.last_mut()
+            && parent.replaced_body.is_none()
+        {
+            parent
+                .revisions
+                .try_reserve(released.revisions.len())
+                .map_err(|_| {
+                    super::RelationalTransactionStagingDenial::CardinalityOverflow.into_conflict()
+                })?;
         }
         Ok(())
     }
@@ -119,6 +179,7 @@ impl super::BranchBoundRelationalTransaction {
             return Err(invalid_savepoint(savepoint_id));
         };
         let batch_len = self.savepoints[index].retained_batch_count();
+        let intent_len = self.savepoints[index].first_batch_len;
         let restored_footprint = self.savepoints[index].footprint().clone();
         let displaced = self.savepoints[index..]
             .iter()
@@ -136,7 +197,7 @@ impl super::BranchBoundRelationalTransaction {
             self.savepoints[index].index.clone()
         } else {
             retained_overlay
-                .prefix_index(batch_len)
+                .prefix_index(batch_len, intent_len)
                 .map_err(super::RelationalTransactionStagingDenial::into_conflict)?
         };
         let carried_projection = (self.savepoints[index].normalization_generation
@@ -150,6 +211,24 @@ impl super::BranchBoundRelationalTransaction {
             self.pending_symbols = previous.pending_symbols;
             std::mem::replace(&mut self.overlay, previous.overlay).batches
         });
+        let mut revised = Vec::new();
+        if let Some(first) = self.overlay.batches.first_mut() {
+            if batch_len != 0 {
+                revised.extend(first.intents.drain(intent_len..));
+                let last = displaced.unwrap_or(self.savepoints.len() - 1);
+                for point in self.savepoints[index..=last].iter_mut().rev() {
+                    for (slot, mut prior) in point.revisions.drain(..).rev() {
+                        if slot < intent_len {
+                            super::authoring_batch::restore_authored_fields(
+                                &mut first.intents[slot],
+                                &mut prior,
+                            );
+                            revised.push(prior);
+                        }
+                    }
+                }
+            }
+        }
         let drained = self.overlay.truncate_batches(batch_len, restored_index);
         self.overlay.effective_records = carried_projection.unwrap_or_default();
         self.content = self.savepoints[index].content.clone();
@@ -161,6 +240,7 @@ impl super::BranchBoundRelationalTransaction {
             .into_iter()
             .chain(replaced_batches.into_iter().flatten())
             .flat_map(|batch| batch.intents.into_iter())
+            .chain(revised)
             .filter_map(|intent| intent.rollback_effect())
             .collect::<Vec<_>>();
         let summary = RollbackSummary::from_effects(&effects);

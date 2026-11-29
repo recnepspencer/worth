@@ -1,4 +1,4 @@
-//! Installed application mappings before Store attaches its sole Native source.
+//! Native publication and conditional aspect bindings before Store attaches Relational.
 use super::*;
 use worth_runtime_bridge::facade::UnattachedRelationalBridgeBuilder;
 
@@ -7,11 +7,9 @@ pub fn prepare_home_program_mappings<Schema: ApplicationSchema>(
     schema: &WorthQueryInstalledApplicationSchema<Schema>,
     layout: &super::super::schema_layout::WorthQueryPrimaryGraphLayout,
 ) -> Result<RuntimeBridge, WorthQueryPrimaryGraphInstallationDenial> {
-    let (routing, aspects) = application_mappings(schema, layout)?
-        .map(|mapping| (mapping.routing, mapping.aspect))
-        .unzip();
+    let aspects = application_aspect_registrations(schema, layout)?;
     incumbent
-        .with_uninstalled_home_program_mappings(routing, aspects)
+        .with_uninstalled_home_program_mappings(Vec::new(), aspects)
         .map_err(|cause| bridge_denial(format!("Home successor mappings refused: {cause:?}")))
 }
 
@@ -20,10 +18,7 @@ pub fn prepare_home_bridge_definition<Schema: ApplicationSchema>(
     layout: &super::super::schema_layout::WorthQueryPrimaryGraphLayout,
     policy: BridgeRuntimePolicy,
 ) -> Result<UnattachedRelationalBridgeBuilder, WorthQueryPrimaryGraphInstallationDenial> {
-    let mut mappings = application_mappings(schema, layout)?;
-    let first = mappings.next().ok_or_else(|| {
-        bridge_denial("installed application schema has no bridge-readable fields")
-    })?;
+    let aspects = application_aspect_registrations(schema, layout)?;
     let builder = RuntimeBridgeBuilder::new()
         .with_policy(policy)
         .with_native_publications()
@@ -37,11 +32,8 @@ pub fn prepare_home_bridge_definition<Schema: ApplicationSchema>(
                 BridgeSourceCapability::BranchRead,
             ]),
         ))
-        .register_aspect_mapping(first.aspect)
-        .register_mapping(first.routing);
-    Ok(mappings.fold(builder, |builder, mapping| {
-        builder
-            .register_aspect_mapping(mapping.aspect)
-            .register_mapping(mapping.routing)
+        .without_patch_routing();
+    Ok(aspects.into_iter().fold(builder, |builder, aspect| {
+        builder.register_aspect_mapping(aspect)
     }))
 }

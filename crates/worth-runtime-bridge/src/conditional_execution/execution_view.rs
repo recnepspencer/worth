@@ -5,6 +5,10 @@ use super::{
 };
 use std::sync::{Arc, RwLock};
 
+mod view_observation;
+pub use view_observation::observe_conditional_views_for_test;
+pub(super) use view_observation::record_view;
+
 pub struct BridgeConditionalExecutionView<'a> {
     pub(super) async_definitions: Option<
         &'a std::collections::BTreeMap<
@@ -45,6 +49,7 @@ pub struct BridgeConditionalExecutionView<'a> {
 }
 impl BridgeOwnedSignalRuntime {
     pub(super) fn execution_view(&self) -> BridgeConditionalExecutionView<'_> {
+        record_view();
         BridgeConditionalExecutionView {
             async_definitions: None,
             async_declarations: &self.async_declarations,

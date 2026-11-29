@@ -4,6 +4,7 @@
 //! pinned/retained reads, metering/early fanout refusal, governance fail-closed
 //! checks, and the 64-seed Differential Query DST + Reference Graph Oracle.
 mod dst;
+mod fused_window;
 mod governance;
 mod indexed_edge;
 mod metering;

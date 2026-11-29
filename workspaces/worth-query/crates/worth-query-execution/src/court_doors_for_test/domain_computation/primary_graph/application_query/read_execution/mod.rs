@@ -16,3 +16,4 @@ pub mod read_plan;
 #[path = "tree_materialization/mod.rs"]
 pub mod tree_materialization;
 pub use crate::domain_computation::primary_graph::application_query::read_execution::read_bounded_root_rows;
+pub use worth_relational::facade::query::observe_collection_reads_for_test;

@@ -67,7 +67,11 @@ pub fn classify_denial(denial: &Denial) -> Outcome {
                     kind @ (Session::ExecutionResource {
                         denial:
                             Resource::MemoryLimit {
-                                level: Level::Policy | Level::Process | Level::Declared,
+                                level:
+                                    Level::Policy
+                                    | Level::PolicyAncestor(_)
+                                    | Level::Process
+                                    | Level::Declared,
                                 ..
                             }
                             | Resource::WorkExhausted
@@ -150,7 +154,7 @@ pub fn classify_kind(kind: Kind) -> Outcome {
         | Kind::ExecutionIdentitiesNotCanonical { .. } => Outcome::RetryableCommitFailure(kind),
         Kind::ExecutionResource { denial, .. } => match denial {
             Resource::MemoryLimit {
-                level: Level::Process | Level::Policy | Level::Declared,
+                level: Level::Process | Level::Policy | Level::PolicyAncestor(_) | Level::Declared,
                 ..
             }
             | Resource::WorkExhausted

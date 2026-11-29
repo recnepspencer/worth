@@ -25,7 +25,7 @@ use super::denial::{
     map_open_branch_admission_denial, map_open_footprint_stop, map_open_live_admission_denial,
     map_open_one_shot_denial,
 };
-use super::footprint::WholeResultInvalidationFootprint;
+use super::recipe::WholeResultInvalidationRecipe;
 use super::{
     WorthQueryApplicationWholeResultLiveLease, WorthQueryApplicationWholeResultLiveSnapshot,
 };
@@ -350,8 +350,14 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
                 .map_err(|denial| map_open_one_shot_denial(denial, request.query.name()))?;
         let read_completion = completed.read.receipt().read_completion().clone();
         let layout = self.runtime.primary_provider.graph_ref().layout_ref();
-        let footprint = WholeResultInvalidationFootprint::capture(
+        let recipe_owner = self
+            .runtime
+            .bridge
+            .ordinary()
+            .scoped_recipe_owner(retained_product.relational_basis().identity().branch_id());
+        let footprint = WholeResultInvalidationRecipe::capture(
             &execution,
+            recipe_owner,
             layout,
             request.query.name(),
             request.controls.request(),

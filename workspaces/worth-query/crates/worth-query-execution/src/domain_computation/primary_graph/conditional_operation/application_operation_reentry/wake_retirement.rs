@@ -1,3 +1,4 @@
+use crate::domain_computation::primary_graph::conditional_operation::signal_decision_reentry::ConditionalWakeProgress as Progress;
 use std::collections::BTreeMap;
 use worth_runtime_bridge::facade::BridgeConditionalExecutionView;
 
@@ -62,9 +63,11 @@ pub(super) fn complete_wake<Clock, Input>(
         let revision = match wake.due.revision().checked_add(1) {
             Some(revision) => revision,
             None => {
-                wake.decision = WorthQueryRetainedConditionalDecision::OperationRetryable(
+                wake.decision = WorthQueryRetainedConditionalDecision::Evaluated(
                     evidence,
-                    super::super::WorthQueryConditionalReentryFailure::WakeRevisionExhausted,
+                    Progress::Retryable(
+                        super::super::WorthQueryConditionalReentryFailure::WakeRevisionExhausted,
+                    ),
                 );
                 counts.failed += 1;
                 return;
@@ -80,8 +83,10 @@ pub(super) fn complete_wake<Clock, Input>(
             next_idempotency.as_str(),
             native_interval,
         ) {
-            wake.decision =
-                WorthQueryRetainedConditionalDecision::OperationRetryable(evidence, detail);
+            wake.decision = WorthQueryRetainedConditionalDecision::Evaluated(
+                evidence,
+                Progress::Retryable(detail),
+            );
             counts.failed += 1;
             return;
         }
@@ -113,8 +118,10 @@ pub(super) fn complete_wake<Clock, Input>(
         }
     } else {
         if let Err(detail) = retire_committed_wake(bridge, clock, wake) {
-            wake.decision =
-                WorthQueryRetainedConditionalDecision::OperationRetryable(evidence, detail);
+            wake.decision = WorthQueryRetainedConditionalDecision::Evaluated(
+                evidence,
+                Progress::Retryable(detail),
+            );
             counts.failed += 1;
             return;
         }
@@ -122,13 +129,17 @@ pub(super) fn complete_wake<Clock, Input>(
     }
     match committed {
         Ok(commit) => {
-            wake.decision =
-                WorthQueryRetainedConditionalDecision::OperationCommitted(evidence, commit);
+            wake.decision = WorthQueryRetainedConditionalDecision::Evaluated(
+                evidence,
+                Progress::Committed(commit),
+            );
             counts.committed += 1;
         }
         Err(commit) => {
-            wake.decision =
-                WorthQueryRetainedConditionalDecision::OperationAlreadyCommitted(evidence, commit);
+            wake.decision = WorthQueryRetainedConditionalDecision::Evaluated(
+                evidence,
+                Progress::AlreadyCommitted(commit),
+            );
             counts.already_committed += 1;
         }
     }
@@ -151,8 +162,10 @@ pub(super) fn retire_wake_with_decision<Clock, Input>(
             wake.decision = decision(evidence);
         }
         Err(detail) => {
-            wake.decision =
-                WorthQueryRetainedConditionalDecision::OperationRetryable(evidence, detail);
+            wake.decision = WorthQueryRetainedConditionalDecision::Evaluated(
+                evidence,
+                Progress::Retryable(detail),
+            );
             counts.failed += 1;
         }
     }

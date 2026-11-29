@@ -1,6 +1,6 @@
 pub mod source_query_currentness;
 use super::observations::{
-    observe_exact_principal_target, observe_mapping, WorthQueryPrincipalMappingObservation,
+    observe_principal_freshness, WorthQueryPrincipalMappingObservation,
     WorthQueryPrincipalTargetObservation,
 };
 use super::resolution_denial::{resolution_denial, WorthQueryPrincipalResolutionDenialKind};
@@ -95,27 +95,16 @@ impl WorthQueryDurablePrincipalCurrentness {
         let Some(binding) = layout.principal_binding(&self.binding) else {
             return Ok(false);
         };
-        let Some(mapping) = comparison_observation(observe_mapping(
+        let Some((mapping, target)) = comparison_observation(observe_principal_freshness(
             execution,
             runtime,
             snapshot,
             self.mapping,
-            binding,
-            &self.binding,
-        ))?
-        else {
-            return Ok(false);
-        };
-        let Some(target) = comparison_observation(observe_exact_principal_target(
-            execution,
-            runtime,
-            snapshot,
             self.target_relation,
             self.principal,
             binding,
             &self.binding,
-        ))?
-        else {
+        ))? else {
             return Ok(false);
         };
         Ok(mapping.enabled
@@ -234,27 +223,16 @@ impl WorthQueryPrincipalFreshnessEvidence {
         layout: &WorthQueryPrimaryPrincipalBindingLayout,
         binding: &str,
     ) -> Result<bool, WorthQueryPrincipalResolutionDenial> {
-        let Some(mapping) = comparison_observation(observe_mapping(
+        let Some((mapping, target)) = comparison_observation(observe_principal_freshness(
             execution,
             runtime,
             snapshot,
             self.mapping.entity_id,
-            layout,
-            binding,
-        ))?
-        else {
-            return Ok(false);
-        };
-        let Some(target) = comparison_observation(observe_exact_principal_target(
-            execution,
-            runtime,
-            snapshot,
             self.target.relation_id,
             self.target.target,
             layout,
             binding,
-        ))?
-        else {
+        ))? else {
             return Ok(false);
         };
         Ok(mapping.enabled && self.matches(&mapping, &target))
@@ -295,18 +273,11 @@ pub fn validate_freshness_fields_at_snapshot(
     layout: &WorthQueryPrimaryPrincipalBindingLayout,
     expected_identity: &worth_foundational::facade::AspectValue,
 ) -> Result<(), WorthQueryPrincipalResolutionDenial> {
-    let mapping = observe_mapping(
+    let (mapping, target) = observe_principal_freshness(
         execution,
         runtime,
         snapshot,
         mapping_entity_id,
-        layout,
-        binding,
-    )?;
-    let target = observe_exact_principal_target(
-        execution,
-        runtime,
-        snapshot,
         target_relation_id,
         principal_entity_id,
         layout,

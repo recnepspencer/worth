@@ -37,11 +37,15 @@ impl EffectCore<'_> {
             })?;
             let locator = self.field_locator(locus.entity(), locus.aspect(), locus.field())?;
             if let EntityReference::Existing(entity) = target.reference {
-                if self.effects.iter().enumerate().any(|(index, effect)| {
-                    matches!(effect, Effect::RemoveAspect { entity_id, contract, .. }
+                if self
+                    .field_write_positions
+                    .destructive_edits(self.effects, *entity)
+                    .any(|(index, effect)| {
+                        matches!(effect, Effect::RemoveAspect { entity_id, contract, .. }
                         if *entity_id == *entity && contract.key() == locator.aspect().aspect_key())
-                        && !superseded_removals.contains(&index)
-                }) {
+                            && !superseded_removals.contains(&index)
+                    })
+                {
                     self.require_parent_not_removed(locus.entity(), *entity, &locator)?;
                 }
                 self.require_field_observation(*entity, &locator)?;
@@ -88,6 +92,7 @@ impl EffectCore<'_> {
         // Resolve the complete encoded row before retaining its first effect.
         let prepared = prepare_fields(definition, fields)?;
         if let Some(index) = native.created_effect {
+            self.revise_effect(index);
             let Some(Effect::CreateEntity { fields, .. }) = self.effects.get_mut(index) else {
                 return Err(Denial::new(Kind::ForeignEffectTarget, definition.path()).into());
             };

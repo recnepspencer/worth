@@ -1,17 +1,19 @@
 //! Atomic reconciliation of a newly certified member set with retained entries.
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::sync::Arc;
 
 use worth_relational::facade::identity::EntityId;
 use worth_runtime_world::facade::CompositeCommitIdentity;
 
+use super::storage_quote::{dependency_quote, entry_quote, invalidation_entry_quote};
 use super::{
     ManagedDerivedViewState, PreparedMemberBinding, ViewDependency,
     WorthQueryManagedDerivedMemberToken, WorthQueryManagedDerivedValue,
     WorthQueryManagedDerivedViewDenial as Denial,
 };
-use crate::domain_computation::primary_graph::application_query::derived_view::WorthQueryManagedDerivedViewKey;
+use crate::domain_computation::primary_graph::application_query::derived_view::{
+    scope::subscriptions, WorthQueryManagedDerivedViewKey,
+};
 
 pub struct MembershipReconciliationPlan {
     revision: u64,
@@ -87,7 +89,7 @@ where
                 return Err(Denial::IncompleteDependencies);
             }
         }
-        let required = members
+        let required: BTreeSet<_> = members
             .iter()
             .filter(|(root, token)| {
                 !known.get(root).is_some_and(|entry| {
@@ -96,17 +98,26 @@ where
             })
             .map(|(root, _)| *root)
             .collect();
-        let token_bytes = members.values().try_fold(0usize, |bytes, token| {
-            bytes
-                .checked_add(PreparedMemberBinding::clone_quote(token)?)
-                .ok_or(Denial::RetainedBytesExceeded)
-        })?;
+        let token_bytes =
+            required
+                .iter()
+                .map(|root| &members[root])
+                .try_fold(0usize, |bytes, token| {
+                    bytes
+                        .checked_add(PreparedMemberBinding::clone_quote(token)?)
+                        .ok_or(Denial::RetainedBytesExceeded)
+                })?;
         if self.limits.rejects_bytes(token_bytes) {
             return Err(Denial::RetainedBytesExceeded);
         }
-        let tokens = members
+        let tokens = required
             .iter()
-            .map(|(root, token)| Ok((*root, PreparedMemberBinding::clone_admitted(token)?)))
+            .map(|root| {
+                Ok((
+                    *root,
+                    PreparedMemberBinding::clone_admitted(&members[root])?,
+                ))
+            })
             .collect::<Result<BTreeMap<_, _>, Denial>>()?;
         Ok(MembershipReconciliationPlan {
             revision: retained.revision,
@@ -120,7 +131,7 @@ where
 
     pub(crate) fn reconcile_membership(
         &self,
-        plan: MembershipReconciliationPlan,
+        mut plan: MembershipReconciliationPlan,
         membership: BTreeSet<ViewDependency>,
         entries: Vec<(
             WorthQueryManagedDerivedViewKey,
@@ -169,57 +180,68 @@ where
         if supplied != plan.required {
             return Err(Denial::IncompleteDependencies);
         }
-        let removed_members = retained
-            .entries
-            .keys()
-            .filter(|key| !plan.members.contains(&key.root()))
-            .count();
-        let remaining = retained
-            .entries
-            .iter()
-            .filter(|(key, _)| {
-                plan.members.contains(&key.root()) && !plan.required.contains(&key.root())
-            })
-            .map(|(_, entry)| (entry.recipe.retained_output().as_ref(), &entry.dependencies));
-        let incoming = entries
-            .iter()
-            .map(|(_, value, dependencies)| (value, dependencies));
-        let required_bytes = super::image_quote::<WorthQueryManagedDerivedViewKey, Value>(
-            remaining.chain(incoming),
-            plan.members.len(),
-            &membership,
-            Some(&plan.tokens),
-        )?;
+        let membership_bytes = dependency_quote::<WorthQueryManagedDerivedViewKey>(&membership)?;
+        let membership_scopes = subscriptions(&membership);
+        let recipe = retained
+            .recipe
+            .as_ref()
+            .ok_or(Denial::IncompleteDependencies)?;
+        let mut required_bytes = retained
+            .charged_bytes
+            .checked_sub(retained.membership_bytes)
+            .and_then(|bytes| bytes.checked_add(membership_bytes))
+            .and_then(|bytes| bytes.checked_add(recipe.scope_interning_growth(&membership_scopes)?))
+            .ok_or(Denial::RetainedBytesExceeded)?;
+        let invalidation_bytes = invalidation_entry_quote::<WorthQueryManagedDerivedViewKey>();
+
+        let mut removed_members = 0;
+        let mut removed = Vec::new();
+        for (key, entry) in &retained.entries {
+            let left = !plan.members.contains(&key.root());
+            if left || plan.required.contains(&key.root()) {
+                removed_members += usize::from(left);
+                required_bytes = required_bytes
+                    .checked_sub(entry.charged_bytes)
+                    .and_then(|bytes| bytes.checked_sub(entry.member_bytes))
+                    .and_then(|bytes| bytes.checked_sub(invalidation_bytes))
+                    .ok_or(Denial::IncompleteDependencies)?;
+                removed.push(key.clone());
+            }
+        }
+
+        let mut inserted = Vec::with_capacity(entries.len());
+        for (key, value, dependencies) in entries {
+            let charged_bytes =
+                entry_quote::<WorthQueryManagedDerivedViewKey, Value>(&value, &dependencies)?;
+            let member = plan
+                .tokens
+                .remove(&key.root())
+                .ok_or(Denial::IncompleteDependencies)?;
+            let scopes = subscriptions(&dependencies);
+            let growth = recipe
+                .scope_interning_growth(&scopes)
+                .ok_or(Denial::RetainedBytesExceeded)?;
+            required_bytes = required_bytes
+                .checked_add(charged_bytes)
+                .and_then(|bytes| bytes.checked_add(member.charged_bytes))
+                .and_then(|bytes| bytes.checked_add(invalidation_bytes))
+                .and_then(|bytes| bytes.checked_add(growth))
+                .ok_or(Denial::RetainedBytesExceeded)?;
+            inserted.push((key, value, scopes, member, charged_bytes));
+        }
         if self.limits.rejects_bytes(required_bytes) {
             return Err(Denial::RetainedBytesExceeded);
         }
-        let mut replacement = retained
-            .entries
-            .iter()
-            .filter(|(key, _)| {
-                plan.members.contains(&key.root()) && !plan.required.contains(&key.root())
-            })
-            .map(|(key, entry)| {
-                (
-                    key.clone(),
-                    (
-                        Arc::clone(entry.recipe.retained_output()),
-                        entry.dependencies.clone(),
-                    ),
-                )
-            })
-            .collect::<BTreeMap<_, _>>();
-        replacement.extend(
-            entries
-                .into_iter()
-                .map(|(key, value, dependencies)| (key, (Arc::new(value), dependencies))),
-        );
-        retained.replace_image(
-            plan.membership_key,
-            Some(plan.tokens),
-            membership,
-            replacement,
-        )?;
+
+        if let Err(error) = retained.update_membership(membership_scopes, removed, inserted) {
+            // An in-place Signal failure can leave a partial diff. Drop its
+            // custody and require cold reconstruction before exposing a value.
+            retained.clear_image();
+            retained.cold = true;
+            retained.advance_revision();
+            return Err(error);
+        }
+        retained.membership_bytes = membership_bytes;
         retained.charged_bytes = required_bytes;
         retained.advance_revision();
         Ok((retained.entries.keys().cloned().collect(), removed_members))

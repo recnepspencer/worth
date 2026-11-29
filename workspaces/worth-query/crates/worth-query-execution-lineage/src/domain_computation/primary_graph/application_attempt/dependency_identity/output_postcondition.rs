@@ -233,7 +233,7 @@ pub fn normalized_output_facts(
                     } if target == entity_id => fields
                         .keys()
                         .any(|locator| locator.aspect().aspect_key() == aspect),
-                    WorthQueryApplicationRealizedEffect::PatchOptionalEntityFields {
+                    WorthQueryApplicationRealizedEffect::PatchEntityFields {
                         entity_id: target,
                         fields,
                         ..
@@ -304,7 +304,7 @@ fn replacement_field_value<'effect>(
             fields,
             ..
         } if *candidate == entity_id => fields.get(locator).map(Some),
-        WorthQueryApplicationRealizedEffect::PatchOptionalEntityFields {
+        WorthQueryApplicationRealizedEffect::PatchEntityFields {
             entity_id: candidate,
             fields,
             ..

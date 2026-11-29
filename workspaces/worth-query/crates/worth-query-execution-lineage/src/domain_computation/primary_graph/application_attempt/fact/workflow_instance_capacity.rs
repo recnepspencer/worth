@@ -1,8 +1,8 @@
 use worth_relational::facade::identity::{EntityId, KindId};
 
 use super::{
-    observe_adjacency, WorthQueryApplicationAdjacencyDirection,
-    WorthQueryApplicationObservedRelation,
+    image::FactReadImage, source_currentness::comparison::workflow::workflow_capacity_equal,
+    WorthQueryApplicationObservedRelation, WorthQuerySourceCurrentnessFailure,
 };
 
 pub fn remains_equal(
@@ -14,15 +14,25 @@ pub fn remains_equal(
     maximum_instances: usize,
     expected: &[WorthQueryApplicationObservedRelation],
 ) -> Result<bool, super::super::WorthQueryApplicationAttemptDenial> {
-    Ok(expected.len() < maximum_instances
-        && observe_adjacency(
-            runtime,
-            execution,
-            snapshot,
-            relation_kind,
-            lineage,
-            WorthQueryApplicationAdjacencyDirection::Incoming,
-            maximum_instances.saturating_mul(2).saturating_add(1),
-        )?
-        .is_some_and(|current| current == expected))
+    let image = FactReadImage {
+        runtime,
+        before: snapshot,
+        applied: None,
+    };
+    match workflow_capacity_equal(
+        &image,
+        execution,
+        relation_kind,
+        lineage,
+        maximum_instances,
+        expected,
+    ) {
+        Err(
+            WorthQuerySourceCurrentnessFailure::WorkBudgetExceeded
+            | WorthQuerySourceCurrentnessFailure::Unavailable,
+        ) => Ok(false),
+        result => result.map_err(|stop| {
+            super::effect_support::comparison_stop(stop, "workflow instance capacity")
+        }),
+    }
 }

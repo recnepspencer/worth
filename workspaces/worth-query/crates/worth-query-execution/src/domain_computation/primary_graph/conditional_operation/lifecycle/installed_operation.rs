@@ -192,7 +192,7 @@ pub struct WorthQueryPreparedConditionalRuntimeBinding {
     pub(super) affinity: super::evaluation_affinity::WorthQueryConditionalEvaluationAffinity,
     pub(super) authoritative_commit_cursor:
         Option<worth_relational::facade::publication::PatchStreamPosition>,
-    pub(super) commit_watch: super::commit_watch::WorthQueryConditionalCommitWatchSet,
+    pub(super) commit_watch: worth_runtime_bridge::facade::BridgeRetainedTouchScope,
     pub(in crate::domain_computation::primary_graph::conditional_operation) reconstructed_intent_count:
         usize,
     pub(super) authoritative_reconstruction: Box<dyn std::any::Any + Send>,
@@ -232,7 +232,7 @@ pub(in crate::domain_computation::primary_graph) struct WorthQueryInstalledTempo
     pub(in crate::domain_computation::primary_graph::conditional_operation) bootstrap_commit_catch_up_pending:
         bool,
     pub(in crate::domain_computation::primary_graph::conditional_operation) commit_watch:
-        super::commit_watch::WorthQueryConditionalCommitWatchSet,
+        worth_runtime_bridge::facade::BridgeRetainedTouchScope,
     pub(in crate::domain_computation::primary_graph::conditional_operation) operation_totals:
         super::operation_totals::WorthQueryTemporalOperationTotals,
     pub(in crate::domain_computation::primary_graph::conditional_operation) pending_invalidations:

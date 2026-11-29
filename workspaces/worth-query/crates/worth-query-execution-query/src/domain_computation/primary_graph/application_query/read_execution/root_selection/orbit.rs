@@ -92,6 +92,7 @@ pub fn select(
             selected_predicate_sources: Vec::new(),
             root_path_source: Some(sources),
             result_set_source: Some(source),
+            ordering_comparisons: 0,
             examined_candidates: count,
             predicate_work_units: 0,
             work_units: work.work_units,

@@ -2,6 +2,7 @@ use super::{
     wake_retirement::{complete_wake, retire_wake_with_decision},
     WorthQueryTemporalReentryCounts, WorthQueryTemporalReentryOutcome,
 };
+use crate::domain_computation::primary_graph::conditional_operation::signal_decision_reentry::ConditionalWakeProgress as Progress;
 use crate::domain_computation::{
     primary_graph::{
         application_contribution::advancement_denial,
@@ -79,43 +80,48 @@ pub(super) fn apply_reentry_outcome<Clock, Input>(
 ) {
     match outcome {
         WorthQueryTemporalReentryOutcome::ProductPreparationPending(pending) => {
-            wake.decision = WorthQueryRetainedConditionalDecision::OperationPreparationPending(
-                evidence, pending,
+            wake.decision = WorthQueryRetainedConditionalDecision::Evaluated(
+                evidence,
+                Progress::PreparationPending(pending),
             );
             counts.indeterminate += 1;
         }
         WorthQueryTemporalReentryOutcome::ProductPreparationRefused(refused) => {
-            wake.decision = WorthQueryRetainedConditionalDecision::OperationPreparationRefused(
-                evidence, refused,
+            wake.decision = WorthQueryRetainedConditionalDecision::Evaluated(
+                evidence,
+                Progress::PreparationRefused(refused),
             );
             counts.failed += 1;
         }
         WorthQueryTemporalReentryOutcome::CleanupRequired(cleanup) => {
-            wake.decision = WorthQueryRetainedConditionalDecision::OperationCleanupRequired(
+            wake.decision = WorthQueryRetainedConditionalDecision::Evaluated(
                 evidence,
-                Box::new(
+                Progress::CleanupRequired(Box::new(
                     super::super::retained_managed_cleanup::RetainedManagedCleanup::new(cleanup),
-                ),
+                )),
             );
             counts.indeterminate += 1;
         }
         WorthQueryTemporalReentryOutcome::ProductStale(stale) => {
-            wake.decision =
-                WorthQueryRetainedConditionalDecision::OperationProductStale(evidence, stale);
+            wake.decision = WorthQueryRetainedConditionalDecision::Evaluated(
+                evidence,
+                Progress::ProductStale(stale),
+            );
             counts.failed += 1;
         }
         WorthQueryTemporalReentryOutcome::ProductUnpublished(unpublished) => {
             let cause = unpublished.cause();
-            wake.decision = WorthQueryRetainedConditionalDecision::OperationProductUnpublished(
+            wake.decision = WorthQueryRetainedConditionalDecision::Evaluated(
                 evidence,
-                unpublished.into_recovery(),
-                cause,
+                Progress::ProductUnpublished(unpublished.into_recovery(), cause),
             );
             counts.failed += 1;
         }
         WorthQueryTemporalReentryOutcome::NoEffect(cause) => {
-            wake.decision =
-                WorthQueryRetainedConditionalDecision::OperationNoEffect(evidence, cause);
+            wake.decision = WorthQueryRetainedConditionalDecision::Evaluated(
+                evidence,
+                Progress::NoEffect(cause),
+            );
             counts.failed += 1;
         }
         WorthQueryTemporalReentryOutcome::Committed(commit) => complete_wake(
@@ -153,7 +159,10 @@ pub(super) fn apply_reentry_outcome<Clock, Input>(
             evidence,
             counts,
             |evidence| {
-                WorthQueryRetainedConditionalDecision::OperationAlreadyCommitted(evidence, None)
+                WorthQueryRetainedConditionalDecision::Evaluated(
+                    evidence,
+                    Progress::AlreadyCommitted(None),
+                )
             },
         ),
         WorthQueryTemporalReentryOutcome::RetiredNoEffect => retire_wake_with_decision(
@@ -164,46 +173,51 @@ pub(super) fn apply_reentry_outcome<Clock, Input>(
             identity,
             evidence,
             counts,
-            WorthQueryRetainedConditionalDecision::OperationRetiredNoEffect,
+            |evidence| {
+                WorthQueryRetainedConditionalDecision::Evaluated(
+                    evidence,
+                    Progress::RetiredNoEffect,
+                )
+            },
         ),
         WorthQueryTemporalReentryOutcome::RetryableCommitFailure(kind) => {
-            wake.decision =
-                WorthQueryRetainedConditionalDecision::OperationCommitRetryable(evidence, kind);
+            wake.decision = WorthQueryRetainedConditionalDecision::Evaluated(
+                evidence,
+                Progress::CommitRetryable(kind),
+            );
             counts.failed += 1;
         }
         WorthQueryTemporalReentryOutcome::RetryableExecutionControlStopped(kind) => {
-            wake.decision =
-                WorthQueryRetainedConditionalDecision::OperationExecutionControlRetryable(
-                    evidence, kind,
-                );
+            wake.decision = WorthQueryRetainedConditionalDecision::Evaluated(
+                evidence,
+                Progress::ExecutionControlRetryable(kind),
+            );
             counts.failed += 1;
         }
         WorthQueryTemporalReentryOutcome::RetryableFailure(detail) => {
-            wake.decision =
-                WorthQueryRetainedConditionalDecision::OperationRetryable(evidence, detail);
+            wake.decision = WorthQueryRetainedConditionalDecision::Evaluated(
+                evidence,
+                Progress::Retryable(detail),
+            );
             counts.failed += 1;
         }
         WorthQueryTemporalReentryOutcome::SnapshotCapacityBackpressured {
             maximum_active_snapshots,
         } => {
-            wake.decision = WorthQueryRetainedConditionalDecision::OperationBackpressured(
-                evidence,
-                super::super::signal_decision_reentry::WorthQueryOperationBackpressureCause::ActiveSnapshotCapacityExhausted {
+            wake.decision = WorthQueryRetainedConditionalDecision::Evaluated(evidence, Progress::Backpressured(super::super::signal_decision_reentry::WorthQueryOperationBackpressureCause::ActiveSnapshotCapacityExhausted {
                     maximum_active_snapshots,
-                },
-            );
+                }));
             counts.snapshot_capacity_backpressure = Some(maximum_active_snapshots);
         }
         WorthQueryTemporalReentryOutcome::RetentionCapacityBackpressured => {
-            wake.decision = WorthQueryRetainedConditionalDecision::OperationBackpressured(
-                evidence,
-                super::super::signal_decision_reentry::WorthQueryOperationBackpressureCause::RetentionCapacityExhausted,
-            );
+            wake.decision = WorthQueryRetainedConditionalDecision::Evaluated(evidence, Progress::Backpressured(super::super::signal_decision_reentry::WorthQueryOperationBackpressureCause::RetentionCapacityExhausted));
             counts.retention_capacity_backpressure = true;
         }
         WorthQueryTemporalReentryOutcome::TerminalFailure(kind) => {
-            wake.decision =
-                WorthQueryRetainedConditionalDecision::OperationTerminalFailure(evidence, kind);
+            wake.decision = WorthQueryRetainedConditionalDecision::Evaluated(
+                evidence,
+                Progress::TerminalFailure(kind),
+            );
             counts.failed += 1;
         }
         WorthQueryTemporalReentryOutcome::ProviderCommitBackpressured(deferred) => {
@@ -212,13 +226,17 @@ pub(super) fn apply_reentry_outcome<Clock, Input>(
             );
         }
         WorthQueryTemporalReentryOutcome::ControlStopped(cause) => {
-            wake.decision =
-                WorthQueryRetainedConditionalDecision::OperationControlStopped(evidence, cause);
+            wake.decision = WorthQueryRetainedConditionalDecision::Evaluated(
+                evidence,
+                Progress::ControlStopped(cause),
+            );
             counts.failed += 1;
         }
         WorthQueryTemporalReentryOutcome::Indeterminate(detail) => {
-            wake.decision =
-                WorthQueryRetainedConditionalDecision::OperationIndeterminate(evidence, detail);
+            wake.decision = WorthQueryRetainedConditionalDecision::Evaluated(
+                evidence,
+                Progress::Indeterminate(detail),
+            );
             counts.indeterminate += 1;
         }
     }

@@ -20,6 +20,7 @@ use worth_query_declaration::facade::{
     application_resource::{ApplicationResourceBinding, ApplicationResourceInput},
     application_schema::ApplicationSchema,
 };
+use worth_runtime_bridge::facade::BridgeOwnedAsyncResourceStep;
 
 pub(super) fn start<Schema, Binding>(
     runtime: &WorthQueryPrimaryGraphApplicationRuntime<Schema>,
@@ -100,16 +101,10 @@ where
         .map_err(ResourceCause::Bridge)?
         .map_err(ResourceCause::Native)?;
     let refused = owner.refusal();
-    let clock = std::mem::replace(
-        &mut row.occurrence_mut().lifecycle,
-        ResourceLifecycle::Live {
-            owner,
-            completion: None,
-        },
-    );
-    if let ResourceLifecycle::Reserved { clock } = clock {
-        row.occurrence_mut().last_clock = clock;
-    }
+    row.occurrence_mut().lifecycle = ResourceLifecycle::Live {
+        owner,
+        completion: None,
+    };
     if let Some(cause) = refused {
         return Err(ResourceCause::Managed(cause));
     }
@@ -182,4 +177,24 @@ where
         .start(&attempt, input, writer)
         .map_err(ResourceCause::Provider)?;
     execution.consult().map_err(ResourceCause::Request)
+}
+
+fn resource_step<Schema: ApplicationSchema>(
+    runtime: &WorthQueryPrimaryGraphApplicationRuntime<Schema>,
+    row: &ResourceRowLease,
+) -> Result<BridgeOwnedAsyncResourceStep, ResourceCause> {
+    runtime
+        .inner
+        .runtime
+        .bridge_ref()
+        .conditional()
+        .with_view(
+            row.occurrence()
+                .business_product
+                .observation()
+                .basis()
+                .signal_basis(),
+            |bridge| bridge.owned_async_resource_step(),
+        )
+        .map_err(ResourceCause::Bridge)
 }

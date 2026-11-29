@@ -1,3 +1,4 @@
+use self::field_observation::EntityProjectedRevisionSource;
 use crate::identity::data::{EntityId, KindId, RelationId, VersionId};
 use crate::storage::data::read_records::{
     EntityReadRecord, RecordLifecycleState, RelationReadRecord,
@@ -41,6 +42,7 @@ pub struct EntityProjectionRecord<'a> {
     authoritative_aspect_state: Option<&'a AuthoritativeRecordAspectState>,
     projection_scope: &'a ProjectionAspectScope,
     aspect_plan: Option<&'a crate::schema::data::LoweredAspectContractPlan>,
+    revisions: Option<&'a dyn EntityProjectedRevisionSource>,
 }
 
 impl<'a> EntityProjectionRecord<'a> {
@@ -194,6 +196,7 @@ pub trait EntityProjectionRecordOwnerPort<'a>: Sized {
         created_at_version: VersionId,
         projection_scope: &'a ProjectionAspectScope,
         aspect_plan: Option<&'a crate::schema::data::LoweredAspectContractPlan>,
+        revisions: &'a dyn EntityProjectedRevisionSource,
     ) -> Self;
 }
 
@@ -212,6 +215,7 @@ impl<'a> EntityProjectionRecordOwnerPort<'a> for EntityProjectionRecord<'a> {
             authoritative_aspect_state: record.authoritative_aspect_state.as_ref(),
             projection_scope,
             aspect_plan,
+            revisions: None,
         }
     }
 
@@ -223,6 +227,7 @@ impl<'a> EntityProjectionRecordOwnerPort<'a> for EntityProjectionRecord<'a> {
         created_at_version: VersionId,
         projection_scope: &'a ProjectionAspectScope,
         aspect_plan: Option<&'a crate::schema::data::LoweredAspectContractPlan>,
+        revisions: &'a dyn EntityProjectedRevisionSource,
     ) -> Self {
         Self {
             entity_id,
@@ -233,6 +238,7 @@ impl<'a> EntityProjectionRecordOwnerPort<'a> for EntityProjectionRecord<'a> {
             authoritative_aspect_state,
             projection_scope,
             aspect_plan,
+            revisions: Some(revisions),
         }
     }
 }

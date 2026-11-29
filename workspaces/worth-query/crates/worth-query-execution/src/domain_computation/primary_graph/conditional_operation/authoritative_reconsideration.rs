@@ -8,7 +8,8 @@ use worth_runtime_bridge::facade::{
 };
 
 use super::signal_decision_reentry::{
-    reconsider_retained_wake, WorthQueryConditionalTruthBasis, WorthQueryRetainedConditionalWake,
+    reconsider_retained_wake, WakeReconsideration, WorthQueryConditionalTruthBasis,
+    WorthQueryRetainedConditionalWake,
 };
 use worth_relational::facade::publication::CommitTouchInterest;
 use worth_relational::facade::transactions::RelationalExecutionDenialCause;
@@ -125,18 +126,13 @@ pub(super) fn deliver_authoritative_commits(
         };
         let mut direct_for_commit = pending.take_direct_for_commit(touched.commit);
         delivered.append(&mut direct_for_commit);
+        let routes =
+            worth_runtime_bridge::facade::BridgeScopedDeliveryTouches::from_deliveries(&delivered);
         let reset = bridge.notify_managed_input_change(clock, Some(touched.position), |record| {
             !wakes.iter().any(|wake| {
                 wake.continuation_identity.is_some() && wake.due.source_record_identity() == record
             }) && (touched.touches(&super::lifecycle::source_entity(record))
-                || delivered.iter().any(|delivery| {
-                    delivery
-                        .correspondence_receipt()
-                        .change_set()
-                        .changes()
-                        .iter()
-                        .any(|change| change.relational_record_identity() == Some(record))
-                }))
+                || routes.first_touch(record).is_some())
         });
         if let Err(cause) = reset {
             for delivery in &delivered {
@@ -153,16 +149,7 @@ pub(super) fn deliver_authoritative_commits(
                 ))
         }) {
             let record = wake.due.source_record_identity();
-            let triggering_correspondence = delivered
-                .iter()
-                .map(|delivery| delivery.correspondence_receipt())
-                .find(|receipt| {
-                    receipt
-                        .change_set()
-                        .changes()
-                        .iter()
-                        .any(|change| change.relational_record_identity() == Some(record))
-                });
+            let triggering_correspondence = routes.first_touch(record);
             reconsider_retained_wake(
                 phase
                     .request_for_owner(truth.owner_identity())
@@ -174,6 +161,7 @@ pub(super) fn deliver_authoritative_commits(
                 query_capability_identity,
                 truth,
                 triggering_correspondence,
+                WakeReconsideration::InputChanged,
             );
         }
         pending.owe(promote_performed_signal_deliveries(delivered, wakes));
@@ -197,7 +185,7 @@ pub(super) fn promote_performed_signal_deliveries(
                 return delivery;
             }
             for wake in wakes.iter_mut() {
-                let Some(evidence) = retained_decision_evidence_mut(&mut wake.decision) else {
+                let Some(evidence) = wake.decision.evidence_mut() else {
                     continue;
                 };
                 match worth_runtime_bridge::facade::assemble_granular_invalidation_delivery(
@@ -243,36 +231,9 @@ pub(super) fn reconsider_retained_wakes_for_deliveries(
                 query_capability_identity,
                 truth,
                 Some(receipt),
+                WakeReconsideration::InputChanged,
             );
         }
-    }
-}
-
-fn retained_decision_evidence_mut(
-    decision: &mut super::signal_decision_reentry::WorthQueryRetainedConditionalDecision,
-) -> Option<&mut worth_runtime_bridge::facade::BridgeConditionalDecisionEvidence> {
-    use super::signal_decision_reentry::WorthQueryRetainedConditionalDecision as Decision;
-    match decision {
-        Decision::OperationCleanupRequired(evidence, _)
-        | Decision::Eligible(evidence)
-        | Decision::Suppressed(evidence)
-        | Decision::Deferred(evidence)
-        | Decision::OperationRetryable(evidence, _)
-        | Decision::OperationBackpressured(evidence, _)
-        | Decision::OperationControlStopped(evidence, _)
-        | Decision::OperationTerminalFailure(evidence, _)
-        | Decision::OperationProductUnpublished(evidence, _, _)
-        | Decision::OperationPreparationPending(evidence, _)
-        | Decision::OperationPreparationRefused(evidence, _)
-        | Decision::OperationProductStale(evidence, _)
-        | Decision::OperationNoEffect(evidence, _)
-        | Decision::OperationIndeterminate(evidence, _)
-        | Decision::OperationCommitted(evidence, _)
-        | Decision::OperationAlreadyCommitted(evidence, _)
-        | Decision::OperationRetiredNoEffect(evidence) => Some(evidence),
-        Decision::OperationCommitRetryable(evidence, _)
-        | Decision::OperationExecutionControlRetryable(evidence, _) => Some(evidence),
-        Decision::Failed(_) | Decision::InterruptedDuringReentry => None,
     }
 }
 

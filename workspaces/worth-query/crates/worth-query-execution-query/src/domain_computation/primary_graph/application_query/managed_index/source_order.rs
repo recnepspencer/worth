@@ -3,21 +3,19 @@ use super::{
     invocation::controlled, WorthQueryManagedIndexControl as Control,
     WorthQueryManagedIndexStop as Stop, WorthQueryManagedIndexWorkDenial as Denial,
 };
-use crate::domain_computation::primary_graph::application_query::{
-    projection::WorthQueryApplicationDisclosedProjectionTree as Tree,
-    read_execution::fallible_heap::{self, Heap},
-};
+use crate::domain_computation::primary_graph::application_query::projection::WorthQueryApplicationDisclosedProjectionTree as Tree;
 use std::{cell::Cell, cmp::Ordering};
 use worth_execution::{ExecutionArray, ExecutionRequest, ExecutionRequestArrayBuilder};
+use worth_relational::facade::query::read_order::{self, ReadOrder};
 
 struct Slots<'a> {
     rows: &'a Tree,
     ordinals: ExecutionArray<Cell<usize>>,
     control: &'a Control<'a>,
 }
-impl Heap for Slots<'_> {
+impl ReadOrder for Slots<'_> {
     type Error = Stop;
-    fn len(&self) -> usize {
+    fn positions(&self) -> usize {
         self.ordinals.len()
     }
     fn compare(&mut self, left: usize, right: usize) -> Result<Ordering, Stop> {
@@ -61,7 +59,7 @@ pub fn canonical(
                 .map_err(|cause| control.refuse(Stop::Storage(cause)))?,
             control,
         };
-        fallible_heap::sort(&mut slots)?;
+        read_order::sort(&mut slots)?;
         // Scratch and retained backing coexist under separate genuine SDK
         // reservations until the final initialized array is sealed.
         let mut retained = ExecutionRequestArrayBuilder::allocate(*execution, count)

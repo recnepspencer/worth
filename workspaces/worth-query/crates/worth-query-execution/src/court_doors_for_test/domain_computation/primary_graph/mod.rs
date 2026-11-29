@@ -80,3 +80,6 @@ pub mod workflow;
 pub use crate::domain_computation::primary_graph::application_attempt::compare_and_commit::commit_outcome::denial::WorthQueryApplicationCommitDenialKind;
 pub use crate::domain_computation::primary_graph::application_attempt::compare_and_commit::commit_outcome::WorthQueryApplicationCommitOutcome;
 pub use crate::domain_computation::primary_graph::entity_key::WorthQueryApplicationEntityKey;
+
+pub use worth_query_execution_lineage::facade::primary_graph::derived_source;
+pub use worth_query_execution_lineage::facade::primary_graph::source_read_verification;

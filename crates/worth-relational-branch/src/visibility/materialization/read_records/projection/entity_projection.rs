@@ -1,5 +1,8 @@
 //! Exact-basis single-entity projection borrows the selected root's values.
 
+mod selected_revisions;
+use selected_revisions::SelectedEntityRevisions;
+
 use worth_relational_contracts::internal_port::visibility::materialization::read_records::projection::projection_records::EntityProjectionRecordOwnerPort as _;
 use crate::identity::data::EntityId;
 use crate::visibility::snapshot_states::SnapshotStateBasis;
@@ -107,6 +110,13 @@ impl VisibilityProjectionView {
             kind,
             created,
             aspect_plan,
+            revisions: SelectedEntityRevisions {
+                symbols: &self.symbols,
+                revisions: partition
+                    .entity_arena()
+                    .field_revisions_at(entity.slot_index()),
+                created,
+            },
         })
     }
 }
@@ -117,6 +127,7 @@ struct SelectedEntityProjection<'a> {
     kind: crate::schema::data::KindResolution,
     created: crate::identity::data::VersionId,
     aspect_plan: Option<&'a crate::schema::data::LoweredAspectContractPlan>,
+    revisions: SelectedEntityRevisions<'a>,
 }
 
 impl SelectedEntityProjection<'_> {
@@ -138,6 +149,7 @@ impl SelectedEntityProjection<'_> {
             self.created,
             scope,
             self.aspect_plan,
+            &self.revisions,
         ))
     }
 }

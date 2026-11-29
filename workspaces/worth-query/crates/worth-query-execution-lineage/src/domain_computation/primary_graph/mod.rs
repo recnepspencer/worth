@@ -90,6 +90,7 @@ pub mod source_disclosure {
     pub use original::OriginalSourceDisclosure;
 }
 pub mod source_facts;
+mod source_read_memo;
 pub mod source_read_equivalence;
 pub mod source_read_verification;
 pub mod structural_walk;

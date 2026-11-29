@@ -1,5 +1,6 @@
 mod cleanup_inspection;
 mod counters;
+mod denied;
 pub mod direct_lane;
 mod direct_outcome;
 pub mod evidence;

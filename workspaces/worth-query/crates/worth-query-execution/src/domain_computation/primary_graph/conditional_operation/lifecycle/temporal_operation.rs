@@ -19,8 +19,8 @@ use super::super::clock_observation::ErasedClockObservationOutcome;
 use super::super::installation::ConditionalClockLease;
 use super::super::signal_decision_reentry::WorthQueryConditionalTruthBasis;
 use super::{
-    authoritative_clock_progression, bridge_clock_outcome, commit_watch, due_wake_retention,
-    isolate_clock_source, resource_observation, runtime_rebinding,
+    authoritative_clock_progression, bridge_clock_outcome, due_wake_retention,
+    isolate_clock_source, resource_observation, runtime_rebinding, touch_scope,
     WorthQueryConditionalRetainedResourceCounts, WorthQueryInstalledConditionalOperation,
     WorthQueryInstalledTemporalOperation, WorthQueryPreparedConditionalRuntimeBinding,
 };
@@ -206,7 +206,7 @@ execution: &worth_execution::ExecutionRequest<'_, '_>,
             product,
         )?;
         prepared.reconstructed_intent_count = reconstruction.intents.len();
-        prepared.commit_watch = commit_watch::WorthQueryConditionalCommitWatchSet::successor(
+        prepared.commit_watch = touch_scope::successor(
             execution,
             None,
             &reconstruction.intents,
@@ -269,13 +269,7 @@ execution: &worth_execution::ExecutionRequest<'_, '_>,
                         .to_string(),
                 );
             };
-            use worth_relational::facade::publication::{CommitTouchEntities, CommitTouchInterest};
-            let watched = CommitTouchEntities::Set(self.commit_watch.entities());
-            let interest = if self.commit_watch.includes_whole_graph() || self.bootstrap_commit_catch_up_pending {
-                CommitTouchInterest::EveryCommit(watched)
-            } else {
-                CommitTouchInterest::Entities(watched)
-            };
+            let interest = self.commit_watch.interest(self.bootstrap_commit_catch_up_pending);
             match authoritative_clock_progression::reconsider_authoritative_clock_work(phase,
                 authoritative_clock_progression::AuthoritativeClockWork {
                     runtime,

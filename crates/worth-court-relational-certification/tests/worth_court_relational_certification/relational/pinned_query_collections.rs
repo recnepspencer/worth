@@ -47,6 +47,7 @@ fn scope(candidates: &[EntityId]) -> QueryCollectionScope<'_> {
         kind: ENTITY,
         predicate: QueryRowPredicate::default(),
         related: &[],
+        relation_fields: &[],
     }
 }
 

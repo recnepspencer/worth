@@ -42,4 +42,8 @@ pub(crate) mod inline_type_budget;
 
 mod portable_policies;
 
+mod resource_step;
 mod stale_after;
+mod timing;
+pub use resource_step::BridgeOwnedAsyncResourceStep;
+pub use timing::BridgeOwnedAsyncRetryProgress;

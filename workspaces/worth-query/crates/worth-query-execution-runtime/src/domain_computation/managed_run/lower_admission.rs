@@ -1,3 +1,5 @@
+pub(in crate::domain_computation) use worth_query_execution_contracts::facade::bridge_execution_kind as bridge_read_stop;
+
 use std::sync::Arc;
 
 use worth_query_declaration::facade::domain_computation::WorthQueryExecutionBoundary;
@@ -222,9 +224,7 @@ fn admit_native_execution_basis(
         kind: match denial.kind() {
             worth_runtime_bridge::facade::BridgeExecutionBasisDenialKind::ExecutionDenied(
                 cause,
-            ) => WorthQueryManagedLowerAdmissionFailureKind::ReadExecution(
-                super::bridge_read_stop::stopped(cause),
-            ),
+            ) => WorthQueryManagedLowerAdmissionFailureKind::ReadExecution(bridge_read_stop(cause)),
             _ => WorthQueryManagedLowerAdmissionFailureKind::BridgeExecutionBasis,
         },
         detail: Arc::from(denial.detail()),

@@ -3,12 +3,11 @@
 mod custody;
 mod delivery;
 mod denial;
-mod footprint;
 mod lifecycle;
 mod open;
 pub mod outcome;
+mod recipe;
 mod refresh;
-mod verify;
 
 pub use custody::WorthQuerySharedLiveRuntime;
 pub use outcome::{
@@ -58,7 +57,7 @@ use crate::domain_computation::primary_graph::{
     live_delivery::WorthQueryLiveSubscription, WorthQueryApplicationEntityIdentity,
 };
 use custody::{LiveBasisSlot, LiveRuntimeCustody};
-use footprint::WholeResultInvalidationFootprint;
+use recipe::WholeResultInvalidationRecipe;
 
 /// An open whole-result live subscription that delivers the complete freshly
 /// projected query result whenever any observed negative-filter,
@@ -81,7 +80,7 @@ pub struct WorthQueryApplicationWholeResultLiveLease<
     // initial snapshot release before the basis finalizes.
     pub(super) opening_product: Option<crate::basis::WorthQueryProductBranchLease>,
     pub(super) subscription: Option<WorthQueryLiveSubscription>,
-    pub(super) footprint: Option<WholeResultInvalidationFootprint>,
+    pub(super) footprint: Option<WholeResultInvalidationRecipe>,
     pub(super) initial: Option<WorthQueryApplicationWholeResultLiveSnapshot<Query, QueryResult>>,
     pub(super) basis: LiveBasisSlot,
     pub(super) runtime: LiveRuntimeCustody<'runtime, Schema>,

@@ -248,15 +248,18 @@ pub fn observe_adjacency_in_pin<Phase>(
     super::super::WorthQueryApplicationAttemptDenial,
 > {
     resolve_observation(
-        observe_in_pin(
-            pin,
-            execution,
-            relation_kind,
-            anchor,
-            direction,
-            maximum_work_units,
-            RelationPosture::Live,
-        )
-        .map(|(relations, _)| relations),
+        observe_live_adjacency_in_pin(pin, execution, relation_kind, anchor, direction, maximum_work_units)
+            .map(|(relations, _)| relations),
     )
+}
+
+pub(super) fn observe_live_adjacency_in_pin<Phase>(
+    pin: &worth_relational::facade::runtime::RelationalPinnedRead<Phase>,
+    execution: &worth_execution::ExecutionRequest<'_, '_>,
+    relation_kind: KindId,
+    anchor: EntityId,
+    direction: WorthQueryApplicationAdjacencyDirection,
+    maximum_work_units: Option<usize>,
+) -> Result<(Vec<WorthQueryApplicationObservedRelation>, usize), AdjacencyObservationDenial> {
+    observe_in_pin(pin, execution, relation_kind, anchor, direction, maximum_work_units, RelationPosture::Live)
 }

@@ -6,21 +6,21 @@ use crate::domain_computation::primary_graph::{
         WorthQueryApplicationReadExecutionDenial as Denial,
         WorthQueryApplicationReadExecutionDenialKind as Kind,
     },
-    source_facts::indexed_relation::{IndexedRelationObservation, RelationFieldSelection},
+    source_facts::indexed_relation::IndexedRelationObservation,
     WorthQueryPrimaryGraphLayout,
 };
-use std::{collections::BTreeSet, sync::Arc};
+use std::sync::Arc;
 use worth_execution::ExecutionRequest;
 use worth_query_declaration::facade::application_query::{
     ApplicationQueryObservableInfluence::RowPresence, ApplicationQueryRelatedPolarity,
-    RelationDirection,
 };
 use worth_query_installation::facade::{
     WorthQueryInstalledGraphReadContract, WorthQueryInstalledRelatedPredicate,
     WorthQueryInstalledRelatedTargetPredicate,
 };
 use worth_relational::facade::{
-    identity::KindId, indexes::DerivedIndexId, read::RelationalPinnedRead,
+    indexes::DerivedIndexId,
+    runtime::{QueryRelatedPolarity, QueryRelationFieldPredicate, QueryRelationFieldWitness},
     transactions::RelationalExecutionDenialCause as Cause,
 };
 
@@ -45,95 +45,11 @@ pub(in crate::domain_computation::primary_graph::application_query) fn relation_
     })
 }
 
-pub(super) fn narrow<Phase>(
-    pin: &RelationalPinnedRead<Phase>,
-    execution: &ExecutionRequest<'_, '_>,
-    admission: &PredicateAdmission<'_, '_>,
-    selected: &mut BoundedRootSelection,
-    work: &mut RootSelectionWork<'_>,
-) -> Result<Vec<Arc<IndexedRelationObservation>>, Denial> {
-    let clauses = admission
-        .plan
-        .contract
-        .related_predicates()
-        .iter()
-        .filter_map(|related| field(related).map(|field| (related, field)));
-    // Admit the complete observation cone before allowing any equality seek.
-    let clauses = clauses
-        .map(|(related, field)| prepare(admission, related, field))
-        .collect::<Result<Vec<_>, _>>()?;
-
-    let mut observations = Vec::new();
-    for (related, clause, target_kind) in clauses {
-        let subject = related.relation();
-        let stop = |cause| relational_read_denial(cause, subject);
-        let direction = clause.direction;
-        let mut denial = None;
-        let result = IndexedRelationObservation::read(
-            pin,
-            execution,
-            clause,
-            selected.candidates.iter().copied(),
-            |units| {
-                if let Err(cause) = work
-                    .checkpoint(subject)
-                    .and_then(|()| work.charge_residual_filter(units, subject))
-                {
-                    denial = Some(cause);
-                    return Err(Cause::WorkExhausted);
-                }
-                Ok(())
-            },
-        )
-        .map_err(|cause| denial.unwrap_or_else(|| stop(cause)))?;
-        selected.predicate_index_generation =
-            result.generation().or(selected.predicate_index_generation);
-        let count = result
-            .matches()
-            .len()
-            .checked_mul(4)
-            .and_then(|n| n.checked_mul(size_of::<worth_relational::facade::identity::EntityId>()))
-            .ok_or_else(|| stop(Cause::ChargedBytesOverflow))?;
-        let _scratch = execution
-            .reserve_retained_memory(count as u64)
-            .map_err(|cause| stop(cause.into()))?;
-        let mut matching = BTreeSet::new();
-        for value in result.matches() {
-            work.checkpoint(subject)?;
-            if value.counterpart_kind != Some(target_kind) {
-                continue;
-            }
-            matching.insert(match direction {
-                RelationDirection::Forward => value.relation.source,
-                RelationDirection::Reverse => value.relation.target,
-            });
-        }
-        let exists = related.polarity() == ApplicationQueryRelatedPolarity::Exists;
-        selected
-            .candidates
-            .retain(|candidate| matching.contains(candidate) == exists);
-        if selected.result_set_source.is_some() {
-            observations.push(result);
-        }
-    }
-    if let Some(sources) = selected.root_path_source.as_mut() {
-        sources.retain(|root, _| selected.candidates.binary_search(root).is_ok());
-    }
-    Ok(observations)
-}
-
-fn prepare<'a>(
+pub(super) fn admit<'a>(
     admission: &PredicateAdmission<'a, '_>,
     related: &'a WorthQueryInstalledRelatedPredicate,
     predicate: &'a WorthQueryInstalledRelatedTargetPredicate,
-) -> Result<
-    (
-        &'a WorthQueryInstalledRelatedPredicate,
-        RelationFieldSelection<'a>,
-        KindId,
-    ),
-    Denial,
-> {
+) -> Result<QueryRelationFieldPredicate<'a>, Denial> {
     let field = predicate.field();
     let graph = admission.graph;
     let governance = admission.plan.governance;
@@ -165,27 +81,35 @@ fn prepare<'a>(
     let index = graph
         .relation_equality_index(field.0, field.1, field.2)
         .ok_or_else(unindexed)?;
-    Ok((
-        related,
-        RelationFieldSelection {
-            index,
-            kind,
-            locator,
-            value: admission.expected(predicate.expected())?,
-            direction: related.direction(),
-        },
+    Ok(QueryRelationFieldPredicate {
+        index,
+        relation_kind: kind,
+        locator,
+        expected: admission.expected(predicate.expected())?,
+        direction: related.direction(),
         target_kind,
-    ))
+        polarity: match related.polarity() {
+            ApplicationQueryRelatedPolarity::Exists => QueryRelatedPolarity::Exists,
+            ApplicationQueryRelatedPolarity::Absent => QueryRelatedPolarity::NotExists,
+        },
+    })
 }
 
 impl BoundedRootSelection {
     pub(super) fn retain_indexed_relations(
         &mut self,
-        observations: Vec<Arc<IndexedRelationObservation>>,
+        witnesses: Vec<QueryRelationFieldWitness>,
         execution: &ExecutionRequest<'_, '_>,
+        work: &mut RootSelectionWork<'_>,
         subject: &str,
     ) -> Result<(), Denial> {
-        if observations.is_empty() {
+        for witness in &witnesses {
+            self.predicate_index_generation = witness
+                .answer()
+                .generation()
+                .or(self.predicate_index_generation);
+        }
+        if witnesses.is_empty() || self.result_set_source.is_none() {
             return Ok(());
         }
         let source = self
@@ -193,10 +117,29 @@ impl BoundedRootSelection {
             .as_mut()
             .and_then(Arc::get_mut)
             .ok_or_else(|| read_execution_denial(Kind::ProjectionUnavailable, subject))?;
+        let stop = |cause| relational_read_denial(cause, subject);
         if let Some(allocation) = &source.allocation {
             allocation
-                .claim_slice::<Arc<IndexedRelationObservation>>(execution, observations.capacity())
-                .map_err(|cause| relational_read_denial(cause, subject))?;
+                .claim_slice::<Arc<IndexedRelationObservation>>(execution, witnesses.len())
+                .map_err(stop)?;
+        }
+        let mut observations = Vec::new();
+        observations
+            .try_reserve_exact(witnesses.len())
+            .map_err(|_| stop(Cause::AllocationFailed))?;
+        for witness in witnesses {
+            let mut denial = None;
+            let observation =
+                IndexedRelationObservation::from_query_plan(execution, witness, |units| {
+                    work.checkpoint(subject)
+                        .and_then(|()| work.charge_residual_filter(units, subject))
+                        .map_err(|cause| {
+                            denial = Some(cause);
+                            Cause::WorkExhausted
+                        })
+                })
+                .map_err(|cause| denial.unwrap_or_else(|| stop(cause)))?;
+            observations.push(observation);
         }
         source.retain_indexed_relations(observations);
         Ok(())

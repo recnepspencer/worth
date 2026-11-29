@@ -4,7 +4,8 @@ use worth_execution::ExecutionRequest;
 use worth_relational::facade::{
     runtime::{
         QueryPlanDenial, RelationalAppliedCandidateReadIdentity, RelationalPinnedRead,
-        RelationalQueryPlan, RelationalQueryPlanResult, VisibilityProjectionView,
+        RelationalQueryPlan, RelationalQueryPlanResult, RelationalRelatedQueryPlan,
+        RelationalRelatedQueryResult, VisibilityProjectionView,
     },
     snapshots::SnapshotHandle,
 };
@@ -46,6 +47,16 @@ impl<'a> ResultTreeRead<'a> {
         execution: &ExecutionRequest<'_, '_>,
         plan: RelationalQueryPlan<'_>,
     ) -> Result<RelationalQueryPlanResult, QueryPlanDenial> {
+        match self.pin {
+            PinnedTreeRead::Committed(read) => read.execute_query_plan(plan, execution),
+            PinnedTreeRead::Applied(read) => read.execute_query_plan(plan, execution),
+        }
+    }
+    pub fn execute_related_collection(
+        &self,
+        execution: &ExecutionRequest<'_, '_>,
+        plan: RelationalRelatedQueryPlan<'_>,
+    ) -> Result<RelationalRelatedQueryResult, QueryPlanDenial> {
         match self.pin {
             PinnedTreeRead::Committed(read) => read.execute_query_plan(plan, execution),
             PinnedTreeRead::Applied(read) => read.execute_query_plan(plan, execution),

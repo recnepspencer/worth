@@ -1,15 +1,19 @@
-//! Direct yield ownership, including subordinate readmission transitions.
-
-use super::association::{DirectAssociatedYieldOutcome, DirectIterationAssociation};
-use crate::domain_computation::{WorthQueryDirectYieldDenied, WorthQueryYieldedDirectRun};
-
-mod cleanup;
-mod readmission;
-mod recovery;
-
-pub use cleanup::{
-    WorthQueryDirectConvergenceYieldCleanupOutcome, WorthQueryDirectConvergenceYieldCleanupReceipt,
+use super::super::{
+    readmission::YieldedConvergenceIteration, yield_cleanup, yield_iteration, yield_recovery,
 };
+use crate::domain_computation::managed_run::{
+    execution_lane::Direct, outcomes::WorthQueryYieldOutcome,
+    paused_graph_execution::PausedGraphExecution,
+};
+use crate::domain_computation::{
+    WorthQueryDirectYieldDenied, WorthQueryDirectYieldRecoveryRequired, WorthQueryYieldedDirectRun,
+};
+use yield_iteration::YieldLane;
+use yield_recovery::YieldRecoveryLane;
+
+mod readmission;
+mod test_phase_custody;
+
 pub use readmission::{
     WorthQueryDirectConvergenceReadmissionCleanupOutcome,
     WorthQueryDirectConvergenceReadmissionCleanupPending,
@@ -22,90 +26,56 @@ pub use readmission::{
     WorthQueryDirectConvergenceYieldReassembled, WorthQueryDirectConvergenceYieldReassemblyOutcome,
     WorthQueryReadmittedDirectConvergenceIteration,
 };
-pub use recovery::{
-    WorthQueryDirectConvergenceYieldRecoveryCleanupReceipt,
-    WorthQueryDirectConvergenceYieldRecoveryRequired,
-    WorthQueryDirectConvergenceYieldRunningRecovery,
-    WorthQueryDirectConvergenceYieldTerminalCleanupRequired,
-};
 
-#[must_use = "direct convergence yield outcome must be resolved"]
-pub enum WorthQueryDirectConvergenceYieldOutcome {
-    Yielded(WorthQueryYieldedDirectConvergenceIteration),
-    Denied(WorthQueryDeniedDirectConvergenceYield),
-    RecoveryRequired(WorthQueryDirectConvergenceYieldRecoveryRequired),
-}
+pub type WorthQueryYieldedDirectConvergenceIteration = YieldedConvergenceIteration<Direct>;
+pub type WorthQueryDeniedDirectConvergenceYield = yield_iteration::ConvergenceYieldDenied<Direct>;
+pub type WorthQueryDirectConvergenceYieldOutcome = yield_iteration::ConvergenceYieldOutcome<Direct>;
+pub type WorthQueryDirectConvergenceYieldCleanupOutcome =
+    yield_cleanup::DirectConvergenceYieldCleanupOutcome;
+pub type WorthQueryDirectConvergenceYieldCleanupReceipt =
+    yield_cleanup::ConvergenceYieldReceipt<Direct, yield_cleanup::NormalCleanup>;
+pub type WorthQueryDirectConvergenceYieldRecoveryRequired =
+    yield_recovery::ConvergenceYieldRecovery<Direct>;
+pub type WorthQueryDirectConvergenceYieldRunningRecovery =
+    yield_recovery::YieldRunningRecovery<Direct>;
+pub type WorthQueryDirectConvergenceYieldTerminalCleanupRequired =
+    yield_recovery::YieldTerminalCleanup<Direct>;
+pub type WorthQueryDirectConvergenceYieldRecoveryCleanupReceipt =
+    yield_cleanup::ConvergenceYieldReceipt<Direct, yield_cleanup::RecoveryCleanup>;
 
-#[must_use = "direct convergence yield denial retains paused iteration authority"]
-pub struct WorthQueryDeniedDirectConvergenceYield {
-    association: DirectIterationAssociation<WorthQueryDirectYieldDenied>,
-}
+impl YieldLane for Direct {
+    type Denial = WorthQueryDirectYieldDenied;
 
-impl WorthQueryDeniedDirectConvergenceYield {
-    #[must_use = "retry returns the exact paused direct convergence iteration"]
-    pub fn retry(self) -> super::WorthQueryPausedDirectConvergenceIteration {
-        super::WorthQueryPausedDirectConvergenceIteration {
-            association: self.association.retry(),
-        }
+    fn yield_managed(
+        paused: PausedGraphExecution<Self>,
+    ) -> WorthQueryYieldOutcome<WorthQueryYieldedDirectRun, Self::Denial, Self::Recovery> {
+        paused.yield_run()
+    }
+
+    fn into_paused(denial: Self::Denial) -> PausedGraphExecution<Self> {
+        denial.into_paused()
     }
 }
 
-pub struct WorthQueryYieldedDirectConvergenceIteration {
-    association: DirectIterationAssociation<WorthQueryYieldedDirectRun>,
+impl YieldRecoveryLane for Direct {
+    type Recovery = WorthQueryDirectYieldRecoveryRequired;
+
+    fn running_attempt_recoverable(recovery: &Self::Recovery) -> bool {
+        recovery.running_attempt_recoverable()
+    }
+
+    fn resume(recovery: Self::Recovery) -> Result<PausedGraphExecution<Self>, Self::Recovery> {
+        recovery.into_paused()
+    }
 }
 
-impl WorthQueryYieldedDirectConvergenceIteration {
-    pub fn epoch_identity(&self) -> &str {
-        self.association.epoch_identity()
-    }
-
-    pub fn logical_run_identity(&self) -> &str {
-        self.association.logical_run_identity()
-    }
-
-    pub fn graph_authority_identity(&self) -> &str {
-        self.association.graph_authority_identity()
-    }
-
-    pub fn readmit_same_runtime(
+impl WorthQueryDirectConvergenceYieldTerminalCleanupRequired {
+    pub fn finish(
         self,
-        phase: &crate::domain_computation::primary_graph::WorthQueryAdvancementPhase<'_>,
-
-        query_runtime: &crate::domain_computation::WorthQueryExecutionRuntime,
-        bridge_runtime: &worth_runtime_bridge::facade::RuntimeBridge,
-    ) -> WorthQueryDirectConvergenceReadmissionOutcome {
-        readmission::admit_associated_readmission(self.association.readmit_same_runtime(
-            phase,
-            query_runtime,
-            bridge_runtime,
-        ))
-    }
-
-    pub fn cleanup(self) -> WorthQueryDirectConvergenceYieldCleanupOutcome {
-        cleanup::admit_associated_cleanup(self.association.cleanup())
+    ) -> Result<
+        WorthQueryDirectConvergenceYieldRecoveryCleanupReceipt,
+        WorthQueryDirectConvergenceYieldRunningRecovery,
+    > {
+        self.finish_recovery(yield_recovery::finish_direct_recovery)
     }
 }
-
-pub(super) fn admit_associated_yield(
-    outcome: DirectAssociatedYieldOutcome,
-) -> WorthQueryDirectConvergenceYieldOutcome {
-    match outcome {
-        DirectAssociatedYieldOutcome::Yielded(association) => {
-            WorthQueryDirectConvergenceYieldOutcome::Yielded(
-                WorthQueryYieldedDirectConvergenceIteration { association },
-            )
-        }
-        DirectAssociatedYieldOutcome::Denied(association) => {
-            WorthQueryDirectConvergenceYieldOutcome::Denied(
-                WorthQueryDeniedDirectConvergenceYield { association },
-            )
-        }
-        DirectAssociatedYieldOutcome::RecoveryRequired(recovery) => {
-            WorthQueryDirectConvergenceYieldOutcome::RecoveryRequired(
-                recovery::admit_associated_recovery(recovery),
-            )
-        }
-    }
-}
-
-mod test_phase_custody;

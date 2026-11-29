@@ -18,13 +18,22 @@ use crate::contracts::transactions::data::primitives::{
 pub(super) fn index_batch(
     batch: &WorkerIntentBatch,
     batch_index: usize,
+    emit: impl FnMut(IndexRow) -> Result<(), Denial>,
+) -> Result<(), Denial> {
+    index_intents(&batch.intents, batch_index, 0, emit)
+}
+
+pub(super) fn index_intents(
+    intents: &[MutationIntent],
+    batch_index: usize,
+    first_intent: usize,
     mut emit: impl FnMut(IndexRow) -> Result<(), Denial>,
 ) -> Result<(), Denial> {
     let mut ordinal = 0usize;
-    for (intent_index, intent) in batch.intents.iter().enumerate() {
+    for (intent_index, intent) in intents.iter().enumerate() {
         let location = IntentLocation {
             batch_index,
-            intent_index,
+            intent_index: first_intent.checked_add(intent_index).ok_or(Denial::CardinalityOverflow)?,
         };
         index_intent(intent, &mut |key, observes| {
             let next = ordinal.checked_add(1).ok_or(Denial::CardinalityOverflow)?;

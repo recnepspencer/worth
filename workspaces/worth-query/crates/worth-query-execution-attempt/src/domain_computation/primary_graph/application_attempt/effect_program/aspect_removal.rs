@@ -35,7 +35,13 @@ impl<Schema, Operation, Input, Scope>
         id: EntityId,
         locator: &AspectFieldLocator,
     ) -> Result<(), WorthQueryApplicationAttemptDenial> {
-        require_parent_not_removed(&self.effects, entity, id, locator)
+        require_parent_not_removed(
+            &self.field_write_positions,
+            &self.effects,
+            entity,
+            id,
+            locator,
+        )
     }
 }
 
@@ -51,15 +57,17 @@ pub(super) fn aspect_conflict(
 }
 
 pub(super) fn require_parent_not_removed(
+    positions: &super::FieldWriteIndex,
     effects: &[model::WorthQueryApplicationRealizedEffect],
     entity: &str,
     id: EntityId,
     locator: &AspectFieldLocator,
 ) -> Result<(), WorthQueryApplicationAttemptDenial> {
-    if effects.iter().any(|effect| matches!(effect, model::WorthQueryApplicationRealizedEffect::RemoveAspect { entity_id, contract, .. }
-            if *entity_id == id && contract.key() == locator.aspect().aspect_key())) {
-            Err(aspect_conflict(entity, id, locator.aspect().aspect_key()))
-        } else { Ok(()) }
+    let aspect = locator.aspect().aspect_key();
+    if positions.aspect_removed(effects, id, aspect) {
+        return Err(aspect_conflict(entity, id, aspect));
+    }
+    Ok(())
 }
 
 fn selected_aspect<F, E, A>(

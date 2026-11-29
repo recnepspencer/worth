@@ -1,77 +1,12 @@
-use super::*;
-
-macro_rules! bridge_backed_accessors {
-    ($ty:ty) => {
-        impl $ty {
-            pub fn evidence_references(&self) -> &[QueryCausalEvidenceReferenceArtifact] {
-                &self.evidence_references
-            }
-
-            pub fn temporal_async_explanation(&self) -> &QueryCausalTemporalAsyncExplanation {
-                &self.temporal_async_explanation
-            }
-
-            pub fn boundary_categories(&self) -> &[CausalInspectionBoundaryEnvelopeCategory] {
-                &self.boundary_categories
-            }
-
-            pub fn bridge_envelope_for_reporting(&self) -> &str {
-                self.bridge_envelope_identity.as_str()
-            }
-
-            pub fn bridge_envelope_identity(&self) -> &WorthQueryEvidenceIdentity {
-                &self.bridge_envelope_identity
-            }
-
-            pub fn bridge_receipt_for_reporting(&self) -> &str {
-                self.bridge_receipt_identity.as_str()
-            }
-
-            pub fn bridge_receipt_identity(&self) -> &WorthQueryEvidenceIdentity {
-                &self.bridge_receipt_identity
-            }
-
-            pub fn performance(&self) -> &CausalInspectionPerformanceEnvelope {
-                &self.performance
-            }
-
-            pub fn receipt(&self) -> &CausalMaterializationReceipt {
-                &self.receipt
-            }
-
-            pub fn readmission_proof(&self) -> &CausalBridgeReadmissionProof {
-                &self.readmission_proof
-            }
-
-            pub fn bridge_readmission_proof_for_reporting(&self) -> &str {
-                self.readmission_proof.readmission_proof_for_reporting()
-            }
-
-            pub fn bridge_readmission_proof_identity(&self) -> &WorthQueryEvidenceIdentity {
-                self.readmission_proof.readmission_proof_identity()
-            }
-
-            pub fn causal_identity_for_reporting(&self) -> &str {
-                self.causal_identity.as_str()
-            }
-
-            pub fn causal_identity(&self) -> &CausalInspectionArtifactIdentity {
-                &self.causal_identity
-            }
-
-            pub fn artifact_for_reporting(&self) -> &str {
-                self.artifact_identity.as_str()
-            }
-
-            pub fn artifact_identity(&self) -> &CausalInspectionArtifactIdentity {
-                &self.artifact_identity
-            }
-        }
-    };
-}
-
-bridge_backed_accessors!(AdmittedQueryCausalInspectionArtifact);
-bridge_backed_accessors!(AdvisoryQueryCausalInspectionArtifact);
+use super::super::super::{
+    CausalInspectionArtifactKind, CausalInspectionPerformanceEnvelope,
+    QueryCausalTemporalAsyncExplanation,
+};
+use super::super::denied::DeniedQueryCausalInspectionArtifact;
+use super::{AdmittedQueryCausalInspectionArtifact, AdvisoryQueryCausalInspectionArtifact};
+use crate::causal_inspection::identity::CausalInspectionArtifactIdentity;
+use crate::causal_inspection::observation_identity::CausalObservationReceiptIdentity;
+use crate::evidence_identity::WorthQueryEvidenceIdentity;
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum QueryCausalInspectionArtifact {

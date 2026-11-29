@@ -1,12 +1,12 @@
 //! Full immutable body equality, shared only within one row/set interning pass.
 use super::{
-    aggregate_observation::AggregateObservation,
-    structural_walk::{memory, StructuralWalkObservation},
+    aggregate_observation::AggregateObservation, source_read_memo::SourceReadMemoBudget,
+    structural_walk::StructuralWalkObservation,
 };
 use std::collections::BTreeMap;
 use std::sync::Arc;
 use worth_execution::ExecutionRequest;
-use worth_execution::{ExecutionMemoryReservation, MapKernelContext};
+use worth_execution::MapKernelContext;
 use worth_relational::facade::transactions::RelationalExecutionDenialCause as Cause;
 
 pub mod components;
@@ -30,8 +30,7 @@ pub struct SourceReadEquivalence {
             bool,
         ),
     >,
-    bytes: u64,
-    _memory: Option<ExecutionMemoryReservation>,
+    memo_budget: SourceReadMemoBudget,
 }
 impl SourceReadEquivalence {
     #[expect(
@@ -73,15 +72,13 @@ impl SourceReadEquivalence {
                 StructuralWalkObservation::checkpoint(context)?;
                 control()
             })?;
-            memory::grow_tree::<((usize, usize), WalkPair)>(
-                &mut self._memory,
-                &mut self.bytes,
-                self.completed.len(),
+            self.memo_budget.insert(
+                &mut self.completed,
+                key,
+                (Arc::clone(left), Arc::clone(right), equal),
                 execution,
                 context.has_accounting(),
             )?;
-            self.completed
-                .insert(key, (Arc::clone(left), Arc::clone(right), equal));
             equal
         };
         StructuralWalkObservation::checkpoint(context)?;
@@ -96,6 +93,7 @@ impl SourceReadEquivalence {
         &mut self,
         left: &Arc<AggregateObservation>,
         right: &Arc<AggregateObservation>,
+        execution: &ExecutionRequest<'_, '_>,
         context: &mut MapKernelContext<'_, '_>,
         control: &dyn Fn() -> Result<(), Cause>,
     ) -> Result<bool, Cause> {
@@ -123,8 +121,13 @@ impl SourceReadEquivalence {
                 control()
             })?;
 
-            self.aggregates
-                .insert(key, (Arc::clone(left), Arc::clone(right), equal));
+            self.memo_budget.insert(
+                &mut self.aggregates,
+                key,
+                (Arc::clone(left), Arc::clone(right), equal),
+                execution,
+                context.has_accounting(),
+            )?;
             equal
         };
         AggregateObservation::checkpoint(context)?;

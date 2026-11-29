@@ -57,6 +57,7 @@ fn unfiltered_collection_refuses_links_to_unavailable_chain_pin_targets() {
                         kind: KindId(1),
                         predicate: QueryRowPredicate::default(),
                         related: &terms,
+                        relation_fields: &[],
                     },
                     ordering: None,
                     window: None,

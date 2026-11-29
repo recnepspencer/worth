@@ -41,6 +41,19 @@ impl<PatchState, SnapshotState, SignalState, BranchHeadState>
         BranchHeadState,
         PresentMappingRegistrations,
     > {
+        self.select_patch_routing(vec![registration])
+    }
+
+    fn select_patch_routing(
+        self,
+        registrations: Vec<BridgeMappingRegistration>,
+    ) -> RuntimeBridgeBuilder<
+        PatchState,
+        SnapshotState,
+        SignalState,
+        BranchHeadState,
+        PresentMappingRegistrations,
+    > {
         RuntimeBridgeBuilder {
             policy: self.policy,
             diagnostic_sink: self.diagnostic_sink,
@@ -52,7 +65,7 @@ impl<PatchState, SnapshotState, SignalState, BranchHeadState>
             snapshot_reader_pool: self.snapshot_reader_pool,
             source_adapter_registrations: self.source_adapter_registrations,
             source_declarations: self.source_declarations,
-            mapping_registrations: PresentMappingRegistrations(vec![registration]),
+            mapping_registrations: PresentMappingRegistrations(registrations),
             aspect_registrations: self.aspect_registrations,
             semantic_dependency_registrations: self.semantic_dependency_registrations,
         }
@@ -71,5 +84,29 @@ impl<PatchState, SnapshotState, SignalState, BranchHeadState>
     pub fn register_mapping(mut self, registration: BridgeMappingRegistration) -> Self {
         self.mapping_registrations.0.push(registration);
         self
+    }
+}
+
+impl<PatchState, SnapshotState, BranchHeadState>
+    RuntimeBridgeBuilder<
+        PatchState,
+        SnapshotState,
+        PresentSignalSink,
+        BranchHeadState,
+        MissingMappingRegistrations,
+    >
+{
+    /// Select native publication without configured patch-to-sink routing.
+    /// An explicit invalidation sink requires mapped routing.
+    pub fn without_patch_routing(
+        self,
+    ) -> RuntimeBridgeBuilder<
+        PatchState,
+        SnapshotState,
+        PresentSignalSink,
+        BranchHeadState,
+        PresentMappingRegistrations,
+    > {
+        self.select_patch_routing(Vec::new())
     }
 }

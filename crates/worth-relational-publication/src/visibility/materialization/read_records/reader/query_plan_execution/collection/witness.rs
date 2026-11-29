@@ -16,6 +16,7 @@ pub struct QueryPlanWitness {
     fields: BTreeMap<(EntityId, AspectFieldLocator), (KindId, Option<RelationalFieldRevision>)>,
     adjacencies: BTreeSet<QueryAdjacencyWitness>,
     memory: Option<ExecutionMemoryReservation>,
+    pub(super) relation_fields: Vec<super::QueryRelationFieldWitness>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -33,6 +34,7 @@ impl QueryPlanWitness {
             fields: BTreeMap::new(),
             adjacencies: BTreeSet::new(),
             memory: funding.reserve(0)?,
+            relation_fields: Vec::new(),
         })
     }
 
@@ -57,6 +59,14 @@ impl QueryPlanWitness {
 
     pub fn adjacencies(&self) -> impl Iterator<Item = QueryAdjacencyWitness> + '_ {
         self.adjacencies.iter().copied()
+    }
+
+    pub fn relation_fields(&self) -> &[super::QueryRelationFieldWitness] {
+        &self.relation_fields
+    }
+
+    pub fn take_relation_fields(&mut self) -> Vec<super::QueryRelationFieldWitness> {
+        std::mem::take(&mut self.relation_fields)
     }
 
     pub(super) fn entity(

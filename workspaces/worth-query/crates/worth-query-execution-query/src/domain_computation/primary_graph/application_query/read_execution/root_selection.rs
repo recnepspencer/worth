@@ -14,7 +14,9 @@ mod components;
 mod evidence;
 mod managed_index;
 mod narrowing;
+mod window;
 pub(in crate::domain_computation::primary_graph::application_query) use narrowing::relation_field_indexes;
+pub(super) use window::RootWindowSelection;
 mod native_evidence;
 mod orbit;
 mod path_union;
@@ -35,6 +37,7 @@ pub struct BoundedRootSelection {
     pub result_set_source:
         Option<std::sync::Arc<super::super::observed_source::WorthQueryObservedRootSelection>>,
     pub examined_candidates: usize,
+    pub ordering_comparisons: usize,
     pub predicate_work_units: usize,
     pub work_units: usize,
     pub predicate_index_generation: Option<DerivedIndexGenerationId>,
@@ -54,7 +57,13 @@ pub fn select_bounded_roots(
     capture_result_set: bool,
     spent: Option<&OneShotReadWorkObservation<'_>>,
     interruption: super::ReadInterruption<'_>,
-) -> Result<BoundedRootSelection, WorthQueryApplicationReadExecutionDenial> {
+) -> Result<
+    (BoundedRootSelection, Option<RootWindowSelection>),
+    WorthQueryApplicationReadExecutionDenial,
+> {
+    if let Some(window) = plan.root_window {
+        window::validate(plan, window)?;
+    }
     let selection = select_index_bounded_roots(
         runtime,
         execution,
@@ -134,6 +143,7 @@ fn select_index_bounded_roots(
                 selected_predicate_sources: Vec::new(),
                 root_path_source: None,
                 result_set_source,
+                ordering_comparisons: 0,
                 examined_candidates: 1,
                 predicate_work_units: 1,
                 work_units: 1,
@@ -285,6 +295,7 @@ fn select_scoped_root<ReadIdentity>(
         selected_predicate_sources,
         root_path_source: None,
         result_set_source,
+        ordering_comparisons: 0,
         examined_candidates,
         predicate_work_units: work.predicate_work_units,
         work_units: work.work_units,
@@ -327,6 +338,7 @@ pub fn select_applied_source_root(
             selected_predicate_sources: Vec::new(),
             root_path_source: None,
             result_set_source: Some(direct_root_source(execution, permission)?),
+            ordering_comparisons: 0,
             examined_candidates: 1,
             predicate_work_units: 0,
             work_units: 1,
@@ -355,6 +367,7 @@ pub fn select_applied_source_root(
         None,
         interruption,
     )
+    .map(|(selection, _)| selection)
 }
 
 fn direct_root_source(

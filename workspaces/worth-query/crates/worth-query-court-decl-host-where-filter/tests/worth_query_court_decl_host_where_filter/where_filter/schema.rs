@@ -34,6 +34,7 @@ impl ApplicationSchemaContribution<Schema> for Contribution {
         ApplicationSchemaContributionIdentity::new("where-filter.contribution.v1");
     type Members = (
         Board,
+        BoardAuthorization,
         PrincipalBinding,
         super::edit::EditTask,
         super::observe::ObserveSearch,
@@ -134,7 +135,7 @@ macro_rules! entity {
     };
 }
 entity!(ExternalMapping, (ExternalIdentity,), (MappingTarget,));
-entity!(Principal, (PrincipalFacts,), ());
+entity!(Principal, (PrincipalFacts,), (EditsProject,));
 entity!(Project, (ProjectFacts,), (Contains,));
 entity!(Task, (TaskFacts,), ());
 impl Project {
@@ -238,5 +239,43 @@ impl Relation for Contains {
 impl Contains {
     pub fn reference() -> ApplicationRelationRef<Schema, Self, Project, Task> {
         relation(Board, Project, Self)
+    }
+}
+
+pub struct EditsProject;
+impl Relation for EditsProject {
+    const NAME: &'static str = "EditsProject";
+    type To = Project;
+}
+impl EditsProject {
+    pub fn reference() -> ApplicationRelationRef<Schema, Self, Principal, Project> {
+        relation(Board, Principal, Self)
+    }
+}
+
+pub struct BoardAuthorization;
+struct EditBoard;
+struct BoardEditorPolicy;
+impl OperationRequiresAbility<super::edit::EditTask> for EditBoard {}
+impl OperationRequiresAbility<super::observe::ObserveSearch> for EditBoard {}
+
+impl Registration<Schema> for BoardAuthorization {
+    fn register(
+        builder: ApplicationSchemaDeclarationBuilder<Schema>,
+    ) -> Result<ApplicationSchemaDeclarationBuilder<Schema>, ApplicationSchemaDeclarationDenial> {
+        let principal: ApplicationEntityRef<Schema, Principal> = entity(Board, Principal);
+        let editor = ApplicationAuthorizationPathBuilder::from_principal(principal)
+            .forward(EditsProject::reference())
+            .allow(Project::reference());
+        let ability = ApplicationAbilityRef::<_, EditBoard, Project>::from_schema_identifiers(
+            "EditBoard", "Project",
+        );
+        let policy = ApplicationPolicyRef::<_, BoardEditorPolicy>::from_schema_identifier("BoardEditorPolicy");
+        Ok(builder
+            .ability(ability)
+            .policy(policy)
+            .ability_policy(ability, policy, [editor])
+            .operation_requires_ability(super::edit::EditTask::reference(), ability)
+            .operation_requires_ability(super::observe::ObserveSearch::reference(), ability))
     }
 }

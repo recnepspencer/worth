@@ -26,7 +26,7 @@ pub fn prime_managed_logical_run_plateau_for_test() {
 /// Move-only association between one logical direct run and its current live
 /// resource attempt. The current attempt identity and provider session are
 /// always read from the owned attempt; they cannot be substituted separately.
-pub(super) struct WorthQueryDirectRunAffinity {
+pub struct WorthQueryDirectRunAffinity {
     logical: Arc<str>,
     custody: Option<Arc<super::durable_custody::ManagedRunCustody>>,
     attempt: WorthQueryDirectExecutionResourceAttempt,

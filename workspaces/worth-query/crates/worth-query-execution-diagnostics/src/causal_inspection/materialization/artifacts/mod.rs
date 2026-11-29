@@ -8,3 +8,5 @@ pub use bridge_backed::{
 };
 pub(in crate::causal_inspection::materialization) use built::BuiltBridgeBackedArtifact;
 pub use denied::DeniedQueryCausalInspectionArtifact;
+
+pub(in crate::causal_inspection::materialization) use bridge_backed::BridgeBackedCausalArtifact;

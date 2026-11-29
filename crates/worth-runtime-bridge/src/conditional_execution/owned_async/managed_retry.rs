@@ -18,7 +18,7 @@ impl BridgeConditionalExecutionView<'_> {
         let port = owner.port.clone();
         port.advance_managed_owned_async_request_to_timeout(&mut owner.native, coordinate)
             .map_err(Denial::Signal)?;
-        self.retain_managed_native_progress(owner, port, None)?;
+        owner.retain_native_progress(port, None)?;
         let SignalOwnedAsyncManagedReport::Timeout(report) = owner.native.report() else {
             return Err(Denial::ProgressDenied);
         };
@@ -38,23 +38,7 @@ impl BridgeConditionalExecutionView<'_> {
         timeout: &BridgeOwnedAsyncTimeoutAdmission,
     ) -> Result<BridgeOwnedAsyncRetrySchedule, Denial> {
         owner.require_owner(self.async_observation_authority)?;
-        if !timeout.matches(self.async_observation_authority, owner.request_handle()) {
-            return Err(Denial::ForeignOwner);
-        }
-        let port = owner.port.clone();
-        let native = port
-            .schedule_managed_owned_async_retry(&mut owner.native)
-            .map_err(Denial::Signal)?;
-        self.retain_managed_native_progress(owner, port, None)?;
-        if native.report().scheduled_retry().is_none() {
-            return Err(Denial::ProgressDenied);
-        }
-        Ok(BridgeOwnedAsyncRetrySchedule::new(
-            self.async_observation_authority,
-            owner.request_handle(),
-            timeout.report().clone(),
-            native,
-        ))
+        owner.schedule_retry(timeout)
     }
 
     pub fn advance_managed_owned_async_retry(
@@ -64,30 +48,76 @@ impl BridgeConditionalExecutionView<'_> {
         coordinate: u64,
     ) -> Result<crate::facade::BridgeAsyncRetryLineage, Denial> {
         owner.require_owner(self.async_observation_authority)?;
-        if !schedule.matches(self.async_observation_authority, owner.request_handle()) {
+        owner.advance_retry(schedule, coordinate).1
+    }
+}
+
+impl Custodian {
+    pub(super) fn schedule_retry(
+        &mut self,
+        timeout: &BridgeOwnedAsyncTimeoutAdmission,
+    ) -> Result<BridgeOwnedAsyncRetrySchedule, Denial> {
+        if !timeout.matches(&self.authority, self.request_handle()) {
             return Err(Denial::ForeignOwner);
         }
-        let prior = owner
+        let port = self.port.clone();
+        let native = port
+            .schedule_managed_owned_async_retry(&mut self.native)
+            .map_err(Denial::Signal)?;
+        self.retain_native_progress(port, None)?;
+        if native.report().scheduled_retry().is_none() {
+            return Err(Denial::ProgressDenied);
+        }
+        Ok(BridgeOwnedAsyncRetrySchedule::new(
+            &self.authority,
+            self.request_handle(),
+            timeout.report().clone(),
+            native,
+        ))
+    }
+
+    pub(super) fn advance_retry(
+        &mut self,
+        schedule: &BridgeOwnedAsyncRetrySchedule,
+        coordinate: u64,
+    ) -> (bool, Result<crate::facade::BridgeAsyncRetryLineage, Denial>) {
+        if !schedule.matches(&self.authority, self.request_handle()) {
+            return (false, Err(Denial::ForeignOwner));
+        }
+        let prior = self
             .request
             .as_ref()
             .map(|request| request.request().clone());
-        let port = owner.port.clone();
-        let source = owner.native.source_binding().clone();
-        let progress = port
-            .advance_managed_owned_async_retry(
-                &source,
-                &mut owner.native,
-                schedule.signal(),
-                coordinate,
-            )
-            .map_err(Denial::Signal)?;
-        self.retain_managed_native_progress(owner, port, None)?;
-        if progress != SignalOwnedAsyncManagedProgress::Replaced {
+        let port = self.port.clone();
+        let source = self.native.source_binding().clone();
+        let progress = match port.advance_managed_owned_async_retry(
+            &source,
+            &mut self.native,
+            schedule.signal(),
+            coordinate,
+        ) {
+            Ok(progress) => progress,
+            Err(cause) => return (false, Err(Denial::Signal(cause))),
+        };
+        let replaced = progress == SignalOwnedAsyncManagedProgress::Replaced;
+        let result = self
+            .retain_native_progress(port, None)
+            .and_then(|()| self.retry_lineage(prior, schedule, replaced));
+        (replaced, result)
+    }
+
+    fn retry_lineage(
+        &mut self,
+        prior: Option<crate::facade::AdmittedBridgeAsyncRequestIdentity>,
+        schedule: &BridgeOwnedAsyncRetrySchedule,
+        replaced: bool,
+    ) -> Result<crate::facade::BridgeAsyncRetryLineage, Denial> {
+        if !replaced {
             return Err(Denial::ProgressDenied);
         }
         let prior = prior.ok_or(Denial::RequestUnavailable)?;
-        let current = owner.request.as_ref().ok_or(Denial::RequestUnavailable)?;
-        let SignalOwnedAsyncManagedReport::Retry(report) = owner.native.report() else {
+        let current = self.request.as_ref().ok_or(Denial::RequestUnavailable)?;
+        let SignalOwnedAsyncManagedReport::Retry(report) = self.native.report() else {
             unreachable!("native retry replacement retains its report")
         };
         crate::source::admit_owned_retry_lineage(
@@ -98,7 +128,7 @@ impl BridgeConditionalExecutionView<'_> {
             report,
         )
         .map_err(|cause| {
-            owner.refusal = Some(Denial::Lineage(cause.clone()));
+            self.refusal = Some(Denial::Lineage(cause.clone()));
             Denial::Lineage(cause)
         })
     }

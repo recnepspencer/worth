@@ -63,35 +63,44 @@ impl<Snapshot> RelationalPinnedRead<Snapshot> {
         scope: RelationalRelationFieldLookup<'_>,
         mut admit: impl FnMut(usize) -> Result<(), Cause>,
     ) -> Result<RelationalRelationFieldMatches, Cause> {
+        let (answer, _) = execution
+            .run_native_with_checkpoint(|context| {
+                self.lookup_relation_field_in_stage(execution, scope, context, &mut admit)
+            })
+            .map_err(Cause::from)?;
+        answer
+    }
+
+    pub(in crate::internal_port::visibility::materialization::read_records::reader) fn lookup_relation_field_in_stage(
+        &self,
+        execution: &ExecutionRequest<'_, '_>,
+        scope: RelationalRelationFieldLookup<'_>,
+        context: &mut MapKernelContext<'_, '_>,
+        admit: &mut impl FnMut(usize) -> Result<(), Cause>,
+    ) -> Result<RelationalRelationFieldMatches, Cause> {
         admit(1)?;
         let generation = self.confirmed_relation_generation(&scope)?;
         let projection = self.project_read();
-        let (answer, _) = execution
-            .run_native_with_checkpoint(|context| {
-                let locator_bytes = u64::try_from(scope.locator.owned_allocation_capacity_bytes())
-                    .map_err(|_| Cause::ChargedBytesOverflow)?;
-                let _locator_memory = execution
-                    .reserve_retained_memory_in_stage(context, locator_bytes)
-                    .map_err(Cause::from)?;
-                // The indexed query locus describes this field in the exact Native image.
-                let revision_locator = AspectFieldLocator::new(
-                    LocatorAuthority::Authoritative,
-                    scope.locator.aspect().aspect_key().clone(),
-                    scope.locator.field_path().clone(),
-                );
-                let probe = RelationFieldProbe {
-                    projection: &projection,
-                    execution,
-                    revision_locator: &revision_locator,
-                    scope,
-                };
-                match generation {
-                    Some(generation) => probe.indexed(generation, context, &mut admit),
-                    None => probe.projected(context, &mut admit),
-                }
-            })
+        let locator_bytes = u64::try_from(scope.locator.owned_allocation_capacity_bytes())
+            .map_err(|_| Cause::ChargedBytesOverflow)?;
+        let _locator_memory = execution
+            .reserve_retained_memory_in_stage(context, locator_bytes)
             .map_err(Cause::from)?;
-        let answer = answer?;
+        let revision_locator = AspectFieldLocator::new(
+            LocatorAuthority::Authoritative,
+            scope.locator.aspect().aspect_key().clone(),
+            scope.locator.field_path().clone(),
+        );
+        let probe = RelationFieldProbe {
+            projection: &projection,
+            execution,
+            revision_locator: &revision_locator,
+            scope,
+        };
+        let answer = match generation {
+            Some(generation) => probe.indexed(generation, context, admit),
+            None => probe.projected(context, admit),
+        }?;
         if answer.generation().is_some() {
             self.instrumentation.count_query_index_path();
         }

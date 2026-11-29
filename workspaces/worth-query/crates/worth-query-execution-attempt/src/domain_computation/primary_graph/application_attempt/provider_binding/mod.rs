@@ -204,16 +204,26 @@ pub fn prepare_provider_attempt<'layout>(
     })
 }
 
-pub(super) fn prepare_savepoint_batch(
+pub(super) mod prepare_savepoint_edits;
+
+/// Relational relation intents use the application creation context when one
+/// was selected, with the transaction's issued partition as their default.
+pub(super) fn application_mutation_partition(
+    issued: worth_relational::facade::identity::PartitionId,
+    creation: Option<super::WorthQueryApplicationCreationPartition>,
+) -> worth_relational::facade::identity::PartitionId {
+    creation.map_or(issued, |partition| partition.resolve(issued))
+}
+
+pub(super) fn prepare_savepoint_batch<'layout>(
     partition: worth_relational::facade::identity::PartitionId,
-    layout: &crate::domain_computation::primary_graph::schema_layout::WorthQueryPrimaryGraphLayout,
+    contracts: &'layout effect_lowering::AspectContracts<'layout>,
     completed: &super::CompletedFactRoutes,
     effects: &[WorthQueryApplicationRealizedEffect],
 ) -> Result<worth_relational::facade::transactions::WorkerIntentBatch, WorthQueryApplicationAttemptDenial> {
     let (facts, routes) = completed.clone().into_parts();
-    let contracts = |entity: &str, aspect: &worth_foundational::facade::AspectKey| layout.aspect_binding(entity, aspect);
     let mut accumulator = WorthQueryProviderEffectAccumulator::new(
-        &facts, &contracts, effects, partition, effects.len(), routes,
+        &facts, contracts, effects, partition, effects.len(), routes,
     );
     for effect in effects {
         accumulator.add_effect(effect.clone())?;

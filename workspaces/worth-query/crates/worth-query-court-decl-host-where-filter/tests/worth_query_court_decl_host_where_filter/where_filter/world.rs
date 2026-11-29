@@ -180,6 +180,12 @@ fn install_board(tasks: &[Seed], savepoints: bool) -> Host {
                     WorthQueryApplicationEntitySeed::new(Project::reference(), entity_key!("project", project))
                         .field(ProjectKey::at("ProjectKey"), project),
                 )?;
+                graph.bind_relation(WorthQueryApplicationRelationSeed::new(
+                    EditsProject::reference(),
+                    format!("board-editor-{project}"),
+                    WorthQueryApplicationEntityKey::new("board-author").unwrap(),
+                    entity_key!("project", project),
+                ))?;
             }
             for (key, project, title, notes, status, rank, micros, due) in tasks {
                 let mut seed = WorthQueryApplicationEntitySeed::new(Task::reference(), entity_key!("task", *key))

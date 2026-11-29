@@ -46,7 +46,7 @@ pub fn read_continuation_page<
         WorthQueryApplicationReadExecutionDenialKind::ContinuationIndexUnavailable,
     )?;
     let runtime = &pinned;
-    let selection = select_bounded_roots(
+    let (selection, _) = select_bounded_roots(
         runtime,
         execution,
         graph,
@@ -107,7 +107,9 @@ pub fn read_continuation_page<
             projected_fields: tree.projected_fields,
             reads: selection.reads.combined(tree.reads),
             root_path_steps: selection.root_path_steps,
-            ordering_comparisons: tree.ordering_comparisons,
+            ordering_comparisons: tree
+                .ordering_comparisons
+                .saturating_add(selection.ordering_comparisons),
             ordered_index_generation: Some(progress.generation_id),
             ordered_index_entries_examined: tree.ordered_index_entries_examined,
             next_boundary: progress.next_boundary,

@@ -81,7 +81,6 @@ impl AggregateObservation<Key> {
         context:&mut MapKernelContext<'_, '_>, control:Option<&dyn Fn()->Result<(),Cause>>,
     )->Result<bool,crate::domain_computation::primary_graph::application_attempt::WorthQuerySourceCurrentnessFailure>{
         use crate::domain_computation::primary_graph::application_attempt::WorthQuerySourceCurrentnessFailure as Failure;
-        use worth_relational::facade::runtime::PinnedAggregateReadDenialKind as Denial;
         let mut poll = || {
             AggregateObservation::checkpoint(context).map_err(Failure::Execution)?;
             if let Some(control) = control {
@@ -97,18 +96,10 @@ impl AggregateObservation<Key> {
         if let Some(control) = control {
             scope = scope.with_control(control);
         }
-        let current = match pin.read_projected_aggregate(execution, scope) {
-            Ok(current) => current,
-            Err(error) => {
-                return match error.kind {
-                    Denial::Read(cause) => Err(Failure::Execution(cause)),
-                    Denial::MemberUnavailable
-                    | Denial::WrongMemberKind
-                    | Denial::NotAggregateRelation
-                    | Denial::DefinitionUnavailable => Ok(false),
-                    _ => Err(Failure::Unavailable),
-                }
-            }
+        let Some(current) = super::currentness::aggregate_answer(
+            pin.read_projected_aggregate(execution, scope),
+        )? else {
+            return Ok(false);
         };
         poll()?;
         if current.definition() != self.native.definition()
@@ -144,12 +135,17 @@ impl AggregateObservation<Key> {
                         self.key.member().clone(),
                     )
                 };
-                let left = left
-                    .read_projected_aggregate(execution, scope())
-                    .map_err(super::currentness::support_stop)?;
-                let right = right
-                    .read_projected_aggregate(execution, scope())
-                    .map_err(super::currentness::support_stop)?;
+                let left = super::currentness::aggregate_answer(
+                    left.read_projected_aggregate(execution, scope()),
+                )?;
+                let right = super::currentness::aggregate_answer(
+                    right.read_projected_aggregate(execution, scope()),
+                )?;
+                let (left, right) = match (left, right) {
+                    (Some(left), Some(right)) => (left, right),
+                    (None, None) => return Ok(true),
+                    _ => return Ok(false),
+                };
                 if left.definition() != right.definition()
                     || left.identity() != right.identity()
                     || left.len() != right.len()

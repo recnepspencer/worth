@@ -56,11 +56,8 @@ impl BridgeConditionalExecutionView<'_> {
         &self,
         owner: &mut Custodian,
     ) -> Result<(), Denial> {
-        owner.require_owner(self.async_observation_authority)?;
-        owner
-            .port
-            .abort_process_local_owned_async_retry(&mut owner.native)
-            .map_err(Denial::Signal)
+        self.owned_async_ops()
+            .abort_process_local_owned_async_retry(owner)
     }
 
     pub fn release_process_local_managed_request(
@@ -68,7 +65,8 @@ impl BridgeConditionalExecutionView<'_> {
         owner: Custodian,
         completion: Option<BridgeOwnedAsyncCommittedCompletion>,
     ) -> Result<BridgeOwnedAsyncReleasedResource, BridgeOwnedAsyncResourceReleaseRefusal> {
-        self.release_managed_request(owner, completion, false)
+        self.owned_async_ops()
+            .release_process_local_managed_request(owner, completion)
     }
 
     pub fn release_process_local_managed_request_with_stale_after(
@@ -76,7 +74,63 @@ impl BridgeConditionalExecutionView<'_> {
         owner: Custodian,
         completion: BridgeOwnedAsyncCommittedCompletion,
     ) -> Result<BridgeOwnedAsyncReleasedResource, BridgeOwnedAsyncResourceReleaseRefusal> {
+        self.owned_async_ops()
+            .release_process_local_managed_request_with_stale_after(owner, completion)
+    }
+
+    pub fn release_process_local_completion_denial(
+        &self,
+        owner: &Custodian,
+        completion: &super::super::BridgeOwnedAsyncCompletionAdmission,
+    ) -> Result<(), Denial> {
+        self.owned_async_ops()
+            .release_process_local_completion_denial(owner, completion)
+    }
+}
+
+impl super::resource_step::OwnedAsyncOps<'_> {
+    pub(super) fn abort_process_local_owned_async_retry(
+        &self,
+        owner: &mut Custodian,
+    ) -> Result<(), Denial> {
+        owner.require_owner(self.async_observation_authority)?;
+        owner
+            .port
+            .abort_process_local_owned_async_retry(&mut owner.native)
+            .map_err(Denial::Signal)
+    }
+
+    pub(super) fn release_process_local_managed_request(
+        &self,
+        owner: Custodian,
+        completion: Option<BridgeOwnedAsyncCommittedCompletion>,
+    ) -> Result<BridgeOwnedAsyncReleasedResource, BridgeOwnedAsyncResourceReleaseRefusal> {
+        self.release_managed_request(owner, completion, false)
+    }
+
+    pub(super) fn release_process_local_managed_request_with_stale_after(
+        &self,
+        owner: Custodian,
+        completion: BridgeOwnedAsyncCommittedCompletion,
+    ) -> Result<BridgeOwnedAsyncReleasedResource, BridgeOwnedAsyncResourceReleaseRefusal> {
         self.release_managed_request(owner, Some(completion), true)
+    }
+
+    pub(super) fn release_process_local_completion_denial(
+        &self,
+        owner: &Custodian,
+        completion: &super::super::BridgeOwnedAsyncCompletionAdmission,
+    ) -> Result<(), Denial> {
+        owner.require_owner(self.async_observation_authority)?;
+        if !completion.is_owned_by(self.async_observation_authority) {
+            return Err(Denial::ForeignOwner);
+        }
+        // The opaque Native admission retains the originating service itself.
+        let native = completion.native_admission();
+        owner
+            .port
+            .release_process_local_completion_denial(native)
+            .map_err(Denial::Service)
     }
 
     fn release_managed_request(
@@ -149,22 +203,5 @@ impl BridgeConditionalExecutionView<'_> {
                 })
             }
         }
-    }
-
-    pub fn release_process_local_completion_denial(
-        &self,
-        owner: &Custodian,
-        completion: &super::super::BridgeOwnedAsyncCompletionAdmission,
-    ) -> Result<(), Denial> {
-        owner.require_owner(self.async_observation_authority)?;
-        if !completion.is_owned_by(self.async_observation_authority) {
-            return Err(Denial::ForeignOwner);
-        }
-        // The opaque Native admission retains the originating service itself.
-        let native = completion.native_admission();
-        owner
-            .port
-            .release_process_local_completion_denial(native)
-            .map_err(Denial::Service)
     }
 }

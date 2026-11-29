@@ -46,15 +46,10 @@ impl SourceReadEquivalence {
                 DerivedSourceObservation::checkpoint(context)?;
                 control()
             })?;
-            memory::grow_tree::<((usize, usize), Pair)>(
-                &mut self._memory,
-                &mut self.bytes,
-                self.derived.len(),
-                execution,
-                context.has_accounting(),
+            self.memo_budget.insert(
+                &mut self.derived, key, (Arc::clone(left), Arc::clone(right), equal),
+                execution, context.has_accounting(),
             )?;
-            self.derived
-                .insert(key, (Arc::clone(left), Arc::clone(right), equal));
             equal
         };
         DerivedSourceObservation::checkpoint(context)?;

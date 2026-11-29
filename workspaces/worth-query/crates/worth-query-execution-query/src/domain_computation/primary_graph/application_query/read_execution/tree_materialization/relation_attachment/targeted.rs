@@ -7,7 +7,7 @@ use worth_query_installation::facade::{
 };
 
 use super::super::relation_distribution::distribute_relation_rows;
-use super::super::relation_target_filter::retain_matching_targets;
+use super::super::relation_target_filter::select_targets;
 use super::super::{
     project_nodes, ActiveResultTreeCollectionSelection, ResultTreeWork, TargetedCollectionChild,
     WorthQueryApplicationProjectionNode, WorthQueryApplicationReadExecutionDenial,
@@ -77,13 +77,14 @@ pub(super) fn attach_targeted_relation(
         return Err(traversal_denial(relation.result_path()));
     }
     let mut filtered_target = vec![target.child_entity_id];
-    retain_matching_targets(
+    select_targets(
         execution,
         read,
         graph,
         governance,
         parameters,
         relation,
+        None,
         &mut filtered_target,
         |entity| *entity,
         work,
@@ -112,7 +113,6 @@ pub(super) fn attach_targeted_relation(
         relation,
         vec![1],
         children,
-        None,
         work,
         vec![usize::from(relation.predicate().is_some())],
         relation

@@ -1,5 +1,4 @@
 use super::{
-    commit_watch::WorthQueryConditionalCommitWatchSet,
     evaluation_affinity::WorthQueryConditionalEvaluationAffinity,
     evaluation_binding::WorthQueryInactiveTemporalEvaluationBinding,
 };
@@ -8,7 +7,7 @@ use std::collections::BTreeMap;
 pub(super) fn select<Clock, Input>(
     active_affinity: Option<&WorthQueryConditionalEvaluationAffinity>,
     active_cursor: Option<worth_relational::facade::publication::PatchStreamPosition>,
-    active_watch: &WorthQueryConditionalCommitWatchSet,
+    active_watch: &worth_runtime_bridge::facade::BridgeRetainedTouchScope,
     inactive_bindings: &BTreeMap<
         crate::basis::WorthQueryProductBranchReadPosition,
         WorthQueryInactiveTemporalEvaluationBinding<Clock, Input>,
@@ -56,7 +55,7 @@ pub(super) enum PredecessorBindingSource {
 
 pub(super) struct WorthQueryPredecessorEvaluationState {
     pub(super) cursor: Option<worth_relational::facade::publication::PatchStreamPosition>,
-    pub(super) commit_watch: super::commit_watch::WorthQueryConditionalCommitWatchSet,
+    pub(super) commit_watch: worth_runtime_bridge::facade::BridgeRetainedTouchScope,
     pub(super) same_branch: bool,
     pub(super) source: PredecessorBindingSource,
 }

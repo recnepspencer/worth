@@ -1,5 +1,3 @@
-use std::collections::{BTreeMap, BTreeSet};
-
 use worth_query_admission::facade::application_query::WorthQueryAdmittedApplicationQueryParameters;
 use worth_query_declaration::facade::application_query::{
     ApplicationQueryCardinality, ApplicationQueryResultTraversalDirection,
@@ -7,14 +5,10 @@ use worth_query_declaration::facade::application_query::{
 use worth_query_installation::facade::{
     WorthQueryInstalledGraphReadContract, WorthQueryInstalledGraphRelation,
 };
-use worth_relational::facade::identity::EntityId;
 
-use super::relation_distribution::distribute_relation_rows;
-use super::relation_occurrence::{attach_occurrences, RelationProjectionTarget};
-use super::relation_target_filter::retain_matching_targets;
 use super::{
-    project_nodes, ActiveResultTreeCollectionSelection, ResultTreeWork,
-    WorthQueryApplicationProjectionNode, WorthQueryApplicationReadExecutionDenial,
+    ActiveResultTreeCollectionSelection, ResultTreeWork, WorthQueryApplicationProjectionNode,
+    WorthQueryApplicationReadExecutionDenial,
 };
 use crate::domain_computation::primary_graph::application_query::read_execution::{
     read_execution_denial, WorthQueryApplicationReadExecutionDenialKind,
@@ -22,11 +16,11 @@ use crate::domain_computation::primary_graph::application_query::read_execution:
 
 mod omitted_relation;
 mod ordered;
-mod streamed_budget;
+mod related_rows;
 mod targeted;
 pub use omitted_relation::advance_omitted_relation;
 use ordered::attach_ordered_relation;
-use streamed_budget::attach_relation_within_window_budget;
+use related_rows::attach_related_rows;
 use targeted::attach_targeted_relation;
 
 #[allow(clippy::too_many_arguments)]
@@ -50,15 +44,37 @@ pub fn attach_relation(
                 && graph.entity_kind(relation.to()) == Some(layout.to)
         })
         .ok_or_else(|| traversal_denial(relation.result_path()))?;
-    if work.materialized() {
-        for before in 0..parents.len() {
-            work.material_tree::<EntityId>(before)?;
+    let direction = match relation.direction() {
+        ApplicationQueryResultTraversalDirection::Forward => {
+            worth_relational::facade::runtime::RelationalAdjacencyDirection::Outgoing
+        }
+        ApplicationQueryResultTraversalDirection::Reverse => {
+            worth_relational::facade::runtime::RelationalAdjacencyDirection::Incoming
+        }
+    };
+    let specialized = match collection_selection {
+        ActiveResultTreeCollectionSelection::Ordered(window) => window
+            .request
+            .as_ref()
+            .is_some_and(|request| request.collection_path == relation.result_path()),
+        ActiveResultTreeCollectionSelection::Targeted(target) => {
+            target.collection_path == relation.result_path()
+        }
+        ActiveResultTreeCollectionSelection::Complete => false,
+    };
+    if specialized {
+        for parent in parents.iter() {
+            super::read_witnesses::capture_adjacency(
+                execution,
+                projection,
+                parent.entity_id(),
+                layout.kind,
+                direction,
+                relation.result_path(),
+                work,
+            )?;
         }
     }
-    let frontier = parents
-        .iter()
-        .map(WorthQueryApplicationProjectionNode::entity_id)
-        .collect::<BTreeSet<_>>();
     match collection_selection {
         ActiveResultTreeCollectionSelection::Ordered(window)
             if window
@@ -83,195 +99,18 @@ pub fn attach_relation(
         | ActiveResultTreeCollectionSelection::Ordered(_)
         | ActiveResultTreeCollectionSelection::Targeted(_) => {}
     }
-    if work.has_window_budget() {
-        return attach_relation_within_window_budget(
-            execution,
-            read,
-            projection,
-            graph,
-            contract,
-            governance,
-            parameters,
-            relation,
-            layout.kind,
-            parents,
-            work,
-            collection_selection,
-        );
-    }
-    work.checkpoint(relation.result_path())?;
-    let adjacency = match relation.direction() {
-        ApplicationQueryResultTraversalDirection::Forward => projection
-            .bounded_outgoing_relations_for_frontier(
-                execution,
-                &frontier,
-                layout.kind,
-                None,
-            ).map_err(|cause| crate::domain_computation::primary_graph::application_query::read_execution::denial::relational_read_denial(cause, relation.result_path()))?,
-        ApplicationQueryResultTraversalDirection::Reverse => projection
-            .bounded_incoming_relations_for_frontier(
-                execution,
-                &frontier,
-                layout.kind,
-                None,
-            ).map_err(|cause| crate::domain_computation::primary_graph::application_query::read_execution::denial::relational_read_denial(cause, relation.result_path()))?,
-    }
-    .map_err(|_| work_limit_denial(relation.result_path()))?;
-    work.charge_adjacency(
-        adjacency.adjacency_lists_read(),
-        adjacency.relation_records_examined(),
-        adjacency.endpoint_records_reserved(),
-        relation.result_path(),
-    )?;
-    let mut targets = BTreeMap::<EntityId, Vec<RelationProjectionTarget>>::new();
-    for record in adjacency.into_records() {
-        work.checkpoint(relation.result_path())?;
-        if relation.predicate().is_none() {
-            work.charge_window_bytes(
-                std::mem::size_of::<RelationProjectionTarget>(),
-                relation.result_path(),
-            )?;
-        }
-        let (parent, child) = match relation.direction() {
-            ApplicationQueryResultTraversalDirection::Forward => (record.source, record.target),
-            ApplicationQueryResultTraversalDirection::Reverse => (record.target, record.source),
-        };
-        if work.materialized() && !targets.contains_key(&parent) {
-            work.material_tree::<(EntityId, Vec<RelationProjectionTarget>)>(targets.len())?;
-        }
-        let selected = targets.entry(parent).or_default();
-        work.material_next(selected)?;
-        selected.push(RelationProjectionTarget {
-            entity: child,
-            relation: record.relation_id,
-        });
-    }
-    let target_count = if work.materialized() {
-        parents.iter().try_fold(0usize, |count, parent| {
-            work.checkpoint(relation.result_path())?;
-            count.checked_add(targets.get(&parent.entity_id()).map_or(0, Vec::len)).ok_or_else(|| super::super::denial::relational_read_denial(worth_relational::facade::transactions::RelationalExecutionDenialCause::ChargedBytesOverflow, relation.result_path()))
-        })?
-    } else {
-        0
-    };
-    let predicate_counts = work.collect_material(
-        parents.len(),
-        parents.iter().map(|parent| {
-            if relation.predicate().is_some() {
-                targets.get(&parent.entity_id()).map_or(0, Vec::len)
-            } else {
-                0
-            }
-        }),
-        relation.result_path(),
-    )?;
-    let predicate_sources = if relation.predicate().is_some() {
-        work.collect_material(
-            target_count,
-            parents.iter().flat_map(|parent| {
-                targets
-                    .get(&parent.entity_id())
-                    .into_iter()
-                    .flatten()
-                    .map(|target| target.entity)
-            }),
-            relation.result_path(),
-        )?
-    } else {
-        Vec::new()
-    };
-    for target in targets.values_mut() {
-        retain_matching_targets(
-            execution,
-            read,
-            graph,
-            governance,
-            parameters,
-            relation,
-            target,
-            |target| target.entity,
-            work,
-        )?;
-    }
-    let counts = if work.materialized() {
-        work.material_slots::<usize>(parents.len())?;
-        let mut counts = super::allocate_result_vector(parents.len(), relation.result_path())?;
-        for parent in parents.iter() {
-            let count = targets.get(&parent.entity_id()).map_or(0, Vec::len);
-            validate_relation_cardinality(relation, count)?;
-            counts.push(count);
-        }
-        counts
-    } else {
-        parents
-            .iter()
-            .map(|parent| {
-                let count = targets.get(&parent.entity_id()).map_or(0, Vec::len);
-                validate_relation_cardinality(relation, count)?;
-                Ok(count)
-            })
-            .collect::<Result<Vec<_>, WorthQueryApplicationReadExecutionDenial>>()?
-    };
-    let selected_count = if work.materialized() {
-        parents.iter().try_fold(0usize, |count, parent| {
-            work.checkpoint(relation.result_path())?;
-            count.checked_add(targets.get(&parent.entity_id()).map_or(0, Vec::len)).ok_or_else(|| super::super::denial::relational_read_denial(worth_relational::facade::transactions::RelationalExecutionDenialCause::ChargedBytesOverflow, relation.result_path()))
-        })?
-    } else {
-        0
-    };
-    let selected_targets = work.collect_material(
-        selected_count,
-        parents.iter().flat_map(|parent| {
-            targets
-                .get(&parent.entity_id())
-                .into_iter()
-                .flat_map(|ids| ids.iter().copied())
-        }),
-        relation.result_path(),
-    )?;
-    let child_ids = work.collect_material(
-        selected_count,
-        selected_targets.iter().map(|target| target.entity),
-        relation.result_path(),
-    )?;
-    let mut children = project_nodes(
+    attach_related_rows(
         execution,
         read,
-        projection,
         graph,
         contract,
         governance,
         parameters,
-        Some(relation.result_path_identity()),
-        relation.result_path(),
-        relation.child_entity(),
-        &child_ids,
+        relation,
+        layout.kind,
+        parents,
         work,
         collection_selection,
-    )?;
-    attach_occurrences(
-        &mut children,
-        &selected_targets,
-        relation.result_path(),
-        work,
-    )?;
-    let ordering = super::AdmittedOrdering::new(
-        graph,
-        contract,
-        governance,
-        relation.result_path(),
-        relation.child_entity(),
-    )?;
-    distribute_relation_rows(
-        parents,
-        relation,
-        counts,
-        children,
-        Some((&ordering, read, execution)),
-        work,
-        predicate_counts,
-        predicate_sources,
     )
 }
 

@@ -1,4 +1,8 @@
 //! The bounded max-heap retains only the first page-width keys after the cursor.
+pub mod read_order;
+pub mod stable_read_order;
+use read_order::ReadOrder;
+
 use super::{funding::Funding, Cause, CollectionRead, PredicateState, QueryPlanDenial};
 use std::cmp::Ordering;
 use worth_execution::ExecutionMemoryReservation;
@@ -170,16 +174,7 @@ impl OrderedRows {
             read.compare_keys(&left.key, &right.key, fields, funding)
                 .map(|order| order.then_with(|| left.position.cmp(&right.position)))
         };
-        if self.width.is_none() {
-            for root in (0..self.rows.len() / 2).rev() {
-                sift(&mut self.rows, root, &mut compare)?;
-            }
-        }
-        for end in (1..self.rows.len()).rev() {
-            self.rows.swap(0, end);
-            sift_down(&mut self.rows[..end], &mut compare)?;
-        }
-        Ok(())
+        sort_rows(&mut self.rows, self.width.is_some(), &mut compare)
     }
 }
 
@@ -189,33 +184,42 @@ fn fields<'a>(plan: &'a RelationalQueryPlan<'_>) -> &'a [QueryOrderField] {
         .map_or(&[], |ordering| ordering.fields)
 }
 
-type Compare<'a> = dyn FnMut(&HeldKey, &HeldKey) -> Result<Ordering, QueryPlanDenial> + 'a;
+type Compare<'a, Row> = dyn FnMut(&Row, &Row) -> Result<Ordering, QueryPlanDenial> + 'a;
 
-fn sift_down(rows: &mut [HeldKey], compare: &mut Compare<'_>) -> Result<(), QueryPlanDenial> {
-    sift(rows, 0, compare)
+pub(super) fn sort_rows<Row>(
+    rows: &mut [Row],
+    heapified: bool,
+    compare: &mut Compare<'_, Row>,
+) -> Result<(), QueryPlanDenial> {
+    read_order::order(&mut SliceOrder { rows, compare }, heapified)
 }
 
-fn sift(
-    rows: &mut [HeldKey],
-    mut root: usize,
-    compare: &mut Compare<'_>,
-) -> Result<(), QueryPlanDenial> {
-    while root < rows.len() / 2 {
-        let mut child = root * 2 + 1;
-        if child + 1 < rows.len() && compare(&rows[child + 1], &rows[child])? == Ordering::Greater {
-            child += 1;
-        }
-        if compare(&rows[child], &rows[root])? != Ordering::Greater {
-            break;
-        }
-        rows.swap(root, child);
-        root = child;
+fn sift_down<Row>(rows: &mut [Row], compare: &mut Compare<'_, Row>) -> Result<(), QueryPlanDenial> {
+    let count = rows.len();
+    read_order::sift(&mut SliceOrder { rows, compare }, 0, count)
+}
+
+struct SliceOrder<'slice, 'compare, Row> {
+    rows: &'slice mut [Row],
+    compare: &'slice mut Compare<'compare, Row>,
+}
+
+impl<Row> ReadOrder for SliceOrder<'_, '_, Row> {
+    type Error = QueryPlanDenial;
+    fn positions(&self) -> usize {
+        self.rows.len()
     }
-    Ok(())
+    fn compare(&mut self, left: usize, right: usize) -> Result<Ordering, Self::Error> {
+        (self.compare)(&self.rows[left], &self.rows[right])
+    }
+    fn swap(&mut self, left: usize, right: usize) -> Result<(), Self::Error> {
+        self.rows.swap(left, right);
+        Ok(())
+    }
 }
 
 impl CollectionRead<'_> {
-    fn key(
+    pub(super) fn key(
         &mut self,
         entity: EntityId,
         kind: KindId,
@@ -249,7 +253,7 @@ impl CollectionRead<'_> {
         })
     }
 
-    fn compare_keys(
+    pub(super) fn compare_keys(
         &mut self,
         left: &KeysetCursor,
         right: &KeysetCursor,

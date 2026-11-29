@@ -16,6 +16,7 @@ mod courts;
 mod created_content;
 mod operation;
 mod revision;
+mod savepoint_content;
 mod schema;
 mod shared_reads;
 mod source;

@@ -105,11 +105,11 @@ pub enum WorthQueryDirectReadmissionRecoveryPosture {
     TerminalCleanupRequired,
 }
 
-#[must_use = "direct readmission recovery must be explicitly resolved"]
-pub enum WorthQueryDirectReadmissionRecoveryRequired {
-    YieldReassembly(WorthQueryDirectReadmissionYieldReassemblyRecovery),
-    TerminalCleanup(WorthQueryDirectReadmissionTerminalRecovery),
-}
+pub type WorthQueryDirectReadmissionRecoveryRequired =
+    crate::domain_computation::managed_run::outcomes::WorthQueryReadmissionRecoveryRequired<
+        WorthQueryDirectReadmissionYieldReassemblyRecovery,
+        WorthQueryDirectReadmissionTerminalRecovery,
+    >;
 
 #[must_use = "yield reassembly recovery must retry Bridge cleanup or become terminal cleanup"]
 pub struct WorthQueryDirectReadmissionYieldReassemblyRecovery {
@@ -127,11 +127,11 @@ pub struct WorthQueryDirectReadmissionTerminalRecovery {
     recovery: WorthQueryDirectProviderRecoveryState,
 }
 
-#[must_use = "yield reassembly retains yielded or exact Bridge cleanup recovery authority"]
-pub enum WorthQueryDirectReadmissionYieldReassemblyOutcome {
-    Yielded(WorthQueryDirectReadmissionYieldReassembled),
-    RecoveryRequired(WorthQueryDirectReadmissionYieldReassemblyRecovery),
-}
+pub type WorthQueryDirectReadmissionYieldReassemblyOutcome =
+    crate::domain_computation::managed_run::outcomes::WorthQueryReadmissionYieldReassemblyOutcome<
+        WorthQueryDirectReadmissionYieldReassembled,
+        WorthQueryDirectReadmissionYieldReassemblyRecovery,
+    >;
 
 pub struct WorthQueryDirectReadmissionYieldReassembled {
     yielded: WorthQueryYieldedDirectRun,

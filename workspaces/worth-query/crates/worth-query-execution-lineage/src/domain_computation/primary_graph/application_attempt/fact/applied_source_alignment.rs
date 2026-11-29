@@ -54,6 +54,10 @@ impl AppliedSourceAlignment {
     }
     /// Whether no marked append lies after `earlier` and at or before `image`.
     /// An image that does not extend the read's own candidate proves nothing.
+    pub(super) fn unchanged_at(&self, image: &Image) -> bool {
+        self.unchanged_between(&self.observed, image)
+    }
+
     pub fn unchanged_between(&self, earlier: &Image, image: &Image) -> bool {
         image.includes_assembly_prefix(&self.observed)
             && !self

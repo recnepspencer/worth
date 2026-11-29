@@ -96,11 +96,9 @@ impl WorthQueryLiveDeliverySource {
                 predicate,
             })
             .unwrap_or_else(|_| panic!("reserved live batch initializes once"));
-        let windows: Vec<_> = partition.windows.values().cloned().collect();
+        let dispatch = partition.windows.dispatch();
         drop(state);
-        for window in windows {
-            window.publish(slot.clone(), basis);
-        }
+        dispatch.publish(slot, basis);
         emitted
     }
 }

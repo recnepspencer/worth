@@ -4,10 +4,10 @@ use worth_query_installation::facade::{
 };
 use worth_runtime_bridge::facade::{
     AspectKeySelector, BridgeAspectRegistration, BridgeAspectRegistrationId,
-    BridgeConditionalRuntimeBuilder, BridgeMappingId, BridgeMappingRegistration,
+    BridgeConditionalRuntimeBuilder,
     BridgeRuntimePolicy, BridgeSealedRuntimeAssembly, BridgeSourceCapability,
-    BridgeSourceCapabilitySet, BridgeTruthViewSelector, CoarseRoutingMode, MappingSelector,
-    RuntimeBridge, RuntimeBridgeBuilder, RuntimeBridgeRelationalSource, SignalInvalidationScope,
+    BridgeSourceCapabilitySet, BridgeTruthViewSelector, MappingSelector,
+    RuntimeBridge, RuntimeBridgeBuilder, RuntimeBridgeRelationalSource,
     SliceWideningPolicy, SnapshotReadContract, SourceDeclaration, SourceDeclarationIdentity,
     SubscriptionSliceKind, TruthDeltaSurfaceKind, TruthPatchScope, TruthPatchTargetSelector,
 };
@@ -29,11 +29,6 @@ use installed_custody::InstalledBridgeCustody;
 use super::{
     WorthQueryPrimaryGraphInstallationDenial, WorthQueryPrimaryGraphInstallationDenialKind,
 };
-
-struct WorthQueryApplicationFieldMappings {
-    routing: BridgeMappingRegistration,
-    aspect: BridgeAspectRegistration,
-}
 
 pub struct WorthQueryApplicationBridgeInstallation {
     ordinary: RuntimeBridge,
@@ -192,11 +187,11 @@ where
         .map_err(|error| bridge_denial(format!("{error:?}")).with_bridge_build_cause(error))
 }
 
-fn application_mappings<Schema>(
+fn application_aspect_registrations<Schema>(
     schema: &WorthQueryInstalledApplicationSchema<Schema>,
     layout: &super::schema_layout::WorthQueryPrimaryGraphLayout,
 ) -> Result<
-    impl Iterator<Item = WorthQueryApplicationFieldMappings> + use<Schema>,
+    Vec<BridgeAspectRegistration>,
     WorthQueryPrimaryGraphInstallationDenial,
 >
 where
@@ -211,12 +206,11 @@ where
                 entity,
                 aspect,
                 field,
-                scalar_family,
                 ..
-            } => Some((entity, aspect, field, scalar_family)),
+            } => Some((entity, aspect, field)),
             _ => None,
         })
-        .map(|(entity, aspect, field, _scalar_family)| {
+        .map(|(entity, aspect, field)| {
             let aspect_key = worth_foundational::facade::AspectKey::new(aspect)
                 .ok_or_else(|| bridge_denial(aspect))?;
             let contract = layout
@@ -225,46 +219,22 @@ where
                 .ok_or_else(|| bridge_denial(aspect))?;
             let field_key = worth_foundational::facade::FieldKey::new(field)
                 .ok_or_else(|| bridge_denial(field))?;
-            let identity = format!(
-                "application-field:{}:{}:{entity}:{aspect}:{field}",
-                schema.owner(),
-                schema.schema_name(),
-            );
-            let snapshot = SnapshotReadContract::new(contract);
-            let routing = BridgeMappingRegistration::new(
-                BridgeMappingId::from_stable_name(identity),
-                TruthPatchScope::for_entity_field(
-                    MappingSelector::exact(entity.as_str()),
-                    aspect_key.clone(),
-                    field_key,
-                ),
-                snapshot.clone(),
-                SignalInvalidationScope::from_stable_name(format!(
-                    "application-field-signal:{entity}:{aspect}:{field}"
-                )),
-                CoarseRoutingMode::Direct,
-            );
-            let aspect = BridgeAspectRegistration::new(
+            Ok(BridgeAspectRegistration::new(
                 BridgeAspectRegistrationId::from_stable_name(format!(
                     "application-field:{entity}:{aspect}:{field}"
                 )),
                 TruthPatchScope::new(
                     MappingSelector::any(),
                     AspectKeySelector::exact(aspect_key),
-                    TruthPatchTargetSelector::entity_field(
-                        worth_foundational::facade::FieldKey::new(field)
-                            .expect("installed schema field keys are validated"),
-                    ),
+                    TruthPatchTargetSelector::entity_field(field_key),
                 ),
-                snapshot,
+                SnapshotReadContract::new(contract),
                 TruthDeltaSurfaceKind::EntityField,
                 SubscriptionSliceKind::SignalField,
                 SliceWideningPolicy::Disallow,
-            );
-            Ok(WorthQueryApplicationFieldMappings { routing, aspect })
+            ))
         })
-        .collect::<Result<Vec<_>, _>>()
-        .map(Vec::into_iter)
+        .collect()
 }
 
 fn bridge_denial(subject: impl Into<String>) -> WorthQueryPrimaryGraphInstallationDenial {

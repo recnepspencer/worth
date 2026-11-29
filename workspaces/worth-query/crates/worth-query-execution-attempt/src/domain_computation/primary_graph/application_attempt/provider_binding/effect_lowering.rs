@@ -116,11 +116,12 @@ pub(super) fn lower_provider_effect(
         WorthQueryApplicationRealizedEffect::UpdateEntity {
             entity_id, fields, ..
         } => lower_update_entity(facts, entity_id, fields),
-        WorthQueryApplicationRealizedEffect::PatchOptionalEntityFields {
+        WorthQueryApplicationRealizedEffect::PatchEntityFields {
             entity,
             entity_id,
+            mode,
             fields,
-        } => entity_field_patch::optional(facts, contracts, &entity, entity_id, fields),
+        } => entity_field_patch::lower(facts, contracts, &entity, entity_id, mode, fields),
         WorthQueryApplicationRealizedEffect::RemoveAspect {
             entity,
             entity_id,

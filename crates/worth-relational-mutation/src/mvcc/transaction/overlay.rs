@@ -37,9 +37,24 @@ impl DetachedRelationalTransactionOverlay {
     ) -> Result<(OrderedStore<IndexRow>, RelationalTransactionFootprint), Denial> {
         let mut index = Author::new(&self.index, policy)?;
         let footprint = footprint
-            .for_staged_batch(batch, self.batches.len(), policy, |row| index.insert(row))?;
+            .for_staged_batch(batch, self.batches.len(), 0, policy, |row| index.insert(row))?;
         Ok((index.finish()?, footprint))
     }
+    /// The original single writer retains its authored slot order. Index only
+    /// the suffix when it adds intents into that same worker's batch.
+    pub fn prepare_authoring_suffix(
+        &self,
+        suffix: &WorkerIntentBatch,
+        footprint: &RelationalTransactionFootprint,
+        policy: ExecutionAllocationPolicy<'_, '_>,
+    ) -> Result<(OrderedStore<IndexRow>, RelationalTransactionFootprint), Denial> {
+        let mut index = Author::new(&self.index, policy)?;
+        let first = self.batches[0].intents.len();
+        let footprint = footprint
+            .for_staged_batch(suffix, 0, first, policy, |row| index.insert(row))?;
+        Ok((index.finish()?, footprint))
+    }
+
     pub fn reserve_input_directory(&mut self) -> Result<(), Denial> {
         let requested_batches = self
             .batches
@@ -99,13 +114,19 @@ impl DetachedRelationalTransactionOverlay {
     pub fn batches(&self) -> &[WorkerIntentBatch] {
         &self.batches
     }
-    pub fn prefix_index(&self, batch_len: usize) -> Result<OrderedStore<IndexRow>, Denial> {
+    pub fn prefix_index(&self, batch_len: usize, first_batch_len: usize) -> Result<OrderedStore<IndexRow>, Denial> {
         let mut index = Author::new(
             &OrderedStore::default(),
             ExecutionAllocationPolicy::SystemAllocation,
         )?;
         for (batch_index, batch) in self.batches[..batch_len].iter().enumerate() {
-            super::overlay_indexing::index_batch(batch, batch_index, |row| index.insert(row))?;
+            if batch_index == 0 {
+                super::overlay_indexing::index_intents(
+                    &batch.intents[..first_batch_len], 0, 0, |row| index.insert(row),
+                )?;
+            } else {
+                super::overlay_indexing::index_batch(batch, batch_index, |row| index.insert(row))?;
+            }
         }
         index.finish()
     }

@@ -178,13 +178,18 @@ pub fn candidate(
                 entries.entity(&prefix, *entity_id);
                 entries.fields(&prefix, fields, context)?;
             }
-            Effect::PatchOptionalEntityFields {
+            Effect::PatchEntityFields {
                 entity,
                 entity_id,
                 fields,
+                mode,
             } => {
                 check_interruption(context)?;
-                entries.text(format!("{prefix}.kind"), "optional");
+                let kind = match mode {
+                    worth_relational::facade::transactions::AspectMutationMode::RequirePresent => "update",
+                    worth_relational::facade::transactions::AspectMutationMode::UpsertOptionalOrNoopClear => "optional",
+                };
+                entries.text(format!("{prefix}.kind"), kind);
                 entries.text(format!("{prefix}.entity-kind"), entity);
                 entries.entity(&prefix, *entity_id);
                 entries.number(format!("{prefix}.count"), fields.len() as u64);

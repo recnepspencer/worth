@@ -4,8 +4,14 @@ use super::super::{
     CausalInspectionPerformanceEnvelope, CausalMaterializationReceipt,
 };
 use super::bridge_backed::QueryCausalEvidenceReferenceArtifact;
+use crate::evidence_identity::WorthQueryEvidenceIdentity;
 
+#[derive(Clone, Debug, Eq, PartialEq)]
 pub(in crate::causal_inspection::materialization) struct BuiltBridgeBackedArtifact {
+    pub(in crate::causal_inspection::materialization) bridge_envelope_identity:
+        WorthQueryEvidenceIdentity,
+    pub(in crate::causal_inspection::materialization) bridge_receipt_identity:
+        WorthQueryEvidenceIdentity,
     pub(in crate::causal_inspection::materialization) boundary_categories:
         Vec<CausalInspectionBoundaryEnvelopeCategory>,
     pub(in crate::causal_inspection::materialization) evidence_references:

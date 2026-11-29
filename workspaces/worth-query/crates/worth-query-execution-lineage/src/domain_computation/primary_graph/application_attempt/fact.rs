@@ -26,7 +26,6 @@ pub mod source_publication_read;
 pub use applied_source_alignment::AppliedSourceAlignment;
 pub use managed_source_read::ManagedSourceRead;
 
-pub mod workflow_definition_predecessor;
 pub mod workflow_history_basis;
 pub use workflow_history_basis::WorkflowHistoryRequirement;
 pub mod workflow_instance_capacity;

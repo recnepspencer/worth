@@ -89,6 +89,7 @@ fn compare(
                             || !walks.equal_aggregate(
                                 &left.aggregate,
                                 &right.aggregate,
+                                execution,
                                 context,
                                 control,
                             )?
@@ -101,7 +102,7 @@ fn compare(
                 match (&left.components, &right.components) {
                     (None, None) => {}
                     (Some(a), Some(b)) if a.meaning == b.meaning && a.binding == b.binding => {
-                        if !walks.equal_component(&a.body, &b.body, context, control)? {
+                        if !walks.equal_component(&a.body, &b.body, execution, context, control)? {
                             return Ok(false);
                         }
                     }

@@ -64,18 +64,8 @@ impl AggregateObservation {
         if let Some(control) = control {
             scope = scope.with_control(control);
         }
-        let current = match pin.read_aggregate(execution, scope) {
-            Ok(value) => value,
-            Err(stop) => {
-                return match stop.kind {
-                    Denial::Read(cause) => Err(Failure::Execution(cause)),
-                    Denial::MemberUnavailable
-                    | Denial::WrongMemberKind
-                    | Denial::NotAggregateRelation
-                    | Denial::DefinitionUnavailable => Ok(false),
-                    _ => Err(Failure::Unavailable),
-                }
-            }
+        let Some(current) = aggregate_answer(pin.read_aggregate(execution, scope))? else {
+            return Ok(false);
         };
         poll()?;
         Self::same_native(&self.native, &current, poll)
@@ -108,25 +98,36 @@ impl AggregateObservation {
     ) -> Result<bool, Failure> {
         let answer = execution
             .run_native_with_checkpoint(|context| {
-                let left = left
-                    .read_aggregate(execution, self.key.native_scope())
-                    .map_err(support_stop)?;
-                let right = right
-                    .read_aggregate(execution, self.key.native_scope())
-                    .map_err(support_stop)?;
-                Self::same_native(&left, &right, || {
-                    Self::checkpoint(context).map_err(Failure::Execution)
-                })
+                let left =
+                    aggregate_answer(left.read_aggregate(execution, self.key.native_scope()))?;
+                let right =
+                    aggregate_answer(right.read_aggregate(execution, self.key.native_scope()))?;
+                match (left, right) {
+                    (Some(left), Some(right)) => Self::same_native(&left, &right, || {
+                        Self::checkpoint(context).map_err(Failure::Execution)
+                    }),
+                    (None, None) => Ok(true),
+                    _ => Ok(false),
+                }
             })
             .map_err(|cause| Failure::Execution(cause.into()))?;
         answer.0
     }
 }
 
-pub fn support_stop(stop: PinnedAggregateReadDenial) -> Failure {
-    match stop.kind {
-        Denial::Read(cause) => Failure::Execution(cause),
-        _ => Failure::Unavailable,
+pub(super) fn aggregate_answer<T>(
+    answer: Result<T, PinnedAggregateReadDenial>,
+) -> Result<Option<T>, Failure> {
+    match answer {
+        Ok(value) => Ok(Some(value)),
+        Err(stop) => match stop.kind {
+            Denial::Read(cause) => Err(Failure::Execution(cause)),
+            Denial::MemberUnavailable
+            | Denial::WrongMemberKind
+            | Denial::NotAggregateRelation
+            | Denial::DefinitionUnavailable => Ok(None),
+            _ => Err(Failure::Unavailable),
+        },
     }
 }
 

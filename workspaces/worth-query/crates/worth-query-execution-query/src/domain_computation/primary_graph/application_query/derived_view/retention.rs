@@ -14,7 +14,9 @@ use worth_runtime_world::facade::{
 
 use super::dependency::ViewDependency;
 use super::{registry::ManagedDerivedViewRegistry, WorthQueryManagedDerivedViewKey};
-use worth_runtime_bridge::facade::{BridgeScopedRecipe, BridgeScopedRecipeKey, BridgeScopedRecipeOwner};
+use worth_runtime_bridge::facade::{
+    BridgeScopedRecipe, BridgeScopedRecipeKey, BridgeScopedRecipeOwner,
+};
 
 use worth_query_execution_lineage::facade::domain_computation::primary_graph::application_query::derived_view::retention::denial;
 mod image;
@@ -42,14 +44,15 @@ pub trait WorthQueryManagedDerivedValue: Eq + Send + Sync + 'static {
 }
 
 struct RetainedEntry<Value> {
-    dependencies: BTreeSet<ViewDependency>,
+    charged_bytes: usize,
+    member_bytes: usize,
     recipe: BridgeScopedRecipeKey<Value>,
 }
 
 struct ViewState<Value> {
     current_commit: CompositeCommitIdentity,
     membership_key: Option<WorthQueryManagedDerivedViewKey>,
-    membership: BTreeSet<ViewDependency>,
+    membership_bytes: usize,
     entries: BTreeMap<WorthQueryManagedDerivedViewKey, RetainedEntry<Value>>,
     recipe: Option<BridgeScopedRecipe>,
     recipe_owner: BridgeScopedRecipeOwner,
@@ -104,7 +107,7 @@ where
             retained: Mutex::new(ViewState {
                 current_commit: commit,
                 membership_key: None,
-                membership: BTreeSet::new(),
+                membership_bytes: 0,
                 entries: BTreeMap::new(),
                 recipe: None,
                 recipe_owner,
@@ -180,8 +183,14 @@ where
                 return Err(WorthQueryManagedDerivedViewDenial::IncompleteDependencies);
             }
         }
-        retained.replace_image(membership_key, member_tokens, membership, replacement)?;
-        retained.charged_bytes = bytes;
+        retained.replace_image(
+            membership_key,
+            member_tokens,
+            membership,
+            replacement,
+            bytes,
+            &self.limits,
+        )?;
         retained.advance_revision();
         retained.cold = false;
         Ok(())
@@ -243,9 +252,6 @@ where
                 Denial::ColdReconstructionRequired
             });
         }
-        if retained.membership.is_empty() {
-            return Err(Denial::IncompleteDependencies);
-        }
         Ok(())
     }
 
@@ -275,7 +281,7 @@ impl<Value> ViewState<Value> {
     fn clear_image(&mut self) {
         self.entries.clear();
         self.membership_key = None;
-        self.membership.clear();
+        self.membership_bytes = 0;
         self.recipe = None;
         self.membership_recipe = None;
         self.charged_bytes = 0;

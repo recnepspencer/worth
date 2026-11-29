@@ -1,7 +1,7 @@
 mod checkpoint;
-mod direct;
-mod workflow;
+mod inspection;
 
 pub use checkpoint::WorthQueryYieldedCheckpointInspection;
-pub use direct::WorthQueryYieldedDirectRunInspection;
-pub use workflow::WorthQueryYieldedWorkflowRunInspection;
+pub use inspection::{
+    WorthQueryYieldedDirectRunInspection, WorthQueryYieldedWorkflowRunInspection,
+};

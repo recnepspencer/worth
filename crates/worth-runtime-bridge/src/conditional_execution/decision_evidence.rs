@@ -14,6 +14,7 @@ pub struct BridgeConditionalDecisionEvidence {
     pub(super) reentry_counters: BridgeConditionalReentryCounters,
     pub(super) performed_signal_invalidation: Option<SignalInvalidationExecutionReceipt>,
     pub(super) _reservation: super::retention::BridgeRetentionReservation,
+    pub(super) managed_session: Option<std::sync::Arc<super::managed_wake_execution::RetainedWakeSession>>,
 }
 
 impl BridgeConditionalDecisionEvidence {

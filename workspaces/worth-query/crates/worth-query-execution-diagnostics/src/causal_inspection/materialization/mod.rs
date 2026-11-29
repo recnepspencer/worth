@@ -5,7 +5,6 @@ mod denied;
 pub use denied::materialize_denied_causal_inspection;
 
 mod artifacts;
-mod bridge_denial;
 pub(crate) mod contract;
 mod exploration;
 mod performance;
@@ -30,11 +29,6 @@ pub use artifacts::{
     AdmittedQueryCausalInspectionArtifact, AdvisoryQueryCausalInspectionArtifact,
     QueryCausalEvidenceReferenceArtifact, QueryCausalInspectionArtifact,
 };
-pub(crate) use bridge_denial::{
-    materialize_bridge_denied_admitted_causal_inspection,
-    materialize_bridge_denied_advisory_causal_inspection,
-};
-use contract::validate_materialization_contract;
 pub use exploration::{CausalInspectionArtifactDecisionTrace, CausalInspectionArtifactIntegrity};
 pub use performance::CausalInspectionPerformanceEnvelope;
 pub use policy::{
@@ -44,10 +38,6 @@ pub use policy::{
 };
 pub use proof::CausalBridgeReadmissionProof;
 pub use receipt::CausalMaterializationReceipt;
-use temporal_async::{
-    project_admitted_temporal_async_explanation, project_advisory_temporal_async_explanation,
-    project_denied_temporal_async_explanation,
-};
 pub use temporal_async::{
     QueryCausalTemporalAsyncExplanation, QueryCausalTemporalAsyncExplanationKind,
 };
@@ -62,39 +52,11 @@ pub fn materialize_admitted_causal_inspection(
     redaction_policy: CausalInspectionRedactionPolicy,
     materialization_policy: CausalInspectionMaterializationPolicy,
 ) -> Result<QueryCausalInspectionArtifact, CausalInspectionConstructionStop> {
-    let readmission_proof = validate_bridge_summary(
-        inspection.admitted_inspection_identity(),
-        inspection.subject().anchor_identity(),
-        BridgeCausalInspectionAdmissionSummaryKind::Admitted,
+    BridgeBackedInspection::Admitted(inspection).materialize(
         envelope,
-    )?;
-    validate_materialization_contract(
-        inspection.subject().query_observation_evidence_identity(),
-        inspection.subject().requested_evidence_families(),
-        envelope,
-        materialization_policy,
-    )?;
-    let built = build_bridge_backed_artifact(
-        CausalInspectionArtifactKind::Admitted,
-        inspection.admitted_inspection_identity(),
-        inspection.subject().query_observation_evidence_identity(),
-        None,
-        envelope,
-        &readmission_proof,
         redaction_policy,
         materialization_policy,
-    )?;
-    let temporal_async_explanation = project_admitted_temporal_async_explanation(inspection)?;
-    Ok(QueryCausalInspectionArtifact::Admitted(
-        AdmittedQueryCausalInspectionArtifact::from_parts(
-            inspection.admitted_inspection_identity(),
-            inspection.subject().query_observation_identity(),
-            inspection.subject().result_shape_context_identity(),
-            envelope,
-            temporal_async_explanation,
-            built,
-        )?,
-    ))
+    )
 }
 
 pub fn materialize_advisory_causal_inspection(
@@ -103,45 +65,15 @@ pub fn materialize_advisory_causal_inspection(
     redaction_policy: CausalInspectionRedactionPolicy,
     materialization_policy: CausalInspectionMaterializationPolicy,
 ) -> Result<QueryCausalInspectionArtifact, CausalInspectionConstructionStop> {
-    let readmission_proof = validate_bridge_summary(
-        inspection.advisory_inspection_identity(),
-        inspection.subject().anchor_identity(),
-        BridgeCausalInspectionAdmissionSummaryKind::Advisory,
+    BridgeBackedInspection::Advisory(inspection).materialize(
         envelope,
-    )?;
-    validate_materialization_contract(
-        inspection.subject().query_observation_evidence_identity(),
-        inspection.subject().requested_evidence_families(),
-        envelope,
-        materialization_policy,
-    )?;
-    let advisory_reason = inspection
-        .decision()
-        .advisory_kind()
-        .map_or("advisory".to_string(), |kind| kind.as_str().to_string());
-    let built = build_bridge_backed_artifact(
-        CausalInspectionArtifactKind::Advisory,
-        inspection.advisory_inspection_identity(),
-        inspection.subject().query_observation_evidence_identity(),
-        Some(&advisory_reason),
-        envelope,
-        &readmission_proof,
         redaction_policy,
         materialization_policy,
-    )?;
-    let temporal_async_explanation = project_advisory_temporal_async_explanation(inspection)?;
-    Ok(QueryCausalInspectionArtifact::Advisory(
-        AdvisoryQueryCausalInspectionArtifact::from_parts(
-            inspection.advisory_inspection_identity(),
-            inspection.subject().query_observation_identity(),
-            inspection.subject().result_shape_context_identity(),
-            advisory_reason,
-            envelope,
-            temporal_async_explanation,
-            built,
-        )?,
-    ))
+    )
 }
+
+mod bridge_backed;
+pub(super) use bridge_backed::{bridge_admission_summary, BridgeBackedInspection};
 
 pub fn validate_bridge_summary(
     query_admission_identity: &super::identity::CausalInspectionOutcomeIdentity,
@@ -169,29 +101,9 @@ pub fn validate_bridge_summary(
         )?)
         .into());
     }
-    let expected_summary = match expected_kind {
-        BridgeCausalInspectionAdmissionSummaryKind::Admitted => {
-            BridgeCausalInspectionAdmissionSummary::admitted(
-                query_admission_identity
-                    .evidence_identity()
-                    .bridge_evidence_identity(),
-                anchor_identity
-                    .evidence_identity()
-                    .bridge_evidence_identity(),
-            )
-        }
-        BridgeCausalInspectionAdmissionSummaryKind::Advisory => {
-            BridgeCausalInspectionAdmissionSummary::advisory(
-                query_admission_identity
-                    .evidence_identity()
-                    .bridge_evidence_identity(),
-                anchor_identity
-                    .evidence_identity()
-                    .bridge_evidence_identity(),
-            )
-        }
-    }
-    .expect("existing Query admission and anchor digests should form a bridge summary");
+    let expected_summary =
+        bridge_admission_summary(expected_kind, query_admission_identity, anchor_identity)
+            .expect("existing Query admission and anchor digests should form a bridge summary");
     if expected_summary.summary_for_reporting() != envelope.admission_summary_for_reporting() {
         return Err((CausalInspectionMaterializationError::new(
             CausalInspectionMaterializationErrorKind::AdmissionSummaryDigestMismatch,
@@ -241,7 +153,7 @@ fn build_bridge_backed_artifact(
         .count();
     let performance =
         CausalInspectionPerformanceEnvelope::for_bridge_envelope(envelope, redaction_count)?;
-    let detail_identity = materialized_detail_identity(
+    let detail_identity = compose_causal_materialized_detail_identity(
         query_observation_identity,
         advisory_reason,
         readmission_proof,
@@ -279,6 +191,8 @@ fn build_bridge_backed_artifact(
         Some(&bridge_envelope_identity),
     )?;
     Ok(BuiltBridgeBackedArtifact {
+        bridge_envelope_identity,
+        bridge_receipt_identity,
         boundary_categories: policy::boundary_categories(),
         evidence_references,
         performance,
@@ -302,27 +216,6 @@ pub(super) fn causal_materialization_identity(
         query_observation_identity,
         bridge_identity,
         bridge_envelope,
-    )
-}
-
-fn materialized_detail_identity(
-    query_observation_identity: &WorthQueryEvidenceIdentity,
-    advisory_reason: Option<&str>,
-    readmission_proof: &CausalBridgeReadmissionProof,
-    evidence_references: &[QueryCausalEvidenceReferenceArtifact],
-    redaction_policy: CausalInspectionRedactionPolicy,
-    materialization_policy: CausalInspectionMaterializationPolicy,
-) -> Result<
-    super::identity::CausalInspectionMaterializedDetailIdentity,
-    WorthQueryEvidenceIdentityDerivationDenial,
-> {
-    compose_causal_materialized_detail_identity(
-        query_observation_identity,
-        advisory_reason,
-        readmission_proof,
-        evidence_references,
-        redaction_policy,
-        materialization_policy,
     )
 }
 

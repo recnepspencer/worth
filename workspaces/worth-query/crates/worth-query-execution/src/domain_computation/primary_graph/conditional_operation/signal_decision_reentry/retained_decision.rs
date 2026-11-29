@@ -2,73 +2,57 @@ use worth_runtime_bridge::facade::BridgeConditionalDecisionEvidence;
 
 pub(in crate::domain_computation::primary_graph::conditional_operation) enum WorthQueryRetainedConditionalDecision
 {
-    OperationPreparationPending(
-        BridgeConditionalDecisionEvidence,
-        crate::domain_computation::WorthQueryProductPreparationPending,
-    ),
-    OperationPreparationRefused(
-        BridgeConditionalDecisionEvidence,
-        crate::domain_computation::WorthQueryProductPreparationRefused,
-    ),
-    OperationCleanupRequired(
-        BridgeConditionalDecisionEvidence,
-        Box<super::super::retained_managed_cleanup::RetainedManagedCleanup>,
-    ),
-    OperationProductStale(
-        BridgeConditionalDecisionEvidence,
-        crate::domain_computation::WorthQueryProductStaleApplication,
-    ),
-    OperationNoEffect(
-        BridgeConditionalDecisionEvidence,
-        crate::domain_computation::primary_graph::WorthQueryApplicationNoEffectCause,
-    ),
-    Eligible(BridgeConditionalDecisionEvidence),
-    Suppressed(BridgeConditionalDecisionEvidence),
-    Deferred(BridgeConditionalDecisionEvidence),
-    OperationRetryable(
-        BridgeConditionalDecisionEvidence,
-        super::super::WorthQueryConditionalReentryFailure,
-    ),
-    OperationCommitRetryable(
-        BridgeConditionalDecisionEvidence,
+    Evaluated(BridgeConditionalDecisionEvidence, ConditionalWakeProgress),
+    Failed(worth_runtime_bridge::facade::BridgeConditionalDenial),
+    InterruptedDuringReentry,
+}
+
+pub(in crate::domain_computation::primary_graph::conditional_operation) enum ConditionalWakeProgress
+{
+    PreparationPending(crate::domain_computation::WorthQueryProductPreparationPending),
+    PreparationRefused(crate::domain_computation::WorthQueryProductPreparationRefused),
+    CleanupRequired(Box<super::super::retained_managed_cleanup::RetainedManagedCleanup>),
+    ProductStale(crate::domain_computation::WorthQueryProductStaleApplication),
+    NoEffect(crate::domain_computation::primary_graph::WorthQueryApplicationNoEffectCause),
+    Eligible,
+    Suppressed,
+    Deferred,
+    Retryable(super::super::WorthQueryConditionalReentryFailure),
+    CommitRetryable(
         crate::domain_computation::primary_graph::WorthQueryApplicationCommitDenialKind,
     ),
-    OperationExecutionControlRetryable(
-        BridgeConditionalDecisionEvidence,
-        crate::domain_computation::WorthQueryProviderSessionControlStopKind,
-    ),
-    OperationBackpressured(
-        BridgeConditionalDecisionEvidence,
-        WorthQueryOperationBackpressureCause,
-    ),
-    OperationControlStopped(
-        BridgeConditionalDecisionEvidence,
-        super::super::application_operation_reentry::WorthQueryTemporalControlStop,
-    ),
-    OperationTerminalFailure(
-        BridgeConditionalDecisionEvidence,
-        super::super::application_operation_reentry::WorthQueryTemporalTerminalFailure,
-    ),
-    OperationProductUnpublished(
-        BridgeConditionalDecisionEvidence,
+    ExecutionControlRetryable(crate::domain_computation::WorthQueryProviderSessionControlStopKind),
+    Backpressured(WorthQueryOperationBackpressureCause),
+    ControlStopped(super::super::application_operation_reentry::WorthQueryTemporalControlStop),
+    TerminalFailure(super::super::application_operation_reentry::WorthQueryTemporalTerminalFailure),
+    ProductUnpublished(
         crate::domain_computation::WorthQueryProductUnpublishedRecovery,
         worth_runtime_world::facade::ProductUnpublishedCause,
     ),
-    OperationIndeterminate(
-        BridgeConditionalDecisionEvidence,
-        super::super::WorthQueryConditionalReentryFailure,
-    ),
-    OperationCommitted(
-        BridgeConditionalDecisionEvidence,
-        Option<worth_foundational::facade::DurableCompositeCommitIdentity>,
-    ),
-    OperationAlreadyCommitted(
-        BridgeConditionalDecisionEvidence,
-        Option<worth_foundational::facade::DurableCompositeCommitIdentity>,
-    ),
-    OperationRetiredNoEffect(BridgeConditionalDecisionEvidence),
-    Failed(worth_runtime_bridge::facade::BridgeConditionalDenial),
-    InterruptedDuringReentry,
+    Indeterminate(super::super::WorthQueryConditionalReentryFailure),
+    Committed(Option<worth_foundational::facade::DurableCompositeCommitIdentity>),
+    AlreadyCommitted(Option<worth_foundational::facade::DurableCompositeCommitIdentity>),
+    RetiredNoEffect,
+}
+
+impl WorthQueryRetainedConditionalDecision {
+    pub(in crate::domain_computation::primary_graph::conditional_operation) fn progress(
+        &self,
+    ) -> Option<&ConditionalWakeProgress> {
+        match self {
+            Self::Evaluated(_, progress) => Some(progress),
+            Self::Failed(_) | Self::InterruptedDuringReentry => None,
+        }
+    }
+
+    pub(in crate::domain_computation::primary_graph::conditional_operation) fn evidence_mut(
+        &mut self,
+    ) -> Option<&mut BridgeConditionalDecisionEvidence> {
+        match self {
+            Self::Evaluated(evidence, _) => Some(evidence),
+            Self::Failed(_) | Self::InterruptedDuringReentry => None,
+        }
+    }
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]

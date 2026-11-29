@@ -121,10 +121,7 @@ impl<'a, 'request, 'authority> MaterialFootprintStorage<'a, 'request, 'authority
             super::normalize_source_footprint(footprint);
             return Ok(());
         }
-        super::material_ordering::normalize(self, footprint)
-    }
-    pub fn execution(&self) -> &ExecutionRequest<'request, 'authority> {
-        self.execution
+        super::normalize_metered(self.execution, self, footprint)
     }
 }
 

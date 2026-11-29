@@ -21,7 +21,10 @@ where
     if row.occurrence().recovery.is_some() {
         return Err(ResourceCause::RecoveryHandoffRequired);
     }
-    close::drain_candidate(runtime, row)?;
+    if row.occurrence().candidate.is_some() {
+        let bridge = resource_step(runtime, row)?;
+        close::drain_candidate(&bridge, row)?;
+    }
     finish_previous_provider(execution, installed, row)?;
     let source = installed.storage.source(row.key());
     let occurrence = row.occurrence_mut();
@@ -45,8 +48,6 @@ where
     if owner.request_handle() != before {
         occurrence.relational_supersession = None;
         occurrence.business_product = selected.retained_clone();
-        occurrence.retry = None;
-        occurrence.timeout = None;
         if source
             .declaration
             .resource_descriptor()

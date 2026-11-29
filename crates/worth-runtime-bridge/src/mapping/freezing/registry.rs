@@ -116,6 +116,17 @@ pub struct FrozenMappingRegistry {
 }
 
 impl FrozenMappingRegistry {
+    pub(crate) fn freeze_delivery_routing(
+        registrations: Vec<BridgeMappingRegistration>,
+        native_publications: bool,
+    ) -> Result<Self, BridgeBuildError> {
+        if native_publications && registrations.is_empty() {
+            Ok(Self::default())
+        } else {
+            Self::freeze(registrations)
+        }
+    }
+
     pub(crate) fn freeze(
         mut registrations: Vec<BridgeMappingRegistration>,
     ) -> Result<Self, BridgeBuildError> {
