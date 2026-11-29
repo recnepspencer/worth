@@ -7,7 +7,9 @@ pub struct Input {
     pub collateral_third_observation: bool,
 }
 worth_query_structured_value_binding!(pub InputBinding for Input {identity: "native-record-patterns.complete-retire-input.v1"});
-worth_query_operation!(pub Retire for Schema, input InputBinding);
+worth_query_operation!(pub Retire for Schema, input InputBinding;
+    writes [AnnotationNote]
+);
 worth_query_operation_reads!(Retire => [Record]);
 impl OperationDeletes<Retire> for Record {}
 pub struct Outputs;

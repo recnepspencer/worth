@@ -90,3 +90,5 @@ pub fn declare(
 ) -> ApplicationSchemaDeclarationBuilder<Schema> {
     schema.operation_projection_work_budget(CorrectableRetention::reference(), 8)
 }
+
+impl worth_query_decl::facade::application_schema::OperationWrites<CorrectableRetention> for DocumentRetentionField {}

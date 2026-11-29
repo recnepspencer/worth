@@ -243,3 +243,5 @@ pub(super) fn preserve<Schema: TopologySchemaBinding>(
             .map_err(HandlerExecutionDenial::new)
     }
 }
+
+impl worth_query_decl::facade::application_schema::OperationWrites<TotalRegionOutput> for SupportValue {}

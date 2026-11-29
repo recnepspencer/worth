@@ -107,7 +107,9 @@ worth_query_policy!(pub AccountAccessPolicy in HookSchema);
 pub struct ChangeStatusInput;
 worth_query_portable_type!(ChangeStatusInput => "worth.query.test.checked-hook-input.v1");
 worth_query_structured_value_binding!(pub ChangeStatusInputBinding for ChangeStatusInput { identity: "worth.query.test.checked-hook-input.v1" });
-worth_query_operation!(pub ChangeStatus for HookSchema, input ChangeStatusInputBinding);
+worth_query_operation!(pub ChangeStatus for HookSchema, input ChangeStatusInputBinding;
+    writes [AccountStatus]
+);
 worth_query_operation_requires!(ChangeStatus => [EditAccount]);
 worth_query_operation_reads!(ChangeStatus => [Account]);
 

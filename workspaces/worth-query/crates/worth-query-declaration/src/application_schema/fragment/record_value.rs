@@ -5,7 +5,7 @@ use super::super::{
     ApplicationScalarValueBinding, ApplicationValue,
 };
 use super::record::{Column, DecodeContext, Record, Scalar, Shape};
-use super::{RecordRefusal, RecordRefusalKind as Denial};
+use super::{ColumnPosture, RecordRefusal, RecordRefusalKind as Denial};
 use std::collections::BTreeMap;
 use std::marker::PhantomData;
 
@@ -61,7 +61,12 @@ impl<Set: Scalar<T>, T: 'static> ScalarValue<T> for Set {
             path: path.to_owned(),
             recipe: ApplicationFieldBindingRecipe::of::<Set::Binding>,
             presence: super::super::ApplicationFieldPresence::Required,
-            writable: Set::WRITABLE,
+            posture: if Set::WRITABLE {
+                ColumnPosture::Writable
+            } else {
+                ColumnPosture::ReadOnly
+            },
+            within_optional_record: false,
             equality: false,
             unique: false,
         });
@@ -137,8 +142,7 @@ impl<Set: Record<T>, T: 'static> ValueColumns<T, RecordColumns> for Set {
         path: &str,
         output: &mut BTreeMap<String, ApplicationValue>,
     ) -> Result<(), RecordRefusal> {
-        output.extend(Set::record().encode_field(value, path)?);
-        Ok(())
+        Set::record().encode_field_into(value, path, output)
     }
 
     fn decode(

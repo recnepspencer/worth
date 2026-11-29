@@ -219,7 +219,9 @@ pub struct AmendMarketInput;
 worth_query_portable_type!(AmendMarketInput => "worth.query.test.certification.financial.amend_input.v1");
 worth_query_host::facade::worth_query_structured_value_binding!(pub AmendMarketInputBinding for AmendMarketInput { identity: "worth.query.test.certification.financial.amend_input.v1" });
 
-worth_query_operation!(pub ExecuteFinancial for FinancialHostSchema, input FinancialInputBinding);
+worth_query_operation!(pub ExecuteFinancial for FinancialHostSchema, input FinancialInputBinding;
+    writes [MarketRevisionField, MarketLifecycleField]
+);
 
 worth_query_operation!(pub AmendMarket for FinancialHostSchema, input AmendMarketInputBinding);
 

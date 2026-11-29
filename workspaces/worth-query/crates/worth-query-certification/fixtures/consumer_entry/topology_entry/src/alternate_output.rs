@@ -42,7 +42,9 @@ worth_query_structured_value_binding!(pub AlternatePlanarOutputResultBinding for
 worth_query_structured_value_binding!(pub AlternatePlanarOutputDenialBinding for PlanarMutationDenial {
     identity: "worth.query.certification.alternate-planar-output-denial.v1"
 });
-worth_query_operation!(pub PublishAlternatePlanarOutput for Schema: TopologySchemaBinding, input AlternatePlanarOutputInputBinding);
+worth_query_operation!(pub PublishAlternatePlanarOutput for Schema: TopologySchemaBinding, input AlternatePlanarOutputInputBinding;
+    writes [Length, PositionY]
+);
 worth_query_operation_reads!(PublishAlternatePlanarOutput => [Body]);
 
 pub struct AlternatePlanarOutputBinding<Schema>(PhantomData<fn() -> Schema>);

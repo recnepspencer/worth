@@ -363,3 +363,7 @@ impl OperationHandler<ShopFloorSchema, DeleteAssetBinding> for DeleteAssetHandle
         }
     }
 }
+
+impl worth_query_decl::facade::application_schema::OperationWrites<UpdateAssetOp> for Title {}
+impl worth_query_decl::facade::application_schema::OperationWrites<UpdateAssetOp> for StartMin {}
+impl worth_query_decl::facade::application_schema::OperationWrites<UpdateAssetOp> for FminX {}

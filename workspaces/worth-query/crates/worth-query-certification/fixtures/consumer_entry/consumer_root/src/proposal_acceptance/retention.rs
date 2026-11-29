@@ -27,7 +27,9 @@ pub struct StepKey {
 worth_query_structured_value_binding!(pub InputBinding for RetentionEdit {identity:"proposal-application.retention.input.v1"});
 worth_query_structured_value_binding!(pub ResultBinding for Changed {identity:"proposal-application.retention.result.v1"});
 worth_query_structured_value_binding!(pub DenialBinding for Denial {identity:"proposal-application.retention.denial.v1"});
-worth_query_operation!(pub SetRetention for Schema,input InputBinding);
+worth_query_operation!(pub SetRetention for Schema,input InputBinding;
+    writes [Retention]
+);
 worth_query_operation_reads!(SetRetention => [ModelTarget]);
 
 fn model(input: &RetentionEdit) -> String {

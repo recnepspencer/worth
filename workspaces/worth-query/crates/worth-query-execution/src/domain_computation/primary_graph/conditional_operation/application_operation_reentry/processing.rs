@@ -147,7 +147,9 @@ where
     LifecycleValue: Clone,
     Authorization:
         super::super::WorthQueryTemporalOperationAuthorization<Schema, Operation, Input, Scope>,
-    DueField: WorthQueryTemporalDueFieldWriter<Schema, IntentEntity>,
+    RevisionField::WriteMarker: worth_query_declaration::facade::application_schema::OperationWrites<Operation>,
+    LifecycleField::WriteMarker: worth_query_declaration::facade::application_schema::OperationWrites<Operation>,
+    DueField: WorthQueryTemporalDueFieldWriter<Schema, IntentEntity, Operation>,
 {
     let mut counts = WorthQueryTemporalReentryCounts::default();
     for wake in wakes.iter_mut() {

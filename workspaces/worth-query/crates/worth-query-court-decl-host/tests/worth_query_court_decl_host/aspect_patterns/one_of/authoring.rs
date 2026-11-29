@@ -26,7 +26,9 @@ pub enum Denial {
 worth_query_structured_value_binding!(pub InputBinding for Edit { identity: "native-record-patterns.input.v1" });
 worth_query_structured_value_binding!(pub ResultBinding for Edited { identity: "native-record-patterns.result.v1" });
 worth_query_structured_value_binding!(pub DenialBinding for Denial { identity: "native-record-patterns.denial.v1" });
-worth_query_operation!(pub Transition for Schema, input InputBinding);
+worth_query_operation!(pub Transition for Schema, input InputBinding;
+    writes [FirstValue, SecondValue]
+);
 
 worth_query_operation_removes_aspects!(Transition => [First, Second, Third]);
 fn key(input: &Edit) -> String {

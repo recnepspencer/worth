@@ -21,7 +21,7 @@ pub(super) fn emit<S>(
     if definition
         .fields()
         .iter()
-        .any(|field| field.internal_presence())
+        .any(|field| field.root_presence())
     {
         builder
             .member_provenance

@@ -87,3 +87,6 @@ impl OperationHandler<Schema, ReviseBinding> for Handler {
         }
     }
 }
+
+impl worth_query_declaration::facade::application_schema::OperationWrites<ReviseOwner> for SourceValue {}
+impl worth_query_declaration::facade::application_schema::OperationWrites<ReviseOwner> for OwnerMark {}

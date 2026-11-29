@@ -79,3 +79,5 @@ impl OperationHandler<StockSchema, ShipBinding> for Shipper {
         }
     }
 }
+
+impl worth_query_decl::facade::application_schema::OperationWrites<ShipOp> for OnHand {}

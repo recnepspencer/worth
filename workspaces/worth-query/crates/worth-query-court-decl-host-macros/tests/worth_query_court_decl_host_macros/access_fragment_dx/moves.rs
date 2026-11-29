@@ -80,3 +80,7 @@ impl OperationHandler<StockSchema, AdjustBinding> for Adjuster {
         }
     }
 }
+
+impl worth_query_decl::facade::application_schema::OperationWrites<AdjustOp> for OnHand {}
+// A deliberately inconsistent declaration exercises installed admission.
+impl worth_query_decl::facade::application_schema::OperationWrites<AdjustOp> for Label {}

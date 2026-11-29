@@ -63,3 +63,5 @@ pub fn declare(
 ) -> ApplicationSchemaDeclarationBuilder<Schema> {
     schema
 }
+
+impl worth_query_declaration::facade::application_schema::OperationWrites<ControlSource> for Width {}

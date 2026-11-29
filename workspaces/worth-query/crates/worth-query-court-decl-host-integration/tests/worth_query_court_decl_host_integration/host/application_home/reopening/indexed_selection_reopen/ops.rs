@@ -27,9 +27,13 @@ worth_query_structured_value_binding!(pub UpdateStatusInputBinding for UpdateSta
 worth_query_structured_value_binding!(pub DoneBinding for Done { identity: "indexed-selection-reopen.done.v1" });
 worth_query_operation!(pub InitialProduce for IndexedSelectionSchema, input InitialInputBinding);
 worth_query_operation_creates!(InitialProduce => [Account, Derived]);
-worth_query_operation!(pub PreserveProduce for IndexedSelectionSchema, input PreserveInputBinding);
+worth_query_operation!(pub PreserveProduce for IndexedSelectionSchema, input PreserveInputBinding;
+    writes [DerivedMarker]
+);
 worth_query_operation_reads!(PreserveProduce => [Derived]);
-worth_query_operation!(pub UpdateStatus for IndexedSelectionSchema, input UpdateStatusInputBinding);
+worth_query_operation!(pub UpdateStatus for IndexedSelectionSchema, input UpdateStatusInputBinding;
+    writes [AccountStatus]
+);
 
 pub struct InitialOutputs;
 pub struct BornDerived;

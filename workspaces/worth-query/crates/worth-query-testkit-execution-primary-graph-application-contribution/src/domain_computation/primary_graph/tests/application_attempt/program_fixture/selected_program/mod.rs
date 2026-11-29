@@ -73,3 +73,5 @@ pub fn admitted_program_from_selected(
     }
     effects.finish().unwrap()
 }
+
+impl worth_query_declaration::facade::application_schema::OperationWrites<TouchAccountOperation> for AccountStatus {}

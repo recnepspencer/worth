@@ -25,7 +25,9 @@ pub struct Write {
     pub encoding: Encoding,
 }
 worth_query_structured_value_binding!(pub InputBinding for Write { identity: "domain-write.input.v1" });
-worth_query_operation!(pub WriteOperation for NumericSchema, input InputBinding);
+worth_query_operation!(pub WriteOperation for NumericSchema, input InputBinding;
+    writes [Binary, Canonical, Delegated]
+);
 
 pub fn key(input: &Write) -> String {
     input.key.clone()

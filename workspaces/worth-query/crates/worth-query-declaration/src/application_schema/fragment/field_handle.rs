@@ -138,7 +138,7 @@ where
         recipe: actual,
         content: column.content.clone(),
         equality: column.equality,
-        writable: column.writable,
+        writable: column.posture.writable(),
         presence: column.presence,
         locus,
         path: format!("{prefix}.{path}"),
@@ -238,6 +238,9 @@ fn checked_column<'a>(
     let rejected = || super::super::ApplicationSchemaDeclarationDenial::InvalidRecordField {
         field: locus.clone(),
     };
+    if super::record_presence::is_marker(path) {
+        return Err(rejected());
+    }
     let column = columns
         .iter()
         .find(|column| column.path == path)

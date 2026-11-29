@@ -14,6 +14,9 @@ macro_rules! split_phase {
                 creates: [Node, Realization]; links: [GeneratedBy, Realizes];
             });
             pub type Operation = $operation;
+            impl OperationWrites<Operation> for RealizedValue {}
+            impl OperationWrites<Operation> for CellValue {}
+            impl OperationWrites<Operation> for Value {}
             pub struct Outputs;
             pub struct Output;
             impl WorthQueryApplicationOutputRole for Output {

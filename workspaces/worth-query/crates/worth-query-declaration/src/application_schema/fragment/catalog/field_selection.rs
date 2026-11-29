@@ -1,5 +1,5 @@
 //! Exact typed identity first; name-derived column identity only across marker renames.
-use super::{FragmentCatalog, RecordFieldDefinition};
+use super::{FragmentCatalog, FragmentDefinition, RecordFieldDefinition};
 use crate::application_schema::fragment::ColumnIdentity;
 use crate::application_schema::ApplicationFieldBindingOwnerKind as Owner;
 impl FragmentCatalog {
@@ -23,13 +23,7 @@ impl FragmentCatalog {
         &self,
         identity: ColumnIdentity,
     ) -> Option<&RecordFieldDefinition> {
-        let matches = |field: &&RecordFieldDefinition| {
-            !field.internal_presence
-                && field.recipe.locus().owner_kind() == identity.owner
-                && field.recipe.locus().field() == identity.field
-                && field.recipe.value_type() == identity.value
-                && field.recipe.binding_type() == identity.binding
-        };
+        let matches = |field: &&RecordFieldDefinition| matches_column(field, identity);
         if let Some(fragment) = self.definitions.get(&identity.fragment) {
             return fragment
                 .aspects
@@ -60,4 +54,22 @@ impl FragmentCatalog {
         let field = fields.next()?;
         fields.next().is_none().then_some(field)
     }
+}
+
+impl FragmentDefinition {
+    #[doc(hidden)]
+    pub fn selected_column(&self, identity: ColumnIdentity) -> Option<&RecordFieldDefinition> {
+        self.aspect_by_identity(identity.record, identity.aspect)?
+            .fields
+            .iter()
+            .find(|field| matches_column(field, identity))
+    }
+}
+
+fn matches_column(field: &RecordFieldDefinition, identity: ColumnIdentity) -> bool {
+    !field.internal_presence
+        && field.recipe.locus().owner_kind() == identity.owner
+        && field.recipe.locus().field() == identity.field
+        && field.recipe.value_type() == identity.value
+        && field.recipe.binding_type() == identity.binding
 }

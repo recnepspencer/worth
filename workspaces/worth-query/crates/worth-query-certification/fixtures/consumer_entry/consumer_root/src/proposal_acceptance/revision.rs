@@ -26,7 +26,9 @@ pub struct Decision {
 worth_query_structured_value_binding!(pub InputBinding for ReviseProposal {identity:"proposal-application.revise.input.v1"});
 worth_query_structured_value_binding!(pub ResultBinding for Revised {identity:"proposal-application.revise.result.v1"});
 worth_query_structured_value_binding!(pub DenialBinding for Denial {identity:"proposal-application.revise.denial.v1"});
-worth_query_operation!(pub Revise for Schema,input InputBinding);
+worth_query_operation!(pub Revise for Schema,input InputBinding;
+    writes [ProposalData]
+);
 worth_query_operation_reads!(Revise => [ModelProposal]);
 
 fn model(input: &ReviseProposal) -> String {

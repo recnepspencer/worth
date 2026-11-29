@@ -55,6 +55,15 @@ pub fn prepare_fields(
 }
 
 impl<S, O, I, Scope> WritePort for Builder<S, O, I, Scope> {
+    fn edit(
+        &mut self,
+        target: &ErasedCandidate,
+        aspect: &AspectDefinition,
+        changes: Vec<(&RecordFieldDefinition, Option<AspectValue>)>,
+    ) -> Result<(), FragmentDenial> {
+        self.native_effects().edit_record(target, aspect, changes)
+    }
+
     fn case_record(
         &mut self,
         target: &ErasedCandidate,

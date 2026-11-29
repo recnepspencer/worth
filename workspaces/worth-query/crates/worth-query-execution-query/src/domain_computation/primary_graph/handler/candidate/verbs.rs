@@ -63,6 +63,22 @@ where
         self.candidate.initialize_field(target, field, value)
     }
 
+    /// Requires a write declaration for the selection's marker.
+    ///
+    /// ```compile_fail,E0277
+    /// use worth_query_execution_query::facade::primary_graph::{CandidateWriter, WorthQueryApplicationEffectEntity};
+    /// use worth_query_declaration::facade::application_operation::ApplicationMutationBinding;
+    /// use worth_query_declaration::facade::application_schema::fragment::RecordSelection;
+    /// use worth_query_declaration::facade::application_schema::ApplicationSchema;
+    /// fn write<S: ApplicationSchema, B: ApplicationMutationBinding<S>, F: RecordSelection>(
+    ///     writer: &mut CandidateWriter<'_, S, B>,
+    ///     target: &WorthQueryApplicationEffectEntity<S, F::Entity>,
+    ///     field: F,
+    ///     value: F::Value,
+    /// ) {
+    ///     let _ = writer.write_field(target, field, value);
+    /// }
+    /// ```
     #[inline(always)]
     pub fn write_field<Entity, Aspect, Field, Value>(
         &mut self,
@@ -76,12 +92,50 @@ where
             Aspect = Aspect,
             Value = Value,
         >,
+        Field::WriteMarker: worth_query_declaration::facade::application_schema::OperationWrites<
+            Binding::Operation,
+        >,
     {
         self.candidate.write_field(target, field, value)
     }
 
     /// Writes or clears one optional field using the same observed target and
     /// effect authority as every other handler-authored effect.
+    /// Requires a write declaration for the selection's marker.
+    ///
+    /// ```compile_fail,E0277
+    /// use worth_query_execution_query::facade::primary_graph::{CandidateWriter, WorthQueryApplicationEffectEntity};
+    /// use worth_query_declaration::facade::application_operation::ApplicationMutationBinding;
+    /// use worth_query_declaration::facade::application_schema::fragment::RecordSelection;
+    /// use worth_query_declaration::facade::application_schema::ApplicationSchema;
+    /// fn write<S: ApplicationSchema, B: ApplicationMutationBinding<S>, F: RecordSelection>(
+    ///     writer: &mut CandidateWriter<'_, S, B>,
+    ///     target: &WorthQueryApplicationEffectEntity<S, F::Entity>,
+    ///     field: F,
+    ///     value: Option<F::Value>,
+    /// ) {
+    ///     let _ = writer.write_optional_field(target, field, value);
+    /// }
+    /// ```
+    ///
+    /// ```no_run
+    /// use worth_query_execution_query::facade::primary_graph::{CandidateWriter, WorthQueryApplicationEffectEntity};
+    /// use worth_query_declaration::facade::application_operation::ApplicationMutationBinding;
+    /// use worth_query_declaration::facade::application_schema::fragment::RecordSelection;
+    /// use worth_query_declaration::facade::application_schema::ApplicationSchema;
+    /// fn write<S: ApplicationSchema, B: ApplicationMutationBinding<S>, F: RecordSelection>(
+    ///     writer: &mut CandidateWriter<'_, S, B>,
+    ///     target: &WorthQueryApplicationEffectEntity<S, F::Entity>,
+    ///     field: F,
+    ///     value: Option<F::Value>,
+    ///     required: F::Value,
+    /// )
+    /// where F::WriteMarker: worth_query_declaration::facade::application_schema::OperationWrites<B::Operation>,
+    /// {
+    ///     let _ = writer.write_optional_field(target, field, value);
+    ///     let _ = writer.write_field(target, field, required);
+    /// }
+    /// ```
     #[inline(always)]
     pub fn write_optional_field<Entity, Aspect, Field, Value>(
         &mut self,
@@ -94,6 +148,9 @@ where
             Entity = Entity,
             Aspect = Aspect,
             Value = Value,
+        >,
+        Field::WriteMarker: worth_query_declaration::facade::application_schema::OperationWrites<
+            Binding::Operation,
         >,
     {
         self.candidate.write_optional_field(target, field, value)

@@ -51,7 +51,8 @@ pub struct RecordFieldDefinition {
     pub(super) recipe: ApplicationFieldBindingRecipe,
     pub(super) presence: super::super::ApplicationFieldPresence,
     pub(super) internal_presence: bool,
-    pub(super) writable: bool,
+    pub(super) posture: super::ColumnPosture,
+    pub(super) within_optional_record: bool,
     pub(super) equality: bool,
     pub(super) unique: bool,
 }
@@ -72,8 +73,21 @@ impl FragmentCatalog {
             .values()
             .flat_map(|fragment| fragment.aspects.values())
             .find(|row| row.entity == entity && row.name == aspect)
-            .and_then(|row| row.fields.iter().find(|field| field.internal_presence))
+            .and_then(|row| row.fields.iter().find(|field| field.root_presence()))
     }
+    /// Scalar writes must preserve the owning optional record as a unit.
+    #[doc(hidden)]
+    pub fn optional_record_fields(
+        &self,
+    ) -> impl Iterator<Item = &super::super::ApplicationFieldBindingLocus> {
+        self.definitions
+            .values()
+            .flat_map(|fragment| fragment.aspects.values())
+            .flat_map(|aspect| &aspect.fields)
+            .filter(|field| field.within_optional_record)
+            .map(|field| field.recipe.locus())
+    }
+
     pub(crate) fn internal_field(
         &self,
         locus: &super::super::ApplicationFieldBindingLocus,
@@ -201,8 +215,9 @@ impl FragmentCatalog {
                     &column.path,
                 )),
                 presence: column.presence,
-                internal_presence: false,
-                writable: column.writable,
+                internal_presence: super::record_presence::is_marker(&column.path),
+                posture: column.posture,
+                within_optional_record: column.within_optional_record,
                 equality: column.equality,
                 unique: column.unique,
             })
@@ -304,7 +319,16 @@ impl RecordFieldDefinition {
         self.internal_presence
     }
     pub fn writable(&self) -> bool {
-        self.writable
+        self.posture.writable()
+    }
+    pub fn posture(&self) -> super::ColumnPosture {
+        self.posture
+    }
+    pub fn within_optional_record(&self) -> bool {
+        self.within_optional_record
+    }
+    pub fn root_presence(&self) -> bool {
+        self.internal_presence && self.recipe.locus().field() == super::record_presence::COLUMN
     }
     pub fn equality(&self) -> bool {
         self.equality

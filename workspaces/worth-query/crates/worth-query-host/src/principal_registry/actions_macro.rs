@@ -170,6 +170,9 @@ macro_rules! __worth_query_principal_registry_actions {
             pub enabled: bool,
         }
 
+        impl $crate::facade::declaration::application_schema::OperationWrites<SetPrincipalStatusOperation>
+            for Status {}
+
         /// Assigns one account's status.
         pub struct SetPrincipalStatusHandler;
         impl $crate::facade::primary_graph::OperationHandler<$Schema, SetPrincipalStatusBinding>

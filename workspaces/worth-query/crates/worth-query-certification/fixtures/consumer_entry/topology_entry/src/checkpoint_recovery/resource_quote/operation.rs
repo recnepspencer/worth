@@ -24,10 +24,14 @@ pub struct Edit {
 }
 worth_query_structured_value_binding!(pub InputValue for Input {identity:"quote-count.operation-input"});
 worth_query_structured_value_binding!(pub EditValue for Edit {identity:"quote-count.edit-input"});
-worth_query_operation!(pub Produce for Schema: TopologySchemaBinding, input InputValue);
+worth_query_operation!(pub Produce for Schema: TopologySchemaBinding, input InputValue;
+    writes [CountedTotal]
+);
 worth_query_operation_reads!(Produce =>[Body]);
 
-worth_query_operation!(pub EditCount for Schema: TopologySchemaBinding, input EditValue);
+worth_query_operation!(pub EditCount for Schema: TopologySchemaBinding, input EditValue;
+    writes [RequestedRows]
+);
 worth_query_operation_reads!(EditCount =>[Body]);
 
 worth_query_mutation_binding! {

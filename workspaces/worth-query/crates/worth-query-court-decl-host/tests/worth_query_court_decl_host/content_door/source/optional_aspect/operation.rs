@@ -11,7 +11,9 @@ pub struct Edit {
 pub struct Edited;
 worth_query_structured_value_binding!(pub Input for Edit {identity:"optional-content.edit.v1"});
 worth_query_structured_value_binding!(pub Output for Edited {identity:"optional-content.edited.v1"});
-worth_query_operation!(pub EditOptionalSamples for Schema,input Input);
+worth_query_operation!(pub EditOptionalSamples for Schema,input Input;
+    writes [Values]
+);
 worth_query_operation_creates!(EditOptionalSamples=>[Record]);
 worth_query_operation_links!(EditOptionalSamples=>[ContainsOptionalSamples]);
 worth_query_operation_removes_aspects!(EditOptionalSamples=>[Samples]);

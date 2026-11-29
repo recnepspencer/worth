@@ -38,7 +38,9 @@ worth_query_portable_type!(WorkflowGrantStatusInput => "worth.query.certificatio
 worth_query_structured_value_binding!(pub WorkflowGrantStatusInputBinding for WorkflowGrantStatusInput {
     identity: "worth.query.certification.workflow-grant-status-input.v1"
 });
-worth_query_operation!(pub WorkflowGrantStatusOperation for DocumentRetentionSchema, input WorkflowGrantStatusInputBinding);
+worth_query_operation!(pub WorkflowGrantStatusOperation for DocumentRetentionSchema, input WorkflowGrantStatusInputBinding;
+    writes [WorkflowGrantStatusField]
+);
 
 #[derive(Clone, Debug)]
 pub struct WorkflowGrantStatusIntent {

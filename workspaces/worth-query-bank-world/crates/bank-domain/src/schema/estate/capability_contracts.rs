@@ -32,6 +32,7 @@ worth_query_capability_provenance!(pub EstateGrantChainProvenance in BankSchema)
 worth_query_structured_value_binding!(pub EstateActionInputBinding for EstateAction { identity: "bank.estate.action.v1" });
 
 worth_query_operation!(pub NotifyDeathEstateOperation for BankSchema, input EstateActionInputBinding;
+    writes [DeathNoticeStatusField];
     reads [EstateDeathNotice, DeathNoticeSubject, EstateDeceased];
     emits [EstateDeathNotificationEffect];
 );
@@ -42,10 +43,12 @@ worth_query_operation!(pub RetransmitDeathNoticeEstateOperation for BankSchema, 
 );
 
 worth_query_operation!(pub FreezeEstateAccountOperation for BankSchema, input EstateActionInputBinding;
+    writes [crate::schema::Status];
     reads [EstateAccount];
 );
 
 worth_query_operation!(pub OpenEstateCaseOperation for BankSchema, input EstateActionInputBinding;
+    writes [EstateCaseStatusField];
     reads [EstateDeathNotice];
 );
 
@@ -87,10 +90,12 @@ worth_query_operation!(pub CompleteEstateMandatoryReviewOperation for BankSchema
 );
 
 worth_query_operation!(pub ReleaseEstateOperation for BankSchema, input EstateActionInputBinding;
+    writes [EstateCaseStatusField];
     reads [EstateExecutor, LegalAuthorityEstate, LegalAuthorityHolder, ReviewEstate, ReviewPrincipal];
 );
 
 worth_query_operation!(pub DisburseEstateOperation for BankSchema, input EstateActionInputBinding;
+    writes [crate::schema::AccountingRevision];
     reads [EstateAccount, EstateBeneficiary, EstateJointOwner, LegalAuthorityEstate, LegalAuthorityHolder, EstateExecutor, InstitutionAccount, PersonalOwner, BusinessAccount, PostingAccount];
     creates [JournalEntry, Posting];
     links [JournalPosting, PostingAccount];

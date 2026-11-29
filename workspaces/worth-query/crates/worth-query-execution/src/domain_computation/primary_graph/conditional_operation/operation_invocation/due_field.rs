@@ -3,6 +3,8 @@ use worth_query_installation::facade::{
     ApplicationSchemaMember, WorthQueryTemporalIntentDueValue,
 };
 
+use worth_query_declaration::facade::application_schema::OperationWrites;
+
 use super::{WorthQueryTemporalInvocationFailure, WorthQueryTemporalInvocationFailureKind};
 use crate::domain_computation::primary_graph::{
     WorthQueryApplicationEffectEntity, WorthQueryApplicationEffectProgramBuilder,
@@ -39,7 +41,7 @@ impl<Field> WorthQueryTemporalDueField<Field> {
 
 /// Sealed authoritative due-field validation, decision-read verification, and
 /// atomic effect-writing contract.
-pub trait WorthQueryTemporalDueFieldWriter<Schema, IntentEntity>:
+pub trait WorthQueryTemporalDueFieldWriter<Schema, IntentEntity, Operation>:
     sealed::Sealed + Copy + Send + Sync + 'static
 where
     Schema: ApplicationSchema,
@@ -51,7 +53,7 @@ where
         next_due_nanoseconds: u64,
     ) -> Result<(), WorthQueryTemporalInvocationFailure>;
 
-    fn observe_and_verify_due<Operation>(
+    fn observe_and_verify_due(
         &self,
         reader: &mut WorthQueryApplicationOperationInvariantProjectionReader<
             '_,
@@ -63,7 +65,7 @@ where
         expected_due_nanoseconds: u64,
     ) -> Result<(), WorthQueryTemporalInvocationFailure>;
 
-    fn write_due<Operation, Input, Scope>(
+    fn write_due<Input, Scope>(
         &self,
         effects: &mut WorthQueryApplicationEffectProgramBuilder<Schema, Operation, Input, Scope>,
         target: &WorthQueryApplicationEffectEntity<Schema, IntentEntity>,
@@ -71,7 +73,7 @@ where
     ) -> Result<(), super::super::WorthQueryConditionalReentryFailure>;
 }
 
-impl<Schema, IntentEntity> WorthQueryTemporalDueFieldWriter<Schema, IntentEntity>
+impl<Schema, IntentEntity, Operation> WorthQueryTemporalDueFieldWriter<Schema, IntentEntity, Operation>
     for WorthQueryNoTemporalDueField
 where
     Schema: ApplicationSchema,
@@ -90,7 +92,7 @@ where
         ))
     }
 
-    fn observe_and_verify_due<Operation>(
+    fn observe_and_verify_due(
         &self,
         _reader: &mut WorthQueryApplicationOperationInvariantProjectionReader<
             '_,
@@ -104,7 +106,7 @@ where
         Ok(())
     }
 
-    fn write_due<Operation, Input, Scope>(
+    fn write_due<Input, Scope>(
         &self,
         _effects: &mut WorthQueryApplicationEffectProgramBuilder<Schema, Operation, Input, Scope>,
         _target: &WorthQueryApplicationEffectEntity<Schema, IntentEntity>,
@@ -121,7 +123,7 @@ where
     }
 }
 
-impl<Schema, IntentEntity, Field> WorthQueryTemporalDueFieldWriter<Schema, IntentEntity>
+impl<Schema, IntentEntity, Operation, Field> WorthQueryTemporalDueFieldWriter<Schema, IntentEntity, Operation>
     for WorthQueryTemporalDueField<Field>
 where
     Schema: ApplicationSchema,
@@ -134,6 +136,7 @@ where
     Field::Binding: ApplicationReadableScalarValueBinding<Value = Field::Value>
         + WorthQueryTemporalIntentDueValue,
     Field::Value: Clone + Send + 'static,
+    Field::WriteMarker: OperationWrites<Operation>,
 {
     fn validate_installed(&self, members: &[ApplicationSchemaMember]) -> Result<(), String> {
         let entity = self.0.entity();
@@ -178,7 +181,7 @@ where
         }
     }
 
-    fn observe_and_verify_due<Operation>(
+    fn observe_and_verify_due(
         &self,
         reader: &mut WorthQueryApplicationOperationInvariantProjectionReader<
             '_,
@@ -232,7 +235,7 @@ where
         Ok(())
     }
 
-    fn write_due<Operation, Input, Scope>(
+    fn write_due<Input, Scope>(
         &self,
         effects: &mut WorthQueryApplicationEffectProgramBuilder<Schema, Operation, Input, Scope>,
         target: &WorthQueryApplicationEffectEntity<Schema, IntentEntity>,

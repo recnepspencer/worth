@@ -100,3 +100,5 @@ impl worth_query_decl::facade::application_schema::fragment::Registration<Schema
             .application_mutation_binding::<Binding>())
     }
 }
+
+impl worth_query_declaration::facade::application_schema::OperationWrites<ReviseSamples> for Values {}

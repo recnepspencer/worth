@@ -42,6 +42,8 @@ macro_rules! adder_actions {
             pub counter: u64,
         }
 
+        impl worth_query_decl::facade::application_schema::OperationWrites<$Op> for Value {}
+
         impl OperationHandler<BoardSchema, $Binding> for Adder {
             fn decide(
                 &self,

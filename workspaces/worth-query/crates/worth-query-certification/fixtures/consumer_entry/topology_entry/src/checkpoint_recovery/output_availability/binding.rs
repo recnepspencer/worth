@@ -8,7 +8,9 @@ pub(super) struct Input {
     pub scope_key: String,
 }
 worth_query_structured_value_binding!(pub(super) InputBinding for Input {identity:"availability-publication-input.v1"});
-worth_query_operation!(pub(super) PublishQuantity for Schema: TopologySchemaBinding, input InputBinding);
+worth_query_operation!(pub(super) PublishQuantity for Schema: TopologySchemaBinding, input InputBinding;
+    writes [QuantitySnapshot]
+);
 worth_query_operation_reads!(PublishQuantity =>[Body,PopulationMember,Quantity]);
 
 worth_query_operation_creates!(PublishQuantity => [Quantity]);

@@ -17,7 +17,9 @@ worth_query_portable_type!(CheckWalkInput => "worth.query.test.check-walk-input.
 worth_query_structured_value_binding!(pub CheckWalkInputBinding for CheckWalkInput {identity:"worth.query.test.check-walk-input.v1"});
 worth_query_portable_type!(CheckWalkOutcome => "worth.query.test.check-walk-outcome.v1");
 worth_query_structured_value_binding!(pub CheckWalkOutcomeBinding for CheckWalkOutcome {identity:"worth.query.test.check-walk-outcome.v1"});
-worth_query_operation!(pub CheckWalk for WalkSchema,input CheckWalkInputBinding);
+worth_query_operation!(pub CheckWalk for WalkSchema, input CheckWalkInputBinding;
+    writes [Active]
+);
 worth_query_operation_requires!(CheckWalk => [EditNode]);
 worth_query_operation_reads!(CheckWalk => [Node, Next]);
 

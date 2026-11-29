@@ -22,7 +22,9 @@ pub enum ReciprocalDenial {
 worth_query_structured_value_binding!(pub InputBinding for Calculate { identity: "numeric-correction.reciprocal-input.v1" });
 worth_query_structured_value_binding!(pub ResultBinding for Published { identity: "numeric-correction.reciprocal-result.v1" });
 worth_query_structured_value_binding!(pub DenialBinding for ReciprocalDenial { identity: "numeric-correction.reciprocal-denial.v1" });
-worth_query_operation!(pub CalculateReciprocal for NumericSchema, input InputBinding);
+worth_query_operation!(pub CalculateReciprocal for NumericSchema, input InputBinding;
+    writes [Calculated]
+);
 
 worth_query_decl::facade::worth_query_value_binding!(pub DenialValue for ReciprocalDenial {
     identity: "numeric-correction.reciprocal-denial-value.v1", scalar: String,

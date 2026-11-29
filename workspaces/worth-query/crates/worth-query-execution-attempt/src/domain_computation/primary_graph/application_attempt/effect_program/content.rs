@@ -119,6 +119,7 @@ impl<S, O, I, P> WorthQueryApplicationEffectProgramBuilder<S, O, I, P> {
         value: &C::Value,
     ) -> Result<(), Denial>
     where
+        F::WriteMarker: worth_query_declaration::facade::application_schema::OperationWrites<O>,
         F: worth_query_declaration::facade::application_schema::fragment::RecordSelection<
             Entity = E,
         >,

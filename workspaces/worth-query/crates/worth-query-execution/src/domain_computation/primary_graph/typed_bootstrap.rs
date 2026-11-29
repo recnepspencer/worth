@@ -268,10 +268,11 @@ impl TypedBootstrapRows {
                 invalid_seed("typed bootstrap field value failed validation")
                     .with_field_encoding_denial(field, cause)
             })?;
-            let locator = layout
-                .field_locator(seed.entity, &aspect, &field)
-                .cloned()
+            let field_layout = layout
+                .field(seed.entity, &aspect, &field)
+                .filter(|field| !field.requires_record_write)
                 .ok_or_else(|| invalid_seed(&field))?;
+            let locator = field_layout.locator.clone();
             let locus = ApplicationFieldBindingLocus::new(seed.entity, &aspect, &field);
             fields.insert(locator, value);
             if let Some(presence) = layout.record_presence_locator(&locus) {

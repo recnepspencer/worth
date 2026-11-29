@@ -228,7 +228,9 @@ where
     LifecycleField: RecordSelection<Entity = IntentEntity, Value = LifecycleValue> + 'static,
     LifecycleField::Binding: ApplicationReadableScalarValueBinding<Value = LifecycleValue>,
     LifecycleValue: Clone + Send + Sync + 'static,
-    DueField: WorthQueryTemporalDueFieldWriter<Schema, IntentEntity>,
+    RevisionField::WriteMarker: worth_query_declaration::facade::application_schema::OperationWrites<ApplicationOperation>,
+    LifecycleField::WriteMarker: worth_query_declaration::facade::application_schema::OperationWrites<ApplicationOperation>,
+    DueField: WorthQueryTemporalDueFieldWriter<Schema, IntentEntity, ApplicationOperation>,
     Authorization: WorthQueryTemporalOperationAuthorization<Schema, ApplicationOperation, Input, Scope>
         + 'static,
 {

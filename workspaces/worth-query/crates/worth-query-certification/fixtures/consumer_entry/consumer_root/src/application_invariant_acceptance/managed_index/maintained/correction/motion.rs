@@ -19,7 +19,9 @@ pub enum Denial {
 worth_query_structured_value_binding!(pub InputBinding for Input { identity: "maintained-catalog.recorded-motion.input.v1" });
 worth_query_structured_value_binding!(pub ResultBinding for Changed { identity: "maintained-catalog.recorded-motion.result.v1" });
 worth_query_structured_value_binding!(pub DenialBinding for Denial { identity: "maintained-catalog.recorded-motion.denial.v1" });
-worth_query_operation!(pub MoveVertex for Catalog, input InputBinding);
+worth_query_operation!(pub MoveVertex for Catalog, input InputBinding;
+    writes [VertexRegion]
+);
 worth_query_operation_reads!(MoveVertex => [Vertex]);
 
 fn scope(input: &Input) -> String {

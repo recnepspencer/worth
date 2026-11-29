@@ -6,7 +6,9 @@ pub struct Input {
     pub identity: String,
 }
 worth_query_structured_value_binding!(pub InputBinding for Input { identity: "canonical-transition.preserve.input.v1" });
-worth_query_operation!(pub Preserve for CanonicalSchema, input InputBinding);
+worth_query_operation!(pub Preserve for CanonicalSchema, input InputBinding;
+    writes [DerivedValueField]
+);
 worth_query_operation_reads!(Preserve => [Derived]);
 
 pub struct Binding;

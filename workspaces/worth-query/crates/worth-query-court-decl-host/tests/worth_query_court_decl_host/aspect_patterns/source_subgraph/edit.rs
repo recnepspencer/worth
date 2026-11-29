@@ -25,6 +25,7 @@ macro_rules! edit_binding {
             pub struct Intent(pub Edit);
             worth_query_structured_value_binding!(pub Input for Intent { identity: $identity });
             worth_query_operation!(pub $operation for Schema, input Input; access { read_fields: [$key::at(stringify!($key)), $value::at(stringify!($value))]; writes: [$value::at(stringify!($value))]; });
+            impl OperationWrites<$operation> for $value {}
             fn scope(input: &Intent) -> String { input.0.key.clone() }
             worth_query_mutation_binding!(pub Binding for Intent, schema Schema,
                 identity $identity, input Input, operation $operation, result ResultBinding,

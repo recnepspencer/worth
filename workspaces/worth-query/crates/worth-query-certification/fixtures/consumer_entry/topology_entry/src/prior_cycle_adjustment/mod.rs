@@ -40,5 +40,7 @@ worth_query_structured_value_binding!(pub PriorCycleAdjustmentResultBinding for 
 worth_query_structured_value_binding!(pub PriorCycleAdjustmentDenialBinding for PriorCycleAdjustmentDenial {
     identity: "worth.query.certification.prior-cycle-adjustment-denial.v1"
 });
-worth_query_operation!(pub AdjustPriorCycle for Schema: TopologySchemaBinding, input PriorCycleAdjustmentInputBinding);
+worth_query_operation!(pub AdjustPriorCycle for Schema: TopologySchemaBinding, input PriorCycleAdjustmentInputBinding;
+    writes [PositionY]
+);
 worth_query_operation_reads!(AdjustPriorCycle => [Body]);

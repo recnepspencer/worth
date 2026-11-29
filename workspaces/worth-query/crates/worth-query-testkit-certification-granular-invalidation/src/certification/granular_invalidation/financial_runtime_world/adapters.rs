@@ -292,3 +292,5 @@ impl primary_graph::WorthQueryTemporalPrincipalSource<FinancialHostSchema>
         ))
     }
 }
+
+impl worth_query_host::facade::declaration::application_schema::OperationWrites<ExecuteFinancial> for RiskValueField {}

@@ -8,6 +8,12 @@ impl EffectCore<'_> {
         encoder: &dyn FieldEncoder,
     ) -> Result<(), WorthQueryApplicationAttemptDenial> {
         let column = self.layout.record_column(field)?;
+        if column.within_optional_record() {
+            return Err(denial(
+                WorthQueryApplicationAttemptDenialKind::UndeclaredEffect,
+                column.path(),
+            ));
+        }
         let value = encoder.encode().map_err(|_| {
             denial(
                 WorthQueryApplicationAttemptDenialKind::InvalidEffectValue,
@@ -36,7 +42,7 @@ impl EffectCore<'_> {
                 field.entity(),
             ));
         };
-        let Some(WorthQueryApplicationRealizedEffect::CreateEntity { .. }) =
+        let Some(WorthQueryApplicationRealizedEffect::CreateEntity { fields, .. }) =
             self.effects.get(created_effect)
         else {
             return Err(denial(
@@ -44,6 +50,7 @@ impl EffectCore<'_> {
                 field.entity(),
             ));
         };
+        self.require_exclusive_initialization(target, &locator, fields)?;
         let presence = self.layout.record_presence_locator(field).cloned();
         self.revise_effect(created_effect);
         let WorthQueryApplicationRealizedEffect::CreateEntity { fields, .. } =

@@ -158,6 +158,7 @@ worth_query_operation!(pub CreateBusinessAccountOperation for BankSchema, input 
 );
 
 worth_query_operation!(pub ApplyOpeningFundingOperation for BankSchema, input ApplyOpeningFundingInputBinding;
+    writes [AccountingRevision];
     reads [InstitutionAccount, InstitutionCashAccount, PersonalOwner, BusinessAccount, PostingAccount, JournalPosting, JournalReversal];
     creates [JournalEntry, Posting];
     links [JournalPosting, PostingAccount];
@@ -165,6 +166,7 @@ worth_query_operation!(pub ApplyOpeningFundingOperation for BankSchema, input Ap
 );
 
 worth_query_operation!(pub DepositOperation for BankSchema, input DepositInputBinding;
+    writes [AccountingRevision];
     reads [InstitutionAccount, InstitutionCashAccount, PersonalOwner, BusinessAccount, PostingAccount, JournalPosting, JournalReversal];
     creates [JournalEntry, Posting];
     links [JournalPosting, PostingAccount];
@@ -172,6 +174,7 @@ worth_query_operation!(pub DepositOperation for BankSchema, input DepositInputBi
 );
 
 worth_query_operation!(pub WithdrawOperation for BankSchema, input WithdrawInputBinding;
+    writes [AccountingRevision];
     reads [InstitutionAccount, InstitutionCashAccount, PersonalOwner, BusinessAccount, PostingAccount, JournalPosting, JournalReversal];
     creates [JournalEntry, Posting];
     links [JournalPosting, PostingAccount];
@@ -179,6 +182,7 @@ worth_query_operation!(pub WithdrawOperation for BankSchema, input WithdrawInput
 );
 
 worth_query_operation!(pub SendMoneyOperation for BankSchema, input SendMoneyInputBinding;
+    writes [AccountingRevision];
     reads [PersonalOwner, InstitutionAccount, BusinessAccount, PostingAccount, JournalPosting, JournalReversal];
     creates [JournalEntry, Posting];
     links [JournalPosting, PostingAccount];
@@ -194,6 +198,7 @@ worth_query_operation!(pub InitiateBusinessPaymentOperation for BankSchema, inpu
 );
 
 worth_query_operation!(pub ApprovePaymentOperation for BankSchema, input ApprovePaymentInputBinding;
+    writes [AccountingRevision, crate::schema::PaymentStatusField];
     reads [PaymentSource, PaymentDestination, PaymentBusiness, PaymentInitiator, PaymentApproval, ApprovalPrincipal, InstitutionAccount, PersonalOwner, BusinessAccount, PostingAccount, JournalPosting, JournalReversal];
     creates [Approval, JournalEntry, Posting];
     links [PaymentApproval, ApprovalPrincipal, JournalPosting, PostingAccount];
@@ -201,6 +206,7 @@ worth_query_operation!(pub ApprovePaymentOperation for BankSchema, input Approve
 );
 
 worth_query_operation!(pub RejectPaymentOperation for BankSchema, input RejectPaymentInputBinding;
+    writes [crate::schema::PaymentStatusField];
     reads [PaymentSource, PaymentDestination, PaymentBusiness, PaymentInitiator, PaymentApproval, ApprovalPrincipal, InstitutionAccount, PersonalOwner, BusinessAccount];
     creates [Approval];
     links [PaymentApproval, ApprovalPrincipal];
@@ -219,6 +225,7 @@ worth_query_operation!(pub RevokeAccountAuthorizationOperation for BankSchema, i
 );
 
 worth_query_operation!(pub ReverseJournalOperation for BankSchema, input ReverseJournalInputBinding;
+    writes [AccountingRevision];
     reads [InstitutionAccount, PersonalOwner, BusinessAccount, JournalPosting, PostingAccount, JournalReversal];
     creates [JournalEntry, Posting];
     links [JournalPosting, PostingAccount, JournalReversal];

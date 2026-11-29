@@ -25,7 +25,9 @@ pub enum Denial {
 worth_query_structured_value_binding!(pub InputBinding for Rename { identity: "managed-catalog.rename.input.v1" });
 worth_query_structured_value_binding!(pub ResultBinding for Renamed { identity: "managed-catalog.rename.result.v1" });
 worth_query_structured_value_binding!(pub DenialBinding for Denial { identity: "managed-catalog.rename.denial.v1" });
-worth_query_operation!(pub RenameItem for Catalog, input InputBinding);
+worth_query_operation!(pub RenameItem for Catalog, input InputBinding;
+    writes [ItemName]
+);
 
 pub struct Binding;
 impl ApplicationMutationAdmissionBinding<Catalog> for Binding {

@@ -203,6 +203,7 @@ fn author_payment_decision<Binding>(
 ) -> Result<WorthQueryApplicationEffectEntity<BankSchema, PaymentIntent>, HandlerExecutionDenial>
 where
     Binding: ApplicationMutationBinding<BankSchema>,
+    PaymentStatusField: worth_query_host::facade::declaration::application_schema::OperationWrites<Binding::Operation>,
     Approval: OperationCreates<Binding::Operation>,
 
     PaymentApproval: OperationLinks<Binding::Operation>,

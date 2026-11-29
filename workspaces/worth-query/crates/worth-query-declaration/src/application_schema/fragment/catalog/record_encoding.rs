@@ -29,11 +29,7 @@ impl AspectDefinition {
             ));
         }
         let mut encoded = self.binding().encode(value, self.path())?;
-        for field in self
-            .fields()
-            .iter()
-            .filter(|field| field.internal_presence())
-        {
+        for field in self.fields().iter().filter(|field| field.root_presence()) {
             let path = field.path();
             let value = BoolApplicationValueBinding::encode(&true)
                 .map_err(|cause| RecordRefusal::new(path, RecordRefusalKind::Encode(cause)))?;

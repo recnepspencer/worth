@@ -123,7 +123,9 @@ worth_query_policy!(pub ParameterAccessPolicy in LeaseSchema);
 pub struct SetCountInput;
 worth_query_portable_type!(SetCountInput => "worth.query.test.checked-hook-input.v1");
 worth_query_structured_value_binding!(pub SetCountInputBinding for SetCountInput { identity: "worth.query.test.checked-hook-input.v1" });
-worth_query_operation!(pub SetCount for LeaseSchema, input SetCountInputBinding);
+worth_query_operation!(pub SetCount for LeaseSchema, input SetCountInputBinding;
+    writes [Count]
+);
 worth_query_operation_requires!(SetCount => [EditParameter]);
 worth_query_operation_reads!(SetCount => [Parameter]);
 

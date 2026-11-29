@@ -127,7 +127,9 @@ worth_query_policy!(pub AccountAccessPolicy in RefusalSchema);
 pub struct ChangeStatusInput;
 worth_query_portable_type!(ChangeStatusInput => "worth.query.test.typed-refusal-input.v1");
 worth_query_structured_value_binding!(pub ChangeStatusInputBinding for ChangeStatusInput { identity: "worth.query.test.typed-refusal-input.v1" });
-worth_query_operation!(pub ChangeStatus for RefusalSchema, input ChangeStatusInputBinding);
+worth_query_operation!(pub ChangeStatus for RefusalSchema, input ChangeStatusInputBinding;
+    writes [AccountStatus]
+);
 worth_query_operation_requires!(ChangeStatus => [EditAccount]);
 worth_query_operation_reads!(ChangeStatus => [Account]);
 

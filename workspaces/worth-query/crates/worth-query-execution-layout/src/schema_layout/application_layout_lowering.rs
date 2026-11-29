@@ -53,6 +53,7 @@ pub(super) fn lower_field(
     fields.insert(
         (entity.clone(), aspect.clone(), field.clone()),
         WorthQueryPrimaryFieldLayout {
+            requires_record_write: false,
             record_presence: value_bindings
                 .fragments()
                 .presence_field(entity, aspect)

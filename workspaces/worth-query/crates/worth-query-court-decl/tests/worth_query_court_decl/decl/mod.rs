@@ -4,6 +4,9 @@ mod fragment_one_of;
 mod fragment_records;
 mod fragment_relation_records;
 mod fragment_shape_refusals;
+mod nominal_columns;
+mod optional_nested_records;
+mod wide_record;
 
 mod fragment_revisions;
 

@@ -1,8 +1,8 @@
-//! Bounded tuple machinery pairs getters and checked constructor arguments.
+//! Field composition pairs getters and checked constructor arguments.
 
 use super::super::ApplicationValue;
 use super::record::{Accessor, BindingSet, Column, Construct, DecodeContext, Fields};
-use super::{RecordRefusal, RecordRefusalKind, ValueColumns};
+use super::{ColumnPosture, RecordRefusal, RecordRefusalKind, ValueColumns};
 use std::collections::BTreeMap;
 use std::marker::PhantomData;
 
@@ -52,12 +52,7 @@ macro_rules! columns {
                 $(<Set as ValueColumns<$v, $kind>>::bindings(output);)+
             }
             fn columns(&self, prefix: &str, output: &mut Vec<Column>) -> Result<(), RecordRefusal> {
-                $(let first = output.len();
-                <Set as ValueColumns<$v, $kind>>::columns(&path(prefix, self.$index.name)?, self.$index.equality_queryable, output)?;
-                if self.$index.unique && output.len() - first != 1 {
-                    return Err(RecordRefusal::new(&path(prefix, self.$index.name)?, RecordRefusalKind::UniqueNeedsScalar));
-                }
-                for column in &mut output[first..] { if self.$index.read_only { column.writable = false; } column.unique |= self.$index.unique; })+
+                $(declare_accessor::<Set, $v, $kind>(&self.$index, prefix, output)?;)+
                 Ok(())
             }
             fn encode(&self, row: &Row, prefix: &str, output: &mut BTreeMap<String, ApplicationValue>) -> Result<(), RecordRefusal> {
@@ -82,7 +77,7 @@ macro_rules! append {
         impl<Row, Set, $($v, $get, $kind),+> Fields<Row, Set, ($(Accessor<$v, $get>,)+), ($($kind,)+)> {
             pub fn and<Next, NextKind>(self, name: &'static str, get: impl Fn(&Row) -> Next) -> Fields<Row, Set, ($(Accessor<$v, $get>,)+ Accessor<Next, impl Fn(&Row) -> Next>), ($($kind,)+ NextKind)>
             where Set: ValueColumns<Next, NextKind> {
-                Fields { fields: ($(self.fields.$index,)+ Accessor { name, get, read_only: false, equality_queryable: false, unique: false, marker: PhantomData }), marker: PhantomData }
+                Fields { fields: ($(self.fields.$index,)+ Accessor { name, get, posture: None, equality_queryable: false, unique: false, marker: PhantomData }), marker: PhantomData }
             }
         }
     };
@@ -91,7 +86,8 @@ macro_rules! append {
 macro_rules! field_posture {
     ($last:tt; $($v:ident $get:ident $kind:ident),+) => {
         impl<Row, Set, $($v, $get, $kind),+> Fields<Row, Set, ($(Accessor<$v, $get>,)+), ($($kind,)+)> {
-            pub fn read_only(mut self) -> Self { self.fields.$last.read_only = true; self }
+            pub fn read_only(self) -> Self { self.posture(ColumnPosture::ReadOnly) }
+            pub fn posture(mut self, posture: ColumnPosture) -> Self { self.fields.$last.posture = Some(posture); self }
             pub fn unique(mut self) -> Self { self.fields.$last.unique = true; self }
             /// Declares equality-index posture for the most recently added scalar or scalar array.
             #[inline(always)]
@@ -99,7 +95,7 @@ macro_rules! field_posture {
         }
     };
 }
-// Records accept at most sixteen constructor arguments; membership tuples remain eight.
+// Flat constructors accept up to sixteen arguments. Then composes groups recursively.
 macro_rules! arities {
     (@prefix [$($v:ident $get:ident $kind:ident $index:tt,)*] $next:ident $next_get:ident $next_kind:ident $next_index:tt, $($tail:tt)+) => {
         columns!($($v $get $kind $index,)* $next $next_get $next_kind $next_index);
@@ -113,3 +109,103 @@ macro_rules! arities {
     };
 }
 arities!(@prefix [] A GA KA 0, B GB KB 1, C GC KC 2, D GD KD 3, E GE KE 4, F GF KF 5, G GG KG 6, H GH KH 7, I GI KI 8, J GJ KJ 9, K GK KK 10, L GL KL 11, M GM KM 12, N GN KN 13, O GO KO 14, P GP KP 15);
+
+fn declare_accessor<Set, Value, Kind>(
+    accessor: &Accessor<Value, impl Sized>,
+    prefix: &str,
+    output: &mut Vec<Column>,
+) -> Result<(), RecordRefusal>
+where
+    Set: ValueColumns<Value, Kind>,
+{
+    let path = path(prefix, accessor.name)?;
+    let first = output.len();
+    Set::columns(&path, accessor.equality_queryable, output)?;
+    if accessor.unique && (output.len() - first != 1 || output[first].within_optional_record) {
+        return Err(RecordRefusal::new(
+            &path,
+            RecordRefusalKind::UniqueNeedsScalar,
+        ));
+    }
+    for column in &mut output[first..] {
+        if let Some(posture) = accessor.posture {
+            column.posture = posture;
+        }
+        column.unique |= accessor.unique;
+    }
+    Ok(())
+}
+
+/// Composes two field lists. The constructor receives the same nested shape
+/// of decoded values, with each original field group represented by its tuple.
+pub struct Then<Head, Tail>(pub Head, pub Tail);
+
+impl<Row, Set, Head, HeadKinds> Fields<Row, Set, Head, HeadKinds> {
+    pub fn then<Tail, TailKinds>(
+        self,
+        tail: Fields<Row, Set, Tail, TailKinds>,
+    ) -> Fields<Row, Set, Then<Head, Tail>, Then<HeadKinds, TailKinds>> {
+        Fields {
+            fields: Then(self.fields, tail.fields),
+            marker: PhantomData,
+        }
+    }
+}
+
+impl<Row, Set, Head, Tail, HeadKinds, TailKinds> Columns<Row, Set, Then<HeadKinds, TailKinds>>
+    for Then<Head, Tail>
+where
+    Set: BindingSet,
+    Head: Columns<Row, Set, HeadKinds>,
+    Tail: Columns<Row, Set, TailKinds>,
+{
+    type Values = Then<Head::Values, Tail::Values>;
+
+    fn bindings(&self, output: &mut Vec<super::RecordBinding>) {
+        self.0.bindings(output);
+        self.1.bindings(output);
+    }
+
+    fn columns(&self, prefix: &str, output: &mut Vec<Column>) -> Result<(), RecordRefusal> {
+        self.0.columns(prefix, output)?;
+        self.1.columns(prefix, output)
+    }
+
+    fn encode(
+        &self,
+        row: &Row,
+        prefix: &str,
+        output: &mut BTreeMap<String, ApplicationValue>,
+    ) -> Result<(), RecordRefusal> {
+        self.0.encode(row, prefix, output)?;
+        self.1.encode(row, prefix, output)
+    }
+
+    fn decode(
+        &self,
+        values: &BTreeMap<String, ApplicationValue>,
+        prefix: &str,
+        work: &mut Set::Work<'_>,
+        admission: &mut DecodeContext<'_, '_>,
+    ) -> Result<Self::Values, RecordRefusal> {
+        Ok(Then(
+            self.0.decode(values, prefix, work, admission)?,
+            self.1.decode(values, prefix, work, admission)?,
+        ))
+    }
+}
+
+impl<Row, Set, Head, Tail, Constructor, Error> Construct<Row, Then<Head, Tail>, Set> for Constructor
+where
+    Set: BindingSet,
+    Constructor: for<'work> Fn(Then<Head, Tail>, &mut Set::Work<'work>) -> Result<Row, Error>,
+    Error: std::error::Error + Send + Sync + 'static,
+{
+    fn construct(
+        &self,
+        values: Then<Head, Tail>,
+        work: &mut Set::Work<'_>,
+    ) -> Result<Row, Box<dyn std::error::Error + Send + Sync>> {
+        self(values, work).map_err(|cause| Box::new(cause) as _)
+    }
+}

@@ -24,7 +24,9 @@ worth_query_structured_value_binding!(pub ResultBinding for Changed { identity: 
 worth_query_structured_value_binding!(pub DenialBinding for Missing { identity: "numeric-definition.denial.v1" });
 worth_query_operation!(pub ChangeDefinition for NumericSchema, input InputBinding);
 
-worth_query_operation!(pub Tick for NumericSchema, input InputBinding);
+worth_query_operation!(pub Tick for NumericSchema, input InputBinding;
+    writes [DefinitionRevision]
+);
 
 impl ApplicationDeclaredOperation<NumericSchema> for ChangeDefinition {
     fn declare_access(

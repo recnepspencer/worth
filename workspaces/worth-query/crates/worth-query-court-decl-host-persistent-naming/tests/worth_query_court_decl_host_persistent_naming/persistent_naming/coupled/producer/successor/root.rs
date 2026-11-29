@@ -279,3 +279,5 @@ pub fn install(
     setup.conditional::<initial::Readiness>(())?;
     setup.conditional::<preserve::Readiness>(())
 }
+
+impl worth_query_decl::facade::application_schema::OperationWrites<preserve::Operation> for MemberValue {}

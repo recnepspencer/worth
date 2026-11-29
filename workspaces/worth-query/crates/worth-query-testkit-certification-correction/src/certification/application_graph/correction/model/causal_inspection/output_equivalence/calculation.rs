@@ -19,7 +19,9 @@ pub struct SourceChanged;
 worth_query_structured_value_binding!(pub InputBinding for Calculate { identity: "parity-output.calculation-input.v1" });
 worth_query_structured_value_binding!(pub ResultBinding for Published { identity: "parity-output.calculation-result.v1" });
 worth_query_structured_value_binding!(pub DenialBinding for SourceChanged { identity: "parity-output.calculation-denial.v1" });
-worth_query_operation!(pub CalculateParity for NumericSchema, input InputBinding);
+worth_query_operation!(pub CalculateParity for NumericSchema, input InputBinding;
+    writes [Calculated]
+);
 
 pub struct Outputs;
 pub struct ParityNumber;

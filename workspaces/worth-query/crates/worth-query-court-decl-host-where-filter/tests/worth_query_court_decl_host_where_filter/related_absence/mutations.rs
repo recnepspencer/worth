@@ -24,7 +24,9 @@ pub enum Denied {
 worth_query_structured_value_binding!(pub MutateInput for MutateBoard { identity: "related-absence.mutate.input.v1" });
 worth_query_structured_value_binding!(pub MutateResult for Mutated { identity: "related-absence.mutate.result.v1" });
 worth_query_structured_value_binding!(pub MutateDenial for Denied { identity: "related-absence.mutate.denial.v1" });
-worth_query_operation!(pub MutateBoardOp for Schema, input MutateInput);
+worth_query_operation!(pub MutateBoardOp for Schema, input MutateInput;
+    writes [Status]
+);
 worth_query_operation_reads!(MutateBoardOp => [Contains, BlockedBy]);
 worth_query_operation_links!(MutateBoardOp => [BlockedBy]);
 worth_query_operation_unlinks!(MutateBoardOp => [BlockedBy]);

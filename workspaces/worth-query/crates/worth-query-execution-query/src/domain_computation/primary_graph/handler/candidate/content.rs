@@ -42,6 +42,8 @@ impl<S: ApplicationSchema, B: ApplicationMutationBinding<S>> CandidateWriter<'_,
         value: &C::Value,
     ) -> Result<(), ContentWriteDenial>
     where
+        F::WriteMarker:
+            worth_query_declaration::facade::application_schema::OperationWrites<B::Operation>,
         F: worth_query_declaration::facade::application_schema::fragment::RecordSelection<
             Entity = E,
         >,

@@ -24,7 +24,9 @@ pub enum Denial {
 worth_query_structured_value_binding!(pub InputBinding for Input { identity: "applied-nested-source.motion-input.v1" });
 worth_query_structured_value_binding!(pub ResultBinding for Changed { identity: "applied-nested-source.motion-result.v1" });
 worth_query_structured_value_binding!(pub DenialBinding for Denial { identity: "applied-nested-source.motion-denial.v1" });
-worth_query_operation!(pub MoveAfterOutput for Catalog, input InputBinding);
+worth_query_operation!(pub MoveAfterOutput for Catalog, input InputBinding;
+    writes [VertexRegion]
+);
 worth_query_operation_reads!(MoveAfterOutput => [Vertex, Item]);
 fn scope(input: &Input) -> String {
     input.directory.clone()

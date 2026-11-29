@@ -39,7 +39,9 @@ pub struct EscapingPlanarInput(pub PlanarMutation);
 worth_query_structured_value_binding!(pub EscapingPlanarInputBinding for EscapingPlanarInput {
     identity: "worth.query.certification.escaping-planar-input.v1"
 });
-worth_query_operation!(pub EscapePlanar for Schema: TopologySchemaBinding, input EscapingPlanarInputBinding);
+worth_query_operation!(pub EscapePlanar for Schema: TopologySchemaBinding, input EscapingPlanarInputBinding;
+    writes [PositionY, Length]
+);
 worth_query_operation_emits!(EscapePlanar => [EscapingPlanarNotice]);
 worth_query_operation_reads!(EscapePlanar => [Body, PlanarSuccessor]);
 

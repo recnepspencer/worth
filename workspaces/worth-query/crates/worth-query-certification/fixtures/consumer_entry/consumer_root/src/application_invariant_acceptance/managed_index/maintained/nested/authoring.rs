@@ -23,7 +23,9 @@ pub enum Decision {
 worth_query_structured_value_binding!(pub InputBinding for Edit { identity: "nested-catalog.edit.input.v1" });
 worth_query_structured_value_binding!(pub ResultBinding for Changed { identity: "nested-catalog.edit.result.v1" });
 worth_query_structured_value_binding!(pub DenialBinding for Denial { identity: "nested-catalog.edit.denial.v1" });
-worth_query_operation!(pub EditGraph for Catalog, input InputBinding);
+worth_query_operation!(pub EditGraph for Catalog, input InputBinding;
+    writes [ItemName, ItemEnabled, BadgeFlag]
+);
 worth_query_decl::facade::worth_query_operation_links!(EditGraph => [catalog_authorization::DirectoryParent<Directory>]);
 worth_query_operation_reads!(EditGraph => [Directory,Item,Children]);
 worth_query_operation_creates!(EditGraph => [Directory,Item]);

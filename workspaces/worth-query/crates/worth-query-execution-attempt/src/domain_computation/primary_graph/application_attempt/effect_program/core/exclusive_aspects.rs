@@ -1,5 +1,6 @@
 //! Early authoring guards over the exact completed facts and pending effects.
 use super::*;
+use std::collections::BTreeMap;
 use worth_foundational::facade::AspectKey;
 
 use model::WorthQueryApplicationRealizedEffect as Effect;
@@ -29,7 +30,25 @@ impl EffectCore<'_> {
             if members.iter().any(|sibling| {
                 sibling != aspect && self.case_presence(entity, id, sibling) != Some(false)
             }) {
-                return Err(exclusion_conflict(entity, id, aspect));
+                return Err(exclusion_conflict(entity, Some(id), aspect));
+            }
+        }
+        Ok(())
+    }
+
+    pub(super) fn require_exclusive_initialization(
+        &self,
+        target: Target<'_>,
+        locator: &AspectFieldLocator,
+        fields: &BTreeMap<AspectFieldLocator, AspectValue>,
+    ) -> Result<(), WorthQueryApplicationAttemptDenial> {
+        let aspect = locator.aspect().aspect_key();
+        for (members, _) in self.layout.aspect_exclusion_groups(target.entity, aspect) {
+            if fields.keys().any(|field| {
+                let pending = field.aspect().aspect_key();
+                pending != aspect && members.contains(pending)
+            }) {
+                return Err(exclusion_conflict(target.entity, None, aspect));
             }
         }
         Ok(())
@@ -48,7 +67,7 @@ impl EffectCore<'_> {
                     sibling != aspect && self.case_presence(entity, id, sibling) == Some(true)
                 })
             {
-                return Err(exclusion_conflict(entity, id, aspect));
+                return Err(exclusion_conflict(entity, Some(id), aspect));
             }
         }
         Ok(())
@@ -82,14 +101,15 @@ impl EffectCore<'_> {
 
 fn exclusion_conflict(
     entity: &str,
-    id: EntityId,
+    id: Option<EntityId>,
     aspect: &AspectKey,
 ) -> WorthQueryApplicationAttemptDenial {
+    let subject = match id {
+        Some(id) => format!("{entity} {id:?}.{}", aspect.as_str()),
+        None => format!("{entity}.{}", aspect.as_str()),
+    };
     denial(
         WorthQueryApplicationAttemptDenialKind::ConflictingEffectStep,
-        format!(
-            "{entity} {id:?}.{} requires an atomic case transition",
-            aspect.as_str()
-        ),
+        format!("{subject} requires an atomic case transition"),
     )
 }

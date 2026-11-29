@@ -31,7 +31,9 @@ worth_query_structured_value_binding!(pub ActorLifecycleChangedBinding for Actor
 worth_query_structured_value_binding!(pub ActorLifecycleDenialBinding for ActorLifecycleDenial {
     identity: "worth.query.certification.actor-lifecycle-denial.v1"
 });
-worth_query_operation!(pub ActorLifecycle for DocumentRetentionSchema, input ActorLifecycleInputBinding);
+worth_query_operation!(pub ActorLifecycle for DocumentRetentionSchema, input ActorLifecycleInputBinding;
+    writes [MappingStatusField]
+);
 impl worth_query_decl::facade::application_schema::OperationRequiresAbility<ActorLifecycle>
     for operation_authorization::ManageDocumentActorLifecycle
 {

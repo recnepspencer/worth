@@ -144,3 +144,5 @@ pub fn invocation_failure(cause: impl std::fmt::Display) -> WorthQueryTemporalIn
         cause.to_string(),
     )
 }
+
+impl worth_query_decl::facade::application_schema::OperationWrites<Tick> for Secondary {}

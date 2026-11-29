@@ -7,15 +7,33 @@ use super::{
 };
 use crate::domain_computation::primary_graph::fragment_view::{ErasedCandidate, FragmentDenial};
 use std::collections::BTreeMap;
+use worth_foundational::facade::PortableAspectContractBasis;
 use worth_query_declaration::facade::application_schema::fragment::{
     AspectDefinition, RecordFieldDefinition, RelationDefinition,
 };
+use worth_query_installation::facade::ApplicationFieldPresence;
 use worth_query_installation::facade::ApplicationOperationProgramTarget as TargetKind;
+use worth_relational::facade::transactions::AspectMutationMode;
 impl EffectCore<'_> {
     pub fn preflight_record(
         &mut self,
         target: Target<'_>,
         definition: &AspectDefinition,
+        superseded_removals: &[usize],
+    ) -> Result<(), Denial> {
+        self.preflight_record_fields(
+            target,
+            definition,
+            definition.fields().iter(),
+            superseded_removals,
+        )
+    }
+
+    fn preflight_record_fields<'field>(
+        &mut self,
+        target: Target<'_>,
+        definition: &AspectDefinition,
+        fields: impl IntoIterator<Item = &'field RecordFieldDefinition>,
         superseded_removals: &[usize],
     ) -> Result<(), Denial> {
         self.validate_target(target, definition.entity())?;
@@ -25,7 +43,7 @@ impl EffectCore<'_> {
         }) {
             return Err(Denial::new(Kind::ForeignEffectTarget, definition.path()));
         }
-        for field in definition.fields() {
+        for field in fields {
             let locus = field.recipe().locus();
             if created.is_none() && !field.writable() {
                 return Err(Denial::new(Kind::UndeclaredEffect, field.path()));
@@ -75,12 +93,87 @@ impl EffectCore<'_> {
             }
             return Ok(());
         }
-        if field.presence() == worth_query_declaration::facade::application_schema::ApplicationFieldPresence::Optional {
-            self.write_body_optional_field(target, locus, value)
+        let EntityReference::Existing(id) = target.reference else {
+            return Err(Denial::new(Kind::ForeignEffectTarget, field.path()));
+        };
+        let locator = self.field_locator(locus.entity(), locus.aspect(), locus.field())?;
+        if field.presence() == ApplicationFieldPresence::Optional {
+            self.write_optional_value(locus, *id, locator, value)
         } else {
-            self.write_body_value(target, locus, std::borrow::Cow::Owned(value.ok_or_else(|| Denial::new(Kind::InvalidEffectValue, locus.field()))?))
+            let value = value.ok_or_else(|| Denial::new(Kind::InvalidEffectValue, field.path()))?;
+            self.write_required_value(locus, *id, locator, std::borrow::Cow::Owned(value))
         }
     }
+    pub fn edit_record(
+        &mut self,
+        target: &ErasedCandidate,
+        definition: &AspectDefinition,
+        changes: Vec<(&RecordFieldDefinition, Option<AspectValue>)>,
+    ) -> Result<(), FragmentDenial> {
+        if changes.is_empty() {
+            return Ok(());
+        }
+        let native = target.borrowed();
+        let EntityReference::Existing(id) = native.reference else {
+            return Err(Denial::new(Kind::ForeignEffectTarget, definition.path()).into());
+        };
+        self.preflight_record_fields(
+            native,
+            definition,
+            changes.iter().map(|(field, _)| *field),
+            &[],
+        )?;
+        let (mode, writes) = self.prepare_edit_writes(*id, changes)?;
+        self.retain_field_writes(definition.entity(), *id, mode, writes)?;
+        Ok(())
+    }
+
+    fn prepare_edit_writes(
+        &self,
+        id: EntityId,
+        changes: Vec<(&RecordFieldDefinition, Option<AspectValue>)>,
+    ) -> Result<
+        (
+            AspectMutationMode,
+            BTreeMap<AspectFieldLocator, WorthQueryApplicationOptionalFieldWrite>,
+        ),
+        Denial,
+    > {
+        let mut writes = BTreeMap::new();
+        let mut mode = AspectMutationMode::RequirePresent;
+        for (field, value) in changes {
+            let locus = field.recipe().locus();
+            let locator = self.field_locator(locus.entity(), locus.aspect(), locus.field())?;
+            let contract = self
+                .layout
+                .aspect_contract(locus.entity(), locator.aspect().aspect_key())
+                .map(PortableAspectContractBasis::from_contract)
+                .ok_or_else(|| Denial::new(Kind::UndeclaredEffect, field.path()))?;
+            if value.is_some() {
+                self.require_exclusive_write(locus.entity(), id, &locator)?;
+            }
+            if field.presence() == ApplicationFieldPresence::Optional {
+                mode = AspectMutationMode::UpsertOptionalOrNoopClear;
+                if value.is_some()
+                    && let Some(presence) = self.layout.record_presence_locator(locus)
+                {
+                    writes.insert(
+                        presence.clone(),
+                        WorthQueryApplicationOptionalFieldWrite {
+                            contract: contract.clone(),
+                            value: Some(AspectValue::Bool(true)),
+                        },
+                    );
+                }
+            }
+            writes.insert(
+                locator,
+                WorthQueryApplicationOptionalFieldWrite { contract, value },
+            );
+        }
+        Ok((mode, writes))
+    }
+
     pub fn record(
         &mut self,
         target: &ErasedCandidate,

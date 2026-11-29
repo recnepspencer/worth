@@ -19,7 +19,9 @@ pub struct SourceChanged;
 worth_query_structured_value_binding!(pub InputBinding for Calculate { identity: "numeric-correction.calculation-input.v1" });
 worth_query_structured_value_binding!(pub ResultBinding for Published { identity: "numeric-correction.calculation-result.v1" });
 worth_query_structured_value_binding!(pub DenialBinding for SourceChanged { identity: "numeric-correction.calculation-denial.v1" });
-worth_query_operation!(pub CalculateNumber for NumericSchema, input InputBinding);
+worth_query_operation!(pub CalculateNumber for NumericSchema, input InputBinding;
+    writes [Calculated]
+);
 
 pub struct Outputs;
 pub struct CalculatedNumber;

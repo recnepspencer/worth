@@ -90,6 +90,7 @@ impl World {
                             work(|work| view.read(&observed, Form, work)).unwrap();
                             if observe_note {
                                 work(|work| view.read(&observed, Note, work)).unwrap();
+                                work(|work| view.read(&observed, worth_query_testkit_decl::fragment_edit_fixture::MixedNote, work)).unwrap();
                             }
                             let target = view.target(&observed).unwrap();
                             if observe_extensions {
