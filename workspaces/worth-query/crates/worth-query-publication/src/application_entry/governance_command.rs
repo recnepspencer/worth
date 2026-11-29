@@ -10,7 +10,7 @@ use worth_query_declaration::facade::{
 use worth_query_execution::facade::{
     application_installation::WorthQueryProgramApplicationRuntime,
     primary_graph::{
-        WorthQueryApplicationInvariantProjectionAuthority,
+        WorthQueryApplicationProjectionAuthority,
         WorthQueryApplicationOperationInvariantProjectionReader, WorthQueryInvariantEntityIdentity,
         WorthQueryOperationAuthorizationDenial, WorthQueryPrincipalResolutionMode,
     },
@@ -267,7 +267,7 @@ impl<'application, Schema: ApplicationSchema>
         &self,
         phase: &AdvancementPhase<'_>,
         admission: WorthQueryAdmittedApplicationOperation<Schema, Operation, Input, Scope>,
-        invariant_projection: &WorthQueryApplicationInvariantProjectionAuthority<Schema>,
+        invariant_projection: &WorthQueryApplicationProjectionAuthority<Schema>,
         allocation: ExecutionAllocationPolicy<'_, '_>,
         project: impl FnOnce(
             &mut WorthQueryApplicationOperationInvariantProjectionReader<'_, '_, Schema, Operation>,

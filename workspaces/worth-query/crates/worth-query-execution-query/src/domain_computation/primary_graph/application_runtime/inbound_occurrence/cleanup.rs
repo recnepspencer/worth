@@ -95,6 +95,15 @@ impl<Schema: worth_query_installation::facade::ApplicationSchema>
                 work - correlations.len(),
             );
         for (key, correlation, original, completion) in &compact {
+            let expiry = self.runtime.inbound_custody.lock()
+                .unwrap_or_else(|p| p.into_inner())
+                .elapsed_message(key.clone())
+                .ok_or(Denial::TerminalCleanupUnavailable)?;
+            let Some(completion) = completion else {
+                driver.expire_rejected(expiry, execution)
+                    .map_err(|_| Denial::TerminalCleanupUnavailable)?;
+                continue;
+            };
             let terminal = self
                 .runtime
                 .primary_provider
@@ -107,10 +116,6 @@ impl<Schema: worth_query_installation::facade::ApplicationSchema>
             {
                 return Err(Denial::TerminalCleanupUnavailable);
             }
-            let expiry = self.runtime.inbound_custody.lock()
-                .unwrap_or_else(|p| p.into_inner())
-                .elapsed_message(key.clone())
-                .ok_or(Denial::TerminalCleanupUnavailable)?;
             driver
                 .expire(expiry, &terminal, execution)
                 .map_err(|_| Denial::TerminalCleanupUnavailable)?;

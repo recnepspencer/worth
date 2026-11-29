@@ -76,7 +76,7 @@ where
         let home_incarnation = home
             .home_incarnation()
             .ok_or(SharedAccessDenial::DirectoryHomeRequired)?;
-        let graph = home.primary_graph();
+        let graph = home.graph_runtime();
         let authenticator = admit_remote_token_adapter(
             graph.installed_schema(),
             &auth_config,
@@ -140,7 +140,7 @@ where
     pub fn reap_expired_watches(&mut self) -> usize {
         reap_expired_watches(
             &mut self.watches,
-            self.home.primary_graph().runtime_clock().sampler(),
+            self.home.graph_runtime().runtime_clock().sampler(),
         )
     }
 
@@ -157,7 +157,7 @@ where
     pub fn serve_pending(&mut self) -> Result<usize, SharedAccessDenial> {
         reap_expired_watches(
             &mut self.watches,
-            self.home.primary_graph().runtime_clock().sampler(),
+            self.home.graph_runtime().runtime_clock().sampler(),
         );
         let limits = self.auth_config.limits();
         let mut dispatcher = RemoteDispatcher {
@@ -172,7 +172,7 @@ where
         let (served, dropped) = self.tcp.serve_pending(
             limits,
             self.home
-                .primary_graph()
+                .graph_runtime()
                 .runtime_clock()
                 .admission_clock()
                 .now(),
@@ -187,7 +187,7 @@ where
     /// Polls until at least one request is serviced or `timeout` elapses, never blocking
     /// on partial/trickle frames past `timeout`.
     pub fn serve_once(&mut self, timeout: Duration) -> Result<bool, SharedAccessDenial> {
-        let clock = self.home.primary_graph().runtime_clock().admission_clock();
+        let clock = self.home.graph_runtime().runtime_clock().admission_clock();
         let Some(deadline) = clock.now().checked_add(timeout) else {
             return Err(SharedAccessDenial::HostUnavailable);
         };

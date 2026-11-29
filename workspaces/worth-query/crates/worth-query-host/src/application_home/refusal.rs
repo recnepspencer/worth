@@ -8,7 +8,11 @@ use worth_query_execution::facade::{
 };
 use worth_store_application::*;
 
+mod phase;
+pub use phase::HomeOpenPhase;
 mod physical;
+mod retry_custody;
+pub use retry_custody::HomeCustodyRetry;
 mod query_custody;
 mod user_summary;
 pub use query_custody::{UnadmittedHomeQueryCustodyRefused, UnadmittedHomeQueryService};
@@ -16,7 +20,7 @@ pub use query_custody::{UnadmittedHomeQueryCustodyRefused, UnadmittedHomeQuerySe
 /// Owning open refusal keeps the exact opening phase on the heap, so error
 /// propagation does not reserve a full Native/World custody value on every frame.
 pub struct WorthQueryApplicationHomeOpenRefused<Schema: ApplicationSchemaComposition, Program> {
-    phase: Box<WorthQueryApplicationHomeOpenRefusedPhase<Schema, Program>>,
+    phase: Box<OpenFailure<Schema, Program>>,
     pub(super) funding: Option<Box<super::close_policy::HomeCloseFunding>>,
 }
 
@@ -25,7 +29,7 @@ impl<Schema: ApplicationSchemaComposition, Program>
 {
     #[inline(never)]
     pub(in crate::application_home) fn from_phase(
-        phase: WorthQueryApplicationHomeOpenRefusedPhase<Schema, Program>,
+        phase: OpenFailure<Schema, Program>,
     ) -> Self {
         Self {
             phase: Box::new(phase),
@@ -33,25 +37,30 @@ impl<Schema: ApplicationSchemaComposition, Program>
         }
     }
 
-    pub fn phase(&self) -> &WorthQueryApplicationHomeOpenRefusedPhase<Schema, Program> {
+    /// Inspect the refusal without extracting the unfinished Home or its authority.
+    pub fn phase(&self) -> HomeOpenPhase<'_, Schema, Program> {
+        HomeOpenPhase { failure: &self.phase }
+    }
+
+    pub(super) fn opening_failure(&self) -> &OpenFailure<Schema, Program> {
         &self.phase
     }
 
-    pub fn into_phase(self) -> Box<WorthQueryApplicationHomeOpenRefusedPhase<Schema, Program>> {
+    pub(super) fn into_opening_failure(self) -> Box<OpenFailure<Schema, Program>> {
         self.phase
     }
 }
 
 impl<Schema: ApplicationSchemaComposition, Program>
-    From<WorthQueryApplicationHomeOpenRefusedPhase<Schema, Program>>
+    From<OpenFailure<Schema, Program>>
     for WorthQueryApplicationHomeOpenRefused<Schema, Program>
 {
-    fn from(phase: WorthQueryApplicationHomeOpenRefusedPhase<Schema, Program>) -> Self {
+    fn from(phase: OpenFailure<Schema, Program>) -> Self {
         Self::from_phase(phase)
     }
 }
 
-pub enum WorthQueryApplicationHomeOpenRefusedPhase<Schema: ApplicationSchemaComposition, Program> {
+pub(super) enum OpenFailure<Schema: ApplicationSchemaComposition, Program> {
     TransitionProgrammeHandoff {
         query: PreparedExistingHomeSignalProgram<Schema, Program>,
         home: super::runtime::DirectoryHome,
@@ -233,10 +242,10 @@ impl<Schema: ApplicationSchemaComposition, Program> std::fmt::Debug
 }
 
 impl<Schema: ApplicationSchemaComposition, Program> std::fmt::Debug
-    for WorthQueryApplicationHomeOpenRefusedPhase<Schema, Program>
+    for OpenFailure<Schema, Program>
 {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_tuple("WorthQueryApplicationHomeOpenRefusedPhase")
+        f.debug_tuple("OpenFailure")
             .field(&self.detail())
             .finish()
     }
@@ -251,7 +260,7 @@ impl<Schema: ApplicationSchemaComposition, Program>
 }
 
 impl<Schema: ApplicationSchemaComposition, Program>
-    WorthQueryApplicationHomeOpenRefusedPhase<Schema, Program>
+    OpenFailure<Schema, Program>
 {
     pub fn detail(&self) -> String {
         self.report_cause()
@@ -298,7 +307,7 @@ impl<Schema: ApplicationSchemaComposition, Program>
 
 worth_query_admission::query_denial_report!(
     impl [Schema: ApplicationSchemaComposition + 'static, Program: 'static]
-    WorthQueryApplicationHomeOpenRefusedPhase<Schema, Program>, denial => {
+    OpenFailure<Schema, Program>, denial => {
         use worth_query_admission::query_denial_description as describe;
         if let Some(cause) = denial.report_cause() {
             return worth_query_admission::integration::denial_report::DenialDescription::forward(cause);
@@ -312,7 +321,7 @@ worth_query_admission::query_denial_report!(
 );
 
 impl<Schema: ApplicationSchemaComposition + 'static, Program: 'static> std::error::Error
-    for WorthQueryApplicationHomeOpenRefusedPhase<Schema, Program>
+    for OpenFailure<Schema, Program>
 {
     fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
         self.report_cause()

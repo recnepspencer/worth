@@ -281,7 +281,7 @@ pub use invariant_installation::{
 };
 pub use invariant_projection::{
     BeforeDecisionReader, BeforeEntity, BeforeRelation, VerificationCapacityStop,
-    WorthQueryApplicationInvariantProjectionAuthority,
+    WorthQueryApplicationInvariantProjectionAuthority, WorthQueryApplicationProjectionAuthority,
     WorthQueryApplicationInvariantProjectionReader,
     WorthQueryApplicationInvariantProjectionSnapshot,
     WorthQueryApplicationOperationInvariantProjectionReader,

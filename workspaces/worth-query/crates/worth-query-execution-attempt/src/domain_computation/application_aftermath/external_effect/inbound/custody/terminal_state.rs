@@ -17,6 +17,22 @@ impl WorthQueryInboundCustody {
         accepted: &Arc<WorthQueryAcceptedInboundOccurrence>,
         completion_world: CompositeCommitIdentity,
     ) {
+        self.compact_accepted_terminal(accepted, Some(completion_world));
+    }
+
+    /// Retain the exact rejected occurrence while releasing its Native observation.
+    pub fn release_rejected_accepted(
+        &mut self,
+        accepted: &Arc<WorthQueryAcceptedInboundOccurrence>,
+    ) {
+        self.compact_accepted_terminal(accepted, None);
+    }
+
+    fn compact_accepted_terminal(
+        &mut self,
+        accepted: &Arc<WorthQueryAcceptedInboundOccurrence>,
+        completion_world: Option<CompositeCommitIdentity>,
+    ) {
         let message = MessageKey::from_claims(accepted.claims());
         let entry = self
             .by_message
@@ -32,6 +48,9 @@ impl WorthQueryInboundCustody {
             .by_message
             .remove(&message)
             .expect("accepted message was indexed");
+        if completion_world.is_none() {
+            self.by_correlation.remove(&correlation);
+        }
         let operation = accepted.operation().to_owned();
         let expiry = entry.expiry;
         assert!(self

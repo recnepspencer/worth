@@ -161,7 +161,7 @@ where
                 provider_session,
             );
             let compared = candidate.compare_and_commit_with(|prepared| {
-                if authority.dry_run {
+                if authority.mode.is_dry_run() {
                     prepared.commit_using(|_, session| {
                         authority.provider().dry_run_prepared_session(session, control.policy())
                     })

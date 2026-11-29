@@ -33,6 +33,7 @@ fn released_post_native_original_on_memory_reports_released_and_never_no_effect(
             panic!("initial due intent observes");
         };
         assert_eq!(first.indeterminate_operation_count(), 1);
+        assert!(clock.next_wake().expect("the indeterminate wake stays retained").is_elapsed());
         drop(first);
         let page = app
             .runtime()

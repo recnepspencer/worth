@@ -221,7 +221,10 @@ fn directory_home_checks_captured_deadlines_and_retains_pre_cancelled_close() {
         cancellation.token(),
         clock.clone(),
     );
-    assert!(home.inspect_retained_storage_with_scope(&scope).is_ok());
+    assert!(home.storage().inspect_retained_storage(&scope).is_ok());
+    let counters = home.storage().capture_mvcc_counters(&scope, home.active_branch()).unwrap();
+    assert!(home.storage().observe_mvcc_counters(&scope, &counters).is_ok());
+    assert_directory_frontier_pin(&home, &execution);
     controlled.reboot_epoch();
     assert!(matches!(
         home.inspect_retained_storage_with_scope(&scope),
@@ -269,4 +272,22 @@ fn directory_home_checks_captured_deadlines_and_retains_pre_cancelled_close() {
         panic!("close must refuse memory above the installed ceiling");
     };
     owner.close_with(policy).unwrap().reclaim();
+}
+
+
+fn assert_directory_frontier_pin(
+    home: &worth_query_host::facade::WorthQueryApplicationHome<Schema, ControlsProgram>,
+    execution: &worth_execution::ExecutionRequest<'_, '_>,
+) {
+    use worth_query_host::facade::storage::{LeaseState, NestedDropPolicy, PinScope, PinSpec};
+
+    let pins = home.storage().durable_frontier_retention().expect("installed Store");
+    let (pin, _) = pins.pin(execution, PinSpec {
+        scope: PinScope::new(14),
+        parent_pin: None,
+        nested_drop_policy: NestedDropPolicy::RefuseIfPinnedByChild,
+    }).expect("funded pin");
+    let expired = pins.expire(execution, pin).expect("funded expiry");
+    assert_eq!(expired.pin(), pin);
+    assert_eq!(expired.state(), LeaseState::Expired);
 }

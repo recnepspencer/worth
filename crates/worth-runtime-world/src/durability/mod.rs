@@ -15,7 +15,7 @@ pub use checkpoint::{
     WorldCheckpointOriginRetirementDenial, WorldCheckpointPort, WorldCheckpointReadSource,
     WorldCheckpointReadView, WorldCheckpointSelection, WorldCheckpointSubject,
     WorldOriginalObservation, WorldOriginalObservationDenial, WorldOriginalStateObservation,
-    WorldProgramActivationHistory,
+    WorldCheckpointBranchStatus, WorldProgramActivationHistory,
 };
 pub(crate) use codec::{decode as decode_record, DecodedWorldRecord};
 mod prepared_home_source;

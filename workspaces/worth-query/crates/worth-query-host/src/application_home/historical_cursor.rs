@@ -107,7 +107,7 @@ where
         self.reconcile_pending_retired_branches(session, budget);
 
         let (ordinal, planned_branch_name) = self
-            .primary_graph()
+            .graph_runtime()
             .branches()
             .reserve_planned_branch_ordinal()
             .map_err(|_| corrupt())?;

@@ -22,7 +22,7 @@ pub use original_state::WorldOriginalStateObservation;
 mod port;
 pub use original_observation::{WorldOriginalObservation, WorldOriginalObservationDenial};
 mod program_activation;
-pub use program_activation::WorldProgramActivationHistory;
+pub use program_activation::{WorldCheckpointBranchStatus, WorldProgramActivationHistory};
 mod source;
 mod subject;
 #[cfg(test)]

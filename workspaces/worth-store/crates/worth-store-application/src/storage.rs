@@ -1,6 +1,6 @@
 //! Physical maintenance on the Store selected by an admitted application Home.
 use worth_execution::{ExecutionRequest, WorkCeilingDenial};
-use worth_store::physical_runtime::{
+pub use worth_store::physical_runtime::{
     BlobFacadeDenial, ManagedPhysicalIntegrityScrubHandle, ManagedPhysicalIntegrityScrubProgress,
     ManagedPhysicalIntegrityScrubRequest, PhysicalBlobFacade, PhysicalIntegrityScrubCancellation,
     PhysicalIntegrityScrubRequestDenial, PhysicalReclaimBudget, PhysicalReclaimPass,
@@ -27,9 +27,9 @@ pub struct ApplicationHomeScrub {
     handle: ManagedPhysicalIntegrityScrubHandle,
 }
 
-impl ApplicationHomeStorage<'_> {
+impl<'home> ApplicationHomeStorage<'home> {
     /// Borrow the Store's bounded blob ingest and selected-read facade.
-    pub fn blobs(&self) -> Result<PhysicalBlobFacade<'_>, BlobFacadeDenial> {
+    pub fn blobs(&self) -> Result<PhysicalBlobFacade<'home>, BlobFacadeDenial> {
         self.context.serving.blobs()
     }
 

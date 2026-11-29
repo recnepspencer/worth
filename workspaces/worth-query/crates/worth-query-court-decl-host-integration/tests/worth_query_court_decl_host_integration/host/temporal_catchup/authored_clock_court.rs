@@ -22,7 +22,7 @@ use worth_query_host::facade::{
         TemporalConditionSpec, WorthQueryDesktopClockSource, WorthQueryDesktopTemporalHomeBinding,
         WorthQueryTemporalCatchUpPolicy, WorthQueryTemporalCatchUpStatus,
     },
-    WorthQueryApplicationHomeLocation, WorthQueryApplicationHomeOpenRefusedPhase as Phase,
+    WorthQueryApplicationHomeLocation,
 };
 
 use super::{
@@ -302,8 +302,8 @@ fn home_refuses_a_mismatched_named_clock_and_a_zero_interval() {
     let clock_denial = open::<WrongClock>(ReminderFireLog::default(), &execution)
         .err()
         .unwrap();
-    let Phase::Preparation(PreparationDenial::ConditionalPublication(clock_denial)) =
-        clock_denial.phase()
+    let Some(PreparationDenial::ConditionalPublication(clock_denial)) =
+        clock_denial.phase().preparation_denial()
     else {
         panic!("clock mismatch must refuse conditional installation")
     };
@@ -313,8 +313,8 @@ fn home_refuses_a_mismatched_named_clock_and_a_zero_interval() {
     let duration_denial = open::<ZeroInterval>(ReminderFireLog::default(), &execution)
         .err()
         .unwrap();
-    let Phase::Preparation(PreparationDenial::Contributions(duration_denial)) =
-        duration_denial.phase()
+    let Some(PreparationDenial::Contributions(duration_denial)) =
+        duration_denial.phase().preparation_denial()
     else {
         panic!("zero interval must refuse contribution preparation")
     };

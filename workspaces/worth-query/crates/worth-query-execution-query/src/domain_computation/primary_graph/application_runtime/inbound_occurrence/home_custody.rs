@@ -40,7 +40,7 @@ pub fn recorded_admission_denial(admission: Admission) -> Denial {
         Admission::CapacityExhausted => Denial::CapacityExhausted,
         Admission::MessageIdentityConflict => Denial::MessageIdentityConflict,
         Admission::CorrelationAlreadyOwned => Denial::CorrelationAlreadyOwned,
-        Admission::New(_, _) | Admission::Duplicate(_) | Admission::CompactTerminalReplay(_) => {
+        Admission::New(_, _) | Admission::Duplicate(_) | Admission::CompactTerminalReplay(..) => {
             Denial::RetryBeforeAcceptance
         }
     }

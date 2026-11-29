@@ -78,6 +78,7 @@ pub enum InboundDomainPublication {
     RecoveredCommitted(WorthQueryRecoveredApplicationCommitReceipt),
     Uncommitted(WorthQueryApplicationUncommitted),
     Refused,
+    Rejected,
 }
 
 impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema> {
@@ -141,6 +142,7 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
             Ok(InboundDomainPublication::RecoveredCommitted(receipt)) => {
                 self.settle_atomic_recovered_original(&execution, accepted, &receipt, pending)
             }
+            Ok(InboundDomainPublication::Rejected) => Progress::Rejected(pending),
             Ok(InboundDomainPublication::Uncommitted(Uncommitted::ProductUnpublished(unpublished))) =>
                 Progress::ProductUnpublished(unpublished, pending),
             Ok(InboundDomainPublication::Uncommitted(

@@ -1,5 +1,5 @@
 [package]
-name = "worth-query-court-decl-host-package-archive-replay-workflow-approval"
+name = "worth-query-court-decl-host-workflow-approval"
 autotests = false
 edition.workspace = true
 rust-version.workspace = true
@@ -22,5 +22,5 @@ worth-relational = { path = "../../../../crates/worth-relational" }
 workspace = true
 
 [[test]]
-name = "worth_query_court_decl_host_package_archive_replay_workflow_approval"
-path = "tests/worth_query_court_decl_host_package_archive_replay_workflow_approval.rs"
+name = "worth_query_court_decl_host_workflow_approval"
+path = "tests/worth_query_court_decl_host_workflow_approval.rs"

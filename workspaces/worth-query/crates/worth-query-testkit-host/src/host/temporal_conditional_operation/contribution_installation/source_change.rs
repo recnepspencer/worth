@@ -6,7 +6,7 @@ pub fn change_input(
         TemporalHostSchema,
         TemporalInstallationProgram,
     >,
-    invariant: &primary_graph::WorthQueryApplicationInvariantProjectionAuthority<
+    invariant: &primary_graph::WorthQueryApplicationProjectionAuthority<
         TemporalHostSchema,
     >,
     branch: product::WorthQueryProductBranch,
@@ -28,7 +28,7 @@ pub fn change_input_with_commit_probe<Guard>(
         TemporalHostSchema,
         TemporalInstallationProgram,
     >,
-    invariant: &primary_graph::WorthQueryApplicationInvariantProjectionAuthority<
+    invariant: &primary_graph::WorthQueryApplicationProjectionAuthority<
         TemporalHostSchema,
     >,
     branch: product::WorthQueryProductBranch,

@@ -47,6 +47,29 @@ Use these entry points to find an API and its worked use.
 
 ## Task index
 
+### Program-typed Home and Session
+
+Choose `worth_query_host::Home<P>` for a program that implements
+`worth_query_host::InstallableProgram`. Open a memory or Directory Home with
+`HomeConfig`, create a Session from an authenticated principal, and retire the
+Home with a funded close policy. A refused opening exposes its typed diagnosis
+through `HomeOpenPhase` and keeps its retry or close custody with the owner.
+
+| Task | Entry point |
+|---|---|
+| Inspect and maintain physical storage | `home.storage()` for blobs, scrub, reclaim, frontier retention, residency and Native MVCC counters |
+| Inspect installed branches and fork retained history | `home.branches()` for exact ancestry, retained forks, previews and program adoption |
+| Receive or maintain signed callbacks | `home.inbound()` for installed completion, receive, bounded maintenance and the next cleanup wake |
+| Read the canonical publication journal | `home.streams().performed_publication_page(..)` |
+| Compose mutations sharing an advancement | `session.batch().edit_envelope(..)` or `session.batch().runtime_stages(..)` |
+| Group edits on an isolated preview | `session.workspace().begin_gesture(..)` lends a Session on the gesture branch. Cancel it or hand the exact preview to the Home operator for adoption. |
+| Traverse a disclosed self-relation | `session.graph().walk(..)`, `.closure(..)` and `.reaches(..)` |
+| Open or poll live reads | `session.live()` for effect deltas, whole-result subscriptions and managed-index watches |
+| Run an installed workflow or resource request | `session.workflows().with_request(..)` or `session.resources().with_request(..)` |
+| Inspect a clock or execute computation | `session.schedule().next_wake(..)`, `session.compute().dry_run(..)` or `.demand(..)` |
+| Inspect governing facts or progress retained recovery | `session.authority()`, `session.audit()` and `session.recovery()` |
+| Open portable program archives | `worth_query_host::packages` |
+
 ### Unified Application DX Quick Reference (Target DX #1–#8)
 
 | Task | Primary Entry Point | Facade | Notes |

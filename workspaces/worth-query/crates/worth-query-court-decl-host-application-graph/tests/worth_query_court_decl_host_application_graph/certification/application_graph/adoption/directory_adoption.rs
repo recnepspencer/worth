@@ -1,9 +1,7 @@
 //! Graceful adoption stages preserve activation and discharge source custody.
 use worth_query_host::facade::{
     application_contribution::with_bootstrap_advancement_from_request,
-    application_entry::{
-        WorthQueryApplicationRequestExt, WorthQueryBranchAdoptionPublicationOutcome,
-    },
+    application_entry::WorthQueryBranchAdoptionPublicationOutcome,
     application_installation::{
         ApplicationBuildIdentity, WorthQueryApplicationProgramRoster, WorthQueryProgramOwner,
     },
@@ -58,10 +56,8 @@ fn directory_adoption_survives_graceful_assessment_and_completed_publication() {
             .supported_program::<RetentionProgramP1>()
             .expect("target support after graceful assessment reopen")
             .owned_revision();
-        let request = host.runtime().request(&principal, &scope);
-        let _requirements = request
-            .on_branch(host.current_world())
-            .programs()
+        let _requirements = home.branches()
+            .programs(host.current_world(), &principal, &scope)
             .compare(&target)
             .unwrap();
     }
@@ -78,23 +74,17 @@ fn directory_adoption_survives_graceful_assessment_and_completed_publication() {
             .supported_program::<RetentionProgramP1>()
             .expect("target support after graceful assessment reopen")
             .owned_revision();
-        let request = host.runtime().request(&principal, &scope);
-        let requirements = request
-            .on_branch(host.current_world())
-            .programs()
+        let branches = home.branches();
+        let requirements = branches.programs(host.current_world(), &principal, &scope)
             .compare(&target)
             .unwrap();
-        let prepared = host
-            .runtime()
-            .request(&principal, &scope)
-            .on_branch(host.current_world())
-            .programs()
+        let prepared = branches.programs(host.current_world(), &principal, &scope)
             .adopt(&requirements)
             .unwrap()
             .prepare(64)
             .unwrap();
         let WorthQueryBranchAdoptionPublicationOutcome::Performed(adoption) =
-            prepared.publish(host.runtime(), &principal, &scope)
+            branches.adopt_program(&principal, &scope, prepared)
         else {
             panic!("one actual adoption must publish");
         };

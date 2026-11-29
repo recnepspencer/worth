@@ -317,17 +317,13 @@ fn assert_frame_damage_refusal(
     label: &str,
     frame_match: impl FnOnce(&worth_store_application::ApplicationHomeOpenRefusal) -> bool,
 ) {
-    use worth_query_host::facade::WorthQueryApplicationHomeOpenRefusedPhase as RefusedPhase;
     use worth_store_application::{
         ApplicationHomeOpenRefusal as StoreRefusal, ApplicationHomePhysicalRefusalKind as Kind,
         ApplicationHomePhysicalStage as Stage,
     };
-    let ok = match refused.phase() {
-        RefusedPhase::Physical { cause, .. } if frame_match(cause) => true,
-        RefusedPhase::Physical {
-            cause: StoreRefusal::Physical(p),
-            ..
-        } => {
+    let ok = match refused.phase().physical_denial() {
+        Some(cause) if frame_match(cause) => true,
+        Some(StoreRefusal::Physical(p)) => {
             p.stage() == Stage::Recovery
                 && p.kind() == Kind::PhysicalStep
                 && p.recovery_effects() == Some(0)

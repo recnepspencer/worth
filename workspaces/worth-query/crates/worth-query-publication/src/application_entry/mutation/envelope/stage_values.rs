@@ -30,19 +30,15 @@ impl<R, D> Default for SettledStage<R, D> {
     }
 }
 
-pub(super) type StageCustody = Arc<dyn Send + Sync>;
-
-impl<R: Send + Sync + 'static, D: Send + Sync + 'static> StageValues<R, D> {
-    pub(super) fn retain_commit(&self) -> StageCustody {
+impl<R, D> StageValues<R, D> {
+    pub(super) fn retain_commit(&self) {
         if let Some(AuthoredStageRun::Candidate(value)) = self.take_run() {
             self.settled.result.get_or_init(|| value);
         }
-        self.settled.clone()
     }
 
-    pub(super) fn retain_denial(&self, denial: D) -> StageCustody {
+    pub(super) fn retain_denial(&self, denial: D) {
         self.settled.denial.get_or_init(|| denial);
-        self.settled.clone()
     }
 
     pub(super) fn take_run(&self) -> Option<AuthoredStageRun<R, D>> {

@@ -5,7 +5,7 @@ use std::num::NonZeroUsize;
 use worth_execution::ExecutionRequest;
 use worth_query_declaration::facade::application_schema::ApplicationSchema;
 use worth_query_execution::facade::application_home_integration::{
-    fork_home_retained_branch, home_world_ports, WorthQueryRetainedBranchForkDenial,
+    home_world_ports, WorthQueryRetainedBranchForkDenial,
 };
 use worth_query_execution::facade::product::WorthQueryProductBranchCreationOutcome;
 use worth_relational::facade::config::ResidencyBudget;
@@ -24,7 +24,7 @@ use worth_runtime_world::facade::{
 impl<Schema: ApplicationSchema, Program> WorthQueryApplicationHome<Schema, Program> {
     /// Borrow a World-installed physical frontier retention owner, if available.
     pub fn frontier_retention(&self) -> Option<RuntimeWorldFrontierRetention<'_>> {
-        home_world_ports(self.primary_graph()).memory_frontier_retention()
+        self.storage().memory_frontier_retention()
     }
 
     pub fn installed_product_branches(
@@ -32,9 +32,7 @@ impl<Schema: ApplicationSchema, Program> WorthQueryApplicationHome<Schema, Progr
         request: &ExecutionRequest<'_, '_>,
     ) -> Result<InstalledProductBranches, RuntimeWorldServiceDenial<ProductBranchInventoryDenial>>
     {
-        home_world_ports(self.primary_graph())
-            .observation_port()
-            .installed_product_branches(request)
+        self.branches().installed_product_branches(request)
     }
 
     /// Retain exact branch bases when an operation needs an original observation.
@@ -43,9 +41,7 @@ impl<Schema: ApplicationSchema, Program> WorthQueryApplicationHome<Schema, Progr
         request: &ExecutionRequest<'_, '_>,
     ) -> Result<ObservedProductBranches, RuntimeWorldServiceDenial<ProductBranchInventoryDenial>>
     {
-        home_world_ports(self.primary_graph())
-            .observation_port()
-            .observe_installed_product_branches(request)
+        self.branches().observe_installed_product_branches(request)
     }
 
     pub fn trace_product_branch_ancestry(
@@ -57,9 +53,7 @@ impl<Schema: ApplicationSchema, Program> WorthQueryApplicationHome<Schema, Progr
         ProductBranchHistoryTraversal,
         RuntimeWorldServiceDenial<RuntimeWorldBranchAdmissionDenial>,
     > {
-        home_world_ports(self.primary_graph())
-            .observation_port()
-            .trace_product_branch_ancestry(request, occurrence, maximum)
+        self.branches().trace_product_branch_ancestry(request, occurrence, maximum)
     }
 
     pub fn continue_product_branch_ancestry(
@@ -71,9 +65,7 @@ impl<Schema: ApplicationSchema, Program> WorthQueryApplicationHome<Schema, Progr
         ProductBranchHistoryTraversal,
         RuntimeWorldServiceDenial<RuntimeWorldBranchAdmissionDenial>,
     > {
-        home_world_ports(self.primary_graph())
-            .observation_port()
-            .continue_product_branch_ancestry(request, previous, maximum)
+        self.branches().continue_product_branch_ancestry(request, previous, maximum)
     }
 
     /// Fork both components from the supplied retained observation.
@@ -84,7 +76,7 @@ impl<Schema: ApplicationSchema, Program> WorthQueryApplicationHome<Schema, Progr
         intent: ProductBranchCreationIntent,
         cancellation: &RuntimeWorldCancellationToken,
     ) -> Result<WorthQueryProductBranchCreationOutcome, WorthQueryRetainedBranchForkDenial> {
-        fork_home_retained_branch(self.primary_graph(), request, source, intent, cancellation)
+        self.branches().fork_retained_branch(request, source, intent, cancellation)
     }
 
     pub fn inspect_world_retention(
@@ -95,7 +87,7 @@ impl<Schema: ApplicationSchema, Program> WorthQueryApplicationHome<Schema, Progr
         Option<RuntimeWorldRetentionEntry>,
         RuntimeWorldServiceDenial<RuntimeWorldRetentionInspectionDenial>,
     > {
-        home_world_ports(self.primary_graph())
+        home_world_ports(self.graph_runtime())
             .inspection_port()
             .inspect_retention_with_request(request, key)
     }
@@ -109,9 +101,7 @@ impl<Schema: ApplicationSchema, Program> WorthQueryApplicationHome<Schema, Progr
         RuntimeWorldFundedPublicationPage,
         RuntimeWorldServiceDenial<CompositeHistoryCatalogDenial>,
     > {
-        home_world_ports(self.primary_graph())
-            .inspection_port()
-            .performed_publication_page_with_request(request, after, maximum)
+        self.streams().performed_publication_page(request, after, maximum)
     }
 
     /// Inspect World admission without beginning Home close.
@@ -126,7 +116,7 @@ impl<Schema: ApplicationSchema, Program> WorthQueryApplicationHome<Schema, Progr
                     .map_err(ApplicationHomeCloseDenial::Execution)?;
                 directory.preflight_world_close(request)
             }
-            None => home_world_ports(self.primary_graph())
+            None => home_world_ports(self.graph_runtime())
                 .memory_close_blockers(request)
                 .map_err(ApplicationHomeCloseDenial::World),
         }
@@ -137,7 +127,7 @@ impl<Schema: ApplicationSchema, Program> WorthQueryApplicationHome<Schema, Progr
         request: &ExecutionRequest<'_, '_>,
         handle: &ProductUnpublishedRecoveryHandle,
     ) -> Result<ProductUnpublishedOwnerEffects, RuntimeWorldRecoveryRequestDenial> {
-        home_world_ports(self.primary_graph())
+        home_world_ports(self.graph_runtime())
             .recovery_port()
             .inspect_effects_with_request(request, handle)
     }
@@ -147,7 +137,7 @@ impl<Schema: ApplicationSchema, Program> WorthQueryApplicationHome<Schema, Progr
         request: &ExecutionRequest<'_, '_>,
         effects: ProductUnpublishedOwnerEffects,
     ) -> Result<RecoveryContinuationContract, RuntimeWorldRecoveryRequestDenial> {
-        home_world_ports(self.primary_graph())
+        home_world_ports(self.graph_runtime())
             .recovery_port()
             .continue_effects_with_request(request, effects)
     }

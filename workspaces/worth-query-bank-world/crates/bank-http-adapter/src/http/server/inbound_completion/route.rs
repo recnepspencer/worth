@@ -264,6 +264,9 @@ impl<A: BankRailCompletionRuntime> BankRailCompletionRoute for InstalledRoute<A>
                     | WorthQueryInboundPermanentDenialKind::CorrelationAlreadyOwned => {
                         BankCustodyAckPosture::PermanentDenied
                     }
+                    WorthQueryInboundPermanentDenialKind::CallbackRejected => {
+                        return Err(WorthQueryInboundAdmissionDenial::AuthenticatedPermanent(proof));
+                    }
                 };
                 return Ok(BankSignedCustodyOutcome::PermanentlyDenied(
                     sign_custody_ack(
@@ -286,6 +289,11 @@ impl<A: BankRailCompletionRuntime> BankRailCompletionRoute for InstalledRoute<A>
             WorthQueryInboundReceiptPosture::Performed => BankCustodyAckPosture::Performed,
             WorthQueryInboundReceiptPosture::AlreadyCompleted => {
                 BankCustodyAckPosture::AlreadyCompleted
+            }
+            WorthQueryInboundReceiptPosture::Rejected => {
+                return Err(WorthQueryInboundAdmissionDenial::AuthenticatedPermanent(
+                    receipt.rejection().expect("a rejected receipt carries refusal evidence"),
+                ));
             }
         };
         let retained_work = receipt.requires_maintenance_cue();

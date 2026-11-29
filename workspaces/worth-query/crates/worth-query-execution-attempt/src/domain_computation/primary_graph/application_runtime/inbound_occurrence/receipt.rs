@@ -13,6 +13,8 @@ pub enum WorthQueryInboundReceiptPosture {
     AlreadyAccepted,
     Performed,
     AlreadyCompleted,
+    /// The accepted callback was rejected before performing its completion.
+    Rejected,
 }
 
 /// Retained work preventing an accepted occurrence from finishing now.
@@ -79,6 +81,18 @@ impl WorthQueryInboundReceipt {
 
     pub const fn posture(&self) -> WorthQueryInboundReceiptPosture {
         self.posture
+    }
+
+    /// An envelope-bound decision when the installed callback reached a terminal rejection.
+    pub fn rejection(
+        &self,
+    ) -> Option<super::receive_denial::WorthQueryInboundAuthenticatedPermanentDenial> {
+        (self.posture == WorthQueryInboundReceiptPosture::Rejected).then(|| {
+            super::receive_denial::WorthQueryInboundAuthenticatedPermanentDenial::rejected_receipt(
+                self.message_identity,
+                self.envelope_digest,
+            )
+        })
     }
 
     pub const fn pending_reason(&self) -> Option<WorthQueryInboundPendingReason> {

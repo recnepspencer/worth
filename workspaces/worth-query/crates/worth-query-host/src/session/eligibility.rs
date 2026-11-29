@@ -113,7 +113,7 @@ impl<Schema: ApplicationSchema, Program> WorthQueryHostSession<'_, Schema, Progr
         Field: RecordSelection,
         Field::Value: Clone,
     {
-        observe_asker(self, None, question)
+        self.authority().eligibility(question)
     }
 
     /// Which `candidates` may exercise the question's ability now. Revealing
@@ -131,8 +131,7 @@ impl<Schema: ApplicationSchema, Program> WorthQueryHostSession<'_, Schema, Progr
         Field: RecordSelection,
         Field::Value: Clone,
     {
-        let disclosure = WorthQueryAbilityKey::of(disclosure);
-        observe_roster(self, None, question, disclosure, candidates)
+        self.authority().eligible_among(question, disclosure, candidates)
     }
 }
 
@@ -200,3 +199,38 @@ worth_query_admission::query_denial_report!(
         Self::Observation(cause) => (from cause),
     }
 );
+
+impl<Schema: ApplicationSchema, Program> super::SessionAuthority<'_, '_, Schema, Program> {
+    /// Whether this session's principal may exercise the question's ability
+    /// now, at the branch head an action admitted now would read.
+    pub fn eligibility<Context, Ability, Field>(
+        &self,
+        question: &WorthQueryEligibilityQuestion<Schema, Context, Ability, Field>,
+    ) -> Result<WorthQueryAbilityEligibility, WorthQueryEligibilityDenial>
+    where
+        Context: ApplicationBindingContext<Schema>,
+        Field: RecordSelection,
+        Field::Value: Clone,
+    {
+        observe_asker(self.session, None, question)
+    }
+
+    /// Which `candidates` may exercise the question's ability now. Revealing
+    /// another principal's authority is disclosure: this session's principal
+    /// must itself hold `disclosure` on the same scope, or the call refuses
+    /// `RosterNotDisclosed` before evaluating any candidate.
+    pub fn eligible_among<Context, Ability, Disclosure, Field>(
+        &self,
+        question: &WorthQueryEligibilityQuestion<Schema, Context, Ability, Field>,
+        disclosure: ApplicationAbilityRef<Schema, Disclosure, Field::Entity>,
+        candidates: &[WorthQueryExternalPrincipalIdentity],
+    ) -> Result<WorthQueryEligibilityRoster, WorthQueryEligibilityDenial>
+    where
+        Context: ApplicationBindingContext<Schema>,
+        Field: RecordSelection,
+        Field::Value: Clone,
+    {
+        let disclosure = WorthQueryAbilityKey::of(disclosure);
+        observe_roster(self.session, None, question, disclosure, candidates)
+    }
+}

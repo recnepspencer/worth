@@ -110,6 +110,9 @@ worth_query_application_program! {
 }
 
 pub type StockHome = WorthQueryApplicationHome<StockSchema, StockProgram>;
+impl worth_query_host::InstallableProgram for StockProgram {
+    type Schema = StockSchema;
+}
 
 /// Seeded lots: 1 `OK` with 40 units, 2 `EXPIRED`, 3 `MISLABELED`.
 pub const SEEDED_LOTS: [(u64, &str, u64); 3] =
@@ -157,7 +160,9 @@ fn seed(
     Ok(())
 }
 
-fn config(clock: &WorthQueryAdmissionClock) -> WorthQueryHomeConfig<'static, StockSchema, StockProgram> {
+pub(super) fn config(
+    clock: &WorthQueryAdmissionClock,
+) -> WorthQueryHomeConfig<'static, StockSchema, StockProgram> {
     let build = ApplicationBuildIdentity::parse("5d0c5d0c-5d0c-4d0c-8d0c-5d0c5d0c5d0c").unwrap();
     WorthQueryHomeConfig::new(build, (StockRuntime::new(ShipLotHandler),))
         .with_clock(clock.clone())
@@ -185,6 +190,14 @@ pub fn principal(
         WorthQueryCancellationSource::new().token(),
         clock.clone(),
     );
+    local_principal(name)
+        .admit(home.primary_graph().installed_schema(), clock.clone())
+        .expect("local principal admits")
+        .authenticate_local(&scope)
+        .expect("local principal authenticates")
+}
+
+pub(super) fn local_principal(name: &str) -> WorthQueryLocalProcessPrincipal {
     WorthQueryLocalProcessPrincipal::new(
         identity(name),
         StockAudience,
@@ -192,8 +205,4 @@ pub fn principal(
         Duration::from_secs(600),
     )
     .unwrap()
-    .admit(home.primary_graph().installed_schema(), clock.clone())
-    .expect("local principal admits")
-    .authenticate_local(&scope)
-    .expect("local principal authenticates")
 }

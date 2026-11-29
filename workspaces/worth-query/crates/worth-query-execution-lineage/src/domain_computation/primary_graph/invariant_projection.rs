@@ -115,8 +115,6 @@ static NEXT_INVARIANT_PROJECTION_AUTHORITY: std::sync::atomic::AtomicU64 =
     std::sync::atomic::AtomicU64::new(1);
 
 pub use super::ordinary_read::projection::WorthQueryApplicationProjectionAuthority;
-#[deprecated(note = "Use WorthQueryApplicationProjectionAuthority")]
-pub use super::ordinary_read::projection::WorthQueryApplicationProjectionAuthority as WorthQueryApplicationInvariantProjectionAuthority;
 
 /// A retained read of the main branch at one version, kept after an invariant
 /// projection completes.

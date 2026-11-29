@@ -7,6 +7,7 @@ use sha2::{Digest, Sha256};
 pub enum WorthQueryInboundPermanentDenialKind {
     MessageIdentityConflict,
     CorrelationAlreadyOwned,
+    CallbackRejected,
 }
 
 /// Sealed evidence for a product signer. The verifier authenticated the full
@@ -30,6 +31,17 @@ impl WorthQueryInboundAuthenticatedPermanentDenial {
 
     pub const fn envelope_digest(&self) -> &[u8; 32] {
         &self.envelope_digest
+    }
+
+    pub(super) const fn rejected_receipt(
+        message_identity: [u8; 32],
+        envelope_digest: [u8; 32],
+    ) -> Self {
+        Self {
+            kind: WorthQueryInboundPermanentDenialKind::CallbackRejected,
+            message_identity,
+            envelope_digest,
+        }
     }
 
     pub fn seal(

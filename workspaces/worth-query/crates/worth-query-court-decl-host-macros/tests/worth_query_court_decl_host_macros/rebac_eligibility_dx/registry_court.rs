@@ -78,6 +78,7 @@ fn a_user_onboarded_at_runtime_is_granted_eligible_acts_and_survives_reopen() {
         assign(&admin, "frank-approves-d3", FRANK.1, "approver", "D3");
         assert_eq!(verdict(&frank, "D3"), Verdict::Eligible);
         let roster = session(&home, &clock, "alice")
+            .authority()
             .eligible_among(
                 &approve("D1"),
                 ViewApprovers::reference(),

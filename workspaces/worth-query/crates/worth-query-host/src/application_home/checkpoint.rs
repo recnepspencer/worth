@@ -79,6 +79,7 @@ impl<Schema, Program> WorthQueryApplicationHome<Schema, Program> {
     }
 
     /// Receiver-owned observation of the actual selected attempt before Native ACK.
+    #[doc(hidden)]
     pub fn checkpoint_with_native_ack_observer_for_test(
         &self,
         request: &ExecutionRequest<'_, '_>,

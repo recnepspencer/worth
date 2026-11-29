@@ -73,7 +73,7 @@ impl<Schema: ApplicationSchema> WorthQueryApplicationInboundOccurrences<'_, Sche
             <Intent::Binding as ApplicationMutationBinding<Schema>>::Operation::IDENTIFIER,
             move |accepted| {
                 let Some((principal, intent, key)) = map(accepted.claims()) else {
-                    return InboundDomainPublication::Refused;
+                    return InboundDomainPublication::Rejected;
                 };
                 publish_atomic(accepted, &principal, intent, &key)
             },
@@ -167,10 +167,62 @@ where
     use WorthQueryApplicationMutationOutcome as Mutation;
     match outcome {
         Ok(Mutation::Committed { receipt, .. }) => InboundDomainPublication::Committed(receipt),
-        Ok(Mutation::AlreadyCommitted(receipt)) => InboundDomainPublication::AlreadyCommitted(receipt),
-        Ok(Mutation::RecoveredCommitted(receipt)) => InboundDomainPublication::RecoveredCommitted(receipt),
+        Ok(Mutation::AlreadyCommitted(receipt)) => {
+            InboundDomainPublication::AlreadyCommitted(receipt)
+        }
+        Ok(Mutation::RecoveredCommitted(receipt)) => {
+            InboundDomainPublication::RecoveredCommitted(receipt)
+        }
         Ok(Mutation::Commit(outcome)) => InboundDomainPublication::Uncommitted(outcome),
-        Ok(Mutation::IdempotencyIntentDrift | Mutation::DomainDenied(_)
-            | Mutation::Cancelled | Mutation::DeadlineExceeded) | Err(_) => InboundDomainPublication::Refused,
+        Ok(Mutation::IdempotencyIntentDrift | Mutation::DomainDenied(_)) => {
+            InboundDomainPublication::Rejected
+        }
+        Err(refusal) if callback_authority_rejected(&refusal) => InboundDomainPublication::Rejected,
+        Ok(Mutation::Cancelled | Mutation::DeadlineExceeded) | Err(_) => {
+            InboundDomainPublication::Refused
+        }
+    }
+}
+
+fn callback_authority_rejected(
+    denial: &crate::application_entry::WorthQueryApplicationRequestMutationDenial,
+) -> bool {
+    use crate::application_entry::WorthQueryApplicationRequestMutationDenial as Request;
+    use worth_query_execution::facade::primary_graph::{
+        WorthQueryOperationAuthorizationDenialKind as Authorization,
+        WorthQueryOperationAuthorizationRefusalKind as Refusal,
+        WorthQueryPrincipalResolutionDenialKind as Principal,
+        WorthQueryPrincipalResolutionRefusalKind as PrincipalRefusal,
+    };
+    match denial {
+        Request::PrincipalResolution(cause) => matches!(
+            cause.kind(),
+            Principal::Refused(
+                PrincipalRefusal::UnknownPrincipal
+                    | PrincipalRefusal::DisabledPrincipal
+                    | PrincipalRefusal::ExpiredAuthentication
+                    | PrincipalRefusal::ForeignRuntime
+            )
+        ),
+        Request::Authorization(cause) => matches!(
+            cause.kind(),
+            Authorization::Refused(
+                Refusal::PermissionDenied
+                    | Refusal::ExpiredAuthentication
+                    | Refusal::InvalidOperationInput
+                    | Refusal::ForeignRuntime
+                    | Refusal::ExplicitDenyRuleMatched
+                    | Refusal::ConflictRuleMatched
+                    | Refusal::SeparationOfDutyRuleMatched
+                    | Refusal::DistinctActorRuleMatched
+                    | Refusal::CapabilityGrantMissing
+                    | Refusal::CapabilityAuthorizationMissing
+                    | Refusal::ScopeMismatch
+                    | Refusal::PurposeMismatch
+                    | Refusal::CapabilityRequired
+                    | Refusal::ElevationRequired
+            )
+        ),
+        _ => false,
     }
 }

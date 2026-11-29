@@ -23,18 +23,17 @@ fn target_dx_3_memory_home_preview_discard_and_close_branch() {
 
     {
         let me = owner(&home, &clock);
-        let discarded = home
-            .fork_preview("Discard-Me", PreviewMode::RelationalOnly)
-            .unwrap();
-        let _ = home
-            .session(&me)
-            .on_branch(discarded.branch().unwrap())
+        let session = home.session(&me);
+        let discarded = session.workspace().begin_gesture("Discard-Me").unwrap();
+        assert!(discarded.product_ref().is_none());
+        let _ = discarded
+            .select_workspace_target()
             .run(RescheduleTask {
                 task: 3,
                 due_date: Some(CanonicalDate::parse_iso("2026-12-15").unwrap()),
             })
             .unwrap();
-        let receipt = discarded.discard(&home).unwrap();
+        let receipt = discarded.cancel().unwrap();
         assert!(receipt.retired_component_count() >= 1);
         let main_row = home
             .session(&me)

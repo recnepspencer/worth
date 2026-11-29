@@ -140,3 +140,38 @@ fn inbound_frame_refuses_forged_lengths_truncation_and_trailing_meaning() {
         Err(Denial::MalformedFrame)
     );
 }
+
+#[test]
+fn rejected_frame_readmits_a_terminal_without_a_completion_and_expires() {
+    let mut ledger = QueryDispatchLedger::empty(home(1));
+    let mut generations = QueryDispatchPublicationGenerations::from_journal(&ledger);
+    let accepted = accepted();
+    let key = QueryInboundMessageKey::from_claims(&accepted.claims);
+    let reject = QueryDispatchRecordIntent::Inbound(QueryInboundRecord::Rejected {
+        message: key.clone(),
+    });
+    assert_eq!(ledger.prepare(reject.clone(), &mut generations), Err(Denial::MalformedFrame));
+
+    for intent in [
+        QueryDispatchRecordIntent::Inbound(QueryInboundRecord::Accepted(accepted)),
+        reject.clone(),
+    ] {
+        let frame = ledger.prepare(intent, &mut generations).unwrap();
+        ledger
+            .readmit(super::super::codec::decode(frame.bytes(), 4096).unwrap())
+            .unwrap();
+    }
+    let terminal = ledger.inbound.next_after(0).unwrap();
+    assert!(terminal.rejected);
+    assert_eq!(terminal.acknowledgement, None);
+    assert_eq!(ledger.prepare(reject, &mut generations), Err(Denial::MalformedFrame));
+    let ack = QueryDispatchRecordIntent::Inbound(QueryInboundRecord::Acknowledged {
+        message: key.clone(),
+        completion_world: 17,
+    });
+    assert_eq!(ledger.prepare(ack, &mut generations), Err(Denial::MalformedFrame));
+    let expiry = QueryDispatchRecordIntent::Inbound(QueryInboundRecord::Expired { message: key });
+    let frame = ledger.prepare(expiry, &mut generations).unwrap();
+    ledger.readmit(frame).unwrap();
+    assert!(ledger.inbound.next_after(0).is_none());
+}

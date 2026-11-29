@@ -5,6 +5,55 @@ use super::{
 };
 use crate::conditional_execution::execution_view::BridgeConditionalExecutionView;
 
+enum WakeTiming {
+    Ready,
+    Scheduled(worth_signal::facade::ClockTick),
+}
+
+/// A pending wake observed on one live Bridge clock lane.
+pub struct BridgeManagedClockWake {
+    timing: WakeTiming,
+    lease: std::sync::Arc<super::contract::BridgeManagedClockLease>,
+}
+
+impl BridgeManagedClockWake {
+    /// Ready work is immediate. A scheduled logical tick has no host timer.
+    pub fn on_installed_clock(
+        self,
+        owner_clock: &worth_execution::MonotonicClock,
+    ) -> Option<worth_execution::MonotonicDeadline> {
+        if !self.lease.is_live() {
+            return None;
+        }
+        match self.timing {
+            WakeTiming::Ready => match &self.lease.sampler {
+                Some(sampler) => sampler.current_deadline(),
+                None => owner_clock
+                    .now_on_timeline()
+                    .map(|now| owner_clock.deadline_at(now)),
+            },
+            WakeTiming::Scheduled(tick) => self.lease.sampler.as_ref()?.deadline(tick),
+        }
+    }
+
+    pub fn on_wall_clock(
+        self,
+        owner_clock: &worth_execution::MonotonicClock,
+    ) -> Option<worth_execution::MonotonicDeadline> {
+        if !self.lease.is_live() {
+            return None;
+        }
+        match self.timing {
+            WakeTiming::Ready => owner_clock
+                .now_on_timeline()
+                .map(|now| owner_clock.deadline_at(now)),
+            WakeTiming::Scheduled(tick) => {
+                owner_clock.deadline_at_unix_time(std::time::Duration::from_nanos(tick.get()))
+            }
+        }
+    }
+}
+
 pub(super) enum ObservationAdmission {
     Advance,
     Duplicate,
@@ -23,19 +72,47 @@ impl BridgeConditionalExecutionView<'_> {
         lease.sampler.as_ref()?.deadline(tick)
     }
 
+    /// Inspect ready and scheduled work before projecting onto the clock timeline.
+    pub fn inspect_next_wake(
+        &self,
+        binding: &BridgeManagedClockBinding,
+    ) -> Option<BridgeManagedClockWake> {
+        let cell = self.admit_managed_clock_lane(binding).ok()?;
+        let lane = super::lock_lane(&cell).ok()?;
+        super::lifecycle::require_clock_lane(&lane, binding).ok()?;
+        let timing = if lane.signal.temporal_wake_summary().ok()?.ready_count() > 0 {
+            WakeTiming::Ready
+        } else {
+            WakeTiming::Scheduled(lane.signal.next_wake().ok()??)
+        };
+        Some(BridgeManagedClockWake {
+            timing,
+            lease: std::sync::Arc::clone(&lane.lease),
+        })
+    }
+
     /// Scheduled coordinate on an externally driven clock's own timeline.
-    pub fn next_wake_tick(&self, binding: &BridgeManagedClockBinding) -> Option<worth_signal::facade::ClockTick> {
+    pub fn next_wake_tick(
+        &self,
+        binding: &BridgeManagedClockBinding,
+    ) -> Option<worth_signal::facade::ClockTick> {
         self.next_scheduled_wake(binding).map(|(tick, _)| tick)
     }
 
     fn next_scheduled_wake(
         &self,
         binding: &BridgeManagedClockBinding,
-    ) -> Option<(worth_signal::facade::ClockTick, std::sync::Arc<super::contract::BridgeManagedClockLease>)> {
+    ) -> Option<(
+        worth_signal::facade::ClockTick,
+        std::sync::Arc<super::contract::BridgeManagedClockLease>,
+    )> {
         let cell = self.admit_managed_clock_lane(binding).ok()?;
         let lane = super::lock_lane(&cell).ok()?;
         super::lifecycle::require_clock_lane(&lane, binding).ok()?;
-        Some((lane.signal.next_wake().ok()??, std::sync::Arc::clone(&lane.lease)))
+        Some((
+            lane.signal.next_wake().ok()??,
+            std::sync::Arc::clone(&lane.lease),
+        ))
     }
 
     pub fn observe_managed_clock(

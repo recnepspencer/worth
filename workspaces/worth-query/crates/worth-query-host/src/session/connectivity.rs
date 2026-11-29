@@ -108,10 +108,29 @@ pub struct WorthQueryRelationWalkRequest<Schema, Intent, Capability, Operation, 
     pub budget: ConnectivityInspectionBudget,
 }
 
-impl<Schema: ApplicationSchema, Program> WorthQueryHostSession<'_, Schema, Program> {
+/// Connectivity over the installed, disclosed graph selected by this Session.
+pub struct SessionGraph<'call, 'home, Schema: ApplicationSchema, Program> {
+    session: &'call WorthQueryHostSession<'home, Schema, Program>,
+}
+
+pub use worth_foundational::facade::ContentRefId as ContentRef;
+
+/// Reachability and the exact evidence used to answer it.
+pub struct Reachability<Query> {
+    pub reached: bool,
+    pub read: WorthQueryConnectivityRead<Query>,
+}
+
+impl<'home, Schema: ApplicationSchema, Program> WorthQueryHostSession<'home, Schema, Program> {
+    pub fn graph(&self) -> SessionGraph<'_, 'home, Schema, Program> {
+        SessionGraph { session: self }
+    }
+}
+
+impl<Schema: ApplicationSchema, Program> SessionGraph<'_, '_, Schema, Program> {
     /// A complete breadth-first walk or a typed read refusal. Disclosed vertices
     /// and edges come from the same installed query and selected branch.
-    pub fn bounded_relation_walk<Intent, Capability, Operation, Input>(
+    pub fn walk<Intent, Capability, Operation, Input>(
         &self,
         request: WorthQueryRelationWalkRequest<Schema, Intent, Capability, Operation, Input>,
     ) -> Result<WorthQueryConnectivityRead<Marker<Schema, Intent>>, Denial>
@@ -141,6 +160,86 @@ impl<Schema: ApplicationSchema, Program> WorthQueryHostSession<'_, Schema, Progr
             },
             budget: request.budget,
         }
-        .inspect(self)
+        .inspect(self.session)
+    }
+    /// Returns the complete directed closure within the supplied bounds.
+    pub fn closure<Intent, Capability, Operation, Input>(
+        &self,
+        request: WorthQueryRelationWalkRequest<Schema, Intent, Capability, Operation, Input>,
+    ) -> Result<WorthQueryConnectivityRead<Marker<Schema, Intent>>, Denial>
+    where
+        Intent: ApplicationQueryIntent<Schema>,
+        Scope<Schema, Intent>: ApplicationQueryScopeResolution<
+            Schema,
+            <Binding<Schema, Intent> as ApplicationQueryBinding<Schema>>::PrincipalIdentity,
+        >,
+        Row<Schema, Intent>: WorthQueryApplicationProjection<Schema, Marker<Schema, Intent>>,
+        Operation: ApplicationOperationMarkerIdentity<Schema> + 'static,
+        Operation::InputBinding: ApplicationStructuredValueBinding<Value = Input>,
+        Input: ApplicationCapabilityRequest<
+                Schema,
+                Capability,
+                Scope = <Scope<Schema, Intent> as ApplicationQueryScopeBinding<Schema>>::Scope,
+            > + Clone
+            + 'static,
+    {
+        self.walk(request)
+    }
+
+    /// Checks a target against a complete closure at the same disclosed commit.
+    pub fn reaches<Intent, Capability, Operation, Input>(
+        &self,
+        request: WorthQueryRelationWalkRequest<Schema, Intent, Capability, Operation, Input>,
+        target: worth_relational::facade::identity::EntityId,
+    ) -> Result<Reachability<Marker<Schema, Intent>>, Denial>
+    where
+        Intent: ApplicationQueryIntent<Schema>,
+        Scope<Schema, Intent>: ApplicationQueryScopeResolution<
+            Schema,
+            <Binding<Schema, Intent> as ApplicationQueryBinding<Schema>>::PrincipalIdentity,
+        >,
+        Row<Schema, Intent>: WorthQueryApplicationProjection<Schema, Marker<Schema, Intent>>,
+        Operation: ApplicationOperationMarkerIdentity<Schema> + 'static,
+        Operation::InputBinding: ApplicationStructuredValueBinding<Value = Input>,
+        Input: ApplicationCapabilityRequest<
+                Schema,
+                Capability,
+                Scope = <Scope<Schema, Intent> as ApplicationQueryScopeBinding<Schema>>::Scope,
+            > + Clone
+            + 'static,
+    {
+        let read = self.walk(request)?;
+        let SelectedConnectivity::BreadthFirst(vertices) = &read.connectivity else {
+            unreachable!("a directed walk only produces breadth-first connectivity");
+        };
+        Ok(Reachability {
+            reached: vertices.contains(&target),
+            read,
+        })
+    }
+}
+
+impl<Schema: ApplicationSchema, Program> WorthQueryHostSession<'_, Schema, Program> {
+    pub fn bounded_relation_walk<Intent, Capability, Operation, Input>(
+        &self,
+        request: WorthQueryRelationWalkRequest<Schema, Intent, Capability, Operation, Input>,
+    ) -> Result<WorthQueryConnectivityRead<Marker<Schema, Intent>>, Denial>
+    where
+        Intent: ApplicationQueryIntent<Schema>,
+        Scope<Schema, Intent>: ApplicationQueryScopeResolution<
+            Schema,
+            <Binding<Schema, Intent> as ApplicationQueryBinding<Schema>>::PrincipalIdentity,
+        >,
+        Row<Schema, Intent>: WorthQueryApplicationProjection<Schema, Marker<Schema, Intent>>,
+        Operation: ApplicationOperationMarkerIdentity<Schema> + 'static,
+        Operation::InputBinding: ApplicationStructuredValueBinding<Value = Input>,
+        Input: ApplicationCapabilityRequest<
+                Schema,
+                Capability,
+                Scope = <Scope<Schema, Intent> as ApplicationQueryScopeBinding<Schema>>::Scope,
+            > + Clone
+            + 'static,
+    {
+        self.graph().walk(request)
     }
 }

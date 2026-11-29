@@ -1,4 +1,5 @@
 //! Entry failures keep the original typed cause and the exact envelope subject.
+use super::WorthQueryApplicationUncommitted;
 use worth_query_admission::integration::denial_report::{report::Reportable, DenialDescription};
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum WorthQueryEditEnvelopeSubject {
@@ -14,6 +15,7 @@ pub enum WorthQueryEditEnvelopeSubject {
 pub struct WorthQueryEditEnvelopeExecutionDenial {
     subject: WorthQueryEditEnvelopeSubject,
     cause: Box<dyn Reportable + Send>,
+    uncommitted: Option<Box<WorthQueryApplicationUncommitted>>,
 }
 impl WorthQueryEditEnvelopeExecutionDenial {
     pub fn subject(&self) -> WorthQueryEditEnvelopeSubject {
@@ -22,6 +24,27 @@ impl WorthQueryEditEnvelopeExecutionDenial {
     pub fn cause(&self) -> &dyn Reportable {
         self.cause.as_ref()
     }
+    /// The abort outcome when candidate assembly had already begun.
+    pub fn uncommitted(&self) -> Option<&WorthQueryApplicationUncommitted> {
+        self.uncommitted.as_deref()
+    }
+
+    pub fn into_uncommitted(self) -> Option<WorthQueryApplicationUncommitted> {
+        self.uncommitted.map(|outcome| *outcome)
+    }
+
+    pub(super) fn with_uncommitted(mut self, outcome: WorthQueryApplicationUncommitted) -> Self {
+        self.uncommitted = Some(Box::new(outcome));
+        self
+    }
+
+    pub fn from_advancement(
+        program: &str,
+        cause: worth_query_execution::facade::application_contribution::WorthQueryAdvancementDenial,
+    ) -> Self {
+        Self::envelope(program, cause)
+    }
+
     pub(super) fn stage(
         ordinal: usize,
         binding: &'static str,
@@ -30,6 +53,7 @@ impl WorthQueryEditEnvelopeExecutionDenial {
         Self {
             subject: WorthQueryEditEnvelopeSubject::Stage { ordinal, binding },
             cause: Box::new(cause),
+            uncommitted: None,
         }
     }
     pub(in crate::application_entry) fn envelope(
@@ -41,6 +65,7 @@ impl WorthQueryEditEnvelopeExecutionDenial {
                 program: program.to_owned(),
             },
             cause: Box::new(cause),
+            uncommitted: None,
         }
     }
 }

@@ -131,6 +131,44 @@ where
 }
 
 impl<Schema: ApplicationSchema, Program> WorthQueryHostSession<'_, Schema, Program> {
+    /// Retain the native expression context on the published exactly-one result.
+    pub fn query_with_context<Intent>(
+        &self,
+        intent: Intent,
+    ) -> Result<
+        WorthQueryPublishedApplicationResult<QueryMarker<Schema, Intent>, QueryRow<Schema, Intent>>,
+        WorthQueryApplicationRequestQueryDenial,
+    >
+    where
+        Intent: ApplicationQueryIntent<Schema>,
+        <QueryBinding<Schema, Intent> as ApplicationQueryBinding<Schema>>::ScopeBinding:
+            ApplicationQueryScopeResolution<
+                Schema,
+                <QueryBinding<Schema, Intent> as ApplicationQueryBinding<Schema>>::PrincipalIdentity,
+            >,
+        QueryRow<Schema, Intent>: WorthQueryApplicationProjection<Schema, QueryMarker<Schema, Intent>>,
+    {
+        self.with_query(intent, |query, phase| {
+            query.retain_expression_context().execute_in_advancement(phase)
+        })?
+    }
+
+    pub(super) fn with_query<Intent: ApplicationQueryIntent<Schema>, Output>(
+        &self,
+        intent: Intent,
+        execute: impl FnOnce(
+            WorthQueryApplicationQueryRequest<'_, '_, '_, Schema, Intent>,
+            &super::WorthQueryAdvancementPhase<'_>,
+        ) -> Output,
+    ) -> Result<Output, WorthQueryApplicationRequestQueryDenial> {
+        let scope = self.fresh_scope();
+        let principal = self.call_principal();
+        let request = self.request_as(&principal, &scope);
+        let query = self.limit_query(request.query(intent));
+        self.with_funded_advancement(&scope, |phase| execute(query, &phase))
+            .map_err(WorthQueryApplicationRequestQueryDenial::ExecutionRequest)
+    }
+
     pub(super) fn limit_query<'home, 'principal, 'scope, Intent: ApplicationQueryIntent<Schema>>(
         &self,
         query: WorthQueryApplicationQueryRequest<'home, 'principal, 'scope, Schema, Intent>,

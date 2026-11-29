@@ -52,7 +52,9 @@ pub use crate::home_retention::{
 };
 pub use crate::storage::{
     ApplicationHomeReclaimStopped, ApplicationHomeScrub, ApplicationHomeScrubDenial,
-    ApplicationHomeStorage,
+    ApplicationHomeStorage, BlobFacadeDenial, ManagedPhysicalIntegrityScrubProgress,
+    ManagedPhysicalIntegrityScrubRequest, PhysicalBlobFacade, PhysicalReclaimBudget,
+    PhysicalReclaimPass,
 };
 #[cfg(feature = "certification-test-authority")]
 pub use crate::open::physical_admission::ApplicationHomeCertificationProfile;

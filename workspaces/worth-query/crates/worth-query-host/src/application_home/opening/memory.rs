@@ -16,7 +16,7 @@ where
     Program::Contributions: WorthQueryApplicationContributionTuple<Schema>,
 {
     use WorthQueryApplicationHomeOpenRefused as Refused;
-    use WorthQueryApplicationHomeOpenRefusedPhase as Phase;
+    use OpenFailure as Phase;
     let query = match request.authorization_time_source {
         Some(source) => in_memory_rostered_program_with_authorization_time_source_in_advancement(
             phase,

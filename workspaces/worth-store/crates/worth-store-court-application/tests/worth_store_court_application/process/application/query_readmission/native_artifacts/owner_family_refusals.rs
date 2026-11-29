@@ -24,19 +24,20 @@ fn latest_native_owner_rows_refuse_their_actual_family_kind_and_record_before_se
         })
         .unwrap();
         let refused = reopen_refusal(path.path(), execution);
-        match refused.phase() {
-            worth_query_host::facade::WorthQueryApplicationHomeOpenRefusedPhase::ExistingNativeFinalization { query, .. }
+        let phase = refused.phase();
+        match (phase.existing_native_finalization_denial(), phase.custody_readmission_denial()) {
+            (Some(cause), None)
                 if family == "outbox" || family == "inbound" =>
             {
                 assert_eq!(
-                    query.reason().subject(),
+                    cause.subject(),
                     format!(
                         "Home unsupported Native {family} entity kind {} record {record:?}",
                         kind.0
                     )
                 )
             }
-            worth_query_host::facade::WorthQueryApplicationHomeOpenRefusedPhase::CustodyReadmission { cause, .. }
+            (None, Some(cause))
                 if family == "aftermath" =>
             {
                 use worth_query_execution::facade::primary_graph::QueryHomeCorrectionLineageDenial;
@@ -50,7 +51,7 @@ fn latest_native_owner_rows_refuse_their_actual_family_kind_and_record_before_se
                     "{cause:?}"
                 );
             }
-            worth_query_host::facade::WorthQueryApplicationHomeOpenRefusedPhase::CustodyReadmission { cause, .. }
+            (None, Some(cause))
                 if family == "workflow" =>
             {
                 use worth_query_host::facade::HomeCustodyReadmissionDenial;

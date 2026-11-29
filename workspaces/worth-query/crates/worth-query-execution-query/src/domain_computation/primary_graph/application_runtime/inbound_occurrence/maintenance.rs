@@ -184,6 +184,7 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
                         report.advanced += 1;
                     }
                     Ok(Posture::AlreadyAccepted) => report.pending += 1,
+                    Ok(Posture::Rejected) => report.advanced += 1,
                     Err(Denial::RecoveryStaleProduct) => {
                         report.blocked += 1;
                         if self

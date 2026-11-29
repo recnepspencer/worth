@@ -64,6 +64,19 @@ impl WorthQueryConditionalClockObservationDenial {
     }
 }
 
+worth_query_admission::query_denial_report!(WorthQueryConditionalClockObservationDenial, denial => {
+    use worth_query_admission::query_denial_description as describe;
+    use WorthQueryConditionalClockObservationDenialKind as Kind;
+    match &denial.kind {
+        Kind::ForeignRuntime => describe!("query.clock.foreign-runtime", Authorization,
+            "The clock belongs to another runtime."),
+        Kind::NotReadmitted { .. } => describe!("query.clock.not-readmitted", Unavailable,
+            "The clock has not been readmitted on this product."),
+        Kind::ProductAdmission(_) => describe!("query.clock.product-admission", Unavailable,
+            "The selected product could not admit the clock."),
+    }
+}; _denial => None);
+
 /// Why a clock observation failed.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum WorthQueryConditionalClockObservationFailureKind {

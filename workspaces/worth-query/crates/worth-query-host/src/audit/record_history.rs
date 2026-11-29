@@ -219,7 +219,17 @@ impl<Schema: ApplicationSchema, Program> WorthQueryHostSession<'_, Schema, Progr
         &self,
         request: impl WorthQueryRecordHistorySource<Schema, History>,
     ) -> Result<WorthQueryRecordHistory, WorthQueryGovernedHistoryDenial> {
-        request.read_in_session(self, None)
+        self.audit().record_history(request)
+    }
+}
+
+impl<Schema: ApplicationSchema, Program> crate::session::SessionAudit<'_, '_, Schema, Program> {
+    /// Read the selected records through fresh read and metadata disclosure.
+    pub fn record_history<History>(
+        &self,
+        request: impl WorthQueryRecordHistorySource<Schema, History>,
+    ) -> Result<WorthQueryRecordHistory, WorthQueryGovernedHistoryDenial> {
+        request.read_in_session(self.session, None)
     }
 }
 

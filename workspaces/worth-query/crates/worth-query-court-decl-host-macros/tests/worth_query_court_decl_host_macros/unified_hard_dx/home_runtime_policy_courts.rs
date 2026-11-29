@@ -186,3 +186,51 @@ fn forensic_home_retains_explanations_after_real_actions() {
         .is_some());
     watch.close().unwrap();
 }
+
+#[test]
+fn installed_parallel_placement_simulates_and_publishes_a_regular_action() {
+    use super::queries::ReadTaskDetails;
+    use worth_query_host::facade::ExecutionPlacement;
+
+    let clock = WorthQueryAdmissionClock::system();
+    let workers = NonZeroUsize::new(2).unwrap();
+    let placement = ExecutionPlacement::Parallel {
+        max_workers: workers,
+    };
+    let authority = Arc::new(
+        ExecutionAuthority::try_construct(ExecutionAuthorityConfig {
+            max_workers: workers,
+            charged_memory_bytes: None,
+        })
+        .unwrap(),
+    );
+    let home = WorthQueryApplicationHome::open_memory(
+        config(&clock)
+            .with_execution_authority(authority)
+            .with_execution_placement(placement),
+    )
+    .unwrap();
+    let session = home.session(owner(&home, &clock)).with_placement(placement);
+    let original = session
+        .query(ReadTaskDetails { task: 1 })
+        .unwrap()
+        .remove(0);
+    let change = SetTaskState {
+        task: 1,
+        state: "REVIEW".to_owned(),
+    };
+    assert_ne!(original.state, change.state);
+    session.compute().dry_run(change.clone()).unwrap();
+    assert_eq!(
+        session.query(ReadTaskDetails { task: 1 }).unwrap()[0].state,
+        original.state
+    );
+    session.run(change).unwrap();
+    assert_eq!(
+        session.query(ReadTaskDetails { task: 1 }).unwrap()[0].state,
+        "REVIEW"
+    );
+    home.close_with(placement.apply_to(DEFAULT_HOST_EXECUTION_POLICY))
+        .unwrap()
+        .reclaim();
+}

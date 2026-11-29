@@ -34,6 +34,17 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
         if let Some(denial) = self.inbound_source_consumption_denial(accepted.operation()) {
             return Err(denial);
         }
+        if self.runtime.dispatch_journal.is_durable() {
+            use crate::domain_computation::application_aftermath::dispatch_journal::QueryInboundMessageKey;
+            let driver = self.runtime.dispatch_journal.begin_inbound_admission(execution)
+                .map_err(|_| WorthQueryInboundAdmissionDenial::TerminalCleanupUnavailable)?;
+            if driver.is_rejected(&QueryInboundMessageKey::from_claims(accepted.claims()))
+            {
+                self.runtime.inbound_custody.lock().unwrap_or_else(|p| p.into_inner())
+                    .release_rejected_accepted(&accepted);
+                return Ok(Posture::Rejected);
+            }
+        }
         let (outcome, pending) =
             self.publish_inbound_completion(execution, phase, Arc::clone(&accepted), request, outer);
         match outcome {
@@ -124,6 +135,15 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
                     .unwrap_or_else(|poisoned| poisoned.into_inner())
                     .mark_publication_retryable(&accepted);
                 Err(denial.retry_denial())
+            }
+            WorthQueryInboundPublicationOutcome::Rejected => {
+                let _pending = pending.expect("the rejection owns the completion fence");
+                self.runtime.dispatch_journal.begin_inbound_admission(execution)
+                    .and_then(|driver| driver.reject(&accepted, execution))
+                    .map_err(|_| WorthQueryInboundAdmissionDenial::TerminalCleanupUnavailable)?;
+                self.runtime.inbound_custody.lock().unwrap_or_else(|p| p.into_inner())
+                    .release_rejected_accepted(&accepted);
+                Ok(Posture::Rejected)
             }
             WorthQueryInboundPublicationOutcome::NoEffect => {
                 self.runtime

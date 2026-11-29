@@ -1,5 +1,5 @@
 [package]
-name = "worth-query-court-decl-host-package-archive-replay-application-graph"
+name = "worth-query-court-decl-host-application-graph"
 autotests = false
 edition.workspace = true
 rust-version.workspace = true
@@ -28,5 +28,5 @@ worth-relational = { path = "../../../../crates/worth-relational" }
 workspace = true
 
 [[test]]
-name = "worth_query_court_decl_host_package_archive_replay_application_graph"
-path = "tests/worth_query_court_decl_host_package_archive_replay_application_graph.rs"
+name = "worth_query_court_decl_host_application_graph"
+path = "tests/worth_query_court_decl_host_application_graph.rs"

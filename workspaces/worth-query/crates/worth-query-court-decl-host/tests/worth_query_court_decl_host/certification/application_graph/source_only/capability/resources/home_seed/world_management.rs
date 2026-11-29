@@ -21,14 +21,20 @@ fn memory_home_forks_a_retained_source_and_inspects_its_world() {
         .open_in_advancement(&phase)
     })
     .unwrap()
-    .unwrap();
+    .unwrap_or_else(|refused| {
+        let phase = refused.phase();
+        panic!(
+            "fixture opening refused: {}; preparation: {:?}; Native schema: {:?}",
+            phase.detail(), phase.preparation_denial(), phase.native_preparation_denial()
+        );
+    });
 
     home.close_blockers(&execution).unwrap();
-    let before = home.installed_product_branches(&execution).unwrap();
+    let before = home.branches().installed_product_branches(&execution).unwrap();
     let [primary] = before.branches() else {
         panic!("one installed root branch")
     };
-    let observed = home.observe_installed_product_branches(&execution).unwrap();
+    let observed = home.branches().observe_installed_product_branches(&execution).unwrap();
     let [source] = observed.branches() else {
         panic!("one observed root branch")
     };
@@ -42,7 +48,7 @@ fn memory_home_forks_a_retained_source_and_inspects_its_world() {
             > 0
     );
     let ancestry = home
-        .trace_product_branch_ancestry(
+        .branches().trace_product_branch_ancestry(
             &execution,
             primary.lifecycle_incarnation(),
             Some(NonZeroUsize::MIN),
@@ -65,7 +71,7 @@ fn memory_home_forks_a_retained_source_and_inspects_its_world() {
     )
     .unwrap();
     let outcome = home
-        .fork_retained_branch(
+        .branches().fork_retained_branch(
             &execution,
             source,
             intent,
@@ -75,7 +81,7 @@ fn memory_home_forks_a_retained_source_and_inspects_its_world() {
     let WorthQueryProductBranchCreationOutcome::Performed(child) = outcome else {
         panic!("the actual World fork should perform");
     };
-    let after = home.installed_product_branches(&execution).unwrap();
+    let after = home.branches().installed_product_branches(&execution).unwrap();
     assert_eq!(after.branches().len(), 2);
     assert!(after
         .branches()
@@ -91,7 +97,7 @@ fn memory_home_forks_a_retained_source_and_inspects_its_world() {
     let stopped = ExecutionRequest::serial(&stopped);
     assert!(home.inspect_world_retention(&stopped, &retention).is_err());
     assert!(home
-        .performed_publication_page(&stopped, None, NonZeroUsize::MIN)
+        .streams().performed_publication_page(&stopped, None, NonZeroUsize::MIN)
         .is_err());
     assert!(home.close_blockers(&stopped).is_err());
     assert!(matches!(

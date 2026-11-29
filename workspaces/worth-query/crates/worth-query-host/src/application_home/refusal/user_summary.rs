@@ -6,7 +6,7 @@ use worth_store_application::{
 };
 
 use super::{
-    WorthQueryApplicationHomeOpenRefused, WorthQueryApplicationHomeOpenRefusedPhase as Phase,
+    WorthQueryApplicationHomeOpenRefused, OpenFailure as Phase,
 };
 use crate::refusal_summary::{
     WorthQueryRefusalCategory as Category, WorthQueryRefusalSummary as Summary,
@@ -37,7 +37,7 @@ impl<Schema: ApplicationSchemaComposition, Program> WorthQueryUserFacingRefusal
     for WorthQueryApplicationHomeOpenRefused<Schema, Program>
 {
     fn user_summary(&self) -> Summary {
-        match self.phase() {
+        match self.opening_failure() {
             Phase::Physical { cause, .. } | Phase::NativeFinalizationInput { cause, .. } => {
                 physical_open(cause)
             }

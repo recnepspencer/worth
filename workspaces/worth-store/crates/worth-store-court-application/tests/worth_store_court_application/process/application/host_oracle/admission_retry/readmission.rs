@@ -3,8 +3,7 @@ use super::*;
 use std::sync::{atomic::AtomicUsize, Arc, Mutex};
 use worth_query_host::facade::{
     application_contribution::with_bootstrap_advancement_from_request,
-    WorthQueryApplicationHomeLocation, WorthQueryApplicationHomeOpenRefused,
-    WorthQueryApplicationHomeOpenRefusedPhase as RefusedPhase,
+    HomeCustodyRetry, WorthQueryApplicationHomeLocation,
 };
 use worth_query_testkit_host::facade::host::{application_home as fixture, checkpoint_capture};
 use worth_store_application::{
@@ -36,17 +35,14 @@ pub(super) fn retry(location: &Path, originals: &[ReleasedOriginalProjection], s
         Arc::new(AtomicUsize::new(0)),
     )
     .with_opening_control_for_test(control);
-    let refusal = with_bootstrap_advancement_from_request(
+    let mut refusal = with_bootstrap_advancement_from_request(
         worth_execution::ExecutionRequest::leased(&lease),
         |phase| request.open_in_advancement(&phase),
     )
     .unwrap()
     .err()
     .expect("held D8 cannot become service");
-    let (mut query, home, cause) = match *refusal.into_phase() {
-        RefusedPhase::CustodyReadmission { query, home, cause } => (query, home, cause),
-        other => panic!("only actual D8 refusal proves this prefix: {other:?}"),
-    };
+    assert!(refusal.phase().custody_readmission_denial().is_some(), "{refusal:?}");
     drop(held.lock().unwrap().take());
     let mut bytes = scale;
     let ceiling = scale
@@ -58,15 +54,12 @@ pub(super) fn retry(location: &Path, originals: &[ReleasedOriginalProjection], s
     while bytes <= ceiling {
         let trial = checkpoint_capture::lease(bytes);
         let before = trial.charged_memory_bytes();
-        let refused =
-            match query.readmit_custody(&worth_execution::ExecutionRequest::leased(&trial)) {
-                Ok(_) => panic!(
-                    "no nonempty proper prefix was observed; bytes={bytes}, source-scale={scale}"
-                ),
-                Err(refused) => refused,
-            };
-        let (same, denial) = refused.into_parts();
-        query = same;
+        let HomeCustodyRetry::Refused { opening, cause: denial } =
+            refusal.retry_custody(&worth_execution::ExecutionRequest::leased(&trial))
+        else {
+            panic!("no nonempty proper prefix was observed; bytes={bytes}, source-scale={scale}");
+        };
+        refusal = opening;
         let after = trial.charged_memory_bytes();
         if after > before {
             assert!(matches!(denial, worth_query_execution::facade::application_home_integration::QueryHomeCustodyReadmissionDenial::OriginalMemoryAdmission), "{denial:?}");
@@ -80,37 +73,20 @@ pub(super) fn retry(location: &Path, originals: &[ReleasedOriginalProjection], s
         retained_trial.expect("the bounded sweep must expose a genuine admitted prefix");
     let cleanup_lease = checkpoint_capture::lease(128 * 1024 * 1024);
     let cleanup = worth_execution::ExecutionRequest::leased(&cleanup_lease);
-    query = query
-        .readmit_custody(&cleanup)
-        .unwrap_or_else(|refused| {
-            panic!(
-                "same-source prefix must retry: {:?}",
-                refused.into_parts().1
-            )
-        })
-        .consume(|query| query);
+    let HomeCustodyRetry::Readmitted(refusal) = refusal.retry_custody(&cleanup) else {
+        panic!("same-source prefix must retry");
+    };
     let before = cleanup_lease.charged_memory_bytes();
-    query = query
-        .readmit_custody(&cleanup)
-        .unwrap_or_else(|refused| {
-            panic!(
-                "same-source duplicate must retry: {:?}",
-                refused.into_parts().1
-            )
-        })
-        .consume(|query| query);
+    let HomeCustodyRetry::Readmitted(refusal) = refusal.retry_custody(&cleanup) else {
+        panic!("same-source duplicate must retry");
+    };
     assert_eq!(
         cleanup_lease.charged_memory_bytes(),
         before,
         "duplicate admission retains no second binding"
     );
-    let closed = WorthQueryApplicationHomeOpenRefused::from(RefusedPhase::CustodyReadmission {
-        query,
-        home,
-        cause,
-    })
-    .close(&cleanup)
-    .unwrap_or_else(|refused| panic!("actual predecessor disposal: {refused:?}"));
+    let closed = refusal.close(&cleanup)
+        .unwrap_or_else(|refused| panic!("actual predecessor disposal: {refused:?}"));
     assert!(matches!(
         closed.directory_outcome(),
         Some(worth_store_application::ApplicationHomeCloseOutcome::Closed { .. })

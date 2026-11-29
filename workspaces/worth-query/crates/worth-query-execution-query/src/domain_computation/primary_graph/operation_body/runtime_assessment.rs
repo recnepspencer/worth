@@ -9,7 +9,7 @@ use worth_query_installation::facade::WorthQueryInstalledApplicationMutationBind
 
 use crate::domain_computation::primary_graph::{
     CandidateWriter, HandlerExecutionDenial, HandlerResult, WorthQueryAdmittedApplicationOperation,
-    WorthQueryAdvancementPhase, WorthQueryApplicationInvariantProjectionAuthority,
+    WorthQueryAdvancementPhase, WorthQueryApplicationProjectionAuthority,
     WorthQueryCurrentBodyRequirementAssessment, WorthQueryOperationBodyAssessmentDenial,
     WorthQueryOperationBodyDenial, WorthQueryPrimaryGraphApplicationRuntime,
 };
@@ -29,7 +29,7 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
             <Binding::ScopeBinding as ApplicationMutationScopeBinding<Schema>>::Scope,
         >,
         installed: &WorthQueryInstalledApplicationMutationBinding<Schema, Binding>,
-        projection: &WorthQueryApplicationInvariantProjectionAuthority<Schema>,
+        projection: &WorthQueryApplicationProjectionAuthority<Schema>,
         allocation: worth_execution::ExecutionAllocationPolicy<'_, '_>,
     ) -> Result<WorthQueryCurrentBodyRequirementAssessment, WorthQueryOperationBodyAssessmentDenial>
     where

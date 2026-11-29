@@ -24,9 +24,36 @@ impl WorthQueryInboundCustody {
         owner: &WorthQueryCommittedDispatchOutboxObservation,
         terminal: &WorthQueryCanonicalInboundCompletion,
     ) -> Result<(), WorthQueryInboundCustodyAdmission> {
+        self.retain_recorded_disposition(
+            operation, contract, claims, envelope_bytes, owner,
+            Some(terminal.completion_world_commit().clone()),
+        )
+    }
+
+    pub fn retain_recorded_rejection(
+        &mut self,
+        operation: &str,
+        contract: &InstalledInboundOccurrenceContract,
+        claims: &WorthQueryInboundOccurrenceClaims,
+        envelope_bytes: u64,
+        owner: &WorthQueryCommittedDispatchOutboxObservation,
+    ) -> Result<(), WorthQueryInboundCustodyAdmission> {
+        self.retain_recorded_disposition(operation, contract, claims, envelope_bytes, owner, None)
+    }
+
+    fn retain_recorded_disposition(
+        &mut self,
+        operation: &str,
+        contract: &InstalledInboundOccurrenceContract,
+        claims: &WorthQueryInboundOccurrenceClaims,
+        envelope_bytes: u64,
+        owner: &WorthQueryCommittedDispatchOutboxObservation,
+        completion_world: Option<CompositeCommitIdentity>,
+    ) -> Result<(), WorthQueryInboundCustodyAdmission> {
         if let Some(duplicate) = self.duplicate(operation, claims, &[]) {
             return match duplicate {
-                WorthQueryInboundCustodyAdmission::CompactTerminalReplay(_) => Ok(()),
+                WorthQueryInboundCustodyAdmission::CompactTerminalReplay(_, rejected)
+                    if rejected == completion_world.is_none() => Ok(()),
                 other => Err(other),
             };
         }
@@ -45,8 +72,8 @@ impl WorthQueryInboundCustody {
                 correlation: *owner.record().correlation(),
                 expiry,
                 charged_bytes: bytes,
-                original_world: terminal.original_world_commit().clone(),
-                completion_world: terminal.completion_world_commit().clone(),
+                original_world: owner.committed_product_publication().composite_commit().clone(),
+                completion_world,
             },
         );
         if let Some(expiry) = expiry {

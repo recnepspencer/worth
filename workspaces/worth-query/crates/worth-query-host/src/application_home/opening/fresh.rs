@@ -25,7 +25,7 @@ where
         ApplicationProgramOutputsShape<Schema> + WorthQueryApplicationProgramRoots<Schema>,
 {
     use WorthQueryApplicationHomeOpenRefused as Refused;
-    use WorthQueryApplicationHomeOpenRefusedPhase as Phase;
+    use OpenFailure as Phase;
     let (mut query, home) = prepare_source(phase, home, query, &observation)?;
     // Only the user initializer is caught by this borrowed Query operation;
     // the actual Home and Query bootstrap remain outside its unwind boundary.
@@ -87,7 +87,7 @@ where
         ApplicationProgramOutputsShape<Schema> + WorthQueryApplicationProgramRoots<Schema>,
 {
     use WorthQueryApplicationHomeOpenRefused as Refused;
-    use WorthQueryApplicationHomeOpenRefusedPhase as Phase;
+    use OpenFailure as Phase;
     let request = phase.execution_request();
     let (native, admission) = match home.fresh_query_finalization_parts() {
         Ok(parts) => parts,
@@ -163,7 +163,7 @@ where
         ApplicationProgramOutputsShape<Schema> + WorthQueryApplicationProgramRoots<Schema>,
 {
     use WorthQueryApplicationHomeOpenRefused as Refused;
-    use WorthQueryApplicationHomeOpenRefusedPhase as Phase;
+    use OpenFailure as Phase;
     let request = phase.execution_request();
     let signal = match readmit_query_signal(source, builder, &mut bindings, &request) {
         Ok(signal) => signal,
@@ -224,7 +224,7 @@ where
         ApplicationProgramOutputsShape<Schema> + WorthQueryApplicationProgramRoots<Schema>,
 {
     use WorthQueryApplicationHomeOpenRefused as Refused;
-    use WorthQueryApplicationHomeOpenRefusedPhase as Phase;
+    use OpenFailure as Phase;
     let request = phase.execution_request();
     let maintenance = match super::super::maintenance::prepare(&home, checkpoint_limits, &request) {
         Ok(operation) => operation,

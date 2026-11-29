@@ -134,11 +134,11 @@ association. Counts read the authoritative Native recipe and retain its physical
 adjacency dependencies as decision facts.
 
 
-The [facade journey](../../crates/worth-query-court-decl-host-package-archive-replay-application-graph/tests/worth_query_court_decl_host_package_archive_replay_application_graph/certification/application_graph/relation_laws/derived/court/mod.rs)
+The [facade journey](../../crates/worth-query-court-decl-host-application-graph/tests/worth_query_court_decl_host_application_graph/certification/application_graph/relation_laws/derived/court/mod.rs)
 uses an authenticated action, real proposed-state rule, negative-adjacency edit,
 physical rewire and count after reopening. The [Native audience court](../../crates/worth-query-court-execution-convergence-epoch-fixture/tests/worth_query_court_execution_convergence_epoch_fixture/domain_computation/primary_graph/application_invariant/typed_view/derived_relation/native_audience/mod.rs)
 checks that a broad proof cannot lend its physical source access to a narrower
-reader on the same observation. The [logical composition journey](../../crates/worth-query-court-decl-host-package-archive-replay-application-graph/tests/worth_query_court_decl_host_package_archive_replay_application_graph/certification/application_graph/relation_laws/logical/court/mod.rs)
+reader on the same observation. The [logical composition journey](../../crates/worth-query-court-decl-host-application-graph/tests/worth_query_court_decl_host_application_graph/certification/application_graph/relation_laws/logical/court/mod.rs)
 uses the same source owners for laws, walks, orbits and components. The
 [grant-revocation journey](../../crates/worth-query-court-decl-host/tests/worth_query_court_decl_host/certification/application_graph/source_only/capability/resources/journeys/mod.rs)
 keeps a derived value available while actual grant revocation denies the action

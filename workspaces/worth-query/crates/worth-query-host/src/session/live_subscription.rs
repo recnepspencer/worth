@@ -7,7 +7,7 @@
 //! withheld until a renewed session's poll confirms or replaces it.
 use worth_query_declaration::facade::{
     application_query::{
-        ApplicationQueryBinding, ApplicationQueryIntent, ApplicationQueryScopeResolution,
+        ApplicationQueryIntent,
     },
     application_schema::ApplicationSchema,
 };
@@ -22,12 +22,12 @@ use worth_query_execution::facade::primary_graph::{
     WorthQueryProviderSessionDenialKind,
 };
 use worth_query_publication::facade::application_entry::{
-    WorthQueryApplicationLiveNextDenial, WorthQueryApplicationLiveOpenRequestDenial,
+    WorthQueryApplicationLiveNextDenial,
     WorthQueryApplicationRequest, WorthQueryApplicationWholeResultLiveSubscription as Native,
 };
 
 use super::live_slot::LiveSlot;
-use super::{QueryBinding, QueryMarker, QueryRow, WorthQueryHostSession};
+use super::{QueryMarker, QueryRow, WorthQueryHostSession};
 use crate::application_home::owned_holds::OwnedRuntimeHold;
 
 /// Every non-`Pending`/non-`Delivered` failure or termination returned by
@@ -328,33 +328,6 @@ where
             LiveSlot::Direct(native) => Some(native.close()),
             LiveSlot::Held(held) => held.native().take().map(Native::close),
         }
-    }
-}
-
-impl<'home, Schema, Program> WorthQueryHostSession<'home, Schema, Program>
-where
-    Schema: ApplicationSchema,
-{
-    /// Opens a typed whole-result live subscription for a query declared with
-    /// `#[worth_query(..., live = whole_result)]`.
-    pub fn subscribe<Intent>(
-        &self,
-        intent: Intent,
-    ) -> Result<
-        WorthQueryTypedLiveSubscription<'home, Schema, Intent>,
-        WorthQueryApplicationLiveOpenRequestDenial,
-    >
-    where
-        Intent: ApplicationQueryIntent<Schema>,
-        <QueryBinding<Schema, Intent> as ApplicationQueryBinding<Schema>>::ScopeBinding:
-            ApplicationQueryScopeResolution<
-                Schema,
-                <QueryBinding<Schema, Intent> as ApplicationQueryBinding<Schema>>::PrincipalIdentity,
-            >,
-        QueryRow<Schema, Intent>: WorthQueryApplicationProjection<Schema, QueryMarker<Schema, Intent>>,
-{
-        self.open_whole_result(intent)
-            .map(WorthQueryTypedLiveSubscription::from_opened)
     }
 }
 

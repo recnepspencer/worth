@@ -93,7 +93,7 @@ impl<Schema: ApplicationSchemaComposition, Program: 'static>
         WorthQueryApplicationHomeOpeningClosed,
         WorthQueryApplicationHomeOpeningCloseRefused<Schema, Program>,
     > {
-        retirement_plan::prepare(self.into_phase()).execute(request)
+        retirement_plan::prepare(self.into_opening_failure()).execute(request)
     }
 }
 

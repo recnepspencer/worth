@@ -12,7 +12,7 @@ use worth_query_host::facade::domain::WorthQueryInstalledApplicationSchema;
 use worth_query_host::facade::{declaration, primary_graph::{self, WorthQueryRuntimeClock}};
 use worth_query_host::facade::{
     WorthQueryApplicationHome, WorthQueryApplicationHomeLocation,
-    WorthQueryApplicationHomeOpenRefusedPhase, WorthQueryApplicationHomeRequest,
+    WorthQueryApplicationHomeRequest,
 };
 
 pub type Home = WorthQueryApplicationHome<DocumentRetentionSchema, crate::program::MixedProgram>;
@@ -44,14 +44,15 @@ pub fn open_with_clock(
         .with_authorization_time_source(clock)
         .open_in_advancement(&phase),
     ).expect("the original bootstrap request opens")
-        .unwrap_or_else(|refused| match refused.phase() {
-            WorthQueryApplicationHomeOpenRefusedPhase::Preparation(cause) => {
-                panic!("neutral Directory Home preparation: {cause:?}")
+        .unwrap_or_else(|refused| {
+            let phase = refused.phase();
+            if let Some(cause) = phase.preparation_denial() {
+                panic!("neutral Directory Home preparation: {cause:?}");
             }
-            WorthQueryApplicationHomeOpenRefusedPhase::CustodyReadmission { cause, .. } => {
-                panic!("neutral Directory Home custody: {cause:?}")
+            if let Some(cause) = phase.custody_readmission_denial() {
+                panic!("neutral Directory Home custody: {cause:?}");
             }
-            _ => panic!("neutral Directory Home: {refused:?}"),
+            panic!("neutral Directory Home: {refused:?}");
         });
     crate::document_retention_model::retain_mixed_workflow(home)
 }

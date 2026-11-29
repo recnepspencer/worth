@@ -18,7 +18,7 @@ impl<Schema: ApplicationSchema, Operation, Input, Scope>
         elevation_currentness: Option<WorthQueryElevationCommitCurrentness>,
         aftermath_causality: Option<WorthQueryPendingAftermathCausality>,
         coordination: Option<&crate::domain_computation::primary_graph::provider::WorthQueryApplicationBranchCommitCoordination<'_>>,
-        dry_run: bool,
+        mode: ApplicationCommitMode,
     ) -> Result<
         super::super::running::completion_storage::PhaseStorage<
             super::super::running::WorthQueryRunningApplicationCommit<
@@ -50,7 +50,7 @@ impl<Schema: ApplicationSchema, Operation, Input, Scope>
             WorthQueryApplicationCommitPreparation::Terminal(outcome) => return Err(outcome),
         };
         let storage = super::super::running::completion_storage::PhaseStorage::prepare(execution)?;
-        let running = start_application_commit(phase, application, prepared, dry_run)?;
+        let running = start_application_commit(phase, application, prepared, mode)?;
         Ok(storage.fill(running))
     }
 }

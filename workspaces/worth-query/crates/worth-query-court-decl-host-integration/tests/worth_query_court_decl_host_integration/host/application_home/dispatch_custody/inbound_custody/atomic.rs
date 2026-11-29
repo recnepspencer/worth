@@ -84,7 +84,9 @@ fn atomic_inbound_domain_edit_and_marker_land_together_before_duplicates_are_com
         Posture::Performed,
         "pending reason: {:?}, terminal recorded: {}, rail contacts: {}",
         receipt.pending_reason(),
-        application.observe_inbound_terminal(&route.handle, effect.token).is_some(),
+        application
+            .observe_inbound_terminal(&route.handle, effect.token)
+            .is_some(),
         rail.contacts().len()
     );
     let (_, _, completion_attempt) = terminal(&home, &route, &effect);
@@ -132,49 +134,76 @@ fn atomic_inbound_domain_edit_and_marker_land_together_before_duplicates_are_com
     let (reopened, rail) = owners.open(execution, false, &[]);
     let route = install_atomic_route(&reopened, verifier, key, signed_balance);
     assert_eq!(terminal(&reopened, &route, &effect), committed);
-    assert_eq!(receive(&reopened, &route, &body), Ok(Posture::AlreadyCompleted));
+    assert_eq!(
+        receive(&reopened, &route, &body),
+        Ok(Posture::AlreadyCompleted)
+    );
     assert_eq!(owners.handlers.load(Ordering::SeqCst), 2);
     assert!(rail.contacts().is_empty());
     close(reopened, &execution);
 }
 
-
+#[test]
+fn denied_atomic_callback_replays_its_rejection_after_reopen_without_running_the_handler() {
+    assert_atomic_callback_rejection(|_| Some(u64::MAX), 2);
+}
 
 #[test]
-fn denied_atomic_domain_operation_keeps_the_signed_occurrence_retryable() {
+fn unmapped_atomic_callback_replays_its_rejection_after_reopen() {
+    assert_atomic_callback_rejection(|_| None, 1);
+}
+
+fn assert_atomic_callback_rejection(balance: fn(&Claims) -> Option<u64>, handler_calls: usize) {
     let owners = Owners::new();
     let lease = checkpoint_capture::lease(128 << 20);
     let execution = worth_execution::ExecutionRequest::leased(&lease);
     let (home, rail) = owners.open(execution, true, &[Outcome::Acknowledged]);
     let (_, scope) = pending_support::scope();
-    let application = home.runtime().runtime();
     let verifier = Arc::new(PinnedVerifier::new("atomic-callback-audience"));
-    let route = install_atomic_route(&home, verifier, 43, |_| Some(u64::MAX));
+    let route = install_atomic_route(&home, verifier.clone(), 43, balance);
     let effect = emit_notice(&home, AtomicNoticeIntent(1234), 1234, &scope);
     let body = route.message(&owners, &effect, 83);
     let original_head = home.committed_basis_version();
 
-    for count in [2, 3] {
-        let pending = application.inbound_occurrences()
-            .receive(&route.handle, &body, &scope).execute().unwrap();
-        assert_eq!(pending.posture(), Posture::AcceptedPending);
-        assert!(application.observe_inbound_terminal(&route.handle, effect.token).is_none());
-        assert!(!home.committed_basis_version().changed_since(original_head));
+    for _ in 0..2 {
+        let receipt = home
+            .inbound()
+            .receive(&route.handle, &body, &scope)
+            .execute()
+            .unwrap();
+        assert_eq!(receipt.posture(), Posture::Rejected);
+        let refusal = receipt.rejection().expect("rejected signed occurrence");
         assert_eq!(
-            owners.handlers.load(Ordering::SeqCst),
-            count,
-            "the domain handler ran for the retry, pending: {:?}",
-            pending.pending_reason()
+            refusal.kind(),
+            worth_query_host::facade::primary_graph::WorthQueryInboundPermanentDenialKind::CallbackRejected
         );
+        assert_eq!(refusal.message_identity(), &[83; 32]);
+        assert!(home
+            .primary_graph()
+            .observe_inbound_terminal(&route.handle, effect.token)
+            .is_none());
+        assert!(!home.committed_basis_version().changed_since(original_head));
+        assert_eq!(owners.handlers.load(Ordering::SeqCst), handler_calls);
     }
     assert_eq!(rail.contacts().len(), 1);
     close(home, &execution);
+
+    let (reopened, rail) = owners.open(execution, false, &[]);
+    let route = install_atomic_route(&reopened, verifier, 43, |_| {
+        panic!("the durable rejection must bypass the callback");
+    });
+    assert_eq!(receive(&reopened, &route, &body), Ok(Posture::Rejected));
+    assert_eq!(owners.handlers.load(Ordering::SeqCst), handler_calls);
+    assert!(rail.contacts().is_empty());
+    close(reopened, &execution);
 }
 
 type Claims = worth_query_host::facade::primary_graph::WorthQueryInboundOccurrenceClaims;
 
 fn signed_balance(claims: &Claims) -> Option<u64> {
-    Some(u64::from_be_bytes(claims.payload.as_slice().try_into().ok()?))
+    Some(u64::from_be_bytes(
+        claims.payload.as_slice().try_into().ok()?,
+    ))
 }
 
 fn install_atomic_route(
@@ -185,11 +214,23 @@ fn install_atomic_route(
 ) -> Route {
     let (_, scope) = pending_support::scope();
     let application = home.runtime().runtime();
-    let outbox = application.installed_schema().installed_operation(AtomicNotice::reference()).unwrap();
-    let service = identity::inspection_authentication::authenticate(application.installed_schema(), &scope);
-    let handle = application.inbound_occurrences()
+    let outbox = application
+        .installed_schema()
+        .installed_operation(AtomicNotice::reference())
+        .unwrap();
+    let service =
+        identity::inspection_authentication::authenticate(application.installed_schema(), &scope);
+    let handle = home
+        .inbound()
         .install_with_completion(&outbox, verifier.clone(), move |claims| {
-            Some((service.clone(), NotifyAccountBalance { balance: balance(claims)? }, key))
-        }).unwrap();
+            Some((
+                service.clone(),
+                NotifyAccountBalance {
+                    balance: balance(claims)?,
+                },
+                key,
+            ))
+        })
+        .unwrap();
     Route { handle, verifier }
 }

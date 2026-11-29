@@ -9,7 +9,7 @@ use worth_query_execution::facade::application_installation::{
     WorthQueryProgramApplicationRuntime, WorthQueryProgramOwner,
 };
 use worth_query_execution::facade::primary_graph::{
-    WorthQueryAdmittedApplicationOperation, WorthQueryApplicationInvariantProjectionAuthority,
+    WorthQueryAdmittedApplicationOperation, WorthQueryApplicationProjectionAuthority,
     WorthQueryOperationBodyAssessmentDenial,
 };
 use worth_query_installation::facade::ApplicationSchema;
@@ -54,7 +54,7 @@ where
     pub fn assess_current_body_requirements<Program>(
         mut self,
         program: &WorthQueryProgramApplicationRuntime<Schema, Program>,
-        projection: &WorthQueryApplicationInvariantProjectionAuthority<Schema>,
+        projection: &WorthQueryApplicationProjectionAuthority<Schema>,
     ) -> Result<
         WorthQueryCurrentBodyRequirementAssessment,
         WorthQueryCurrentBodyRequirementAssessmentDenial,

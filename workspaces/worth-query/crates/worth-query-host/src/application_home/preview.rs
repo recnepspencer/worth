@@ -79,7 +79,7 @@ impl<'home, Schema: ApplicationSchema> WorthQueryPreviewFork<'home, Schema> {
         &self,
         home: &WorthQueryApplicationHome<Schema, Program>,
     ) -> Result<&BridgePreviewSessionHandle, WorthQueryPreviewForkDenial> {
-        self.bridge_handle_on(home.primary_graph())
+        self.bridge_handle_on(home.graph_runtime())
     }
 
     pub(crate) fn bridge_handle_on(
@@ -113,16 +113,16 @@ impl<'home, Schema: ApplicationSchema> WorthQueryPreviewFork<'home, Schema> {
         home: &'home WorthQueryApplicationHome<Schema, Program>,
     ) -> Result<WorthQueryProductBranchCloseReceipt, WorthQueryPreviewDiscardFailure<'home, Schema>>
     {
-        if !self.expected.belongs_to(home.primary_graph()) {
+        if !self.expected.belongs_to(home.graph_runtime()) {
             return Err(WorthQueryPreviewDiscardFailure {
                 preview: self,
                 denial: WorthQueryPreviewDiscardDenial::ForeignHome,
             });
         }
         let mut preview = self;
-        let scope = fresh_preview_scope(home.primary_graph().runtime_clock().admission_clock());
+        let scope = fresh_preview_scope(home.graph_runtime().runtime_clock().admission_clock());
         let result = home
-            .primary_graph()
+            .graph_runtime()
             .with_application_completion(&scope, |phase| {
                 preview
                     .expected
@@ -160,7 +160,7 @@ impl<Schema: ApplicationSchema, Program> WorthQueryApplicationHome<Schema, Progr
         label: impl Into<String>,
         mode: PreviewMode,
     ) -> Result<WorthQueryPreviewFork<'_, Schema>, WorthQueryPreviewForkDenial> {
-        let scope = preview_creation_scope(self.primary_graph().runtime_clock().admission_clock());
+        let scope = preview_creation_scope(self.graph_runtime().runtime_clock().admission_clock());
         self.fork_preview_with_scope(label, mode, &scope)
     }
 
@@ -183,12 +183,24 @@ impl<Schema: ApplicationSchema, Program> WorthQueryApplicationHome<Schema, Progr
         Ok(WorthQueryPreviewFork::new(label, mode, expected))
     }
 
+    pub(crate) fn fork_workspace_gesture(
+        &self,
+        label: String,
+        branch: WorthQueryProductBranch,
+        scope: &WorthQueryRequestScope,
+        lease: &worth_execution::ExecutionResourceLease,
+    ) -> Result<WorthQueryPreviewFork<'_, Schema>, WorthQueryPreviewForkDenial> {
+        let mode = PreviewMode::RelationalOnly;
+        let expected = creation::fork_expected_from_branch(self, branch, scope, lease, None, mode)?;
+        Ok(WorthQueryPreviewFork::new(label, mode, expected))
+    }
+
     pub(super) fn fork_preview_with_reserved_ordinal(
         &self,
         label: impl Into<String>,
         ordinal: u64,
     ) -> Result<WorthQueryPreviewFork<'_, Schema>, WorthQueryPreviewForkDenial> {
-        let scope = preview_creation_scope(self.primary_graph().runtime_clock().admission_clock());
+        let scope = preview_creation_scope(self.graph_runtime().runtime_clock().admission_clock());
         let label = label.into();
         let mode = PreviewMode::RelationalOnly;
         let expected = fork_expected_from_active_with_scope(self, &scope, Some(ordinal), mode)?;
@@ -237,9 +249,9 @@ impl<Schema: ApplicationSchema, Program> WorthQueryApplicationHome<Schema, Progr
                 denial: WorthQueryPreviewAdoptDenial::ReadOverlay,
             });
         }
-        let scope = fresh_preview_scope(self.primary_graph().runtime_clock().admission_clock());
+        let scope = fresh_preview_scope(self.graph_runtime().runtime_clock().admission_clock());
         let result = self
-            .primary_graph()
+            .graph_runtime()
             .with_application_completion(&scope, |phase| {
                 let _root_change = self
                     .root_change
@@ -274,11 +286,11 @@ impl<Schema: ApplicationSchema, Program> WorthQueryApplicationHome<Schema, Progr
         if self.active_branch() == branch {
             return Err(WorthQueryPreviewDiscardDenial::ActiveBranchProtected);
         }
-        let scope = fresh_preview_scope(self.primary_graph().runtime_clock().admission_clock());
+        let scope = fresh_preview_scope(self.graph_runtime().runtime_clock().admission_clock());
         let result = self
-            .primary_graph()
+            .graph_runtime()
             .with_application_completion(&scope, |phase| {
-                self.primary_graph()
+                self.graph_runtime()
                     .on_branch(branch)
                     .close(&phase)
                     .map_err(WorthQueryPreviewDiscardDenial::Close)

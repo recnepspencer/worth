@@ -51,10 +51,25 @@ where
     /// Fold the disclosed collection in the order produced by the installed query.
     pub fn query_summary<Summary: Copy>(
         self,
-        identity: Summary,
-        mut accumulate: impl FnMut(&mut Summary, &Row<Schema, Intent>),
+        identity: Summary, accumulate: impl FnMut(&mut Summary, &Row<Schema, Intent>),
     ) -> Result<Summary, Denial> {
-        self.shape_collection(|_, rows, control| {
+        self.shape_summary(None, identity, accumulate)
+    }
+
+    pub fn query_summary_in_advancement<Summary: Copy>(
+        self,
+        phase: &AdvancementPhase<'_>,
+        identity: Summary, accumulate: impl FnMut(&mut Summary, &Row<Schema, Intent>),
+    ) -> Result<Summary, Denial> {
+        self.shape_summary(Some(phase), identity, accumulate)
+    }
+
+    fn shape_summary<Summary: Copy>(
+        self,
+        phase: Option<&AdvancementPhase<'_>>,
+        identity: Summary, mut accumulate: impl FnMut(&mut Summary, &Row<Schema, Intent>),
+    ) -> Result<Summary, Denial> {
+        self.shape_collection(phase, |_, rows, control| {
             let mut summary = identity;
             for row in rows {
                 checkpoint(control)?;
@@ -67,9 +82,25 @@ where
     /// Calculate one derived value per disclosed row in the same query order.
     pub fn query_derived<Value: Copy>(
         self,
+        project: impl FnMut(&Row<Schema, Intent>) -> Value,
+    ) -> Result<ExecutionArray<Value>, Denial> {
+        self.shape_derived(None, project)
+    }
+
+    pub fn query_derived_in_advancement<Value: Copy>(
+        self,
+        phase: &AdvancementPhase<'_>,
+        project: impl FnMut(&Row<Schema, Intent>) -> Value,
+    ) -> Result<ExecutionArray<Value>, Denial> {
+        self.shape_derived(Some(phase), project)
+    }
+
+    fn shape_derived<Value: Copy>(
+        self,
+        phase: Option<&AdvancementPhase<'_>>,
         mut project: impl FnMut(&Row<Schema, Intent>) -> Value,
     ) -> Result<ExecutionArray<Value>, Denial> {
-        self.shape_collection(|execution, rows, control| {
+        self.shape_collection(phase, |execution, rows, control| {
             let mut output = ExecutionRequestArrayBuilder::allocate(execution, rows.len())
                 .map_err(Denial::Storage)?;
             for row in rows {
@@ -83,11 +114,25 @@ where
     /// Fold groups in query order and return them in ascending key order.
     pub fn query_rollup<Key: Copy + Ord, Summary: Copy>(
         self,
-        identity: Summary,
-        mut key: impl FnMut(&Row<Schema, Intent>) -> Key,
-        mut accumulate: impl FnMut(&mut Summary, &Row<Schema, Intent>),
+        identity: Summary, key: impl FnMut(&Row<Schema, Intent>) -> Key, accumulate: impl FnMut(&mut Summary, &Row<Schema, Intent>),
     ) -> Result<ExecutionArray<(Key, Summary)>, Denial> {
-        self.shape_collection(|execution, rows, control| {
+        self.shape_rollup(None, identity, key, accumulate)
+    }
+
+    pub fn query_rollup_in_advancement<Key: Copy + Ord, Summary: Copy>(
+        self,
+        phase: &AdvancementPhase<'_>,
+        identity: Summary, key: impl FnMut(&Row<Schema, Intent>) -> Key, accumulate: impl FnMut(&mut Summary, &Row<Schema, Intent>),
+    ) -> Result<ExecutionArray<(Key, Summary)>, Denial> {
+        self.shape_rollup(Some(phase), identity, key, accumulate)
+    }
+
+    fn shape_rollup<Key: Copy + Ord, Summary: Copy>(
+        self,
+        phase: Option<&AdvancementPhase<'_>>,
+        identity: Summary, mut key: impl FnMut(&Row<Schema, Intent>) -> Key, mut accumulate: impl FnMut(&mut Summary, &Row<Schema, Intent>),
+    ) -> Result<ExecutionArray<(Key, Summary)>, Denial> {
+        self.shape_collection(phase, |execution, rows, control| {
             let mut groups = worth_execution::ExecutionOrderedMap::default();
             for row in rows {
                 checkpoint(control)?;
@@ -109,6 +154,7 @@ where
 
     fn shape_collection<Output>(
         self,
+        phase: Option<&AdvancementPhase<'_>>,
         shape: impl FnOnce(
             ExecutionRequest<'_, '_>,
             &[Row<Schema, Intent>],
@@ -116,18 +162,22 @@ where
         ) -> Result<Output, Denial>,
     ) -> Result<Output, Denial> {
         let application = self.application;
-        application
-            .with_application_advancement(self.scope, |phase| {
-                let execution = phase.checked_execution_request_for(application.product_runtime())
-                    .map_err(|cause| Denial::Query(WorthQueryApplicationRequestQueryDenial::ExecutionRequest(cause)))?;
-                let result = self.execute_in_advancement(&phase).map_err(Denial::Query)?;
-                let (output, _) = execution.run_native_with_checkpoint(|control| {
-                    checkpoint(control)?;
-                    shape(execution, result.rows(), control)
-                }).map_err(Denial::Execution)?;
-                output
-            })
-            .map_err(|cause| Denial::Query(WorthQueryApplicationRequestQueryDenial::ExecutionRequest(cause)))?
+        let scope = self.scope;
+        let execute = |phase: &AdvancementPhase<'_>| {
+            let execution = phase.checked_execution_request_for(application.product_runtime())
+                .map_err(|cause| Denial::Query(WorthQueryApplicationRequestQueryDenial::ExecutionRequest(cause)))?;
+            let result = self.execute_in_advancement(phase).map_err(Denial::Query)?;
+            let (output, _) = execution.run_native_with_checkpoint(|control| {
+                checkpoint(control)?;
+                shape(execution, result.rows(), control)
+            }).map_err(Denial::Execution)?;
+            output
+        };
+        match phase {
+            Some(phase) => execute(phase),
+            None => application.with_application_advancement(scope, |phase| execute(&phase))
+                .map_err(|cause| Denial::Query(WorthQueryApplicationRequestQueryDenial::ExecutionRequest(cause)))?,
+        }
     }
 }
 

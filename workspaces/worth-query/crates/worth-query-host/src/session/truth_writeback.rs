@@ -111,7 +111,7 @@ impl<Schema: ApplicationSchema, Program> QueryTruthWritebackAuthority<'_, Schema
         idempotence: BridgeWritebackIdempotenceClass,
     ) -> Result<PreparedBridgeConditionalWriteback, BridgeWritebackError> {
         self.home
-            .primary_graph()
+            .graph_runtime()
             .prepare_conditional_writeback(source, intent, idempotence)
     }
 
@@ -122,7 +122,7 @@ impl<Schema: ApplicationSchema, Program> QueryTruthWritebackAuthority<'_, Schema
         feedback: Option<&BridgeWritebackFeedbackContext>,
     ) -> Result<BridgeConditionalWritebackReceipt, BridgeWritebackError> {
         self.home
-            .primary_graph()
+            .graph_runtime()
             .execute_conditional_writeback(prepared, feedback, self)
     }
 }
@@ -198,7 +198,7 @@ where
             .open_lease(&scope)
             .map_err(|cause| authority_denial(WritebackKind::AuthorityDenied, cause))?;
         let allocation = ExecutionAllocationPolicy::Execution(&lease);
-        let graph = home.primary_graph();
+        let graph = home.graph_runtime();
         graph
             .with_funded_application_completion(&scope, allocation, |phase| {
                 home.with_active_branch(|main| {

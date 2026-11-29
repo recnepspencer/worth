@@ -78,7 +78,7 @@ where
     ) -> Result<(FrameKind, Vec<u8>), SharedAccessDenial> {
         reap_expired_watches(
             self.watches,
-            self.home.primary_graph().runtime_clock().sampler(),
+            self.home.graph_runtime().runtime_clock().sampler(),
         );
         match kind {
             FrameKind::QueryRequest => self.handle_query(payload),
@@ -104,7 +104,7 @@ where
     }
 
     fn request_scope(&self) -> (WorthQueryCancellationSource, WorthQueryRequestScope) {
-        let clock = self.home.primary_graph().runtime_clock().admission_clock();
+        let clock = self.home.graph_runtime().runtime_clock().admission_clock();
         let cancellation = WorthQueryCancellationSource::new();
         let scope = WorthQueryRequestScope::new(
             Some(clock.now() + self.auth_config.limits().request_timeout()),
@@ -119,7 +119,7 @@ where
         let (token, scope_key, query_bytes) =
             decode_scope_request(payload, limits.max_frame_bytes())?;
         let (_cancel, request_scope) = self.request_scope();
-        let app = self.home.primary_graph();
+        let app = self.home.graph_runtime();
         let auth = authenticate_remote_token(
             self.authenticator,
             &self.auth_target(),
@@ -159,7 +159,7 @@ where
         let (token, scope_key, query_bytes) =
             decode_scope_request(payload, limits.max_frame_bytes())?;
         let (_cancel, request_scope) = self.request_scope();
-        let app = self.home.primary_graph();
+        let app = self.home.graph_runtime();
         let auth = authenticate_remote_token(
             self.authenticator,
             &self.auth_target(),
@@ -200,7 +200,7 @@ where
         let limits = self.auth_config.limits();
         let (token, watch_id) = decode_watch_id_request(payload)?;
         let (_cancel, request_scope) = self.request_scope();
-        let app = self.home.primary_graph();
+        let app = self.home.graph_runtime();
         let auth = authenticate_remote_token(
             self.authenticator,
             &self.auth_target(),

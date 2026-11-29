@@ -53,7 +53,7 @@ pub fn publish_on_selected<Provider>(
         super::super::adapters::CourtroomClock,
     >,
     invariant: &std::sync::Arc<
-        primary_graph::WorthQueryApplicationInvariantProjectionAuthority<TemporalHostSchema>,
+        primary_graph::WorthQueryApplicationProjectionAuthority<TemporalHostSchema>,
     >,
     selected: primary_graph::WorthQuerySelectedProductOperation<'_, TemporalHostSchema>,
     input: &str,
