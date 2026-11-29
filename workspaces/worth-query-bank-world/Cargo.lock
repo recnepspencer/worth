@@ -249,7 +249,6 @@ dependencies = [
  "tokio",
  "worth-execution",
  "worth-foundational",
- "worth-harness",
  "worth-query-bank-testkit",
  "worth-query-decl",
  "worth-query-host",

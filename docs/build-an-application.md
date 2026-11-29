@@ -248,30 +248,22 @@ for contribution-wide invariants, host setup and standalone conditionals.
 ```rust,ignore
 // Illustrative: not compiled.
 // workspaces/worth-query/crates/worth-query-testkit-certification/src/certification/program_example_authority/product_workflow_support/schema.rs (abridged)
-worth_query_application! {
-    pub TemporalHostSchema {
-        owner: "temporal_host_courtroom",
-        version: (1, 0),
-        contributions: [TemporalHostContribution],
-    }
-}
+#[derive(WorthQuerySchema)]
+#[worth_query(schema, owner = "temporal_host_courtroom", members(TemporalHostContribution))]
+pub struct TemporalHostSchema;
 
-worth_query_application_program! {
-    pub contribution TemporalHostContribution in TemporalHostSchema {
-        identity: "temporal_host_courtroom.example.v1",
-        members: |schema| {
-            let schema = schema
-                .entity(TemporalIntent::reference())
-                .aspect(TemporalIntent::reference(), IntentFacts::reference())
-                .field(TemporalIntent::reference(), IntentRevisionField::reference())
-                // ... more fields, relations, a principal binding ...
-                // ... operations use declared_operation with their typed access (§2.1) ...
-                .invariant(integrity::definition());
-            super::application_entry::declare(schema)
-        }
-    }
+pub struct TemporalHostContribution;
+
+impl ApplicationSchemaContribution<TemporalHostSchema> for TemporalHostContribution {
+    const IDENTITY: ApplicationSchemaContributionIdentity =
+        ApplicationSchemaContributionIdentity::new("temporal_host_courtroom.example.v1");
+    type Members = (TemporalModel, Contracts);
 }
 ```
+
+Here, the `TemporalModel` fragment declares the stored records and `Contracts`
+implements `Registration<TemporalHostSchema>` for the principal binding,
+effect and operation contracts, and invariants.
 
 The host side of the same contribution registers what runs: handlers,
 invariants, and conditional nodes.

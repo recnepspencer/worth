@@ -313,6 +313,7 @@
 //!         task_key: u64,
 //!     }
 //! }
+//! let _ = board::TaskRow::select_task_key();
 //! ```
 //!
 //! The same declarations made `pub` expose them:
