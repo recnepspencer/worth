@@ -1,6 +1,7 @@
 //! D11 crosses the production Host, original Query and actual physical Home.
 use super::*;
 use worth_execution::{CancellationSource, MapKernelStop, SerialMemoryBudget, SerialRequest};
+use worth_query_host::facade::WorthQueryApplicationHomeCloseReport::Directory;
 use worth_query_host::facade::WorthQueryApplicationHome;
 use worth_runtime_world::facade::{RuntimeWorldCloseDenial, RuntimeWorldServiceDenial};
 mod killed_writer;
@@ -66,10 +67,10 @@ fn fresh_read_host_physically_closes_with_original_retired_allocations_alive() {
         .unwrap_or_else(|refused| panic!("same read Home must physically close: {refused:?}"));
     assert!(matches!(
         closed.outcome(),
-        ApplicationHomeCloseOutcome::Closed {
+        Directory(ApplicationHomeCloseOutcome::Closed {
             checkpoint: Ok(_),
             ..
-        }
+        })
     ));
     assert_eq!(
         contacts.load(Ordering::SeqCst),
@@ -127,7 +128,7 @@ fn expired_host_close_preserves_the_same_serving_home_and_a_live_retry_physicall
         .unwrap_or_else(|refused| panic!("same Home closes after live retry: {refused:?}"));
     assert!(matches!(
         closed.outcome(),
-        ApplicationHomeCloseOutcome::Closed { .. }
+        Directory(ApplicationHomeCloseOutcome::Closed { .. })
     ));
     assert_physical_lease_released(path.path(), &execution);
     // Physical lease release is observed while ALL retired allocations remain alive.
@@ -173,18 +174,19 @@ fn host_checkpoint_memory_failure_is_reported_while_original_retired_owners_rema
         panic!("a failed checkpoint is reported without withholding close: {refused:?}")
     });
     match closed.outcome() {
-        ApplicationHomeCloseOutcome::Closed {
+        Directory(ApplicationHomeCloseOutcome::Closed {
             checkpoint: Err(cause),
             ..
-        } => {
+        }) => {
             assert_checkpoint_memory_failure(cause);
         }
-        ApplicationHomeCloseOutcome::Closed {
+        Directory(ApplicationHomeCloseOutcome::Closed {
             checkpoint: Ok(_), ..
-        } => panic!("this declared memory ceiling must exercise the real capture failure"),
-        ApplicationHomeCloseOutcome::CloseRefused { reason, .. } => {
+        }) => panic!("this declared memory ceiling must exercise the real capture failure"),
+        Directory(ApplicationHomeCloseOutcome::CloseRefused { reason, .. }) => {
             panic!("checkpoint failure cannot veto physical Closed: {reason:?}")
         }
+        _ => panic!("expected a directory Home close report"),
     }
     assert_physical_lease_released(path.path(), &execution);
     closed.reclaim();
@@ -250,10 +252,10 @@ fn ordinary_mutation_host_physically_closes_with_original_retired_allocations_al
     });
     assert!(matches!(
         closed.outcome(),
-        ApplicationHomeCloseOutcome::Closed {
+        Directory(ApplicationHomeCloseOutcome::Closed {
             checkpoint: Ok(_),
             ..
-        }
+        })
     ));
     assert_eq!(initialized.load(Ordering::SeqCst), 1);
     assert_eq!(

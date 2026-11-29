@@ -81,10 +81,6 @@ macro_rules! coupled_member {
                 const IDENTITY: &'static str = concat!("worth.query.coupled-flush.", $tag, "-bind.v1");
                 const HANDLER_IDENTITY: &'static str = concat!("worth.query.coupled-flush.", $tag, "-handler.v1");
                 const IDEMPOTENCY_IDENTITY: &'static str = concat!("worth.query.coupled-flush.", $tag, "-idem.v1");
-                const REQUIRES_APPLICATION_PROGRAM: bool = false;
-                fn workflow_execution_requirements() -> ApplicationWorkflowExecutionRequirements {
-                    ApplicationWorkflowExecutionRequirements::not_applicable()
-                }
                 fn scope_field() -> ModelKey {
                     ModelKey::at("Key")
                 }

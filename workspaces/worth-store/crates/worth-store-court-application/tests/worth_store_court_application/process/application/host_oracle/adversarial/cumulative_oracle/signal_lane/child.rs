@@ -20,6 +20,7 @@ use std::sync::{
 };
 use std::time::{Duration, Instant};
 use worth_execution::ExecutionRequest;
+use worth_query_host::facade::WorthQueryApplicationHomeCloseReport::Directory;
 use worth_query_host::facade::{
     primary_graph::WorthQueryApplicationCommitOutcome as CommitOutcome,
     WorthQueryApplicationHomeCloseOutcome as CloseOutcome,
@@ -284,13 +285,13 @@ fn c4b4_signal_cum_child() {
                 let closed = home.take().unwrap().close(&exec).unwrap();
                 assert!(closed.is_closed());
                 let cgen = match closed.outcome() {
-                    CloseOutcome::Closed {
+                    Directory(CloseOutcome::Closed {
                         checkpoint: Err(ApplicationHomeCheckpointDenial::DerivedStateDiscarded),
                         ..
-                    } if expect_discarded => None,
-                    CloseOutcome::Closed {
+                    }) if expect_discarded => None,
+                    Directory(CloseOutcome::Closed {
                         checkpoint: Ok(cp), ..
-                    } if !expect_discarded => Some(cp.generation()),
+                    }) if !expect_discarded => Some(cp.generation()),
                     _ => panic!("unexpected Signal close (expect_discarded={expect_discarded})"),
                 };
                 closed.reclaim();

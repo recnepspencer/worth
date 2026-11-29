@@ -15,6 +15,7 @@ use std::time::{Duration, Instant};
 use worth_execution::ExecutionRequest;
 use worth_query_host::facade::{
     WorthQueryApplicationHomeCloseOutcome as CloseOutcome,
+    WorthQueryApplicationHomeCloseReport as CloseReport,
     WorthQueryApplicationHomeLocation as Location,
 };
 use worth_query_testkit_document_retention::facade::document_retention_model::workflow::CertificationAuthenticationOwner;
@@ -283,14 +284,14 @@ fn c4b4_unified_home_child() {
                 }
             }
             UnifiedCmd::Close { expect_discarded } => {
-                let check_outcome = |out: &CloseOutcome| match out {
-                    CloseOutcome::Closed {
+                let check_outcome = |out: &CloseReport| match out {
+                    CloseReport::Directory(CloseOutcome::Closed {
                         checkpoint: Err(ApplicationHomeCheckpointDenial::DerivedStateDiscarded),
                         ..
-                    } if expect_discarded => None,
-                    CloseOutcome::Closed {
+                    }) if expect_discarded => None,
+                    CloseReport::Directory(CloseOutcome::Closed {
                         checkpoint: Ok(cp), ..
-                    } if !expect_discarded => Some(cp.generation()),
+                    }) if !expect_discarded => Some(cp.generation()),
                     _ => panic!("unexpected unified close (discarded={expect_discarded})"),
                 };
                 reply.close_gen = match std::mem::replace(&mut slot, OpenSlot::Closed) {

@@ -1,6 +1,8 @@
 //! One real test-binary service process; reopening always kills its predecessor.
 use super::protocol::{Request, Response};
 use super::*;
+use worth_query_host::facade::WorthQueryApplicationHomeCloseOutcome as CloseOutcome;
+use worth_query_host::facade::WorthQueryApplicationHomeCloseReport::Directory;
 use std::{
     path::{Path, PathBuf},
     process::{Child, Command, Stdio},
@@ -244,10 +246,8 @@ fn run_host_oracle_service_child(channel: PathBuf) {
                     .close(&execution)
                     .unwrap_or_else(|refused| panic!("graceful oracle close: {refused:?}"));
                 let generation = match result.outcome() {
-                    worth_query_host::facade::WorthQueryApplicationHomeCloseOutcome::Closed {
-                        checkpoint: Ok(checkpoint),
-                        ..
-                    } => Some(checkpoint.generation()),
+                    Directory(CloseOutcome::Closed { checkpoint: Ok(checkpoint), .. }) =>
+                        Some(checkpoint.generation()),
                     _ => None,
                 };
                 closed = result.is_closed();
@@ -279,12 +279,12 @@ fn run_host_oracle_service_child(channel: PathBuf) {
                     .unwrap_or_else(|refused| panic!("discarded oracle close: {refused:?}"));
                 assert!(matches!(
                     result.outcome(),
-                    worth_query_host::facade::WorthQueryApplicationHomeCloseOutcome::Closed {
+                    Directory(CloseOutcome::Closed {
                         checkpoint: Err(
                             worth_store_application::ApplicationHomeCheckpointDenial::DerivedStateDiscarded
                         ),
                         ..
-                    }
+                    })
                 ));
                 closed = result.is_closed();
                 result.reclaim();

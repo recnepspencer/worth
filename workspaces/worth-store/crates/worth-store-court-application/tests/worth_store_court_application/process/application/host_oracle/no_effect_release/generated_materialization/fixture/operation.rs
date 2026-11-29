@@ -68,10 +68,6 @@ impl ApplicationMutationBinding<Catalog> for GenerateBinding {
     const HANDLER_IDENTITY: &'static str = "worth.query.early-open-recovery.generate-handler.v1";
     const IDEMPOTENCY_IDENTITY: &'static str =
         "worth.query.early-open-recovery.generate-idempotency.v1";
-    const REQUIRES_APPLICATION_PROGRAM: bool = false;
-    fn workflow_execution_requirements() -> ApplicationWorkflowExecutionRequirements {
-        ApplicationWorkflowExecutionRequirements::not_applicable()
-    }
     fn scope_field() -> PrincipalValue {
         PrincipalValue::at("Value")
     }

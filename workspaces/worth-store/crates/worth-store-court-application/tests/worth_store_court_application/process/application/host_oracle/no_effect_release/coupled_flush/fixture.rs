@@ -197,6 +197,7 @@ worth_query_operation!(pub EditOp for Catalog, input EditInputBinding; access {
     read_fields: [ModelKey::at("Key"), ModelData::at("Data")];
     writes: [ModelData::at("Data")];
 });
+worth_query_decl::facade::worth_query_operation_writes!(EditOp => [ModelData]);
 fn edit_scope(_: &Edit) -> u64 {
     1
 }
