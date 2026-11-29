@@ -1,6 +1,5 @@
 use crate::admission_digest::hash_parts;
 
-use super::counters::BasisEligibilityCounters;
 use super::lanes::BasisOperationLane;
 use super::taxonomy::{
     BasisAuthorityPosture, BasisEligibilityDenialCause, BasisFamily, BasisLifecyclePosture,
@@ -113,7 +112,6 @@ pub struct NormalizedBasisIntent {
     admission: NormalizedBasisAdmissionOutcome,
     source_path: String,
     normalized_digest: String,
-    counters: BasisEligibilityCounters,
 }
 
 impl NormalizedBasisIntent {
@@ -125,7 +123,6 @@ impl NormalizedBasisIntent {
             admission: input.admission,
             source_path: input.source_path,
             normalized_digest,
-            counters: BasisEligibilityCounters::normalized(1),
         }
     }
 
@@ -161,10 +158,6 @@ impl NormalizedBasisIntent {
 
     pub(crate) fn tenant_schema_digest(&self) -> Option<&str> {
         self.authority_bindings.tenant_schema_digest.as_deref()
-    }
-
-    pub fn counters(&self) -> &BasisEligibilityCounters {
-        &self.counters
     }
 
     pub fn visibility(&self) -> BasisVisibilityPosture {

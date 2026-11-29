@@ -16,17 +16,17 @@ use crate::{
 };
 
 use super::rail_transport::BankProcessRailTransport;
-use super::BankHttpProcessWorld;
+use super::world::BankHttpProcessWorld;
 
 #[derive(Deserialize)]
 pub struct BankHttpProcessConfiguration {
-    pub home_directory: std::path::PathBuf,
-    pub oidc: BankHttpProcessOidcConfiguration,
-    pub world: BankHttpProcessWorld,
+    pub(crate) home_directory: std::path::PathBuf,
+    pub(crate) oidc: BankHttpProcessOidcConfiguration,
+    pub(crate) world: BankHttpProcessWorld,
     #[serde(default)]
-    pub cold_certification: Option<BankHttpProcessColdCertification>,
+    pub(crate) cold_certification: Option<BankHttpProcessColdCertification>,
     #[serde(default)]
-    pub external_rail: Option<SocketAddr>,
+    pub(crate) external_rail: Option<SocketAddr>,
 }
 
 /// Named, process-local certificate trust; ordinary installation keeps system TLS roots.
@@ -37,7 +37,7 @@ pub struct BankHttpProcessColdCertification {
 }
 
 #[derive(Deserialize)]
-pub struct BankHttpProcessOidcConfiguration {
+pub(crate) struct BankHttpProcessOidcConfiguration {
     pub issuer: String,
     pub client_id: String,
     pub client_secret: String,

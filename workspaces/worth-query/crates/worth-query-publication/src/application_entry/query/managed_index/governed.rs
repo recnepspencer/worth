@@ -107,25 +107,6 @@ where
         self.rebuild_index_with_approval(index, None, capability, operation, input)
     }
 
-    /// Explicitly rebuilds the complete Source after a genuine approval and current capability admission.
-    pub fn rebuild_index_approved<I, Capability, Operation, Input>(
-        self,
-        index: &WorthQueryManagedIndex<Schema, I>,
-        approved: &WorthQueryApprovedElevation,
-        capability: ApplicationCapabilityRef<Schema, Capability>,
-        operation: ApplicationOperationRef<Schema, Operation, Input>,
-        input: Input,
-    ) -> Result<(), WorthQueryApplicationRequestQueryDenial>
-    where
-        I: ApplicationManagedIndexBinding<Schema>,
-        Operation: ApplicationOperationMarkerIdentity<Schema> + 'static,
-        Operation::InputBinding: ApplicationStructuredValueBinding<Value = Input>,
-        Input: ApplicationCapabilityRequest<Schema, Capability, Scope = Scope<Schema, Intent>>
-            + 'static,
-    {
-        self.rebuild_index_with_approval(index, Some(approved), capability, operation, input)
-    }
-
     fn rebuild_index_with_approval<I, Capability, Operation, Input>(
         self,
         index: &WorthQueryManagedIndex<Schema, I>,

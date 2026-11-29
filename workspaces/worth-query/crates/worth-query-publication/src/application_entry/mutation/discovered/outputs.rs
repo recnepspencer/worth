@@ -156,25 +156,6 @@ where
         >,
     Root::Dependents: ProgramOutputContinuationFactory<Schema, Program, Demand<Schema, Root>>,
 {
-    /// The first native admission refusal remains available after a later retry.
-    /// It is diagnostic evidence, not continuation or completion authority.
-    pub fn first_admission_denial(
-        &self,
-    ) -> Option<&worth_query_execution::facade::primary_graph::WorthQueryOutputDemandDenial> {
-        self.admission.first_denial()
-    }
-
-    pub fn settled_root_observations(&self) -> Vec<&WorthQueryApplicationReadObservation> {
-        self.roots
-            .iter()
-            .filter_map(|root| {
-                root.settlement
-                    .as_ref()
-                    .map(|settled| settled.observation())
-            })
-            .collect()
-    }
-
     pub fn settle(
         &mut self,
         application: &WorthQueryProgramApplicationRuntime<Schema, Program>,

@@ -50,21 +50,6 @@ impl WorthQueryClosedProgramOutputRequest {
     pub fn construction_denial(&self) -> Option<&WorthQueryProgramOutputConstructionDenial> {
         self.construction.as_ref()
     }
-    /// Lends remaining original effect custody, never a diagnostic copy.
-    pub fn managed_cleanup_receipt_mut(&mut self) -> Option<&mut worth_query_execution::facade::primary_graph::WorthQueryApplicationManagedCleanupReceipt>{
-        self.cleanup
-            .as_mut()
-            .and_then(WorthQueryOutputReadCleanup::receipt_mut)
-    }
-    pub fn managed_cleanup_receipt(
-        &mut self,
-    ) -> Option<
-        &worth_query_execution::facade::primary_graph::WorthQueryApplicationManagedCleanupReceipt,
-    > {
-        self.cleanup
-            .as_mut()
-            .and_then(WorthQueryOutputReadCleanup::receipt)
-    }
 }
 /// An interrupted close owns the entire original context and its released prefix.
 /// Retry close only: released native interests cannot be advanced again.

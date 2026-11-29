@@ -1,9 +1,5 @@
 //! One funded owner of pending record release and native cleanup retries.
 use super::*;
-mod release_control;
-pub(super) use release_control::{
-    WorthQueryCleanupReleaseInterruptionForTest, WorthQueryCleanupReleaseRegistrationDenial,
-};
 use worth_query_execution::facade::domain_computation::WorthQueryProductUnpublishedRecoveryReleaseFailure as Failure;
 /// Completion of this cleanup collection alone, never whole-operation completion.
 pub struct WorthQueryOperationCleanupReceipt {
@@ -49,7 +45,6 @@ impl WorthQueryOperationCleanupReceipt {
 /// only, not whole-operation completion or crash durability.
 #[derive(Default)]
 pub struct WorthQueryOperationCleanup {
-    release_control: release_control::CleanupReleaseControl,
     // The existing installed allocation remains owned after descriptor abandonment.
     keepalive: Option<Box<dyn std::any::Any + Send + Sync>>,
     managed_receipts: Vec<
@@ -68,16 +63,6 @@ pub struct WorthQueryOperationCleanup {
     retired_component_count: usize,
 }
 impl WorthQueryOperationCleanup {
-    pub(super) fn cancel_after_managed_releases(
-        &mut self,
-        count: std::num::NonZeroUsize,
-        cancellation:worth_query_admission::facade::authenticated_principal::WorthQueryCancellationSource,
-    ) -> Result<
-        WorthQueryCleanupReleaseInterruptionForTest,
-        WorthQueryCleanupReleaseRegistrationDenial,
-    > {
-        self.release_control.arm(count, cancellation)
-    }
     pub(super) fn absorb_producer<S, P>(
         &mut self,
         runtime: &WorthQueryProgramApplicationRuntime<S, P>,
@@ -198,7 +183,7 @@ impl WorthQueryOperationCleanup {
         );
         self.original_failures = Some(failures);
     }
-    pub fn absorb_recovered(
+    pub(crate) fn absorb_recovered(
         &mut self,
         performed: &mut worth_query_execution::facade::primary_graph::WorthQueryManagedApplicationRecoveryPerformed,
     ) -> Result<(), WorthQueryOperationCloseDenial> {
@@ -237,7 +222,6 @@ impl WorthQueryOperationCleanup {
             match cleanup.retry_in_advancement(phase) {
                 Ok(receipt) => {
                     self.managed_receipts.push(receipt);
-                    self.release_control.after_release();
                 }
                 Err(cleanup) => {
                     let denial = cleanup

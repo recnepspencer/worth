@@ -50,7 +50,7 @@ where
     }
 
     /// Borrowed-phase counterpart to [`Self::watch_index`].
-    pub fn watch_index_in_advancement<I: ApplicationManagedIndexBinding<Schema>>(
+    pub(crate) fn watch_index_in_advancement<I: ApplicationManagedIndexBinding<Schema>>(
         self,
         phase: &AdvancementPhase<'_>,
     ) -> Result<OpenedWatch<Schema, Intent::Binding, I>, WorthQueryApplicationRequestQueryDenial>
@@ -166,7 +166,7 @@ where
     }
 
     /// Borrowed-phase counterpart to [`Self::next_watch`].
-    pub fn next_watch_in_advancement<I: ApplicationManagedIndexBinding<Schema>>(
+    pub(crate) fn next_watch_in_advancement<I: ApplicationManagedIndexBinding<Schema>>(
         self,
         phase: &AdvancementPhase<'_>,
         watch: &mut WorthQueryManagedIndexWatch<Schema, I>,

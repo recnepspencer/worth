@@ -2,15 +2,12 @@ use worth_foundational::facade::{
     admit_requested_foundational_profile, attach_boundary_profiled_artifact,
     foundational_profile_progression_authority, request_foundational_profile_set,
     AdmittedFoundationalProfileArtifact, BoundaryProfiledArtifact,
-    FoundationalBoundaryArtifactSurface, FoundationalBoundaryReceiptSurface,
+    FoundationalBoundaryArtifactSurface,
     FoundationalProfileNarrowingRecord, FoundationalProfileSet,
 };
 use worth_proof::TransitionOutcome;
 
-use super::{
-    WorthQueryApplicationAuthorizationPublicationDenial,
-    WorthQueryPublishedApplicationAuthorizationKind,
-};
+use super::WorthQueryApplicationAuthorizationPublicationDenial;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct WorthQueryApplicationAuthorizationProfileStage {
@@ -31,10 +28,6 @@ impl WorthQueryApplicationAuthorizationProfileStage {
 
     pub const fn profile(&self) -> FoundationalProfileSet {
         self.profile
-    }
-
-    pub const fn narrowing_from_previous(&self) -> Option<FoundationalProfileNarrowingRecord> {
-        self.narrowing_from_previous
     }
 }
 
@@ -85,31 +78,6 @@ impl WorthQueryApplicationAuthorizationPublicationProfile {
     }
 }
 
-pub(super) fn profile_boundary(
-    kind: WorthQueryPublishedApplicationAuthorizationKind,
-    attested_effect_count: usize,
-    profile: WorthQueryApplicationAuthorizationPublicationProfile,
-) -> Result<
-    BoundaryProfiledArtifact<FoundationalBoundaryReceiptSurface>,
-    WorthQueryApplicationAuthorizationPublicationDenial,
-> {
-    let boundary =
-        FoundationalBoundaryReceiptSurface::new(kind.completed_boundary(), attested_effect_count)
-            .map_err(WorthQueryApplicationAuthorizationPublicationDenial::BoundaryCategory)?;
-    match attach_boundary_profiled_artifact(
-        admit_profile(profile)?,
-        profile.materialized,
-        profile.admitted_to_materialized,
-        boundary,
-        foundational_profile_progression_authority(),
-    ) {
-        TransitionOutcome::Success(boundary) => Ok(boundary),
-        TransitionOutcome::Denied(denial) => {
-            Err(WorthQueryApplicationAuthorizationPublicationDenial::ProfileMaterialization(denial))
-        }
-        _ => unreachable!("Foundational profile materialization has no nonterminal outcome"),
-    }
-}
 
 pub(in crate::application_authorization) fn profile_boundary_artifact<T>(
     artifact: FoundationalBoundaryArtifactSurface<T>,

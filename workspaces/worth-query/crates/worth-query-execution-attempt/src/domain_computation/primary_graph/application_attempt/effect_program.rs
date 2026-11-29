@@ -16,7 +16,10 @@ pub mod model;
 pub mod optional_field_authoring;
 pub mod ordinary_field_authoring;
 pub mod original_input;
-pub mod output_correspondence;
+pub mod output_correspondence {
+    pub use worth_query_execution_lineage::facade::primary_graph::application_attempt::effect_program::output_correspondence::*;
+    pub mod candidate;
+}
 pub mod persistent_names;
 pub mod relation_effects;
 pub mod relation_initialization;
@@ -243,8 +246,13 @@ impl<Schema, Operation, Input, Scope>
     }
 }
 #[cfg(test)]
-#[path = "effect_program_inline_type_budget.rs"]
-pub mod inline_type_budget;
+pub mod inline_type_budget {
+    //! Unit-only layout evidence; constructs no runtime, proof or authority.
+
+    pub fn collect(census: &mut crate::inline_type_sizes::Census) {
+        super::model::inline_type_budget::collect(census);
+    }
+}
 
 pub mod fragment;
 

@@ -81,9 +81,6 @@ where
         }
     }
 
-    pub(super) fn first_denial(&self) -> Option<&WorthQueryOutputDemandDenial> {
-        self.first_denial.as_ref()
-    }
 }
 
 impl<Schema, Root> RootAdmission<Schema, Root>

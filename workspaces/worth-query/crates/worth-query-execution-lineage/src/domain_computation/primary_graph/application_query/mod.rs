@@ -1,4 +1,8 @@
-pub mod admission;
+pub mod admission {
+    //! Pure captured query parameter custody.
+    pub mod funded_parameters;
+    pub use funded_parameters::CapturedApplicationQueryParameters;
+}
 pub mod batch;
 pub mod denial;
 pub use crate::domain_computation::authorization::application_disclosure::receipt as disclosure;
@@ -33,7 +37,10 @@ pub mod one_shot {
     pub use stop::WorthQueryAdmittedOneShotStop;
 }
 pub mod projection;
-pub mod resource_lifecycle;
+pub mod resource_lifecycle {
+    //! Pure basis selection identity re-exported from runtime.
+    pub use worth_query_execution_runtime::facade::basis_identities::WorthQueryApplicationBasisSelectionIdentity;
+}
 pub mod retained_read;
 pub mod scope_freshness;
 pub mod source_observation_stop;

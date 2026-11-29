@@ -13,7 +13,8 @@ pub enum WorthQueryBridgeCausalReportingDenial {
 
 impl WorthQueryInstalledApplicationBridge {
     /// Lower-owner reporting only; no fresh Query read or disclosure is admitted.
-    pub fn assemble_native_causal_report(
+    #[doc(hidden)]
+    pub fn assemble_native_causal_report_for_test(
         &self,
         request: BridgeConditionalCausalEnvelopeRequest,
     ) -> Result<BridgeCausalExplanationEnvelope, WorthQueryBridgeCausalReportingDenial> {

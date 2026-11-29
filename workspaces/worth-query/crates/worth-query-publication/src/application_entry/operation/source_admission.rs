@@ -276,7 +276,7 @@ where
         }
     }
 
-    pub fn recover_in_advancement(
+    pub(crate) fn recover_in_advancement(
         &self,
         phase: &WorthQueryAdvancementPhase<'_>,
         request: &WorthQueryApplicationRequest<'_, '_, '_, S>,
@@ -301,7 +301,7 @@ where
             )
             .map_err(WorthQueryApplicationRecoveryRequestDenial::Recovery)
     }
-    pub fn resolve_keyed_in_advancement(
+    pub(crate) fn resolve_keyed_in_advancement(
         &self,
         phase: &WorthQueryAdvancementPhase<'_>,
         request: &WorthQueryApplicationRequest<'_, '_, '_, S>,

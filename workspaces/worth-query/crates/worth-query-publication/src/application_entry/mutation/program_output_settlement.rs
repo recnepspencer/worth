@@ -155,40 +155,11 @@ impl<RootQuery> WorthQueryApplicationProgramOutputSettlement<RootQuery> {
                 )
             })
     }
-
-    pub fn outputs_for_instance<'output, Schema, Connection>(
-        &'output self,
-        composition_instance: &'output str,
-    ) -> impl Iterator<
-        Item = (
-            &'output Demand<Schema, Connection>,
-            &'output crate::application_entry::WorthQueryApplicationOutputDemandSettlement<
-                Query<Schema, Connection>,
-            >,
-        ),
-    > + 'output
-    where
-        Schema: ApplicationSchema,
-        Connection: WorthQueryApplicationDependentOutputConnection<Schema> + 'static,
-        Demand<Schema, Connection>: 'static,
-        Query<Schema, Connection>: 'static,
-    {
-        self.outputs_for::<Schema, Connection>()
-            .zip(
-                self.outputs
-                    .iter()
-                    .filter(|output| output.connection_identity == Connection::IDENTITY),
-            )
-            .filter_map(move |(typed, output)| {
-                (output.composition_instance == composition_instance).then_some(typed)
-            })
-    }
 }
 
 #[doc(hidden)]
 pub struct ProgramOutputRecord {
     connection_identity: &'static str,
-    composition_instance: &'static str,
     demand: Box<dyn Any>,
     settlement: Box<dyn Any>,
     retained_settlement: std::sync::Arc<
@@ -281,7 +252,6 @@ impl ProgramOutputRecord {
         let declaration = Connection::declaration();
         Self {
             connection_identity: declaration.identity(),
-            composition_instance: declaration.target_instance(),
             demand: Box::new(demand),
             settlement: Box::new(settlement),
             retained_settlement,

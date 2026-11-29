@@ -9,9 +9,7 @@ pub mod description;
 pub mod recorded_settlement;
 pub(crate) use body::CommitReceiptExtras;
 pub use committed_changes::WorthQueryApplicationCommittedChanges;
-#[cfg(doctest)]
-pub mod disclosure_fences;
-pub mod input_observation;
+mod input_observation;
 pub mod output_source_identity;
 pub mod pending;
 pub mod projection;

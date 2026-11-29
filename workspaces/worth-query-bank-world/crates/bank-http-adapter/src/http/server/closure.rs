@@ -24,7 +24,8 @@ impl BankHttpServerClose {
         self.rail_completion.as_ref()
     }
 
-    pub fn into_rail_completion(self) -> Option<BankRailCompletionClose> {
+    #[cfg(test)]
+    pub(crate) fn into_rail_completion(self) -> Option<BankRailCompletionClose> {
         self.rail_completion
     }
 }
@@ -46,7 +47,7 @@ impl BankHttpServerCloseFailure {
         }
     }
     /// A refused shutdown returns the still-live listener and its resume routes.
-    pub fn into_server(self) -> Result<super::BankHttpServer, Self> {
+    pub(crate) fn into_server(self) -> Result<super::BankHttpServer, Self> {
         if self.server.is_none() {
             return Err(self);
         }

@@ -323,5 +323,10 @@ pub use commit_preparation::QueryPreparingApplicationCommit;
 pub use commit_preparation::RetainedQueryDurablePreparation;
 pub mod court_doors_for_test;
 #[cfg(test)]
-#[path = "application_attempt_state_inline_type_budget.rs"]
-pub mod inline_type_budget;
+pub mod inline_type_budget {
+    //! Unit-only layout evidence; constructs no runtime, proof or authority.
+
+    pub fn collect(census: &mut crate::inline_type_sizes::Census) {
+        super::commit_preparation::inline_type_budget::collect(census);
+    }
+}

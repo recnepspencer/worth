@@ -1,4 +1,4 @@
-use worth_query_admission::facade::domain_computation::WorthQueryAdmittedConvergenceContract;
+use worth_query_admission::facade::convergence_epoch::WorthQueryAdmittedConvergenceContract;
 use worth_query_installation::facade::WorthQueryInstalledGraphParticipationAuthority;
 
 use super::{

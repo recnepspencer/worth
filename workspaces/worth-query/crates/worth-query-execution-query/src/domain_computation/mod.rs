@@ -14,7 +14,7 @@ pub mod product_publication {
 pub use worth_query_execution_contracts::facade::runtime_time;
 pub use worth_query_execution_diagnostics::facade::evidence_identity;
 pub use worth_query_execution_runtime::facade::{
-    artifact_owner, convergence_epoch, domain_evidence_binding, execution_resource_attempt,
+    artifact_owner, convergence_epoch, domain_evidence_binding,
     invalidation_equivalence_control, operation_binding,
 };
 

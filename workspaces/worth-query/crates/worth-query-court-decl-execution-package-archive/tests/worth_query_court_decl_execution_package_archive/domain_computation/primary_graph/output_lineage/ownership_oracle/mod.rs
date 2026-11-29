@@ -118,7 +118,7 @@ pub(in crate::domain_computation::primary_graph) fn with_genuine_native_observat
         runtime
             .runtime_for_test()
             .bridge_ref()
-            .assemble_native_causal_report(request)
+            .assemble_native_causal_report_for_test(request)
     };
     inspect(&report, observation)
 }

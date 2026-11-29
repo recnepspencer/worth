@@ -18,4 +18,7 @@ pub mod observed_source {
     pub use result_set::WorthQueryObservedResultSet;
 }
 pub use observed_source::WorthQueryObservedResultSet;
-pub mod managed_index;
+pub mod managed_index {
+    pub use crate::ports::WatchSlot;
+    pub use worth_query_execution_lineage::facade::primary_graph::application_query::managed_index::*;
+}

@@ -9,6 +9,3 @@ pub use counters::WorthQueryConvergenceAdmissionCounters;
 pub use denial::{WorthQueryConvergenceAdmissionDenial, WorthQueryConvergenceAdmissionDenialKind};
 pub use evidence::WorthQueryAdmittedConvergenceContract;
 pub use rejection::WorthQueryConvergenceAdmissionRejection;
-
-#[cfg(test)]
-mod tests;

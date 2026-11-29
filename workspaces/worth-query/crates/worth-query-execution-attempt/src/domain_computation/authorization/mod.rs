@@ -21,10 +21,15 @@ pub use decision_facts::{
     SourceAuthorizationLocus, SourceReadSupport, SourceReadSupportCurrentnessStop,
 };
 pub mod delegation_admission;
-pub mod delegation_progression;
+pub mod delegation_progression {
+    pub mod binding;
+}
 pub mod elevation_progression;
 pub mod installed_policy;
-pub mod operation_progression;
+pub mod operation_progression {
+    pub mod request_resolution;
+    pub use request_resolution::*;
+}
 pub use operation_scope_binding::WorthQueryDecisionScopeWitness;
 pub mod retained_capability_request;
 pub use retained_capability_request::WorkflowApprovalRequestDecodingDenial;

@@ -25,7 +25,6 @@ pub enum WorthQueryConvergenceEpochDenialKind {
     WorkflowEvidenceStageMismatch,
     IterationBudgetExhausted,
     ManagedIterationStart(WorthQueryConvergenceIterationStartFailureKind),
-    IterationRunMismatch,
     DomainEvidenceBinding,
     InvalidDomainReport,
     InvalidIncumbentTransition,

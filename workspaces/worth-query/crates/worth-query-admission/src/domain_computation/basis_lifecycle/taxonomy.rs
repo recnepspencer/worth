@@ -136,11 +136,6 @@ pub enum DeniedBasisCapabilityKind {
     PreviewDrifted,
     HistoricalReplayUnsupported,
     LowerRuntimeBindingMissing,
-    BridgeAuthorityMismatch,
-    RelationalAuthorityMismatch,
-    SignalObservationMissing,
-    RuntimeSnapshotStale,
-    LowerRuntimeCapabilityUnsupported,
     DurableOverclaim,
     StoreBackedDeferred,
 }
@@ -156,11 +151,6 @@ impl DeniedBasisCapabilityKind {
             Self::PreviewDrifted => "preview_drifted",
             Self::HistoricalReplayUnsupported => "historical_replay_unsupported",
             Self::LowerRuntimeBindingMissing => "lower_runtime_binding_missing",
-            Self::BridgeAuthorityMismatch => "bridge_authority_mismatch",
-            Self::RelationalAuthorityMismatch => "relational_authority_mismatch",
-            Self::SignalObservationMissing => "signal_observation_missing",
-            Self::RuntimeSnapshotStale => "runtime_snapshot_stale",
-            Self::LowerRuntimeCapabilityUnsupported => "lower_runtime_capability_unsupported",
             Self::DurableOverclaim => "durable_overclaim",
             Self::StoreBackedDeferred => "store_backed_deferred",
         }

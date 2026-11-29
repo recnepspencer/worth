@@ -60,7 +60,6 @@ mod workflow_yield_recovery;
 mod workflow_yield_transition;
 mod yield_cleanup;
 mod yield_eligibility;
-mod yield_recovery;
 mod yield_recovery_evidence;
 mod yield_transition_counters;
 mod yielded_observation;
@@ -181,10 +180,10 @@ pub use workflow_yield_recovery::{
     WorthQueryWorkflowYieldRecoveryRequired,
 };
 pub use yield_cleanup::WorthQueryYieldCleanupCheckpointInspection;
-pub use yield_recovery::WorthQueryYieldRecoveryKind;
 pub use yield_recovery_evidence::WorthQueryYieldRecoveryResourceEvidence;
 pub use yield_transition_counters::WorthQueryYieldTransitionCounters;
 
 mod test_phase_custody;
 
 pub use worth_foundational::facade::RecoveryClaimDisposition;
+pub use worth_query_execution_foundation::facade::domain_computation::managed_run_vocabulary::WorthQueryYieldRecoveryKind;

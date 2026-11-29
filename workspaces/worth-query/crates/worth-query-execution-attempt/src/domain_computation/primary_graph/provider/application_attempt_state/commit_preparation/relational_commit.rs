@@ -138,5 +138,10 @@ pub use evidence_seal::{PreparedRebaseDenial, PreparedSourceFactRebase};
 pub use commit_execution::QueryPreparingApplicationCommit;
 pub use commit_execution::RetainedQueryDurablePreparation;
 #[cfg(test)]
-#[path = "relational_commit_inline_type_budget.rs"]
-pub mod inline_type_budget;
+pub mod inline_type_budget {
+    //! Unit-only layout evidence; constructs no runtime, proof or authority.
+
+    pub fn collect(census: &mut crate::inline_type_sizes::Census) {
+        super::commit_execution::inline_type_budget::collect(census);
+    }
+}

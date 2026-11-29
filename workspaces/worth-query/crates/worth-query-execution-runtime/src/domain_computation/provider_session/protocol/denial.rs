@@ -35,7 +35,7 @@ pub struct WorthQueryProviderSessionFailure {
         std::sync::Arc<worth_relational::facade::runtime::ManagedIndexSourcePreparationDenial>,
     >,
     source_query_authorization: Option<
-        Box<crate::domain_computation::authorization::WorthQueryOperationAuthorizationDenialKind>,
+        Box<worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationDenialKind>,
     >,
     output_verification_capacity:
         Option<crate::domain_computation::primary_graph::VerificationCapacityStop>,
@@ -179,14 +179,14 @@ impl WorthQueryProviderSessionFailure {
     /// Exact source-query permission refusal retained through precommit custody.
     pub fn source_query_authorization_stop(
         &self,
-    ) -> Option<crate::domain_computation::authorization::WorthQueryOperationAuthorizationDenialKind>
+    ) -> Option<worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationDenialKind>
     {
         self.source_query_authorization.as_deref().copied()
     }
 
     pub fn with_source_query_authorization_stop(
         mut self,
-        stop: crate::domain_computation::authorization::WorthQueryOperationAuthorizationDenialKind,
+        stop: worth_query_execution_contracts::facade::WorthQueryOperationAuthorizationDenialKind,
     ) -> Self {
         self.source_query_authorization = Some(Box::new(stop));
         self

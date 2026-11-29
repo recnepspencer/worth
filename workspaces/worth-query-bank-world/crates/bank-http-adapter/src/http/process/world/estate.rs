@@ -12,7 +12,7 @@ use bank_server::BankEmployeeAssignmentSeed;
 use serde::Deserialize;
 
 #[derive(Deserialize)]
-pub struct BankHttpProcessEstateWorld {
+pub(crate) struct BankHttpProcessEstateWorld {
     pub branch: u64,
     pub estate: u64,
     pub estate_account: String,
@@ -26,7 +26,7 @@ pub struct BankHttpProcessEstateWorld {
 }
 
 #[derive(Deserialize)]
-pub struct BankHttpProcessEstateAftermathWorld {
+pub(crate) struct BankHttpProcessEstateAftermathWorld {
     pub destination_account: String,
     pub beneficiary_principal: u64,
     pub executor_principal: u64,
@@ -37,7 +37,7 @@ pub struct BankHttpProcessEstateAftermathWorld {
 }
 
 #[derive(Deserialize)]
-pub struct BankHttpProcessEstateElevationWorld {
+pub(crate) struct BankHttpProcessEstateElevationWorld {
     pub requester_principal: u64,
     pub approver_principal: u64,
     pub reviewer_principal: u64,

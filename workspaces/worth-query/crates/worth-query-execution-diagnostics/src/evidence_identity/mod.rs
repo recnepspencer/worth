@@ -5,11 +5,8 @@
 //! execution, or correction. Those owners require their original artifacts.
 
 mod artifact;
-mod consumer_scope_strings;
 mod encoder;
 mod foundational;
-mod graph_application_scope_strings;
-mod installed_domain_scope_strings;
 mod key;
 mod scheme;
 mod scope;

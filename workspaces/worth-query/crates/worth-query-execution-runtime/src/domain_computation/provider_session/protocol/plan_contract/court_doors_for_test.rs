@@ -5,8 +5,7 @@ impl WorthQueryProviderExecutionPlanContract {
     #[doc(hidden)]
     pub fn application_operation_attempt_for_test(
         &self,
-    ) -> Option<crate::domain_computation::authorization::WorthQueryOperationAdmissionIdentity>
-    {
+    ) -> Option<worth_query_execution_contracts::facade::WorthQueryOperationAdmissionIdentity> {
         Self::application_operation_attempt(self)
     }
 }

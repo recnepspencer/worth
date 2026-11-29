@@ -4,7 +4,7 @@ use std::time::Duration;
 use url::Url;
 
 #[derive(Clone)]
-pub struct BankUserNodeConfiguration {
+pub(crate) struct BankUserNodeConfiguration {
     pub(super) issuer: String,
     pub(super) client_id: String,
     pub(super) client_secret: String,
@@ -45,7 +45,7 @@ impl std::fmt::Debug for BankUserNodeConfiguration {
 }
 
 #[derive(Default)]
-pub struct BankUserNodeConfigurationBuilder {
+pub(crate) struct BankUserNodeConfigurationBuilder {
     issuer: Option<String>,
     client_id: Option<String>,
     client_secret: Option<String>,
@@ -143,7 +143,7 @@ impl BankUserNodeConfigurationBuilder {
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum BankUserNodeConfigurationError {
+pub(crate) enum BankUserNodeConfigurationError {
     InvalidIssuer,
     InvalidClientId,
     InvalidClientSecret,

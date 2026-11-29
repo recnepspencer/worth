@@ -12,7 +12,11 @@ use worth_query_execution_naming::facade::ObservedEntityNames;
 use worth_query_installation::facade::ApplicationReadableScalarValueBinding;
 use worth_relational::facade::identity::EntityId;
 
-pub mod denial;
+pub mod denial {
+    pub use worth_query_execution_contracts::facade::{
+        WorthQueryApplicationProjectionDenial, WorthQueryApplicationProjectionDenialKind,
+    };
+}
 pub mod disclosed;
 pub mod footprint;
 pub mod required_field;

@@ -10,7 +10,7 @@ use crate::{
     BankHttpServerCloseFailure,
 };
 
-pub enum BankHttpProcessCloseRefused {
+pub(crate) enum BankHttpProcessCloseRefused {
     Installation {
         identity: Arc<AuthentikBankIdentity>,
         cause: std::io::Error,

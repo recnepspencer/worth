@@ -6,8 +6,9 @@ use super::{
     WorkflowInstanceProgress, WorkflowTransitionReplayProjection, WorkflowTransitionReplayRetention,
 };
 
-#[path = "retention/counters.rs"]
-pub mod counters;
+pub mod counters {
+    pub use worth_query_execution_lineage::facade::primary_graph::workflow::WorthQueryWorkflowInstanceProgressCounters;
+}
 pub use counters::WorthQueryWorkflowInstanceProgressCounters;
 
 pub(super) const SHARD_COUNT: usize = 16;

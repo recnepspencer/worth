@@ -106,7 +106,7 @@ impl WorthQueryExecutionBoundOperationAuthority {
         installed_domain: Arc<WorthQueryInstalledDomainExecutionAuthority>,
         graph_work_affinity: Option<WorthQueryApplicationGraphWorkAffinity>,
         application_operation_attempt: Option<
-            crate::domain_computation::authorization::WorthQueryOperationAdmissionIdentity,
+            worth_query_execution_contracts::facade::WorthQueryOperationAdmissionIdentity,
         >,
         application_operation_slot: Option<Arc<str>>,
         application_schema_binding: Option<

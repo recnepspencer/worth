@@ -115,7 +115,6 @@ pub fn classify_denial(denial: &Denial) -> Outcome {
                     | Session::IndexMaintenanceBudgetExceeded
                     | Session::IndexGenerationIdentityExhausted
                     | Session::ProviderIdentityMismatch
-                    | Session::ProviderGenerationMismatch
                     | Session::SessionProtocolUnsupported
                     | Session::ProviderRejected
                     | Session::ProviderPanicked

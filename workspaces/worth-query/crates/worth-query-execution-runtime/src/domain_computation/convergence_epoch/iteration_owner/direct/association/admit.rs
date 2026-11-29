@@ -1,7 +1,7 @@
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::sync::Arc;
 
-use worth_query_admission::facade::domain_computation::WorthQueryAdmittedConvergenceContract;
+use worth_query_admission::facade::convergence_epoch::WorthQueryAdmittedConvergenceContract;
 use worth_query_installation::facade::WorthQueryInstalledGraphParticipationAuthority;
 
 use super::super::super::super::{

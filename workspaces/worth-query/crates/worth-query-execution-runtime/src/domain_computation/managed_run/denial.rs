@@ -8,7 +8,6 @@ pub enum WorthQueryManagedRunDenialKind {
     BridgeManagedIntentMismatch,
     MissingBridgeSourceAuthority,
     ForeignRelationalRuntime,
-    NonRelationalSnapshotIdentity,
     RelationalSnapshotMismatch,
     SemanticBasisMismatch,
     SemanticBasisUnsupported,

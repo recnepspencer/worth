@@ -51,8 +51,4 @@ impl WorthQueryPublishedRecoverySupport {
     pub const fn durability(&self) -> WorthQueryPublishedRecoveryDurability {
         self.durability
     }
-
-    pub const fn inspection_work(&self) -> WorthQueryPublishedCanonicalWork {
-        self.inspection_work
-    }
 }

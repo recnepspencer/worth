@@ -121,9 +121,7 @@ pub fn provider_session_denied(
         Kind::ProviderIdentityMismatch => {
             Denial::provider_rejected_with_detail(Stage::ProviderCommit, detail)
         }
-        Kind::ProviderGenerationMismatch => {
-            Denial::provider_rejected_with_detail(Stage::ProviderCommit, detail)
-        }
+
         Kind::SessionProtocolUnsupported => {
             Denial::provider_rejected_with_detail(Stage::ProviderCommit, detail)
         }

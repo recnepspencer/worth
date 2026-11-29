@@ -209,5 +209,10 @@ where
 
 mod court_doors_for_test;
 #[cfg(test)]
-#[path = "computation_inline_type_budget.rs"]
-pub mod inline_type_budget;
+pub mod inline_type_budget {
+    //! Unit-only layout evidence; constructs no runtime, proof or authority.
+
+    pub(crate) fn collect(census: &mut crate::inline_type_sizes::Census) {
+        super::denial::inline_type_budget::collect(census);
+    }
+}

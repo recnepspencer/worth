@@ -69,10 +69,10 @@ impl BankHttpClosedMutationEvidence {
             ClosedMutationCustody::Estate(owner) => owner.closed_mut(),
         }
     }
-    pub fn released_collection(&self) -> Option<&WorthQueryOperationCleanupReceipt> {
-        self.collection.as_ref()
-    }
-    pub fn released_collection_mut(&mut self) -> Option<&mut WorthQueryOperationCleanupReceipt> {
+    #[cfg(test)]
+    pub(crate) fn released_collection_mut(
+        &mut self,
+    ) -> Option<&mut WorthQueryOperationCleanupReceipt> {
         self.collection.as_mut()
     }
 }
@@ -174,6 +174,6 @@ impl ClosedMutationRecord {
         }
     }
     pub(super) fn may_release(&self) -> bool {
-        may_release(self.evidence.closed(), self.evidence.released_collection())
+        may_release(self.evidence.closed(), self.evidence.collection.as_ref())
     }
 }

@@ -4,7 +4,9 @@ use super::derived_source::DerivedSourceDependencies;
 use super::structural_walk::StructuralWalkDependencies;
 use std::sync::Arc;
 use worth_relational::facade::identity::EntityId;
-pub mod allocation;
+pub mod allocation {
+    pub use worth_query_execution_contracts::facade::SourceFactsAllocation;
+}
 pub mod authorization_currentness;
 pub use authorization_currentness::map_source_authorization_currentness;
 pub use authorization_currentness::validate_source_principal_facts;

@@ -43,7 +43,7 @@ pub struct BankHttpAccountSummary {
     pub accounting_revision: u64,
     pub currency: String,
     pub current_balance_minor: i64,
-    pub available_balance_minor: i64,
+    pub(crate) available_balance_minor: i64,
 }
 
 impl From<&AccountSummary> for BankHttpAccountSummary {

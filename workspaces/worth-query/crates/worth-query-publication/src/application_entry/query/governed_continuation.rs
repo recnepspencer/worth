@@ -86,37 +86,6 @@ where
     {
         self.page_with_governance(None, capability, operation, input, page_width)
     }
-    /// Consumes the actual cursor and freshly admits its next page before invoking the callback.
-    #[allow(clippy::too_many_arguments)]
-    pub fn readmit_resume_governed<Capability, Operation, Input, Output>(
-        self,
-        capability: ApplicationCapabilityRef<Schema, Capability>,
-        operation: ApplicationOperationRef<Schema, Operation, Input>,
-        input: Input,
-        continuation: Continuation<Schema, Intent>,
-        page_width: NonZeroUsize,
-        after_readmission: impl for<'admitted> FnOnce(
-            &worth_query_execution::facade::application_contribution::WorthQueryAdvancementPhase<'_>,
-            &'admitted WorthQueryPrimaryGraphApplicationRuntime<Schema>,
-            Plan<'admitted, Schema, Intent>,
-        ) -> Output,
-    ) -> Result<Output, WorthQueryApplicationRequestQueryDenial>
-    where
-        Operation: ApplicationOperationMarkerIdentity<Schema> + 'static,
-        Operation::InputBinding: ApplicationStructuredValueBinding<Value = Input>,
-        Input: ApplicationCapabilityRequest<Schema, Capability, Scope = Scope<Schema, Intent>>
-            + 'static,
-    {
-        self.readmit_with_governance(
-            None,
-            capability,
-            operation,
-            input,
-            continuation,
-            page_width,
-            after_readmission,
-        )
-    }
     /// Resumes the retained page data through current governance and ordinary finalization.
     #[allow(clippy::too_many_arguments)]
     pub fn resume_governed<Capability, Operation, Input>(
@@ -194,35 +163,5 @@ where
             page_width,
             after_readmission,
         )
-    }
-    /// Resumes the retained page data through current governance and ordinary finalization.
-    #[allow(clippy::too_many_arguments)]
-    pub fn resume_approved<Capability, Operation, Input>(
-        self,
-        approved: &WorthQueryApprovedElevation,
-        capability: ApplicationCapabilityRef<Schema, Capability>,
-        operation: ApplicationOperationRef<Schema, Operation, Input>,
-        input: Input,
-        continuation: Continuation<Schema, Intent>,
-        page_width: NonZeroUsize,
-    ) -> Result<Page<Schema, Intent>, WorthQueryApplicationRequestQueryDenial>
-    where
-        Operation: ApplicationOperationMarkerIdentity<Schema> + 'static,
-        Operation::InputBinding: ApplicationStructuredValueBinding<Value = Input>,
-        Input: ApplicationCapabilityRequest<Schema, Capability, Scope = Scope<Schema, Intent>>
-            + 'static,
-    {
-        self.readmit_with_governance(
-            Some(approved),
-            capability,
-            operation,
-            input,
-            continuation,
-            page_width,
-            |phase, application, plan| {
-                application.execute_application_query_continuation_page(phase, plan)
-            },
-        )?
-        .map_err(WorthQueryApplicationRequestQueryDenial::ContinuationExecution)
     }
 }

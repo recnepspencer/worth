@@ -59,7 +59,7 @@ pub struct WorthQueryProviderExecutionPlanContract {
     graph_work_session: Option<u64>,
     graph_work_managed_run: Option<u64>,
     application_operation_attempt:
-        Option<crate::domain_computation::authorization::WorthQueryOperationAdmissionIdentity>,
+        Option<worth_query_execution_contracts::facade::WorthQueryOperationAdmissionIdentity>,
     application_operation_slot: Option<Arc<str>>,
     application_schema_binding:
         Option<worth_query_installation::facade::ApplicationSchemaBindingIdentity>,
@@ -194,8 +194,7 @@ impl WorthQueryProviderExecutionPlanContract {
 
     pub const fn application_operation_attempt(
         &self,
-    ) -> Option<crate::domain_computation::authorization::WorthQueryOperationAdmissionIdentity>
-    {
+    ) -> Option<worth_query_execution_contracts::facade::WorthQueryOperationAdmissionIdentity> {
         self.application_operation_attempt
     }
 

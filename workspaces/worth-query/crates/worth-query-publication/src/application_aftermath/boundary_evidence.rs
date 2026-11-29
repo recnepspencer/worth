@@ -1,5 +1,5 @@
 use worth_query_execution::facade::primary_graph::{
-    WorthQueryApplicationCommitPublicationSource, WorthQueryApplicationCommitReceipt,
+ WorthQueryApplicationCommitReceipt,
     WorthQueryApplicationCommitTerminalKind, WorthQueryPrimaryMutationWorkEvidence,
 };
 use worth_query_installation::facade::WorthQueryCanonicalWorkEvidence;
@@ -176,27 +176,6 @@ impl WorthQueryPublishedApplicationCommitBoundaryEvidence {
         }
     }
 
-    pub(crate) fn from_publication_source(
-        source: &WorthQueryApplicationCommitPublicationSource,
-    ) -> Self {
-        let kind = match source.terminal_kind() {
-            WorthQueryApplicationCommitTerminalKind::Executed => {
-                WorthQueryPublishedApplicationCommitKind::Executed
-            }
-        };
-        Self {
-            kind,
-            mutation_work: source
-                .mutation_work()
-                .map(WorthQueryPublishedMutationWork::from_owner),
-            changed_record_count: source.changed_record_count(),
-            emitted_effect_count: source.emitted_effect_count(),
-            publication_work: WorthQueryPublishedCanonicalWork::from_owner(
-                source.publication_work(),
-            ),
-            attempt_release: publish_attempt_release_posture(source.attempt_resources_released()),
-        }
-    }
 
     pub const fn kind(&self) -> WorthQueryPublishedApplicationCommitKind {
         self.kind

@@ -150,17 +150,6 @@ where
             _ => None,
         }
     }
-    pub fn effect_evidence(
-        &self,
-    ) -> Option<&WorthQuerySourceCompletion<<I::Binding as ApplicationMutationBinding<S>>::Result>>
-    {
-        match &*self.state {
-            TerminalWorkflowState::Recovery { operation, .. } => operation
-                .source_completed
-                .then(|| operation.source.completion()),
-            _ => None,
-        }
-    }
     pub fn recovery_denial(
         &self,
     ) -> Option<&worth_query_execution::facade::primary_graph::WorthQueryRecoveryHandleDenial> {

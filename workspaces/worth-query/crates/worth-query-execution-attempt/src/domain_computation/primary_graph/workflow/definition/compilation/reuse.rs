@@ -4,7 +4,9 @@ use std::sync::Arc;
 use super::plan::CompiledWorkflowSemanticPlan;
 use super::publication_binding::WorkflowDefinitionPublicationBinding;
 
-pub mod counters;
+pub mod counters {
+    pub use worth_query_execution_lineage::facade::primary_graph::workflow::WorthQueryWorkflowCompilationReuseCounters;
+}
 pub mod key;
 pub use counters::WorthQueryWorkflowCompilationReuseCounters;
 pub(super) use key::{

@@ -120,8 +120,7 @@ fn recovery_denial(kind: BankRecoveryDenialKind) -> BankHttpDenial {
             | worth_query_host::facade::product::WorthQueryDurableStateAdmissionDenial::UnsupportedCorrectionCoupledOutputs
             | worth_query_host::facade::product::WorthQueryDurableStateAdmissionDenial::UnsupportedCorrectionCompensation
             | worth_query_host::facade::product::WorthQueryDurableStateAdmissionDenial::UnsupportedCorrectionOutputMaterial
-            | worth_query_host::facade::product::WorthQueryDurableStateAdmissionDenial::UnsupportedCorrectionReapplication
-            | worth_query_host::facade::product::WorthQueryDurableStateAdmissionDenial::UnsupportedDivergentCorrection => (Denial::Unavailable, Next::ContactOperator),
+            => (Denial::Unavailable, Next::ContactOperator),
             worth_query_host::facade::product::WorthQueryDurableStateAdmissionDenial::UndeclaredSupplierCapabilities => (Denial::InternalDenied, Next::ContactOperator),
         },
         // The installed contract refuses this recovery, or the principal is not

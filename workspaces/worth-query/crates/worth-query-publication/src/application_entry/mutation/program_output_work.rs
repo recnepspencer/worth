@@ -112,14 +112,6 @@ impl WorthQueryApplicationProgramWork {
         }
     }
 
-    pub const fn discovery_query_count(self) -> usize {
-        self.discovery_queries
-    }
-
-    pub const fn discovery_row_count(self) -> usize {
-        self.discovery_rows
-    }
-
     pub const fn gathered_demand_count(self) -> usize {
         self.gathered_demands
     }
@@ -138,10 +130,6 @@ impl WorthQueryApplicationProgramWork {
 
     pub const fn invariant_work_units(self) -> u64 {
         self.invariant_work_units
-    }
-
-    pub const fn invariant_execution_count(self) -> usize {
-        self.invariant_executions
     }
 
     pub const fn derived_publication_count(self) -> usize {

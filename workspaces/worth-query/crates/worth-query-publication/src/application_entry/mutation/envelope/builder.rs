@@ -56,28 +56,6 @@ impl<'a, S: ApplicationSchema, Stages> WorthQueryEditEnvelope<'a, S, Stages> {
             key,
         }
     }
-
-    /// Retain an issued row or result-set expectation for this stage's admission.
-    pub fn stage_with_source<Root, Intent, Source>(
-        self,
-        intent: Intent,
-        source: Source,
-    ) -> WorthQueryEditEnvelope<'a, S, WithEditStage<Stages, Root, Intent, Source>>
-    where
-        Intent: ApplicationMutationIntent<S> + Clone + Send + Sync + 'static,
-        Source: super::source::EditStageSource<S, Intent>,
-    {
-        WorthQueryEditEnvelope {
-            context: self.context,
-            brand: self.brand,
-            stages: WithEditStage {
-                previous: self.stages,
-                intent,
-                source,
-                marker: PhantomData,
-            },
-        }
-    }
 }
 impl<S, Stages: EditStageList<S>, Key> WorthQueryKeyedEditEnvelope<'_, S, Stages, Key>
 where

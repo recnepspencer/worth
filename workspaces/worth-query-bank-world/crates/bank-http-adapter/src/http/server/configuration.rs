@@ -30,7 +30,7 @@ impl BankHttpServerConfiguration {
         }
     }
 
-    pub const fn bind_address(self) -> SocketAddr {
+    pub(crate) const fn bind_address(self) -> SocketAddr {
         self.bind_address
     }
 
@@ -38,31 +38,31 @@ impl BankHttpServerConfiguration {
         self.queue_capacity
     }
 
-    pub const fn maximum_concurrency(self) -> NonZeroUsize {
+    pub(crate) const fn maximum_concurrency(self) -> NonZeroUsize {
         self.maximum_concurrency
     }
 
-    pub const fn maximum_live_streams(self) -> NonZeroUsize {
+    pub(crate) const fn maximum_live_streams(self) -> NonZeroUsize {
         self.maximum_live_streams
     }
 
-    pub const fn maximum_body_bytes(self) -> usize {
+    pub(crate) const fn maximum_body_bytes(self) -> usize {
         self.maximum_body_bytes
     }
 
-    pub const fn stream_queue_capacity(self) -> NonZeroUsize {
+    pub(crate) const fn stream_queue_capacity(self) -> NonZeroUsize {
         self.stream_queue_capacity
     }
 
-    pub const fn opaque_handle_capacity(self) -> NonZeroUsize {
+    pub(crate) const fn opaque_handle_capacity(self) -> NonZeroUsize {
         self.opaque_handle_capacity
     }
 
-    pub const fn maximum_deadline(self) -> Duration {
+    pub(crate) const fn maximum_deadline(self) -> Duration {
         self.maximum_deadline
     }
 
-    pub const fn opaque_handle_lifetime(self) -> Duration {
+    pub(crate) const fn opaque_handle_lifetime(self) -> Duration {
         self.opaque_handle_lifetime
     }
 
@@ -71,27 +71,26 @@ impl BankHttpServerConfiguration {
         self
     }
 
-    pub fn with_maximum_concurrency(mut self, concurrency: NonZeroUsize) -> Self {
+    #[cfg(test)]
+    pub(crate) fn with_maximum_concurrency(mut self, concurrency: NonZeroUsize) -> Self {
         self.maximum_concurrency = concurrency;
         self
     }
 
-    pub fn with_maximum_live_streams(mut self, concurrency: NonZeroUsize) -> Self {
+    #[cfg(test)]
+    pub(crate) fn with_maximum_live_streams(mut self, concurrency: NonZeroUsize) -> Self {
         self.maximum_live_streams = concurrency;
         self
     }
 
-    pub fn with_stream_queue_capacity(mut self, capacity: NonZeroUsize) -> Self {
-        self.stream_queue_capacity = capacity;
-        self
-    }
-
-    pub fn with_opaque_handle_capacity(mut self, capacity: NonZeroUsize) -> Self {
+    #[cfg(test)]
+    pub(crate) fn with_opaque_handle_capacity(mut self, capacity: NonZeroUsize) -> Self {
         self.opaque_handle_capacity = capacity;
         self
     }
 
-    pub const fn with_opaque_handle_lifetime(mut self, lifetime: Duration) -> Self {
+    #[cfg(test)]
+    pub(crate) const fn with_opaque_handle_lifetime(mut self, lifetime: Duration) -> Self {
         self.opaque_handle_lifetime = lifetime;
         self
     }

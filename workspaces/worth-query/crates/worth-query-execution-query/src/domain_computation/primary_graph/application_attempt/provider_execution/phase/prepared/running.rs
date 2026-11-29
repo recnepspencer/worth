@@ -1,6 +1,9 @@
 use crate::domain_computation::primary_graph::WorthQueryAdvancementDenialCommitExt as _;
 use crate::domain_computation::primary_graph::WorthQueryAdvancementPhase;
-use worth_query_admission::facade::basis::basis_lifecycle;
+use worth_query_admission::facade::basis::{
+    admit_basis_capability, evaluate_basis_mutation_preparation_eligibility,
+    normalize_raw_basis_intent, BasisOperationLane, MutationPreparationLaneWitness, RawBasisIntent,
+};
 use worth_query_execution_attempt::facade::ports::AdmittedOperationExecutionPort as _;
 use worth_query_execution_runtime::facade::ports::AdvancementPhaseInternalPort as _;
 use worth_query_execution_runtime::facade::ports::ExecutionRuntimeInternalPort as _;
@@ -206,18 +209,20 @@ where
             execution,
         )
         .map_err(|_| denied(DenialStage::BridgePlanning))?;
-    let basis = basis_lifecycle()
-        .branch_snapshot(
-            admission.graph_work_branch().0.clone(),
-            format!(
+    let normalized = normalize_raw_basis_intent(
+        RawBasisIntent::BranchSnapshot {
+            branch_identity: admission.graph_work_branch().0.clone(),
+            snapshot_identity: format!(
                 "relational-snapshot:{}:{}",
                 snapshot.snapshot_id().0,
                 snapshot.version_id().0
             ),
-        )
-        .for_mutation_preparation()
-        .map_err(|_| denied(DenialStage::BasisAdmission))?
-        .admit()
+        },
+        MutationPreparationLaneWitness::lane_name(),
+    )
+    .map_err(|_| denied(DenialStage::BasisAdmission))?;
+    let basis = evaluate_basis_mutation_preparation_eligibility(normalized)
+        .map(admit_basis_capability)
         .map_err(|_| denied(DenialStage::BasisAdmission))?;
     WorthQueryExecutionBoundOperationAuthority::bind_application_parts(
         application.runtime.execution(),

@@ -192,15 +192,6 @@ where
     > {
         self.operation.keyed_terminal.as_deref()
     }
-    pub fn native_advancement_failure(
-        &self,
-    ) -> Option<&worth_query_execution::facade::application_contribution::WorthQueryAdvancementDenial>
-    {
-        match &*self.operation.state {
-            SourceState::<S, I>::UnresolvedAdvancement(failure) => Some(failure),
-            _ => None,
-        }
-    }
     /// Descriptive identity of the retained durable original, if one has been recorded.
     /// Grants no admission or discharge authority.
     pub fn original_identity(

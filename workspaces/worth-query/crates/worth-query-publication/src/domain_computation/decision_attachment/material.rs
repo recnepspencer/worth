@@ -37,11 +37,6 @@ impl WorthQueryDomainEvidenceMaterial {
         self
     }
 
-    pub fn with_sidecar(mut self, sidecar: WorthQueryDomainEvidenceSidecar) -> Self {
-        self.sidecar = Some(sidecar);
-        self
-    }
-
     pub(crate) fn into_parts(self) -> WorthQueryDomainEvidenceMaterialParts {
         WorthQueryDomainEvidenceMaterialParts {
             counters: self.counters,
