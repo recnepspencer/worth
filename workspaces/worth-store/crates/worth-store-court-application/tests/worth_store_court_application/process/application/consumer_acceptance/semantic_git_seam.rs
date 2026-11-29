@@ -3,7 +3,8 @@
 //! grandchild `BranchLease` that survives its parent's `Active -> Expiring ->
 //! Expired` through live segment retirement and a crash/reopen while unrelated
 //! garbage still reclaims. Large datasets, proofs and attachments stream through
-//! the same bounded `ValueReader` contract certified in `cad_brep_kernel`.
+//! the same bounded `ValueReader` contract certified in
+//! `docs/dx-reference/store_m4_spike/tests/large_value_streaming_heap_bound.rs`.
 use super::{commit, compact_and_reclaim, create_record, member_reads, open_budgeted};
 use worth_execution::ExecutionRequest;
 use worth_relational::facade::config::ResidencyBudget;

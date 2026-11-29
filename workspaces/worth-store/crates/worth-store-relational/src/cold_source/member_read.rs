@@ -3,8 +3,10 @@ use super::{record_failure, Cause, RelationalDurableMemberLocator, StoreColdSour
 use std::sync::atomic::Ordering;
 use worth_store::physical_runtime::{
     AnchoredRecordMemberDamage, AnchoredRecordMemberReadFailure as Failure,
-    AnchoredRecordMemberStream, AnchoredRecordName,
+    AnchoredRecordMemberStream, AnchoredRecordName, AnchoredRecordReadFailure,
 };
+
+const MAX_PROTECTION_BUSY_RETRIES: usize = 1024;
 
 impl StoreColdSource {
     pub(super) fn read_selected_member(
@@ -38,9 +40,23 @@ impl StoreColdSource {
         // Snapshot custody before I/O; no placement guard crosses a physical read.
         match selected_read {
             Some(selected) => {
-                let stream = records
-                    .open_read_member(&selected, placed.index, limit)
-                    .map_err(|failure| member_failure(failure, limit))?;
+                // `open_read_member` validates live protection with `try_lock`.
+                // Concurrent readers sharing/releasing the same read lease can
+                // transiently contend on the in-memory registration mutex; retry
+                // briefly before surfacing `SourceUnavailable`.
+                let mut attempts = 0usize;
+                let stream = loop {
+                    match records.open_read_member(&selected, placed.index, limit) {
+                        Ok(stream) => break stream,
+                        Err(Failure::Value(AnchoredRecordReadFailure::ProtectionBusy))
+                            if attempts < MAX_PROTECTION_BUSY_RETRIES =>
+                        {
+                            attempts += 1;
+                            std::thread::yield_now();
+                        }
+                        Err(failure) => return Err(member_failure(failure, limit)),
+                    }
+                };
                 collect_member(stream, locator.length, limit)
             }
             None => records
