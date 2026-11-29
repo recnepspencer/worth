@@ -304,8 +304,9 @@ impl Rule {
             ))),
         ) = (&name, &birth, &committed_birth)
         {
-            let Ok(ResolvedName::Exact(resolved)) =
-                proposed.resolve(&self.member, held, &NameSelection::Exact)?
+            let Ok(ResolvedName::Exact(resolved)) = proposed
+                .resolve(&self.member, held, &NameSelection::Exact)
+                .expect("pending name resolution is admitted")
             else {
                 panic!("the proposed view must resolve its own newly named live member");
             };
