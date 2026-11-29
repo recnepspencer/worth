@@ -190,10 +190,13 @@ fn a_cancellation_replays_after_adoption_leaves_its_retired_definition_behind() 
     );
     let refused = cancel_instance(&application, instance, 88_515);
     let stale = refused.as_ref().expect_err("another key is refused");
-    assert!(stale
-        .to_string()
-        .starts_with("workflow instance request did not prepare: "));
-    assert!(std::error::Error::source(stale).is_some());
+    let cause = std::error::Error::source(stale)
+        .and_then(|cause| cause.downcast_ref::<WorkflowInstancePreparationDenial>());
+    assert!(matches!(
+        cause,
+        Some(WorkflowInstancePreparationDenial::Attempt(attempt))
+            if attempt.kind() == WorthQueryApplicationAttemptDenialKind::WorkflowInstanceCancelled
+    ));
     assert_eq!(
         cancellation_denial(refused),
         WorthQueryApplicationAttemptDenialKind::WorkflowInstanceCancelled,
