@@ -33,7 +33,7 @@ macro_rules! query {
                 ApplicationQueryResultFieldRef::new("input", select_field::<_, _, _, Counter, _, _>(NumericModel, Number, NumberFacts, "Primary"))
             }
             fn scalar() -> ApplicationQueryOptionalAspectFieldRef<Query, ScalarSlot, NumericSchema, Value> {
-                ApplicationQueryOptionalAspectFieldRef::new("scalar", Value::at("Value"))
+                ApplicationQueryOptionalAspectFieldRef::new("scalar", select_field::<_, _, _, u64, _, _>(NumericModel, Number, ScalarFacts, "Value"))
             }
             pub fn definition() -> ApplicationQueryDefinitionBuilder<NumericSchema, Query, Parameters, Row, Number> {
                 let shape = ApplicationQueryResultShapeBuilder::<NumericSchema, Query, Number, Row, ResultBinding>::new(Number::reference())

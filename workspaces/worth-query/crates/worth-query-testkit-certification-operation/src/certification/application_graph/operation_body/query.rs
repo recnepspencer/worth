@@ -1,5 +1,6 @@
 // Governed readback uses the same declared field bindings as ordinary queries.
 pub use super::schema::*;
+use worth_query_decl::facade::application_schema::fragment::select_field;
 pub use worth_query_host::facade::{
     declaration::{application_query::*, application_schema::*},
     primary_graph::{
@@ -30,7 +31,12 @@ pub fn identity_result<Schema: BodySchemaBinding>() -> ApplicationQueryResultFie
 > {
     ApplicationQueryResultFieldRef::new(
         "identity",
-        DocumentIdentityField::at("DocumentIdentityField"),
+        select_field::<_, _, _, String, _, _>(
+            BodyModel,
+            Document,
+            DocumentFacts,
+            "DocumentIdentityField",
+        ),
     )
 }
 pub fn retention_result<Schema: BodySchemaBinding>() -> ApplicationQueryResultFieldRef<
@@ -41,7 +47,12 @@ pub fn retention_result<Schema: BodySchemaBinding>() -> ApplicationQueryResultFi
 > {
     ApplicationQueryResultFieldRef::new(
         "retention",
-        DocumentRetentionField::at("DocumentRetentionField"),
+        select_field::<_, _, _, u64, _, _>(
+            BodyModel,
+            Document,
+            DocumentFacts,
+            "DocumentRetentionField",
+        ),
     )
 }
 pub fn document_retention_query_definition<const DESTINATION: u64>(
@@ -110,7 +121,12 @@ impl<const DESTINATION: u64> ApplicationQueryBinding<DocumentRetentionSchema<DES
     const IDENTITY: &'static str = "worth.query.body-court.read-binding.v1";
     const LIMITS: ApplicationQueryBindingLimits = ApplicationQueryBindingLimits::results(1);
     fn scope_field() -> DocumentIdentityField {
-        DocumentIdentityField::at("DocumentIdentityField")
+        select_field::<_, _, _, String, _, _>(
+            BodyModel,
+            Document,
+            DocumentFacts,
+            "DocumentIdentityField",
+        )
     }
     fn principal_binding() -> ApplicationPrincipalBindingRef<
         DocumentRetentionSchema<DESTINATION>,
@@ -132,7 +148,12 @@ impl<const DESTINATION: u64> ApplicationQueryIntent<DocumentRetentionSchema<DEST
     }
     fn into_scope(self) -> Scope<DESTINATION> {
         Scope::new(
-            DocumentIdentityField::at("DocumentIdentityField"),
+            select_field::<_, _, _, String, _, _>(
+                BodyModel,
+                Document,
+                DocumentFacts,
+                "DocumentIdentityField",
+            ),
             self.identity,
         )
     }

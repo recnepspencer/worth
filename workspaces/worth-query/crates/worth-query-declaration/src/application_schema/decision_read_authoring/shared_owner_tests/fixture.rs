@@ -7,6 +7,7 @@ use crate::authentication::{
     WorthQueryExternalPrincipalIdentity, WorthQueryExternalPrincipalIdentityBinding,
     WorthQueryPrincipalMappingStatus, WorthQueryPrincipalMappingStatusBinding,
 };
+use crate::facade::application_schema::fragment::select_field;
 use crate::portable_identity::WorthQueryPortableTypeIdentity;
 
 pub(super) struct TestSchema;
@@ -138,7 +139,7 @@ macro_rules! parent_binding {
             const IDENTITY: &'static str = $bid;
             const LIMITS: ApplicationQueryBindingLimits = ApplicationQueryBindingLimits::results(8);
             fn scope_field() -> ScopeField {
-                ScopeField::at("Identity")
+                select_field::<_, _, _, u64, _, _>(TestModel, Member, MemberIdentity, "Identity")
             }
             fn principal_binding() -> ApplicationPrincipalBindingRef<
                 TestSchema,
@@ -170,7 +171,12 @@ macro_rules! parent_binding {
                         ),
                         target: ApplicationPrincipalTargetRequirement::from_relation(gov_ref()),
                         principal_identity: ApplicationPrincipalIdentityRequirement::from_field(
-                            ScopeField::at("Identity"),
+                            select_field::<_, _, _, u64, _, _>(
+                                TestModel,
+                                Member,
+                                MemberIdentity,
+                                "Identity",
+                            ),
                         ),
                     },
                 )

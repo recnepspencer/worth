@@ -2,6 +2,7 @@
 //! unsigned integer. With the Bool condition read, it gives expression
 //! conditions two operands of different types over one source.
 
+use worth_query_host::facade::declaration::application_schema::fragment::select_field;
 pub use worth_query_host::facade::declaration::{
     self,
     application_query::{
@@ -77,7 +78,12 @@ pub fn days_result() -> ApplicationQueryResultFieldRef<
 > {
     ApplicationQueryResultFieldRef::new(
         "retention",
-        DocumentRetentionField::at("DocumentRetentionField"),
+        select_field::<_, _, _, u64, _, _>(
+            super::schema::RetentionModel,
+            Document,
+            DocumentFacts,
+            "DocumentRetentionField",
+        ),
     )
 }
 
@@ -120,7 +126,12 @@ impl ApplicationQueryBinding<DocumentRetentionSchema> for DocumentRetentionDaysQ
     const LIMITS: ApplicationQueryBindingLimits = ApplicationQueryBindingLimits::results(1);
 
     fn scope_field() -> DocumentIdentityField {
-        DocumentIdentityField::at("DocumentIdentityField")
+        select_field::<_, _, _, String, _, _>(
+            super::schema::RetentionModel,
+            Document,
+            DocumentFacts,
+            "DocumentIdentityField",
+        )
     }
 
     fn principal_binding() -> ApplicationPrincipalBindingRef<
@@ -154,7 +165,12 @@ impl ApplicationQueryIntent<DocumentRetentionSchema> for DocumentRetentionDaysRe
 
     fn into_scope(self) -> DocumentRetentionDaysScope {
         DocumentRetentionDaysScope::new(
-            DocumentIdentityField::at("DocumentIdentityField"),
+            select_field::<_, _, _, String, _, _>(
+                super::schema::RetentionModel,
+                Document,
+                DocumentFacts,
+                "DocumentIdentityField",
+            ),
             self.identity,
         )
     }

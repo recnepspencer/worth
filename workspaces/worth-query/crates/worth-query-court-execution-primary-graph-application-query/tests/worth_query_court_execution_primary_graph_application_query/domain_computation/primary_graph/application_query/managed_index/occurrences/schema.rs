@@ -1,4 +1,6 @@
 //! Minimal schemas for self-referential managed-index Source occurrence courts.
+use worth_query_declaration::facade::application_schema::fragment::select_field;
+use worth_query_declaration::facade::application_schema::fragment::RecordSelection;
 use worth_query_declaration::facade::{
     application_query::*,
     application_schema::{fragment::*, *},
@@ -223,10 +225,20 @@ impl PrincipalBinding {
             "PrincipalBinding",
             ApplicationPrincipalBindingRequirements {
                 mapping_identity: ApplicationPrincipalMappingIdentityRequirement::from_field(
-                    ExtField::at("ExternalIdentityField"),
+                    select_field::<_, _, _, <ExtField as RecordSelection>::Value, _, _>(
+                        SelfRefSchema,
+                        ExternalMapping,
+                        ExternalIdentity,
+                        "ExternalIdentityField",
+                    ),
                 ),
                 mapping_status: ApplicationPrincipalMappingStatusRequirement::from_field(
-                    StatusField::at("MappingStatusField"),
+                    select_field::<_, _, _, <StatusField as RecordSelection>::Value, _, _>(
+                        SelfRefSchema,
+                        ExternalMapping,
+                        ExternalIdentity,
+                        "MappingStatusField",
+                    ),
                 ),
                 target: ApplicationPrincipalTargetRequirement::from_relation(relation(
                     SelfRefSchema,
@@ -234,7 +246,12 @@ impl PrincipalBinding {
                     MappingTarget,
                 )),
                 principal_identity: ApplicationPrincipalIdentityRequirement::from_field(
-                    PrincipalIdField::at("PrincipalIdentityField"),
+                    select_field::<_, _, _, u64, _, _>(
+                        SelfRefSchema,
+                        Principal,
+                        PrincipalIdentity,
+                        "PrincipalIdentityField",
+                    ),
                 ),
             },
         )
@@ -284,14 +301,14 @@ worth_query_query_binding!(pub(super) ZeroSourceBinding for ZeroScopeInput, sche
     query ZeroSourceQuery, parameters ParamsBinding => |_| ApplicationQueryParameterSet::new(),
     result RowBinding, principal PrincipalBinding, mapping ExternalMapping, principal_entity Principal,
     principal_identity u64, identity_binding U64ApplicationValueBinding,
-    scope ScopeKeyField, field ScopeKeyField::at("ScopeKey"), value zero_scope_key, limits results 64
+    scope ScopeKeyField, field select_field::<_, _, _, String, _, _>(SelfRefSchema, Scope, ScopeIdentity, "ScopeKey"), value zero_scope_key, limits results 64
 );
 worth_query_query_binding!(pub(super) FieldedSourceBinding for FieldedScopeInput, schema SelfRefSchema,
     identity "self-ref.fielded-binding.v1", input FieldedInputBinding,
     query FieldedSourceQuery, parameters ParamsBinding => |_| ApplicationQueryParameterSet::new(),
     result RowBinding, principal PrincipalBinding, mapping ExternalMapping, principal_entity Principal,
     principal_identity u64, identity_binding U64ApplicationValueBinding,
-    scope ScopeKeyField, field ScopeKeyField::at("ScopeKey"), value fielded_scope_key, limits results 64
+    scope ScopeKeyField, field select_field::<_, _, _, String, _, _>(SelfRefSchema, Scope, ScopeIdentity, "ScopeKey"), value fielded_scope_key, limits results 64
 );
 
 worth_query_value_binding!(pub(super) ProbeBinding for String {

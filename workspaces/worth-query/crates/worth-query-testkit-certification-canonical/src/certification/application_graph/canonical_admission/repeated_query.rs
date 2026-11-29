@@ -4,6 +4,8 @@ pub use super::{
     query::{Parameters, ParametersBinding, ResultBinding, Row},
     schema::*,
 };
+use worth_query_decl::facade::application_schema::fragment::select_field;
+use worth_query_decl::facade::application_schema::fragment::RecordSelection;
 pub use worth_query_host::facade::{
     declaration::{application_query::*, application_schema::*},
     primary_graph::*,
@@ -20,7 +22,15 @@ worth_query_application_query!(pub RepeatedQuery for AdmissionSchema, identity "
 
 pub fn value_field(
 ) -> ApplicationQueryResultFieldRef<RepeatedQuery, ValueSlot, AdmissionSchema, DocumentValueField> {
-    ApplicationQueryResultFieldRef::new("value", DocumentValueField::at("DocumentValueField"))
+    ApplicationQueryResultFieldRef::new(
+        "value",
+        select_field::<_, _, _, <DocumentValueField as RecordSelection>::Value, _, _>(
+            StorageModel,
+            Document,
+            DocumentFacts,
+            "DocumentValueField",
+        ),
+    )
 }
 
 pub fn definition(
@@ -80,7 +90,12 @@ impl ApplicationQueryBinding<AdmissionSchema> for RepeatedBinding {
     const IDENTITY: &'static str = "canonical-admission.repeated-read-binding.v1";
     const LIMITS: ApplicationQueryBindingLimits = ApplicationQueryBindingLimits::results(1);
     fn scope_field() -> DocumentIdentityField {
-        DocumentIdentityField::at("DocumentIdentityField")
+        select_field::<_, _, _, String, _, _>(
+            StorageModel,
+            Document,
+            DocumentFacts,
+            "DocumentIdentityField",
+        )
     }
     fn principal_binding() -> ApplicationPrincipalBindingRef<
         AdmissionSchema,
@@ -100,7 +115,12 @@ impl ApplicationQueryIntent<AdmissionSchema> for ReadRepeated {
     }
     fn into_scope(self) -> ReadScope {
         ReadScope::new(
-            DocumentIdentityField::at("DocumentIdentityField"),
+            select_field::<_, _, _, String, _, _>(
+                StorageModel,
+                Document,
+                DocumentFacts,
+                "DocumentIdentityField",
+            ),
             self.identity,
         )
     }
@@ -108,7 +128,10 @@ impl ApplicationQueryIntent<AdmissionSchema> for ReadRepeated {
 
 pub fn counter_field(
 ) -> ApplicationQueryResultFieldRef<RepeatedQuery, CounterSlot, AdmissionSchema, CounterField> {
-    ApplicationQueryResultFieldRef::new("counter", CounterField::at("CounterField"))
+    ApplicationQueryResultFieldRef::new(
+        "counter",
+        select_field::<_, _, _, u64, _, _>(StorageModel, Document, DocumentFacts, "CounterField"),
+    )
 }
 
 thread_local! { static RETURNED: std::cell::Cell<u32> = const { std::cell::Cell::new(0) }; }

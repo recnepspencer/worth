@@ -1,3 +1,4 @@
+use worth_query_decl::facade::application_schema::fragment::select_field;
 pub(crate) use worth_query_testkit_host::facade::host::temporal_conditional_operation::retained_query_batch::pre_kernel_cancellation_keeps_its_real_execution_cause::*;
 
 #[test]
@@ -36,7 +37,12 @@ fn pre_kernel_cancellation_keeps_its_real_execution_cause() {
             selected
                 .resolve_entity(
                     &phase,
-                    IntentIdentityField::at("IntentIdentityField"),
+                    select_field::<_, _, _, String, _, _>(
+                        worth_query_testkit_host::facade::host::schema::TemporalModel,
+                        worth_query_testkit_host::facade::host::adapters::TemporalIntent,
+                        worth_query_testkit_host::facade::host::schema::IntentFacts,
+                        "IntentIdentityField",
+                    ),
                     "intent-1".to_owned(),
                     &request,
                     primary_graph::WorthQueryPrincipalResolutionMode::Ordinary,

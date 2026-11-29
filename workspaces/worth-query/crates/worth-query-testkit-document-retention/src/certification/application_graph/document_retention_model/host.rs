@@ -18,6 +18,7 @@ pub use worth_query_host::facade::application_installation::{
 pub use worth_query_host::facade::declaration::application_program::{
     ApplicationProgramDefinition, ApplicationProgramOutputsShape, ValidatedApplicationProgram,
 };
+use worth_query_host::facade::declaration::application_schema::fragment::select_field;
 pub use worth_query_host::facade::declaration::application_schema::{
     ApplicationInvariantExecutionPoint, ApplicationInvariantMarkerIdentity,
 };
@@ -306,11 +307,21 @@ pub fn seed_document(
                     .expect("the row key is valid"),
             )
             .field(
-                DocumentIdentityField::at("DocumentIdentityField"),
+                select_field::<_, _, _, String, _, _>(
+                    super::schema::RetentionModel,
+                    Document,
+                    super::assessment_output::DocumentFacts,
+                    "DocumentIdentityField",
+                ),
                 DOCUMENT_IDENTITY.to_owned(),
             )
             .field(
-                DocumentRetentionField::at("DocumentRetentionField"),
+                select_field::<_, _, _, u64, _, _>(
+                    super::schema::RetentionModel,
+                    Document,
+                    super::assessment_output::DocumentFacts,
+                    "DocumentRetentionField",
+                ),
                 SEED_RETENTION,
             ),
         )
@@ -323,11 +334,21 @@ pub fn seed_document(
                     .expect("the related row key is valid"),
             )
             .field(
-                DocumentIdentityField::at("DocumentIdentityField"),
+                select_field::<_, _, _, String, _, _>(
+                    super::schema::RetentionModel,
+                    Document,
+                    super::assessment_output::DocumentFacts,
+                    "DocumentIdentityField",
+                ),
                 RELATED_DOCUMENT_IDENTITY.to_owned(),
             )
             .field(
-                DocumentRetentionField::at("DocumentRetentionField"),
+                select_field::<_, _, _, u64, _, _>(
+                    super::schema::RetentionModel,
+                    Document,
+                    super::assessment_output::DocumentFacts,
+                    "DocumentRetentionField",
+                ),
                 SEED_RETENTION,
             ),
         )

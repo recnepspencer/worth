@@ -1,5 +1,7 @@
 pub use worth_execution::ExecutionAllocationPolicy;
 pub use worth_execution::ExecutionAllocationPolicy as AllocationPolicy;
+use worth_query_declaration::facade::application_schema::fragment::select_field;
+use worth_query_declaration::facade::application_schema::fragment::RecordSelection;
 pub use worth_query_declaration::facade::application_schema::OperationReads;
 
 pub use worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::application_attempt::idempotency;
@@ -282,14 +284,14 @@ pub fn review_reads(
                 seal_lifecycle_facts(reader);
                 let review = reader
                     .resolve_entity(
-                        CapabilityReviewIdentity::at("CapabilityReviewIdentity"),
+                        select_field::<_, _, _, String, _, _>(worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::ExecutionRecords, CapabilityReview, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::CapabilityReviewFacts, "CapabilityReviewIdentity"),
                         "review-2".to_owned(),
                     )
                     .unwrap();
                 reader
                     .require_decision_field(
                         &review,
-                        CapabilityReviewReviewedAt::at("CapabilityReviewReviewedAt"),
+                        select_field::<_, _, _, u64, _, _>(worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::ExecutionRecords, CapabilityReview, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::CapabilityReviewFacts, "CapabilityReviewReviewedAt"),
                     )
                     .unwrap();
             },
@@ -350,13 +352,13 @@ pub fn seal_lifecycle_facts<Operation>(
 {
     let elevation = reader
         .resolve_entity(
-            CapabilityElevationIdentity::at("CapabilityElevationIdentity"),
+            select_field::<_, _, _, <CapabilityElevationIdentity as RecordSelection>::Value, _, _>(worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::ElevationRecords, CapabilityElevation, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::CapabilityElevationFacts, "CapabilityElevationIdentity"),
             "elevation-2".into(),
         )
         .unwrap();
     let review = reader
         .resolve_entity(
-            CapabilityReviewIdentity::at("CapabilityReviewIdentity"),
+            select_field::<_, _, _, String, _, _>(worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::ExecutionRecords, CapabilityReview, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::CapabilityReviewFacts, "CapabilityReviewIdentity"),
             "review-2".to_owned(),
         )
         .unwrap();

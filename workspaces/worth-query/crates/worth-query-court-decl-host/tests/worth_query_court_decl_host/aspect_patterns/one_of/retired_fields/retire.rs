@@ -71,9 +71,33 @@ impl ApplicationDeclaredOperation<Schema> for Retire {
                 Self::reference(),
                 select_field::<_, _, _, u64, _, _>(PatternModel, Record, Third, "ThirdValue"),
             )
-            .operation_read_field(Self::reference(), AnnotationValue::at("Value"))
-            .operation_read_field(Self::reference(), AnnotationNote::at("Note"))
-            .operation_write(Self::reference(), AnnotationNote::at("Note"))
+            .operation_read_field(
+                Self::reference(),
+                select_field::<_, _, _, u64, _, _>(
+                    PatternModel,
+                    Record,
+                    crate::aspect_patterns::one_of::sparse::annotation::Annotation,
+                    "Value",
+                ),
+            )
+            .operation_read_field(
+                Self::reference(),
+                select_field::<_, _, _, u64, _, _>(
+                    PatternModel,
+                    Record,
+                    crate::aspect_patterns::one_of::sparse::annotation::Annotation,
+                    "Note",
+                ),
+            )
+            .operation_write(
+                Self::reference(),
+                select_field::<_, _, _, u64, _, _>(
+                    PatternModel,
+                    Record,
+                    crate::aspect_patterns::one_of::sparse::annotation::Annotation,
+                    "Note",
+                ),
+            )
             .operation_delete(Self::reference(), Record::reference())
     }
 }
@@ -116,8 +140,24 @@ impl OperationHandler<Schema, Binding> for Handler {
                         "SecondRequired",
                     ),
                 )?;
-                reader.field(entity, AnnotationValue::at("Value"))?;
-                reader.field(entity, AnnotationNote::at("Note"))?;
+                reader.field(
+                    entity,
+                    select_field::<_, _, _, u64, _, _>(
+                        PatternModel,
+                        Record,
+                        crate::aspect_patterns::one_of::sparse::annotation::Annotation,
+                        "Value",
+                    ),
+                )?;
+                reader.field(
+                    entity,
+                    select_field::<_, _, _, u64, _, _>(
+                        PatternModel,
+                        Record,
+                        crate::aspect_patterns::one_of::sparse::annotation::Annotation,
+                        "Note",
+                    ),
+                )?;
             }
             if !input.collateral_third_observation {
                 reader.field(
@@ -148,7 +188,16 @@ impl OperationHandler<Schema, Binding> for Handler {
         let result = (|| {
             let root = writer.projected_entity(&decision.root)?;
             let collateral = writer.projected_entity(&decision.collateral)?;
-            writer.write_field(&collateral, AnnotationNote::at("Note"), 78)?;
+            writer.write_field(
+                &collateral,
+                select_field::<_, _, _, u64, _, _>(
+                    PatternModel,
+                    Record,
+                    crate::aspect_patterns::one_of::sparse::annotation::Annotation,
+                    "Note",
+                ),
+                78,
+            )?;
             writer.delete_entity(Record::reference(), &root)?;
             writer.retire_output::<Retired>(&root)
         })();

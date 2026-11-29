@@ -1,5 +1,6 @@
 //! Real registered-attempt interleave and exact native evidence; no fabricated outcome.
 pub use super::*;
+use worth_query_host::facade::declaration::application_schema::fragment::select_field;
 
 pub fn assert_stale(
     outcome: &WorthQueryApplicationMutationOutcome<
@@ -32,11 +33,11 @@ pub fn stale_owner(
     let original = {
         let request = host.runtime().request(&principal, &scope);
         let mut conditions = worth_query_host::facade::declaration::application_schema::TypedMutationPreconditions::new().expect_fact(
-            super::super::schema::DocumentIdentityField::at("DocumentIdentityField"),
+            select_field::<_, _, _, String, _, _>(super::super::fixture::RetentionModel, super::super::fixture::Document, super::super::fixture::DocumentFacts, "DocumentIdentityField"),
             worth_query_host::facade::declaration::application_schema::ApplicationEncodedScalarValue::try_new(super::super::schema::DOCUMENT_IDENTITY.to_owned()).unwrap(),
         ).unwrap();
         if let Some(days) = expected_retention {
-            conditions = conditions.expect_fact(super::super::schema::DocumentRetentionField::at("DocumentRetentionField"),
+            conditions = conditions.expect_fact(select_field::<_, _, _, u64, _, _>(super::super::fixture::RetentionModel, super::super::fixture::Document, super::super::fixture::DocumentFacts, "DocumentRetentionField"),
                 worth_query_host::facade::declaration::application_schema::ApplicationEncodedScalarValue::try_new(days).unwrap()).unwrap();
         }
         request

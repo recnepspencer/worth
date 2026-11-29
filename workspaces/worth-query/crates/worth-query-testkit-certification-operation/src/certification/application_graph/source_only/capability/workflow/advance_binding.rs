@@ -1,11 +1,14 @@
 //! Distinct guarded/control contracts over existing retention and revocation request contexts.
 pub use super::super::super::grants::*;
+use worth_query_host::facade::declaration::application_schema::fragment::select_field;
 
 pub use worth_query_host::facade::{declaration::application_operation::*, primary_graph};
 pub struct AdvanceBinding;
 impl ApplicationMutationBinding<CapabilitySchema> for AdvanceBinding {
-    const WORKFLOW_POSTURE: worth_query_host::facade::declaration::application_operation::WorkflowPosture<CapabilitySchema> =
-        worth_query_host::facade::declaration::application_operation::WorkflowPosture::Control;
+    const WORKFLOW_POSTURE:
+        worth_query_host::facade::declaration::application_operation::WorkflowPosture<
+            CapabilitySchema,
+        > = worth_query_host::facade::declaration::application_operation::WorkflowPosture::Control;
     type Input = SetRetentionInput;
     type InputBinding = SetRetentionInputBinding;
     type Result = DocumentRetentionWritten;
@@ -29,7 +32,12 @@ impl ApplicationMutationBinding<CapabilitySchema> for AdvanceBinding {
     // Native progression/acceptance uses the existing finite workflow profile.
 
     fn scope_field() -> DocumentIdentityField {
-        DocumentIdentityField::at("DocumentIdentityField")
+        select_field::<_, _, _, String, _, _>(
+            CapabilityModel,
+            Document,
+            DocumentFacts,
+            "DocumentIdentityField",
+        )
     }
     fn principal_binding() -> ApplicationPrincipalBindingRef<
         CapabilitySchema,

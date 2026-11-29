@@ -1,4 +1,5 @@
 //! A genuine handler's complete initialization cannot overwrite a newer parent.
+use worth_query_decl::facade::application_schema::fragment::select_field;
 use crate::domain_computation::primary_graph::output_lineage::ownership_oracle::optional_aspects::field_patch_cases::*;
 use crate::domain_computation::primary_graph::output_lineage::ownership_oracle::optional_aspects::own_effect::MaterializingSchema as Schema;
 use std::time::Duration;
@@ -34,7 +35,7 @@ fn sealed_absent_parent_initialization_stales_before_any_native_effect() {
             let root = selected
                 .resolve_entity(
                     &phase,
-                    BodyKey::at("BodyKey"),
+                    select_field::<_, _, _, String, _, _>(TopologyRecords, Body, PlanarPosition, "BodyKey"),
                     crate::domain_computation::primary_graph::output_lineage::ownership_oracle::optional_aspects::installation::ANCHOR.to_owned(),
                     &request,
                     WorthQueryPrincipalResolutionMode::Ordinary,

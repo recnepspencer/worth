@@ -1,3 +1,4 @@
+use worth_query_declaration::facade::application_schema::fragment::select_field;
 pub use worth_query_execution::court_doors_for_test::domain_computation::primary_graph::application_checkpoint::facts::payload::sequence::FactSequence;
 pub use worth_foundational::facade::AspectFieldLocator;
 pub use worth_foundational::facade::CanonicalFieldPath;
@@ -60,7 +61,7 @@ fn a_source_revision_the_effect_moved_is_kept_and_reported_superseded() {
                         .primary_graph_for_test()
                         .unwrap()
                         .layout_for_test())
-                    .entity_kind_for_test(AccountIdentity::at("AccountIdentity").entity())
+                    .entity_kind_for_test(select_field::<_, _, _, String, _, _>(worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::ExecutionRecords, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::Account, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::AccountPolicy, "AccountIdentity").entity())
                     .unwrap(),
                     locator: planned(&locator),
                 }],
@@ -147,7 +148,7 @@ fn unavailable_native_revision_never_authorizes_output_reuse() {
                         .primary_graph_for_test()
                         .unwrap()
                         .layout_for_test())
-                    .entity_kind_for_test(AccountIdentity::at("AccountIdentity").entity())
+                    .entity_kind_for_test(select_field::<_, _, _, String, _, _>(worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::ExecutionRecords, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::Account, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::AccountPolicy, "AccountIdentity").entity())
                     .unwrap(),
                     locator: undeclared,
                 }],
@@ -177,14 +178,14 @@ pub fn account_note(
         .selected_product(&(phase_custody).test_host_request_for_test())
         .resolve_entity(
             phase_custody,
-            AccountIdentity::at("AccountIdentity"),
+            select_field::<_, _, _, String, _, _>(worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::ExecutionRecords, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::Account, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::AccountPolicy, "AccountIdentity"),
             key.to_owned(),
             &live_scope(),
             WorthQueryPrincipalResolutionMode::Ordinary,
         )
         .unwrap()
         .entity_id_for_test();
-    let note = AccountNote::at("AccountNote");
+    let note = select_field::<_, _, _, String, _, _>(worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::ExecutionRecords, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::Account, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::AccountPolicy, "AccountNote");
     let locator = (*(*world.application.runtime_for_test())
         .primary_graph_for_test()
         .unwrap()

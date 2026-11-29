@@ -62,7 +62,7 @@ fn certified_membership_changes_retain_clean_arcs_and_read_only_new_or_dirty_ent
             let scope = current
                 .resolve_entity(
                     &host_custody.phase_for_application_for_test(&world.application),
-                    AccountStatus::at("AccountStatus"),
+                    collection_locators::account_status(),
                     "open".to_string(),
                     &request,
                     WorthQueryPrincipalResolutionMode::Ordinary,
@@ -101,7 +101,7 @@ fn certified_membership_changes_retain_clean_arcs_and_read_only_new_or_dirty_ent
             let scope = current
                 .resolve_entity(
                     &host_custody.phase_for_application_for_test(&world.application),
-                    AccountStatus::at("AccountStatus"),
+                    collection_locators::account_status(),
                     key.to_string(),
                     &request,
                     WorthQueryPrincipalResolutionMode::Ordinary,
@@ -137,7 +137,7 @@ fn certified_membership_changes_retain_clean_arcs_and_read_only_new_or_dirty_ent
         let pair_scope = selected
             .resolve_entity(
                 &host_custody.phase_for_application_for_test(&world.application),
-                AccountStatus::at("AccountStatus"),
+                collection_locators::account_status(),
                 "open".to_string(),
                 &request,
                 WorthQueryPrincipalResolutionMode::Ordinary,

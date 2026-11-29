@@ -1,5 +1,6 @@
 //! current output reports an obsolete source after authoritative retirement.
 use crate::domain_computation::primary_graph::tests::current_output_selection::*;
+use worth_query_declaration::facade::application_schema::fragment::select_field;
 
 #[test]
 fn current_output_reports_an_obsolete_source_after_authoritative_retirement() {
@@ -16,7 +17,7 @@ fn current_output_reports_an_obsolete_source_after_authoritative_retirement() {
                     &phase,
                     |reader| {
                         reader
-                            .resolve_entity(AccountStatus::at("AccountStatus"), "open".to_owned())
+                            .resolve_entity(select_field::<_, _, _, String, _, _>(worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::ExecutionRecords, Account, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::AccountPolicy, "AccountStatus"), "open".to_owned())
                             .unwrap()
                     },
                     worth_execution::ExecutionAllocationPolicy::SystemAllocation,
@@ -56,7 +57,7 @@ fn current_output_reports_an_obsolete_source_after_authoritative_retirement() {
             selected
                 .resolve_entity(
                     &phase,
-                    AccountStatus::at("AccountStatus"),
+                    select_field::<_, _, _, String, _, _>(worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::ExecutionRecords, Account, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::AccountPolicy, "AccountStatus"),
                     "unrelated".to_owned(),
                     &request,
                     WorthQueryPrincipalResolutionMode::Ordinary,

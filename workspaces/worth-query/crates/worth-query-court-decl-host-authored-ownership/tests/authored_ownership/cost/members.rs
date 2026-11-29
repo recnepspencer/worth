@@ -1,7 +1,7 @@
 //! A genuine installed producer owns N independent members and replaces one.
 use super::*;
 use coupled::producer::Binding as Preserve;
-use sheet_boundary::{InitialNodes, Number, Occurrence, Profile, RetiredNodes, SurvivingNodes};
+use sheet_boundary::{InitialNodes, Occurrence, Profile, RetiredNodes, SurvivingNodes};
 
 pub struct Members<const N: usize>;
 impl<const N: usize> Profile for Members<N> {
@@ -28,7 +28,11 @@ impl<const N: usize> Profile for Members<N> {
                 Occurrence::<S::Boundary>::reference(),
                 WorthQueryApplicationEntityKey::new(format!("member-{index}")).unwrap(),
             )?;
-            w.initialize_field(&node, Number::<S::Boundary>::at("Number"), index as u64)?;
+            w.initialize_field(
+                &node,
+                crate::authored_ownership::native_boundary::select_number::<S::Boundary>(),
+                index as u64,
+            )?;
             w.create_member::<InitialNodes<S>>(&index.to_string(), &node)?;
         }
         Ok(())
@@ -59,7 +63,10 @@ impl<const N: usize> Profile for Members<N> {
         let mut targets = Vec::new();
         for node in members {
             let index = r
-                .field(&node, Number::<S::Boundary>::at("Number"))?
+                .field(
+                    &node,
+                    crate::authored_ownership::native_boundary::select_number::<S::Boundary>(),
+                )?
                 .unwrap();
             targets.push((index, r.mutation_target(&node)?));
         }
@@ -93,7 +100,11 @@ impl<const N: usize> Profile for Members<N> {
             Occurrence::<S::Boundary>::reference(),
             WorthQueryApplicationEntityKey::new(format!("member-{next}")).unwrap(),
         )?;
-        w.initialize_field(&node, Number::<S::Boundary>::at("Number"), next)?;
+        w.initialize_field(
+            &node,
+            crate::authored_ownership::native_boundary::select_number::<S::Boundary>(),
+            next,
+        )?;
         w.create_member::<SurvivingNodes<S>>(&next.to_string(), &node)?;
         Ok(())
     }

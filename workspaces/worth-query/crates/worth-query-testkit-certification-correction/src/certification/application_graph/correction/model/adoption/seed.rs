@@ -1,5 +1,6 @@
 //! Bootstrap the real adoption grant and its principal/resource edges.
 use super::*;
+use worth_query_decl::facade::application_schema::fragment::select_field;
 use worth_query_host::facade::primary_graph::{
     WorthQueryApplicationEntityKey, WorthQueryApplicationEntitySeed,
     WorthQueryApplicationRelationSeed, WorthQueryPrimaryGraphBootstrap,
@@ -9,23 +10,23 @@ pub fn seed(graph: &mut WorthQueryPrimaryGraphBootstrap<NumericSchema>) {
         .bind_entity(
             WorthQueryApplicationEntitySeed::new(Grant::reference(), key("adoption-grant"))
                 .field(
-                    GrantIdentity::at("GrantIdentity"),
+                    select_field::<_, _, _, String, _, _>(NumericModel, crate::facade::certification::application_graph::correction::model::schema::storage_model::Grant, crate::facade::certification::application_graph::correction::model::schema::storage_model::GrantFacts, "GrantIdentity"),
                     "adoption-grant".to_owned(),
                 )
-                .field(GrantAction::at("GrantAction"), "adopt-program".to_owned())
+                .field(select_field::<_, _, _, String, _, _>(NumericModel, crate::facade::certification::application_graph::correction::model::schema::storage_model::Grant, crate::facade::certification::application_graph::correction::model::schema::storage_model::GrantFacts, "GrantAction"), "adopt-program".to_owned())
                 .field(
-                    GrantPurpose::at("GrantPurpose"),
+                    select_field::<_, _, _, String, _, _>(NumericModel, crate::facade::certification::application_graph::correction::model::schema::storage_model::Grant, crate::facade::certification::application_graph::correction::model::schema::storage_model::GrantFacts, "GrantPurpose"),
                     "numeric-administration".to_owned(),
                 )
                 .field(
-                    super::super::causal_inspection::capability::Disclosure::at("Disclosure"),
+                    select_field::<_, _, _, String, _, _>(NumericModel, crate::facade::certification::application_graph::correction::model::schema::storage_model::Grant, crate::facade::certification::application_graph::correction::model::schema::storage_model::GrantFacts, "Disclosure"),
                     "numeric-administration".to_owned(),
                 )
-                .field(GrantStatus::at("GrantStatus"), "active".to_owned())
-                .field(GrantScopeKey::at("GrantScopeKey"), "numeric".to_owned())
-                .field(GrantNotBefore::at("GrantNotBefore"), 0_u64)
-                .field(GrantNotAfter::at("GrantNotAfter"), u64::MAX)
-                .field(GrantDepth::at("GrantDepth"), 0_u64),
+                .field(select_field::<_, _, _, String, _, _>(NumericModel, crate::facade::certification::application_graph::correction::model::schema::storage_model::Grant, crate::facade::certification::application_graph::correction::model::schema::storage_model::GrantFacts, "GrantStatus"), "active".to_owned())
+                .field(select_field::<_, _, _, String, _, _>(NumericModel, crate::facade::certification::application_graph::correction::model::schema::storage_model::Grant, crate::facade::certification::application_graph::correction::model::schema::storage_model::GrantFacts, "GrantScopeKey"), "numeric".to_owned())
+                .field(select_field::<_, _, _, u64, _, _>(NumericModel, crate::facade::certification::application_graph::correction::model::schema::storage_model::Grant, crate::facade::certification::application_graph::correction::model::schema::storage_model::GrantFacts, "GrantNotBefore"), 0_u64)
+                .field(select_field::<_, _, _, u64, _, _>(NumericModel, crate::facade::certification::application_graph::correction::model::schema::storage_model::Grant, crate::facade::certification::application_graph::correction::model::schema::storage_model::GrantFacts, "GrantNotAfter"), u64::MAX)
+                .field(select_field::<_, _, _, u64, _, _>(NumericModel, crate::facade::certification::application_graph::correction::model::schema::storage_model::Grant, crate::facade::certification::application_graph::correction::model::schema::storage_model::GrantFacts, "GrantDepth"), 0_u64),
         )
         .unwrap();
     graph

@@ -1,3 +1,4 @@
+use worth_query_decl::facade::application_schema::fragment::select_field;
 pub use worth_query_testkit_host::facade::host::adapters;
 pub use worth_query_testkit_host::facade::host::certification_support::execution_policy;
 pub use worth_query_testkit_host::facade::host::contract;
@@ -178,17 +179,26 @@ pub fn assert_computed_changed(
 ) {
     let receipt = observe(request_execution, &world);
     assert_oracle(SignalClass::ComputedChanged, &receipt);
-    assert_authoritative_value(&world, IntentEffectField::at("IntentEffectField"), {
-        let [lineage] = receipt.execution_provenance() else {
-            panic!("committed lineage")
-        };
-        if lineage.intent_revision() == 1 {
-            "payload"
-        } else {
-            "successor"
-        }
-        .to_string()
-    });
+    assert_authoritative_value(
+        &world,
+        select_field::<_, _, _, String, _, _>(
+            schema::TemporalModel,
+            schema::TemporalIntent,
+            schema::IntentFacts,
+            "IntentEffectField",
+        ),
+        {
+            let [lineage] = receipt.execution_provenance() else {
+                panic!("committed lineage")
+            };
+            if lineage.intent_revision() == 1 {
+                "payload"
+            } else {
+                "successor"
+            }
+            .to_string()
+        },
+    );
 }
 
 pub fn assert_no_effect(
@@ -200,7 +210,12 @@ pub fn assert_no_effect(
     assert!(receipt.execution_provenance().is_empty());
     assert_authoritative_value(
         world,
-        IntentEffectField::at("IntentEffectField"),
+        select_field::<_, _, _, String, _, _>(
+            schema::TemporalModel,
+            schema::TemporalIntent,
+            schema::IntentFacts,
+            "IntentEffectField",
+        ),
         "pending".to_string(),
     );
 }

@@ -4,6 +4,7 @@ pub use super::{
     producer::{Denied, DeniedBinding, Published, PublishedBinding},
     schema::*,
 };
+use worth_query_decl::facade::application_schema::fragment::select_field;
 pub use worth_query_host::facade::{
     declaration::{application_operation::*, application_schema::*},
     primary_graph::*,
@@ -39,7 +40,12 @@ impl ApplicationMutationBinding<CanonicalSchema> for PublishBinding {
     const HANDLER_IDENTITY: &'static str = "canonical-related.publish-handler.v1";
     const IDEMPOTENCY_IDENTITY: &'static str = "canonical-related.publish-command.v1";
     fn scope_field() -> DerivedIdentityField {
-        DerivedIdentityField::at("DerivedIdentityField")
+        select_field::<_, _, _, String, _, _>(
+            StorageModel,
+            Derived,
+            DerivedFacts,
+            "DerivedIdentityField",
+        )
     }
     fn principal_binding() -> ApplicationPrincipalBindingRef<
         CanonicalSchema,
@@ -64,7 +70,12 @@ impl ApplicationMutationIntent<CanonicalSchema> for Publish {
     }
     fn scope_binding(&self) -> Scope {
         Scope::new(
-            DerivedIdentityField::at("DerivedIdentityField"),
+            select_field::<_, _, _, String, _, _>(
+                StorageModel,
+                Derived,
+                DerivedFacts,
+                "DerivedIdentityField",
+            ),
             self.changed.identity.clone(),
         )
     }
@@ -86,7 +97,9 @@ impl OperationHandler<CanonicalSchema, PublishBinding> for Handler {
     ) -> Result<Published, HandlerFailure<Denied>> {
         match writer.emit(ValueChanged::reference(), input.clone()) {
             Ok(()) => Ok(Published),
-            Err(cause) => Err(HandlerFailure::Execution(HandlerExecutionDenial::new(cause))),
+            Err(cause) => Err(HandlerFailure::Execution(HandlerExecutionDenial::new(
+                cause,
+            ))),
         }
     }
 }

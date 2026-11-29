@@ -1,4 +1,6 @@
 //! close reads.
+use worth_query_declaration::facade::application_schema::fragment::RecordSelection;
+use worth_query_declaration::facade::application_schema::fragment::select_field;
 use crate::domain_computation::primary_graph::tests::authorization::capability_elevation::terminal_lifecycle_support::*;
 
 pub fn close_reads(
@@ -34,14 +36,14 @@ pub fn close_reads(
                 seal_lifecycle_facts(reader);
                 let elevation = reader
                     .resolve_entity(
-                        CapabilityElevationIdentity::at("CapabilityElevationIdentity"),
+                        select_field::<_, _, _, <CapabilityElevationIdentity as RecordSelection>::Value, _, _>(worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::ElevationRecords, CapabilityElevation, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::CapabilityElevationFacts, "CapabilityElevationIdentity"),
                         "elevation-2".to_owned().into(),
                     )
                     .unwrap();
                 reader
                     .require_decision_field(
                         &elevation,
-                        CapabilityElevationClosedAt::at("CapabilityElevationClosedAt"),
+                        select_field::<_, _, _, u64, _, _>(worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::ElevationRecords, CapabilityElevation, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::CapabilityElevationFacts, "CapabilityElevationClosedAt"),
                     )
                     .unwrap();
             },

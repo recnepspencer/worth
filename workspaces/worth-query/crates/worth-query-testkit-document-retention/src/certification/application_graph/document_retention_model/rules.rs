@@ -6,6 +6,7 @@
 //! activation: whether a rule is asked at all is decided for it, and what it
 //! answers is decided only by the value in front of it.
 
+use worth_query_decl::facade::application_schema::fragment::select_field;
 pub use worth_query_host::facade::application_invariants::{
     CustomInvariantLeaseBudget, WorthQueryApplicationInvariantContext,
     WorthQueryApplicationInvariantEntity, WorthQueryApplicationInvariantError,
@@ -126,7 +127,12 @@ pub fn resolve_retention(
     resolver: &WorthQueryApplicationInvariantSchemaResolver<'_, DocumentRetentionSchema>,
 ) -> Result<DocumentRetentionBinding, String> {
     resolver
-        .typed_field(DocumentRetentionField::at("DocumentRetentionField"))
+        .typed_field(select_field::<_, _, _, u64, _, _>(
+            super::schema::RetentionModel,
+            Document,
+            super::schema::DocumentFacts,
+            "DocumentRetentionField",
+        ))
         .ok_or_else(|| "the document retention field is not installed".to_owned())
 }
 

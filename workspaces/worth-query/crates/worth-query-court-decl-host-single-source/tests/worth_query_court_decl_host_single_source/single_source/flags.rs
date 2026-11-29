@@ -5,6 +5,7 @@ use super::schema::*;
 use std::marker::PhantomData;
 use worth_foundational::facade::WorthValue;
 use worth_query_decl::facade::application_identity::ApplicationIdentityNamespace;
+use worth_query_decl::facade::application_schema::fragment::select_field;
 use worth_query_decl::facade::{
     application_operation::*, application_program::*, application_schema::*, worth_query_identity,
     worth_query_identity_namespace, worth_query_mutation_binding, worth_query_operation,
@@ -72,7 +73,7 @@ macro_rules! flag {
             fields: [required("value", value: bool)]
         });
         worth_query_operation!(pub $Operation for Schema, input $InputBinding;
-            access { read_fields: [TaskKey::at("TaskKey")]; };
+            access { read_fields: [select_field::<_, _, _, u64, _, _>(Board, Task, TaskFacts, "TaskKey")]; };
             reads [Task]
         );
         worth_query_mutation_binding!(pub $Binding for $Input, schema Schema, context BoardContext,
@@ -81,7 +82,7 @@ macro_rules! flag {
             decision WorthQueryOperationBodyDecision<Schema, Task>,
             handler identity worth_query_identity!($NAMESPACE, body), program required,
             outputs NoApplicationMutationOutputs,
-            scope TaskKey, field TaskKey::at("TaskKey"), value $Input::scope,
+            scope TaskKey, field select_field::<_, _, _, u64, _, _>(Board, Task, TaskFacts, "TaskKey"), value $Input::scope,
         );
         pub struct $Delivery;
         impl ApplicationActionDelivery<Schema, $Binding> for $Delivery {

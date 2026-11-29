@@ -1,4 +1,5 @@
 use super::*;
+use worth_query_declaration::facade::application_schema::fragment::select_field;
 #[derive(Clone, Debug)]
 pub struct Read(pub String);
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize)]
@@ -86,4 +87,4 @@ pub fn scope(read: Read) -> String {
 worth_query_query_binding!(pub ReadBinding for Read, schema Schema, identity "dispatch.read", input ReadInput,
     query Query, parameters Parameters => |_| ApplicationQueryParameterSet::new(), result RowBinding,
     principal PrincipalBinding, mapping Mapping, principal_entity Principal, principal_identity u64, identity_binding U64ApplicationValueBinding,
-    scope Key, field Key::at("Key"), value scope, limits results 1);
+    scope Key, field super::schema::storage_model::select_key(), value scope, limits results 1);

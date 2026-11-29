@@ -1,6 +1,7 @@
 pub use std::collections::BTreeMap;
 pub use std::num::NonZeroUsize;
 pub use std::time::Duration;
+use worth_query_declaration::facade::application_schema::fragment::select_field;
 
 pub use worth_query_execution::court_doors_for_test::domain_computation::primary_graph::application_attempt::fact::movement::Movement;
 pub use worth_foundational::facade::AspectFieldLocator;
@@ -60,7 +61,7 @@ fn empty_indexed_root_set_stales_when_its_scoped_guard_becomes_a_match() {
                 .selected_product(&(phase).test_host_request_for_test())
                 .resolve_entity(
                     &phase,
-                    AccountIdentity::at("AccountIdentity"),
+                    select_field::<_, _, _, String, _, _>(worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::ExecutionRecords, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::Account, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::AccountPolicy, "AccountIdentity"),
                     "account-1".to_string(),
                     &request,
                     WorthQueryPrincipalResolutionMode::Ordinary,
@@ -257,7 +258,7 @@ pub fn change_account_status(
     let graph = (*world.application.runtime_for_test())
         .primary_graph_for_test()
         .unwrap();
-    let field = AccountStatus::at("AccountStatus");
+    let field = select_field::<_, _, _, String, _, _>(worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::ExecutionRecords, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::Account, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::AccountPolicy, "AccountStatus");
     let locator = (*graph.layout_for_test())
         .field_locator_for_test(field.entity(), field.aspect(), field.field())
         .unwrap()

@@ -2,6 +2,8 @@
 pub use super::super::programs::WorkflowOwnerProgram;
 pub use super::*;
 pub use worth_query_host::facade::application_installation::ApplicationBuildIdentity;
+use worth_query_host::facade::declaration::application_schema::fragment::select_field;
+use worth_query_host::facade::declaration::application_schema::fragment::RecordSelection;
 #[allow(
     dead_code,
     reason = "Shared fixture factory is used by the compiled authored_workflow example"
@@ -63,14 +65,14 @@ pub fn read_owner_approval_grant(
                     |reader| {
                         let grant = reader
                             .resolve_entity(
-                                WorkflowGrantIdentityField::at("WorkflowGrantIdentityField"),
+                                select_field::<_, _, _, <WorkflowGrantIdentityField as RecordSelection>::Value, _, _>(super::super::workflow::declaration::WorkflowGrants, super::super::workflow::declaration::WorkflowAuthoringGrant, super::super::workflow::declaration::WorkflowAuthoringGrantFacts, "WorkflowGrantIdentityField"),
                                 "workflow-approval-grant".to_owned().into(),
                             )
                             .unwrap();
                         reader
                             .field(
                                 &grant,
-                                WorkflowGrantStatusField::at("WorkflowGrantStatusField"),
+                                select_field::<_, _, _, String, _, _>(super::super::workflow::declaration::WorkflowGrants, super::super::workflow::declaration::WorkflowAuthoringGrant, super::super::workflow::declaration::WorkflowAuthoringGrantFacts, "WorkflowGrantStatusField"),
                             )
                             .unwrap()
                     },

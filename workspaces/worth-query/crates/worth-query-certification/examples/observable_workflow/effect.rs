@@ -113,11 +113,35 @@ impl fragment::Registration<DocumentRetentionSchema> for ArchiveContributionCont
             .operation_projection_work_budget(ArchiveOperation::reference(), 8)
             .operation_read_field(
                 ArchiveOperation::reference(),
-                DocumentIdentityField::at("DocumentIdentityField"),
+                worth_query_decl::facade::application_schema::fragment::select_field::<
+                    _,
+                    _,
+                    _,
+                    String,
+                    _,
+                    _,
+                >(
+                    crate::document_retention_model::schema::RetentionModel,
+                    crate::document_retention_model::schema::Document,
+                    crate::document_retention_model::schema::DocumentFacts,
+                    "DocumentIdentityField",
+                ),
             )
             .operation_read_field(
                 ArchiveOperation::reference(),
-                DocumentRetentionField::at("DocumentRetentionField"),
+                worth_query_decl::facade::application_schema::fragment::select_field::<
+                    _,
+                    _,
+                    _,
+                    u64,
+                    _,
+                    _,
+                >(
+                    crate::document_retention_model::schema::RetentionModel,
+                    crate::document_retention_model::schema::Document,
+                    crate::document_retention_model::schema::DocumentFacts,
+                    "DocumentRetentionField",
+                ),
             )
             .operation_emit(ArchiveOperation::reference(), ArchiveEffect::reference())
             .application_mutation_binding::<ArchiveBinding>())
@@ -166,10 +190,11 @@ impl ApplicationMutationBinding<DocumentRetentionSchema> for ArchiveBinding {
     const IDENTITY: &'static str = "neutral.archive.binding.v1";
     const HANDLER_IDENTITY: &'static str = "neutral.archive.handler.v1";
     const IDEMPOTENCY_IDENTITY: &'static str = "neutral.archive.key.v1";
-    const WORKFLOW_POSTURE: worth_query_decl::facade::application_operation::WorkflowPosture<DocumentRetentionSchema> =
-        worth_query_decl::facade::application_operation::WorkflowPosture::guarded(|| {
-            ApplicationWorkflowExecutionRequirements::requiring_approval::<WorkflowApprovalCapability>()
-        });
+    const WORKFLOW_POSTURE: worth_query_decl::facade::application_operation::WorkflowPosture<
+        DocumentRetentionSchema,
+    > = worth_query_decl::facade::application_operation::WorkflowPosture::guarded(|| {
+        ApplicationWorkflowExecutionRequirements::requiring_approval::<WorkflowApprovalCapability>()
+    });
 
     fn scope_field() -> DocumentIdentityField {
         SetRetentionBinding::scope_field()
@@ -195,7 +220,19 @@ impl ApplicationMutationIntent<DocumentRetentionSchema> for ArchiveIntent {
     }
     fn scope_binding(&self) -> Scope {
         Scope::new(
-            DocumentIdentityField::at("DocumentIdentityField"),
+            worth_query_decl::facade::application_schema::fragment::select_field::<
+                _,
+                _,
+                _,
+                String,
+                _,
+                _,
+            >(
+                crate::document_retention_model::schema::RetentionModel,
+                crate::document_retention_model::schema::Document,
+                crate::document_retention_model::schema::DocumentFacts,
+                "DocumentIdentityField",
+            ),
             self.input.identity.clone(),
         )
     }

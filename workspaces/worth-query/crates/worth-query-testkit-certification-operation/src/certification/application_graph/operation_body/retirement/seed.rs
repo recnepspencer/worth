@@ -1,5 +1,6 @@
 //! Bootstrap data only: test mutations execute installed bodies, never host cleanup.
 pub use super::declaration::*;
+use worth_query_decl::facade::application_schema::fragment::select_field;
 pub use worth_query_host::facade::primary_graph::{
     WorthQueryApplicationEntityKey as Key, WorthQueryApplicationEntitySeed as Entity,
     WorthQueryApplicationRelationSeed as Relation, WorthQueryPrimaryGraphBootstrap,
@@ -15,11 +16,32 @@ pub fn seed<const M: u64>(
     graph.bind_entity(
         Entity::new(Document::reference(), Key::new("outside-document").unwrap())
             .field(
-                DocumentIdentityField::at("DocumentIdentityField"),
+                select_field::<_, _, _, String, _, _>(
+                    BodyModel,
+                    Document,
+                    DocumentFacts,
+                    "DocumentIdentityField",
+                ),
                 "outside".to_string(),
             )
-            .field(DocumentRetentionField::at("DocumentRetentionField"), 7)
-            .field(DocumentAuditSourceField::at("DocumentAuditSourceField"), 7),
+            .field(
+                select_field::<_, _, _, u64, _, _>(
+                    BodyModel,
+                    Document,
+                    DocumentFacts,
+                    "DocumentRetentionField",
+                ),
+                7,
+            )
+            .field(
+                select_field::<_, _, _, u64, _, _>(
+                    BodyModel,
+                    Document,
+                    DocumentFacts,
+                    "DocumentAuditSourceField",
+                ),
+                7,
+            ),
     )?;
     let holders: &[(&str, &str, Option<u64>)] = if M == 123 {
         &[("holder-outside", "outside-document", Some(999))]
@@ -41,11 +63,32 @@ pub fn seed<const M: u64>(
         graph.bind_entity(
             Entity::new(Audit::reference(), Key::new(*holder).unwrap())
                 .field(
-                    AuditIdentityField::at("AuditIdentityField"),
+                    select_field::<_, _, _, String, _, _>(
+                        BodyModel,
+                        Audit,
+                        AuditFacts,
+                        "AuditIdentityField",
+                    ),
                     holder.to_string(),
                 )
-                .field(AuditRetentionField::at("AuditRetentionField"), 7)
-                .field(AuditPriorRetentionField::at("AuditPriorRetentionField"), 7),
+                .field(
+                    select_field::<_, _, _, u64, _, _>(
+                        BodyModel,
+                        Audit,
+                        AuditFacts,
+                        "AuditRetentionField",
+                    ),
+                    7,
+                )
+                .field(
+                    select_field::<_, _, _, u64, _, _>(
+                        BodyModel,
+                        Audit,
+                        AuditFacts,
+                        "AuditPriorRetentionField",
+                    ),
+                    7,
+                ),
         )?;
         graph.bind_relation(Relation::new(
             OwnedRows::reference(),
@@ -56,8 +99,15 @@ pub fn seed<const M: u64>(
         if let Some(value) = selected {
             let snapshot = format!("snapshot-{value}");
             graph.bind_entity(
-                Entity::new(Snapshot::reference(), Key::new(&snapshot).unwrap())
-                    .field(SnapshotIdentity::at("SnapshotIdentity"), *value),
+                Entity::new(Snapshot::reference(), Key::new(&snapshot).unwrap()).field(
+                    select_field::<_, _, _, u64, _, _>(
+                        BodyModel,
+                        Snapshot,
+                        SnapshotFacts,
+                        "SnapshotIdentity",
+                    ),
+                    *value,
+                ),
             )?;
             graph.bind_relation(Relation::new(
                 CurrentSelection::reference(),

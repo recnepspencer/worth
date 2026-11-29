@@ -1,4 +1,6 @@
 //! Real handler writes preserve the original whole-aspect dependency.
+use worth_query_decl::facade::application_schema::fragment::RecordSelection;
+use worth_query_decl::facade::application_schema::fragment::select_field;
 use crate::domain_computation::primary_graph::output_lineage::ownership_oracle::optional_aspects::*;
 use worth_query_execution::court_doors_for_test::domain_computation::primary_graph::application_attempt::fact::WorthQueryApplicationObservedFact as Fact;
 
@@ -137,13 +139,24 @@ pub fn source_target<Schema: BirthSchema>(
         return Ok(None);
     }
     let source = reader
-        .resolve_entity(BodyKey::at("BodyKey"), key.to_owned())
+        .resolve_entity(
+            select_field::<_, _, _, String, _, _>(TopologyRecords, Body, PlanarPosition, "BodyKey"),
+            key.to_owned(),
+        )
         .map_err(HandlerExecutionDenial::new)?;
     // Only own-effect work observes every target it writes. The decisive
     // checkpoint/race handler still reads Selection alone.
     if matches!(Schema::SOURCE_WRITE, SourceWrite::Materialize) {
         assert!(reader
-            .field(&source, SourceContent::at("SourceContent"))?
+            .field(
+                &source,
+                select_field::<_, _, _, <SourceContent as RecordSelection>::Value, _, _>(
+                    TopologyRecords,
+                    Body,
+                    SourceNotes,
+                    "SourceContent"
+                )
+            )?
             .is_none());
     }
     reader.mutation_target(&source).map(Some)
@@ -163,14 +176,24 @@ pub fn apply<Schema: BirthSchema>(
                 writer
                     .write_field(
                         &target,
-                        SourceContent::at("SourceContent"),
+                        select_field::<_, _, _, <SourceContent as RecordSelection>::Value, _, _>(
+                            TopologyRecords,
+                            Body,
+                            SourceNotes,
+                            "SourceContent",
+                        ),
                         "complete".to_owned().into(),
                     )
                     .map_err(HandlerExecutionDenial::new)?;
                 writer
                     .write_optional_field(
                         &target,
-                        SourceSelection::at("SourceSelection"),
+                        select_field::<_, _, _, <SourceSelection as RecordSelection>::Value, _, _>(
+                            TopologyRecords,
+                            Body,
+                            SourceNotes,
+                            "SourceSelection",
+                        ),
                         Some("selected".to_owned().into()),
                     )
                     .map_err(HandlerExecutionDenial::new)?;
@@ -178,12 +201,26 @@ pub fn apply<Schema: BirthSchema>(
             SourceWrite::Incomplete | SourceWrite::Select => writer
                 .write_optional_field(
                     &target,
-                    SourceSelection::at("SourceSelection"),
+                    select_field::<_, _, _, <SourceSelection as RecordSelection>::Value, _, _>(
+                        TopologyRecords,
+                        Body,
+                        SourceNotes,
+                        "SourceSelection",
+                    ),
                     Some("selected".to_owned().into()),
                 )
                 .map_err(HandlerExecutionDenial::new)?,
             SourceWrite::Clear => writer
-                .write_optional_field(&target, SourceSelection::at("SourceSelection"), None)
+                .write_optional_field(
+                    &target,
+                    select_field::<_, _, _, <SourceSelection as RecordSelection>::Value, _, _>(
+                        TopologyRecords,
+                        Body,
+                        SourceNotes,
+                        "SourceSelection",
+                    ),
+                    None,
+                )
                 .map_err(HandlerExecutionDenial::new)?,
             SourceWrite::None => unreachable!("no source target was requested"),
         }
@@ -235,7 +272,13 @@ fn ordinary_handler_clear_of_absent_field_retains_aspect_absence() {
     .layout_for_test())
     .field_locator_for_test(
         "Body",
-        SourceContent::at("SourceContent").aspect(),
+        select_field::<_, _, _, <SourceContent as RecordSelection>::Value, _, _>(
+            TopologyRecords,
+            Body,
+            SourceNotes,
+            "SourceContent",
+        )
+        .aspect(),
         "SourceSelection",
     )
     .unwrap()
@@ -262,7 +305,7 @@ fn ordinary_handler_clear_of_absent_field_retains_aspect_absence() {
             let execution = phase.checked_execution_request_for((*clearing.runtime_for_test()).product_runtime_for_test()).unwrap();
             let selected = clearing.on_branch(clearing.current_world()).select(&phase).unwrap();
             let field = (*(*(*(*clearing.runtime_for_test()).primary_provider_for_test()).graph_for_test()).layout_for_test())
-                .field_locator_for_test("Body", SourceContent::at("SourceContent").aspect(), "SourceSelection").unwrap()
+                .field_locator_for_test("Body", select_field::<_, _, _, <SourceContent as RecordSelection>::Value, _, _>(TopologyRecords, Body, SourceNotes, "SourceContent").aspect(), "SourceSelection").unwrap()
                 .field_path().fields()[0].clone();
             (*(*(*clearing.runtime_for_test()).primary_provider_for_test()).graph_for_test()).with_runtime(&execution, |native| {
                 let view = native.read_truth()

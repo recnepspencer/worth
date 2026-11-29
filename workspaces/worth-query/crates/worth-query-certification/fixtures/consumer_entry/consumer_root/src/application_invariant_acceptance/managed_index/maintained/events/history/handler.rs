@@ -30,7 +30,7 @@ pub(super) fn directory(
     name: &str,
 ) -> Result<Target<Directory>, HandlerExecutionDenial> {
     let entity =
-        reader.resolve_entity(DirectoryIdentity::at("DirectoryIdentity"), name.to_owned())?;
+        reader.resolve_entity(select_directory_identity(), name.to_owned())?;
     reader
         .reader()
         .require_decision_entity(&entity, Directory::reference())
@@ -75,7 +75,7 @@ fn decide(
         Edit::Append { .. } => unreachable!(),
         Edit::Previous { previous, .. } => {
             let entity =
-                reader.resolve_entity(DirectoryIdentity::at("DirectoryIdentity"), name.clone())?;
+                reader.resolve_entity(select_directory_identity(), name.clone())?;
             for edge in reader
                 .relations_from(Previous::reference(), &entity)
                 .map_err(HandlerExecutionDenial::new)?
@@ -89,7 +89,7 @@ fn decide(
         }
         Edit::Retirement { item, .. } | Edit::Introduction { item, .. } => {
             let event =
-                reader.resolve_entity(DirectoryIdentity::at("DirectoryIdentity"), name.clone())?;
+                reader.resolve_entity(select_directory_identity(), name.clone())?;
             match input {
                 Edit::Retirement { .. } => {
                     reader
@@ -103,7 +103,7 @@ fn decide(
                 }
                 Edit::Previous { .. } | Edit::Append { .. } => unreachable!(),
             }
-            let entity = reader.resolve_entity(ItemIdentity::at("ItemIdentity"), item.clone())?;
+            let entity = reader.resolve_entity(select_item_identity(), item.clone())?;
             reader
                 .reader()
                 .require_decision_entity(&entity, Item::reference())

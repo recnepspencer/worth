@@ -1,5 +1,6 @@
 //! An ordinary public query supplies the source descriptor for scheduling proofs.
 use crate::domain_computation::primary_graph::tests::application_query::*;
+use worth_query_declaration::facade::application_schema::fragment::select_field;
 
 pub fn observed_account_source(
     world: &worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::authorization_world_installation::AuthorizationWorld,
@@ -23,7 +24,7 @@ pub fn observed_account_source(
             let account = selected
                 .resolve_entity(
                     &phase,
-                    AccountStatus::at("AccountStatus"),
+                    select_field::<_, _, _, String, _, _>(worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::ExecutionRecords, Account, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::AccountPolicy, "AccountStatus"),
                     "open".to_owned(),
                     &request,
                     WorthQueryPrincipalResolutionMode::Ordinary,

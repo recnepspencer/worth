@@ -3,6 +3,7 @@ pub use super::{
     super::query::{DocumentQueryParameters, DocumentQueryParametersBinding},
     declaration::*,
 };
+use worth_query_decl::facade::application_schema::fragment::select_field;
 pub use worth_query_host::facade::{
     declaration::application_query::*,
     primary_graph::{
@@ -25,7 +26,10 @@ worth_query_application_query!(pub SnapshotQuery for Schema: BodySchemaBinding,
     result SnapshotRowBinding, scope Snapshot => "Snapshot", name "body_snapshot_read");
 pub fn identity<S: BodySchemaBinding>(
 ) -> ApplicationQueryResultFieldRef<SnapshotQuery, IdentitySlot, S, SnapshotIdentity> {
-    ApplicationQueryResultFieldRef::new("identity", SnapshotIdentity::at("SnapshotIdentity"))
+    ApplicationQueryResultFieldRef::new(
+        "identity",
+        select_field::<_, _, _, u64, _, _>(BodyModel, Snapshot, SnapshotFacts, "SnapshotIdentity"),
+    )
 }
 pub fn definition<const M: u64>() -> ApplicationQueryDefinitionBuilder<
     DocumentRetentionSchema<M>,
@@ -79,7 +83,7 @@ impl<const M: u64> ApplicationQueryBinding<DocumentRetentionSchema<M>> for Snaps
     const IDENTITY: &'static str = "worth.query.body-court.snapshot-query-binding.v1";
     const LIMITS: ApplicationQueryBindingLimits = ApplicationQueryBindingLimits::results(1);
     fn scope_field() -> SnapshotIdentity {
-        SnapshotIdentity::at("SnapshotIdentity")
+        select_field::<_, _, _, u64, _, _>(BodyModel, Snapshot, SnapshotFacts, "SnapshotIdentity")
     }
     fn principal_binding() -> ApplicationPrincipalBindingRef<
         DocumentRetentionSchema<M>,
@@ -98,6 +102,14 @@ impl<const M: u64> ApplicationQueryIntent<DocumentRetentionSchema<M>> for Snapsh
         ApplicationQueryParameterSet::new()
     }
     fn into_scope(self) -> Scope<M> {
-        Scope::new(SnapshotIdentity::at("SnapshotIdentity"), self.0)
+        Scope::new(
+            select_field::<_, _, _, u64, _, _>(
+                BodyModel,
+                Snapshot,
+                SnapshotFacts,
+                "SnapshotIdentity",
+            ),
+            self.0,
+        )
     }
 }

@@ -1,5 +1,5 @@
 //! Adversarial reads only through genuine callback-supplied Source rows.
-use super::super::schema::{Item, ItemFacts, ItemName};
+use super::super::schema::{Item, ItemFacts, ItemName, select_item_name};
 use super::*;
 use worth_query_decl::facade::application_schema::fragment::select_field;
 use worth_query_decl::facade::{application_query::*, application_schema::*};
@@ -110,7 +110,7 @@ pub(in super::super) fn inspect<I: PrefixSourceIndex<Catalog>>(
         .map_err(invalid)
     })
     .map_err(invalid)??;
-    let wrong_output = ApplicationQueryResultFieldRef::<<<I as ApplicationManagedIndexBinding<Catalog>>::SourceBinding as ApplicationQueryBinding<Catalog>>::Query, query::NameSlot, Catalog, ItemName>::new("another_output", ItemName::at("ItemName"));
+    let wrong_output = ApplicationQueryResultFieldRef::<<<I as ApplicationManagedIndexBinding<Catalog>>::SourceBinding as ApplicationQueryBinding<Catalog>>::Query, query::NameSlot, Catalog, ItemName>::new("another_output", select_item_name());
     let error = row
         .with_text(wrong_output, |_| {
             panic!("a warm value cannot admit another selector")

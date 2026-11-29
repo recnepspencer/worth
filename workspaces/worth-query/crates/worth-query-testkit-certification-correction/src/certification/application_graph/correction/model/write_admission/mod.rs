@@ -1,6 +1,7 @@
 //! Deliberately inconsistent domain owners exercise ordinary write admission.
 use super::schema::*;
 use worth_query_host::facade::declaration::application_schema::fragment::select_field;
+use worth_query_host::facade::declaration::application_schema::fragment::RecordSelection;
 use worth_query_host::facade::{declaration::application_schema::*, *};
 mod binary;
 mod canonical;
@@ -25,23 +26,23 @@ pub fn declare(
             operation::WriteOperation::reference(),
             select_field::<_, _, _, String, _, _>(NumericModel, Number, NumberFacts, "Key"),
         )
-        .operation_read_field(operation::WriteOperation::reference(), Binary::at("Binary"))
+        .operation_read_field(operation::WriteOperation::reference(), select_field::<_, _, _, <Binary as RecordSelection>::Value, _, _>(NumericModel, Number, crate::facade::certification::application_graph::correction::model::schema::storage_model::WriteFacts, "Binary"))
         .operation_read_field(
             operation::WriteOperation::reference(),
-            Canonical::at("Canonical"),
+            select_field::<_, _, _, <Canonical as RecordSelection>::Value, _, _>(NumericModel, Number, crate::facade::certification::application_graph::correction::model::schema::storage_model::WriteFacts, "Canonical"),
         )
         .operation_read_field(
             operation::WriteOperation::reference(),
-            Delegated::at("Delegated"),
+            select_field::<_, _, _, <Delegated as RecordSelection>::Value, _, _>(NumericModel, Number, crate::facade::certification::application_graph::correction::model::schema::storage_model::WriteFacts, "Delegated"),
         )
-        .operation_write(operation::WriteOperation::reference(), Binary::at("Binary"))
+        .operation_write(operation::WriteOperation::reference(), select_field::<_, _, _, <Binary as RecordSelection>::Value, _, _>(NumericModel, Number, crate::facade::certification::application_graph::correction::model::schema::storage_model::WriteFacts, "Binary"))
         .operation_write(
             operation::WriteOperation::reference(),
-            Canonical::at("Canonical"),
+            select_field::<_, _, _, <Canonical as RecordSelection>::Value, _, _>(NumericModel, Number, crate::facade::certification::application_graph::correction::model::schema::storage_model::WriteFacts, "Canonical"),
         )
         .operation_write(
             operation::WriteOperation::reference(),
-            Delegated::at("Delegated"),
+            select_field::<_, _, _, <Delegated as RecordSelection>::Value, _, _>(NumericModel, Number, crate::facade::certification::application_graph::correction::model::schema::storage_model::WriteFacts, "Delegated"),
         )
         .application_mutation_binding::<Binding>()
 }

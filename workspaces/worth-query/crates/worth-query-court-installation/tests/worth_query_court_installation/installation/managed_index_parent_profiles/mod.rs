@@ -10,9 +10,9 @@ use worth_query_installation::facade::{
     WorthQueryPortableDomainIdentity, WorthQueryPortableDomainPackage,
 };
 mod decision_read;
-mod shared_owner_read;
 pub(crate) mod model;
 pub(crate) mod queries;
+mod shared_owner_read;
 mod typed_lookup;
 
 #[derive(worth_foundational::facade::WorthValue)]
@@ -290,7 +290,9 @@ fn content_managed_source_projection_installs_with_its_exact_field_recipe() {
         .value_bindings()
         .field(
             "Principal",
-            model::ContentSamples::<Content>::at("ContentSamples").aspect(),
+            <model::ParentRecords<true> as model::ParentModel>::content()
+                .unwrap()
+                .aspect(),
             "ContentSamples",
         )
         .unwrap();

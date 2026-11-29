@@ -111,7 +111,12 @@ impl OperationHandler<Schema, Binding<Schema>> for Handler {
                 select_field::<_, _, _, u64, _, _>(HistoryRecords, Node, NodeFacts, "NodeKey"),
                 input.key,
             )?;
-            let value = reader.field(&node, Value::at("Value"))?.unwrap();
+            let value = reader
+                .field(
+                    &node,
+                    select_field::<_, _, _, u64, _, _>(HistoryRecords, Node, NodeFacts, "Value"),
+                )?
+                .unwrap();
             let applied = reader
                 .field(
                     &node,
@@ -201,7 +206,11 @@ impl OperationHandler<Schema, Binding<Schema>> for Handler {
         writer: &mut CandidateWriter<'_, Schema, Binding<Schema>>,
     ) -> Result<Outcome, HandlerFailure<Denied>> {
         let written = writer.projected_entity(&decision.target).and_then(|node| {
-            writer.write_field(&node, Value::at("Value"), decision.value)?;
+            writer.write_field(
+                &node,
+                select_field::<_, _, _, u64, _, _>(HistoryRecords, Node, NodeFacts, "Value"),
+                decision.value,
+            )?;
             writer.write_field(
                 &node,
                 select_field::<_, _, _, u64, _, _>(HistoryRecords, Node, NodeFacts, "Applied"),
@@ -241,12 +250,18 @@ pub fn declare<S: SchemaBinding>(
             operation,
             select_field::<_, _, _, u64, _, _>(HistoryRecords, Node, NodeFacts, "NodeKey"),
         )
-        .operation_read_field(operation, Value::at("Value"))
+        .operation_read_field(
+            operation,
+            select_field::<_, _, _, u64, _, _>(HistoryRecords, Node, NodeFacts, "Value"),
+        )
         .operation_read_field(
             operation,
             select_field::<_, _, _, u64, _, _>(HistoryRecords, Node, NodeFacts, "Applied"),
         )
-        .operation_write(operation, Value::at("Value"))
+        .operation_write(
+            operation,
+            select_field::<_, _, _, u64, _, _>(HistoryRecords, Node, NodeFacts, "Value"),
+        )
         .operation_write(
             operation,
             select_field::<_, _, _, u64, _, _>(HistoryRecords, Node, NodeFacts, "Applied"),

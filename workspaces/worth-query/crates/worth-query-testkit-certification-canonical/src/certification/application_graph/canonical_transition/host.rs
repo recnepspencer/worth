@@ -1,5 +1,7 @@
 //! Genuine installation, source seeding, authenticated reads and checkpoint recovery.
 pub use super::{model::NestedValue, producer, query::ReadValue, schema::*};
+use worth_query_decl::facade::application_schema::fragment::select_field;
+use worth_query_decl::facade::application_schema::fragment::RecordSelection;
 pub use worth_query_host::facade::application_installation::ApplicationBuildIdentity;
 pub use worth_query_host::facade::{
     application_contribution::*,
@@ -98,10 +100,23 @@ pub fn install_owned(
                     WorthQueryApplicationEntityKey::new("nested-row").unwrap(),
                 )
                 .field(
-                    DocumentIdentityField::at("DocumentIdentityField"),
+                    select_field::<_, _, _, String, _, _>(
+                        StorageModel,
+                        Document,
+                        DocumentFacts,
+                        "DocumentIdentityField",
+                    ),
                     "authored-nested".to_owned(),
                 )
-                .field(DocumentValueField::at("DocumentValueField"), value),
+                .field(
+                    select_field::<_, _, _, <DocumentValueField as RecordSelection>::Value, _, _>(
+                        StorageModel,
+                        Document,
+                        DocumentFacts,
+                        "DocumentValueField",
+                    ),
+                    value,
+                ),
             )?;
             Ok(())
         },
@@ -118,42 +133,66 @@ pub fn open_directory(
     >,
     worth_query_host::facade::WorthQueryApplicationHomeOpenRefused<CanonicalSchema, Program>,
 > {
-    let home = worth_query_testkit_document_retention::facade::directory_home::with_directory_bootstrap(|phase| {
-        worth_query_host::facade::WorthQueryApplicationHomeRequest::new(
-            worth_query_host::facade::WorthQueryApplicationHomeLocation::Directory(directory.clone()),
-            program(),
-            WorthQueryApplicationProgramRoster::new(),
-            CanonicalSchema::declaration().unwrap(),
-            ((),),
-            ApplicationBuildIdentity::parse("11111111-1111-1111-1111-111111111111").unwrap(),
-            limits(),
-            move |_, graph, installed| {
-                let binding = installed
-                    .principal_binding(DocumentPrincipalBinding::reference())
-                    .unwrap();
-                graph.bind_principal(
-                    &binding,
-                    WorthQueryApplicationPrincipalKey::new("canonical-value-operator").unwrap(),
-                    1_u64,
-                    operator_identity(),
-                    WorthQueryPrincipalMappingStatus::Enabled,
-                )?;
-                graph.bind_entity(
-                    WorthQueryApplicationEntitySeed::new(
-                        Document::reference(),
-                        WorthQueryApplicationEntityKey::new("nested-row").unwrap(),
-                    )
-                    .field(
-                        DocumentIdentityField::at("DocumentIdentityField"),
-                        "authored-nested".to_owned(),
-                    )
-                    .field(DocumentValueField::at("DocumentValueField"), value),
-                )?;
-                Ok(())
+    let home =
+        worth_query_testkit_document_retention::facade::directory_home::with_directory_bootstrap(
+            |phase| {
+                worth_query_host::facade::WorthQueryApplicationHomeRequest::new(
+                    worth_query_host::facade::WorthQueryApplicationHomeLocation::Directory(
+                        directory.clone(),
+                    ),
+                    program(),
+                    WorthQueryApplicationProgramRoster::new(),
+                    CanonicalSchema::declaration().unwrap(),
+                    ((),),
+                    ApplicationBuildIdentity::parse("11111111-1111-1111-1111-111111111111")
+                        .unwrap(),
+                    limits(),
+                    move |_, graph, installed| {
+                        let binding = installed
+                            .principal_binding(DocumentPrincipalBinding::reference())
+                            .unwrap();
+                        graph.bind_principal(
+                            &binding,
+                            WorthQueryApplicationPrincipalKey::new("canonical-value-operator")
+                                .unwrap(),
+                            1_u64,
+                            operator_identity(),
+                            WorthQueryPrincipalMappingStatus::Enabled,
+                        )?;
+                        graph.bind_entity(
+                            WorthQueryApplicationEntitySeed::new(
+                                Document::reference(),
+                                WorthQueryApplicationEntityKey::new("nested-row").unwrap(),
+                            )
+                            .field(
+                                select_field::<_, _, _, String, _, _>(
+                                    StorageModel,
+                                    Document,
+                                    DocumentFacts,
+                                    "DocumentIdentityField",
+                                ),
+                                "authored-nested".to_owned(),
+                            )
+                            .field(
+                                select_field::<
+                                    _,
+                                    _,
+                                    _,
+                                    <DocumentValueField as RecordSelection>::Value,
+                                    _,
+                                    _,
+                                >(
+                                    StorageModel, Document, DocumentFacts, "DocumentValueField"
+                                ),
+                                value,
+                            ),
+                        )?;
+                        Ok(())
+                    },
+                )
+                .open_in_advancement(phase)
             },
-        )
-        .open_in_advancement(phase)
-    })?;
+        )?;
     Ok(
         worth_query_testkit_document_retention::facade::directory_home::DirectoryHomeGuard::wrap(
             home, directory,
@@ -260,7 +299,12 @@ pub fn source_id(host: &Host) -> worth_runtime_bridge::facade::RelationalBridgeR
                 .unwrap()
                 .resolve_entity(
                     &phase,
-                    DocumentIdentityField::at("DocumentIdentityField"),
+                    select_field::<_, _, _, String, _, _>(
+                        StorageModel,
+                        Document,
+                        DocumentFacts,
+                        "DocumentIdentityField",
+                    ),
                     "authored-nested".to_owned(),
                     &request,
                     WorthQueryPrincipalResolutionMode::Ordinary,

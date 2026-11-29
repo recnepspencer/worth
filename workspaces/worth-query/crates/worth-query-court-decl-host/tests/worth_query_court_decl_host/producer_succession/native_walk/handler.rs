@@ -1,6 +1,7 @@
 //! The genuine preserve handler records the computation in its normal decision plan.
 use super::*;
 use producers::parent::preserve;
+use worth_query_declaration::facade::application_schema::fragment::select_field;
 pub struct Handler {
     pub original: preserve::Handler,
     pub computation: model::Installed,
@@ -23,7 +24,10 @@ impl OperationHandler<Schema, preserve::Binding> for Handler {
         input: &preserve::Input,
         reader: &mut DecisionReader<'_, '_, '_, Schema, preserve::Binding>,
     ) -> WorthQueryDecisionPlan<realization::PublicationDecision, Denial> {
-        let root = match reader.resolve_entity(Key::at("Key"), input.0.key.clone()) {
+        let root = match reader.resolve_entity(
+            super::super::schema::storage_model::select_key(),
+            input.0.key.clone(),
+        ) {
             Ok(root) => root,
             Err(cause) => {
                 return WorthQueryDecisionPlan::immediate(HandlerResult::ExecutionDenied(cause));

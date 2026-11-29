@@ -8,6 +8,7 @@ pub use std::{
     sync::Arc,
     time::{Duration, SystemTime},
 };
+use worth_query_decl::facade::application_schema::fragment::select_field;
 pub use worth_query_host::facade::application_installation::ApplicationBuildIdentity;
 pub use worth_query_host::facade::{
     admission::authenticated_principal::*, application_contribution::*,
@@ -172,10 +173,10 @@ pub fn install_program<
                     WorthQueryApplicationEntityKey::new("document-row-1").unwrap(),
                 )
                 .field(
-                    DocumentIdentityField::at("DocumentIdentityField"),
+                    select_field::<_, _, _, String, _, _>(CapabilityModel, Document, DocumentFacts, "DocumentIdentityField"),
                     DOCUMENT_IDENTITY.to_owned(),
                 )
-                .field(DocumentRetentionField::at("DocumentRetentionField"), 7_u64),
+                .field(select_field::<_, _, _, u64, _, _>(CapabilityModel, Document, DocumentFacts, "DocumentRetentionField"), 7_u64),
             )?;
             seed_grant(graph, "source-child", 1, 1)?;
             seed_grant(graph, "resource-action", 1, 3)?;
@@ -204,19 +205,60 @@ pub fn seed_grant(
             Grant::reference(),
             WorthQueryApplicationEntityKey::new(name).unwrap(),
         )
-        .field(GrantIdentity::at("GrantIdentity"), name.to_owned())
-        .field(GrantAction::at("GrantAction"), action)
-        .field(GrantPurpose::at("GrantPurpose"), action)
-        .field(GrantStatus::at("GrantStatus"), 1_u64)
         .field(
-            GrantScopeKey::at("GrantScopeKey"),
+            select_field::<_, _, _, String, _, _>(
+                CapabilityModel,
+                Grant,
+                GrantFacts,
+                "GrantIdentity",
+            ),
+            name.to_owned(),
+        )
+        .field(
+            select_field::<_, _, _, u64, _, _>(CapabilityModel, Grant, GrantFacts, "GrantAction"),
+            action,
+        )
+        .field(
+            select_field::<_, _, _, u64, _, _>(CapabilityModel, Grant, GrantFacts, "GrantPurpose"),
+            action,
+        )
+        .field(
+            select_field::<_, _, _, u64, _, _>(CapabilityModel, Grant, GrantFacts, "GrantStatus"),
+            1_u64,
+        )
+        .field(
+            select_field::<_, _, _, String, _, _>(
+                CapabilityModel,
+                Grant,
+                GrantFacts,
+                "GrantScopeKey",
+            ),
             DOCUMENT_IDENTITY.to_owned(),
         )
-        .field(GrantNotBefore::at("GrantNotBefore"), 0_u64)
-        .field(GrantNotAfter::at("GrantNotAfter"), u64::MAX)
-        .field(GrantDepth::at("GrantDepth"), 0_u64)
         .field(
-            super::resources::ResourceDisclosureField::at("ResourceDisclosureField"),
+            select_field::<_, _, _, u64, _, _>(
+                CapabilityModel,
+                Grant,
+                GrantFacts,
+                "GrantNotBefore",
+            ),
+            0_u64,
+        )
+        .field(
+            select_field::<_, _, _, u64, _, _>(CapabilityModel, Grant, GrantFacts, "GrantNotAfter"),
+            u64::MAX,
+        )
+        .field(
+            select_field::<_, _, _, u64, _, _>(CapabilityModel, Grant, GrantFacts, "GrantDepth"),
+            0_u64,
+        )
+        .field(
+            select_field::<_, _, _, u64, _, _>(
+                CapabilityModel,
+                Grant,
+                GrantFacts,
+                "ResourceDisclosureField",
+            ),
             1_u64,
         ),
     )?;

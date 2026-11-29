@@ -2,6 +2,7 @@
 #[path = "continuation/query.rs"]
 pub mod query;
 
+use worth_query_host::facade::declaration::application_schema::fragment::select_field;
 pub use super::{host, opaque, schema::*};
 pub use worth_query_testkit_document_retention::facade::document_retention_model::operator_identity::{
     authenticate_operator, request_scope,
@@ -55,7 +56,12 @@ pub fn first_page(
         let root = selected
             .resolve_entity(
                 &phase,
-                DocumentIdentityField::at("DocumentIdentityField"),
+                select_field::<_, _, _, String, _, _>(
+                    StorageModel,
+                    Document,
+                    DocumentFacts,
+                    "DocumentIdentityField",
+                ),
                 "root".to_owned(),
                 scope,
                 WorthQueryPrincipalResolutionMode::Ordinary,

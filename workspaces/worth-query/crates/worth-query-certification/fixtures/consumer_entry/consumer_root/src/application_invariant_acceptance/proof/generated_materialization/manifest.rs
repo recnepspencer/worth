@@ -1,4 +1,6 @@
 use worth_query_consumer_values::PlanarVertex;
+use worth_query_decl::facade::application_schema::fragment::select_field;
+use worth_query_decl::facade::application_schema::fragment::RecordSelection;
 use worth_query_host::facade::primary_graph::{
     WorthQueryGeneratedEntity, WorthQueryGeneratedOutputReconstruction,
     WorthQueryGeneratedOutputReconstructionDenial, WorthQueryReconstructedOutputEntity,
@@ -100,15 +102,51 @@ pub(super) fn write_fields(
     vertex: &PlanarVertex,
 ) {
     reconstruction
-        .field(entity, BodyKey::at("BodyKey"), vertex.body_key.clone())
+        .field(
+            entity,
+            select_field::<_, _, _, String, _, _>(
+                worth_query_topology_entry::TopologyRecords,
+                worth_query_topology_entry::Body,
+                worth_query_topology_entry::PlanarPosition,
+                "BodyKey",
+            ),
+            vertex.body_key.clone(),
+        )
         .expect("the typed body key encodes through Query");
     reconstruction
-        .field(entity, PositionX::at("PositionX"), vertex.x)
+        .field(
+            entity,
+            select_field::<_, _, _, <PositionX as RecordSelection>::Value, _, _>(
+                worth_query_topology_entry::TopologyRecords,
+                worth_query_topology_entry::Body,
+                worth_query_topology_entry::PlanarPosition,
+                "PositionX",
+            ),
+            vertex.x,
+        )
         .expect("the typed x coordinate encodes through Query");
     reconstruction
-        .field(entity, PositionY::at("PositionY"), vertex.y)
+        .field(
+            entity,
+            select_field::<_, _, _, <PositionY as RecordSelection>::Value, _, _>(
+                worth_query_topology_entry::TopologyRecords,
+                worth_query_topology_entry::Body,
+                worth_query_topology_entry::PlanarPosition,
+                "PositionY",
+            ),
+            vertex.y,
+        )
         .expect("the typed y coordinate encodes through Query");
     reconstruction
-        .field(entity, Length::at("Length"), length(4))
+        .field(
+            entity,
+            select_field::<_, _, _, <Length as RecordSelection>::Value, _, _>(
+                worth_query_topology_entry::TopologyRecords,
+                worth_query_topology_entry::Body,
+                worth_query_topology_entry::Geometry,
+                "Length",
+            ),
+            length(4),
+        )
         .expect("the typed length encodes through Query");
 }

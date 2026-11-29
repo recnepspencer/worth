@@ -50,7 +50,7 @@ impl OperationHandler<DocumentRetentionSchema, SetRetentionBinding> for SetReten
         }
         let document = match reader.resolve_entity(
             select_field::<_, _, _, String, _, _>(
-                crate::facade::document_retention_model::record_history::RetentionModel,
+                super::super::record_history::RetentionModel,
                 Document,
                 DocumentFacts,
                 "DocumentIdentityField",
@@ -63,7 +63,7 @@ impl OperationHandler<DocumentRetentionSchema, SetRetentionBinding> for SetReten
         match reader.field(
             &document,
             select_field::<_, _, _, u64, _, _>(
-                crate::facade::document_retention_model::record_history::RetentionModel,
+                super::super::record_history::RetentionModel,
                 Document,
                 DocumentFacts,
                 "DocumentRetentionField",
@@ -104,7 +104,7 @@ impl OperationHandler<DocumentRetentionSchema, SetRetentionBinding> for SetReten
         if let Err(error) = writer.write_field(
             &document,
             select_field::<_, _, _, u64, _, _>(
-                crate::facade::document_retention_model::record_history::RetentionModel,
+                super::super::record_history::RetentionModel,
                 Document,
                 DocumentFacts,
                 "DocumentRetentionField",

@@ -4,6 +4,7 @@
 //! Both are declared on the schema, so every court step goes through the same
 //! ordinary application entry an external consumer would use.
 
+use worth_query_decl::facade::application_schema::fragment::select_field;
 pub use worth_query_host::facade::{
     declaration::{
         application_operation::{
@@ -90,7 +91,12 @@ impl ApplicationQueryBinding<DocumentRetentionSchema> for DocumentRetentionQuery
     const LIMITS: ApplicationQueryBindingLimits = ApplicationQueryBindingLimits::results(1);
 
     fn scope_field() -> DocumentIdentityField {
-        DocumentIdentityField::at("DocumentIdentityField")
+        select_field::<_, _, _, String, _, _>(
+            super::schema::RetentionModel,
+            Document,
+            DocumentFacts,
+            "DocumentIdentityField",
+        )
     }
 
     fn principal_binding() -> ApplicationPrincipalBindingRef<
@@ -123,7 +129,12 @@ impl ApplicationQueryBinding<DocumentRetentionSchema> for DocumentRetentionCondi
     const LIMITS: ApplicationQueryBindingLimits = ApplicationQueryBindingLimits::results(1);
 
     fn scope_field() -> DocumentIdentityField {
-        DocumentIdentityField::at("DocumentIdentityField")
+        select_field::<_, _, _, String, _, _>(
+            super::schema::RetentionModel,
+            Document,
+            DocumentFacts,
+            "DocumentIdentityField",
+        )
     }
 
     fn principal_binding() -> ApplicationPrincipalBindingRef<
@@ -147,7 +158,12 @@ impl ApplicationQueryIntent<DocumentRetentionSchema> for DocumentRetentionRead {
 
     fn into_scope(self) -> DocumentRetentionQueryScope {
         DocumentRetentionQueryScope::new(
-            DocumentIdentityField::at("DocumentIdentityField"),
+            select_field::<_, _, _, String, _, _>(
+                super::schema::RetentionModel,
+                Document,
+                DocumentFacts,
+                "DocumentIdentityField",
+            ),
             self.identity,
         )
     }
@@ -171,7 +187,12 @@ impl ApplicationQueryIntent<DocumentRetentionSchema> for DocumentRetentionCondit
 
     fn into_scope(self) -> DocumentRetentionQueryScope {
         DocumentRetentionQueryScope::new(
-            DocumentIdentityField::at("DocumentIdentityField"),
+            select_field::<_, _, _, String, _, _>(
+                super::schema::RetentionModel,
+                Document,
+                DocumentFacts,
+                "DocumentIdentityField",
+            ),
             self.identity,
         )
     }
@@ -214,7 +235,6 @@ impl
 pub type SetRetentionScope = ApplicationMutationFieldScope<DocumentIdentityField>;
 
 impl ApplicationMutationBinding<DocumentRetentionSchema> for SetRetentionBinding {
-
     type Input = SetRetentionInput;
     type InputBinding = SetRetentionInputBinding;
     type Result = DocumentRetentionWritten;
@@ -240,7 +260,12 @@ impl ApplicationMutationBinding<DocumentRetentionSchema> for SetRetentionBinding
         "worth.query.certification.document-retention.command.v1";
 
     fn scope_field() -> DocumentIdentityField {
-        DocumentIdentityField::at("DocumentIdentityField")
+        select_field::<_, _, _, String, _, _>(
+            super::schema::RetentionModel,
+            Document,
+            DocumentFacts,
+            "DocumentIdentityField",
+        )
     }
 
     fn principal_binding() -> ApplicationPrincipalBindingRef<
@@ -264,7 +289,12 @@ impl ApplicationMutationIntent<DocumentRetentionSchema> for SetRetentionIntent {
 
     fn scope_binding(&self) -> SetRetentionScope {
         SetRetentionScope::new(
-            DocumentIdentityField::at("DocumentIdentityField"),
+            select_field::<_, _, _, String, _, _>(
+                super::schema::RetentionModel,
+                Document,
+                DocumentFacts,
+                "DocumentIdentityField",
+            ),
             self.input.identity.clone(),
         )
     }

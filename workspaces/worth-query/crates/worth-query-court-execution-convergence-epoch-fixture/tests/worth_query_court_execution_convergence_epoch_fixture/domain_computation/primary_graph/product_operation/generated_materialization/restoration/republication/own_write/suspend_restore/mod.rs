@@ -1,5 +1,6 @@
 //! Suspends, restores and reads the own-write output through its real record.
 use super::*;
+use worth_query_declaration::facade::application_schema::fragment::select_field;
 
 pub fn suspend_restore_and_read() {
     with_generated_own_write(|world, receipt, _, _| {
@@ -71,10 +72,10 @@ pub fn suspend_restore_and_read() {
             })
             .expect("the fixture read owns its installed host call");
         let layout = graph.layout_for_test();
-        let label = AccountLabel::at("AccountLabel");
-        let status = AccountStatus::at("AccountStatus");
-        let identity = AccountIdentity::at("AccountIdentity");
-        let tag = AccountMembershipTag::at("AccountMembershipTag");
+        let label = select_field::<_, _, _, String, _, _>(worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::ExecutionRecords, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::Account, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::AccountPolicy, "AccountLabel");
+        let status = select_field::<_, _, _, String, _, _>(worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::ExecutionRecords, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::Account, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::AccountPolicy, "AccountStatus");
+        let identity = select_field::<_, _, _, String, _, _>(worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::ExecutionRecords, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::Account, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::AccountPolicy, "AccountIdentity");
+        let tag = select_field::<_, _, _, String, _, _>(worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::ExecutionRecords, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::Account, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::AccountMembership, "AccountMembershipTag");
         let fields = [
             (
                 layout

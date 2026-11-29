@@ -70,7 +70,12 @@ impl GraphModel for AcyclicRecords {
     type Key = FieldSelection<Self, AcyclicNode, NodeFacts, u64>;
     type Weight = RelationFieldSelection<Self, AcyclicNode, AcyclicPrecedes, EdgeFacts, u64>;
     fn node_key() -> Self::Key {
-        Self::Key::at("NodeKey")
+        worth_query_decl::facade::application_schema::fragment::select_field(
+            Self,
+            AcyclicNode,
+            NodeFacts,
+            "NodeKey",
+        )
     }
     fn edge_weight() -> Option<Self::Weight> {
         None

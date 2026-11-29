@@ -4,6 +4,7 @@ use super::schema::{
     Board, BodyDenialBinding, ExternalMapping, MappingTarget, Principal, PrincipalBinding,
     PrincipalIdentity, Schema, BOARD,
 };
+use worth_query_decl::facade::application_schema::fragment::select_field;
 use worth_query_decl::facade::application_schema::fragment::{relation, Registration};
 use worth_query_decl::facade::application_schema::*;
 use worth_query_decl::facade::worth_query_identity;
@@ -53,7 +54,12 @@ impl GenericBoardPrincipal {
                     MappingTarget,
                 )),
                 principal_identity: ApplicationPrincipalIdentityRequirement::from_field(
-                    PrincipalIdentity::at("PrincipalIdentity"),
+                    select_field::<_, _, _, u64, _, _>(
+                        Board,
+                        super::schema::Principal,
+                        super::schema::PrincipalFacts,
+                        "PrincipalIdentity",
+                    ),
                 ),
             },
         )

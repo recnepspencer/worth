@@ -1,6 +1,7 @@
 //! Independent governed readback of the created audit entity.
 pub use super::query::{DocumentQueryParameters, DocumentQueryParametersBinding};
 pub use super::schema::*;
+use worth_query_decl::facade::application_schema::fragment::select_field;
 pub use worth_query_host::facade::{
     declaration::{application_query::*, application_schema::*},
     primary_graph::{
@@ -43,11 +44,17 @@ worth_query_application_query!(pub AuditQuery for Schema: BodySchemaBinding,
 
 pub fn identity_result<Schema: BodySchemaBinding>(
 ) -> ApplicationQueryResultFieldRef<AuditQuery, AuditIdentitySlot, Schema, AuditIdentityField> {
-    ApplicationQueryResultFieldRef::new("identity", AuditIdentityField::at("AuditIdentityField"))
+    ApplicationQueryResultFieldRef::new(
+        "identity",
+        select_field::<_, _, _, String, _, _>(BodyModel, Audit, AuditFacts, "AuditIdentityField"),
+    )
 }
 pub fn retention_result<Schema: BodySchemaBinding>(
 ) -> ApplicationQueryResultFieldRef<AuditQuery, AuditRetentionSlot, Schema, AuditRetentionField> {
-    ApplicationQueryResultFieldRef::new("retention", AuditRetentionField::at("AuditRetentionField"))
+    ApplicationQueryResultFieldRef::new(
+        "retention",
+        select_field::<_, _, _, u64, _, _>(BodyModel, Audit, AuditFacts, "AuditRetentionField"),
+    )
 }
 pub fn prior_retention_result<Schema: BodySchemaBinding>() -> ApplicationQueryResultFieldRef<
     AuditQuery,
@@ -57,13 +64,21 @@ pub fn prior_retention_result<Schema: BodySchemaBinding>() -> ApplicationQueryRe
 > {
     ApplicationQueryResultFieldRef::new(
         "prior_retention",
-        AuditPriorRetentionField::at("AuditPriorRetentionField"),
+        select_field::<_, _, _, u64, _, _>(
+            BodyModel,
+            Audit,
+            AuditFacts,
+            "AuditPriorRetentionField",
+        ),
     )
 }
 
 pub fn actor_result<Schema: BodySchemaBinding>(
 ) -> ApplicationQueryResultFieldRef<AuditQuery, AuditActorSlot, Schema, AuditActorField> {
-    ApplicationQueryResultFieldRef::new("actor", AuditActorField::at("AuditActorField"))
+    ApplicationQueryResultFieldRef::new(
+        "actor",
+        select_field::<_, _, _, u64, _, _>(BodyModel, Audit, AuditActorFacts, "AuditActorField"),
+    )
 }
 pub fn audit_query_definition<const DESTINATION: u64>() -> ApplicationQueryDefinitionBuilder<
     DocumentRetentionSchema<DESTINATION>,
@@ -141,7 +156,7 @@ impl<const DESTINATION: u64> ApplicationQueryBinding<DocumentRetentionSchema<DES
     const IDENTITY: &'static str = "worth.query.body-court.audit-query-binding.v1";
     const LIMITS: ApplicationQueryBindingLimits = ApplicationQueryBindingLimits::results(1);
     fn scope_field() -> AuditIdentityField {
-        AuditIdentityField::at("AuditIdentityField")
+        select_field::<_, _, _, String, _, _>(BodyModel, Audit, AuditFacts, "AuditIdentityField")
     }
     fn principal_binding() -> ApplicationPrincipalBindingRef<
         DocumentRetentionSchema<DESTINATION>,
@@ -162,6 +177,14 @@ impl<const DESTINATION: u64> ApplicationQueryIntent<DocumentRetentionSchema<DEST
         ApplicationQueryParameterSet::new()
     }
     fn into_scope(self) -> Scope<DESTINATION> {
-        Scope::new(AuditIdentityField::at("AuditIdentityField"), self.identity)
+        Scope::new(
+            select_field::<_, _, _, String, _, _>(
+                BodyModel,
+                Audit,
+                AuditFacts,
+                "AuditIdentityField",
+            ),
+            self.identity,
+        )
     }
 }

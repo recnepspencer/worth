@@ -1,4 +1,5 @@
 pub use super::*;
+use worth_query_decl::facade::application_schema::fragment::select_field;
 
 pub fn change_input(
     request_execution: &worth_execution::ExecutionRequest<'_, '_>,
@@ -6,9 +7,7 @@ pub fn change_input(
         TemporalHostSchema,
         TemporalInstallationProgram,
     >,
-    invariant: &primary_graph::WorthQueryApplicationProjectionAuthority<
-        TemporalHostSchema,
-    >,
+    invariant: &primary_graph::WorthQueryApplicationProjectionAuthority<TemporalHostSchema>,
     branch: product::WorthQueryProductBranch,
     input: &str,
 ) -> primary_graph::WorthQueryApplicationCommitOutcome {
@@ -28,9 +27,7 @@ pub fn change_input_with_commit_probe<Guard>(
         TemporalHostSchema,
         TemporalInstallationProgram,
     >,
-    invariant: &primary_graph::WorthQueryApplicationProjectionAuthority<
-        TemporalHostSchema,
-    >,
+    invariant: &primary_graph::WorthQueryApplicationProjectionAuthority<TemporalHostSchema>,
     branch: product::WorthQueryProductBranch,
     input: &str,
     arm: impl FnOnce() -> Guard,
@@ -65,7 +62,12 @@ pub fn change_input_with_commit_probe<Guard>(
             selected
                 .resolve_entity(
                     &host_phase,
-                    IntentIdentityField::at("IntentIdentityField"),
+                    select_field::<_, _, _, String, _, _>(
+                        super::super::super::schema::TemporalModel,
+                        super::super::super::adapters::TemporalIntent,
+                        super::super::super::schema::IntentFacts,
+                        "IntentIdentityField",
+                    ),
                     "intent-1".to_string(),
                     &request,
                     primary_graph::WorthQueryPrincipalResolutionMode::Ordinary,
@@ -97,19 +99,19 @@ pub fn change_input_with_commit_probe<Guard>(
             &host_phase, &admission,
             |reader, scope| {
                 reader
-                    .decision_field(scope, IntentRevisionField::at("IntentRevisionField"))
+                    .decision_field(scope, select_field::<_, _, _, u64, _, _>(super::super::super::schema::TemporalModel, super::super::super::adapters::TemporalIntent, super::super::super::schema::IntentFacts, "IntentRevisionField"))
                     .unwrap();
                 reader
-                    .decision_field(scope, IntentLifecycleField::at("IntentLifecycleField"))
+                    .decision_field(scope, select_field::<_, _, _, String, _, _>(super::super::super::schema::TemporalModel, super::super::super::adapters::TemporalIntent, super::super::super::schema::IntentFacts, "IntentLifecycleField"))
                     .unwrap();
                 reader
-                    .decision_field(scope, IntentGateField::at("IntentGateField"))
+                    .decision_field(scope, select_field::<_, _, _, String, _, _>(super::super::super::schema::TemporalModel, super::super::super::adapters::TemporalIntent, super::super::super::schema::IntentFacts, "IntentGateField"))
                     .unwrap();
                 reader
-                    .decision_field(scope, IntentDueField::at("IntentDueField"))
+                    .decision_field(scope, select_field::<_, _, _, u64, _, _>(super::super::super::schema::TemporalModel, super::super::super::adapters::TemporalIntent, super::super::super::schema::IntentFacts, "IntentDueField"))
                     .unwrap();
                 reader
-                    .decision_field(scope, IntentInputField::at("IntentInputField"))
+                    .decision_field(scope, select_field::<_, _, _, String, _, _>(super::super::super::schema::TemporalModel, super::super::super::adapters::TemporalIntent, super::super::super::schema::IntentFacts, "IntentInputField"))
                     .unwrap();
             },
             worth_query_execution::facade::runtime::ExecutionAllocationPolicy::SystemAllocation,
@@ -141,31 +143,60 @@ pub fn change_input_with_commit_probe<Guard>(
     effects
         .write_field(
             &intent,
-            IntentRevisionField::at("IntentRevisionField"),
+            select_field::<_, _, _, u64, _, _>(
+                super::super::super::schema::TemporalModel,
+                super::super::super::adapters::TemporalIntent,
+                super::super::super::schema::IntentFacts,
+                "IntentRevisionField",
+            ),
             2_u64,
         )
         .unwrap();
     effects
         .write_field(
             &intent,
-            IntentLifecycleField::at("IntentLifecycleField"),
+            select_field::<_, _, _, String, _, _>(
+                super::super::super::schema::TemporalModel,
+                super::super::super::adapters::TemporalIntent,
+                super::super::super::schema::IntentFacts,
+                "IntentLifecycleField",
+            ),
             "active".to_string(),
         )
         .unwrap();
     effects
-        .write_field(&intent, IntentDueField::at("IntentDueField"), 11_u64)
+        .write_field(
+            &intent,
+            select_field::<_, _, _, u64, _, _>(
+                super::super::super::schema::TemporalModel,
+                super::super::super::adapters::TemporalIntent,
+                super::super::super::schema::IntentFacts,
+                "IntentDueField",
+            ),
+            11_u64,
+        )
         .unwrap();
     effects
         .write_field(
             &intent,
-            IntentInputField::at("IntentInputField"),
+            select_field::<_, _, _, String, _, _>(
+                super::super::super::schema::TemporalModel,
+                super::super::super::adapters::TemporalIntent,
+                super::super::super::schema::IntentFacts,
+                "IntentInputField",
+            ),
             input.to_string(),
         )
         .unwrap();
     effects
         .write_field(
             &intent,
-            IntentGateField::at("IntentGateField"),
+            select_field::<_, _, _, String, _, _>(
+                super::super::super::schema::TemporalModel,
+                super::super::super::adapters::TemporalIntent,
+                super::super::super::schema::IntentFacts,
+                "IntentGateField",
+            ),
             "ready".to_string(),
         )
         .unwrap();

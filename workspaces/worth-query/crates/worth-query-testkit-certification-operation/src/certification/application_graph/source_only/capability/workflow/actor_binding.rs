@@ -1,15 +1,18 @@
 //! Recorded-proposer admission does not replace the ordinary document grant.
 pub use super::super::{grants::recorded_operation::RecordedOperationCapability, schema::*};
 pub use super::bindings::GuardedBinding;
+use worth_query_host::facade::declaration::application_schema::fragment::select_field;
 pub use worth_query_host::facade::{
     declaration::application_operation::*, declaration::application_schema::*, primary_graph,
 };
 pub struct ActorBinding;
 impl ApplicationMutationBinding<CapabilitySchema> for ActorBinding {
-    const WORKFLOW_POSTURE: worth_query_host::facade::declaration::application_operation::WorkflowPosture<CapabilitySchema> =
-        worth_query_host::facade::declaration::application_operation::WorkflowPosture::guarded(|| {
-            ApplicationWorkflowExecutionRequirements::occurrence_only()
-        });
+    const WORKFLOW_POSTURE:
+        worth_query_host::facade::declaration::application_operation::WorkflowPosture<
+            CapabilitySchema,
+        > = worth_query_host::facade::declaration::application_operation::WorkflowPosture::guarded(
+        || ApplicationWorkflowExecutionRequirements::occurrence_only(),
+    );
     type Input = SetRetentionInput;
     type InputBinding = SetRetentionInputBinding;
     type Result = DocumentRetentionWritten;
@@ -32,7 +35,12 @@ impl ApplicationMutationBinding<CapabilitySchema> for ActorBinding {
     const HANDLER_IDENTITY: &'static str = "capability-workflow.handler.ActorBinding";
     const IDEMPOTENCY_IDENTITY: &'static str = "capability-workflow.key.ActorBinding";
     fn scope_field() -> DocumentIdentityField {
-        DocumentIdentityField::at("DocumentIdentityField")
+        select_field::<_, _, _, String, _, _>(
+            CapabilityModel,
+            Document,
+            DocumentFacts,
+            "DocumentIdentityField",
+        )
     }
     fn principal_binding() -> ApplicationPrincipalBindingRef<
         CapabilitySchema,

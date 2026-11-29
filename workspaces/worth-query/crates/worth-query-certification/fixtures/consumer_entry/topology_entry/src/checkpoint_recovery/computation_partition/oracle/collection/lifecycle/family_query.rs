@@ -93,11 +93,11 @@ fn members<Schema: TopologySchemaBinding>() -> ApplicationQueryResultRelationRef
 }
 fn key<Schema: TopologySchemaBinding>(
 ) -> ApplicationQueryResultFieldRef<Query, KeySlot, Schema, SupportKey> {
-    ApplicationQueryResultFieldRef::new("key", SupportKey::at("SupportKey"))
+    ApplicationQueryResultFieldRef::new("key", select_field::<_, _, _, String, _, _>(crate::checkpoint_recovery::computation_partition::oracle::collection::lifecycle::members::SupportRecords, crate::checkpoint_recovery::computation_partition::oracle::collection::lifecycle::members::GeneratedSupport, crate::checkpoint_recovery::computation_partition::oracle::collection::lifecycle::members::SupportPayload, "SupportKey"))
 }
 fn value<Schema: TopologySchemaBinding>(
 ) -> ApplicationQueryResultFieldRef<Query, ValueSlot, Schema, SupportValue> {
-    ApplicationQueryResultFieldRef::new("value", SupportValue::at("SupportValue"))
+    ApplicationQueryResultFieldRef::new("value", select_field::<_, _, _, u64, _, _>(crate::checkpoint_recovery::computation_partition::oracle::collection::lifecycle::members::SupportRecords, crate::checkpoint_recovery::computation_partition::oracle::collection::lifecycle::members::GeneratedSupport, crate::checkpoint_recovery::computation_partition::oracle::collection::lifecycle::members::SupportPayload, "SupportValue"))
 }
 pub(super) fn declare<Schema: TopologySchemaBinding>(
     schema: ApplicationSchemaDeclarationBuilder<Schema>,

@@ -24,8 +24,8 @@ macro_rules! phase {
             pub struct Input(pub Row);
             worth_query_structured_value_binding!(pub InputBinding for Input { identity: $identity });
             worth_query_operation!(pub $operation for Schema, input InputBinding;
-                access { read_entities: [Node]; read_fields: [select_field::<_, _, _, String, _, _>(DispatchModel, Node, Facts, "Key"), select_field::<_, _, _, String, _, _>(DispatchModel, Node, Facts, "ParentName"), Value::at("Value"), select_field::<_, _, _, u64, _, _>(DispatchModel, Node, Facts, "Width"), select_field::<_, _, _, u64, _, _>(DispatchModel, Node, crate::dependent_dispatch::schema::storage_model::OutputFacts, "Produced")];
-                    writes: [select_field::<_, _, _, String, _, _>(DispatchModel, Node, Facts, "Key"), select_field::<_, _, _, String, _, _>(DispatchModel, Node, Facts, "ParentName"), Value::at("Value"), select_field::<_, _, _, u64, _, _>(DispatchModel, Node, Facts, "Width"), select_field::<_, _, _, u64, _, _>(DispatchModel, Node, crate::dependent_dispatch::schema::storage_model::OutputFacts, "Produced")]; creates: [Node]; read_relations: [GeneratedBy]; links: [GeneratedBy]; principal_only: []; }
+                access { read_entities: [Node]; read_fields: [select_field::<_, _, _, String, _, _>(DispatchModel, Node, Facts, "Key"), select_field::<_, _, _, String, _, _>(DispatchModel, Node, Facts, "ParentName"), select_field::<_, _, _, u64, _, _>(DispatchModel, Node, Facts, "Value"), select_field::<_, _, _, u64, _, _>(DispatchModel, Node, Facts, "Width"), select_field::<_, _, _, u64, _, _>(DispatchModel, Node, crate::dependent_dispatch::schema::storage_model::OutputFacts, "Produced")];
+                    writes: [select_field::<_, _, _, String, _, _>(DispatchModel, Node, Facts, "Key"), select_field::<_, _, _, String, _, _>(DispatchModel, Node, Facts, "ParentName"), select_field::<_, _, _, u64, _, _>(DispatchModel, Node, Facts, "Value"), select_field::<_, _, _, u64, _, _>(DispatchModel, Node, Facts, "Width"), select_field::<_, _, _, u64, _, _>(DispatchModel, Node, crate::dependent_dispatch::schema::storage_model::OutputFacts, "Produced")]; creates: [Node]; read_relations: [GeneratedBy]; links: [GeneratedBy]; principal_only: []; }
             );
             pub type Operation = $operation;
             impl ApplicationOperationAuthorization<Schema> for Operation {
@@ -128,7 +128,7 @@ macro_rules! phase {
                                 let child = writer.create_entity_in_context(&source, Node::reference(), WorthQueryApplicationEntityKey::new(&key).unwrap())?;
                                 writer.initialize_field(&child, select_field::<_, _, _, String, _, _>(DispatchModel, Node, Facts, "Key"), key.clone())?;
                                 writer.initialize_field(&child, select_field::<_, _, _, String, _, _>(DispatchModel, Node, Facts, "ParentName"), input.0.key.clone())?;
-                                writer.initialize_field(&child, Value::at("Value"), input.0.value + 1)?;
+                                writer.initialize_field(&child, select_field::<_, _, _, u64, _, _>(DispatchModel, Node, Facts, "Value"), input.0.value + 1)?;
                                 writer.initialize_field(&child, select_field::<_, _, _, u64, _, _>(DispatchModel, Node, Facts, "Width"), 1)?;
                                 writer.link(GeneratedBy::reference(), format!("parent:{key}"), &child, &source)?;
                                 writer.create_member::<Children>(&key, &child)?;

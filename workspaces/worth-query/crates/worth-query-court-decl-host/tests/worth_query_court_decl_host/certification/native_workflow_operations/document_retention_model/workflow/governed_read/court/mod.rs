@@ -1,3 +1,4 @@
+use worth_query_host::facade::declaration::application_schema::fragment::select_field;
 pub(crate) use worth_query_testkit_document_retention::facade::document_retention_model::workflow::governed_read::court::*;
 
 #[test]
@@ -31,7 +32,7 @@ fn governed_original_intent_read_uses_fresh_subject_and_independent_audit_at_ret
                 runtime
                     .release_equality_index_generations_for_test(
                         &phase,
-                        DocumentRetentionField::at("DocumentRetentionField")
+                        select_field::<_, _, _, u64, _, _>(worth_query_testkit_document_retention::facade::document_retention_model::correctable_retention::RetentionModel, Document, worth_query_testkit_document_retention::facade::document_retention_model::assessment_output::DocumentFacts, "DocumentRetentionField")
                     )
                     .unwrap()
                     > 0
@@ -40,7 +41,7 @@ fn governed_original_intent_read_uses_fresh_subject_and_independent_audit_at_ret
                 .has_equality_index_generation_for_test(
                     &phase,
                     runtime.current_world(),
-                    DocumentRetentionField::at("DocumentRetentionField")
+                    select_field::<_, _, _, u64, _, _>(worth_query_testkit_document_retention::facade::document_retention_model::correctable_retention::RetentionModel, Document, worth_query_testkit_document_retention::facade::document_retention_model::assessment_output::DocumentFacts, "DocumentRetentionField")
                 )
                 .unwrap());
         })
@@ -132,7 +133,7 @@ fn governed_original_intent_read_uses_fresh_subject_and_independent_audit_at_ret
                     .has_equality_index_generation_for_test(
                         &phase,
                         runtime.current_world(),
-                        DocumentRetentionField::at("DocumentRetentionField")
+                        select_field::<_, _, _, u64, _, _>(worth_query_testkit_document_retention::facade::document_retention_model::correctable_retention::RetentionModel, Document, worth_query_testkit_document_retention::facade::document_retention_model::assessment_output::DocumentFacts, "DocumentRetentionField")
                     )
                     .unwrap(),
                 "subject/audit/exact lookup must leave the unrelated cold index unpublished"

@@ -4,6 +4,7 @@ pub use crate::facade::certification::native_graph_input_guards::child_actions::
     Detail, DetailFacts, DetailLabel,
 };
 pub use crate::facade::certification::native_graph_input_guards::schema::*;
+use worth_query_decl::facade::application_schema::fragment::select_field;
 pub use worth_query_decl::facade::{
     application_query::*, worth_query_application_query, worth_query_portable_type,
     worth_query_query_binding, worth_query_structured_value_binding,
@@ -64,7 +65,10 @@ worth_query_structured_value_binding!(pub DetailResult for String {identity:"wor
 pub struct Label;
 worth_query_portable_type!(Label=>"worth.query.peer-journal.detail-label.v1");
 pub fn label() -> ApplicationQueryResultFieldRef<Query, Label, Schema, DetailLabel> {
-    ApplicationQueryResultFieldRef::new("label", DetailLabel::at("DetailLabel"))
+    ApplicationQueryResultFieldRef::new(
+        "label",
+        select_field::<_, _, _, String, _, _>(InputModel, Detail, DetailFacts, "DetailLabel"),
+    )
 }
 pub fn details() -> ApplicationQueryResultRelationRef<
     Query,
@@ -109,4 +113,4 @@ pub fn scope(read: Read) -> String {
 }
 worth_query_query_binding!(pub ReadBinding for Read,schema Schema,identity "worth.query.peer-journal.binding.v1",input Input,query Query,parameters Parameters=>|_|ApplicationQueryParameterSet::new(),result ResultBinding,
 principal PrincipalBinding,mapping Mapping,principal_entity Principal,principal_identity u64,identity_binding U64ApplicationValueBinding,
-scope ParentIdentity, field ParentIdentity::at("ParentIdentity"),value scope,limits results 20);
+scope ParentIdentity, field select_field::<_, _, _, String, _, _>(InputModel, Parent, ParentFacts, "ParentIdentity"),value scope,limits results 20);

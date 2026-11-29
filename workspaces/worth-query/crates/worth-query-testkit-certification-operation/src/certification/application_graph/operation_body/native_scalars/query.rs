@@ -74,7 +74,12 @@ fn opens<Schema: BodySchemaBinding>() -> Optional<Schema, OpensSlot, DocumentOpe
 fn token<Schema: BodySchemaBinding>() -> Optional<Schema, TokenSlot, DocumentTokenField> {
     ApplicationQueryOptionalResultFieldRef::new(
         "token",
-        DocumentTokenField::at("DocumentTokenField"),
+        select_field::<_, _, _, <DocumentTokenField as RecordSelection>::Value, _, _>(
+            BodyModel,
+            Document,
+            super::records::DocumentScheduleFacts,
+            "DocumentTokenField",
+        ),
     )
 }
 fn payload<Schema: BodySchemaBinding>() -> Optional<Schema, PayloadSlot, DocumentPayloadField> {

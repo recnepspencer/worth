@@ -54,15 +54,15 @@ pub(in super::super) fn seed(
             || WorthQueryApplicationEntityKey::<NumericSchema, Grant>::new(&grant_key).unwrap();
         graph.bind_entity(
             WorthQueryApplicationEntitySeed::new(Grant::reference(), grant())
-                .field(GrantIdentity::at("GrantIdentity"), grant_key.clone())
-                .field(GrantAction::at("GrantAction"), "inspect".to_owned())
-                .field(GrantPurpose::at("GrantPurpose"), "audit".to_owned())
-                .field(Disclosure::at("Disclosure"), "calculation".to_owned())
-                .field(GrantStatus::at("GrantStatus"), "active".to_owned())
-                .field(GrantScopeKey::at("GrantScopeKey"), key.to_owned())
-                .field(GrantNotBefore::at("GrantNotBefore"), 0)
-                .field(GrantNotAfter::at("GrantNotAfter"), u64::MAX)
-                .field(GrantDepth::at("GrantDepth"), 0),
+                .field(select_field::<_, _, _, String, _, _>(NumericModel, crate::facade::certification::application_graph::correction::model::schema::storage_model::Grant, crate::facade::certification::application_graph::correction::model::schema::storage_model::GrantFacts, "GrantIdentity"), grant_key.clone())
+                .field(select_field::<_, _, _, String, _, _>(NumericModel, crate::facade::certification::application_graph::correction::model::schema::storage_model::Grant, crate::facade::certification::application_graph::correction::model::schema::storage_model::GrantFacts, "GrantAction"), "inspect".to_owned())
+                .field(select_field::<_, _, _, String, _, _>(NumericModel, crate::facade::certification::application_graph::correction::model::schema::storage_model::Grant, crate::facade::certification::application_graph::correction::model::schema::storage_model::GrantFacts, "GrantPurpose"), "audit".to_owned())
+                .field(select_field::<_, _, _, String, _, _>(NumericModel, crate::facade::certification::application_graph::correction::model::schema::storage_model::Grant, crate::facade::certification::application_graph::correction::model::schema::storage_model::GrantFacts, "Disclosure"), "calculation".to_owned())
+                .field(select_field::<_, _, _, String, _, _>(NumericModel, crate::facade::certification::application_graph::correction::model::schema::storage_model::Grant, crate::facade::certification::application_graph::correction::model::schema::storage_model::GrantFacts, "GrantStatus"), "active".to_owned())
+                .field(select_field::<_, _, _, String, _, _>(NumericModel, crate::facade::certification::application_graph::correction::model::schema::storage_model::Grant, crate::facade::certification::application_graph::correction::model::schema::storage_model::GrantFacts, "GrantScopeKey"), key.to_owned())
+                .field(select_field::<_, _, _, u64, _, _>(NumericModel, crate::facade::certification::application_graph::correction::model::schema::storage_model::Grant, crate::facade::certification::application_graph::correction::model::schema::storage_model::GrantFacts, "GrantNotBefore"), 0)
+                .field(select_field::<_, _, _, u64, _, _>(NumericModel, crate::facade::certification::application_graph::correction::model::schema::storage_model::Grant, crate::facade::certification::application_graph::correction::model::schema::storage_model::GrantFacts, "GrantNotAfter"), u64::MAX)
+                .field(select_field::<_, _, _, u64, _, _>(NumericModel, crate::facade::certification::application_graph::correction::model::schema::storage_model::Grant, crate::facade::certification::application_graph::correction::model::schema::storage_model::GrantFacts, "GrantDepth"), 0),
         )?;
         graph.bind_relation(WorthQueryApplicationRelationSeed::new(
             GrantResource::reference(),

@@ -1,6 +1,7 @@
 //! Observe actual realization content independently of the producer's decision.
 use super::realization::*;
 use super::*;
+use worth_query_declaration::facade::application_schema::fragment::select_field;
 #[derive(Clone, Debug)]
 pub struct ReadRealization(pub String);
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -18,11 +19,17 @@ worth_query_portable_type!(KeySlot => "dispatch.realization.key");
 worth_query_portable_type!(ValueSlot => "dispatch.realization.value");
 pub fn key_field(
 ) -> ApplicationQueryResultFieldRef<RealizationQuery, KeySlot, Schema, RealizationKey> {
-    ApplicationQueryResultFieldRef::new("key", RealizationKey::at("RealizationKey"))
+    ApplicationQueryResultFieldRef::new(
+        "key",
+        super::schema::storage_model::select_realization_key(),
+    )
 }
 pub fn value_field(
 ) -> ApplicationQueryResultFieldRef<RealizationQuery, ValueSlot, Schema, RealizedValue> {
-    ApplicationQueryResultFieldRef::new("value", RealizedValue::at("RealizedValue"))
+    ApplicationQueryResultFieldRef::new(
+        "value",
+        super::schema::storage_model::select_realized_value(),
+    )
 }
 pub fn definition(
 ) -> ApplicationQueryDefinitionBuilder<Schema, RealizationQuery, (), Realized, Realization> {
@@ -64,4 +71,4 @@ pub fn scope(input: ReadRealization) -> String {
 worth_query_query_binding!(pub Binding for ReadRealization, schema Schema, identity "dispatch.realization.read", input Input,
     query RealizationQuery, parameters Parameters => |_| ApplicationQueryParameterSet::new(), result ResultBinding,
     principal PrincipalBinding, mapping Mapping, principal_entity Principal, principal_identity u64, identity_binding U64ApplicationValueBinding,
-    scope RealizationKey, field RealizationKey::at("RealizationKey"), value scope, limits results 1);
+    scope RealizationKey, field super::schema::storage_model::select_realization_key(), value scope, limits results 1);

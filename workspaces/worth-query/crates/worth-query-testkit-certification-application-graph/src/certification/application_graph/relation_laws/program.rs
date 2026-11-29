@@ -1,6 +1,7 @@
 //! Schema and native action meaning derive from one relation declaration.
 pub use super::{creation::*, feeding::*, handler::Handler, operation::*};
 pub use std::marker::PhantomData;
+use worth_query_decl::facade::application_schema::fragment::select_field;
 pub use worth_query_host::facade::{
     application_contribution::*, declaration::application_program::*, domain::AbsenceLaw,
     primary_graph::WorthQueryPrimaryGraphInstallationDenial,
@@ -129,12 +130,28 @@ impl<L: LawPolicy> Registration<GraphSchema<L>> for GraphContracts<L> {
                         .finish(),
                 )
                 .operation_read_field(EditFeeds::reference(), node_key::<GraphSchema<L>>())
-                .operation_read_field(EditFeeds::reference(), LeafKey::at("LeafKey"))
+                .operation_read_field(
+                    EditFeeds::reference(),
+                    select_field::<_, _, _, u64, _, _>(
+                        UnrestrictedRecords,
+                        Leaf,
+                        LeafFacts,
+                        "LeafKey",
+                    ),
+                )
                 .operation_read_relation(EditFeeds::reference(), feeds::<GraphSchema<L>>())
                 .operation_read_entity(EditFeeds::reference(), node::<GraphSchema<L>>())
                 .operation_read_entity(EditFeeds::reference(), Leaf::reference())
                 .operation_create(EditFeeds::reference(), Leaf::reference())
-                .operation_write(EditFeeds::reference(), LeafKey::at("LeafKey"))
+                .operation_write(
+                    EditFeeds::reference(),
+                    select_field::<_, _, _, u64, _, _>(
+                        UnrestrictedRecords,
+                        Leaf,
+                        LeafFacts,
+                        "LeafKey",
+                    ),
+                )
                 .operation_link(EditFeeds::reference(), feeds::<GraphSchema<L>>())
                 .operation_unlink(EditFeeds::reference(), feeds::<GraphSchema<L>>())
                 .operation_delete(EditFeeds::reference(), node::<GraphSchema<L>>())

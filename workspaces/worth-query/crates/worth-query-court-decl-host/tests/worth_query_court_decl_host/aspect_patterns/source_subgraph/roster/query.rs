@@ -31,7 +31,12 @@ fn root_mark(
 ) -> ApplicationQueryOptionalAspectFieldRef<Query, RootMark, Schema, sparse_owner::OwnerMark> {
     ApplicationQueryOptionalAspectFieldRef::new(
         "owner_mark",
-        sparse_owner::OwnerMark::at("OwnerMark"),
+        select_field::<_, _, _, u64, _, _>(
+            SourceFeature,
+            Source,
+            crate::aspect_patterns::source_subgraph::roster::sparse_owner::SourceMark,
+            "OwnerMark",
+        ),
     )
 }
 pub struct RemarkMark;

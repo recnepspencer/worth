@@ -1,4 +1,5 @@
 use crate::domain_computation::primary_graph::tests::invariant_projection::*;
+use worth_query_declaration::facade::application_schema::fragment::select_field;
 use worth_query_execution::facade::domain_computation::WorthQueryInvariantProjectionDenialKind as Kind;
 use worth_relational::facade::transactions::RelationalExecutionDenialCause as Cause;
 pub fn check_snapshot_door(door: u8) {
@@ -28,7 +29,7 @@ pub fn check_snapshot_door(door: u8) {
                         .relations(execution, AccountOwner::reference())
                         .map(|rows| rows.len()),
                     _ => snapshot
-                        .field(execution, &account, AccountStatus::at("AccountStatus"))
+                        .field(execution, &account, select_field::<_, _, _, String, _, _>(worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::ExecutionRecords, Account, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::AccountPolicy, "AccountStatus"))
                         .map(|value| usize::from(value.is_some())),
                 }
                 .map_err(|denial| denial.kind())

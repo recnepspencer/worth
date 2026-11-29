@@ -1,3 +1,4 @@
+use worth_query_decl::facade::application_schema::fragment::select_field;
 pub use worth_query_host::facade::{
     declaration::application_query::ApplicationQueryParameterSet, primary_graph, product,
 };
@@ -56,7 +57,12 @@ pub fn read_across<Interleaved>(
             selected
                 .resolve_entity(
                     &host_phase,
-                    IntentIdentityField::at("IntentIdentityField"),
+                    select_field::<_, _, _, String, _, _>(
+                        TemporalModel,
+                        TemporalIntent,
+                        IntentFacts,
+                        "IntentIdentityField",
+                    ),
                     "intent-1".to_owned(),
                     &request,
                     primary_graph::WorthQueryPrincipalResolutionMode::Ordinary,

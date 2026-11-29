@@ -1,3 +1,4 @@
+use worth_query_decl::facade::application_schema::fragment::select_field;
 pub(crate) use worth_query_testkit_certification::facade::certification::temporal_conditional_oracle_parity::managed_cleanup::*;
 
 #[test]
@@ -29,7 +30,12 @@ fn conditional_reinstallation_retains_failed_cleanup_without_repeating_business(
     assert_eq!((contacts.2, contacts.3), (1, 1));
     assert_authoritative_value(
         &world,
-        IntentEffectField::at("IntentEffectField"),
+        select_field::<_, _, _, String, _, _>(
+            worth_query_testkit_host::facade::host::schema::TemporalModel,
+            worth_query_testkit_host::facade::host::adapters::TemporalIntent,
+            worth_query_testkit_host::facade::host::schema::IntentFacts,
+            "IntentEffectField",
+        ),
         "payload".to_string(),
     );
     drop(guard);
@@ -77,7 +83,12 @@ fn conditional_reinstallation_retains_failed_cleanup_without_repeating_business(
     );
     assert_authoritative_value(
         &world,
-        IntentEffectField::at("IntentEffectField"),
+        select_field::<_, _, _, String, _, _>(
+            worth_query_testkit_host::facade::host::schema::TemporalModel,
+            worth_query_testkit_host::facade::host::adapters::TemporalIntent,
+            worth_query_testkit_host::facade::host::schema::IntentFacts,
+            "IntentEffectField",
+        ),
         "payload".to_string(),
     );
 }

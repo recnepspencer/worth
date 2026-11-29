@@ -1,5 +1,6 @@
 //! Ordinary authenticated read projects the nested field through its binding.
 pub use super::super::schema::*;
+use worth_query_decl::facade::application_schema::fragment::select_field;
 pub use worth_query_host::facade::{
     declaration::{application_query::*, application_schema::*},
     primary_graph::*,
@@ -14,7 +15,12 @@ pub fn identity_field(
 {
     ApplicationQueryResultFieldRef::new(
         "identity",
-        CompanionIdentityField::at("CompanionIdentityField"),
+        select_field::<_, _, _, String, _, _>(
+            CompanionModel,
+            Companion,
+            CompanionFacts,
+            "CompanionIdentityField",
+        ),
     )
 }
 worth_query_portable_type!(ValueSlot => "canonical-companion.value-slot.v1");
@@ -25,7 +31,15 @@ worth_query_application_query!(pub ValueQuery for CanonicalSchema, identity "can
 
 pub fn value_field(
 ) -> ApplicationQueryResultFieldRef<ValueQuery, ValueSlot, CanonicalSchema, CompanionValueField> {
-    ApplicationQueryResultFieldRef::new("value", CompanionValueField::at("CompanionValueField"))
+    ApplicationQueryResultFieldRef::new(
+        "value",
+        select_field::<_, _, _, String, _, _>(
+            CompanionModel,
+            Companion,
+            CompanionFacts,
+            "CompanionValueField",
+        ),
+    )
 }
 
 pub fn definition(
@@ -81,7 +95,12 @@ impl ApplicationQueryBinding<CanonicalSchema> for ReadBinding {
     const IDENTITY: &'static str = "canonical-companion.read-binding.v1";
     const LIMITS: ApplicationQueryBindingLimits = ApplicationQueryBindingLimits::results(1);
     fn scope_field() -> CompanionIdentityField {
-        CompanionIdentityField::at("CompanionIdentityField")
+        select_field::<_, _, _, String, _, _>(
+            CompanionModel,
+            Companion,
+            CompanionFacts,
+            "CompanionIdentityField",
+        )
     }
     fn principal_binding() -> ApplicationPrincipalBindingRef<
         CanonicalSchema,
@@ -101,7 +120,12 @@ impl ApplicationQueryIntent<CanonicalSchema> for ReadValue {
     }
     fn into_scope(self) -> ReadScope {
         ReadScope::new(
-            CompanionIdentityField::at("CompanionIdentityField"),
+            select_field::<_, _, _, String, _, _>(
+                CompanionModel,
+                Companion,
+                CompanionFacts,
+                "CompanionIdentityField",
+            ),
             self.identity,
         )
     }

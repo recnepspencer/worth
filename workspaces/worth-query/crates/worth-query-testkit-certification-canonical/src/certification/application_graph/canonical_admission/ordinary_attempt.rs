@@ -1,4 +1,6 @@
 //! Ordinary public read attempts retain decoder refusal until fact completion.
+use worth_query_decl::facade::application_schema::fragment::RecordSelection;
+use worth_query_decl::facade::application_schema::fragment::select_field;
 pub use super::{host, operation::InputBinding, schema::*};
 pub use worth_query_testkit_document_retention::facade::document_retention_model::operator_identity::{
     authenticate_operator, request_scope,
@@ -44,7 +46,12 @@ pub fn observe_twice(host: &host::Host) -> Observed {
         let root = selected
             .resolve_entity(
                 &phase,
-                DocumentIdentityField::at("DocumentIdentityField"),
+                select_field::<_, _, _, String, _, _>(
+                    StorageModel,
+                    Document,
+                    DocumentFacts,
+                    "DocumentIdentityField",
+                ),
                 "root".to_owned(),
                 &request,
                 WorthQueryPrincipalResolutionMode::Ordinary,
@@ -72,7 +79,12 @@ pub fn observe_twice(host: &host::Host) -> Observed {
             .observe_field(
                 &execution,
                 &root,
-                DocumentValueField::at("DocumentValueField"),
+                select_field::<_, _, _, <DocumentValueField as RecordSelection>::Value, _, _>(
+                    StorageModel,
+                    Document,
+                    DocumentFacts,
+                    "DocumentValueField",
+                ),
             )
             .unwrap();
         assert_eq!(
@@ -83,7 +95,12 @@ pub fn observe_twice(host: &host::Host) -> Observed {
         let second_refused = match attempt.observe_field(
             &execution,
             &root,
-            DocumentValueField::at("DocumentValueField"),
+            select_field::<_, _, _, <DocumentValueField as RecordSelection>::Value, _, _>(
+                StorageModel,
+                Document,
+                DocumentFacts,
+                "DocumentValueField",
+            ),
         ) {
             Ok(value) => {
                 assert_eq!(value.0, super::value());

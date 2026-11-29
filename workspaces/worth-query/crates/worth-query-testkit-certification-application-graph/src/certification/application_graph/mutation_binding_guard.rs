@@ -59,7 +59,7 @@ macro_rules! worlds_certification_application_graph_mutation_binding_guard_rs_ad
                 let document = selected
                     .resolve_entity(
                         &phase,
-                        DocumentIdentityField::at("DocumentIdentityField"),
+                        worth_query_host::facade::declaration::application_schema::fragment::select_field::<_, _, _, String, _, _>(worth_query_testkit_document_retention::facade::document_retention_model::schema::RetentionModel, worth_query_testkit_document_retention::facade::document_retention_model::host::Document, worth_query_testkit_document_retention::facade::document_retention_model::retention_entry::DocumentFacts, "DocumentIdentityField"),
                         DOCUMENT_IDENTITY.to_owned(),
                         &scope,
                         WorthQueryPrincipalResolutionMode::Ordinary,

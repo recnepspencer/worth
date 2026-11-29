@@ -2,6 +2,7 @@
 //! index, and the query bindings both are admitted under.
 use crate::domain_computation::primary_graph::tests::fixture::decision_read_world::schema::*;
 use worth_query_declaration::facade::application_query::*;
+use worth_query_declaration::facade::application_schema::fragment::select_field;
 use worth_query_declaration::facade::application_schema::*;
 use worth_query_declaration::worth_query_application_query;
 use worth_query_declaration::worth_query_portable_type;
@@ -56,7 +57,7 @@ pub fn shape<Q: ApplicationQueryMarkerIdentity<DecisionReadSchema>>(
             DecisionReadSchema,
             PrincipalIdentity,
         >::new(
-            "identity", PrincipalIdentity::at("PrincipalIdentity")
+            "identity", select_field::<_, _, _, u64, _, _>(DecisionRecords, crate::domain_computation::primary_graph::tests::fixture::decision_read_world::schema::Principal, PrincipalFacts, "PrincipalIdentity")
         ))
         .build()
 }
@@ -116,7 +117,7 @@ macro_rules! binding {
             const IDENTITY: &'static str = $identity;
             const LIMITS: ApplicationQueryBindingLimits = ApplicationQueryBindingLimits::results(8);
             fn scope_field() -> PrincipalIdentity {
-                PrincipalIdentity::at("PrincipalIdentity")
+                select_field::<_, _, _, u64, _, _>(DecisionRecords, crate::domain_computation::primary_graph::tests::fixture::decision_read_world::schema::Principal, PrincipalFacts, "PrincipalIdentity")
             }
             fn principal_binding() -> ApplicationPrincipalBindingRef<
                 DecisionReadSchema,

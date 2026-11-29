@@ -1,3 +1,4 @@
+use worth_query_declaration::facade::application_schema::fragment::select_field;
 pub use worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::world_installation::installed_authorization_world;
 pub use worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::schema_types::live_scope;
 pub use worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::Account;
@@ -37,7 +38,7 @@ fn installed_invariant_projection_reads_one_pinned_typed_graph_snapshot() {
         .iter()
         .map(|account| {
             snapshot
-                .field(execution, account, AccountStatus::at("AccountStatus"))
+                .field(execution, account, select_field::<_, _, _, String, _, _>(worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::ExecutionRecords, Account, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::AccountPolicy, "AccountStatus"))
                 .expect("request remains live")
                 .expect("installed account status must project")
         })
@@ -91,7 +92,7 @@ fn independently_installed_graphs_mint_distinct_projection_identities() {
         second_snapshot.field(
             execution,
             &first_account,
-            AccountStatus::at("AccountStatus")
+            select_field::<_, _, _, String, _, _>(worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::ExecutionRecords, Account, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::AccountPolicy, "AccountStatus")
         ),
         Ok(None),
         "a foreign projection identity must not be reinterpreted in this graph"
@@ -113,11 +114,11 @@ fn invariant_entity_identity_exposes_the_resolved_instance() {
                     &phase,
                     |reader| {
                         let open = reader
-                            .resolve_entity(AccountStatus::at("AccountStatus"), "open".to_string())
+                            .resolve_entity(select_field::<_, _, _, String, _, _>(worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::ExecutionRecords, Account, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::AccountPolicy, "AccountStatus"), "open".to_string())
                             .unwrap();
                         let unrelated = reader
                             .resolve_entity(
-                                AccountStatus::at("AccountStatus"),
+                                select_field::<_, _, _, String, _, _>(worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::ExecutionRecords, Account, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::AccountPolicy, "AccountStatus"),
                                 "unrelated".to_string(),
                             )
                             .unwrap();
@@ -148,7 +149,7 @@ fn locked_projection_uses_indexes_and_directional_adjacency_without_graph_scans(
                     |reader| {
                         let principal = reader
                             .resolve_entity(
-                                PrincipalIdentityField::at("PrincipalIdentityField"),
+                                select_field::<_, _, _, u64, _, _>(worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::PrincipalRecords, Principal, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::PrincipalIdentity, "PrincipalIdentityField"),
                                 1_u64,
                             )
                             .unwrap();
@@ -156,7 +157,7 @@ fn locked_projection_uses_indexes_and_directional_adjacency_without_graph_scans(
                             .relations_from(AccountOwner::reference(), &principal)
                             .unwrap();
                         let open = reader
-                            .resolve_entity(AccountStatus::at("AccountStatus"), "open".to_string())
+                            .resolve_entity(select_field::<_, _, _, String, _, _>(worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::ExecutionRecords, Account, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::AccountPolicy, "AccountStatus"), "open".to_string())
                             .unwrap();
                         let owners = reader
                             .relations_to(AccountOwner::reference(), &open)
@@ -165,7 +166,7 @@ fn locked_projection_uses_indexes_and_directional_adjacency_without_graph_scans(
                             .iter()
                             .map(|relation| {
                                 reader
-                                    .field(relation.to(), AccountStatus::at("AccountStatus"))
+                                    .field(relation.to(), select_field::<_, _, _, String, _, _>(worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::ExecutionRecords, Account, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::AccountPolicy, "AccountStatus"))
                                     .unwrap()
                             })
                             .collect::<Vec<String>>();
@@ -208,7 +209,7 @@ fn optional_locked_resolution_distinguishes_absence_from_ambiguity_and_counts_wo
                     |reader| {
                         reader
                             .resolve_optional_entity(
-                                AccountStatus::at("AccountStatus"),
+                                select_field::<_, _, _, String, _, _>(worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::ExecutionRecords, Account, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::AccountPolicy, "AccountStatus"),
                                 "missing".to_string(),
                             )
                             .unwrap()
@@ -321,7 +322,7 @@ fn admitted_projection_supplies_its_exact_root_without_an_equality_lookup() {
                 .expect("the selected product branch remains admitted")
                 .resolve_entity(
                     &phase,
-                    AccountStatus::at("AccountStatus"),
+                    select_field::<_, _, _, String, _, _>(worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::ExecutionRecords, Account, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::AccountPolicy, "AccountStatus"),
                     "open".to_string(),
                     &request,
                     WorthQueryPrincipalResolutionMode::Ordinary,
@@ -359,7 +360,7 @@ fn admitted_projection_supplies_its_exact_root_without_an_equality_lookup() {
                 .project_admitted_operation(
                     &phase,
                     &admission,
-                    |reader, root| reader.field(root, AccountStatus::at("AccountStatus")),
+                    |reader, root| reader.field(root, select_field::<_, _, _, String, _, _>(worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::ExecutionRecords, Account, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::AccountPolicy, "AccountStatus")),
                     worth_execution::ExecutionAllocationPolicy::SystemAllocation,
                 )
                 .unwrap()

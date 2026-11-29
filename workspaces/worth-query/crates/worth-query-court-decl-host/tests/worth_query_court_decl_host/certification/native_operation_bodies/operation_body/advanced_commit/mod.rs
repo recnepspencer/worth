@@ -1,3 +1,4 @@
+use worth_query_declaration::facade::application_schema::fragment::select_field;
 pub(crate) use worth_query_testkit_certification_operation::facade::certification::native_operation_bodies::operation_body::advanced_commit::*;
 
 #[test]
@@ -28,7 +29,7 @@ fn authored_body_advanced_effects_cannot_replace_native_execution() {
             let document = selected
                 .resolve_entity(
                     &phase,
-                    DocumentIdentityField::at("DocumentIdentityField"),
+                    select_field::<_, _, _, String, _, _>(worth_query_testkit_certification_operation::facade::certification::application_graph::operation_body::BodyModel, worth_query_testkit_certification_operation::facade::certification::application_graph::operation_body::Document, worth_query_testkit_certification_operation::facade::certification::application_graph::operation_body::DocumentFacts, "DocumentIdentityField"),
                     super::DOCUMENT_IDENTITY.to_owned(),
                     &scope,
                     WorthQueryPrincipalResolutionMode::Ordinary,
@@ -57,7 +58,7 @@ fn authored_body_advanced_effects_cannot_replace_native_execution() {
                             reader
                                 .decision_field(
                                     target,
-                                    DocumentRetentionField::at("DocumentRetentionField")
+                                    select_field::<_, _, _, u64, _, _>(worth_query_testkit_certification_operation::facade::certification::application_graph::operation_body::BodyModel, worth_query_testkit_certification_operation::facade::certification::application_graph::operation_body::Document, worth_query_testkit_certification_operation::facade::certification::application_graph::operation_body::DocumentFacts, "DocumentRetentionField")
                                 )
                                 .unwrap(),
                             Some(7)
@@ -87,7 +88,7 @@ fn authored_body_advanced_effects_cannot_replace_native_execution() {
             effects
                 .write_field(
                     &target,
-                    DocumentRetentionField::at("DocumentRetentionField"),
+                    select_field::<_, _, _, u64, _, _>(worth_query_testkit_certification_operation::facade::certification::application_graph::operation_body::BodyModel, worth_query_testkit_certification_operation::facade::certification::application_graph::operation_body::Document, worth_query_testkit_certification_operation::facade::certification::application_graph::operation_body::DocumentFacts, "DocumentRetentionField"),
                     99,
                 )
                 .unwrap();

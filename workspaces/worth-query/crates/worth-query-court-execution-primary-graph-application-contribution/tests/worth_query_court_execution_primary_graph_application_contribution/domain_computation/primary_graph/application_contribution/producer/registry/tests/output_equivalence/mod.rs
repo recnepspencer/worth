@@ -8,6 +8,7 @@ pub use worth_query_declaration::facade::application_schema as schema;
 pub use worth_query_installation::facade as domain;
 
 use schema::fragment::{self, RecordSelection};
+use worth_query_declaration::facade::application_schema::fragment::select_field;
 #[path = "records.rs"]
 mod records;
 use records::*;
@@ -37,7 +38,7 @@ impl Fixture for Struct {
     type Entity = Output<0>;
     type Field = fragment::FieldSelection<Model<0>, Output<0>, Values<0>, u64>;
     fn field() -> Self::Field {
-        Self::Field::at("Value")
+        select_field::<Model<0>, _, _, u64, _, _>(Model::<0>, Output::<0>, Values::<0>, "Value")
     }
 }
 struct Scalar;
@@ -57,7 +58,7 @@ impl Fixture for Scalar {
     type Entity = Output<1>;
     type Field = fragment::FieldSelection<Model<1>, Output<1>, Values<1>, u64>;
     fn field() -> Self::Field {
-        Self::Field::at("value")
+        select_field::<Model<1>, _, _, u64, _, _>(Model::<1>, Output::<1>, Values::<1>, "value")
     }
 }
 struct ShapeChanged;
@@ -77,7 +78,7 @@ impl Fixture for ShapeChanged {
     type Entity = Output<2>;
     type Field = fragment::FieldSelection<Model<2>, Output<2>, Values<2>, u64>;
     fn field() -> Self::Field {
-        Self::Field::at("Value")
+        select_field::<Model<2>, _, _, u64, _, _>(Model::<2>, Output::<2>, Values::<2>, "Value")
     }
 }
 struct Missing;
@@ -97,7 +98,7 @@ impl Fixture for Missing {
     type Entity = Output<3>;
     type Field = fragment::FieldSelection<Model<3>, Output<3>, Values<3>, u64>;
     fn field() -> Self::Field {
-        Self::Field::at("Sibling")
+        select_field::<Model<3>, _, _, u64, _, _>(Model::<3>, Output::<3>, Values::<3>, "Sibling")
     }
 }
 struct Role<S>(std::marker::PhantomData<S>);

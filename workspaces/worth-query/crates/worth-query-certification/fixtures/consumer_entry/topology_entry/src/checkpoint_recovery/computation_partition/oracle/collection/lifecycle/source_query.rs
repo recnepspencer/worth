@@ -123,43 +123,99 @@ pub(super) struct EntrySetKeySlot;
 worth_query_portable_type!(EntrySetKeySlot => "collection-source-read.set_key");
 fn set_key<Schema: TopologySchemaBinding>(
 ) -> ApplicationQueryResultFieldRef<Query, EntrySetKeySlot, Schema, EntrySetKey> {
-    ApplicationQueryResultFieldRef::new("set_key", EntrySetKey::at("EntrySetKey"))
+    ApplicationQueryResultFieldRef::new(
+        "set_key",
+        select_field::<_, _, _, String, _, _>(
+            super::super::super::super::facts::FactsRecords,
+            super::super::super::super::facts::EntrySet,
+            super::super::super::super::facts::EntrySetFacts,
+            "EntrySetKey",
+        ),
+    )
 }
 pub(super) struct EntrySetWeightSlot;
 worth_query_portable_type!(EntrySetWeightSlot => "collection-source-read.weight");
 fn weight<Schema: TopologySchemaBinding>(
 ) -> ApplicationQueryResultFieldRef<Query, EntrySetWeightSlot, Schema, EntrySetWeight> {
-    ApplicationQueryResultFieldRef::new("weight", EntrySetWeight::at("EntrySetWeight"))
+    ApplicationQueryResultFieldRef::new(
+        "weight",
+        select_field::<_, _, _, u64, _, _>(
+            super::super::super::super::facts::FactsRecords,
+            super::super::super::super::facts::EntrySet,
+            super::super::super::super::facts::EntrySetFacts,
+            "EntrySetWeight",
+        ),
+    )
 }
 pub(super) struct EntryNumberSlot;
 worth_query_portable_type!(EntryNumberSlot => "collection-source-read.number");
 fn number<Schema: TopologySchemaBinding>(
 ) -> ApplicationQueryResultFieldRef<Query, EntryNumberSlot, Schema, EntryNumber> {
-    ApplicationQueryResultFieldRef::new("number", EntryNumber::at("EntryNumber"))
+    ApplicationQueryResultFieldRef::new(
+        "number",
+        select_field::<_, _, _, u64, _, _>(
+            super::super::super::super::facts::FactsRecords,
+            super::super::super::super::facts::SetEntry,
+            super::super::super::super::facts::SetEntryFacts,
+            "EntryNumber",
+        ),
+    )
 }
 pub(super) struct EntryRegionSlot;
 worth_query_portable_type!(EntryRegionSlot => "collection-source-read.region");
 fn region<Schema: TopologySchemaBinding>(
 ) -> ApplicationQueryResultFieldRef<Query, EntryRegionSlot, Schema, EntryRegion> {
-    ApplicationQueryResultFieldRef::new("region", EntryRegion::at("EntryRegion"))
+    ApplicationQueryResultFieldRef::new(
+        "region",
+        select_field::<_, _, _, u64, _, _>(
+            super::super::super::super::facts::FactsRecords,
+            super::super::super::super::facts::SetEntry,
+            super::super::super::super::facts::SetEntryFacts,
+            "EntryRegion",
+        ),
+    )
 }
 pub(super) struct EntryValueBitsSlot;
 worth_query_portable_type!(EntryValueBitsSlot => "collection-source-read.value");
 fn value<Schema: TopologySchemaBinding>(
 ) -> ApplicationQueryResultFieldRef<Query, EntryValueBitsSlot, Schema, EntryValueBits> {
-    ApplicationQueryResultFieldRef::new("value", EntryValueBits::at("EntryValueBits"))
+    ApplicationQueryResultFieldRef::new(
+        "value",
+        select_field::<_, _, _, u64, _, _>(
+            super::super::super::super::facts::FactsRecords,
+            super::super::super::super::facts::SetEntry,
+            super::super::super::super::facts::SetEntryFacts,
+            "EntryValueBits",
+        ),
+    )
 }
 pub(super) struct EntryWorkSlot;
 worth_query_portable_type!(EntryWorkSlot => "collection-source-read.work");
 fn work<Schema: TopologySchemaBinding>(
 ) -> ApplicationQueryResultFieldRef<Query, EntryWorkSlot, Schema, EntryWork> {
-    ApplicationQueryResultFieldRef::new("work", EntryWork::at("EntryWork"))
+    ApplicationQueryResultFieldRef::new(
+        "work",
+        select_field::<_, _, _, u64, _, _>(
+            super::super::super::super::facts::FactsRecords,
+            super::super::super::super::facts::SetEntry,
+            super::super::super::super::facts::SetEntryFacts,
+            "EntryWork",
+        ),
+    )
 }
 pub(super) struct EntryFaultSlot;
 worth_query_portable_type!(EntryFaultSlot => "collection-source-read.fault");
 fn fault<Schema: TopologySchemaBinding>(
 ) -> ApplicationQueryResultFieldRef<Query, EntryFaultSlot, Schema, EntryFault> {
-    ApplicationQueryResultFieldRef::new("fault", EntryFault::at("EntryFault"))
+    ApplicationQueryResultFieldRef::new(
+        "fault",
+        select_field::<_, _, _, u64, _, _>(
+            super::super::super::super::facts::FactsRecords,
+            super::super::super::super::facts::SetEntry,
+            super::super::super::super::facts::SetEntryFacts,
+            "EntryFault",
+        ),
+    )
 }
 
 pub(super) fn declare<Schema: TopologySchemaBinding>(

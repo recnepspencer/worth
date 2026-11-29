@@ -1,5 +1,6 @@
 //! capability relation traversal does not enter sealed decision dependencies.
 use crate::domain_computation::primary_graph::tests::application_attempt::decision_adjacency::*;
+use worth_query_declaration::facade::application_schema::fragment::select_field;
 
 #[test]
 fn capability_relation_traversal_does_not_enter_sealed_decision_dependencies() {
@@ -67,10 +68,10 @@ fn capability_relation_traversal_does_not_enter_sealed_decision_dependencies() {
                             .relations_from(AccountOwner::reference(), principal)
                             .unwrap();
                         let account = reader
-                            .resolve_entity(AccountStatus::at("AccountStatus"), "open".to_string())
+                            .resolve_entity(select_field::<_, _, _, String, _, _>(worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::ExecutionRecords, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::Account, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::AccountPolicy, "AccountStatus"), "open".to_string())
                             .unwrap();
                         reader
-                            .require_decision_field(&account, AccountStatus::at("AccountStatus"))
+                            .require_decision_field(&account, select_field::<_, _, _, String, _, _>(worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::ExecutionRecords, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::Account, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::AccountPolicy, "AccountStatus"))
                             .unwrap();
                     },
                     AllocationPolicy::SystemAllocation,

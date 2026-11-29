@@ -5,6 +5,7 @@ pub use worth_query_host::facade::declaration::application_query::{
     ApplicationQueryResultFieldRef, ApplicationQueryResultRelationRef,
     ApplicationQueryResultShapeBuilder, ForwardResultTraversal, ManyResults,
 };
+use worth_query_host::facade::declaration::application_schema::fragment::select_field;
 pub use worth_query_host::facade::{declaration, primary_graph, worth_query_application_query};
 
 pub use super::{
@@ -154,13 +155,26 @@ pub type IdentityResultField<Slot> = ApplicationQueryResultFieldRef<
 >;
 
 pub fn scope_identity() -> IdentityResultField<IntentLiveIdentitySlot> {
-    ApplicationQueryResultFieldRef::new("identity", IntentIdentityField::at("IntentIdentityField"))
+    ApplicationQueryResultFieldRef::new(
+        "identity",
+        select_field::<_, _, _, String, _, _>(
+            super::TemporalModel,
+            TemporalIntent,
+            IntentFacts,
+            "IntentIdentityField",
+        ),
+    )
 }
 
 pub fn target_identity() -> IdentityResultField<IntentLiveTargetIdentitySlot> {
     ApplicationQueryResultFieldRef::new(
         "target_identity",
-        IntentIdentityField::at("IntentIdentityField"),
+        select_field::<_, _, _, String, _, _>(
+            super::TemporalModel,
+            TemporalIntent,
+            IntentFacts,
+            "IntentIdentityField",
+        ),
     )
 }
 

@@ -4,6 +4,7 @@ pub use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 pub use std::sync::Arc;
 pub use std::task::{Context, Poll, Waker};
 pub use std::time::Duration;
+use worth_query_decl::facade::application_schema::fragment::select_field;
 
 pub use worth_query_host::facade::{admission, domain, primary_graph};
 
@@ -110,7 +111,15 @@ impl
     ) -> Result<Self::Projection, primary_graph::WorthQueryTemporalInvocationFailure> {
         self.contacts.projection.fetch_add(1, Ordering::SeqCst);
         reader
-            .require_decision_field(scope, IntentIdentityField::at("IntentIdentityField"))
+            .require_decision_field(
+                scope,
+                select_field::<_, _, _, String, _, _>(
+                    super::schema::TemporalModel,
+                    TemporalIntent,
+                    super::schema::IntentFacts,
+                    "IntentIdentityField",
+                ),
+            )
             .map_err(|denial| {
                 primary_graph::WorthQueryTemporalInvocationFailure::new(
                     primary_graph::WorthQueryTemporalInvocationFailureKind::ProjectionRejected,
@@ -118,7 +127,15 @@ impl
                 )
             })?;
         let identity = reader
-            .decision_field(scope, IntentIdentityField::at("IntentIdentityField"))
+            .decision_field(
+                scope,
+                select_field::<_, _, _, String, _, _>(
+                    super::schema::TemporalModel,
+                    TemporalIntent,
+                    super::schema::IntentFacts,
+                    "IntentIdentityField",
+                ),
+            )
             .map_err(|denial| {
                 primary_graph::WorthQueryTemporalInvocationFailure::new(
                     primary_graph::WorthQueryTemporalInvocationFailureKind::ProjectionRejected,
@@ -132,7 +149,15 @@ impl
                 )
             })?;
         reader
-            .decision_field(scope, IntentEffectField::at("IntentEffectField"))
+            .decision_field(
+                scope,
+                select_field::<_, _, _, String, _, _>(
+                    super::schema::TemporalModel,
+                    TemporalIntent,
+                    super::schema::IntentFacts,
+                    "IntentEffectField",
+                ),
+            )
             .map_err(|denial| {
                 primary_graph::WorthQueryTemporalInvocationFailure::new(
                     primary_graph::WorthQueryTemporalInvocationFailureKind::ProjectionRejected,
@@ -167,7 +192,16 @@ impl
             )
         })?;
         effects
-            .write_field(&target, IntentEffectField::at("IntentEffectField"), input.0)
+            .write_field(
+                &target,
+                select_field::<_, _, _, String, _, _>(
+                    super::schema::TemporalModel,
+                    TemporalIntent,
+                    super::schema::IntentFacts,
+                    "IntentEffectField",
+                ),
+                input.0,
+            )
             .map_err(|denial| {
                 primary_graph::WorthQueryTemporalInvocationFailure::new(
                     primary_graph::WorthQueryTemporalInvocationFailureKind::InvocationRejected,

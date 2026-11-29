@@ -48,9 +48,9 @@ fn install() -> WorthQueryProgramApplicationRuntime<Schema, Program> {
                     Record::reference(),
                     WorthQueryApplicationEntityKey::new("record").unwrap(),
                 )
-                .field(Key::at("Key"), "record".to_owned())
-                .field(Sink::at("Sink"), 0)
-                .field(Value3::at("value"), 33),
+                .field(select_field::<_, _, _, String, _, _>(ClassModel, Record, Identity, "Key"), "record".to_owned())
+                .field(select_field::<_, _, _, u64, _, _>(ClassModel, Record, Identity, "Sink"), 0)
+                .field(select_field::<_, _, _, u64, _, _>(ClassModel, Record, classes::Class3, "value"), 33),
             )?;
             Ok(())
         },

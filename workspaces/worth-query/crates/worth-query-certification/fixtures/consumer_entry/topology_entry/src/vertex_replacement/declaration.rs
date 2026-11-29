@@ -19,7 +19,15 @@ pub(crate) fn declare_vertex_replacement<Schema: TopologySchemaBinding>(
         // adjacencies are retained before the three mutation targets are admitted.
         .operation_projection_work_budget(operation, 128)
         .operation_read_entity(operation, Body::reference())
-        .operation_read_field(operation, crate::PrincipalIdentity::at("PrincipalIdentity"))
+        .operation_read_field(
+            operation,
+            select_field::<_, _, _, u64, _, _>(
+                crate::PrincipalRecords,
+                crate::Principal,
+                crate::PrincipalFacts,
+                "PrincipalIdentity",
+            ),
+        )
         .operation_read_field(
             operation,
             select_field::<_, _, _, String, _, _>(

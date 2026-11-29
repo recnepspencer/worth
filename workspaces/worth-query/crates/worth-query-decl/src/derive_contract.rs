@@ -59,10 +59,10 @@
 //! # impl Owner {
 //! #     fn reference() -> ApplicationPrincipalBindingRef<Schema, Self, Mapping, Principal, u64, U64ApplicationValueBinding> {
 //! #         ApplicationPrincipalBindingRef::from_requirements("Owner", ApplicationPrincipalBindingRequirements {
-//! #             mapping_identity: ApplicationPrincipalMappingIdentityRequirement::from_field(Identity::at("Identity")),
-//! #             mapping_status: ApplicationPrincipalMappingStatusRequirement::from_field(Status::at("Status")),
+//! #             mapping_identity: ApplicationPrincipalMappingIdentityRequirement::from_field(MappingRow::COL.identity),
+//! #             mapping_status: ApplicationPrincipalMappingStatusRequirement::from_field(MappingRow::COL.status),
 //! #             target: ApplicationPrincipalTargetRequirement::from_relation(Target::reference()),
-//! #             principal_identity: ApplicationPrincipalIdentityRequirement::from_field(PrincipalKey::at("PrincipalKey")),
+//! #             principal_identity: ApplicationPrincipalIdentityRequirement::from_field(PrincipalRow::COL.principal_key),
 //! #         })
 //! #     }
 //! # }
@@ -156,10 +156,10 @@
 //! # impl Owner {
 //! #     fn reference() -> ApplicationPrincipalBindingRef<Schema, Self, Mapping, Principal, u64, U64ApplicationValueBinding> {
 //! #         ApplicationPrincipalBindingRef::from_requirements("Owner", ApplicationPrincipalBindingRequirements {
-//! #             mapping_identity: ApplicationPrincipalMappingIdentityRequirement::from_field(Identity::at("Identity")),
-//! #             mapping_status: ApplicationPrincipalMappingStatusRequirement::from_field(Status::at("Status")),
+//! #             mapping_identity: ApplicationPrincipalMappingIdentityRequirement::from_field(MappingRow::COL.identity),
+//! #             mapping_status: ApplicationPrincipalMappingStatusRequirement::from_field(MappingRow::COL.status),
 //! #             target: ApplicationPrincipalTargetRequirement::from_relation(Target::reference()),
-//! #             principal_identity: ApplicationPrincipalIdentityRequirement::from_field(PrincipalKey::at("PrincipalKey")),
+//! #             principal_identity: ApplicationPrincipalIdentityRequirement::from_field(PrincipalRow::COL.principal_key),
 //! #         })
 //! #     }
 //! # }
@@ -235,10 +235,10 @@
 //! # impl Owner {
 //! #     fn reference() -> ApplicationPrincipalBindingRef<Schema, Self, Mapping, Principal, u64, U64ApplicationValueBinding> {
 //! #         ApplicationPrincipalBindingRef::from_requirements("Owner", ApplicationPrincipalBindingRequirements {
-//! #             mapping_identity: ApplicationPrincipalMappingIdentityRequirement::from_field(Identity::at("Identity")),
-//! #             mapping_status: ApplicationPrincipalMappingStatusRequirement::from_field(Status::at("Status")),
+//! #             mapping_identity: ApplicationPrincipalMappingIdentityRequirement::from_field(MappingRow::COL.identity),
+//! #             mapping_status: ApplicationPrincipalMappingStatusRequirement::from_field(MappingRow::COL.status),
 //! #             target: ApplicationPrincipalTargetRequirement::from_relation(Target::reference()),
-//! #             principal_identity: ApplicationPrincipalIdentityRequirement::from_field(PrincipalKey::at("PrincipalKey")),
+//! #             principal_identity: ApplicationPrincipalIdentityRequirement::from_field(PrincipalRow::COL.principal_key),
 //! #         })
 //! #     }
 //! # }
@@ -313,7 +313,6 @@
 //!         task_key: u64,
 //!     }
 //! }
-//! type Key = board::TaskKey;
 //! ```
 //!
 //! The same declarations made `pub` expose them:
@@ -334,6 +333,5 @@
 //!         pub task_key: u64,
 //!     }
 //! }
-//! type Key = board::TaskKey;
-//! assert_eq!(Key::at("TaskKey").path(), "TaskKey");
+//! assert_eq!(board::TaskRow::select_task_key().path(), "TaskKey");
 //! ```

@@ -83,7 +83,12 @@ pub(super) fn observe_replacement<Schema: TopologySchemaBinding>(
         [Ok(anchor), Ok(retired), Ok(next)] => {
             let editor = reader
                 .resolve_entity(
-                    crate::PrincipalIdentity::at("PrincipalIdentity"),
+                    select_field::<_, _, _, u64, _, _>(
+                        crate::PrincipalRecords,
+                        crate::Principal,
+                        crate::PrincipalFacts,
+                        "PrincipalIdentity",
+                    ),
                     *reader.principal_identity(),
                 )
                 .and_then(|editor| reader.mutation_target(&editor));

@@ -1,3 +1,4 @@
+use worth_query_decl::facade::application_schema::fragment::select_field;
 pub use worth_query_host::facade::declaration::{
     application_operation::{
         ApplicationCapabilityMutationBinding, ApplicationMutationBinding,
@@ -51,8 +52,9 @@ pub struct WorkflowApprovalBinding;
 pub type WorkflowAdvanceScope = ApplicationMutationFieldScope<DocumentIdentityField>;
 
 impl ApplicationMutationBinding<DocumentRetentionSchema> for WorkflowAdvanceBinding {
-    const WORKFLOW_POSTURE: worth_query_decl::facade::application_operation::WorkflowPosture<DocumentRetentionSchema> =
-        worth_query_decl::facade::application_operation::WorkflowPosture::Control;
+    const WORKFLOW_POSTURE: worth_query_decl::facade::application_operation::WorkflowPosture<
+        DocumentRetentionSchema,
+    > = worth_query_decl::facade::application_operation::WorkflowPosture::Control;
 
     type Input = WorkflowAdvanceInput;
     type InputBinding = WorkflowAdvanceInputBinding;
@@ -77,7 +79,12 @@ impl ApplicationMutationBinding<DocumentRetentionSchema> for WorkflowAdvanceBind
     const IDEMPOTENCY_IDENTITY: &'static str = "worth.query.certification.workflow-advance.v1";
 
     fn scope_field() -> DocumentIdentityField {
-        DocumentIdentityField::at("DocumentIdentityField")
+        select_field::<_, _, _, String, _, _>(
+            super::super::super::schema::RetentionModel,
+            Document,
+            DocumentFacts,
+            "DocumentIdentityField",
+        )
     }
 
     fn principal_binding() -> ApplicationPrincipalBindingRef<
@@ -97,8 +104,9 @@ impl ApplicationCapabilityMutationBinding<DocumentRetentionSchema> for WorkflowA
 }
 
 impl ApplicationMutationBinding<DocumentRetentionSchema> for WorkflowApprovalBinding {
-    const WORKFLOW_POSTURE: worth_query_decl::facade::application_operation::WorkflowPosture<DocumentRetentionSchema> =
-        worth_query_decl::facade::application_operation::WorkflowPosture::Control;
+    const WORKFLOW_POSTURE: worth_query_decl::facade::application_operation::WorkflowPosture<
+        DocumentRetentionSchema,
+    > = worth_query_decl::facade::application_operation::WorkflowPosture::Control;
 
     type Input = WorkflowAdvanceInput;
     type InputBinding = WorkflowAdvanceInputBinding;
@@ -123,7 +131,12 @@ impl ApplicationMutationBinding<DocumentRetentionSchema> for WorkflowApprovalBin
     const IDEMPOTENCY_IDENTITY: &'static str = "worth.query.certification.workflow-approval.v1";
 
     fn scope_field() -> DocumentIdentityField {
-        DocumentIdentityField::at("DocumentIdentityField")
+        select_field::<_, _, _, String, _, _>(
+            super::super::super::schema::RetentionModel,
+            Document,
+            DocumentFacts,
+            "DocumentIdentityField",
+        )
     }
 
     fn principal_binding() -> ApplicationPrincipalBindingRef<
@@ -151,7 +164,12 @@ impl ApplicationMutationIntent<DocumentRetentionSchema> for WorkflowAdvanceInten
 
     fn scope_binding(&self) -> WorkflowAdvanceScope {
         WorkflowAdvanceScope::new(
-            DocumentIdentityField::at("DocumentIdentityField"),
+            select_field::<_, _, _, String, _, _>(
+                super::super::super::schema::RetentionModel,
+                Document,
+                DocumentFacts,
+                "DocumentIdentityField",
+            ),
             self.input.document_identity.clone(),
         )
     }
@@ -166,7 +184,12 @@ impl ApplicationMutationIntent<DocumentRetentionSchema> for WorkflowApprovalInte
 
     fn scope_binding(&self) -> WorkflowAdvanceScope {
         WorkflowAdvanceScope::new(
-            DocumentIdentityField::at("DocumentIdentityField"),
+            select_field::<_, _, _, String, _, _>(
+                super::super::super::schema::RetentionModel,
+                Document,
+                DocumentFacts,
+                "DocumentIdentityField",
+            ),
             self.input.document_identity.clone(),
         )
     }

@@ -7,6 +7,7 @@ pub use super::super::{
 };
 pub use super::*;
 pub use std::num::NonZeroUsize;
+use worth_query_decl::facade::application_schema::fragment::select_field;
 pub use worth_query_host::facade::{
     application_entry::{
         WorthQueryApplicationReadObservation as Root, WorthQueryApplicationRequestExt,
@@ -138,7 +139,12 @@ pub fn capture_public(application: &App) -> Subjects<PublicChanges> {
             let scope = selected
                 .resolve_entity(
                     &phase,
-                    DocumentIdentityField::at("DocumentIdentityField"),
+                    select_field::<_, _, _, String, _, _>(
+                        RetentionModel,
+                        Document,
+                        DocumentFacts,
+                        "DocumentIdentityField",
+                    ),
                     DOCUMENT_IDENTITY.to_owned(),
                     &request,
                     WorthQueryPrincipalResolutionMode::Ordinary,
@@ -195,7 +201,12 @@ pub fn capture_governed(application: &App) -> Subjects<GovernedChanges> {
             let scope = selected
                 .resolve_entity(
                     &phase,
-                    DocumentIdentityField::at("DocumentIdentityField"),
+                    select_field::<_, _, _, String, _, _>(
+                        RetentionModel,
+                        Document,
+                        DocumentFacts,
+                        "DocumentIdentityField",
+                    ),
                     DOCUMENT_IDENTITY.to_owned(),
                     &request,
                     WorthQueryPrincipalResolutionMode::Ordinary,

@@ -1,4 +1,5 @@
 //! Independent committed read truth, through the public query owner.
+use worth_query_decl::facade::application_schema::fragment::select_field;
 pub use super::schema::*;
 pub use worth_query_testkit_document_retention::facade::document_retention_model::operator_identity::{
     authenticate_operator, request_scope,
@@ -30,7 +31,12 @@ pub fn retention_field() -> ApplicationQueryResultFieldRef<
 > {
     ApplicationQueryResultFieldRef::new(
         "retention",
-        DocumentRetentionField::at("DocumentRetentionField"),
+        select_field::<_, _, _, u64, _, _>(
+            RetentionModel,
+            Document,
+            DocumentFacts,
+            "DocumentRetentionField",
+        ),
     )
 }
 pub fn identity_field() -> ApplicationQueryResultFieldRef<
@@ -41,7 +47,12 @@ pub fn identity_field() -> ApplicationQueryResultFieldRef<
 > {
     ApplicationQueryResultFieldRef::new(
         "identity",
-        DocumentIdentityField::at("DocumentIdentityField"),
+        select_field::<_, _, _, String, _, _>(
+            RetentionModel,
+            Document,
+            DocumentFacts,
+            "DocumentIdentityField",
+        ),
     )
 }
 pub fn definition() -> ApplicationQueryDefinitionBuilder<
@@ -102,7 +113,12 @@ impl ApplicationQueryBinding<SourceOnlyRetentionSchema> for ReadBinding {
     const IDENTITY: &'static str = "source-only-retention.read-binding.v1";
     const LIMITS: ApplicationQueryBindingLimits = ApplicationQueryBindingLimits::results(1);
     fn scope_field() -> DocumentIdentityField {
-        DocumentIdentityField::at("DocumentIdentityField")
+        select_field::<_, _, _, String, _, _>(
+            RetentionModel,
+            Document,
+            DocumentFacts,
+            "DocumentIdentityField",
+        )
     }
     fn principal_binding() -> ApplicationPrincipalBindingRef<
         SourceOnlyRetentionSchema,
@@ -122,7 +138,12 @@ impl ApplicationQueryIntent<SourceOnlyRetentionSchema> for ReadRetention {
     }
     fn into_scope(self) -> ReadScope {
         ReadScope::new(
-            DocumentIdentityField::at("DocumentIdentityField"),
+            select_field::<_, _, _, String, _, _>(
+                RetentionModel,
+                Document,
+                DocumentFacts,
+                "DocumentIdentityField",
+            ),
             self.identity,
         )
     }

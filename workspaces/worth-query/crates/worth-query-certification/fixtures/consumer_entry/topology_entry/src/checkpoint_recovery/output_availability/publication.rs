@@ -2,6 +2,7 @@
 use super::*;
 use members::{Quantity, QuantityKey, QuantitySnapshot};
 use worth_query_decl::facade::application_schema::fragment::select_field;
+use worth_query_decl::facade::application_schema::fragment::RecordSelection;
 use worth_query_host::facade::primary_graph::HandlerFailure;
 type Run<B> = Box<
     dyn Fn(
@@ -31,10 +32,10 @@ macro_rules! handler {
                 if $observe {
                     let observed = (|| -> Result<(), HandlerExecutionDenial> {
                         let output = reader.resolve_entity(
-                            QuantityKey::at("QuantityKey"),
+                            select_field::<_, _, _, String, _, _>(super::members::AvailabilityRecords, super::members::Quantity, super::members::QuantityFacts, "QuantityKey"),
                             output_key(&input.scope_key),
                         )?;
-                        reader.field(&output, QuantitySnapshot::at("QuantitySnapshot"))?;
+                        reader.field(&output, select_field::<_, _, _, <QuantitySnapshot as RecordSelection>::Value, _, _>(super::members::AvailabilityRecords, super::members::Quantity, super::members::QuantityFacts, "QuantitySnapshot"))?;
                         Ok(())
                     })();
                     if let Err(error) = observed {
@@ -84,10 +85,28 @@ fn create(
         )
         .map_err(HandlerExecutionDenial::new)?;
     writer
-        .initialize_field(&target, QuantityKey::at("QuantityKey"), key.to_owned())
+        .initialize_field(
+            &target,
+            select_field::<_, _, _, String, _, _>(
+                crate::checkpoint_recovery::output_availability::members::AvailabilityRecords,
+                crate::checkpoint_recovery::output_availability::members::Quantity,
+                crate::checkpoint_recovery::output_availability::members::QuantityFacts,
+                "QuantityKey",
+            ),
+            key.to_owned(),
+        )
         .map_err(HandlerExecutionDenial::new)?;
     writer
-        .initialize_field(&target, QuantitySnapshot::at("QuantitySnapshot"), value)
+        .initialize_field(
+            &target,
+            select_field::<_, _, _, <QuantitySnapshot as RecordSelection>::Value, _, _>(
+                crate::checkpoint_recovery::output_availability::members::AvailabilityRecords,
+                crate::checkpoint_recovery::output_availability::members::Quantity,
+                crate::checkpoint_recovery::output_availability::members::QuantityFacts,
+                "QuantitySnapshot",
+            ),
+            value,
+        )
         .map_err(HandlerExecutionDenial::new)?;
     writer
         .create_output::<binding::Created>(&target)
@@ -99,10 +118,27 @@ fn preserve(
     value: Snapshot,
 ) -> Result<(), HandlerExecutionDenial> {
     let target = writer
-        .resolve_entity(QuantityKey::at("QuantityKey"), key.to_owned())
+        .resolve_entity(
+            select_field::<_, _, _, String, _, _>(
+                crate::checkpoint_recovery::output_availability::members::AvailabilityRecords,
+                crate::checkpoint_recovery::output_availability::members::Quantity,
+                crate::checkpoint_recovery::output_availability::members::QuantityFacts,
+                "QuantityKey",
+            ),
+            key.to_owned(),
+        )
         .map_err(HandlerExecutionDenial::new)?;
     writer
-        .write_field(&target, QuantitySnapshot::at("QuantitySnapshot"), value)
+        .write_field(
+            &target,
+            select_field::<_, _, _, <QuantitySnapshot as RecordSelection>::Value, _, _>(
+                crate::checkpoint_recovery::output_availability::members::AvailabilityRecords,
+                crate::checkpoint_recovery::output_availability::members::Quantity,
+                crate::checkpoint_recovery::output_availability::members::QuantityFacts,
+                "QuantitySnapshot",
+            ),
+            value,
+        )
         .map_err(HandlerExecutionDenial::new)?;
     writer
         .preserve_output::<binding::Preserved>(&target)

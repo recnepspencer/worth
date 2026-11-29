@@ -1,5 +1,6 @@
 //! Journey 5: residual evaluation is metered by the request and stops at
 //! its safe points with typed denials.
+use worth_query_decl::facade::application_schema::fragment::select_field;
 use super::world::{funded_search, Host, Seed};
 use super::*;
 use std::cell::Cell;
@@ -132,21 +133,55 @@ fn retained_two_predicate_exact_root_reconstructs_both_missing_index_generations
     host.with_host_advancement(|phase| {
         assert!(
             runtime
-                .release_equality_index_generations_for_test(&phase, Status::at("Status"))
+                .release_equality_index_generations_for_test(
+                    &phase,
+                    select_field::<_, _, _, String, _, _>(
+                        super::schema::Board,
+                        super::schema::Task,
+                        super::schema::TaskFacts,
+                        "Status"
+                    )
+                )
                 .expect("Status equality index evicts")
                 > 0
         );
         assert!(
             runtime
-                .release_equality_index_generations_for_test(&phase, Rank::at("Rank"))
+                .release_equality_index_generations_for_test(
+                    &phase,
+                    select_field::<_, _, _, i64, _, _>(
+                        super::schema::Board,
+                        super::schema::Task,
+                        super::schema::TaskFacts,
+                        "Rank"
+                    )
+                )
                 .expect("Rank equality index evicts")
                 > 0
         );
         assert!(!runtime
-            .has_equality_index_generation_for_test(&phase, world, Status::at("Status"))
+            .has_equality_index_generation_for_test(
+                &phase,
+                world,
+                select_field::<_, _, _, String, _, _>(
+                    super::schema::Board,
+                    super::schema::Task,
+                    super::schema::TaskFacts,
+                    "Status"
+                )
+            )
             .expect("Status generation residency check succeeds"));
         assert!(!runtime
-            .has_equality_index_generation_for_test(&phase, world, Rank::at("Rank"))
+            .has_equality_index_generation_for_test(
+                &phase,
+                world,
+                select_field::<_, _, _, i64, _, _>(
+                    super::schema::Board,
+                    super::schema::Task,
+                    super::schema::TaskFacts,
+                    "Rank"
+                )
+            )
             .expect("Rank generation residency check succeeds"));
     })
     .expect("host advancement opens for eviction");
@@ -175,13 +210,31 @@ fn retained_two_predicate_exact_root_reconstructs_both_missing_index_generations
     host.with_host_advancement(|phase| {
         assert!(
             runtime
-                .has_equality_index_generation_for_test(&phase, world, Status::at("Status"))
+                .has_equality_index_generation_for_test(
+                    &phase,
+                    world,
+                    select_field::<_, _, _, String, _, _>(
+                        super::schema::Board,
+                        super::schema::Task,
+                        super::schema::TaskFacts,
+                        "Status"
+                    )
+                )
                 .expect("Status generation residency check succeeds"),
             "Status predicate generation must be reconstructed"
         );
         assert!(
             runtime
-                .has_equality_index_generation_for_test(&phase, world, Rank::at("Rank"))
+                .has_equality_index_generation_for_test(
+                    &phase,
+                    world,
+                    select_field::<_, _, _, i64, _, _>(
+                        super::schema::Board,
+                        super::schema::Task,
+                        super::schema::TaskFacts,
+                        "Rank"
+                    )
+                )
                 .expect("Rank generation residency check succeeds"),
             "Rank predicate generation must be reconstructed"
         );

@@ -1,6 +1,7 @@
 //! Capability, ability, and policy declarations for the governed board court.
 use super::*;
 use worth_query_decl::facade::application_capability::*;
+use worth_query_decl::facade::application_schema::fragment::select_field;
 use worth_query_decl::facade::application_schema::fragment::Registration;
 use worth_query_decl::facade::*;
 
@@ -33,7 +34,12 @@ impl ApplicationCapabilityRequest<GovSchema, ReadBoard> for ReadBoardAccess {
     > {
         Ok(ApplicationCapabilityRequestProjection::new(
             ApplicationCapabilityEntitySelector::new(
-                ProjectKey::at("ProjectKey"),
+                select_field::<_, _, _, String, _, _>(
+                    GovModel,
+                    Project,
+                    ProjectFacts,
+                    "ProjectKey",
+                ),
                 ApplicationEncodedScalarValue::<StringApplicationValueBinding>::try_new(
                     self.project.clone(),
                 )
@@ -64,33 +70,107 @@ impl Registration<GovSchema> for GovAccess {
             BoardGrant::reference(),
         )
         .target(ApplicationCapabilityTargetDefinition::new(
-            ApplicationCapabilityValueBinding::new(GrantAction::at("GrantAction"), tag(1)).unwrap(),
+            ApplicationCapabilityValueBinding::new(
+                select_field::<_, _, _, u64, _, _>(
+                    GovModel,
+                    BoardGrant,
+                    BoardGrantFacts,
+                    "GrantAction",
+                ),
+                tag(1),
+            )
+            .unwrap(),
             ApplicationCapabilityRelationBinding::from_reference(GrantResource::reference()),
             ApplicationCapabilityRelationDimension::not_applicable(),
-            ApplicationCapabilityFieldDimension::bound(GrantDisclosure::at("GrantDisclosure"))
-                .unwrap(),
-            ApplicationCapabilityValueBinding::new(GrantPurpose::at("GrantPurpose"), tag(1))
-                .unwrap(),
+            ApplicationCapabilityFieldDimension::bound(select_field::<_, _, _, u64, _, _>(
+                GovModel,
+                BoardGrant,
+                BoardGrantFacts,
+                "GrantDisclosure",
+            ))
+            .unwrap(),
+            ApplicationCapabilityValueBinding::new(
+                select_field::<_, _, _, u64, _, _>(
+                    GovModel,
+                    BoardGrant,
+                    BoardGrantFacts,
+                    "GrantPurpose",
+                ),
+                tag(1),
+            )
+            .unwrap(),
         ))
         .constraints(ApplicationCapabilityConstraintDefinition::new(
             ApplicationCapabilityMagnitudeDimension::not_applicable(),
             ApplicationCapabilityCardinalityDimension::One,
             ApplicationCapabilityCurrentnessDefinition::new(
-                ApplicationCapabilityValueBinding::new(GrantStatus::at("GrantStatus"), tag(1))
-                    .unwrap(),
+                ApplicationCapabilityValueBinding::new(
+                    select_field::<_, _, _, u64, _, _>(
+                        GovModel,
+                        BoardGrant,
+                        BoardGrantFacts,
+                        "GrantStatus",
+                    ),
+                    tag(1),
+                )
+                .unwrap(),
                 ApplicationCapabilityWorkflowDefinition::new(
-                    ApplicationCapabilityFieldBinding::from_reference(GrantScope::at("GrantScope"))
-                        .unwrap(),
-                    ApplicationCapabilityFieldBinding::from_reference(ProjectKey::at("ProjectKey"))
-                        .unwrap(),
+                    ApplicationCapabilityFieldBinding::from_reference(select_field::<
+                        _,
+                        _,
+                        _,
+                        String,
+                        _,
+                        _,
+                    >(
+                        GovModel,
+                        BoardGrant,
+                        BoardGrantFacts,
+                        "GrantScope",
+                    ))
+                    .unwrap(),
+                    ApplicationCapabilityFieldBinding::from_reference(select_field::<
+                        _,
+                        _,
+                        _,
+                        String,
+                        _,
+                        _,
+                    >(
+                        GovModel,
+                        Project,
+                        ProjectFacts,
+                        "ProjectKey",
+                    ))
+                    .unwrap(),
                 ),
                 ApplicationCapabilityValidityDefinition::new(
                     ApplicationCapabilityValidityTimeline::UnixEpochSeconds,
-                    ApplicationCapabilityFieldBinding::from_reference(GrantNotBefore::at(
+                    ApplicationCapabilityFieldBinding::from_reference(select_field::<
+                        _,
+                        _,
+                        _,
+                        u64,
+                        _,
+                        _,
+                    >(
+                        GovModel,
+                        BoardGrant,
+                        BoardGrantFacts,
                         "GrantNotBefore",
                     ))
                     .unwrap(),
-                    ApplicationCapabilityFieldBinding::from_reference(GrantNotAfter::at(
+                    ApplicationCapabilityFieldBinding::from_reference(select_field::<
+                        _,
+                        _,
+                        _,
+                        u64,
+                        _,
+                        _,
+                    >(
+                        GovModel,
+                        BoardGrant,
+                        BoardGrantFacts,
                         "GrantNotAfter",
                     ))
                     .unwrap(),
@@ -102,8 +182,13 @@ impl Registration<GovSchema> for GovAccess {
             ApplicationCapabilityRelationBinding::from_reference(GrantParent::reference()),
             ApplicationCapabilityRelationBinding::from_reference(GrantGrantor::reference()),
             ApplicationCapabilityRelationBinding::from_reference(GrantGrantee::reference()),
-            ApplicationCapabilityFieldBinding::from_reference(GrantDepth::at("GrantDepth"))
-                .unwrap(),
+            ApplicationCapabilityFieldBinding::from_reference(select_field::<_, _, _, u64, _, _>(
+                GovModel,
+                BoardGrant,
+                BoardGrantFacts,
+                "GrantDepth",
+            ))
+            .unwrap(),
             BoardProv::reference(),
         ))
         .composition(ApplicationCapabilityComposition::new(
@@ -124,7 +209,12 @@ impl Registration<GovSchema> for GovAccess {
                 ApplicationCapabilityDisclosureRule::permit([
                     ApplicationCapabilityScopeGuard::requiring([
                         ApplicationCapabilityAcceptedValues::one_of(
-                            GrantDisclosure::at("GrantDisclosure"),
+                            select_field::<_, _, _, u64, _, _>(
+                                GovModel,
+                                BoardGrant,
+                                BoardGrantFacts,
+                                "GrantDisclosure",
+                            ),
                             [tag(1)],
                         )
                         .unwrap(),
@@ -152,7 +242,15 @@ impl Registration<GovSchema> for GovAccess {
                     .finish(),
             )
             .operation_projection_work_budget(InspectBoard::reference(), 32)
-            .operation_read_field(InspectBoard::reference(), ProjectKey::at("ProjectKey"))
+            .operation_read_field(
+                InspectBoard::reference(),
+                select_field::<_, _, _, String, _, _>(
+                    GovModel,
+                    Project,
+                    ProjectFacts,
+                    "ProjectKey",
+                ),
+            )
             .capability(cap))
     }
 }

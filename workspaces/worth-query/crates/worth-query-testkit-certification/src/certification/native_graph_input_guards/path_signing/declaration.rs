@@ -3,6 +3,8 @@ pub use super::{super::revision_query, binding::*, schema::*};
 pub use crate::facade::certification::peer_audit::{
     Journal, JournalActor, JournalName, JournalRevision, ParentJournal,
 };
+use worth_query_decl::facade::application_schema::fragment::select_field;
+use worth_query_decl::facade::application_schema::fragment::RecordSelection;
 pub use worth_query_decl::facade::{
     application_query::ApplicationQueryRootPath, worth_query_operation,
     worth_query_operation_creates, worth_query_operation_links, worth_query_operation_reads,
@@ -82,33 +84,57 @@ pub fn graph_body() -> ApplicationOperationBody<Schema, GraphSign, SignGraph> {
     op.body()
         .in_scope(Row::reference())
         .unwrap()
-        .assign_value_at_path(parent(), ParentRevision::at("ParentRevision"), &next)
+        .assign_value_at_path(
+            parent(),
+            select_field::<_, _, _, u64, _, _>(InputModel, Parent, ParentFacts, "ParentRevision"),
+            &next,
+        )
         .unwrap()
         .create_in_scope(GraphEvidence::reference(), "verification")
         .unwrap()
         .capture_from_scope(
-            RowValue::at("RowValue"),
-            SignedValue::at("SignedValue"),
+            select_field::<_, _, _, u64, _, _>(InputModel, Row, RowFacts, "RowValue"),
+            select_field::<_, _, _, u64, _, _>(
+                InputModel,
+                GraphEvidence,
+                GraphFacts,
+                "SignedValue",
+            ),
             ApplicationOperationBodyCaptureRole::Subject,
         )
         .unwrap()
         .capture_from_path(
             parent(),
-            Company::at("Company"),
-            SignedCompany::at("SignedCompany"),
+            select_field::<_, _, _, String, _, _>(InputModel, Parent, ParentFacts, "Company"),
+            select_field::<_, _, _, String, _, _>(
+                InputModel,
+                GraphEvidence,
+                GraphFacts,
+                "SignedCompany",
+            ),
             ApplicationOperationBodyCaptureRole::Subject,
         )
         .unwrap()
         .capture_from_path(
             parent(),
-            ParentRevision::at("ParentRevision"),
-            SignedRevision::at("SignedRevision"),
+            select_field::<_, _, _, u64, _, _>(InputModel, Parent, ParentFacts, "ParentRevision"),
+            select_field::<_, _, _, u64, _, _>(
+                InputModel,
+                GraphEvidence,
+                GraphFacts,
+                "SignedRevision",
+            ),
             ApplicationOperationBodyCaptureRole::AuditContext,
         )
         .unwrap()
         .signed_by::<GraphBinding>(
-            GraphActor::at("GraphActor"),
-            GraphProvenance::at("GraphProvenance"),
+            select_field::<_, _, _, u64, _, _>(InputModel, GraphEvidence, GraphFacts, "GraphActor"),
+            select_field::<_, _, _, <GraphProvenance as RecordSelection>::Value, _, _>(
+                InputModel,
+                GraphEvidence,
+                GraphFacts,
+                "GraphProvenance",
+            ),
             "path-verification",
         )
         .unwrap()
@@ -116,9 +142,35 @@ pub fn graph_body() -> ApplicationOperationBody<Schema, GraphSign, SignGraph> {
         .unwrap()
         .with_peer(Journal::reference(), "signed-audit", |audit| {
             audit
-                .initialize(JournalName::at("JournalName"), "signed".to_string())?
-                .initialize_value(JournalRevision::at("JournalRevision"), &next)?
-                .initialize_from_principal_identity::<GraphBinding>(JournalActor::at(
+                .initialize(
+                    select_field::<_, _, _, String, _, _>(
+                        InputModel,
+                        Journal,
+                        crate::facade::certification::peer_audit::JournalFacts,
+                        "JournalName",
+                    ),
+                    "signed".to_string(),
+                )?
+                .initialize_value(
+                    select_field::<_, _, _, u64, _, _>(
+                        InputModel,
+                        Journal,
+                        crate::facade::certification::peer_audit::JournalFacts,
+                        "JournalRevision",
+                    ),
+                    &next,
+                )?
+                .initialize_from_principal_identity::<GraphBinding>(select_field::<
+                    _,
+                    _,
+                    _,
+                    u64,
+                    _,
+                    _,
+                >(
+                    InputModel,
+                    Journal,
+                    crate::facade::certification::peer_audit::JournalFacts,
                     "JournalActor",
                 ))?
                 .link_from_path(parent(), ParentJournal::reference(), "parent-audit")
@@ -151,35 +203,55 @@ pub fn graph_alias_body() -> ApplicationOperationBody<Schema, GraphAliasSign, Si
             parent()
                 .forward(ParentRows::reference())
                 .reverse(ParentRows::reference()),
-            ParentRevision::at("ParentRevision"),
+            select_field::<_, _, _, u64, _, _>(InputModel, Parent, ParentFacts, "ParentRevision"),
             &next,
         )
         .unwrap()
         .create_in_scope(GraphEvidence::reference(), "verification")
         .unwrap()
         .capture_from_scope(
-            RowValue::at("RowValue"),
-            SignedValue::at("SignedValue"),
+            select_field::<_, _, _, u64, _, _>(InputModel, Row, RowFacts, "RowValue"),
+            select_field::<_, _, _, u64, _, _>(
+                InputModel,
+                GraphEvidence,
+                GraphFacts,
+                "SignedValue",
+            ),
             ApplicationOperationBodyCaptureRole::Subject,
         )
         .unwrap()
         .capture_from_path(
             parent(),
-            Company::at("Company"),
-            SignedCompany::at("SignedCompany"),
+            select_field::<_, _, _, String, _, _>(InputModel, Parent, ParentFacts, "Company"),
+            select_field::<_, _, _, String, _, _>(
+                InputModel,
+                GraphEvidence,
+                GraphFacts,
+                "SignedCompany",
+            ),
             ApplicationOperationBodyCaptureRole::Subject,
         )
         .unwrap()
         .capture_from_path(
             parent(),
-            ParentRevision::at("ParentRevision"),
-            SignedRevision::at("SignedRevision"),
+            select_field::<_, _, _, u64, _, _>(InputModel, Parent, ParentFacts, "ParentRevision"),
+            select_field::<_, _, _, u64, _, _>(
+                InputModel,
+                GraphEvidence,
+                GraphFacts,
+                "SignedRevision",
+            ),
             ApplicationOperationBodyCaptureRole::Subject,
         )
         .unwrap()
         .signed_by::<GraphAliasBinding>(
-            GraphActor::at("GraphActor"),
-            GraphProvenance::at("GraphProvenance"),
+            select_field::<_, _, _, u64, _, _>(InputModel, GraphEvidence, GraphFacts, "GraphActor"),
+            select_field::<_, _, _, <GraphProvenance as RecordSelection>::Value, _, _>(
+                InputModel,
+                GraphEvidence,
+                GraphFacts,
+                "GraphProvenance",
+            ),
             "path-verification",
         )
         .unwrap()
@@ -210,21 +282,26 @@ pub fn scope_alias_body() -> ApplicationOperationBody<Schema, ScopeAliasSign, Si
         .unwrap()
         .assign_value_at_path(
             parent().forward(ParentRows::reference()),
-            RowValue::at("RowValue"),
+            select_field::<_, _, _, u64, _, _>(InputModel, Row, RowFacts, "RowValue"),
             &next,
         )
         .unwrap()
         .create_in_scope(ScopeEvidence::reference(), "scope-verification")
         .unwrap()
         .capture_from_scope(
-            RowValue::at("RowValue"),
-            ScopeValue::at("ScopeValue"),
+            select_field::<_, _, _, u64, _, _>(InputModel, Row, RowFacts, "RowValue"),
+            select_field::<_, _, _, u64, _, _>(InputModel, ScopeEvidence, ScopeFacts, "ScopeValue"),
             ApplicationOperationBodyCaptureRole::Subject,
         )
         .unwrap()
         .signed_by::<ScopeAliasBinding>(
-            ScopeActor::at("ScopeActor"),
-            ScopeProvenance::at("ScopeProvenance"),
+            select_field::<_, _, _, u64, _, _>(InputModel, ScopeEvidence, ScopeFacts, "ScopeActor"),
+            select_field::<_, _, _, <ScopeProvenance as RecordSelection>::Value, _, _>(
+                InputModel,
+                ScopeEvidence,
+                ScopeFacts,
+                "ScopeProvenance",
+            ),
             "path-verification",
         )
         .unwrap()
@@ -264,9 +341,18 @@ pub fn declare(
                 .with_body(scope_alias_body())
                 .unwrap(),
         )
-        .operation_read_field(GraphSign::reference(), RowIdentity::at("RowIdentity"))
-        .operation_read_field(GraphAliasSign::reference(), RowIdentity::at("RowIdentity"))
-        .operation_read_field(ScopeAliasSign::reference(), RowIdentity::at("RowIdentity"))
+        .operation_read_field(
+            GraphSign::reference(),
+            select_field::<_, _, _, String, _, _>(InputModel, Row, RowFacts, "RowIdentity"),
+        )
+        .operation_read_field(
+            GraphAliasSign::reference(),
+            select_field::<_, _, _, String, _, _>(InputModel, Row, RowFacts, "RowIdentity"),
+        )
+        .operation_read_field(
+            ScopeAliasSign::reference(),
+            select_field::<_, _, _, String, _, _>(InputModel, Row, RowFacts, "RowIdentity"),
+        )
         .operation_projection_work_budget(GraphSign::reference(), 512)
         .operation_projection_work_budget(GraphAliasSign::reference(), 512)
         .operation_projection_work_budget(ScopeAliasSign::reference(), 512)

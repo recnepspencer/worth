@@ -1,5 +1,7 @@
 //! Ordinary authenticated read projects the nested field through its binding.
 pub use super::{output::DerivedValue, schema::*};
+use worth_query_decl::facade::application_schema::fragment::select_field;
+use worth_query_decl::facade::application_schema::fragment::RecordSelection;
 pub use worth_query_host::facade::{
     declaration::{application_query::*, application_schema::*},
     primary_graph::*,
@@ -16,7 +18,15 @@ worth_query_application_query!(pub ValueQuery for CanonicalSchema, identity "can
 
 pub fn value_field(
 ) -> ApplicationQueryResultFieldRef<ValueQuery, ValueSlot, CanonicalSchema, DerivedValueField> {
-    ApplicationQueryResultFieldRef::new("value", DerivedValueField::at("DerivedValueField"))
+    ApplicationQueryResultFieldRef::new(
+        "value",
+        select_field::<_, _, _, <DerivedValueField as RecordSelection>::Value, _, _>(
+            StorageModel,
+            Derived,
+            DerivedFacts,
+            "DerivedValueField",
+        ),
+    )
 }
 
 pub fn definition(
@@ -71,7 +81,12 @@ impl ApplicationQueryBinding<CanonicalSchema> for ReadBinding {
     const IDENTITY: &'static str = "canonical-transition.derived.read-binding.v1";
     const LIMITS: ApplicationQueryBindingLimits = ApplicationQueryBindingLimits::results(1);
     fn scope_field() -> DerivedIdentityField {
-        DerivedIdentityField::at("DerivedIdentityField")
+        select_field::<_, _, _, String, _, _>(
+            StorageModel,
+            Derived,
+            DerivedFacts,
+            "DerivedIdentityField",
+        )
     }
     fn principal_binding() -> ApplicationPrincipalBindingRef<
         CanonicalSchema,
@@ -91,7 +106,12 @@ impl ApplicationQueryIntent<CanonicalSchema> for ReadValue {
     }
     fn into_scope(self) -> ReadScope {
         ReadScope::new(
-            DerivedIdentityField::at("DerivedIdentityField"),
+            select_field::<_, _, _, String, _, _>(
+                StorageModel,
+                Derived,
+                DerivedFacts,
+                "DerivedIdentityField",
+            ),
             self.identity,
         )
     }

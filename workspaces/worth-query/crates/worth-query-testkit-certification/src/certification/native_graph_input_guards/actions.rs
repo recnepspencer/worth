@@ -5,6 +5,7 @@ pub use std::sync::{
     atomic::{AtomicU64, Ordering},
     Arc,
 };
+use worth_query_decl::facade::application_schema::fragment::select_field;
 pub use worth_query_decl::facade::{
     application_operation::NoApplicationMutationOutputs,
     application_query::ApplicationQueryRootPath, application_schema::*,
@@ -48,9 +49,11 @@ impl ApplicationStructuredValueBinding for SaveInput {
     type Value = SaveRow;
     const IDENTITY_NAME: &'static str = "worth.query.path-input.save.v1";
     const RETAIN_CANONICAL_INPUT: bool = true;
-    const DECLARED_INPUT_FIELDS: &'static [ApplicationDeclaredInputMember] = &[
-        ApplicationDeclaredInputMember::required_from_binding_macro("value", |input: &SaveRow| &raw const input.value),
-    ];
+    const DECLARED_INPUT_FIELDS: &'static [ApplicationDeclaredInputMember] =
+        &[ApplicationDeclaredInputMember::required_from_binding_macro(
+            "value",
+            |input: &SaveRow| &raw const input.value,
+        )];
     fn validate(_: &SaveRow) -> Result<(), ApplicationValueValidationDenial> {
         Ok(())
     }
@@ -113,7 +116,7 @@ idempotency u64, identity "worth.query.path-input.save-request.v1",
 decision WorthQueryOperationBodyDecision<Schema, Row>, denial DenialBinding,
 handler identity "worth.query.path-input.save-body.v1", program required, outputs NoApplicationMutationOutputs,
 principal PrincipalBinding, mapping Mapping, principal_entity Principal, principal_identity u64, identity_binding U64ApplicationValueBinding,
-scope RowIdentity, field RowIdentity::at("RowIdentity"), value row,
+scope RowIdentity, field select_field::<_, _, _, String, _, _>(InputModel, Row, RowFacts, "RowIdentity"), value row,
 );
 worth_query_mutation_binding!(pub ChangeBinding for ChangeParent, schema Schema,
 identity "worth.query.path-input.change-binding.v1", input ChangeInput, operation Change, result ResultBinding,
@@ -121,7 +124,7 @@ idempotency u64, identity "worth.query.path-input.change-request.v1",
 decision WorthQueryOperationBodyDecision<Schema, Parent>, denial DenialBinding,
 handler identity "worth.query.path-input.change-body.v1", program required, outputs NoApplicationMutationOutputs,
 principal PrincipalBinding, mapping Mapping, principal_entity Principal, principal_identity u64, identity_binding U64ApplicationValueBinding,
-scope ParentIdentity, field ParentIdentity::at("ParentIdentity"), value parent,
+scope ParentIdentity, field select_field::<_, _, _, String, _, _>(InputModel, Parent, ParentFacts, "ParentIdentity"), value parent,
 );
 worth_query_mutation_binding!(pub IntroduceBinding for IntroduceParent, schema Schema,
 identity "worth.query.path-input.introduce-binding.v1", input IntroduceInput, operation Introduce, result ResultBinding,
@@ -129,7 +132,7 @@ idempotency u64, identity "worth.query.path-input.introduce-request.v1",
 decision WorthQueryOperationBodyDecision<Schema, Row>, denial DenialBinding,
 handler identity "worth.query.path-input.introduce-body.v1", program required, outputs NoApplicationMutationOutputs,
 principal PrincipalBinding, mapping Mapping, principal_entity Principal, principal_identity u64, identity_binding U64ApplicationValueBinding,
-scope RowIdentity, field RowIdentity::at("RowIdentity"), value introduce_row,
+scope RowIdentity, field select_field::<_, _, _, String, _, _>(InputModel, Row, RowFacts, "RowIdentity"), value introduce_row,
 );
 
 pub fn save_body() -> ApplicationOperationBody<Schema, Save, SaveRow> {
@@ -137,23 +140,35 @@ pub fn save_body() -> ApplicationOperationBody<Schema, Save, SaveRow> {
         .body()
         .expect_input_from_path(
             ApplicationQueryRootPath::from(Row::reference()).reverse(ParentRows::reference()),
-            Company::at("Company"),
+            select_field::<_, _, _, String, _, _>(InputModel, Parent, ParentFacts, "Company"),
             "company",
         )
         .unwrap()
         .expect_input_from_path(
             ApplicationQueryRootPath::from(Row::reference()),
-            RowIdentity::at("RowIdentity"),
+            select_field::<_, _, _, String, _, _>(InputModel, Row, RowFacts, "RowIdentity"),
             "row",
         )
         .unwrap()
-        .assign_input(RowValue::at("RowValue"), worth_query_host::facade::declaration::application_schema::InputMember::required("value", |input: &SaveRow| &input.value))
+        .assign_input(
+            select_field::<_, _, _, u64, _, _>(InputModel, Row, RowFacts, "RowValue"),
+            worth_query_host::facade::declaration::application_schema::InputMember::required(
+                "value",
+                |input: &SaveRow| &input.value,
+            ),
+        )
         .unwrap()
         .create_in_scope(Audit::reference(), "audit")
         .unwrap()
-        .initialize_input(AuditIdentity::at("AuditIdentity"), "row")
+        .initialize_input(
+            select_field::<_, _, _, String, _, _>(InputModel, Audit, AuditFacts, "AuditIdentity"),
+            "row",
+        )
         .unwrap()
-        .initialize_input(AuditValue::at("AuditValue"), "value")
+        .initialize_input(
+            select_field::<_, _, _, u64, _, _>(InputModel, Audit, AuditFacts, "AuditValue"),
+            "value",
+        )
         .unwrap()
         .finish()
         .unwrap()

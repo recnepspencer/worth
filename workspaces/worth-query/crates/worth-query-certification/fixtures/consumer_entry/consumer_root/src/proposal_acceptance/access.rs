@@ -81,9 +81,25 @@ pub fn declare(
     let read_path = |kind: ReadKind| {
         ApplicationAuthorizationPathBuilder::from_principal(Principal::reference())
             .forward(GrantGrantee::reference())
-            .where_equal(GrantReadKind::at("GrantReadKind"), encoded(kind.code()))
+            .where_equal(
+                select_field::<_, _, _, u64, _, _>(
+                    ProposalRecords,
+                    Grant,
+                    crate::proposal_acceptance::schema::storage_model::GrantFacts,
+                    "GrantReadKind",
+                ),
+                encoded(kind.code()),
+            )
             .expect("owned record field matches its declaration")
-            .where_equal(GrantReadStatus::at("GrantReadStatus"), encoded(1))
+            .where_equal(
+                select_field::<_, _, _, u64, _, _>(
+                    ProposalRecords,
+                    Grant,
+                    crate::proposal_acceptance::schema::storage_model::GrantFacts,
+                    "GrantReadStatus",
+                ),
+                encoded(1),
+            )
             .expect("owned record field matches its declaration")
             .forward(GrantResource::reference())
             .allow(Model::reference())

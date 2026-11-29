@@ -1,6 +1,7 @@
 pub use super::courtroom_support::{assert_authoritative_value, observe};
 pub use super::schema::{IntentEffectField, IntentLifecycleField};
 pub use super::world::CourtroomWorld;
+use worth_query_decl::facade::application_schema::fragment::select_field;
 
 pub fn temporal_wake_post_commit_snapshot_recovery_preserves_its_product_commit(
     request_execution: &worth_execution::ExecutionRequest<'_, '_>,
@@ -53,12 +54,22 @@ pub fn temporal_wake_post_commit_snapshot_recovery_preserves_its_product_commit(
     );
     assert_authoritative_value(
         &world,
-        IntentEffectField::at("IntentEffectField"),
+        select_field::<_, _, _, String, _, _>(
+            super::super::schema::TemporalModel,
+            super::super::adapters::TemporalIntent,
+            super::super::schema::IntentFacts,
+            "IntentEffectField",
+        ),
         "payload".to_string(),
     );
     assert_authoritative_value(
         &world,
-        IntentLifecycleField::at("IntentLifecycleField"),
+        select_field::<_, _, _, String, _, _>(
+            super::super::schema::TemporalModel,
+            super::super::adapters::TemporalIntent,
+            super::super::schema::IntentFacts,
+            "IntentLifecycleField",
+        ),
         "completed".to_string(),
     );
 

@@ -1,6 +1,7 @@
 //! Exercise nested action scopes against the installed, real Native provider.
 use super::edit::{Binding, Denied, EditNotes, Edited};
 use super::{edit, schema::*, world};
+use worth_query_decl::facade::application_schema::fragment::select_field;
 use worth_query_host::facade::{
     application_entry::*, primary_graph::*, runtime::ExecutionAllocationPolicy,
 };
@@ -44,10 +45,13 @@ impl OperationHandler<Schema, Binding> for SavepointHandler {
         let target = writer
             .projected_entity(&target)
             .expect("decision target was admitted");
-        let notes = Notes::at("Notes");
+        let notes = select_field::<_, _, _, String, _, _>(Board, Task, TaskFacts, "Notes");
         let mut original = None;
         let refused = writer.with_savepoint(|step| {
-            let read_refusal = step.applied_savepoint_field(&target, Title::at("Title"));
+            let read_refusal = step.applied_savepoint_field(
+                &target,
+                select_field::<_, _, _, String, _, _>(Board, Task, TaskFacts, "Title"),
+            );
             assert!(
                 matches!(read_refusal, Err(WorthQuerySavepointDenial::Attempt(cause))
                 if cause.kind() == WorthQueryApplicationAttemptDenialKind::UndeclaredDecisionRead)
@@ -102,14 +106,21 @@ impl OperationHandler<Schema, Binding> for SavepointHandler {
             );
             assert_eq!(outer.applied_savepoint_field(&target, notes)?, changed);
 
-            let project = outer.resolve_entity(ProjectKey::at("ProjectKey"), input.project)?;
+            let project = outer.resolve_entity(
+                select_field::<_, _, _, u64, _, _>(Board, Project, ProjectFacts, "ProjectKey"),
+                input.project,
+            )?;
             let refused = outer.with_savepoint(|inner| {
                 let duplicate = inner.create_entity_in_context(
                     &project,
                     Project::reference(),
                     WorthQueryApplicationEntityKey::new("duplicate-project").unwrap(),
                 )?;
-                inner.initialize_field(&duplicate, ProjectKey::at("ProjectKey"), input.project)?;
+                inner.initialize_field(
+                    &duplicate,
+                    select_field::<_, _, _, u64, _, _>(Board, Project, ProjectFacts, "ProjectKey"),
+                    input.project,
+                )?;
                 Ok::<(), StepRefusal>(())
             });
             assert!(
@@ -128,7 +139,11 @@ impl OperationHandler<Schema, Binding> for SavepointHandler {
                     Project::reference(),
                     WorthQueryApplicationEntityKey::new("proposal-project").unwrap(),
                 )?;
-                inner.initialize_field(&created, ProjectKey::at("ProjectKey"), 40)?;
+                inner.initialize_field(
+                    &created,
+                    select_field::<_, _, _, u64, _, _>(Board, Project, ProjectFacts, "ProjectKey"),
+                    40,
+                )?;
                 // Reading an admitted field forces Native to stage the creation.
                 assert_eq!(inner.applied_savepoint_field(&target, notes)?, changed);
                 abandoned = Some(created);
@@ -140,13 +155,21 @@ impl OperationHandler<Schema, Binding> for SavepointHandler {
                 WorthQueryApplicationEntityKey::new("proposal-project").unwrap(),
             )?;
             let stale = outer
-                .initialize_field(&abandoned.unwrap(), ProjectKey::at("ProjectKey"), 41)
+                .initialize_field(
+                    &abandoned.unwrap(),
+                    select_field::<_, _, _, u64, _, _>(Board, Project, ProjectFacts, "ProjectKey"),
+                    41,
+                )
                 .unwrap_err();
             assert_eq!(
                 stale.kind(),
                 WorthQueryApplicationAttemptDenialKind::ForeignEffectTarget
             );
-            outer.initialize_field(&replacement, ProjectKey::at("ProjectKey"), 42)?;
+            outer.initialize_field(
+                &replacement,
+                select_field::<_, _, _, u64, _, _>(Board, Project, ProjectFacts, "ProjectKey"),
+                42,
+            )?;
             Ok::<(), StepRefusal>(())
         });
         match outcome {

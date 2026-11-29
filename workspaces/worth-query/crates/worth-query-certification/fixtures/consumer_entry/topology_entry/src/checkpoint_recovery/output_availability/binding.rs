@@ -139,15 +139,71 @@ pub(super) fn declare(
                 "Length",
             ),
         )
-        .operation_read_field(op, MemberNumber::at("MemberNumber"))
-        .operation_read_field(op, DemandKey::at("DemandKey"))
-        .operation_read_field(op, MemberKind::at("MemberKind"))
+        .operation_read_field(
+            op,
+            select_field::<_, _, _, u64, _, _>(
+                TopologyRecords,
+                Body,
+                crate::checkpoint_recovery::output_availability::members::PopulationFacts,
+                "MemberNumber",
+            ),
+        )
+        .operation_read_field(
+            op,
+            select_field::<_, _, _, String, _, _>(
+                TopologyRecords,
+                Body,
+                crate::checkpoint_recovery::output_availability::members::PopulationFacts,
+                "DemandKey",
+            ),
+        )
+        .operation_read_field(
+            op,
+            select_field::<_, _, _, <MemberKind as RecordSelection>::Value, _, _>(
+                TopologyRecords,
+                Body,
+                crate::checkpoint_recovery::output_availability::members::PopulationFacts,
+                "MemberKind",
+            ),
+        )
         .operation_read_relation(op, PopulationMember::reference())
-        .operation_read_field(op, QuantityKey::at("QuantityKey"))
-        .operation_read_field(op, QuantitySnapshot::at("QuantitySnapshot"))
+        .operation_read_field(
+            op,
+            select_field::<_, _, _, String, _, _>(
+                crate::checkpoint_recovery::output_availability::members::AvailabilityRecords,
+                crate::checkpoint_recovery::output_availability::members::Quantity,
+                crate::checkpoint_recovery::output_availability::members::QuantityFacts,
+                "QuantityKey",
+            ),
+        )
+        .operation_read_field(
+            op,
+            select_field::<_, _, _, <QuantitySnapshot as RecordSelection>::Value, _, _>(
+                crate::checkpoint_recovery::output_availability::members::AvailabilityRecords,
+                crate::checkpoint_recovery::output_availability::members::Quantity,
+                crate::checkpoint_recovery::output_availability::members::QuantityFacts,
+                "QuantitySnapshot",
+            ),
+        )
         .operation_create(op, Quantity::reference())
-        .operation_write(op, QuantityKey::at("QuantityKey"))
-        .operation_write(op, QuantitySnapshot::at("QuantitySnapshot"))
+        .operation_write(
+            op,
+            select_field::<_, _, _, String, _, _>(
+                crate::checkpoint_recovery::output_availability::members::AvailabilityRecords,
+                crate::checkpoint_recovery::output_availability::members::Quantity,
+                crate::checkpoint_recovery::output_availability::members::QuantityFacts,
+                "QuantityKey",
+            ),
+        )
+        .operation_write(
+            op,
+            select_field::<_, _, _, <QuantitySnapshot as RecordSelection>::Value, _, _>(
+                crate::checkpoint_recovery::output_availability::members::AvailabilityRecords,
+                crate::checkpoint_recovery::output_availability::members::Quantity,
+                crate::checkpoint_recovery::output_availability::members::QuantityFacts,
+                "QuantitySnapshot",
+            ),
+        )
         .application_mutation_binding::<Initial>()
         .application_mutation_binding::<Preserve>()
 }

@@ -4,6 +4,7 @@ pub use crate::facade::certification::native_graph_input_guards::{
     actions::{DenialBinding, ResultBinding},
     schema::*,
 };
+use worth_query_decl::facade::application_schema::fragment::select_field;
 pub use worth_query_decl::facade::{
     application_operation::NoApplicationMutationOutputs,
     application_query::ApplicationQueryRootPath, worth_query_mutation_binding,
@@ -44,37 +45,60 @@ identity "worth.query.peer-append.binding.v1",input Input,operation AppendAudit,
 idempotency u64,identity "worth.query.peer-append.request.v1",decision WorthQueryOperationBodyDecision<Schema,Row>,denial DenialBinding,
 handler identity "worth.query.peer-append.body.v1",program required,outputs NoApplicationMutationOutputs,
 principal PrincipalBinding,mapping Mapping,principal_entity Principal,principal_identity u64,identity_binding U64ApplicationValueBinding,
-scope RowIdentity, field RowIdentity::at("RowIdentity"),value scope,
+scope RowIdentity, field select_field::<_, _, _, String, _, _>(InputModel, Row, RowFacts, "RowIdentity"),value scope,
 );
 pub fn declare(
     builder: ApplicationSchemaDeclarationBuilder<Schema>,
 ) -> ApplicationSchemaDeclarationBuilder<Schema> {
     let body = AppendAudit::reference()
         .body()
-        .assign(RowValue::at("RowValue"), 99)
+        .assign(
+            select_field::<_, _, _, u64, _, _>(InputModel, Row, RowFacts, "RowValue"),
+            99,
+        )
         .unwrap()
         .create_in_scope(Audit::reference(), "root-audit")
         .unwrap()
         .initialize(
-            AuditIdentity::at("AuditIdentity"),
+            select_field::<_, _, _, String, _, _>(InputModel, Audit, AuditFacts, "AuditIdentity"),
             "anchor-check".to_string(),
         )
         .unwrap()
-        .initialize(AuditValue::at("AuditValue"), 0)
+        .initialize(
+            select_field::<_, _, _, u64, _, _>(InputModel, Audit, AuditFacts, "AuditValue"),
+            0,
+        )
         .unwrap()
         .with_peer(Journal::reference(), "journal", |peer| {
-            peer.initialize_input(JournalName::at("JournalName"), "audit_name")?
-                .initialize_from_scope(
-                    RowValue::at("RowValue"),
-                    JournalRevision::at("JournalRevision"),
-                )?
-                .initialize_from_principal_identity::<Binding>(JournalActor::at("JournalActor"))?
-                .link_from_path(
-                    ApplicationQueryRootPath::from(Row::reference())
-                        .reverse(ParentRows::reference()),
-                    ParentJournal::reference(),
-                    "parent-journal",
-                )
+            peer.initialize_input(
+                select_field::<_, _, _, String, _, _>(
+                    InputModel,
+                    Journal,
+                    JournalFacts,
+                    "JournalName",
+                ),
+                "audit_name",
+            )?
+            .initialize_from_scope(
+                select_field::<_, _, _, u64, _, _>(InputModel, Row, RowFacts, "RowValue"),
+                select_field::<_, _, _, u64, _, _>(
+                    InputModel,
+                    Journal,
+                    JournalFacts,
+                    "JournalRevision",
+                ),
+            )?
+            .initialize_from_principal_identity::<Binding>(select_field::<_, _, _, u64, _, _>(
+                InputModel,
+                Journal,
+                JournalFacts,
+                "JournalActor",
+            ))?
+            .link_from_path(
+                ApplicationQueryRootPath::from(Row::reference()).reverse(ParentRows::reference()),
+                ParentJournal::reference(),
+                "parent-journal",
+            )
         })
         .unwrap()
         .finish()
@@ -89,7 +113,10 @@ pub fn declare(
                 .with_body(body)
                 .unwrap(),
         )
-        .operation_read_field(AppendAudit::reference(), RowIdentity::at("RowIdentity"))
+        .operation_read_field(
+            AppendAudit::reference(),
+            select_field::<_, _, _, String, _, _>(InputModel, Row, RowFacts, "RowIdentity"),
+        )
         .operation_projection_work_budget(AppendAudit::reference(), 256)
         .application_mutation_binding::<Binding>()
 }

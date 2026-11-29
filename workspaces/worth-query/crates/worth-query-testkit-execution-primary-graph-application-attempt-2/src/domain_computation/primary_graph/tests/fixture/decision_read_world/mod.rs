@@ -7,6 +7,7 @@ pub use worth_query_testkit_execution_primary_graph_application_attempt::domain_
 pub use worth_query_testkit_execution_primary_graph_application_attempt::domain_computation::primary_graph::tests::fixture::decision_read_world::schema::DecisionReadSchema;
 pub use worth_query_testkit_execution_primary_graph_application_attempt::domain_computation::primary_graph::tests::fixture::decision_read_world::schema::Principal;
 
+use worth_query_declaration::facade::application_schema::fragment::select_field;
 use worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::authentication::authenticate_external;
 use worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::schema_types::external_identity;
 use worth_query_execution::facade::domain_computation::WorthQueryExecutionRuntimeInstaller;
@@ -187,7 +188,7 @@ impl DecisionReadWorld {
             .selected(host)
             .resolve_entity(
                 &phase,
-                worth_query_testkit_execution_primary_graph_application_attempt::domain_computation::primary_graph::tests::fixture::decision_read_world::schema::PrincipalIdentity::at("PrincipalIdentity"),
+                select_field::<_, _, _, u64, _, _>(worth_query_testkit_execution_primary_graph_application_attempt::domain_computation::primary_graph::tests::fixture::decision_read_world::schema::DecisionRecords, Principal, worth_query_testkit_execution_primary_graph_application_attempt::domain_computation::primary_graph::tests::fixture::decision_read_world::schema::PrincipalFacts, "PrincipalIdentity"),
                 PRINCIPAL,
                 request,
                 WorthQueryPrincipalResolutionMode::Ordinary,

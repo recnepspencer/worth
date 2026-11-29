@@ -6,7 +6,7 @@
 //! which a fraction of launches is refused before `main`.
 use super::*;
 use coupled::producer::{Binding as Preserve, Operation as PreserveOp};
-use sheet_boundary::{split_walk, Number, Occurrence};
+use sheet_boundary::{split_walk, Occurrence};
 pub type GuardModel = Model<70, heterogeneous::Absent, Guards>;
 /// Source parameter values; each edit addresses exactly one owned structure.
 pub const JOIN_ORBIT: u64 = 1;
@@ -23,9 +23,15 @@ pub fn declare<S: Scenario>(
     let preserve = PreserveOp::reference();
     let schema = schema
         .operation_create(initial, Occurrence::<S::Boundary>::reference())
-        .operation_write(initial, Number::<S::Boundary>::at("Number"))
+        .operation_write(
+            initial,
+            crate::authored_ownership::native_boundary::select_number::<S::Boundary>(),
+        )
         .operation_read_entity(preserve, Occurrence::<S::Boundary>::reference())
-        .operation_read_field(preserve, Number::<S::Boundary>::at("Number"))
+        .operation_read_field(
+            preserve,
+            crate::authored_ownership::native_boundary::select_number::<S::Boundary>(),
+        )
         .operation_delete(preserve, Occurrence::<S::Boundary>::reference());
     split_walk::declare(foreign_aggregate::declare(schema))
 }

@@ -1,4 +1,5 @@
 //! Real serialization entries distinguish unretained execution from reuse-off.
+use worth_query_declaration::facade::application_schema::fragment::select_field;
 use worth_query_declaration::facade::application_program::PartitionedComputation;
 use worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::application_contribution::partitioned_computation::attribution_tests::Artifact;
 use worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::application_contribution::partitioned_computation::attribution_tests::Reuse;
@@ -59,7 +60,7 @@ impl WorthQueryPartitionedComputationOwner<Schema, Feature, Digests> for DigestO
         input: &Value,
     ) -> Result<WorthQueryComputationPartitionPlan<Item>, WorthQueryComputationInputDenial<u32>>
     {
-        reader.field(&input.0, AccountStatus::at("AccountStatus"))?;
+        reader.field(&input.0, select_field::<_, _, _, String, _, _>(worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::ExecutionRecords, Account, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::AccountPolicy, "AccountStatus"))?;
         Ok(WorthQueryComputationPartitionPlan::keyed(
             (0..4).map(Item),
             |item| PartitionItemId(item.0),

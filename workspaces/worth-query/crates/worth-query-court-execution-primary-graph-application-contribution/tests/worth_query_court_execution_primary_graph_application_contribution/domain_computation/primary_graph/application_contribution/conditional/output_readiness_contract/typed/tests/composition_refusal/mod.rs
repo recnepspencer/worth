@@ -1,4 +1,6 @@
 //! The real composed constructor refuses mismatched field meaning before effects.
+use worth_query_declaration::facade::application_schema::fragment::RecordSelection;
+use worth_query_declaration::facade::application_schema::fragment::select_field;
 use crate::domain_computation::primary_graph::application_contribution::conditional::output_readiness_contract::typed::tests::*;
 use std::cell::Cell;
 use std::sync::atomic::AtomicUsize;
@@ -76,7 +78,7 @@ impl
     >{
         let _ = builder(declaration).field_dependency(
             declaration,
-            crate::domain_computation::primary_graph::application_contribution::conditional::output_readiness_contract::typed::tests::changed::Record::at("Record"),
+            select_field::<Model<1>, _, _, <crate::domain_computation::primary_graph::application_contribution::conditional::output_readiness_contract::typed::tests::changed::Record as RecordSelection>::Value, _, _>(Model::<1>, Node::<1>, Publication::<1>, "Record"),
             WorthQueryReadinessFieldUse::DeliveryAndEligibility,
         )?;
         panic!("a field with a different nested wire grammar unexpectedly passed declaration admission");
@@ -138,7 +140,13 @@ fn composed_field_refusal_preserves_configuration_and_seed() {
         cause.readiness_denial().unwrap().field_locus(),
         Some(&schema::ApplicationFieldBindingLocus::new(
             "Entity",
-            changed::Record::at("Record").aspect(),
+            select_field::<Model<1>, _, _, <changed::Record as RecordSelection>::Value, _, _>(
+                Model::<1>,
+                Node::<1>,
+                Publication::<1>,
+                "Record"
+            )
+            .aspect(),
             "Record"
         ))
     );

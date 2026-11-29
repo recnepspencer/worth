@@ -49,11 +49,11 @@ impl ApplicationDeclaredOperation<NumericSchema> for ChangeDefinition {
             )
             .operation_read_field(
                 Self::reference(),
-                DefinitionRevision::at("DefinitionRevision"),
+                select_field::<_, _, _, u64, _, _>(NumericModel, Number, crate::facade::certification::application_graph::correction::model::schema::storage_model::DefinitionRevisionFacts, "DefinitionRevision"),
             )
             .operation_write(
                 Self::reference(),
-                DefinitionRevision::at("DefinitionRevision"),
+                select_field::<_, _, _, u64, _, _>(NumericModel, Number, crate::facade::certification::application_graph::correction::model::schema::storage_model::DefinitionRevisionFacts, "DefinitionRevision"),
             )
             .operation_write(
                 Self::reference(),
@@ -79,11 +79,11 @@ pub fn declare(
         )
         .operation_read_field(
             Tick::reference(),
-            DefinitionRevision::at("DefinitionRevision"),
+            select_field::<_, _, _, u64, _, _>(NumericModel, Number, crate::facade::certification::application_graph::correction::model::schema::storage_model::DefinitionRevisionFacts, "DefinitionRevision"),
         )
         .operation_write(
             Tick::reference(),
-            DefinitionRevision::at("DefinitionRevision"),
+            select_field::<_, _, _, u64, _, _>(NumericModel, Number, crate::facade::certification::application_graph::correction::model::schema::storage_model::DefinitionRevisionFacts, "DefinitionRevision"),
         )
         .operation_read_field(
             Tick::reference(),

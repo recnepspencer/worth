@@ -2,6 +2,8 @@
 use super::access::{tag, ReadBoard, ReadBoardRows};
 use super::schema::*;
 use worth_foundational::facade::CanonicalDate;
+use worth_query_decl::facade::application_schema::fragment::select_field;
+use worth_query_decl::facade::application_schema::fragment::RecordSelection;
 use worth_query_decl::facade::application_schema::fragment::Registration;
 use worth_query_decl::facade::{application_query::*, application_schema::*, *};
 use worth_query_host::facade::primary_graph::*;
@@ -33,25 +35,28 @@ worth_query_portable_type!(StatusSlot => "live-whole-result.status-slot.v1");
 worth_query_portable_type!(DueSlot => "live-whole-result.due-slot.v1");
 
 pub fn key<Q>() -> ApplicationQueryResultFieldRef<Q, KeySlot, Schema, TaskKey> {
-    ApplicationQueryResultFieldRef::new("key", TaskKey::at("TaskKey"))
+    ApplicationQueryResultFieldRef::new("key", select_field::<_, _, _, u64, _, _>(Board, Task, TaskFacts, "TaskKey"))
 }
 pub fn title<Q>() -> ApplicationQueryResultFieldRef<Q, TitleSlot, Schema, Title> {
-    ApplicationQueryResultFieldRef::new("title", Title::at("Title"))
+    ApplicationQueryResultFieldRef::new("title", select_field::<_, _, _, String, _, _>(Board, Task, TaskFacts, "Title"))
 }
 pub fn status<Q>() -> ApplicationQueryResultFieldRef<Q, StatusSlot, Schema, Status> {
-    ApplicationQueryResultFieldRef::new("status", Status::at("Status"))
+    ApplicationQueryResultFieldRef::new(
+        "status",
+        select_field::<_, _, _, String, _, _>(Board, Task, TaskFacts, "Status"),
+    )
 }
 pub fn due<Q>() -> ApplicationQueryOptionalResultFieldRef<Q, DueSlot, Schema, Due> {
-    ApplicationQueryOptionalResultFieldRef::new("due", Due::at("Due"))
+    ApplicationQueryOptionalResultFieldRef::new(
+        "due",
+        select_field::<_, _, _, <Due as RecordSelection>::Value, _, _>(Board, Task, TaskFacts, "Due"),
+    )
 }
-pub fn cutoff_param<Q>(
-) -> ApplicationQueryParameterRef<Q, CutoffParam, CanonicalDateApplicationValueBinding> {
+pub fn cutoff_param<Q>() -> ApplicationQueryParameterRef<Q, CutoffParam, CanonicalDateApplicationValueBinding> {
     ApplicationQueryParameterRef::from_query_identifier("cutoff")
 }
 pub fn date(days: i64) -> CanonicalDate {
-    CanonicalDate {
-        days_from_unix_epoch: i32::try_from(days).expect("valid date"),
-    }
+    CanonicalDate { days_from_unix_epoch: i32::try_from(days).expect("valid date") }
 }
 
 macro_rules! define_query {
@@ -78,39 +83,18 @@ macro_rules! define_query {
         }
     };
 }
-define_query!(
-    TodayLiveQuery,
-    TodayParamsBinding,
-    "live-whole-result.today.v1",
-    "today_live"
-);
-define_query!(
-    ReadyLiveQuery,
-    EmptyParamsBinding,
-    "live-whole-result.ready.v1",
-    "ready_live"
-);
-define_query!(
-    GovTodayLiveQuery,
-    TodayParamsBinding,
-    "live-whole-result.gov-today.v1",
-    "gov_today_live"
-);
-define_query!(
-    GovReadyLiveQuery,
-    EmptyParamsBinding,
-    "live-whole-result.gov-ready.v1",
-    "gov_ready_live"
-);
+define_query!(TodayLiveQuery, TodayParamsBinding, "live-whole-result.today.v1", "today_live");
+define_query!(ReadyLiveQuery, EmptyParamsBinding, "live-whole-result.ready.v1", "ready_live");
+define_query!(GovTodayLiveQuery, TodayParamsBinding, "live-whole-result.gov-today.v1", "gov_today_live");
+define_query!(GovReadyLiveQuery, EmptyParamsBinding, "live-whole-result.gov-ready.v1", "gov_ready_live");
 
 fn open_literal() -> ApplicationEncodedScalarValue<StringApplicationValueBinding> {
-    ApplicationEncodedScalarValue::<StringApplicationValueBinding>::try_new("open".to_owned())
-        .expect("open literal")
+    ApplicationEncodedScalarValue::<StringApplicationValueBinding>::try_new("open".to_owned()).expect("open literal")
 }
 
 fn today_filter<Q>() -> ApplicationQueryWhereFilter<Q> {
     ApplicationQueryWhereFilterOperands::new()
-        .field("due", Due::at("Due"))
+        .field("due", select_field::<_, _, _, <Due as RecordSelection>::Value, _, _>(Board, Task, TaskFacts, "Due"))
         .and_then(|o| o.parameter("cutoff", cutoff_param::<Q>()))
         .and_then(|o| o.parse("is_some(due) && unwrap(due) <= cutoff"))
         .expect("today filter parses")
@@ -118,24 +102,26 @@ fn today_filter<Q>() -> ApplicationQueryWhereFilter<Q> {
 
 fn shape<Q: ApplicationQueryMarkerIdentity<Schema, ResultBinding = RowBinding>>(
 ) -> TypedApplicationQueryResultShape<Schema, Q, Task, TaskRow, RowBinding> {
-    ApplicationQueryResultShapeBuilder::<Schema, Q, Task, TaskRow, RowBinding>::new(
-        Task::reference(),
-    )
-    .field(key())
-    .field(title())
-    .field(status())
-    .optional_field(due())
-    .build()
+    ApplicationQueryResultShapeBuilder::<Schema, Q, Task, TaskRow, RowBinding>::new(Task::reference())
+        .field(key())
+        .field(title())
+        .field(status())
+        .optional_field(due())
+        .build()
 }
 
 fn governed_today_disclosure() -> ApplicationQueryDisclosureContract {
     let all = ApplicationQueryInfluenceContract::permit_all();
     ApplicationQueryDisclosureContract::governed_by(GovTodayDisclosure, ReadBoard::reference())
-        .use_field_by(TaskKey::at("TaskKey"), tag(1), all.clone())
+        .use_field_by(select_field::<_, _, _, u64, _, _>(Board, Task, TaskFacts, "TaskKey"), tag(1), all.clone())
         .unwrap()
-        .use_field_by(Status::at("Status"), tag(1), all.clone())
+        .use_field_by(select_field::<_, _, _, String, _, _>(Board, Task, TaskFacts, "Status"), tag(1), all.clone())
         .unwrap()
-        .use_field_by(Due::at("Due"), tag(1), all.clone())
+        .use_field_by(
+            select_field::<_, _, _, <Due as RecordSelection>::Value, _, _>(Board, Task, TaskFacts, "Due"),
+            tag(1),
+            all.clone(),
+        )
         .unwrap()
         .disclose_field_by(key::<GovTodayLiveQuery>(), tag(1), all.clone())
         .disclose_field_by(title::<GovTodayLiveQuery>(), tag(1), all.clone())
@@ -146,26 +132,24 @@ fn governed_today_disclosure() -> ApplicationQueryDisclosureContract {
 fn governed_ready_disclosure() -> ApplicationQueryDisclosureContract {
     let all = ApplicationQueryInfluenceContract::permit_all();
     ApplicationQueryDisclosureContract::governed_by(GovReadyDisclosure, ReadBoard::reference())
-        .use_field_by(TaskKey::at("TaskKey"), tag(1), all.clone())
+        .use_field_by(select_field::<_, _, _, u64, _, _>(Board, Task, TaskFacts, "TaskKey"), tag(1), all.clone())
         .unwrap()
-        .use_field_by(Status::at("Status"), tag(1), all.clone())
+        .use_field_by(select_field::<_, _, _, String, _, _>(Board, Task, TaskFacts, "Status"), tag(1), all.clone())
         .unwrap()
-        .use_field_by(Due::at("Due"), tag(1), all.clone())
-        .unwrap()
-        .use_relation_by(
-            BlockedBy::reference(),
-            RelationDirection::Forward,
+        .use_field_by(
+            select_field::<_, _, _, <Due as RecordSelection>::Value, _, _>(Board, Task, TaskFacts, "Due"),
             tag(1),
             all.clone(),
         )
+        .unwrap()
+        .use_relation_by(BlockedBy::reference(), RelationDirection::Forward, tag(1), all.clone())
         .disclose_field_by(key::<GovReadyLiveQuery>(), tag(1), all.clone())
         .disclose_field_by(title::<GovReadyLiveQuery>(), tag(1), all.clone())
         .disclose_field_by(status::<GovReadyLiveQuery>(), tag(1), all.clone())
         .disclose_optional_field_by(due::<GovReadyLiveQuery>(), tag(1), all)
 }
 
-fn today_definition(
-) -> ApplicationQueryDefinitionBuilder<Schema, TodayLiveQuery, TodayParams, TaskRow, Project> {
+fn today_definition() -> ApplicationQueryDefinitionBuilder<Schema, TodayLiveQuery, TodayParams, TaskRow, Project> {
     ApplicationQueryDefinitionBuilder::declare(TodayLiveQuery::reference())
         .root(Task::reference())
         .scope(Project::reference())
@@ -177,16 +161,13 @@ fn today_definition(
         .public()
         .live_whole_result()
         .parameter(cutoff_param())
-        .root_path(
-            ApplicationQueryRootPath::from(Project::reference()).forward(Contains::reference()),
-        )
-        .where_equal_value(Status::at("Status"), open_literal())
+        .root_path(ApplicationQueryRootPath::from(Project::reference()).forward(Contains::reference()))
+        .where_equal_value(select_field::<_, _, _, String, _, _>(Board, Task, TaskFacts, "Status"), open_literal())
         .where_filter(today_filter::<TodayLiveQuery>())
         .order_by(key(), ApplicationQueryOrderingDirection::Ascending)
 }
 
-fn ready_definition(
-) -> ApplicationQueryDefinitionBuilder<Schema, ReadyLiveQuery, EmptyParams, TaskRow, Project> {
+fn ready_definition() -> ApplicationQueryDefinitionBuilder<Schema, ReadyLiveQuery, EmptyParams, TaskRow, Project> {
     ApplicationQueryDefinitionBuilder::declare(ReadyLiveQuery::reference())
         .root(Task::reference())
         .scope(Project::reference())
@@ -197,19 +178,19 @@ fn ready_definition(
         .lanes(ApplicationQueryLaneEligibility::one_shot().with_live())
         .public()
         .live_whole_result()
-        .root_path(
-            ApplicationQueryRootPath::from(Project::reference()).forward(Contains::reference()),
-        )
-        .where_equal_value(Status::at("Status"), open_literal())
+        .root_path(ApplicationQueryRootPath::from(Project::reference()).forward(Contains::reference()))
+        .where_equal_value(select_field::<_, _, _, String, _, _>(Board, Task, TaskFacts, "Status"), open_literal())
         .where_no_related(
-            ApplicationQueryRelatedPredicate::forward(BlockedBy::reference())
-                .where_equal_value(Status::at("Status"), open_literal()),
+            ApplicationQueryRelatedPredicate::forward(BlockedBy::reference()).where_equal_value(
+                select_field::<_, _, _, String, _, _>(Board, Task, TaskFacts, "Status"),
+                open_literal(),
+            ),
         )
         .order_by(key(), ApplicationQueryOrderingDirection::Ascending)
 }
 
-fn gov_today_definition(
-) -> ApplicationQueryDefinitionBuilder<Schema, GovTodayLiveQuery, TodayParams, TaskRow, Project> {
+fn gov_today_definition() -> ApplicationQueryDefinitionBuilder<Schema, GovTodayLiveQuery, TodayParams, TaskRow, Project>
+{
     ApplicationQueryDefinitionBuilder::declare(GovTodayLiveQuery::reference())
         .root(Task::reference())
         .scope(Project::reference())
@@ -221,16 +202,14 @@ fn gov_today_definition(
         .requires_ability(ReadBoardRows::reference())
         .live_whole_result()
         .parameter(cutoff_param())
-        .root_path(
-            ApplicationQueryRootPath::from(Project::reference()).forward(Contains::reference()),
-        )
-        .where_equal_value(Status::at("Status"), open_literal())
+        .root_path(ApplicationQueryRootPath::from(Project::reference()).forward(Contains::reference()))
+        .where_equal_value(select_field::<_, _, _, String, _, _>(Board, Task, TaskFacts, "Status"), open_literal())
         .where_filter(today_filter::<GovTodayLiveQuery>())
         .order_by(key(), ApplicationQueryOrderingDirection::Ascending)
 }
 
-fn gov_ready_definition(
-) -> ApplicationQueryDefinitionBuilder<Schema, GovReadyLiveQuery, EmptyParams, TaskRow, Project> {
+fn gov_ready_definition() -> ApplicationQueryDefinitionBuilder<Schema, GovReadyLiveQuery, EmptyParams, TaskRow, Project>
+{
     ApplicationQueryDefinitionBuilder::declare(GovReadyLiveQuery::reference())
         .root(Task::reference())
         .scope(Project::reference())
@@ -241,13 +220,13 @@ fn gov_ready_definition(
         .lanes(ApplicationQueryLaneEligibility::one_shot().with_live())
         .requires_ability(ReadBoardRows::reference())
         .live_whole_result()
-        .root_path(
-            ApplicationQueryRootPath::from(Project::reference()).forward(Contains::reference()),
-        )
-        .where_equal_value(Status::at("Status"), open_literal())
+        .root_path(ApplicationQueryRootPath::from(Project::reference()).forward(Contains::reference()))
+        .where_equal_value(select_field::<_, _, _, String, _, _>(Board, Task, TaskFacts, "Status"), open_literal())
         .where_no_related(
-            ApplicationQueryRelatedPredicate::forward(BlockedBy::reference())
-                .where_equal_value(Status::at("Status"), open_literal()),
+            ApplicationQueryRelatedPredicate::forward(BlockedBy::reference()).where_equal_value(
+                select_field::<_, _, _, String, _, _>(Board, Task, TaskFacts, "Status"),
+                open_literal(),
+            ),
         )
         .order_by(key(), ApplicationQueryOrderingDirection::Ascending)
 }
@@ -302,7 +281,7 @@ worth_query_query_binding!(
     principal_identity u64,
     identity_binding U64ApplicationValueBinding,
     scope ProjectKey,
-    field ProjectKey::at("ProjectKey"),
+    field select_field::<_, _, _, String, _, _>(Board, Project, ProjectFacts, "ProjectKey"),
     value today_scope,
     limits results 64
 );
@@ -320,7 +299,7 @@ worth_query_query_binding!(
     principal_identity u64,
     identity_binding U64ApplicationValueBinding,
     scope ProjectKey,
-    field ProjectKey::at("ProjectKey"),
+    field select_field::<_, _, _, String, _, _>(Board, Project, ProjectFacts, "ProjectKey"),
     value ready_scope,
     limits results 64
 );
@@ -338,7 +317,7 @@ worth_query_query_binding!(
     principal_identity u64,
     identity_binding U64ApplicationValueBinding,
     scope ProjectKey,
-    field ProjectKey::at("ProjectKey"),
+    field select_field::<_, _, _, String, _, _>(Board, Project, ProjectFacts, "ProjectKey"),
     value gov_today_scope,
     limits results 64
 );
@@ -356,7 +335,7 @@ worth_query_query_binding!(
     principal_identity u64,
     identity_binding U64ApplicationValueBinding,
     scope ProjectKey,
-    field ProjectKey::at("ProjectKey"),
+    field select_field::<_, _, _, String, _, _>(Board, Project, ProjectFacts, "ProjectKey"),
     value gov_ready_scope,
     limits results 64
 );
@@ -365,8 +344,7 @@ pub struct Registered;
 impl Registration<Schema> for Registered {
     fn register(
         builder: ApplicationSchemaDeclarationBuilder<Schema>,
-    ) -> Result<ApplicationSchemaDeclarationBuilder<Schema>, ApplicationSchemaDeclarationDenial>
-    {
+    ) -> Result<ApplicationSchemaDeclarationBuilder<Schema>, ApplicationSchemaDeclarationDenial> {
         Ok(builder
             .application_query(today_definition())
             .application_query(ready_definition())

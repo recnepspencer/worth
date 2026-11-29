@@ -2,6 +2,7 @@
 pub use super::retention_entry::{DOCUMENT_IDENTITY, RELATED_DOCUMENT_IDENTITY};
 pub use super::schema::*;
 pub use super::workflow::declaration::*;
+use worth_query_decl::facade::application_schema::fragment::select_field;
 pub use worth_query_decl::facade::{worth_query_capability, worth_query_operation_reads};
 pub use worth_query_host::facade::declaration::{
     application_capability::*, application_program::*, application_schema::*,
@@ -67,7 +68,12 @@ impl ApplicationCapabilityRequest<DocumentRetentionSchema, ProgramAdoptionCapabi
     > {
         Ok(ApplicationCapabilityRequestProjection::new(
             ApplicationCapabilityEntitySelector::new(
-                DocumentIdentityField::at("DocumentIdentityField"),
+                select_field::<_, _, _, String, _, _>(
+                    RetentionModel,
+                    Document,
+                    DocumentFacts,
+                    "DocumentIdentityField",
+                ),
                 encoded(DOCUMENT_IDENTITY),
             )
             .unwrap(),
@@ -80,7 +86,12 @@ impl ApplicationCapabilityRequest<DocumentRetentionSchema, ProgramAdoptionCapabi
         .related_entity(ApplicationCapabilityRelatedEntitySelector::new(
             WorkflowGrantRelated::reference(),
             ApplicationCapabilityEntitySelector::new(
-                DocumentIdentityField::at("DocumentIdentityField"),
+                select_field::<_, _, _, String, _, _>(
+                    RetentionModel,
+                    Document,
+                    DocumentFacts,
+                    "DocumentIdentityField",
+                ),
                 encoded(RELATED_DOCUMENT_IDENTITY),
             )
             .unwrap(),
@@ -104,7 +115,12 @@ pub fn declare(
         .operation_projection_work_budget(ProgramAdoptionOperation::reference(), 512)
         .operation_read_field(
             ProgramAdoptionOperation::reference(),
-            DocumentIdentityField::at("DocumentIdentityField"),
+            select_field::<_, _, _, String, _, _>(
+                RetentionModel,
+                Document,
+                DocumentFacts,
+                "DocumentIdentityField",
+            ),
         )
         .capability(contract::contract())
 }

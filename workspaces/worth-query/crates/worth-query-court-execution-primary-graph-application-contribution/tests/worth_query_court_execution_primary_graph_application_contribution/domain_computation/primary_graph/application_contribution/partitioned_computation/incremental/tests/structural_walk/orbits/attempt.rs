@@ -1,4 +1,5 @@
 //! Run under the supplied actual root request, then seal its retained computation.
+use worth_query_declaration::facade::application_schema::fragment::select_field;
 use super::super::*;
 use super::model::Installed;
 use worth_query_execution::court_doors_for_test::domain_computation::primary_graph::application_contribution::request_execution::QueryRequestExecution;
@@ -63,7 +64,7 @@ pub fn run(
             |reader, root| {
                 let roots = vec![
                     root.clone(),
-                    reader.resolve_entity(NodeKey::at("NodeKey"), 3).unwrap(),
+                    reader.resolve_entity(select_field::<OrbitRecords, _, _, u64, _, _>(OrbitRecords, worth_query_testkit_execution_primary_graph_application_attempt_2::domain_computation::primary_graph::tests::application_attempt::invariant_orbits::schema::Node, worth_query_testkit_execution_primary_graph_application_attempt_2::domain_computation::primary_graph::tests::application_attempt::invariant_orbits::schema::NodeData, "NodeKey"), 3).unwrap(),
                 ];
                 let prepared = installed
                     .prepare_through_for_test(reader, &execution, &roots)

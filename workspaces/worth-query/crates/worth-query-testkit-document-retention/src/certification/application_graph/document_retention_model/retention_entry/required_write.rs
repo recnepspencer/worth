@@ -1,5 +1,6 @@
 //! The guarded counterpart of the ordinary retention write used by workflow courts.
 
+use worth_query_decl::facade::application_schema::fragment::select_field;
 pub use worth_query_host::facade::{
     declaration::{
         application_operation::{
@@ -56,14 +57,19 @@ impl ApplicationMutationBinding<DocumentRetentionSchema> for ExplicitReviewedSet
         "worth.query.certification.document-retention.explicit-reviewed-handler.v1";
     const IDEMPOTENCY_IDENTITY: &'static str =
         "worth.query.certification.document-retention.explicit-reviewed-command.v1";
-    const WORKFLOW_POSTURE: worth_query_decl::facade::application_operation::WorkflowPosture<DocumentRetentionSchema> =
-        worth_query_decl::facade::application_operation::WorkflowPosture::guarded(|| {
-            ApplicationWorkflowExecutionRequirements::requiring_approval::<WorkflowApprovalCapability>()
-        });
-
+    const WORKFLOW_POSTURE: worth_query_decl::facade::application_operation::WorkflowPosture<
+        DocumentRetentionSchema,
+    > = worth_query_decl::facade::application_operation::WorkflowPosture::guarded(|| {
+        ApplicationWorkflowExecutionRequirements::requiring_approval::<WorkflowApprovalCapability>()
+    });
 
     fn scope_field() -> DocumentIdentityField {
-        DocumentIdentityField::at("DocumentIdentityField")
+        select_field::<_, _, _, String, _, _>(
+            super::super::schema::RetentionModel,
+            Document,
+            DocumentFacts,
+            "DocumentIdentityField",
+        )
     }
 
     fn principal_binding() -> ApplicationPrincipalBindingRef<
@@ -87,7 +93,12 @@ impl ApplicationMutationIntent<DocumentRetentionSchema> for ExplicitReviewedSetR
 
     fn scope_binding(&self) -> SetRetentionScope {
         SetRetentionScope::new(
-            DocumentIdentityField::at("DocumentIdentityField"),
+            select_field::<_, _, _, String, _, _>(
+                super::super::schema::RetentionModel,
+                Document,
+                DocumentFacts,
+                "DocumentIdentityField",
+            ),
             self.input.identity.clone(),
         )
     }

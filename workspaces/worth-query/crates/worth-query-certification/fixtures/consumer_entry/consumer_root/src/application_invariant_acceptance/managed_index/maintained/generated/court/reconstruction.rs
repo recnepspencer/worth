@@ -1,6 +1,7 @@
 //! Rebuild the genuine output role and both exact retained membership endpoints.
 use super::*;
 use worth_query_decl::facade::application_schema::fragment::select_field;
+use worth_query_decl::facade::application_schema::fragment::RecordSelection;
 pub(super) fn complete(
     world: &host::Host,
     suspended: WorthQuerySuspendedGeneratedOutput,
@@ -53,7 +54,16 @@ pub(super) fn with_bounds(
         )
         .unwrap();
     reconstruction
-        .field(&item, bounds::ItemBounds::at("ItemBounds"), coordinates)
+        .field(
+            &item,
+            select_field::<_, _, _, <bounds::ItemBounds as RecordSelection>::Value, _, _>(
+                CatalogRecords,
+                Item,
+                ItemFacts,
+                "ItemBounds",
+            ),
+            coordinates,
+        )
         .unwrap();
     let directories = reconstruction
         .retained_relation_sources(Contains::reference(), Directory::reference(), &item)

@@ -22,21 +22,125 @@ pub(in super::super) fn declare<Schema: TopologySchemaBinding>(
             select_field::<_, _, _, String, _, _>(TopologyRecords, Body, PlanarPosition, "BodyKey"),
         )
         .operation_read_entity(operation, EntrySet::reference())
-        .operation_read_field(operation, EntrySetKey::at("EntrySetKey"))
-        .operation_read_field(operation, EntrySetWeight::at("EntrySetWeight"))
+        .operation_read_field(
+            operation,
+            select_field::<_, _, _, String, _, _>(
+                super::super::facts::FactsRecords,
+                EntrySet,
+                super::super::facts::EntrySetFacts,
+                "EntrySetKey",
+            ),
+        )
+        .operation_read_field(
+            operation,
+            select_field::<_, _, _, u64, _, _>(
+                super::super::facts::FactsRecords,
+                EntrySet,
+                super::super::facts::EntrySetFacts,
+                "EntrySetWeight",
+            ),
+        )
         .operation_read_relation(operation, EntrySetMember::reference())
         .operation_read_entity(operation, SetEntry::reference())
-        .operation_read_field(operation, EntryNumber::at("EntryNumber"))
-        .operation_read_field(operation, EntryRegion::at("EntryRegion"))
-        .operation_read_field(operation, EntryValueBits::at("EntryValueBits"))
-        .operation_read_field(operation, EntryWork::at("EntryWork"))
-        .operation_read_field(operation, EntryFault::at("EntryFault"))
-        .operation_write(operation, EntrySetWeight::at("EntrySetWeight"))
-        .operation_write(operation, EntryNumber::at("EntryNumber"))
-        .operation_write(operation, EntryRegion::at("EntryRegion"))
-        .operation_write(operation, EntryValueBits::at("EntryValueBits"))
-        .operation_write(operation, EntryWork::at("EntryWork"))
-        .operation_write(operation, EntryFault::at("EntryFault"))
+        .operation_read_field(
+            operation,
+            select_field::<_, _, _, u64, _, _>(
+                super::super::facts::FactsRecords,
+                SetEntry,
+                super::super::facts::SetEntryFacts,
+                "EntryNumber",
+            ),
+        )
+        .operation_read_field(
+            operation,
+            select_field::<_, _, _, u64, _, _>(
+                super::super::facts::FactsRecords,
+                SetEntry,
+                super::super::facts::SetEntryFacts,
+                "EntryRegion",
+            ),
+        )
+        .operation_read_field(
+            operation,
+            select_field::<_, _, _, u64, _, _>(
+                super::super::facts::FactsRecords,
+                SetEntry,
+                super::super::facts::SetEntryFacts,
+                "EntryValueBits",
+            ),
+        )
+        .operation_read_field(
+            operation,
+            select_field::<_, _, _, u64, _, _>(
+                super::super::facts::FactsRecords,
+                SetEntry,
+                super::super::facts::SetEntryFacts,
+                "EntryWork",
+            ),
+        )
+        .operation_read_field(
+            operation,
+            select_field::<_, _, _, u64, _, _>(
+                super::super::facts::FactsRecords,
+                SetEntry,
+                super::super::facts::SetEntryFacts,
+                "EntryFault",
+            ),
+        )
+        .operation_write(
+            operation,
+            select_field::<_, _, _, u64, _, _>(
+                super::super::facts::FactsRecords,
+                EntrySet,
+                super::super::facts::EntrySetFacts,
+                "EntrySetWeight",
+            ),
+        )
+        .operation_write(
+            operation,
+            select_field::<_, _, _, u64, _, _>(
+                super::super::facts::FactsRecords,
+                SetEntry,
+                super::super::facts::SetEntryFacts,
+                "EntryNumber",
+            ),
+        )
+        .operation_write(
+            operation,
+            select_field::<_, _, _, u64, _, _>(
+                super::super::facts::FactsRecords,
+                SetEntry,
+                super::super::facts::SetEntryFacts,
+                "EntryRegion",
+            ),
+        )
+        .operation_write(
+            operation,
+            select_field::<_, _, _, u64, _, _>(
+                super::super::facts::FactsRecords,
+                SetEntry,
+                super::super::facts::SetEntryFacts,
+                "EntryValueBits",
+            ),
+        )
+        .operation_write(
+            operation,
+            select_field::<_, _, _, u64, _, _>(
+                super::super::facts::FactsRecords,
+                SetEntry,
+                super::super::facts::SetEntryFacts,
+                "EntryWork",
+            ),
+        )
+        .operation_write(
+            operation,
+            select_field::<_, _, _, u64, _, _>(
+                super::super::facts::FactsRecords,
+                SetEntry,
+                super::super::facts::SetEntryFacts,
+                "EntryFault",
+            ),
+        )
         .operation_create(operation, SetEntry::reference())
         .operation_delete(operation, SetEntry::reference())
         .operation_link(operation, EntrySetMember::reference())

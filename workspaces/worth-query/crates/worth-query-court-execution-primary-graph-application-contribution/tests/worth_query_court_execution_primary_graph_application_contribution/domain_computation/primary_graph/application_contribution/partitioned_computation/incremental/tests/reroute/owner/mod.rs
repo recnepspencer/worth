@@ -1,4 +1,5 @@
 //! The item-edit differential owner, with independent key and gather reads.
+use worth_query_declaration::facade::application_schema::fragment::select_field;
 use crate::domain_computation::primary_graph::application_contribution::partitioned_computation::incremental::tests::*;
 use crate::domain_computation::primary_graph::application_contribution::partitioned_computation::incremental::tests::reroute::item;
 use std::collections::BTreeMap;
@@ -30,7 +31,7 @@ impl WorthQueryPartitionedComputationOwner<Schema, Feature, Computation> for Rer
         account: &Root,
     ) -> Result<WorthQueryComputationPartitionPlan<Number>, WorthQueryComputationInputDenial<u32>>
     {
-        reader.field(account, AccountStatus::at("AccountStatus"))?;
+        reader.field(account, select_field::<_, _, _, String, _, _>(worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::ExecutionRecords, Account, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::AccountPolicy, "AccountStatus"))?;
         let entries = self.entries.lock().unwrap().clone();
         Ok(WorthQueryComputationPartitionPlan::keyed(
             entries.into_iter().rev().map(|(id, entry)| item(id, entry)),
@@ -44,7 +45,7 @@ impl WorthQueryPartitionedComputationOwner<Schema, Feature, Computation> for Rer
         account: &Root,
         item: &Number,
     ) -> Result<Parity, WorthQueryComputationInputDenial<u32>> {
-        reader.field(account, AccountLabel::at("AccountLabel"))?;
+        reader.field(account, select_field::<_, _, _, String, _, _>(worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::ExecutionRecords, Account, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::AccountPolicy, "AccountLabel"))?;
         self.keyed.lock().unwrap().push(item.0 / 1_000_000);
         Ok(Parity(item.0 / 1_000 % 1_000))
     }
@@ -56,7 +57,7 @@ impl WorthQueryPartitionedComputationOwner<Schema, Feature, Computation> for Rer
         partition: WorthQueryComputationPartitionMembers<'_, Parity, Number>,
     ) -> Result<u64, WorthQueryComputationInputDenial<u32>> {
         if !*self.key_only.lock().unwrap() {
-            reader.field(account, AccountLabel::at("AccountLabel"))?;
+            reader.field(account, select_field::<_, _, _, String, _, _>(worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::ExecutionRecords, Account, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::AccountPolicy, "AccountLabel"))?;
         }
         self.gathered.lock().unwrap().push(partition.key().0);
         let key_value = if *self.key_only.lock().unwrap() {

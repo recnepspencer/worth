@@ -1,4 +1,5 @@
 //! Retained no-output delivery reads the native original World occurrence.
+use worth_query_decl::facade::application_schema::fragment::select_field;
 pub use super::{fixture::*, host, readback::*};
 pub use worth_query_testkit_document_retention::facade::document_retention_model::operator_identity::{
     authenticate_operator, request_scope,
@@ -58,7 +59,12 @@ pub fn operation(
         .preconditions(
             TypedMutationPreconditions::new()
                 .expect_fact(
-                    DocumentIdentityField::at("DocumentIdentityField"),
+                    select_field::<_, _, _, String, _, _>(
+                        RetentionModel,
+                        Document,
+                        DocumentFacts,
+                        "DocumentIdentityField",
+                    ),
                     ApplicationEncodedScalarValue::try_new(DOCUMENT_IDENTITY.to_owned()).unwrap(),
                 )
                 .unwrap(),

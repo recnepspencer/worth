@@ -11,8 +11,8 @@ macro_rules! split_phase {
             #[derive(Clone, serde::Serialize)] pub struct Input(pub Row);
             worth_query_structured_value_binding!(pub InputBinding for Input { identity: $identity });
             worth_query_operation!(pub $operation for Schema, input InputBinding; access {
-                read_entities: [Node, Realization, ProducerCell]; read_fields: [select_field::<_, _, _, String, _, _>(DispatchModel, Node, Facts, "Key"), select_field::<_, _, _, String, _, _>(DispatchModel, Node, Facts, "ParentName"), Value::at("Value"), select_field::<_, _, _, u64, _, _>(DispatchModel, Node, Facts, "Width"), select_field::<_, _, _, String, _, _>(DispatchModel, Realization, RealizationFacts, "RealizationKey"), select_field::<_, _, _, u64, _, _>(DispatchModel, Realization, RealizationFacts, "RealizedValue"), select_field::<_, _, _, String, _, _>(DispatchModel, ProducerCell, crate::dependent_dispatch::schema::storage_model::CellIdentity, "CellKey"), select_field::<_, _, _, u64, _, _>(DispatchModel, ProducerCell, crate::dependent_dispatch::schema::storage_model::CellComputation, "CellValue")];
-                read_relations: [GeneratedBy, Realizes]; writes: [select_field::<_, _, _, String, _, _>(DispatchModel, Node, Facts, "Key"), select_field::<_, _, _, String, _, _>(DispatchModel, Node, Facts, "ParentName"), Value::at("Value"), select_field::<_, _, _, u64, _, _>(DispatchModel, Node, Facts, "Width"), select_field::<_, _, _, String, _, _>(DispatchModel, Realization, RealizationFacts, "RealizationKey"), select_field::<_, _, _, u64, _, _>(DispatchModel, Realization, RealizationFacts, "RealizedValue"), select_field::<_, _, _, u64, _, _>(DispatchModel, ProducerCell, crate::dependent_dispatch::schema::storage_model::CellComputation, "CellValue")];
+                read_entities: [Node, Realization, ProducerCell]; read_fields: [select_field::<_, _, _, String, _, _>(DispatchModel, Node, Facts, "Key"), select_field::<_, _, _, String, _, _>(DispatchModel, Node, Facts, "ParentName"), select_field::<_, _, _, u64, _, _>(DispatchModel, Node, Facts, "Value"), select_field::<_, _, _, u64, _, _>(DispatchModel, Node, Facts, "Width"), select_field::<_, _, _, String, _, _>(DispatchModel, Realization, RealizationFacts, "RealizationKey"), select_field::<_, _, _, u64, _, _>(DispatchModel, Realization, RealizationFacts, "RealizedValue"), select_field::<_, _, _, String, _, _>(DispatchModel, ProducerCell, crate::dependent_dispatch::schema::storage_model::CellIdentity, "CellKey"), select_field::<_, _, _, u64, _, _>(DispatchModel, ProducerCell, crate::dependent_dispatch::schema::storage_model::CellComputation, "CellValue")];
+                read_relations: [GeneratedBy, Realizes]; writes: [select_field::<_, _, _, String, _, _>(DispatchModel, Node, Facts, "Key"), select_field::<_, _, _, String, _, _>(DispatchModel, Node, Facts, "ParentName"), select_field::<_, _, _, u64, _, _>(DispatchModel, Node, Facts, "Value"), select_field::<_, _, _, u64, _, _>(DispatchModel, Node, Facts, "Width"), select_field::<_, _, _, String, _, _>(DispatchModel, Realization, RealizationFacts, "RealizationKey"), select_field::<_, _, _, u64, _, _>(DispatchModel, Realization, RealizationFacts, "RealizedValue"), select_field::<_, _, _, u64, _, _>(DispatchModel, ProducerCell, crate::dependent_dispatch::schema::storage_model::CellComputation, "CellValue")];
                 creates: [Node, Realization]; links: [GeneratedBy, Realizes]; principal_only: [];
             });
             pub type Operation = $operation;
@@ -119,7 +119,7 @@ macro_rules! split_phase {
                         if TIER < 2 {
                         for index in 0..input.0.width {
                             let child = reader.resolve_optional_entity(select_field::<_, _, _, String, _, _>(DispatchModel, Node, Facts, "Key"), format!("{}.{}", input.0.key, index))?;
-                            if let Some(child) = &child { reader.field(child, Value::at("Value"))?; }
+                            if let Some(child) = &child { reader.field(child, select_field::<_, _, _, u64, _, _>(DispatchModel, Node, Facts, "Value"))?; }
                             children.push(child.as_ref().map(|child| reader.mutation_target(child)).transpose()?);
                         }
                         }
@@ -149,13 +149,13 @@ macro_rules! split_phase {
                         for (index, prior) in decision.children.iter().enumerate() {
                             let key = format!("{}.{}", input.0.key, index);
                             if let Some(prior) = prior { let child = writer.projected_entity(prior)?;
-                                writer.write_field(&child, Value::at("Value"), input.0.value + 1)?;
+                                writer.write_field(&child, select_field::<_, _, _, u64, _, _>(DispatchModel, Node, Facts, "Value"), input.0.value + 1)?;
                                 writer.preserve_member::<Children>(&key, &child)?; }
                             else {
                                 let child = writer.create_entity_in_context(&source, Node::reference(), WorthQueryApplicationEntityKey::new(&key).unwrap())?;
                                 writer.initialize_field(&child, select_field::<_, _, _, String, _, _>(DispatchModel, Node, Facts, "Key"), key.clone())?;
                                 writer.initialize_field(&child, select_field::<_, _, _, String, _, _>(DispatchModel, Node, Facts, "ParentName"), input.0.key.clone())?;
-                                writer.initialize_field(&child, Value::at("Value"), input.0.value + 1)?;
+                                writer.initialize_field(&child, select_field::<_, _, _, u64, _, _>(DispatchModel, Node, Facts, "Value"), input.0.value + 1)?;
                                 writer.initialize_field(&child, select_field::<_, _, _, u64, _, _>(DispatchModel, Node, Facts, "Width"), 1)?;
                                 writer.link(GeneratedBy::reference(), format!("parent:{key}"), &child, &source)?;
                                 writer.create_member::<Children>(&key, &child)?;

@@ -16,8 +16,8 @@ pub struct Control {
 worth_query_structured_value_binding!(pub Input for Control { identity: "dispatch.control.input" });
 worth_query_operation!(pub ControlSource for Schema, input Input; access {
     principal_only: [];
-    read_entities: [Node, Realization]; read_fields: [select_field::<_, _, _, String, _, _>(DispatchModel, Node, Facts, "Key"), Value::at("Value"), select_field::<_, _, _, u64, _, _>(DispatchModel, Node, Facts, "Width"), select_field::<_, _, _, String, _, _>(DispatchModel, Node, Facts, "ParentName"), select_field::<_, _, _, String, _, _>(DispatchModel, Realization, RealizationFacts, "RealizationKey"), select_field::<_, _, _, u64, _, _>(DispatchModel, Realization, RealizationFacts, "RealizedValue")];
-    read_relations: [GeneratedBy, Realizes]; writes: [Value::at("Value"), select_field::<_, _, _, u64, _, _>(DispatchModel, Node, Facts, "Width")]; deletes: [Node, Realization]; unlinks: [GeneratedBy, Realizes]; links: [Realizes];
+    read_entities: [Node, Realization]; read_fields: [select_field::<_, _, _, String, _, _>(DispatchModel, Node, Facts, "Key"), select_field::<_, _, _, u64, _, _>(DispatchModel, Node, Facts, "Value"), select_field::<_, _, _, u64, _, _>(DispatchModel, Node, Facts, "Width"), select_field::<_, _, _, String, _, _>(DispatchModel, Node, Facts, "ParentName"), select_field::<_, _, _, String, _, _>(DispatchModel, Realization, RealizationFacts, "RealizationKey"), select_field::<_, _, _, u64, _, _>(DispatchModel, Realization, RealizationFacts, "RealizedValue")];
+    read_relations: [GeneratedBy, Realizes]; writes: [select_field::<_, _, _, u64, _, _>(DispatchModel, Node, Facts, "Value"), select_field::<_, _, _, u64, _, _>(DispatchModel, Node, Facts, "Width")]; deletes: [Node, Realization]; unlinks: [GeneratedBy, Realizes]; links: [Realizes];
 });
 impl ApplicationOperationAuthorization<Schema> for ControlSource {
     type Mode = PrincipalOnly;
@@ -90,7 +90,10 @@ impl OperationHandler<Schema, Binding> for Handler {
             )?;
             match input.change {
                 Change::Edit { .. } => {
-                    reader.field(&source, Value::at("Value"))?;
+                    reader.field(
+                        &source,
+                        select_field::<_, _, _, u64, _, _>(DispatchModel, Node, Facts, "Value"),
+                    )?;
                     reader.field(
                         &source,
                         select_field::<_, _, _, u64, _, _>(DispatchModel, Node, Facts, "Width"),
@@ -170,7 +173,11 @@ impl OperationHandler<Schema, Binding> for Handler {
             match (decision, &input.change) {
                 (Decision::Edit(target), Change::Edit { value, width }) => {
                     let source = writer.projected_entity(&target)?;
-                    writer.write_field(&source, Value::at("Value"), *value)?;
+                    writer.write_field(
+                        &source,
+                        select_field::<_, _, _, u64, _, _>(DispatchModel, Node, Facts, "Value"),
+                        *value,
+                    )?;
                     writer.write_field(
                         &source,
                         select_field::<_, _, _, u64, _, _>(DispatchModel, Node, Facts, "Width"),

@@ -1,5 +1,6 @@
 //! A real field-valued grant controls each resource facet independently of Close.
 pub use super::super::{grants, host::Host, schema::*};
+use worth_query_decl::facade::application_schema::fragment::select_field;
 pub use worth_query_decl::facade::{
     application_capability::*, application_schema::*, worth_query_capability,
     worth_query_operation, worth_query_operation_reads, worth_query_structured_value_binding,
@@ -43,7 +44,12 @@ pub fn declare(
         .operation_projection_work_budget(InspectResource::reference(), 32)
         .operation_read_field(
             InspectResource::reference(),
-            DocumentIdentityField::at("DocumentIdentityField"),
+            select_field::<_, _, _, String, _, _>(
+                CapabilityModel,
+                Document,
+                DocumentFacts,
+                "DocumentIdentityField",
+            ),
         )
         .capability(grants::grant_contract_for_field(
             ResourceDisclosure::reference(),
@@ -51,14 +57,22 @@ pub fn declare(
             1,
             1,
             ApplicationCapabilityRecordedActorRule::not_applicable(),
-            ApplicationCapabilityFieldDimension::bound(ResourceDisclosureField::at(
+            ApplicationCapabilityFieldDimension::bound(select_field::<_, _, _, u64, _, _>(
+                CapabilityModel,
+                super::super::host::Grant,
+                super::super::host::GrantFacts,
                 "ResourceDisclosureField",
             ))
             .unwrap(),
             ApplicationCapabilityDisclosureRule::permit([
                 ApplicationCapabilityScopeGuard::requiring([
                     ApplicationCapabilityAcceptedValues::one_of(
-                        ResourceDisclosureField::at("ResourceDisclosureField"),
+                        select_field::<_, _, _, u64, _, _>(
+                            CapabilityModel,
+                            super::super::host::Grant,
+                            super::super::host::GrantFacts,
+                            "ResourceDisclosureField",
+                        ),
                         [
                             ApplicationEncodedScalarValue::<U64ApplicationValueBinding>::try_new(1)
                                 .unwrap(),

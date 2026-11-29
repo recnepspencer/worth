@@ -1,6 +1,7 @@
 //! Real settled producer seeds travel with exact reads, never same-looking heads.
 
 pub use worth_query_testkit_execution_primary_graph_application_attempt::domain_computation::primary_graph::application_output_demand::settlement::observation::court::CourtWorthQueryOutputDemandSettlementForTest;
+use worth_query_decl::facade::application_schema::fragment::select_field;
 use crate::domain_computation::primary_graph::output_lineage::ownership_oracle::*;
 use crate::domain_computation::primary_graph::output_lineage::ownership_oracle::installation::Application;
 use crate::domain_computation::primary_graph::output_lineage::ownership_oracle::installation::OwnerSchema;
@@ -123,7 +124,7 @@ pub fn observe(
             let entity = current
                 .resolve_entity(
                     &phase,
-                    BodyKey::at("BodyKey"),
+                    select_field::<_, _, _, String, _, _>(TopologyRecords, Body, PlanarPosition, "BodyKey"),
                     ANCHOR.to_owned(),
                     &request,
                     WorthQueryPrincipalResolutionMode::Ordinary,

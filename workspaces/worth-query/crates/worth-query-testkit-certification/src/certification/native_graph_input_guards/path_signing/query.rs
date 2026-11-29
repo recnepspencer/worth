@@ -1,5 +1,6 @@
 //! Independent native readback of both immutable evidence kinds.
 pub use super::{super::schema::*, schema::*};
+use worth_query_decl::facade::application_schema::fragment::select_field;
 pub use worth_query_decl::facade::{
     application_query::*, application_schema::*, worth_query_application_query,
     worth_query_portable_type, worth_query_query_binding, worth_query_structured_value_binding,
@@ -91,7 +92,15 @@ pub struct CompanySlot;
 worth_query_portable_type!(CompanySlot=>"worth.query.signed-path.company-slot.v1");
 pub fn company(
 ) -> ApplicationQueryOptionalResultFieldRef<GraphQuery, CompanySlot, Schema, SignedCompany> {
-    ApplicationQueryOptionalResultFieldRef::new("company", SignedCompany::at("SignedCompany"))
+    ApplicationQueryOptionalResultFieldRef::new(
+        "company",
+        select_field::<_, _, _, String, _, _>(
+            InputModel,
+            GraphEvidence,
+            GraphFacts,
+            "SignedCompany",
+        ),
+    )
 }
 impl WorthQueryApplicationProjection<Schema, GraphQuery> for GraphValue {
     fn project(
@@ -119,8 +128,8 @@ pub fn graph_identity(input: ReadGraph) -> String {
 pub fn scope_identity(input: ReadScope) -> String {
     input.0
 }
-worth_query_query_binding!(pub GraphRead for ReadGraph,schema Schema,identity "worth.query.signed-path.graph-read-binding.v1",input GraphInput,query GraphQuery,parameters Parameters=>|_|ApplicationQueryParameterSet::new(),result GraphResult,principal PrincipalBinding,mapping Mapping,principal_entity Principal,principal_identity u64,identity_binding U64ApplicationValueBinding,scope RowIdentity, field RowIdentity::at("RowIdentity"),value graph_identity,limits results 32);
-worth_query_query_binding!(pub ScopeRead for ReadScope,schema Schema,identity "worth.query.signed-path.scope-read-binding.v1",input ScopeInput,query ScopeQuery,parameters Parameters=>|_|ApplicationQueryParameterSet::new(),result ScopeResult,principal PrincipalBinding,mapping Mapping,principal_entity Principal,principal_identity u64,identity_binding U64ApplicationValueBinding,scope RowIdentity, field RowIdentity::at("RowIdentity"),value scope_identity,limits results 32);
+worth_query_query_binding!(pub GraphRead for ReadGraph,schema Schema,identity "worth.query.signed-path.graph-read-binding.v1",input GraphInput,query GraphQuery,parameters Parameters=>|_|ApplicationQueryParameterSet::new(),result GraphResult,principal PrincipalBinding,mapping Mapping,principal_entity Principal,principal_identity u64,identity_binding U64ApplicationValueBinding,scope RowIdentity, field select_field::<_, _, _, String, _, _>(InputModel, Row, RowFacts, "RowIdentity"),value graph_identity,limits results 32);
+worth_query_query_binding!(pub ScopeRead for ReadScope,schema Schema,identity "worth.query.signed-path.scope-read-binding.v1",input ScopeInput,query ScopeQuery,parameters Parameters=>|_|ApplicationQueryParameterSet::new(),result ScopeResult,principal PrincipalBinding,mapping Mapping,principal_entity Principal,principal_identity u64,identity_binding U64ApplicationValueBinding,scope RowIdentity, field select_field::<_, _, _, String, _, _>(InputModel, Row, RowFacts, "RowIdentity"),value scope_identity,limits results 32);
 pub fn declare(
     schema: ApplicationSchemaDeclarationBuilder<Schema>,
 ) -> ApplicationSchemaDeclarationBuilder<Schema> {

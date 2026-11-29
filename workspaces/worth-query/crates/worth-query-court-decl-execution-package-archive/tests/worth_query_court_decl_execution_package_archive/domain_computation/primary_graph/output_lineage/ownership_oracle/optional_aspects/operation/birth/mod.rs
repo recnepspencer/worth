@@ -116,9 +116,20 @@ birth_handler!(
     _decision,
     {
         let root = reader
-            .resolve_entity(BodyKey::at("BodyKey"), input.scope_key.clone())
+            .resolve_entity(
+                select_field::<_, _, _, String, _, _>(
+                    TopologyRecords,
+                    Body,
+                    PlanarPosition,
+                    "BodyKey",
+                ),
+                input.scope_key.clone(),
+            )
             .map_err(HandlerExecutionDenial::new)?;
-        let _key = reader.field(&root, BodyKey::at("BodyKey"))?;
+        let _key = reader.field(
+            &root,
+            select_field::<_, _, _, String, _, _>(TopologyRecords, Body, PlanarPosition, "BodyKey"),
+        )?;
         Ok(None)
     },
     {}

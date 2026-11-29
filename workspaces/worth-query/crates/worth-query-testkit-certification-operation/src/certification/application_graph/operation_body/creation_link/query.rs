@@ -4,6 +4,7 @@ pub use super::super::{
     query::DocumentQueryParametersBinding,
     schema::*,
 };
+use worth_query_decl::facade::application_schema::fragment::select_field;
 pub use worth_query_host::facade::{
     declaration::{application_query::*, application_schema::*},
     primary_graph::{
@@ -25,7 +26,10 @@ worth_query_application_query!(pub TenantQuery for Schema: BodySchemaBinding,
     scope Document => "Document", name "body_link_tenant");
 pub fn field<Schema: BodySchemaBinding>(
 ) -> ApplicationQueryResultFieldRef<TenantQuery, TenantSlot, Schema, TenantIdentity> {
-    ApplicationQueryResultFieldRef::new("tenant", TenantIdentity::at("TenantIdentity"))
+    ApplicationQueryResultFieldRef::new(
+        "tenant",
+        select_field::<_, _, _, u64, _, _>(BodyModel, Tenant, TenantFacts, "TenantIdentity"),
+    )
 }
 pub fn declare<const MODE: u64>(
     schema: ApplicationSchemaDeclarationBuilder<DocumentRetentionSchema<MODE>>,
@@ -84,7 +88,12 @@ impl<const MODE: u64> ApplicationQueryBinding<DocumentRetentionSchema<MODE>>
     const IDENTITY: &'static str = "worth.query.body-court.link-query.v1";
     const LIMITS: ApplicationQueryBindingLimits = ApplicationQueryBindingLimits::results(1);
     fn scope_field() -> DocumentIdentityField {
-        DocumentIdentityField::at("DocumentIdentityField")
+        select_field::<_, _, _, String, _, _>(
+            BodyModel,
+            Document,
+            DocumentFacts,
+            "DocumentIdentityField",
+        )
     }
     fn principal_binding() -> ApplicationPrincipalBindingRef<
         DocumentRetentionSchema<MODE>,
@@ -103,6 +112,14 @@ impl<const MODE: u64> ApplicationQueryIntent<DocumentRetentionSchema<MODE>> for 
         ApplicationQueryParameterSet::new()
     }
     fn into_scope(self) -> Scope<MODE> {
-        Scope::new(DocumentIdentityField::at("DocumentIdentityField"), self.0)
+        Scope::new(
+            select_field::<_, _, _, String, _, _>(
+                BodyModel,
+                Document,
+                DocumentFacts,
+                "DocumentIdentityField",
+            ),
+            self.0,
+        )
     }
 }

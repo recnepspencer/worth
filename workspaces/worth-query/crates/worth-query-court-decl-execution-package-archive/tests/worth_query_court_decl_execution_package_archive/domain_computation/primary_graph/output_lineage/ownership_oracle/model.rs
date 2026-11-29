@@ -120,6 +120,15 @@ pub type MappingStatusField = FieldSelection<
     WorthQueryPrincipalMappingStatus,
 >;
 pub type PrincipalIdentity = FieldSelection<TopologyRecords, Principal, PrincipalFacts, u64>;
+
+pub(super) fn principal_identity() -> PrincipalIdentity {
+    worth_query_decl::facade::application_schema::fragment::select_field(
+        TopologyRecords,
+        Principal,
+        PrincipalFacts,
+        "PrincipalIdentity",
+    )
+}
 pub type BodyKey = FieldSelection<TopologyRecords, Body, PlanarPosition, String>;
 pub type PositionX = FieldSelection<TopologyRecords, Body, PlanarPosition, PositiveLength>;
 pub type PositionY = FieldSelection<TopologyRecords, Body, PlanarPosition, PositiveLength>;

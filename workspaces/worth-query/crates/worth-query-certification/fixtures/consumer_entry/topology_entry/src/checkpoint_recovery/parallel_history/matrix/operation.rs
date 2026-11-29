@@ -132,7 +132,12 @@ impl OperationHandler<Schema, Binding<Schema>> for Handler {
                 format!("member-{:03}", input.key),
             )
             .unwrap();
-        let _current = reader.field(&node, Value::at("Value")).unwrap();
+        let _current = reader
+            .field(
+                &node,
+                select_field::<_, _, _, u64, _, _>(HistoryRecords, Node, NodeFacts, "Value"),
+            )
+            .unwrap();
         Ok(Decision {
             target: reader.mutation_target(&node).unwrap(),
             value: 0,
@@ -171,7 +176,18 @@ impl OperationHandler<Schema, Binding<Schema>> for Handler {
                 .unwrap();
             match reader.current_output::<super::producer::Family, Node>(&node) {
                 Ok(WorthQueryCurrentOutputSelection::Unique(output)) => {
-                    upstream += reader.field(&output, Value::at("Value")).unwrap().unwrap()
+                    upstream += reader
+                        .field(
+                            &output,
+                            select_field::<_, _, _, u64, _, _>(
+                                HistoryRecords,
+                                Node,
+                                NodeFacts,
+                                "Value",
+                            ),
+                        )
+                        .unwrap()
+                        .unwrap()
                 }
                 Ok(_) => {
                     return WorthQueryDecisionPlan::immediate(HandlerResult::DomainDenied(Denied {
@@ -294,7 +310,11 @@ impl OperationHandler<Schema, Binding<Schema>> for Handler {
         let node = writer.projected_entity(&decision.target).unwrap();
         writer.preserve_output::<NodeOutput<Schema>>(&node).unwrap();
         writer
-            .write_field(&node, Value::at("Value"), decision.value)
+            .write_field(
+                &node,
+                select_field::<_, _, _, u64, _, _>(HistoryRecords, Node, NodeFacts, "Value"),
+                decision.value,
+            )
             .unwrap();
         Ok(Outcome {
             value: decision.value,
@@ -322,7 +342,13 @@ pub fn declare<S: SchemaBinding>(
             op,
             select_field::<_, _, _, u64, _, _>(HistoryRecords, Node, NodeFacts, "Revision"),
         )
-        .operation_read_field(op, Value::at("Value"))
-        .operation_write(op, Value::at("Value"))
+        .operation_read_field(
+            op,
+            select_field::<_, _, _, u64, _, _>(HistoryRecords, Node, NodeFacts, "Value"),
+        )
+        .operation_write(
+            op,
+            select_field::<_, _, _, u64, _, _>(HistoryRecords, Node, NodeFacts, "Value"),
+        )
         .application_mutation_binding::<Binding<S>>()
 }

@@ -1,4 +1,5 @@
 pub use super::*;
+use worth_query_decl::facade::application_schema::fragment::select_field;
 pub use worth_query_host::facade::application_installation::ApplicationBuildIdentity;
 
 pub type Application = application_installation::WorthQueryProgramApplicationRuntime<
@@ -61,7 +62,12 @@ pub fn assert_source_change_key_absent(application: &Application) {
             selected
                 .resolve_entity(
                     &host_phase,
-                    IntentIdentityField::at("IntentIdentityField"),
+                    select_field::<_, _, _, String, _, _>(
+                        super::super::super::schema::TemporalModel,
+                        super::super::super::adapters::TemporalIntent,
+                        super::super::super::schema::IntentFacts,
+                        "IntentIdentityField",
+                    ),
                     "intent-1".to_owned(),
                     &request,
                     primary_graph::WorthQueryPrincipalResolutionMode::Ordinary,
@@ -174,7 +180,12 @@ pub fn read_intent_on_branch(
             selected
                 .resolve_entity(
                     &host_phase,
-                    IntentIdentityField::at("IntentIdentityField"),
+                    select_field::<_, _, _, String, _, _>(
+                        super::super::super::schema::TemporalModel,
+                        super::super::super::adapters::TemporalIntent,
+                        super::super::super::schema::IntentFacts,
+                        "IntentIdentityField",
+                    ),
                     "intent-1".to_owned(),
                     &request,
                     primary_graph::WorthQueryPrincipalResolutionMode::Ordinary,

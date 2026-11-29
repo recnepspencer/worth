@@ -1,5 +1,6 @@
 // Same portable binding and caller input for every frozen authored version.
 pub use super::schema::*;
+use worth_query_host::facade::declaration::application_schema::fragment::select_field;
 pub use worth_query_host::facade::{
     declaration::{application_operation::*, application_schema::*},
     primary_graph::{WorthQueryOperationBodyDecision, WorthQueryOperationBodyDenial},
@@ -17,8 +18,10 @@ pub struct BodyBinding<const DESTINATION: u64>;
 impl<const DESTINATION: u64> ApplicationMutationBinding<DocumentRetentionSchema<DESTINATION>>
     for BodyBinding<DESTINATION>
 {
-    const WORKFLOW_POSTURE: worth_query_host::facade::declaration::application_operation::WorkflowPosture<DocumentRetentionSchema<DESTINATION>> =
-        worth_query_host::facade::declaration::application_operation::WorkflowPosture::Program;
+    const WORKFLOW_POSTURE:
+        worth_query_host::facade::declaration::application_operation::WorkflowPosture<
+            DocumentRetentionSchema<DESTINATION>,
+        > = worth_query_host::facade::declaration::application_operation::WorkflowPosture::Program;
     type Input = SetRetentionInput;
     type InputBinding = BodyInputBinding<DESTINATION>;
     type Result = ();
@@ -41,7 +44,12 @@ impl<const DESTINATION: u64> ApplicationMutationBinding<DocumentRetentionSchema<
     const IDEMPOTENCY_IDENTITY: &'static str = "worth.query.body-court.command.v1";
 
     fn scope_field() -> DocumentIdentityField {
-        DocumentIdentityField::at("DocumentIdentityField")
+        select_field::<_, _, _, String, _, _>(
+            BodyModel,
+            Document,
+            DocumentFacts,
+            "DocumentIdentityField",
+        )
     }
     fn principal_binding() -> ApplicationPrincipalBindingRef<
         DocumentRetentionSchema<DESTINATION>,
@@ -70,7 +78,12 @@ impl<const DESTINATION: u64> ApplicationMutationIntent<DocumentRetentionSchema<D
         DocumentRetentionSchema<DESTINATION>,
     >>::ScopeBinding {
         ApplicationMutationFieldScope::new(
-            DocumentIdentityField::at("DocumentIdentityField"),
+            select_field::<_, _, _, String, _, _>(
+                BodyModel,
+                Document,
+                DocumentFacts,
+                "DocumentIdentityField",
+            ),
             self.0.identity.clone(),
         )
     }
@@ -81,8 +94,10 @@ pub struct SourceBinding<const DESTINATION: u64>;
 impl<const DESTINATION: u64> ApplicationMutationBinding<DocumentRetentionSchema<DESTINATION>>
     for SourceBinding<DESTINATION>
 {
-    const WORKFLOW_POSTURE: worth_query_host::facade::declaration::application_operation::WorkflowPosture<DocumentRetentionSchema<DESTINATION>> =
-        worth_query_host::facade::declaration::application_operation::WorkflowPosture::Program;
+    const WORKFLOW_POSTURE:
+        worth_query_host::facade::declaration::application_operation::WorkflowPosture<
+            DocumentRetentionSchema<DESTINATION>,
+        > = worth_query_host::facade::declaration::application_operation::WorkflowPosture::Program;
     type Input = SetRetentionInput;
     type InputBinding = BodyInputBinding<DESTINATION>;
     type Result = ();
@@ -105,7 +120,12 @@ impl<const DESTINATION: u64> ApplicationMutationBinding<DocumentRetentionSchema<
     const IDEMPOTENCY_IDENTITY: &'static str = "worth.query.body-court.source-command.v1";
 
     fn scope_field() -> DocumentIdentityField {
-        DocumentIdentityField::at("DocumentIdentityField")
+        select_field::<_, _, _, String, _, _>(
+            BodyModel,
+            Document,
+            DocumentFacts,
+            "DocumentIdentityField",
+        )
     }
     fn principal_binding() -> ApplicationPrincipalBindingRef<
         DocumentRetentionSchema<DESTINATION>,
@@ -134,7 +154,12 @@ impl<const DESTINATION: u64> ApplicationMutationIntent<DocumentRetentionSchema<D
         DocumentRetentionSchema<DESTINATION>,
     >>::ScopeBinding {
         ApplicationMutationFieldScope::new(
-            DocumentIdentityField::at("DocumentIdentityField"),
+            select_field::<_, _, _, String, _, _>(
+                BodyModel,
+                Document,
+                DocumentFacts,
+                "DocumentIdentityField",
+            ),
             self.0.identity.clone(),
         )
     }

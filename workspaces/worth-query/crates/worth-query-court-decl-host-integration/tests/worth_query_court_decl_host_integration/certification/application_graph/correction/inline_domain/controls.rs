@@ -4,6 +4,8 @@ use super::*;
 use std::{cell::Cell, num::NonZeroUsize};
 use worth_execution::{CancellationSource, ExecutionRequest, ExecutionWorkCeiling, LeaseRequest};
 use worth_foundational::{ExecutionBudget, ExecutionRequestPolicy};
+use worth_query_decl::facade::application_schema::fragment::select_field;
+use worth_query_decl::facade::application_schema::fragment::RecordSelection;
 use worth_query_host::facade::runtime::ExecutionAllocationPolicy;
 
 #[test]
@@ -17,7 +19,7 @@ fn inline_domain_at_its_wire_bound_uses_original_native_work_and_cancellation() 
                 &phase,
                 |reader| {
                     reader
-                        .resolve_entity(Key::at("Key"), "numeric".to_owned())
+                        .resolve_entity(select_field::<_, _, _, String, _, _>(worth_query_testkit_certification_correction::facade::certification::application_graph::correction::model::schema::NumericModel, worth_query_testkit_certification_correction::facade::certification::application_graph::correction::model::schema::Number, worth_query_testkit_certification_correction::facade::certification::application_graph::correction::model::schema::NumberFacts, "Key"), "numeric".to_owned())
                         .unwrap()
                 },
                 ExecutionAllocationPolicy::SystemAllocation,
@@ -45,7 +47,7 @@ fn inline_domain_at_its_wire_bound_uses_original_native_work_and_cancellation() 
             let returned = Cell::new(false);
             let (result, report) = request.run(ExecutionWorkCeiling::new(Some(work)), |_| {
                 snapshot.read_fields(&request, |reader| {
-                    let value = reader.field(&identity, Primary::at("Primary"));
+                    let value = reader.field(&identity, select_field::<_, _, _, <Primary as RecordSelection>::Value, _, _>(worth_query_testkit_certification_correction::facade::certification::application_graph::correction::model::schema::NumericModel, worth_query_testkit_certification_correction::facade::certification::application_graph::correction::model::schema::Number, worth_query_testkit_certification_correction::facade::certification::application_graph::correction::model::schema::NumberFacts, "Primary"));
                     observed.set(value.as_ref().err().map(|denial| denial.kind()));
                     if cancel_at_handoff { cancellation.cancel(); }
                     returned.set(true);

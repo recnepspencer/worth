@@ -1,5 +1,7 @@
 //! Installed native producer, with ordinary admitted source reads and created output.
 pub use super::{super::schema::*, model::NestedValue, output::*, query};
+use worth_query_decl::facade::application_schema::fragment::select_field;
+use worth_query_decl::facade::application_schema::fragment::RecordSelection;
 pub use worth_query_decl::facade::{worth_query_operation_creates, worth_query_operation_links};
 pub use worth_query_host::facade::{
     application_contribution::*, declaration::application_schema::*, primary_graph::*,
@@ -48,7 +50,12 @@ impl ApplicationMutationBinding<CanonicalSchema> for ProduceBinding {
     const HANDLER_IDENTITY: &'static str = super::output::HANDLER_IDENTITY;
     const IDEMPOTENCY_IDENTITY: &'static str = "canonical-companion.produce.command.v1";
     fn scope_field() -> DocumentIdentityField {
-        DocumentIdentityField::at("DocumentIdentityField")
+        select_field::<_, _, _, String, _, _>(
+            super::super::schema::StorageModel,
+            super::super::schema::Document,
+            super::super::schema::DocumentFacts,
+            "DocumentIdentityField",
+        )
     }
     fn principal_binding() -> ApplicationPrincipalBindingRef<
         CanonicalSchema,
@@ -68,7 +75,12 @@ impl ApplicationMutationIntent<CanonicalSchema> for Input {
     }
     fn scope_binding(&self) -> Scope {
         Scope::new(
-            DocumentIdentityField::at("DocumentIdentityField"),
+            select_field::<_, _, _, String, _, _>(
+                super::super::schema::StorageModel,
+                super::super::schema::Document,
+                super::super::schema::DocumentFacts,
+                "DocumentIdentityField",
+            ),
             self.identity.clone(),
         )
     }
@@ -84,13 +96,26 @@ impl OperationHandler<CanonicalSchema, ProduceBinding> for Handler {
         reader: &mut DecisionReader<'_, '_, '_, CanonicalSchema, ProduceBinding>,
     ) -> Result<NestedValue, HandlerFailure<Denied>> {
         let source = match reader.resolve_entity(
-            DocumentIdentityField::at("DocumentIdentityField"),
+            select_field::<_, _, _, String, _, _>(
+                super::super::schema::StorageModel,
+                super::super::schema::Document,
+                super::super::schema::DocumentFacts,
+                "DocumentIdentityField",
+            ),
             input.identity.clone(),
         ) {
             Ok(source) => source,
             Err(error) => return Err(HandlerFailure::Execution(error)),
         };
-        match reader.field(&source, DocumentValueField::at("DocumentValueField")) {
+        match reader.field(
+            &source,
+            select_field::<_, _, _, <DocumentValueField as RecordSelection>::Value, _, _>(
+                super::super::schema::StorageModel,
+                super::super::schema::Document,
+                super::super::schema::DocumentFacts,
+                "DocumentValueField",
+            ),
+        ) {
             Ok(Some(source)) => Ok(source),
             Ok(None) => Err(HandlerFailure::Domain(Denied)),
             Err(error) => Err(HandlerFailure::Execution(error)),
@@ -114,12 +139,22 @@ impl OperationHandler<CanonicalSchema, ProduceBinding> for Handler {
             for (target, identity) in [(&root, "companion-left"), (&left, "companion-right")] {
                 writer.initialize_field(
                     target,
-                    CompanionIdentityField::at("CompanionIdentityField"),
+                    select_field::<_, _, _, String, _, _>(
+                        CompanionModel,
+                        Companion,
+                        CompanionFacts,
+                        "CompanionIdentityField",
+                    ),
                     identity.to_owned(),
                 )?;
                 writer.initialize_field(
                     target,
-                    CompanionValueField::at("CompanionValueField"),
+                    select_field::<_, _, _, String, _, _>(
+                        CompanionModel,
+                        Companion,
+                        CompanionFacts,
+                        "CompanionValueField",
+                    ),
                     if source.title == "invalid-companion" {
                         "invalid"
                     } else {
@@ -135,12 +170,22 @@ impl OperationHandler<CanonicalSchema, ProduceBinding> for Handler {
                 )?;
                 writer.initialize_field(
                     &mixed,
-                    DerivedIdentityField::at("DerivedIdentityField"),
+                    select_field::<_, _, _, String, _, _>(
+                        super::super::schema::StorageModel,
+                        super::super::schema::Derived,
+                        super::super::schema::DerivedFacts,
+                        "DerivedIdentityField",
+                    ),
                     "mixed-derived".to_owned(),
                 )?;
                 writer.initialize_field(
                     &mixed,
-                    DerivedValueField::at("DerivedValueField"),
+                    select_field::<_, _, _, <DerivedValueField as RecordSelection>::Value, _, _>(
+                        super::super::schema::StorageModel,
+                        super::super::schema::Derived,
+                        super::super::schema::DerivedFacts,
+                        "DerivedValueField",
+                    ),
                     super::super::output::calculate(&source),
                 )?;
                 writer.create_output::<MixedOutput>(&mixed)?;
@@ -151,7 +196,9 @@ impl OperationHandler<CanonicalSchema, ProduceBinding> for Handler {
         };
         match build(writer) {
             Ok(()) => Ok(Published),
-            Err(error) => Err(HandlerFailure::Execution(HandlerExecutionDenial::new(error))),
+            Err(error) => Err(HandlerFailure::Execution(HandlerExecutionDenial::new(
+                error,
+            ))),
         }
     }
 }

@@ -1,6 +1,7 @@
 //! Typed read intents and their parameter bindings.
 use super::*;
 use worth_foundational::facade::{CanonicalDate, CanonicalF64};
+use worth_query_decl::facade::application_schema::fragment::select_field;
 
 pub struct SearchText;
 pub struct MaxDue;
@@ -185,7 +186,7 @@ macro_rules! binding {
             input $input, query $query, parameters ParametersBinding => |input: &$intent| $parameters(input),
             result RowBinding, principal PrincipalBinding, mapping ExternalMapping,
             principal_entity Principal, principal_identity u64, identity_binding U64ApplicationValueBinding,
-            scope ProjectKey, field ProjectKey::at("ProjectKey"), value $project, limits results 64);
+            scope ProjectKey, field select_field::<_, _, _, u64, _, _>(Board, Project, ProjectFacts, "ProjectKey"), value $project, limits results 64);
     };
 }
 binding!(
@@ -247,10 +248,10 @@ worth_query_query_binding!(pub ExactProjectBinding for ExactProject, schema Sche
     query ExactProjectQuery, parameters ParametersBinding => |input: &ExactProject| exact_project_parameters(input),
     result ProjectRowBinding, principal PrincipalBinding, mapping ExternalMapping,
     principal_entity Principal, principal_identity u64, identity_binding U64ApplicationValueBinding,
-    scope ProjectKey, field ProjectKey::at("ProjectKey"), value exact_project_id, limits results 64);
+    scope ProjectKey, field select_field::<_, _, _, u64, _, _>(Board, Project, ProjectFacts, "ProjectKey"), value exact_project_id, limits results 64);
 worth_query_query_binding!(pub ExactOpenTaskBinding for ExactOpenTask, schema Schema,
     identity "where-filter.exact-open-task-binding.v1", input ExactOpenTaskInput,
     query ExactOpenTaskQuery, parameters ParametersBinding => |input: &ExactOpenTask| exact_open_task_parameters(input),
     result RowBinding, principal PrincipalBinding, mapping ExternalMapping,
     principal_entity Principal, principal_identity u64, identity_binding U64ApplicationValueBinding,
-    scope TaskKey, field TaskKey::at("TaskKey"), value exact_open_task_id, limits results 64);
+    scope TaskKey, field select_field::<_, _, _, u64, _, _>(Board, Task, TaskFacts, "TaskKey"), value exact_open_task_id, limits results 64);

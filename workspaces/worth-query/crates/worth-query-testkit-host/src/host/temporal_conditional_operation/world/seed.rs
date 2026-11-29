@@ -1,3 +1,4 @@
+use worth_query_decl::facade::application_schema::fragment::select_field;
 pub use worth_query_host::facade::{declaration, domain, primary_graph};
 
 pub use super::super::schema::*;
@@ -41,24 +42,76 @@ pub fn seed_graph(
                     TemporalIntent::reference(),
                     primary_graph::WorthQueryApplicationEntityKey::new(row.clone()).unwrap(),
                 )
-                .field(IntentIdentityField::at("IntentIdentityField"), identity)
-                .field(IntentRevisionField::at("IntentRevisionField"), 1_u64)
-                .field(IntentDueField::at("IntentDueField"), 5_u64)
                 .field(
-                    IntentLifecycleField::at("IntentLifecycleField"),
+                    select_field::<_, _, _, String, _, _>(
+                        TemporalModel,
+                        TemporalIntent,
+                        IntentFacts,
+                        "IntentIdentityField",
+                    ),
+                    identity,
+                )
+                .field(
+                    select_field::<_, _, _, u64, _, _>(
+                        TemporalModel,
+                        TemporalIntent,
+                        IntentFacts,
+                        "IntentRevisionField",
+                    ),
+                    1_u64,
+                )
+                .field(
+                    select_field::<_, _, _, u64, _, _>(
+                        TemporalModel,
+                        TemporalIntent,
+                        IntentFacts,
+                        "IntentDueField",
+                    ),
+                    5_u64,
+                )
+                .field(
+                    select_field::<_, _, _, String, _, _>(
+                        TemporalModel,
+                        TemporalIntent,
+                        IntentFacts,
+                        "IntentLifecycleField",
+                    ),
                     "active".to_string(),
                 )
                 .field(
-                    IntentInputField::at("IntentInputField"),
+                    select_field::<_, _, _, String, _, _>(
+                        TemporalModel,
+                        TemporalIntent,
+                        IntentFacts,
+                        "IntentInputField",
+                    ),
                     "payload".to_string(),
                 )
-                .field(IntentGateField::at("IntentGateField"), gate.to_string())
                 .field(
-                    IntentSharedGateField::at("IntentSharedGateField"),
+                    select_field::<_, _, _, String, _, _>(
+                        TemporalModel,
+                        TemporalIntent,
+                        IntentFacts,
+                        "IntentGateField",
+                    ),
+                    gate.to_string(),
+                )
+                .field(
+                    select_field::<_, _, _, String, _, _>(
+                        TemporalModel,
+                        TemporalIntent,
+                        IntentFacts,
+                        "IntentSharedGateField",
+                    ),
                     "ready".to_string(),
                 )
                 .field(
-                    IntentEffectField::at("IntentEffectField"),
+                    select_field::<_, _, _, String, _, _>(
+                        TemporalModel,
+                        TemporalIntent,
+                        IntentFacts,
+                        "IntentEffectField",
+                    ),
                     "pending".to_string(),
                 ),
             )
@@ -86,7 +139,12 @@ pub fn seed_graph(
                     .unwrap(),
                 )
                 .field(
-                    UnrelatedValueField::at("UnrelatedValueField"),
+                    select_field::<_, _, _, u64, _, _>(
+                        TemporalModel,
+                        UnrelatedRecord,
+                        UnrelatedFacts,
+                        "UnrelatedValueField",
+                    ),
                     ordinal as u64,
                 ),
             )

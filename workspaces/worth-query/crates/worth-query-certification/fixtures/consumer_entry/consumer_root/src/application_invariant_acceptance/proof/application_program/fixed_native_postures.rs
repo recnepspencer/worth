@@ -2,6 +2,8 @@
 use super::*;
 use crate::application_program::ConsumerFixedAction;
 use std::time::Duration;
+use worth_query_decl::facade::application_schema::fragment::select_field;
+use worth_query_decl::facade::application_schema::fragment::RecordSelection;
 use worth_query_host::facade::product::WorthQueryApplicationNoEffectCause;
 use worth_query_host::facade::{
     application_entry::{
@@ -74,7 +76,12 @@ fn terminal_court(interference: Interference) {
                 .unwrap()
                 .resolve_entity(
                     &phase,
-                    BodyKey::at("BodyKey"),
+                    select_field::<_, _, _, String, _, _>(
+                        worth_query_topology_entry::TopologyRecords,
+                        worth_query_topology_entry::Body,
+                        worth_query_topology_entry::PlanarPosition,
+                        "BodyKey",
+                    ),
                     input.scope_key.clone(),
                     &scope,
                     WorthQueryPrincipalResolutionMode::Certification,
@@ -101,7 +108,7 @@ fn terminal_court(interference: Interference) {
             let mut reads = Vec::new();
             let winner = match interference {
                 Interference::NativeWrite => {
-                    application.publish_native_field_write_for_test(application.current_world(), record, PositionY::at("PositionY"), length(4), &scope).unwrap();
+                    application.publish_native_field_write_for_test(application.current_world(), record, select_field::<_, _, _, <PositionY as RecordSelection>::Value, _, _>(worth_query_topology_entry::TopologyRecords, worth_query_topology_entry::Body, worth_query_topology_entry::PlanarPosition, "PositionY"), length(4), &scope).unwrap();
                     request.retain_current_read().unwrap().selected_commit().clone()
                 }
                 Interference::ObservationCapacity => {

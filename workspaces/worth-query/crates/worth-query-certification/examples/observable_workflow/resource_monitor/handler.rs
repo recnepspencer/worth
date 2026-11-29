@@ -28,12 +28,36 @@ impl OperationHandler<DocumentRetentionSchema, MonitorBinding> for Handler {
     > {
         let mut observe = || {
             let document = reader.resolve_entity(
-                DocumentIdentityField::at("DocumentIdentityField"),
+                worth_query_decl::facade::application_schema::fragment::select_field::<
+                    _,
+                    _,
+                    _,
+                    String,
+                    _,
+                    _,
+                >(
+                    crate::document_retention_model::schema::RetentionModel,
+                    crate::document_retention_model::schema::Document,
+                    crate::document_retention_model::schema::DocumentFacts,
+                    "DocumentIdentityField",
+                ),
                 input.identity.clone(),
             )?;
             reader.field(
                 &document,
-                DocumentRetentionField::at("DocumentRetentionField"),
+                worth_query_decl::facade::application_schema::fragment::select_field::<
+                    _,
+                    _,
+                    _,
+                    u64,
+                    _,
+                    _,
+                >(
+                    crate::document_retention_model::schema::RetentionModel,
+                    crate::document_retention_model::schema::Document,
+                    crate::document_retention_model::schema::DocumentFacts,
+                    "DocumentRetentionField",
+                ),
             )?;
             reader.mutation_target(&document)
         };
@@ -55,7 +79,19 @@ impl OperationHandler<DocumentRetentionSchema, MonitorBinding> for Handler {
             writer
                 .write_field(
                     &document,
-                    DocumentRetentionField::at("DocumentRetentionField"),
+                    worth_query_decl::facade::application_schema::fragment::select_field::<
+                        _,
+                        _,
+                        _,
+                        u64,
+                        _,
+                        _,
+                    >(
+                        crate::document_retention_model::schema::RetentionModel,
+                        crate::document_retention_model::schema::Document,
+                        crate::document_retention_model::schema::DocumentFacts,
+                        "DocumentRetentionField",
+                    ),
                     input.retention_days,
                 )
                 .map_err(HandlerExecutionDenial::new)?;

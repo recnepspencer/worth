@@ -25,7 +25,8 @@ impl ApplicationSchema for CanonicalSchema {
     const NAME: &'static str = <Self as Fragment>::NAME;
     const MAJOR: u32 = 1;
     const MINOR: u32 = 0;
-    fn declaration() -> Result<ApplicationSchemaDeclaration<Self>, ApplicationSchemaDeclarationDenial> {
+    fn declaration(
+    ) -> Result<ApplicationSchemaDeclaration<Self>, ApplicationSchemaDeclarationDenial> {
         fragment::declare(Self)
     }
     fn visit_compensating_action<
@@ -38,7 +39,8 @@ impl ApplicationSchema for CanonicalSchema {
     }
 }
 impl CanonicalSchema {
-    pub fn declaration() -> Result<ApplicationSchemaDeclaration<Self>, ApplicationSchemaDeclarationDenial> {
+    pub fn declaration(
+    ) -> Result<ApplicationSchemaDeclaration<Self>, ApplicationSchemaDeclarationDenial> {
         <Self as ApplicationSchema>::declaration()
     }
 }
@@ -65,7 +67,10 @@ pub struct Contracts;
 impl Registration<CanonicalSchema> for Contracts {
     fn register(
         schema: ApplicationSchemaDeclarationBuilder<CanonicalSchema>,
-    ) -> Result<ApplicationSchemaDeclarationBuilder<CanonicalSchema>, ApplicationSchemaDeclarationDenial> {
+    ) -> Result<
+        ApplicationSchemaDeclarationBuilder<CanonicalSchema>,
+        ApplicationSchemaDeclarationDenial,
+    > {
         Ok(schema
             .principal_binding(DocumentPrincipalBinding::reference())
             .application_query_binding::<query::ReadBinding>()
@@ -266,11 +271,11 @@ impl Registration<CanonicalSchema> for Contracts {
             )
             .operation_write(
                 cp::CreateCompanion::reference(),
-                CompanionIdentityField::at("CompanionIdentityField"),
+                select_field::<_, _, _, String, _, _>(crate::facade::certification::application_graph::canonical_transition::related::cause::CompanionModel, crate::facade::certification::application_graph::canonical_transition::related::cause::Companion, crate::facade::certification::application_graph::canonical_transition::related::cause::CompanionFacts, "CompanionIdentityField"),
             )
             .operation_write(
                 cp::CreateCompanion::reference(),
-                CompanionValueField::at("CompanionValueField"),
+                select_field::<_, _, _, String, _, _>(crate::facade::certification::application_graph::canonical_transition::related::cause::CompanionModel, crate::facade::certification::application_graph::canonical_transition::related::cause::Companion, crate::facade::certification::application_graph::canonical_transition::related::cause::CompanionFacts, "CompanionValueField"),
             )
             .operation_link(cp::CreateCompanion::reference(), CompanionLink::reference())
             .application_mutation_binding::<cp::ProduceBinding>()
@@ -298,11 +303,11 @@ impl Registration<CanonicalSchema> for Contracts {
             .operation_read_entity(cp::preserve::PreserveCompanion::reference(), Companion::reference())
             .operation_read_field(
                 cp::preserve::PreserveCompanion::reference(),
-                CompanionValueField::at("CompanionValueField"),
+                select_field::<_, _, _, String, _, _>(crate::facade::certification::application_graph::canonical_transition::related::cause::CompanionModel, crate::facade::certification::application_graph::canonical_transition::related::cause::Companion, crate::facade::certification::application_graph::canonical_transition::related::cause::CompanionFacts, "CompanionValueField"),
             )
             .operation_write(
                 cp::preserve::PreserveCompanion::reference(),
-                CompanionValueField::at("CompanionValueField"),
+                select_field::<_, _, _, String, _, _>(crate::facade::certification::application_graph::canonical_transition::related::cause::CompanionModel, crate::facade::certification::application_graph::canonical_transition::related::cause::Companion, crate::facade::certification::application_graph::canonical_transition::related::cause::CompanionFacts, "CompanionValueField"),
             )
             .application_mutation_binding::<cp::preserve::Binding>())
     }
@@ -321,46 +326,33 @@ impl DocumentPrincipalBinding {
         ApplicationPrincipalBindingRef::from_requirements(
             "DocumentPrincipalBinding",
             ApplicationPrincipalBindingRequirements {
-                mapping_identity: ApplicationPrincipalMappingIdentityRequirement::from_field(select_field::<
-                    _,
-                    _,
-                    _,
-                    <ExternalIdentityField as RecordSelection>::Value,
-                    _,
-                    _,
-                >(
-                    StorageModel,
-                    ExternalMapping,
-                    ExternalIdentity,
-                    "ExternalIdentityField",
-                )),
-                mapping_status: ApplicationPrincipalMappingStatusRequirement::from_field(select_field::<
-                    _,
-                    _,
-                    _,
-                    <MappingStatusField as RecordSelection>::Value,
-                    _,
-                    _,
-                >(
-                    StorageModel,
-                    ExternalMapping,
-                    ExternalIdentity,
-                    "MappingStatusField",
-                )),
-                target: ApplicationPrincipalTargetRequirement::from_relation(MappingTarget::reference()),
-                principal_identity: ApplicationPrincipalIdentityRequirement::from_field(select_field::<
-                    _,
-                    _,
-                    _,
-                    u64,
-                    _,
-                    _,
-                >(
-                    StorageModel,
-                    Principal,
-                    PrincipalFacts,
-                    "PrincipalIdentityField",
-                )),
+                mapping_identity: ApplicationPrincipalMappingIdentityRequirement::from_field(
+                    select_field::<_, _, _, <ExternalIdentityField as RecordSelection>::Value, _, _>(
+                        StorageModel,
+                        ExternalMapping,
+                        ExternalIdentity,
+                        "ExternalIdentityField",
+                    ),
+                ),
+                mapping_status: ApplicationPrincipalMappingStatusRequirement::from_field(
+                    select_field::<_, _, _, <MappingStatusField as RecordSelection>::Value, _, _>(
+                        StorageModel,
+                        ExternalMapping,
+                        ExternalIdentity,
+                        "MappingStatusField",
+                    ),
+                ),
+                target: ApplicationPrincipalTargetRequirement::from_relation(
+                    MappingTarget::reference(),
+                ),
+                principal_identity: ApplicationPrincipalIdentityRequirement::from_field(
+                    select_field::<_, _, _, u64, _, _>(
+                        StorageModel,
+                        Principal,
+                        PrincipalFacts,
+                        "PrincipalIdentityField",
+                    ),
+                ),
             },
         )
     }

@@ -87,10 +87,10 @@ pub fn declare(
             EditInputAspect::reference(),
             select_field::<_, _, _, u64, _, _>(NumericModel, Number, NumberFacts, "Ceiling"),
         )
-        .operation_read_field(EditInputAspect::reference(), Bias::at("Bias"))
-        .operation_read_field(EditInputAspect::reference(), Sibling::at("Sibling"))
-        .operation_write(EditInputAspect::reference(), Bias::at("Bias"))
-        .operation_write(EditInputAspect::reference(), Sibling::at("Sibling"))
+        .operation_read_field(EditInputAspect::reference(), select_field::<_, _, _, u64, _, _>(NumericModel, Number, crate::facade::certification::application_graph::correction::model::schema::storage_model::InputFacts, "Bias"))
+        .operation_read_field(EditInputAspect::reference(), select_field::<_, _, _, u64, _, _>(NumericModel, Number, crate::facade::certification::application_graph::correction::model::schema::storage_model::InputFacts, "Sibling"))
+        .operation_write(EditInputAspect::reference(), select_field::<_, _, _, u64, _, _>(NumericModel, Number, crate::facade::certification::application_graph::correction::model::schema::storage_model::InputFacts, "Bias"))
+        .operation_write(EditInputAspect::reference(), select_field::<_, _, _, u64, _, _>(NumericModel, Number, crate::facade::certification::application_graph::correction::model::schema::storage_model::InputFacts, "Sibling"))
         .operation_remove_aspect(EditInputAspect::reference(), InputFacts::reference())
         .application_mutation_binding::<Binding>()
 }
@@ -127,11 +127,11 @@ impl OperationHandler<NumericSchema, Binding> for Handler {
             Err(error) => return Err(HandlerFailure::Execution(error)),
         }
         // Complete the actual optional read before writing; propagate unavailable reads.
-        if let Err(error) = reader.field(&root, Bias::at("Bias")) {
+        if let Err(error) = reader.field(&root, select_field::<_, _, _, u64, _, _>(NumericModel, Number, crate::facade::certification::application_graph::correction::model::schema::storage_model::InputFacts, "Bias")) {
             return Err(HandlerFailure::Execution(error));
         }
         if !matches!(input.action, Action::IncompleteRemoval)
-            && let Err(error) = reader.field(&root, Sibling::at("Sibling"))
+            && let Err(error) = reader.field(&root, select_field::<_, _, _, u64, _, _>(NumericModel, Number, crate::facade::certification::application_graph::correction::model::schema::storage_model::InputFacts, "Sibling"))
         {
             return Err(HandlerFailure::Execution(error));
         }
@@ -156,17 +156,17 @@ impl OperationHandler<NumericSchema, Binding> for Handler {
         };
         let effect = match input.action {
             Action::Set { bias, sibling } => writer
-                .write_field(&target, Bias::at("Bias"), bias)
-                .and_then(|()| writer.write_field(&target, Sibling::at("Sibling"), sibling)),
+                .write_field(&target, select_field::<_, _, _, u64, _, _>(NumericModel, Number, crate::facade::certification::application_graph::correction::model::schema::storage_model::InputFacts, "Bias"), bias)
+                .and_then(|()| writer.write_field(&target, select_field::<_, _, _, u64, _, _>(NumericModel, Number, crate::facade::certification::application_graph::correction::model::schema::storage_model::InputFacts, "Sibling"), sibling)),
             Action::Remove | Action::IncompleteRemoval => {
                 writer.remove_aspect(&target, InputFacts::reference())
             }
             Action::ClearThenWrite => writer
                 .remove_aspect(&target, InputFacts::reference())
-                .and_then(|()| writer.write_field(&target, Bias::at("Bias"), 99)),
+                .and_then(|()| writer.write_field(&target, select_field::<_, _, _, u64, _, _>(NumericModel, Number, crate::facade::certification::application_graph::correction::model::schema::storage_model::InputFacts, "Bias"), 99)),
             Action::WrongAspect => writer.remove_aspect(&target, NumberFacts::reference()),
             Action::WriteThenClear => writer
-                .write_field(&target, Bias::at("Bias"), 99)
+                .write_field(&target, select_field::<_, _, _, u64, _, _>(NumericModel, Number, crate::facade::certification::application_graph::correction::model::schema::storage_model::InputFacts, "Bias"), 99)
                 .and_then(|()| writer.remove_aspect(&target, InputFacts::reference())),
         };
         match effect {

@@ -1,4 +1,5 @@
 use std::collections::BTreeMap;
+use worth_query_declaration::facade::application_schema::fragment::select_field;
 
 use worth_query_declaration::facade::application_schema::ApplicationScalarValueBinding;
 use worth_query_declaration::facade::application_schema::StringApplicationValueBinding;
@@ -58,7 +59,7 @@ fn changed_identity_field_makes_resolved_scope_stale_before_admission() {
                 .expect("the selected product branch remains admitted")
                 .resolve_entity(
                     &phase,
-                    AccountStatus::at("AccountStatus"),
+                    select_field::<_, _, _, String, _, _>(worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::ExecutionRecords, Account, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::AccountPolicy, "AccountStatus"),
                     "open".to_string(),
                     &request,
                     WorthQueryPrincipalResolutionMode::Ordinary,
@@ -115,7 +116,7 @@ pub fn change_account_status(
     let graph = (*world.application.runtime_for_test())
         .primary_graph_for_test()
         .expect("test world publishes a primary graph");
-    let status_field = AccountStatus::at("AccountStatus");
+    let status_field = select_field::<_, _, _, String, _, _>(worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::ExecutionRecords, Account, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::AccountPolicy, "AccountStatus");
     let locator = (*graph.layout_for_test())
         .field_locator_for_test(
             status_field.entity(),

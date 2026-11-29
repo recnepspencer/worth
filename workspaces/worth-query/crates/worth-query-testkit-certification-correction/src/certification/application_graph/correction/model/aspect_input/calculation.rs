@@ -119,7 +119,7 @@ impl OperationHandler<NumericSchema, Binding> for Handler {
             Ok(_) => return Err(HandlerFailure::Domain(SourceChanged)),
             Err(cause) => return Err(HandlerFailure::Execution(cause)),
         }
-        match reader.field(&target, Bias::at("Bias")) {
+        match reader.field(&target, select_field::<_, _, _, u64, _, _>(NumericModel, Number, crate::facade::certification::application_graph::correction::model::schema::storage_model::InputFacts, "Bias")) {
             Ok(value) if value == input.bias => {}
             Ok(_) => return Err(HandlerFailure::Domain(SourceChanged)),
             Err(cause) => return Err(HandlerFailure::Execution(cause)),
@@ -242,7 +242,7 @@ pub fn declare(
             CalculateAspectNumber::reference(),
             select_field::<_, _, _, u64, _, _>(NumericModel, Number, NumberFacts, "Calculated"),
         )
-        .operation_read_field(CalculateAspectNumber::reference(), Bias::at("Bias"))
+        .operation_read_field(CalculateAspectNumber::reference(), select_field::<_, _, _, u64, _, _>(NumericModel, Number, crate::facade::certification::application_graph::correction::model::schema::storage_model::InputFacts, "Bias"))
         .operation_write(
             CalculateAspectNumber::reference(),
             select_field::<_, _, _, u64, _, _>(NumericModel, Number, NumberFacts, "Calculated"),

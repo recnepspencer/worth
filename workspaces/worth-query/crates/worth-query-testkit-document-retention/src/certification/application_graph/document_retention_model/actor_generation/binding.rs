@@ -1,5 +1,6 @@
 pub use super::super::schema::*;
 pub use super::declaration::*;
+use worth_query_decl::facade::application_schema::fragment::select_field;
 pub use worth_query_decl::facade::worth_query_mutation_binding;
 pub use worth_query_decl::facade::{application_operation::*, application_schema::*};
 
@@ -19,7 +20,7 @@ worth_query_mutation_binding!(
     principal DocumentPrincipalBinding, mapping ExternalMapping, principal_entity Principal,
         principal_identity u64, identity_binding U64ApplicationValueBinding,
     scope DocumentIdentityField,
-    field DocumentIdentityField::at("DocumentIdentityField"), value resource,
+    field select_field::<_, _, _, String, _, _>(RetentionModel, Document, DocumentFacts, "DocumentIdentityField"), value resource,
 );
 #[derive(Clone)]
 pub struct ActorLifecycleIntent {
@@ -35,7 +36,12 @@ impl ApplicationMutationIntent<DocumentRetentionSchema> for ActorLifecycleIntent
     ) -> <ActorLifecycleBinding as ApplicationMutationBinding<DocumentRetentionSchema>>::ScopeBinding
     {
         ApplicationMutationFieldScope::new(
-            DocumentIdentityField::at("DocumentIdentityField"),
+            select_field::<_, _, _, String, _, _>(
+                RetentionModel,
+                Document,
+                DocumentFacts,
+                "DocumentIdentityField",
+            ),
             self.input.identity.clone(),
         )
     }

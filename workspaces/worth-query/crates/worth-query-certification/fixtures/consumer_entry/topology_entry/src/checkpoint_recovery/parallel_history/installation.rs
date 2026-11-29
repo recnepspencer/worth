@@ -55,7 +55,15 @@ pub(super) fn install(world: &World) -> Application {
                         ),
                         member.key,
                     )
-                    .field(Value::at("Value"), 0)
+                    .field(
+                        select_field::<_, _, _, u64, _, _>(
+                            HistoryRecords,
+                            Node,
+                            NodeFacts,
+                            "Value",
+                        ),
+                        0,
+                    )
                     .field(
                         select_field::<_, _, _, u64, _, _>(
                             HistoryRecords,

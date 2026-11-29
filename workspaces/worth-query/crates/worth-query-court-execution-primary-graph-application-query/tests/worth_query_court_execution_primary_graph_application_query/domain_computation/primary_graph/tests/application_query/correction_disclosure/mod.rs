@@ -1,5 +1,6 @@
 //! History disclosure is decided by native roots, independently of projection code.
 use crate::domain_computation::primary_graph::tests::application_query::*;
+use worth_query_declaration::facade::application_schema::fragment::select_field;
 
 #[test]
 fn correction_disclosure_requires_the_original_native_root_after_filtering() {
@@ -25,7 +26,7 @@ fn correction_disclosure_requires_the_original_native_root_after_filtering() {
             let account = selected
                 .resolve_entity(
                     &phase,
-                    AccountStatus::at("AccountStatus"),
+                    select_field::<_, _, _, String, _, _>(worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::ExecutionRecords, Account, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::AccountPolicy, "AccountStatus"),
                     "open".to_owned(),
                     &request,
                     WorthQueryPrincipalResolutionMode::Ordinary,
@@ -118,7 +119,7 @@ fn correction_disclosure_never_calls_the_application_projector() {
             &phase, &world.binding, &external, &request, WorthQueryPrincipalResolutionMode::Ordinary,
         ).unwrap();
         let account = selected.resolve_entity(
-            &phase, AccountStatus::at("AccountStatus"), "open".to_owned(), &request,
+            &phase, select_field::<_, _, _, String, _, _>(worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::ExecutionRecords, Account, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::AccountPolicy, "AccountStatus"), "open".to_owned(), &request,
             WorthQueryPrincipalResolutionMode::Ordinary,
         ).unwrap();
         let subject = account.entity_id_for_test();

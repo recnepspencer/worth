@@ -1,4 +1,5 @@
 //! Real Native probes and immutable pre-verification capture; no synthetic stamp.
+use worth_query_declaration::facade::application_schema::fragment::select_field;
 use worth_query_execution::court_doors_for_test::domain_computation::primary_graph::output_binding_identity::OutputBindingIdentity;
 
 use worth_query_execution::court_doors_for_test::domain_computation::primary_graph::output_lineage::invalidation::full_verification::FullVerificationDecision;
@@ -25,7 +26,7 @@ fn full_verification_uses_native_facts_and_retains_the_exact_captured_image() {
         .with_host_advancement(|phase| {
             selected.resolve_entity(
                 &phase,
-                AccountStatus::at("AccountStatus"),
+                select_field::<_, _, _, String, _, _>(worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::ExecutionRecords, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::Account, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::AccountPolicy, "AccountStatus"),
                 "open".to_owned(),
                 &live_scope(),
                 WorthQueryPrincipalResolutionMode::Ordinary,
@@ -46,7 +47,7 @@ fn full_verification_uses_native_facts_and_retains_the_exact_captured_image() {
         .unwrap();
     let handle = graph.integration_handle_for_test();
     let owner = (*handle.source_owner_for_test()).invalidation_owner_for_test();
-    let label_ref = AccountLabel::at("AccountLabel");
+    let label_ref = select_field::<_, _, _, String, _, _>(worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::ExecutionRecords, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::Account, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::AccountPolicy, "AccountLabel");
     let label = graph
         .layout_for_test()
         .field_locator_for_test(label_ref.entity(), label_ref.aspect(), label_ref.field())

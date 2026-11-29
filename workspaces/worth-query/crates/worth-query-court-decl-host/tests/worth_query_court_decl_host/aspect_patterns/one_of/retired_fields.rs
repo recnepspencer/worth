@@ -1,6 +1,6 @@
 //! Complete sole-root retirement retains field absence without borrowing collateral truth.
 use super::*;
-use sparse::annotation::{AnnotationNote, AnnotationValue};
+use sparse::annotation::{AnnotationNote};
 use worth_query_decl::facade::application_aftermath::*;
 use worth_query_decl::facade::application_schema::fragment::select_field;
 pub mod correction;
@@ -59,7 +59,17 @@ pub fn loci() -> Vec<DeclaredPreImageLocus<Schema>> {
             Third,
             "ThirdValue",
         )),
-        DeclaredPreImageLocus::from_field(AnnotationValue::at("Value")),
-        DeclaredPreImageLocus::from_field(AnnotationNote::at("Note")),
+        DeclaredPreImageLocus::from_field(select_field::<_, _, _, u64, _, _>(
+            PatternModel,
+            Record,
+            crate::aspect_patterns::one_of::sparse::annotation::Annotation,
+            "Value",
+        )),
+        DeclaredPreImageLocus::from_field(select_field::<_, _, _, u64, _, _>(
+            PatternModel,
+            Record,
+            crate::aspect_patterns::one_of::sparse::annotation::Annotation,
+            "Note",
+        )),
     ]
 }

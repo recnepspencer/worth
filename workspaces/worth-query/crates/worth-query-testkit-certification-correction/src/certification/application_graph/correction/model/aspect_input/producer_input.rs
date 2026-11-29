@@ -33,10 +33,10 @@ fn input() -> ApplicationQueryResultFieldRef<Query, PrimarySlot, NumericSchema, 
     )
 }
 fn bias() -> ApplicationQueryOptionalAspectFieldRef<Query, BiasSlot, NumericSchema, Bias> {
-    ApplicationQueryOptionalAspectFieldRef::new("bias", Bias::at("Bias"))
+    ApplicationQueryOptionalAspectFieldRef::new("bias", select_field::<_, _, _, u64, _, _>(NumericModel, Number, crate::facade::certification::application_graph::correction::model::schema::storage_model::InputFacts, "Bias"))
 }
 fn sibling() -> ApplicationQueryOptionalAspectFieldRef<Query, SiblingSlot, NumericSchema, Sibling> {
-    ApplicationQueryOptionalAspectFieldRef::new("sibling", Sibling::at("Sibling"))
+    ApplicationQueryOptionalAspectFieldRef::new("sibling", select_field::<_, _, _, u64, _, _>(NumericModel, Number, crate::facade::certification::application_graph::correction::model::schema::storage_model::InputFacts, "Sibling"))
 }
 pub fn definition(
 ) -> ApplicationQueryDefinitionBuilder<NumericSchema, Query, Parameters, Row, Number> {

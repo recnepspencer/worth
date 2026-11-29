@@ -56,7 +56,7 @@ impl ConsumerPrincipalBinding {
                     MappingTarget::reference::<Schema>(),
                 ),
                 principal_identity: ApplicationPrincipalIdentityRequirement::from_field(
-                    PrincipalIdentity::at("PrincipalIdentity"),
+                    super::storage_model::principal_identity(),
                 ),
             },
         )

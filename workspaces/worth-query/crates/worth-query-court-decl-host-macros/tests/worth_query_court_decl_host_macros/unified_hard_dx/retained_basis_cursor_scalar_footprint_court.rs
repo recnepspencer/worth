@@ -6,10 +6,12 @@
 //! 2. A `#[derive(WorthQueryRow)]` containing a custom heap-backed scalar type
 //!    implementing `KnownProjectedHeapBytes` accurately trips `streaming_window_bytes`.
 
-use worth_query_host::facade::WorthQueryHomeCloseOptions;
 use std::path::PathBuf;
 use std::process::Command;
 use std::time::Duration;
+use worth_query_decl::facade::application_schema::fragment::select_field;
+use worth_query_decl::facade::application_schema::fragment::RecordSelection;
+use worth_query_host::facade::WorthQueryHomeCloseOptions;
 
 use worth_query_decl::facade::authentication::*;
 use worth_query_host::facade::admission::authenticated_principal::*;
@@ -50,15 +52,32 @@ fn retained_basis_cursor_derived_row_custom_heap_scalar_trips_streaming_window_b
                 let bkey = || WorthQueryApplicationEntityKey::new("box-1".to_owned()).unwrap();
                 let ikey = || WorthQueryApplicationEntityKey::new("item-1".to_owned()).unwrap();
                 graph.bind_entity(
-                    WorthQueryApplicationEntitySeed::new(SBox::reference(), bkey())
-                        .field(SBoxKey::at("SBoxKey"), 1_u64),
+                    WorthQueryApplicationEntitySeed::new(SBox::reference(), bkey()).field(
+                        select_field::<_, _, _, u64, _, _>(ScalarFrag, SBox, SBoxFacts, "SBoxKey"),
+                        1_u64,
+                    ),
                 )?;
                 graph.bind_entity(
                     WorthQueryApplicationEntitySeed::new(SItem::reference(), ikey())
-                        .field(SItemKey::at("SItemKey"), 10_u64)
-                        .field(SItemTag::at("SItemTag"), ExpandedTagScalar("tiny".into()))
                         .field(
-                            SItemBlob::at("SItemBlob"),
+                            select_field::<_, _, _, u64, _, _>(
+                                ScalarFrag, SItem, SItemFacts, "SItemKey",
+                            ),
+                            10_u64,
+                        )
+                        .field(
+                            select_field::<_, _, _, <SItemTag as RecordSelection>::Value, _, _>(
+                                ScalarFrag, SItem, SItemFacts, "SItemTag",
+                            ),
+                            ExpandedTagScalar("tiny".into()),
+                        )
+                        .field(
+                            select_field::<_, _, _, <SItemBlob as RecordSelection>::Value, _, _>(
+                                ScalarFrag,
+                                SItem,
+                                SItemFacts,
+                                "SItemBlob",
+                            ),
                             worth_foundational::facade::AspectValue::InlineBytes(
                                 worth_foundational::facade::InlineBytes::try_new(vec![0x42u8])
                                     .unwrap(),

@@ -1,6 +1,8 @@
 #[path = "schema/records.rs"]
 pub(super) mod storage_model;
 pub use storage_model::*;
+use worth_query_decl::facade::application_schema::fragment::select_field;
+use worth_query_decl::facade::application_schema::fragment::RecordSelection;
 // Two compiled schema markers preserve native exact-declaration readmission.
 pub use super::input::{BodyInputBinding, SetRetentionInput};
 pub use worth_query_decl::facade::{
@@ -49,16 +51,31 @@ impl DocumentPrincipalBinding {
             "DocumentPrincipalBinding",
             ApplicationPrincipalBindingRequirements {
                 mapping_identity: ApplicationPrincipalMappingIdentityRequirement::from_field(
-                    ExternalIdentityField::at("ExternalIdentityField"),
+                    select_field::<_, _, _, <ExternalIdentityField as RecordSelection>::Value, _, _>(
+                        BodyModel,
+                        ExternalMapping,
+                        ExternalIdentity,
+                        "ExternalIdentityField",
+                    ),
                 ),
                 mapping_status: ApplicationPrincipalMappingStatusRequirement::from_field(
-                    MappingStatusField::at("MappingStatusField"),
+                    select_field::<_, _, _, <MappingStatusField as RecordSelection>::Value, _, _>(
+                        BodyModel,
+                        ExternalMapping,
+                        ExternalIdentity,
+                        "MappingStatusField",
+                    ),
                 ),
                 target: ApplicationPrincipalTargetRequirement::from_relation(
                     MappingTarget::reference(),
                 ),
                 principal_identity: ApplicationPrincipalIdentityRequirement::from_field(
-                    PrincipalIdentityField::at("PrincipalIdentityField"),
+                    select_field::<_, _, _, u64, _, _>(
+                        BodyModel,
+                        Principal,
+                        PrincipalFacts,
+                        "PrincipalIdentityField",
+                    ),
                 ),
             },
         )
@@ -150,4 +167,7 @@ impl<const DESTINATION: u64> worth_query_decl::facade::application_schema::fragm
     type Members = (super::program::BodyContribution<DESTINATION>,);
 }
 
-impl worth_query_decl::facade::application_schema::OperationWrites<SetRetention> for DocumentRetentionField {}
+impl worth_query_decl::facade::application_schema::OperationWrites<SetRetention>
+    for DocumentRetentionField
+{
+}

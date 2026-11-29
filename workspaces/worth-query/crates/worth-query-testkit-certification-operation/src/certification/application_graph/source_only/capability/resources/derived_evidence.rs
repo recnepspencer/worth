@@ -4,6 +4,7 @@ pub use super::super::{
     host,
     schema::*,
 };
+use worth_query_decl::facade::application_schema::fragment::select_field;
 pub use worth_query_decl::facade::application_schema::*;
 pub use worth_query_host::facade::{
     application_invariants::EntityId, runtime::ExecutionAllocationPolicy,
@@ -43,7 +44,15 @@ pub fn observed_document(host: &host::Host) -> EntityId {
                     &phase,
                     |reader| {
                         let principal = reader
-                            .resolve_entity(PrincipalIdentityField::at("PrincipalIdentityField"), 1)
+                            .resolve_entity(
+                                select_field::<_, _, _, u64, _, _>(
+                                    CapabilityModel,
+                                    super::super::grants::Principal,
+                                    PrincipalFacts,
+                                    "PrincipalIdentityField",
+                                ),
+                                1,
+                            )
                             .unwrap();
                         let root = reader.entity_member(&principal).unwrap();
                         let derived = reader
@@ -56,7 +65,15 @@ pub fn observed_document(host: &host::Host) -> EntityId {
                             .expect("an actual physical endpoint");
                         assert_eq!(
                             reader
-                                .field(document, DocumentIdentityField::at("DocumentIdentityField"))
+                                .field(
+                                    document,
+                                    select_field::<_, _, _, String, _, _>(
+                                        CapabilityModel,
+                                        Document,
+                                        DocumentFacts,
+                                        "DocumentIdentityField"
+                                    )
+                                )
                                 .unwrap(),
                             DOCUMENT_IDENTITY
                         );

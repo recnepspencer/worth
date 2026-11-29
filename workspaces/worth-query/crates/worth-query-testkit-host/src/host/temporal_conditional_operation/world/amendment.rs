@@ -1,5 +1,6 @@
 #![allow(dead_code)] // This fixture is compiled by several independent certification targets.
 
+use worth_query_decl::facade::application_schema::fragment::select_field;
 pub use worth_query_host::facade::{primary_graph, product};
 
 pub use super::super::adapters::block_on;
@@ -43,7 +44,12 @@ impl CourtroomWorld {
                     .expect("the selected product branch remains admitted")
                     .resolve_entity(
                         &phase,
-                        IntentIdentityField::at("IntentIdentityField"),
+                        select_field::<_, _, _, String, _, _>(
+                            TemporalModel,
+                            TemporalIntent,
+                            IntentFacts,
+                            "IntentIdentityField",
+                        ),
                         "intent-1".to_string(),
                         &request_scope(),
                         primary_graph::WorthQueryPrincipalResolutionMode::Certification,
@@ -54,14 +60,7 @@ impl CourtroomWorld {
             .expect("installed host call opens")
     }
 
-    pub fn supersede_intent(
-        &mut self,
-        revision: u64,
-        due: u64,
-        lifecycle: &str,
-        input: &str,
-        gate: &str,
-    ) {
+    pub fn supersede_intent(&mut self, revision: u64, due: u64, lifecycle: &str, input: &str, gate: &str) {
         self.amendment_ordinal += 1;
         let branch = self.application.current_world();
         self.commit_amendment(
@@ -78,16 +77,7 @@ impl CourtroomWorld {
 
     pub fn change_input_after_query_admission(&self, input: &str) {
         let branch = self.application.current_world();
-        self.commit_amendment(
-            branch,
-            2,
-            11,
-            "active",
-            input,
-            "ready",
-            AmendmentWidth::Full,
-            0xED,
-        );
+        self.commit_amendment(branch, 2, 11, "active", input, "ready", AmendmentWidth::Full, 0xED);
     }
 
     pub fn retry_input_change_on_branch(
@@ -95,16 +85,7 @@ impl CourtroomWorld {
         branch: product::WorthQueryProductBranch,
         input: &str,
     ) -> primary_graph::WorthQueryApplicationCommitOutcome {
-        self.compare_amendment(
-            branch,
-            2,
-            11,
-            "active",
-            input,
-            "ready",
-            AmendmentWidth::Full,
-            0xEC,
-        )
+        self.compare_amendment(branch, 2, 11, "active", input, "ready", AmendmentWidth::Full, 0xEC)
     }
 
     pub fn change_input_on_branch(
@@ -123,9 +104,7 @@ impl CourtroomWorld {
     ) -> primary_graph::WorthQueryApplicationCommitOutcome {
         let selected = self
             .application
-            .with_host_advancement(|phase| {
-                self.application.on_branch(branch).select(&phase).unwrap()
-            })
+            .with_host_advancement(|phase| self.application.on_branch(branch).select(&phase).unwrap())
             .expect("installed host call opens");
         self.compare_amendment_program(
             selected,
@@ -150,16 +129,7 @@ impl CourtroomWorld {
         width: AmendmentWidth,
         amendment_ordinal: u8,
     ) -> primary_graph::WorthQueryApplicationCommitReceipt {
-        let outcome = self.compare_amendment(
-            branch,
-            revision,
-            due,
-            lifecycle,
-            input,
-            gate,
-            width,
-            amendment_ordinal,
-        );
+        let outcome = self.compare_amendment(branch, revision, due, lifecycle, input, gate, width, amendment_ordinal);
         let primary_graph::WorthQueryApplicationCommitOutcome::Committed(receipt) = outcome else {
             panic!("unexpected amendment outcome: {outcome:?}")
         };
@@ -179,20 +149,9 @@ impl CourtroomWorld {
     ) -> primary_graph::WorthQueryApplicationCommitOutcome {
         let selected = self
             .application
-            .with_host_advancement(|phase| {
-                self.application.on_branch(branch).select(&phase).unwrap()
-            })
+            .with_host_advancement(|phase| self.application.on_branch(branch).select(&phase).unwrap())
             .expect("installed host call opens");
-        self.compare_amendment_program(
-            selected,
-            revision,
-            due,
-            lifecycle,
-            input,
-            gate,
-            width,
-            amendment_ordinal,
-        )
+        self.compare_amendment_program(selected, revision, due, lifecycle, input, gate, width, amendment_ordinal)
     }
 
     pub fn compare_amendment_program(
@@ -207,9 +166,7 @@ impl CourtroomWorld {
         amendment_ordinal: u8,
     ) -> primary_graph::WorthQueryApplicationCommitOutcome {
         let schema = self.application.installed_schema();
-        let principal_binding = schema
-            .principal_binding(TemporalPrincipalBinding::reference())
-            .unwrap();
+        let principal_binding = schema.principal_binding(TemporalPrincipalBinding::reference()).unwrap();
         let authentication = admit_identity_adapter(schema);
         let request = request_scope();
         let external = block_on(authentication.authenticate((), &request)).unwrap();
@@ -234,7 +191,12 @@ impl CourtroomWorld {
                 selected
                     .resolve_entity(
                         &phase,
-                        IntentIdentityField::at("IntentIdentityField"),
+                        select_field::<_, _, _, String, _, _>(
+                            TemporalModel,
+                            TemporalIntent,
+                            IntentFacts,
+                            "IntentIdentityField",
+                        ),
                         "intent-1".to_string(),
                         &request,
                         primary_graph::WorthQueryPrincipalResolutionMode::Ordinary,
@@ -242,52 +204,83 @@ impl CourtroomWorld {
                     .unwrap()
             })
             .expect("installed host call opens");
-        let operation = schema
-            .installed_operation(AmendTemporal::reference())
-            .unwrap();
+        let operation = schema.installed_operation(AmendTemporal::reference()).unwrap();
         let admission = self
             .application
             .with_host_advancement(|phase| {
                 selected
-                    .authorize_operation(
-                        &phase,
-                        &principal,
-                        &intent,
-                        &operation,
-                        Default::default(),
-                        &request,
-                    )
+                    .authorize_operation(&phase, &principal, &intent, &operation, Default::default(), &request)
                     .unwrap()
             })
             .expect("installed host call opens");
         let (_, projection, _) = self
             .application
             .with_host_advancement(|phase| {
-                self
-            .invariant
-            .project_admitted_operation(
-                &phase, &admission,
-                |reader, scope| {
-                    reader
-                        .decision_field(scope, IntentRevisionField::at("IntentRevisionField"))
-                        .unwrap();
-                    reader
-                        .decision_field(scope, IntentLifecycleField::at("IntentLifecycleField"))
-                        .unwrap();
-                    reader
-                        .decision_field(scope, IntentGateField::at("IntentGateField"))
-                        .unwrap();
-                    reader
-                        .decision_field(scope, IntentDueField::at("IntentDueField"))
-                        .unwrap();
-                    reader
-                        .decision_field(scope, IntentInputField::at("IntentInputField"))
-                        .unwrap();
-                },
-                worth_query_host::facade::runtime::ExecutionAllocationPolicy::SystemAllocation,
-            )
-            .unwrap()
-            .into_parts()
+                self.invariant
+                    .project_admitted_operation(
+                        &phase,
+                        &admission,
+                        |reader, scope| {
+                            reader
+                                .decision_field(
+                                    scope,
+                                    select_field::<_, _, _, u64, _, _>(
+                                        TemporalModel,
+                                        TemporalIntent,
+                                        IntentFacts,
+                                        "IntentRevisionField",
+                                    ),
+                                )
+                                .unwrap();
+                            reader
+                                .decision_field(
+                                    scope,
+                                    select_field::<_, _, _, String, _, _>(
+                                        TemporalModel,
+                                        TemporalIntent,
+                                        IntentFacts,
+                                        "IntentLifecycleField",
+                                    ),
+                                )
+                                .unwrap();
+                            reader
+                                .decision_field(
+                                    scope,
+                                    select_field::<_, _, _, String, _, _>(
+                                        TemporalModel,
+                                        TemporalIntent,
+                                        IntentFacts,
+                                        "IntentGateField",
+                                    ),
+                                )
+                                .unwrap();
+                            reader
+                                .decision_field(
+                                    scope,
+                                    select_field::<_, _, _, u64, _, _>(
+                                        TemporalModel,
+                                        TemporalIntent,
+                                        IntentFacts,
+                                        "IntentDueField",
+                                    ),
+                                )
+                                .unwrap();
+                            reader
+                                .decision_field(
+                                    scope,
+                                    select_field::<_, _, _, String, _, _>(
+                                        TemporalModel,
+                                        TemporalIntent,
+                                        IntentFacts,
+                                        "IntentInputField",
+                                    ),
+                                )
+                                .unwrap();
+                        },
+                        worth_query_host::facade::runtime::ExecutionAllocationPolicy::SystemAllocation,
+                    )
+                    .unwrap()
+                    .into_parts()
             })
             .expect("installed host call opens");
         let mut effects = self
@@ -316,24 +309,43 @@ impl CourtroomWorld {
             effects
                 .write_field(
                     &intent,
-                    IntentRevisionField::at("IntentRevisionField"),
+                    select_field::<_, _, _, u64, _, _>(
+                        TemporalModel,
+                        TemporalIntent,
+                        IntentFacts,
+                        "IntentRevisionField",
+                    ),
                     revision,
                 )
                 .unwrap();
             effects
                 .write_field(
                     &intent,
-                    IntentLifecycleField::at("IntentLifecycleField"),
+                    select_field::<_, _, _, String, _, _>(
+                        TemporalModel,
+                        TemporalIntent,
+                        IntentFacts,
+                        "IntentLifecycleField",
+                    ),
                     lifecycle.to_string(),
                 )
                 .unwrap();
             effects
-                .write_field(&intent, IntentDueField::at("IntentDueField"), due)
+                .write_field(
+                    &intent,
+                    select_field::<_, _, _, u64, _, _>(TemporalModel, TemporalIntent, IntentFacts, "IntentDueField"),
+                    due,
+                )
                 .unwrap();
             effects
                 .write_field(
                     &intent,
-                    IntentInputField::at("IntentInputField"),
+                    select_field::<_, _, _, String, _, _>(
+                        TemporalModel,
+                        TemporalIntent,
+                        IntentFacts,
+                        "IntentInputField",
+                    ),
                     input.to_string(),
                 )
                 .unwrap();
@@ -341,23 +353,18 @@ impl CourtroomWorld {
         effects
             .write_field(
                 &intent,
-                IntentGateField::at("IntentGateField"),
+                select_field::<_, _, _, String, _, _>(TemporalModel, TemporalIntent, IntentFacts, "IntentGateField"),
                 gate.to_string(),
             )
             .unwrap();
-        let idempotency =
-            primary_graph::WorthQueryApplicationIdempotencyBinding::for_host_commit::<
-                TemporalHostSchema,
-                AmendTemporal,
-                _,
-                _,
-            >(
-                &("amendment", amendment_ordinal),
-                &("amendment", amendment_ordinal),
-            )
-            .unwrap();
-        let admitted_change =
-            product::WorthQueryAdmittedChange::new(effects.finish().unwrap(), idempotency);
+        let idempotency = primary_graph::WorthQueryApplicationIdempotencyBinding::for_host_commit::<
+            TemporalHostSchema,
+            AmendTemporal,
+            _,
+            _,
+        >(&("amendment", amendment_ordinal), &("amendment", amendment_ordinal))
+        .unwrap();
+        let admitted_change = product::WorthQueryAdmittedChange::new(effects.finish().unwrap(), idempotency);
         self.application
             .on_branch(branch)
             .transaction()

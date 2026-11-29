@@ -2,6 +2,7 @@
 use super::schema::*;
 use worth_foundational::facade::WorthValue;
 use worth_query_decl::facade::application_query::*;
+use worth_query_decl::facade::application_schema::fragment::select_field;
 use worth_query_decl::facade::{
     application_operation::*, application_schema::*, worth_query_application_query,
     worth_query_mutation_binding, worth_query_operation, worth_query_portable_type,
@@ -51,7 +52,10 @@ worth_query_application_query!(pub FindBinaryQuery for CatalogSchema,
 
 pub fn entry_name<Q>() -> ApplicationQueryResultFieldRef<Q, NameSlot, CatalogSchema, EntryNameField>
 {
-    ApplicationQueryResultFieldRef::new("name", EntryNameField::at("EntryName"))
+    ApplicationQueryResultFieldRef::new(
+        "name",
+        select_field::<_, _, _, String, _, _>(Catalog, Entry, EntryFacts, "EntryName"),
+    )
 }
 fn native_probe(
 ) -> ApplicationQueryParameterRef<FindNativeQuery, NativeProbeSlot, StringApplicationValueBinding> {
@@ -148,19 +152,19 @@ worth_query_query_binding!(pub SourceBinding for ReadSource, schema CatalogSchem
     query SourceQuery, parameters ParamsBinding => |_| ApplicationQueryParameterSet::new(),
     result EntryRowBinding, principal PrincipalBinding, mapping ExternalMapping, principal_entity Principal,
     principal_identity u64, identity_binding U64ApplicationValueBinding,
-    scope DirectoryKeyField, field DirectoryKeyField::at("DirectoryKey"), value source_dir, limits results 32);
+    scope DirectoryKeyField, field select_field::<_, _, _, String, _, _>(Catalog, Directory, DirectoryFacts, "DirectoryKey"), value source_dir, limits results 32);
 worth_query_query_binding!(pub FindNativeBinding for FindNative, schema CatalogSchema,
     identity "managed-probe-watch.find-native-binding.v1", input FindNativeInput,
     query FindNativeQuery, parameters ParamsBinding => |i: &FindNative| ApplicationQueryParameterSet::new().bind(native_probe(), i.prefix.clone()).unwrap(),
     result EntryRowBinding, principal PrincipalBinding, mapping ExternalMapping, principal_entity Principal,
     principal_identity u64, identity_binding U64ApplicationValueBinding,
-    scope DirectoryKeyField, field DirectoryKeyField::at("DirectoryKey"), value native_dir, limits results 32);
+    scope DirectoryKeyField, field select_field::<_, _, _, String, _, _>(Catalog, Directory, DirectoryFacts, "DirectoryKey"), value native_dir, limits results 32);
 worth_query_query_binding!(pub FindBinaryBinding for FindBinary, schema CatalogSchema,
     identity "managed-probe-watch.find-binary-binding.v1", input FindBinaryInput,
     query FindBinaryQuery, parameters ParamsBinding => |i: &FindBinary| ApplicationQueryParameterSet::new().bind(binary_probe(), i.tag).unwrap(),
     result EntryRowBinding, principal PrincipalBinding, mapping ExternalMapping, principal_entity Principal,
     principal_identity u64, identity_binding U64ApplicationValueBinding,
-    scope DirectoryKeyField, field DirectoryKeyField::at("DirectoryKey"), value binary_dir, limits results 32);
+    scope DirectoryKeyField, field select_field::<_, _, _, String, _, _>(Catalog, Directory, DirectoryFacts, "DirectoryKey"), value binary_dir, limits results 32);
 
 worth_query_structured_value_binding!(pub BodyResultBinding for () { identity: "managed-probe-watch.body-result.v1" });
 worth_query_structured_value_binding!(pub BodyDenialBinding for WorthQueryOperationBodyDenial { identity: "managed-probe-watch.body-denial.v1" });
@@ -198,7 +202,7 @@ worth_query_structured_value_binding!(pub RenameEntryInput for RenameEntry {
     fields: [required("name", name: String)]
 });
 worth_query_operation!(pub RenameEntryOp for CatalogSchema, input RenameEntryInput;
-    access { read_fields: [EntryKeyField::at("EntryKey")]; };
+    access { read_fields: [select_field::<_, _, _, u64, _, _>(Catalog, Entry, EntryFacts, "EntryKey")]; };
     reads [Entry]
 );
 fn rename_scope(input: &RenameEntry) -> u64 {
@@ -210,14 +214,14 @@ worth_query_mutation_binding!(pub RenameEntryBinding for RenameEntry, schema Cat
     decision worth_query_host::facade::primary_graph::WorthQueryOperationBodyDecision<CatalogSchema, Entry>,
     handler identity "managed-probe-watch.rename-body.v1", program required,
     outputs NoApplicationMutationOutputs,
-    scope EntryKeyField, field EntryKeyField::at("EntryKey"), value rename_scope,
+    scope EntryKeyField, field select_field::<_, _, _, u64, _, _>(Catalog, Entry, EntryFacts, "EntryKey"), value rename_scope,
 );
 pub fn rename_entry_definition(
 ) -> ApplicationOperationDefinition<CatalogSchema, RenameEntryOp, RenameEntry> {
     let body = RenameEntryOp::reference()
         .body()
         .assign_input(
-            EntryNameField::at("EntryName"),
+            select_field::<_, _, _, String, _, _>(Catalog, Entry, EntryFacts, "EntryName"),
             InputMember::required("name", |input: &RenameEntry| &input.name),
         )
         .unwrap()

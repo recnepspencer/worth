@@ -39,7 +39,12 @@ pub fn commit<Schema: BirthSchema>(
             let root = selected
                 .resolve_entity(
                     &phase,
-                    BodyKey::at("BodyKey"),
+                    select_field::<_, _, _, String, _, _>(
+                        TopologyRecords,
+                        Body,
+                        PlanarPosition,
+                        "BodyKey",
+                    ),
                     key.to_owned(),
                     &request,
                     WorthQueryPrincipalResolutionMode::Ordinary,
@@ -163,7 +168,7 @@ pub fn required_read_refuses(
             let root = selected
                 .resolve_entity(
                     &phase,
-                    BodyKey::at("BodyKey"),
+                    select_field::<_, _, _, String, _, _>(TopologyRecords, Body, PlanarPosition, "BodyKey"),
                     crate::domain_computation::primary_graph::output_lineage::ownership_oracle::optional_aspects::installation::ANCHOR.to_owned(),
                     &request,
                     WorthQueryPrincipalResolutionMode::Ordinary,

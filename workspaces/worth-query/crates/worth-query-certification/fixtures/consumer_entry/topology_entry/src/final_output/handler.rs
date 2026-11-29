@@ -39,7 +39,12 @@ impl<Schema: TopologySchemaBinding> OperationHandler<Schema, FinalPlanarMutation
                 input.scope_key.clone(),
             )?;
             let editor = reader.resolve_entity(
-                crate::PrincipalIdentity::at("PrincipalIdentity"),
+                select_field::<_, _, _, u64, _, _>(
+                    crate::PrincipalRecords,
+                    crate::Principal,
+                    crate::PrincipalFacts,
+                    "PrincipalIdentity",
+                ),
                 crate::operation_authorization::MODEL_OWNER_IDENTITY,
             )?;
             Ok(FinalPublicationTargets {

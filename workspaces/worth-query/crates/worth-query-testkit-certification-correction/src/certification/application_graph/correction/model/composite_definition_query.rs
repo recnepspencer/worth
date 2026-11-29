@@ -34,7 +34,7 @@ pub fn key_field() -> ApplicationQueryResultFieldRef<ReadQuery, KeySlot, Numeric
 }
 pub fn revision_field(
 ) -> ApplicationQueryResultFieldRef<ReadQuery, RevisionSlot, NumericSchema, DefinitionRevision> {
-    ApplicationQueryResultFieldRef::new("revision", DefinitionRevision::at("DefinitionRevision"))
+    ApplicationQueryResultFieldRef::new("revision", select_field::<_, _, _, u64, _, _>(NumericModel, Number, crate::facade::certification::application_graph::correction::model::schema::storage_model::DefinitionRevisionFacts, "DefinitionRevision"))
 }
 pub fn due_field() -> ApplicationQueryResultFieldRef<ReadQuery, DueSlot, NumericSchema, Secondary> {
     ApplicationQueryResultFieldRef::new(

@@ -5,6 +5,8 @@ pub use super::{
     schema::*,
 };
 pub use serde::Serialize;
+use worth_query_decl::facade::application_schema::fragment::select_field;
+use worth_query_decl::facade::application_schema::fragment::RecordSelection;
 pub use worth_query_decl::facade::{
     application_operation::NoApplicationMutationOutputs,
     application_query::ApplicationQueryRootPath, application_schema::*,
@@ -45,14 +47,22 @@ identity "worth.query.child.binding.v1",input Input,operation Create,result Resu
 idempotency u64,identity "worth.query.child.request.v1",decision WorthQueryOperationBodyDecision<Schema,Parent>,denial DenialBinding,
 handler identity "worth.query.child.body.v1",program required,outputs NoApplicationMutationOutputs,
 principal PrincipalBinding,mapping Mapping,principal_entity Principal,principal_identity u64,identity_binding U64ApplicationValueBinding,
-scope ParentIdentity, field ParentIdentity::at("ParentIdentity"),value scope,
+scope ParentIdentity, field select_field::<_, _, _, String, _, _>(InputModel, Parent, ParentFacts, "ParentIdentity"),value scope,
 );
 pub fn body() -> ApplicationOperationBody<Schema, Create, CreateTree> {
     let op = Create::reference();
     let next = ApplicationOperationBodyValue::<Schema, Create, U64ApplicationValueBinding>::admit(
         "next",
         op.requirement_operands()
-            .field("revision", ParentRevision::at("ParentRevision"))
+            .field(
+                "revision",
+                select_field::<_, _, _, u64, _, _>(
+                    InputModel,
+                    Parent,
+                    ParentFacts,
+                    "ParentRevision",
+                ),
+            )
             .unwrap(),
         worth_foundational::expression_api::expressions()
             .reading_within(ApplicationOperationBodyExpression::PROFILE)
@@ -61,37 +71,81 @@ pub fn body() -> ApplicationOperationBody<Schema, Create, CreateTree> {
     )
     .unwrap();
     op.body()
-        .assign_value(ParentRevision::at("ParentRevision"), &next)
+        .assign_value(
+            select_field::<_, _, _, u64, _, _>(InputModel, Parent, ParentFacts, "ParentRevision"),
+            &next,
+        )
         .unwrap()
         .expect_input_from_path(
             ApplicationQueryRootPath::from(Parent::reference()),
-            ParentIdentity::at("ParentIdentity"),
+            select_field::<_, _, _, String, _, _>(
+                InputModel,
+                Parent,
+                ParentFacts,
+                "ParentIdentity",
+            ),
             "parent",
         )
         .unwrap()
         .create_in_scope(Row::reference(), "row")
         .unwrap()
-        .initialize_input(RowIdentity::at("RowIdentity"), "row")
+        .initialize_input(
+            select_field::<_, _, _, String, _, _>(InputModel, Row, RowFacts, "RowIdentity"),
+            "row",
+        )
         .unwrap()
-        .initialize_value(RowValue::at("RowValue"), &next)
+        .initialize_value(
+            select_field::<_, _, _, u64, _, _>(InputModel, Row, RowFacts, "RowValue"),
+            &next,
+        )
         .unwrap()
         .link_from_scope(ParentRows::reference(), "parent-row")
         .unwrap()
         .with_child(RowCells::reference(), "physical", |cell| {
-            cell.initialize_input(CellIdentity::at("CellIdentity"), "physical")?
-                .initialize(CellKind::at("CellKind"), 1)?
-                .initialize_optional_input(CellNote::at("CellNote"), "physical_note")?
-                .link_from_parent(RowCellArchive::reference(), "physical-archive")?
-                .with_child(CellDetails::reference(), "detail", |detail| {
-                    detail.initialize_input(DetailLabel::at("DetailLabel"), "detail")
-                })
+            cell.initialize_input(
+                select_field::<_, _, _, u64, _, _>(InputModel, Cell, CellFacts, "CellIdentity"),
+                "physical",
+            )?
+            .initialize(
+                select_field::<_, _, _, u64, _, _>(InputModel, Cell, CellFacts, "CellKind"),
+                1,
+            )?
+            .initialize_optional_input(
+                select_field::<_, _, _, <CellNote as RecordSelection>::Value, _, _>(
+                    InputModel, Cell, CellFacts, "CellNote",
+                ),
+                "physical_note",
+            )?
+            .link_from_parent(RowCellArchive::reference(), "physical-archive")?
+            .with_child(CellDetails::reference(), "detail", |detail| {
+                detail.initialize_input(
+                    select_field::<_, _, _, String, _, _>(
+                        InputModel,
+                        Detail,
+                        DetailFacts,
+                        "DetailLabel",
+                    ),
+                    "detail",
+                )
+            })
         })
         .unwrap()
         .with_child(RowCells::reference(), "electronic", |cell| {
-            cell.initialize_input(CellIdentity::at("CellIdentity"), "electronic")?
-                .initialize(CellKind::at("CellKind"), 2)?
-                .initialize_optional_input(CellNote::at("CellNote"), "electronic_note")?
-                .link_from_parent(RowCellArchive::reference(), "electronic-archive")
+            cell.initialize_input(
+                select_field::<_, _, _, u64, _, _>(InputModel, Cell, CellFacts, "CellIdentity"),
+                "electronic",
+            )?
+            .initialize(
+                select_field::<_, _, _, u64, _, _>(InputModel, Cell, CellFacts, "CellKind"),
+                2,
+            )?
+            .initialize_optional_input(
+                select_field::<_, _, _, <CellNote as RecordSelection>::Value, _, _>(
+                    InputModel, Cell, CellFacts, "CellNote",
+                ),
+                "electronic_note",
+            )?
+            .link_from_parent(RowCellArchive::reference(), "electronic-archive")
         })
         .unwrap()
         .finish()

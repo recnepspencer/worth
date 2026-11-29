@@ -3,6 +3,7 @@ use crate::domain_computation::primary_graph::output_lineage::ownership_oracle::
 use std::num::NonZeroUsize;
 use std::time::Duration;
 use worth_query_decl::facade::application_query::ApplicationQueryParameterSet;
+use worth_query_decl::facade::application_schema::fragment::select_field;
 use worth_query_execution::facade::domain_computation::fact_verification_on_this_thread_for_test as fact_work;
 use worth_query_execution::facade::domain_computation::WorthQueryExecutionObservation;
 use worth_query_execution::facade::domain_computation::WorthQueryOperationAuthorizationDenialKind as Authorization;
@@ -66,7 +67,7 @@ pub fn check(fault: Fault, entry: Entry) {
             let root = selected
                 .resolve_entity(
                     &phase,
-                    BodyKey::at("BodyKey"),
+                    select_field::<_, _, _, String, _, _>(TopologyRecords, Body, PlanarPosition, "BodyKey"),
                     crate::domain_computation::primary_graph::output_lineage::ownership_oracle::optional_aspects::installation::ANCHOR.to_owned(),
                     &request,
                     WorthQueryPrincipalResolutionMode::Ordinary,

@@ -1,5 +1,7 @@
 //! Creation meaning belongs to the completed operation, not a creation handler.
 pub use super::super::schema::*;
+use worth_query_decl::facade::application_schema::fragment::select_field;
+use worth_query_decl::facade::application_schema::fragment::RecordSelection;
 pub use worth_query_decl::facade::worth_query_operation_creates;
 pub use worth_query_decl::facade::worth_query_operation_links;
 pub use worth_query_host::facade::{
@@ -25,19 +27,45 @@ pub fn declare<const MODE: u64>(
         .unwrap()
         .create_in_scope(Document::reference(), "document")
         .unwrap()
-        .initialize_optional_input(DocumentDraftNoteField::at("DocumentDraftNoteField"), "note")
+        .initialize_optional_input(
+            select_field::<_, _, _, <DocumentDraftNoteField as RecordSelection>::Value, _, _>(
+                BodyModel,
+                Document,
+                DocumentDraftFacts,
+                "DocumentDraftNoteField",
+            ),
+            "note",
+        )
         .unwrap()
         .initialize_input(
-            DocumentIdentityField::at("DocumentIdentityField"),
+            select_field::<_, _, _, String, _, _>(
+                BodyModel,
+                Document,
+                DocumentFacts,
+                "DocumentIdentityField",
+            ),
             "identity",
         )
         .unwrap()
         .initialize_input(
-            DocumentRetentionField::at("DocumentRetentionField"),
+            select_field::<_, _, _, u64, _, _>(
+                BodyModel,
+                Document,
+                DocumentFacts,
+                "DocumentRetentionField",
+            ),
             "retention_days",
         )
         .unwrap()
-        .initialize(DocumentAuditSourceField::at("DocumentAuditSourceField"), 7)
+        .initialize(
+            select_field::<_, _, _, u64, _, _>(
+                BodyModel,
+                Document,
+                DocumentFacts,
+                "DocumentAuditSourceField",
+            ),
+            7,
+        )
         .unwrap()
         .link_from_scope(TenantDocuments::reference(), "tenant-document")
         .unwrap()
@@ -62,7 +90,7 @@ pub fn declare<const MODE: u64>(
         .operation_projection_work_budget(CreateDocument::reference(), 16)
         .operation_read_field(
             CreateDocument::reference(),
-            TenantIdentity::at("TenantIdentity"),
+            select_field::<_, _, _, u64, _, _>(BodyModel, Tenant, TenantFacts, "TenantIdentity"),
         )
         .application_mutation_binding::<super::binding::CreateBinding<MODE>>();
     super::super::creation_link::query::declare(schema)

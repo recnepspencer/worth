@@ -71,7 +71,12 @@ impl GraphModel for MinimumTwoRecords {
     type Key = FieldSelection<Self, MinimumTwoNode, NodeFacts, u64>;
     type Weight = RelationFieldSelection<Self, MinimumTwoNode, MinimumTwoPrecedes, EdgeFacts, u64>;
     fn node_key() -> Self::Key {
-        Self::Key::at("NodeKey")
+        worth_query_decl::facade::application_schema::fragment::select_field(
+            Self,
+            MinimumTwoNode,
+            NodeFacts,
+            "NodeKey",
+        )
     }
     fn edge_weight() -> Option<Self::Weight> {
         None

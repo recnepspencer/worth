@@ -1,3 +1,4 @@
+use worth_query_declaration::facade::application_schema::fragment::select_field;
 pub(crate) use worth_query_testkit_certification_operation::facade::certification::source_only::capability::workflow::*;
 
 #[test]
@@ -112,7 +113,7 @@ fn completed_workflow_owner_acceptance_requires_fresh_selected_capability() {
             .preconditions(
                 TypedMutationPreconditions::new()
                     .expect_fact(
-                        DocumentIdentityField::at("DocumentIdentityField"),
+                        select_field::<_, _, _, String, _, _>(worth_query_testkit_certification_operation::facade::certification::application_graph::source_only::capability::authorization::CapabilityModel, worth_query_testkit_certification_operation::facade::certification::application_graph::source_only::capability::authorization::Document, worth_query_testkit_certification_operation::facade::certification::application_graph::source_only::capability::authorization::DocumentFacts, "DocumentIdentityField"),
                         ApplicationEncodedScalarValue::try_new(DOCUMENT_IDENTITY.to_owned())
                             .unwrap(),
                     )
@@ -130,7 +131,7 @@ fn completed_workflow_owner_acceptance_requires_fresh_selected_capability() {
             .preconditions(
                 TypedMutationPreconditions::new()
                     .expect_fact(
-                        DocumentIdentityField::at("DocumentIdentityField"),
+                        select_field::<_, _, _, String, _, _>(worth_query_testkit_certification_operation::facade::certification::application_graph::source_only::capability::authorization::CapabilityModel, worth_query_testkit_certification_operation::facade::certification::application_graph::source_only::capability::authorization::Document, worth_query_testkit_certification_operation::facade::certification::application_graph::source_only::capability::authorization::DocumentFacts, "DocumentIdentityField"),
                         ApplicationEncodedScalarValue::try_new(DOCUMENT_IDENTITY.to_owned())
                             .unwrap(),
                     )

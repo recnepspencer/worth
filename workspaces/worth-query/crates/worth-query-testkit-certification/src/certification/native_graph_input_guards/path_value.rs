@@ -1,6 +1,7 @@
 //! Row edit, parent revision and audit share one installed native value and commit.
 pub use super::{path_value_binding::BumpBinding, revision_query, schema::*};
 pub use serde::Serialize;
+use worth_query_decl::facade::application_schema::fragment::select_field;
 pub use worth_query_decl::facade::{
     application_query::ApplicationQueryRootPath, application_schema::*, worth_query_operation,
     worth_query_operation_creates, worth_query_operation_reads, worth_query_operation_writes,
@@ -15,9 +16,11 @@ impl ApplicationStructuredValueBinding for BumpInput {
     type Value = BumpRow;
     const IDENTITY_NAME: &'static str = "worth.query.path-value.input.v1";
     const RETAIN_CANONICAL_INPUT: bool = true;
-    const DECLARED_INPUT_FIELDS: &'static [ApplicationDeclaredInputMember] = &[
-        ApplicationDeclaredInputMember::required_from_binding_macro("value", |input: &BumpRow| &raw const input.value),
-    ];
+    const DECLARED_INPUT_FIELDS: &'static [ApplicationDeclaredInputMember] =
+        &[ApplicationDeclaredInputMember::required_from_binding_macro(
+            "value",
+            |input: &BumpRow| &raw const input.value,
+        )];
     fn validate(_: &BumpRow) -> Result<(), ApplicationValueValidationDenial> {
         Ok(())
     }
@@ -45,17 +48,29 @@ pub fn body() -> ApplicationOperationBody<Schema, Bump, BumpRow> {
     op.body()
         .assign_value_at_path(
             ApplicationQueryRootPath::from(Row::reference()).reverse(ParentRows::reference()),
-            ParentRevision::at("ParentRevision"),
+            select_field::<_, _, _, u64, _, _>(InputModel, Parent, ParentFacts, "ParentRevision"),
             &next,
         )
         .unwrap()
-        .assign_input(RowValue::at("RowValue"), worth_query_host::facade::declaration::application_schema::InputMember::required("value", |input: &BumpRow| &input.value))
+        .assign_input(
+            select_field::<_, _, _, u64, _, _>(InputModel, Row, RowFacts, "RowValue"),
+            worth_query_host::facade::declaration::application_schema::InputMember::required(
+                "value",
+                |input: &BumpRow| &input.value,
+            ),
+        )
         .unwrap()
         .create_in_scope(Audit::reference(), "revision-audit")
         .unwrap()
-        .initialize_input(AuditIdentity::at("AuditIdentity"), "row")
+        .initialize_input(
+            select_field::<_, _, _, String, _, _>(InputModel, Audit, AuditFacts, "AuditIdentity"),
+            "row",
+        )
         .unwrap()
-        .initialize_value(AuditValue::at("AuditValue"), &next)
+        .initialize_value(
+            select_field::<_, _, _, u64, _, _>(InputModel, Audit, AuditFacts, "AuditValue"),
+            &next,
+        )
         .unwrap()
         .finish()
         .unwrap()

@@ -36,7 +36,7 @@ impl OperationHandler<NumericSchema, Binding> for Handler {
             )?;
             reader
                 .reader()
-                .require_decision_field(&root, DefinitionRevision::at("DefinitionRevision"))
+                .require_decision_field(&root, select_field::<_, _, _, u64, _, _>(NumericModel, Number, crate::facade::certification::application_graph::correction::model::schema::storage_model::DefinitionRevisionFacts, "DefinitionRevision"))
                 .map_err(HandlerExecutionDenial::new)?;
             let target = reader.mutation_target(&root)?;
             let definition = reader
@@ -70,7 +70,7 @@ impl OperationHandler<NumericSchema, Binding> for Handler {
             )?;
             writer.write_field(
                 &target,
-                DefinitionRevision::at("DefinitionRevision"),
+                select_field::<_, _, _, u64, _, _>(NumericModel, Number, crate::facade::certification::application_graph::correction::model::schema::storage_model::DefinitionRevisionFacts, "DefinitionRevision"),
                 input.revision,
             )?;
             writer.advance_conditional_definition(decision.definition)

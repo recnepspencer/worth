@@ -1,3 +1,4 @@
+use worth_query_declaration::facade::application_schema::fragment::select_field;
 use crate::process::domain_computation::primary_graph::tests::application_attempt::predecode_admission::*;
 #[test]
 fn installed_handler_reader_admits_actual_raw_scalar_and_uses_declared_decoder() {
@@ -13,7 +14,7 @@ fn installed_handler_reader_admits_actual_raw_scalar_and_uses_declared_decoder()
                     let scope = reader.scope().clone();
                     reader.field_with_predecode_admission(
                         &scope,
-                        AccountStatus::at("AccountStatus"),
+                        select_field::<_, _, _, String, _, _>(worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::ExecutionRecords, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::Account, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::AccountPolicy, "AccountStatus"),
                         |raw, check| {
                             check().unwrap();
                             let AspectValue::String(text) = raw else {
@@ -48,7 +49,7 @@ fn actual_admission_denial_is_preserved_without_a_decoded_value() {
                     let scope = reader.scope().clone();
                     reader.field_with_predecode_admission(
                         &scope,
-                        AccountStatus::at("AccountStatus"),
+                        select_field::<_, _, _, String, _, _>(worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::ExecutionRecords, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::Account, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::AccountPolicy, "AccountStatus"),
                         |raw, _| Err(OwnerDenied(raw.semantic_byte_width())),
                     )
                 })
@@ -124,7 +125,7 @@ fn large_carrier_denial_allocates_only_projection_metadata_before_decoder() {
                         let region = stats_alloc::Region::new(&stats_alloc::INSTRUMENTED_SYSTEM);
                         let result = reader.decision_field_with_predecode_admission_for_test(
                             scope,
-                            AccountLabel::at("AccountLabel"),
+                            select_field::<_, _, _, String, _, _>(worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::ExecutionRecords, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::Account, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::AccountPolicy, "AccountLabel"),
                             |raw, _| {
                                 let AspectValue::String(actual) = raw else {
                                     panic!("actual label carrier expected")
@@ -215,7 +216,7 @@ fn undeclared_and_foreign_reads_deny_before_raw_callback() {
                     &phase,
                     |reader| {
                         reader
-                            .resolve_entity(AccountStatus::at("AccountStatus"), "open".into())
+                            .resolve_entity(select_field::<_, _, _, String, _, _>(worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::ExecutionRecords, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::Account, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::AccountPolicy, "AccountStatus"), "open".into())
                             .unwrap()
                     },
                     worth_execution::ExecutionAllocationPolicy::SystemAllocation,
@@ -232,7 +233,7 @@ fn undeclared_and_foreign_reads_deny_before_raw_callback() {
                 crate::domain_computation::primary_graph::tests::application_attempt::predecode_admission::projection::with_reader(&phase, &world, &request, |reader| {
                     reader.field_with_predecode_admission(
                         &foreign,
-                        AccountStatus::at("AccountStatus"),
+                        select_field::<_, _, _, String, _, _>(worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::ExecutionRecords, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::Account, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::AccountPolicy, "AccountStatus"),
                         |_, _| {
                             called.set(true);
                             Ok::<_, ()>(())
@@ -259,7 +260,7 @@ fn undeclared_and_foreign_reads_deny_before_raw_callback() {
                     // ProgramRequiredOperation declares only AccountStatus, not AccountLabel.
                     reader.field_with_predecode_admission(
                         &scope,
-                        AccountLabel::at("AccountLabel"),
+                        select_field::<_, _, _, String, _, _>(worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::ExecutionRecords, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::Account, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::AccountPolicy, "AccountLabel"),
                         |_, _| {
                             called.set(true);
                             Ok::<_, ()>(())

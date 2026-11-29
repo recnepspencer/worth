@@ -1,4 +1,5 @@
 use super::application::Value;
+use worth_query_decl::facade::application_schema::fragment::select_field;
 use worth_query_host::facade::declaration::{
     authoring::{
         AspectFieldSelector, AuthoredQueryBundleRequest, AuthoredResultShapeField,
@@ -106,7 +107,12 @@ pub(super) fn operation_contract(
 > {
     application_contribution::WorthQueryOutputReadinessContractBuilder::for_field(
         declaration,
-        Value::at("Value"),
+        select_field::<_, _, _, u64, _, _>(
+            super::application::HistoryRecords,
+            super::application::Node,
+            super::application::NodeFacts,
+            "Value",
+        ),
         domain::WorthQueryDomainOperationIdentity::new("matrix-output-readiness", 1),
         "matrix-output-ready",
         canonical_query(),
@@ -116,7 +122,12 @@ pub(super) fn operation_contract(
     )?
     .field_dependency(
         declaration,
-        Value::at("Value"),
+        select_field::<_, _, _, u64, _, _>(
+            super::application::HistoryRecords,
+            super::application::Node,
+            super::application::NodeFacts,
+            "Value",
+        ),
         application_contribution::WorthQueryReadinessFieldUse::DeliveryAndEligibility,
     )?
     .build_typed()
@@ -124,19 +135,57 @@ pub(super) fn operation_contract(
 
 pub(super) fn canonical_query(
 ) -> worth_query_host::facade::declaration::canonicalization::CanonicalQueryBundle {
-    let query = DetailQueryBuilder::new(RootEntityKey::new(Value::at("Value").entity()).unwrap())
-        .project(
-            AspectFieldSelector::new(Value::at("Value").aspect(), Value::at("Value").field())
-                .unwrap(),
+    let query = DetailQueryBuilder::new(
+        RootEntityKey::new(
+            select_field::<_, _, _, u64, _, _>(
+                super::application::HistoryRecords,
+                super::application::Node,
+                super::application::NodeFacts,
+                "Value",
+            )
+            .entity(),
         )
-        .build()
-        .unwrap()
-        .into_raw();
+        .unwrap(),
+    )
+    .project(
+        AspectFieldSelector::new(
+            select_field::<_, _, _, u64, _, _>(
+                super::application::HistoryRecords,
+                super::application::Node,
+                super::application::NodeFacts,
+                "Value",
+            )
+            .aspect(),
+            select_field::<_, _, _, u64, _, _>(
+                super::application::HistoryRecords,
+                super::application::Node,
+                super::application::NodeFacts,
+                "Value",
+            )
+            .field(),
+        )
+        .unwrap(),
+    )
+    .build()
+    .unwrap()
+    .into_raw();
     let shape = DetailResultShapeBuilder::new()
         .field(
             AuthoredResultShapeField::new(
-                Value::at("Value").aspect(),
-                Value::at("Value").field(),
+                select_field::<_, _, _, u64, _, _>(
+                    super::application::HistoryRecords,
+                    super::application::Node,
+                    super::application::NodeFacts,
+                    "Value",
+                )
+                .aspect(),
+                select_field::<_, _, _, u64, _, _>(
+                    super::application::HistoryRecords,
+                    super::application::Node,
+                    super::application::NodeFacts,
+                    "Value",
+                )
+                .field(),
                 "length",
             )
             .unwrap(),

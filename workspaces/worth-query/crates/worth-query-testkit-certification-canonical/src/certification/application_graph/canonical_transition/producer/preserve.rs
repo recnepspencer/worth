@@ -1,5 +1,7 @@
 //! Existing-family regeneration through the admitted native mutation target.
 pub use super::*;
+use worth_query_decl::facade::application_schema::fragment::select_field;
+use worth_query_decl::facade::application_schema::fragment::RecordSelection;
 
 #[derive(Clone, Debug, serde::Serialize)]
 pub struct Input {
@@ -38,7 +40,12 @@ impl ApplicationMutationBinding<CanonicalSchema> for Binding {
     const HANDLER_IDENTITY: &'static str = "canonical-transition.preserve.handler.v1";
     const IDEMPOTENCY_IDENTITY: &'static str = "canonical-transition.preserve.command.v1";
     fn scope_field() -> DocumentIdentityField {
-        DocumentIdentityField::at("DocumentIdentityField")
+        select_field::<_, _, _, String, _, _>(
+            StorageModel,
+            Document,
+            DocumentFacts,
+            "DocumentIdentityField",
+        )
     }
     fn principal_binding() -> ApplicationPrincipalBindingRef<
         CanonicalSchema,
@@ -58,7 +65,12 @@ impl ApplicationMutationIntent<CanonicalSchema> for Input {
     }
     fn scope_binding(&self) -> Scope {
         Scope::new(
-            DocumentIdentityField::at("DocumentIdentityField"),
+            select_field::<_, _, _, String, _, _>(
+                StorageModel,
+                Document,
+                DocumentFacts,
+                "DocumentIdentityField",
+            ),
             self.identity.clone(),
         )
     }
@@ -76,13 +88,26 @@ impl OperationHandler<CanonicalSchema, Binding> for Handler {
         reader: &mut DecisionReader<'_, '_, '_, CanonicalSchema, Binding>,
     ) -> Result<Decision, HandlerFailure<Denied>> {
         let source = match reader.resolve_entity(
-            DocumentIdentityField::at("DocumentIdentityField"),
+            select_field::<_, _, _, String, _, _>(
+                StorageModel,
+                Document,
+                DocumentFacts,
+                "DocumentIdentityField",
+            ),
             input.identity.clone(),
         ) {
             Ok(source) => source,
             Err(error) => return Err(HandlerFailure::Execution(error)),
         };
-        let source = match reader.field(&source, DocumentValueField::at("DocumentValueField")) {
+        let source = match reader.field(
+            &source,
+            select_field::<_, _, _, <DocumentValueField as RecordSelection>::Value, _, _>(
+                StorageModel,
+                Document,
+                DocumentFacts,
+                "DocumentValueField",
+            ),
+        ) {
             Ok(Some(source)) => source,
             Ok(None) => return Err(HandlerFailure::Domain(Denied)),
             Err(error) => return Err(HandlerFailure::Execution(error)),
@@ -93,7 +118,15 @@ impl OperationHandler<CanonicalSchema, Binding> for Handler {
         };
         // Replacement lowers against the admitted native field preimage;
         // prior output correspondence alone proves only the entity identity.
-        match reader.field(&target, DerivedValueField::at("DerivedValueField")) {
+        match reader.field(
+            &target,
+            select_field::<_, _, _, <DerivedValueField as RecordSelection>::Value, _, _>(
+                StorageModel,
+                Derived,
+                DerivedFacts,
+                "DerivedValueField",
+            ),
+        ) {
             Ok(Some(_)) => {}
             Ok(None) => return Err(HandlerFailure::Domain(Denied)),
             Err(error) => return Err(HandlerFailure::Execution(error)),
@@ -113,14 +146,21 @@ impl OperationHandler<CanonicalSchema, Binding> for Handler {
             let target = writer.projected_entity(&decision.target)?;
             writer.write_field(
                 &target,
-                DerivedValueField::at("DerivedValueField"),
+                select_field::<_, _, _, <DerivedValueField as RecordSelection>::Value, _, _>(
+                    StorageModel,
+                    Derived,
+                    DerivedFacts,
+                    "DerivedValueField",
+                ),
                 calculate(&decision.source),
             )?;
             writer.preserve_output::<PreservedOutput>(&target)
         };
         match build(writer) {
             Ok(()) => Ok(Published),
-            Err(error) => Err(HandlerFailure::Execution(HandlerExecutionDenial::new(error))),
+            Err(error) => Err(HandlerFailure::Execution(HandlerExecutionDenial::new(
+                error,
+            ))),
         }
     }
 }

@@ -1,5 +1,6 @@
 //! Query definitions for the self-referential managed-index Source occurrence schema.
 use super::*;
+use worth_query_declaration::facade::application_schema::fragment::select_field;
 
 type ShapeOf<Q, E> = ApplicationQueryResultShapeBuilder<SelfRefSchema, Q, E, RowValue, RowBinding>;
 
@@ -45,7 +46,12 @@ pub(super) fn fielded_source_query(
         .field(
             ApplicationQueryResultFieldRef::<_, RootLabelSlot, _, _>::new(
                 "label",
-                LabelField::at("Label"),
+                select_field::<_, _, _, String, _, _>(
+                    SelfRefSchema,
+                    FieldedNode,
+                    NodeLabel,
+                    "Label",
+                ),
             ),
         )
         .relation(
@@ -57,7 +63,12 @@ pub(super) fn fielded_source_query(
                 .field(
                     ApplicationQueryResultFieldRef::<_, ChildLabelSlot, _, _>::new(
                         "label",
-                        LabelField::at("Label"),
+                        select_field::<_, _, _, String, _, _>(
+                            SelfRefSchema,
+                            FieldedNode,
+                            NodeLabel,
+                            "Label",
+                        ),
                     ),
                 ),
         )

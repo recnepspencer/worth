@@ -1,3 +1,4 @@
+use worth_query_decl::facade::application_schema::fragment::select_field;
 pub(crate) use worth_query_testkit_certification_application_graph::facade::certification::application_graph::workflow_approval::commit_boundary::guarded_program::*;
 
 #[test]
@@ -41,7 +42,7 @@ fn guarded_action_cannot_commit_through_public_program_owner_without_workflow_au
             selected
                 .resolve_entity(
                     &host_phase,
-                    DocumentIdentityField::at("DocumentIdentityField"),
+                    select_field::<_, _, _, String, _, _>(worth_query_testkit_document_retention::facade::document_retention_model::correctable_retention::RetentionModel, worth_query_testkit_document_retention::facade::document_retention_model::assessment_output::Document, worth_query_testkit_document_retention::facade::document_retention_model::assessment_output::DocumentFacts, "DocumentIdentityField"),
                     DOCUMENT_IDENTITY.to_owned(),
                     &scope,
                     WorthQueryPrincipalResolutionMode::Ordinary,

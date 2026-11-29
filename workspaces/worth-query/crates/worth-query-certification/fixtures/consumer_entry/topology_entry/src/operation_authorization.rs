@@ -1,5 +1,6 @@
 //! The topology fixture grants mutation rights on a body's explicitly linked editor.
 use super::*;
+use worth_query_decl::facade::application_schema::fragment::select_field;
 use worth_query_decl::facade::application_schema::{fragment, *};
 
 pub struct BodyEditor;
@@ -90,7 +91,12 @@ fn declare_output_publication<S: TopologySchemaBinding>(
     );
     let owner = ApplicationAuthorizationPathBuilder::from_principal(Principal::reference::<S>())
         .where_equal(
-            PrincipalIdentity::at("PrincipalIdentity"),
+            select_field::<_, _, _, u64, _, _>(
+                PrincipalRecords,
+                super::Principal,
+                PrincipalFacts,
+                "PrincipalIdentity",
+            ),
             ApplicationEncodedScalarValue::<U64ApplicationValueBinding>::try_new(
                 MODEL_OWNER_IDENTITY,
             )

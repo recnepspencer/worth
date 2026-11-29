@@ -1,3 +1,4 @@
+use worth_query_host::facade::declaration::application_schema::fragment::select_field;
 use std::collections::BTreeMap;
 use worth_query_host::facade::declaration::application_program::*;
 use worth_query_testkit_document_retention::facade::document_retention_model::{
@@ -81,14 +82,14 @@ fn create_document_step(
     let id_field = target
         .planned_field(
             "Document",
-            DocumentIdentityField::at("DocumentIdentityField").aspect(),
+            select_field::<_, _, _, String, _, _>(worth_query_testkit_document_retention::facade::document_retention_model::correctable_retention::RetentionModel, Document, worth_query_testkit_document_retention::facade::document_retention_model::assessment_output::DocumentFacts, "DocumentIdentityField").aspect(),
             "DocumentIdentityField",
         )
         .unwrap();
     let retention_field = target
         .planned_field(
             "Document",
-            DocumentRetentionField::at("DocumentRetentionField").aspect(),
+            select_field::<_, _, _, u64, _, _>(worth_query_testkit_document_retention::facade::document_retention_model::correctable_retention::RetentionModel, Document, worth_query_testkit_document_retention::facade::document_retention_model::assessment_output::DocumentFacts, "DocumentRetentionField").aspect(),
             "DocumentRetentionField",
         )
         .unwrap();
@@ -114,11 +115,8 @@ fn create_document_step(
 
 fn predecessor_request(
     directory: std::path::PathBuf,
-) -> WorthQueryApplicationHomeRequest<
-    'static,
-    DocumentRetentionSchema,
-    RelationalPredecessorProgram,
-> {
+) -> WorthQueryApplicationHomeRequest<'static, DocumentRetentionSchema, RelationalPredecessorProgram>
+{
     let roster = installation::WorthQueryApplicationProgramRoster::new()
         .support(validate::<RelationalSuccessorProgram>())
         .support(validated_actor_program())
@@ -139,11 +137,8 @@ fn predecessor_request(
 
 fn successor_request(
     directory: std::path::PathBuf,
-) -> WorthQueryApplicationHomeRequest<
-    'static,
-    DocumentRetentionSchema,
-    RelationalSuccessorProgram,
-> {
+) -> WorthQueryApplicationHomeRequest<'static, DocumentRetentionSchema, RelationalSuccessorProgram>
+{
     let roster = installation::WorthQueryApplicationProgramRoster::new()
         .support(validate::<RelationalPredecessorProgram>())
         .support(validated_actor_program())
@@ -234,8 +229,9 @@ fn checkpoint_transition_target_rule_accepts_complete_retained_and_created_state
             })
         },
     );
-    let home = with_directory_bootstrap(|phase| request.open_in_advancement(phase))
-        .expect("target v2 rule accepts both retained and created values in the activation candidate");
+    let home = with_directory_bootstrap(|phase| request.open_in_advancement(phase)).expect(
+        "target v2 rule accepts both retained and created values in the activation candidate",
+    );
     let migrated = DirectoryHomeGuard::wrap(home, directory);
     let selected = migrated
         .with_host_advancement(|host_phase| {
@@ -254,7 +250,7 @@ fn checkpoint_transition_target_rule_accepts_complete_retained_and_created_state
         .with_host_advancement(|host_phase| selected
             .resolve_entity(
                 &host_phase,
-                DocumentIdentityField::at("DocumentIdentityField"),
+                select_field::<_, _, _, String, _, _>(worth_query_testkit_document_retention::facade::document_retention_model::correctable_retention::RetentionModel, Document, worth_query_testkit_document_retention::facade::document_retention_model::assessment_output::DocumentFacts, "DocumentIdentityField"),
                 "migration-positive".to_owned(),
                 &worth_query_testkit_document_retention::facade::document_retention_model::operator_identity::request_scope(),
                 primary_graph::WorthQueryPrincipalResolutionMode::Ordinary

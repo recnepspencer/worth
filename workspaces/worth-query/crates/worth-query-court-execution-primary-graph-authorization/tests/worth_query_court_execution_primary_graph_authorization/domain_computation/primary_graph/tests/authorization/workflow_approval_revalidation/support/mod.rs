@@ -1,3 +1,5 @@
+use worth_query_declaration::facade::application_schema::fragment::RecordSelection;
+use worth_query_declaration::facade::application_schema::fragment::select_field;
 use worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::capability::CapabilityGrant;
 use worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::capability::CapabilityStatusField;
 use crate::domain_computation::primary_graph::tests::authorization::capability_delegation_mutation::grant;
@@ -169,7 +171,7 @@ fn delegation_support_comparator_rejects_independent_native_source_aba() {
                 &host_custody.phase_for_application_for_test(&world.application),
                 &world,
                 "unrelated-capability-0",
-                field(&world, CapabilityStatusField::at("CapabilityStatusField")),
+                field(&world, select_field::<_, _, _, <CapabilityStatusField as RecordSelection>::Value, _, _>(worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::GrantRecords, CapabilityGrant, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::CapabilityFacts, "CapabilityStatusField")),
                 worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::CapabilityStatusBinding::encode(
                     &worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::capability::declaration::CapabilityStatus::Revoked,
                 )
@@ -179,7 +181,7 @@ fn delegation_support_comparator_rejects_independent_native_source_aba() {
                 &host_custody.phase_for_application_for_test(&world.application),
                 &world,
                 "unrelated-capability-0",
-                field(&world, CapabilityStatusField::at("CapabilityStatusField")),
+                field(&world, select_field::<_, _, _, <CapabilityStatusField as RecordSelection>::Value, _, _>(worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::GrantRecords, CapabilityGrant, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::CapabilityFacts, "CapabilityStatusField")),
                 worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::CapabilityStatusBinding::encode(
                     &worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::capability::declaration::CapabilityStatus::Active,
                 )
@@ -258,7 +260,7 @@ pub fn native_stamp_for_independent_grant(
     let predicate = RelationalAuthorizationPredicate::new(
         0,
         kind,
-        field(world, CapabilityStatusField::at("CapabilityStatusField")),
+        field(world, select_field::<_, _, _, <CapabilityStatusField as RecordSelection>::Value, _, _>(worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::GrantRecords, CapabilityGrant, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::CapabilityFacts, "CapabilityStatusField")),
         worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::CapabilityStatusBinding::encode(
             &worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::capability::declaration::CapabilityStatus::Active,
         )

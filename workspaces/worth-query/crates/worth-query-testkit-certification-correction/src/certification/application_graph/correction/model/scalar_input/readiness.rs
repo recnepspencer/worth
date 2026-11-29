@@ -40,7 +40,7 @@ fn contract(
 ) -> Result<Contract, WorthQueryOutputReadinessContractDenial> {
     WorthQueryOutputReadinessContractBuilder::for_field(
         declaration,
-        Total::at("Total"),
+        select_field::<_, _, _, u64, _, _>(NumericModel, Number, crate::facade::certification::application_graph::correction::model::schema::storage_model::ScalarResult, "Total"),
         domain::WorthQueryDomainOperationIdentity::new("numeric-scalar-readiness", 1),
         "numeric-scalar-ready",
         canonical_query(),
@@ -50,7 +50,7 @@ fn contract(
     )?
     .field_dependency(
         declaration,
-        Total::at("Total"),
+        select_field::<_, _, _, u64, _, _>(NumericModel, Number, crate::facade::certification::application_graph::correction::model::schema::storage_model::ScalarResult, "Total"),
         WorthQueryReadinessFieldUse::DeliveryAndEligibility,
     )?
     .field_dependency(
@@ -100,7 +100,7 @@ impl WorthQueryApplicationConditionalBinding<NumericSchema> for Readiness {
             .delivery_ordinal(
                 installation.installed_schema(),
                 node.declaration(),
-                Total::at("Total"),
+                select_field::<_, _, _, u64, _, _>(NumericModel, Number, crate::facade::certification::application_graph::correction::model::schema::storage_model::ScalarResult, "Total"),
             )
             .unwrap();
         installation.bind_output_readiness::<Producer, _, _, _, _, _, _>(node, ordinal)

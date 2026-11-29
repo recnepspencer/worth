@@ -69,7 +69,15 @@ pub(super) fn install_with_limits(
                         ),
                         0,
                     )
-                    .field(Value::at("Value"), 0)
+                    .field(
+                        select_field::<_, _, _, u64, _, _>(
+                            HistoryRecords,
+                            Node,
+                            NodeFacts,
+                            "Value",
+                        ),
+                        0,
+                    )
                     .field(
                         select_field::<_, _, _, u64, _, _>(
                             HistoryRecords,

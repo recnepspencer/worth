@@ -1,5 +1,6 @@
 //! An indexed edge predicate, root filter, and ordered child projection share one read.
 use std::num::NonZeroUsize;
+use worth_query_decl::facade::application_schema::fragment::select_field;
 
 use super::schema::*;
 use super::{install, run_mutate, task, MutateBoard};
@@ -38,7 +39,7 @@ worth_query_query_binding!(pub FusedWindowBinding for FusedWindowIntent, schema 
     query FusedWindowQuery, parameters super::queries::ParametersBinding => |_: &FusedWindowIntent| ApplicationQueryParameterSet::new(),
     result FusedWindowResult, principal PrincipalBinding, mapping ExternalMapping,
     principal_entity Principal, principal_identity u64, identity_binding U64ApplicationValueBinding,
-    scope ProjectKey, field ProjectKey::at("ProjectKey"), value project, limits results 64);
+    scope ProjectKey, field select_field::<_, _, _, u64, _, _>(Board, Project, ProjectFacts, "ProjectKey"), value project, limits results 64);
 
 fn project(input: FusedWindowIntent) -> u64 {
     input.project
@@ -61,7 +62,10 @@ fn blockers() -> BlockerRelation {
 
 fn blocker_key() -> ApplicationQueryResultFieldRef<FusedWindowQuery, BlockerKeySlot, Schema, TaskKey>
 {
-    ApplicationQueryResultFieldRef::new("blocker_key", TaskKey::at("TaskKey"))
+    ApplicationQueryResultFieldRef::new(
+        "blocker_key",
+        select_field::<_, _, _, u64, _, _>(Board, Task, TaskFacts, "TaskKey"),
+    )
 }
 
 impl WorthQueryApplicationProjection<Schema, FusedWindowQuery> for FusedWindowRow {
@@ -107,7 +111,10 @@ pub(super) fn definition() -> ApplicationQueryDefinitionBuilder<
             .field(blocker_key()),
         );
     let high_rank = ApplicationQueryWhereFilterOperands::new()
-        .field("rank", Rank::at("Rank"))
+        .field(
+            "rank",
+            select_field::<_, _, _, i64, _, _>(Board, Task, TaskFacts, "Rank"),
+        )
         .and_then(|operands| operands.parse("rank >= 450"))
         .unwrap();
     ApplicationQueryDefinitionBuilder::declare(FusedWindowQuery::reference())
@@ -126,7 +133,16 @@ pub(super) fn definition() -> ApplicationQueryDefinitionBuilder<
         .where_related_exists(
             ApplicationQueryRelatedPredicate::forward(BlockedBy::reference())
                 .where_relation_field_equal_value(
-                    Strength::at("Strength"),
+                    worth_query_decl::facade::application_schema::fragment::select_relation_field::<
+                        _,
+                        _,
+                        _,
+                        _,
+                        u64,
+                        _,
+                        _,
+                        _,
+                    >(Board, Task, BlockedBy, EdgeFacts, "Strength"),
                     ApplicationEncodedScalarValue::<U64ApplicationValueBinding>::try_new(7)
                         .unwrap(),
                 ),

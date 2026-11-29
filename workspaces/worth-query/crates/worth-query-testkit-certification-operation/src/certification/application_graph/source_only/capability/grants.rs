@@ -1,8 +1,7 @@
 //! Actual grant declarations and request projections; native Query evaluates them.
 pub use super::schema::*;
-pub use worth_query_host::facade::{
-    declaration::application_capability::*, declaration::application_schema::*, *,
-};
+use worth_query_decl::facade::application_schema::fragment::select_field;
+pub use worth_query_host::facade::{declaration::application_capability::*, declaration::application_schema::*, *};
 #[path = "grants/recorded_operation.rs"]
 pub mod recorded_operation;
 
@@ -98,7 +97,7 @@ pub fn projection(
 ) -> ApplicationCapabilityRequestProjection<CapabilitySchema, Document, GrantContext> {
     ApplicationCapabilityRequestProjection::new(
         ApplicationCapabilityEntitySelector::new(
-            DocumentIdentityField::at("DocumentIdentityField"),
+            select_field::<_, _, _, String, _, _>(CapabilityModel, Document, DocumentFacts, "DocumentIdentityField"),
             ApplicationEncodedScalarValue::try_new(identity.to_owned()).unwrap(),
         )
         .unwrap(),
@@ -119,9 +118,7 @@ impl ApplicationCapabilityRequest<CapabilitySchema, RetentionCapability> for Set
         Ok(projection(1, &self.identity))
     }
 }
-impl ApplicationCapabilityRequest<CapabilitySchema, WorkflowInstanceStartCapability>
-    for SetRetentionInput
-{
+impl ApplicationCapabilityRequest<CapabilitySchema, WorkflowInstanceStartCapability> for SetRetentionInput {
     type Scope = Document;
     type Context = GrantContext;
     fn capability_request(
@@ -133,9 +130,7 @@ impl ApplicationCapabilityRequest<CapabilitySchema, WorkflowInstanceStartCapabil
         Ok(projection(1, &self.identity))
     }
 }
-impl ApplicationCapabilityRequest<CapabilitySchema, WorkflowAdvanceCapability>
-    for SetRetentionInput
-{
+impl ApplicationCapabilityRequest<CapabilitySchema, WorkflowAdvanceCapability> for SetRetentionInput {
     type Scope = Document;
     type Context = GrantContext;
     fn capability_request(
@@ -159,9 +154,7 @@ impl ApplicationCapabilityRequest<CapabilitySchema, RevocationCapability> for Re
         Ok(projection(2, &self.identity))
     }
 }
-impl ApplicationCapabilityRevocationRequest<CapabilitySchema, RevocationCapability>
-    for RevokeInput
-{
+impl ApplicationCapabilityRevocationRequest<CapabilitySchema, RevocationCapability> for RevokeInput {
     fn capability_revocation_target(
         &self,
     ) -> Result<
@@ -170,7 +163,7 @@ impl ApplicationCapabilityRevocationRequest<CapabilitySchema, RevocationCapabili
     > {
         Ok(ApplicationCapabilityRevocationRequestProjection::new(
             ApplicationCapabilityEntitySelector::new(
-                GrantIdentity::at("GrantIdentity"),
+                select_field::<_, _, _, String, _, _>(CapabilityModel, Grant, GrantFacts, "GrantIdentity"),
                 ApplicationEncodedScalarValue::try_new(self.grant.clone()).unwrap(),
             )
             .unwrap(),
@@ -183,13 +176,7 @@ pub fn declare(
     schema
         .capability_context(GrantContext::reference())
         .capability_provenance(GrantProvenance::reference())
-        .operation(
-            RevokeGrant::reference()
-                .definition()
-                .no_external_effect()
-                .no_aftermath()
-                .finish(),
-        )
+        .operation(RevokeGrant::reference().definition().no_external_effect().no_aftermath().finish())
         .operation_projection_work_budget(RevokeGrant::reference(), 16)
         .capability(grant_contract(
             RetentionCapability::reference(),
@@ -255,24 +242,24 @@ where
     Operation: ApplicationOperationMarkerIdentity<CapabilitySchema>,
     Operation::InputBinding: ApplicationStructuredValueBinding<Value = Input>,
 {
-    let encoded = |value| {
-        ApplicationEncodedScalarValue::<U64ApplicationValueBinding>::try_new(value).unwrap()
-    };
-    let scalar =
-        || ApplicationEncodedScalarValue::<U64ApplicationValueBinding>::try_new(1).unwrap();
+    let encoded = |value| ApplicationEncodedScalarValue::<U64ApplicationValueBinding>::try_new(value).unwrap();
+    let scalar = || ApplicationEncodedScalarValue::<U64ApplicationValueBinding>::try_new(1).unwrap();
     let path = ApplicationAuthorizationPathBuilder::from_principal(Principal::reference())
         .forward(GrantGrantee::reference())
         .forward(GrantResource::reference())
         .allow(Document::reference());
     ApplicationCapabilityContractBuilder::new(capability, operation, Grant::reference())
         .target(ApplicationCapabilityTargetDefinition::new(
-            ApplicationCapabilityValueBinding::new(GrantAction::at("GrantAction"), encoded(action))
-                .unwrap(),
+            ApplicationCapabilityValueBinding::new(
+                select_field::<_, _, _, u64, _, _>(CapabilityModel, Grant, GrantFacts, "GrantAction"),
+                encoded(action),
+            )
+            .unwrap(),
             ApplicationCapabilityRelationBinding::from_reference(GrantResource::reference()),
             ApplicationCapabilityRelationDimension::not_applicable(),
             field,
             ApplicationCapabilityValueBinding::new(
-                GrantPurpose::at("GrantPurpose"),
+                select_field::<_, _, _, u64, _, _>(CapabilityModel, Grant, GrantFacts, "GrantPurpose"),
                 encoded(purpose),
             )
             .unwrap(),
@@ -281,25 +268,40 @@ where
             ApplicationCapabilityMagnitudeDimension::not_applicable(),
             ApplicationCapabilityCardinalityDimension::One,
             ApplicationCapabilityCurrentnessDefinition::new(
-                ApplicationCapabilityValueBinding::new(GrantStatus::at("GrantStatus"), scalar())
-                    .unwrap(),
+                ApplicationCapabilityValueBinding::new(
+                    select_field::<_, _, _, u64, _, _>(CapabilityModel, Grant, GrantFacts, "GrantStatus"),
+                    scalar(),
+                )
+                .unwrap(),
                 ApplicationCapabilityWorkflowDefinition::new(
-                    ApplicationCapabilityFieldBinding::from_reference(GrantScopeKey::at(
+                    ApplicationCapabilityFieldBinding::from_reference(select_field::<_, _, _, String, _, _>(
+                        CapabilityModel,
+                        Grant,
+                        GrantFacts,
                         "GrantScopeKey",
                     ))
                     .unwrap(),
-                    ApplicationCapabilityFieldBinding::from_reference(DocumentIdentityField::at(
+                    ApplicationCapabilityFieldBinding::from_reference(select_field::<_, _, _, String, _, _>(
+                        CapabilityModel,
+                        Document,
+                        DocumentFacts,
                         "DocumentIdentityField",
                     ))
                     .unwrap(),
                 ),
                 ApplicationCapabilityValidityDefinition::new(
                     ApplicationCapabilityValidityTimeline::UnixEpochSeconds,
-                    ApplicationCapabilityFieldBinding::from_reference(GrantNotBefore::at(
+                    ApplicationCapabilityFieldBinding::from_reference(select_field::<_, _, _, u64, _, _>(
+                        CapabilityModel,
+                        Grant,
+                        GrantFacts,
                         "GrantNotBefore",
                     ))
                     .unwrap(),
-                    ApplicationCapabilityFieldBinding::from_reference(GrantNotAfter::at(
+                    ApplicationCapabilityFieldBinding::from_reference(select_field::<_, _, _, u64, _, _>(
+                        CapabilityModel,
+                        Grant,
+                        GrantFacts,
                         "GrantNotAfter",
                     ))
                     .unwrap(),
@@ -312,18 +314,29 @@ where
                 ApplicationCapabilityRelationBinding::from_reference(GrantParent::reference()),
                 ApplicationCapabilityRelationBinding::from_reference(GrantGrantor::reference()),
                 ApplicationCapabilityRelationBinding::from_reference(GrantGrantee::reference()),
-                ApplicationCapabilityFieldBinding::from_reference(GrantDepth::at("GrantDepth"))
-                    .unwrap(),
+                ApplicationCapabilityFieldBinding::from_reference(select_field::<_, _, _, u64, _, _>(
+                    CapabilityModel,
+                    Grant,
+                    GrantFacts,
+                    "GrantDepth",
+                ))
+                .unwrap(),
                 GrantProvenance::reference(),
             )
             .with_revocation(ApplicationCapabilityRevocationDefinition::new(
                 RevokeGrant::reference(),
-                ApplicationCapabilityFieldBinding::from_reference(GrantIdentity::at(
+                ApplicationCapabilityFieldBinding::from_reference(select_field::<_, _, _, String, _, _>(
+                    CapabilityModel,
+                    Grant,
+                    GrantFacts,
                     "GrantIdentity",
                 ))
                 .unwrap(),
-                ApplicationCapabilityValueBinding::new(GrantStatus::at("GrantStatus"), encoded(0))
-                    .unwrap(),
+                ApplicationCapabilityValueBinding::new(
+                    select_field::<_, _, _, u64, _, _>(CapabilityModel, Grant, GrantFacts, "GrantStatus"),
+                    encoded(0),
+                )
+                .unwrap(),
             )),
         )
         .composition(ApplicationCapabilityComposition::new(
@@ -348,4 +361,7 @@ where
         .build()
 }
 
-pub use crate::facade::certification::application_graph::source_only::capability::schema::storage_model::{Grant, GrantFacts, GrantAction, GrantPurpose, GrantStatus, GrantNotBefore, GrantNotAfter, GrantDepth, GrantIdentity, GrantScopeKey, GrantResource, GrantGrantee, GrantGrantor, GrantParent};
+pub use crate::facade::certification::application_graph::source_only::capability::schema::storage_model::{
+    Grant, GrantAction, GrantDepth, GrantFacts, GrantGrantee, GrantGrantor, GrantIdentity, GrantNotAfter,
+    GrantNotBefore, GrantParent, GrantPurpose, GrantResource, GrantScopeKey, GrantStatus,
+};

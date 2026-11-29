@@ -123,7 +123,15 @@ impl<Schema: TopologySchemaBinding> OperationHandler<Schema, EntryCorrectionBind
                 ),
                 input.scope_key.clone(),
             )?;
-            let entry = reader.resolve_entity(EntryNumber::at("EntryNumber"), input.entry)?;
+            let entry = reader.resolve_entity(
+                select_field::<_, _, _, u64, _, _>(
+                    super::facts::FactsRecords,
+                    SetEntry,
+                    super::facts::SetEntryFacts,
+                    "EntryNumber",
+                ),
+                input.entry,
+            )?;
             let mut belongs = false;
             for owned in reader
                 .relations_from(BodyEntrySet::reference(), &scope)
@@ -139,7 +147,15 @@ impl<Schema: TopologySchemaBinding> OperationHandler<Schema, EntryCorrectionBind
             if !belongs {
                 return Ok(None);
             }
-            let value = reader.field(&entry, EntryValueBits::at("EntryValueBits"))?;
+            let value = reader.field(
+                &entry,
+                select_field::<_, _, _, u64, _, _>(
+                    super::facts::FactsRecords,
+                    SetEntry,
+                    super::facts::SetEntryFacts,
+                    "EntryValueBits",
+                ),
+            )?;
             reader
                 .mutation_target(&entry)
                 .map(|target| Some((target, value)))
@@ -172,7 +188,12 @@ impl<Schema: TopologySchemaBinding> OperationHandler<Schema, EntryCorrectionBind
                 writer
                     .write_field(
                         &entity,
-                        EntryValueBits::at("EntryValueBits"),
+                        select_field::<_, _, _, u64, _, _>(
+                            super::facts::FactsRecords,
+                            SetEntry,
+                            super::facts::SetEntryFacts,
+                            "EntryValueBits",
+                        ),
                         decision.1 ^ input.mask,
                     )
                     .map_err(HandlerExecutionDenial::new)
@@ -221,9 +242,33 @@ impl<Schema: TopologySchemaBinding> ApplicationDeclaredOperation<Schema> for Cor
                 ),
             )
             .operation_read_entity(operation, SetEntry::reference())
-            .operation_read_field(operation, EntryNumber::at("EntryNumber"))
-            .operation_read_field(operation, EntryValueBits::at("EntryValueBits"))
-            .operation_write(operation, EntryValueBits::at("EntryValueBits"))
+            .operation_read_field(
+                operation,
+                select_field::<_, _, _, u64, _, _>(
+                    super::facts::FactsRecords,
+                    SetEntry,
+                    super::facts::SetEntryFacts,
+                    "EntryNumber",
+                ),
+            )
+            .operation_read_field(
+                operation,
+                select_field::<_, _, _, u64, _, _>(
+                    super::facts::FactsRecords,
+                    SetEntry,
+                    super::facts::SetEntryFacts,
+                    "EntryValueBits",
+                ),
+            )
+            .operation_write(
+                operation,
+                select_field::<_, _, _, u64, _, _>(
+                    super::facts::FactsRecords,
+                    SetEntry,
+                    super::facts::SetEntryFacts,
+                    "EntryValueBits",
+                ),
+            )
     }
 }
 

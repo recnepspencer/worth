@@ -1,5 +1,6 @@
 //! Static graph fixtures use native bootstrap; disputed changes use installed actions.
 pub use super::{operator_identity::operator_identity, program, schema::*};
+use worth_query_decl::facade::application_schema::fragment::select_field;
 pub use worth_query_host::facade::{
     application_installation::{
         in_memory_program, ApplicationBuildIdentity, WorthQueryApplicationLimits,
@@ -52,13 +53,34 @@ pub fn install() -> App {
                 ("parent-overflow", None),
             ] {
                 let entity = Entity::new(Parent::reference(), Key::new(id).unwrap())
-                    .field(ParentIdentity::at("ParentIdentity"), id.to_string())
                     .field(
-                        ParentRevision::at("ParentRevision"),
+                        select_field::<_, _, _, String, _, _>(
+                            InputModel,
+                            Parent,
+                            ParentFacts,
+                            "ParentIdentity",
+                        ),
+                        id.to_string(),
+                    )
+                    .field(
+                        select_field::<_, _, _, u64, _, _>(
+                            InputModel,
+                            Parent,
+                            ParentFacts,
+                            "ParentRevision",
+                        ),
                         if id == "parent-overflow" { u64::MAX } else { 1 },
                     );
                 graph.bind_entity(if let Some(company) = company {
-                    entity.field(Company::at("Company"), company.to_string())
+                    entity.field(
+                        select_field::<_, _, _, String, _, _>(
+                            InputModel,
+                            Parent,
+                            ParentFacts,
+                            "Company",
+                        ),
+                        company.to_string(),
+                    )
                 } else {
                     entity
                 })?;
@@ -74,8 +96,21 @@ pub fn install() -> App {
             ] {
                 graph.bind_entity(
                     Entity::new(Row::reference(), Key::new(row).unwrap())
-                        .field(RowIdentity::at("RowIdentity"), row.to_string())
-                        .field(RowValue::at("RowValue"), 7),
+                        .field(
+                            select_field::<_, _, _, String, _, _>(
+                                InputModel,
+                                Row,
+                                RowFacts,
+                                "RowIdentity",
+                            ),
+                            row.to_string(),
+                        )
+                        .field(
+                            select_field::<_, _, _, u64, _, _>(
+                                InputModel, Row, RowFacts, "RowValue",
+                            ),
+                            7,
+                        ),
                 )?;
             }
             for (parent, row) in [

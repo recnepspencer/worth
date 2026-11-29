@@ -35,7 +35,7 @@ worth_query_structured_value_binding!(pub FinalPlanarMutationInputBinding for Fi
 worth_query_operation!(pub PublishFinalPlanarOutput for Schema: TopologySchemaBinding, input FinalPlanarMutationInputBinding;
     access {
         read_entities: [Body, Principal];
-        read_fields: [select_field::<_, _, _, String, _, _>(super::TopologyRecords, Body, super::PlanarPosition, "BodyKey"), select_field::<_, _, _, <Length as RecordSelection>::Value, _, _>(super::TopologyRecords, Body, super::Geometry, "Length"), crate::PrincipalIdentity::at("PrincipalIdentity")];
+        read_fields: [select_field::<_, _, _, String, _, _>(super::TopologyRecords, Body, super::PlanarPosition, "BodyKey"), select_field::<_, _, _, <Length as RecordSelection>::Value, _, _>(super::TopologyRecords, Body, super::Geometry, "Length"), select_field::<_, _, _, u64, _, _>(super::PrincipalRecords, super::Principal, super::PrincipalFacts, "PrincipalIdentity")];
         writes: [select_field::<_, _, _, String, _, _>(super::TopologyRecords, Body, super::PlanarPosition, "BodyKey"), select_field::<_, _, _, <PositionX as RecordSelection>::Value, _, _>(super::TopologyRecords, Body, super::PlanarPosition, "PositionX"), select_field::<_, _, _, <PositionY as RecordSelection>::Value, _, _>(super::TopologyRecords, Body, super::PlanarPosition, "PositionY"), select_field::<_, _, _, <Length as RecordSelection>::Value, _, _>(super::TopologyRecords, Body, super::Geometry, "Length")];
         creates: [Body]; links: [PlanarSuccessor, crate::BodyEditor];
     }

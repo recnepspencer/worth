@@ -2,6 +2,7 @@
 pub use super::super::schema::*;
 pub use super::host::*;
 pub use super::model::NestedValue;
+use worth_query_decl::facade::application_schema::fragment::select_field;
 pub fn produce_changed<P: ApplicationProgramDefinition<CanonicalSchema>>(
     host: &Host<P>,
 ) -> WorthQueryApplicationOutputDemandSettlement<super::super::query::ValueQuery>
@@ -84,7 +85,12 @@ where
                 .unwrap()
                 .resolve_entity(
                     &phase,
-                    DocumentIdentityField::at("DocumentIdentityField"),
+                    select_field::<_, _, _, String, _, _>(
+                        super::super::schema::StorageModel,
+                        super::super::schema::Document,
+                        super::super::schema::DocumentFacts,
+                        "DocumentIdentityField",
+                    ),
                     "authored-nested".to_owned(),
                     &request,
                     WorthQueryPrincipalResolutionMode::Ordinary,

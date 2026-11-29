@@ -87,7 +87,7 @@ worth_query_query_binding!(pub OverlapBinding for ReadOverlap, schema Catalog,
     result ResultBinding, principal CatalogPrincipal, mapping ExternalMapping, principal_entity Principal,
     principal_identity u64, identity_binding U64ApplicationValueBinding,
     scope DirectoryIdentity,
-    field DirectoryIdentity::at("DirectoryIdentity"), value overlap_scope, limits results super::SOURCE_MAX_RESULTS
+    field select_directory_identity(), value overlap_scope, limits results super::SOURCE_MAX_RESULTS
 );
 fn overlap_definition(
 ) -> ApplicationQueryDefinitionBuilder<Catalog, OverlapQuery, Parameters, ItemRow, Directory> {

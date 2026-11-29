@@ -1,4 +1,5 @@
 pub use std::num::NonZeroUsize;
+use worth_query_declaration::facade::application_schema::fragment::select_field;
 
 pub use worth_query_declaration::facade::application_query::ApplicationQueryParameterSet;
 pub use worth_query_declaration::facade::application_schema::TypedMutationPreconditions;
@@ -79,10 +80,10 @@ fn ordinary_and_optional_writes_to_one_entity_commit_as_one_native_patch() {
                     &admission,
                     |reader, projected| {
                         reader
-                            .decision_field(projected, AccountNote::at("AccountNote"))
+                            .decision_field(projected, select_field::<_, _, _, String, _, _>(worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::ExecutionRecords, Account, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::AccountPolicy, "AccountNote"))
                             .unwrap();
                         reader
-                            .decision_field(projected, AccountScore::at("AccountScore"))
+                            .decision_field(projected, select_field::<_, _, _, u64, _, _>(worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::ExecutionRecords, Account, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::AccountPolicy, "AccountScore"))
                             .unwrap();
                     },
                     worth_execution::ExecutionAllocationPolicy::SystemAllocation,
@@ -115,18 +116,18 @@ fn ordinary_and_optional_writes_to_one_entity_commit_as_one_native_patch() {
     effects
         .write_field(
             &account,
-            AccountNote::at("AccountNote"),
+            select_field::<_, _, _, String, _, _>(worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::ExecutionRecords, Account, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::AccountPolicy, "AccountNote"),
             "ordinary".to_owned(),
         )
         .unwrap();
     effects
-        .write_optional_field(&account, AccountScore::at("AccountScore"), Some(0))
+        .write_optional_field(&account, select_field::<_, _, _, u64, _, _>(worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::ExecutionRecords, Account, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::AccountPolicy, "AccountScore"), Some(0))
         .unwrap();
     effects
-        .write_field(&account, AccountNote::at("AccountNote"), "final".to_owned())
+        .write_field(&account, select_field::<_, _, _, String, _, _>(worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::ExecutionRecords, Account, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::AccountPolicy, "AccountNote"), "final".to_owned())
         .unwrap();
     effects
-        .write_optional_field(&account, AccountScore::at("AccountScore"), Some(5))
+        .write_optional_field(&account, select_field::<_, _, _, u64, _, _>(worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::ExecutionRecords, Account, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::AccountPolicy, "AccountScore"), Some(5))
         .unwrap();
 
     let outcome = world.application.compare_and_commit_application(
@@ -268,10 +269,10 @@ pub fn program(
             &admission,
             |reader, projected| {
                 reader
-                    .decision_field(projected, AccountNote::at("AccountNote"))
+                    .decision_field(projected, select_field::<_, _, _, String, _, _>(worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::ExecutionRecords, Account, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::AccountPolicy, "AccountNote"))
                     .unwrap();
                 reader
-                    .decision_field(projected, AccountScore::at("AccountScore"))
+                    .decision_field(projected, select_field::<_, _, _, u64, _, _>(worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::ExecutionRecords, Account, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::AccountPolicy, "AccountScore"))
                     .unwrap();
             },
             worth_execution::ExecutionAllocationPolicy::SystemAllocation,
@@ -296,10 +297,10 @@ pub fn program(
         .begin_effect_program();
     let account = effects.existing_entity(account).unwrap();
     effects
-        .write_optional_field(&account, AccountNote::at("AccountNote"), note)
+        .write_optional_field(&account, select_field::<_, _, _, String, _, _>(worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::ExecutionRecords, Account, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::AccountPolicy, "AccountNote"), note)
         .unwrap();
     effects
-        .write_optional_field(&account, AccountScore::at("AccountScore"), score)
+        .write_optional_field(&account, select_field::<_, _, _, u64, _, _>(worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::ExecutionRecords, Account, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::AccountPolicy, "AccountScore"), score)
         .unwrap();
     effects.finish().unwrap()
 }
@@ -324,7 +325,7 @@ pub fn query(
         .expect("the selected product branch remains admitted")
         .resolve_entity(
             phase_custody,
-            AccountIdentity::at("AccountIdentity"),
+            select_field::<_, _, _, String, _, _>(worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::ExecutionRecords, Account, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::AccountPolicy, "AccountIdentity"),
             account.to_owned(),
             request,
             WorthQueryPrincipalResolutionMode::Ordinary,

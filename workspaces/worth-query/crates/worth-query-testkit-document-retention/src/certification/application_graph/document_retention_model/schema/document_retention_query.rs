@@ -10,6 +10,7 @@ pub use worth_query_host::facade::declaration::application_query::{
     ApplicationQueryDisclosureContract, ApplicationQueryLaneEligibility,
     ApplicationQueryResultFieldRef, ApplicationQueryResultShapeBuilder,
 };
+use worth_query_host::facade::declaration::application_schema::fragment::select_field;
 pub use worth_query_host::facade::{
     worth_query_application_query, worth_query_portable_type, worth_query_structured_value_binding,
 };
@@ -121,14 +122,24 @@ pub type ResultField<Slot, Field> =
 pub fn identity_result() -> ResultField<DocumentIdentitySlot, DocumentIdentityField> {
     ApplicationQueryResultFieldRef::new(
         "identity",
-        DocumentIdentityField::at("DocumentIdentityField"),
+        select_field::<_, _, _, String, _, _>(
+            super::RetentionModel,
+            Document,
+            DocumentFacts,
+            "DocumentIdentityField",
+        ),
     )
 }
 
 pub fn retention_result() -> ResultField<DocumentRetentionSlot, DocumentRetentionField> {
     ApplicationQueryResultFieldRef::new(
         "retention",
-        DocumentRetentionField::at("DocumentRetentionField"),
+        select_field::<_, _, _, u64, _, _>(
+            super::RetentionModel,
+            Document,
+            DocumentFacts,
+            "DocumentRetentionField",
+        ),
     )
 }
 
@@ -140,6 +151,11 @@ pub fn condition_retention_result() -> ApplicationQueryResultFieldRef<
 > {
     ApplicationQueryResultFieldRef::new(
         "retention",
-        DocumentRetentionField::at("DocumentRetentionField"),
+        select_field::<_, _, _, u64, _, _>(
+            super::RetentionModel,
+            Document,
+            DocumentFacts,
+            "DocumentRetentionField",
+        ),
     )
 }

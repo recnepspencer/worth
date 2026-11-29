@@ -45,7 +45,19 @@ impl
         use worth_query_decl::facade::application_capability::*;
         Ok(ApplicationCapabilityRequestProjection::new(
             ApplicationCapabilityEntitySelector::new(
-                DocumentIdentityField::at("DocumentIdentityField"),
+                worth_query_decl::facade::application_schema::fragment::select_field::<
+                    _,
+                    _,
+                    _,
+                    String,
+                    _,
+                    _,
+                >(
+                    crate::document_retention_model::schema::RetentionModel,
+                    crate::document_retention_model::schema::Document,
+                    crate::document_retention_model::schema::DocumentFacts,
+                    "DocumentIdentityField",
+                ),
                 ApplicationEncodedScalarValue::try_new(self.identity.clone()).unwrap(),
             )
             .unwrap(),
@@ -77,7 +89,7 @@ worth_query_mutation_binding!(
     principal DocumentPrincipalBinding, mapping ExternalMapping, principal_entity Principal,
         principal_identity u64, identity_binding U64ApplicationValueBinding,
     scope DocumentIdentityField,
-    field DocumentIdentityField::at("DocumentIdentityField"), value identity,
+    field worth_query_decl::facade::application_schema::fragment::select_field::<_, _, _, String, _, _>(crate::document_retention_model::schema::RetentionModel, crate::document_retention_model::schema::Document, crate::document_retention_model::schema::DocumentFacts, "DocumentIdentityField"), value identity,
 );
 impl ApplicationCapabilityMutationBinding<DocumentRetentionSchema> for MonitorBinding {
     type Capability = MonitorInspectionCapability;
@@ -130,15 +142,51 @@ impl fragment::Registration<DocumentRetentionSchema> for MonitorContributionCont
             .operation_projection_work_budget(MonitorOperation::reference(), 32)
             .operation_read_field(
                 MonitorOperation::reference(),
-                DocumentIdentityField::at("DocumentIdentityField"),
+                worth_query_decl::facade::application_schema::fragment::select_field::<
+                    _,
+                    _,
+                    _,
+                    String,
+                    _,
+                    _,
+                >(
+                    crate::document_retention_model::schema::RetentionModel,
+                    crate::document_retention_model::schema::Document,
+                    crate::document_retention_model::schema::DocumentFacts,
+                    "DocumentIdentityField",
+                ),
             )
             .operation_read_field(
                 MonitorOperation::reference(),
-                DocumentRetentionField::at("DocumentRetentionField"),
+                worth_query_decl::facade::application_schema::fragment::select_field::<
+                    _,
+                    _,
+                    _,
+                    u64,
+                    _,
+                    _,
+                >(
+                    crate::document_retention_model::schema::RetentionModel,
+                    crate::document_retention_model::schema::Document,
+                    crate::document_retention_model::schema::DocumentFacts,
+                    "DocumentRetentionField",
+                ),
             )
             .operation_write(
                 MonitorOperation::reference(),
-                DocumentRetentionField::at("DocumentRetentionField"),
+                worth_query_decl::facade::application_schema::fragment::select_field::<
+                    _,
+                    _,
+                    _,
+                    u64,
+                    _,
+                    _,
+                >(
+                    crate::document_retention_model::schema::RetentionModel,
+                    crate::document_retention_model::schema::Document,
+                    crate::document_retention_model::schema::DocumentFacts,
+                    "DocumentRetentionField",
+                ),
             )
             .operation_emit(
                 MonitorOperation::reference(),

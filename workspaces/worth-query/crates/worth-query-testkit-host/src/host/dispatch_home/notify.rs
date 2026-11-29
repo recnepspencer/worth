@@ -11,6 +11,7 @@ use std::sync::{
     Arc,
 };
 use worth_foundational::facade::{BoundaryProtocolIdentity, BoundaryProtocolVersion};
+use worth_query_decl::facade::application_schema::fragment::select_field;
 use worth_query_decl::facade::{
     application_operation::*,
     application_schema::{
@@ -71,9 +72,33 @@ impl Registration<DispatchHomeSchema> for NotifyBalance {
                     .finish(),
             )
             .operation_projection_work_budget(operation, 4)
-            .operation_read_field(operation, Number::at("AccountNumber"))
-            .operation_read_field(operation, Balance::at("Balance"))
-            .operation_write(operation, Balance::at("Balance"))
+            .operation_read_field(
+                operation,
+                select_field::<_, _, _, String, _, _>(
+                    HomeRecords,
+                    Account,
+                    AccountIdentity,
+                    "AccountNumber",
+                ),
+            )
+            .operation_read_field(
+                operation,
+                select_field::<_, _, _, u64, _, _>(
+                    HomeRecords,
+                    Account,
+                    AccountIdentity,
+                    "Balance",
+                ),
+            )
+            .operation_write(
+                operation,
+                select_field::<_, _, _, u64, _, _>(
+                    HomeRecords,
+                    Account,
+                    AccountIdentity,
+                    "Balance",
+                ),
+            )
             .operation_emit(operation, BalanceNoticeEffect::reference()))
     }
 }
@@ -107,7 +132,12 @@ impl ApplicationMutationBinding<DispatchHomeSchema> for NotifyBalanceBinding {
     const IDEMPOTENCY_IDENTITY: &'static str =
         "worth.query.host.dispatch-home.notify-balance-command.v1";
     fn scope_field() -> Number {
-        Number::at("AccountNumber")
+        select_field::<_, _, _, String, _, _>(
+            HomeRecords,
+            Account,
+            AccountIdentity,
+            "AccountNumber",
+        )
     }
     fn principal_binding() -> ApplicationPrincipalBindingRef<
         DispatchHomeSchema,
@@ -142,7 +172,15 @@ impl ApplicationMutationIntent<DispatchHomeSchema> for NotifyAccountBalance {
         &self.balance
     }
     fn scope_binding(&self) -> NotifyScope {
-        NotifyScope::new(Number::at("AccountNumber"), "account-001".to_owned())
+        NotifyScope::new(
+            select_field::<_, _, _, String, _, _>(
+                HomeRecords,
+                Account,
+                AccountIdentity,
+                "AccountNumber",
+            ),
+            "account-001".to_owned(),
+        )
     }
 }
 
@@ -160,17 +198,28 @@ impl OperationHandler<DispatchHomeSchema, NotifyBalanceBinding> for NotifyHandle
         &self,
         value: &u64,
         reader: &mut DecisionReader<'_, '_, '_, DispatchHomeSchema, NotifyBalanceBinding>,
-    ) -> Result<WorthQueryInvariantMutationTarget<DispatchHomeSchema, Account>, HandlerFailure<()>> {
+    ) -> Result<WorthQueryInvariantMutationTarget<DispatchHomeSchema, Account>, HandlerFailure<()>>
+    {
         self.0.fetch_add(1, Ordering::SeqCst);
         if *value == u64::MAX {
             return Err(HandlerFailure::Domain(()));
         }
-        let entity =
-            match reader.resolve_entity(Number::at("AccountNumber"), "account-001".to_owned()) {
-                Ok(entity) => entity,
-                Err(cause) => return Err(HandlerFailure::Execution(cause)),
-            };
-        if let Err(cause) = reader.field(&entity, Balance::at("Balance")) {
+        let entity = match reader.resolve_entity(
+            select_field::<_, _, _, String, _, _>(
+                HomeRecords,
+                Account,
+                AccountIdentity,
+                "AccountNumber",
+            ),
+            "account-001".to_owned(),
+        ) {
+            Ok(entity) => entity,
+            Err(cause) => return Err(HandlerFailure::Execution(cause)),
+        };
+        if let Err(cause) = reader.field(
+            &entity,
+            select_field::<_, _, _, u64, _, _>(HomeRecords, Account, AccountIdentity, "Balance"),
+        ) {
             return Err(HandlerFailure::Execution(cause));
         }
         match reader.mutation_target(&entity) {
@@ -187,15 +236,25 @@ impl OperationHandler<DispatchHomeSchema, NotifyBalanceBinding> for NotifyHandle
         let entity = match writer.projected_entity(&target) {
             Ok(entity) => entity,
             Err(cause) => {
-                return Err(HandlerFailure::Execution(HandlerExecutionDenial::new(cause)))
+                return Err(HandlerFailure::Execution(HandlerExecutionDenial::new(
+                    cause,
+                )))
             }
         };
-        if let Err(cause) = writer.write_field(&entity, Balance::at("Balance"), *value) {
-            return Err(HandlerFailure::Execution(HandlerExecutionDenial::new(cause)));
+        if let Err(cause) = writer.write_field(
+            &entity,
+            select_field::<_, _, _, u64, _, _>(HomeRecords, Account, AccountIdentity, "Balance"),
+            *value,
+        ) {
+            return Err(HandlerFailure::Execution(HandlerExecutionDenial::new(
+                cause,
+            )));
         }
         match writer.emit_external(BalanceNoticeEffect::reference(), *value) {
             Ok(()) => Ok(*value),
-            Err(cause) => Err(HandlerFailure::Execution(HandlerExecutionDenial::new(cause))),
+            Err(cause) => Err(HandlerFailure::Execution(HandlerExecutionDenial::new(
+                cause,
+            ))),
         }
     }
 }

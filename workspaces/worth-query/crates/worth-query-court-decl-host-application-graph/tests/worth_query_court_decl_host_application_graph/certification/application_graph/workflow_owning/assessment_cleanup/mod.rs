@@ -1,3 +1,4 @@
+use worth_query_declaration::facade::application_schema::fragment::select_field;
 pub(crate) use worth_query_testkit_certification_application_graph::facade::certification::application_graph::workflow_owning::assessment_cleanup::*;
 
 #[test]
@@ -16,7 +17,7 @@ fn workflow_owning_assessment_retains_failed_producer_until_fresh_owner_close() 
                 .unwrap()
                 .resolve_entity(
                     &phase,
-                    DocumentIdentityField::at("DocumentIdentityField"),
+                    select_field::<_, _, _, String, _, _>(worth_query_testkit_document_retention::facade::document_retention_model::correctable_retention::RetentionModel, worth_query_testkit_document_retention::facade::document_retention_model::assessment_output::Document, worth_query_testkit_document_retention::facade::document_retention_model::assessment_output::DocumentFacts, "DocumentIdentityField"),
                     DOCUMENT_IDENTITY.to_owned(),
                     &scope,
                     WorthQueryPrincipalResolutionMode::Certification,
@@ -41,7 +42,7 @@ fn workflow_owning_assessment_retains_failed_producer_until_fresh_owner_close() 
                 .publish_native_field_write_for_test(
                     instance.branch(),
                     record,
-                    DocumentRetentionField::at("DocumentRetentionField"),
+                    select_field::<_, _, _, u64, _, _>(worth_query_testkit_document_retention::facade::document_retention_model::correctable_retention::RetentionModel, worth_query_testkit_document_retention::facade::document_retention_model::assessment_output::Document, worth_query_testkit_document_retention::facade::document_retention_model::assessment_output::DocumentFacts, "DocumentRetentionField"),
                     9_u64,
                     scope,
                 )

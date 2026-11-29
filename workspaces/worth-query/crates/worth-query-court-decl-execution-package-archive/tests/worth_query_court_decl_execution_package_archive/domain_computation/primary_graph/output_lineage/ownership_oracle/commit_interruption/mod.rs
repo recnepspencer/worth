@@ -5,6 +5,7 @@ use crate::domain_computation::primary_graph::output_lineage::ownership_oracle::
 use crate::domain_computation::primary_graph::output_lineage::ownership_oracle::planar_read::PlanarReadBinding;
 use crate::domain_computation::primary_graph::output_lineage::ownership_oracle::planar_read::PlanarReadResult;
 use crate::domain_computation::primary_graph::output_lineage::ownership_oracle::principal::ConsumerPrincipalBinding;
+use worth_query_decl::facade::application_schema::fragment::select_field;
 use worth_query_execution::facade::application_invariants::WorthQueryApplicationInvariantError;
 use worth_query_execution::facade::domain_computation::WorthQueryApplicationOutputDemandSource;
 use worth_query_execution::facade::domain_computation::WorthQueryApplicationQueryAccessContext;
@@ -51,7 +52,12 @@ pub fn source(
     let entity = selected
         .resolve_entity(
             phase,
-            BodyKey::at("BodyKey"),
+            select_field::<_, _, _, String, _, _>(
+                super::base_model::TopologyRecords,
+                super::base_model::Body,
+                super::base_model::PlanarPosition,
+                "BodyKey",
+            ),
             ANCHOR.to_owned(),
             scope,
             WorthQueryPrincipalResolutionMode::Ordinary,

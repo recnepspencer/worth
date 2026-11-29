@@ -287,11 +287,51 @@ pub(super) fn declare<Schema: TopologySchemaBinding>(
         )
         .operation_read_relation(operation, EntrySetMember::reference())
         .operation_read_entity(operation, SetEntry::reference())
-        .operation_read_field(operation, EntryNumber::at("EntryNumber"))
-        .operation_read_field(operation, EntryRegion::at("EntryRegion"))
-        .operation_read_field(operation, EntryValueBits::at("EntryValueBits"))
-        .operation_read_field(operation, EntryWork::at("EntryWork"))
-        .operation_read_field(operation, EntryFault::at("EntryFault"))
+        .operation_read_field(
+            operation,
+            select_field::<_, _, _, u64, _, _>(
+                FactsRecords,
+                SetEntry,
+                super::facts::SetEntryFacts,
+                "EntryNumber",
+            ),
+        )
+        .operation_read_field(
+            operation,
+            select_field::<_, _, _, u64, _, _>(
+                FactsRecords,
+                SetEntry,
+                super::facts::SetEntryFacts,
+                "EntryRegion",
+            ),
+        )
+        .operation_read_field(
+            operation,
+            select_field::<_, _, _, u64, _, _>(
+                FactsRecords,
+                SetEntry,
+                super::facts::SetEntryFacts,
+                "EntryValueBits",
+            ),
+        )
+        .operation_read_field(
+            operation,
+            select_field::<_, _, _, u64, _, _>(
+                FactsRecords,
+                SetEntry,
+                super::facts::SetEntryFacts,
+                "EntryWork",
+            ),
+        )
+        .operation_read_field(
+            operation,
+            select_field::<_, _, _, u64, _, _>(
+                FactsRecords,
+                SetEntry,
+                super::facts::SetEntryFacts,
+                "EntryFault",
+            ),
+        )
         .operation_write(
             operation,
             select_field::<_, _, _, PositiveLength, _, _>(

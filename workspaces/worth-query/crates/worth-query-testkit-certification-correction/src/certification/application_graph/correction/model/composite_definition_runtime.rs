@@ -205,7 +205,7 @@ impl WorthQueryApplicationConditionalBinding<NumericSchema> for Conditional {
             invariant,
             Invoker,
             select_field::<_, _, _, String, _, _>(NumericModel, Number, NumberFacts, "Key"),
-            DefinitionRevision::at("DefinitionRevision"),
+            select_field::<_, _, _, u64, _, _>(NumericModel, Number, crate::facade::certification::application_graph::correction::model::schema::storage_model::DefinitionRevisionFacts, "DefinitionRevision"),
             select_field::<_, _, _, u64, _, _>(NumericModel, Number, NumberFacts, "Ceiling"),
             100_u64,
             101_u64,

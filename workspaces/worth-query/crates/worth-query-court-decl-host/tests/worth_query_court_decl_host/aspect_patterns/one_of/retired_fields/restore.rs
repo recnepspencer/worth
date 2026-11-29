@@ -68,8 +68,24 @@ impl ApplicationDeclaredOperation<Schema> for Restore {
                 Self::reference(),
                 select_field::<_, _, _, u64, _, _>(PatternModel, Record, Third, "ThirdValue"),
             )
-            .operation_write(Self::reference(), AnnotationValue::at("Value"))
-            .operation_write(Self::reference(), AnnotationNote::at("Note"))
+            .operation_write(
+                Self::reference(),
+                select_field::<_, _, _, u64, _, _>(
+                    PatternModel,
+                    Record,
+                    crate::aspect_patterns::one_of::sparse::annotation::Annotation,
+                    "Value",
+                ),
+            )
+            .operation_write(
+                Self::reference(),
+                select_field::<_, _, _, u64, _, _>(
+                    PatternModel,
+                    Record,
+                    crate::aspect_patterns::one_of::sparse::annotation::Annotation,
+                    "Note",
+                ),
+            )
             .operation_create(Self::reference(), Record::reference())
     }
 }
@@ -149,10 +165,28 @@ impl OperationHandler<Schema, Binding> for Handler {
                 )?;
             }
             if let Some(value) = input.image.annotation {
-                writer.initialize_field(&root, AnnotationValue::at("Value"), value)?;
+                writer.initialize_field(
+                    &root,
+                    select_field::<_, _, _, u64, _, _>(
+                        PatternModel,
+                        Record,
+                        crate::aspect_patterns::one_of::sparse::annotation::Annotation,
+                        "Value",
+                    ),
+                    value,
+                )?;
             }
             if let Some(value) = input.image.note {
-                writer.initialize_field(&root, AnnotationNote::at("Note"), value)?;
+                writer.initialize_field(
+                    &root,
+                    select_field::<_, _, _, u64, _, _>(
+                        PatternModel,
+                        Record,
+                        crate::aspect_patterns::one_of::sparse::annotation::Annotation,
+                        "Note",
+                    ),
+                    value,
+                )?;
             }
             writer.create_output::<Created>(&root)
         })();

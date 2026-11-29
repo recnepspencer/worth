@@ -122,7 +122,7 @@ struct ByWeight;
 #[worth_query(
     schema = Graph, id = "check_weights", point = CommitBoundary, enforce = BlockCommit,
     provider = "CheckWeightsProvider", groups(RelationIntegrity), cost = ApplicationInvariantCostPosture::Touched,
-    reads_typed(entity(Item), column(Weight::at("Weight"))), applies = reads,
+    reads_typed(entity(Item), column(worth_query_decl::facade::application_schema::fragment::select_relation_field::<_, _, _, _, u64, _, _, _>(Graph, Item, LinksTo, EdgeFacts, "Weight"))), applies = reads,
     observed_rows(index = ByWeight, entity = Item),
 )]
 struct CheckWeights;

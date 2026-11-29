@@ -8,7 +8,7 @@ pub(super) fn decide(
     rename: Option<&str>,
 ) -> Result<Decision, HandlerExecutionDenial> {
     let mut live = |key: &str| {
-        let entity = reader.resolve_entity(ItemIdentity::at("ItemIdentity"), key.to_owned())?;
+        let entity = reader.resolve_entity(select_item_identity(), key.to_owned())?;
         reader
             .reader()
             .require_decision_entity(&entity, Item::reference())
@@ -18,7 +18,7 @@ pub(super) fn decide(
     let adopt = adopt.map(&mut live).transpose()?;
     let item = retired
         .map(|key| {
-            let entity = reader.resolve_entity(ItemIdentity::at("ItemIdentity"), key.to_owned())?;
+            let entity = reader.resolve_entity(select_item_identity(), key.to_owned())?;
             reader
                 .reader()
                 .require_decision_entity(&entity, Item::reference())
@@ -28,12 +28,12 @@ pub(super) fn decide(
         .transpose()?;
     let rename = rename
         .map(|key| {
-            let entity = reader.resolve_entity(ItemIdentity::at("ItemIdentity"), key.to_owned())?;
+            let entity = reader.resolve_entity(select_item_identity(), key.to_owned())?;
             reader
                 .reader()
                 .require_decision_entity(&entity, Item::reference())
                 .map_err(HandlerExecutionDenial::new)?;
-            reader.field(&entity, ItemName::at("ItemName"))?;
+            reader.field(&entity, select_item_name())?;
             reader.mutation_target(&entity)
         })
         .transpose()?;
@@ -84,7 +84,7 @@ pub(super) fn apply(
     writer
         .initialize_field(
             &created,
-            DirectoryIdentity::at("DirectoryIdentity"),
+            select_directory_identity(),
             event.clone(),
         )
         .map_err(HandlerExecutionDenial::new)?;
@@ -128,7 +128,7 @@ pub(super) fn apply(
             )
             .map_err(HandlerExecutionDenial::new)?;
         writer
-            .write_field(&target, ItemName::at("ItemName"), value.clone().into())
+            .write_field(&target, select_item_name(), value.clone().into())
             .map_err(HandlerExecutionDenial::new)?;
     }
     if let Some(adopted) = &decision.adopt {
@@ -175,13 +175,13 @@ fn born_item(
         )
         .map_err(HandlerExecutionDenial::new)?;
     writer
-        .initialize_field(&item, ItemIdentity::at("ItemIdentity"), identity.to_owned())
+        .initialize_field(&item, select_item_identity(), identity.to_owned())
         .map_err(HandlerExecutionDenial::new)?;
     writer
-        .initialize_field(&item, ItemName::at("ItemName"), name.to_owned().into())
+        .initialize_field(&item, select_item_name(), name.to_owned().into())
         .map_err(HandlerExecutionDenial::new)?;
     writer
-        .initialize_field(&item, ItemEnabled::at("ItemEnabled"), true)
+        .initialize_field(&item, select_item_enabled(), true)
         .map_err(HandlerExecutionDenial::new)?;
     Ok(item)
 }

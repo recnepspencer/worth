@@ -1,4 +1,5 @@
 //! producer decision absence uses native presence revision.
+use worth_query_declaration::facade::application_schema::fragment::select_field;
 use crate::domain_computation::primary_graph::provider::application_attempt_state::commit_preparation::relational_commit::evidence_seal::postcommit_currentness::tests::*;
 
 #[test]
@@ -17,7 +18,7 @@ fn producer_decision_absence_uses_native_presence_revision() {
             .primary_graph_for_test()
             .unwrap()
             .layout_for_test())
-        .entity_kind_for_test(AccountIdentity::at("AccountIdentity").entity())
+        .entity_kind_for_test(select_field::<_, _, _, String, _, _>(worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::ExecutionRecords, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::Account, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::AccountPolicy, "AccountIdentity").entity())
         .unwrap(),
         locator: planned(&locator),
     };

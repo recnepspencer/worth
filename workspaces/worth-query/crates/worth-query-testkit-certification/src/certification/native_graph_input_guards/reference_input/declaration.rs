@@ -3,6 +3,7 @@ pub use super::super::{
     actions::{DenialBinding, ResultBinding},
     schema::*,
 };
+use worth_query_decl::facade::application_schema::fragment::select_field;
 pub use worth_query_decl::facade::{
     application_operation::NoApplicationMutationOutputs, application_schema::*,
     worth_query_mutation_binding, worth_query_operation, worth_query_operation_links,
@@ -57,14 +58,19 @@ identity "worth.query.reference.binding.v1",input Input,operation ReplaceReferen
 idempotency u64,identity "worth.query.reference.request.v1",decision WorthQueryOperationBodyDecision<Schema,Row>,denial DenialBinding,
 handler identity "worth.query.reference.body.v1",program required,outputs NoApplicationMutationOutputs,
 principal PrincipalBinding,mapping Mapping,principal_entity Principal,principal_identity u64,identity_binding U64ApplicationValueBinding,
-scope RowIdentity, field RowIdentity::at("RowIdentity"),value row,
+scope RowIdentity, field select_field::<_, _, _, String, _, _>(InputModel, Row, RowFacts, "RowIdentity"),value row,
 );
 pub fn body() -> ApplicationOperationBody<Schema, ReplaceReference, Assign> {
     ReplaceReference::reference()
         .body()
         .replace_relation_from_input(
             SelectedParent::reference(),
-            ParentIdentity::at("ParentIdentity"),
+            select_field::<_, _, _, String, _, _>(
+                InputModel,
+                Parent,
+                ParentFacts,
+                "ParentIdentity",
+            ),
             "selected",
             "selected",
         )
@@ -87,7 +93,7 @@ pub fn declare(
         )
         .operation_read_field(
             ReplaceReference::reference(),
-            RowIdentity::at("RowIdentity"),
+            select_field::<_, _, _, String, _, _>(InputModel, Row, RowFacts, "RowIdentity"),
         )
         .operation_projection_work_budget(ReplaceReference::reference(), 256)
         .application_mutation_binding::<Binding>()

@@ -7,6 +7,8 @@ pub use std::sync::{
     atomic::{AtomicU64, Ordering},
     Arc,
 };
+use worth_query_host::facade::declaration::application_schema::fragment::select_field;
+use worth_query_host::facade::declaration::application_schema::fragment::RecordSelection;
 pub use worth_query_host::facade::{
     application_entry::{
         WorthQueryApplicationProgramMutationPreparation as Preparation,
@@ -41,13 +43,29 @@ pub fn body<const DESTINATION: u64>(
         return SetRetention::reference::<DocumentRetentionSchema<DESTINATION>>()
             .body()
             .expect_input(
-                DocumentDraftNoteField::at("DocumentDraftNoteField"),
-                worth_query_host::facade::declaration::application_schema::InputMember::required("draft_note", |input: &SetRetentionInput| &input.draft_note),
+                select_field::<_, _, _, <DocumentDraftNoteField as RecordSelection>::Value, _, _>(
+                    super::BodyModel,
+                    super::Document,
+                    super::DocumentDraftFacts,
+                    "DocumentDraftNoteField",
+                ),
+                worth_query_host::facade::declaration::application_schema::InputMember::required(
+                    "draft_note",
+                    |input: &SetRetentionInput| &input.draft_note,
+                ),
             )
             .unwrap()
             .assign_input(
-                DocumentRetentionField::at("DocumentRetentionField"),
-                worth_query_host::facade::declaration::application_schema::InputMember::required("retention_days", |input: &SetRetentionInput| &input.retention_days),
+                select_field::<_, _, _, u64, _, _>(
+                    super::BodyModel,
+                    super::Document,
+                    super::DocumentFacts,
+                    "DocumentRetentionField",
+                ),
+                worth_query_host::facade::declaration::application_schema::InputMember::required(
+                    "retention_days",
+                    |input: &SetRetentionInput| &input.retention_days,
+                ),
             )
             .unwrap()
             .finish()
@@ -58,26 +76,59 @@ pub fn body<const DESTINATION: u64>(
         let body = operation.body();
         let body = if matches!(DESTINATION, 113 | 114) {
             body.expect_input(
-                DocumentDraftNoteField::at("DocumentDraftNoteField"),
-                worth_query_host::facade::declaration::application_schema::InputMember::required("draft_note", |input: &SetRetentionInput| &input.draft_note),
+                select_field::<_, _, _, <DocumentDraftNoteField as RecordSelection>::Value, _, _>(
+                    super::BodyModel,
+                    super::Document,
+                    super::DocumentDraftFacts,
+                    "DocumentDraftNoteField",
+                ),
+                worth_query_host::facade::declaration::application_schema::InputMember::required(
+                    "draft_note",
+                    |input: &SetRetentionInput| &input.draft_note,
+                ),
             )
         } else if DESTINATION == 115 {
             body.expect_input(
-                DocumentAuditSourceField::at("DocumentAuditSourceField"),
-                worth_query_host::facade::declaration::application_schema::InputMember::required("retention_days", |input: &SetRetentionInput| &input.retention_days),
+                select_field::<_, _, _, u64, _, _>(
+                    super::BodyModel,
+                    super::Document,
+                    super::DocumentFacts,
+                    "DocumentAuditSourceField",
+                ),
+                worth_query_host::facade::declaration::application_schema::InputMember::required(
+                    "retention_days",
+                    |input: &SetRetentionInput| &input.retention_days,
+                ),
             )
         } else {
             body.expect_input(
-                DocumentRetentionField::at("DocumentRetentionField"),
+                select_field::<_, _, _, u64, _, _>(
+                    super::BodyModel,
+                    super::Document,
+                    super::DocumentFacts,
+                    "DocumentRetentionField",
+                ),
                 worth_query_host::facade::declaration::application_schema::InputMember::required(
-                    match DESTINATION { 111 => "identity", 112 => "missing", _ => "retention_days" },
+                    match DESTINATION {
+                        111 => "identity",
+                        112 => "missing",
+                        _ => "retention_days",
+                    },
                     |input: &SetRetentionInput| &input.retention_days,
                 ),
             )
         }
         .unwrap();
         return body
-            .assign(DocumentRetentionField::at("DocumentRetentionField"), 99)
+            .assign(
+                select_field::<_, _, _, u64, _, _>(
+                    super::BodyModel,
+                    super::Document,
+                    super::DocumentFacts,
+                    "DocumentRetentionField",
+                ),
+                99,
+            )
             .unwrap()
             .finish()
             .unwrap();

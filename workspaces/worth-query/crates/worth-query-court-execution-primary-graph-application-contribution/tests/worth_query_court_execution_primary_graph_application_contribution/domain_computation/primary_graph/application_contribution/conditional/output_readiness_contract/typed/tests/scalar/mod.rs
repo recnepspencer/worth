@@ -1,4 +1,5 @@
 //! Actual installed Scalar field meaning, with unchanged raw Foundational fences.
+use worth_query_declaration::facade::application_schema::fragment::select_field;
 use crate::domain_computation::primary_graph::application_contribution::conditional::output_readiness_contract::typed::tests::*;
 struct Scalar;
 impl schema::ApplicationSchema for Scalar {
@@ -35,8 +36,11 @@ fn scalar_readiness_uses_exact_declared_and_installed_binding() {
     .unwrap()
     .bind_application_schema(declaration.clone())
     .unwrap();
-    let field =
-        FieldExpectation::declared_for_test(declaration.erased(), Value::at("value")).unwrap();
+    let field = FieldExpectation::declared_for_test(
+        declaration.erased(),
+        select_field::<Model<4>, _, _, u64, _, _>(Model::<4>, Node::<4>, Publication::<4>, "value"),
+    )
+    .unwrap();
     field.seal_for_test(&installed).unwrap();
     assert!(matches!(
         (*field.aspect_for_test()).shape(),
@@ -47,7 +51,16 @@ fn scalar_readiness_uses_exact_declared_and_installed_binding() {
     assert_eq!(
         (*field.native_binding_for_test()),
         domain::AspectBinding::EntityField {
-            field: domain::FieldKey::new(Value::at("value").aspect()).unwrap(),
+            field: domain::FieldKey::new(
+                select_field::<Model<4>, _, _, u64, _, _>(
+                    Model::<4>,
+                    Node::<4>,
+                    Publication::<4>,
+                    "value"
+                )
+                .aspect()
+            )
+            .unwrap(),
         }
     );
     let raw = domain::AspectMask::new([domain::CanonicalFieldPath::single(
@@ -67,19 +80,28 @@ fn scalar_readiness_uses_exact_declared_and_installed_binding() {
         raw_scalar.admits_projection_mask(&raw),
         Err(worth_foundational::facade::MaskAdmissibilityDenial::FieldMaskRequiresStruct),
     );
-    let alias =
-        FieldExpectation::declared_for_test(declaration.erased(), Value::at("Alias")).unwrap_err();
+    let alias = FieldExpectation::declared_for_test(
+        declaration.erased(),
+        select_field::<Model<4>, _, _, u64, _, _>(Model::<4>, Node::<4>, Publication::<4>, "Alias"),
+    )
+    .unwrap_err();
     assert_eq!(
         alias.field_locus_for_test(),
         Some(&schema::ApplicationFieldBindingLocus::new(
             "Entity",
-            Value::at("value").aspect(),
+            select_field::<Model<4>, _, _, u64, _, _>(
+                Model::<4>,
+                Node::<4>,
+                Publication::<4>,
+                "value"
+            )
+            .aspect(),
             "Alias"
         ))
     );
     let contract = WorthQueryOutputReadinessContractBuilder::for_field(
         declaration.erased(),
-        Value::at("value"),
+        select_field::<Model<4>, _, _, u64, _, _>(Model::<4>, Node::<4>, Publication::<4>, "value"),
         domain::WorthQueryDomainOperationIdentity::new("scalar-readiness", 1),
         "scalar-ready",
         scalar_query(),
@@ -90,7 +112,7 @@ fn scalar_readiness_uses_exact_declared_and_installed_binding() {
     .unwrap()
     .field_dependency(
         declaration.erased(),
-        Value::at("value"),
+        select_field::<Model<4>, _, _, u64, _, _>(Model::<4>, Node::<4>, Publication::<4>, "value"),
         WorthQueryReadinessFieldUse::DeliveryAndEligibility,
     )
     .unwrap()
@@ -98,7 +120,16 @@ fn scalar_readiness_uses_exact_declared_and_installed_binding() {
     .unwrap();
     let node = &contract.definition().semantics().conditional_nodes[0];
     let ordinal = contract
-        .delivery_ordinal(&installed, node, Value::at("value"))
+        .delivery_ordinal(
+            &installed,
+            node,
+            select_field::<Model<4>, _, _, u64, _, _>(
+                Model::<4>,
+                Node::<4>,
+                Publication::<4>,
+                "value",
+            ),
+        )
         .unwrap();
     assert_eq!(
         node.dependencies()[ordinal].binding(),
@@ -113,19 +144,51 @@ fn scalar_readiness_uses_exact_declared_and_installed_binding() {
         &[domain::AuthoritativeAspectChangeKind::FieldSet]
     );
     assert!(contract
-        .delivery_ordinal(&installed, node, Value::at("Alias"))
+        .delivery_ordinal(
+            &installed,
+            node,
+            select_field::<Model<4>, _, _, u64, _, _>(
+                Model::<4>,
+                Node::<4>,
+                Publication::<4>,
+                "Alias"
+            )
+        )
         .is_err());
 }
 
 pub fn scalar_query() -> CanonicalQueryBundle {
     let query = DetailQueryBuilder::new(RootEntityKey::new("Entity").unwrap())
-        .project(AspectFieldSelector::new(Value::at("value").aspect(), "value").unwrap())
+        .project(
+            AspectFieldSelector::new(
+                select_field::<Model<4>, _, _, u64, _, _>(
+                    Model::<4>,
+                    Node::<4>,
+                    Publication::<4>,
+                    "value",
+                )
+                .aspect(),
+                "value",
+            )
+            .unwrap(),
+        )
         .build()
         .unwrap()
         .into_raw();
     let shape = DetailResultShapeBuilder::new()
         .field(
-            AuthoredResultShapeField::new(Value::at("value").aspect(), "value", "value").unwrap(),
+            AuthoredResultShapeField::new(
+                select_field::<Model<4>, _, _, u64, _, _>(
+                    Model::<4>,
+                    Node::<4>,
+                    Publication::<4>,
+                    "value",
+                )
+                .aspect(),
+                "value",
+                "value",
+            )
+            .unwrap(),
         )
         .build()
         .unwrap()

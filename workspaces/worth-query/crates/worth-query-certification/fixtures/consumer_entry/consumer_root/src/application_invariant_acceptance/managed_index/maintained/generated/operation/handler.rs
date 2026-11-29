@@ -1,6 +1,7 @@
 //! Ordinary typed observations and output authoring supply actual manifest custody.
 use super::*;
 use worth_query_decl::facade::application_schema::fragment::select_field;
+use worth_query_decl::facade::application_schema::fragment::RecordSelection;
 pub struct Handler;
 impl<B> OperationHandler<Catalog, B> for Handler
 where
@@ -109,7 +110,12 @@ where
             writer
                 .initialize_field(
                     &item,
-                    bounds::ItemBounds::at("ItemBounds"),
+                    select_field::<_, _, _, <bounds::ItemBounds as RecordSelection>::Value, _, _>(
+                        CatalogRecords,
+                        Item,
+                        ItemFacts,
+                        "ItemBounds",
+                    ),
                     bounds::Coordinates::new(0, 0, 0, 0),
                 )
                 .map_err(HandlerExecutionDenial::new)?;

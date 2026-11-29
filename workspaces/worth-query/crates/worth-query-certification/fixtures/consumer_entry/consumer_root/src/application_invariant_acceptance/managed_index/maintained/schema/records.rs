@@ -245,18 +245,46 @@ pub type ExternalIdentityField = FieldSelection<
     ExternalIdentity,
     WorthQueryExternalPrincipalIdentity,
 >;
+
+pub fn select_external_identity_field() -> ExternalIdentityField {
+    fragment::select_field(CatalogRecords, ExternalMapping, ExternalIdentity, "ExternalIdentityField")
+}
 pub type MappingStatusField = FieldSelection<
     CatalogRecords,
     ExternalMapping,
     ExternalIdentity,
     WorthQueryPrincipalMappingStatus,
 >;
+
+pub fn select_mapping_status_field() -> MappingStatusField {
+    fragment::select_field(CatalogRecords, ExternalMapping, ExternalIdentity, "MappingStatusField")
+}
 pub type PrincipalIdentityField = FieldSelection<CatalogRecords, Principal, PrincipalFacts, u64>;
+
+pub fn select_principal_identity_field() -> PrincipalIdentityField {
+    fragment::select_field(CatalogRecords, Principal, PrincipalFacts, "PrincipalIdentityField")
+}
 pub type DirectoryIdentity = FieldSelection<CatalogRecords, Directory, DirectoryFacts, String>;
+
+pub fn select_directory_identity() -> DirectoryIdentity {
+    fragment::select_field(CatalogRecords, Directory, DirectoryFacts, "DirectoryIdentity")
+}
 pub type DirectoryNote = FieldSelection<CatalogRecords, Directory, DirectoryFacts, String>;
 pub type ItemIdentity = FieldSelection<CatalogRecords, Item, ItemFacts, String>;
+
+pub fn select_item_identity() -> ItemIdentity {
+    fragment::select_field(CatalogRecords, Item, ItemFacts, "ItemIdentity")
+}
 pub type ItemName = FieldSelection<CatalogRecords, Item, ItemFacts, CatalogName>;
+
+pub fn select_item_name() -> ItemName {
+    fragment::select_field(CatalogRecords, Item, ItemFacts, "ItemName")
+}
 pub type ItemEnabled = FieldSelection<CatalogRecords, Item, ItemFacts, bool>;
+
+pub fn select_item_enabled() -> ItemEnabled {
+    fragment::select_field(CatalogRecords, Item, ItemFacts, "ItemEnabled")
+}
 pub struct MappingTarget;
 impl fragment::Relation for MappingTarget {
     const NAME: &'static str = "MappingTarget";

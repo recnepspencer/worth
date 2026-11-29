@@ -7,6 +7,8 @@ pub use super::{
     selection_schema::*,
 };
 pub use serde::Serialize;
+use worth_query_decl::facade::application_schema::fragment::select_field;
+use worth_query_decl::facade::application_schema::fragment::RecordSelection;
 pub use worth_query_decl::facade::{
     application_operation::NoApplicationMutationOutputs,
     application_query::ApplicationQueryRootPath, application_schema::*,
@@ -29,9 +31,11 @@ impl ApplicationStructuredValueBinding for Input {
     type Value = Select;
     const IDENTITY_NAME: &'static str = "worth.query.reuse.input.v1";
     const RETAIN_CANONICAL_INPUT: bool = true;
-    const DECLARED_INPUT_FIELDS: &'static [ApplicationDeclaredInputMember] = &[
-        ApplicationDeclaredInputMember::required_from_binding_macro("row_value", |input: &Select| &raw const input.row_value),
-    ];
+    const DECLARED_INPUT_FIELDS: &'static [ApplicationDeclaredInputMember] =
+        &[ApplicationDeclaredInputMember::required_from_binding_macro(
+            "row_value",
+            |input: &Select| &raw const input.row_value,
+        )];
     fn validate(_: &Select) -> Result<(), ApplicationValueValidationDenial> {
         Ok(())
     }
@@ -51,14 +55,17 @@ identity "worth.query.reuse.binding.v1",input Input,operation Reuse,result Resul
 idempotency u64,identity "worth.query.reuse.request.v1",decision WorthQueryOperationBodyDecision<Schema,Row>,denial DenialBinding,
 handler identity "worth.query.reuse.body.v1",program required,outputs NoApplicationMutationOutputs,
 principal PrincipalBinding,mapping Mapping,principal_entity Principal,principal_identity u64,identity_binding U64ApplicationValueBinding,
-scope RowIdentity, field RowIdentity::at("RowIdentity"),value scope,
+scope RowIdentity, field select_field::<_, _, _, String, _, _>(InputModel, Row, RowFacts, "RowIdentity"),value scope,
 );
 pub fn body() -> ApplicationOperationBody<Schema, Reuse, Select> {
     let op = Reuse::reference();
     let next = ApplicationOperationBodyValue::<Schema, Reuse, U64ApplicationValueBinding>::admit(
         "next",
         op.requirement_operands()
-            .field("prior", RowValue::at("RowValue"))
+            .field(
+                "prior",
+                select_field::<_, _, _, u64, _, _>(InputModel, Row, RowFacts, "RowValue"),
+            )
             .unwrap(),
         worth_foundational::expression_api::expressions()
             .reading_within(ApplicationOperationBodyExpression::PROFILE)
@@ -69,34 +76,109 @@ pub fn body() -> ApplicationOperationBody<Schema, Reuse, Select> {
     op.body()
         .assign_value_at_path(
             ApplicationQueryRootPath::from(Row::reference()).reverse(ParentRows::reference()),
-            ParentRevision::at("ParentRevision"),
+            select_field::<_, _, _, u64, _, _>(InputModel, Parent, ParentFacts, "ParentRevision"),
             &next,
         )
         .unwrap()
-        .assign_input(RowValue::at("RowValue"), worth_query_host::facade::declaration::application_schema::InputMember::required("row_value", |input: &Select| &input.row_value))
+        .assign_input(
+            select_field::<_, _, _, u64, _, _>(InputModel, Row, RowFacts, "RowValue"),
+            worth_query_host::facade::declaration::application_schema::InputMember::required(
+                "row_value",
+                |input: &Select| &input.row_value,
+            ),
+        )
         .unwrap()
         .create_in_scope(Snapshot::reference(), "snapshot")
         .unwrap()
-        .initialize_input(SnapshotIdentity::at("SnapshotIdentity"), "identity")
+        .initialize_input(
+            select_field::<_, _, _, String, _, _>(
+                InputModel,
+                Snapshot,
+                SnapshotFacts,
+                "SnapshotIdentity",
+            ),
+            "identity",
+        )
         .unwrap()
-        .initialize_input(SnapshotValue::at("SnapshotValue"), "value")
+        .initialize_input(
+            select_field::<_, _, _, u64, _, _>(
+                InputModel,
+                Snapshot,
+                SnapshotFacts,
+                "SnapshotValue",
+            ),
+            "value",
+        )
         .unwrap()
-        .initialize_optional_input(SnapshotNote::at("SnapshotNote"), "note")
+        .initialize_optional_input(
+            select_field::<_, _, _, <SnapshotNote as RecordSelection>::Value, _, _>(
+                InputModel,
+                Snapshot,
+                SnapshotFacts,
+                "SnapshotNote",
+            ),
+            "note",
+        )
         .unwrap()
-        .initialize_input(SnapshotLabel::at("SnapshotLabel"), "label")
+        .initialize_input(
+            select_field::<_, _, _, String, _, _>(
+                InputModel,
+                Snapshot,
+                SnapshotFacts,
+                "SnapshotLabel",
+            ),
+            "label",
+        )
         .unwrap()
-        .initialize(SnapshotKind::at("SnapshotKind"), "provider".to_string())
+        .initialize(
+            select_field::<_, _, _, String, _, _>(
+                InputModel,
+                Snapshot,
+                SnapshotFacts,
+                "SnapshotKind",
+            ),
+            "provider".to_string(),
+        )
         .unwrap()
         .replace_and_retire_from_scope(CurrentSnapshot::reference(), "current")
         .unwrap()
         .reuse_current_if_unchanged()
         .with_peer(Journal::reference(), "selection-audit", |audit| {
             audit
-                .initialize_input(JournalName::at("JournalName"), "identity")?
-                .initialize_value(JournalRevision::at("JournalRevision"), &next)?
-                .initialize_from_principal_identity::<Binding>(JournalActor::at("JournalActor"))?
+                .initialize_input(
+                    select_field::<_, _, _, String, _, _>(
+                        InputModel,
+                        super::path_signing::binding::Journal,
+                        super::schema::storage_model::JournalFacts,
+                        "JournalName",
+                    ),
+                    "identity",
+                )?
+                .initialize_value(
+                    select_field::<_, _, _, u64, _, _>(
+                        InputModel,
+                        super::path_signing::binding::Journal,
+                        super::schema::storage_model::JournalFacts,
+                        "JournalRevision",
+                    ),
+                    &next,
+                )?
+                .initialize_from_principal_identity::<Binding>(select_field::<_, _, _, u64, _, _>(
+                    InputModel,
+                    super::path_signing::binding::Journal,
+                    super::schema::storage_model::JournalFacts,
+                    "JournalActor",
+                ))?
                 .with_child(JournalDetails::reference(), "audit-detail", |detail| {
-                    detail.initialize(DetailLabel::at("DetailLabel"), "independent".into())
+                    detail.initialize(
+                        select_field::<_, _, _, String, _, _>(
+                            InputModel,
+                            Detail,
+                            super::child_actions::DetailFacts,
+                            "DetailLabel",
+                        ),
+                        "independent".into(),
+                    )
                 })?
                 .link_from_path(
                     ApplicationQueryRootPath::from(Row::reference())
@@ -134,7 +216,7 @@ identity "worth.query.reuse.note-binding.v1",input NoteInput,operation ChangeNot
 idempotency u64,identity "worth.query.reuse.note-request.v1",decision WorthQueryOperationBodyDecision<Schema,Snapshot>,denial DenialBinding,
 handler identity "worth.query.reuse.note-body.v1",program required,outputs NoApplicationMutationOutputs,
 principal PrincipalBinding,mapping Mapping,principal_entity Principal,principal_identity u64,identity_binding U64ApplicationValueBinding,
-scope SnapshotIdentity, field SnapshotIdentity::at("SnapshotIdentity"),value note_scope,
+scope SnapshotIdentity, field select_field::<_, _, _, String, _, _>(InputModel, Snapshot, SnapshotFacts, "SnapshotIdentity"),value note_scope,
 );
 pub fn declare(
     schema: ApplicationSchemaDeclarationBuilder<Schema>,
@@ -158,17 +240,33 @@ pub fn declare(
                 .with_body(
                     ChangeNote::reference()
                         .body()
-                        .assign_optional_input(SnapshotNote::at("SnapshotNote"), "note")
+                        .assign_optional_input(
+                            select_field::<_, _, _, <SnapshotNote as RecordSelection>::Value, _, _>(
+                                InputModel,
+                                Snapshot,
+                                SnapshotFacts,
+                                "SnapshotNote",
+                            ),
+                            "note",
+                        )
                         .unwrap()
                         .finish()
                         .unwrap(),
                 )
                 .unwrap(),
         )
-        .operation_read_field(Reuse::reference(), RowIdentity::at("RowIdentity"))
+        .operation_read_field(
+            Reuse::reference(),
+            select_field::<_, _, _, String, _, _>(InputModel, Row, RowFacts, "RowIdentity"),
+        )
         .operation_read_field(
             ChangeNote::reference(),
-            SnapshotIdentity::at("SnapshotIdentity"),
+            select_field::<_, _, _, String, _, _>(
+                InputModel,
+                Snapshot,
+                SnapshotFacts,
+                "SnapshotIdentity",
+            ),
         )
         .operation_projection_work_budget(Reuse::reference(), 256)
         .operation_projection_work_budget(ChangeNote::reference(), 64)

@@ -50,7 +50,15 @@ pub fn declare<const MODE: u64>(
             "opens",
         )
         .unwrap()
-        .assign_optional_input(DocumentTokenField::at("DocumentTokenField"), "token")
+        .assign_optional_input(
+            select_field::<_, _, _, <DocumentTokenField as RecordSelection>::Value, _, _>(
+                BodyModel,
+                Document,
+                super::records::DocumentScheduleFacts,
+                "DocumentTokenField",
+            ),
+            "token",
+        )
         .unwrap()
         .assign_optional_input(
             select_field::<_, _, _, <DocumentPayloadField as RecordSelection>::Value, _, _>(

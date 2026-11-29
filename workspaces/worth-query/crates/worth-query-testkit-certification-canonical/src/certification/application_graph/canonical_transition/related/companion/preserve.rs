@@ -1,5 +1,7 @@
 //! Existing-family regeneration through the admitted native mutation target.
 pub use super::*;
+use worth_query_decl::facade::application_schema::fragment::select_field;
+use worth_query_decl::facade::application_schema::fragment::RecordSelection;
 
 #[derive(Clone, Debug, serde::Serialize)]
 pub struct Input {
@@ -38,7 +40,12 @@ impl ApplicationMutationBinding<CanonicalSchema> for Binding {
     const HANDLER_IDENTITY: &'static str = super::super::output::PRESERVE_HANDLER_IDENTITY;
     const IDEMPOTENCY_IDENTITY: &'static str = "canonical-companion.preserve.command.v1";
     fn scope_field() -> DocumentIdentityField {
-        DocumentIdentityField::at("DocumentIdentityField")
+        select_field::<_, _, _, String, _, _>(
+            super::super::super::schema::StorageModel,
+            super::super::super::schema::Document,
+            super::super::super::schema::DocumentFacts,
+            "DocumentIdentityField",
+        )
     }
     fn principal_binding() -> ApplicationPrincipalBindingRef<
         CanonicalSchema,
@@ -58,7 +65,12 @@ impl ApplicationMutationIntent<CanonicalSchema> for Input {
     }
     fn scope_binding(&self) -> Scope {
         Scope::new(
-            DocumentIdentityField::at("DocumentIdentityField"),
+            select_field::<_, _, _, String, _, _>(
+                super::super::super::schema::StorageModel,
+                super::super::super::schema::Document,
+                super::super::super::schema::DocumentFacts,
+                "DocumentIdentityField",
+            ),
             self.identity.clone(),
         )
     }
@@ -75,13 +87,26 @@ impl OperationHandler<CanonicalSchema, Binding> for Handler {
         reader: &mut DecisionReader<'_, '_, '_, CanonicalSchema, Binding>,
     ) -> Result<Decision, HandlerFailure<Denied>> {
         let source = match reader.resolve_entity(
-            DocumentIdentityField::at("DocumentIdentityField"),
+            select_field::<_, _, _, String, _, _>(
+                super::super::super::schema::StorageModel,
+                super::super::super::schema::Document,
+                super::super::super::schema::DocumentFacts,
+                "DocumentIdentityField",
+            ),
             input.identity.clone(),
         ) {
             Ok(source) => source,
             Err(error) => return Err(HandlerFailure::Execution(error)),
         };
-        let _source = match reader.field(&source, DocumentValueField::at("DocumentValueField")) {
+        let _source = match reader.field(
+            &source,
+            select_field::<_, _, _, <DocumentValueField as RecordSelection>::Value, _, _>(
+                super::super::super::schema::StorageModel,
+                super::super::super::schema::Document,
+                super::super::super::schema::DocumentFacts,
+                "DocumentValueField",
+            ),
+        ) {
             Ok(Some(source)) => source,
             Ok(None) => return Err(HandlerFailure::Domain(Denied)),
             Err(error) => return Err(HandlerFailure::Execution(error)),
@@ -95,7 +120,15 @@ impl OperationHandler<CanonicalSchema, Binding> for Handler {
                 Ok(target) => target,
                 Err(error) => return Err(HandlerFailure::Execution(error)),
             };
-            match reader.field(&target, CompanionValueField::at("CompanionValueField")) {
+            match reader.field(
+                &target,
+                select_field::<_, _, _, String, _, _>(
+                    CompanionModel,
+                    Companion,
+                    CompanionFacts,
+                    "CompanionValueField",
+                ),
+            ) {
                 Ok(Some(value)) => {
                     writes[index] = value
                         != if index == 0 {
@@ -130,7 +163,12 @@ impl OperationHandler<CanonicalSchema, Binding> for Handler {
                 }
                 writer.write_field(
                     target,
-                    CompanionValueField::at("CompanionValueField"),
+                    select_field::<_, _, _, String, _, _>(
+                        CompanionModel,
+                        Companion,
+                        CompanionFacts,
+                        "CompanionValueField",
+                    ),
                     if index == 0 {
                         "companion-left"
                     } else {
@@ -144,7 +182,9 @@ impl OperationHandler<CanonicalSchema, Binding> for Handler {
         };
         match build(writer) {
             Ok(()) => Ok(Published),
-            Err(error) => Err(HandlerFailure::Execution(HandlerExecutionDenial::new(error))),
+            Err(error) => Err(HandlerFailure::Execution(HandlerExecutionDenial::new(
+                error,
+            ))),
         }
     }
 }

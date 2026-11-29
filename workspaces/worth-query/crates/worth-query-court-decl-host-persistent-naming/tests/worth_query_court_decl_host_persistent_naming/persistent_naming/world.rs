@@ -81,8 +81,8 @@ pub fn seed(
                 Model::reference(),
                 WorthQueryApplicationEntityKey::new(key).unwrap(),
             )
-            .field(ModelKey::at("ModelKey"), key.to_owned())
-            .field(ModelValue::at("ModelValue"), 1),
+            .field(ModelFactsRow::select_modelkey(), key.to_owned())
+            .field(ModelFactsRow::select_modelvalue(), 1),
         )?;
     }
     let members = [

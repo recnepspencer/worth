@@ -64,7 +64,7 @@ pub fn declare(
             [
                 ApplicationAuthorizationPathBuilder::from_principal(Principal::reference())
                     .forward(GrantGrantee::reference())
-                    .where_equal(GrantReadStatus::at("GrantReadStatus"), encoded())
+                    .where_equal(select_field::<_, _, _, u64, _, _>(crate::application_invariant_acceptance::candidate_index::boxes::access::grants::BoxGrantRecords, crate::application_invariant_acceptance::candidate_index::boxes::access::grants::BoxGrant, crate::application_invariant_acceptance::candidate_index::boxes::access::grants::BoxGrantFacts, "GrantReadStatus"), encoded())
                     .expect("record field contract")
                     .forward(GrantResource::reference())
                     .allow(Directory::reference()),

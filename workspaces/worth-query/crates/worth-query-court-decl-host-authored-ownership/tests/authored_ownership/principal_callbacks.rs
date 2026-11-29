@@ -23,7 +23,12 @@ fn invalid_actor(
             target: ApplicationPrincipalTargetRequirement::from_relation(MapsTo::reference()),
             principal_identity: ApplicationPrincipalIdentityRequirement::from_record(
                 OwnershipModel::<false>,
-                RawId::<false>::at("Id"),
+                worth_query_decl::facade::application_schema::fragment::select_field(
+                    OwnershipModel::<false>,
+                    NativeNode::<false>,
+                    Facts,
+                    "Id",
+                ),
             ),
         },
     )

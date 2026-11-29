@@ -1,5 +1,6 @@
 //! Unrelated accounts that grow the graph without touching the measured mutation.
 use super::*;
+use worth_query_declaration::facade::application_schema::fragment::select_field;
 
 pub fn grow_unrelated_accounts(
     execution: &worth_execution::ExecutionRequest<'_, '_>,
@@ -21,9 +22,9 @@ pub fn grow_unrelated_accounts(
             .expect("scale field is installed")
             .clone()
     };
-    let identity_ref = AccountIdentity::at("AccountIdentity");
-    let status_ref = AccountStatus::at("AccountStatus");
-    let label_ref = AccountLabel::at("AccountLabel");
+    let identity_ref = select_field::<_, _, _, String, _, _>(worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::ExecutionRecords, Account, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::AccountPolicy, "AccountIdentity");
+    let status_ref = select_field::<_, _, _, String, _, _>(worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::ExecutionRecords, Account, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::AccountPolicy, "AccountStatus");
+    let label_ref = select_field::<_, _, _, String, _, _>(worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::ExecutionRecords, Account, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::AccountPolicy, "AccountLabel");
     let identity = locator(
         identity_ref.entity(),
         identity_ref.aspect(),

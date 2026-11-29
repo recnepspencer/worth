@@ -1,5 +1,7 @@
 //! A reciprocal is undefined at a genuinely restored zero source.
 use super::{query, schema::*};
+use worth_query_decl::facade::application_schema::fragment::select_field;
+use worth_query_decl::facade::application_schema::fragment::RecordSelection;
 use worth_query_host::facade::{
     application_contribution::*,
     declaration::{application_operation::*, application_schema::*},
@@ -69,7 +71,7 @@ impl ApplicationMutationBinding<NumericSchema> for Binding {
     const HANDLER_IDENTITY: &'static str = "numeric-correction.reciprocal-handler.v1";
     const IDEMPOTENCY_IDENTITY: &'static str = "numeric-correction.reciprocal-key.v1";
     fn scope_field() -> Key {
-        Key::at("Key")
+        select_field::<_, _, _, String, _, _>(crate::facade::certification::application_graph::correction::model::schema::NumericModel, crate::facade::certification::application_graph::correction::model::schema::Number, crate::facade::certification::application_graph::correction::model::schema::NumberFacts, "Key")
     }
     fn principal_binding() -> ApplicationPrincipalBindingRef<
         NumericSchema,
@@ -88,13 +90,14 @@ impl ApplicationMutationIntent<NumericSchema> for Calculate {
         self
     }
     fn scope_binding(&self) -> Scope {
-        Scope::new(Key::at("Key"), self.key.clone())
+        Scope::new(select_field::<_, _, _, String, _, _>(crate::facade::certification::application_graph::correction::model::schema::NumericModel, crate::facade::certification::application_graph::correction::model::schema::Number, crate::facade::certification::application_graph::correction::model::schema::NumberFacts, "Key"), self.key.clone())
     }
 }
 pub struct Handler;
 impl OperationHandler<NumericSchema, Binding> for Handler {
-    fn declared_durable_capabilities(
-    ) -> Option<&'static [worth_query_host::facade::primary_graph::WorthQueryOperationDurableCapability]> {
+    fn declared_durable_capabilities() -> Option<
+        &'static [worth_query_host::facade::primary_graph::WorthQueryOperationDurableCapability],
+    > {
         Some(&[worth_query_host::facade::primary_graph::WorthQueryOperationDurableCapability::RelationalMutation])
     }
 
@@ -102,13 +105,15 @@ impl OperationHandler<NumericSchema, Binding> for Handler {
         &self,
         input: &Calculate,
         reader: &mut DecisionReader<'_, '_, '_, NumericSchema, Binding>,
-    ) -> Result<WorthQueryInvariantMutationTarget<NumericSchema, Number>, HandlerFailure<ReciprocalDenial>>
-    {
-        let target = match reader.resolve_entity(Key::at("Key"), input.key.clone()) {
+    ) -> Result<
+        WorthQueryInvariantMutationTarget<NumericSchema, Number>,
+        HandlerFailure<ReciprocalDenial>,
+    > {
+        let target = match reader.resolve_entity(select_field::<_, _, _, String, _, _>(crate::facade::certification::application_graph::correction::model::schema::NumericModel, crate::facade::certification::application_graph::correction::model::schema::Number, crate::facade::certification::application_graph::correction::model::schema::NumberFacts, "Key"), input.key.clone()) {
             Ok(target) => target,
             Err(cause) => return Err(HandlerFailure::Execution(cause)),
         };
-        match reader.field(&target, Primary::at("Primary")) {
+        match reader.field(&target, select_field::<_, _, _, <Primary as RecordSelection>::Value, _, _>(crate::facade::certification::application_graph::correction::model::schema::NumericModel, crate::facade::certification::application_graph::correction::model::schema::Number, crate::facade::certification::application_graph::correction::model::schema::NumberFacts, "Primary")) {
             Ok(Some(value)) if value.0 == input.primary => {}
             Ok(_) => return Err(HandlerFailure::Domain(ReciprocalDenial::SourceChanged)),
             Err(cause) => return Err(HandlerFailure::Execution(cause)),
@@ -116,12 +121,12 @@ impl OperationHandler<NumericSchema, Binding> for Handler {
         if input.primary == 0 {
             return Err(HandlerFailure::Domain(ReciprocalDenial::DivisionByZero));
         }
-        match reader.field(&target, Operand::at("Operand")) {
+        match reader.field(&target, select_field::<_, _, _, u64, _, _>(crate::facade::certification::application_graph::correction::model::schema::NumericModel, crate::facade::certification::application_graph::correction::model::schema::Number, crate::facade::certification::application_graph::correction::model::schema::NumberFacts, "Operand")) {
             Ok(value) if value == input.operand => {}
             Ok(_) => return Err(HandlerFailure::Domain(ReciprocalDenial::SourceChanged)),
             Err(cause) => return Err(HandlerFailure::Execution(cause)),
         }
-        match reader.field(&target, Calculated::at("Calculated")) {
+        match reader.field(&target, select_field::<_, _, _, u64, _, _>(crate::facade::certification::application_graph::correction::model::schema::NumericModel, crate::facade::certification::application_graph::correction::model::schema::Number, crate::facade::certification::application_graph::correction::model::schema::NumberFacts, "Calculated")) {
             Ok(Some(_)) => {}
             Ok(None) => return Err(HandlerFailure::Domain(ReciprocalDenial::SourceChanged)),
             Err(cause) => return Err(HandlerFailure::Execution(cause)),
@@ -139,12 +144,14 @@ impl OperationHandler<NumericSchema, Binding> for Handler {
     ) -> Result<Published, HandlerFailure<ReciprocalDenial>> {
         let build = |writer: &mut CandidateWriter<'_, NumericSchema, Binding>| {
             let target = writer.projected_entity(&target)?;
-            writer.write_field(&target, Calculated::at("Calculated"), 120 / input.primary)?;
+            writer.write_field(&target, select_field::<_, _, _, u64, _, _>(crate::facade::certification::application_graph::correction::model::schema::NumericModel, crate::facade::certification::application_graph::correction::model::schema::Number, crate::facade::certification::application_graph::correction::model::schema::NumberFacts, "Calculated"), 120 / input.primary)?;
             writer.preserve_output::<ReciprocalNumber>(&target)
         };
         match build(writer) {
             Ok(()) => Ok(Published),
-            Err(cause) => Err(HandlerFailure::Execution(HandlerExecutionDenial::new(cause))),
+            Err(cause) => Err(HandlerFailure::Execution(HandlerExecutionDenial::new(
+                cause,
+            ))),
         }
     }
 }
@@ -224,16 +231,16 @@ pub fn declare(
                 .finish(),
         )
         .operation_projection_work_budget(CalculateReciprocal::reference(), 8)
-        .operation_read_field(CalculateReciprocal::reference(), Key::at("Key"))
-        .operation_read_field(CalculateReciprocal::reference(), Primary::at("Primary"))
+        .operation_read_field(CalculateReciprocal::reference(), select_field::<_, _, _, String, _, _>(crate::facade::certification::application_graph::correction::model::schema::NumericModel, crate::facade::certification::application_graph::correction::model::schema::Number, crate::facade::certification::application_graph::correction::model::schema::NumberFacts, "Key"))
+        .operation_read_field(CalculateReciprocal::reference(), select_field::<_, _, _, <Primary as RecordSelection>::Value, _, _>(crate::facade::certification::application_graph::correction::model::schema::NumericModel, crate::facade::certification::application_graph::correction::model::schema::Number, crate::facade::certification::application_graph::correction::model::schema::NumberFacts, "Primary"))
         .operation_read_field(
             CalculateReciprocal::reference(),
-            Calculated::at("Calculated"),
+            select_field::<_, _, _, u64, _, _>(crate::facade::certification::application_graph::correction::model::schema::NumericModel, crate::facade::certification::application_graph::correction::model::schema::Number, crate::facade::certification::application_graph::correction::model::schema::NumberFacts, "Calculated"),
         )
-        .operation_read_field(CalculateReciprocal::reference(), Operand::at("Operand"))
+        .operation_read_field(CalculateReciprocal::reference(), select_field::<_, _, _, u64, _, _>(crate::facade::certification::application_graph::correction::model::schema::NumericModel, crate::facade::certification::application_graph::correction::model::schema::Number, crate::facade::certification::application_graph::correction::model::schema::NumberFacts, "Operand"))
         .operation_write(
             CalculateReciprocal::reference(),
-            Calculated::at("Calculated"),
+            select_field::<_, _, _, u64, _, _>(crate::facade::certification::application_graph::correction::model::schema::NumericModel, crate::facade::certification::application_graph::correction::model::schema::Number, crate::facade::certification::application_graph::correction::model::schema::NumberFacts, "Calculated"),
         )
         .application_mutation_binding::<Binding>()
 }

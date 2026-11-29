@@ -2,6 +2,7 @@
 use super::queries::{BodyResultBinding, DaymarkContext};
 use super::schema::*;
 use worth_foundational::facade::WorthValue;
+use worth_query_decl::facade::application_schema::fragment::select_field;
 use worth_query_decl::facade::{
     application_operation::*, application_schema::*, worth_query_mutation_binding,
     worth_query_operation, worth_query_structured_value_binding,
@@ -23,12 +24,12 @@ worth_query_structured_value_binding!(pub CreateTaskInput for CreateTask {
 worth_query_operation!(pub CreateTaskOp for DaymarkSchema, input CreateTaskInput;
     access {
         read_entities: [Workspace];
-        read_fields: [WorkspaceKeyField::at("WorkspaceKey")];
+        read_fields: [select_field::<_, _, _, String, _, _>(Daymark, Workspace, WorkspaceFacts, "WorkspaceKey")];
         writes: [
-            TaskKeyField::at("TaskKey"),
-            TaskTitleField::at("TaskTitle"),
-            StartMinField::at("StartMin"),
-            EndMinField::at("EndMin")
+            select_field::<_, _, _, u64, _, _>(Daymark, TaskItem, TaskFacts, "TaskKey"),
+            select_field::<_, _, _, String, _, _>(Daymark, TaskItem, TaskFacts, "TaskTitle"),
+            select_field::<_, _, _, i64, _, _>(Daymark, TaskItem, TaskFacts, "StartMin"),
+            select_field::<_, _, _, i64, _, _>(Daymark, TaskItem, TaskFacts, "EndMin")
         ];
         creates: [TaskItem];
         links: [ContainsTask];
@@ -43,7 +44,7 @@ worth_query_mutation_binding!(pub CreateTaskBinding for CreateTask, schema Dayma
     decision WorthQueryInvariantMutationTarget<DaymarkSchema, Workspace>,
     handler identity "ordered-index-adapter.create-task-handler.v1", program required,
     outputs NoApplicationMutationOutputs,
-    scope WorkspaceKeyField, field WorkspaceKeyField::at("WorkspaceKey"), value create_scope,
+    scope WorkspaceKeyField, field select_field::<_, _, _, String, _, _>(Daymark, Workspace, WorkspaceFacts, "WorkspaceKey"), value create_scope,
 );
 pub struct CreateTaskHandler;
 impl OperationHandler<DaymarkSchema, CreateTaskBinding> for CreateTaskHandler {
@@ -59,13 +60,20 @@ impl OperationHandler<DaymarkSchema, CreateTaskBinding> for CreateTaskHandler {
         HandlerFailure<WorthQueryOperationBodyDenial>,
     > {
         if input.start_min >= input.end_min {
-            return Err(HandlerFailure::Domain(WorthQueryOperationBodyDenial::InputMismatch {
-                member: "end_min".to_owned(),
-            }));
+            return Err(HandlerFailure::Domain(
+                WorthQueryOperationBodyDenial::InputMismatch {
+                    member: "end_min".to_owned(),
+                },
+            ));
         }
         let result = reader
             .resolve_entity(
-                WorkspaceKeyField::at("WorkspaceKey"),
+                select_field::<_, _, _, String, _, _>(
+                    Daymark,
+                    Workspace,
+                    WorkspaceFacts,
+                    "WorkspaceKey",
+                ),
                 input.workspace.clone(),
             )
             .and_then(|ws| {
@@ -87,10 +95,26 @@ impl OperationHandler<DaymarkSchema, CreateTaskBinding> for CreateTaskHandler {
             let ws = writer.projected_entity(&ws_target)?;
             let key = WorthQueryApplicationEntityKey::new(format!("task-{}", input.key)).unwrap();
             let task = writer.create_entity_in_context(&ws, TaskItem::reference(), key)?;
-            writer.initialize_field(&task, TaskKeyField::at("TaskKey"), input.key)?;
-            writer.initialize_field(&task, TaskTitleField::at("TaskTitle"), input.title.clone())?;
-            writer.initialize_field(&task, StartMinField::at("StartMin"), input.start_min)?;
-            writer.initialize_field(&task, EndMinField::at("EndMin"), input.end_min)?;
+            writer.initialize_field(
+                &task,
+                select_field::<_, _, _, u64, _, _>(Daymark, TaskItem, TaskFacts, "TaskKey"),
+                input.key,
+            )?;
+            writer.initialize_field(
+                &task,
+                select_field::<_, _, _, String, _, _>(Daymark, TaskItem, TaskFacts, "TaskTitle"),
+                input.title.clone(),
+            )?;
+            writer.initialize_field(
+                &task,
+                select_field::<_, _, _, i64, _, _>(Daymark, TaskItem, TaskFacts, "StartMin"),
+                input.start_min,
+            )?;
+            writer.initialize_field(
+                &task,
+                select_field::<_, _, _, i64, _, _>(Daymark, TaskItem, TaskFacts, "EndMin"),
+                input.end_min,
+            )?;
             writer.link(
                 ContainsTask::reference(),
                 format!("contains-{}", input.key),
@@ -100,7 +124,9 @@ impl OperationHandler<DaymarkSchema, CreateTaskBinding> for CreateTaskHandler {
         })();
         match result {
             Ok(()) => Ok(()),
-            Err(cause) => Err(HandlerFailure::Execution(HandlerExecutionDenial::new(cause))),
+            Err(cause) => Err(HandlerFailure::Execution(HandlerExecutionDenial::new(
+                cause,
+            ))),
         }
     }
 }
@@ -116,7 +142,7 @@ worth_query_structured_value_binding!(pub RenameTaskInput for RenameTask {
     fields: [required("title", title: String)]
 });
 worth_query_operation!(pub RenameTaskOp for DaymarkSchema, input RenameTaskInput;
-    access { read_fields: [TaskKeyField::at("TaskKey")]; };
+    access { read_fields: [select_field::<_, _, _, u64, _, _>(Daymark, TaskItem, TaskFacts, "TaskKey")]; };
     reads [TaskItem]
 );
 fn rename_scope(input: &RenameTask) -> u64 {
@@ -128,14 +154,14 @@ worth_query_mutation_binding!(pub RenameTaskBinding for RenameTask, schema Dayma
     decision WorthQueryOperationBodyDecision<DaymarkSchema, TaskItem>,
     handler identity "ordered-index-adapter.rename-task-body.v1", program required,
     outputs NoApplicationMutationOutputs,
-    scope TaskKeyField, field TaskKeyField::at("TaskKey"), value rename_scope,
+    scope TaskKeyField, field select_field::<_, _, _, u64, _, _>(Daymark, TaskItem, TaskFacts, "TaskKey"), value rename_scope,
 );
 pub fn rename_task_definition(
 ) -> ApplicationOperationDefinition<DaymarkSchema, RenameTaskOp, RenameTask> {
     let body = RenameTaskOp::reference()
         .body()
         .assign_input(
-            TaskTitleField::at("TaskTitle"),
+            select_field::<_, _, _, String, _, _>(Daymark, TaskItem, TaskFacts, "TaskTitle"),
             InputMember::required("title", |input: &RenameTask| &input.title),
         )
         .unwrap()
@@ -164,11 +190,11 @@ worth_query_operation!(pub RescheduleTaskOp for DaymarkSchema, input RescheduleT
     access {
         read_entities: [TaskItem];
         read_fields: [
-            TaskKeyField::at("TaskKey"),
-            StartMinField::at("StartMin"),
-            EndMinField::at("EndMin")
+            select_field::<_, _, _, u64, _, _>(Daymark, TaskItem, TaskFacts, "TaskKey"),
+            select_field::<_, _, _, i64, _, _>(Daymark, TaskItem, TaskFacts, "StartMin"),
+            select_field::<_, _, _, i64, _, _>(Daymark, TaskItem, TaskFacts, "EndMin")
         ];
-        writes: [StartMinField::at("StartMin"), EndMinField::at("EndMin")];
+        writes: [select_field::<_, _, _, i64, _, _>(Daymark, TaskItem, TaskFacts, "StartMin"), select_field::<_, _, _, i64, _, _>(Daymark, TaskItem, TaskFacts, "EndMin")];
     }
 );
 fn reschedule_scope(input: &RescheduleTask) -> u64 {
@@ -180,7 +206,7 @@ worth_query_mutation_binding!(pub RescheduleTaskBinding for RescheduleTask, sche
     decision WorthQueryInvariantMutationTarget<DaymarkSchema, TaskItem>,
     handler identity "ordered-index-adapter.reschedule-task-handler.v1", program required,
     outputs NoApplicationMutationOutputs,
-    scope TaskKeyField, field TaskKeyField::at("TaskKey"), value reschedule_scope,
+    scope TaskKeyField, field select_field::<_, _, _, u64, _, _>(Daymark, TaskItem, TaskFacts, "TaskKey"), value reschedule_scope,
 );
 pub struct RescheduleTaskHandler;
 impl OperationHandler<DaymarkSchema, RescheduleTaskBinding> for RescheduleTaskHandler {
@@ -196,16 +222,27 @@ impl OperationHandler<DaymarkSchema, RescheduleTaskBinding> for RescheduleTaskHa
         HandlerFailure<WorthQueryOperationBodyDenial>,
     > {
         if input.start_min >= input.end_min {
-            return Err(HandlerFailure::Domain(WorthQueryOperationBodyDenial::InputMismatch {
-                member: "end_min".to_owned(),
-            }));
+            return Err(HandlerFailure::Domain(
+                WorthQueryOperationBodyDenial::InputMismatch {
+                    member: "end_min".to_owned(),
+                },
+            ));
         }
         let result = reader
-            .resolve_entity(TaskKeyField::at("TaskKey"), input.key)
+            .resolve_entity(
+                select_field::<_, _, _, u64, _, _>(Daymark, TaskItem, TaskFacts, "TaskKey"),
+                input.key,
+            )
             .and_then(|task| {
                 reader.entity(&task, TaskItem::reference())?;
-                reader.field(&task, StartMinField::at("StartMin"))?;
-                reader.field(&task, EndMinField::at("EndMin"))?;
+                reader.field(
+                    &task,
+                    select_field::<_, _, _, i64, _, _>(Daymark, TaskItem, TaskFacts, "StartMin"),
+                )?;
+                reader.field(
+                    &task,
+                    select_field::<_, _, _, i64, _, _>(Daymark, TaskItem, TaskFacts, "EndMin"),
+                )?;
                 reader.mutation_target(&task)
             });
         match result {
@@ -221,12 +258,22 @@ impl OperationHandler<DaymarkSchema, RescheduleTaskBinding> for RescheduleTaskHa
     ) -> Result<(), HandlerFailure<WorthQueryOperationBodyDenial>> {
         let result = (|| {
             let task = writer.projected_entity(&target)?;
-            writer.write_field(&task, StartMinField::at("StartMin"), input.start_min)?;
-            writer.write_field(&task, EndMinField::at("EndMin"), input.end_min)
+            writer.write_field(
+                &task,
+                select_field::<_, _, _, i64, _, _>(Daymark, TaskItem, TaskFacts, "StartMin"),
+                input.start_min,
+            )?;
+            writer.write_field(
+                &task,
+                select_field::<_, _, _, i64, _, _>(Daymark, TaskItem, TaskFacts, "EndMin"),
+                input.end_min,
+            )
         })();
         match result {
             Ok(()) => Ok(()),
-            Err(cause) => Err(HandlerFailure::Execution(HandlerExecutionDenial::new(cause))),
+            Err(cause) => Err(HandlerFailure::Execution(HandlerExecutionDenial::new(
+                cause,
+            ))),
         }
     }
 }
@@ -243,7 +290,7 @@ worth_query_structured_value_binding!(pub DeleteTaskInput for DeleteTask {
 worth_query_operation!(pub DeleteTaskOp for DaymarkSchema, input DeleteTaskInput;
     access {
         read_entities: [Workspace, TaskItem];
-        read_fields: [WorkspaceKeyField::at("WorkspaceKey"), TaskKeyField::at("TaskKey")];
+        read_fields: [select_field::<_, _, _, String, _, _>(Daymark, Workspace, WorkspaceFacts, "WorkspaceKey"), select_field::<_, _, _, u64, _, _>(Daymark, TaskItem, TaskFacts, "TaskKey")];
         read_relations: [ContainsTask];
         deletes: [TaskItem];
         unlinks: [ContainsTask];
@@ -262,7 +309,7 @@ worth_query_mutation_binding!(pub DeleteTaskBinding for DeleteTask, schema Dayma
     decision DeleteDecision,
     handler identity "ordered-index-adapter.delete-task-handler.v1", program required,
     outputs NoApplicationMutationOutputs,
-    scope WorkspaceKeyField, field WorkspaceKeyField::at("WorkspaceKey"), value delete_scope,
+    scope WorkspaceKeyField, field select_field::<_, _, _, String, _, _>(Daymark, Workspace, WorkspaceFacts, "WorkspaceKey"), value delete_scope,
 );
 pub struct DeleteTaskHandler;
 impl OperationHandler<DaymarkSchema, DeleteTaskBinding> for DeleteTaskHandler {
@@ -276,10 +323,18 @@ impl OperationHandler<DaymarkSchema, DeleteTaskBinding> for DeleteTaskHandler {
     ) -> Result<DeleteDecision, HandlerFailure<WorthQueryOperationBodyDenial>> {
         let result = (|| {
             let ws = reader.resolve_entity(
-                WorkspaceKeyField::at("WorkspaceKey"),
+                select_field::<_, _, _, String, _, _>(
+                    Daymark,
+                    Workspace,
+                    WorkspaceFacts,
+                    "WorkspaceKey",
+                ),
                 input.workspace.clone(),
             )?;
-            let task = reader.resolve_entity(TaskKeyField::at("TaskKey"), input.key)?;
+            let task = reader.resolve_entity(
+                select_field::<_, _, _, u64, _, _>(Daymark, TaskItem, TaskFacts, "TaskKey"),
+                input.key,
+            )?;
             reader.entity(&ws, Workspace::reference())?;
             reader.entity(&task, TaskItem::reference())?;
             reader
@@ -309,9 +364,14 @@ impl OperationHandler<DaymarkSchema, DeleteTaskBinding> for DeleteTaskHandler {
         })();
         match result {
             Ok(()) => Ok(()),
-            Err(cause) => Err(HandlerFailure::Execution(HandlerExecutionDenial::new(cause))),
+            Err(cause) => Err(HandlerFailure::Execution(HandlerExecutionDenial::new(
+                cause,
+            ))),
         }
     }
 }
 
-impl worth_query_decl::facade::application_schema::OperationWrites<RescheduleTaskOp> for StartMinField {}
+impl worth_query_decl::facade::application_schema::OperationWrites<RescheduleTaskOp>
+    for StartMinField
+{
+}

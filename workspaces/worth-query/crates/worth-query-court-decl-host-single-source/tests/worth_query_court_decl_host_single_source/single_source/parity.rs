@@ -10,6 +10,7 @@ use super::tasks::{
 use std::any::TypeId;
 use worth_foundational::facade::WorthValue;
 use worth_query_decl::facade::application_identity::ApplicationIdentityNamespace;
+use worth_query_decl::facade::application_schema::fragment::select_field;
 use worth_query_decl::facade::{
     application_operation::*, application_query::*, application_schema::*, worth_query_identity,
     worth_query_identity_namespace, worth_query_mutation_binding, worth_query_operation,
@@ -49,10 +50,11 @@ impl<const KEY: u8> ApplicationMutationBinding<Schema> for ExplicitRename<KEY> {
     };
     const HANDLER_IDENTITY: &'static str = "single-source.tasks.rename.v1.body";
     const IDEMPOTENCY_IDENTITY: &'static str = "single-source.board.v1.idempotency";
-    const WORKFLOW_POSTURE: worth_query_decl::facade::application_operation::WorkflowPosture<Schema> =
-        worth_query_decl::facade::application_operation::WorkflowPosture::Program;
+    const WORKFLOW_POSTURE: worth_query_decl::facade::application_operation::WorkflowPosture<
+        Schema,
+    > = worth_query_decl::facade::application_operation::WorkflowPosture::Program;
     fn scope_field() -> TaskKey {
-        TaskKey::at("TaskKey")
+        select_field::<_, _, _, u64, _, _>(Board, Task, TaskFacts, "TaskKey")
     }
     fn principal_binding() -> ApplicationPrincipalBindingRef<
         Schema,
@@ -82,7 +84,7 @@ impl ApplicationQueryBinding<Schema> for ExplicitRead {
     const IDENTITY: &'static str = "single-source.tasks.read.v1.binding";
     const LIMITS: ApplicationQueryBindingLimits = ApplicationQueryBindingLimits::results(4);
     fn scope_field() -> TaskKey {
-        TaskKey::at("TaskKey")
+        select_field::<_, _, _, u64, _, _>(Board, Task, TaskFacts, "TaskKey")
     }
     fn principal_binding() -> ApplicationPrincipalBindingRef<
         Schema,
@@ -162,7 +164,7 @@ worth_query_mutation_binding!(pub SharedRenameBinding for Rename, schema Schema,
     decision WorthQueryOperationBodyDecision<Schema, Task>,
     handler identity worth_query_identity!(RENAME, body), program required,
     outputs NoApplicationMutationOutputs,
-    scope TaskKey, field TaskKey::at("TaskKey"), value request_task,
+    scope TaskKey, field select_field::<_, _, _, u64, _, _>(Board, Task, TaskFacts, "TaskKey"), value request_task,
 );
 
 #[test]
@@ -249,7 +251,7 @@ worth_query_mutation_binding!(pub RetitleBinding for Retitle, schema Schema, con
     decision (), denial LegacyDenialBinding,
     handler identity worth_query_identity!(RETITLE, handler),
     outputs NoApplicationMutationOutputs,
-    scope TaskKey, principal_field TaskKey::at("TaskKey"),
+    scope TaskKey, principal_field select_field::<_, _, _, u64, _, _>(Board, Task, TaskFacts, "TaskKey"),
 );
 
 #[test]

@@ -121,15 +121,51 @@ impl Registration<DocumentRetentionSchema> for Contracts {
                 .operation_projection_work_budget(SetRetention::reference(), 8)
                 .operation_read_field(
                     SetRetention::reference(),
-                    DocumentIdentityField::at("DocumentIdentityField"),
+                    worth_query_decl::facade::application_schema::fragment::select_field::<
+                        _,
+                        _,
+                        _,
+                        String,
+                        _,
+                        _,
+                    >(
+                        crate::document_retention_model::schema::RetentionModel,
+                        crate::document_retention_model::schema::Document,
+                        crate::document_retention_model::schema::DocumentFacts,
+                        "DocumentIdentityField",
+                    ),
                 )
                 .operation_read_field(
                     SetRetention::reference(),
-                    DocumentRetentionField::at("DocumentRetentionField"),
+                    worth_query_decl::facade::application_schema::fragment::select_field::<
+                        _,
+                        _,
+                        _,
+                        u64,
+                        _,
+                        _,
+                    >(
+                        crate::document_retention_model::schema::RetentionModel,
+                        crate::document_retention_model::schema::Document,
+                        crate::document_retention_model::schema::DocumentFacts,
+                        "DocumentRetentionField",
+                    ),
                 )
                 .operation_write(
                     SetRetention::reference(),
-                    DocumentRetentionField::at("DocumentRetentionField"),
+                    worth_query_decl::facade::application_schema::fragment::select_field::<
+                        _,
+                        _,
+                        _,
+                        u64,
+                        _,
+                        _,
+                    >(
+                        crate::document_retention_model::schema::RetentionModel,
+                        crate::document_retention_model::schema::Document,
+                        crate::document_retention_model::schema::DocumentFacts,
+                        "DocumentRetentionField",
+                    ),
                 )
                 .invariant(document_retention_invariants::first_definition())
                 .invariant(document_retention_invariants::second_definition())
@@ -163,16 +199,52 @@ impl DocumentPrincipalBinding {
             "DocumentPrincipalBinding",
             ApplicationPrincipalBindingRequirements {
                 mapping_identity: ApplicationPrincipalMappingIdentityRequirement::from_field(
-                    ExternalIdentityField::at("ExternalIdentityField"),
+                    worth_query_decl::facade::application_schema::fragment::select_field::<
+                        _,
+                        _,
+                        _,
+                        WorthQueryExternalPrincipalIdentity,
+                        _,
+                        _,
+                    >(
+                        crate::document_retention_model::schema::RetentionModel,
+                        crate::document_retention_model::schema::ExternalMapping,
+                        crate::document_retention_model::schema::ExternalIdentity,
+                        "ExternalIdentityField",
+                    ),
                 ),
                 mapping_status: ApplicationPrincipalMappingStatusRequirement::from_field(
-                    MappingStatusField::at("MappingStatusField"),
+                    worth_query_decl::facade::application_schema::fragment::select_field::<
+                        _,
+                        _,
+                        _,
+                        WorthQueryPrincipalMappingStatus,
+                        _,
+                        _,
+                    >(
+                        crate::document_retention_model::schema::RetentionModel,
+                        crate::document_retention_model::schema::ExternalMapping,
+                        crate::document_retention_model::schema::ExternalIdentity,
+                        "MappingStatusField",
+                    ),
                 ),
                 target: ApplicationPrincipalTargetRequirement::from_relation(
                     MappingTarget::reference(),
                 ),
                 principal_identity: ApplicationPrincipalIdentityRequirement::from_field(
-                    PrincipalIdentityField::at("PrincipalIdentityField"),
+                    worth_query_decl::facade::application_schema::fragment::select_field::<
+                        _,
+                        _,
+                        _,
+                        u64,
+                        _,
+                        _,
+                    >(
+                        crate::document_retention_model::schema::RetentionModel,
+                        crate::document_retention_model::schema::Principal,
+                        crate::document_retention_model::schema::PrincipalFacts,
+                        "PrincipalIdentityField",
+                    ),
                 ),
             },
         )

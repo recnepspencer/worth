@@ -4,21 +4,18 @@ use super::mutations::*;
 use super::queries::date;
 use super::schema::*;
 use std::path::PathBuf;
-use worth_execution::{
-    ExecutionAllocationPolicy, ExecutionRequest, ExecutionResourceLease, LeaseRequest,
-};
-use worth_foundational::{
-    DeterminismContract, ExecutionBudget, ExecutionPosture, ExecutionRequestPolicy,
-};
+use worth_execution::{ExecutionAllocationPolicy, ExecutionRequest, ExecutionResourceLease, LeaseRequest};
+use worth_foundational::{DeterminismContract, ExecutionBudget, ExecutionPosture, ExecutionRequestPolicy};
+use worth_query_decl::facade::application_schema::fragment::select_field;
+use worth_query_decl::facade::application_schema::fragment::RecordSelection;
 use worth_query_decl::facade::{application_program::*, authentication::*};
 use worth_query_host::facade::application_entry::{
-    WorthQueryApplicationLiveLimits, WorthQueryApplicationMutationOutcome,
-    WorthQueryApplicationRequestExt,
+    WorthQueryApplicationLiveLimits, WorthQueryApplicationMutationOutcome, WorthQueryApplicationRequestExt,
 };
 use worth_query_host::facade::runtime::WorthQueryApplicationQueryResourceProfile;
 use worth_query_host::facade::{
-    application_contribution::*, application_installation::*, primary_graph::*,
-    WorthQueryApplicationHome, WorthQueryApplicationHomeLocation, WorthQueryApplicationHomeRequest,
+    application_contribution::*, application_installation::*, primary_graph::*, WorthQueryApplicationHome,
+    WorthQueryApplicationHomeLocation, WorthQueryApplicationHomeRequest,
 };
 use worth_query_testkit_document_retention::facade::{
     document_retention_model::operator_identity::{
@@ -47,8 +44,7 @@ impl ApplicationProgramDefinition<Schema> for Program {
     type Contributions = (Contribution,);
     type Outputs = ApplicationProgramOutputs<ApplicationNoOutputGraph>;
     type Rules = ApplicationRuleLeaf;
-    const IDENTITY: ApplicationProgramIdentity =
-        ApplicationProgramIdentity::new("live-whole-result.program.v1");
+    const IDENTITY: ApplicationProgramIdentity = ApplicationProgramIdentity::new("live-whole-result.program.v1");
     fn feature_specs() -> Vec<ApplicationFeatureSpec> {
         vec![ApplicationFeatureSpec::root::<Schema, BoardFeature>()
             .native_action::<MutateBinding>()
@@ -102,9 +98,7 @@ fn seed_board(
     tasks: &[TaskSeed],
     blocked_by: &[(u64, u64)],
 ) -> Result<(), WorthQueryPrimaryGraphInstallationDenial> {
-    let pb = installed
-        .principal_binding(PrincipalBinding::reference())
-        .unwrap();
+    let pb = installed.principal_binding(PrincipalBinding::reference()).unwrap();
     // Principal 1: subscriber (subject to grant revocation & principal disablement)
     graph.bind_principal(
         &pb,
@@ -124,21 +118,33 @@ fn seed_board(
     for proj in ["p1", "p2"] {
         let pstr = format!("project-{proj}");
         let gstr = format!("grant-{proj}");
-        graph.bind_entity(
-            WorthQueryApplicationEntitySeed::new(Project::reference(), entity_key!("p", proj))
-                .field(ProjectKey::at("ProjectKey"), proj.to_owned()),
-        )?;
+        graph.bind_entity(WorthQueryApplicationEntitySeed::new(Project::reference(), entity_key!("p", proj)).field(
+            select_field::<_, _, _, String, _, _>(Board, Project, ProjectFacts, "ProjectKey"),
+            proj.to_owned(),
+        ))?;
         graph.bind_entity(
             WorthQueryApplicationEntitySeed::new(BoardGrant::reference(), entity_key!("g", proj))
-                .field(GrantIdentity::at("GrantIdentity"), gstr.clone())
-                .field(GrantAction::at("GrantAction"), 1_u64)
-                .field(GrantPurpose::at("GrantPurpose"), 1_u64)
-                .field(GrantStatus::at("GrantStatus"), 1_u64)
-                .field(GrantScope::at("GrantScope"), proj.to_owned())
-                .field(GrantNotBefore::at("GrantNotBefore"), 0_u64)
-                .field(GrantNotAfter::at("GrantNotAfter"), u64::MAX / 2)
-                .field(GrantDepth::at("GrantDepth"), 0_u64)
-                .field(GrantDisclosure::at("GrantDisclosure"), 1_u64),
+                .field(
+                    select_field::<_, _, _, String, _, _>(Board, BoardGrant, BoardGrantFacts, "GrantIdentity"),
+                    gstr.clone(),
+                )
+                .field(select_field::<_, _, _, u64, _, _>(Board, BoardGrant, BoardGrantFacts, "GrantAction"), 1_u64)
+                .field(select_field::<_, _, _, u64, _, _>(Board, BoardGrant, BoardGrantFacts, "GrantPurpose"), 1_u64)
+                .field(select_field::<_, _, _, u64, _, _>(Board, BoardGrant, BoardGrantFacts, "GrantStatus"), 1_u64)
+                .field(
+                    select_field::<_, _, _, String, _, _>(Board, BoardGrant, BoardGrantFacts, "GrantScope"),
+                    proj.to_owned(),
+                )
+                .field(select_field::<_, _, _, u64, _, _>(Board, BoardGrant, BoardGrantFacts, "GrantNotBefore"), 0_u64)
+                .field(
+                    select_field::<_, _, _, u64, _, _>(Board, BoardGrant, BoardGrantFacts, "GrantNotAfter"),
+                    u64::MAX / 2,
+                )
+                .field(select_field::<_, _, _, u64, _, _>(Board, BoardGrant, BoardGrantFacts, "GrantDepth"), 0_u64)
+                .field(
+                    select_field::<_, _, _, u64, _, _>(Board, BoardGrant, BoardGrantFacts, "GrantDisclosure"),
+                    1_u64,
+                ),
         )?;
         graph.bind_relation(WorthQueryApplicationRelationSeed::new(
             GrantGrantee::reference(),
@@ -161,16 +167,18 @@ fn seed_board(
         let _ = pstr;
     }
     for task in tasks {
-        let mut seed =
-            WorthQueryApplicationEntitySeed::new(Task::reference(), entity_key!("task", task.key))
-                .field(TaskKey::at("TaskKey"), task.key)
-                .field(Title::at("Title"), task.title.clone())
-                .field(Status::at("Status"), task.status.clone());
+        let mut seed = WorthQueryApplicationEntitySeed::new(Task::reference(), entity_key!("task", task.key))
+            .field(select_field::<_, _, _, u64, _, _>(Board, Task, TaskFacts, "TaskKey"), task.key)
+            .field(select_field::<_, _, _, String, _, _>(Board, Task, TaskFacts, "Title"), task.title.clone())
+            .field(select_field::<_, _, _, String, _, _>(Board, Task, TaskFacts, "Status"), task.status.clone());
         if let Some(notes) = &task.notes {
-            seed = seed.field(Notes::at("Notes"), notes.clone());
+            seed = seed.field(select_field::<_, _, _, String, _, _>(Board, Task, TaskFacts, "Notes"), notes.clone());
         }
         if let Some(days) = task.due_days {
-            seed = seed.field(Due::at("Due"), date(days));
+            seed = seed.field(
+                select_field::<_, _, _, <Due as RecordSelection>::Value, _, _>(Board, Task, TaskFacts, "Due"),
+                date(days),
+            );
         }
         graph.bind_entity(seed)?;
         graph.bind_relation(WorthQueryApplicationRelationSeed::new(
@@ -195,9 +203,7 @@ pub fn install(tasks: &[TaskSeed], blocked_by: &[(u64, u64)]) -> Host {
     let tasks = tasks.to_vec();
     let blocked_by = blocked_by.to_vec();
     in_memory_program(
-        ApplicationProgramAuthoring::<Schema, Program>::begin()
-            .validated_program()
-            .unwrap(),
+        ApplicationProgramAuthoring::<Schema, Program>::begin().validated_program().unwrap(),
         Schema::declaration().unwrap(),
         ((),),
         ApplicationBuildIdentity::parse(BUILD_ID).unwrap(),
@@ -223,11 +229,7 @@ fn home_lease<'a>(
 }
 
 pub fn open_directory_home(dir: PathBuf, tasks: &[TaskSeed], blocked_by: &[(u64, u64)]) -> Home {
-    open_inspection_home(
-        WorthQueryApplicationHomeLocation::Directory(dir),
-        tasks,
-        blocked_by,
-    )
+    open_inspection_home(WorthQueryApplicationHomeLocation::Directory(dir), tasks, blocked_by)
 }
 
 pub(super) fn open_inspection_home(
@@ -238,10 +240,8 @@ pub(super) fn open_inspection_home(
     let tasks = tasks.to_vec();
     let blocked_by = blocked_by.to_vec();
     let declaration = Schema::declaration().unwrap();
-    let validated = ApplicationProgramAuthoring::<Schema, Program>::begin()
-        .with_schema(&declaration)
-        .validated_program()
-        .unwrap();
+    let validated =
+        ApplicationProgramAuthoring::<Schema, Program>::begin().with_schema(&declaration).validated_program().unwrap();
     let req = WorthQueryApplicationHomeRequest::new(
         location,
         validated,
@@ -264,16 +264,10 @@ pub fn close_directory_home(home: Home) {
     let scope = request_scope();
     let lease = home_lease(&scope);
     let execution = ExecutionRequest::leased(&lease);
-    let _closed = home
-        .close(&execution)
-        .expect("directory home closes cleanly");
+    let _closed = home.close(&execution).expect("directory home closes cleanly");
 }
 
-pub fn run_mutate(
-    host: &Host,
-    input: MutateLiveBoard,
-    idem: u64,
-) -> WorthQueryApplicationCommitReceipt {
+pub fn run_mutate(host: &Host, input: MutateLiveBoard, idem: u64) -> WorthQueryApplicationCommitReceipt {
     let scope = request_scope();
     let admin = authenticate_reviewer(host.installed_schema(), &scope);
     run_mutate_as(host, &admin, &scope, input, idem)
@@ -281,7 +275,9 @@ pub fn run_mutate(
 
 pub fn run_mutate_as(
     host: &Host,
-    admin: &worth_query_host::facade::admission::authenticated_principal::WorthQueryAuthenticatedExternalPrincipal<Schema>,
+    admin: &worth_query_host::facade::admission::authenticated_principal::WorthQueryAuthenticatedExternalPrincipal<
+        Schema,
+    >,
     scope: &worth_query_host::facade::admission::authenticated_principal::WorthQueryRequestScope,
     input: MutateLiveBoard,
     idem: u64,

@@ -24,7 +24,7 @@ worth_query_structured_value_binding!(pub ResultBinding for Row { identity: "num
 worth_query_application_query!(pub Query for NumericSchema, identity "numeric-scalar.output-query.v1",
     parameters ParametersBinding, result ResultBinding, scope Number => "Number", name "scalar-output");
 fn output() -> ApplicationQueryOptionalAspectFieldRef<Query, Slot, NumericSchema, Total> {
-    ApplicationQueryOptionalAspectFieldRef::new("total", Total::at("Total"))
+    ApplicationQueryOptionalAspectFieldRef::new("total", select_field::<_, _, _, u64, _, _>(NumericModel, Number, crate::facade::certification::application_graph::correction::model::schema::storage_model::ScalarResult, "Total"))
 }
 pub fn definition(
 ) -> ApplicationQueryDefinitionBuilder<NumericSchema, Query, Parameters, Row, Number> {

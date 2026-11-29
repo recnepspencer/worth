@@ -3,6 +3,7 @@
 #[path = "roster_width/schema.rs"]
 mod schema;
 use schema::*;
+use worth_query_decl::facade::application_schema::fragment::select_field;
 
 use worth_execution::{ExecutionAllocationPolicy, ExecutionResourceLease, LeaseRequest};
 use worth_foundational::{
@@ -88,7 +89,15 @@ fn install_roster_host() -> WorthQueryProgramApplicationRuntime<RosterSchema, Ro
             )?;
             graph.bind_entity(
                 WorthQueryApplicationEntitySeed::new(entity(RosterBoard, Group), ek!("group", 1))
-                    .field(GroupKeyField::at("GroupKey"), 1_u64),
+                    .field(
+                        select_field::<_, _, _, u64, _, _>(
+                            RosterBoard,
+                            Group,
+                            GroupFacts,
+                            "GroupKey",
+                        ),
+                        1_u64,
+                    ),
             )?;
             for id in 1..=16_u64 {
                 graph.bind_entity(
@@ -96,8 +105,24 @@ fn install_roster_host() -> WorthQueryProgramApplicationRuntime<RosterSchema, Ro
                         entity(RosterBoard, NarrowItem),
                         ek!("narrow", id),
                     )
-                    .field(NarrowKey::at("ItemKey"), id)
-                    .field(NarrowTag::at("Tag"), "miss".to_owned()),
+                    .field(
+                        select_field::<_, _, _, u64, _, _>(
+                            RosterBoard,
+                            NarrowItem,
+                            ItemCore,
+                            "ItemKey",
+                        ),
+                        id,
+                    )
+                    .field(
+                        select_field::<_, _, _, String, _, _>(
+                            RosterBoard,
+                            NarrowItem,
+                            ItemCore,
+                            "Tag",
+                        ),
+                        "miss".to_owned(),
+                    ),
                 )?;
                 graph.bind_relation(WorthQueryApplicationRelationSeed::new(
                     relation(RosterBoard, Group, HasNarrow),
@@ -110,8 +135,24 @@ fn install_roster_host() -> WorthQueryProgramApplicationRuntime<RosterSchema, Ro
                         entity(RosterBoard, WideItem),
                         ek!("wide", id),
                     )
-                    .field(WideKey::at("ItemKey"), id)
-                    .field(WideTag::at("Tag"), "miss".to_owned()),
+                    .field(
+                        select_field::<_, _, _, u64, _, _>(
+                            RosterBoard,
+                            WideItem,
+                            ItemCore,
+                            "ItemKey",
+                        ),
+                        id,
+                    )
+                    .field(
+                        select_field::<_, _, _, String, _, _>(
+                            RosterBoard,
+                            WideItem,
+                            ItemCore,
+                            "Tag",
+                        ),
+                        "miss".to_owned(),
+                    ),
                 )?;
                 graph.bind_relation(WorthQueryApplicationRelationSeed::new(
                     relation(RosterBoard, Group, HasWide),

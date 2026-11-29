@@ -7,6 +7,7 @@ pub use super::{
     },
     declaration::*,
 };
+use worth_query_decl::facade::application_schema::fragment::select_field;
 pub use worth_query_decl::facade::{application_operation::*, application_schema::*};
 pub use worth_query_host::facade::primary_graph::{
     WorthQueryOperationBodyDecision, WorthQueryOperationBodyDenial,
@@ -41,10 +42,11 @@ macro_rules! worlds_certification_native_graph_input_guards_path_signing_binding
                 concat!("worth.query.signed-path.handler.", stringify!($name));
             const IDEMPOTENCY_IDENTITY: &'static str =
                 concat!("worth.query.signed-path.request.", stringify!($name));
-            const WORKFLOW_POSTURE: worth_query_decl::facade::application_operation::WorkflowPosture<Schema> =
+            const WORKFLOW_POSTURE:
+                worth_query_decl::facade::application_operation::WorkflowPosture<Schema> =
                 worth_query_decl::facade::application_operation::WorkflowPosture::Program;
             fn scope_field() -> RowIdentity {
-                RowIdentity::at("RowIdentity")
+                select_field::<_, _, _, String, _, _>(InputModel, Row, RowFacts, "RowIdentity")
             }
             fn principal_binding() -> ApplicationPrincipalBindingRef<
                 Schema,
@@ -63,7 +65,10 @@ macro_rules! worlds_certification_native_graph_input_guards_path_signing_binding
                 self
             }
             fn scope_binding(&self) -> <$name as ApplicationMutationBinding<Schema>>::ScopeBinding {
-                ApplicationMutationFieldScope::new(RowIdentity::at("RowIdentity"), self.0.clone())
+                ApplicationMutationFieldScope::new(
+                    select_field::<_, _, _, String, _, _>(InputModel, Row, RowFacts, "RowIdentity"),
+                    self.0.clone(),
+                )
             }
         }
     };

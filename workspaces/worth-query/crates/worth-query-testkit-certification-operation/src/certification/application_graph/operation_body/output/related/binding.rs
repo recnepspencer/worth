@@ -2,6 +2,7 @@
 //! merely to share a const-generic harness with unrelated scope-output bodies.
 pub use super::super::super::binding::{BodyBinding, BodyDenialBinding, BodyResultBinding};
 pub use super::*;
+use worth_query_host::facade::declaration::application_schema::fragment::select_field;
 pub use worth_query_host::facade::declaration::application_schema::{
     ApplicationPrincipalBindingRef, EqualityPredicate, NoApplicationUnit, ReadOnly,
     U64ApplicationValueBinding,
@@ -34,8 +35,10 @@ impl<const MODE: u64> ApplicationMutationBinding<DocumentRetentionSchema<MODE>>
     const IDENTITY: &'static str = "worth.query.body-court.related-binding.v1";
     const HANDLER_IDENTITY: &'static str = "worth.query.body-court.native-body.v1";
     const IDEMPOTENCY_IDENTITY: &'static str = "worth.query.body-court.related-command.v1";
-    const WORKFLOW_POSTURE: worth_query_host::facade::declaration::application_operation::WorkflowPosture<DocumentRetentionSchema<MODE>> =
-        worth_query_host::facade::declaration::application_operation::WorkflowPosture::Program;
+    const WORKFLOW_POSTURE:
+        worth_query_host::facade::declaration::application_operation::WorkflowPosture<
+            DocumentRetentionSchema<MODE>,
+        > = worth_query_host::facade::declaration::application_operation::WorkflowPosture::Program;
     fn scope_field() -> DocumentIdentityField {
         BodyBinding::<MODE>::scope_field()
     }
@@ -65,7 +68,12 @@ impl<const MODE: u64> ApplicationMutationIntent<DocumentRetentionSchema<MODE>>
     ) -> <Self::Binding as ApplicationMutationBinding<DocumentRetentionSchema<MODE>>>::ScopeBinding
     {
         ApplicationMutationFieldScope::new(
-            DocumentIdentityField::at("DocumentIdentityField"),
+            select_field::<_, _, _, String, _, _>(
+                BodyModel,
+                Document,
+                DocumentFacts,
+                "DocumentIdentityField",
+            ),
             self.0.identity.clone(),
         )
     }

@@ -37,7 +37,7 @@ where
             ApplicationCapabilityValueBinding::new(select_field::<_, _, _, String, _, _>(WorkflowGrants, WorkflowAuthoringGrant, WorkflowAuthoringGrantFacts, "WorkflowGrantStatusField"),encoded("active".to_owned())).unwrap(),
             ApplicationCapabilityWorkflowDefinition::new(
                 ApplicationCapabilityFieldBinding::from_reference(select_field::<_, _, _, String, _, _>(WorkflowGrants, WorkflowAuthoringGrant, WorkflowAuthoringGrantFacts, "WorkflowGrantWorkflowField")).unwrap(),
-                ApplicationCapabilityFieldBinding::from_reference(select_field::<_, _, _, String, _, _>(crate::facade::document_retention_model::record_history::RetentionModel, Document, crate::facade::document_retention_model::record_history::DocumentFacts, "DocumentIdentityField")).unwrap()),
+                ApplicationCapabilityFieldBinding::from_reference(select_field::<_, _, _, String, _, _>(super::super::super::record_history::RetentionModel, Document, super::super::super::record_history::DocumentFacts, "DocumentIdentityField")).unwrap()),
             ApplicationCapabilityValidityDefinition::new(ApplicationCapabilityValidityTimeline::UnixEpochSeconds,
                 ApplicationCapabilityFieldBinding::from_reference(select_field::<_, _, _, u64, _, _>(WorkflowGrants, WorkflowAuthoringGrant, WorkflowAuthoringGrantFacts, "WorkflowGrantNotBeforeField")).unwrap(),
                 ApplicationCapabilityFieldBinding::from_reference(select_field::<_, _, _, u64, _, _>(WorkflowGrants, WorkflowAuthoringGrant, WorkflowAuthoringGrantFacts, "WorkflowGrantNotAfterField")).unwrap())),WorkflowReadContext::reference()))

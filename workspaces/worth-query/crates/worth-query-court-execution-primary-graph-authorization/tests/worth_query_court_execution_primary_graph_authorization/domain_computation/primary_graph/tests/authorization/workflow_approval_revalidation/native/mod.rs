@@ -1,5 +1,6 @@
 //! Native authorization revisions prevent value-equivalent readmission after ABA.
 
+use worth_query_declaration::facade::application_schema::fragment::select_field;
 use crate::domain_computation::primary_graph::tests::authorization::workflow_approval_revalidation::*;
 use worth_query_execution::facade::domain_computation::WorthQueryOperationAuthorizationRefusalKind as AuthorizationRefusal;
 
@@ -34,7 +35,7 @@ fn grant_expiry_aba_does_not_revive_older_approval() {
         .expect("the fixture envelope owns its installed host call");
     let expiry_field = field(
         &world,
-        worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::capability::CapabilityNotAfterField::at("CapabilityNotAfterField"),
+        select_field::<_, _, _, u64, _, _>(worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::GrantRecords, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::CapabilityGrant, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::CapabilityFacts, "CapabilityNotAfterField"),
     );
     world
         .application

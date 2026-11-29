@@ -3,6 +3,7 @@ use super::protected::access::grants::{BoxGrant, GrantIdentity, GrantResource};
 use super::{bounds, ordered_decision::Entries, schema::*};
 use crate::application_invariant_acceptance::catalog_authorization;
 use worth_query_decl::facade::application_schema::fragment::select_field;
+use worth_query_decl::facade::application_schema::fragment::RecordSelection;
 use worth_query_decl::facade::{application_operation::*, application_schema::*, *};
 use worth_query_host::facade::primary_graph::*;
 
@@ -187,6 +188,14 @@ pub(super) fn declare(
             op,
             select_field::<_, _, _, bool, _, _>(CatalogRecords, Item, ItemFacts, "ItemEnabled"),
         )
-        .operation_write(op, bounds::ItemBounds::at("ItemBounds"))
+        .operation_write(
+            op,
+            select_field::<_, _, _, <bounds::ItemBounds as RecordSelection>::Value, _, _>(
+                CatalogRecords,
+                Item,
+                ItemFacts,
+                "ItemBounds",
+            ),
+        )
         .application_mutation_binding::<Binding>()
 }

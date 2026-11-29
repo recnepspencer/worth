@@ -3,6 +3,7 @@ use std::sync::{
     atomic::{AtomicUsize, Ordering},
     Arc,
 };
+use worth_query_decl::facade::application_schema::fragment::select_field;
 use worth_query_decl::facade::{
     application_program::ApplicationProgramAuthoring,
     authentication::WorthQueryPrincipalMappingStatus,
@@ -82,10 +83,10 @@ fn request_at(
                     WorthQueryApplicationEntityKey::new("document-row-1").unwrap(),
                 )
                 .field(
-                    DocumentIdentityField::at("DocumentIdentityField"),
+                    select_field::<_, _, _, String, _, _>(worth_query_testkit_certification_operation::facade::certification::application_graph::source_only::capability::authorization::CapabilityModel, worth_query_testkit_certification_operation::facade::certification::application_graph::source_only::capability::authorization::Document, worth_query_testkit_certification_operation::facade::certification::application_graph::source_only::capability::authorization::DocumentFacts, "DocumentIdentityField"),
                     DOCUMENT_IDENTITY.to_owned(),
                 )
-                .field(DocumentRetentionField::at("DocumentRetentionField"), 7_u64),
+                .field(select_field::<_, _, _, u64, _, _>(worth_query_testkit_certification_operation::facade::certification::application_graph::source_only::capability::authorization::CapabilityModel, worth_query_testkit_certification_operation::facade::certification::application_graph::source_only::capability::authorization::Document, worth_query_testkit_certification_operation::facade::certification::application_graph::source_only::capability::authorization::DocumentFacts, "DocumentRetentionField"), 7_u64),
             )?;
             seed_grant(graph, "source-child", 1, 1)?;
             seed_grant(graph, "resource-action", 1, 3)?;

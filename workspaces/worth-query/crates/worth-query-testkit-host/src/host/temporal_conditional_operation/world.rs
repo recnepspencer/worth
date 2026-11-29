@@ -14,6 +14,7 @@ pub use super::contract::{self, TemporalReadyNode};
 pub use super::schema::current_read::TemporalIntentCurrentReadBinding;
 pub use super::schema::*;
 use super::temporal_conditional_operation::writeback_grant::{SummaryBinding, SummaryHandler};
+use worth_query_decl::facade::application_schema::fragment::select_field;
 
 #[path = "world/amendment.rs"]
 pub mod amendment;
@@ -38,8 +39,7 @@ pub struct CourtroomWorld {
         TemporalReadyNode,
         CourtroomClock,
     >,
-    pub invariant:
-        Arc<primary_graph::WorthQueryApplicationProjectionAuthority<TemporalHostSchema>>,
+    pub invariant: Arc<primary_graph::WorthQueryApplicationProjectionAuthority<TemporalHostSchema>>,
     pub clock_control: ClockController,
     pub predicate_panic: PanicController,
     pub reconstruction_panic: PanicController,
@@ -331,9 +331,9 @@ impl CourtroomWorld {
         let execution = primary_graph::WorthQueryTemporalOperationExecution::with_authorization(
             Arc::clone(&invariant),
             invoker,
-            IntentIdentityField::at("IntentIdentityField"),
-            IntentRevisionField::at("IntentRevisionField"),
-            IntentLifecycleField::at("IntentLifecycleField"),
+            select_field::<_, _, _, String, _, _>(TemporalModel, TemporalIntent, IntentFacts, "IntentIdentityField"),
+            select_field::<_, _, _, u64, _, _>(TemporalModel, TemporalIntent, IntentFacts, "IntentRevisionField"),
+            select_field::<_, _, _, String, _, _>(TemporalModel, TemporalIntent, IntentFacts, "IntentLifecycleField"),
             "active".to_string(),
             "completed".to_string(),
             primary_graph::WorthQueryPublicTemporalOperationAuthorization,
@@ -343,7 +343,7 @@ impl CourtroomWorld {
         let reconstruction = primary_graph::WorthQueryTemporalReconstructionAccess::new(
             principal_binding,
             principal_source,
-            IntentIdentityField::at("IntentIdentityField"),
+            select_field::<_, _, _, String, _, _>(TemporalModel, TemporalIntent, IntentFacts, "IntentIdentityField"),
             "intent-1".to_string(),
         )
         .unwrap();

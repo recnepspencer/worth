@@ -123,7 +123,12 @@ impl Registration<SharedProjectSchema> for WatchProjectByAliasCapability {
         Ok(schema.capability(build_capability_contract(
             WatchProjectByAliasCapability::reference(),
             WatchProjectByAliasOperation::reference(),
-            GrantModeField::at("GrantMode"),
+            select_field::<_, _, _, <GrantModeField as RecordSelection>::Value, _, _>(
+                super::schema::SharedModel,
+                super::schema::ProjectGrant,
+                super::schema::ProjectGrantAspect,
+                "GrantMode",
+            ),
             vec![worth_query_host::facade::shared_access::scope_grant_value(
                 ScopeAccess::ReadAndWatch,
             )],

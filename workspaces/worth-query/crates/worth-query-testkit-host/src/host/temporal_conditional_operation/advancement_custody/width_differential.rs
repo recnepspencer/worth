@@ -6,6 +6,7 @@ pub use super::super::{
 };
 pub use super::*;
 pub use std::process::Command;
+use worth_query_decl::facade::application_schema::fragment::select_field;
 pub use worth_query_host::facade::primary_graph::{
     principal_target_reads_on_this_thread_for_test as reads,
     signal_request_charges_on_this_thread_for_test as signal_charges,
@@ -52,7 +53,12 @@ pub fn capture(resource_request: worth_execution::ExecutionRequest<'_, '_>, plac
                 .publish_native_field_write_for_test(
                     world.application.current_world(),
                     world.intent_record_identity(),
-                    IntentGateField::at("IntentGateField"),
+                    select_field::<_, _, _, String, _, _>(
+                        super::super::super::schema::TemporalModel,
+                        super::super::super::adapters::TemporalIntent,
+                        super::super::super::schema::IntentFacts,
+                        "IntentGateField",
+                    ),
                     "ready".to_string(),
                     &request_scope(),
                 )
@@ -133,10 +139,16 @@ pub fn capture(resource_request: worth_execution::ExecutionRequest<'_, '_>, plac
         }
         assert_authoritative_value(
             &world,
-            IntentEffectField::at("IntentEffectField"),
+            select_field::<_, _, _, String, _, _>(
+                super::super::super::schema::TemporalModel,
+                super::super::super::adapters::TemporalIntent,
+                super::super::super::schema::IntentFacts,
+                "IntentEffectField",
+            ),
             "payload".to_string(),
         );
-        if matches!(placement, Placement::Physical(placement) if placement != worth_execution::workers::ExecutionPlacement::Serial) {
+        if matches!(placement, Placement::Physical(placement) if placement != worth_execution::workers::ExecutionPlacement::Serial)
+        {
             println!(
                 "{LEASED_DIGEST}{:?}",
                 (

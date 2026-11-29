@@ -1,8 +1,8 @@
 //! Operations, handlers, and producers for Directory Home indexed-selection reopen court.
 use super::schema::*;
+use worth_query_decl::facade::application_schema::fragment::select_field;
 use worth_query_decl::facade::{
-    application_operation::*, application_schema::*, worth_query_operation_creates,
-    worth_query_operation_reads,
+    application_operation::*, application_schema::*, worth_query_operation_creates, worth_query_operation_reads,
 };
 use worth_query_host::facade::{application_contribution::*, primary_graph::*, *};
 
@@ -90,7 +90,7 @@ macro_rules! mut_binding {
             const HANDLER_IDENTITY: &'static str = $id;
             const IDEMPOTENCY_IDENTITY: &'static str = $id;
             fn scope_field() -> AccountKey {
-                AccountKey::at("AccountKey")
+                select_field::<_, _, _, String, _, _>(Records, Account, AccountFacts, "AccountKey")
             }
             fn principal_binding() -> ApplicationPrincipalBindingRef<
                 IndexedSelectionSchema,
@@ -109,7 +109,10 @@ macro_rules! mut_binding {
                 self
             }
             fn scope_binding(&self) -> MutScope {
-                MutScope::new(AccountKey::at("AccountKey"), self.key.clone())
+                MutScope::new(
+                    select_field::<_, _, _, String, _, _>(Records, Account, AccountFacts, "AccountKey"),
+                    self.key.clone(),
+                )
             }
         }
     };
@@ -129,10 +132,7 @@ mut_binding!(
     PreserveInput,
     PreserveInputBinding,
     PreserveProduce,
-    (
-        usize,
-        WorthQueryInvariantMutationTarget<IndexedSelectionSchema, Derived>
-    ),
+    (usize, WorthQueryInvariantMutationTarget<IndexedSelectionSchema, Derived>),
     PreserveOutputs,
     ApplicationQueryMutationSource<AccountQuery>,
     "indexed-selection-reopen.preserve.v1"
@@ -155,7 +155,12 @@ impl OperationHandler<IndexedSelectionSchema, InitialBinding> for Handler {
         // Observe ONLY the indexed equality absence — no direct field read on the
         // member we are about to create — so post-reopen invalidation proves the
         // rebased IndexedEntitySelection fact against the cold-rebuilt index.
-        let prepared = match reader.prepare_entity_selection(AccountStatus::at("AccountStatus")) {
+        let prepared = match reader.prepare_entity_selection(select_field::<_, _, _, String, _, _>(
+            Records,
+            Account,
+            AccountFacts,
+            "AccountStatus",
+        )) {
             Ok(p) => p,
             Err(e) => return Err(HandlerFailure::Execution(e)),
         };
@@ -174,28 +179,30 @@ impl OperationHandler<IndexedSelectionSchema, InitialBinding> for Handler {
         let res = (|| {
             // Rebase the precommit indexed absence of "pending-membership" onto this
             // newly created member in the same candidate.
-            let member = writer.create_entity(
-                Account::reference(),
-                WorthQueryApplicationEntityKey::new("acct-member").unwrap(),
-            )?;
+            let member = writer
+                .create_entity(Account::reference(), WorthQueryApplicationEntityKey::new("acct-member").unwrap())?;
             writer.initialize_field(
                 &member,
-                AccountKey::at("AccountKey"),
+                select_field::<_, _, _, String, _, _>(Records, Account, AccountFacts, "AccountKey"),
                 "acct-member".to_owned(),
             )?;
             writer.initialize_field(
                 &member,
-                AccountStatus::at("AccountStatus"),
+                select_field::<_, _, _, String, _, _>(Records, Account, AccountFacts, "AccountStatus"),
                 "pending-membership".to_owned(),
             )?;
             let derived = writer.create_entity(
                 Derived::reference(),
                 WorthQueryApplicationEntityKey::new(format!("derived:{}", input.key)).unwrap(),
             )?;
-            writer.initialize_field(&derived, DerivedKey::at("DerivedKey"), input.key.clone())?;
             writer.initialize_field(
                 &derived,
-                DerivedMarker::at("DerivedMarker"),
+                select_field::<_, _, _, String, _, _>(Records, Derived, DerivedFacts, "DerivedKey"),
+                input.key.clone(),
+            )?;
+            writer.initialize_field(
+                &derived,
+                select_field::<_, _, _, String, _, _>(Records, Derived, DerivedFacts, "DerivedMarker"),
                 "pending-membership".to_owned(),
             )?;
             writer.create_output::<BornDerived>(&derived)
@@ -214,29 +221,29 @@ impl OperationHandler<IndexedSelectionSchema, PreserveBinding> for Handler {
         &self,
         _: &PreserveInput,
         reader: &mut DecisionReader<'_, '_, '_, IndexedSelectionSchema, PreserveBinding>,
-    ) -> Result<
-        (
-            usize,
-            WorthQueryInvariantMutationTarget<IndexedSelectionSchema, Derived>,
-        ),
-        HandlerFailure<Done>,
-    > {
-        let prepared = match reader.prepare_entity_selection(AccountStatus::at("AccountStatus")) {
+    ) -> Result<(usize, WorthQueryInvariantMutationTarget<IndexedSelectionSchema, Derived>), HandlerFailure<Done>> {
+        let prepared = match reader.prepare_entity_selection(select_field::<_, _, _, String, _, _>(
+            Records,
+            Account,
+            AccountFacts,
+            "AccountStatus",
+        )) {
             Ok(p) => p,
             Err(e) => return Err(HandlerFailure::Execution(e)),
         };
-        let count =
-            match reader.select_entities_prepared(&prepared, "pending-membership".to_owned(), 2) {
-                Ok(matches) => matches.len(),
-                Err(e) => return Err(HandlerFailure::Execution(e)),
-            };
+        let count = match reader.select_entities_prepared(&prepared, "pending-membership".to_owned(), 2) {
+            Ok(matches) => matches.len(),
+            Err(e) => return Err(HandlerFailure::Execution(e)),
+        };
         let prior = match reader
             .prior_output_preserved_or_created::<PreserveBinding, KeptDerived, InitialBinding, BornDerived>()
         {
             Ok(p) => p,
             Err(e) => return Err(HandlerFailure::Execution(e)),
         };
-        if let Err(e) = reader.field(&prior, DerivedMarker::at("DerivedMarker")) {
+        if let Err(e) =
+            reader.field(&prior, select_field::<_, _, _, String, _, _>(Records, Derived, DerivedFacts, "DerivedMarker"))
+        {
             return Err(HandlerFailure::Execution(e));
         }
         let target = match reader.mutation_target(&prior) {
@@ -248,17 +255,14 @@ impl OperationHandler<IndexedSelectionSchema, PreserveBinding> for Handler {
     fn build_candidate(
         &self,
         _: &PreserveInput,
-        (count, target): (
-            usize,
-            WorthQueryInvariantMutationTarget<IndexedSelectionSchema, Derived>,
-        ),
+        (count, target): (usize, WorthQueryInvariantMutationTarget<IndexedSelectionSchema, Derived>),
         writer: &mut CandidateWriter<'_, IndexedSelectionSchema, PreserveBinding>,
     ) -> Result<Done, HandlerFailure<Done>> {
         let res = (|| {
             let derived = writer.projected_entity(&target)?;
             writer.write_field(
                 &derived,
-                DerivedMarker::at("DerivedMarker"),
+                select_field::<_, _, _, String, _, _>(Records, Derived, DerivedFacts, "DerivedMarker"),
                 format!("count:{count}"),
             )?;
             writer.preserve_output::<KeptDerived>(&derived)
@@ -277,13 +281,17 @@ impl OperationHandler<IndexedSelectionSchema, UpdateStatusBinding> for Handler {
         &self,
         input: &UpdateStatusInput,
         reader: &mut DecisionReader<'_, '_, '_, IndexedSelectionSchema, UpdateStatusBinding>,
-    ) -> Result<WorthQueryInvariantMutationTarget<IndexedSelectionSchema, Account>, HandlerFailure<Done>>
-    {
-        let account = match reader.resolve_entity(AccountKey::at("AccountKey"), input.key.clone()) {
+    ) -> Result<WorthQueryInvariantMutationTarget<IndexedSelectionSchema, Account>, HandlerFailure<Done>> {
+        let account = match reader.resolve_entity(
+            select_field::<_, _, _, String, _, _>(Records, Account, AccountFacts, "AccountKey"),
+            input.key.clone(),
+        ) {
             Ok(a) => a,
             Err(e) => return Err(HandlerFailure::Execution(e)),
         };
-        if let Err(e) = reader.field(&account, AccountStatus::at("AccountStatus")) {
+        if let Err(e) = reader
+            .field(&account, select_field::<_, _, _, String, _, _>(Records, Account, AccountFacts, "AccountStatus"))
+        {
             return Err(HandlerFailure::Execution(e));
         }
         match reader.mutation_target(&account) {
@@ -301,7 +309,7 @@ impl OperationHandler<IndexedSelectionSchema, UpdateStatusBinding> for Handler {
             let account = writer.projected_entity(&target)?;
             writer.write_field(
                 &account,
-                AccountStatus::at("AccountStatus"),
+                select_field::<_, _, _, String, _, _>(Records, Account, AccountFacts, "AccountStatus"),
                 input.status.clone(),
             )
         })();
@@ -331,9 +339,7 @@ pub struct Demand(pub String);
 impl WorthQueryApplicationOutputDemand<IndexedSelectionSchema> for Demand {
     type OutputFamily = Family;
     fn source_intent(&self) -> ReadAccount {
-        ReadAccount {
-            key: self.0.clone(),
-        }
+        ReadAccount { key: self.0.clone() }
     }
 }
 pub struct InitialProducer;

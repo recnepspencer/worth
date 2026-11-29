@@ -1,6 +1,8 @@
 //! Real disjoint rings and discovery relations; population changes no policy or schema.
 use super::*;
 use crate::application_invariant_acceptance::seed::grant_body_editor;
+use worth_query_decl::facade::application_schema::fragment::select_field;
+use worth_query_decl::facade::application_schema::fragment::RecordSelection;
 use worth_query_host::facade::primary_graph::{
     WorthQueryApplicationEntityKey, WorthQueryApplicationEntitySeed,
     WorthQueryApplicationRelationSeed, WorthQueryPrimaryGraphBootstrap,
@@ -21,10 +23,42 @@ fn ring(graph: &mut WorthQueryPrimaryGraphBootstrap<Schema>, anchor: &str) {
         graph
             .bind_entity(
                 WorthQueryApplicationEntitySeed::new(Body::reference::<Schema>(), entity(&key))
-                    .field(BodyKey::at("BodyKey"), key)
-                    .field(Length::at("Length"), length(1))
-                    .field(PositionX::at("PositionX"), length(x))
-                    .field(PositionY::at("PositionY"), length(y)),
+                    .field(
+                        select_field::<_, _, _, String, _, _>(
+                            worth_query_topology_entry::TopologyRecords,
+                            worth_query_topology_entry::Body,
+                            worth_query_topology_entry::PlanarPosition,
+                            "BodyKey",
+                        ),
+                        key,
+                    )
+                    .field(
+                        select_field::<_, _, _, <Length as RecordSelection>::Value, _, _>(
+                            worth_query_topology_entry::TopologyRecords,
+                            worth_query_topology_entry::Body,
+                            worth_query_topology_entry::Geometry,
+                            "Length",
+                        ),
+                        length(1),
+                    )
+                    .field(
+                        select_field::<_, _, _, <PositionX as RecordSelection>::Value, _, _>(
+                            worth_query_topology_entry::TopologyRecords,
+                            worth_query_topology_entry::Body,
+                            worth_query_topology_entry::PlanarPosition,
+                            "PositionX",
+                        ),
+                        length(x),
+                    )
+                    .field(
+                        select_field::<_, _, _, <PositionY as RecordSelection>::Value, _, _>(
+                            worth_query_topology_entry::TopologyRecords,
+                            worth_query_topology_entry::Body,
+                            worth_query_topology_entry::PlanarPosition,
+                            "PositionY",
+                        ),
+                        length(y),
+                    ),
             )
             .unwrap();
     }

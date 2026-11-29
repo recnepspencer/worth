@@ -2,6 +2,8 @@ use crate::domain_computation::primary_graph::output_lineage::ownership_oracle::
 use std::sync::atomic::AtomicUsize;
 use std::sync::Arc;
 use worth_foundational::facade::ApplicationBuildIdentity;
+use worth_query_decl::facade::application_schema::fragment::select_field;
+use worth_query_decl::facade::application_schema::fragment::RecordSelection;
 use worth_query_execution::facade::application_installation::in_memory_program;
 use worth_query_execution::facade::application_installation::WorthQueryApplicationLimits;
 use worth_query_execution::facade::application_installation::WorthQueryProgramApplicationRuntime;
@@ -254,10 +256,10 @@ pub fn install<Schema: BirthSchema + ApplicationSchemaComposition<Contributions 
                         Body::reference(),
                         WorthQueryApplicationEntityKey::new(key).unwrap(),
                     )
-                    .field(BodyKey::at("BodyKey"), key.to_owned())
-                    .field(Length::at("Length"), PositiveLength::new(11).unwrap())
-                    .field(PositionX::at("PositionX"), PositiveLength::new(x).unwrap())
-                    .field(PositionY::at("PositionY"), PositiveLength::new(y).unwrap()),
+                    .field(select_field::<_, _, _, String, _, _>(TopologyRecords, Body, PlanarPosition, "BodyKey"), key.to_owned())
+                    .field(select_field::<_, _, _, <Length as RecordSelection>::Value, _, _>(TopologyRecords, Body, Geometry, "Length"), PositiveLength::new(11).unwrap())
+                    .field(select_field::<_, _, _, <PositionX as RecordSelection>::Value, _, _>(TopologyRecords, Body, PlanarPosition, "PositionX"), PositiveLength::new(x).unwrap())
+                    .field(select_field::<_, _, _, <PositionY as RecordSelection>::Value, _, _>(TopologyRecords, Body, PlanarPosition, "PositionY"), PositiveLength::new(y).unwrap()),
                 )?;
             }
             for (from, to) in [

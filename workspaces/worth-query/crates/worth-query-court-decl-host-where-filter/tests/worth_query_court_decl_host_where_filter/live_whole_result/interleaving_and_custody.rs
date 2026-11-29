@@ -9,6 +9,7 @@ use super::schema::{Project, ProjectKey};
 use super::world::{install, live_limits, run_mutate, FUTURE_DUE_DAYS, TODAY_CUTOFF_DAYS};
 use super::{keys_of, mutate_op, seed};
 use worth_query_decl::facade::application_query::ApplicationQueryParameterSet;
+use worth_query_decl::facade::application_schema::fragment::select_field;
 use worth_query_host::facade::application_entry::{
     WorthQueryApplicationLiveLimits, WorthQueryApplicationRequestExt,
 };
@@ -62,7 +63,12 @@ fn first_subscriber_interleaving_refuses_stale_open_instead_of_losing_commit() {
             let scope_entity = selected_a
                 .resolve_entity(
                     &phase,
-                    ProjectKey::at("ProjectKey"),
+                    select_field::<_, _, _, String, _, _>(
+                        super::schema::Board,
+                        Project,
+                        super::schema::ProjectFacts,
+                        "ProjectKey",
+                    ),
                     "p1".to_owned(),
                     &scope,
                     WorthQueryPrincipalResolutionMode::Ordinary,

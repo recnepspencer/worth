@@ -1,6 +1,8 @@
 //! Governed readback distinguishes missing draft note from present empty text.
 pub use super::query::{DocumentQueryParameters, DocumentQueryParametersBinding};
 pub use super::schema::*;
+use worth_query_decl::facade::application_schema::fragment::select_field;
+use worth_query_decl::facade::application_schema::fragment::RecordSelection;
 pub use worth_query_host::facade::{
     application_entry::WorthQueryApplicationRequestExt,
     declaration::{application_query::*, application_schema::*},
@@ -42,21 +44,36 @@ pub fn identity<Schema: BodySchemaBinding>(
 ) -> ApplicationQueryResultFieldRef<DraftQuery, IdentitySlot, Schema, DocumentIdentityField> {
     ApplicationQueryResultFieldRef::new(
         "identity",
-        DocumentIdentityField::at("DocumentIdentityField"),
+        select_field::<_, _, _, String, _, _>(
+            BodyModel,
+            Document,
+            DocumentFacts,
+            "DocumentIdentityField",
+        ),
     )
 }
 pub fn note<Schema: BodySchemaBinding>(
 ) -> ApplicationQueryOptionalResultFieldRef<DraftQuery, NoteSlot, Schema, DocumentDraftNoteField> {
     ApplicationQueryOptionalResultFieldRef::new(
         "note",
-        DocumentDraftNoteField::at("DocumentDraftNoteField"),
+        select_field::<_, _, _, <DocumentDraftNoteField as RecordSelection>::Value, _, _>(
+            BodyModel,
+            Document,
+            DocumentDraftFacts,
+            "DocumentDraftNoteField",
+        ),
     )
 }
 pub fn audit_source<Schema: BodySchemaBinding>(
 ) -> ApplicationQueryResultFieldRef<DraftQuery, AuditSourceSlot, Schema, DocumentAuditSourceField> {
     ApplicationQueryResultFieldRef::new(
         "audit_source",
-        DocumentAuditSourceField::at("DocumentAuditSourceField"),
+        select_field::<_, _, _, u64, _, _>(
+            BodyModel,
+            Document,
+            DocumentFacts,
+            "DocumentAuditSourceField",
+        ),
     )
 }
 
@@ -124,7 +141,12 @@ impl<const DESTINATION: u64> ApplicationQueryBinding<DocumentRetentionSchema<DES
     const IDENTITY: &'static str = "worth.query.body-court.draft-query-binding.v1";
     const LIMITS: ApplicationQueryBindingLimits = ApplicationQueryBindingLimits::results(1);
     fn scope_field() -> DocumentIdentityField {
-        DocumentIdentityField::at("DocumentIdentityField")
+        select_field::<_, _, _, String, _, _>(
+            BodyModel,
+            Document,
+            DocumentFacts,
+            "DocumentIdentityField",
+        )
     }
     fn principal_binding() -> ApplicationPrincipalBindingRef<
         DocumentRetentionSchema<DESTINATION>,
@@ -146,7 +168,12 @@ impl<const DESTINATION: u64> ApplicationQueryIntent<DocumentRetentionSchema<DEST
     }
     fn into_scope(self) -> Scope<DESTINATION> {
         Scope::new(
-            DocumentIdentityField::at("DocumentIdentityField"),
+            select_field::<_, _, _, String, _, _>(
+                BodyModel,
+                Document,
+                DocumentFacts,
+                "DocumentIdentityField",
+            ),
             self.identity,
         )
     }

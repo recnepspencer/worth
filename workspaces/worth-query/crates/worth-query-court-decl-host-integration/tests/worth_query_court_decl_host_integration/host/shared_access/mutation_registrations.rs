@@ -32,9 +32,33 @@ impl Registration<SharedProjectSchema> for WriteProjectVersion {
                 .finish(),
         )
         .operation_projection_work_budget(Self::reference(), 64)
-        .operation_read_field(Self::reference(), ProjectKeyField::at("ProjectKey"))
-        .operation_read_field(Self::reference(), ProjectVersionField::at("ProjectVersion"))
-        .operation_write(Self::reference(), ProjectVersionField::at("ProjectVersion"))
+        .operation_read_field(
+            Self::reference(),
+            select_field::<_, _, _, String, _, _>(
+                super::schema::SharedModel,
+                super::schema::Project,
+                super::schema::ProjectStateAspect,
+                "ProjectKey",
+            ),
+        )
+        .operation_read_field(
+            Self::reference(),
+            select_field::<_, _, _, u64, _, _>(
+                super::schema::SharedModel,
+                super::schema::Project,
+                super::schema::ProjectStateAspect,
+                "ProjectVersion",
+            ),
+        )
+        .operation_write(
+            Self::reference(),
+            select_field::<_, _, _, u64, _, _>(
+                super::schema::SharedModel,
+                super::schema::Project,
+                super::schema::ProjectStateAspect,
+                "ProjectVersion",
+            ),
+        )
         .operation_emit(Self::reference(), ProjectUpdatedEffect::reference()))
     }
 }
@@ -65,15 +89,41 @@ impl Registration<SharedProjectSchema> for GrantProjectAccess {
                 .finish(),
         )
         .operation_projection_work_budget(Self::reference(), 64)
-        .operation_read_field(Self::reference(), ProjectKeyField::at("ProjectKey"))
-        .operation_read_field(Self::reference(), PrincipalIdField::at("PrincipalIdField"))
         .operation_read_field(
             Self::reference(),
-            ExternalIdentityField::at("ExternalIdentityField"),
+            select_field::<_, _, _, String, _, _>(
+                super::schema::SharedModel,
+                super::schema::Project,
+                super::schema::ProjectStateAspect,
+                "ProjectKey",
+            ),
         )
         .operation_read_field(
             Self::reference(),
-            MappingStatusField::at("MappingStatusField"),
+            select_field::<_, _, _, u64, _, _>(
+                super::schema::SharedModel,
+                super::schema::Principal,
+                super::schema::PrincipalIdentityAspect,
+                "PrincipalIdField",
+            ),
+        )
+        .operation_read_field(
+            Self::reference(),
+            select_field::<_, _, _, <ExternalIdentityField as RecordSelection>::Value, _, _>(
+                super::schema::SharedModel,
+                super::schema::ExternalMapping,
+                super::schema::ExternalIdentityAspect,
+                "ExternalIdentityField",
+            ),
+        )
+        .operation_read_field(
+            Self::reference(),
+            select_field::<_, _, _, <MappingStatusField as RecordSelection>::Value, _, _>(
+                super::schema::SharedModel,
+                super::schema::ExternalMapping,
+                super::schema::ExternalIdentityAspect,
+                "MappingStatusField",
+            ),
         )
         .operation_read_relation(Self::reference(), MappingTarget::reference())
         .operation_create(Self::reference(), ProjectGrant::reference())

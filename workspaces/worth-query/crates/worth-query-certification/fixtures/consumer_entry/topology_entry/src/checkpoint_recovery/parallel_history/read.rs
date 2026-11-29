@@ -38,7 +38,10 @@ impl<S: SchemaBinding> ApplicationQueryMarkerIdentity<S> for Query {
     const SCOPE_TYPE_NAME: &'static str = "Node";
 }
 fn value<S: SchemaBinding>() -> ApplicationQueryResultFieldRef<Query, ValueSlot, S, Value> {
-    ApplicationQueryResultFieldRef::new("value", Value::at("Value"))
+    ApplicationQueryResultFieldRef::new(
+        "value",
+        select_field::<_, _, _, u64, _, _>(HistoryRecords, Node, NodeFacts, "Value"),
+    )
 }
 fn applied<S: SchemaBinding>() -> ApplicationQueryResultFieldRef<Query, AppliedSlot, S, Applied> {
     ApplicationQueryResultFieldRef::new(

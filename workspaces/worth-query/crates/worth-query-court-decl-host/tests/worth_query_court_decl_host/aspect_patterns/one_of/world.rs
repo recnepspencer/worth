@@ -112,7 +112,15 @@ fn seed_one_of(
         );
     }
     if retirement {
-        seed = seed.field(sparse::annotation::AnnotationValue::at("Value"), 21);
+        seed = seed.field(
+            select_field::<_, _, _, u64, _, _>(
+                PatternModel,
+                Record,
+                crate::aspect_patterns::one_of::sparse::annotation::Annotation,
+                "Value",
+            ),
+            21,
+        );
     }
     graph.bind_entity(seed)?;
     bind_record_editor(graph, "record")?;
@@ -130,8 +138,24 @@ fn seed_one_of(
                 select_field::<_, _, _, u64, _, _>(PatternModel, Record, Third, "ThirdValue"),
                 33,
             )
-            .field(sparse::annotation::AnnotationValue::at("Value"), 81)
-            .field(sparse::annotation::AnnotationNote::at("Note"), 77)
+            .field(
+                select_field::<_, _, _, u64, _, _>(
+                    PatternModel,
+                    Record,
+                    crate::aspect_patterns::one_of::sparse::annotation::Annotation,
+                    "Value",
+                ),
+                81,
+            )
+            .field(
+                select_field::<_, _, _, u64, _, _>(
+                    PatternModel,
+                    Record,
+                    crate::aspect_patterns::one_of::sparse::annotation::Annotation,
+                    "Note",
+                ),
+                77,
+            )
         } else {
             seed.field(
                 select_field::<_, _, _, u64, _, _>(PatternModel, Record, First, "FirstValue"),

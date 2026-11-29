@@ -1,6 +1,7 @@
 //! Queries, result bindings, and binding context for ordered-index courts.
 use super::schema::*;
 use worth_query_decl::facade::application_query::*;
+use worth_query_decl::facade::application_schema::fragment::select_field;
 use worth_query_decl::facade::{
     application_schema::*, worth_query_application_query, worth_query_portable_type,
     worth_query_query_binding, worth_query_structured_value_binding,
@@ -58,18 +59,30 @@ worth_query_application_query!(pub FindFocusOverlapQuery for DaymarkSchema,
     scope Workspace => "Workspace", name "daymark_find_focus_overlap");
 
 pub fn task_key<Q>() -> ApplicationQueryResultFieldRef<Q, KeySlot, DaymarkSchema, TaskKeyField> {
-    ApplicationQueryResultFieldRef::new("key", TaskKeyField::at("TaskKey"))
+    ApplicationQueryResultFieldRef::new(
+        "key",
+        select_field::<_, _, _, u64, _, _>(Daymark, TaskItem, TaskFacts, "TaskKey"),
+    )
 }
 pub fn task_title<Q>() -> ApplicationQueryResultFieldRef<Q, TitleSlot, DaymarkSchema, TaskTitleField>
 {
-    ApplicationQueryResultFieldRef::new("title", TaskTitleField::at("TaskTitle"))
+    ApplicationQueryResultFieldRef::new(
+        "title",
+        select_field::<_, _, _, String, _, _>(Daymark, TaskItem, TaskFacts, "TaskTitle"),
+    )
 }
 pub fn start_min<Q>() -> ApplicationQueryResultFieldRef<Q, StartSlot, DaymarkSchema, StartMinField>
 {
-    ApplicationQueryResultFieldRef::new("start_min", StartMinField::at("StartMin"))
+    ApplicationQueryResultFieldRef::new(
+        "start_min",
+        select_field::<_, _, _, i64, _, _>(Daymark, TaskItem, TaskFacts, "StartMin"),
+    )
 }
 pub fn end_min<Q>() -> ApplicationQueryResultFieldRef<Q, EndSlot, DaymarkSchema, EndMinField> {
-    ApplicationQueryResultFieldRef::new("end_min", EndMinField::at("EndMin"))
+    ApplicationQueryResultFieldRef::new(
+        "end_min",
+        select_field::<_, _, _, i64, _, _>(Daymark, TaskItem, TaskFacts, "EndMin"),
+    )
 }
 fn prefix_probe() -> ApplicationQueryParameterRef<
     FindTitlePrefixQuery,
@@ -179,19 +192,19 @@ worth_query_query_binding!(pub SourceBinding for ReadTasks, schema DaymarkSchema
     query SourceQuery, parameters ParamsBinding => |_| ApplicationQueryParameterSet::new(),
     result TaskRowBinding, principal PrincipalBinding, mapping ExternalMapping, principal_entity Principal,
     principal_identity u64, identity_binding U64ApplicationValueBinding,
-    scope WorkspaceKeyField, field WorkspaceKeyField::at("WorkspaceKey"), value source_ws, limits results 64);
+    scope WorkspaceKeyField, field select_field::<_, _, _, String, _, _>(Daymark, Workspace, WorkspaceFacts, "WorkspaceKey"), value source_ws, limits results 64);
 worth_query_query_binding!(pub FindTitlePrefixBinding for FindTitlePrefix, schema DaymarkSchema,
     identity "ordered-index-adapter.find-prefix-binding.v1", input FindTitlePrefixInput,
     query FindTitlePrefixQuery, parameters ParamsBinding => |i: &FindTitlePrefix| ApplicationQueryParameterSet::new().bind(prefix_probe(), i.prefix.clone()).unwrap(),
     result TaskRowBinding, principal PrincipalBinding, mapping ExternalMapping, principal_entity Principal,
     principal_identity u64, identity_binding U64ApplicationValueBinding,
-    scope WorkspaceKeyField, field WorkspaceKeyField::at("WorkspaceKey"), value prefix_ws, limits results 64);
+    scope WorkspaceKeyField, field select_field::<_, _, _, String, _, _>(Daymark, Workspace, WorkspaceFacts, "WorkspaceKey"), value prefix_ws, limits results 64);
 worth_query_query_binding!(pub FindFocusOverlapBinding for FindFocusOverlap, schema DaymarkSchema,
     identity "ordered-index-adapter.find-focus-binding.v1", input FindFocusOverlapInput,
     query FindFocusOverlapQuery, parameters ParamsBinding => |i: &FindFocusOverlap| ApplicationQueryParameterSet::new().bind(focus_probe(), i.window).unwrap(),
     result TaskRowBinding, principal PrincipalBinding, mapping ExternalMapping, principal_entity Principal,
     principal_identity u64, identity_binding U64ApplicationValueBinding,
-    scope WorkspaceKeyField, field WorkspaceKeyField::at("WorkspaceKey"), value focus_ws, limits results 64);
+    scope WorkspaceKeyField, field select_field::<_, _, _, String, _, _>(Daymark, Workspace, WorkspaceFacts, "WorkspaceKey"), value focus_ws, limits results 64);
 
 worth_query_structured_value_binding!(pub BodyResultBinding for () { identity: "ordered-index-adapter.body-result.v1" });
 worth_query_structured_value_binding!(pub BodyDenialBinding for WorthQueryOperationBodyDenial { identity: "ordered-index-adapter.body-denial.v1" });

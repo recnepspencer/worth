@@ -4,6 +4,7 @@
 //! recovery guard.
 
 use std::sync::{Mutex, PoisonError};
+use worth_query_decl::facade::application_schema::fragment::select_field;
 
 use worth_query_host::facade::primary_graph::{
     HandlerExecutionDenial, WorthQueryInvariantMutationTarget,
@@ -48,9 +49,25 @@ pub(super) fn decide<Schema: TopologyModelBinding>(
     let Some(write) = *OWN_WRITE.lock().unwrap_or_else(PoisonError::into_inner) else {
         return Ok(None);
     };
-    let entry = reader.resolve_entity(EntryNumber::at("EntryNumber"), write.number)?;
+    let entry = reader.resolve_entity(
+        select_field::<_, _, _, u64, _, _>(
+            super::facts::FactsRecords,
+            SetEntry,
+            super::facts::SetEntryFacts,
+            "EntryNumber",
+        ),
+        write.number,
+    )?;
     if write.read == OwnWriteRead::Observed {
-        reader.field(&entry, EntryValueBits::at("EntryValueBits"))?;
+        reader.field(
+            &entry,
+            select_field::<_, _, _, u64, _, _>(
+                super::facts::FactsRecords,
+                SetEntry,
+                super::facts::SetEntryFacts,
+                "EntryValueBits",
+            ),
+        )?;
     }
     Ok(Some((reader.mutation_target(&entry)?, write.bits)))
 }

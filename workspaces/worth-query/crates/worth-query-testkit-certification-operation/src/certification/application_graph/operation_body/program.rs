@@ -3,10 +3,10 @@ pub use super::binding::{BodyBinding, SourceBinding};
 pub use super::draft::DraftBinding;
 pub use super::query::{document_retention_query_definition, DocumentRetentionQueryBinding};
 pub use super::schema::*;
+use worth_query_decl::facade::application_schema::fragment::select_field;
+use worth_query_decl::facade::application_schema::fragment::RecordSelection;
 pub use worth_query_host::facade::{
-    application_contribution::{
-        WorthQueryApplicationContribution, WorthQueryApplicationContributionSetup,
-    },
+    application_contribution::{WorthQueryApplicationContribution, WorthQueryApplicationContributionSetup},
     declaration::{application_program::*, application_schema::*},
     primary_graph::WorthQueryPrimaryGraphInstallationDenial,
 };
@@ -26,18 +26,20 @@ impl<const DESTINATION: u64> ApplicationSchemaContribution<DocumentRetentionSche
     type Members = (BodyModel, Contracts<DESTINATION>);
 }
 
-pub fn require_draft_note_body<const DESTINATION: u64>() -> ApplicationOperationBody<
-    DocumentRetentionSchema<DESTINATION>,
-    RequireDraftNote,
-    super::draft::DraftInput,
-> {
+pub fn require_draft_note_body<const DESTINATION: u64>(
+) -> ApplicationOperationBody<DocumentRetentionSchema<DESTINATION>, RequireDraftNote, super::draft::DraftInput> {
     let body = RequireDraftNote::reference::<DocumentRetentionSchema<DESTINATION>>().body();
     let body = if matches!(DESTINATION, 25..=27 | 29) {
         let operands = RequireDraftNote::reference::<DocumentRetentionSchema<DESTINATION>>()
             .requirement_operands()
             .presence(
                 "active",
-                DocumentDraftNoteField::at("DocumentDraftNoteField"),
+                select_field::<_, _, _, <DocumentDraftNoteField as RecordSelection>::Value, _, _>(
+                    BodyModel,
+                    Document,
+                    DocumentDraftFacts,
+                    "DocumentDraftNoteField",
+                ),
             )
             .unwrap()
             .outgoing_item_count("members", DocumentMembers::reference())
@@ -64,7 +66,15 @@ pub fn require_draft_note_body<const DESTINATION: u64>() -> ApplicationOperation
     } else if DESTINATION == 28 {
         let operands = RequireDraftNote::reference::<DocumentRetentionSchema<DESTINATION>>()
             .requirement_operands()
-            .field("note", DocumentDraftNoteField::at("DocumentDraftNoteField"))
+            .field(
+                "note",
+                select_field::<_, _, _, <DocumentDraftNoteField as RecordSelection>::Value, _, _>(
+                    BodyModel,
+                    Document,
+                    DocumentDraftFacts,
+                    "DocumentDraftNoteField",
+                ),
+            )
             .unwrap();
         let reader = worth_foundational::expression_api::expressions()
             .reading_within(ApplicationOperationBodyRequirementExpression::PROFILE);
@@ -80,10 +90,15 @@ pub fn require_draft_note_body<const DESTINATION: u64>() -> ApplicationOperation
     } else if DESTINATION == 24 {
         body
     } else {
-        body.require_present(DocumentDraftNoteField::at("DocumentDraftNoteField"))
-            .unwrap()
+        body.require_present(select_field::<_, _, _, <DocumentDraftNoteField as RecordSelection>::Value, _, _>(
+            BodyModel,
+            Document,
+            DocumentDraftFacts,
+            "DocumentDraftNoteField",
+        ))
+        .unwrap()
     };
-    body.assign(DocumentAuditSourceField::at("DocumentAuditSourceField"), 12)
+    body.assign(select_field::<_, _, _, u64, _, _>(BodyModel, Document, DocumentFacts, "DocumentAuditSourceField"), 12)
         .unwrap()
         .finish()
         .unwrap()
@@ -95,21 +110,15 @@ impl<const DESTINATION: u64> WorthQueryApplicationContribution<DocumentRetention
     type Configuration = Installation;
     fn configure(
         install: Installation,
-        setup: &mut WorthQueryApplicationContributionSetup<
-            '_,
-            DocumentRetentionSchema<DESTINATION>,
-        >,
+        setup: &mut WorthQueryApplicationContributionSetup<'_, DocumentRetentionSchema<DESTINATION>>,
     ) -> Result<(), WorthQueryPrimaryGraphInstallationDenial> {
         match install {
             Installation::Native => {
                 if matches!(DESTINATION, 120..=125) {
-                    setup
-                        .operation_body::<super::retirement::binding::ReplaceBinding<DESTINATION>>(
-                        )?;
+                    setup.operation_body::<super::retirement::binding::ReplaceBinding<DESTINATION>>()?;
                 }
                 if matches!(DESTINATION, 30 | 31) {
-                    setup
-                        .operation_body::<super::genesis::binding::CreateBinding<DESTINATION>>()?;
+                    setup.operation_body::<super::genesis::binding::CreateBinding<DESTINATION>>()?;
                 }
                 if matches!(DESTINATION, 37 | 38) {
                     setup.operation_body::<super::output::related::binding::RelatedBinding<DESTINATION>>()?;
@@ -135,9 +144,7 @@ impl<const DESTINATION: u64> WorthQueryApplicationContribution<DocumentRetention
 }
 
 pub struct BodyFeature;
-impl<const DESTINATION: u64> ApplicationFeature<DocumentRetentionSchema<DESTINATION>>
-    for BodyFeature
-{
+impl<const DESTINATION: u64> ApplicationFeature<DocumentRetentionSchema<DESTINATION>> for BodyFeature {
     type Inputs = ApplicationFeatureInputLeaf;
     const IDENTITY: &'static str = "worth.query.body-court.feature.v1";
 }
@@ -148,19 +155,13 @@ impl<const DESTINATION: u64> ApplicationProgramDefinition<DocumentRetentionSchem
     type Contributions = (BodyContribution<DESTINATION>,);
     type Outputs = ApplicationProgramOutputs<ApplicationNoOutputGraph>;
     type Rules = ApplicationRuleLeaf;
-    const IDENTITY: ApplicationProgramIdentity =
-        ApplicationProgramIdentity::new("worth.query.body-court.program.v1");
+    const IDENTITY: ApplicationProgramIdentity = ApplicationProgramIdentity::new("worth.query.body-court.program.v1");
     fn feature_specs() -> Vec<ApplicationFeatureSpec> {
-        let feature =
-            ApplicationFeatureSpec::root::<DocumentRetentionSchema<DESTINATION>, BodyFeature>();
+        let feature = ApplicationFeatureSpec::root::<DocumentRetentionSchema<DESTINATION>, BodyFeature>();
         let feature = if matches!(DESTINATION, 37 | 38) {
-            feature
-                .native_action::<super::output::related::binding::RelatedBinding<DESTINATION>>()
-                .finish_action()
+            feature.native_action::<super::output::related::binding::RelatedBinding<DESTINATION>>().finish_action()
         } else {
-            feature
-                .native_action::<BodyBinding<DESTINATION>>()
-                .finish_action()
+            feature.native_action::<BodyBinding<DESTINATION>>().finish_action()
         };
         let feature = feature
             .native_action::<SourceBinding<DESTINATION>>()
@@ -175,16 +176,12 @@ impl<const DESTINATION: u64> ApplicationProgramDefinition<DocumentRetentionSchem
             .finish_action();
         let feature = super::native_scalars::declaration::actions::<DESTINATION, _>(feature);
         let feature = if matches!(DESTINATION, 30 | 31) {
-            feature
-                .native_action::<super::genesis::binding::CreateBinding<DESTINATION>>()
-                .finish_action()
+            feature.native_action::<super::genesis::binding::CreateBinding<DESTINATION>>().finish_action()
         } else {
             feature
         };
         let feature = if matches!(DESTINATION, 120..=125) {
-            feature
-                .native_action::<super::retirement::binding::ReplaceBinding<DESTINATION>>()
-                .finish_action()
+            feature.native_action::<super::retirement::binding::ReplaceBinding<DESTINATION>>().finish_action()
         } else {
             feature
         };
@@ -192,22 +189,22 @@ impl<const DESTINATION: u64> ApplicationProgramDefinition<DocumentRetentionSchem
     }
 }
 
-pub fn schema<const DESTINATION: u64>(
-) -> ApplicationSchemaDeclaration<DocumentRetentionSchema<DESTINATION>> {
+pub fn schema<const DESTINATION: u64>() -> ApplicationSchemaDeclaration<DocumentRetentionSchema<DESTINATION>> {
     <DocumentRetentionSchema<DESTINATION> as ApplicationSchema>::declaration().unwrap()
 }
 pub fn validated<const DESTINATION: u64>(
     schema: &ApplicationSchemaDeclaration<DocumentRetentionSchema<DESTINATION>>,
 ) -> ValidatedApplicationProgram<DocumentRetentionSchema<DESTINATION>, BodyProgram<DESTINATION>> {
     ApplicationProgramAuthoring::<DocumentRetentionSchema<DESTINATION>, BodyProgram<DESTINATION>>::begin()
-        .with_schema(schema).validated_program().unwrap()
+        .with_schema(schema)
+        .validated_program()
+        .unwrap()
 }
 
 pub struct Contracts<const DESTINATION: u64>;
 impl<const DESTINATION: u64>
-    worth_query_decl::facade::application_schema::fragment::Registration<
-        DocumentRetentionSchema<DESTINATION>,
-    > for Contracts<DESTINATION>
+    worth_query_decl::facade::application_schema::fragment::Registration<DocumentRetentionSchema<DESTINATION>>
+    for Contracts<DESTINATION>
 {
     fn register(
         schema: ApplicationSchemaDeclarationBuilder<DocumentRetentionSchema<DESTINATION>>,
@@ -218,143 +215,140 @@ impl<const DESTINATION: u64>
         Ok({
             let body = super::retention_body::body::<DESTINATION>();
             let schema = schema
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-            .principal_binding(DocumentPrincipalBinding::reference())
-
-            .operation(
-                SetRetention::reference()
-                    .definition()
-                    .no_external_effect()
-                    .no_aftermath()
-                    .finish()
-                    .with_body(body)
-                    .unwrap(),
-            )
-            .operation(
-                SetAuditSource::reference()
-                    .definition()
-                    .no_external_effect()
-                    .no_aftermath()
-                    .finish()
-                    .with_body(
-                        SetAuditSource::reference()
-                            .body()
-                            .assign(DocumentAuditSourceField::at("DocumentAuditSourceField"), 8)
-                            .unwrap()
-                            .finish()
-                            .unwrap(),
-                    )
-                    .unwrap(),
-            )
-            .operation(
-                SetDraftNote::reference()
-                    .definition()
-                    .no_external_effect()
-                    .no_aftermath()
-                    .finish()
-                    .with_body(
-                        SetDraftNote::reference()
-                            .body()
-                            .set_optional_input(DocumentDraftNoteField::at("DocumentDraftNoteField"), "note")
-                            .unwrap()
-                            .finish()
-                            .unwrap(),
-                    )
-                    .unwrap(),
-            )
-            .operation(
-                ClearDraftNote::reference()
-                    .definition()
-                    .no_external_effect()
-                    .no_aftermath()
-                    .finish()
-                    .with_body(
-                        ClearDraftNote::reference()
-                            .body()
-                            .clear_optional(DocumentDraftNoteField::at("DocumentDraftNoteField")).unwrap()
-                            .finish()
-                            .unwrap(),
-                    )
-                    .unwrap(),
-            )
-            .operation(
-                RequireDraftNote::reference()
-                    .definition()
-                    .no_external_effect()
-                    .no_aftermath()
-                    .finish()
-                    .with_body(require_draft_note_body::<DESTINATION>())
-                    .unwrap(),
-            )
-            .operation(
-                UnlinkMember::reference()
-                    .definition()
-                    .no_external_effect()
-                    .no_aftermath()
-                    .finish(),
-            )
-            .operation_projection_work_budget(UnlinkMember::reference(), 32)
-            .operation_read_field(
-                UnlinkMember::reference(),
-                DocumentIdentityField::at("DocumentIdentityField"),
-            )
-            .operation_read_relation(UnlinkMember::reference(), DocumentMembers::reference())
-            .operation_unlink(UnlinkMember::reference(), DocumentMembers::reference())
-            .operation_projection_work_budget(SetAuditSource::reference(), 8)
-            .operation_projection_work_budget(SetDraftNote::reference(), 8)
-            .operation_projection_work_budget(ClearDraftNote::reference(), 8)
-            .operation_read_field(
-                SetRetention::reference(),
-                DocumentIdentityField::at("DocumentIdentityField"),
-            )
-            .operation_read_field(
-                SetAuditSource::reference(),
-                DocumentIdentityField::at("DocumentIdentityField"),
-            )
-            .operation_read_field(
-                SetDraftNote::reference(),
-                DocumentIdentityField::at("DocumentIdentityField"),
-            )
-            .operation_read_field(
-                ClearDraftNote::reference(),
-                DocumentIdentityField::at("DocumentIdentityField"),
-            )
-            .operation_read_field(
-                RequireDraftNote::reference(),
-                DocumentIdentityField::at("DocumentIdentityField"),
-            )
-            .application_mutation_binding::<SourceBinding<DESTINATION>>()
-            .application_mutation_binding::<DraftBinding<DESTINATION, SetDraftNote>>()
-            .application_mutation_binding::<DraftBinding<DESTINATION, ClearDraftNote>>()
-            .application_mutation_binding::<DraftBinding<DESTINATION, RequireDraftNote>>()
-            .application_mutation_binding::<super::requirement_control::UnlinkBinding<DESTINATION>>(
-            )
-            .application_query(document_retention_query_definition::<DESTINATION>())
-            .application_query_binding::<DocumentRetentionQueryBinding<DESTINATION>>()
-            .application_query(super::audit_query::audit_query_definition::<DESTINATION>())
-            .application_query_binding::<super::audit_query::AuditQueryBinding<DESTINATION>>()
-            .application_query(super::draft_query::draft_query_definition::<DESTINATION>())
-            .application_query_binding::<super::draft_query::DraftQueryBinding<DESTINATION>>();
+                .principal_binding(DocumentPrincipalBinding::reference())
+                .operation(
+                    SetRetention::reference()
+                        .definition()
+                        .no_external_effect()
+                        .no_aftermath()
+                        .finish()
+                        .with_body(body)
+                        .unwrap(),
+                )
+                .operation(
+                    SetAuditSource::reference()
+                        .definition()
+                        .no_external_effect()
+                        .no_aftermath()
+                        .finish()
+                        .with_body(
+                            SetAuditSource::reference()
+                                .body()
+                                .assign(
+                                    select_field::<_, _, _, u64, _, _>(
+                                        BodyModel,
+                                        Document,
+                                        DocumentFacts,
+                                        "DocumentAuditSourceField",
+                                    ),
+                                    8,
+                                )
+                                .unwrap()
+                                .finish()
+                                .unwrap(),
+                        )
+                        .unwrap(),
+                )
+                .operation(
+                    SetDraftNote::reference()
+                        .definition()
+                        .no_external_effect()
+                        .no_aftermath()
+                        .finish()
+                        .with_body(
+                            SetDraftNote::reference()
+                                .body()
+                                .set_optional_input(
+                                    select_field::<_, _, _, <DocumentDraftNoteField as RecordSelection>::Value, _, _>(
+                                        BodyModel,
+                                        Document,
+                                        DocumentDraftFacts,
+                                        "DocumentDraftNoteField",
+                                    ),
+                                    "note",
+                                )
+                                .unwrap()
+                                .finish()
+                                .unwrap(),
+                        )
+                        .unwrap(),
+                )
+                .operation(
+                    ClearDraftNote::reference()
+                        .definition()
+                        .no_external_effect()
+                        .no_aftermath()
+                        .finish()
+                        .with_body(
+                            ClearDraftNote::reference()
+                                .body()
+                                .clear_optional(select_field::<
+                                    _,
+                                    _,
+                                    _,
+                                    <DocumentDraftNoteField as RecordSelection>::Value,
+                                    _,
+                                    _,
+                                >(
+                                    BodyModel, Document, DocumentDraftFacts, "DocumentDraftNoteField"
+                                ))
+                                .unwrap()
+                                .finish()
+                                .unwrap(),
+                        )
+                        .unwrap(),
+                )
+                .operation(
+                    RequireDraftNote::reference()
+                        .definition()
+                        .no_external_effect()
+                        .no_aftermath()
+                        .finish()
+                        .with_body(require_draft_note_body::<DESTINATION>())
+                        .unwrap(),
+                )
+                .operation(UnlinkMember::reference().definition().no_external_effect().no_aftermath().finish())
+                .operation_projection_work_budget(UnlinkMember::reference(), 32)
+                .operation_read_field(
+                    UnlinkMember::reference(),
+                    select_field::<_, _, _, String, _, _>(BodyModel, Document, DocumentFacts, "DocumentIdentityField"),
+                )
+                .operation_read_relation(UnlinkMember::reference(), DocumentMembers::reference())
+                .operation_unlink(UnlinkMember::reference(), DocumentMembers::reference())
+                .operation_projection_work_budget(SetAuditSource::reference(), 8)
+                .operation_projection_work_budget(SetDraftNote::reference(), 8)
+                .operation_projection_work_budget(ClearDraftNote::reference(), 8)
+                .operation_read_field(
+                    SetRetention::reference(),
+                    select_field::<_, _, _, String, _, _>(BodyModel, Document, DocumentFacts, "DocumentIdentityField"),
+                )
+                .operation_read_field(
+                    SetAuditSource::reference(),
+                    select_field::<_, _, _, String, _, _>(BodyModel, Document, DocumentFacts, "DocumentIdentityField"),
+                )
+                .operation_read_field(
+                    SetDraftNote::reference(),
+                    select_field::<_, _, _, String, _, _>(BodyModel, Document, DocumentFacts, "DocumentIdentityField"),
+                )
+                .operation_read_field(
+                    ClearDraftNote::reference(),
+                    select_field::<_, _, _, String, _, _>(BodyModel, Document, DocumentFacts, "DocumentIdentityField"),
+                )
+                .operation_read_field(
+                    RequireDraftNote::reference(),
+                    select_field::<_, _, _, String, _, _>(BodyModel, Document, DocumentFacts, "DocumentIdentityField"),
+                )
+                .application_mutation_binding::<SourceBinding<DESTINATION>>()
+                .application_mutation_binding::<DraftBinding<DESTINATION, SetDraftNote>>()
+                .application_mutation_binding::<DraftBinding<DESTINATION, ClearDraftNote>>()
+                .application_mutation_binding::<DraftBinding<DESTINATION, RequireDraftNote>>()
+                .application_mutation_binding::<super::requirement_control::UnlinkBinding<DESTINATION>>()
+                .application_query(document_retention_query_definition::<DESTINATION>())
+                .application_query_binding::<DocumentRetentionQueryBinding<DESTINATION>>()
+                .application_query(super::audit_query::audit_query_definition::<DESTINATION>())
+                .application_query_binding::<super::audit_query::AuditQueryBinding<DESTINATION>>()
+                .application_query(super::draft_query::draft_query_definition::<DESTINATION>())
+                .application_query_binding::<super::draft_query::DraftQueryBinding<DESTINATION>>();
             let schema = if matches!(DESTINATION, 37 | 38) {
                 schema.application_mutation_binding::<super::output::related::binding::RelatedBinding<DESTINATION>>()
             } else {

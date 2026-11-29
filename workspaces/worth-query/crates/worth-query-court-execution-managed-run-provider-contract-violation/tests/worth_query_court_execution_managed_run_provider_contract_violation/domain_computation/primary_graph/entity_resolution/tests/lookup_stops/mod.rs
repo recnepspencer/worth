@@ -1,4 +1,5 @@
 //! Stops raised at the native lookup retain the ordinary resolution answer.
+use worth_query_declaration::facade::application_schema::fragment::select_field;
 use crate::domain_computation::primary_graph::entity_resolution::tests::*;
 use worth_query_testkit_execution_primary_graph_application_attempt::domain_computation::primary_graph::entity_resolution::interruption_control::FreshnessCancellationGuardForTest;
 use worth_query_admission::facade::authenticated_principal::WorthQueryCancellationSource;
@@ -35,7 +36,7 @@ fn ordinary_resolution_keeps_lookup_cancellation_and_deadline() {
                 let denial = selected
                     .resolve_entity(
                         &phase,
-                        AccountStatus::at("AccountStatus"),
+                        select_field::<_, _, _, String, _, _>(worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::ExecutionRecords, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::Account, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::AccountPolicy, "AccountStatus"),
                         "open".to_owned(),
                         &request,
                         WorthQueryPrincipalResolutionMode::Ordinary,

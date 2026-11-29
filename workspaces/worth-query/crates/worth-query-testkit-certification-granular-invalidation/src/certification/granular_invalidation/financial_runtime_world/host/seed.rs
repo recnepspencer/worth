@@ -1,3 +1,4 @@
+use worth_query_host::facade::declaration::application_schema::fragment::select_field;
 pub use worth_query_host::facade::{declaration, domain, primary_graph};
 
 pub use super::super::schema::*;
@@ -39,40 +40,147 @@ pub fn seed_graph(
                 primary_graph::WorthQueryApplicationEntityKey::new("market-row-1").unwrap(),
             )
             .field(
-                MarketIdentityField::at("MarketIdentityField"),
+                select_field::<_, _, _, String, _, _>(
+                    FinancialModel,
+                    MarketObservation,
+                    MarketIdentity,
+                    "MarketIdentityField",
+                ),
                 record_identity.to_string(),
             )
-            .field(MarketRevisionField::at("MarketRevisionField"), 1_u64)
-            .field(MarketDueField::at("MarketDueField"), 10_u64)
             .field(
-                MarketLifecycleField::at("MarketLifecycleField"),
+                select_field::<_, _, _, u64, _, _>(
+                    FinancialModel,
+                    MarketObservation,
+                    MarketIdentity,
+                    "MarketRevisionField",
+                ),
+                1_u64,
+            )
+            .field(
+                select_field::<_, _, _, u64, _, _>(
+                    FinancialModel,
+                    MarketObservation,
+                    MarketIdentity,
+                    "MarketDueField",
+                ),
+                10_u64,
+            )
+            .field(
+                select_field::<_, _, _, String, _, _>(
+                    FinancialModel,
+                    MarketObservation,
+                    MarketIdentity,
+                    "MarketLifecycleField",
+                ),
                 "active".to_string(),
             )
             .field(
-                MarketInputField::at("MarketInputField"),
+                select_field::<_, _, _, String, _, _>(
+                    FinancialModel,
+                    MarketObservation,
+                    MarketIdentity,
+                    "MarketInputField",
+                ),
                 risk_value.to_string(),
             )
-            .field(MarketGateField::at("MarketGateField"), "ready".to_string())
             .field(
-                CurvePartitionField::at("CurvePartitionField"),
+                select_field::<_, _, _, String, _, _>(
+                    FinancialModel,
+                    MarketObservation,
+                    MarketIdentity,
+                    "MarketGateField",
+                ),
+                "ready".to_string(),
+            )
+            .field(
+                select_field::<_, _, _, String, _, _>(
+                    FinancialModel,
+                    MarketObservation,
+                    CurveFacts,
+                    "CurvePartitionField",
+                ),
                 "usd-rates".to_string(),
             )
-            .field(CurveDetailField::at("CurveDetailField"), "5y".to_string())
-            .field(CurveZeroRateField::at("CurveZeroRateField"), curve_rate)
             .field(
-                VolatilitySurfaceField::at("VolatilitySurfaceField"),
+                select_field::<_, _, _, String, _, _>(
+                    FinancialModel,
+                    MarketObservation,
+                    CurveFacts,
+                    "CurveDetailField",
+                ),
+                "5y".to_string(),
+            )
+            .field(
+                select_field::<_, _, _, u64, _, _>(
+                    FinancialModel,
+                    MarketObservation,
+                    CurveFacts,
+                    "CurveZeroRateField",
+                ),
+                curve_rate,
+            )
+            .field(
+                select_field::<_, _, _, u64, _, _>(
+                    FinancialModel,
+                    MarketObservation,
+                    VolatilityFacts,
+                    "VolatilitySurfaceField",
+                ),
                 240_u64,
             )
-            .field(QuoteMidField::at("QuoteMidField"), quote_mid)
-            .field(RiskValueField::at("RiskValueField"), risk_value)
-            .field(PortfolioValueField::at("PortfolioValueField"), risk_value)
             .field(
-                PortfolioDeskField::at("PortfolioDeskField"),
+                select_field::<_, _, _, u64, _, _>(
+                    FinancialModel,
+                    MarketObservation,
+                    PriceFacts,
+                    "QuoteMidField",
+                ),
+                quote_mid,
+            )
+            .field(
+                select_field::<_, _, _, u64, _, _>(
+                    FinancialModel,
+                    MarketObservation,
+                    RiskFacts,
+                    "RiskValueField",
+                ),
+                risk_value,
+            )
+            .field(
+                select_field::<_, _, _, u64, _, _>(
+                    FinancialModel,
+                    MarketObservation,
+                    PortfolioFacts,
+                    "PortfolioValueField",
+                ),
+                risk_value,
+            )
+            .field(
+                select_field::<_, _, _, String, _, _>(
+                    FinancialModel,
+                    MarketObservation,
+                    PortfolioFacts,
+                    "PortfolioDeskField",
+                ),
                 "rates".to_string(),
             )
-            .field(PortfolioRankField::at("PortfolioRankField"), 1_u64)
             .field(
-                AuditLabelField::at("AuditLabelField"),
+                select_field::<_, _, _, u64, _, _>(
+                    FinancialModel,
+                    MarketObservation,
+                    PortfolioFacts,
+                    "PortfolioRankField",
+                ),
+                1_u64,
+            )
+            .field(
+                select_field::<_, _, _, String, _, _>(
+                    FinancialModel,
+                    MarketObservation,
+                    AuditFacts,
+                    "AuditLabelField",
+                ),
                 "market-audit".to_string(),
             ),
         )
@@ -84,43 +192,147 @@ pub fn seed_graph(
                 primary_graph::WorthQueryApplicationEntityKey::new("market-row-10y").unwrap(),
             )
             .field(
-                MarketIdentityField::at("MarketIdentityField"),
+                select_field::<_, _, _, String, _, _>(
+                    FinancialModel,
+                    MarketObservation,
+                    MarketIdentity,
+                    "MarketIdentityField",
+                ),
                 "curve-usd-rates-10y".to_string(),
             )
-            .field(MarketRevisionField::at("MarketRevisionField"), 1_u64)
-            .field(MarketDueField::at("MarketDueField"), 10_u64)
             .field(
-                MarketLifecycleField::at("MarketLifecycleField"),
+                select_field::<_, _, _, u64, _, _>(
+                    FinancialModel,
+                    MarketObservation,
+                    MarketIdentity,
+                    "MarketRevisionField",
+                ),
+                1_u64,
+            )
+            .field(
+                select_field::<_, _, _, u64, _, _>(
+                    FinancialModel,
+                    MarketObservation,
+                    MarketIdentity,
+                    "MarketDueField",
+                ),
+                10_u64,
+            )
+            .field(
+                select_field::<_, _, _, String, _, _>(
+                    FinancialModel,
+                    MarketObservation,
+                    MarketIdentity,
+                    "MarketLifecycleField",
+                ),
                 "active".to_string(),
             )
             .field(
-                MarketInputField::at("MarketInputField"),
+                select_field::<_, _, _, String, _, _>(
+                    FinancialModel,
+                    MarketObservation,
+                    MarketIdentity,
+                    "MarketInputField",
+                ),
                 risk_value.to_string(),
             )
-            .field(MarketGateField::at("MarketGateField"), "ready".to_string())
             .field(
-                CurvePartitionField::at("CurvePartitionField"),
+                select_field::<_, _, _, String, _, _>(
+                    FinancialModel,
+                    MarketObservation,
+                    MarketIdentity,
+                    "MarketGateField",
+                ),
+                "ready".to_string(),
+            )
+            .field(
+                select_field::<_, _, _, String, _, _>(
+                    FinancialModel,
+                    MarketObservation,
+                    CurveFacts,
+                    "CurvePartitionField",
+                ),
                 "usd-rates".to_string(),
             )
-            .field(CurveDetailField::at("CurveDetailField"), "10y".to_string())
             .field(
-                CurveZeroRateField::at("CurveZeroRateField"),
+                select_field::<_, _, _, String, _, _>(
+                    FinancialModel,
+                    MarketObservation,
+                    CurveFacts,
+                    "CurveDetailField",
+                ),
+                "10y".to_string(),
+            )
+            .field(
+                select_field::<_, _, _, u64, _, _>(
+                    FinancialModel,
+                    MarketObservation,
+                    CurveFacts,
+                    "CurveZeroRateField",
+                ),
                 curve_rate + 25,
             )
             .field(
-                VolatilitySurfaceField::at("VolatilitySurfaceField"),
+                select_field::<_, _, _, u64, _, _>(
+                    FinancialModel,
+                    MarketObservation,
+                    VolatilityFacts,
+                    "VolatilitySurfaceField",
+                ),
                 260_u64,
             )
-            .field(QuoteMidField::at("QuoteMidField"), quote_mid)
-            .field(RiskValueField::at("RiskValueField"), risk_value)
-            .field(PortfolioValueField::at("PortfolioValueField"), risk_value)
             .field(
-                PortfolioDeskField::at("PortfolioDeskField"),
+                select_field::<_, _, _, u64, _, _>(
+                    FinancialModel,
+                    MarketObservation,
+                    PriceFacts,
+                    "QuoteMidField",
+                ),
+                quote_mid,
+            )
+            .field(
+                select_field::<_, _, _, u64, _, _>(
+                    FinancialModel,
+                    MarketObservation,
+                    RiskFacts,
+                    "RiskValueField",
+                ),
+                risk_value,
+            )
+            .field(
+                select_field::<_, _, _, u64, _, _>(
+                    FinancialModel,
+                    MarketObservation,
+                    PortfolioFacts,
+                    "PortfolioValueField",
+                ),
+                risk_value,
+            )
+            .field(
+                select_field::<_, _, _, String, _, _>(
+                    FinancialModel,
+                    MarketObservation,
+                    PortfolioFacts,
+                    "PortfolioDeskField",
+                ),
                 "rates".to_string(),
             )
-            .field(PortfolioRankField::at("PortfolioRankField"), 18_u64)
             .field(
-                AuditLabelField::at("AuditLabelField"),
+                select_field::<_, _, _, u64, _, _>(
+                    FinancialModel,
+                    MarketObservation,
+                    PortfolioFacts,
+                    "PortfolioRankField",
+                ),
+                18_u64,
+            )
+            .field(
+                select_field::<_, _, _, String, _, _>(
+                    FinancialModel,
+                    MarketObservation,
+                    AuditFacts,
+                    "AuditLabelField",
+                ),
                 "market-audit-10y".to_string(),
             ),
         )

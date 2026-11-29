@@ -3064,6 +3064,7 @@ impl<Schema: TopologySchemaBinding> OperationHandler<Schema, RegionTotalsDemandB
         }
     }
 }
+
 ```
 
 ---

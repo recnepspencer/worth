@@ -1,3 +1,5 @@
+use worth_query_declaration::facade::application_schema::fragment::select_field;
+use worth_query_declaration::facade::application_schema::fragment::RecordSelection;
 pub use worth_query_declaration::facade::application_schema::ApplicationScalarValueBinding;
 pub use worth_query_declaration::facade::application_schema::StringApplicationValueBinding;
 pub use worth_query_declaration::facade::application_schema::U64ApplicationValueBinding;
@@ -136,7 +138,7 @@ pub fn apply_parent_drift(
             phase_custody,
             world,
             "capability-parent",
-            field(world, CapabilityStatusField::at("CapabilityStatusField")),
+            field(world, select_field::<_, _, _, <CapabilityStatusField as RecordSelection>::Value, _, _>(worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::schema_types::GrantRecords, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::capability::CapabilityGrant, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::schema_types::CapabilityFacts, "CapabilityStatusField")),
             worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::CapabilityStatusBinding::encode(
                 &worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::capability::declaration::CapabilityStatus::Revoked,
             )
@@ -148,7 +150,7 @@ pub fn apply_parent_drift(
             "capability-parent",
             field(
                 world,
-                CapabilityNotAfterField::at("CapabilityNotAfterField"),
+                select_field::<_, _, _, u64, _, _>(worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::schema_types::GrantRecords, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::capability::CapabilityGrant, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::schema_types::CapabilityFacts, "CapabilityNotAfterField"),
             ),
             U64ApplicationValueBinding::encode(&99_u64).unwrap(),
         ),
@@ -158,7 +160,7 @@ pub fn apply_parent_drift(
             "capability-parent",
             field(
                 world,
-                CapabilityWorkflowField::at("CapabilityWorkflowField"),
+                select_field::<_, _, _, String, _, _>(worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::schema_types::GrantRecords, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::capability::CapabilityGrant, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::schema_types::CapabilityFacts, "CapabilityWorkflowField"),
             ),
             StringApplicationValueBinding::encode(&"closed".to_owned()).unwrap(),
         ),

@@ -105,13 +105,20 @@ fn derived_schema_markers_and_records_declare_the_written_schema() {
     assert_eq!(derived.erased(), written.erased());
     // Each selection alias is named after its column, overrides included,
     // and selects the optional column's value type.
-    type Written<T> = FieldSelection<written::Notes, written::Note, written::NoteFacts, T>;
     assert_eq!(
-        derived::LegacyBody::at("LegacyBody").binding_recipe(),
-        Written::<String>::at("LegacyBody").binding_recipe()
+        derived::NoteFactsValue::select_body().binding_recipe(),
+        worth_query_decl::facade::application_schema::fragment::select_field::<_, _, _, String, _, _>(written::Notes, written::Note, written::NoteFacts, "LegacyBody").binding_recipe()
     );
     assert_eq!(
-        derived::Due::at("Due").binding_recipe(),
-        Written::<CanonicalDate>::at("Due").binding_recipe()
+        derived::NoteFactsValue::select_due().binding_recipe(),
+        worth_query_decl::facade::application_schema::fragment::select_field::<
+            _,
+            _,
+            _,
+            CanonicalDate,
+            _,
+            _,
+        >(written::Notes, written::Note, written::NoteFacts, "Due")
+        .binding_recipe()
     );
 }

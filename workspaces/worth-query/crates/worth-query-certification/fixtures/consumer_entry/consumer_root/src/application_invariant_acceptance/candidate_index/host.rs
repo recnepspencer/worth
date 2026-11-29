@@ -8,6 +8,7 @@ use crate::application_invariant_acceptance::managed_index::prefix_observation;
 use std::sync::Arc;
 use worth_query_decl::facade::application_program::*;
 use worth_query_decl::facade::application_schema::fragment::select_field;
+use worth_query_decl::facade::application_schema::fragment::RecordSelection;
 use worth_query_host::facade::{
     application_contribution::*, application_installation::*,
     declaration::authentication::WorthQueryPrincipalMappingStatus, primary_graph::*,
@@ -172,7 +173,12 @@ pub(super) fn install_configuration(
                 )
                 // Name-only rows still populate every required ItemFacts field.
                 .field(
-                    boxes::ItemBounds::at("ItemBounds"),
+                    select_field::<_, _, _, <boxes::ItemBounds as RecordSelection>::Value, _, _>(
+                        CatalogRecords,
+                        Item,
+                        ItemFacts,
+                        "ItemBounds",
+                    ),
                     boxes::Coordinates::new(0, 0, 0, 0),
                 ),
             )?;

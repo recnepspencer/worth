@@ -68,7 +68,7 @@ macro_rules! handler {
                 };
                 let command = *reader.idempotency_key();
                 let set = match reader
-                    .resolve_entity(facts::EntrySetKey::at("EntrySetKey"), input.entries.clone())
+                    .resolve_entity(facts::select_entry_set_key(), input.entries.clone())
                 {
                     Ok(set) => set,
                     Err(error) => {

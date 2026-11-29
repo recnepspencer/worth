@@ -118,7 +118,7 @@ impl OperationHandler<NumericSchema, Binding> for Handler {
             Ok(_) => return Err(HandlerFailure::Domain(SourceChanged)),
             Err(cause) => return Err(HandlerFailure::Execution(cause)),
         }
-        match reader.field(&target, Value::at("Value")) {
+        match reader.field(&target, select_field::<_, _, _, u64, _, _>(NumericModel, Number, crate::facade::certification::application_graph::correction::model::schema::storage_model::ScalarFacts, "Value")) {
             Ok(value) if value == input.scalar => {}
             Ok(_) => return Err(HandlerFailure::Domain(SourceChanged)),
             Err(cause) => return Err(HandlerFailure::Execution(cause)),
@@ -131,7 +131,7 @@ impl OperationHandler<NumericSchema, Binding> for Handler {
             Ok(None) => return Err(HandlerFailure::Domain(SourceChanged)),
             Err(cause) => return Err(HandlerFailure::Execution(cause)),
         }
-        if let Err(cause) = reader.field(&target, Total::at("Total")) {
+        if let Err(cause) = reader.field(&target, select_field::<_, _, _, u64, _, _>(NumericModel, Number, crate::facade::certification::application_graph::correction::model::schema::storage_model::ScalarResult, "Total")) {
             return Err(HandlerFailure::Execution(cause));
         }
         match reader.mutation_target(&target) {
@@ -153,7 +153,7 @@ impl OperationHandler<NumericSchema, Binding> for Handler {
             )?;
             writer.write_field(
                 &target,
-                Total::at("Total"),
+                select_field::<_, _, _, u64, _, _>(NumericModel, Number, crate::facade::certification::application_graph::correction::model::schema::storage_model::ScalarResult, "Total"),
                 input.primary * 3 + 2 + 7 * (input.scalar.unwrap_or(0) % 4),
             )?;
             writer.preserve_output::<NumberOutput>(&target)
@@ -244,16 +244,16 @@ pub fn declare(
             CalculateScalar::reference(),
             select_field::<_, _, _, Counter, _, _>(NumericModel, Number, NumberFacts, "Primary"),
         )
-        .operation_read_field(CalculateScalar::reference(), Value::at("Value"))
+        .operation_read_field(CalculateScalar::reference(), select_field::<_, _, _, u64, _, _>(NumericModel, Number, crate::facade::certification::application_graph::correction::model::schema::storage_model::ScalarFacts, "Value"))
         .operation_read_field(
             CalculateScalar::reference(),
             select_field::<_, _, _, u64, _, _>(NumericModel, Number, NumberFacts, "Calculated"),
         )
-        .operation_read_field(CalculateScalar::reference(), Total::at("Total"))
+        .operation_read_field(CalculateScalar::reference(), select_field::<_, _, _, u64, _, _>(NumericModel, Number, crate::facade::certification::application_graph::correction::model::schema::storage_model::ScalarResult, "Total"))
         .operation_write(
             CalculateScalar::reference(),
             select_field::<_, _, _, u64, _, _>(NumericModel, Number, NumberFacts, "Calculated"),
         )
-        .operation_write(CalculateScalar::reference(), Total::at("Total"))
+        .operation_write(CalculateScalar::reference(), select_field::<_, _, _, u64, _, _>(NumericModel, Number, crate::facade::certification::application_graph::correction::model::schema::storage_model::ScalarResult, "Total"))
         .application_mutation_binding::<Binding>()
 }

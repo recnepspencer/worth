@@ -8,6 +8,8 @@
 //!   related-record absence with a target `where_filter` (optional min rank)
 //! - `ExactReadyTask`: multi-predicate exact-root query with `where_no_related`
 use super::schema::*;
+use worth_query_decl::facade::application_schema::fragment::select_field;
+use worth_query_decl::facade::application_schema::fragment::RecordSelection;
 use worth_query_decl::facade::{application_query::*, application_schema::*, *};
 use worth_query_host::facade::primary_graph::*;
 
@@ -86,13 +88,22 @@ impl WorthQueryApplicationProjection<Schema, ExactReadyTaskQuery> for TaskRow {
 }
 
 pub fn key<Q>() -> ApplicationQueryResultFieldRef<Q, KeySlot, Schema, TaskKey> {
-    ApplicationQueryResultFieldRef::new("key", TaskKey::at("TaskKey"))
+    ApplicationQueryResultFieldRef::new(
+        "key",
+        select_field::<_, _, _, u64, _, _>(Board, Task, TaskFacts, "TaskKey"),
+    )
 }
 pub fn title<Q>() -> ApplicationQueryResultFieldRef<Q, TitleSlot, Schema, Title> {
-    ApplicationQueryResultFieldRef::new("title", Title::at("Title"))
+    ApplicationQueryResultFieldRef::new(
+        "title",
+        select_field::<_, _, _, String, _, _>(Board, Task, TaskFacts, "Title"),
+    )
 }
 pub fn rank<Q>() -> ApplicationQueryResultFieldRef<Q, RankSlot, Schema, Rank> {
-    ApplicationQueryResultFieldRef::new("rank", Rank::at("Rank"))
+    ApplicationQueryResultFieldRef::new(
+        "rank",
+        select_field::<_, _, _, i64, _, _>(Board, Task, TaskFacts, "Rank"),
+    )
 }
 
 fn open_literal() -> ApplicationEncodedScalarValue<StringApplicationValueBinding> {
@@ -133,7 +144,10 @@ fn projected_tasks<Q: ApplicationQueryMarkerIdentity<Schema, ResultBinding = Row
         .root_path(
             ApplicationQueryRootPath::from(Project::reference()).forward(Contains::reference()),
         )
-        .where_equal_value(Status::at("Status"), open_literal())
+        .where_equal_value(
+            select_field::<_, _, _, String, _, _>(Board, Task, TaskFacts, "Status"),
+            open_literal(),
+        )
 }
 
 pub struct StrengthParam;
@@ -151,7 +165,19 @@ pub fn blocked_by_strength(
     .parameter(strength_param())
     .where_related_exists(
         ApplicationQueryRelatedPredicate::forward(BlockedBy::reference())
-            .where_relation_field_equal(Strength::at("Strength"), strength_param()),
+            .where_relation_field_equal(
+                worth_query_decl::facade::application_schema::fragment::select_relation_field::<
+                    _,
+                    _,
+                    _,
+                    _,
+                    u64,
+                    _,
+                    _,
+                    _,
+                >(Board, Task, BlockedBy, EdgeFacts, "Strength"),
+                strength_param(),
+            ),
     )
     .order_by(key(), ApplicationQueryOrderingDirection::Ascending)
 }
@@ -192,8 +218,10 @@ pub fn ready_tasks(
 ) -> ApplicationQueryDefinitionBuilder<Schema, ReadyTasksQuery, Parameters, TaskRow, Project> {
     open_project_tasks(ReadyTasksQuery::reference())
         .where_no_related(
-            ApplicationQueryRelatedPredicate::forward(BlockedBy::reference())
-                .where_equal_value(Status::at("Status"), open_literal()),
+            ApplicationQueryRelatedPredicate::forward(BlockedBy::reference()).where_equal_value(
+                select_field::<_, _, _, String, _, _>(Board, Task, TaskFacts, "Status"),
+                open_literal(),
+            ),
         )
         .order_by(key(), ApplicationQueryOrderingDirection::Ascending)
 }
@@ -202,8 +230,10 @@ pub fn blocked_tasks(
 ) -> ApplicationQueryDefinitionBuilder<Schema, BlockedTasksQuery, Parameters, TaskRow, Project> {
     open_project_tasks(BlockedTasksQuery::reference())
         .where_related_exists(
-            ApplicationQueryRelatedPredicate::forward(BlockedBy::reference())
-                .where_equal_value(Status::at("Status"), open_literal()),
+            ApplicationQueryRelatedPredicate::forward(BlockedBy::reference()).where_equal_value(
+                select_field::<_, _, _, String, _, _>(Board, Task, TaskFacts, "Status"),
+                open_literal(),
+            ),
         )
         .order_by(key(), ApplicationQueryOrderingDirection::Ascending)
 }
@@ -212,8 +242,10 @@ pub fn blocking_tasks(
 ) -> ApplicationQueryDefinitionBuilder<Schema, BlockingTasksQuery, Parameters, TaskRow, Project> {
     open_project_tasks(BlockingTasksQuery::reference())
         .where_related_exists(
-            ApplicationQueryRelatedPredicate::reverse(BlockedBy::reference())
-                .where_equal_value(Status::at("Status"), open_literal()),
+            ApplicationQueryRelatedPredicate::reverse(BlockedBy::reference()).where_equal_value(
+                select_field::<_, _, _, String, _, _>(Board, Task, TaskFacts, "Status"),
+                open_literal(),
+            ),
         )
         .order_by(key(), ApplicationQueryOrderingDirection::Ascending)
 }
@@ -233,8 +265,8 @@ pub fn ready_filtered(
     let text = rf_text();
     let blocker_min_rank = rf_blocker_min_rank();
     let root_filter = ApplicationQueryWhereFilterOperands::new()
-        .field("due", Due::at("Due"))
-        .and_then(|o| o.field("notes", Notes::at("Notes")))
+        .field("due", select_field::<_, _, _, <Due as RecordSelection>::Value, _, _>(Board, Task, TaskFacts, "Due"))
+        .and_then(|o| o.field("notes", select_field::<_, _, _, String, _, _>(Board, Task, TaskFacts, "Notes")))
         .and_then(|o| o.parameter("max_due", max_due))
         .and_then(|o| o.parameter("text", text))
         .and_then(|o| {
@@ -245,7 +277,10 @@ pub fn ready_filtered(
         })
         .expect("root filter admits");
     let target_filter = ApplicationQueryWhereFilterOperands::new()
-        .field("rank", Rank::at("Rank"))
+        .field(
+            "rank",
+            select_field::<_, _, _, i64, _, _>(Board, Task, TaskFacts, "Rank"),
+        )
         .and_then(|o| o.parameter("blocker_min_rank", blocker_min_rank))
         .and_then(|o| o.parse("!is_some(blocker_min_rank) || rank >= unwrap(blocker_min_rank)"))
         .expect("target filter admits");
@@ -256,7 +291,10 @@ pub fn ready_filtered(
         .where_filter(root_filter)
         .where_no_related(
             ApplicationQueryRelatedPredicate::forward(BlockedBy::reference())
-                .where_equal_value(Status::at("Status"), open_literal())
+                .where_equal_value(
+                    select_field::<_, _, _, String, _, _>(Board, Task, TaskFacts, "Status"),
+                    open_literal(),
+                )
                 .where_filter(target_filter),
         )
         .order_by(key(), ApplicationQueryOrderingDirection::Ascending)
@@ -287,11 +325,19 @@ pub fn exact_ready_task(
         .lanes(ApplicationQueryLaneEligibility::one_shot().with_historical())
         .public()
         .parameter(expected_rank)
-        .where_equal_value(Status::at("Status"), open_literal())
-        .where_equal(Rank::at("Rank"), expected_rank)
+        .where_equal_value(
+            select_field::<_, _, _, String, _, _>(Board, Task, TaskFacts, "Status"),
+            open_literal(),
+        )
+        .where_equal(
+            select_field::<_, _, _, i64, _, _>(Board, Task, TaskFacts, "Rank"),
+            expected_rank,
+        )
         .where_no_related(
-            ApplicationQueryRelatedPredicate::forward(BlockedBy::reference())
-                .where_equal_value(Status::at("Status"), open_literal()),
+            ApplicationQueryRelatedPredicate::forward(BlockedBy::reference()).where_equal_value(
+                select_field::<_, _, _, String, _, _>(Board, Task, TaskFacts, "Status"),
+                open_literal(),
+            ),
         )
 }
 

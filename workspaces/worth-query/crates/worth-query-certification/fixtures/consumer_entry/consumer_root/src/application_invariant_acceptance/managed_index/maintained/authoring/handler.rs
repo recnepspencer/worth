@@ -1,6 +1,7 @@
 //! Ordinary observed targets and candidate writer construction, with no raw identities.
 use super::*;
 use worth_query_decl::facade::application_schema::fragment::select_field;
+use worth_query_decl::facade::application_schema::fragment::RecordSelection;
 
 pub struct Handler;
 impl OperationHandler<Catalog, Binding> for Handler {
@@ -293,7 +294,16 @@ impl OperationHandler<Catalog, Binding> for Handler {
                         writer
                             .initialize_field(
                                 &created,
-                                bounds::ItemBounds::at("ItemBounds"),
+                                select_field::<
+                                    _,
+                                    _,
+                                    _,
+                                    <bounds::ItemBounds as RecordSelection>::Value,
+                                    _,
+                                    _,
+                                >(
+                                    CatalogRecords, Item, ItemFacts, "ItemBounds"
+                                ),
                                 bounds::Coordinates::new(0, 0, 0, 0),
                             )
                             .map_err(HandlerExecutionDenial::new)?;

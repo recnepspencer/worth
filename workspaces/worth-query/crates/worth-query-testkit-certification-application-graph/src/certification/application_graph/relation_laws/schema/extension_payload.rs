@@ -52,10 +52,23 @@ impl GraphModel for ExtensionRecords {
     type Weight =
         RelationFieldSelection<PayloadRelations, ExtensionNode, ExtensionPrecedes, EdgeFacts, u64>;
     fn node_key() -> Self::Key {
-        Self::Key::at("NodeKey")
+        worth_query_decl::facade::application_schema::fragment::select_field(
+            Self,
+            ExtensionNode,
+            NodeFacts,
+            "NodeKey",
+        )
     }
     fn edge_weight() -> Option<Self::Weight> {
-        Some(Self::Weight::at("EdgeWeight"))
+        Some(
+            worth_query_decl::facade::application_schema::fragment::select_relation_field(
+                PayloadRelations,
+                ExtensionNode,
+                ExtensionPrecedes,
+                EdgeFacts,
+                "EdgeWeight",
+            ),
+        )
     }
 }
 impl OperationCreates<CreateNode> for ExtensionNode {}

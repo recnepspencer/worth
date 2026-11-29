@@ -1,6 +1,7 @@
 //! Ordinary edits of feeding edges and their endpoints, without a law checker.
 pub use super::schema::*;
 pub use std::marker::PhantomData;
+use worth_query_decl::facade::application_schema::fragment::select_field;
 pub use worth_query_decl::facade::{
     worth_query_operation_creates, worth_query_operation_deletes, worth_query_operation_links,
     worth_query_operation_reads, worth_query_operation_unlinks, worth_query_operation_writes,
@@ -111,8 +112,9 @@ pub enum FeedDecision<L: LawPolicy> {
 }
 pub struct FeedsHandler;
 impl<L: LawPolicy> OperationHandler<GraphSchema<L>, FeedsBinding<L>> for FeedsHandler {
-    fn declared_durable_capabilities(
-    ) -> Option<&'static [worth_query_host::facade::primary_graph::WorthQueryOperationDurableCapability]> {
+    fn declared_durable_capabilities() -> Option<
+        &'static [worth_query_host::facade::primary_graph::WorthQueryOperationDurableCapability],
+    > {
         Some(&[worth_query_host::facade::primary_graph::WorthQueryOperationDurableCapability::RelationalMutation])
     }
 
@@ -134,7 +136,9 @@ impl<L: LawPolicy> OperationHandler<GraphSchema<L>, FeedsBinding<L>> for FeedsHa
     ) -> Result<Edited, HandlerFailure<GraphDenial>> {
         match write_feeds(decision, writer) {
             Ok(()) => Ok(Edited),
-            Err(error) => Err(HandlerFailure::Execution(HandlerExecutionDenial::new(error))),
+            Err(error) => Err(HandlerFailure::Execution(HandlerExecutionDenial::new(
+                error,
+            ))),
         }
     }
 }
@@ -149,7 +153,10 @@ pub fn decide_feeds<L: LawPolicy>(
             FeedDecision::DeleteSource(reader.mutation_target(&source)?)
         }
         FeedsChange::DeleteLeaf { key } | FeedsChange::UnlinkAndDeleteLeaf { key } => {
-            let leaf = reader.resolve_entity(LeafKey::at("LeafKey"), key)?;
+            let leaf = reader.resolve_entity(
+                select_field::<_, _, _, u64, _, _>(UnrestrictedRecords, Leaf, LeafFacts, "LeafKey"),
+                key,
+            )?;
             reader.entity(&leaf, Leaf::reference())?;
             let unlink_from = match input.change {
                 FeedsChange::UnlinkAndDeleteLeaf { .. } => {
@@ -220,7 +227,16 @@ pub fn write_feeds<L: LawPolicy>(
                     Leaf::reference(),
                     WorthQueryApplicationEntityKey::new(format!("leaf-{key}")).unwrap(),
                 )?;
-                writer.initialize_field(&leaf, LeafKey::at("LeafKey"), key)?;
+                writer.initialize_field(
+                    &leaf,
+                    select_field::<_, _, _, u64, _, _>(
+                        UnrestrictedRecords,
+                        Leaf,
+                        LeafFacts,
+                        "LeafKey",
+                    ),
+                    key,
+                )?;
                 writer.link(
                     feeds::<GraphSchema<L>>(),
                     format!("feed-{key}"),

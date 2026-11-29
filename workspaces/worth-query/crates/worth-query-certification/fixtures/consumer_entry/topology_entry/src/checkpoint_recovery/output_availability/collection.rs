@@ -114,7 +114,15 @@ impl WorthQueryPartitionedComputationOwner<Schema, program::QuantityFeature, Tot
         for edge in reader.relations_from(members::PopulationMember::reference(), root)? {
             let entity = edge.into_to();
             let number = reader
-                .field(&entity, members::MemberNumber::at("MemberNumber"))?
+                .field(
+                    &entity,
+                    select_field::<_, _, _, u64, _, _>(
+                        TopologyRecords,
+                        Body,
+                        crate::checkpoint_recovery::output_availability::members::PopulationFacts,
+                        "MemberNumber",
+                    ),
+                )?
                 .ok_or(WorthQueryComputationInputDenial::Owner(1))?;
             items.push(members::Member { number, entity });
         }
@@ -139,10 +147,26 @@ impl WorthQueryPartitionedComputationOwner<Schema, program::QuantityFeature, Tot
         let mut values = Vec::new();
         for (_, member) in partition.items() {
             let key = reader
-                .field(&member.entity, members::DemandKey::at("DemandKey"))?
+                .field(
+                    &member.entity,
+                    select_field::<_, _, _, String, _, _>(
+                        TopologyRecords,
+                        Body,
+                        crate::checkpoint_recovery::output_availability::members::PopulationFacts,
+                        "DemandKey",
+                    ),
+                )?
                 .ok_or(WorthQueryComputationInputDenial::Owner(2))?;
             let kind = reader
-                .field(&member.entity, members::MemberKind::at("MemberKind"))?
+                .field(
+                    &member.entity,
+                    select_field::<_, _, _, <members::MemberKind as RecordSelection>::Value, _, _>(
+                        TopologyRecords,
+                        Body,
+                        crate::checkpoint_recovery::output_availability::members::PopulationFacts,
+                        "MemberKind",
+                    ),
+                )?
                 .ok_or(WorthQueryComputationInputDenial::Owner(4))?;
             let (measure, output) = match kind {
                 members::Kind::Geometry => {
@@ -183,7 +207,7 @@ impl WorthQueryPartitionedComputationOwner<Schema, program::QuantityFeature, Tot
                         WorthQueryOutputAvailabilityState::Pending => (Measure::Pending, None),
                         WorthQueryOutputAvailabilityState::Current(identity) => {
                             let value = reader
-                                .field(identity, members::QuantitySnapshot::at("QuantitySnapshot"))?
+                                .field(identity, select_field::<_, _, _, <members::QuantitySnapshot as RecordSelection>::Value, _, _>(crate::checkpoint_recovery::output_availability::members::AvailabilityRecords, crate::checkpoint_recovery::output_availability::members::Quantity, crate::checkpoint_recovery::output_availability::members::QuantityFacts, "QuantitySnapshot"))?
                                 .ok_or(WorthQueryComputationInputDenial::Owner(5))?;
                             (value.measure, Some(members::descriptor(identity)))
                         }

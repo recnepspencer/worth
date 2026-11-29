@@ -1,3 +1,4 @@
+use worth_query_decl::facade::application_schema::fragment::select_field;
 pub use worth_query_host::facade::primary_graph;
 
 pub use super::super::courtroom_support::{
@@ -32,7 +33,12 @@ pub fn native_writer_commit_reconsiders_a_suppressed_wake(
         .publish_native_field_write_for_test(
             world.application.current_world(),
             world.intent_record_identity(),
-            IntentGateField::at("IntentGateField"),
+            select_field::<_, _, _, String, _, _>(
+                super::super::super::schema::TemporalModel,
+                super::super::super::adapters::TemporalIntent,
+                super::super::super::schema::IntentFacts,
+                "IntentGateField",
+            ),
             "ready".to_string(),
             &request_scope(),
         )
@@ -62,7 +68,12 @@ pub fn native_writer_commit_reconsiders_a_suppressed_wake(
     assert_eq!(batch.observation().signal_performed_delivery_count(), 1);
     assert_authoritative_value(
         &world,
-        IntentEffectField::at("IntentEffectField"),
+        select_field::<_, _, _, String, _, _>(
+            super::super::super::schema::TemporalModel,
+            super::super::super::adapters::TemporalIntent,
+            super::super::super::schema::IntentFacts,
+            "IntentEffectField",
+        ),
         "payload".to_string(),
     );
 }
@@ -95,7 +106,12 @@ pub fn busy_branch_heals_a_lagging_cursor_inside_observation(
                 .expect("the selected product branch remains admitted")
                 .resolve_entity(
                     &phase,
-                    UnrelatedValueField::at("UnrelatedValueField"),
+                    select_field::<_, _, _, u64, _, _>(
+                        super::super::super::schema::TemporalModel,
+                        super::super::super::schema::UnrelatedRecord,
+                        super::super::super::schema::UnrelatedFacts,
+                        "UnrelatedValueField",
+                    ),
                     0,
                     &request_scope(),
                     primary_graph::WorthQueryPrincipalResolutionMode::Certification,
@@ -109,7 +125,12 @@ pub fn busy_branch_heals_a_lagging_cursor_inside_observation(
         .publish_native_field_write_for_test(
             branch,
             world.intent_record_identity(),
-            IntentGateField::at("IntentGateField"),
+            select_field::<_, _, _, String, _, _>(
+                super::super::super::schema::TemporalModel,
+                super::super::super::adapters::TemporalIntent,
+                super::super::super::schema::IntentFacts,
+                "IntentGateField",
+            ),
             "ready".to_string(),
             &request_scope(),
         )
@@ -120,7 +141,12 @@ pub fn busy_branch_heals_a_lagging_cursor_inside_observation(
             .publish_native_field_write_for_test(
                 branch,
                 unrelated,
-                UnrelatedValueField::at("UnrelatedValueField"),
+                select_field::<_, _, _, u64, _, _>(
+                    super::super::super::schema::TemporalModel,
+                    super::super::super::schema::UnrelatedRecord,
+                    super::super::super::schema::UnrelatedFacts,
+                    "UnrelatedValueField",
+                ),
                 value,
                 &request_scope(),
             )
@@ -149,7 +175,12 @@ pub fn busy_branch_heals_a_lagging_cursor_inside_observation(
     );
     assert_authoritative_value(
         &world,
-        IntentEffectField::at("IntentEffectField"),
+        select_field::<_, _, _, String, _, _>(
+            super::super::super::schema::TemporalModel,
+            super::super::super::adapters::TemporalIntent,
+            super::super::super::schema::IntentFacts,
+            "IntentEffectField",
+        ),
         "payload".to_string(),
     );
 }

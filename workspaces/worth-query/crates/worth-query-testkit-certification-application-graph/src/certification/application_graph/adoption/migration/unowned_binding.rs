@@ -4,6 +4,7 @@ pub use worth_query_host::facade::application_entry::{
     WorthQueryApplicationProgramMigrationPreparationDenial, WorthQueryApplicationRequestExt,
 };
 pub use worth_query_host::facade::application_installation::WorthQueryProgramOwner;
+use worth_query_host::facade::declaration::application_schema::fragment::select_field;
 
 pub use worth_query_testkit_document_retention::facade::document_retention_model::host::publish_on_first_program;
 pub use worth_query_testkit_document_retention::facade::document_retention_model::operator_identity::{
@@ -60,7 +61,7 @@ impl
 
     fn scope_field(
     ) -> worth_query_testkit_document_retention::facade::document_retention_model::schema::DocumentIdentityField {
-        worth_query_testkit_document_retention::facade::document_retention_model::schema::DocumentIdentityField::at("DocumentIdentityField")
+        select_field::<_, _, _, String, _, _>(worth_query_testkit_document_retention::facade::document_retention_model::schema::RetentionModel, worth_query_testkit_document_retention::facade::document_retention_model::host::Document, worth_query_testkit_document_retention::facade::document_retention_model::retention_entry::DocumentFacts, "DocumentIdentityField")
     }
 
     fn principal_binding() -> worth_query_host::facade::declaration::application_schema::ApplicationPrincipalBindingRef<
@@ -93,7 +94,7 @@ impl
 
     fn scope_binding(&self) -> UnownedMigrationScope {
         UnownedMigrationScope::new(
-            worth_query_testkit_document_retention::facade::document_retention_model::schema::DocumentIdentityField::at("DocumentIdentityField"),
+            select_field::<_, _, _, String, _, _>(worth_query_testkit_document_retention::facade::document_retention_model::schema::RetentionModel, worth_query_testkit_document_retention::facade::document_retention_model::host::Document, worth_query_testkit_document_retention::facade::document_retention_model::retention_entry::DocumentFacts, "DocumentIdentityField"),
             self.input.identity.clone(),
         )
     }

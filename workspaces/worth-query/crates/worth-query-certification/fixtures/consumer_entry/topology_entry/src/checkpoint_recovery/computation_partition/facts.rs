@@ -4,6 +4,7 @@
 
 use serde::Serialize;
 use worth_query_decl::facade::application_program::ApplicationComputationPartition;
+use worth_query_decl::facade::application_schema::fragment::select_field;
 use worth_query_host::facade::application_contribution::{
     ChargedBytes, PartitionItemId, WorthQueryComputationInputDenial,
     WorthQueryComputationPartitionPlan, WorthQueryComputationReadDenial,
@@ -95,8 +96,24 @@ pub(super) fn seed_set(graph: &mut Graph, set: &str, weight: f64) {
                 EntrySet::reference::<CheckpointSchema>(),
                 key(&format!("entries-{set}")),
             )
-            .field(EntrySetKey::at("EntrySetKey"), set.to_owned())
-            .field(EntrySetWeight::at("EntrySetWeight"), weight.to_bits()),
+            .field(
+                select_field::<_, _, _, String, _, _>(
+                    FactsRecords,
+                    EntrySet,
+                    EntrySetFacts,
+                    "EntrySetKey",
+                ),
+                set.to_owned(),
+            )
+            .field(
+                select_field::<_, _, _, u64, _, _>(
+                    FactsRecords,
+                    EntrySet,
+                    EntrySetFacts,
+                    "EntrySetWeight",
+                ),
+                weight.to_bits(),
+            ),
         )
         .unwrap();
 }
@@ -109,11 +126,51 @@ pub(super) fn seed_entry(graph: &mut Graph, entry_key: &str, entry: &RegionEntry
                 SetEntry::reference::<CheckpointSchema>(),
                 key(entry_key),
             )
-            .field(EntryNumber::at("EntryNumber"), entry.id)
-            .field(EntryRegion::at("EntryRegion"), u64::from(entry.region))
-            .field(EntryValueBits::at("EntryValueBits"), entry.value.to_bits())
-            .field(EntryWork::at("EntryWork"), entry.work as u64)
-            .field(EntryFault::at("EntryFault"), RegionFault::code(entry.fault)),
+            .field(
+                select_field::<_, _, _, u64, _, _>(
+                    FactsRecords,
+                    SetEntry,
+                    SetEntryFacts,
+                    "EntryNumber",
+                ),
+                entry.id,
+            )
+            .field(
+                select_field::<_, _, _, u64, _, _>(
+                    FactsRecords,
+                    SetEntry,
+                    SetEntryFacts,
+                    "EntryRegion",
+                ),
+                u64::from(entry.region),
+            )
+            .field(
+                select_field::<_, _, _, u64, _, _>(
+                    FactsRecords,
+                    SetEntry,
+                    SetEntryFacts,
+                    "EntryValueBits",
+                ),
+                entry.value.to_bits(),
+            )
+            .field(
+                select_field::<_, _, _, u64, _, _>(
+                    FactsRecords,
+                    SetEntry,
+                    SetEntryFacts,
+                    "EntryWork",
+                ),
+                entry.work as u64,
+            )
+            .field(
+                select_field::<_, _, _, u64, _, _>(
+                    FactsRecords,
+                    SetEntry,
+                    SetEntryFacts,
+                    "EntryFault",
+                ),
+                RegionFault::code(entry.fault),
+            ),
         )
         .unwrap();
 }
@@ -206,7 +263,15 @@ where
     let mut entries = Vec::new();
     for member in reader.relations_from(EntrySetMember::reference(), set)? {
         let entity = member.into_to();
-        if let Some(number) = reader.field(&entity, EntryNumber::at("EntryNumber"))? {
+        if let Some(number) = reader.field(
+            &entity,
+            select_field::<_, _, _, u64, _, _>(
+                FactsRecords,
+                SetEntry,
+                SetEntryFacts,
+                "EntryNumber",
+            ),
+        )? {
             entries.push(Entry { number, entity });
         }
     }

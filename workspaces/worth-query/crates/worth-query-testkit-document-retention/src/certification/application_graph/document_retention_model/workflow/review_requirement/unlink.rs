@@ -50,7 +50,7 @@ impl ApplicationMutationBinding<DocumentRetentionSchema> for UnlinkReviewRequire
 
     fn scope_field() -> DocumentIdentityField {
         select_field::<_, _, _, String, _, _>(
-            crate::facade::document_retention_model::record_history::RetentionModel,
+            super::super::super::record_history::RetentionModel,
             Document,
             DocumentFacts,
             "DocumentIdentityField",
@@ -80,7 +80,7 @@ impl ApplicationMutationIntent<DocumentRetentionSchema> for UnlinkReviewRequirem
     fn scope_binding(&self) -> ReviewRequirementScope {
         ReviewRequirementScope::new(
             select_field::<_, _, _, String, _, _>(
-                crate::facade::document_retention_model::record_history::RetentionModel,
+                super::super::super::record_history::RetentionModel,
                 Document,
                 DocumentFacts,
                 "DocumentIdentityField",
@@ -107,7 +107,7 @@ impl OperationHandler<DocumentRetentionSchema, UnlinkReviewRequirementBinding>
     ) -> Result<ReviewRequirementTargets, HandlerFailure<ReviewRequirementDenial>> {
         let resource = match reader.resolve_entity(
             select_field::<_, _, _, String, _, _>(
-                crate::facade::document_retention_model::record_history::RetentionModel,
+                super::super::super::record_history::RetentionModel,
                 Document,
                 DocumentFacts,
                 "DocumentIdentityField",
@@ -119,7 +119,7 @@ impl OperationHandler<DocumentRetentionSchema, UnlinkReviewRequirementBinding>
         };
         let related = match reader.resolve_entity(
             select_field::<_, _, _, String, _, _>(
-                crate::facade::document_retention_model::record_history::RetentionModel,
+                super::super::super::record_history::RetentionModel,
                 Document,
                 DocumentFacts,
                 "DocumentIdentityField",
@@ -200,7 +200,7 @@ pub fn declare(
         .operation_read_field(
             operation,
             select_field::<_, _, _, String, _, _>(
-                crate::facade::document_retention_model::record_history::RetentionModel,
+                super::super::super::record_history::RetentionModel,
                 Document,
                 DocumentFacts,
                 "DocumentIdentityField",

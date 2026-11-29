@@ -1,4 +1,6 @@
 use worth_query_consumer_values::PlanarVertex;
+use worth_query_decl::facade::application_schema::fragment::select_field;
+use worth_query_decl::facade::application_schema::fragment::RecordSelection;
 use worth_query_host::facade::{
     admission::authenticated_principal::WorthQueryRequestScope,
     application_entry::{
@@ -139,7 +141,16 @@ fn claim_denials_preserve_session(
         .collect::<Vec<_>>();
     assert_eq!(
         reconstruction
-            .field(&entities[0], PositionY::at("PositionY"), length(9_999))
+            .field(
+                &entities[0],
+                select_field::<_, _, _, <PositionY as RecordSelection>::Value, _, _>(
+                    worth_query_topology_entry::TopologyRecords,
+                    worth_query_topology_entry::Body,
+                    worth_query_topology_entry::PlanarPosition,
+                    "PositionY"
+                ),
+                length(9_999)
+            )
             .expect_err("a denied duplicate field must not replace the admitted value"),
         WorthQueryGeneratedOutputReconstructionDenial::DuplicateField
     );

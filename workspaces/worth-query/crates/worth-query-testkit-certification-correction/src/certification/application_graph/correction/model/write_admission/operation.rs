@@ -7,6 +7,7 @@ use super::{
     Binary, Canonical, CanonicalCounter, Delegated,
 };
 use worth_query_decl::facade::application_schema::fragment::select_field;
+use worth_query_decl::facade::application_schema::fragment::RecordSelection;
 use worth_query_decl::facade::worth_query_mutation_binding;
 use worth_query_host::facade::{
     declaration::{application_operation::*, application_schema::*},
@@ -69,13 +70,13 @@ impl OperationHandler<NumericSchema, Binding> for Handler {
             )?;
             match input.encoding {
                 Encoding::Binary => {
-                    reader.field(&root, Binary::at("Binary"))?;
+                    reader.field(&root, select_field::<_, _, _, <Binary as RecordSelection>::Value, _, _>(NumericModel, Number, crate::facade::certification::application_graph::correction::model::schema::storage_model::WriteFacts, "Binary"))?;
                 }
                 Encoding::Canonical => {
-                    reader.field(&root, Canonical::at("Canonical"))?;
+                    reader.field(&root, select_field::<_, _, _, <Canonical as RecordSelection>::Value, _, _>(NumericModel, Number, crate::facade::certification::application_graph::correction::model::schema::storage_model::WriteFacts, "Canonical"))?;
                 }
                 Encoding::Delegated => {
-                    reader.field(&root, Delegated::at("Delegated"))?;
+                    reader.field(&root, select_field::<_, _, _, <Delegated as RecordSelection>::Value, _, _>(NumericModel, Number, crate::facade::certification::application_graph::correction::model::schema::storage_model::WriteFacts, "Delegated"))?;
                 }
             }
             reader.mutation_target(&root)
@@ -94,14 +95,14 @@ impl OperationHandler<NumericSchema, Binding> for Handler {
         let result = writer
             .projected_entity(&target)
             .and_then(|target| match input.encoding {
-                Encoding::Binary => writer.write_field(&target, Binary::at("Binary"), crate::facade::certification::application_graph::correction::model::write_admission::BinaryCounter(input.value)),
+                Encoding::Binary => writer.write_field(&target, select_field::<_, _, _, <Binary as RecordSelection>::Value, _, _>(NumericModel, Number, crate::facade::certification::application_graph::correction::model::schema::storage_model::WriteFacts, "Binary"), crate::facade::certification::application_graph::correction::model::write_admission::BinaryCounter(input.value)),
                 Encoding::Canonical => writer.write_field(
                     &target,
-                    Canonical::at("Canonical"),
+                    select_field::<_, _, _, <Canonical as RecordSelection>::Value, _, _>(NumericModel, Number, crate::facade::certification::application_graph::correction::model::schema::storage_model::WriteFacts, "Canonical"),
                     CanonicalCounter(input.value),
                 ),
                 Encoding::Delegated => {
-                    writer.write_field(&target, Delegated::at("Delegated"), crate::facade::certification::application_graph::correction::model::write_admission::DelegatedCounter(input.value))
+                    writer.write_field(&target, select_field::<_, _, _, <Delegated as RecordSelection>::Value, _, _>(NumericModel, Number, crate::facade::certification::application_graph::correction::model::schema::storage_model::WriteFacts, "Delegated"), crate::facade::certification::application_graph::correction::model::write_admission::DelegatedCounter(input.value))
                 }
             });
         match result {

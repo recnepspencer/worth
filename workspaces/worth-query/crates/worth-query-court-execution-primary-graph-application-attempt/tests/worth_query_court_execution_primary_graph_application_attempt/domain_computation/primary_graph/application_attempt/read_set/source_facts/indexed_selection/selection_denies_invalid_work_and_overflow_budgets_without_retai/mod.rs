@@ -1,4 +1,5 @@
 //! selection denies invalid work and overflow budgets without retaining partial results.
+use worth_query_declaration::facade::application_schema::fragment::select_field;
 use crate::domain_computation::primary_graph::application_attempt::read_set::source_facts::indexed_selection::*;
 use worth_query_execution::facade::domain_computation::WorthQueryEntityResolutionRefusalKind as ResolutionRefusal;
 
@@ -9,7 +10,7 @@ fn selection_denies_invalid_work_and_overflow_budgets_without_retaining_partial_
         worth_query_admission::facade::authenticated_principal::WorthQueryAdmissionClock::system(),
     );
     let request = live_scope();
-    let label = AccountLabel::at("AccountLabel");
+    let label = select_field::<_, _, _, String, _, _>(worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::ExecutionRecords, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::Account, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::AccountPolicy, "AccountLabel");
     world
         .application
         .with_host_advancement(|phase| {
@@ -90,7 +91,7 @@ fn selection_denies_invalid_work_and_overflow_budgets_without_retaining_partial_
                         ] {
                             let denial = reader
                                 .decision_select_entities(
-                                    AccountLabel::at("AccountLabel"),
+                                    select_field::<_, _, _, String, _, _>(worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::ExecutionRecords, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::Account, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::AccountPolicy, "AccountLabel"),
                                     "primary".to_owned(),
                                     limit,
                                 )

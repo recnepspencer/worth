@@ -3,6 +3,7 @@
 //! root!) fails closed before touching rows or edges, even on empty projects.
 mod schema;
 use schema::*;
+use worth_query_decl::facade::application_schema::fragment::select_field;
 use worth_query_decl::facade::{application_program::*, application_schema::*, authentication::*};
 use worth_query_host::facade::application_entry::{
     WorthQueryApplicationRequestExt, WorthQueryApplicationRequestQueryDenial,
@@ -83,19 +84,19 @@ fn install_governed() -> WorthQueryProgramApplicationRuntime<GovSchema, GovProgr
                 let gstr = format!("grant-{proj}");
                 graph.bind_entity(
                     WorthQueryApplicationEntitySeed::new(Project::reference(), key(&pstr))
-                        .field(ProjectKey::at("ProjectKey"), proj.to_owned()),
+                        .field(select_field::<_, _, _, String, _, _>(GovModel, Project, ProjectFacts, "ProjectKey"), proj.to_owned()),
                 )?;
                 graph.bind_entity(
                     WorthQueryApplicationEntitySeed::new(BoardGrant::reference(), key(&gstr))
-                        .field(GrantIdentity::at("GrantIdentity"), gstr.clone())
-                        .field(GrantAction::at("GrantAction"), 1_u64)
-                        .field(GrantPurpose::at("GrantPurpose"), 1_u64)
-                        .field(GrantStatus::at("GrantStatus"), 1_u64)
-                        .field(GrantScope::at("GrantScope"), proj.to_owned())
-                        .field(GrantNotBefore::at("GrantNotBefore"), 0_u64)
-                        .field(GrantNotAfter::at("GrantNotAfter"), u64::MAX / 2)
-                        .field(GrantDepth::at("GrantDepth"), 0_u64)
-                        .field(GrantDisclosure::at("GrantDisclosure"), 1_u64),
+                        .field(select_field::<_, _, _, String, _, _>(GovModel, BoardGrant, BoardGrantFacts, "GrantIdentity"), gstr.clone())
+                        .field(select_field::<_, _, _, u64, _, _>(GovModel, BoardGrant, BoardGrantFacts, "GrantAction"), 1_u64)
+                        .field(select_field::<_, _, _, u64, _, _>(GovModel, BoardGrant, BoardGrantFacts, "GrantPurpose"), 1_u64)
+                        .field(select_field::<_, _, _, u64, _, _>(GovModel, BoardGrant, BoardGrantFacts, "GrantStatus"), 1_u64)
+                        .field(select_field::<_, _, _, String, _, _>(GovModel, BoardGrant, BoardGrantFacts, "GrantScope"), proj.to_owned())
+                        .field(select_field::<_, _, _, u64, _, _>(GovModel, BoardGrant, BoardGrantFacts, "GrantNotBefore"), 0_u64)
+                        .field(select_field::<_, _, _, u64, _, _>(GovModel, BoardGrant, BoardGrantFacts, "GrantNotAfter"), u64::MAX / 2)
+                        .field(select_field::<_, _, _, u64, _, _>(GovModel, BoardGrant, BoardGrantFacts, "GrantDepth"), 0_u64)
+                        .field(select_field::<_, _, _, u64, _, _>(GovModel, BoardGrant, BoardGrantFacts, "GrantDisclosure"), 1_u64),
                 )?;
                 graph.bind_relation(WorthQueryApplicationRelationSeed::new(
                     GrantGrantee::reference(),
@@ -124,9 +125,9 @@ fn install_governed() -> WorthQueryProgramApplicationRuntime<GovSchema, GovProgr
                 let tstr = format!("task-{tid}");
                 graph.bind_entity(
                     WorthQueryApplicationEntitySeed::new(Task::reference(), key(&tstr))
-                        .field(TaskKey::at("TaskKey"), tid)
-                        .field(Status::at("Status"), status.to_owned())
-                        .field(Gate::at("Gate"), gate.to_owned()),
+                        .field(select_field::<_, _, _, u64, _, _>(GovModel, Task, TaskFacts, "TaskKey"), tid)
+                        .field(select_field::<_, _, _, String, _, _>(GovModel, Task, TaskFacts, "Status"), status.to_owned())
+                        .field(select_field::<_, _, _, String, _, _>(GovModel, Task, TaskFacts, "Gate"), gate.to_owned()),
                 )?;
                 graph.bind_relation(WorthQueryApplicationRelationSeed::new(
                     Contains::reference(),

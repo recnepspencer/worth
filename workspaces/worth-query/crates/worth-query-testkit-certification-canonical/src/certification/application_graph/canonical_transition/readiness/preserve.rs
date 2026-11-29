@@ -1,6 +1,8 @@
 //! Conditional readiness bound to the real existing-family producer.
 pub use super::super::producer::preserve::{Input, Preserve, Producer};
 pub use super::*;
+use worth_query_decl::facade::application_schema::fragment::select_field;
+use worth_query_decl::facade::application_schema::fragment::RecordSelection;
 
 worth_query_host::facade::worth_query_conditional_node!(
     pub PreserveReadyNode in DerivedReadinessDomain,
@@ -73,7 +75,12 @@ impl application_contribution::WorthQueryApplicationConditionalBinding<Canonical
             .delivery_ordinal(
                 installation.installed_schema(),
                 node.declaration(),
-                DerivedValueField::at("DerivedValueField"),
+                select_field::<_, _, _, <DerivedValueField as RecordSelection>::Value, _, _>(
+                    super::super::producer::preserve::StorageModel,
+                    super::super::producer::preserve::Derived,
+                    super::super::producer::preserve::DerivedFacts,
+                    "DerivedValueField",
+                ),
             )
             .unwrap();
         installation.bind_output_readiness::<Producer, _, _, _, _, _, _>(node, ordinal)
@@ -84,7 +91,12 @@ pub fn readiness_contract(
 ) -> Result<Contract, application_contribution::WorthQueryOutputReadinessContractDenial> {
     application_contribution::WorthQueryOutputReadinessContractBuilder::for_field(
         declaration,
-        DerivedValueField::at("DerivedValueField"),
+        select_field::<_, _, _, <DerivedValueField as RecordSelection>::Value, _, _>(
+            super::super::producer::preserve::StorageModel,
+            super::super::producer::preserve::Derived,
+            super::super::producer::preserve::DerivedFacts,
+            "DerivedValueField",
+        ),
         domain::WorthQueryDomainOperationIdentity::new("canonical-derived-preserve-readiness", 1),
         "canonical-derived-preserve-ready",
         canonical_query(),
@@ -95,7 +107,12 @@ pub fn readiness_contract(
     )?
     .field_dependency(
         declaration,
-        DerivedValueField::at("DerivedValueField"),
+        select_field::<_, _, _, <DerivedValueField as RecordSelection>::Value, _, _>(
+            super::super::producer::preserve::StorageModel,
+            super::super::producer::preserve::Derived,
+            super::super::producer::preserve::DerivedFacts,
+            "DerivedValueField",
+        ),
         application_contribution::WorthQueryReadinessFieldUse::DeliveryAndEligibility,
     )?
     .build_typed()

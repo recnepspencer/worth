@@ -1,5 +1,7 @@
 //! Native bootstrap issuance of the adoption grant and its real graph edges.
 pub use super::*;
+use worth_query_decl::facade::application_schema::fragment::select_field;
+use worth_query_decl::facade::application_schema::fragment::RecordSelection;
 pub use worth_query_host::facade::primary_graph::{
     WorthQueryApplicationEntityKey, WorthQueryApplicationEntitySeed,
     WorthQueryApplicationRelationSeed, WorthQueryPrimaryGraphBootstrap,
@@ -12,35 +14,35 @@ pub fn seed(graph: &mut WorthQueryPrimaryGraphBootstrap<DocumentRetentionSchema>
                 entity_key("program-adoption-grant"),
             )
             .field(
-                WorkflowGrantIdentityField::at("WorkflowGrantIdentityField"),
+                select_field::<_, _, _, <WorkflowGrantIdentityField as RecordSelection>::Value, _, _>(WorkflowGrants, WorkflowAuthoringGrant, WorkflowAuthoringGrantFacts, "WorkflowGrantIdentityField"),
                 "program-adoption-grant".to_owned().into(),
             )
             .field(
-                WorkflowGrantActionField::at("WorkflowGrantActionField"),
+                select_field::<_, _, _, String, _, _>(WorkflowGrants, WorkflowAuthoringGrant, WorkflowAuthoringGrantFacts, "WorkflowGrantActionField"),
                 "adopt-program".to_owned(),
             )
             .field(
-                WorkflowGrantPurposeField::at("WorkflowGrantPurposeField"),
+                select_field::<_, _, _, String, _, _>(WorkflowGrants, WorkflowAuthoringGrant, WorkflowAuthoringGrantFacts, "WorkflowGrantPurposeField"),
                 "reviewed-document".to_owned(),
             )
             .field(
-                WorkflowGrantStatusField::at("WorkflowGrantStatusField"),
+                select_field::<_, _, _, String, _, _>(WorkflowGrants, WorkflowAuthoringGrant, WorkflowAuthoringGrantFacts, "WorkflowGrantStatusField"),
                 "active".to_owned(),
             )
             .field(
-                WorkflowGrantWorkflowField::at("WorkflowGrantWorkflowField"),
+                select_field::<_, _, _, String, _, _>(WorkflowGrants, WorkflowAuthoringGrant, WorkflowAuthoringGrantFacts, "WorkflowGrantWorkflowField"),
                 DOCUMENT_IDENTITY.to_owned(),
             )
             .field(
-                WorkflowGrantNotBeforeField::at("WorkflowGrantNotBeforeField"),
+                select_field::<_, _, _, u64, _, _>(WorkflowGrants, WorkflowAuthoringGrant, WorkflowAuthoringGrantFacts, "WorkflowGrantNotBeforeField"),
                 0_u64,
             )
             .field(
-                WorkflowGrantNotAfterField::at("WorkflowGrantNotAfterField"),
+                select_field::<_, _, _, u64, _, _>(WorkflowGrants, WorkflowAuthoringGrant, WorkflowAuthoringGrantFacts, "WorkflowGrantNotAfterField"),
                 u64::MAX,
             )
             .field(
-                WorkflowGrantDelegationLimitField::at("WorkflowGrantDelegationLimitField"),
+                select_field::<_, _, _, u64, _, _>(WorkflowGrants, WorkflowAuthoringGrant, WorkflowAuthoringGrantFacts, "WorkflowGrantDelegationLimitField"),
                 0_u64,
             ),
         )

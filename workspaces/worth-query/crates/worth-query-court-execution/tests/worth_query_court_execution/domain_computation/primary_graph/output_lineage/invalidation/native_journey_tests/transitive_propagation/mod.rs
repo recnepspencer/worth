@@ -1,5 +1,6 @@
 //! Native invalidation reaches every consumed edge in a four-node chain.
 use crate::domain_computation::primary_graph::output_lineage::invalidation::native_journey_tests::*;
+use worth_query_declaration::facade::application_schema::fragment::select_field;
 
 #[test]
 fn native_invalidation_marks_the_second_and_third_downstream_levels() {
@@ -13,7 +14,7 @@ fn native_invalidation_marks_the_second_and_third_downstream_levels() {
     let entity = selected
         .resolve_entity(
             &phase,
-            AccountStatus::at("AccountStatus"),
+            select_field::<_, _, _, String, _, _>(worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::ExecutionRecords, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::Account, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::AccountPolicy, "AccountStatus"),
             "open".to_owned(),
             &live_scope(),
             WorthQueryPrincipalResolutionMode::Ordinary,
@@ -25,7 +26,7 @@ fn native_invalidation_marks_the_second_and_third_downstream_levels() {
     let graph = (*world.application.runtime_for_test()).primary_graph_for_test().unwrap();
     let handle = graph.integration_handle_for_test();
     let owner = (*handle.source_owner_for_test()).invalidation_owner_for_test();
-    let status_ref = AccountStatus::at("AccountStatus");
+    let status_ref = select_field::<_, _, _, String, _, _>(worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::ExecutionRecords, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::Account, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::AccountPolicy, "AccountStatus");
     let status = graph
         .layout_for_test()
         .field_locator_for_test(status_ref.entity(), status_ref.aspect(), status_ref.field())

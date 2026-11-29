@@ -1,3 +1,5 @@
+use worth_query_declaration::facade::application_schema::fragment::RecordSelection;
+use worth_query_declaration::facade::application_schema::fragment::select_field;
 pub(crate) use worth_query_testkit_certification_canonical::facade::certification::application_graph::canonical_admission::retained_snapshot::*;
 
 #[test]
@@ -13,7 +15,12 @@ fn retained_snapshot_multi_read_vetoes_swallowed_refusal_and_retries_at_original
                     ["root", "child"].map(|name| {
                         reader
                             .resolve_entity(
-                                DocumentIdentityField::at("DocumentIdentityField"),
+                                select_field::<_, _, _, String, _, _>(
+                                    StorageModel,
+                                    Document,
+                                    DocumentFacts,
+                                    "DocumentIdentityField",
+                                ),
                                 name.to_owned(),
                             )
                             .unwrap()
@@ -64,7 +71,7 @@ fn retained_snapshot_multi_read_vetoes_swallowed_refusal_and_retries_at_original
                     .run(ExecutionWorkCeiling::new(Some(work)), |_| {
                         snapshot.read_fields(&request, |reader| {
                             let first = reader
-                                .field(&identities[0], DocumentValueField::at("DocumentValueField"))
+                                .field(&identities[0], select_field::<_, _, _, <DocumentValueField as RecordSelection>::Value, _, _>(StorageModel, Document, DocumentFacts, "DocumentValueField"))
                                 .expect("the first nested decode fits this native allowance")
                                 .expect("the pinned source has its root value");
                             assert_eq!(first.0, super::value());
@@ -73,7 +80,7 @@ fn retained_snapshot_multi_read_vetoes_swallowed_refusal_and_retries_at_original
                             // the caller can also swallow the field error. The
                             // native completion owner must veto either case.
                             let second = reader
-                                .field(&identities[1], DocumentValueField::at("DocumentValueField"))
+                                .field(&identities[1], select_field::<_, _, _, <DocumentValueField as RecordSelection>::Value, _, _>(StorageModel, Document, DocumentFacts, "DocumentValueField"))
                                 .ok()
                                 .flatten();
                             if cancel_at_handoff {
@@ -143,7 +150,7 @@ fn retained_snapshot_multi_read_vetoes_swallowed_refusal_and_retries_at_original
             assert_eq!(snapshot.version(), pinned_version);
             assert_eq!(
                 snapshot
-                    .field(&execution, &identities[0], CounterField::at("CounterField"))
+                    .field(&execution, &identities[0], select_field::<_, _, _, u64, _, _>(StorageModel, Document, DocumentFacts, "CounterField"))
                     .unwrap(),
                 Some(0),
                 "the native retained pin keeps its old value after a committed source edit"

@@ -73,12 +73,9 @@ impl OperationHandler<SharedProjectSchema, WriteProjectVersionBinding> for Write
         ) {
             return Err(HandlerFailure::Execution(HandlerExecutionDenial::new(cause)));
         }
-        if let Err(cause) = writer.emit(
-            ProjectUpdatedEffect::reference(),
-            ProjectUpdatedNotice {
-                project_key: input.project_key.clone(),
-            },
-        ) {
+        if let Err(cause) = writer
+            .emit(ProjectUpdatedEffect::reference(), ProjectUpdatedNotice { project_key: input.project_key.clone() })
+        {
             return Err(HandlerFailure::Execution(HandlerExecutionDenial::new(cause)));
         }
         Ok(input.next_version)
@@ -95,7 +92,15 @@ impl OperationHandler<SharedProjectSchema, GrantProjectAccessBinding> for GrantP
         input: &GrantProjectInput,
         reader: &mut DecisionReader<'_, '_, '_, SharedProjectSchema, GrantProjectAccessBinding>,
     ) -> Result<GrantProjectDecision, HandlerFailure<()>> {
-        let owner = match reader.resolve_entity(PrincipalIdField::at("PrincipalIdField"), OWNER_PRINCIPAL_ID) {
+        let owner = match reader.resolve_entity(
+            select_field::<_, _, _, u64, _, _>(
+                SharedModel,
+                super::schema::Principal,
+                super::schema::PrincipalIdentityAspect,
+                "PrincipalIdField",
+            ),
+            OWNER_PRINCIPAL_ID,
+        ) {
             Ok(p) => p,
             Err(cause) => return Err(HandlerFailure::Execution(cause)),
         };
@@ -115,11 +120,7 @@ impl OperationHandler<SharedProjectSchema, GrantProjectAccessBinding> for GrantP
             (Ok(o), Ok(g), Ok(p)) => (o, g, p),
             (Err(c), _, _) | (_, Err(c), _) | (_, _, Err(c)) => return Err(HandlerFailure::Execution(c)),
         };
-        Ok(GrantProjectDecision {
-            owner,
-            grantee,
-            project,
-        })
+        Ok(GrantProjectDecision { owner, grantee, project })
     }
     fn build_candidate(
         &self,
@@ -146,27 +147,12 @@ impl OperationHandler<SharedProjectSchema, GrantProjectAccessBinding> for GrantP
         };
         let res = init_grant_fields(writer, &grant, input).and_then(|()| {
             writer
-                .link(
-                    Grantor::reference(),
-                    format!("grantor-{}", input.grant_id),
-                    &owner,
-                    &grant,
-                )
+                .link(Grantor::reference(), format!("grantor-{}", input.grant_id), &owner, &grant)
                 .and_then(|()| {
-                    writer.link(
-                        Grantee::reference(),
-                        format!("grantee-{}", input.grant_id),
-                        &grantee,
-                        &grant,
-                    )
+                    writer.link(Grantee::reference(), format!("grantee-{}", input.grant_id), &grantee, &grant)
                 })
                 .and_then(|()| {
-                    writer.link(
-                        GrantResource::reference(),
-                        format!("resource-{}", input.grant_id),
-                        &grant,
-                        &project,
-                    )
+                    writer.link(GrantResource::reference(), format!("resource-{}", input.grant_id), &grant, &project)
                 })
         });
         match res {
@@ -188,17 +174,32 @@ fn resolve_enabled_grantee(
 > {
     let ext = input.grantee.clone();
     let mapping = reader
-        .resolve_entity(ExternalIdentityField::at("ExternalIdentityField"), ext)
+        .resolve_entity(
+            select_field::<_, _, _, <ExternalIdentityField as RecordSelection>::Value, _, _>(
+                SharedModel,
+                super::schema::ExternalMapping,
+                super::schema::ExternalIdentityAspect,
+                "ExternalIdentityField",
+            ),
+            ext,
+        )
         .map_err(|_| HandlerFailure::Domain(()))?;
     let status = reader
-        .field(&mapping, MappingStatusField::at("MappingStatusField"))
+        .field(
+            &mapping,
+            select_field::<_, _, _, <MappingStatusField as RecordSelection>::Value, _, _>(
+                SharedModel,
+                super::schema::ExternalMapping,
+                super::schema::ExternalIdentityAspect,
+                "MappingStatusField",
+            ),
+        )
         .map_err(HandlerFailure::Execution)?;
     if status != Some(WorthQueryPrincipalMappingStatus::Enabled) {
         return Err(HandlerFailure::Domain(()));
     }
-    let mut targets = reader
-        .relations_from(MappingTarget::reference(), &mapping)
-        .map_err(|_| HandlerFailure::Domain(()))?;
+    let mut targets =
+        reader.relations_from(MappingTarget::reference(), &mapping).map_err(|_| HandlerFailure::Domain(()))?;
     if targets.len() != 1 {
         return Err(HandlerFailure::Domain(()));
     }

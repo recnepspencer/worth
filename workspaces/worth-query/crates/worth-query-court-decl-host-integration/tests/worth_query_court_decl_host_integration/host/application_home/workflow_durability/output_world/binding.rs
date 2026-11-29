@@ -1,5 +1,6 @@
 //! Native output and workflow-control bindings use the declared schema and ordinary admission.
 use super::*;
+use worth_query_decl::facade::application_schema::fragment::select_field;
 use worth_query_decl::facade::{
     worth_query_operation, worth_query_operation_reads, worth_query_structured_value_binding,
 };
@@ -45,12 +46,13 @@ impl ApplicationMutationBinding<Schema> for Binding {
     const IDENTITY: &'static str = "durable-workflow.preserve-binding.v1";
     const HANDLER_IDENTITY: &'static str = "durable-workflow.preserve-body.v1";
     const IDEMPOTENCY_IDENTITY: &'static str = "durable-workflow.preserve-command.v1";
-    const WORKFLOW_POSTURE: worth_query_decl::facade::application_operation::WorkflowPosture<Schema> =
-        worth_query_decl::facade::application_operation::WorkflowPosture::guarded(|| {
-            ApplicationWorkflowExecutionRequirements::occurrence_only()
-        });
+    const WORKFLOW_POSTURE: worth_query_decl::facade::application_operation::WorkflowPosture<
+        Schema,
+    > = worth_query_decl::facade::application_operation::WorkflowPosture::guarded(|| {
+        ApplicationWorkflowExecutionRequirements::occurrence_only()
+    });
     fn scope_field() -> DocumentIdentityField {
-        DocumentIdentityField::at("DocumentIdentityField")
+        select_field::<_, _, _, String, _, _>(worth_query_testkit_document_retention::facade::document_retention_model::correctable_retention::RetentionModel, worth_query_testkit_document_retention::facade::document_retention_model::assessment_output::Document, worth_query_testkit_document_retention::facade::document_retention_model::assessment_output::DocumentFacts, "DocumentIdentityField")
     }
     fn principal_binding() -> ApplicationPrincipalBindingRef<
         Schema,
@@ -75,7 +77,7 @@ impl ApplicationMutationIntent<Schema> for Intent {
     }
     fn scope_binding(&self) -> ApplicationMutationFieldScope<DocumentIdentityField> {
         ApplicationMutationFieldScope::new(
-            DocumentIdentityField::at("DocumentIdentityField"),
+            select_field::<_, _, _, String, _, _>(worth_query_testkit_document_retention::facade::document_retention_model::correctable_retention::RetentionModel, worth_query_testkit_document_retention::facade::document_retention_model::assessment_output::Document, worth_query_testkit_document_retention::facade::document_retention_model::assessment_output::DocumentFacts, "DocumentIdentityField"),
             self.0.identity.clone(),
         )
     }
@@ -105,10 +107,11 @@ impl<C: ApplicationCapabilityMarkerIdentity<Schema = Schema> + 'static>
     const IDENTITY: &'static str = C::IDENTIFIER;
     const HANDLER_IDENTITY: &'static str = "durable-workflow.native-control.v1";
     const IDEMPOTENCY_IDENTITY: &'static str = "durable-workflow.control-key.v1";
-    const WORKFLOW_POSTURE: worth_query_decl::facade::application_operation::WorkflowPosture<Schema> =
-        worth_query_decl::facade::application_operation::WorkflowPosture::Control;
+    const WORKFLOW_POSTURE: worth_query_decl::facade::application_operation::WorkflowPosture<
+        Schema,
+    > = worth_query_decl::facade::application_operation::WorkflowPosture::Control;
     fn scope_field() -> DocumentIdentityField {
-        DocumentIdentityField::at("DocumentIdentityField")
+        select_field::<_, _, _, String, _, _>(worth_query_testkit_document_retention::facade::document_retention_model::correctable_retention::RetentionModel, worth_query_testkit_document_retention::facade::document_retention_model::assessment_output::Document, worth_query_testkit_document_retention::facade::document_retention_model::assessment_output::DocumentFacts, "DocumentIdentityField")
     }
     fn principal_binding() -> ApplicationPrincipalBindingRef<
         Schema,
@@ -140,7 +143,7 @@ impl ApplicationMutationIntent<Schema> for Control {
     }
     fn scope_binding(&self) -> ApplicationMutationFieldScope<DocumentIdentityField> {
         ApplicationMutationFieldScope::new(
-            DocumentIdentityField::at("DocumentIdentityField"),
+            select_field::<_, _, _, String, _, _>(worth_query_testkit_document_retention::facade::document_retention_model::correctable_retention::RetentionModel, worth_query_testkit_document_retention::facade::document_retention_model::assessment_output::Document, worth_query_testkit_document_retention::facade::document_retention_model::assessment_output::DocumentFacts, "DocumentIdentityField"),
             self.0.identity.clone(),
         )
     }
@@ -155,7 +158,7 @@ impl ApplicationMutationIntent<Schema> for Start {
     }
     fn scope_binding(&self) -> ApplicationMutationFieldScope<DocumentIdentityField> {
         ApplicationMutationFieldScope::new(
-            DocumentIdentityField::at("DocumentIdentityField"),
+            select_field::<_, _, _, String, _, _>(worth_query_testkit_document_retention::facade::document_retention_model::correctable_retention::RetentionModel, worth_query_testkit_document_retention::facade::document_retention_model::assessment_output::Document, worth_query_testkit_document_retention::facade::document_retention_model::assessment_output::DocumentFacts, "DocumentIdentityField"),
             self.0.identity.clone(),
         )
     }
@@ -169,7 +172,7 @@ impl ApplicationMutationIntent<Schema> for Advance {
     }
     fn scope_binding(&self) -> ApplicationMutationFieldScope<DocumentIdentityField> {
         ApplicationMutationFieldScope::new(
-            DocumentIdentityField::at("DocumentIdentityField"),
+            select_field::<_, _, _, String, _, _>(worth_query_testkit_document_retention::facade::document_retention_model::correctable_retention::RetentionModel, worth_query_testkit_document_retention::facade::document_retention_model::assessment_output::Document, worth_query_testkit_document_retention::facade::document_retention_model::assessment_output::DocumentFacts, "DocumentIdentityField"),
             self.0.identity.clone(),
         )
     }

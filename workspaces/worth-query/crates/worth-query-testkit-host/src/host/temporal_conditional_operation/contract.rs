@@ -3,6 +3,7 @@ pub use domain::{
     AspectIdentity, AspectKey, AspectMask, AuthoritativeAspectChangeKind, FieldDeclaration,
     FieldKey, FieldRequirement, ProjectionMask, ScalarAspectType, StructAspectShape,
 };
+use worth_query_host::facade::declaration::application_schema::fragment::select_field;
 pub use worth_query_host::facade::declaration::domain_computation::{
     WorthQueryCancellationSafePointFamily, WorthQueryExecutionMode,
 };
@@ -158,8 +159,16 @@ fn gate_dependency(
         gate_contract(),
         mask,
         AspectBinding::EntityField {
-            field: FieldKey::new(super::schema::IntentGateField::at("IntentGateField").aspect())
-                .unwrap(),
+            field: FieldKey::new(
+                select_field::<_, _, _, String, _, _>(
+                    super::schema::TemporalModel,
+                    super::schema::TemporalIntent,
+                    super::schema::IntentFacts,
+                    "IntentGateField",
+                )
+                .aspect(),
+            )
+            .unwrap(),
         },
         locality,
         [AuthoritativeAspectChangeKind::FieldSet],
@@ -205,7 +214,12 @@ fn node_with_dependencies(
 }
 
 pub fn gate_contract() -> AspectContract {
-    let field = super::schema::IntentGateField::at("IntentGateField");
+    let field = select_field::<_, _, _, String, _, _>(
+        super::schema::TemporalModel,
+        super::schema::TemporalIntent,
+        super::schema::IntentFacts,
+        "IntentGateField",
+    );
     let declaration = TemporalHostSchema::declaration().unwrap();
     domain::declared_application_aspect(declaration.erased(), field.entity(), field.aspect())
         .unwrap()
@@ -238,7 +252,13 @@ pub fn canonical_query(
     let query = DetailQueryBuilder::new(RootEntityKey::new("TemporalIntent").unwrap())
         .project(
             AspectFieldSelector::new(
-                super::schema::IntentIdentityField::at("IntentIdentityField").aspect(),
+                select_field::<_, _, _, String, _, _>(
+                    super::schema::TemporalModel,
+                    super::schema::TemporalIntent,
+                    super::schema::IntentFacts,
+                    "IntentIdentityField",
+                )
+                .aspect(),
                 "IntentIdentityField",
             )
             .unwrap(),
@@ -249,7 +269,13 @@ pub fn canonical_query(
     let shape = DetailResultShapeBuilder::new()
         .field(
             AuthoredResultShapeField::new(
-                super::schema::IntentIdentityField::at("IntentIdentityField").aspect(),
+                select_field::<_, _, _, String, _, _>(
+                    super::schema::TemporalModel,
+                    super::schema::TemporalIntent,
+                    super::schema::IntentFacts,
+                    "IntentIdentityField",
+                )
+                .aspect(),
                 "IntentIdentityField",
                 "identity",
             )

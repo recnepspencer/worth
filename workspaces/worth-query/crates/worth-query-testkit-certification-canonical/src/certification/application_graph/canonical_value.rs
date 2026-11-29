@@ -16,6 +16,8 @@ pub use worth_foundational::facade::{
     AspectValue, ValueCodecDenial, ValueDecodeBounds, ValueFieldShape, ValuePrimitive, ValueShape,
     ValueVariantShape,
 };
+use worth_query_host::facade::declaration::application_schema::fragment::select_field;
+use worth_query_host::facade::declaration::application_schema::fragment::RecordSelection;
 pub use worth_query_host::facade::declaration::application_schema::{
     ApplicationReadableScalarValueBinding, ApplicationScalarValueBinding,
     ApplicationValueDecodeDenial,
@@ -27,7 +29,13 @@ pub fn assert_installed_contract(application: &host::Host) {
         .value_bindings()
         .field(
             "Document",
-            schema::DocumentValueField::at("DocumentValueField").aspect(),
+            select_field::<_, _, _, <schema::DocumentValueField as RecordSelection>::Value, _, _>(
+                self::host::StorageModel,
+                self::host::Document,
+                self::host::DocumentFacts,
+                "DocumentValueField",
+            )
+            .aspect(),
             "DocumentValueField",
         )
         .expect("exact installed field retains its value binding");

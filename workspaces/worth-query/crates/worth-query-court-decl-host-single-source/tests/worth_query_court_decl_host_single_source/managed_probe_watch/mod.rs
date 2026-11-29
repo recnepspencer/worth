@@ -12,6 +12,7 @@ use worth_foundational::facade::{
     DeterminismContract, ExecutionBudget, ExecutionPosture, ExecutionRequestPolicy,
 };
 use worth_query_decl::facade::application_query::ApplicationManagedIndexDefinition;
+use worth_query_decl::facade::application_schema::fragment::select_field;
 use worth_query_decl::facade::application_schema::fragment::Registration;
 use worth_query_decl::facade::{application_program::*, application_schema::*, authentication::*};
 use worth_query_host::facade::admission::authenticated_principal::WorthQueryAdmissionClock;
@@ -171,7 +172,15 @@ pub(super) fn seed_graph(
             Directory::reference(),
             WorthQueryApplicationEntityKey::new("catalog").unwrap(),
         )
-        .field(DirectoryKeyField::at("DirectoryKey"), "catalog".to_owned()),
+        .field(
+            select_field::<_, _, _, String, _, _>(
+                Catalog,
+                Directory,
+                DirectoryFacts,
+                "DirectoryKey",
+            ),
+            "catalog".to_owned(),
+        ),
     )?;
     for (key, name) in [(1, "alpha"), (2, "alpine"), (3, "beta"), (4, "gamma")] {
         let id = format!("entry-{key}");
@@ -180,8 +189,14 @@ pub(super) fn seed_graph(
                 Entry::reference(),
                 WorthQueryApplicationEntityKey::new(id.clone()).unwrap(),
             )
-            .field(EntryKeyField::at("EntryKey"), key)
-            .field(EntryNameField::at("EntryName"), name.to_owned()),
+            .field(
+                select_field::<_, _, _, u64, _, _>(Catalog, Entry, EntryFacts, "EntryKey"),
+                key,
+            )
+            .field(
+                select_field::<_, _, _, String, _, _>(Catalog, Entry, EntryFacts, "EntryName"),
+                name.to_owned(),
+            ),
         )?;
         graph.bind_relation(WorthQueryApplicationRelationSeed::new(
             Contains::reference(),

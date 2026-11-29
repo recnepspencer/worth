@@ -38,13 +38,7 @@ pub fn canonical_query() -> worth_query_decl::facade::canonicalization::Canonica
     let query = DetailQueryBuilder::new(RootEntityKey::new("Realization").unwrap())
         .project(
             AspectFieldSelector::new(
-                select_field::<_, Realization, _, u64, _, _>(
-                    super::schema::storage_model::DispatchModel,
-                    Realization,
-                    super::schema::storage_model::RealizationFacts,
-                    "RealizedValue",
-                )
-                .aspect(),
+                super::schema::storage_model::select_realized_value().aspect(),
                 "RealizedValue",
             )
             .unwrap(),
@@ -55,13 +49,7 @@ pub fn canonical_query() -> worth_query_decl::facade::canonicalization::Canonica
     let shape = DetailResultShapeBuilder::new()
         .field(
             AuthoredResultShapeField::new(
-                select_field::<_, Realization, _, u64, _, _>(
-                    super::schema::storage_model::DispatchModel,
-                    Realization,
-                    super::schema::storage_model::RealizationFacts,
-                    "RealizedValue",
-                )
-                .aspect(),
+                super::schema::storage_model::select_realized_value().aspect(),
                 "RealizedValue",
                 "value",
             )

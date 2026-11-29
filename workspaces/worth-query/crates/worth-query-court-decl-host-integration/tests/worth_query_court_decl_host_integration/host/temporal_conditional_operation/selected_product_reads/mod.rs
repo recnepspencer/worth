@@ -1,3 +1,4 @@
+use worth_query_decl::facade::application_schema::fragment::select_field;
 pub(crate) use worth_query_testkit_host::facade::host::temporal_conditional_operation::selected_product_reads::*;
 
 #[test]
@@ -29,7 +30,12 @@ fn selected_data_stays_pinned_while_fresh_security_and_sibling_reads_progress() 
             selected
                 .resolve_entity(
                     &phase,
-                    IntentIdentityField::at("IntentIdentityField"),
+                    select_field::<_, _, _, String, _, _>(
+                        worth_query_testkit_host::facade::host::schema::TemporalModel,
+                        worth_query_testkit_host::facade::host::adapters::TemporalIntent,
+                        worth_query_testkit_host::facade::host::schema::IntentFacts,
+                        "IntentIdentityField",
+                    ),
                     "intent-1".to_string(),
                     &request,
                     primary_graph::WorthQueryPrincipalResolutionMode::Ordinary,
@@ -99,7 +105,12 @@ fn selected_data_stays_pinned_while_fresh_security_and_sibling_reads_progress() 
                 selected
                     .resolve_entity(
                         &phase,
-                        IntentIdentityField::at("IntentIdentityField"),
+                        select_field::<_, _, _, String, _, _>(
+                            worth_query_testkit_host::facade::host::schema::TemporalModel,
+                            worth_query_testkit_host::facade::host::adapters::TemporalIntent,
+                            worth_query_testkit_host::facade::host::schema::IntentFacts,
+                            "IntentIdentityField",
+                        ),
                         "intent-1".to_string(),
                         &request,
                         primary_graph::WorthQueryPrincipalResolutionMode::Ordinary,
@@ -175,7 +186,12 @@ fn revoke_after_product_query_admission_denies_a_and_leaves_b_security_independe
             selected_a
                 .resolve_entity(
                     &phase,
-                    IntentIdentityField::at("IntentIdentityField"),
+                    select_field::<_, _, _, String, _, _>(
+                        worth_query_testkit_host::facade::host::schema::TemporalModel,
+                        worth_query_testkit_host::facade::host::adapters::TemporalIntent,
+                        worth_query_testkit_host::facade::host::schema::IntentFacts,
+                        "IntentIdentityField",
+                    ),
                     "intent-1".to_string(),
                     &request,
                     primary_graph::WorthQueryPrincipalResolutionMode::Ordinary,
@@ -209,7 +225,12 @@ fn revoke_after_product_query_admission_denies_a_and_leaves_b_security_independe
             selected_b
                 .resolve_entity(
                     &phase,
-                    IntentIdentityField::at("IntentIdentityField"),
+                    select_field::<_, _, _, String, _, _>(
+                        worth_query_testkit_host::facade::host::schema::TemporalModel,
+                        worth_query_testkit_host::facade::host::adapters::TemporalIntent,
+                        worth_query_testkit_host::facade::host::schema::IntentFacts,
+                        "IntentIdentityField",
+                    ),
                     "intent-1".to_string(),
                     &request,
                     primary_graph::WorthQueryPrincipalResolutionMode::Ordinary,

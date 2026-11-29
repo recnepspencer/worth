@@ -118,7 +118,10 @@ fn seed_graph(
             select_field::<_, _, _, String, _, _>(DispatchModel, Node, Facts, "ParentName"),
             String::new(),
         )
-        .field(Value::at("Value"), 1)
+        .field(
+            select_field::<_, _, _, u64, _, _>(DispatchModel, Node, Facts, "Value"),
+            1,
+        )
         .field(
             select_field::<_, _, _, u64, _, _>(DispatchModel, Node, Facts, "Width"),
             width,
@@ -139,7 +142,15 @@ fn seed_graph(
                 producer_cell::ProducerCell::reference(),
                 WorthQueryApplicationEntityKey::new("cell:root.0").unwrap(),
             )
-            .field(producer_cell::CellKey::at("CellKey"), "root.0".to_string()),
+            .field(
+                select_field::<_, _, _, String, _, _>(
+                    DispatchModel,
+                    crate::dependent_dispatch::producer_cell::ProducerCell,
+                    crate::dependent_dispatch::schema::storage_model::CellIdentity,
+                    "CellKey",
+                ),
+                "root.0".to_string(),
+            ),
         )?;
     }
     Ok(())

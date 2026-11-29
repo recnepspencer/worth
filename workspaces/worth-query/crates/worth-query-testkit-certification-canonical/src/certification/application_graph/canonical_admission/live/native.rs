@@ -1,4 +1,5 @@
 //! Real native live delivery under a descendant of the original admitted phase.
+use worth_query_decl::facade::application_schema::fragment::select_field;
 pub use super::super::{host, schema::*};
 pub use super::{
     cause::LiveCause,
@@ -56,7 +57,12 @@ pub fn open(host: &host::Host) -> Lease<'_> {
             let root = selected
                 .resolve_entity(
                     &phase,
-                    DocumentIdentityField::at("DocumentIdentityField"),
+                    select_field::<_, _, _, String, _, _>(
+                        StorageModel,
+                        Document,
+                        DocumentFacts,
+                        "DocumentIdentityField",
+                    ),
                     "root".to_owned(),
                     &scope,
                     WorthQueryPrincipalResolutionMode::Ordinary,

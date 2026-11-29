@@ -71,7 +71,7 @@ impl OperationHandler<NumericSchema, Binding> for Handler {
             Ok(target) => target,
             Err(cause) => return Err(HandlerFailure::Execution(cause)),
         };
-        if let Err(cause) = reader.field(&target, Value::at("Value")) {
+        if let Err(cause) = reader.field(&target, select_field::<_, _, _, u64, _, _>(NumericModel, Number, crate::facade::certification::application_graph::correction::model::schema::storage_model::ScalarFacts, "Value")) {
             return Err(HandlerFailure::Execution(cause));
         }
         match reader.mutation_target(&target) {
@@ -87,7 +87,7 @@ impl OperationHandler<NumericSchema, Binding> for Handler {
     ) -> Result<Edited, HandlerFailure<MissingValue>> {
         let result = writer
             .projected_entity(&target)
-            .and_then(|target| writer.write_field(&target, Value::at("Value"), input.value));
+            .and_then(|target| writer.write_field(&target, select_field::<_, _, _, u64, _, _>(NumericModel, Number, crate::facade::certification::application_graph::correction::model::schema::storage_model::ScalarFacts, "Value"), input.value));
         match result {
             Ok(()) => Ok(Edited),
             Err(cause) => Err(HandlerFailure::Execution(HandlerExecutionDenial::new(
@@ -112,7 +112,7 @@ pub fn declare(
             SetScalar::reference(),
             select_field::<_, _, _, String, _, _>(NumericModel, Number, NumberFacts, "Key"),
         )
-        .operation_read_field(SetScalar::reference(), Value::at("Value"))
-        .operation_write(SetScalar::reference(), Value::at("Value"))
+        .operation_read_field(SetScalar::reference(), select_field::<_, _, _, u64, _, _>(NumericModel, Number, crate::facade::certification::application_graph::correction::model::schema::storage_model::ScalarFacts, "Value"))
+        .operation_write(SetScalar::reference(), select_field::<_, _, _, u64, _, _>(NumericModel, Number, crate::facade::certification::application_graph::correction::model::schema::storage_model::ScalarFacts, "Value"))
         .application_mutation_binding::<Binding>()
 }

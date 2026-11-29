@@ -3,6 +3,7 @@
 //! predicate!) on `where_no_related` queries.
 use super::*;
 use worth_query_decl::facade::application_query::*;
+use worth_query_decl::facade::application_schema::fragment::select_field;
 use worth_query_decl::facade::application_schema::fragment::Registration;
 use worth_query_decl::facade::*;
 use worth_query_host::facade::primary_graph::*;
@@ -23,7 +24,10 @@ worth_query_structured_value_binding!(pub GovRowBinding for GovRow { identity: "
 pub struct KeySlot;
 worth_query_portable_type!(KeySlot => "related-absence.gov.key-slot.v1");
 pub fn key<Q>() -> ApplicationQueryResultFieldRef<Q, KeySlot, GovSchema, TaskKey> {
-    ApplicationQueryResultFieldRef::new("key", TaskKey::at("TaskKey"))
+    ApplicationQueryResultFieldRef::new(
+        "key",
+        select_field::<_, _, _, u64, _, _>(GovModel, Task, TaskFacts, "TaskKey"),
+    )
 }
 
 fn str_val(value: &str) -> ApplicationEncodedScalarValue<StringApplicationValueBinding> {
@@ -47,7 +51,7 @@ macro_rules! gov_query {
             input $in_bind, query $q, parameters GovParamsBinding => |_: &$intent| ApplicationQueryParameterSet::new(),
             result GovRowBinding, principal GovPrincipalBinding, mapping ExternalMapping,
             principal_entity Principal, principal_identity u64, identity_binding U64ApplicationValueBinding,
-            scope ProjectKey, field ProjectKey::at("ProjectKey"), value $scope_fn, limits results 64);
+            scope ProjectKey, field select_field::<_, _, _, String, _, _>(GovModel, Project, ProjectFacts, "ProjectKey"), value $scope_fn, limits results 64);
     };
 }
 gov_query!(
@@ -119,8 +123,10 @@ fn gov_def<
     disclosure: ApplicationQueryDisclosureContract,
 ) -> ApplicationQueryDefinitionBuilder<GovSchema, Q, GovParams, GovRow, Project> {
     gov_root(reference, disclosure).where_no_related(
-        ApplicationQueryRelatedPredicate::forward(BlockedBy::reference())
-            .where_equal_value(Gate::at("Gate"), str_val("blocking")),
+        ApplicationQueryRelatedPredicate::forward(BlockedBy::reference()).where_equal_value(
+            select_field::<_, _, _, String, _, _>(GovModel, Task, TaskFacts, "Gate"),
+            str_val("blocking"),
+        ),
     )
 }
 
@@ -151,7 +157,10 @@ fn gov_root<
         .root_path(
             ApplicationQueryRootPath::from(Project::reference()).forward(Contains::reference()),
         )
-        .where_equal_value(Status::at("Status"), str_val("open"))
+        .where_equal_value(
+            select_field::<_, _, _, String, _, _>(GovModel, Task, TaskFacts, "Status"),
+            str_val("open"),
+        )
         .order_by(key(), ApplicationQueryOrderingDirection::Ascending)
 }
 
@@ -164,9 +173,17 @@ impl Registration<GovSchema> for GovQueries {
         let all = ApplicationQueryInfluenceContract::permit_all();
         let root_disc = |governed: ApplicationQueryDisclosureContract| {
             governed
-                .use_field_by(TaskKey::at("TaskKey"), tag(1), all.clone())
+                .use_field_by(
+                    select_field::<_, _, _, u64, _, _>(GovModel, Task, TaskFacts, "TaskKey"),
+                    tag(1),
+                    all.clone(),
+                )
                 .unwrap()
-                .use_field_by(Status::at("Status"), tag(1), all.clone())
+                .use_field_by(
+                    select_field::<_, _, _, String, _, _>(GovModel, Task, TaskFacts, "Status"),
+                    tag(1),
+                    all.clone(),
+                )
                 .unwrap()
         };
         let ok_disc = root_disc(ApplicationQueryDisclosureContract::governed_by(
@@ -179,14 +196,22 @@ impl Registration<GovSchema> for GovQueries {
             tag(1),
             all.clone(),
         )
-        .use_field_by(Gate::at("Gate"), tag(1), all.clone())
+        .use_field_by(
+            select_field::<_, _, _, String, _, _>(GovModel, Task, TaskFacts, "Gate"),
+            tag(1),
+            all.clone(),
+        )
         .unwrap()
         .disclose_field_by(key::<GovAllowedQuery>(), tag(1), all.clone());
         let no_rel_disc = root_disc(ApplicationQueryDisclosureContract::governed_by(
             NoRelDisclosure,
             ReadBoard::reference(),
         ))
-        .use_field_by(Gate::at("Gate"), tag(1), all.clone())
+        .use_field_by(
+            select_field::<_, _, _, String, _, _>(GovModel, Task, TaskFacts, "Gate"),
+            tag(1),
+            all.clone(),
+        )
         .unwrap()
         .disclose_field_by(key::<GovMissingRelRuleQuery>(), tag(1), all.clone());
         let no_tfld_disc = root_disc(ApplicationQueryDisclosureContract::governed_by(
@@ -210,7 +235,11 @@ impl Registration<GovSchema> for GovQueries {
             tag(2),
             all.clone(),
         )
-        .use_field_by(Gate::at("Gate"), tag(1), all.clone())
+        .use_field_by(
+            select_field::<_, _, _, String, _, _>(GovModel, Task, TaskFacts, "Gate"),
+            tag(1),
+            all.clone(),
+        )
         .unwrap()
         .disclose_field_by(key::<GovDeniedRelQuery>(), tag(1), all.clone());
         // Root fields (`TaskKey`, `Status`) and `BlockedBy` relation are ALL tag 1 (authorized).
@@ -225,7 +254,11 @@ impl Registration<GovSchema> for GovQueries {
             tag(1),
             all.clone(),
         )
-        .use_field_by(Gate::at("Gate"), tag(2), all.clone())
+        .use_field_by(
+            select_field::<_, _, _, String, _, _>(GovModel, Task, TaskFacts, "Gate"),
+            tag(2),
+            all.clone(),
+        )
         .unwrap()
         .disclose_field_by(key::<GovDeniedFieldQuery>(), tag(1), all.clone());
         let deny_edge = root_disc(ApplicationQueryDisclosureContract::governed_by(
@@ -239,7 +272,16 @@ impl Registration<GovSchema> for GovQueries {
             ApplicationQueryInfluenceContract::permit_all(),
         )
         .use_field_by(
-            EdgeStrength::at("Strength"),
+            worth_query_decl::facade::application_schema::fragment::select_relation_field::<
+                _,
+                _,
+                _,
+                _,
+                u64,
+                _,
+                _,
+                _,
+            >(GovModel, Task, BlockedBy, EdgeGate, "Strength"),
             tag(2),
             ApplicationQueryInfluenceContract::permit_all(),
         )
@@ -252,7 +294,16 @@ impl Registration<GovSchema> for GovQueries {
         let edge_query = gov_root(GovDeniedEdgeQuery::reference(), deny_edge).where_no_related(
             ApplicationQueryRelatedPredicate::forward(BlockedBy::reference())
                 .where_relation_field_equal_value(
-                    EdgeStrength::at("Strength"),
+                    worth_query_decl::facade::application_schema::fragment::select_relation_field::<
+                        _,
+                        _,
+                        _,
+                        _,
+                        u64,
+                        _,
+                        _,
+                        _,
+                    >(GovModel, Task, BlockedBy, EdgeGate, "Strength"),
                     ApplicationEncodedScalarValue::<U64ApplicationValueBinding>::try_new(7)
                         .unwrap(),
                 ),

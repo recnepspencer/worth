@@ -1,3 +1,4 @@
+use worth_query_decl::facade::application_schema::fragment::select_field;
 pub(crate) use worth_query_testkit_host::facade::host::temporal_conditional_operation::shared_root_progress::*;
 
 #[test]
@@ -83,7 +84,12 @@ fn shared_host_root_reads_while_real_bridge_conditional_work_is_parked() {
                         .expect("the selected product branch remains admitted")
                         .resolve_entity(
                             &phase,
-                            IntentIdentityField::at("IntentIdentityField"),
+                            select_field::<_, _, _, String, _, _>(
+                                worth_query_testkit_host::facade::host::schema::TemporalModel,
+                                worth_query_testkit_host::facade::host::adapters::TemporalIntent,
+                                worth_query_testkit_host::facade::host::schema::IntentFacts,
+                                "IntentIdentityField",
+                            ),
                             "intent-1".to_string(),
                             &request_scope(),
                             primary_graph::WorthQueryPrincipalResolutionMode::Certification,

@@ -1,5 +1,6 @@
 //! The guarded counterpart of the ordinary retention write used by workflow courts.
 
+use worth_query_decl::facade::application_schema::fragment::select_field;
 pub use worth_query_host::facade::{
     declaration::{
         application_operation::{
@@ -58,13 +59,19 @@ impl ApplicationMutationBinding<DocumentRetentionSchema> for ReviewedSetRetentio
         "worth.query.certification.document-retention.reviewed-handler.v1";
     const IDEMPOTENCY_IDENTITY: &'static str =
         "worth.query.certification.document-retention.reviewed-command.v1";
-    const WORKFLOW_POSTURE: worth_query_decl::facade::application_operation::WorkflowPosture<DocumentRetentionSchema> =
-        worth_query_decl::facade::application_operation::WorkflowPosture::guarded(|| {
-            worth_query_decl::facade::application_operation::ApplicationWorkflowExecutionRequirements::requiring_approval::<super::super::workflow::WorkflowApprovalCapability>()
-        });
+    const WORKFLOW_POSTURE: worth_query_decl::facade::application_operation::WorkflowPosture<
+        DocumentRetentionSchema,
+    > = worth_query_decl::facade::application_operation::WorkflowPosture::guarded(|| {
+        worth_query_decl::facade::application_operation::ApplicationWorkflowExecutionRequirements::requiring_approval::<super::super::workflow::WorkflowApprovalCapability>()
+    });
 
     fn scope_field() -> DocumentIdentityField {
-        DocumentIdentityField::at("DocumentIdentityField")
+        select_field::<_, _, _, String, _, _>(
+            super::super::schema::RetentionModel,
+            Document,
+            DocumentFacts,
+            "DocumentIdentityField",
+        )
     }
 
     fn principal_binding() -> ApplicationPrincipalBindingRef<
@@ -88,7 +95,12 @@ impl ApplicationMutationIntent<DocumentRetentionSchema> for ReviewedSetRetention
 
     fn scope_binding(&self) -> SetRetentionScope {
         SetRetentionScope::new(
-            DocumentIdentityField::at("DocumentIdentityField"),
+            select_field::<_, _, _, String, _, _>(
+                super::super::schema::RetentionModel,
+                Document,
+                DocumentFacts,
+                "DocumentIdentityField",
+            ),
             self.input.identity.clone(),
         )
     }
@@ -122,7 +134,12 @@ where
         HandlerFailure<SetRetentionDenial>,
     > {
         let document = match reader.resolve_entity(
-            DocumentIdentityField::at("DocumentIdentityField"),
+            select_field::<_, _, _, String, _, _>(
+                super::super::schema::RetentionModel,
+                Document,
+                DocumentFacts,
+                "DocumentIdentityField",
+            ),
             input.identity.clone(),
         ) {
             Ok(document) => document,
@@ -130,10 +147,17 @@ where
         };
         match reader.field(
             &document,
-            DocumentRetentionField::at("DocumentRetentionField"),
+            select_field::<_, _, _, u64, _, _>(
+                super::super::schema::RetentionModel,
+                Document,
+                DocumentFacts,
+                "DocumentRetentionField",
+            ),
         ) {
             Ok(Some(current)) if current == input.retention_days => {
-                return Err(HandlerFailure::Domain(SetRetentionDenial::RetentionUnchanged))
+                return Err(HandlerFailure::Domain(
+                    SetRetentionDenial::RetentionUnchanged,
+                ))
             }
             Ok(_) => {}
             Err(error) => return Err(HandlerFailure::Execution(error)),
@@ -154,15 +178,24 @@ where
         let document = match writer.projected_entity(&target) {
             Ok(document) => document,
             Err(error) => {
-                return Err(HandlerFailure::Execution(HandlerExecutionDenial::new(error)))
+                return Err(HandlerFailure::Execution(HandlerExecutionDenial::new(
+                    error,
+                )))
             }
         };
         if let Err(error) = writer.write_field(
             &document,
-            DocumentRetentionField::at("DocumentRetentionField"),
+            select_field::<_, _, _, u64, _, _>(
+                super::super::schema::RetentionModel,
+                Document,
+                DocumentFacts,
+                "DocumentRetentionField",
+            ),
             input.retention_days,
         ) {
-            return Err(HandlerFailure::Execution(HandlerExecutionDenial::new(error)));
+            return Err(HandlerFailure::Execution(HandlerExecutionDenial::new(
+                error,
+            )));
         }
         Ok(DocumentRetentionWritten {
             retention_days: input.retention_days,

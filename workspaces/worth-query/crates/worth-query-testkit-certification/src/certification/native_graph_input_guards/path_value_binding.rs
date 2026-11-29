@@ -5,6 +5,7 @@ pub use super::{
     revision_query,
     schema::*,
 };
+use worth_query_decl::facade::application_schema::fragment::select_field;
 pub use worth_query_decl::facade::{application_operation::*, application_schema::*};
 pub use worth_query_host::facade::primary_graph::{
     WorthQueryOperationBodyDecision, WorthQueryOperationBodyDenial,
@@ -34,10 +35,11 @@ impl ApplicationMutationBinding<Schema> for BumpBinding {
     const IDENTITY: &'static str = "worth.query.path-value.binding.v1";
     const HANDLER_IDENTITY: &'static str = "worth.query.path-value.body.v1";
     const IDEMPOTENCY_IDENTITY: &'static str = "worth.query.path-value.request.v1";
-    const WORKFLOW_POSTURE: worth_query_decl::facade::application_operation::WorkflowPosture<Schema> =
-        worth_query_decl::facade::application_operation::WorkflowPosture::Program;
+    const WORKFLOW_POSTURE: worth_query_decl::facade::application_operation::WorkflowPosture<
+        Schema,
+    > = worth_query_decl::facade::application_operation::WorkflowPosture::Program;
     fn scope_field() -> RowIdentity {
-        RowIdentity::at("RowIdentity")
+        select_field::<_, _, _, String, _, _>(InputModel, Row, RowFacts, "RowIdentity")
     }
     fn principal_binding() -> ApplicationPrincipalBindingRef<
         Schema,
@@ -56,6 +58,9 @@ impl ApplicationMutationIntent<Schema> for BumpRow {
         self
     }
     fn scope_binding(&self) -> <BumpBinding as ApplicationMutationBinding<Schema>>::ScopeBinding {
-        ApplicationMutationFieldScope::new(RowIdentity::at("RowIdentity"), self.row.clone())
+        ApplicationMutationFieldScope::new(
+            select_field::<_, _, _, String, _, _>(InputModel, Row, RowFacts, "RowIdentity"),
+            self.row.clone(),
+        )
     }
 }

@@ -6,6 +6,7 @@
 use std::sync::atomic::AtomicUsize;
 use std::sync::atomic::Ordering;
 use worth_query_declaration::facade::application_program::PartitionedComputation;
+use worth_query_declaration::facade::application_schema::fragment::select_field;
 
 use serde::Serialize;
 use worth_query_declaration::facade::application_program::ApplicationComputationPartition;
@@ -89,7 +90,7 @@ impl WorthQueryPartitionedComputationOwner<Schema, Feature, Wide> for WideOwner 
     ) -> Result<u64, WorthQueryComputationInputDenial<u32>> {
         let slot = partition.key().0;
         if slot == 1 {
-            reader.field(account, AccountStatus::at("AccountStatus"))?;
+            reader.field(account, select_field::<_, _, _, String, _, _>(worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::ExecutionRecords, Account, worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::AccountPolicy, "AccountStatus"))?;
         }
         self.gathered.lock().unwrap().push(slot);
         Ok(partition.items().map(|(_, item)| item.0).sum())

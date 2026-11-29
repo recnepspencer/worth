@@ -203,28 +203,91 @@ fn seed(graph: &mut WorthQueryPrimaryGraphBootstrap<Schema>, demand_key: &str) {
         );
         if member {
             seed = seed
-                .field(members::MemberNumber::at("MemberNumber"), 1u64)
-                .field(members::DemandKey::at("DemandKey"), demand_key.to_owned())
                 .field(
-                    members::MemberKind::at("MemberKind"),
+                    select_field::<_, _, _, u64, _, _>(
+                        TopologyRecords,
+                        Body,
+                        crate::checkpoint_recovery::output_availability::members::PopulationFacts,
+                        "MemberNumber",
+                    ),
+                    1u64,
+                )
+                .field(
+                    select_field::<_, _, _, String, _, _>(
+                        TopologyRecords,
+                        Body,
+                        crate::checkpoint_recovery::output_availability::members::PopulationFacts,
+                        "DemandKey",
+                    ),
+                    demand_key.to_owned(),
+                )
+                .field(
+                    select_field::<_, _, _, <members::MemberKind as RecordSelection>::Value, _, _>(
+                        TopologyRecords,
+                        Body,
+                        crate::checkpoint_recovery::output_availability::members::PopulationFacts,
+                        "MemberKind",
+                    ),
                     members::Kind::Geometry,
                 );
         }
         if key == "measure-b" {
             seed = seed
-                .field(members::MemberNumber::at("MemberNumber"), 3u64)
-                .field(members::DemandKey::at("DemandKey"), "measure-b".to_owned())
                 .field(
-                    members::MemberKind::at("MemberKind"),
+                    select_field::<_, _, _, u64, _, _>(
+                        TopologyRecords,
+                        Body,
+                        crate::checkpoint_recovery::output_availability::members::PopulationFacts,
+                        "MemberNumber",
+                    ),
+                    3u64,
+                )
+                .field(
+                    select_field::<_, _, _, String, _, _>(
+                        TopologyRecords,
+                        Body,
+                        crate::checkpoint_recovery::output_availability::members::PopulationFacts,
+                        "DemandKey",
+                    ),
+                    "measure-b".to_owned(),
+                )
+                .field(
+                    select_field::<_, _, _, <members::MemberKind as RecordSelection>::Value, _, _>(
+                        TopologyRecords,
+                        Body,
+                        crate::checkpoint_recovery::output_availability::members::PopulationFacts,
+                        "MemberKind",
+                    ),
                     members::Kind::Geometry,
                 );
         }
         if key == "population" {
             seed = seed
-                .field(members::MemberNumber::at("MemberNumber"), 2u64)
-                .field(members::DemandKey::at("DemandKey"), "population".to_owned())
                 .field(
-                    members::MemberKind::at("MemberKind"),
+                    select_field::<_, _, _, u64, _, _>(
+                        TopologyRecords,
+                        Body,
+                        crate::checkpoint_recovery::output_availability::members::PopulationFacts,
+                        "MemberNumber",
+                    ),
+                    2u64,
+                )
+                .field(
+                    select_field::<_, _, _, String, _, _>(
+                        TopologyRecords,
+                        Body,
+                        crate::checkpoint_recovery::output_availability::members::PopulationFacts,
+                        "DemandKey",
+                    ),
+                    "population".to_owned(),
+                )
+                .field(
+                    select_field::<_, _, _, <members::MemberKind as RecordSelection>::Value, _, _>(
+                        TopologyRecords,
+                        Body,
+                        crate::checkpoint_recovery::output_availability::members::PopulationFacts,
+                        "MemberKind",
+                    ),
                     members::Kind::Quantity,
                 );
         }

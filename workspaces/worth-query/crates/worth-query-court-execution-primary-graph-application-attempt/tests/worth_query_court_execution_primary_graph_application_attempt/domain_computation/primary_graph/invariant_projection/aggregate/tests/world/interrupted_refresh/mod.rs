@@ -78,7 +78,7 @@ fn a_discarded_generation_uses_the_bounded_native_projection() {
     let locator = layout
         .field_locator_for_test(
             "AggregateSource",
-            SourceAmount::at("SourceAmount").aspect(),
+            select_field::<_, _, _, i64, _, _>(crate::domain_computation::primary_graph::invariant_projection::aggregate::tests::world::AggregateSchemaRecords, crate::domain_computation::primary_graph::invariant_projection::aggregate::tests::world::AggregateSource, crate::domain_computation::primary_graph::invariant_projection::aggregate::tests::world::SourceFacts, "SourceAmount").aspect(),
             "SourceAmount",
         )
         .unwrap();

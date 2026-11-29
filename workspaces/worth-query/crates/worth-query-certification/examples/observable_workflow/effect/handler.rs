@@ -32,7 +32,19 @@ impl OperationHandler<DocumentRetentionSchema, ArchiveBinding> for ArchiveHandle
         DECISIONS.fetch_add(1, Ordering::Relaxed);
         let target = (|| {
             let document = reader.resolve_entity(
-                DocumentIdentityField::at("DocumentIdentityField"),
+                worth_query_decl::facade::application_schema::fragment::select_field::<
+                    _,
+                    _,
+                    _,
+                    String,
+                    _,
+                    _,
+                >(
+                    crate::document_retention_model::schema::RetentionModel,
+                    crate::document_retention_model::schema::Document,
+                    crate::document_retention_model::schema::DocumentFacts,
+                    "DocumentIdentityField",
+                ),
                 input.identity.clone(),
             )?;
             reader.mutation_target(&document)
@@ -54,7 +66,9 @@ impl OperationHandler<DocumentRetentionSchema, ArchiveBinding> for ArchiveHandle
             Ok(()) => Ok(ArchiveRequested {
                 retention_days: input.retention_days,
             }),
-            Err(cause) => Err(HandlerFailure::Execution(HandlerExecutionDenial::new(cause))),
+            Err(cause) => Err(HandlerFailure::Execution(HandlerExecutionDenial::new(
+                cause,
+            ))),
         }
     }
 }

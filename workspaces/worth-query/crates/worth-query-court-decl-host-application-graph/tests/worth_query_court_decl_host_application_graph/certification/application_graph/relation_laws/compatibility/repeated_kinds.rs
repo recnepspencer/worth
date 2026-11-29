@@ -70,7 +70,12 @@ impl GraphModel for RepeatedRecords {
     type Key = FieldSelection<Self, RepeatedNode, NodeFacts, u64>;
     type Weight = RelationFieldSelection<Self, RepeatedNode, RepeatedPrecedes, EdgeFacts, u64>;
     fn node_key() -> Self::Key {
-        Self::Key::at("NodeKey")
+        worth_query_host::facade::declaration::application_schema::fragment::select_field(
+            Self,
+            RepeatedNode,
+            NodeFacts,
+            "NodeKey",
+        )
     }
     fn edge_weight() -> Option<Self::Weight> {
         None

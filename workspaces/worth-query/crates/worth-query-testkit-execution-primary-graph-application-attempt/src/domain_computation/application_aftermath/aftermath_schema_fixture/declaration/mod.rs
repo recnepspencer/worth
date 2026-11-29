@@ -2,6 +2,8 @@
 
 use super::operations::{bind_operations, FixtureReads};
 use worth_foundational::facade::{BoundaryProtocolIdentity, BoundaryProtocolVersion};
+use worth_query_declaration::facade::application_schema::fragment::select_field;
+use worth_query_declaration::facade::application_schema::fragment::RecordSelection;
 use worth_query_declaration::facade::application_schema::{
     ApplicationAbilityRef, ApplicationAuthorizationPathBuilder, ApplicationEntityRef,
     ApplicationExternalEffectBinding, ApplicationExternalEffectProtocol,
@@ -124,7 +126,12 @@ pub type FrozenRead = FrozenField;
 pub type NoteRead = NoteField;
 pub type BalanceRead = BalanceField;
 pub fn principal_read() -> PrincipalRead {
-    PrincipalRead::at("PrincipalIdentityField")
+    select_field::<_, _, _, u64, _, _>(
+        Fixture,
+        FixtureEntity,
+        IdentityAspect,
+        "PrincipalIdentityField",
+    )
 }
 impl ApplicationSchema for AftermathFixtureSchema {
     const OWNER: &'static str = "aftermath-fixture";
@@ -196,9 +203,24 @@ impl fragment::Registration<AftermathFixtureSchema> for Contracts {
                 "FixtureEntity",
             );
         let reads = FixtureReads {
-            frozen: FrozenRead::at("frozen"),
-            note: NoteRead::at("note"),
-            balance: BalanceRead::at("balance"),
+            frozen: select_field::<_, _, _, bool, _, _>(
+                Fixture,
+                FixtureEntity,
+                IdentityAspect,
+                "frozen",
+            ),
+            note: select_field::<_, _, _, String, _, _>(
+                Fixture,
+                FixtureEntity,
+                IdentityAspect,
+                "note",
+            ),
+            balance: select_field::<_, _, _, <BalanceRead as RecordSelection>::Value, _, _>(
+                Fixture,
+                FixtureEntity,
+                IdentityAspect,
+                "balance",
+            ),
         };
 
         let schema = bind_authorization_shape(schema, entity, ability);

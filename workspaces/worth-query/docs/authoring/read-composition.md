@@ -270,8 +270,8 @@ parameters:
 
 ```rust
 let filter = ApplicationQueryWhereFilterOperands::new()
-    .field("title", Title::at("Title"))?
-    .field("notes", Notes::at("Notes"))?
+    .field("title", TaskRow::COL.title)?
+    .field("notes", TaskRow::COL.notes)?
     .parameter("q", search_text)?
     .parse("contains_ignore_ascii_case(title, q) || contains_ignore_ascii_case(notes, q)")?;
 
@@ -343,10 +343,10 @@ let open = ApplicationEncodedScalarValue::<StringApplicationValueBinding>::try_n
 ApplicationQueryDefinitionBuilder::declare(ReadyTasksQuery::reference())
     // .root(..).scope(..).result_shape(..) and controls as above
     .root_path(ApplicationQueryRootPath::from(Project::reference()).forward(Contains::reference()))
-    .where_equal_value(Status::at("Status"), open.clone())
+    .where_equal_value(TaskRow::COL.status, open.clone())
     .where_no_related(
         ApplicationQueryRelatedPredicate::forward(BlockedBy::reference())
-            .where_equal_value(Status::at("Status"), open),
+            .where_equal_value(TaskRow::COL.status, open),
     )
     .order_by(key(), ApplicationQueryOrderingDirection::Ascending);
 ```
@@ -384,10 +384,10 @@ ApplicationQueryDefinitionBuilder::declare(ReadyLiveQuery::reference())
     .lanes(ApplicationQueryLaneEligibility::one_shot().with_live())
     .live_whole_result()
     .root_path(ApplicationQueryRootPath::from(Project::reference()).forward(Contains::reference()))
-    .where_equal_value(Status::at("Status"), open.clone())
+    .where_equal_value(TaskRow::COL.status, open.clone())
     .where_no_related(
         ApplicationQueryRelatedPredicate::forward(BlockedBy::reference())
-            .where_equal_value(Status::at("Status"), open),
+            .where_equal_value(TaskRow::COL.status, open),
     )
     .order_by(key(), ApplicationQueryOrderingDirection::Ascending);
 ```

@@ -75,7 +75,11 @@ impl Entity for Realization<false> {
 impl Entity for Realization<true> {
     const NAME: &'static str = "Realization";
     type Aspects = (RealizationFacts,);
-    type Relations = (Realizes, realization::OutputNext, aggregate_schema::RealizationPeers);
+    type Relations = (
+        Realizes,
+        realization::OutputNext,
+        aggregate_schema::RealizationPeers,
+    );
 }
 impl Realization {
     pub fn reference() -> ApplicationEntityRef<Schema, Self> {
@@ -96,10 +100,12 @@ impl fragment::Record<MappingFactsValue> for DispatchModelBindings {
     fn record() -> impl Shape<MappingFactsValue, Self> {
         field("ExternalIdentity", |row: &MappingFactsValue| {
             row.external_identity.clone()
-        }).equality_queryable(true)
+        })
+        .equality_queryable(true)
         .and("MappingStatus", |row: &MappingFactsValue| {
             row.mapping_status
-        }).equality_queryable(true)
+        })
+        .equality_queryable(true)
         .build(
             |external_identity, mapping_status, _: &mut ValueDecodeAdmission<'_>| {
                 Ok::<_, std::convert::Infallible>(MappingFactsValue {
@@ -123,7 +129,8 @@ impl fragment::Record<PrincipalFactsValue> for DispatchModelBindings {
     fn record() -> impl Shape<PrincipalFactsValue, Self> {
         field("PrincipalIdentity", |row: &PrincipalFactsValue| {
             row.principal_identity
-        }).equality_queryable(true)
+        })
+        .equality_queryable(true)
         .read_only()
         .build(|principal_identity, _: &mut ValueDecodeAdmission<'_>| {
             Ok::<_, std::convert::Infallible>(PrincipalFactsValue { principal_identity })
@@ -144,11 +151,15 @@ pub struct FactsValue {
 }
 impl fragment::Record<FactsValue> for DispatchModelBindings {
     fn record() -> impl Shape<FactsValue, Self> {
-        field("Key", |row: &FactsValue| row.key.clone()).equality_queryable(true)
+        field("Key", |row: &FactsValue| row.key.clone())
+            .equality_queryable(true)
             .unique()
-            .and("ParentName", |row: &FactsValue| row.parent_name.clone()).equality_queryable(true)
-            .and("Value", |row: &FactsValue| row.value).equality_queryable(true)
-            .and("Width", |row: &FactsValue| row.width).equality_queryable(true)
+            .and("ParentName", |row: &FactsValue| row.parent_name.clone())
+            .equality_queryable(true)
+            .and("Value", |row: &FactsValue| row.value)
+            .equality_queryable(true)
+            .and("Width", |row: &FactsValue| row.width)
+            .equality_queryable(true)
             .build(
                 |key, parent_name, value, width, _: &mut ValueDecodeAdmission<'_>| {
                     Ok::<_, std::convert::Infallible>(FactsValue {
@@ -172,11 +183,11 @@ pub struct OutputFactsValue {
 }
 impl fragment::Record<OutputFactsValue> for DispatchModelBindings {
     fn record() -> impl Shape<OutputFactsValue, Self> {
-        field("Produced", |row: &OutputFactsValue| row.produced).equality_queryable(true).build(
-            |produced, _: &mut ValueDecodeAdmission<'_>| {
+        field("Produced", |row: &OutputFactsValue| row.produced)
+            .equality_queryable(true)
+            .build(|produced, _: &mut ValueDecodeAdmission<'_>| {
                 Ok::<_, std::convert::Infallible>(OutputFactsValue { produced })
-            },
-        )
+            })
     }
 }
 pub struct RealizationFacts;
@@ -193,11 +204,13 @@ impl fragment::Record<RealizationFactsValue> for DispatchModelBindings {
     fn record() -> impl Shape<RealizationFactsValue, Self> {
         field("RealizationKey", |row: &RealizationFactsValue| {
             row.realization_key.clone()
-        }).equality_queryable(true)
+        })
+        .equality_queryable(true)
         .unique()
         .and("RealizedValue", |row: &RealizationFactsValue| {
             row.realized_value
-        }).equality_queryable(true)
+        })
+        .equality_queryable(true)
         .build(
             |realization_key, realized_value, _: &mut ValueDecodeAdmission<'_>| {
                 Ok::<_, std::convert::Infallible>(RealizationFactsValue {
@@ -214,12 +227,75 @@ pub type MappingStatus =
     FieldSelection<DispatchModel, Mapping, MappingFacts, WorthQueryPrincipalMappingStatus>;
 pub type PrincipalIdentity = FieldSelection<DispatchModel, Principal, PrincipalFacts, u64>;
 pub type Key = FieldSelection<DispatchModel, Node, Facts, String>;
+
+pub(crate) fn select_key() -> Key {
+    worth_query_decl::facade::application_schema::fragment::select_field(
+        DispatchModel,
+        Node,
+        Facts,
+        "Key",
+    )
+}
 pub type ParentName = FieldSelection<DispatchModel, Node, Facts, String>;
+
+pub(crate) fn select_parent_name() -> ParentName {
+    worth_query_decl::facade::application_schema::fragment::select_field(
+        DispatchModel,
+        Node,
+        Facts,
+        "ParentName",
+    )
+}
 pub type Value = FieldSelection<DispatchModel, Node, Facts, u64>;
+
+pub(crate) fn select_value() -> Value {
+    worth_query_decl::facade::application_schema::fragment::select_field(
+        DispatchModel,
+        Node,
+        Facts,
+        "Value",
+    )
+}
 pub type Width = FieldSelection<DispatchModel, Node, Facts, u64>;
+
+pub(crate) fn select_width() -> Width {
+    worth_query_decl::facade::application_schema::fragment::select_field(
+        DispatchModel,
+        Node,
+        Facts,
+        "Width",
+    )
+}
 pub type Produced = FieldSelection<DispatchModel, Node, OutputFacts, u64>;
+
+pub(crate) fn select_produced() -> Produced {
+    worth_query_decl::facade::application_schema::fragment::select_field(
+        DispatchModel,
+        Node,
+        OutputFacts,
+        "Produced",
+    )
+}
 pub type RealizationKey = FieldSelection<DispatchModel, Realization, RealizationFacts, String>;
+
+pub(crate) fn select_realization_key() -> RealizationKey {
+    worth_query_decl::facade::application_schema::fragment::select_field(
+        DispatchModel,
+        Realization::<{ super::super::PRIVATE_AGGREGATES }>,
+        RealizationFacts,
+        "RealizationKey",
+    )
+}
 pub type RealizedValue = FieldSelection<DispatchModel, Realization, RealizationFacts, u64>;
+
+pub(crate) fn select_realized_value() -> RealizedValue {
+    worth_query_decl::facade::application_schema::fragment::select_field(
+        DispatchModel,
+        Realization::<{ super::super::PRIVATE_AGGREGATES }>,
+        RealizationFacts,
+        "RealizedValue",
+    )
+}
 pub struct GeneratedBy;
 impl Relation for GeneratedBy {
     const NAME: &'static str = "GeneratedBy";

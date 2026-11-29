@@ -1,5 +1,6 @@
 //! Actual same-name subject replacement cannot refresh a retained selector.
 pub use super::*;
+use worth_query_decl::facade::application_schema::fragment::select_field;
 
 pub fn run() {
     let host = published();
@@ -23,7 +24,12 @@ pub fn run() {
                 let parts = selected
                     .resolve_entity(
                         &phase,
-                        DocumentIdentityField::at("DocumentIdentityField"),
+                        select_field::<_, _, _, String, _, _>(
+                            CapabilityModel,
+                            Document,
+                            DocumentFacts,
+                            "DocumentIdentityField",
+                        ),
                         DOCUMENT_IDENTITY.to_owned(),
                         &scope,
                         WorthQueryPrincipalResolutionMode::Ordinary,

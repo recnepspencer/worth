@@ -1,5 +1,6 @@
 //! Actual typed-payload refusal returns the entire original prepared builder.
 use super::*;
+use worth_query_decl::facade::application_schema::fragment::select_field;
 use worth_query_host::facade::primary_graph::{
     bound_advancement_requests_on_this_thread_for_test,
     place_managed_computations_on_this_thread_for_test, WorthQueryExecutionObservation,
@@ -40,7 +41,12 @@ fn ordinary_capture_refusal_returns_original_source_conditions_and_key_for_fresh
         .preconditions(
             TypedMutationPreconditions::new()
                 .expect_fact(
-                    BodyKey::at("BodyKey"),
+                    select_field::<_, _, _, String, _, _>(
+                        worth_query_topology_entry::TopologyRecords,
+                        worth_query_topology_entry::Body,
+                        worth_query_topology_entry::PlanarPosition,
+                        "BodyKey",
+                    ),
                     ApplicationEncodedScalarValue::try_new("focus-a".to_owned()).unwrap(),
                 )
                 .expect("record field contract"),

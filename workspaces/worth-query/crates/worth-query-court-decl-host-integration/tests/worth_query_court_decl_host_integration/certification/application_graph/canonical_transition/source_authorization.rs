@@ -1,5 +1,6 @@
 //! Cancellation retained by an actual source binding reaches Publication recovery.
 use super::{host, model, producer, query, schema::*};
+use worth_query_decl::facade::application_schema::fragment::select_field;
 use worth_query_host::facade::{
     admission::authenticated_principal::{WorthQueryCancellationSource, WorthQueryRequestScope},
     application_entry::{
@@ -51,7 +52,7 @@ fn entry_custody_cancelled_source_dependency_keeps_retryable_recovery() {
             let root = selected
                 .resolve_entity(
                     &phase,
-                    DocumentIdentityField::at("DocumentIdentityField"),
+                    select_field::<_, _, _, String, _, _>(worth_query_testkit_certification_canonical::facade::certification::application_graph::canonical_transition::derived_query::StorageModel, worth_query_testkit_certification_canonical::facade::certification::application_graph::canonical_transition::derived_query::Document, worth_query_testkit_certification_canonical::facade::certification::application_graph::canonical_transition::derived_query::DocumentFacts, "DocumentIdentityField"),
                     "authored-nested".to_owned(),
                     &request,
                     WorthQueryPrincipalResolutionMode::Ordinary,

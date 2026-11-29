@@ -1,4 +1,6 @@
 pub use super::*;
+use worth_query_decl::facade::application_schema::fragment::select_field;
+use worth_query_decl::facade::application_schema::fragment::RecordSelection;
 pub use worth_query_decl::facade::authentication::WorthQueryPrincipalMappingStatus;
 pub use worth_query_host::facade::primary_graph::WorthQueryApplicationEntityKey;
 
@@ -43,7 +45,12 @@ pub fn apply(
         writer
             .write_field(
                 &mapping,
-                MappingStatusField::at("MappingStatusField"),
+                select_field::<_, _, _, <MappingStatusField as RecordSelection>::Value, _, _>(
+                    RetentionModel,
+                    ExternalMapping,
+                    ExternalIdentity,
+                    "MappingStatusField",
+                ),
                 WorthQueryPrincipalMappingStatus::Disabled,
             )
             .map_err(HandlerExecutionDenial::new)?;
@@ -62,7 +69,12 @@ pub fn apply(
         writer
             .initialize_field(
                 &actor,
-                PrincipalIdentityField::at("PrincipalIdentityField"),
+                select_field::<_, _, _, u64, _, _>(
+                    RetentionModel,
+                    Principal,
+                    PrincipalFacts,
+                    "PrincipalIdentityField",
+                ),
                 1_u64,
             )
             .map_err(HandlerExecutionDenial::new)?;
@@ -103,7 +115,12 @@ pub fn apply(
         writer
             .write_field(
                 &mapping,
-                MappingStatusField::at("MappingStatusField"),
+                select_field::<_, _, _, <MappingStatusField as RecordSelection>::Value, _, _>(
+                    RetentionModel,
+                    ExternalMapping,
+                    ExternalIdentity,
+                    "MappingStatusField",
+                ),
                 WorthQueryPrincipalMappingStatus::Enabled,
             )
             .map_err(HandlerExecutionDenial::new)?;

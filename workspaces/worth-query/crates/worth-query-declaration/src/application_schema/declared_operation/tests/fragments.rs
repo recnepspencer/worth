@@ -1,9 +1,11 @@
 //! Included access fragments lower as inline clauses would, and the access
 //! they repeat registers once.
 use super::*;
-use crate::facade::application_schema::fragment::select_field;
 
 mod posting {
+    use super::{AccessModel, Facts, Record};
+    use crate::facade::application_schema::fragment::select_field;
+
     crate::worth_query_access_fragment! {
         /// Every posting reads the record and reads and writes its value.
         value_posting {
@@ -38,7 +40,8 @@ mod posting {
 }
 
 mod moves {
-    use super::super::{generic::Bound, Input, Record, Schema, Value};
+    use super::super::{generic::Bound, AccessModel, Facts, Input, Record, Schema};
+    use crate::facade::application_schema::fragment::select_field;
     crate::worth_query_operation!(pub(in super::super) Restock for Schema, input Input;
         access {
             include: [super::posting::guarded_posting, super::posting::value_audit];

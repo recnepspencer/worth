@@ -11,7 +11,7 @@
 ///     input: ApprovePayment => ApprovePaymentInputBinding,
 ///     result: PaymentDecisionResult => PaymentDecisionResultBinding,
 ///     denial: BankProposalDenial => PaymentDecisionDenialBinding,
-///     scope: PaymentIntent, field PaymentIdentityField = PaymentIdentityField::at("PaymentIdentityField"), input.payment,
+///     scope: PaymentIntent, field PaymentIdentityField = select_field(PaymentRecords, PaymentIntent, PaymentIdentity, "PaymentIdentityField"), input.payment,
 ///     capability_context: pub ApprovedBusinessPaymentControlContext = "worth.bank.approved-business-payment-control-context.v1",
 ///     grant: "manage-approved-business-payment-workflow" for "business-payment-approval",
 ///     controls: [

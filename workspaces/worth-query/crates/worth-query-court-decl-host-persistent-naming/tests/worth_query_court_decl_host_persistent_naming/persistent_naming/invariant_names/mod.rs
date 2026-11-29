@@ -170,7 +170,7 @@ fn resolve(
             ))
             .ok_or("member key")?,
         model_key: resolver
-            .typed_field(ModelKey::at("ModelKey"))
+            .typed_field(ModelFactsRow::select_modelkey())
             .ok_or("model key")?,
     })
 }

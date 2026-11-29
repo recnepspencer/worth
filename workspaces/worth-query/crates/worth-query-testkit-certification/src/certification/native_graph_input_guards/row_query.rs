@@ -1,5 +1,6 @@
 //! Independent governed readback of row publication.
 pub use super::schema::*;
+use worth_query_decl::facade::application_schema::fragment::select_field;
 pub use worth_query_decl::facade::{
     application_query::*, application_schema::*, worth_query_application_query,
     worth_query_portable_type, worth_query_query_binding, worth_query_structured_value_binding,
@@ -21,7 +22,10 @@ worth_query_portable_type!(ValueSlot => "worth.query.path-input.row_query.slot.v
 worth_query_application_query!(pub Query for Schema, identity "RowQuery", parameters Parameters,
     result ResultBinding, scope Row => "Row", name "row_query");
 pub fn value() -> ApplicationQueryResultFieldRef<Query, ValueSlot, Schema, RowValue> {
-    ApplicationQueryResultFieldRef::new("value", RowValue::at("RowValue"))
+    ApplicationQueryResultFieldRef::new(
+        "value",
+        select_field::<_, _, _, u64, _, _>(InputModel, Row, RowFacts, "RowValue"),
+    )
 }
 pub fn definition() -> ApplicationQueryDefinitionBuilder<Schema, Query, (), Value, Row> {
     ApplicationQueryDefinitionBuilder::declare(Query::reference())
@@ -54,4 +58,4 @@ worth_query_query_binding!(pub ReadBinding for Read, schema Schema,
     identity "worth.query.path-input.row_query.binding.v1", input Input, query Query,
     parameters Parameters => |_| ApplicationQueryParameterSet::new(), result ResultBinding,
     principal PrincipalBinding, mapping Mapping, principal_entity Principal, principal_identity u64, identity_binding U64ApplicationValueBinding,
-    scope RowIdentity, field RowIdentity::at("RowIdentity"), value identity, limits results 1);
+    scope RowIdentity, field select_field::<_, _, _, String, _, _>(InputModel, Row, RowFacts, "RowIdentity"), value identity, limits results 1);

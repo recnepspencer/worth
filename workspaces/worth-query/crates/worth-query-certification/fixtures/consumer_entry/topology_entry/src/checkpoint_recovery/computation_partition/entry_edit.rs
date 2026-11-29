@@ -7,10 +7,9 @@ use worth_query_decl::facade::application_schema::fragment::select_field;
 
 use worth_query_consumer_values::{PlanarAdjustmentResult, PlanarMutationDenial};
 use worth_query_decl::facade::{
-    application_operation::*, application_schema::*, worth_query_operation,
-    worth_query_operation_creates, worth_query_operation_deletes, worth_query_operation_links,
-    worth_query_operation_reads, worth_query_operation_unlinks,
-    worth_query_structured_value_binding,
+    application_operation::*, application_schema::*, worth_query_operation, worth_query_operation_creates,
+    worth_query_operation_deletes, worth_query_operation_links, worth_query_operation_reads,
+    worth_query_operation_unlinks, worth_query_structured_value_binding,
 };
 use worth_query_host::facade::primary_graph::{
     CandidateWriter, DecisionReader, HandlerExecutionDenial, HandlerFailure, OperationHandler,
@@ -18,8 +17,8 @@ use worth_query_host::facade::primary_graph::{
 };
 
 use super::facts::{
-    EntryFault, EntryNumber, EntryRegion, EntrySet, EntrySetKey, EntrySetMember, EntrySetWeight,
-    EntryValueBits, EntryWork, SetEntry,
+    EntryFault, EntryNumber, EntryRegion, EntrySet, EntrySetKey, EntrySetMember, EntrySetWeight, EntryValueBits,
+    EntryWork, SetEntry,
 };
 use super::*;
 
@@ -133,10 +132,7 @@ impl EntryEdit {
 
     /// The entries numbered `entry` and `other` trade numbers.
     pub(super) fn swap(entry: u64, other: u64) -> Self {
-        Self {
-            other,
-            ..Self::new("", entry, EntryFact::Swap, 0)
-        }
+        Self { other, ..Self::new("", entry, EntryFact::Swap, 0) }
     }
 }
 
@@ -187,9 +183,7 @@ pub(super) enum EditTarget<Schema> {
     Swap([(WorthQueryInvariantMutationTarget<Schema, SetEntry>, u64); 2]),
 }
 
-impl<Schema: TopologySchemaBinding> ApplicationMutationBinding<Schema>
-    for EntryEditBinding<Schema>
-{
+impl<Schema: TopologySchemaBinding> ApplicationMutationBinding<Schema> for EntryEditBinding<Schema> {
     type Input = EntryEdit;
     type InputBinding = EntryEditInputBinding;
     type Result = PlanarAdjustmentResult;
@@ -232,12 +226,9 @@ impl<Schema: TopologySchemaBinding> ApplicationMutationBinding<Schema>
 
 pub(super) struct EntryEditHandler;
 
-impl<Schema: TopologySchemaBinding> OperationHandler<Schema, EntryEditBinding<Schema>>
-    for EntryEditHandler
-{
-    fn declared_durable_capabilities() -> Option<
-        &'static [worth_query_host::facade::primary_graph::WorthQueryOperationDurableCapability],
-    > {
+impl<Schema: TopologySchemaBinding> OperationHandler<Schema, EntryEditBinding<Schema>> for EntryEditHandler {
+    fn declared_durable_capabilities(
+    ) -> Option<&'static [worth_query_host::facade::primary_graph::WorthQueryOperationDurableCapability]> {
         Some(&[worth_query_host::facade::primary_graph::WorthQueryOperationDurableCapability::RelationalMutation])
     }
     fn decide(
@@ -247,40 +238,79 @@ impl<Schema: TopologySchemaBinding> OperationHandler<Schema, EntryEditBinding<Sc
     ) -> Result<EditTarget<Schema>, HandlerFailure<PlanarMutationDenial>> {
         let decided = (|| {
             reader.resolve_entity(
-                select_field::<_, _, _, String, _, _>(
-                    TopologyRecords,
-                    Body,
-                    PlanarPosition,
-                    "BodyKey",
-                ),
+                select_field::<_, _, _, String, _, _>(TopologyRecords, Body, PlanarPosition, "BodyKey"),
                 input.scope_key.clone(),
             )?;
             // A write lowers to the replacement of a fact the attempt
             // observed, and one nothing read is refused at proposal binding,
             // so the edit reads the fact it writes.
             let fact = EntryFact::of_code(input.fact);
-            if matches!(
-                fact,
-                EntryFact::Create | EntryFact::Delete | EntryFact::Swap
-            ) {
+            if matches!(fact, EntryFact::Create | EntryFact::Delete | EntryFact::Swap) {
                 return membership::decide(input, fact, reader);
             }
             if fact == EntryFact::Weight {
-                let set =
-                    reader.resolve_entity(EntrySetKey::at("EntrySetKey"), input.set.clone())?;
-                reader.field(&set, EntrySetWeight::at("EntrySetWeight"))?;
+                let set = reader.resolve_entity(
+                    select_field::<_, _, _, String, _, _>(
+                        super::facts::FactsRecords,
+                        EntrySet,
+                        super::facts::EntrySetFacts,
+                        "EntrySetKey",
+                    ),
+                    input.set.clone(),
+                )?;
+                reader.field(
+                    &set,
+                    select_field::<_, _, _, u64, _, _>(
+                        super::facts::FactsRecords,
+                        EntrySet,
+                        super::facts::EntrySetFacts,
+                        "EntrySetWeight",
+                    ),
+                )?;
                 return Ok(EditTarget::Set(reader.mutation_target(&set)?));
             }
-            let entry = reader.resolve_entity(EntryNumber::at("EntryNumber"), input.entry)?;
+            let entry = reader.resolve_entity(
+                select_field::<_, _, _, u64, _, _>(
+                    super::facts::FactsRecords,
+                    SetEntry,
+                    super::facts::SetEntryFacts,
+                    "EntryNumber",
+                ),
+                input.entry,
+            )?;
             match fact {
                 EntryFact::Region => reader
-                    .field(&entry, EntryRegion::at("EntryRegion"))
+                    .field(
+                        &entry,
+                        select_field::<_, _, _, u64, _, _>(
+                            super::facts::FactsRecords,
+                            SetEntry,
+                            super::facts::SetEntryFacts,
+                            "EntryRegion",
+                        ),
+                    )
                     .map(|_| ())?,
                 EntryFact::Value => reader
-                    .field(&entry, EntryValueBits::at("EntryValueBits"))
+                    .field(
+                        &entry,
+                        select_field::<_, _, _, u64, _, _>(
+                            super::facts::FactsRecords,
+                            SetEntry,
+                            super::facts::SetEntryFacts,
+                            "EntryValueBits",
+                        ),
+                    )
                     .map(|_| ())?,
                 _ => reader
-                    .field(&entry, EntryFault::at("EntryFault"))
+                    .field(
+                        &entry,
+                        select_field::<_, _, _, u64, _, _>(
+                            super::facts::FactsRecords,
+                            SetEntry,
+                            super::facts::SetEntryFacts,
+                            "EntryFault",
+                        ),
+                    )
                     .map(|_| ())?,
             }
             Ok(EditTarget::Entry(reader.mutation_target(&entry)?))
@@ -299,33 +329,57 @@ impl<Schema: TopologySchemaBinding> OperationHandler<Schema, EntryEditBinding<Sc
     ) -> Result<PlanarAdjustmentResult, HandlerFailure<PlanarMutationDenial>> {
         let written = match target {
             EditTarget::Set(set) => writer.projected_entity(&set).and_then(|set| {
-                writer.write_field(&set, EntrySetWeight::at("EntrySetWeight"), input.value)
+                writer.write_field(
+                    &set,
+                    select_field::<_, _, _, u64, _, _>(
+                        super::facts::FactsRecords,
+                        EntrySet,
+                        super::facts::EntrySetFacts,
+                        "EntrySetWeight",
+                    ),
+                    input.value,
+                )
             }),
-            EditTarget::Entry(entry) => writer.projected_entity(&entry).and_then(|entry| {
-                match EntryFact::of_code(input.fact) {
-                    EntryFact::Region => {
-                        writer.write_field(&entry, EntryRegion::at("EntryRegion"), input.value)
-                    }
-                    EntryFact::Value => writer.write_field(
+            EditTarget::Entry(entry) => {
+                writer.projected_entity(&entry).and_then(|entry| match EntryFact::of_code(input.fact) {
+                    EntryFact::Region => writer.write_field(
                         &entry,
-                        EntryValueBits::at("EntryValueBits"),
+                        select_field::<_, _, _, u64, _, _>(
+                            super::facts::FactsRecords,
+                            SetEntry,
+                            super::facts::SetEntryFacts,
+                            "EntryRegion",
+                        ),
                         input.value,
                     ),
-                    EntryFact::Fault => {
-                        writer.write_field(&entry, EntryFault::at("EntryFault"), input.value)
-                    }
+                    EntryFact::Value => writer.write_field(
+                        &entry,
+                        select_field::<_, _, _, u64, _, _>(
+                            super::facts::FactsRecords,
+                            SetEntry,
+                            super::facts::SetEntryFacts,
+                            "EntryValueBits",
+                        ),
+                        input.value,
+                    ),
+                    EntryFact::Fault => writer.write_field(
+                        &entry,
+                        select_field::<_, _, _, u64, _, _>(
+                            super::facts::FactsRecords,
+                            SetEntry,
+                            super::facts::SetEntryFacts,
+                            "EntryFault",
+                        ),
+                        input.value,
+                    ),
                     _ => unreachable!("an entry edit changes one of its facts"),
-                }
-            }),
+                })
+            }
             membership => return membership::build(input, membership, writer),
         };
         match written {
-            Ok(()) => Ok(PlanarAdjustmentResult {
-                changed_vertices: 1,
-            }),
-            Err(error) => Err(HandlerFailure::Execution(HandlerExecutionDenial::new(
-                error,
-            ))),
+            Ok(()) => Ok(PlanarAdjustmentResult { changed_vertices: 1 }),
+            Err(error) => Err(HandlerFailure::Execution(HandlerExecutionDenial::new(error))),
         }
     }
 }
@@ -333,8 +387,6 @@ impl<Schema: TopologySchemaBinding> OperationHandler<Schema, EntryEditBinding<Sc
 mod declaration;
 pub(super) use declaration::declare;
 
-impl<Schema: TopologySchemaBinding> ApplicationMutationAdmissionBinding<Schema>
-    for EntryEditBinding<Schema>
-{
+impl<Schema: TopologySchemaBinding> ApplicationMutationAdmissionBinding<Schema> for EntryEditBinding<Schema> {
     type Admission = ApplicationConventionalAdmission;
 }
