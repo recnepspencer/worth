@@ -297,6 +297,17 @@ pub(crate) fn publication_requires_settlement(
         .requires_settlement(commit_id)
 }
 
+/// The immutable receipt of a visible performed or checkpointed commit. It is
+/// an indexed fact, so it stays available after the envelope body goes cold.
+pub(crate) fn indexed_commit_receipt(
+    history: &RelationalPublicationHistory,
+    commit_id: CommitId,
+) -> Option<contracts::history::data::commit_receipt::RelationalCommitReceipt> {
+    history
+        .canonical_publication_routes
+        .indexed_receipt(commit_id)
+}
+
 pub fn canonical_publication_reservation_counters(
     history: &RelationalPublicationHistory,
 ) -> super::canonical_publication_routes::RelationalPatchPositionReservationCounters {

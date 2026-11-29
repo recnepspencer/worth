@@ -75,9 +75,11 @@ pub fn classify_and_verify_reopen(
     before_ref: &StateProjection,
     after_ref: &StateProjection,
 ) -> Result<RecoveredPrefix, AdversarialDivergence> {
-    if !reopened.history_complete || reopened.history_crossed_retired {
-        return Err(AdversarialDivergence::IncompleteHistory);
-    }
+    let retained = super::occurrence::RetainedHistory::classify(
+        reopened.history_complete,
+        reopened.history_crossed_retired,
+    )
+    .ok_or(AdversarialDivergence::IncompleteHistory)?;
     // Seed MemoryOnly's predecessor occurrence chain so bounded cache retirement
     // in `after_ref` never hides bootstrap ancestry during `CommittedInFlight`.
     correspondence.observe_reference(before_ref)?;
@@ -101,11 +103,12 @@ pub fn classify_and_verify_reopen(
         });
     }
 
-    verify_unpublished_custody_state(correspondence, reopened, before_ref, after_ref)
+    verify_unpublished_custody_state(correspondence, retained, reopened, before_ref, after_ref)
 }
 
 fn verify_unpublished_custody_state(
     correspondence: &mut HostOracleComparison,
+    retained: super::occurrence::RetainedHistory,
     reopened: &StateProjection,
     before_ref: &StateProjection,
     after_ref: &StateProjection,
@@ -140,8 +143,9 @@ fn verify_unpublished_custody_state(
         &before_ref.head,
     )?;
     let expected_before = correspondence.reference_occurrences(&before_ref.head)?;
-    super::occurrence::compare(
+    super::occurrence::compare_retained(
         correspondence.identities_mut(),
+        retained,
         &reopened.occurrences,
         &expected_before,
     )?;
@@ -260,7 +264,14 @@ pub fn verify_continued_parity(
     let err = AdversarialDivergence::ContinuedParity;
     let continued = check.continued;
     let after_ref = check.after_ref;
-    if !continued.history_complete || continued.history_crossed_retired {
+    // Durable retirement may lawfully trim the oldest occurrences; the
+    // continued head and its parent link are checked below.
+    if super::occurrence::RetainedHistory::classify(
+        continued.history_complete,
+        continued.history_crossed_retired,
+    )
+    .is_none()
+    {
         return Err(AdversarialDivergence::IncompleteHistory);
     }
     if !continued.custody.is_empty() {

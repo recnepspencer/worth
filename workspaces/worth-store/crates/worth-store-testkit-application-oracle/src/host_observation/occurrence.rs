@@ -29,6 +29,51 @@ pub fn changed(value: worth_runtime_world::facade::CompositeComponentChangePostu
         C::Published => true,
     }
 }
+/// How much of the reference occurrence chain a Home must still expose.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum RetainedHistory {
+    /// The trace reached the root without crossing a retired commit.
+    Whole,
+    /// Durable history retirement removed the oldest commits; the trace
+    /// stopped at a retired base.
+    RetiredSuffix,
+}
+impl RetainedHistory {
+    /// Classify an ancestry page. A trace that stopped short without crossing
+    /// retired history, or reached the root across retired history, is an
+    /// unexplained gap rather than a lawful retention outcome.
+    pub fn classify(complete: bool, crossed_retired: bool) -> Option<Self> {
+        match (complete, crossed_retired) {
+            (true, false) => Some(Self::Whole),
+            (false, true) => Some(Self::RetiredSuffix),
+            (false, false) | (true, true) => None,
+        }
+    }
+}
+/// Compare Home's newest-first occurrence chain with the reference chain
+/// under durable history retirement. A whole history must match entry for
+/// entry; a retired-suffix history must keep the live head and match the
+/// exact newest-first prefix it retains.
+pub fn compare_retained(
+    map: &mut DurableIdentityCorrespondence,
+    retained: RetainedHistory,
+    home: &[OccurrenceProjection],
+    reference: &[OccurrenceProjection],
+) -> Result<(), HostDivergence> {
+    let expected = match retained {
+        RetainedHistory::Whole => reference,
+        RetainedHistory::RetiredSuffix if !home.is_empty() && home.len() < reference.len() => {
+            &reference[..home.len()]
+        }
+        RetainedHistory::RetiredSuffix => {
+            return Err(HostDivergence::Meaning {
+                part: ProjectionPart::OccurrenceCardinality,
+                index: 0,
+            })
+        }
+    };
+    compare(map, home, expected)
+}
 pub fn compare(
     map: &mut DurableIdentityCorrespondence,
     home: &[OccurrenceProjection],

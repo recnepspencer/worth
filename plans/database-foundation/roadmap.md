@@ -515,6 +515,46 @@ The durable database supports branching, historical access and repeated use
 with data larger than memory. This is the sustained-use gate for the owner
 set supported by Milestone 3.
 
+Milestone 4 is delivered in phases M4.0–M4.7, specified in
+[milestone-4.md](milestone-4.md).
+
+**Status (2026-11-28).** Phases M4.0–M4.6 are on master: formal tooling and the
+DX spike (M4.0, PR #383); O(1) whole-Home pins and the durable Relational branch
+lifecycle (M4.1, #389); real-allocation working-set eviction and Home
+`ResidencyBudget` wiring (M4.2, #401 and #414); the `CHK24`/`REG8` cutover with
+chunked placement, cold readers and paged reopen (M4.3, #416, #425, #431, #434,
+#441 and #468); retained-basis historical cursors (M4.4, #514); writeback-fenced
+reclamation with `ExtentAllocationGeneration` and the bounded reclaim planner
+(M4.5, #432 and #437); and the composed TLA+ model, the seeded S1–S10 suite with
+production TLC traces, mutant kills and 10x scaling (M4.6, #439 and #538).
+M4.7 closes the milestone: operational guidance in
+[Use an Application Home](../../docs/application-home.md),
+[How WORTH works](../../docs/how-it-works.md#151-store-durable-physical-survival)
+and the [Capability Index](../../docs/capability-index.md); the §10
+real-consumer acceptance courts (Daymark, Bank World, WORTH CAD and the
+Semantic Git consumers) in `worth-store-court-application` module
+`consumer_acceptance`; the DX reference
+(`docs/dx-reference/store_m4_scale_and_branches.rs`) certified against the real
+crates; and the four-layer formal gate: Lean (`proofs/lean/store_m4`), the three
+Verus kernels (`PinTableKernel`, `reclamation_plan_validator`,
+`allocation_generation_guard`), TLA+ (`StoreM4ScaleReclaim`), and the
+`store_m4_dst` S1–S10 scenarios with TLC trace validation. M4.7 also fixed
+idempotent retry after history retirement: Relational settlement repair now
+reads a settled commit's receipt from its index instead of the envelope body
+that retirement releases.
+
+Closeout found three gaps that keep parts of the completion requirements
+below open:
+
+- Retiring a branch or pruning history returns disk space only after Store
+  rewrites the segment that held it; nothing in the Home schedules reclaim
+  passes or that rewrite yet.
+- Cold reads stay O(touched), but editing one record makes its whole region
+  resident, so a large placement group is warmed whole.
+- Relational-level `MemoryExhausted` is a typed cause, but its operator report
+  maps every `StorageUnavailable` cause to `Escalate`; only historical reads
+  report `Retry(AfterBackoff)`.
+
 ### Requirements
 
 **Durable branch lifecycle**
@@ -615,3 +655,8 @@ sequences, comparing cold and warm reads against the reference, and interrupts
 reclamation as well as publication.
 
 Milestone 4 closes the Database Foundation roadmap.
+
+**Closeout.** M4.7 is the roadmap's final phase. Tiering and relocation,
+backup and point-in-time recovery, encryption and key lifecycle, and advanced
+replication and sync remain deferred and unavailable; their owners and return
+triggers stay in [deferred work](../deferred-work.md#worth-store).

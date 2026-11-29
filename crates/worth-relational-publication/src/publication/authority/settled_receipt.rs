@@ -3,7 +3,7 @@ use worth_relational_contracts::internal_port::history::data::commit_receipt::Re
 use worth_relational_branch::internal_port::publication::data::publication_settlement_repair_error::PublicationSettlementRepairError;
 use worth_relational_durability::internal_port::runtime::state::subsystems::durability::checkpoint_selection::RelationalCheckpointManifestSelection;
 use crate::runtime::state::subsystems::history::history_canonical_routes::{
-    publication_requires_settlement, RelationalPublicationHistory,
+    indexed_commit_receipt, publication_requires_settlement, RelationalPublicationHistory,
 };
 
 /// Resolve a settled commit identity that no longer has a pending record.
@@ -40,8 +40,8 @@ pub(crate) fn settled_receipt_without_record(
             return Ok(admitted.index().commit.clone());
         }
     }
-    let positioned = history
-        .positioned_canonical_commit(commit_id)
-        .ok_or(PublicationSettlementRepairError::RecoveryUnavailable { commit_id })?;
-    Ok(positioned.envelope().commit.clone())
+    // The receipt is an immutable indexed fact: a settled commit whose
+    // envelope body went cold (its last resident reader released it) keeps it.
+    indexed_commit_receipt(history, commit_id)
+        .ok_or(PublicationSettlementRepairError::RecoveryUnavailable { commit_id })
 }

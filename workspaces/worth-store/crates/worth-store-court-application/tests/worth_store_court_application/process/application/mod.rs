@@ -1,4 +1,5 @@
 mod admission;
+mod consumer_acceptance;
 mod discard;
 mod failed_close;
 mod historical_cursors;

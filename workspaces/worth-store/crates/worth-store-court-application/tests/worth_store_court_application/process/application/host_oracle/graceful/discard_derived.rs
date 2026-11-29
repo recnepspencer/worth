@@ -68,10 +68,9 @@ fn assert_semantic_state_parity(
     home: &projection::StateProjection,
     reference: &projection::StateProjection,
 ) {
-    assert!(home.history_complete && !home.history_crossed_retired);
     assert_eq!(home.head.branch, reference.head.branch);
     assert_eq!(home.head.generation, reference.head.generation);
-    assert_eq!(home.occurrences.len(), (home.head.generation + 1) as usize);
+    assert_retained_occurrence_chain(home);
     assert_eq!(home.custody.len(), reference.custody.len());
     assert_eq!(home.entities.len(), reference.entities.len());
     for (h, r) in home.entities.iter().zip(&reference.entities) {
@@ -87,6 +86,23 @@ fn assert_semantic_state_parity(
     for h in &home.idempotency {
         let r = reference.idempotency.iter().find(|r| r.key == h.key).expect("matching reference idempotency key");
         assert_eq!((&h.intent, h.emitted, h.settlement), (&r.intent, r.emitted, r.settlement));
+    }
+}
+
+/// The whole occurrence chain, or after durable history retirement a
+/// non-empty newest-first prefix that starts at the head and links each
+/// occurrence to the next one's commit.
+fn assert_retained_occurrence_chain(state: &projection::StateProjection) {
+    let whole = (state.head.generation + 1) as usize;
+    let chain = &state.occurrences;
+    match host_observation::occurrence::RetainedHistory::classify(state.history_complete, state.history_crossed_retired) {
+        Some(host_observation::occurrence::RetainedHistory::Whole) => assert_eq!(chain.len(), whole),
+        Some(host_observation::occurrence::RetainedHistory::RetiredSuffix) => assert!(!chain.is_empty() && chain.len() < whole, "retired suffix keeps 1..{whole} occurrences, found {}", chain.len()),
+        None => panic!("unexplained history gap: complete={} crossed_retired={}", state.history_complete, state.history_crossed_retired),
+    }
+    assert_eq!(chain[0].commit, state.head.commit);
+    for (newer, older) in chain.iter().zip(chain.iter().skip(1)) {
+        assert_eq!(newer.parent, Some(older.commit), "retained occurrences form one parent chain");
     }
 }
 
@@ -328,7 +344,7 @@ fn run_discard_oracle(kill: bool, reopen_build: &str) {
         let continued_state = continued.state.as_ref().unwrap();
         assert!(continued_state.custody.is_empty());
         assert_eq!(continued_state.head.generation, abandoned_state.head.generation + 1);
-        assert_eq!(continued_state.occurrences.len(), abandoned_state.occurrences.len() + 1);
+        assert_retained_occurrence_chain(continued_state);
 
         let orig_effect = original_custody.original_effect.as_ref().unwrap();
         let orig_native = orig_effect.native.receipt();
@@ -342,7 +358,9 @@ fn run_discard_oracle(kill: bool, reopen_build: &str) {
         assert_eq!((receipt.outcome, binding.emitted as usize, binding.created), (Some(binding.outcome), receipt.emitted, orig_native.version_id));
 
         let prior_occurrences: Vec<_> = continued_state.occurrences.iter().filter(|occ| occ.commit != continued_state.head.commit).cloned().collect();
-        assert_eq!(prior_occurrences, abandoned_state.occurrences);
+        // Continuation adds exactly the head; retirement may trim only the oldest.
+        assert!(prior_occurrences.len() <= abandoned_state.occurrences.len());
+        assert_eq!(prior_occurrences[..], abandoned_state.occurrences[..prior_occurrences.len()]);
         let new_occ = continued_state.occurrences.iter().find(|occ| occ.commit == continued_state.head.commit).expect("continued head must appear in World occurrence ancestry");
         let sem_ref_state = projection::observe(sem_ref.runtime(), &execution);
         let ref_occ = sem_ref_state.occurrences.iter().find(|occ| occ.commit == sem_ref_state.head.commit).expect("semantic reference head occurrence");

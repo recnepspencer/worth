@@ -189,15 +189,18 @@ pub fn compare(
     }
     super::idempotency::compare(map, home, reference)?;
     compare_head(map, &home.head, &reference.head)?;
-    // Home must expose its actual durable prefix. Memory's ordinary cache may
-    // retire descriptions that the oracle already observed in earlier prefixes.
-    if !home.history_complete || home.history_crossed_retired {
-        return Err(HostDivergence::Meaning {
-            part: ProjectionPart::OccurrenceCardinality,
-            index: 0,
-        });
-    }
-    super::occurrence::compare(map, &home.occurrences, &expected_history)?;
+    // Home must expose its actual durable history: the whole chain, or the
+    // exact newest-first prefix left after durable retirement. Memory's
+    // ordinary cache may retire descriptions the oracle already observed.
+    let retained = super::occurrence::RetainedHistory::classify(
+        home.history_complete,
+        home.history_crossed_retired,
+    )
+    .ok_or(HostDivergence::Meaning {
+        part: ProjectionPart::OccurrenceCardinality,
+        index: 0,
+    })?;
+    super::occurrence::compare_retained(map, retained, &home.occurrences, &expected_history)?;
     super::custody::compare(map, &home.custody, &reference.custody)?;
     Ok(())
 }

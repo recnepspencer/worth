@@ -1,167 +1,290 @@
-// Authoritative Milestone 4 Hard DX Reference (`plans/database-foundation/milestone-4.md` §8).
-// Compiles verbatim on stable Rust against `store_m4_dx_spike` in Phase M4.0 and against
-// the real public WORTH crates by Phase M4.7.
+// Authoritative Milestone 4 DX reference (`plans/database-foundation/milestone-4.md` §8),
+// written against the real public WORTH crates and executed by
+// `store_m4_spike/tests/dx_reference_compile_pass.rs`.
+//
+// §8 proposes a `Home<P>` / `Request` facade that has not shipped. Until it does,
+// the same contracts are reached through the owners that exist today: a
+// `RelationalRuntime` configured with a `ResidencyBudget`, the retained-basis
+// historical store, Store's bounded `ValueReader`, and World's retention port.
 
-use store_m4_dx_spike::*;
+use std::fmt::Debug;
 
-pub fn sustained_scale_and_branching_journey(
-    home_dir: &std::path::Path,
-    principal: &Principal,
-    scope: &AccessScope,
-) -> Result<(), AppError> {
-    // === 1. Declarative Larger-Than-Memory Budget (Zero Manual Cache/Chunk Plumbing) ===
-    let home: Home<MyApp> = Home::directory(home_dir)
-        .residency_budget(ResidencyBudget {
-            head_working_set_bytes: 32 * 1024 * 1024, // 32 MiB active head working set
-            historical_working_set_bytes: 8 * 1024 * 1024, // 8 MiB isolated historical budget
-            max_in_flight_fill_bytes: 4 * 1024 * 1024, // 4 MiB max concurrent cold I/O
-            streaming_window_bytes: 256 * 1024,       // 256 KiB large-value stream window
-        })
-        .open()?;
+use worth_execution::report::{Disposition, Reportable, RetryHint};
+use worth_execution::ExecutionRequest;
+use worth_relational::facade::config::ResidencyBudget;
+use worth_relational::facade::history::{BranchId, CommitId};
+use worth_relational::facade::mvcc::{RelationalPublicationOutcome, RelationalTransactionIntent};
+use worth_relational::facade::runtime::RelationalRuntime;
+use worth_relational::facade::transactions::WorkerIntentBatch;
+use worth_relational_storage::internal_port::storage::residency::chunked::member_io::ChunkMemberSource;
+use worth_relational_storage::internal_port::storage::residency::chunked::value_reader::{
+    open_value_reader, ValueLocator, ValueReadError,
+};
+use worth_relational_storage::internal_port::storage::residency::working_set::WorkingSetAccountant;
+use worth_runtime_world::facade::{
+    HistoricalBasisRow, HistoricalQueryContract, HistoricalReadDenial, LeaseState,
+    NestedDropPolicy, PinScope, PinSpec, RetentionPortDenial, RuntimeWorldRetentionPort,
+    SchemaVersionIdentity,
+};
+use worth_store_application::MemoryHistoricalBasisStore;
 
-    let req: Request<'_, MySchema> = home.request(principal, scope)?;
-    let main: ProductRef<'_, MySchema> = home.product(&ProductName::main())?;
+/// Owner refusals that do not yet share one `Reportable` story travel boxed.
+pub type Stop = Box<dyn Debug + Send + Sync>;
 
-    // === 2. Transparent Larger-Than-Memory Queries, Traversals & Large-Value Streaming ===
-    // Eviction, chunked placement groups, intra-slot continuation pages, and cold summaries
-    // happen completely invisibly behind ordinary typed reads.
-    let mut scan = main.scan::<LargeMesh>(&req, ScanFilter::by_kind())?;
-    while let Some(row) = scan.next_row(&req)? {
-        // Large field payload streams through bounded 256 KiB windows — never allocates whole Vec<u8>!
-        let mut reader: ValueReader<'_> = row.stream_field(&req, LargeMesh::COL.geometry_bytes)?;
-        let mut buf = [0u8; 64 * 1024];
-        while reader.read_chunk(&mut buf)? > 0 { /* process bounded slice */ }
+fn stop<E: Debug + Send + Sync + 'static>(error: E) -> Stop {
+    Box::new(error)
+}
+
+/// The one budget an application declares. Head and historical reads have
+/// separate pools; cold fills and large-value windows are capped.
+pub fn desktop_budget() -> ResidencyBudget {
+    ResidencyBudget {
+        head_working_set_bytes: 32 * 1024 * 1024,
+        historical_working_set_bytes: 8 * 1024 * 1024,
+        max_in_flight_fill_bytes: 4 * 1024 * 1024,
+        streaming_window_bytes: 256 * 1024,
     }
-    drop(scan); // releases resident chunk borrows immediately
+}
 
-    // === 3. O(1) Copy-on-Write Durable Branching, Archive, Delete & Concurrent Preparation ===
-    let base_head: ProductHead = main.observe(&req)?;
-    let branch_a = main.create_branch(
-        &req,
-        BranchName::new("design/option-a")?,
-        base_head.revision,
-    )?;
-    let branch_b = main.create_branch(
-        &req,
-        BranchName::new("design/option-b")?,
-        base_head.revision,
-    )?;
-
-    // Independent branches prepare concurrently without a whole-Store preparation lock;
-    // FIFO publication revalidates and composes onto the current Home frontier cleanly.
-    std::thread::scope(|s| -> Result<(), AppError> {
-        let h_a = s.spawn(|| branch_a.mutate(&req, edit_option_a(), key_a));
-        let h_b = s.spawn(|| branch_b.mutate(&req, edit_option_b(), key_b));
-        h_a.join().expect("thread a")?;
-        h_b.join().expect("thread b")?;
-        Ok(())
-    })?;
-
-    // Archive preserves historical root while refusing new writes;
-    // delete permanently retires the branch name & drops its root pin without harming siblings.
-    main.archive_branch(&req, &BranchName::new("design/option-a")?)?;
-    main.delete_branch(&req, &BranchName::new("design/option-b")?)?;
-
-    // === 4. Resumable Historical Time-Travel Cursor Across Consolidation & Process Restart ===
-    // Open a historical cursor bound to `base_head` (canonical key order + query digest):
-    let mut hist: HistoricalCursor<'_, MySchema, AuditEntry> = main
-        .at_revision(&req, base_head.revision)?
-        .scan_history(&req, AuditQuery::ordered())?;
-    let _first_page = hist.next_page(&req, 50)?;
-    let saved_token: RetainedBasisToken = hist.checkpoint_token(); // opaque `whc1_...`, NOT a durable leak!
-    drop(hist); // releases in-process ReaderLoan cleanly
-
-    // Advance HEAD, consolidate checkpoint history, close and reopen in a fresh process:
-    main.mutate(&req, advance_main_many_times(), key_advance)?;
-    home.checkpoint(&req)?;
-    home.close(&req)?;
-
-    let reopened: Home<MyApp> = Home::directory(home_dir)
-        .residency_budget(ResidencyBudget {
-            head_working_set_bytes: 32 * 1024 * 1024,
-            historical_working_set_bytes: 8 * 1024 * 1024,
-            max_in_flight_fill_bytes: 4 * 1024 * 1024,
-            streaming_window_bytes: 256 * 1024,
-        })
-        .open()?;
-    let req2 = reopened.request(principal, scope)?;
-    let main2 = reopened.product(&ProductName::main())?;
-
-    // Resume acquires a fresh ReaderLoan atomically under Store's reclaim fence:
-    // NEVER silently rebinds to HEAD! Survives history consolidation seamlessly!
-    match main2.resume_cursor::<AuditEntry>(&req2, &saved_token) {
-        Ok(mut resumed) => {
-            let _second_page = resumed.next_page(&req2, 50)?;
-            // `resumed` holds its `ReaderLoan` until dropped here.
-        }
-        Err(HistoricalReadDenial::HistoryUnavailable { commit_id }) => {
-            // Legitimately pruned past retention horizon — exact typed disposition (`Final`)!
-            let _ = commit_id;
-        }
-        Err(HistoricalReadDenial::UnsupportedHistoricalMeaning { .. }) => {
-            // Schema boundary incompatibility — exact typed disposition!
-        }
-        Err(HistoricalReadDenial::MemoryExhausted { .. }) => {
-            // Genuine saturation (`Disposition::Retry(RetryHint::MemoryPressure)`) — never panics!
-        }
-        Err(denial @ HistoricalReadDenial::CorruptStorage { .. }) => {
-            return Err(denial.into()); // `Disposition::Escalate`
-        }
-        Err(HistoricalReadDenial::RequestStopped) => return Ok(()),
+// === 1. Bounded large-value streaming under the declared budget ===
+// The window is charged to the in-flight fill ledger before it is allocated;
+// slices are borrowed from the reader, and the final read verifies the digest.
+pub fn stream_large_value(
+    accountant: &std::sync::Arc<WorkingSetAccountant>,
+    source: &dyn ChunkMemberSource,
+    locator: ValueLocator,
+    mut consume: impl FnMut(&[u8]),
+) -> Result<u64, ValueReadError> {
+    let mut reader = open_value_reader(accountant, source, locator)?;
+    let mut streamed = 0;
+    while let Some(window) = reader.next_window()? {
+        streamed += window.len() as u64;
+        consume(window);
     }
+    Ok(streamed)
+}
 
-    // === 5. Structured Operational Observability & Bounded Space Reclamation ===
-    let _pressure: ResidencyPressureSnapshot = reopened.residency_report(&req2)?;
-    let _reclaim: ReclamationReport =
-        reopened.reclaim_step(&req2, ReclaimBudget::bounded_bytes(16 * 1024 * 1024))?;
-    reopened.close(&req2)?;
+// === 2. O(1) durable branching, concurrent preparation, archive and delete ===
+/// Commit one batch on `branch` and release its snapshot.
+pub fn commit(
+    runtime: &RelationalRuntime,
+    execution: &ExecutionRequest<'_, '_>,
+    branch: &BranchId,
+    batch: WorkerIntentBatch,
+) -> Result<(), Stop> {
+    let identity = runtime.branch_identity(branch).map_err(stop)?;
+    let (_, basis) = runtime.observe_branch(&identity).map_err(stop)?;
+    let mut transaction = runtime
+        .begin_branch_transaction(&basis, RelationalTransactionIntent::ordinary())
+        .map_err(stop)?;
+    transaction
+        .push_batch(
+            batch,
+            worth_execution::ExecutionAllocationPolicy::SystemAllocation,
+        )
+        .map_err(stop)?;
+    let committed = transaction.commit(execution, runtime).map_err(stop)?;
+    runtime
+        .snapshots()
+        .release_snapshot(&committed.snapshot)
+        .map_err(stop)?;
     Ok(())
 }
 
-// Owner-to-Owner Seam (`worth-runtime-world` / Semantic Git Phase 2 consumer of M4.1)
-// Demonstrates O(1) whole-Home pinning (including `product_map_root`), nested grandchild survival
-// across parent `Active -> Expiring -> Expired`, and zero-ceremony `Reportable`/`Disposition` mapping.
-pub fn semantic_git_nested_fork_pin_and_retry_seam(
+pub fn branch_lifecycle(
+    runtime: &RelationalRuntime,
+    execution: &ExecutionRequest<'_, '_>,
+    (main, base): (&BranchId, WorkerIntentBatch),
+    (option_a, edit_a): (&BranchId, WorkerIntentBatch),
+    (option_b, edit_b): (&BranchId, WorkerIntentBatch),
+) -> Result<(), Stop> {
+    commit(runtime, execution, main, base)?;
+    // A fork shares the source root; it copies no data.
+    for option in [option_a, option_b] {
+        let (_, source) = runtime.observe_fork_source(main).map_err(stop)?;
+        runtime
+            .fork_branch(execution, option.clone(), source)
+            .map_err(stop)?;
+    }
+    // Independent branches prepare at the same time; there is no whole-Store
+    // preparation lock. Publication revalidates each onto the Home frontier.
+    let prepared = std::thread::scope(|scope| {
+        let prepare = |branch: &BranchId, edit: WorkerIntentBatch| {
+            let branch = branch.clone();
+            scope.spawn(move || -> Result<_, Stop> {
+                let identity = runtime.branch_identity(&branch).map_err(stop)?;
+                let (_, basis) = runtime.observe_branch(&identity).map_err(stop)?;
+                let mut transaction = runtime
+                    .begin_branch_transaction(&basis, RelationalTransactionIntent::ordinary())
+                    .map_err(stop)?;
+                transaction
+                    .push_batch(
+                        edit,
+                        worth_execution::ExecutionAllocationPolicy::SystemAllocation,
+                    )
+                    .map_err(stop)?;
+                runtime
+                    .prepare_branch_transaction(execution, transaction)
+                    .map_err(stop)
+            })
+        };
+        let a = prepare(option_a, edit_a);
+        let b = prepare(option_b, edit_b);
+        [a.join().expect("prepare a"), b.join().expect("prepare b")]
+    });
+    for candidate in prepared {
+        match runtime
+            .publication_port()
+            .compare_and_publish(execution, candidate?)
+        {
+            RelationalPublicationOutcome::Performed(performed) => {
+                let settled = runtime
+                    .settle_performed_publication(performed)
+                    .map_err(stop)?;
+                runtime
+                    .snapshots()
+                    .release_snapshot(&settled.snapshot)
+                    .map_err(stop)?;
+            }
+            refused => return Err(stop(refused)),
+        }
+    }
+    // Archive keeps the root readable and refuses writes; delete retires the
+    // name for good and drops the root's protection without touching siblings.
+    let lifecycle = runtime.owner_component_services().lifecycle_port();
+    let archived = runtime.branch_identity(option_a).map_err(stop)?;
+    lifecycle
+        .archive_branch(execution, &archived)
+        .map_err(stop)?;
+    let deleted = runtime.branch_identity(option_b).map_err(stop)?;
+    lifecycle
+        .archive_branch(execution, &deleted)
+        .map_err(stop)?;
+    lifecycle.delete_branch(execution, &deleted).map_err(stop)?;
+    Ok(())
+}
+
+// === 3. A resumable historical cursor across mutation and restart ===
+/// What a server does with a historical read refusal: every variant has an
+/// owner-chosen disposition, and none rebinds to the current head.
+pub fn respond(denial: &HistoricalReadDenial) -> Disposition {
+    match denial {
+        HistoricalReadDenial::HistoryUnavailable { .. } => {
+            debug_assert_eq!(denial.disposition(), Disposition::Final); // HTTP 410
+        }
+        HistoricalReadDenial::MemoryExhausted { .. } => {
+            debug_assert_eq!(
+                denial.disposition(),
+                Disposition::Retry(RetryHint::AfterBackoff)
+            );
+        }
+        HistoricalReadDenial::RequestStopped
+        | HistoricalReadDenial::UnsupportedHistoricalMeaning { .. }
+        | HistoricalReadDenial::MalformedToken(_)
+        | HistoricalReadDenial::CorruptStorage { .. } => {}
+    }
+    denial.disposition()
+}
+
+pub struct AuditBasis<'a> {
+    pub commit_id: CommitId,
+    pub commitment: [u8; 32],
+    pub query: &'a HistoricalQueryContract,
+    pub schema: &'a SchemaVersionIdentity,
+}
+
+/// Read one page, keep only the opaque `whc1_...` token, restart, and resume.
+/// Returns the restarted store and every audited row in canonical order.
+pub fn resumable_audit(
+    store: &MemoryHistoricalBasisStore,
+    execution: &ExecutionRequest<'_, '_>,
+    basis: &AuditBasis<'_>,
+    budget: ResidencyBudget,
+) -> Result<(MemoryHistoricalBasisStore, Vec<HistoricalBasisRow>), HistoricalReadDenial> {
+    let mut cursor = store.open_historical_cursor(
+        execution,
+        basis.commit_id,
+        basis.commitment,
+        basis.query.clone(),
+        basis.schema,
+    )?;
+    let page = cursor.next_page(execution, 2)?;
+    let token = page.checkpoint_token().encode_wire();
+    let mut rows = page.into_rows();
+    drop(cursor); // releases the reader loan; the token keeps no durable hold
+
+    let restarted = store.simulate_restart(budget);
+    let mut resumed =
+        restarted.resume_cursor_wire(execution, &token, basis.query.clone(), basis.schema)?;
+    loop {
+        let page = resumed.next_page(execution, 2)?;
+        let more = page.has_more();
+        rows.extend(page.into_rows());
+        if !more {
+            break;
+        }
+    }
+    drop(resumed);
+    Ok((restarted, rows))
+}
+
+// === 4. Residency observation and released history ===
+/// Pruning releases the basis; its token then refuses `HistoryUnavailable`.
+pub fn release_history(
+    store: &MemoryHistoricalBasisStore,
+    execution: &ExecutionRequest<'_, '_>,
+    basis: &AuditBasis<'_>,
+) -> Result<Disposition, HistoricalReadDenial> {
+    let pressure = store.residency_snapshot();
+    debug_assert_eq!(
+        pressure.historical_borrowed_bytes, 0,
+        "no loan outlives its cursor"
+    );
+    store.prune_basis(basis.commit_id)?;
+    let denial = store
+        .open_historical_cursor(
+            execution,
+            basis.commit_id,
+            basis.commitment,
+            basis.query.clone(),
+            basis.schema,
+        )
+        .err()
+        .expect("pruned history is unavailable");
+    Ok(respond(&denial))
+}
+
+// === 5. Owner-to-owner seam: whole-Home pins (Semantic Git Phase 2) ===
+/// O(1) capture of the whole frontier (including `product_map_root`), a nested
+/// grandchild that outlives its parent's expiry, and uniform dispositions.
+pub fn nested_fork_pins(
     retention: &dyn RuntimeWorldRetentionPort,
-    parent_scope: PinScope,
-    child_scope: PinScope,
-    req: &Request<'_, MySchema>,
-) -> Result<Disposition, AppError> {
-    // 1. O(1) atomic manifest capture under Store's reclamation fence (zero base scans!):
-    let parent: PinnedFrontierLease = retention.capture_and_pin_frontier(PinSpec {
-        scope: parent_scope,
-        parent_pin: None,
+) -> Result<Disposition, RetentionPortDenial> {
+    let spec = |scope, parent_pin| PinSpec {
+        scope: PinScope::new(scope),
+        parent_pin,
         nested_drop_policy: NestedDropPolicy::RetainUntilChildrenDrain,
-    })?;
-    assert!(parent.manifest().product_map_root.is_some());
+    };
+    let parent = retention.capture_and_pin_frontier(spec(1, None))?;
+    debug_assert!(parent.manifest().product_map_root().root_generation() > 0);
+    let child = retention.capture_and_pin_frontier(spec(2, Some(parent.pin_id())))?;
+    let grandchild = retention.capture_and_pin_frontier(spec(3, Some(child.pin_id())))?;
 
-    // 2. Nested overlay child pin links directly to `parent.pin_id()`; survives parent expiry
-    //    until the child's own loans and grandchildren drain:
-    let child: PinnedFrontierLease = retention.capture_and_pin_frontier(PinSpec {
-        scope: child_scope,
-        parent_pin: Some(parent.pin_id()),
-        nested_drop_policy: NestedDropPolicy::RetainUntilChildrenDrain,
-    })?;
-
-    // 3. Expiring parent transitions `Active -> Expiring` (fencing new loans on parent),
-    //    while keeping every ancestor root reachable for `child`:
+    // The parent fences new loans now and keeps every root its overlays read.
     let transition = retention.expire_lease(parent.pin_id())?;
     debug_assert_eq!(transition.state(), LeaseState::Expiring);
-
-    // 4. Child reads remain exact across displaced-segment retirement & reopen;
-    //    releasing `child` allows `parent` to complete `Expiring -> Expired`:
-    let read_outcome = child.read_pinned_manifest();
-    drop(child);
-
-    // 5. Uniform `worth-execution::report::Reportable` disposition mapping for servers/CLIs:
-    match read_outcome {
-        Ok(_manifest) => Ok(Disposition::Complete),
-        Err(ref err) => {
-            let report = req.explain(err);
-            // `MemoryExhausted` -> `Disposition::Retry(RetryHint::MemoryPressure)` (HTTP 503)
-            // `HistoryUnavailable` -> `Disposition::Final` (HTTP 410)
-            // `CorruptStorage` -> `Disposition::Escalate` (alert + halt)
-            Ok(report.disposition())
+    let fenced = parent.read_pinned_manifest().err();
+    let read = grandchild.read_pinned_manifest();
+    let parent_pin = parent.pin_id();
+    drop((grandchild, child));
+    debug_assert_eq!(retention.lease_state(parent_pin), Some(LeaseState::Expired));
+    drop(parent);
+    match (read, fenced) {
+        (Ok(manifest), Some(RetentionPortDenial::LeaseExpired)) => {
+            debug_assert!(manifest.product_map_root().root_generation() > 0);
+            Ok(RetentionPortDenial::LeaseExpired.disposition())
         }
+        (Err(denial), _) => Ok(denial.disposition()),
+        (Ok(_), other) => Err(other.unwrap_or(RetentionPortDenial::PinNotFound)),
     }
 }

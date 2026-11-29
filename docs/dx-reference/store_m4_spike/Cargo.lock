@@ -799,7 +799,11 @@ dependencies = [
 name = "store-m4-dx-spike"
 version = "0.1.0"
 dependencies = [
+ "sha2",
+ "tracking-allocator",
  "trybuild",
+ "worth-execution",
+ "worth-foundational",
  "worth-relational",
  "worth-relational-storage",
  "worth-runtime-world",
