@@ -261,6 +261,11 @@ impl<'a> ClosureIndex<'a> {
             {
                 Err(ApplicationSchemaDeclarationDenial::MissingAbilityDependency)
             }
+            ApplicationSchemaMember::OperationPrincipalOnly { operation }
+                if !self.operations.contains(operation.as_str()) =>
+            {
+                Err(ApplicationSchemaDeclarationDenial::MissingAbilityDependency)
+            }
             ApplicationSchemaMember::OperationAbility {
                 operation,
                 ability,

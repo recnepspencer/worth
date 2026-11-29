@@ -138,6 +138,16 @@ impl<Schema: 'static, Scope, Input> OperationAdmission<'_, Schema, Scope, Input>
         } = self;
         let inconsistent = || Denial::inconsistent(installed.operation());
         match (authorization, contracts.authorization()) {
+            (Facts::Principal(_), InstalledMode::Principal)
+                if contracts.ability_requirements().is_empty()
+                    && graph_work.capability_access_context().is_none()
+                    && capability_input.is_none() =>
+            {
+                Ok((
+                    ErasedAuthorizationBasis::Conventional,
+                    clock.admission_timestamp(),
+                ))
+            }
             (Facts::Abilities { decisions, .. }, InstalledMode::Abilities)
                 if !decisions.is_empty()
                     && decisions.len() == contracts.ability_requirements().len()

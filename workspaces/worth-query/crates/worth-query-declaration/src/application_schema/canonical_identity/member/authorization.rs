@@ -20,6 +20,10 @@ pub(super) fn append_authorization_member(
             basis.text(format!("{prefix}.ability"), ability);
             basis.text(format!("{prefix}.scope-entity"), scope_entity);
         }
+        ApplicationSchemaMember::OperationPrincipalOnly { operation } => {
+            basis.text(format!("{prefix}.kind"), "operation-principal-only");
+            basis.text(format!("{prefix}.operation"), operation);
+        }
         ApplicationSchemaMember::OperationAbility {
             operation,
             ability,

@@ -22,18 +22,22 @@ pub(super) fn operation_authorization(
     operation: &str,
     ability_count: usize,
     capability_count: usize,
+    principal_only: bool,
 ) -> Result<
     WorthQueryInstalledApplicationOperationAuthorization,
     WorthQueryApplicationOperationInstallationDenial,
 > {
-    match (ability_count > 0, capability_count > 0) {
-        (true, true) => Err(operation_denial(
+    match (ability_count > 0, capability_count > 0, principal_only) {
+        (true, true, _) | (true, _, true) | (_, true, true) => Err(operation_denial(
             WorthQueryApplicationOperationInstallationDenialKind::ConflictingAuthorizationContract,
             operation,
         )),
-        (true, false) => Ok(WorthQueryInstalledApplicationOperationAuthorization::Abilities),
-        (false, true) => Ok(WorthQueryInstalledApplicationOperationAuthorization::Capability),
-        (false, false) => Err(operation_denial(
+        (true, false, false) => Ok(WorthQueryInstalledApplicationOperationAuthorization::Abilities),
+        (false, true, false) => {
+            Ok(WorthQueryInstalledApplicationOperationAuthorization::Capability)
+        }
+        (false, false, true) => Ok(WorthQueryInstalledApplicationOperationAuthorization::Principal),
+        (false, false, false) => Err(operation_denial(
             WorthQueryApplicationOperationInstallationDenialKind::MissingAuthorizationContract,
             operation,
         )),
@@ -195,20 +199,32 @@ mod tests {
     #[test]
     fn authorization_mode_is_an_exclusive_installed_lattice() {
         assert_eq!(
-            operation_authorization("operation", 0, 0)
+            operation_authorization("operation", 0, 0, false)
                 .unwrap_err()
                 .kind(),
             WorthQueryApplicationOperationInstallationDenialKind::MissingAuthorizationContract
         );
         assert_eq!(
-            operation_authorization("operation", 1, 0).unwrap(),
+            operation_authorization("operation", 1, 0, false).unwrap(),
             WorthQueryInstalledApplicationOperationAuthorization::Abilities
         );
         assert_eq!(
-            operation_authorization("operation", 0, 1).unwrap(),
+            operation_authorization("operation", 0, 1, false).unwrap(),
             WorthQueryInstalledApplicationOperationAuthorization::Capability
         );
-        let denial = operation_authorization("operation", 1, 1).unwrap_err();
+        assert_eq!(
+            operation_authorization("operation", 0, 0, true).unwrap(),
+            WorthQueryInstalledApplicationOperationAuthorization::Principal
+        );
+        for (abilities, capabilities) in [(1, 0), (0, 1)] {
+            assert_eq!(
+                operation_authorization("operation", abilities, capabilities, true)
+                    .unwrap_err()
+                    .kind(),
+                WorthQueryApplicationOperationInstallationDenialKind::ConflictingAuthorizationContract
+            );
+        }
+        let denial = operation_authorization("operation", 1, 1, false).unwrap_err();
         assert_eq!(
             denial.kind(),
             WorthQueryApplicationOperationInstallationDenialKind::ConflictingAuthorizationContract

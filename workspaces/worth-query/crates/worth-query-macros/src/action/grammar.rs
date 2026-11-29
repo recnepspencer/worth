@@ -51,6 +51,7 @@ const STRUCT_KEYS: &[&str] = &[
     "program",
     "access",
     "authorize",
+    "principal_only",
     "principal_scope",
     "scope",
     "scope_value",
@@ -85,6 +86,7 @@ pub(super) struct ActionDeclaration {
     pub(super) program: bool,
     pub(super) access: Option<TokenStream>,
     pub(super) abilities: Vec<Type>,
+    pub(super) principal_only: bool,
     pub(super) capabilities: Vec<(Ident, Vec<Type>)>,
     pub(super) scope: Scope,
     /// Named fields of the input struct, each receiving a typed `<field>_input()`.
@@ -121,6 +123,7 @@ struct Keys {
     inspection_disclosure: Once<Type>,
     access: Once<TokenStream>,
     abilities: Once<Vec<Type>>,
+    principal_only: Once<bool>,
     scope: StructScopeKeys,
     validate: Once<Path>,
     body: bool,
@@ -141,6 +144,11 @@ impl ActionDeclaration {
             "an action without a delivery marker",
         )?;
         let access = keys.access.optional();
+        let principal_only = keys.principal_only.is_set();
+        keys.principal_only.refuse_unless(
+            !keys.abilities.is_set() && !access.as_ref().is_some_and(has_ability_clause),
+            "an action that requires abilities",
+        )?;
         if keys.abilities.is_set() && access.as_ref().is_some_and(has_ability_clause) {
             return Err(syn::Error::new(
                 input.ident.span(),
@@ -232,6 +240,7 @@ impl ActionDeclaration {
             program: keys.program,
             access,
             abilities: keys.abilities.optional().unwrap_or_default(),
+            principal_only,
             capabilities: keys.capabilities,
             input_fields,
         })
@@ -260,6 +269,7 @@ impl Keys {
             inspection_disclosure: Once::new("inspection_disclosure"),
             access: Once::new("access"),
             abilities: Once::new("authorize"),
+            principal_only: Once::new("principal_only"),
             scope: StructScopeKeys::new(),
             validate: Once::new("validate"),
             body: false,
@@ -289,6 +299,7 @@ impl Keys {
             "require_from_query" => self.require_from_query.set(meta, value(meta)?),
             "inspection_disclosure" => self.inspection_disclosure.set(meta, value(meta)?),
             "access" => self.access.set(meta, token_group(meta)?),
+            "principal_only" => self.principal_only.set(meta, flag(meta)?),
             "authorize" => {
                 let abilities = type_list(meta)?;
                 if abilities.is_empty() {

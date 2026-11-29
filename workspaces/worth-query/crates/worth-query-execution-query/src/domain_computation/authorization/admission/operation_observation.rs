@@ -251,32 +251,35 @@ impl ObservedConventionalOperationRuntimeExt for WorthQueryObservedConventionalO
         operation: worth_query_installation::facade::InstalledOperationView<'_>,
     ) -> Result<WorthQueryRetainedAuthorizationDecisionFacts, WorthQueryOperationAuthorizationDenial>
     {
-        let requirements = operation.contracts().ability_requirements();
-        if operation.contracts().authorization()
-            != WorthQueryInstalledApplicationOperationAuthorization::Abilities
-            || requirements.is_empty()
-            || self.decision_facts.len() != requirements.len()
-        {
-            return Err(denial(
+        use WorthQueryInstalledApplicationOperationAuthorization::{Abilities, Principal};
+
+        let inconsistent = || {
+            denial(
                 WorthQueryOperationAuthorizationDenialKind::Refused(
                     AuthorizationRefusal::InconsistentDecision,
                 ),
                 operation.operation(),
-            ));
-        }
-        let authorization = WorthQueryRetainedAuthorizationDecisionFacts::abilities(
-            self.principal_currentness,
-            self.decision_facts,
-        );
+            )
+        };
+        let requirements = operation.contracts().ability_requirements();
+        let authorization = match operation.contracts().authorization() {
+            Principal if requirements.is_empty() && self.decision_facts.is_empty() => {
+                WorthQueryRetainedAuthorizationDecisionFacts::principal(self.principal_currentness)
+            }
+            Abilities
+                if !requirements.is_empty() && self.decision_facts.len() == requirements.len() =>
+            {
+                WorthQueryRetainedAuthorizationDecisionFacts::abilities(
+                    self.principal_currentness,
+                    self.decision_facts,
+                )
+            }
+            _ => return Err(inconsistent()),
+        };
         if authorization.belongs_to_session(self.session_identity) {
             Ok(authorization)
         } else {
-            Err(denial(
-                WorthQueryOperationAuthorizationDenialKind::Refused(
-                    AuthorizationRefusal::InconsistentDecision,
-                ),
-                operation.operation(),
-            ))
+            Err(inconsistent())
         }
     }
 }

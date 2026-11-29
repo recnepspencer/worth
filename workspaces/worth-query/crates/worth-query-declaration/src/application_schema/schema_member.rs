@@ -277,6 +277,9 @@ pub enum ApplicationSchemaMember {
         ability: String,
         scope_entity: String,
     },
+    OperationPrincipalOnly {
+        operation: String,
+    },
     OperationAbility {
         operation: String,
         ability: String,

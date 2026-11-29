@@ -109,8 +109,11 @@ fn operation(input: &DeriveInput, action: &ActionDeclaration) -> TokenStream {
         })
     });
     let abilities = &action.abilities;
-    let authorization =
-        (!abilities.is_empty()).then(|| quote!(requires_abilities: [#(#abilities),*];));
+    let authorization = if action.principal_only {
+        Some(quote!(principal_only: [];))
+    } else {
+        (!abilities.is_empty()).then(|| quote!(requires_abilities: [#(#abilities),*];))
+    };
     let access = (access.is_some() || authorization.is_some())
         .then(|| quote!(; access { #access #authorization }));
     let authorization = authorization_mode(&header, action);
@@ -140,14 +143,18 @@ fn authorization_mode(header: &Header<'_>, action: &ActionDeclaration) -> TokenS
     } = action;
     let decl = declaration();
     let model = quote!(#decl::application_schema);
-    if abilities.is_empty() {
+    let mode = if action.principal_only {
+        quote!(#model::PrincipalOnly)
+    } else if abilities.is_empty() {
         return TokenStream::new();
-    }
+    } else {
+        quote!(#model::RequiresAbilities<(#(#abilities,)*)>)
+    };
     quote! {
         impl #parameters #model::ApplicationOperationAuthorization<#schema>
             for #operation #arguments #constraints
         {
-            type Mode = #model::RequiresAbilities<(#(#abilities,)*)>;
+            type Mode = #mode;
         }
     }
 }

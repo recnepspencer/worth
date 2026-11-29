@@ -2866,7 +2866,10 @@ A retry disposition carries its `RetryHint`. See
   history target, aspects and metadata disclosure when
   defining the audit query. Use `authorize(Ability)` on an action to declare
   and register the same ability requirements from that derive. The installed
-  ability's rule controls admission.
+  ability's rule controls admission. Use `principal_only` for an ordinary
+  `Home<P>` action that needs a current authenticated principal and the
+  action's declared scope.
+  Installation refuses combinations with ability or capability requirements.
   [Query derive examples](../workspaces/worth-query/crates/worth-query-decl/src/unified_query_derive_contract.rs)
 
 - Use `source_scope = ordered_predecessor(Relation)` to require that exact
@@ -2885,3 +2888,12 @@ A retry disposition carries its `RetryHint`. See
   on `WorthQuery`. The derived `summarize` and `rollup` methods run the
   installed query and shape its disclosed rows under the same request.
   [Board collection court](../workspaces/worth-query/crates/worth-query-court-decl-host-macros/tests/worth_query_court_decl_host_macros/macros/journey.rs)
+
+### Pending derive clauses
+
+- `owned(key = ...)` needs Native enforcement of child-key uniqueness within
+  each owner.
+- `produced_by = Op` needs an operation-specific `HistoryRefValue` result slot
+  governed by the row's disclosure contract.
+- Writeback family and explicit no-op clauses need the Host adapter to enforce
+  the declared family and no-op policy on the Bridge request.

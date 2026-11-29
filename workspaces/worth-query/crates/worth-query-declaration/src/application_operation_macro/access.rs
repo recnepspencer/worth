@@ -162,6 +162,10 @@ macro_rules! __worth_query_operation_access {
     (@register emits $schema:ident $operation:ident [$($Member:ty),*]) => {
         $schema$(.operation_emit($operation, <$Member>::reference()))*
     };
+    (@capabilities principal_only $Operation:tt []) => {};
+    (@register principal_only $schema:ident $operation:ident []) => {
+        $schema.operation_requires_principal($operation)
+    };
     (@capabilities requires_abilities $Operation:tt [$($Ability:ty),*]) => {
         $crate::__worth_query_operation_access!(@capability $Operation OperationRequiresAbility [$($Ability),*]);
     };

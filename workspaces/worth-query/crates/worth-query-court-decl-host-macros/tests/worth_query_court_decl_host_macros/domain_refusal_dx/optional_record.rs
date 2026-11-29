@@ -1,4 +1,4 @@
-//! An admitted handler replaces one nested record through installed field access.
+//! A principal-only handler replaces one nested record through installed field access.
 use serde::{Deserialize, Serialize};
 use worth_query_decl::facade::{
     application_schema::{fragment::*, UnitApplicationValueBinding},
@@ -38,7 +38,7 @@ struct SchedulePatch {
     schema = StockSchema, context = Desktop, namespace = STOCK, member,
     input = ReviseScheduleInput, operation = ReviseScheduleOp, binding = ReviseScheduleBinding,
     delivery = ScheduleRevised, result = UnitApplicationValueBinding,
-    decision = ObservedTarget<Lot>, program,
+    decision = ObservedTarget<Lot>, program, principal_only,
     access(
         read_entities: [Lot];
         read_fields: [LotRow::COL.lot_id];
@@ -126,7 +126,7 @@ fn an_installed_optional_record_replaces_and_clears_only_its_own_columns() {
 }
 
 #[test]
-fn an_optional_record_edit_refuses_a_disabled_mapping() {
+fn principal_only_refuses_a_disabled_mapping() {
     let clock = WorthQueryAdmissionClock::system();
     let home = Home::<StockProgram>::open_memory(config(&clock)).unwrap();
     let revoked = home

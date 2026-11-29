@@ -70,6 +70,9 @@ pub(crate) fn declaration() -> ErasedApplicationSchemaDeclaration {
         operation: "SharedBudgetRead".into(),
         input_type: portable("worth.rust.unit"),
     });
+    members.push(ApplicationSchemaMember::OperationPrincipalOnly {
+        operation: "SharedBudgetRead".into(),
+    });
     members.push(ApplicationSchemaMember::OperationDecisionReadScope {
         operation: "SharedBudgetRead".into(),
         scope: definition.identity().into(),

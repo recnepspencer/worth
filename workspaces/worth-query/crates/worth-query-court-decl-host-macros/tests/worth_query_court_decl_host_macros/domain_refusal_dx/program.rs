@@ -92,7 +92,7 @@ impl WorthQueryFeatureDefinition<StockSchema> for StockDefinition {
 }
 
 fixture_owner_authorization!(FixtureOwnerAuthorization for StockSchema in Records, Owner;
-    ReceiveLotOp, ShipLotOp, ReviseScheduleOp,
+    ReceiveLotOp, ShipLotOp,
 );
 
 worth_query_application_program! {
