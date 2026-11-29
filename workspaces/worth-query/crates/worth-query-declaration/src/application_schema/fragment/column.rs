@@ -1,7 +1,8 @@
 //! Nominal authoring selectors lower into the existing installed column lookup.
 use super::{Aspect, Entity, FieldSelection, Fragment, In, Record, RecordSelection, Scalar};
 use crate::application_schema::{
-    ApplicationFieldBindingRecipe, ApplicationSchemaDeclarationDenial as Denial,
+    ApplicationFieldBindingRecipe, ApplicationOwnedChildKey,
+    ApplicationSchemaDeclarationDenial as Denial,
 };
 use std::marker::PhantomData;
 
@@ -53,6 +54,15 @@ where
         K::Aspect: In<<K::Fragment as Fragment>::Members, (EP, AP), (K::Fragment, K::Entity)>,
     {
         Self(PhantomData)
+    }
+
+    /// Selects this column as an owned relation's child key.
+    pub const fn owned_child_key(self) -> ApplicationOwnedChildKey {
+        ApplicationOwnedChildKey::new(
+            <K::Entity as Entity>::NAME,
+            super::native_aspect_key::<K::Entity, K::Aspect>(),
+            K::PATH,
+        )
     }
 
     fn selection(self) -> Selection<K> {

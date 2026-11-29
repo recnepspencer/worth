@@ -19,6 +19,7 @@ use worth_testkit_relational::{
 mod field_authoring;
 mod fixture;
 mod holes;
+mod owner_scoped_key;
 mod scratch;
 use fixture::*;
 

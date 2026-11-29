@@ -38,6 +38,10 @@ impl ConflictClass {
             Self::RecordAspectPatchDenied { .. } => DiagnosticCode::InvariantViolation,
             Self::AspectDeltaFailure { .. } => DiagnosticCode::AspectDeltaFailure,
             Self::ConflictingIntent { .. } => DiagnosticCode::ConflictingIntent,
+            Self::OwnedKeyCollision { .. } => DiagnosticCode::InvariantViolation,
+            Self::DeletionRestricted { .. } => {
+                DiagnosticCode::RelationEndpointDeletionIntegrityViolation
+            }
             Self::InvalidSavepoint { .. } => DiagnosticCode::InvalidSavepoint,
             Self::InvalidMergeParent { .. } => DiagnosticCode::InvalidMergeParent,
             Self::StaleValidationBasis { .. } => DiagnosticCode::StaleHandle,
@@ -134,6 +138,21 @@ impl ConflictClass {
                 record_aspect_patch_denial_detail(*target, denial)
             }
             Self::ConflictingIntent { target } => conflicting_intent_detail(target),
+            Self::OwnedKeyCollision {
+                relation_kind_id,
+                key,
+                ..
+            } => format!(
+                "relation kind {} already holds this {:?} owned key under the same owner",
+                relation_kind_id.0,
+                key.value_family()
+            ),
+            Self::DeletionRestricted {
+                relation_kind_id, ..
+            } => format!(
+                "owned-child deletion is restricted by a live relation of kind {} from outside the cascade",
+                relation_kind_id.0
+            ),
             Self::InvalidSavepoint { savepoint_id } => {
                 format!("savepoint {:?} does not exist", savepoint_id)
             }

@@ -6,6 +6,7 @@ use crate::facade::{
 };
 use worth_query_declaration::archive_decode_authority::ARCHIVE_DECODE;
 use worth_query_declaration::facade::application_schema::{
+    ApplicationRelationDeletionPolicy, ApplicationRelationOwnershipRecord,
     validate_portable_application_schema_freshly as readmit, ApplicationRelationIntegrity,
     ApplicationRelationIntegrityRecord, ApplicationRelationMinimumReachabilityRecord,
     ApplicationRelationUniquenessScope as Scope, ApplicationSchemaDeclarationDenial,
@@ -29,6 +30,15 @@ fn all_relation_laws_and_owned_kind_names_survive_record_and_schema_identity() {
         let expected = readmit(schema(member)).unwrap();
         let restored = readmit(schema(decoded.clone())).unwrap();
         assert_eq!(expected.identity(), restored.identity());
+        for cascade_delete in [false, true] {
+            let mut owned = member_with_owned_key(scope, cascade_delete);
+            assert_eq!(decode_member(&encode_member(&owned)), owned);
+            let Member::Relation { integrity, .. } = &mut owned else {
+                unreachable!()
+            };
+            integrity.deletion = ApplicationRelationDeletionPolicy::CascadeDeleteEntities;
+            assert_eq!(decode_member(&encode_member(&owned)), owned);
+        }
         let mut reordered = decoded;
         let Member::Relation { integrity, .. } = &mut reordered else {
             unreachable!()
@@ -167,6 +177,20 @@ fn relation(scope: Scope) -> Member {
         to: target_name(),
         integrity,
     }
+}
+
+fn member_with_owned_key(scope: Scope, cascade_delete: bool) -> Member {
+    let mut member = relation(scope);
+    let Member::Relation { integrity, .. } = &mut member else {
+        unreachable!()
+    };
+    integrity.owned = Some(ApplicationRelationOwnershipRecord {
+        child: "From".to_owned(),
+        aspect: "FromFacts".to_owned(),
+        field: "Key".to_owned(),
+        cascade_delete,
+    });
+    member
 }
 
 fn target_name() -> String {

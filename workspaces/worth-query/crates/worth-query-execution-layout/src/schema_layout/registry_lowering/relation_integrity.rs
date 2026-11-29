@@ -141,6 +141,9 @@ fn lower_endpoint_deletion(
         ApplicationRelationDeletionPolicy::RequireRelationRetirement => {
             EndpointDeletionIntegrityMode::RequireRelationRetirement
         }
+        ApplicationRelationDeletionPolicy::CascadeDeleteEntities => {
+            EndpointDeletionIntegrityMode::CascadeDeleteEntities
+        }
         ApplicationRelationDeletionPolicy::RetainDanglingForAudit
         | ApplicationRelationDeletionPolicy::CascadeDeleteRelations => return None,
     };

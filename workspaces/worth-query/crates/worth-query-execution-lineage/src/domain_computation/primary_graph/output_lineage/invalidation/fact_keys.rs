@@ -272,6 +272,7 @@ where
                 })?;
             }
         }
+        Fact::OwnedChild { observation } => owned_child(observation, projection)?,
         Fact::IndexedEntitySelection {
             index_id,
             entity_kind,
@@ -318,6 +319,38 @@ where
         // The basis names immutable native history. Its own retained lease is
         // checked at reuse and later commits cannot mutate that observation.
         Fact::WorkflowHistoryBasis { .. } => {}
+    }
+    Ok(())
+}
+
+/// An edge to or from the owner, a key write that enters or leaves the point,
+/// and either endpoint's lifecycle are every change that can move the answer.
+/// Sibling keys may share an address; the exact point comparison decides.
+fn owned_child<E, F>(
+    observation: &crate::domain_computation::primary_graph::application_attempt::fact::owned_child::OwnedChildObservation,
+    projection: &mut Projection<F>,
+) -> Result<(), FactKeyProjectionStop<E>>
+where
+    F: FnMut(Key) -> Result<(), E>,
+{
+    let point = observation.point();
+    projection.key(|| Key::IndexDefinition(point.index))?;
+    projection.key(|| Key::EntityLifecycle(point.owner))?;
+    projection.key(|| Key::Adjacency {
+        kind: point.relation_kind,
+        anchor: point.owner,
+        direction: Direction::Incoming,
+    })?;
+    let (aspect, path) = locator_parts(&point.locator);
+    projection.key(|| Key::IndexMembership {
+        index: point.key_index,
+        kind: point.child_kind,
+        aspect: aspect.clone(),
+        path: path.clone(),
+        key: AuthoritativeFieldComparisonKey::from_aspect_value(&point.key),
+    })?;
+    if let Some(child) = observation.child() {
+        projection.key(|| Key::EntityLifecycle(child))?;
     }
     Ok(())
 }

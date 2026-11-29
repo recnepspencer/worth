@@ -5,6 +5,7 @@ use worth_query_execution::facade::{
         MutationHandlerExecutionDenial, WorthQueryApplicationCommitDenialKind as CommitDenialKind,
         WorthQueryApplicationUncommitted, WorthQueryKeyedEntityOutcome,
         WorthQueryKeyedEntityRefusal, WorthQueryOperationBodyDenial,
+        WorthQueryOwnedRelationRefusal,
     },
 };
 use worth_query_publication::facade::application_entry::{
@@ -170,6 +171,14 @@ impl WorthQueryUserFacingRefusal for WorthQueryApplicationUncommitted {
             Self::Cancelled => CANCELLED,
             Self::TimedOut => TIMED_OUT,
             Self::Denied(denial) if denial.kind() == CommitDenialKind::UniqueValueTaken => {
+                ALREADY_EXISTS
+            }
+            Self::Denied(denial)
+                if matches!(
+                    denial.owned_relation(),
+                    Some(WorthQueryOwnedRelationRefusal::OwnedKeyCollision { .. })
+                ) =>
+            {
                 ALREADY_EXISTS
             }
             Self::Denied(denial) => denial

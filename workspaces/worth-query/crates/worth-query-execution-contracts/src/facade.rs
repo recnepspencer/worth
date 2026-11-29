@@ -33,6 +33,7 @@ pub use crate::managed_index_denial::WorthQueryManagedIndexWorkDenial;
 pub use crate::operation_admission_identity::*;
 pub use crate::operation_home_retirement::*;
 pub use crate::output_projection_denial::*;
+pub use crate::owned_relation_refusal::*;
 pub mod partitioned_tree_observation {
     pub use crate::partitioned_tree_observation::*;
 }

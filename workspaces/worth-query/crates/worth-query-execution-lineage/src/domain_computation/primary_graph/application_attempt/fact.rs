@@ -14,6 +14,7 @@ pub mod applied_source_alignment;
 pub mod locator_identity;
 pub mod managed_source_read;
 pub mod movement;
+pub mod owned_child;
 pub mod persistent_group;
 pub mod persistent_name_history;
 pub mod relation_field;
@@ -213,6 +214,10 @@ pub enum WorthQueryApplicationObservedFact {
         observation: std::sync::Arc<
             super::super::source_facts::indexed_relation::IndexedRelationObservation,
         >,
+    },
+    /// Exact present or absent child at one owner's key.
+    OwnedChild {
+        observation: std::sync::Arc<owned_child::OwnedChildObservation>,
     },
     /// Exact result of a bounded equality-index selection.
     ///

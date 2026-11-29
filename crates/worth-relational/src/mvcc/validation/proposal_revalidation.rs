@@ -58,14 +58,14 @@ impl RelationalPreparationRuntime {
             ));
         }
         let branch = candidate.state.validation_input.basis().identity();
-        if !candidate.state.unique_fields.claims().is_empty()
+        if !candidate.state.unique_fields.is_empty()
             && let Some(cell) = self.history.branch_cell(branch.branch_id())
             && cell.identity() == branch
             && let Some(head) = cell.root()
         {
             worth_relational_publication::internal_port::mvcc::publication::unique_field_admission::admit(
                 execution, &self.index_definitions, branch.branch_id(), &head,
-                candidate.state.unique_fields.claims(),
+                &candidate.state.unique_fields,
             ).map_err(TransactionCommitError::from)?;
         }
         self.ensure_validated_proposal_branch_is_current(&candidate)?;

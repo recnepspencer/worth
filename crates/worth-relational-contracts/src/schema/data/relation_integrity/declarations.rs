@@ -197,6 +197,8 @@ pub enum EndpointDeletionIntegrityMode {
     RejectDeleteWithLiveRelations,
     RequireRelationDeletionInSameCommit,
     RequireRelationRetirement,
+    /// Deleting the relation's target deletes every live source with it.
+    CascadeDeleteEntities,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

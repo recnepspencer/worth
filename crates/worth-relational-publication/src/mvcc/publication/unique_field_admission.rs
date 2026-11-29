@@ -2,8 +2,12 @@
 use worth_relational_branch::internal_port::branch::root::RelationalBranchRoot;
 use worth_relational_branch::internal_port::indexes::data::BoundedEntityFieldLookupDenialKind;
 use worth_relational_contracts::internal_port as contracts;
+use worth_relational_indexes::internal_port::runtime::state::subsystems::indexing::owned_key_probe::OwnedKeyProbe;
 use worth_relational_indexes::internal_port::runtime::state::subsystems::indexing::IndexDefinitionReadBinding;
-use worth_relational_mutation::internal_port::validation::unique_field_probes::UniqueFieldProbeClaims;
+use worth_relational_mutation::internal_port::validation::owned_key_probes::{
+    self as owned_keys, OwnedKeyProbeClaims,
+};
+use worth_relational_mutation::internal_port::validation::unique_field_probes::UniqueFieldProbeBatch;
 
 use contracts::history::data::coordinates::BranchId;
 use contracts::mvcc::publication::outcome::refusals::RelationalPublicationDenial;
@@ -38,9 +42,9 @@ pub fn admit(
     indexes: &IndexDefinitionReadBinding,
     branch: &BranchId,
     root: &RelationalBranchRoot,
-    claims: &[UniqueFieldProbeClaims],
+    batch: &UniqueFieldProbeBatch,
 ) -> Result<(), UniqueFieldAdmissionDenial> {
-    for field in claims {
+    for field in batch.claims() {
         let scope = field.scope();
         for (canonical, writer, value, retiring) in field.claims() {
             let occupied = indexes
@@ -63,6 +67,43 @@ pub fn admit(
                     scope.duplicate_conflict(value.clone()),
                 ));
             }
+        }
+    }
+    batch
+        .owned_claims()
+        .iter()
+        .try_for_each(|claims| admit_owned_keys(execution, indexes, branch, root, claims))
+}
+
+fn admit_owned_keys(
+    execution: &worth_execution::ExecutionRequest<'_, '_>,
+    indexes: &IndexDefinitionReadBinding,
+    branch: &BranchId,
+    root: &RelationalBranchRoot,
+    claims: &OwnedKeyProbeClaims,
+) -> Result<(), UniqueFieldAdmissionDenial> {
+    let scope = claims.scope();
+    for claim in claims.claims() {
+        let occupied = indexes
+            .owned_key_has_survivor(
+                execution,
+                branch,
+                root,
+                &OwnedKeyProbe {
+                    index_id: scope.index_id,
+                    owner: claim.owner,
+                    key: claim.value,
+                    writer: claim.writer,
+                    retiring: claim.retiring,
+                },
+            )
+            .map_err(|error| unavailable_index(scope.index_id, scope.child_kind_id, error))?;
+        if occupied {
+            return Err(UniqueFieldAdmissionDenial::Conflict(owned_keys::collision(
+                scope,
+                claim.owner,
+                claim.value.clone(),
+            )));
         }
     }
     Ok(())
@@ -88,14 +129,22 @@ pub fn index_denial(
     scope: worth_relational_mutation::internal_port::validation::unique_field_probes::UniqueFieldScope<'_>,
     error: worth_relational_branch::internal_port::indexes::data::BoundedEntityFieldLookupDenial,
 ) -> UniqueFieldAdmissionDenial {
+    unavailable_index(scope.backing_index_id, scope.entity_kind_id, error)
+}
+
+fn unavailable_index(
+    index_id: contracts::indexes::data::definition::DerivedIndexId,
+    entity_kind_id: contracts::identity::data::KindId,
+    error: worth_relational_branch::internal_port::indexes::data::BoundedEntityFieldLookupDenial,
+) -> UniqueFieldAdmissionDenial {
     match error.kind() {
         BoundedEntityFieldLookupDenialKind::Execution(cause) => {
             UniqueFieldAdmissionDenial::Request(cause)
         }
         _ => UniqueFieldAdmissionDenial::Unavailable(
             RelationalPublicationDenial::UniqueFieldIndexUnavailable {
-                index_id: scope.backing_index_id,
-                entity_kind_id: scope.entity_kind_id,
+                index_id,
+                entity_kind_id,
             },
         ),
     }

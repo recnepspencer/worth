@@ -36,6 +36,7 @@ pub(super) fn prepare(
                         if let Some(prior) = &transaction.pending_symbols {
                             symbols.adopt(prior)?;
                         }
+                        transaction.stage_owned_cascade(execution, &read)?;
                         transaction.validate_staged_branch_locality(&read, symbols.interner())?;
                         transaction.reserve_preparation_client_keys(
                             &mut symbols,

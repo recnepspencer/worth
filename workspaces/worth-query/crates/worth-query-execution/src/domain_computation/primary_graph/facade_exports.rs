@@ -159,6 +159,7 @@ pub use facade::{
     WorthQueryInputCutoffSettlementPostureForTest, WorthQueryInstalledApplicationConditionalRegistry,
     WorthQueryInstalledApplicationProducerRegistry, WorthQueryInstalledManagedComputation,
     WorthQueryInstalledPartitionedComputation, WorthQueryKeyedEntityOutcome, WorthQueryKeyedEntityRefusal,
+    WorthQueryOwnedRelationRefusal,
     WorthQueryLiveRuntimeKeepalive, WorthQueryManagedApplicationRecoveryDenial, WorthQueryManagedApplicationRecoveryOutcome,
     WorthQueryManagedApplicationRecoveryPerformed, WorthQueryManagedCleanupRegistrationDenial,
     WorthQueryManagedCleanupScheduleForTest, WorthQueryManagedComputationCheckpoint,

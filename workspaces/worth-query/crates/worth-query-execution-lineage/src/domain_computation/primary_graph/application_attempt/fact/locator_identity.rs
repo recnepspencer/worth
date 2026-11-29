@@ -19,6 +19,7 @@ pub fn write(
         WorthQueryApplicationObservedFact::Aggregate { observation } => observation.key().write_locator(output),
         WorthQueryApplicationObservedFact::DerivedSource { observation } => observation.key().write_locator(output),
         WorthQueryApplicationObservedFact::IndexedRelationSelection { observation } => observation.write_locator(output),
+        WorthQueryApplicationObservedFact::OwnedChild { observation } => observation.write_locator(output),
         WorthQueryApplicationObservedFact::StructuralWalk { observation } => observation.key().write_locator(output),
         WorthQueryApplicationObservedFact::SourcePublication { observation } =>
             write!(output, "application-source-publication:{:?}", observation.address()),

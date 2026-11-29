@@ -152,6 +152,19 @@ pub enum ConflictClass {
     ConflictingIntent {
         target: ExistingRecordTarget,
     },
+    /// Two live children of one owner would hold one owned key.
+    OwnedKeyCollision {
+        relation_kind_id: crate::identity::data::KindId,
+        owner: crate::identity::data::EntityId,
+        key: worth_foundational::facade::AspectValue,
+    },
+    /// A cascade reached a child that a relation from outside its closure
+    /// still restricts. Nothing in the closure is deleted.
+    DeletionRestricted {
+        child: crate::identity::data::EntityId,
+        blocking_relation: crate::identity::data::RelationId,
+        relation_kind_id: crate::identity::data::KindId,
+    },
     InvalidSavepoint {
         savepoint_id: SavepointId,
     },

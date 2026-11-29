@@ -269,7 +269,7 @@ pub use super::entity_resolution::WorthQueryApplicationEntityIdentity;
 pub use super::entity_resolution_denial::{
     WorthQueryEntityResolutionDenial, WorthQueryEntityResolutionDenialKind,
     WorthQueryEntityResolutionRefusalKind, WorthQueryKeyedEntityOutcome,
-    WorthQueryKeyedEntityRefusal,
+    WorthQueryKeyedEntityRefusal, WorthQueryOwnedRelationRefusal,
 };
 pub use super::expression::WorthQueryWorkflowConditionSources;
 pub use super::fact_verification_observation::{

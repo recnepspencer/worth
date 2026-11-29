@@ -66,6 +66,8 @@ fn conflict(cause: ConflictClass) -> BankHttpDenial {
         | D::RecordAspectPatchDenied { .. }
         | D::AspectDeltaFailure { .. }
         | D::ConflictingIntent { .. }
+        | D::OwnedKeyCollision { .. }
+        | D::DeletionRestricted { .. }
         | D::InvalidSavepoint { .. }
         | D::InvalidMergeParent { .. }
         | D::ForeignRuntime { .. }

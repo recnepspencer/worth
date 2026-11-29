@@ -84,6 +84,17 @@ fn append_relation_integrity(
                 "require-relation-deletion-in-same-commit"
             }
             Deletion::RequireRelationRetirement => "require-relation-retirement",
+            Deletion::CascadeDeleteEntities => "cascade-delete-entities",
         },
     );
+    // A relation without an owned key keeps its existing meaning.
+    if let Some(owned) = &integrity.owned {
+        basis.text(format!("{prefix}.owned.child"), &owned.child);
+        basis.text(format!("{prefix}.owned.aspect"), &owned.aspect);
+        basis.text(format!("{prefix}.owned.field"), &owned.field);
+        basis.u64(
+            format!("{prefix}.owned.cascade_delete"),
+            u64::from(owned.cascade_delete),
+        );
+    }
 }

@@ -22,7 +22,24 @@ impl ApplicationRelationIntegrityRecord {
     pub(crate) fn enabled_laws(
         &self,
     ) -> impl Iterator<Item = (&'static str, ApplicationRelationLawValue)> + '_ {
-        self.graph_laws().enabled_laws(self.unique)
+        self.graph_laws()
+            .enabled_laws(self.unique)
+            .chain(self.owned.iter().flat_map(|owned| {
+                [
+                    (
+                        "owned.key",
+                        ApplicationRelationLawValue::KindSet(vec![
+                            owned.child.clone(),
+                            owned.aspect.clone(),
+                            owned.field.clone(),
+                        ]),
+                    ),
+                    (
+                        "owned.cascade_delete",
+                        ApplicationRelationLawValue::Number(u64::from(owned.cascade_delete)),
+                    ),
+                ]
+            }))
     }
 }
 

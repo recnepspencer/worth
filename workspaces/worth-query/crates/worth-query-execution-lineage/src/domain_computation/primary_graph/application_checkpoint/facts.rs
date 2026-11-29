@@ -22,6 +22,7 @@ pub use fact_decode_denial::FactDecodeDenial;
 pub mod aspect_presence;
 pub mod encoding;
 pub mod indexed_selection;
+pub mod owned_child;
 pub use encoding::encode_funded;
 use encoding::FactBytes;
 pub mod payload;
@@ -152,6 +153,10 @@ fn write_facts(facts: &(impl FactSequence + ?Sized), bytes: &mut impl FactBytes)
                 bytes.push(5);
                 put_entity(bytes, *entity_id);
                 put_u32(bytes, kind.as_u32());
+            }
+            Fact::OwnedChild { observation } => {
+                bytes.push(12);
+                owned_child::encode(bytes, observation)?;
             }
             Fact::IndexedEntitySelection { .. } => {
                 bytes.push(7);

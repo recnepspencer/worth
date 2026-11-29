@@ -283,5 +283,6 @@ fn endpoint_deletion_integrity_mode_label(mode: EndpointDeletionIntegrityMode) -
             "require_relation_deletion_in_same_commit"
         }
         EndpointDeletionIntegrityMode::RequireRelationRetirement => "require_relation_retirement",
+        EndpointDeletionIntegrityMode::CascadeDeleteEntities => "cascade_delete_entities",
     }
 }

@@ -225,6 +225,7 @@ pub use crate::domain_computation::primary_graph::{
     WorthQueryInvariantProjectionWalk, WorthQueryInvariantProjectionWalkIter,
     WorthQueryInvariantProjectionWalkStep, WorthQueryInvariantProjectionWork,
     WorthQueryInvariantRelation, WorthQueryKeyedEntityOutcome, WorthQueryKeyedEntityRefusal,
+    WorthQueryOwnedRelationRefusal,
     WorthQueryManagedApplicationRecoveryDenial, WorthQueryManagedApplicationRecoveryOutcome,
     WorthQueryManagedApplicationRecoveryPerformed,
     WorthQueryManagedDerivedCollectionBatchRefreshDenial, WorthQueryManagedDerivedMemberToken,

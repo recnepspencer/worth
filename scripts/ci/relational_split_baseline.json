@@ -1013,6 +1013,8 @@
     "facade::read::PinnedStructuralWalkDenial",
     "facade::read::PinnedStructuralWalkLimit",
     "facade::read::PinnedStructuralWalkScope",
+    "facade::read::RelationalOwnedChildAnswer",
+    "facade::read::RelationalOwnedChildLookup",
     "facade::read::RelationalPinnedRead",
     "facade::read::RelationalReadDenial",
     "facade::read::RelationalReadPort",

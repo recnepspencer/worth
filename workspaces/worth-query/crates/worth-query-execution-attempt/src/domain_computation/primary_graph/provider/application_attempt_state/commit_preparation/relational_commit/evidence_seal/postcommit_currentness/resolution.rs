@@ -316,6 +316,18 @@ impl PreparedFactRebase {
                     Err(_) => Ok(Self::Keep),
                 }
             }
+            Fact::OwnedChild { observation } => {
+                // The point is read again at the committed snapshot, where
+                // this attempt's own child writes are part of its answer.
+                match observation.reobserve(runtime, execution, snapshot) {
+                    Ok(observed) => Ok(Self::Replace(observed)),
+                    Err(WorthQuerySourceCurrentnessFailure::Execution(cause)) => {
+                        Err(RebaseVerificationFailure::execution(cause))
+                    }
+                    Err(_) if producer_output => Err(unavailable.clone()),
+                    Err(_) => Ok(Self::Keep),
+                }
+            }
             Fact::RetiredOutputEntity { .. } => Ok(Self::Keep),
             read if reads_source(read) => Ok(Self::Keep),
             _ if producer_output => Err(RebaseVerificationFailure::unsupported()),

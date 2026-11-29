@@ -191,6 +191,7 @@ pub use super::primary_graph::{
     WorthQueryInvariantProjectionTraversalDenialKind, WorthQueryInvariantProjectionWalk,
     WorthQueryInvariantProjectionWalkIter, WorthQueryInvariantProjectionWalkStep, WorthQueryInvariantProjectionWork,
     WorthQueryInvariantRelation, WorthQueryKeyedEntityOutcome, WorthQueryKeyedEntityRefusal,
+    WorthQueryOwnedRelationRefusal,
     WorthQueryLiveRuntimeKeepalive, WorthQueryManagedApplicationRecoveryDenial,
     WorthQueryManagedApplicationRecoveryOutcome, WorthQueryManagedApplicationRecoveryPerformed,
     WorthQueryManagedCleanupRegistrationDenial, WorthQueryManagedCleanupScheduleForTest,

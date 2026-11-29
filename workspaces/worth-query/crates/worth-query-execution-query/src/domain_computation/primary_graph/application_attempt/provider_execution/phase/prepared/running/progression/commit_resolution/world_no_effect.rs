@@ -103,8 +103,11 @@ pub(super) fn unique_field_preparation_refused(
     } = error {
         return Some(Outcome::Denied(Commit::unique_field_index_unavailable(Stage::ProviderCommit)));
     }
-    if !matches!(error.invariant_violation_fields(),
-        Some(InvariantViolationFields::UniqueEntityField { .. })) {
+    let unique_key = matches!(error.invariant_violation_fields(),
+        Some(InvariantViolationFields::UniqueEntityField { .. }));
+    if !unique_key
+        && crate::domain_computation::primary_graph::WorthQueryOwnedRelationRefusal::from_commit(error).is_none()
+    {
         return None;
     }
     let failure = crate::domain_computation::WorthQueryInvariantExecutionFailure::relational_validation(

@@ -39,6 +39,24 @@ fn malformed_relations_are_refused() {
             "#[worth_query(to = Task)] struct Contains<T>(T);",
             "declares a marker; use a unit struct",
         ),
+        (
+            "#[worth_query(to = Task, owned(key = Row::COL.key, cascade_delete = true))] struct Contains;",
+            "`owned(..)` requires `cardinality",
+        ),
+        (
+            "#[worth_query(to = Task, cardinality = One, owned(cascade_delete = true))] struct Contains;",
+            "expected `owned(key = Row::COL.key",
+        ),
+        (
+            "#[worth_query(to = Task, cardinality = One, owned(key = Row::COL.key, cascade_delete = true, \
+             cascade_delete = false))] struct Contains;",
+            "duplicate `cascade_delete`",
+        ),
+        (
+            "#[worth_query(to = Task, cardinality = One, deletion = Reject, \
+             owned(key = Row::COL.key, cascade_delete = true))] struct Contains;",
+            "decides the deletion law; remove `deletion`",
+        ),
     ];
     for (source, expected) in cases {
         let message = refusal(source);

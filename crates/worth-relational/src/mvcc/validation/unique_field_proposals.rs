@@ -8,6 +8,8 @@ use worth_relational_branch::internal_port::branch::structural_state::Structural
 use worth_relational_mutation::internal_port::validation::unique_field_probes::{
     self as probes, UniqueFieldProbeBatch, UniqueFieldScope,
 };
+use worth_relational_contracts::internal_port::indexes::data::owned_key::OwnedKeyScope;
+use worth_relational_mutation::internal_port::validation::owned_key_probes as owned_keys;
 use worth_relational_publication::internal_port::mvcc::publication::unique_field_admission;
 use worth_relational_storage::internal_port::storage::overlay::access::OverlayStateView;
 
@@ -47,7 +49,9 @@ pub(super) fn prepare(
             .chain(explicit.clone())
     };
     let count = scopes().count();
-    let mut batch = UniqueFieldProbeBatch::reserve(execution, count, definitions.next_index_id)?;
+    let owned_count = definitions.catalog.owned_key_scopes().count();
+    let mut batch =
+        UniqueFieldProbeBatch::reserve(execution, count, owned_count, definitions.next_index_id)?;
     let overlay = OverlayStateView::new(selected, draft.state());
     let before = StructuralStateView::new(selected, selected.version_id());
     let after = StructuralStateView::new(&overlay, version);
@@ -79,6 +83,13 @@ pub(super) fn prepare(
             batch.push(claims);
         }
     }
+    for scope in definitions.catalog.owned_key_scopes() {
+        if let Some(claims) =
+            owned_keys::collect(execution, scope, &before, &after, draft.state(), &[])?
+        {
+            batch.push_owned(claims);
+        }
+    }
     if let Some(target) = input.home_target()
         && let Some(prepared) = &target.index_definitions
         && let Some(coverage) = input.home_target_coverage()
@@ -91,6 +102,16 @@ pub(super) fn prepare(
             .captured_catalog()
             .introduced(definitions.next_index_id)
         {
+            if let Some(scope) = OwnedKeyScope::of(definition) {
+                owned_keys::collect(
+                    execution,
+                    scope,
+                    &before,
+                    &after,
+                    draft.state(),
+                    &coverage.records,
+                )?;
+            }
             if let (
                 Some(entity_kind_id),
                 crate::indexes::data::DerivedIndexKind::EntityField { field_locator },
@@ -118,7 +139,7 @@ pub(super) fn prepare(
         &runtime.index_definitions,
         input.basis().identity().branch_id(),
         selected.selected().state().root(),
-        batch.claims(),
+        &batch,
     )
     .map_err(TransactionCommitError::from)?;
     Ok(batch)

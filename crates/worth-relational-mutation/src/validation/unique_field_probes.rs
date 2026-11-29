@@ -6,6 +6,7 @@ use worth_relational_branch::internal_port::branch::structural_state::Structural
 use worth_relational_branch::internal_port::visibility::materialization::read_records::projection::query_locus_projection::authoritative_state_query_locus_value;
 use worth_relational_storage::internal_port::storage::overlay::working_state::WorkingState;
 
+use super::owned_key_probes::OwnedKeyProbeClaims;
 use crate::contracts::diagnostics::data::DiagnosticCode;
 use crate::contracts::identity::data::{EntityId, KindId, PartitionId};
 use crate::contracts::indexes::data::definition::DerivedIndexId;
@@ -218,7 +219,7 @@ pub fn collect(
     }))
 }
 
-fn map_search_work(entries: usize) -> u64 {
+pub(super) fn map_search_work(entries: usize) -> u64 {
     u64::from(usize::BITS - entries.leading_zeros()) * 11 + 1
 }
 
@@ -294,6 +295,7 @@ pub fn charge(execution: &ExecutionRequest<'_, '_>, units: u64) -> Result<(), Wo
 #[derive(Debug, Default)]
 pub struct UniqueFieldProbeBatch {
     claims: Vec<UniqueFieldProbeClaims>,
+    owned: Vec<OwnedKeyProbeClaims>,
     definition_frontier: Option<u64>,
     _memory: Option<ExecutionMemoryReservation>,
 }
@@ -302,16 +304,20 @@ impl UniqueFieldProbeBatch {
     pub fn reserve(
         execution: &ExecutionRequest<'_, '_>,
         count: usize,
+        owned_count: usize,
         definition_frontier: u64,
     ) -> Result<Self, WorkCeilingDenial> {
         let bytes = count
             .checked_mul(size_of::<UniqueFieldProbeClaims>())
+            .zip(owned_count.checked_mul(size_of::<OwnedKeyProbeClaims>()))
+            .and_then(|(unique, owned)| unique.checked_add(owned))
             .ok_or(WorkCeilingDenial::Stopped(
                 MapKernelStop::WorkCounterOverflow,
             ))?;
         let memory = execution.reserve_retained_memory(bytes as u64)?;
         Ok(Self {
             claims: Vec::with_capacity(count),
+            owned: Vec::with_capacity(owned_count),
             definition_frontier: Some(definition_frontier),
             _memory: memory,
         })
@@ -324,6 +330,20 @@ impl UniqueFieldProbeBatch {
 
     pub fn claims(&self) -> &[UniqueFieldProbeClaims] {
         &self.claims
+    }
+
+    /// Owner-scoped claims share this batch's custody and definition frontier.
+    pub fn push_owned(&mut self, claims: OwnedKeyProbeClaims) {
+        debug_assert!(self.owned.len() < self.owned.capacity());
+        self.owned.push(claims);
+    }
+
+    pub fn owned_claims(&self) -> &[OwnedKeyProbeClaims] {
+        &self.owned
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.claims.is_empty() && self.owned.is_empty()
     }
 
     pub fn definition_frontier(&self) -> Option<u64> {

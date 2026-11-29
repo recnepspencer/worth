@@ -23,6 +23,8 @@ pub enum WorthQueryInstalledApplicationSchemaDenialKind {
     OperationInstallationDenied,
     PreImageDemandNotCoveredByAuthoredAnchors,
     DerivedSourceUnavailable,
+    /// An operation deletes an owner without declaring its whole cascade.
+    CascadeAuthorityMissing,
     ContentBindingMissing,
     ContentFormatDuplicate,
     ContentFormatMismatch,
@@ -44,6 +46,7 @@ pub struct WorthQueryInstalledApplicationSchemaDenial {
     kind: WorthQueryInstalledApplicationSchemaDenialKind,
     subject: String,
     canonical_denial: Option<worth_foundational::facade::CanonicalDigestDerivationDenial>,
+    cascade_authority: Option<super::compilation::cascade_authority::WorthQueryCascadeAuthorityGap>,
 }
 
 impl WorthQueryInstalledApplicationSchemaDenial {
@@ -55,6 +58,7 @@ impl WorthQueryInstalledApplicationSchemaDenial {
             kind,
             subject: subject.into(),
             canonical_denial: None,
+            cascade_authority: None,
         }
     }
 
@@ -70,6 +74,24 @@ impl WorthQueryInstalledApplicationSchemaDenial {
         &self,
     ) -> Option<&worth_foundational::facade::CanonicalDigestDerivationDenial> {
         self.canonical_denial.as_ref()
+    }
+
+    /// The undeclared cascade effect of a `CascadeAuthorityMissing` denial.
+    pub const fn cascade_authority(
+        &self,
+    ) -> Option<&super::compilation::cascade_authority::WorthQueryCascadeAuthorityGap> {
+        self.cascade_authority.as_ref()
+    }
+
+    pub(crate) fn missing_cascade_authority(
+        gap: super::compilation::cascade_authority::WorthQueryCascadeAuthorityGap,
+    ) -> Self {
+        let mut denial = Self::new(
+            WorthQueryInstalledApplicationSchemaDenialKind::CascadeAuthorityMissing,
+            gap.operation.clone(),
+        );
+        denial.cascade_authority = Some(gap);
+        denial
     }
 
     pub(crate) fn with_canonical_denial(

@@ -58,6 +58,7 @@ mod signing_lifecycle;
 mod source_registration;
 mod support_admission;
 
+mod owned_children;
 mod unique_fields;
 mod workflow_reads;
 
@@ -72,6 +73,7 @@ pub use installation_primitives::{
     contract_space_exhausted, invalid_member, kind_space_exhausted, planned_field_locator,
     relational_schema_denial, required_kind, valid_aspect_key, valid_field_key,
 };
+pub use owned_children::WorthQueryOwnedChildrenLayout;
 use platform_entity_lowering::lower_platform_entities;
 use principal_binding::lower_principal_bindings;
 pub use principal_binding::WorthQueryPrimaryPrincipalBindingLayout;
@@ -107,6 +109,7 @@ pub struct WorthQueryPrimaryGraphLayout {
     aspect_contracts: BTreeMap<String, BTreeMap<AspectKey, DeclaredAspectContractBinding>>,
     field_capabilities: BTreeMap<AspectKey, BTreeMap<FieldKey, bool>>,
     continuation_orderings: Vec<WorthQueryPrimaryContinuationOrderingLayout>,
+    owned_children: BTreeMap<String, WorthQueryOwnedChildrenLayout>,
     capability_grant_joins: BTreeMap<(String, String), WorthQueryCapabilityGrantJoinLayout>,
     forbidden_self_grant_relations: BTreeSet<KindId>,
     provider_idempotency: WorthQueryProviderIdempotencyLayout,

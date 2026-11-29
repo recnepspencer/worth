@@ -145,6 +145,27 @@ impl IndexDefinitionReadBinding {
     ) -> Result<Option<std::sync::Arc<crate::branch::indexes::data::DerivedIndexGeneration>>, Error>
     {
         let (kind, index, locator) = scope;
+        self.pin_scoped_index(context, branch, root, index, |definition| {
+            definition.unique_entity_kind == Some(kind)
+                && matches!(
+                    &definition.kind,
+                    DerivedIndexKind::EntityField { field_locator } if field_locator == locator
+                )
+        })
+    }
+
+    /// Select the exact retained generation of one installed uniqueness index.
+    pub(super) fn pin_scoped_index(
+        &self,
+        context: &mut worth_execution::MapKernelContext<'_, '_>,
+        branch: &BranchId,
+        root: &RelationalBranchRoot,
+        index: DerivedIndexId,
+        admits: impl FnOnce(
+            &crate::contracts::indexes::data::definition::DerivedIndexDefinition,
+        ) -> bool,
+    ) -> Result<Option<std::sync::Arc<crate::branch::indexes::data::DerivedIndexGeneration>>, Error>
+    {
         let deny = |cause| Error::new(cause, index);
         let state = self.state.read();
         let checkpoint =
@@ -155,7 +176,9 @@ impl IndexDefinitionReadBinding {
             .catalog
             .definition(index)
             .ok_or_else(|| deny(Denial::IndexNotInstalled))?;
-        validate_scope(&definition, kind, locator)?;
+        if !admits(&definition) {
+            return Err(deny(Denial::WrongIndexKind));
+        }
         let Some(commit) = root.commit_id() else {
             return Ok(None);
         };
@@ -198,17 +221,4 @@ impl IndexDefinitionReadBinding {
         .ok_or_else(|| deny(Denial::ExactGenerationUnavailable))?;
         Ok(Some(generation))
     }
-}
-
-fn validate_scope(
-    definition: &crate::contracts::indexes::data::definition::DerivedIndexDefinition,
-    kind: KindId,
-    locator: &AspectFieldLocator,
-) -> Result<(), Error> {
-    if definition.unique_entity_kind == Some(kind)
-        && matches!(&definition.kind, DerivedIndexKind::EntityField { field_locator } if field_locator == locator)
-    {
-        return Ok(());
-    }
-    Err(Error::new(Denial::WrongIndexKind, definition.index_id))
 }

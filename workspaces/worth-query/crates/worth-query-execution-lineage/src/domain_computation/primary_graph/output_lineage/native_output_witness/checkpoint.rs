@@ -30,6 +30,7 @@ impl SealedNativeOutputWitness {
                 | Fact::Entity { .. }
                 | Fact::SourceAdjacencyRevision { .. }
                 | Fact::SourceAspectRevision { .. }
+                | Fact::OwnedChild { .. }
                 | Fact::IndexedEntitySelection { .. } => {}
                 _ => return Ok(false),
             }

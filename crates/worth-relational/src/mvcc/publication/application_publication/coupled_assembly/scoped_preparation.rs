@@ -77,6 +77,7 @@ impl RelationalPreparationPort {
                             if let Some(prior) = &transaction.pending_symbols {
                                 symbols.adopt(prior)?;
                             }
+                            transaction.stage_owned_cascade(execution, &selected)?;
                             transaction
                                 .validate_staged_branch_locality(&selected, symbols.interner())?;
                             transaction.reserve_preparation_client_keys(

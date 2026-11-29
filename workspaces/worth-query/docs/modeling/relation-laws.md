@@ -42,6 +42,10 @@ successor and one predecessor for every live member of that kind. The completed
 schema rejects different source and target kinds. The law remains conjunctive
 with the relation's endpoint, cardinality and deletion policies.
 
+Declare `owned(key = ChildRow::COL.key, cascade_delete = ..)` on a derived
+relation to give each source one owner and a key unique under that owner. See
+[Own Keyed Children](#own-keyed-children).
+
 For refusals, use `worth_query_host::facade::primary_graph`:
 `WorthQueryApplicationCommitDenial::relation_law()` returns an optional borrowed
 `InvariantViolationFields`. Bootstrap publication refusals expose the same
@@ -608,6 +612,63 @@ satisfy the minimum merely because its kind is also listed: it must actually be
 reachable through this relation. The complete proposed record state is judged
 before publication, including target creation and removal in the same mutation.
 
+### Own Keyed Children
+
+An owned relation points from each child to its one owner. This declaration is
+part of the [compiled owned-children schema](../../crates/worth-query-court-decl-host-macros/tests/worth_query_court_decl_host_macros/owned_children_dx/schema.rs):
+
+```rust
+#[derive(WorthQueryRelation)]
+#[worth_query(
+    from = Element,
+    to = Sketch,
+    reference(SketchSchema, Records),
+    cardinality = ApplicationRelationCardinality::exactly_one_target(),
+    owned(key = ElementRow::COL.element_key, cascade_delete = true)
+)]
+pub struct ElementOf;
+```
+
+The key is a required equality field of the child. A child kind has one owning
+relation, and cascading relations may not return to a kind they started from.
+The completed schema refuses any other declaration with
+`InvalidRelationOwnership`. Two owners may each hold a child with the same key.
+Creating, renaming, linking or moving a child onto a key its owner already
+holds refuses the whole edit, including when a concurrent edit took the key.
+
+`owned(..)` decides the relation's deletion policy, so it cannot be combined
+with `deletion`:
+
+| Declaration | Policy | Deleting the owner |
+| --- | --- | --- |
+| `cascade_delete = true` | `CascadeDeleteEntities` | Deletes every transitive child and its edges in the same commit. |
+| `cascade_delete = false` | `RejectDeleteWithLiveRelations` | Refuses while a child remains. |
+
+A cascade commits whole or not at all. It refuses when a relation from outside
+the closure that rejects deletion still holds one of its children. An owned
+relation with `cascade_delete = false` restricts in this way: in
+`Sketch -> Element -> Label`, where elements cascade and labels do not,
+deleting a sketch refuses while any of its elements keeps a label.
+
+Installation refuses an operation that deletes an owner without declaring its
+whole cascade: `deletes` for each transitive child kind, and `unlinks` for each
+owned relation and for each rejecting relation inside the closure. The
+`CascadeAuthorityMissing` denial names the gap through `cascade_authority()`.
+
+Read children in a handler through its decision reader:
+
+- `owned_child_by_key(ElementOf, &sketch, &key)` seeks one child. Its only
+  dependency is that point, present or absent, so edits of other children do
+  not make the decision stale.
+- `owned_children(ElementOf, &sketch)` returns every child in key order, then
+  child identity. It reads each child's key and sorts them. It depends on the
+  whole membership and every key in it.
+
+`WorthQuerySessionRunDenial::owned_relation()` names the refused law:
+`OwnedKeyCollision` or `DeletionRestricted`. Deleting an owner that itself keeps
+live children reports `RelationEndpointDeletionIntegrity` through
+`relation_law()`, as any rejecting relation does.
+
 ## Real Example
 
 For a feature history, let `Precedes` connect one node to its next node.
@@ -751,7 +812,9 @@ recorded relation-field decision dependency.
 
 The ordinary application builders expose source-to-target acyclicity with no
 allowed cycle class, same-relation paired symmetry, and directed or normalized
-edge uniqueness, same-partition endpoints and distinct reachable-target minima.
+edge uniqueness, same-partition endpoints, distinct reachable-target minima and
+owned children keyed by one field. Owned children have no authored position;
+their order is their key order.
 Other native symmetry modes are not exposed by these builders. Complete one-shot
 component query results use whole-slot disclosure as described above. Admitted operation
 decision readers support scoped component selection and complete census/count as

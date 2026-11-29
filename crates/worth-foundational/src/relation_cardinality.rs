@@ -34,6 +34,12 @@ impl RelationCardinality {
         Self::new(None, None, None, None, None, None)
     }
 
+    /// Every source relates to exactly one target; a target may have any
+    /// number of sources.
+    pub const fn exactly_one_target() -> Self {
+        Self::new(Some(1), Some(1), None, None, None, None)
+    }
+
     pub const fn has_bound(self) -> bool {
         self.source_min.is_some()
             || self.source_max.is_some()

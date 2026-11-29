@@ -22,6 +22,7 @@ const KEYS: &[&str] = &[
     "orbit",
     "same_partition_endpoints",
     "reaches_at_least",
+    "owned",
 ];
 
 pub(super) struct RelationDeclaration {
@@ -50,7 +51,7 @@ impl RelationDeclaration {
             name: keys.name.optional(),
             to,
             reference,
-            laws: keys.laws.finish(),
+            laws: keys.laws.finish()?,
         })
     }
 }

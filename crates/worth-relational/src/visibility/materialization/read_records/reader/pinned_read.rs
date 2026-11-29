@@ -15,6 +15,7 @@ use std::sync::Arc;
 pub use crate::indexes::data::applied_candidate_qualification::RelationalAppliedCandidateReadQualification;
 pub use candidate::RelationalAppliedCandidateReadIdentity;
 pub use worth_relational_publication::internal_port::visibility::materialization::read_records::reader::pinned_read::RelationalPinnedRead;
+pub use worth_relational_publication::internal_port::visibility::materialization::read_records::reader::pinned_read::owned_child_lookup::{RelationalOwnedChildAnswer, RelationalOwnedChildLookup};
 pub use worth_relational_publication::internal_port::visibility::materialization::read_records::reader::pinned_read::relation_field_lookup::{
     RelationalRelationFieldLookup, RelationalRelationFieldMatch, RelationalRelationFieldMatches,
 };

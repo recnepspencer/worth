@@ -117,6 +117,9 @@ impl WorthQueryApplicationObservedFact {
                 Self::IndexedRelationSelection { observation: a },
                 Self::IndexedRelationSelection { observation: b },
             ) => a.address() == b.address(),
+            (Self::OwnedChild { observation: a }, Self::OwnedChild { observation: b }) => {
+                a.point() == b.point()
+            }
             (Self::DerivedSource { observation: a }, Self::DerivedSource { observation: b }) => {
                 a.key() == b.key()
             }
