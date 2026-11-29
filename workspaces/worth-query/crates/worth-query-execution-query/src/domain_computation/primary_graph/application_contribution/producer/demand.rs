@@ -252,7 +252,30 @@ where
 mod own_effect_assertions;
 mod own_effect_observation;
 
-mod court_doors_for_test;
+mod court_doors_for_test {
+    use super::*;
+
+    impl WorthQuerySelectedApplicationProducer {
+        #[doc(hidden)]
+        pub fn new_for_test(
+            identity: String,
+            applicability: WorthQueryProducerApplicability,
+            exact_retained_output: bool,
+            retained_idempotency_key: Option<[u8; 32]>,
+            retained_output_binding: Option<TypeId>,
+            reuses_live_output_only: bool,
+        ) -> Self {
+            Self {
+                identity,
+                applicability,
+                exact_retained_output,
+                retained_idempotency_key,
+                retained_output_binding,
+                reuses_live_output_only,
+            }
+        }
+    }
+}
 #[cfg(test)]
 #[path = "demand_inline_type_budget.rs"]
 pub(crate) mod inline_type_budget;

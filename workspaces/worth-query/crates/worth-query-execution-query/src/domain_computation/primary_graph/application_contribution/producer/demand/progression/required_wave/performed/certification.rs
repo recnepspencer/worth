@@ -220,4 +220,18 @@ pub struct FrozenCaller<'a, Schema: ApplicationSchema> {
     pub contacts: usize,
 }
 
-mod court_doors_for_test;
+mod court_doors_for_test {
+    use super::*;
+
+    impl PerformedMembers {
+        #[doc(hidden)]
+        pub fn current_for_test<T>(
+            &self,
+            value: T,
+            basis: CurrentBasis,
+            record: Arc<crate::domain_computation::primary_graph::application_output_demand::RequiredWorkMembership>,
+        ) -> CurrentProof<T> {
+            Self::current::<T>(self, value, basis, record)
+        }
+    }
+}

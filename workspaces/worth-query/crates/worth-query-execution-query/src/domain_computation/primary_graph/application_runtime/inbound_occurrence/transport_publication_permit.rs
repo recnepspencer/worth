@@ -29,4 +29,17 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
     }
 }
 
-mod court_doors_for_test;
+mod court_doors_for_test {
+    use super::*;
+
+    impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema> {
+        #[doc(hidden)]
+        pub fn reserve_installed_transport_publication_for_test(
+            &self,
+            binding: &WorthQueryInstalledTransportCompletionBinding,
+        ) -> Result<WorthQueryTransportPublicationPermit, WorthQueryTransportPublicationPermitDenial>
+        {
+            Self::reserve_installed_transport_publication(self, binding)
+        }
+    }
+}

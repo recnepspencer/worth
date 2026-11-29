@@ -293,4 +293,13 @@ mod invariant_refusal_tests;
 #[cfg(test)]
 mod domain_denial_tests;
 
-mod court_doors_for_test;
+mod court_doors_for_test {
+    use super::*;
+
+    impl ProducerCommitReceipt {
+        #[doc(hidden)]
+        pub fn record_publication_for_test(self, record: impl FnOnce()) -> Self {
+            Self::record_publication(self, record)
+        }
+    }
+}

@@ -68,3 +68,5 @@ pub use crate::indexes::incoming_relation_aggregate::{
 pub use crate::indexes::incoming_relation_sum_scan::{
     IncomingRelationSumField, IncomingRelationSumScan, IncomingRelationSumScanWork,
 };
+
+pub use crate::indexes::{standard_tree_point_lookup_work, standard_tree_retained_entry_bytes};

@@ -1,3 +1,6 @@
 //! Doors under `domain_computation::primary_graph::entity_resolution`.
-#[path = "interruption_control/mod.rs"]
-pub mod interruption_control;
+pub mod interruption_control {
+    pub use crate::domain_computation::primary_graph::entity_resolution::interruption_control::Action;
+    pub use crate::domain_computation::primary_graph::entity_resolution::interruption_control::Pending;
+    pub use crate::domain_computation::primary_graph::entity_resolution::interruption_control::PENDING;
+}

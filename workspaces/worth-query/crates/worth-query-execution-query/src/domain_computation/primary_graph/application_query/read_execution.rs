@@ -299,4 +299,20 @@ pub use continuation_page::read_continuation_page;
 
 pub use tree_materialization::validate_relation_cardinality;
 
-mod court_doors_for_test;
+mod court_doors_for_test {
+    use super::*;
+
+    impl RawNonLiveKernelOutcome {
+        #[doc(hidden)]
+        pub fn raw_for_test(&self) -> &RawOneShotRows {
+            &self.raw
+        }
+    }
+
+    impl RawOneShotRows {
+        #[doc(hidden)]
+        pub fn rows_for_test(&self) -> &WorthQueryApplicationDisclosedProjectionTree {
+            &self.rows
+        }
+    }
+}

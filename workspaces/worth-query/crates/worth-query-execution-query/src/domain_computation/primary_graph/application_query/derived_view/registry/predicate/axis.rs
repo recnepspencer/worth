@@ -20,7 +20,9 @@ use std::{
 use worth_execution::ExecutionRequest;
 use worth_query_installation::facade::WorthQueryInstalledManagedIndexParent as Parent;
 use worth_relational::facade::{
-    identity::EntityId, transactions::RelationalExecutionDenialCause as Cause,
+    identity::EntityId,
+    indexes::{standard_tree_point_lookup_work, standard_tree_retained_entry_bytes},
+    transactions::RelationalExecutionDenialCause as Cause,
 };
 type Key = (PredicateWorld, EntityId);
 struct RootEntry {
@@ -61,23 +63,13 @@ impl SourcePredicateAxis {
         key: &Key,
         count: usize,
     ) -> Result<(), Denial> {
-        let levels = u64::from(
-            usize::BITS
-                - count
-                    .checked_add(1)
-                    .ok_or(Stop::CapacityOverflow)?
-                    .leading_zeros(),
-        );
         let width = key
             .0
             .name_bytes()
             .checked_add(size_of::<Key>())
-            .and_then(|n| u64::try_from(n).ok())
             .ok_or(Stop::CapacityOverflow)?;
-        let work = levels
-            .checked_mul(11)
-            .and_then(|n| n.checked_mul(width))
-            .ok_or(Stop::CapacityOverflow)?;
+        let work =
+            standard_tree_point_lookup_work(count, width).map_err(|_| Stop::CapacityOverflow)?;
         MaterialCompletion::new(execution, &self.allocation)
             .work(work)
             .map_err(storage)
@@ -108,13 +100,8 @@ impl SourcePredicateAxis {
             }
         }
         let allocation = SourceFactsAllocation::open(execution).map_err(storage)?;
-        let bytes = size_of::<(Key, RootEntry)>()
-            .checked_mul(11)
-            .and_then(|n| n.checked_add(14 * size_of::<usize>()))
-            .and_then(|n| n.checked_mul(2))
-            .and_then(|n| n.checked_add(key.0.name_bytes() + 2 * size_of::<usize>()))
-            .and_then(|n| u64::try_from(n).ok())
-            .ok_or(Stop::CapacityOverflow)?;
+        let bytes = standard_tree_retained_entry_bytes::<Key, RootEntry>(key.0.name_bytes())
+            .map_err(|_| Stop::CapacityOverflow)?;
         allocation.claim(execution, bytes).map_err(storage)?;
         let mut candidate = Some(RootEntry {
             root: self.factory.open(execution)?,
