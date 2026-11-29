@@ -299,3 +299,14 @@ crate_manifest = "workspaces/worth-query/crates/worth-query-execution-attempt/Ca
 fixture = "workspaces/worth-query/crates/worth-query-execution-attempt/src/domain_computation/authorization/capability_decision_fact.rs"
 expected_codes = ["E0624"]
 law = "Only authorization observation can retain a capability decision as authority."
+
+[[fences]]
+id = "query.delegation_activation_decision_constructor_private"
+milestone = "query-pass-2"
+phase = "P2-1E-3"
+runner = "rustdoc"
+workspace_manifest = "workspaces/worth-query/Cargo.toml"
+crate_manifest = "workspaces/worth-query/crates/worth-query-execution-attempt/Cargo.toml"
+fixture = "workspaces/worth-query/crates/worth-query-execution-attempt/src/domain_computation/authorization/decision_facts/authorization/delegation_activation.rs"
+expected_codes = ["E0624"]
+law = "Delegation activation facts are issued by the installed narrowing observation."

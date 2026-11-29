@@ -3,15 +3,12 @@
 use crate::domain_computation::authorization::WorthQueryOperationAuthorizationRefusalKind as AuthorizationRefusal;
 use std::sync::Arc;
 
+use crate::domain_computation::authorization::decision_facts::WorthQueryDelegationActivationDecisionFact;
 use worth_query_declaration::facade::application_capability::ApplicationCapabilityDelegationRequestProjection;
 use worth_query_installation::facade::{
     ApplicationSchema, WorthQueryInstalledApplicationCapability,
 };
-use worth_relational::facade::authorization::{
-    RelationalAuthorizationFieldComparison as Comparison, RelationalAuthorizationObservationPlan,
-    RelationalAuthorizationPathPlan, RelationalAuthorizationPredicate,
-    RelationalAuthorizationRelatedEntityConstraint, RelationalAuthorizationTraversal,
-};
+use worth_relational::facade::authorization::RelationalAuthorizationTraversal;
 use worth_relational::facade::identity::EntityId;
 
 use super::WorthQueryExactCapabilityObservation;
@@ -168,15 +165,22 @@ execution: &worth_execution::ExecutionRequest<'_, '_>,
             .observe_active_capability(execution, Some(resolved.parent), None)?
             .into_refresh_for_grant(resolved.parent)
             .map_err(|()| rejected(installed))?;
-        let narrowing = self.observe_narrowing(execution, installed, proposed, &resolved)?;
+        let activation = WorthQueryDelegationActivationDecisionFact::observe(
+            execution,
+            self.session,
+            self.relational,
+            &self.snapshot,
+            installed,
+            proposed,
+            resolved.parent,
+            resolved.grantor,
+            resolved
+                .activation_context
+                .iter()
+                .map(|context| (&context.traversal, context.entity)),
+        )?;
         decision
-            .attach_delegation_activation(
-                crate::domain_computation::authorization::decision_facts::WorthQueryDelegationActivationDecisionFact::new(execution,
-                    self.session,
-                    self.relational,
-                    narrowing,
-                )?,
-            )
+            .attach_delegation_activation(activation)
             .map_err(|()| inconsistent(installed.contract().name()))?;
         let supporting = WorthQueryRetainedCapabilitySupport::active(
             decision,
@@ -232,129 +236,6 @@ execution: &worth_execution::ExecutionRequest<'_, '_>,
         resolved.sort_by_key(|context| context.traversal.relation_kind());
         Ok(resolved)
     }
-
-    fn observe_narrowing<Scope, Context>(
-        &self,
-        execution: &worth_execution::ExecutionRequest<'_, '_>,
-        installed: &WorthQueryInstalledCapabilityPlan,
-        proposed: &ApplicationCapabilityDelegationRequestProjection<Schema, Scope, Context>,
-        resolved: &WorthQueryDelegationResolvedRequest,
-    ) -> Result<
-        worth_relational::facade::authorization::RelationalAuthorizationObservationEvidence,
-        WorthQueryOperationAuthorizationDenial,
-    > {
-        let mut related = vec![RelationalAuthorizationRelatedEntityConstraint::new(
-            0,
-            installed.delegation().grantee_from_grant.clone(),
-            resolved.grantor,
-        )];
-        related.extend(resolved.activation_context.iter().map(|context| {
-            RelationalAuthorizationRelatedEntityConstraint::new(
-                0,
-                context.traversal.clone(),
-                context.entity,
-            )
-        }));
-        let lineage = installed
-            .delegation()
-            .delegable_lineage(installed.contract().name())?;
-        let path =
-            RelationalAuthorizationPathPlan::new([], predicates(installed, lineage, proposed))
-                .with_related_entities(related);
-        let plan = RelationalAuthorizationObservationPlan::try_new(
-            self.snapshot.clone(),
-            resolved.parent,
-            resolved.parent,
-            installed.grant_kind(),
-            installed.grant_kind(),
-            [path],
-        )
-        .map_err(|_| rejected(installed))?;
-        let evidence = self
-            .relational
-            .observe_authorization(plan, execution)
-            .map_err(|_| rejected(installed))?;
-        let [path] = evidence.paths() else {
-            return Err(rejected(installed));
-        };
-        (path.matched() && path.exhaustive() && evidence.counters().maximum_frontier_width <= 1)
-            .then_some(evidence)
-            .ok_or_else(|| rejected(installed))
-    }
-}
-
-fn predicates<Schema, Scope, Context>(
-    installed: &WorthQueryInstalledCapabilityPlan,
-    lineage: &crate::domain_computation::authorization::capability_registry::WorthQueryCapabilityLineageBindings,
-    proposed: &ApplicationCapabilityDelegationRequestProjection<Schema, Scope, Context>,
-) -> Vec<RelationalAuthorizationPredicate> {
-    let target = proposed.target();
-    let mut predicates = vec![
-        predicate(
-            installed,
-            &installed.delegation().action,
-            Comparison::Equal,
-            target.action(),
-        ),
-        predicate(
-            installed,
-            &installed.delegation().purpose,
-            Comparison::Equal,
-            target.purpose(),
-        ),
-        predicate(
-            installed,
-            &installed.delegation().active_status.0,
-            Comparison::Equal,
-            &installed.delegation().active_status.1,
-        ),
-        predicate(
-            installed,
-            &lineage.grant_workflow,
-            Comparison::Equal,
-            proposed.workflow().value(),
-        ),
-        predicate(
-            installed,
-            &lineage.remaining,
-            Comparison::StrictlyGreater,
-            proposed.remaining_delegations().value(),
-        ),
-    ];
-    // The parent's window holds the child's on each closed side; an open
-    // parent side holds every child bound.
-    if let Some(not_before) = &installed.delegation().not_before {
-        let child = proposed.not_before().value();
-        predicates.push(predicate(installed, not_before, Comparison::AtMost, child));
-    }
-    if let Some(not_after) = &installed.delegation().not_after {
-        let child = proposed.not_after().value();
-        predicates.push(predicate(installed, not_after, Comparison::AtLeast, child));
-    }
-    if let (Some(field), Some(value)) = (&installed.delegation().disclosure, target.field_value()) {
-        predicates.push(predicate(installed, field, Comparison::Equal, value));
-    }
-    if let (Some(field), Some(value)) =
-        (&installed.delegation().magnitude, target.magnitude_value())
-    {
-        predicates.push(predicate(installed, field, Comparison::AtLeast, value));
-    }
-    predicates
-}
-
-fn predicate(
-    installed: &WorthQueryInstalledCapabilityPlan,
-    field: &worth_foundational::facade::AspectFieldLocator,
-    comparison: Comparison,
-    value: &worth_foundational::facade::AspectValue,
-) -> RelationalAuthorizationPredicate {
-    RelationalAuthorizationPredicate::compare(
-        0,
-        installed.grant_kind(),
-        field.clone(),
-        comparison,
-        value.clone(),
-    )
 }
 
 fn rejected(
