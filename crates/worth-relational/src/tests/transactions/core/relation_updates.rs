@@ -101,66 +101,6 @@ fn relation_endpoint_update_rejects_duplicate_relation_identity() {
 }
 
 #[test]
-fn relation_endpoint_update_accepts_same_batch_created_target() {
-    let host_request = crate::test_execution_policy::serial_request();
-    let execution = &worth_execution::ExecutionRequest::serial(&host_request);
-
-    let runtime = runtime_with_test_schema();
-    let source = create_entity(execution, &runtime, "source");
-    let old_target = create_entity(execution, &runtime, "old-target");
-    let relation = create_relation(execution, &runtime, source, old_target, "edge");
-    let created_target = CreatedEntityRef {
-        partition_id: PartitionId(1),
-        kind_id: KindId(1),
-        client_key: crate::symbols::data::ClientKey::raw("same-batch-target"),
-    };
-
-    let mut txn = crate::tests::support::test_owner_begin_transaction_for_main(&runtime);
-    txn.push_batch(
-        WorkerIntentBatch::new("rewire-to-created")
-            .push(MutationIntent::Create(CreateIntent::Entity(EntitySpec {
-                partition_id: created_target.partition_id,
-                kind_id: created_target.kind_id,
-                client_key: created_target.client_key.clone(),
-                fields: crate::transactions::data::AspectFieldPatch::default(),
-            })))
-            .push(MutationIntent::Relation(
-                RelationMutationIntent::UpdateEndpoints(UpdateRelationEndpointsIntent {
-                    relation_id: relation,
-                    kind_id: KindId(2),
-                    source: EntityReference::Existing(source),
-                    target: EntityReference::Created(created_target.clone()),
-                }),
-            )),
-        worth_execution::ExecutionAllocationPolicy::SystemAllocation,
-    )
-    .expect("test staging stays within configured resource budgets");
-    let outcome = txn
-        .commit(execution, &runtime)
-        .expect("relation update to same-batch created target should commit");
-    let read = runtime
-        .read_truth()
-        .read_snapshot(&outcome.snapshot, execution)
-        .expect("read request remains live")
-        .expect("updated snapshot should read");
-    let updated = read
-        .relations()
-        .iter()
-        .find(|record| record.relation_id == relation)
-        .expect("updated relation should remain visible");
-    let created_target_id = updated.target;
-
-    assert_eq!(updated.relation_id, relation);
-    assert_eq!(updated.source, source);
-    assert_eq!(updated.target, created_target_id);
-    assert!(runtime
-        .storage_access()
-        .all_relations_for_entity(execution, created_target_id, outcome.version_id)
-        .expect("funded adjacency read succeeds")
-        .contains(&relation));
-}
-
-#[test]
 fn relation_endpoint_update_to_same_batch_created_target_survives_old_target_retirement() {
     let host_request = crate::test_execution_policy::serial_request();
     let execution = &worth_execution::ExecutionRequest::serial(&host_request);

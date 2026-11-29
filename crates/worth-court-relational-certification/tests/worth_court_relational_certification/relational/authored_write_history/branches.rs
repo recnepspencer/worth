@@ -1,5 +1,5 @@
 use super::super::durable_publication::branch_history_publications::{
-    create_entity_outcome_on_branch, fork, update_entity, update_entity_on_branch,
+    fork, update_entity, update_entity_on_branch,
 };
 use super::{admit_main, collect, cursor, keys, limits, selected};
 use worth_execution::ExecutionRequest;

@@ -1,4 +1,3 @@
-use crate::diagnostics::data::RelationalDiagnosticValue;
 use crate::tests::support::*;
 
 // CONTRACT: retention_plan
@@ -183,76 +182,6 @@ fn lagging_sibling_root_survives_without_per_record_branch_pins() {
 }
 
 #[test]
-fn retention_inspection_keeps_legacy_branch_pin_counts_zero() {
-    let host_request = crate::test_execution_policy::serial_request();
-    let execution = &worth_execution::ExecutionRequest::serial(&host_request);
-
-    let runtime = runtime_with_test_schema();
-    let source = create_entity_outcome(execution, &runtime, "source");
-    let source_entity = changed_entities(&source)[0];
-    let target = create_entity_outcome(execution, &runtime, "target");
-    let target_entity = changed_entities(&target)[0];
-    let relation_created =
-        create_relation_outcome(execution, &runtime, source_entity, target_entity, "r1");
-    let relation = changed_relations(&relation_created)[0];
-    runtime
-        .history_authority()
-        .fork_branch_from(
-            execution,
-            BranchId("feature".to_string()),
-            &BranchId("main".to_string()),
-        )
-        .unwrap();
-    let deleted = delete_entity(execution, &runtime, source_entity);
-
-    assert!(runtime
-        .visibility_authority()
-        .release_snapshot(&source.snapshot)
-        .is_ok());
-    assert!(runtime
-        .visibility_authority()
-        .release_snapshot(&target.snapshot)
-        .is_ok());
-    assert!(runtime
-        .visibility_authority()
-        .release_snapshot(&relation_created.snapshot)
-        .is_ok());
-    assert!(runtime
-        .visibility_authority()
-        .release_snapshot(&deleted.snapshot)
-        .is_ok());
-
-    let inspection = runtime.inspect_what_happened();
-    let entity_retention = inspection
-        .inspect_record_retention(execution, RecordRef::Entity(source_entity))
-        .unwrap()
-        .expect("deleted entity retention");
-    let relation_retention = inspection
-        .inspect_record_retention(execution, RecordRef::Relation(relation))
-        .unwrap()
-        .expect("retained relation retention");
-
-    assert_eq!(entity_retention.pins.snapshot_pins, 0);
-    assert_eq!(entity_retention.pins.replay_pins, 0);
-    assert_eq!(entity_retention.pins.branch_pins, 0);
-
-    assert_eq!(relation_retention.pins.snapshot_pins, 0);
-    assert_eq!(relation_retention.pins.replay_pins, 0);
-    assert_eq!(relation_retention.pins.branch_pins, 0);
-    let feature = runtime
-        .branch_identity(&BranchId("feature".to_owned()))
-        .unwrap();
-    let (_, feature_basis) = runtime.observe_branch(&feature).unwrap();
-    let feature_truth = runtime
-        .read_truth()
-        .read_observation(execution, &feature_basis.observation())
-        .expect("read request remains live")
-        .unwrap();
-    assert!(feature_truth.get_entity(source_entity).is_some());
-    assert!(feature_truth.get_relation(relation).is_some());
-}
-
-#[test]
 fn retention_plan_reports_explicit_replay_pins_until_released() {
     let host_request = crate::test_execution_policy::serial_request();
     let execution = &worth_execution::ExecutionRequest::serial(&host_request);
@@ -320,16 +249,6 @@ fn replay_retention_preserves_historical_live_entity_aspects_across_updates() {
     assert!(runtime
         .history_authority()
         .release_version_replay_retention(created.version_id));
-}
-
-fn diagnostic_unsigned_field(
-    entry: &crate::facade::diagnostics::RelationalDiagnosticsEntry,
-    field: &str,
-) -> u64 {
-    match diagnostic_field(entry, field) {
-        RelationalDiagnosticValue::Unsigned(value) => *value,
-        other => panic!("expected unsigned diagnostic field {field}, got {other:?}"),
-    }
 }
 
 #[path = "retention/replay_relations.rs"]

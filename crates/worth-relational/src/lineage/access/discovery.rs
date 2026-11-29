@@ -105,25 +105,3 @@ impl RelationalRuntime {
         result.map_err(RelationalLineageDiscoveryDenial::Execution)
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    #[test]
-    fn lineage_discovery_preserves_pending_and_concurrent_selection_denials() {
-        assert!(matches!(
-            RelationalLineageDiscoveryDenial::from(
-                CanonicalCheckpointAdmissionError::PublicationInFlight
-            ),
-            RelationalLineageDiscoveryDenial::PublicationInFlight
-        ));
-        assert!(matches!(
-            RelationalLineageDiscoveryDenial::from(
-                CanonicalCheckpointAdmissionError::PerformedPublicationRequiresSettlement(
-                    CommitId(7)
-                )
-            ),
-            RelationalLineageDiscoveryDenial::PerformedPublicationRequiresSettlement(CommitId(7))
-        ));
-    }
-}

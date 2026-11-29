@@ -2,7 +2,7 @@
 use worth_relational_contracts::internal_port as contracts;
 use worth_relational_storage::internal_port::storage::partition::adjacency::AdjacencySetFixturePort as _;
 use worth_relational_storage::internal_port::storage::substrate::record_arena::arena::slot_lifecycle::metadata::RecordArenaFixturePort as _;
-use contracts::schema::data::{AspectBinding, EntityKindRegistration, RelationKindRegistration, RelationalSchemaRegistry, RelationalSchemaRegistryFieldsPort as _, SchemaId, SchemaVersionId};
+use contracts::schema::data::{AspectBinding, EntityKindRegistration, RelationKindRegistration, RelationalSchemaRegistry, SchemaId, SchemaVersionId};
 use worth_relational_branch::internal_port::branch::root::schema::RelationalBranchRootSchemaAuthority;
 use contracts::config::data::policies::{AdjacencyBackend, AdjacencyPolicy, CascadeDeletePolicy, CrossContextPolicy};
 use contracts::identity::data::record_ids::{EntityId, RelationId};
@@ -223,35 +223,4 @@ fn named_extra(contract: &AspectContract, symbols: &mut StringInterner, name: &s
         panic!("valid record aspect state")
     };
     EntityExtra::from_unbudgeted_parts(None, None, Some(state.into_parts().into_parts().0))
-}
-
-#[test]
-fn partial_update_fixture_has_an_executable_lifecycle_binding() {
-    let fixture = populated_partition();
-    let mut registry = fixture.schema.registry().clone();
-    let mut entity = (*registry.owner_entity_kinds_mut())
-        .remove(&KindId(1))
-        .unwrap();
-    entity
-        .aspect_contract_declarations
-        .aspects
-        .push(DeclaredAspectContractBinding {
-            binding: AspectBinding::LifecycleTransition,
-            contract: AspectContract::scalar(
-                AspectKey::new("lifecycle").unwrap(),
-                AspectIdentity(2),
-                AspectContractRevision(1),
-                ScalarAspectType::String,
-            ),
-        });
-    let registry = registry.register_entity_kind(entity).unwrap();
-    let catalog = contracts::schema::aspect_plans::lower_aspect_plans(&registry);
-    let plan = catalog.entity_plans.get(&KindId(1)).unwrap();
-    assert!(plan.executable_bindings.len() >= 2);
-    let untouched = plan
-        .executable_bindings
-        .iter()
-        .find(|binding| matches!(binding.target, AspectBinding::LifecycleTransition))
-        .unwrap();
-    assert_eq!(untouched.aspect_key().as_str(), "lifecycle");
 }

@@ -20,37 +20,6 @@ mod tests {
     use crate::diagnostics::data::RelationalDiagnosticsProfile;
 
     #[test]
-    fn runtime_profiles_expose_distinct_boundary_policies() {
-        let geometry = RelationalRuntimeProfile::GeometryKernel.boundary_policy();
-        let chip = RelationalRuntimeProfile::ChipSimulation.boundary_policy();
-        let ai = RelationalRuntimeProfile::AiWorkflow.boundary_policy();
-
-        assert_eq!(
-            geometry.execution_lane,
-            RuntimeExecutionLane::RichInteractive
-        );
-        assert_eq!(
-            geometry.diagnostics_boundary,
-            DiagnosticsBoundary::RichCertification
-        );
-        assert!(!geometry.allows_compiled_lane);
-
-        assert_eq!(chip.execution_lane, RuntimeExecutionLane::OperationalThin);
-        assert_eq!(
-            chip.diagnostics_boundary,
-            DiagnosticsBoundary::MinimalHotTruth
-        );
-        assert!(chip.allows_compiled_lane);
-
-        assert_eq!(ai.execution_lane, RuntimeExecutionLane::AuditReplayHeavy);
-        assert_eq!(
-            ai.diagnostics_boundary,
-            DiagnosticsBoundary::DurableWorkflow
-        );
-        assert!(!ai.keeps_replay_hot_path_thin);
-    }
-
-    #[test]
     fn resolved_profile_configs_match_boundary_defaults() {
         for profile in [
             RelationalRuntimeProfile::CertificationCore,

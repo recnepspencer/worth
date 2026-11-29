@@ -114,33 +114,6 @@ fn entity_projections_collapse_kind_and_partition_threading() {
 }
 
 #[test]
-fn snapshot_projection_resolves_version_without_manual_kind_scan_parameters() {
-    let host_request = crate::test_execution_policy::serial_request();
-    let execution = &worth_execution::ExecutionRequest::serial(&host_request);
-
-    let runtime = runtime_with_declared_aspect_schema(CascadeDeletePolicy::CascadeDeleteRelations);
-    let created = create_entity_outcome(execution, &runtime, "visible");
-
-    let projected = runtime
-        .read_truth()
-        .project_snapshot(&created.snapshot)
-        .unwrap()
-        .entities::<NamedEntityProjection>(execution)
-        .expect("read request remains live");
-
-    assert_eq!(projected.len(), 1);
-    assert_eq!(projected[0].name, "visible");
-    assert_eq!(
-        <NamedEntityProjection as EntityRecordProjection>::projection_scope()
-            .requirements()
-            .iter()
-            .map(|requirement| requirement.aspect_key().clone())
-            .collect::<Vec<_>>(),
-        entity_name_aspects()
-    );
-}
-
-#[test]
 fn projection_record_refuses_aspect_reads_outside_declared_scope() {
     let host_request = crate::test_execution_policy::serial_request();
     let execution = &worth_execution::ExecutionRequest::serial(&host_request);

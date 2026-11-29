@@ -317,6 +317,3 @@ fn derived_index_contract_relation_field_equals_partition_scope_keeps_bounded_pa
         }
     );
 }
-
-#[path = "relation_field_lookup/corruption.rs"]
-mod corruption;

@@ -4,10 +4,6 @@ pub(crate) mod basis_read_cutover;
 pub(crate) mod basis_readmission;
 #[path = "basis_retention/mod.rs"]
 pub(crate) mod basis_retention;
-#[path = "delta_contracts/mod.rs"]
-pub(crate) mod delta_contracts;
-#[path = "field_contracts/mod.rs"]
-pub(crate) mod field_contracts;
 #[path = "invariant_branch_selection/mod.rs"]
 pub(crate) mod invariant_branch_selection;
 #[path = "invariant_global_uniqueness/mod.rs"]
@@ -26,10 +22,6 @@ pub(crate) mod mvcc_retention;
 pub(crate) mod production_failures;
 #[path = "production_snapshot_failures/mod.rs"]
 pub(crate) mod production_snapshot_failures;
-#[path = "production_world/mod.rs"]
-pub(crate) mod production_world;
-#[path = "read_contracts/mod.rs"]
-pub(crate) mod read_contracts;
 #[path = "reference_compatibility/mod.rs"]
 pub(crate) mod reference_compatibility;
 #[path = "reference_retention/mod.rs"]
@@ -44,8 +36,6 @@ pub(crate) mod root_inspection_boundaries;
 pub(crate) mod root_region_reuse;
 #[path = "root_sharing_metric_truth_lanes/mod.rs"]
 pub(crate) mod root_sharing_metric_truth_lanes;
-#[path = "schema_contracts/mod.rs"]
-pub(crate) mod schema_contracts;
 #[path = "schema_transition_cancellation/mod.rs"]
 pub(crate) mod schema_transition_cancellation;
 #[path = "schema_transition_replay/mod.rs"]

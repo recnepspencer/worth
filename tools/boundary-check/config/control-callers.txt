@@ -326,7 +326,6 @@ crates/worth-relational-branch/ crates/worth-relational/src/tests/durability/con
 crates/worth-relational-branch/ crates/worth-relational/src/tests/durability/contracts/lineage_event_allocator_recovery.rs
 crates/worth-relational-branch/ crates/worth-relational/src/tests/history/replay/derived_index_and_workload.rs
 crates/worth-relational-branch/ crates/worth-relational/src/tests/history/replay/lineage_authority_basis.rs
-crates/worth-relational-branch/ crates/worth-relational/src/tests/publication/cdc/subscriber_resume/boundary_collection.rs
 crates/worth-relational-branch/ crates/worth-relational/src/tests/publication/contracts/publication_identity.rs
 crates/worth-relational-branch/ crates/worth-relational/src/tests/query/execution/empty_request_seams.rs
 crates/worth-relational-branch/ crates/worth-relational/src/tests/schema/continuity/commit_artifact_publication.rs
@@ -435,7 +434,6 @@ crates/worth-relational-durability/ crates/worth-court-relational-certification/
 crates/worth-relational-branch/ crates/worth-court-relational-certification/tests/worth_court_relational_certification/relational/relational_certification/owner_service_completion/current_read_publication/critical_section.rs
 crates/worth-relational/ crates/worth-court-relational-certification/tests/worth_court_relational_certification/relational/relational_certification/owner_service_completion/current_read_publication/scoped_cutover/deadline.rs
 crates/worth-relational/ crates/worth-court-relational-certification/tests/worth_court_relational_certification/relational/restoration_header/mod.rs
-crates/worth-relational/ crates/worth-court-relational-certification/tests/worth_court_relational_certification/relational/restoration_header/scope.rs
 crates/worth-relational/ crates/worth-court-runtime-world/tests/worth_court_runtime_world/support/court/ordinary_context/operation_control/combined_race/declarations.rs
 crates/worth-relational/ crates/worth-runtime-bridge/src/relational_source/runtime_source/lock_observation.rs
 crates/worth-relational/ workspaces/worth-query/crates/worth-query-certification/fixtures/consumer_entry/topology_entry/src/checkpoint_recovery/parallel_history/matrix/applied_current_output.rs
@@ -575,11 +573,9 @@ crates/worth-signal/ workspaces/worth-query/crates/worth-query-testkit-host/src/
 crates/worth-signal/ workspaces/worth-store/crates/worth-store-testkit-application-oracle/src/host_interruption/signal_write.rs
 crates/worth-testkit-relational/ crates/worth-court-relational-branch-reference-compile-time/tests/worth_court_relational_branch_reference_compile_time/oracle/relational/relational_certification/production_failures/mod.rs
 crates/worth-testkit-relational/ crates/worth-court-relational-branch-reference-compile-time/tests/worth_court_relational_branch_reference_compile_time/relational/relational_certification/invariant_branch_selection/mod.rs
-crates/worth-testkit-relational/ crates/worth-court-relational-branch-reference-compile-time/tests/worth_court_relational_branch_reference_compile_time/relational/relational_certification/production_failures/correspondence/mod.rs
 crates/worth-testkit-relational/ crates/worth-court-relational-branch-reference-compile-time/tests/worth_court_relational_branch_reference_compile_time/relational/relational_certification/production_failures/mod.rs
 crates/worth-testkit-relational/ crates/worth-court-relational-certification/tests/worth_court_relational_certification/relational/durable_publication/recorded_component_checkpoint.rs
 crates/worth-testkit-relational/ crates/worth-court-relational-certification/tests/worth_court_relational_certification/relational/durable_publication/source_initial_inputs/plan_retry.rs
-crates/worth-testkit-relational/ crates/worth-court-relational-certification/tests/worth_court_relational_certification/relational/relational_certification/observation_contracts/mod.rs
 workspaces/worth-query-bank-world/crates/bank-http-adapter/ workspaces/worth-query-bank-world/crates/bank-user-node/src/cold_certification.rs
 workspaces/worth-query-bank-world/crates/bank-http-adapter/ workspaces/worth-query-bank-world/crates/worth-query-bank-testkit-courtroom/src/async_identity_courtroom/credential_denials.rs
 workspaces/worth-query-bank-world/crates/bank-http-adapter/ workspaces/worth-query-bank-world/crates/worth-query-bank-testkit-courtroom/src/async_identity_courtroom/credential_lifecycle.rs
@@ -4220,10 +4216,8 @@ crates/worth-relational-indexes/ crates/worth-relational/src/tests/query/indexes
 crates/worth-relational-indexes/ crates/worth-relational/src/tests/performance_profiles/index_parity_matrix.rs
 crates/worth-relational-indexes/ crates/worth-relational/src/tests/query/indexes/bounded_entity_field_lookup.rs
 crates/worth-relational-indexes/ crates/worth-relational/src/tests/query/indexes/bounded_relation_join_lookup.rs
-crates/worth-relational-indexes/ crates/worth-relational/src/tests/query/indexes/entity_field_lookup.rs
 crates/worth-relational-indexes/ crates/worth-relational/src/tests/query/indexes/related_entity_ordered_lookup.rs
 crates/worth-relational-indexes/ crates/worth-relational/src/tests/query/indexes/related_entity_prefix.rs
-crates/worth-relational-indexes/ crates/worth-relational/src/tests/query/indexes/relation_field_lookup/corruption.rs
 
 # Existing Runtime courts call Lineage through its sealed fixture port.
 crates/worth-relational-lineage/ crates/worth-relational/src/lineage/access/records.rs
@@ -4299,7 +4293,6 @@ crates/worth-relational-durability/ crates/worth-relational/src/tests/durability
 crates/worth-relational-durability/ crates/worth-relational/src/tests/durability/contracts/rejected_and_parent_closure.rs
 crates/worth-relational-durability/ crates/worth-relational/src/tests/durability/contracts/tail_checkpoint_validation.rs
 crates/worth-relational-durability/ crates/worth-relational/src/tests/durability/medium/branch_transition_races.rs
-crates/worth-relational-durability/ crates/worth-relational/src/tests/publication/cdc/subscriber_resume/boundary_collection.rs
 crates/worth-relational-durability/ crates/worth-relational/src/tests/publication/contracts/publication_identity.rs
 crates/worth-relational-durability/ crates/worth-relational/src/tests/schema/continuity/commit_artifact_publication.rs
 crates/worth-relational-durability/ crates/worth-relational/src/tests/schema/continuity/publication_bundle.rs

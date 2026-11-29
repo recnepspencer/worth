@@ -1,6 +1,4 @@
 #[cfg(test)]
-use crate::branch::{RelationalBranchReferenceObservation, RelationalBranchVersion};
-#[cfg(test)]
 use crate::history::data::CanonicalCommitEnvelope;
 use crate::history::data::{BranchId, CommitId, RelationalCommitReceipt};
 use crate::publication::patch::data::PatchStreamPosition;
@@ -115,19 +113,6 @@ impl<'runtime> HistoryAccess<'runtime> {
     }
 
     #[cfg(test)]
-    pub(crate) fn contains_patch_stream_position(&self, position: PatchStreamPosition) -> bool {
-        self.runtime
-            .history
-            .recorded_commit_at_patch_position(position)
-            .is_some()
-            || self
-                .runtime
-                .history
-                .canonical_envelope_at_patch(position)
-                .is_some()
-    }
-
-    #[cfg(test)]
     pub(crate) fn commit_envelopes_snapshot(&self) -> Vec<std::sync::Arc<CanonicalCommitEnvelope>> {
         let mut envelopes = self
             .runtime
@@ -157,11 +142,6 @@ impl<'runtime> HistoryAccess<'runtime> {
 
     pub(crate) fn next_commit_id(&self) -> CommitId {
         self.runtime.history.preview_next_commit_id()
-    }
-
-    #[cfg(test)]
-    pub(crate) fn preview_next_version_id_for_test(&self) -> crate::identity::data::VersionId {
-        self.runtime.history.preview_next_version_id_for_test()
     }
 
     pub(crate) fn commit_count(&self) -> usize {
@@ -205,20 +185,6 @@ impl<'runtime> HistoryAccess<'runtime> {
                     })
             })
             .or_else(|| self.latest_commit().map(|commit| commit.commit_id))
-    }
-
-    #[cfg(test)]
-    pub(crate) fn branch_reference_state(
-        &self,
-        branch_id: &BranchId,
-    ) -> Option<(
-        RelationalBranchReferenceObservation,
-        RelationalBranchVersion,
-    )> {
-        self.runtime.history.branch_cell(branch_id).map(|cell| {
-            let state = cell.evidence_state();
-            (state.observation().clone(), state.truth_version())
-        })
     }
 
     pub(crate) fn recent_commit_ids(

@@ -220,6 +220,3 @@ pub enum ConflictClass {
 }
 
 pub mod presentation;
-
-#[cfg(test)]
-mod tests;

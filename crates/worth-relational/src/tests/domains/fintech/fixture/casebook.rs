@@ -10,10 +10,6 @@ pub(super) fn build_workflow_cases(
     for (idx, seed) in case_seeds.iter().enumerate() {
         workflow_cases.push(FintechWorkflowCase {
             role: seed.role,
-            desk: *seeded
-                .desk_map
-                .get(seed.desk_name)
-                .expect("desk should exist for case seed"),
             book: *seeded
                 .book_map
                 .get(seed.book_name)

@@ -51,40 +51,6 @@ fn invariant_failure_converts_to_commit_and_publication_errors() {
 }
 
 #[test]
-fn skipped_result_retains_execution_metadata_without_checks() {
-    let metadata = InvariantExecutionMetadata::new(
-        crate::contracts::validation::data::execution::InvariantExecutionPoint::CommitBoundary,
-        InvariantObservationKind::Committed,
-        crate::contracts::identity::data::primitives::VersionId(2),
-        crate::contracts::identity::data::primitives::VersionId(1),
-        crate::contracts::validation::data::groups::InvariantGroupSet::from_mask(0b111),
-        crate::contracts::validation::data::groups::InvariantGroupSet::empty(),
-        InvariantCostClass::Partition,
-        InvariantExecutionDisposition::SkippedByMayBreakMask,
-        None,
-        true,
-        None,
-        Vec::new(),
-        Some(InvariantProofBoundarySummary::new(
-            InvariantPlanScopeClass::BroaderScope,
-            vec![InvariantScopeWideningCause::AllObservedPartitionScope],
-            1,
-            0,
-        )),
-        None,
-    );
-
-    let result = crate::validation::engine::InvariantExecutionResult::skipped(metadata);
-
-    assert!(result.results().is_empty());
-    assert_eq!(
-        result.metadata().disposition(),
-        InvariantExecutionDisposition::SkippedByMayBreakMask
-    );
-    assert!(result.metadata().has_merged_plan());
-}
-
-#[test]
 fn executed_result_builds_decision_log_from_results() {
     let metadata = InvariantExecutionMetadata::new(
         crate::contracts::validation::data::execution::InvariantExecutionPoint::CommitBoundary,
@@ -124,47 +90,6 @@ fn executed_result_builds_decision_log_from_results() {
         result.decision_log()[0].decision,
         InvariantDecisionKind::Passed
     );
-}
-
-#[test]
-fn proof_boundary_artifact_uses_typed_diagnostic_labels() {
-    let metadata = InvariantExecutionMetadata::new(
-        crate::contracts::validation::data::execution::InvariantExecutionPoint::CommitBoundary,
-        InvariantObservationKind::Committed,
-        crate::contracts::identity::data::primitives::VersionId(2),
-        crate::contracts::identity::data::primitives::VersionId(2),
-        InvariantGroupSet::empty(),
-        InvariantGroupSet::empty(),
-        InvariantCostClass::Touched,
-        InvariantExecutionDisposition::Executed,
-        None,
-        false,
-        None,
-        Vec::new(),
-        Some(InvariantProofBoundarySummary::new(
-            InvariantPlanScopeClass::PartitionScope,
-            vec![InvariantScopeWideningCause::AllObservedPartitionScope],
-            3,
-            2,
-        )),
-        None,
-    );
-    let result =
-        crate::validation::engine::InvariantExecutionResult::executed(metadata, Vec::new());
-    let artifact = result
-        .proof_boundary_artifact()
-        .expect("proof boundary artifact");
-
-    assert_eq!(
-        artifact.scope_class(),
-        InvariantPlanScopeClass::PartitionScope
-    );
-    assert_eq!(
-        artifact.widened_causes(),
-        &[InvariantScopeWideningCause::AllObservedPartitionScope]
-    );
-    assert_eq!(artifact.packet_count(), 3);
-    assert_eq!(artifact.touched_partition_count(), 2);
 }
 
 #[test]

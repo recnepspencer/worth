@@ -1,5 +1,3 @@
-use std::time::Instant;
-
 use baseline_assertions::{assert_elapsed_against_baseline, assert_metric_against_baseline};
 use report_records::{
     emit_external_performance_record, PerfMetricSummaryRecord, PerfSampleRecord, PerfSummaryRecord,
@@ -57,14 +55,6 @@ pub(super) fn assert_budget(
         samples.iter().all(|sample| predicate(&sample.metrics)),
         "performance budget failed: {description}"
     );
-}
-
-pub(super) fn measurement_from(
-    started_at: Instant,
-    build_metrics: impl FnOnce() -> PerfMetricSet,
-) -> PerfMeasurement {
-    let elapsed_micros = started_at.elapsed().as_micros();
-    measurement_with_elapsed(elapsed_micros, build_metrics)
 }
 
 pub(super) fn measurement_with_elapsed(

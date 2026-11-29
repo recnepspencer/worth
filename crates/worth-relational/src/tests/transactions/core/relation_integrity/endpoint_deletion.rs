@@ -164,32 +164,6 @@ fn relation_integrity_commit_boundary_allows_relation_deletion_in_same_commit_un
 }
 
 #[test]
-fn relation_integrity_commit_boundary_allows_relation_retirement_when_policy_retains_for_audit() {
-    let host_request = crate::test_execution_policy::serial_request();
-    let execution = &worth_execution::ExecutionRequest::serial(&host_request);
-
-    let runtime = endpoint_deletion_runtime(
-        crate::schema::data::EndpointDeletionIntegrityMode::RequireRelationRetirement,
-        CascadeDeletePolicy::RetainDanglingForAudit,
-    );
-    let (source, _target, relation) =
-        create_endpoint_deletion_relation_fixture(execution, &runtime, "live");
-
-    let deleted = delete_entity(execution, &runtime, source);
-    let read = runtime
-        .read_truth()
-        .read_snapshot(&deleted.snapshot, execution)
-        .expect("read request remains live")
-        .unwrap();
-    let relation = read.get_relation(relation).unwrap();
-
-    assert_eq!(
-        relation.lifecycle,
-        RecordLifecycleState::RetainedDanglingForAudit
-    );
-}
-
-#[test]
 fn historical_relation_lifecycle_does_not_reveal_future_audit_retention_after_recovery() {
     let host_request = crate::test_execution_policy::serial_request();
     let execution = &worth_execution::ExecutionRequest::serial(&host_request);

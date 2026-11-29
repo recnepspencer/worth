@@ -3,10 +3,6 @@ use crate::publication::cdc::data::{
 };
 use crate::publication::cdc::planning::checkpoint_basis_from_patch_position;
 use crate::runtime::RelationalRuntime;
-#[cfg(test)]
-use crate::schema::data::SchemaBoundaryFingerprint;
-#[cfg(test)]
-use std::collections::BTreeSet;
 use worth_relational_publication::internal_port::publication::cdc::data::subscriber_checkpoint::SubscriberCheckpointOwnerPort as _;
 
 pub(crate) fn execute_subscriber_stream(
@@ -46,21 +42,4 @@ pub(crate) fn execute_subscriber_stream(
         patches,
         diagnostics,
     })
-}
-
-#[cfg(test)]
-pub(crate) fn collect_crossed_boundaries(
-    selected_envelopes: &[crate::history::data::PositionedCanonicalCommit],
-) -> Vec<SchemaBoundaryFingerprint> {
-    let mut boundaries = Vec::new();
-    let mut seen = BTreeSet::new();
-    for envelope in selected_envelopes {
-        if let Some(descriptor) = &envelope.schema_continuation_descriptor {
-            let fingerprint = descriptor.boundary_fingerprint;
-            if seen.insert(fingerprint) {
-                boundaries.push(fingerprint);
-            }
-        }
-    }
-    boundaries
 }

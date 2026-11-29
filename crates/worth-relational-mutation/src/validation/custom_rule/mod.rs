@@ -8,8 +8,6 @@ pub mod read_budget;
 pub use read_budget::{CustomInvariantNativeCheckpointDenial, CustomInvariantReadBudget};
 pub mod managed_source;
 pub mod persistent_names;
-#[cfg(test)]
-pub mod provenance_decode_tests;
 pub mod registration;
 pub mod scope_planner;
 pub mod structural_source;

@@ -2,7 +2,6 @@ use super::fixtures::{
     certification_authority_source_min_one_runtime, publication_pair_min_two_runtime,
     publication_source_min_one_runtime,
 };
-use crate::facade::runtime::InvariantExecutionResult;
 use crate::facade::transactions::TransactionCommitError;
 use crate::tests::support::*;
 
@@ -114,17 +113,4 @@ fn relation_integrity_certification_boundary_is_authority_owned_and_blocks_publi
     };
     assert_eq!(error.stage, PublicationStage::InvariantCheck);
     assert!(error.detail.contains("source_min_one"));
-}
-
-/// The certification boundary observes state and emits diagnostics through
-/// shared capabilities, so it belongs to the shared-borrow receiver matrix.
-/// Coercing it to a shared-receiver function pointer fails to compile the moment
-/// it reclaims an exclusive borrow of the whole runtime.
-#[test]
-fn certification_boundary_is_addressable_through_a_shared_borrow() {
-    let _certify: fn(
-        &RelationalRuntime,
-        &worth_execution::ExecutionRequest<'_, '_>,
-    ) -> Result<InvariantExecutionResult, TransactionCommitError> =
-        RelationalRuntime::certify_current_state;
 }

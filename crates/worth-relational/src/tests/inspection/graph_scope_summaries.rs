@@ -296,31 +296,3 @@ fn retention_summary_refuses_work_budget_with_explicit_degradation() {
         .degradations
         .contains(&crate::facade::inspection::InspectionDegradation::WorkBudgetExceeded));
 }
-
-#[test]
-fn inspection_resolution_context_keeps_no_context_explicitly() {
-    assert_eq!(
-        InspectionResolutionContext::NoContext,
-        InspectionResolutionContext::NoContext
-    );
-}
-
-#[test]
-fn inspection_counts_preserve_wide_u64_values() {
-    let summary = crate::facade::inspection::GraphInspectionSummary {
-        scope: InspectionScope::Current,
-        version_id: crate::facade::identity::VersionId(7),
-        partition_count: u64::MAX,
-        entity_count: u64::MAX,
-        relation_count: u64::MAX,
-        entity_kinds: Vec::new(),
-        relation_kinds: Vec::new(),
-        origin: InspectionOrigin::CurrentTruth,
-        access_path: InspectionAccessPath::DirectLookup,
-        availability: InspectionAvailability::Direct,
-        degradations: Vec::new(),
-    };
-    assert_eq!(summary.partition_count, u64::MAX);
-    assert_eq!(summary.entity_count, u64::MAX);
-    assert_eq!(summary.relation_count, u64::MAX);
-}

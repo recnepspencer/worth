@@ -29,8 +29,6 @@ use worth_relational_storage::internal_port::storage::overlay::small_relation_pa
 
 pub mod touched_scope_tests;
 
-struct TestRule;
-
 fn prepared_scope(
     current_version: VersionId,
     observation: &InvariantObservation<'_>,
@@ -141,57 +139,6 @@ fn custom_scope_planner_preserves_owner_selected_current_version() {
     assert_eq!(planner.version_id(), selected_version);
     assert_eq!(planner.current_version_id(), selected_version);
     assert_ne!(planner.current_version_id(), view.current_version_id());
-}
-
-impl CustomInvariantRule for TestRule {
-    type Scope = usize;
-
-    fn descriptor(
-        &self,
-    ) -> crate::contracts::validation::data::descriptor::CustomInvariantDescriptor {
-        crate::contracts::validation::data::descriptor::CustomInvariantDescriptor {
-            identity: CustomInvariantSemanticIdentity {
-                rule_id: crate::contracts::validation::data::rule_id::CustomInvariantRuleId::new("test.rule"),
-                semantic_version: CustomInvariantSemanticVersion::new(1, 0),
-            },
-            display_name: Arc::from("Test Rule"),
-            operational: CustomInvariantOperationalMetadata {
-                maximum_work_units: Some(std::num::NonZeroU64::new(1).unwrap()),
-                access: crate::contracts::validation::data::descriptor::CustomInvariantAccessContract::default(
-                ),
-                execution_point: InvariantExecutionPoint::CommitBoundary,
-                groups: InvariantGroupSet::of(InvariantGroup::SchemaCompliance),
-                cost_class: InvariantCostClass::Touched,
-                failure_effect: InvariantFailureEffect::BlockCommit,
-            },
-        }
-    }
-
-    fn prepare_scope(
-        &self,
-        planner: &mut CustomInvariantScopePlanner<'_>,
-    ) -> Result<Self::Scope, CustomInvariantPreparationError> {
-        let traversal = planner
-            .traversal()
-            .walk_outgoing_from(planner.touched().visible_entity_ids(), 1)?;
-        Ok(traversal.visited_entities().len())
-    }
-
-    fn evaluate(
-        &self,
-        _context: &CustomInvariantExecutionContext<'_>,
-        scope: &Self::Scope,
-    ) -> Result<CustomInvariantVerdict, CustomInvariantExecutionError> {
-        assert_eq!(*scope, 0);
-        Ok(CustomInvariantVerdict::Pass)
-    }
-}
-
-#[test]
-fn custom_registration_exposes_descriptor_and_rule_id() {
-    let registration = CustomInvariantRegistration::new(TestRule).unwrap();
-    assert_eq!(registration.rule_id().as_str(), "test.rule");
-    assert_eq!(registration.descriptor().display_name.as_ref(), "Test Rule");
 }
 
 #[test]

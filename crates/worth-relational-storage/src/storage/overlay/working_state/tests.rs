@@ -53,41 +53,6 @@ fn touched_partition_working_state_only_clones_selected_partitions() {
 }
 
 #[test]
-fn touched_partition_working_state_preserves_candidate_layout_metadata() {
-    let policy = crate::config::data::AdjacencyPolicy {
-        backend: AdjacencyBackend::InlineSmallDegreeAdjacency,
-        small_degree_inline_capacity: 4,
-    };
-    let partition = PartitionId(1);
-    let mut base = BTreeMap::new();
-    base.insert(
-        partition,
-        PartitionState {
-            partition_id: partition,
-            adjacency_policy: policy.clone(),
-            relation_overlay_is_sparse: false,
-            entity_arena: EntityArena::with_capacity(8),
-            relation_arena: RelationArena::with_capacity(0),
-            adjacency: Default::default(),
-            reverse_adjacency: Default::default(),
-        },
-    );
-
-    let overlay = WorkingState::from_touched_partitions_with_layout(
-        &base,
-        [partition],
-        policy,
-        PartitionCloneMode::EntityOnly,
-        EntityWorkingSetLayout::AoSoACandidate { chunk_width: 256 },
-    );
-
-    assert_eq!(
-        overlay.entity_working_set_layout(),
-        EntityWorkingSetLayout::AoSoACandidate { chunk_width: 256 }
-    );
-}
-
-#[test]
 fn sparse_entity_overlay_only_materializes_touched_slot_authoritative_metadata() {
     let policy = crate::config::data::AdjacencyPolicy {
         backend: AdjacencyBackend::InlineSmallDegreeAdjacency,

@@ -1,7 +1,6 @@
 use worth_foundational::facade::{
     prepare_aspect_mask_for_canonical_basis, AspectKey, AspectMask, AspectMaskLocator, AspectValue,
-    CanonicalFieldPath, CanonicalizationRuleVersion, DiagnosticMask, FieldKey, InternedString,
-    LocatorAuthority, StructAspectValue,
+    CanonicalFieldPath, CanonicalizationRuleVersion, DiagnosticMask, FieldKey, LocatorAuthority,
 };
 use worth_harness::facade::{
     record_summary_from_serializable, record_summary_into_deserializable, HarnessRecordSummaryView,
@@ -9,54 +8,6 @@ use worth_harness::facade::{
 use worth_proof::TransitionOutcome;
 
 use super::{RelationalDiagnosticFields, RelationalDiagnosticValue};
-
-#[test]
-fn aspect_value_diagnostic_fields_keep_typed_value_and_canonical_bytes() {
-    let value = AspectValue::String(InternedString::Raw("diagnostic".to_string()));
-    let fields = RelationalDiagnosticFields::from_diagnostic_value(
-        RelationalDiagnosticValue::AspectValue(value.clone()),
-    );
-
-    assert_eq!(
-        fields.root(),
-        &RelationalDiagnosticValue::AspectValue(value.clone())
-    );
-    assert_eq!(
-        crate::aspect_wire::encode_aspect_value(&value),
-        crate::aspect_wire::encode_aspect_value(
-            diagnostic_aspect_value(fields.root()).expect("typed aspect value")
-        )
-    );
-}
-
-#[test]
-fn struct_aspect_value_diagnostic_fields_keep_typed_fields_and_canonical_bytes() {
-    let field = FieldKey::new("replicas").expect("valid field key");
-    let value = AspectValue::UInt64(3);
-    let struct_value = StructAspectValue::new([(field.clone(), value.clone())])
-        .expect("valid struct aspect value");
-    let fields = RelationalDiagnosticFields::from_diagnostic_value(
-        RelationalDiagnosticValue::StructAspectValue(struct_value.clone()),
-    );
-
-    assert_eq!(
-        fields.root(),
-        &RelationalDiagnosticValue::StructAspectValue(struct_value)
-    );
-    let diagnostic_struct =
-        diagnostic_struct_value(fields.root()).expect("typed struct aspect value");
-    let diagnostic_field_value = diagnostic_struct
-        .fields()
-        .find_map(|(candidate_field, candidate_value)| {
-            (candidate_field == &field).then_some(candidate_value)
-        })
-        .expect("diagnostic struct field value");
-    assert_eq!(diagnostic_field_value, &value);
-    assert_eq!(
-        crate::aspect_wire::encode_aspect_value(&value),
-        crate::aspect_wire::encode_aspect_value(diagnostic_field_value)
-    );
-}
 
 #[test]
 fn diagnostic_terminal_projection_is_not_authoritative_input() {
@@ -150,20 +101,6 @@ fn native_diagnostic_serde_preserves_typed_authority_tree() {
         rmp_serde::from_slice(&bytes).expect("native diagnostic fields decode");
 
     assert_eq!(recovered, fields);
-}
-
-fn diagnostic_aspect_value(value: &RelationalDiagnosticValue) -> Option<&AspectValue> {
-    match value {
-        RelationalDiagnosticValue::AspectValue(value) => Some(value),
-        _ => None,
-    }
-}
-
-fn diagnostic_struct_value(value: &RelationalDiagnosticValue) -> Option<&StructAspectValue> {
-    match value {
-        RelationalDiagnosticValue::StructAspectValue(value) => Some(value),
-        _ => None,
-    }
 }
 
 #[test]

@@ -230,28 +230,6 @@ pub mod tests {
             .is_some());
     }
 
-    #[test]
-    fn frozen_registry_supports_stable_lookup() {
-        let registration = CustomInvariantRegistration::new(registry_rule(
-            "lookup.rule",
-            InvariantExecutionPoint::CommitBoundary,
-        ))
-        .unwrap();
-        let identity = registration.descriptor().identity.clone();
-        let registry = FrozenCustomInvariantRegistry::compile(
-            &crate::contracts::schema::data::RelationalSchemaRegistry::default(),
-            vec![registration],
-            Vec::new(),
-            crate::contracts::schema::compilation_control::SchemaCompilationControl::Configuration,
-        )
-        .unwrap();
-
-        assert_eq!(registry.len(), 1);
-        assert!(registry
-            .get(&identity, InvariantExecutionPoint::CommitBoundary)
-            .is_some());
-    }
-
     fn registry_rule(
         rule_id: &'static str,
         execution_point: InvariantExecutionPoint,

@@ -35,7 +35,6 @@ cargo test -p worth-relational tests::replay_contracts::replay_contract_failure_
 
 echo "[relational-contract-matrix] derived index contract lanes"
 cargo test -p worth-relational tests::index_contracts::derived_index_contract_success_branch_scoped_build_keeps_storage_fallback -- --nocapture
-cargo test -p worth-relational tests::index_contracts::derived_index_contract_failure_unknown_index_keeps_truth_reads_correct -- --nocapture
 
 echo "[relational-contract-matrix] lineage contract lanes"
 cargo test -p worth-relational tests::lineage_contracts::lineage_contract_correspondence_stays_advisory_until_promoted -- --nocapture

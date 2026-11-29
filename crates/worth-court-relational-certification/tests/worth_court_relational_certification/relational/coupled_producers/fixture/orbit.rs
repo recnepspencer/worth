@@ -17,10 +17,6 @@ pub(crate) enum AggregateGraph {
 }
 
 impl World {
-    pub fn with_orbit(execution: &ExecutionRequest<'_, '_>) -> Self {
-        Self::with_aggregate_graph(execution, AggregateGraph::Orbit)
-    }
-
     pub fn with_aggregate_graph(
         execution: &ExecutionRequest<'_, '_>,
         graph: AggregateGraph,

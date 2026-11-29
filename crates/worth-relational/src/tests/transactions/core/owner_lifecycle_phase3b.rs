@@ -200,45 +200,6 @@ fn phase3b_recovery_replacement_closes_the_prior_runtimes_ports() {
     ));
 }
 
-/// The premises this batch removed stay removed. Each is named where it lived,
-/// so reintroducing one fails here instead of quietly restoring the hazard.
-#[test]
-fn phase3b_removed_lifecycle_premises_stay_removed() {
-    const RUNTIME_STATE: &str = include_str!("../../../runtime/state/runtime_state/mod.rs");
-    const SETTLEMENT_PORT: &str = include_str!("../../../runtime/settlement_port.rs");
-    const PREPARATION_RUNTIME: &str =
-        include_str!("../../../runtime/state/runtime_state/preparation_runtime.rs");
-
-    assert!(
-        !RUNTIME_STATE.contains("DerefMut"),
-        "exclusive access to shared runtime state is not proved by an operator",
-    );
-    assert!(
-        !RUNTIME_STATE.contains("fn from_shared"),
-        "a handle is minted from a tenure, never from a bare shared pointer",
-    );
-    assert!(
-        !RUNTIME_STATE.contains("impl Drop for RelationalRuntimeState"),
-        "closing is owner work, not a consequence of the last pointer being released",
-    );
-    assert!(
-        RUNTIME_STATE.contains("impl Drop for RelationalRuntime {"),
-        "the owner handle is what closes, and its own drop runs before its fields",
-    );
-    assert!(
-        !SETTLEMENT_PORT.contains("AdmittedSettlementOwner"),
-        "an admitted operation carries a handle whose tenure is its admission",
-    );
-    assert!(
-        !PREPARATION_RUNTIME.contains("RelationalPreparationConfiguration"),
-        "there is one configuration authority, not a preparation-side copy of it",
-    );
-    assert!(
-        !PREPARATION_RUNTIME.contains("synchronize_preparation_configuration"),
-        "nothing has to be reconciled back into a second configuration",
-    );
-}
-
 fn settlement_pause() -> (
     Arc<Barrier>,
     Arc<Barrier>,

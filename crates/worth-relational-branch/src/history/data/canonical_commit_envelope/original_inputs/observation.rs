@@ -100,6 +100,3 @@ impl std::fmt::Debug for RelationalIntroducedSchemaObservation<'_> {
             .finish()
     }
 }
-
-#[cfg(test)]
-mod tests;

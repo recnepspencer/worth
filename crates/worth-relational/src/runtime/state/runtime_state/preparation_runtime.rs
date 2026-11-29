@@ -1,7 +1,5 @@
 use std::sync::Arc;
 
-#[cfg(test)]
-use crate::branch::{AdmittedRelationalBranchBasis, SelectedRelationalBranchState};
 use crate::performance::PerformanceAccess;
 use crate::runtime::state::subsystems::visibility::SnapshotIdentityAllocator;
 use crate::runtime::{
@@ -201,11 +199,6 @@ impl RelationalPreparationRuntime {
         self.services.runtime_instance_id()
     }
 
-    #[cfg(test)]
-    pub(crate) fn current_version_id(&self) -> crate::identity::data::VersionId {
-        self.history.current_version_id()
-    }
-
     pub(crate) fn publication_binding(&self) -> RelationalRuntimePublicationBinding {
         self.publication_owner.clone()
     }
@@ -220,15 +213,6 @@ impl RelationalPreparationRuntime {
 
     pub(crate) fn performance_access(&self) -> PerformanceAccess<'_> {
         PerformanceAccess::from_instrumentation(&self.services.instrumentation)
-    }
-
-    #[cfg(test)]
-    pub(crate) fn selected_branch_state(
-        &self,
-        basis: &AdmittedRelationalBranchBasis,
-    ) -> Result<SelectedRelationalBranchState, crate::transactions::data::CommitPreparationError>
-    {
-        SelectedRelationalBranchState::from_owner_basis(self.runtime_instance_id(), basis)
     }
 
 

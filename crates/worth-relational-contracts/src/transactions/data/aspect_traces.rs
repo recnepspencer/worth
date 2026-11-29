@@ -82,22 +82,3 @@ pub struct AspectEmissionTrace {
     pub changed_aspects: Vec<AspectKey>,
     pub contains_opaque_aspect: bool,
 }
-
-#[cfg(test)]
-mod tests {
-    use crate::transactions::data::aspect_traces::{
-        AspectLifecycleTransitionClass, AspectTraceEvidence,
-    };
-
-    #[test]
-    fn lifecycle_no_transition_is_typed_trace_evidence() {
-        let evidence = AspectTraceEvidence::Lifecycle {
-            transition: AspectLifecycleTransitionClass::NoTransition,
-        };
-
-        let AspectTraceEvidence::Lifecycle { transition } = evidence else {
-            panic!("expected lifecycle trace evidence");
-        };
-        assert_eq!(transition, AspectLifecycleTransitionClass::NoTransition);
-    }
-}

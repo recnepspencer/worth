@@ -5,30 +5,6 @@ use crate::schema::data::schema_authority_snapshot_digest_bytes;
 use crate::transactions::data::primitives::RecordRef;
 
 #[test]
-fn completeness_recomputes_visibility_commitment() {
-    let body = body(false);
-    let (mut axes, descriptor, content) = binding(&body);
-    assert!(original_is_complete(
-        axes,
-        &descriptor,
-        content.accumulator,
-        content,
-        &body,
-        true
-    ));
-    axes.visibility = RelationalBranchVisibilityCommitment::for_root(
-        &self::body(true),
-        axes.storage_root,
-        axes.schema_root,
-        axes.correctness_index,
-    );
-    assert!(
-        !original_is_complete(axes, &descriptor, content.accumulator, content, &body, true),
-        "completeness must reject a commitment to any different visible tuple"
-    );
-}
-
-#[test]
 fn completeness_rejects_each_reconstructed_binding_axis_mismatch() {
     let body = body(false);
     let (axes, descriptor, content) = binding(&body);

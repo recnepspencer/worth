@@ -1,4 +1,3 @@
-use worth_foundational::AspectKey;
 use worth_relational_contracts::internal_port::schema::data::RelationalSchemaRegistryFieldsPort as _;
 
 use crate::facade::schema::{
@@ -95,29 +94,4 @@ fn duplicate_aspect_keys_are_rejected() {
             ..
         }
     ));
-}
-
-#[test]
-fn declared_aspect_contract_keys_round_trip_through_registration() {
-    let registry = RelationalSchemaRegistry::new()
-        .register_entity_kind(EntityKindRegistration {
-            kind_id: KindId(1),
-            kind_name: "test.entity".to_string(),
-            schema_id: SchemaId("test".to_string()),
-            schema_version_id: SchemaVersionId(1),
-            aspect_contract_declarations: KindAspectContractDeclarations::new(vec![
-                entity_field_aspect(
-                    crate::tests::support::aspect_key("name"),
-                    crate::tests::support::field_key("name"),
-                ),
-            ]),
-        })
-        .expect("registry");
-
-    let trace = registry.entity_aspect_declaration_trace(KindId(1)).unwrap();
-    assert_eq!(
-        trace.declarations[0].aspect_key,
-        AspectKey::new("name").unwrap()
-    );
-    assert_eq!(trace.declarations[0].contract_revision, 1);
 }

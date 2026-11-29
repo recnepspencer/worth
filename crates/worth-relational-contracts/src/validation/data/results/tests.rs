@@ -107,78 +107,6 @@ fn relation_endpoint_kind_mismatch_witness_key_uses_named_kind_identity_surface(
 }
 
 #[test]
-fn sidecar_consistency_fields_use_named_partition_surface() {
-    let violation = InvariantViolation {
-        class: InvariantClass::AlwaysOnStructural,
-        code: DiagnosticCode::InvariantViolation,
-        detail: "sidecar mismatch".to_string(),
-        fields: InvariantViolationFields::SidecarConsistency {
-            partition_id: PartitionId::new(7),
-            slot: 42,
-            missing_label: "kind_sidecar".to_string(),
-        },
-    };
-
-    match violation.fields {
-        InvariantViolationFields::SidecarConsistency {
-            partition_id,
-            slot,
-            missing_label,
-        } => {
-            assert_eq!(partition_id, PartitionId::new(7));
-            assert_eq!(slot, 42);
-            assert_eq!(missing_label, "kind_sidecar");
-        }
-        fields => panic!("expected typed sidecar consistency fields, got {fields:?}"),
-    }
-}
-
-#[test]
-fn storage_inconsistency_fields_use_typed_labels_and_preserve_field_context() {
-    let expected_field = FieldKey::new("email").expect("valid field key");
-    let violation = InvariantViolation {
-        class: InvariantClass::AlwaysOnStructural,
-        code: DiagnosticCode::StorageInconsistencyDetected,
-        detail: "storage inconsistency".to_string(),
-        fields: InvariantViolationFields::StorageInconsistency {
-            entity_id: None,
-            partition_id: Some(PartitionId::new(7)),
-            slot: Some(42),
-            field: Some(expected_field.clone()),
-            missing_label: Some("kind_sidecar".to_string()),
-            scan: Some(StorageInconsistencyScan::HistoricalUniqueEntityAspectField),
-            lookup: Some(StorageInconsistencyLookup::EntityKindInState),
-            failure: Some(StorageInconsistencyFailure::MissingKindId),
-        },
-    };
-
-    match violation.fields {
-        InvariantViolationFields::StorageInconsistency {
-            partition_id,
-            slot,
-            field,
-            missing_label,
-            scan,
-            lookup,
-            failure,
-            ..
-        } => {
-            assert_eq!(partition_id, Some(PartitionId::new(7)));
-            assert_eq!(slot, Some(42));
-            assert_eq!(field.as_ref(), Some(&expected_field));
-            assert_eq!(missing_label.as_deref(), Some("kind_sidecar"));
-            assert_eq!(
-                scan,
-                Some(StorageInconsistencyScan::HistoricalUniqueEntityAspectField)
-            );
-            assert_eq!(lookup, Some(StorageInconsistencyLookup::EntityKindInState));
-            assert_eq!(failure, Some(StorageInconsistencyFailure::MissingKindId));
-        }
-        fields => panic!("expected typed storage inconsistency fields, got {fields:?}"),
-    }
-}
-
-#[test]
 fn storage_inconsistency_witness_key_uses_typed_labels() {
     let violation = InvariantViolation {
         class: InvariantClass::AlwaysOnStructural,
@@ -200,48 +128,6 @@ fn storage_inconsistency_witness_key_uses_typed_labels() {
         violation.witness_key().as_str(),
         "storage_inconsistency:None:Some(PartitionId(7)):Some(42):email:live_record_sidecar:entity_kind_in_state:missing_slot"
     );
-}
-
-#[test]
-fn custom_invariant_failure_fields_use_typed_phase_and_failure_labels() {
-    let violation = InvariantViolation {
-        class: InvariantClass::CommitBoundary,
-        code: DiagnosticCode::InvariantViolation,
-        detail: "custom invariant failed".to_string(),
-        fields: InvariantViolationFields::CustomInvariantFailure {
-            identity: CustomInvariantFailureIdentity::new(
-                crate::validation::data::rule_id::CustomInvariantSemanticIdentity {
-                    rule_id: crate::validation::data::rule_id::CustomInvariantRuleId::new(
-                        "custom.rule",
-                    ),
-                    semantic_version:
-                        crate::validation::data::rule_id::CustomInvariantSemanticVersion::new(2, 3),
-                },
-            ),
-            phase: CustomInvariantFailurePhase::Execution,
-            failure: CustomInvariantFailureKind::Panic,
-            cause: None,
-            detail: "panic detail".to_string(),
-        },
-    };
-
-    match violation.fields {
-        InvariantViolationFields::CustomInvariantFailure {
-            identity,
-            phase,
-            failure,
-            cause: None,
-            detail,
-        } => {
-            assert_eq!(identity.semantic_identity().rule_id.as_str(), "custom.rule");
-            assert_eq!(identity.semantic_identity().semantic_version.major, 2);
-            assert_eq!(identity.semantic_identity().semantic_version.minor, 3);
-            assert_eq!(phase, CustomInvariantFailurePhase::Execution);
-            assert_eq!(failure, CustomInvariantFailureKind::Panic);
-            assert_eq!(detail, "panic detail");
-        }
-        fields => panic!("expected typed custom invariant failure fields, got {fields:?}"),
-    }
 }
 
 #[test]

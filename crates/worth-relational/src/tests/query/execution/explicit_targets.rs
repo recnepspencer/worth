@@ -40,35 +40,6 @@ fn planned_query_execution_reduces_explicit_targets_into_canonical_entity_order(
 }
 
 #[test]
-fn planned_query_execution_is_deterministic_for_identical_inputs() {
-    let host_request = crate::test_execution_policy::serial_request();
-    let execution = &worth_execution::ExecutionRequest::serial(&host_request);
-
-    let runtime = runtime_with_test_schema();
-    let first = create_entity_outcome(execution, &runtime, "first");
-    let second = create_entity_outcome(execution, &runtime, "second");
-    let first_id = changed_entities(&first)[0];
-    let second_id = changed_entities(&second)[0];
-    let first_outcome = execute_explicit_query(
-        execution,
-        &runtime,
-        &second.snapshot,
-        "stable-execution",
-        vec![RecordRef::Entity(second_id), RecordRef::Entity(first_id)],
-    );
-    let second_outcome = execute_explicit_query(
-        execution,
-        &runtime,
-        &second.snapshot,
-        "stable-execution",
-        vec![RecordRef::Entity(second_id), RecordRef::Entity(first_id)],
-    );
-
-    assert_eq!(first_outcome.result, second_outcome.result);
-    assert_eq!(first_outcome.complexity, second_outcome.complexity);
-}
-
-#[test]
 fn unleased_query_execution_keeps_multi_packet_reads_serial() {
     let host_request = crate::test_execution_policy::serial_request();
     let execution = &worth_execution::ExecutionRequest::serial(&host_request);

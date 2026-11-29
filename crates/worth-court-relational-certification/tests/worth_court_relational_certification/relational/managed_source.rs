@@ -116,7 +116,7 @@ fn native_managed_source_stages_all_scopes_before_validation_and_reborrows_each_
     let a = born.created_entity(&created(1, "A")).unwrap();
     let b = born.created_entity(&created(1, "B")).unwrap();
     let x = born.created_entity(&created(4, "x")).unwrap();
-    let y = born.created_entity(&created(4, "y")).unwrap();
+    let _y = born.created_entity(&created(4, "y")).unwrap();
     // Independent authored edge roster: A->x, empty B, then add B->x.
     // No public session or retained public root is opened for either scope.
     *court.expected.lock().unwrap() =

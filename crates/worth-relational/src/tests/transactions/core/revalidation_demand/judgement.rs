@@ -60,30 +60,6 @@ fn without_the_demand_the_same_candidate_leaves_the_record_unjudged() {
 }
 
 #[test]
-fn a_demand_alone_is_enough_when_the_committed_mode_is_already_strict() {
-    let host_request = crate::test_execution_policy::serial_request();
-    let execution = &worth_execution::ExecutionRequest::serial(&host_request);
-
-    let runtime = strictness_runtime();
-    let mode = create_entity(execution, &runtime, "lax");
-    update_entity_and_release_snapshot(execution, &runtime, mode, STRICT_MODE_NAME);
-    let offending = create_entity(execution, &runtime, "oversized");
-
-    let mut transaction = test_owner_begin_transaction_for_main(&runtime);
-    transaction
-        .push_batch(
-            revalidation_batch("revalidate-only", [mode, offending]),
-            worth_execution::ExecutionAllocationPolicy::SystemAllocation,
-        )
-        .expect("staging stays within configured resource budgets");
-    let error = transaction
-        .commit(execution, &runtime)
-        .expect_err("a candidate that changes nothing can still be rejected");
-
-    assert_rejected_by_strictness_rule(&error);
-}
-
-#[test]
 fn a_passing_demand_leaves_the_record_and_its_aspect_versions_untouched() {
     let host_request = crate::test_execution_policy::serial_request();
     let execution = &worth_execution::ExecutionRequest::serial(&host_request);

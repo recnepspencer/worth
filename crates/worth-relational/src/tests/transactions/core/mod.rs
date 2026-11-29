@@ -50,7 +50,6 @@ mod relation_integrity;
 mod relation_updates;
 mod retention_backpressure;
 mod revalidation_demand;
-mod runtime_contracts;
 mod semantic_noop_field_revisions;
 mod snapshot_and_retention;
 mod snapshot_capacity;

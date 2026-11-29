@@ -10,7 +10,7 @@
   "failed_child_samples": 2904,
   "sample_count": 80044,
   "measured_identities": 9536,
-  "policy_identities": 196,
+  "policy_identities": 194,
   "retired_identities": 409,
   "inventory_basis": {
     "scope": "explicit complete current inventory",
@@ -31,14 +31,14 @@
       "records": 80044
     },
     "rules": {
-      "file": "rules-01-000000-258f5307365039b7.jsonl",
-      "sha256": "258f5307365039b7d5a29705fd313ab5a0e0183a4d33eb1ce9500b7cf5166a3b",
-      "records": 196
+      "file": "rules-01-000000-746323ffbc6ebd36.jsonl",
+      "sha256": "746323ffbc6ebd36de8858cecedcc7251092be1770e4b20f32abe4b92c1169a4",
+      "records": 194
     },
     "baselines": {
-      "file": "baselines-01-000000-24f96864f804bc3f.jsonl",
-      "sha256": "24f96864f804bc3f5cb4a227858e2ffdd45941afb1174e4467512ff5a3c28b74",
-      "records": 9536
+      "file": "baselines-01-000000-aef7f475d4833da1.jsonl",
+      "sha256": "aef7f475d4833da15bfb86d8d09d2db3a00a75833aaef5c5d3f93273132781cc",
+      "records": 9329
     },
     "retired": {
       "file": "retired-01-000000-11717c9a90de19d2.jsonl",

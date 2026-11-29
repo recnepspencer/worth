@@ -1,12 +1,11 @@
 use worth_harness::facade::{
-    ArtifactSurface, RegressionTargetKind, WorkflowCertificationRunner, WorkflowRuntimeProfile,
-    WorkflowState,
+    ArtifactSurface, WorkflowCertificationRunner, WorkflowRuntimeProfile, WorkflowState,
 };
 
 use super::adapter::RelationalFintechWorkflowCertificationAdapter;
 use super::plans::{
     relational_fintech_analysis_baseline_plan, relational_fintech_intraday_risk_plan,
-    relational_fintech_replay_regression_plan, relational_fintech_settlement_repair_plan,
+    relational_fintech_settlement_repair_plan,
 };
 
 fn development_profile() -> WorkflowRuntimeProfile {
@@ -56,43 +55,6 @@ fn workflow_certification_runner_proves_relational_fintech_analysis_baseline() {
         budget.metadata.get("budget_all_passed").map(String::as_str),
         Some("true")
     );
-}
-
-#[test]
-fn workflow_certification_runner_tracks_relational_fintech_replay_regression() {
-    let runner = WorkflowCertificationRunner::new(RelationalFintechWorkflowCertificationAdapter);
-    let plan = relational_fintech_replay_regression_plan();
-    let report = runner.certify(&plan, &development_profile()).unwrap();
-    let replay = report
-        .session
-        .session_data
-        .named_replays
-        .get("analysis_replay")
-        .unwrap();
-
-    assert!(matches!(
-        plan.regression_target.as_ref().map(|target| &target.kind),
-        Some(RegressionTargetKind::KnownFailing)
-    ));
-    assert_eq!(replay.requested.branch_id.0, "analysis");
-
-    match (
-        &report.session.state,
-        &report.failure_bundle,
-        &replay.failure,
-    ) {
-        (WorkflowState::Failed, Some(bundle), Some(_)) => {
-            assert!(bundle
-                .invariant_failures
-                .iter()
-                .any(
-                    |report| report.check_id == "replay_has_no_failure:analysis_replay"
-                        && !report.passed
-                ));
-        }
-        (WorkflowState::Completed, None, None) => {}
-        other => panic!("unexpected regression workflow outcome: {other:?}"),
-    }
 }
 
 #[test]

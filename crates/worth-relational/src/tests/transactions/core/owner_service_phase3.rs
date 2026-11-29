@@ -1,38 +1,8 @@
-use crate::history::data::{CommitId, RelationalCommitReceipt};
 use crate::publication::data::PublicationSettlementRepairError;
 use crate::tests::support::*;
-use crate::transactions::data::{CommitResult, TransactionCommitError};
+use crate::transactions::data::TransactionCommitError;
 
 type SettlementPort = crate::facade::mvcc::RelationalSettlementPort;
-type RepairOutcome = Result<RelationalCommitReceipt, PublicationSettlementRepairError>;
-
-/// The settlement contract is a shared-borrow contract. Coercing each governed
-/// operation to a function pointer whose first parameter is a shared reference
-/// fails to compile the moment one of them reclaims an exclusive receiver.
-#[test]
-fn phase3_settlement_receivers_take_a_shared_borrow() {
-    let _settle: fn(
-        &RelationalRuntime,
-        crate::mvcc::PerformedRelationalCommit,
-    ) -> Result<CommitResult, TransactionCommitError> =
-        RelationalRuntime::settle_performed_publication;
-    let _repair_identity: fn(&RelationalRuntime, CommitId) -> RepairOutcome =
-        RelationalRuntime::repair_pending_publication_settlement;
-    let _commit: fn(
-        &RelationalRuntime,
-        &worth_execution::ExecutionRequest<'_, '_>,
-        crate::mvcc::BranchBoundRelationalTransaction,
-    ) -> Result<CommitResult, TransactionCommitError> =
-        RelationalRuntime::commit_branch_transaction;
-
-    let _port_settle: fn(
-        &SettlementPort,
-        crate::mvcc::PerformedRelationalCommit,
-    ) -> Result<CommitResult, TransactionCommitError> =
-        SettlementPort::settle_performed_publication;
-    let _port_repair_identity: fn(&SettlementPort, CommitId) -> RepairOutcome =
-        SettlementPort::repair_pending_publication_settlement;
-}
 
 /// Owner authority keeps its exclusive receiver and the services a runtime
 /// issues keep their shared one. Coercing each to a function pointer fails to

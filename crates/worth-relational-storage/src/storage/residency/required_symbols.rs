@@ -38,20 +38,6 @@ fn step(symbols: &mut CollectedSymbols, checkpoint: &mut Checkpoint<'_>) -> Resu
     Ok(())
 }
 #[cfg(test)]
-pub(super) fn collect_head(
-    lane: &ReconstructionLane<'_>,
-    partition: &PartitionState,
-) -> BTreeSet<Symbol> {
-    collect_counted(lane, partition, false).ids
-}
-#[cfg(test)]
-pub(super) fn collect(
-    lane: &ReconstructionLane<'_>,
-    partition: &PartitionState,
-) -> BTreeSet<Symbol> {
-    collect_counted(lane, partition, true).ids
-}
-#[cfg(test)]
 pub(super) fn collect_counted(
     _lane: &ReconstructionLane<'_>,
     partition: &PartitionState,

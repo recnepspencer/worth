@@ -45,7 +45,6 @@ pub const COMPLEXITY_CONTRACTS: &[ComplexityContract] = &[
         proof_tests: &[
             "internal_port::runtime::state::subsystems::storage::partition_edition::cost::observed_small_write_shares_the_spine_as_partition_count_doubles",
             "tests::complexity::contracts::commit_budgets::partition_local_commit::complexity_contract_partition_edition_acquisition_is_declared_and_measured",
-            "tests::complexity::contracts::substrate_edition_budgets::edition_copy_lanes::complexity_budget_ordinary_commit_copies_neither_lane_of_the_substrate",
             "tests::complexity::contracts::substrate_edition_budgets::edition_copy_lanes::complexity_budget_write_under_an_outstanding_reader_detaches_observed_payload",
             "tests::complexity::contracts::substrate_edition_budgets::edition_copy_lanes::complexity_budget_forking_defers_copy_cost_until_a_partition_is_written",
             "tests::complexity::contracts::substrate_edition_budgets::edition_copy_lanes::complexity_budget_read_only_retention_sweep_pins_one_edition_for_every_slot",

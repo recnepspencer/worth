@@ -74,7 +74,7 @@ fn two_v1_siblings_transition_independently_and_retained_v1_truth_stays_exact() 
         let (_, basis) = world.runtime.observe_branch(&identity).unwrap();
         transitioned_roots.push(basis.observation().selected_root_identity());
 
-        let envelope = world
+        let _envelope = world
             .runtime
             .replay_commit_envelope(execution, committed.commit.commit_id)
             .unwrap()

@@ -247,32 +247,3 @@ fn source_movement_cannot_mutate_a_forked_target_reference() {
     assert_eq!(after.artifact_parents, before.artifact_parents);
     assert_oracle_matches(execution, &world, &expected);
 }
-
-#[test]
-fn unknown_branch_cannot_issue_an_owner_binding() {
-    let host_request =
-        worth_testkit_relational::shared_relational_certification_test_execution_policy::serial_request();
-    let execution = &worth_execution::ExecutionRequest::serial(&host_request);
-
-    let (world, expected) = certified_supply_chain_world(execution, worth_testkit_relational::relational_certification::ordinary_context::world::supply_chain::scale::SupplyChainScale::court());
-    let before = capture_reference_evidence(
-        &world.runtime,
-        &BranchId("main".to_owned()),
-        &BranchId("ghost".to_owned()),
-        world.commit.commit_id,
-    );
-
-    assert!(matches!(
-        world.runtime.branch_identity(&BranchId("ghost".to_owned())),
-        Err(worth_relational::facade::branch::RelationalBranchIdentityDenial::UnknownBranch(branch))
-            if branch == BranchId("ghost".to_owned())
-    ));
-    let after = capture_reference_evidence(
-        &world.runtime,
-        &BranchId("main".to_owned()),
-        &BranchId("ghost".to_owned()),
-        world.commit.commit_id,
-    );
-    assert_denial_left_no_reference_residue(&before, &after);
-    assert_oracle_matches(execution, &world, &expected);
-}

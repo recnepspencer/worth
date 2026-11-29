@@ -5,29 +5,10 @@ use worth_foundational::facade::{
     AspectKey, AspectValue, ContractValidatedAspectValueView, FieldKey, InternedString,
 };
 use worth_relational::facade::{
-    diagnostics::{RelationalDiagnosticValue, RelationalDiagnosticsEntry},
     history::{AspectHistoryDigest, BranchId},
     identity::{EntityId, PartitionId},
     runtime::{EntityReadRecord, RelationalRuntime},
 };
-
-pub(super) fn diagnostic_field<'a>(
-    entry: &'a RelationalDiagnosticsEntry,
-    field: &str,
-) -> &'a RelationalDiagnosticValue {
-    diagnostic_field_optional(entry, field)
-        .unwrap_or_else(|| panic!("diagnostic field '{field}' missing from {entry:?}"))
-}
-
-pub(super) fn diagnostic_field_optional<'a>(
-    entry: &'a RelationalDiagnosticsEntry,
-    field: &str,
-) -> Option<&'a RelationalDiagnosticValue> {
-    let RelationalDiagnosticValue::Object(fields) = entry.fields.root() else {
-        panic!("diagnostic entry fields are not an object: {entry:?}");
-    };
-    fields.get(field)
-}
 
 /// The display text of one declared field at the branch's actual admitted head.
 pub(super) fn read_entity_aspect_field_display(

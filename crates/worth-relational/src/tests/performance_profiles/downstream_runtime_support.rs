@@ -26,8 +26,6 @@ pub(super) struct MockDownstreamRuntime {
     pub(super) intermediate_versions: Vec<u64>,
     pub(super) target_versions: Vec<u64>,
     pub(super) observation: MockDownstreamObservation,
-    pub(super) history_entries: usize,
-    pub(super) has_latest_flow: bool,
 }
 
 #[derive(Debug)]
@@ -51,28 +49,16 @@ impl MockDownstreamRuntime {
                 .map(|index| 1_000 + index as u64 * 100)
                 .collect(),
             observation: MockDownstreamObservation::default(),
-            history_entries: 0,
-            has_latest_flow: false,
         }
     }
 
     pub(super) fn warmup(&mut self) {
         self.apply_changes(self.source_versions.len());
-        self.history_entries = 0;
-        self.has_latest_flow = false;
         self.observation = MockDownstreamObservation::default();
     }
 
     pub(super) fn observe(&self) -> MockDownstreamObservation {
         self.observation
-    }
-
-    pub(super) fn recent_history_len(&self) -> usize {
-        self.history_entries
-    }
-
-    pub(super) fn latest_flow_diagnostics(&self) -> Option<()> {
-        self.has_latest_flow.then_some(())
     }
 
     pub(super) fn apply_changes(&mut self, affected_sources: usize) {
@@ -114,8 +100,6 @@ impl MockDownstreamRuntime {
             .suppressed_downstream_propagations += suppressed_downstream_propagations;
         self.observation.planner.tasks_scheduled += tasks_scheduled;
         self.observation.planner.tasks_pruned_before_execution += tasks_pruned_before_execution;
-        self.history_entries += if self.development_profile { 3 } else { 1 };
-        self.has_latest_flow = true;
     }
 }
 
@@ -197,48 +181,6 @@ pub(super) fn build_mock_downstream_runtime(
     let mut runtime = MockDownstreamRuntime::new(development_profile, source_count);
     runtime.warmup();
     runtime
-}
-
-pub(super) fn seed_downstream_region_world(
-    execution: &worth_execution::ExecutionRequest<'_, '_>,
-    runtime: &RelationalRuntime,
-    label: &str,
-    node_count: usize,
-    cross_link_stride: usize,
-) -> Vec<crate::facade::identity::EntityId> {
-    let mut entities = Vec::with_capacity(node_count);
-    for index in 0..node_count {
-        let created = create_entity_outcome(execution, runtime, &format!("{label}-node-{index}"));
-        entities.push(changed_entities(&created)[0]);
-    }
-
-    for window in entities.windows(2).enumerate() {
-        let (index, pair) = window;
-        create_relation_outcome(
-            execution,
-            runtime,
-            pair[0],
-            pair[1],
-            &format!("{label}-link-chain-{index}"),
-        );
-    }
-
-    if cross_link_stride > 1 {
-        for index in 0..entities.len() {
-            let target = index + cross_link_stride;
-            if target < entities.len() {
-                create_relation_outcome(
-                    execution,
-                    runtime,
-                    entities[index],
-                    entities[target],
-                    &format!("{label}-link-cross-{index}-{target}"),
-                );
-            }
-        }
-    }
-
-    entities
 }
 
 pub(super) fn seed_game_engine_frame_world(

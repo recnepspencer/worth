@@ -62,7 +62,6 @@ pub(crate) enum FintechCaseRole {
 #[derive(Debug, Clone, Copy)]
 pub(super) struct FintechWorkflowCase {
     pub(super) role: FintechCaseRole,
-    pub(super) desk: EntityId,
     pub(super) book: EntityId,
     pub(super) account: EntityId,
     pub(super) counterparty: EntityId,

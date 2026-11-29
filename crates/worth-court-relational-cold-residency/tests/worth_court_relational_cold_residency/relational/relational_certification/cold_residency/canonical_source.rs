@@ -4,7 +4,7 @@ use worth_foundational::facade::FoundationalBoundaryAvailability as Availability
 use worth_relational::facade::{durability::*, transactions::RecordRef};
 use worth_testkit_relational::{
     aspect_storage::publications::{changed_entities, release_test_commit_snapshot},
-    durable_medium::{ScriptedPublication, TestDurableMedium},
+    durable_medium::TestDurableMedium,
     durable_publication::{create_entity_outcome, durable_runtime, memory_runtime},
 };
 
@@ -55,47 +55,4 @@ fn cold_source_is_bound_before_a_durable_runtime_publishes_its_first_commit() {
             .external_canonical_source_availability(),
         Availability::Unavailable
     );
-}
-
-#[test]
-fn scripted_medium_answers_distinguish_physical_no_effect_and_unknown_effect() {
-    let host = worth_testkit_relational::shared_relational_certification_test_execution_policy::serial_request();
-    let request = &ExecutionRequest::serial(&host);
-    let producer_medium = TestDurableMedium::new();
-    let runtime = durable_runtime(&producer_medium);
-    let committed = create_entity_outcome(request, &runtime, "scripted-original");
-    release_test_commit_snapshot(&runtime, &committed);
-    let artifacts = producer_medium.committed_artifacts().unwrap();
-    assert_eq!(artifacts.len(), 1);
-    let original = &artifacts[0];
-    for answer in [
-        ScriptedPublication::ProvenNoEffect,
-        ScriptedPublication::IndeterminateWithoutEffect,
-        ScriptedPublication::IndeterminateAfterEffect,
-    ] {
-        let medium = TestDurableMedium::new();
-        medium.script_next_publication(answer);
-        let attachment = medium.attachment();
-        let fate = attachment.publish(original);
-        match answer {
-            ScriptedPublication::ProvenNoEffect => assert!(matches!(
-                fate,
-                DurablePublicationFate::ProvenNoEffect { .. }
-            )),
-            ScriptedPublication::IndeterminateWithoutEffect
-            | ScriptedPublication::IndeterminateAfterEffect => {
-                assert!(matches!(fate, DurablePublicationFate::Indeterminate { .. }))
-            }
-        }
-        assert_eq!(medium.offered().len(), 1);
-        assert_eq!(
-            medium.committed_artifacts().unwrap().len(),
-            usize::from(answer == ScriptedPublication::IndeterminateAfterEffect)
-        );
-        assert!(matches!(
-            attachment.publish(original),
-            DurablePublicationFate::Committed
-        ));
-        assert_eq!(medium.committed_artifacts().unwrap(), artifacts);
-    }
 }

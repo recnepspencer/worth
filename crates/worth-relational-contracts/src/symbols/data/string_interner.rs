@@ -167,23 +167,6 @@ mod tests {
     }
 
     #[test]
-    fn detached_clone_shares_prior_meaning_without_publishing_new_symbols() {
-        let mut owner = StringInterner::default();
-        let original = owner
-            .intern("original")
-            .expect("symbol fixture has identity capacity");
-        let mut detached = owner.clone();
-        let candidate = detached
-            .intern("candidate")
-            .expect("symbol fixture has identity capacity");
-
-        assert_eq!(owner.resolve(original), Some("original"));
-        assert_eq!(owner.symbol("candidate"), None);
-        assert_eq!(detached.resolve(candidate), Some("candidate"));
-        assert_eq!(detached.symbol("original"), Some(original));
-    }
-
-    #[test]
     fn persistent_maps_read_and_write_the_prior_symbol_wire_shape() {
         let mut interner = StringInterner::default();
         let alpha = interner

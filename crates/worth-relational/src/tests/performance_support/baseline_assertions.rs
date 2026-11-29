@@ -80,16 +80,6 @@ impl PerfCaseContract {
             zero_baseline_metric_floor: 32,
         }
     }
-
-    const fn extreme_volatile() -> Self {
-        Self {
-            elapsed_median_tolerance: 2.50,
-            elapsed_max_tolerance: 3.00,
-            metric_median_tolerance: 3.00,
-            enforce_elapsed_max: false,
-            zero_baseline_metric_floor: 32,
-        }
-    }
 }
 
 pub(super) fn assert_elapsed_against_baseline(

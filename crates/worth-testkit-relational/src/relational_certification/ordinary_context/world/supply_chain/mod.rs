@@ -38,9 +38,6 @@ pub mod definition_relations;
 #[path = "delta/mod.rs"]
 pub mod delta;
 #[allow(dead_code, unused_imports)]
-#[path = "expected_digest/mod.rs"]
-pub mod expected_digest;
-#[allow(dead_code, unused_imports)]
 #[path = "expected_observation/mod.rs"]
 pub mod expected_observation;
 #[allow(dead_code, unused_imports)]
@@ -94,6 +91,3 @@ pub mod schema_vocabulary;
 #[allow(dead_code, unused_imports)]
 #[path = "semantic_key/mod.rs"]
 pub mod semantic_key;
-#[allow(dead_code, unused_imports)]
-#[path = "trace/mod.rs"]
-pub mod trace;

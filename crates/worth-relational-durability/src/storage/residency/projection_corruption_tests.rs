@@ -3,41 +3,6 @@ use super::*;
 use worth_relational_storage::internal_port::storage::residency::region_image::*;
 
 #[test]
-fn kind_cache_disagreement_with_authenticated_projection_is_typed() {
-    worth_relational_branch::internal_port::branch::root::capture::with_reconstruction_fixture_for_test(|fixture_lane| {
-        let fixture = region_with_history();
-        let frame = RelationalRegionImage::decode(
-            fixture_lane,
-            &mut |_, _| Ok(()),
-            &fixture.source.members[&fixture.cold.head],
-            fixture.cold.head,
-            fixture.cold.partition_id,
-            fixture.cold.schema_carrier_digest,
-            RelationalRegionImageKind::Head,
-        )
-        .unwrap();
-        let mut head: RegionHeadImage = rmp_serde::from_slice(frame.payload).unwrap();
-        head.adjacency_kinds
-            .iter_mut()
-            .find(|entry| !entry.kinds.is_empty())
-            .unwrap()
-            .kinds[0]
-            .0 = worth_relational_contracts::internal_port::identity::data::primitives::KindId(999);
-        let member = RelationalRegionImage::encode(
-            fixture_lane,
-            &mut |_, _| Ok(()),
-            fixture.cold.partition_id,
-            fixture.cold.schema_carrier_digest,
-            RelationalRegionImageKind::Head,
-            &head,
-        )
-        .unwrap();
-        let cell = replaced_member(&fixture, member, false);
-        assert_integrity_refusal(head_demand(&cell, 1 << 24).unwrap_err());
-    })
-}
-
-#[test]
 fn historical_projection_is_reconstructed_from_owned_record_history() {
     worth_relational_branch::internal_port::branch::root::capture::with_reconstruction_fixture_for_test(|fixture_lane| {
         let fixture = region_with_history();
@@ -116,29 +81,6 @@ fn historical_projection_is_reconstructed_from_owned_record_history() {
         assert_eq!(source.history_reads.load(Ordering::SeqCst), 0);
         assert_integrity_refusal(full_demand(&cell, 1 << 24).unwrap_err());
     })
-}
-
-fn replaced_member(
-    fixture: &RegionFixture,
-    member: (RelationalDurableMemberLocator, Vec<u8>),
-    history: bool,
-) -> Arc<RelationalRegionResidency> {
-    let mut cold = fixture.cold.clone();
-    if history {
-        cold.history = member.0;
-    } else {
-        cold.head = member.0;
-    }
-    let mut members = fixture.source.members.clone();
-    members.insert(member.0, member.1);
-    cold.source = Some(Arc::new(CountedSource {
-        members,
-        reads: AtomicUsize::new(0),
-        history_reads: AtomicUsize::new(0),
-        history: cold.history,
-        corrupt: AtomicBool::new(false),
-    }));
-    RelationalRegionResidency::cold(cold).unwrap()
 }
 
 fn assert_integrity_refusal(

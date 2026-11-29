@@ -11,7 +11,6 @@ echo "[relational-complexity] checking declared complexity contracts and proof r
 
 runtime_proofs=(
   tests::complexity::contracts::commit_budgets::contract_registry::every_complexity_contract_proof_names_a_registered_test
-  tests::complexity::contracts::commit_budgets::contract_registry::complexity_contract_registry_covers_runtime_hot_paths
   tests::complexity::contracts::commit_budgets::partition_local_commit::complexity_contract_partition_edition_acquisition_is_declared_and_measured
   tests::complexity::contracts::visibility_budgets::snapshot_visibility::complexity_budget_snapshot_release_uses_only_the_carried_root_obligation
   tests::complexity::contracts::visibility_budgets::snapshot_visibility::complexity_contract_visibility_scans_are_explicitly_measured

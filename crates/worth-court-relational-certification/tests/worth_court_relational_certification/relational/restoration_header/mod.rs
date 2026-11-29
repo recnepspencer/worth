@@ -2,7 +2,6 @@
 mod cascade;
 mod journey;
 mod restoration;
-mod scope;
 use worth_execution::{CancellationToken, ExecutionRequest, SerialMemoryBudget, SerialRequest};
 use worth_relational::facade::{
     history::OutputOriginHeaderCorruptionForTest as Corruption,

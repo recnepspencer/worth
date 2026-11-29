@@ -104,6 +104,3 @@ impl<K: RecordKind> RecordArena<K> {
 
 #[cfg(test)]
 mod tests;
-
-#[cfg(test)]
-mod payload_tests;

@@ -73,11 +73,3 @@ pub(crate) fn purge_index_query_scratch_hints(runtime_id: u64) {
         .expect("index query scratch hints lock poisoned");
     hints.remove(&runtime_id);
 }
-
-#[cfg(test)]
-pub(crate) fn index_query_scratch_hint_exists(runtime_id: u64) -> bool {
-    index_query_scratch_hints()
-        .lock()
-        .expect("index query scratch hints lock poisoned")
-        .contains_key(&runtime_id)
-}

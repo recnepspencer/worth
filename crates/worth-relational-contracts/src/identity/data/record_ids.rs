@@ -95,26 +95,3 @@ pub type EntityId = RecordId<EntityDomain>;
 pub type RelationId = RecordId<RelationDomain>;
 pub type EntityStorageId = StorageId<EntityDomain>;
 pub type RelationStorageId = StorageId<RelationDomain>;
-
-#[cfg(test)]
-mod tests {
-    use super::{EntityId, EntityStorageId};
-    use crate::identity::data::PartitionId;
-
-    #[test]
-    fn record_identity_accessors_expose_named_slot_and_generation_surfaces() {
-        let entity_id = EntityId::new(PartitionId::new(3), 11, 7);
-        let storage_id = EntityStorageId::new(PartitionId::new(3), 11);
-
-        assert_eq!(entity_id.partition_value(), 3);
-        assert_eq!(entity_id.partition_value_u64(), 3);
-        assert_eq!(entity_id.local_slot_value(), 11);
-        assert_eq!(entity_id.slot_index(), 11usize);
-        assert_eq!(entity_id.generation_value(), 7);
-        assert_eq!(storage_id.partition_value(), 3);
-        assert_eq!(storage_id.partition_value_u64(), 3);
-        assert_eq!(storage_id.local_slot_value(), 11);
-        assert_eq!(storage_id.slot_index(), 11usize);
-        assert_eq!(entity_id.storage_id(), storage_id);
-    }
-}

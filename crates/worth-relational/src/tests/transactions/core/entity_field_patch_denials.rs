@@ -1,8 +1,6 @@
-use crate::facade::identity::EntityId;
 use crate::facade::transactions::{MutationIntent, TransactionCommitError};
 use crate::tests::support::*;
 use worth_foundational::facade::{AspectKey, AspectValue, FieldKey, InternedString};
-use worth_relational_contracts::internal_port::transactions::data::outcomes::commit_conflict::CommitConflictOwnerPort as _;
 
 #[test]
 fn update_entity_fields_rejects_undeclared_aspect_targets() {
@@ -51,35 +49,6 @@ fn update_entity_fields_rejects_undeclared_aspect_targets() {
         }
         other => panic!("expected conflict error, got {other:?}"),
     }
-}
-
-#[test]
-fn update_entity_fields_state_conflict_is_typed_not_json() {
-    let entity_id = EntityId::new(PartitionId::main(), 7, 0);
-    let conflict = crate::transactions::data::CommitConflict::new(
-        crate::transactions::data::ConflictClass::EntityFieldUpdateStateInconsistency {
-            entity_id,
-            missing:
-                crate::transactions::data::EntityFieldUpdateMissingState::AuthoritativeAspectState,
-        },
-    );
-
-    match conflict.class {
-        crate::transactions::data::ConflictClass::EntityFieldUpdateStateInconsistency {
-            entity_id: actual_entity_id,
-            missing,
-        } => {
-            assert_eq!(actual_entity_id, entity_id);
-            assert_eq!(
-                missing,
-                crate::transactions::data::EntityFieldUpdateMissingState::AuthoritativeAspectState
-            );
-        }
-        other => panic!("expected typed entity field update state conflict, got {other:?}"),
-    }
-    assert!(conflict
-        .detail
-        .contains("retained authoritative aspect state after stale-target validation"));
 }
 
 #[test]

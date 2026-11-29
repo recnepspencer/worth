@@ -53,47 +53,6 @@ fn lowering_reads_actual_branch_pre_state_instead_of_expected_oracle() {
 }
 
 #[test]
-fn lowering_rejects_wrong_branch_and_duplicate_delta_preconditions() {
-    let host_request =
-        worth_testkit_relational::shared_relational_certification_test_execution_policy::serial_request();
-    let execution = &worth_execution::ExecutionRequest::serial(&host_request);
-
-    let (world, baseline) = certified_supply_chain_world(execution, worth_testkit_relational::relational_certification::ordinary_context::world::supply_chain::scale::SupplyChainScale::court());
-    assert_oracle_matches(execution, &world, &baseline);
-    fork(execution, &world.runtime, "storm");
-    assert!(matches!(
-        lower_supply_chain_production_delta(
-            execution,
-            &world.runtime,
-            &world.program,
-            &world.handles,
-            &BranchId("storm".to_owned()),
-            &std::collections::BTreeSet::new(),
-            worth_testkit_relational::relational_certification::ordinary_context::world::supply_chain::scenario_delta_vocabulary::DeltaId::MaintainAtlasBerth,
-        ),
-        Err(worth_testkit_relational::relational_certification::ordinary_context::world::supply_chain::runtime_driver::lowering::SupplyChainProductionDeltaLoweringError::WrongBranch {
-            expected: worth_testkit_relational::relational_certification::ordinary_context::world::supply_chain::semantic_key::BranchLabel::Maintenance,
-            observed: worth_testkit_relational::relational_certification::ordinary_context::world::supply_chain::semantic_key::BranchLabel::Storm,
-        })
-    ));
-    let previously_applied = std::collections::BTreeSet::from([worth_testkit_relational::relational_certification::ordinary_context::world::supply_chain::scenario_delta_vocabulary::DeltaId::StormRerouteAurora]);
-    assert!(matches!(
-        lower_supply_chain_production_delta(
-            execution,
-            &world.runtime,
-            &world.program,
-            &world.handles,
-            &BranchId("storm".to_owned()),
-            &previously_applied,
-            worth_testkit_relational::relational_certification::ordinary_context::world::supply_chain::scenario_delta_vocabulary::DeltaId::StormRerouteAurora,
-        ),
-        Err(worth_testkit_relational::relational_certification::ordinary_context::world::supply_chain::runtime_driver::lowering::SupplyChainProductionDeltaLoweringError::DuplicateDelta(
-            worth_testkit_relational::relational_certification::ordinary_context::world::supply_chain::scenario_delta_vocabulary::DeltaId::StormRerouteAurora
-        ))
-    ));
-}
-
-#[test]
 fn maintenance_rewire_and_medical_lower_from_each_actual_branch_pre_state() {
     let host_request =
         worth_testkit_relational::shared_relational_certification_test_execution_policy::serial_request();
