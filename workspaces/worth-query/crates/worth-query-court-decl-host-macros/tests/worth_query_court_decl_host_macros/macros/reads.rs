@@ -154,11 +154,17 @@ worth_query_query_binding!(pub DueBinding for DueBy, schema Schema, context Boar
     root = Task,
     limits = 32,
     name = "task_title_search",
+    summary(summary = u64, identity = 0, fold = sum_keys),
+    rollup(summary = u64, identity = 0, fold = sum_keys, key = bool, group_by = |row: &TaskRow| row.due.is_some()),
 )]
 pub struct TitleSearch {
     #[worth_query(scope = ProjectKey)]
     pub project: u64,
     pub q: String,
+}
+
+fn sum_keys(total: &mut u64, row: &TaskRow) {
+    *total += row.key;
 }
 
 pub fn title_search(

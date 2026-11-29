@@ -32,12 +32,50 @@ pub(crate) struct DeclaredNamespace {
 }
 
 impl DeclaredNamespace {
-    pub(crate) fn new(path: Path, member: Option<RawMember>, item: &Ident) -> Self {
+    pub(crate) fn new(path: Path, member: Option<RawMember>, item: &Ident) -> syn::Result<Self> {
         let member = member.map(|explicit| {
             explicit.unwrap_or_else(|| LitStr::new(&snake_case(&item.to_string()), item.span()))
         });
-        Self { path, member }
+        if let Some(segment) = &member
+            && is_reserved(&segment.value())
+        {
+            return Err(syn::Error::new(
+                segment.span(),
+                format!("namespace member `{}` is reserved", segment.value()),
+            ));
+        }
+        Ok(Self { path, member })
     }
+}
+
+// The declaration namespace remains the authority for hand-authored members.
+// The proc macro checks the same role segments to diagnose the authored token.
+fn is_reserved(segment: &str) -> bool {
+    matches!(
+        segment,
+        "slot"
+            | "input"
+            | "request"
+            | "parameters"
+            | "binding"
+            | "query"
+            | "history"
+            | "handler"
+            | "idempotency"
+            | "denial"
+            | "result"
+            | "body"
+            | "completion"
+            | "projection"
+            | "live_cause"
+            | "feature"
+            | "contribution"
+            | "program"
+            | "producer"
+            | "output_family"
+            | "computation"
+            | "reading"
+    )
 }
 
 impl ToTokens for DeclaredNamespace {

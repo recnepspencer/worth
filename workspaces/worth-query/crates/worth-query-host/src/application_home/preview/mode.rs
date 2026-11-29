@@ -1,4 +1,4 @@
-use worth_query_declaration::facade::branch::WorthQueryProductBranchComponents;
+use worth_query_declaration::facade::branch::WorthQueryProductBranchOwners;
 
 /// Component isolation for an application preview.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -22,8 +22,8 @@ impl PreviewMode {
         matches!(self, Self::SignalOnly | Self::Both)
     }
 
-    pub(super) fn components(self) -> WorthQueryProductBranchComponents {
-        let parts = WorthQueryProductBranchComponents::new();
+    pub(super) fn components(self) -> WorthQueryProductBranchOwners {
+        let parts = WorthQueryProductBranchOwners::new();
         match self {
             Self::RelationalOnly => parts.fork_relational().reuse_exact_signal_basis(),
             Self::SignalOnly => parts.reuse_exact_relational_basis().fork_signal(),

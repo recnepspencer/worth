@@ -9,6 +9,8 @@ use crate::denial::{
 use super::super::super::decode_budget::RecordDecodeAttempt;
 use super::super::super::sequence::{decode_sequence, write_sequence};
 
+pub(super) const PRINCIPAL_ONLY_TAG: u16 = 65;
+
 pub(super) fn write(
     output: &mut dyn BinaryEncodingSink,
     member: &ApplicationSchemaMember,
@@ -22,6 +24,7 @@ pub(super) fn write(
             output.text(ability)?;
             output.text(scope_entity)
         }
+        ApplicationSchemaMember::OperationPrincipalOnly { operation } => output.text(operation),
         ApplicationSchemaMember::OperationAbility {
             operation,
             ability,
@@ -60,6 +63,9 @@ pub(super) fn decode(
         20 => ApplicationSchemaMember::Ability {
             ability: input.text()?.to_owned(),
             scope_entity: input.text()?.to_owned(),
+        },
+        PRINCIPAL_ONLY_TAG => ApplicationSchemaMember::OperationPrincipalOnly {
+            operation: input.text()?.to_owned(),
         },
         21 => ApplicationSchemaMember::OperationAbility {
             operation: input.text()?.to_owned(),

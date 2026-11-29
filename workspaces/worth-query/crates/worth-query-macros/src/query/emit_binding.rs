@@ -34,17 +34,17 @@ pub(super) fn binding(input: &DeriveInput, decl_spec: &QueryDeclaration) -> Toke
         QueryScope::Field {
             selection, column, ..
         } => quote! {
-            scope #selection, field <#selection>::at(#column), value #request::worth_query_scope,
+            scope #selection, field #column, value #request::worth_query_scope,
         },
         QueryScope::Principal { selection, column } => quote! {
-            scope #selection, principal_field <#selection>::at(#column),
+            scope #selection, principal_field #column,
         },
         QueryScope::Value {
             selection,
             column,
             function,
         } => quote! {
-            scope #selection, field <#selection>::at(#column), value #function,
+            scope #selection, field #column, value #function,
         },
     };
     quote! {
@@ -81,8 +81,7 @@ fn generic_binding(header: &Header<'_>, spec: &QueryDeclaration) -> TokenStream 
     let query_marker = quote!(<#query_type as #aq::ApplicationQueryMarkerIdentity<#schema>>);
     let context = quote!(<#context as #model::ApplicationBindingContext<#schema>>);
     let identity = identity(spec, "binding");
-    let (selection, column) = spec.scope.selected_column();
-    let field = quote!(<#selection>::at(#column));
+    let (selection, field) = spec.scope.selected_column();
     let (scope, build_scope) = match &spec.scope {
         QueryScope::Principal { .. } => (
             quote!(#aq::ApplicationQueryPrincipalScope<#selection>),

@@ -66,8 +66,9 @@ pub fn create(
     world: &CourtroomWorld,
     source: WorthQueryProductBranch,
     choose: impl FnOnce(
-        worth_query_host::facade::declaration::branch::WorthQueryProductBranchComponents,
-    ) -> worth_query_host::facade::declaration::branch::WorthQueryProductBranchComponents,
+        worth_query_host::facade::declaration::branch::WorthQueryProductBranchOwners,
+    )
+        -> worth_query_host::facade::declaration::branch::WorthQueryProductBranchOwners,
 ) -> WorthQueryProductBranch {
     world
         .application

@@ -334,9 +334,9 @@ fn governed_disclosure_steps(
 ) -> Option<TokenStream> {
     let value = disclose_by?;
     let any = quote!(::worth_query_decl::facade::application_query::ApplicationQueryInfluenceContract::permit_all());
-    let (selection, column) = decl_spec.scope.selected_column();
+    let (_, column) = decl_spec.scope.selected_column();
     Some(quote! {
-        .use_field_by(<#selection>::at(#column), #value, #any)
+        .use_field_by(#column, #value, #any)
         .disclose_result_by(#value, #any)
     })
 }

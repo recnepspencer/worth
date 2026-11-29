@@ -10,6 +10,7 @@ use syn::{
     PathArguments, Token, Type, Variant,
 };
 
+pub(crate) mod field_selector;
 mod header;
 pub(crate) use header::Header;
 

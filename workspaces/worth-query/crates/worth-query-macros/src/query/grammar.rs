@@ -1,4 +1,5 @@
 //! Struct-level keys, scope selection, and definition defaults for `#[derive(WorthQuery)]`.
+use super::collection::CollectionFold;
 use super::fields::parse_fields;
 use super::predicates::{
     parse_live_mode, parse_order_by, parse_predicate_list, parse_related_predicate,
@@ -7,6 +8,7 @@ use super::predicates::{
 };
 use super::DERIVE;
 use crate::case::snake_case;
+use crate::grammar::field_selector::FieldSelector;
 use crate::grammar::{flag, unknown_key, value, visit_keys, Once};
 use crate::identity_member::{parse_member, DeclaredNamespace, RawMember};
 use quote::format_ident;
@@ -50,6 +52,8 @@ const STRUCT_KEYS: &[&str] = &[
     "ability",
     "explicit_shape",
     "audit_history",
+    "summary",
+    "rollup",
     "live",
     "root_path",
     "walk",
@@ -94,6 +98,8 @@ pub(super) struct QueryDeclaration {
     pub(super) managed_index: Option<ManagedIndexQuery>,
     pub(super) definition: Option<DefinitionDefaults>,
     pub(super) audit_history: bool,
+    pub(super) summary: Option<CollectionFold>,
+    pub(super) rollup: Option<CollectionFold>,
 }
 
 pub(super) struct ManagedIndexQuery {
@@ -142,8 +148,8 @@ struct StructKeys {
     bindings: Once<Type>,
     name: Once<LitStr>,
     scope_name: Once<LitStr>,
-    principal_scope: Once<Type>,
-    scope: Once<Type>,
+    principal_scope: Once<FieldSelector>,
+    scope: Once<FieldSelector>,
     scope_value: Once<Path>,
     scope_column: Once<LitStr>,
     limits: Once<Expr>,
@@ -151,6 +157,8 @@ struct StructKeys {
     managed_index: Once<Type>,
     managed_index_refined: Once<bool>,
     audit_history: Once<bool>,
+    summary: Once<CollectionFold>,
+    rollup: Once<CollectionFold>,
     definition: RawDefinitionKeys,
 }
 
@@ -221,7 +229,7 @@ impl QueryDeclaration {
                 keys.namespace.required(missing, DERIVE)?,
                 keys.member.optional(),
                 &input.ident,
-            ),
+            )?,
             query,
             input: input_binding,
             binding,
@@ -238,6 +246,8 @@ impl QueryDeclaration {
             managed_index,
             definition,
             audit_history: keys.audit_history.is_set(),
+            summary: keys.summary.optional(),
+            rollup: keys.rollup.optional(),
         })
     }
 }
@@ -275,6 +285,8 @@ impl StructKeys {
             managed_index,
             managed_index_refined,
             audit_history,
+            summary,
+            rollup,
         )
     }
 
@@ -286,6 +298,8 @@ impl StructKeys {
             return Ok(());
         }
         match key {
+            "summary" => self.summary.set(meta, CollectionFold::parse(meta, false)?),
+            "rollup" => self.rollup.set(meta, CollectionFold::parse(meta, true)?),
             "schema" => self.schema.set(meta, value(meta)?),
             "context" => self.context.set(meta, value(meta)?),
             "namespace" => self.namespace.set(meta, value(meta)?),

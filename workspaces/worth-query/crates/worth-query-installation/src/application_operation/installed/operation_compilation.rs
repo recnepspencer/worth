@@ -190,6 +190,12 @@ impl<'a> WorthQueryApplicationOperationCompilation<'a> {
             &self.operation,
             ability_requirements.len(),
             operation_capability_count(self.members, &self.operation, &self.input_type),
+            self.members.iter().any(|member| {
+                matches!(
+                    member, ApplicationSchemaMember::OperationPrincipalOnly { operation }
+                        if operation == &self.operation
+                )
+            }),
         )?;
         let additional_authorization_fact_count =
             progression_support_fact_count(self.members, &self.operation, &self.input_type);

@@ -23,6 +23,7 @@ use worth_query_host::facade::{
 
 use super::handler::ShipLotHandler;
 use super::invariant::{self, BinCapacity};
+use super::optional_record::*;
 use super::schema::*;
 
 worth_query_decl::facade::worth_query_authentication_method!(StockMethod);
@@ -42,6 +43,8 @@ worth_query_application_contribution! {
             operation: receive_lot_operation();
         };
         action ship(ShipLotBinding, LotShipped, ShipLotHandler) as ShipLotAction {};
+        action revise_schedule(ReviseScheduleBinding, ScheduleRevised, ReviseScheduleHandler)
+            as ReviseScheduleAction {};
     }
 }
 
@@ -56,6 +59,7 @@ impl ApplicationFeatureDefinition<StockSchema> for StockDefinition {
         schema: ApplicationSchemaDeclarationBuilder<StockSchema>,
     ) -> ApplicationSchemaDeclarationBuilder<StockSchema> {
         invariant::declare(<Actions as ApplicationFeatureDefinition<StockSchema>>::members(schema))
+            .operation_read_record(ReviseScheduleOp::reference(), Records, Lot, LotFacts)
     }
     fn feature_specs() -> Vec<ApplicationFeatureSpec> {
         <Actions as ApplicationFeatureDefinition<StockSchema>>::feature_specs()
@@ -164,9 +168,12 @@ pub(super) fn config(
     clock: &WorthQueryAdmissionClock,
 ) -> WorthQueryHomeConfig<'static, StockSchema, StockProgram> {
     let build = ApplicationBuildIdentity::parse("5d0c5d0c-5d0c-4d0c-8d0c-5d0c5d0c5d0c").unwrap();
-    WorthQueryHomeConfig::new(build, (StockRuntime::new(ShipLotHandler),))
-        .with_clock(clock.clone())
-        .with_initial_state(|_, graph, installed| seed(graph, installed))
+    WorthQueryHomeConfig::new(
+        build,
+        (StockRuntime::new(ShipLotHandler, ReviseScheduleHandler),),
+    )
+    .with_clock(clock.clone())
+    .with_initial_state(|_, graph, installed| seed(graph, installed))
 }
 
 pub fn open(path: &std::path::Path, clock: &WorthQueryAdmissionClock) -> StockHome {

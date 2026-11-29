@@ -58,6 +58,7 @@ declaration_families! {
     Policy => "policy",
     Ability => "ability",
     OperationAbility => "operation-ability",
+    OperationPrincipalOnly => "operation-principal-only",
     AbilityPolicy => "ability-policy",
     Unit => "unit",
     Effect => "effect",

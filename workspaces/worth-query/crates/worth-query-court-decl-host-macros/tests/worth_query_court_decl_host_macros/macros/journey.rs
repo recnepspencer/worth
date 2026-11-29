@@ -109,6 +109,23 @@ fn search(q: &str) -> Search {
 }
 
 #[test]
+fn declared_folds_shape_the_installed_query_after_filtering() {
+    let clock = WorthQueryAdmissionClock::system();
+    let (host, scope) = (install(&clock), scope(&clock));
+    let principal = owner(&host, &clock, &scope);
+    let request = host.runtime().request(&principal, &scope);
+    let search = || TitleSearch {
+        project: 1,
+        q: "i".to_owned(),
+    };
+    assert_eq!(search().summarize(&request).unwrap(), 10);
+    assert_eq!(
+        search().rollup(&request).unwrap().as_ref(),
+        [(false, 2), (true, 8)]
+    );
+}
+
+#[test]
 fn a_derived_board_reads_case_insensitively_and_by_native_due_date() {
     let clock = WorthQueryAdmissionClock::system();
     let (host, scope) = (install(&clock), scope(&clock));

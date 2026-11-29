@@ -2830,11 +2830,17 @@ A retry disposition carries its `RetryHint`. See
 
 - Declare nominal record columns with `Row::COL.field`. Use `columns_only` on
   legacy-shaped record declarations that would otherwise emit top-level
-  field aliases. `WorthQueryOneOf` lowers unit or named-field cases to an
-  exclusive fragment group. `WorthQueryEdit` validates typed field patches
+  field aliases. The same selector works in `field = Row::COL.field` on a
+  projection and in query and action scope attributes. `WorthQueryOneOf`
+  lowers unit or named-field cases to an exclusive fragment group.
+  `WorthQueryEdit` validates typed field patches
   before returning an `EntityEdit`. Mark a nested `Option<Record>` as
   `optional_record` so a patch can replace or clear that occurrence together.
+  Declare `access(writes_optional_records: [Row::COL.field];)` on the action to
+  grant just that occurrence's columns and presence marker. Observe the
+  record through the decision reader before applying the patch.
   [Task board reference](../workspaces/worth-query/crates/worth-query-decl/src/gate_zero/todo_app.rs)
+  [Installed optional record court](../workspaces/worth-query/crates/worth-query-court-decl-host-macros/tests/worth_query_court_decl_host_macros/domain_refusal_dx/optional_record.rs)
 - Declare finite case names, projected domains, derived relations and component
   sets using the corresponding derives. `WorthQueryInvariant` requires
   `groups(...)`, a nonempty `reads(...)` closure, and explicit applicability. `WorthQueryFeature`, `WorthQueryProgram`
@@ -2847,16 +2853,23 @@ A retry disposition carries its `RetryHint`. See
 
 - Project a required field of the incoming edge with a row's
   `#[worth_query(relation_field = EdgeColumn)]`. The Gate 0 court builds the
-  query, its managed index, and the invariant together and checks the typed
-  `observed_rows(index = Index, entity = Entity)` method signature. Runtime
-  coverage of edge payload projection and admitted source deltas is deferred
-  to P2-2B-2.
+  query, its managed index and the invariant together. The
+  `observed_rows(index = Index, entity = Entity)` clause registers the
+  source association and exposes the typed delta method. The source audience
+  must be covered by both the read closure and applicability. Use
+  `reads_typed(entity(Entity), relation(Relation), column(Row::COL.field))`
+  to derive the closure from typed selectors. The court checks declaration
+  acceptance and refusal for the missing edge audience.
   [Edge and observed rows reference](../workspaces/worth-query/crates/worth-query-court-decl-host-macros/tests/worth_query_court_decl_host_macros/gate_zero_edge_payload.rs)
 - Add `audit_history` to derive a history binding for the query's exact subject
   read, with its own `history` identity in the query namespace. Supply the
   history target, aspects and metadata disclosure when
   defining the audit query. Use `authorize(Ability)` on an action to declare
-  and register the same ability requirements from that derive.
+  and register the same ability requirements from that derive. The installed
+  ability's rule controls admission. Use `principal_only` for an ordinary
+  `Home<P>` action that needs a current authenticated principal and the
+  action's declared scope.
+  Installation refuses combinations with ability or capability requirements.
   [Query derive examples](../workspaces/worth-query/crates/worth-query-decl/src/unified_query_derive_contract.rs)
 
 - Use `source_scope = ordered_predecessor(Relation)` to require that exact
@@ -2869,3 +2882,18 @@ A retry disposition carries its `RetryHint`. See
   contract. `composition(Instance, Feature)` generates the typed action
   selector for that occurrence.
   [Action derive example](../workspaces/worth-query/crates/worth-query-decl/src/derive_contract.rs)
+
+- Declare a `summary(summary = Type, identity = Value, fold = Fn)` or
+  `rollup(summary = Type, identity = Value, fold = Fn, key = Key, group_by = Fn)`
+  on `WorthQuery`. The derived `summarize` and `rollup` methods run the
+  installed query and shape its disclosed rows under the same request.
+  [Board collection court](../workspaces/worth-query/crates/worth-query-court-decl-host-macros/tests/worth_query_court_decl_host_macros/macros/journey.rs)
+
+### Pending derive clauses
+
+- `owned(key = ...)` needs Native enforcement of child-key uniqueness within
+  each owner.
+- `produced_by = Op` needs an operation-specific `HistoryRefValue` result slot
+  governed by the row's disclosure contract.
+- Writeback family and explicit no-op clauses need the Host adapter to enforce
+  the declared family and no-op policy on the Bridge request.

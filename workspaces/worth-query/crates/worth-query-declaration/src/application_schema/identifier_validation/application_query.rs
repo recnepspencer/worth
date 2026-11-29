@@ -3,7 +3,7 @@ use crate::application_query::{
     ErasedApplicationQueryDefinition,
 };
 
-use super::{validate_simple_identifier, ApplicationSchemaDeclarationDenial};
+use super::{validate_field_locus, validate_simple_identifier, ApplicationSchemaDeclarationDenial};
 
 pub(super) fn validate(
     definition: &ErasedApplicationQueryDefinition,
@@ -62,12 +62,8 @@ fn validate_result_shape(
 ) -> Result<(), ApplicationSchemaDeclarationDenial> {
     validate_simple_identifier(shape.root_entity())?;
     for field in shape.fields() {
-        validate_identifiers([
-            field.entity(),
-            field.aspect(),
-            field.field(),
-            field.output_name(),
-        ])?;
+        validate_field_locus(field.entity(), field.aspect(), field.field())?;
+        validate_simple_identifier(field.output_name())?;
     }
     for relation in shape.relations() {
         validate_identifiers([

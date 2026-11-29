@@ -1,14 +1,14 @@
 //! Scope declaration parsing for `#[derive(WorthQuery)]`.
 use super::super::DERIVE;
-use crate::grammar::{selection_column, Once};
-use proc_macro2::Span;
+use crate::grammar::{field_selector::FieldSelector, Once};
+use proc_macro2::{Span, TokenStream};
 use syn::{Ident, LitStr, Path, Type};
 
 pub(in crate::query) enum StructScope {
     Resolved(QueryScope),
     FieldSelection {
-        selection: Type,
-        column: LitStr,
+        selection: FieldSelector,
+        column: Option<LitStr>,
         span: Span,
     },
 }
@@ -18,21 +18,21 @@ pub(in crate::query) enum QueryScope {
         member: Ident,
         value_ty: Type,
         selection: Type,
-        column: LitStr,
+        column: TokenStream,
     },
     Principal {
         selection: Type,
-        column: LitStr,
+        column: TokenStream,
     },
     Value {
         selection: Type,
-        column: LitStr,
+        column: TokenStream,
         function: Path,
     },
 }
 
 impl QueryScope {
-    pub(in crate::query) fn selected_column(&self) -> (&Type, &LitStr) {
+    pub(in crate::query) fn selected_column(&self) -> (&Type, &TokenStream) {
         match self {
             Self::Field {
                 selection, column, ..
@@ -46,8 +46,8 @@ impl QueryScope {
 }
 
 pub(super) fn resolve_struct_scope(
-    principal: Once<Type>,
-    selection: Once<Type>,
+    principal: Once<FieldSelector>,
+    selection: Once<FieldSelector>,
     function: Once<Path>,
     column: Once<LitStr>,
 ) -> syn::Result<Option<StructScope>> {
@@ -57,7 +57,7 @@ pub(super) fn resolve_struct_scope(
             return Err(syn::Error::new(conflict, "a query has exactly one scope"));
         }
         let selection = principal.required(span, DERIVE)?;
-        let column = selection_column(&selection, column.optional(), span)?;
+        let (selection, column) = selection.resolve(column.optional(), span)?;
         return Ok(Some(StructScope::Resolved(QueryScope::Principal {
             selection,
             column,
@@ -73,13 +73,16 @@ pub(super) fn resolve_struct_scope(
         return Ok(None);
     };
     let selection = selection.required(span, DERIVE)?;
-    let column = selection_column(&selection, column.optional(), span)?;
+    let column = column.optional();
     match function.optional() {
-        Some(function) => Ok(Some(StructScope::Resolved(QueryScope::Value {
-            selection,
-            column,
-            function,
-        }))),
+        Some(function) => {
+            let (selection, column) = selection.resolve(column, span)?;
+            Ok(Some(StructScope::Resolved(QueryScope::Value {
+                selection,
+                column,
+                function,
+            })))
+        }
         None => Ok(Some(StructScope::FieldSelection {
             selection,
             column,
