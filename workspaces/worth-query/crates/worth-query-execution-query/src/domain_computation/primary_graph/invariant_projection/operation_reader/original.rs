@@ -118,9 +118,15 @@ where
             snapshot,
             super::super::locked_reader::NativeReadAccess::Borrowed(native),
             |reader| {
+                let version = reader.native().version(reader.snapshot());
+                let execution = *reader.execution();
                 let (output, facts) =
                     authority.inspect_reader(reader, Some(contracts), None, |reader| {
-                        read(&mut BeforeDecisionReader { reader })
+                        read(&mut BeforeDecisionReader {
+                            reader,
+                            execution,
+                            version,
+                        })
                     });
                 (output, facts, reader.work_budget().consumed())
             },
