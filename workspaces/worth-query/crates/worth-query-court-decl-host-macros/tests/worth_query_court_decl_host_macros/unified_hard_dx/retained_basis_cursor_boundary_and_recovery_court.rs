@@ -9,6 +9,7 @@
 //! 4. Batched streaming relation attachment aborts on tight execution work ceilings
 //!    during traversal preparation and retained-target sort charging.
 
+use worth_query_host::facade::WorthQueryHomeCloseOptions;
 use worth_query_host::facade::PreviewMode;
 use std::fmt::Write as _;
 use std::num::NonZeroUsize;
@@ -80,7 +81,7 @@ impl AdmittedQueryWindowSource<TaskRow> for ForeignBoundarySource<'_> {
         let boundary = self.foreign_boundary.take().expect("foreign boundary once");
         let forged_window = WorthQueryApplicationRootWindow::after(boundary, window.width());
         let page = TasksByTitle { project: 2 }
-            .execute_window_in_session(&self.branch_session, None, forged_window)
+            .execute_in_session(&self.branch_session, None, Some(forged_window), None)
             .expect("query executes on retained snapshot with foreign boundary")
             .into_root_window_page()
             .expect("window page emitted");
@@ -142,10 +143,11 @@ fn retained_basis_cursor_rejects_foreign_snapshot_boundary_with_same_anchor_root
         })
         .unwrap();
     let snap_b_page = TasksByTitle { project: 2 }
-        .execute_window_in_session(
+        .execute_in_session(
             &session,
             None,
-            WorthQueryApplicationRootWindow::first(NonZeroUsize::new(4).unwrap()),
+            Some(WorthQueryApplicationRootWindow::first(NonZeroUsize::new(4).unwrap())),
+            None,
         )
         .unwrap()
         .into_root_window_page()
@@ -181,10 +183,11 @@ fn retained_basis_cursor_rejects_foreign_snapshot_boundary_with_same_anchor_root
         .expect("retained branch exists");
     let branch_session = session.clone().on_branch(retained_branch);
     let snap_a_ver = TasksByTitle { project: 2 }
-        .execute_window_in_session(
+        .execute_in_session(
             &branch_session,
             None,
-            WorthQueryApplicationRootWindow::first(NonZeroUsize::new(1).unwrap()),
+            Some(WorthQueryApplicationRootWindow::first(NonZeroUsize::new(1).unwrap())),
+            None,
         )
         .unwrap()
         .into_root_window_page()
@@ -215,7 +218,7 @@ fn retained_basis_cursor_rejects_foreign_snapshot_boundary_with_same_anchor_root
 
     drop(malicious);
     drop((store, session, me));
-    home.close_clean().unwrap();
+    home.close_with(WorthQueryHomeCloseOptions::DEFAULT).unwrap().reclaim();
     let _ = std::fs::remove_dir_all(path);
 }
 
@@ -237,10 +240,11 @@ fn retained_basis_cursor_refused_prune_completes_without_deadlock_and_preserves_
         .as_str()
         .to_owned();
     let snap_ver = TasksByTitle { project: 2 }
-        .execute_window_in_session(
+        .execute_in_session(
             &session,
             None,
-            WorthQueryApplicationRootWindow::first(NonZeroUsize::new(1).unwrap()),
+            Some(WorthQueryApplicationRootWindow::first(NonZeroUsize::new(1).unwrap())),
+            None,
         )
         .unwrap()
         .into_root_window_page()
@@ -295,7 +299,7 @@ fn retained_basis_cursor_refused_prune_completes_without_deadlock_and_preserves_
     assert!(home.close_branch(old_active).is_err());
 
     drop((store, session, me));
-    home.close_clean().unwrap();
+    home.close_with(WorthQueryHomeCloseOptions::DEFAULT).unwrap().reclaim();
     let _ = std::fs::remove_dir_all(path);
 }
 
@@ -328,7 +332,7 @@ fn retained_basis_cursor_open_in_advancement_automatically_retires_orphaned_bran
         store.record_inflight_retain_intent(&name).unwrap();
         drop(preview);
         drop((store, session, me));
-        home.close_clean().unwrap();
+        home.close_with(WorthQueryHomeCloseOptions::DEFAULT).unwrap().reclaim();
         name
     };
 
@@ -390,6 +394,6 @@ fn retained_basis_cursor_open_in_advancement_automatically_retires_orphaned_bran
     );
 
     drop((store, session, me));
-    home.close_clean().unwrap();
+    home.close_with(WorthQueryHomeCloseOptions::DEFAULT).unwrap().reclaim();
     let _ = std::fs::remove_dir_all(path);
 }

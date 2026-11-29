@@ -6,6 +6,7 @@ mod schema;
 mod shared;
 
 use std::time::Duration;
+use worth_query_host::facade::WorthQueryHomeCloseOptions;
 
 use worth_query_decl::facade::authentication::WorthQueryExternalPrincipalIdentity;
 use worth_query_host::facade::{
@@ -123,7 +124,9 @@ fn stock_scope_grants_gate_remote_read_watch_and_revoke_across_restart() {
         Err(SharedAccessDenial::AuthorizationRefused(_))
     ));
     server.close();
-    home.close_clean().unwrap();
+    home.close_with(WorthQueryHomeCloseOptions::DEFAULT)
+        .unwrap()
+        .reclaim();
 
     // A restarted owner reissues grants: keys derive from grant identity, not
     // the reset process-local sequence, so no durable key is reused.
@@ -148,7 +151,9 @@ fn stock_scope_grants_gate_remote_read_watch_and_revoke_across_restart() {
         Err(SharedAccessDenial::AuthorizationRefused(_))
     ));
     server.close();
-    home.close_clean().unwrap();
+    home.close_with(WorthQueryHomeCloseOptions::DEFAULT)
+        .unwrap()
+        .reclaim();
     std::fs::remove_dir_all(path).unwrap();
 }
 

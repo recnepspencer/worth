@@ -11,9 +11,7 @@ use worth_query_declaration::facade::{
         ApplicationProgramAuthoring, ApplicationProgramDefinition, ApplicationProgramOutputsShape,
         ApplicationProgramValidationDenial,
     },
-    application_schema::{
-        ApplicationSchema, ApplicationSchemaComposition, ApplicationSchemaDeclarationDenial,
-    },
+    application_schema::{ApplicationSchemaComposition, ApplicationSchemaDeclarationDenial},
 };
 use worth_query_execution::facade::{
     application_contribution::{
@@ -26,9 +24,8 @@ use worth_query_execution::facade::{
 use worth_runtime_world::facade::RuntimeWorldBudgetDenial;
 
 use super::{
-    WorthQueryApplicationHome, WorthQueryApplicationHomeCloseRefused,
-    WorthQueryApplicationHomeLocation, WorthQueryApplicationHomeOpenRefused,
-    WorthQueryApplicationHomeRequest, WorthQueryHomeClosePolicyRefused, WorthQueryHomeConfig,
+    WorthQueryApplicationHome, WorthQueryApplicationHomeLocation,
+    WorthQueryApplicationHomeOpenRefused, WorthQueryApplicationHomeRequest, WorthQueryHomeConfig,
 };
 
 /// Explicit finite work ceiling used by default Host bootstrap, session, and
@@ -169,39 +166,6 @@ where
         .map_err(Denial::Advancement)?
         .map_err(Denial::Home)?;
         Ok(home)
-    }
-}
-
-impl<Schema: ApplicationSchema, Program: 'static> WorthQueryApplicationHome<Schema, Program> {
-    /// Cleanly retires this Directory Home under [`DEFAULT_HOST_EXECUTION_POLICY`].
-    pub fn close_clean(
-        self,
-    ) -> Result<
-        super::WorthQueryApplicationHomeCloseReport,
-        WorthQueryHomeClosePolicyRefused<
-            Self,
-            WorthQueryApplicationHomeCloseRefused<Schema, Program>,
-        >,
-    > {
-        self.close_clean_with_policy(DEFAULT_HOST_EXECUTION_POLICY)
-    }
-
-    /// Cleanly retires this Directory Home under an explicit execution policy.
-    pub fn close_clean_with_policy(
-        self,
-        policy: ExecutionRequestPolicy,
-    ) -> Result<
-        super::WorthQueryApplicationHomeCloseReport,
-        WorthQueryHomeClosePolicyRefused<
-            Self,
-            WorthQueryApplicationHomeCloseRefused<Schema, Program>,
-        >,
-    > {
-        let (outcome, retired_query) = self.close_with_policy(policy)?.into_parts();
-        if let Some(retired) = retired_query {
-            retired.reclaim();
-        }
-        Ok(outcome)
     }
 }
 

@@ -4,6 +4,7 @@
 //! on, and after its Directory Home closes and reopens. The reacquired v1
 //! locator advances; principals without a read path to the request see
 //! nothing.
+use worth_query_host::facade::WorthQueryHomeCloseOptions;
 use crate::time::controlled_at;
 use std::path::PathBuf;
 use std::sync::mpsc;
@@ -185,7 +186,11 @@ fn a_born_request_is_reacquired_by_subject_after_supersession_and_reopen() {
     let v2 = publish(&home, &caller, 2, Some(v1.clone()));
     assert_ne!(v2.content_identity(), v1.content_identity());
     drop(caller);
-    if home.close_clean().is_err() {
+    if home
+        .close_with(WorthQueryHomeCloseOptions::DEFAULT)
+        .map(|closed| closed.reclaim())
+        .is_err()
+    {
         panic!("the Directory Home closes cleanly");
     }
     drop(signing);
@@ -216,7 +221,11 @@ fn a_born_request_is_reacquired_by_subject_after_supersession_and_reopen() {
         ended.len()
     );
     drop(caller);
-    if home.close_clean().is_err() {
+    if home
+        .close_with(WorthQueryHomeCloseOptions::DEFAULT)
+        .map(|closed| closed.reclaim())
+        .is_err()
+    {
         panic!("the reopened Directory Home closes cleanly");
     }
     let _ = std::fs::remove_dir_all(&directory);

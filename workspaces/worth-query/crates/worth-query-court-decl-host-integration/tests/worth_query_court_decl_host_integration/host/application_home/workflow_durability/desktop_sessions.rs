@@ -4,6 +4,7 @@
 //! pinned snapshots, and a Directory reopen under advanced trusted time.
 
 use worth_query_host::facade::runtime::time::ControlledTime;
+use worth_query_host::facade::WorthQueryHomeCloseOptions;
 use super::*;
 use document::programs::WorkflowOwnerProgram;
 use document::schema::DocumentRetentionSchema;
@@ -60,7 +61,9 @@ fn journey(location: &Location) -> Projection {
     let finished = approve_and_observe(&home, &authentication, &original);
     drop(authentication);
     if home.is_directory() {
-        home.close_clean().unwrap();
+        home.close_with(WorthQueryHomeCloseOptions::DEFAULT)
+            .unwrap()
+            .reclaim();
     }
     finished
 }
@@ -169,7 +172,9 @@ fn reopen(
         WorthQueryWorkflowRuntimeBindingDenial::RuntimeKeepaliveRetained
     );
     drop(authentication);
-    home.close_clean().unwrap();
+    home.close_with(WorthQueryHomeCloseOptions::DEFAULT)
+        .unwrap()
+        .reclaim();
     assert!(matches!(
         owned.with_session(|_| ()),
         Err(WorthQueryOwnedSessionDenial::HomeClosed)

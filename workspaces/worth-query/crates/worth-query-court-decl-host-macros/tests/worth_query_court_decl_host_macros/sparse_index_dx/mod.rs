@@ -8,6 +8,7 @@ mod program;
 mod refinement;
 mod schema;
 
+use worth_query_host::facade::WorthQueryHomeCloseOptions;
 use program::{open, owner, SparseHome};
 use schema::*;
 use worth_query_decl::facade::application_schema::CanonicalTimestamp;
@@ -189,7 +190,9 @@ fn optional_keys_are_sparse_across_edits_watches_and_a_cold_rebuild() {
     assert_eq!(warm, (vec![2, 3, 4], vec![2, 3]));
     assert_eq!(titled(&home, &clock, ""), vec![2, 3, 4]);
     drop(session);
-    home.close_clean().unwrap();
+    home.close_with(WorthQueryHomeCloseOptions::DEFAULT)
+        .unwrap()
+        .reclaim();
 
     // Cold reopen: the rebuild skips unkeyed rows and matches warm state exactly.
     let home = open(&path, &clock);
@@ -200,6 +203,8 @@ fn optional_keys_are_sparse_across_edits_watches_and_a_cold_rebuild() {
     );
     assert_eq!(focus(&home, &clock, 12, 18), vec![3]);
     assert_eq!(titled(&home, &clock, ""), vec![2, 3, 4]);
-    home.close_clean().unwrap();
+    home.close_with(WorthQueryHomeCloseOptions::DEFAULT)
+        .unwrap()
+        .reclaim();
     std::fs::remove_dir_all(path).unwrap();
 }

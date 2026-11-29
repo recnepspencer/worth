@@ -7,6 +7,7 @@
 //! 3. Unordered root windows charge identity-order heap-sort comparisons to the
 //!    caller's execution work meter.
 
+use worth_query_host::facade::WorthQueryHomeCloseOptions;
 use std::num::NonZeroUsize;
 use worth_query_host::facade::PreviewMode;
 
@@ -121,7 +122,9 @@ fn retained_basis_cursor_open_in_advancement_respects_opening_controls_for_orpha
         store.record_inflight_retain_intent(&name).unwrap();
         drop(preview);
         drop((store, session, me));
-        home.close_clean().unwrap();
+        home.close_with(WorthQueryHomeCloseOptions::DEFAULT)
+            .unwrap()
+            .reclaim();
         name
     };
 
@@ -179,14 +182,19 @@ fn retained_basis_cursor_open_in_advancement_respects_opening_controls_for_orpha
 
     // Also verify ordinary `with_bootstrap_advancement` reopen remains clean.
     drop((store, session, me));
-    home.close_clean().unwrap();
+    home.close_with(WorthQueryHomeCloseOptions::DEFAULT)
+        .unwrap()
+        .reclaim();
     let req_again = build_open_request(path.clone(), &clock);
     let home2 = with_bootstrap_advancement(DEFAULT_HOST_EXECUTION_POLICY, |phase| {
         req_again.open_in_advancement(&phase)
     })
     .unwrap()
     .unwrap();
-    home2.close_clean().unwrap();
+    home2
+        .close_with(WorthQueryHomeCloseOptions::DEFAULT)
+        .unwrap()
+        .reclaim();
     let _ = std::fs::remove_dir_all(path);
 }
 
@@ -305,7 +313,9 @@ fn retained_basis_cursor_next_page_enforces_session_budget_under_permissive_call
     drop(ok_cur);
 
     drop((base_session, me));
-    home.close_clean().unwrap();
+    home.close_with(WorthQueryHomeCloseOptions::DEFAULT)
+        .unwrap()
+        .reclaim();
     let _ = std::fs::remove_dir_all(path);
 }
 
@@ -383,6 +393,8 @@ fn retained_basis_cursor_unordered_window_charges_identity_sort_comparisons_to_w
     drop(tight_cur);
 
     drop((session, me));
-    home.close_clean().unwrap();
+    home.close_with(WorthQueryHomeCloseOptions::DEFAULT)
+        .unwrap()
+        .reclaim();
     let _ = std::fs::remove_dir_all(path);
 }

@@ -1,5 +1,6 @@
 //! A hand-written handler's domain refusal keeps its exact code and message
 //! through `run` and `spawn_run`, and an inadmissible reason is a defect.
+use worth_query_host::facade::WorthQueryHomeCloseOptions;
 use worth_query_host::facade::{
     admission::authenticated_principal::WorthQueryAdmissionClock,
     application_entry::WorthQueryApplicationRequestMutationDenial as Request,
@@ -50,7 +51,9 @@ fn an_expired_lot_refuses_with_its_code_and_message_through_run_and_spawn_run() 
 
     // The same refusal through the owned session and its call worker.
     let owned = session.clone().into_owned();
-    let owned_denial = owned.run(ship(2, 1)).expect_err("owned run refuses");
+    let owned_denial = owned
+        .try_with_session(|call| call.run(ship(2, 1)))
+        .expect_err("owned run refuses");
     assert_refusal(
         owned_denial.domain_refusal(),
         LOT_EXPIRED,
@@ -89,7 +92,9 @@ fn an_expired_lot_refuses_with_its_code_and_message_through_run_and_spawn_run() 
     session.run(ship(1, 15)).expect("15 of 40 units ship");
     assert_eq!(lot(&home, &clock, 1).quantity, 25);
     drop((owned, session));
-    home.close_clean().expect("Home closes");
+    home.close_with(WorthQueryHomeCloseOptions::DEFAULT)
+        .expect("Home closes")
+        .reclaim();
 }
 
 fn defect(denial: &RunDenial) -> Option<WorthQueryDomainRefusalDenial> {
@@ -133,5 +138,7 @@ fn an_oversized_reason_is_a_deterministic_handler_defect_not_a_truncated_refusal
     assert!(background.domain_refusal().is_none());
     assert_eq!(lot(&home, &clock, 3).quantity, 5, "nothing was committed");
     drop(owned);
-    home.close_clean().expect("Home closes");
+    home.close_with(WorthQueryHomeCloseOptions::DEFAULT)
+        .expect("Home closes")
+        .reclaim();
 }

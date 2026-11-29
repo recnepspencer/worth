@@ -240,11 +240,7 @@ where
         let scope = self.fresh_scope();
         let principal = self.call_principal();
         let request = self.request_as(&principal, &scope);
-        let query_req = request.query(intent.clone());
-        let query_req = match self.settings.query_result_limit {
-            Some(limit) => query_req.limit_results(limit),
-            None => query_req,
-        };
+        let query_req = self.limit_query(request.query(intent.clone()));
         let (initial, watch) = self
             .with_funded_advancement(&scope, |phase| {
                 query_req.watch_index_with_delivery_in_advancement::<Intent::Index>(

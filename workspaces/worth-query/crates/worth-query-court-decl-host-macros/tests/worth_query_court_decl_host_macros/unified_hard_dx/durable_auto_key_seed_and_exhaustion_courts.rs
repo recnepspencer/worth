@@ -1,6 +1,7 @@
 //! Courts covering durable canonical auto-key seed invariance across
 //! Directory Home reopen and typed probe-exhaustion denial without
 //! double-applying recovered commits.
+use worth_query_host::facade::WorthQueryHomeCloseOptions;
 use worth_query_host::facade::{
     admission::authenticated_principal::WorthQueryAdmissionClock, WorthQuerySessionRunDenial,
 };
@@ -32,7 +33,9 @@ fn auto_key_seed_is_identical_across_directory_reopen() {
                 })
                 .unwrap();
         }
-        home.close_clean().unwrap();
+        home.close_with(WorthQueryHomeCloseOptions::DEFAULT)
+            .unwrap()
+            .reclaim();
     }
 
     // 2. Reopen #1: capture the exact 32-byte durable seed on `"main"` without
@@ -52,7 +55,9 @@ fn auto_key_seed_is_identical_across_directory_reopen() {
             assert!(matches!(err, WorthQuerySessionRunDenial::Request(_)));
             take_captured_auto_key_seed().expect("probe 0 captured durable seed on reopen 1")
         };
-        home.close_clean().unwrap();
+        home.close_with(WorthQueryHomeCloseOptions::DEFAULT)
+            .unwrap()
+            .reclaim();
         seed
     };
 
@@ -72,7 +77,9 @@ fn auto_key_seed_is_identical_across_directory_reopen() {
             assert!(matches!(err, WorthQuerySessionRunDenial::Request(_)));
             take_captured_auto_key_seed().expect("probe 0 captured durable seed on reopen 2")
         };
-        home.close_clean().unwrap();
+        home.close_with(WorthQueryHomeCloseOptions::DEFAULT)
+            .unwrap()
+            .reclaim();
         seed
     };
 

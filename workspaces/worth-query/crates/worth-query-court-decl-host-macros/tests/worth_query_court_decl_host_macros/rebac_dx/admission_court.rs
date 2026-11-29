@@ -1,4 +1,5 @@
 //! Admission decisions of the role-matrix rules, before and after reopen.
+use worth_query_host::facade::WorthQueryHomeCloseOptions;
 use worth_query_host::facade::{
     admission::authenticated_principal::{
         WorthQueryAdmissionClock, WorthQueryAdmissionTimeController,
@@ -74,7 +75,9 @@ fn role_site_level_and_author_edge_decide_who_closes() {
     close(&home, &clock, "manager", 10).expect("a level-2 manager at site 1 closes");
     close(&home, &clock, "author", 10).expect("the author of case 11 closes case 10");
     assert_eq!(case(&home, &clock, 10).note, 910);
-    home.close_clean().expect("Home closes");
+    home.close_with(WorthQueryHomeCloseOptions::DEFAULT)
+        .expect("Home closes")
+        .reclaim();
 }
 
 /// Annotate compares the case's recorded author field with the actor's user id.
@@ -98,7 +101,9 @@ fn the_recorded_author_may_not_annotate_but_others_holding_the_role_may() {
         (case(&home, &clock, 10).note, case(&home, &clock, 11).note),
         (22, 21)
     );
-    home.close_clean().expect("Home closes");
+    home.close_with(WorthQueryHomeCloseOptions::DEFAULT)
+        .expect("Home closes")
+        .reclaim();
 }
 
 /// The gated read and every rule decide identically after a Directory reopen,
@@ -126,7 +131,9 @@ fn reads_require_the_ability_and_every_decision_survives_reopen() {
         Category::PermissionDenied,
         "{refused:?}"
     );
-    home.close_clean().expect("Home closes");
+    home.close_with(WorthQueryHomeCloseOptions::DEFAULT)
+        .expect("Home closes")
+        .reclaim();
 
     let home = open(&path, &clock);
     assert_eq!(read(&home, "auditor").ok(), Some(1));
@@ -144,5 +151,7 @@ fn reads_require_the_ability_and_every_decision_survives_reopen() {
         "actor field after reopen",
     );
     close(&home, &clock, "manager", 10).expect("the manager still closes after reopen");
-    home.close_clean().expect("Home closes");
+    home.close_with(WorthQueryHomeCloseOptions::DEFAULT)
+        .expect("Home closes")
+        .reclaim();
 }

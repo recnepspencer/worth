@@ -21,12 +21,14 @@ use worth_query_declaration::facade::{
 use worth_query_publication::facade::application_entry::WorthQueryApplicationRequestQueryDenial;
 
 use super::{
-    CallWorker, WorthQueryAutoIdempotencyKey, WorthQueryHostSession, WorthQueryOwnedSession,
-    WorthQueryOwnedSessionDenial, WorthQuerySessionCommit, WorthQuerySessionQuery,
-    WorthQuerySessionRunDenial,
+    CallWorker, WorthQueryHostSession, WorthQueryOwnedSession, WorthQueryOwnedSessionDenial,
 };
 use crate::background::call_worker::BackgroundCall;
 use crate::background::pending::{pending, WorthQueryBackgroundDenial, WorthQueryPending};
+use crate::session::{
+    WorthQueryAutoIdempotencyKey, WorthQuerySessionCommit, WorthQuerySessionQuery,
+    WorthQuerySessionRunDenial,
+};
 
 type MutationResult<Schema, Intent> =
     <<Intent as ApplicationMutationIntent<Schema>>::Binding as ApplicationMutationBinding<
@@ -43,7 +45,7 @@ where
     Program: ApplicationProgramDefinition<Schema> + 'static,
     Self: Send,
 {
-    /// [`Self::run`] on the session's call worker.
+    /// [`WorthQueryHostSession::run`] on the session's call worker.
     pub fn spawn_run<Intent>(
         &self,
         intent: Intent,
@@ -67,10 +69,10 @@ where
         MutationDenial<Schema, Intent>: Send + 'static,
     {
         let session = self.clone();
-        self.dispatch(move || session.run(intent))
+        self.dispatch(move || session.try_with_session(|call| call.run(intent)))
     }
 
-    /// [`Self::query`] on the session's call worker.
+    /// [`WorthQueryHostSession::query`] on the session's call worker.
     pub fn spawn_query<Intent>(
         &self,
         intent: Intent,
@@ -80,7 +82,7 @@ where
         Intent::Row: Send + 'static,
     {
         let session = self.clone();
-        self.dispatch(move || session.query(intent))
+        self.dispatch(move || session.try_with_session(|call| call.query(intent)))
     }
 
     /// [`Self::with_session`] on the session's call worker, for any other

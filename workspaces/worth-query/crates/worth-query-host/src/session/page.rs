@@ -113,11 +113,11 @@ impl<Schema: ApplicationSchema, Program> WorthQueryHostSession<'_, Schema, Progr
         intent: Intent,
         window: WorthQueryApplicationRootWindow,
     ) -> Result<WorthQueryApplicationRootWindowPage<Intent::Row>, QueryWindowAtError> {
-        let published = match intent.execute_window_in_session_with_execution(
+        let published = match intent.execute_in_session(
             self,
-            execution,
             Some(observation),
-            window.clone(),
+            Some(window.clone()),
+            Some(*execution),
         ) {
             Ok(published) => published,
             Err(denial) => {
@@ -157,7 +157,7 @@ where
         None => WorthQueryApplicationRootWindow::first(width),
     };
     let rows = intent
-        .execute_window_in_session(session, at, window.clone())?
+        .execute_in_session(session, at, Some(window.clone()), None)?
         .into_rows();
     // A kernel that did not page reports no progress: never present its
     // complete rows as a page.

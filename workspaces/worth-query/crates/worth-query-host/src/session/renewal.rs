@@ -118,9 +118,17 @@ impl<'home, Schema: ApplicationSchema, Program> WorthQueryHostSession<'home, Sch
     pub(crate) fn call_principal(
         &self,
     ) -> Cow<'_, WorthQueryAuthenticatedExternalPrincipal<Schema>> {
-        match &self.settings.renewal {
+        self.settings.call_principal()
+    }
+}
+
+impl<Schema: 'static> super::SessionSettings<Schema> {
+    pub(super) fn call_principal(
+        &self,
+    ) -> Cow<'_, WorthQueryAuthenticatedExternalPrincipal<Schema>> {
+        match &self.renewal {
             Some(renewal) => Cow::Owned(renewal.current()),
-            None => Cow::Borrowed(&self.settings.principal),
+            None => Cow::Borrowed(&self.principal),
         }
     }
 }

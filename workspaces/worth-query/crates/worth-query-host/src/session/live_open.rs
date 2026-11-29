@@ -117,11 +117,7 @@ where
         let scope = self.fresh_scope();
         let principal = self.call_principal();
         let request = self.request_as(&principal, &scope);
-        let query_req = request.query(intent);
-        let query_req = match self.settings.query_result_limit {
-            Some(limit) => query_req.limit_results(limit),
-            None => query_req,
-        };
+        let query_req = self.limit_query(request.query(intent));
         let limits = self.resolved_live_limits::<Intent>();
         self.with_funded_advancement(&scope, |phase| open(query_req, &phase, limits))
             .map_err(WorthQueryApplicationLiveOpenRequestDenial::ExecutionRequest)?

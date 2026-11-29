@@ -1,6 +1,7 @@
 //! W8B-2: `committed_basis_version()` changes on every commit and nothing else;
 //! `on_commit` wakes after commits by any session to any entity, isolates a
 //! panicking callback, unregisters on guard drop, and never blocks retirement.
+use worth_query_host::facade::WorthQueryHomeRetirement;
 use std::sync::mpsc::{channel, Receiver, TryRecvError};
 use std::time::Duration;
 
@@ -64,9 +65,11 @@ fn the_committed_basis_version_and_on_commit_follow_every_commit_to_the_home() {
     // An out-of-band commit to another entity kind by another session wakes
     // the same watch, which no per-query subscription would have seen.
     owned
-        .run(RenameProject {
-            project: 2,
-            label: "Later".to_owned(),
+        .try_with_session(|call| {
+            call.run(RenameProject {
+                project: 2,
+                label: "Later".to_owned(),
+            })
         })
         .unwrap();
     notified(&rx);
@@ -102,9 +105,8 @@ fn the_committed_basis_version_and_on_commit_follow_every_commit_to_the_home() {
 
     // Retirement neither waits for the notifier nor for the live guard.
     drop((session, me));
-    if let Err((_, stop)) = home
-        .into_retirement()
-        .try_retire(DEFAULT_HOST_EXECUTION_POLICY)
+    if let Err((_, stop)) =
+        WorthQueryHomeRetirement::new(home).try_retire(DEFAULT_HOST_EXECUTION_POLICY)
     {
         panic!("a commit watch never holds the runtime: {stop:?}");
     }

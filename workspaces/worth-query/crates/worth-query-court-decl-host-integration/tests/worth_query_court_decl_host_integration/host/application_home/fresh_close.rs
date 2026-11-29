@@ -31,7 +31,7 @@ pub(super) fn verify(
     let Err(WorthQueryHomeClosePolicyRefused::Admission {
         owner: home,
         cause: worth_execution::LeaseDenial::EquivalenceContractUnavailable,
-    }) = home.close_with_policy(equivalent)
+    }) = home.close_with(equivalent)
     else {
         panic!("a serial lease without an equivalence registry returns the original Home");
     };

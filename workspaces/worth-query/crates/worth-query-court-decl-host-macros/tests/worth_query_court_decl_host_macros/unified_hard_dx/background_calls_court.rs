@@ -1,6 +1,7 @@
 //! W8B-1: an owned session's `spawn_*` calls return at once and complete on
 //! the session's call worker, in order; they wake their caller, contain a
 //! panicking call, refuse a full queue, and never block a Home's retirement.
+use worth_query_host::facade::WorthQueryHomeRetirement;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::mpsc::channel;
 use std::sync::Arc;
@@ -113,9 +114,8 @@ fn spawned_calls_run_in_order_off_thread_wake_their_caller_and_contain_a_panic()
     );
 
     drop(session);
-    if let Err((_, stop)) = home
-        .into_retirement()
-        .try_retire(DEFAULT_HOST_EXECUTION_POLICY)
+    if let Err((_, stop)) =
+        WorthQueryHomeRetirement::new(home).try_retire(DEFAULT_HOST_EXECUTION_POLICY)
     {
         panic!("the call worker holds no runtime: {stop:?}");
     }
@@ -150,13 +150,11 @@ fn a_full_queue_refuses_busy_and_retirement_never_waits_on_the_worker() {
 
     // Retiring while a call runs refuses (that call still holds the runtime)
     // instead of blocking, and releases the session for every later call.
-    let retiring = match home
-        .into_retirement()
-        .try_retire(DEFAULT_HOST_EXECUTION_POLICY)
-    {
-        Ok(()) => panic!("a running call still holds the runtime"),
-        Err((retiring, _)) => retiring,
-    };
+    let retiring =
+        match WorthQueryHomeRetirement::new(home).try_retire(DEFAULT_HOST_EXECUTION_POLICY) {
+            Ok(()) => panic!("a running call still holds the runtime"),
+            Err((retiring, _)) => retiring,
+        };
     assert!(!session.is_attached());
     open_tx.send(()).unwrap();
     assert_eq!(

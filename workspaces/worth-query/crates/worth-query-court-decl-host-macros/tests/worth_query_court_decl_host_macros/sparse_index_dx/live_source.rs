@@ -2,6 +2,7 @@
 //! and an owned live subscription: edits wake the subscription while index
 //! probes stay exact, and both agree again after a cold reopen.
 use worth_query_host::facade::admission::authenticated_principal::WorthQueryAdmissionClock;
+use worth_query_host::facade::WorthQueryHomeCloseOptions;
 
 use super::program::{open, owner};
 use super::schema::{ReadInbox, INBOX};
@@ -55,7 +56,9 @@ fn a_live_source_query_backs_managed_indexes_and_an_owned_subscription() {
     drop(session);
     live.close().unwrap();
     drop(me);
-    home.close_clean().unwrap();
+    home.close_with(WorthQueryHomeCloseOptions::DEFAULT)
+        .unwrap()
+        .reclaim();
 
     let home = open(&path, &clock);
     ensure_ready(&home, &clock);
@@ -67,6 +70,8 @@ fn a_live_source_query_backs_managed_indexes_and_an_owned_subscription() {
     assert_eq!(focus(&home, &clock, 0, 100), vec![1, 2]);
     assert_eq!(titled(&home, &clock, "al"), vec![1, 2]);
     reopened.close().unwrap();
-    home.close_clean().unwrap();
+    home.close_with(WorthQueryHomeCloseOptions::DEFAULT)
+        .unwrap()
+        .reclaim();
     std::fs::remove_dir_all(path).unwrap();
 }

@@ -1,4 +1,5 @@
 //! Directory Home acceptance court for preview forks.
+use worth_query_host::facade::WorthQueryHomeCloseOptions;
 use worth_foundational::facade::CanonicalDate;
 use worth_query_host::facade::PreviewMode;
 use worth_query_host::facade::{
@@ -77,7 +78,9 @@ fn preview_adoption_refuses_a_stale_head_and_persists_an_adopted_edit() {
         );
 
     }
-    home.close_clean().unwrap();
+    home.close_with(WorthQueryHomeCloseOptions::DEFAULT)
+        .unwrap()
+        .reclaim();
 
     // Reopen and observe the adopted head.
     let home = open_daymark(&path, &clock);
@@ -93,6 +96,8 @@ fn preview_adoption_refuses_a_stale_head_and_persists_an_adopted_edit() {
             Some(CanonicalDate::parse_iso("2026-12-01").unwrap())
         );
     }
-    home.close_clean().unwrap();
+    home.close_with(WorthQueryHomeCloseOptions::DEFAULT)
+        .unwrap()
+        .reclaim();
     std::fs::remove_dir_all(path).unwrap();
 }

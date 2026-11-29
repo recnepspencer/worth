@@ -1,5 +1,6 @@
 //! `session.snapshot()` runs several typed queries against one pinned
 //! committed basis while other sessions commit, and releases its pin on drop.
+use worth_query_host::facade::WorthQueryHomeRetirement;
 use worth_query_host::facade::{
     admission::authenticated_principal::WorthQueryAdmissionClock, DEFAULT_HOST_EXECUTION_POLICY,
 };
@@ -73,9 +74,8 @@ fn a_snapshot_reads_one_basis_across_a_concurrent_commit_and_releases_on_drop() 
     }
     drop(session);
     drop(me);
-    if let Err((_, stop)) = home
-        .into_retirement()
-        .try_retire(DEFAULT_HOST_EXECUTION_POLICY)
+    if let Err((_, stop)) =
+        WorthQueryHomeRetirement::new(home).try_retire(DEFAULT_HOST_EXECUTION_POLICY)
     {
         panic!("no released snapshot pins the Home: {stop:?}");
     }

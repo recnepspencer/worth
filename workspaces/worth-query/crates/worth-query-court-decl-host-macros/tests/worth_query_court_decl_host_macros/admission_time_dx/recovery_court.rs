@@ -1,5 +1,6 @@
 //! Reopening a Directory Home recovers commits that were judged at their own
 //! admission instant: recovery never re-judges them against a later clock.
+use worth_query_host::facade::WorthQueryHomeCloseOptions;
 use crate::time::{controlled_at, unix_nanos};
 use std::path::PathBuf;
 use worth_query_host::facade::runtime::time::ControlledTime;
@@ -27,7 +28,9 @@ fn stamp_last_day(clock: &std::sync::Arc<ControlledTime>, path: &std::path::Path
         })
         .expect("valid on its last Mountain day");
     if clean {
-        home.close_clean().expect("Home closes");
+        home.close_with(WorthQueryHomeCloseOptions::DEFAULT)
+            .expect("Home closes")
+            .reclaim();
     }
 }
 
@@ -43,7 +46,9 @@ fn a_directory_home_reopens_its_stamped_commit_after_the_lot_has_expired() {
         let recovered = lot(&home);
         assert_eq!(recovered.expires_on, date(2026, 11, 26));
         assert_eq!(recovered.stamped_at, at(2026, 11, 27, 1, 30));
-        home.close_clean().expect("Home closes");
+        home.close_with(WorthQueryHomeCloseOptions::DEFAULT)
+            .expect("Home closes")
+            .reclaim();
     }
 }
 
@@ -72,7 +77,9 @@ fn directory_home_reopen_reselects_bridge_and_signal_runtime_policy() {
         report.rows()[0].diagnostics_tier(),
         BridgeDiagnosticsTier::Minimal
     );
-    home.close_clean().expect("checkpoint original Home");
+    home.close_with(WorthQueryHomeCloseOptions::DEFAULT)
+        .expect("checkpoint original Home")
+        .reclaim();
 
     let reopened = WorthQueryApplicationHome::open_directory(
         &path,
@@ -97,5 +104,8 @@ fn directory_home_reopen_reselects_bridge_and_signal_runtime_policy() {
     );
     let signal = reopened.materialize_signal_runtime_diagnostics().unwrap();
     assert_eq!(signal.graph.profile, SignalDiagnosticsTier::Forensic);
-    reopened.close_clean().expect("retire reopened Home");
+    reopened
+        .close_with(WorthQueryHomeCloseOptions::DEFAULT)
+        .expect("retire reopened Home")
+        .reclaim();
 }

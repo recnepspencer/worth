@@ -47,14 +47,12 @@ pub enum WorthQueryHomeRetirementDenialCause {
     ),
 }
 
-impl<Schema: ApplicationSchema, Program: 'static> WorthQueryApplicationHome<Schema, Program> {
-    /// Starts retiring this Home; see [`WorthQueryHomeRetirement::try_retire`].
-    pub fn into_retirement(self) -> WorthQueryHomeRetirement<Schema, Program> {
-        WorthQueryHomeRetirement::Open(Box::new(self))
-    }
-}
-
 impl<Schema: ApplicationSchema, Program: 'static> WorthQueryHomeRetirement<Schema, Program> {
+    /// Takes ownership of a Home for retirement and reclamation.
+    pub fn new(home: WorthQueryApplicationHome<Schema, Program>) -> Self {
+        Self::Open(Box::new(home))
+    }
+
     /// Closes (or continues closing) the Home under `policy` and reclaims its
     /// retired Query resources. On refusal the retirement keeps the Home.
     pub fn try_retire(
@@ -63,8 +61,11 @@ impl<Schema: ApplicationSchema, Program: 'static> WorthQueryHomeRetirement<Schem
     ) -> Result<(), (Self, WorthQueryHomeRetirementStop)> {
         use WorthQueryHomeClosePolicyRefused as Refused;
         let refused = match self {
-            Self::Open(home) => match home.close_clean_with_policy(policy) {
-                Ok(_) => return Ok(()),
+            Self::Open(home) => match home.close_with(policy) {
+                Ok(closed) => {
+                    closed.reclaim();
+                    return Ok(());
+                }
                 Err(Refused::Admission { owner, cause }) => (Self::Open(owner), cause),
                 Err(Refused::Interrupted { owner, cause }) => {
                     return Err((
@@ -135,7 +136,7 @@ impl<Schema: ApplicationSchemaComposition, Program: 'static>
             Err(unretained) => return WorthQueryDirectoryOpenRetired::Unretained(unretained),
         };
         let refusal = refused.detail();
-        match refused.close_with_policy(policy) {
+        match refused.close(policy) {
             Ok(closed) => {
                 closed.reclaim();
                 WorthQueryDirectoryOpenRetired::Retired { refusal }

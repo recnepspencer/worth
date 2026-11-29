@@ -2,6 +2,7 @@
 //! refuses a plain `query`, but pages to exhaustion through `query_page`: one
 //! snapshot walks every row exactly once in the declared order while another
 //! session commits, including across runs of equal ordering keys.
+use worth_query_host::facade::WorthQueryHomeRetirement;
 use std::num::NonZeroUsize;
 use std::path::Path;
 
@@ -150,9 +151,8 @@ fn a_snapshot_pages_past_the_result_ceiling_to_exhaustion_on_one_basis() {
     drop(snapshot);
     drop(session);
     drop(me);
-    if let Err((_, stop)) = home
-        .into_retirement()
-        .try_retire(DEFAULT_HOST_EXECUTION_POLICY)
+    if let Err((_, stop)) =
+        WorthQueryHomeRetirement::new(home).try_retire(DEFAULT_HOST_EXECUTION_POLICY)
     {
         panic!("no page or snapshot pins the Home: {stop:?}");
     }
@@ -170,7 +170,9 @@ fn pages_cross_equal_ordering_keys_exactly_once_and_refuse_what_cannot_page() {
     // cut inside runs of equal keys and resume by row identity.
     let pages = walk(|after| {
         session
-            .query_page(TasksByPriority { project: 2 }, width(3), after)
+            .try_with_session(|call| {
+                call.query_page(TasksByPriority { project: 2 }, width(3), after)
+            })
             .unwrap()
             .into_parts()
     });
@@ -184,13 +186,15 @@ fn pages_cross_equal_ordering_keys_exactly_once_and_refuse_what_cannot_page() {
     assert_eq!(keys, BACKLOG.collect::<Vec<_>>(), "each row exactly once");
 
     // A page cannot be wider than the ceiling; an exactly-one query cannot page.
-    let too_wide = session.query_page(backlog(), width(9), None).unwrap_err();
+    let too_wide = session
+        .try_with_session(|call| call.query_page(backlog(), width(9), None))
+        .unwrap_err();
     assert!(
         format!("{too_wide:?}").contains("ResultLimitExceeded"),
         "{too_wide:?}"
     );
     let exact = session
-        .query_page(ReadTaskDetails { task: 1 }, width(1), None)
+        .try_with_session(|call| call.query_page(ReadTaskDetails { task: 1 }, width(1), None))
         .unwrap_err();
     assert!(
         format!("{exact:?}").contains("CardinalityMismatch"),
@@ -198,9 +202,8 @@ fn pages_cross_equal_ordering_keys_exactly_once_and_refuse_what_cannot_page() {
     );
 
     drop(session);
-    if let Err((_, stop)) = home
-        .into_retirement()
-        .try_retire(DEFAULT_HOST_EXECUTION_POLICY)
+    if let Err((_, stop)) =
+        WorthQueryHomeRetirement::new(home).try_retire(DEFAULT_HOST_EXECUTION_POLICY)
     {
         panic!("the Home retires: {stop:?}");
     }
