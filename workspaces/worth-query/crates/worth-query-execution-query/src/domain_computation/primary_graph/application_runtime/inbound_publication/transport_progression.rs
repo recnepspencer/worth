@@ -39,6 +39,7 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
             request,
         ) {
             CompletionProgress::AlreadyCompleted => (Outcome::AlreadyCompleted, None),
+            CompletionProgress::AtomicPerformed(..) => unreachable!("transport completion has no domain mutation"),
             CompletionProgress::Performed(publication, guard) => (
                 Outcome::Performed(PerformedInstalledTransportCompletion::new(
                     evidence,

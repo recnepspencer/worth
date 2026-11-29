@@ -37,7 +37,8 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
         let (outcome, pending) =
             self.publish_inbound_completion(execution, phase, Arc::clone(&accepted), request, outer);
         match outcome {
-            WorthQueryInboundPublicationOutcome::AlreadyCompleted => {
+            terminal @ (WorthQueryInboundPublicationOutcome::AtomicPerformed
+            | WorthQueryInboundPublicationOutcome::AlreadyCompleted) => {
                 let completion_world = match self
                     .runtime
                     .primary_provider
@@ -65,7 +66,10 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
                     .lock()
                     .unwrap_or_else(|poisoned| poisoned.into_inner())
                     .release_accepted_after_external_terminal(&accepted, completion_world);
-                Ok(Posture::AlreadyCompleted)
+                Ok(match terminal {
+                    WorthQueryInboundPublicationOutcome::AtomicPerformed => Posture::Performed,
+                    _ => Posture::AlreadyCompleted,
+                })
             }
             WorthQueryInboundPublicationOutcome::Performed(performed) => {
                 let terminal = Arc::new(WorthQueryInboundTerminalOwnerResult::from_performed(

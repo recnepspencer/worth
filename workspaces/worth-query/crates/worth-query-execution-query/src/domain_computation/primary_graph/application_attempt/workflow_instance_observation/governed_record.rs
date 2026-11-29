@@ -50,7 +50,8 @@ pub fn observe<Schema>(
         &mut facts,
     )
     .map_err(Denial::Execution)?;
-    let state = match WorkflowInstanceState::from_persisted_tag(state).ok_or(Denial::Corrupt)? {
+    let persisted_state = WorkflowInstanceState::from_persisted_tag(state).ok_or(Denial::Corrupt)?;
+    let state = match persisted_state {
         WorkflowInstanceState::Ready => State::Ready,
         WorkflowInstanceState::Completed => State::Completed,
         WorkflowInstanceState::Cancelled => State::Cancelled,
@@ -84,7 +85,7 @@ pub fn observe<Schema>(
         [target] if *target == lineage => true,
         _ => return Err(Denial::Corrupt),
     };
-    if live && state != State::Ready {
+    if live && !persisted_state.permits_live_membership() {
         return Err(Denial::Corrupt);
     }
     let reference = if is_current_observation && live && occurrence == branch.occurrence_ordinal() {

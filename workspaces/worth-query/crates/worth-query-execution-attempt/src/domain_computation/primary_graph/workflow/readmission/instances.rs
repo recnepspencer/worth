@@ -79,13 +79,13 @@ pub(super) fn readmit(source: &WorkflowSourceRecords<'_, '_, '_>) -> Result<(), 
             .population
             .one(layout.live_instance_lineage_relation, instance)?
         {
-            if live_lineage != lineage || state != WorkflowInstanceState::Ready {
+            if live_lineage != lineage || !state.permits_live_membership() {
                 return Err(source.corrupt(instance, kind));
             }
             let authored_branch = fields
                 .u64(instance, kind, &layout.instance.branch_occurrence)
                 .map_err(Denial::Record)?;
-            // A fork's copied Ready row stays historical; it is not live work on this incarnation.
+            // A fork's copied membership remains historical on this incarnation.
             if authored_branch == source.branch.lifecycle_incarnation().ordinal()
                 && (effective != source.current || data.effective_revision() != source.current)
             {

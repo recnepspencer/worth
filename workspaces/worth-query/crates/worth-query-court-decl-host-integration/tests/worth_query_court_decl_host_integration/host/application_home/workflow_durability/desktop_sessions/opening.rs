@@ -55,7 +55,15 @@ pub(super) fn open(
         Location::MemoryOnly => WorthQueryApplicationHome::open_memory(config),
         Location::Directory(path) => WorthQueryApplicationHome::open_directory(path, config),
     }
-    .unwrap_or_else(|denial| panic!("the workflow Home opens: {denial}"));
+    .unwrap_or_else(|denial| {
+        use worth_query_host::facade::WorthQueryApplicationHomeOpenRefusedPhase;
+        if let Some(WorthQueryApplicationHomeOpenRefusedPhase::CustodyReadmission { cause, .. }) =
+            denial.home_refusal().map(|refusal| refusal.phase())
+        {
+            super::super::super::reopening::opening_failed("workflow Home custody", cause);
+        }
+        super::super::super::reopening::opening_failed("workflow Home", &denial)
+    });
     let workflow = install(
         home.runtime().installed_schema(),
         home.runtime().installed_program(),

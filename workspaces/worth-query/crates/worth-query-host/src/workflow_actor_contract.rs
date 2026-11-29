@@ -79,12 +79,13 @@
 //!
 //! ```
 //! use worth_query_decl::facade::{worth_query_mutation_binding,
-//!     application_operation::ApplicationWorkflowExecutionRequirements};
-//! let _ = worth_query_mutation_binding!(@workflow_requirements [required]
+//!     application_operation::{ApplicationWorkflowExecutionRequirements, WorkflowPosture}};
+//! let posture: WorkflowPosture<()> = worth_query_mutation_binding!(@posture [] [required]
 //!     [ApplicationWorkflowExecutionRequirements::occurrence_only()]);
+//! assert!(posture.execution_requirements().is_applicable());
 //! ```
 //!
 //! ```compile_fail
-//! use worth_query_decl::facade::worth_query_mutation_binding;
-//! let _ = worth_query_mutation_binding!(@workflow_requirements [required] []);
+//! use worth_query_decl::facade::{worth_query_mutation_binding, application_operation::WorkflowPosture};
+//! let _: WorkflowPosture<()> = worth_query_mutation_binding!(@posture [] [required] []);
 //! ```

@@ -267,7 +267,10 @@ pub(super) fn close(home: Arc<Home>, execution: &worth_execution::ExecutionReque
         .expect("no live Home alias")
         .close(execution)
         .unwrap_or_else(|refused| {
-            panic!("inbound custody has a lawful durable handoff: {refused:?}")
+            panic!(
+                "inbound custody has a lawful durable handoff: {refused:?}; Query cause: {:?}",
+                refused.query_denial()
+            )
         })
         .reclaim();
 }

@@ -3,6 +3,7 @@ use std::{any::Any, sync::Arc};
 
 use worth_query_admission::facade::authenticated_principal::WorthQueryRequestScope;
 use worth_query_execution_lineage::facade::ports::CommittedProductPublicationInternalPort as _;
+use worth_query_execution_runtime::facade::ports::AdvancementPhaseInternalPort as _;
 use worth_query_installation::facade::ApplicationSchema;
 
 mod original;
@@ -17,7 +18,7 @@ use crate::domain_computation::primary_graph::{
     WorthQueryAdvancementPhase, WorthQueryApplicationAttemptDenial,
     WorthQueryApplicationCommitReceipt, WorthQueryApplicationEffectProgram,
     WorthQueryApplicationUncommitted, WorthQueryPrimaryGraphApplicationRuntime,
-    WorthQueryRecoveredApplicationCommitReceipt,
+    WorthQueryRecoveredApplicationCommitReceipt, WorthQueryPerformedInboundCompletion,
 };
 
 pub type InboundApplication = dyn Any + Send + Sync;
@@ -82,10 +83,10 @@ pub enum InboundDomainPublication {
 impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema> {
     pub(super) fn publish_atomic<'a>(
         &self,
-        execution: worth_execution::ExecutionRequest<'_, '_>,
+        (execution, phase): (worth_execution::ExecutionRequest<'_, '_>, &WorthQueryAdvancementPhase<'_>),
         request: &WorthQueryRequestScope,
         application: &InboundApplication,
-        branch: WorthQueryProductBranch,
+        (branch, incarnation): (WorthQueryProductBranch, worth_runtime_world::facade::ProductBranchIncarnation),
         accepted: &Arc<WorthQueryAcceptedInboundOccurrence>,
         pending: PendingCompletion<'a>,
     ) -> CompletionProgress<'a> {
@@ -101,7 +102,7 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
             return Progress::Denied(Denial::CompletionPreparation(DomainOperationRequired));
         };
 
-        let outcome = self.with_application_execution_request(execution, request, true, |phase| {
+        let outcome = phase.with_request_scope(&self.runtime.product_runtime, request, |phase| {
             (binding.publish)(InboundCompletionRequest {
                 application,
                 branch,
@@ -112,7 +113,7 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
         });
         use WorthQueryApplicationUncommitted as Uncommitted;
         match outcome {
-            Ok(InboundDomainPublication::Committed(receipt)) => {
+            Ok(InboundDomainPublication::Committed(mut receipt)) => {
                 let Some(publication) = receipt
                     .committed_product_publication()
                     .performed_publication()
@@ -126,7 +127,13 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
                         DomainOperationRequired,
                     ));
                 };
-                Progress::Performed(publication.clone(), pending)
+                let performed = WorthQueryPerformedInboundCompletion::new(
+                    Arc::clone(accepted), incarnation, publication.clone(),
+                );
+                let Some(_delivery) = receipt.take_performed_relational_product_change() else {
+                    return Progress::Denied(Denial::TerminalIndexUnavailable);
+                };
+                self.retain_fresh_atomic_terminal(performed, pending)
             }
             Ok(InboundDomainPublication::AlreadyCommitted(receipt)) => {
                 self.settle_atomic_live_original(&execution, accepted, &receipt, pending)

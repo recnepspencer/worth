@@ -7,6 +7,26 @@ use crate::domain_computation::primary_graph::provider::inbound_terminal_index::
 use worth_query_execution_runtime::facade::ports::ProductRuntimeInternalPort as _;
 
 impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema> {
+    pub(super) fn retain_fresh_atomic_terminal<'a>(
+        &self,
+        performed: WorthQueryPerformedInboundCompletion,
+        pending: PendingCompletion<'a>,
+    ) -> CompletionProgress<'a> {
+        use crate::domain_computation::application_aftermath::WorthQueryInboundTerminalOwnerResult;
+
+        let terminal = WorthQueryInboundTerminalOwnerResult::from_performed(performed);
+        let commit = terminal.publication().publication().commit().identity();
+        let Ok(protection) = self.runtime.product_runtime.owner_ref().history_custody_port()
+            .protect_performed_publication(commit) else {
+                return CompletionProgress::Denied(Denial::TerminalIndexUnavailable);
+            };
+        // The mutation provider owns retirement of the publication receipt.
+        if self.runtime.primary_provider.retain_canonical_inbound_terminal(&terminal, protection).is_err() {
+            return CompletionProgress::Denied(Denial::TerminalIndexUnavailable);
+        }
+        CompletionProgress::AtomicPerformed(pending)
+    }
+
     pub(super) fn settle_atomic_live_original<'a>(
         &self,
         execution: &worth_execution::ExecutionRequest<'_, '_>,

@@ -14,6 +14,11 @@ pub enum WorkflowInstanceState {
 }
 
 impl WorkflowInstanceState {
+    /// An unrouted deadline latches the state without removing live membership.
+    pub const fn permits_live_membership(self) -> bool {
+        matches!(self, Self::Ready | Self::DeadlineElapsed)
+    }
+
     /// Current native record decoding, shared by read projections and command applicability.
     pub fn from_persisted_tag(tag: u64) -> Option<Self> {
         [

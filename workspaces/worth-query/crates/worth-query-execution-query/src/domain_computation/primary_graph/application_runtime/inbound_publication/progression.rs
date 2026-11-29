@@ -62,6 +62,7 @@ pub(super) enum CompletionProgress<'a> {
         crate::domain_computation::execution_runtime::product_world::WorthQueryProductPublicationReceipt,
         PendingCompletion<'a>,
     ),
+    AtomicPerformed(PendingCompletion<'a>),
     ProductUnpublished(WorthQueryProductUnpublishedApplication, PendingCompletion<'a>),
     AtomicUnresolved(
         crate::domain_computation::primary_graph::WorthQueryApplicationUncommitted,
@@ -100,6 +101,7 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
                 )),
                 Some(guard),
             ),
+            CompletionProgress::AtomicPerformed(guard) => (Outcome::AtomicPerformed, Some(guard)),
             CompletionProgress::ProductUnpublished(unpublished, guard) => (
                 Outcome::ProductUnpublished(WorthQueryUnpublishedInboundCompletion::new(
                     accepted,
@@ -231,11 +233,11 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
             let Some(pending) = PendingCompletion::claim(provider, correlation) else {
                 return Progress::Denied(Denial::PublicationPermit);
             };
-            let branch = lease.product_branch();
+            let lease_incarnation = (lease.product_branch(), incarnation);
             drop(selected);
             // The normal mutation pipeline acquires this lane for its own commit.
             drop(coordination);
-            return self.publish_atomic(publication_execution, request, outer, branch, accepted, pending);
+            return self.publish_atomic((publication_execution, phase), request, outer, lease_incarnation, accepted, pending);
         }
         let candidate = match evidence {
             CompletionEvidence::Signed(accepted, _) => provider.validate_inbound_completion_proposal(

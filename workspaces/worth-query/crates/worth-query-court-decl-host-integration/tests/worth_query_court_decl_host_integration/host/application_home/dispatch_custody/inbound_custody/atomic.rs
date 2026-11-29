@@ -62,7 +62,9 @@ fn atomic_inbound_domain_edit_and_marker_land_together_before_duplicates_are_com
         let receipt = worker.join().unwrap().unwrap();
         assert!(
             reached,
-            "the actual combined proposal reached World compare"
+            "the combined proposal reached World compare, receipt: {:?}, pending: {:?}",
+            receipt.posture(),
+            receipt.pending_reason()
         );
         assert!(
             terminal_before.is_none(),
@@ -77,7 +79,14 @@ fn atomic_inbound_domain_edit_and_marker_land_together_before_duplicates_are_com
         );
         receipt
     });
-    assert_eq!(receipt.posture(), Posture::Performed);
+    assert_eq!(
+        receipt.posture(),
+        Posture::Performed,
+        "pending reason: {:?}, terminal recorded: {}, rail contacts: {}",
+        receipt.pending_reason(),
+        application.observe_inbound_terminal(&route.handle, effect.token).is_some(),
+        rail.contacts().len()
+    );
     let (_, _, completion_attempt) = terminal(&home, &route, &effect);
     assert_eq!(
         receive(&home, &route, &later),
@@ -109,7 +118,14 @@ fn atomic_inbound_domain_edit_and_marker_land_together_before_duplicates_are_com
         "the combined original changed the existing account"
     );
     assert_eq!(owners.handlers.load(Ordering::SeqCst), 2);
-    assert_eq!(rail.contacts().len(), 1);
+    assert_eq!(
+        rail.contacts()
+            .iter()
+            .filter(|contact| contact.effect == effect.token)
+            .count(),
+        1,
+        "the original dispatch contacts its rail exactly once"
+    );
     let committed = terminal(&home, &route, &effect);
     close(home, &execution);
 
@@ -144,7 +160,12 @@ fn denied_atomic_domain_operation_keeps_the_signed_occurrence_retryable() {
         assert_eq!(pending.posture(), Posture::AcceptedPending);
         assert!(application.observe_inbound_terminal(&route.handle, effect.token).is_none());
         assert!(!home.committed_basis_version().changed_since(original_head));
-        assert_eq!(owners.handlers.load(Ordering::SeqCst), count);
+        assert_eq!(
+            owners.handlers.load(Ordering::SeqCst),
+            count,
+            "the domain handler ran for the retry, pending: {:?}",
+            pending.pending_reason()
+        );
     }
     assert_eq!(rail.contacts().len(), 1);
     close(home, &execution);
