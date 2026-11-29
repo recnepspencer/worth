@@ -219,6 +219,9 @@ pub fn finish_authorized_compare(
                     .expect("product preparation refused carries WorthQueryProductPreparationRefused"),
             )
         }
+        WorthQueryProviderCompareAndCommitOutcome::DryRun(discarded) => {
+            WorthQueryProviderProgressionOutcome::NoEffect(crate::domain_computation::primary_graph::WorthQueryApplicationNoEffect::from_dry_run(discarded))
+        }
         WorthQueryProviderCompareAndCommitOutcome::NoEffect(no_effect) => {
             if let worth_runtime_world::facade::NoEffectCause::RelationalDenied(denial) = no_effect.cause()
                 && let Some(refusal) = world_no_effect::native_unique_field_refused(&denial, context.provider.graph_ref().layout_ref())

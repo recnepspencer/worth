@@ -57,6 +57,7 @@ where
                 phase,
                 application,
                 completion_storage.complete(WorthQueryProgressedApplicationCommit {
+                    dry_run: false,
                     original_completion,
                     outcome,
                     workflow_settlement_publication: None,

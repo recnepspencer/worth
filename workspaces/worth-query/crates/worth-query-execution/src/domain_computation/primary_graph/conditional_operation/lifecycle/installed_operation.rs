@@ -58,6 +58,7 @@ pub trait WorthQueryInstalledConditionalOperation<Schema>: Send {
         fresh: &worth_runtime_bridge::facade::BridgeFreshAuthoredBindings,
     ) -> Result<(), worth_runtime_bridge::facade::BridgeAuthoredReadmissionDenial>;
 
+    fn managed_clock_binding(&self) -> Option<&BridgeManagedClockBinding>;
     fn selected_lowering(&self) -> Option<Arc<BridgeInstalledConditionalLowering>>;
 
     fn retain_direct_delivery(

@@ -10,7 +10,7 @@ use worth_query_host::facade::{
         bound_advancement_requests_on_this_thread_for_test as bound,
         installed_source_reads_on_this_thread_for_test as reads,
         place_managed_computations_on_this_thread_for_test as place,
-        WorthQueryExecutionPlacementForTest as Placement,
+        WorthQueryReductionCourtSchedule as Placement,
         WorthQueryGeneratedOutputRestorationFailure as RestorationFailure,
         WorthQueryGeneratedOutputRestorationFailureCause as Cause,
         WorthQueryGeneratedOutputSuspensionFailure as SuspensionFailure,
@@ -69,7 +69,7 @@ mod serial {
     #[test]
     fn suspension_and_restoration_refuse_before_their_real_reader_at_both_placements() {
         let _guard = checkpoint_recovery_test_guard();
-        for placement in [Placement::Serial, Placement::Leased(NonZeroUsize::MIN)] {
+        for placement in [Placement::SERIAL, Placement::parallel(NonZeroUsize::MIN)] {
             let _restore = Restore(place(placement), bound(None));
             for memory in [false, true] {
                 bound(None);

@@ -1,5 +1,5 @@
 //! Consume original entry preparation before managed progression enters.
-use super::super::running::start_managed_application_commit;
+use super::super::running::start_application_commit;
 use super::*;
 impl<Schema: ApplicationSchema, Operation, Input, Scope>
     CurrentCommitProgram<
@@ -18,6 +18,7 @@ impl<Schema: ApplicationSchema, Operation, Input, Scope>
         elevation_currentness: Option<WorthQueryElevationCommitCurrentness>,
         aftermath_causality: Option<WorthQueryPendingAftermathCausality>,
         coordination: Option<&crate::domain_computation::primary_graph::provider::WorthQueryApplicationBranchCommitCoordination<'_>>,
+        dry_run: bool,
     ) -> Result<
         super::super::running::completion_storage::PhaseStorage<
             super::super::running::WorthQueryRunningApplicationCommit<
@@ -49,7 +50,7 @@ impl<Schema: ApplicationSchema, Operation, Input, Scope>
             WorthQueryApplicationCommitPreparation::Terminal(outcome) => return Err(outcome),
         };
         let storage = super::super::running::completion_storage::PhaseStorage::prepare(execution)?;
-        let running = start_managed_application_commit(phase, application, prepared)?;
+        let running = start_application_commit(phase, application, prepared, dry_run)?;
         Ok(storage.fill(running))
     }
 }

@@ -25,7 +25,7 @@ use worth_query_host::facade::{
         bound_advancement_requests_on_this_thread_for_test as bound,
         installed_source_reads_on_this_thread_for_test as reads,
         place_managed_computations_on_this_thread_for_test as place,
-        WorthQueryExecutionPlacementForTest as Placement,
+        WorthQueryReductionCourtSchedule as Placement,
     },
 };
 struct Restore(Placement, Option<worth_foundational::ExecutionBudget>);
@@ -51,7 +51,7 @@ enum Stop {
 #[test]
 fn elevation_entries_refuse_before_reading_at_both_placements() {
     let _observation = worth_query_host::facade::primary_graph::WorthQueryExecutionObservation::install_on_this_thread();
-    for placement in [Placement::Serial, Placement::Leased(NonZeroUsize::MIN)] {
+    for placement in [Placement::SERIAL, Placement::parallel(NonZeroUsize::MIN)] {
         let _restore = Restore(place(placement), bound(None));
         for entry in [Entry::Request, Entry::Approval, Entry::Close] {
             run(entry, None);

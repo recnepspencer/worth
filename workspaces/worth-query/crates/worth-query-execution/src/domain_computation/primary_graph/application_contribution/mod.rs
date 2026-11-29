@@ -28,7 +28,7 @@ pub use worth_query_execution_query::facade::domain_computation::primary_graph::
     WorthQueryComputationPartitionStop, WorthQueryComputationPartitionView,
     WorthQueryComputationReadDenial, WorthQueryComputationReader,
     WorthQueryDecisionContextDependencies, WorthQueryDerivedRelationCountOwner,
-    WorthQueryDeterministicReducer, WorthQueryExecutionPlacementForTest,
+    WorthQueryDeterministicReducer, WorthQueryReductionCourtSchedule,
     WorthQueryForeignAdvancementPhase, WorthQueryInstalledApplicationConditionalRegistry,
     WorthQueryInstalledApplicationProducerRegistry, WorthQueryInstalledManagedComputation,
     WorthQueryInstalledOutputProducerRoutes, WorthQueryInstalledOutputReadinessRoutes,

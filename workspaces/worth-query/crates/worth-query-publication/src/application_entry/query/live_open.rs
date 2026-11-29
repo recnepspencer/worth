@@ -38,7 +38,8 @@ where
             .map_err(super::super::WorthQueryApplicationLiveOpenRequestDenial::ExecutionRequest)?
     }
 
-    pub(in crate::application_entry) fn subscribe_in_advancement(
+    /// Open under an existing, funded caller advancement.
+    pub fn subscribe_in_advancement(
         self,
         phase: &AdvancementPhase<'_>,
         live_limits: super::super::WorthQueryApplicationLiveLimits,

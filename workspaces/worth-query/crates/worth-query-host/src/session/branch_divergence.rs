@@ -10,10 +10,13 @@ use worth_query_declaration::facade::{
     },
 };
 use worth_query_execution::facade::{
+    application_contribution::WorthQueryAdvancementDenial,
     graph_inspection::WorthQueryEntityLineagePurpose,
     primary_graph::WorthQueryApplicationProjection,
 };
-use worth_query_publication::facade::application_entry::WorthQueryGovernedHistoryDenial;
+use worth_query_publication::facade::application_entry::{
+    WorthQueryApplicationReadObservationDenial, WorthQueryGovernedHistoryDenial,
+};
 use worth_relational::facade::lineage::classify_disclosed_branch_divergence;
 use worth_runtime_world::facade::CompositeCommitIdentity;
 
@@ -37,9 +40,17 @@ pub struct WorthQueryPreviewBranchDivergence {
     pub changes: Vec<DisclosedEntityBranchChange>,
 }
 
+impl WorthQueryPreviewBranchDivergence {
+    pub fn has_changes(&self) -> bool {
+        !self.changes.is_empty()
+    }
+}
+
 #[derive(Debug)]
 pub enum WorthQueryPreviewBranchDivergenceDenial {
     ForeignHome,
+    Advancement(WorthQueryAdvancementDenial),
+    Comparison(worth_execution::WorkCeilingDenial),
     MainSnapshot(WorthQuerySessionSnapshotDenial),
     PreviewSnapshot(WorthQuerySessionSnapshotDenial),
     MainRead(WorthQueryGovernedHistoryDenial),
@@ -89,39 +100,68 @@ where
             .home()
             .filter(|home| preview.belongs_to(home.primary_graph()))
             .ok_or(Denial::ForeignHome)?;
+        let scope = session.fresh_scope();
+        let principal = session.call_principal();
         let main = session.for_branch(home.active_branch());
         let candidate = session.for_branch(preview.selected_branch());
-        let main_pin = main.snapshot().map_err(Denial::MainSnapshot)?;
-        let preview_pin = candidate.snapshot().map_err(Denial::PreviewSnapshot)?;
-        let main = self
-            .resolve_in::<History, _>(
-                &main,
-                Some(&main_pin.observation),
-                WorthQueryEntityLineagePurpose::Preview,
-            )
-            .map_err(Denial::MainRead)?;
-        let candidate = self
-            .resolve_in::<History, _>(
-                &candidate,
-                Some(&preview_pin.observation),
-                WorthQueryEntityLineagePurpose::Preview,
-            )
-            .map_err(Denial::PreviewRead)?;
-        let main = main
-            .subjects
-            .into_iter()
-            .map(|(lineage, row)| (lineage.entity, (lineage.lineage, row)))
-            .collect();
-        let candidate = candidate
-            .subjects
-            .into_iter()
-            .map(|(lineage, row)| (lineage.entity, (lineage.lineage, row)))
-            .collect();
-        Ok(WorthQueryPreviewBranchDivergence {
-            main_commit: main_pin.selected_commit().clone(),
-            preview_commit: preview_pin.selected_commit().clone(),
-            changes: classify_disclosed_branch_divergence(&main, &candidate),
-        })
+        let main_request = main.request_as(&principal, &scope);
+        let preview_request = candidate.request_as(&principal, &scope);
+        session
+            .with_funded_advancement(&scope, |phase| {
+                let main_pin = main_request
+                    .retain_read(&phase)
+                    .map_err(WorthQueryApplicationReadObservationDenial::ProductSelection)
+                    .map_err(Denial::MainSnapshot)?;
+                let preview_pin = preview_request
+                    .retain_read(&phase)
+                    .map_err(WorthQueryApplicationReadObservationDenial::ProductSelection)
+                    .map_err(Denial::PreviewSnapshot)?;
+                let purpose = WorthQueryEntityLineagePurpose::Preview;
+                let main = self
+                    .resolve_in_advancement::<History>(
+                        &phase,
+                        &main_request,
+                        Some(&main_pin),
+                        purpose,
+                    )
+                    .map_err(Denial::MainRead)?;
+                let preview = self
+                    .resolve_in_advancement::<History>(
+                        &phase,
+                        &preview_request,
+                        Some(&preview_pin),
+                        purpose,
+                    )
+                    .map_err(Denial::PreviewRead)?;
+                let execution = phase
+                    .checked_execution_request_for(home.primary_graph().product_runtime())
+                    .map_err(Denial::Advancement)?;
+                let (changes, _) = execution
+                    .run_native_with_checkpoint(|checkpoint| {
+                        checkpoint.checkpoint(main.subjects.len() as u64)?;
+                        checkpoint.checkpoint(preview.subjects.len() as u64)?;
+                        let main = main
+                            .subjects
+                            .into_iter()
+                            .map(|(lineage, row)| (lineage.entity, (lineage.lineage, row)))
+                            .collect();
+                        let preview = preview
+                            .subjects
+                            .into_iter()
+                            .map(|(lineage, row)| (lineage.entity, (lineage.lineage, row)))
+                            .collect();
+                        Ok(classify_disclosed_branch_divergence(&main, &preview))
+                    })
+                    .map_err(Denial::Comparison)?;
+                Ok(WorthQueryPreviewBranchDivergence {
+                    main_commit: main_pin.selected_commit().clone(),
+                    preview_commit: preview_pin.selected_commit().clone(),
+                    changes: changes
+                        .map_err(worth_execution::WorkCeilingDenial::Stopped)
+                        .map_err(Denial::Comparison)?,
+                })
+            })
+            .map_err(Denial::Advancement)?
     }
 }
 
@@ -132,6 +172,8 @@ worth_query_admission::query_denial_report!(
         Self::PreviewSnapshot(cause) => (from cause),
         Self::MainRead(cause) => (from cause),
         Self::PreviewRead(cause) => (from cause),
+        Self::Advancement(cause) => (from cause),
+        Self::Comparison(cause) => (from cause),
         Self::ForeignHome => (Authorization),
     }
 );

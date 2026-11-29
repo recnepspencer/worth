@@ -39,13 +39,35 @@ pub struct WorthQueryInstalledHostConditionalProvider<
     >,
     provider: std::sync::Arc<Provider>,
     authored_predicate: Option<WorthQueryAuthoredHostPredicateBinding<N, Provider>>,
-    output_comparator: Option<WorthQueryBoundHostOutputComparator<N>>,
     output_version: Option<WorthQueryBoundHostOutputVersion<N>>,
 }
 
 impl<Schema, ApplicationOperation, Input, D, O, F, N>
     WorthQueryInstalledApplicationConditionalNode<Schema, ApplicationOperation, Input, D, O, F, N>
 {
+    /// Bind the output comparator to this installed node. Both temporal
+    /// predicates and derived readiness lower this same provider to Signal.
+    pub fn bind_host_output_comparator_provider<P>(
+        mut self,
+        provider: P,
+    ) -> Result<Self, WorthQueryConditionalApplicationOperationDenial>
+    where
+        P: WorthQueryHostConditionalOutputComparatorProvider<N>,
+    {
+        validate_semantic_identity(provider.semantic_identity())?;
+        self.output_comparator = Some(WorthQueryBoundHostOutputComparator::Memory(
+            std::sync::Arc::new(provider),
+        ));
+        Ok(self)
+    }
+
+    #[doc(hidden)]
+    pub fn retain_output_comparator_for_runtime(
+        &self,
+    ) -> Option<WorthQueryBoundHostOutputComparator<N>> {
+        self.output_comparator.clone()
+    }
+
     pub fn bind_host_predicate_provider<Provider>(
         self,
         provider: Provider,
@@ -70,7 +92,6 @@ impl<Schema, ApplicationOperation, Input, D, O, F, N>
             node: self,
             provider: std::sync::Arc::new(provider),
             authored_predicate: None,
-            output_comparator: None,
             output_version: None,
         })
     }
@@ -97,11 +118,7 @@ where
     where
         OutputComparator: WorthQueryHostConditionalOutputComparatorProvider<N>,
     {
-        let identity = provider.semantic_identity();
-        validate_semantic_identity(identity)?;
-        self.output_comparator = Some(WorthQueryBoundHostOutputComparator::Memory(
-            std::sync::Arc::new(provider),
-        ));
+        self.node = self.node.bind_host_output_comparator_provider(provider)?;
         Ok(self)
     }
 
@@ -161,7 +178,7 @@ where
     pub fn retain_output_comparator_for_runtime(
         &self,
     ) -> Option<WorthQueryBoundHostOutputComparator<N>> {
-        self.output_comparator.clone()
+        self.node.retain_output_comparator_for_runtime()
     }
     #[doc(hidden)]
     pub fn retain_output_version_for_runtime(&self) -> Option<WorthQueryBoundHostOutputVersion<N>> {

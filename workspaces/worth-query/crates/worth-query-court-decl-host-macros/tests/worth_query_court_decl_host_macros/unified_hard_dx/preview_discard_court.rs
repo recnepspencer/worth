@@ -221,10 +221,10 @@ fn preview_modes_isolate_components_and_release_live_observation() {
                 })
                 .unwrap();
         }
-        let compared = session.compare_to_main(&preview, read.clone()).unwrap();
-        assert_eq!(compared.main, baseline);
-        assert_eq!(compared.has_changes(), relational);
-        assert_eq!(compared.main_commit, original);
+        let pinned_main = session.snapshot().unwrap();
+        assert_eq!(pinned_main.query(read.clone()).unwrap(), baseline);
+        assert_eq!(pinned_main.selected_commit(), &original);
+        drop(pinned_main);
         if relational {
             assert!(live.refresh(&session).unwrap().is_some());
         }

@@ -71,7 +71,7 @@ pub fn run_locality(count: usize) -> LocalityRun {
         use worth_query_execution::facade::domain_computation::bound_advancement_requests_on_this_thread_for_test as bound;
         use worth_query_execution::facade::domain_computation::place_managed_computations_on_this_thread_for_test as place;
         use worth_query_execution::facade::domain_computation::WorthQueryExecutionObservation;
-        use worth_query_execution::facade::domain_computation::WorthQueryExecutionPlacementForTest as Placement;
+        use worth_query_execution::facade::domain_computation::WorthQueryReductionCourtSchedule as Placement;
         let _controls = WorthQueryExecutionObservation::install_on_this_thread();
         struct Restore(Placement, Option<worth_foundational::ExecutionBudget>);
         impl Drop for Restore {
@@ -81,7 +81,7 @@ pub fn run_locality(count: usize) -> LocalityRun {
             }
         }
         let _restore = Restore(
-            place(Placement::Serial),
+            place(Placement::SERIAL),
             bound(Some(worth_foundational::ExecutionBudget::new(
                 NonZeroUsize::MIN,
                 None,

@@ -3,7 +3,7 @@ use std::sync::Arc;
 use crate::facade::{
     BridgeConditionalDenialKind, BridgeManagedClockInstallationParts,
     BridgeManagedClockObservationOutcome, BridgeManagedClockObservationParts,
-    BridgeManagedConditionalExecutionRequest, BridgeManagedTemporalDenialKind,
+    BridgeManagedConditionalComputeInput, BridgeManagedConditionalExecutionRequest, BridgeManagedTemporalDenialKind,
     BridgeManagedTemporalIntentIdentity, BridgeManagedTemporalIntentLifecycle,
     BridgeManagedTemporalIntentReconciliation, BridgeManagedTemporalIntentReconciliationParts,
 };
@@ -290,7 +290,7 @@ fn managed_due_wake_executes_only_its_exact_conditional_lowering() {
                 attempt: 2,
             },
             Some(&decision),
-            &mut (),
+            &mut BridgeManagedConditionalComputeInput::new(2),
         )
         .unwrap();
     assert_eq!(replay.bridge_execution_counters().signal_slot_reuse_hits, 1);
@@ -301,6 +301,14 @@ fn managed_due_wake_executes_only_its_exact_conditional_lowering() {
         0
     );
     assert_eq!(replay.signal().counters().compute_contacts, 0);
+
+    let observation = replay.retain_causal_observation();
+    let previous = observation.previous_temporal_value().unwrap();
+    assert_eq!(previous.captured_at_tick().get(), due.ready_coordinate());
+    assert_eq!(
+        previous.aspect_version().get(decision.signal().output_aspect()),
+        decision.signal().output_version()
+    );
 
     let (_foreign_owner, foreign_lowering) =
         install(always_eligible_contract("query:one"), "managed-time");

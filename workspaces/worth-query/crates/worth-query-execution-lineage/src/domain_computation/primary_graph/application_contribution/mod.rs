@@ -203,6 +203,6 @@ pub use request_execution::{
     WorthQueryAdvancementDenial, WorthQueryAdvancementEventForTest,
     WorthQueryAdvancementEventKindForTest, WorthQueryAdvancementIdentityForTest,
     WorthQueryAdvancementObservationForTest, WorthQueryAdvancementPhase,
-    WorthQueryBootstrapAdvancementPhase, WorthQueryExecutionPlacementForTest,
+    WorthQueryBootstrapAdvancementPhase, WorthQueryReductionCourtSchedule,
     WorthQueryForeignAdvancementPhase,
 };

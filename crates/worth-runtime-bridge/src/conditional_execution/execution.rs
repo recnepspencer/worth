@@ -123,6 +123,23 @@ impl super::execution_view::BridgeConditionalExecutionView<'_> {
         request: BridgeConditionalExecutionRequest<'_>,
         compute_context: &mut dyn std::any::Any,
     ) -> Result<BridgeConditionalDecisionEvidence, BridgeConditionalDenial> {
+        self.execute_admitted_conditional_with_causality(
+            execution_request,
+            session,
+            request,
+            compute_context,
+            None,
+        )
+    }
+
+    pub(super) fn execute_admitted_conditional_with_causality(
+        &self,
+        execution_request: worth_execution::ExecutionRequest<'_, '_>,
+        session: &BridgeConditionalEvaluationSession,
+        request: BridgeConditionalExecutionRequest<'_>,
+        compute_context: &mut dyn std::any::Any,
+        managed_causality: Option<super::managed_wake_execution::ManagedWakeCausalInput>,
+    ) -> Result<BridgeConditionalDecisionEvidence, BridgeConditionalDenial> {
         let mut counters = BridgeConditionalExecutionCounters {
             signal_graph_checks: 1,
             snapshot_admission_attempts: 0,
@@ -169,6 +186,7 @@ impl super::execution_view::BridgeConditionalExecutionView<'_> {
             self.bridge.signal_runtime_key,
             RetainedBridgeDecisionOutcome {
                 history,
+                managed_causality,
                 reservation: decision_reservation,
                 source_snapshot: session.source_snapshot.as_ref().map(std::sync::Arc::clone),
                 signal,

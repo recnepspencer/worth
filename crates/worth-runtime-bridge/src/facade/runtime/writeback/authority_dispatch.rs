@@ -20,12 +20,7 @@ impl RuntimeBridge {
         let receipt = match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
             authority.execute_writeback(request.clone())
         })) {
-            Ok(result) => result.map_err(|transport_error| {
-                BridgeWritebackError::new(
-                    BridgeWritebackErrorKind::StrategyFailed,
-                    format!("truth writeback authority failed: {transport_error}"),
-                )
-            }),
+            Ok(result) => result,
             Err(panic_content) => Err(BridgeWritebackError::new(
                 BridgeWritebackErrorKind::StrategyPanicked,
                 format!(
@@ -35,16 +30,12 @@ impl RuntimeBridge {
             )),
         }?;
         validate_writeback_receipt_contract(&request, &receipt)?;
-        if receipt.outcome_class() == BridgeWritebackOutcomeClass::Rejected {
-            let failure_class = receipt
-                .failure_class()
-                .expect("validated rejected receipts carry a failure class");
+        if let (BridgeWritebackOutcomeClass::Rejected, Some(failure_class)) =
+            (receipt.outcome_class(), receipt.failure_class())
+        {
             return Err(BridgeWritebackError::new(
                 map_writeback_failure_class(failure_class),
-                format!(
-                    "truth writeback authority rejected request `{}` with failure `{failure_class:?}`",
-                    receipt.request_digest()
-                ),
+                "The truth writeback authority rejected the request.",
             ));
         }
         Ok(receipt)

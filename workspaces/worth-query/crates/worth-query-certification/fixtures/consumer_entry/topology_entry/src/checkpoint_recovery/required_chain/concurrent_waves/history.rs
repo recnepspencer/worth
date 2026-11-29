@@ -8,7 +8,7 @@ use worth_query_host::facade::primary_graph::{
     place_managed_computations_on_this_thread_for_test as place,
     WorthQueryAdvancementEventKindForTest as Kind,
     WorthQueryAdvancementIdentityForTest as Identity,
-    WorthQueryExecutionPlacementForTest as Placement,
+    WorthQueryReductionCourtSchedule as Placement,
 };
 struct Restore(Placement);
 impl Drop for Restore {
@@ -170,7 +170,7 @@ pub(super) fn run_costs(
             .unwrap();
         assert_eq!(output.rows()[0].value, length(expected));
     }
-    let overlap = matches!(placement, Placement::Leased(width) if width.get() > 1)
+    let overlap = matches!(placement, Placement::Physical(worth_execution::workers::ExecutionPlacement::Parallel { max_workers }) if max_workers.get() > 1)
         && !matches!(failure, Some((_, Failure::Prepare)));
     let schedule = Schedule::declared(roots.to_vec(), costs.to_vec(), failure, overlap);
     arm(Some(schedule.clone()));
@@ -348,7 +348,7 @@ mod serial {
                 "complete" => Some((rank, Failure::Complete)),
                 phase => panic!("unknown declared failure phase {phase}"),
             };
-            let posture = NonZeroUsize::new(workers).map_or(Placement::Serial, Placement::Leased);
+            let posture = NonZeroUsize::new(workers).map_or(Placement::SERIAL, Placement::parallel);
             let observed = run(posture, failure);
             if failure.is_none() {
                 assert!(

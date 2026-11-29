@@ -38,8 +38,7 @@ impl crate::adapter::TruthWritebackAuthority for RejectingWritebackAuthority {
     fn execute_writeback(
         &self,
         request: crate::adapter::TruthWritebackRequest,
-    ) -> Result<crate::adapter::TruthWritebackReceipt, crate::adapter::TruthWritebackAuthorityError>
-    {
+    ) -> Result<crate::adapter::TruthWritebackReceipt, crate::facade::BridgeWritebackError> {
         Ok(
             crate::adapter::TruthWritebackReceipt::new_with_failure_class(
                 crate::facade::BridgeWritebackOutcomeClass::Rejected,
@@ -54,9 +53,9 @@ impl crate::adapter::TruthWritebackAuthority for FailingWritebackAuthority {
     fn execute_writeback(
         &self,
         _request: crate::adapter::TruthWritebackRequest,
-    ) -> Result<crate::adapter::TruthWritebackReceipt, crate::adapter::TruthWritebackAuthorityError>
-    {
-        Err(crate::adapter::TruthWritebackAuthorityError::new(
+    ) -> Result<crate::adapter::TruthWritebackReceipt, crate::facade::BridgeWritebackError> {
+        Err(crate::facade::BridgeWritebackError::new(
+            crate::facade::BridgeWritebackErrorKind::StrategyFailed,
             "writeback authority transport failure",
         ))
     }
@@ -66,8 +65,7 @@ impl crate::adapter::TruthWritebackAuthority for PanickingWritebackAuthority {
     fn execute_writeback(
         &self,
         _request: crate::adapter::TruthWritebackRequest,
-    ) -> Result<crate::adapter::TruthWritebackReceipt, crate::adapter::TruthWritebackAuthorityError>
-    {
+    ) -> Result<crate::adapter::TruthWritebackReceipt, crate::facade::BridgeWritebackError> {
         panic!("writeback strategy panic");
     }
 }
@@ -76,8 +74,7 @@ impl crate::adapter::TruthWritebackAuthority for MismatchedReceiptWritebackAutho
     fn execute_writeback(
         &self,
         request: crate::adapter::TruthWritebackRequest,
-    ) -> Result<crate::adapter::TruthWritebackReceipt, crate::adapter::TruthWritebackAuthorityError>
-    {
+    ) -> Result<crate::adapter::TruthWritebackReceipt, crate::facade::BridgeWritebackError> {
         let mut prior_request = self
             .prior_request
             .write()
@@ -96,8 +93,7 @@ impl crate::adapter::TruthWritebackAuthority for MalformedRejectedReceiptWriteba
     fn execute_writeback(
         &self,
         request: crate::adapter::TruthWritebackRequest,
-    ) -> Result<crate::adapter::TruthWritebackReceipt, crate::adapter::TruthWritebackAuthorityError>
-    {
+    ) -> Result<crate::adapter::TruthWritebackReceipt, crate::facade::BridgeWritebackError> {
         Ok(crate::adapter::TruthWritebackReceipt::new(
             crate::facade::BridgeWritebackOutcomeClass::Rejected,
             &request,
@@ -109,8 +105,7 @@ impl crate::adapter::TruthWritebackAuthority for MalformedSuccessfulReceiptWrite
     fn execute_writeback(
         &self,
         request: crate::adapter::TruthWritebackRequest,
-    ) -> Result<crate::adapter::TruthWritebackReceipt, crate::adapter::TruthWritebackAuthorityError>
-    {
+    ) -> Result<crate::adapter::TruthWritebackReceipt, crate::facade::BridgeWritebackError> {
         Ok(
             crate::adapter::TruthWritebackReceipt::new_with_failure_class(
                 crate::facade::BridgeWritebackOutcomeClass::AuthoritativeCommit,

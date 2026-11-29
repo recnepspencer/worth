@@ -5,7 +5,7 @@ use worth_query_execution::court_doors_for_test::domain_computation::primary_gra
 use crate::domain_computation::primary_graph::application_contribution::computation::wave_dispatch::tests::member_result;
 use crate::domain_computation::primary_graph::application_contribution::computation::wave_dispatch::tests::run;
 use worth_query_execution::facade::domain_computation::place_managed_computations_on_this_thread_for_test as place;
-use worth_query_execution::facade::domain_computation::WorthQueryExecutionPlacementForTest as Placement;
+use worth_query_execution::facade::domain_computation::WorthQueryReductionCourtSchedule as Placement;
 
 #[test]
 fn certified_placement_perturbs_the_actual_owned_wave() {

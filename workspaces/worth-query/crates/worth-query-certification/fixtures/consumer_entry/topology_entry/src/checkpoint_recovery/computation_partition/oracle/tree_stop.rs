@@ -5,7 +5,7 @@ use std::num::NonZeroUsize;
 use worth_query_host::facade::application_contribution::{
     WorthQueryPartitionedTreeRebuildCause as Rebuild, WorthQueryPartitionedTreeRun as TreeRun,
 };
-use worth_query_host::facade::primary_graph::WorthQueryExecutionPlacementForTest as Placement;
+use worth_query_host::facade::primary_graph::WorthQueryReductionCourtSchedule as Placement;
 
 const PARTITIONS: usize = 32;
 
@@ -106,7 +106,7 @@ mod serial {
         let _guard = checkpoint_recovery_test_guard();
         for fault in fault_positions() {
             for retained in [false, true] {
-                let serial = stopped(Placement::Serial, retained, fault, None);
+                let serial = stopped(Placement::SERIAL, retained, fault, None);
                 assert!(matches!(
                     serial.outcome,
                     Err(WorthQueryPartitionedComputationDenial::ReducerPanicked)
@@ -126,7 +126,7 @@ mod serial {
                 }
                 for workers in [1, 2, 4] {
                     let run = stopped(
-                        Placement::Leased(NonZeroUsize::new(workers).unwrap()),
+                        Placement::parallel(NonZeroUsize::new(workers).unwrap()),
                         retained,
                         fault,
                         Some(&serial.tree_runs),

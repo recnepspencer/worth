@@ -3,7 +3,7 @@ use crate::domain_computation::primary_graph::application_attempt::provider_exec
 use worth_query_execution::facade::domain_computation::bound_advancement_requests_on_this_thread_for_test as bound;
 use worth_query_execution::facade::domain_computation::installed_source_reads_on_this_thread_for_test as reads;
 use worth_query_execution::facade::domain_computation::place_managed_computations_on_this_thread_for_test as place;
-use worth_query_execution::facade::domain_computation::WorthQueryExecutionPlacementForTest as Placement;
+use worth_query_execution::facade::domain_computation::WorthQueryReductionCourtSchedule as Placement;
 use worth_query_execution::facade::application_contribution::WorthQueryManagedComputationResourceDenial as Resource;
 use std::num::NonZeroUsize;
 pub struct Restore(Placement, Option<worth_foundational::ExecutionBudget>);
@@ -17,7 +17,7 @@ impl Drop for Restore {
 fn redispatch_refuses_before_outbox_reads_and_transport_at_both_placements() {
     let _observation =
         worth_query_execution::facade::domain_computation::WorthQueryExecutionObservation::install_on_this_thread();
-    for placement in [Placement::Serial, Placement::Leased(NonZeroUsize::MIN)] {
+    for placement in [Placement::SERIAL, Placement::parallel(NonZeroUsize::MIN)] {
         let _restore = Restore(place(placement), bound(None));
         let (world, _, handle, admission) = real_handle(221, "redispatch-custody");
         let authority = authority(&world, &handle, &admission);

@@ -62,17 +62,37 @@ pub struct WorthQueryRecurringNode<Rule>(PhantomData<fn() -> Rule>);
 
 impl<Rule: WorthQueryRecurringRuleIdentity> WorthQueryRecurringNode<Rule> {
     /// The rule's operation conditional node, located by [`WorthQueryRecurringRuleIdentity::NODE`].
-    ///
-    /// # Panics
-    ///
-    /// Panics when `Rule::NODE` is not a valid conditional-node identity.
-    pub fn reference() -> WorthQueryConditionalNodeRef<Rule, Rule, Rule, Self> {
-        WorthQueryConditionalNodeRef::from_declared_location(
-            WorthQueryConditionalNodeLocation::operation(Rule::NODE)
-                .expect("a recurring rule declares a valid conditional-node identity"),
-        )
+    pub fn reference(
+    ) -> Result<WorthQueryConditionalNodeRef<Rule, Rule, Rule, Self>, WorthQueryRecurringNodeDenial>
+    {
+        let location = WorthQueryConditionalNodeLocation::operation(Rule::NODE)
+            .map_err(|detail| WorthQueryRecurringNodeDenial { detail })?;
+        Ok(WorthQueryConditionalNodeRef::from_declared_location(
+            location,
+        ))
     }
 }
+
+/// The authored recurring node identity failed the conditional-location contract.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct WorthQueryRecurringNodeDenial {
+    detail: &'static str,
+}
+
+impl WorthQueryRecurringNodeDenial {
+    pub fn detail(self) -> &'static str {
+        self.detail
+    }
+}
+
+worth_query_admission::query_denial_report!(
+    WorthQueryRecurringNodeDenial,
+    "query.host.temporal.recurring_node",
+    "The recurring rule declares an invalid conditional node identity.",
+    match {
+        Self { .. } => (InvalidInput),
+    }
+);
 
 /// Caller-pumped named clock of recurring rule `Rule`.
 pub struct WorthQueryRecurringClock<Rule>(PhantomData<fn() -> Rule>);
@@ -254,4 +274,30 @@ fn occurrence_identities(
     let idempotency = WorthQueryTemporalIntentIdempotencyRelation::declare(&key)
         .map_err(|_denial| "Recurring operation refused.".to_owned())?;
     Ok((input, idempotency))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{WorthQueryRecurringNode, WorthQueryRecurringRuleIdentity};
+
+    struct InvalidRule;
+
+    impl WorthQueryRecurringRuleIdentity for InvalidRule {
+        const NODE: &'static str = "rule\0node";
+        const CLOCK: &'static str = "rule-clock";
+        const PROJECTOR: &'static str = "rule-projector";
+        const INVOKER: &'static str = "rule-invoker";
+        const PRINCIPAL_SOURCE: &'static str = "rule-principal";
+    }
+
+    #[test]
+    fn invalid_recurring_node_identity_returns_a_denial() {
+        let Err(denial) = WorthQueryRecurringNode::<InvalidRule>::reference() else {
+            panic!("invalid identity was accepted");
+        };
+        assert_eq!(
+            denial.detail(),
+            "invalid-conditional-node-location-identity"
+        );
+    }
 }

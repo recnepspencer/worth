@@ -51,7 +51,7 @@ where
         OwnerCalls,
         usize,
         usize,
-        worth_query_host::facade::primary_graph::WorthQueryExecutionPlacementForTest,
+        worth_query_host::facade::primary_graph::WorthQueryReductionCourtSchedule,
     );
     let observation: Rc<RefCell<Option<ComputeObservation>>> = Rc::new(RefCell::new(None));
     let completing = observation.clone();

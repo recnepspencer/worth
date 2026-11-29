@@ -12,6 +12,28 @@ where
         self.observe_clock(execution, false)
     }
 
+    /// Observe one clock step and forward its granular invalidations after
+    /// releasing the operation and Signal owner guards. A refresh-required
+    /// batch is delivered even when it contains no exact invalidations.
+    pub fn observe_deltas(
+        &mut self,
+        execution: &worth_execution::ExecutionRequest<'_, '_>,
+        deliver: impl FnOnce(
+            crate::domain_computation::primary_graph::WorthQueryGranularInvalidationDeliveryBatch,
+        ),
+    ) -> WorthQueryConditionalClockObservationOutcome<Clock> {
+        let mut outcome = self.observe(execution);
+        if let WorthQueryConditionalClockObservationOutcome::Accepted(receipt)
+        | WorthQueryConditionalClockObservationOutcome::Duplicate(receipt) = &mut outcome
+        {
+            let batch = receipt.take_granular_invalidation_batch();
+            if !batch.is_empty() {
+                deliver(batch);
+            }
+        }
+        outcome
+    }
+
     /// Retains exact computed writeback sources on the returned receipt.
     pub fn observe_for_writeback(
         &mut self,

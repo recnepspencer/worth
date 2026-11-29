@@ -214,14 +214,7 @@ where
         WorthQueryApplicationLiveOutcome<Query<Schema, Intent>, QueryResult<Schema, Intent>>,
         WorthQueryApplicationLiveNextDenial,
     > {
-        // A request for another application or branch is refused before it can open an
-        // advancement: its interruption is not this subscription's to observe.
-        if !std::ptr::eq(self.application, fresh_request.application) {
-            return Err(WorthQueryApplicationLiveNextDenial::ForeignApplication);
-        }
-        if self.branch != fresh_request.branch {
-            return Err(WorthQueryApplicationLiveNextDenial::ForeignBranch);
-        }
+        self.check_request_affinity(fresh_request)?;
         // The subscription's terminal law comes before the open: an interrupted request
         // ends the subscription with its own terminal outcome, and a later call reports
         // `Closed`. Neither check reads.
@@ -231,7 +224,7 @@ where
         let result = self
             .application
             .with_application_advancement(fresh_request.scope, |phase| {
-                self.next_in_advancement(&phase, fresh_request)
+                self.next_admitted_in_advancement(&phase, fresh_request)
             });
         match result {
             Ok(outcome) => outcome,
@@ -256,7 +249,41 @@ where
         }
     }
 
-    fn next_in_advancement(
+    /// Advance from the current checkpoint under the caller's funded phase.
+    pub fn next_in_advancement(
+        &mut self,
+        phase: &worth_query_execution::facade::application_contribution::WorthQueryAdvancementPhase<
+            '_,
+        >,
+        fresh_request: &WorthQueryApplicationRequest<'_, '_, '_, Schema>,
+    ) -> Result<
+        WorthQueryApplicationLiveOutcome<Query<Schema, Intent>, QueryResult<Schema, Intent>>,
+        WorthQueryApplicationLiveNextDenial,
+    > {
+        self.check_request_affinity(fresh_request)?;
+        phase
+            .checked_execution_request_for(self.application.product_runtime())
+            .map_err(WorthQueryApplicationLiveNextDenial::ExecutionRequest)?;
+        if let Some(outcome) = self.lease.observe_interruption(fresh_request.scope) {
+            return Ok(outcome);
+        }
+        self.next_admitted_in_advancement(phase, fresh_request)
+    }
+
+    fn check_request_affinity(
+        &self,
+        request: &WorthQueryApplicationRequest<'_, '_, '_, Schema>,
+    ) -> Result<(), WorthQueryApplicationLiveNextDenial> {
+        if !std::ptr::eq(self.application, request.application) {
+            return Err(WorthQueryApplicationLiveNextDenial::ForeignApplication);
+        }
+        if self.branch != request.branch {
+            return Err(WorthQueryApplicationLiveNextDenial::ForeignBranch);
+        }
+        Ok(())
+    }
+
+    fn next_admitted_in_advancement(
         &mut self,
         phase: &worth_query_execution::facade::application_contribution::WorthQueryAdvancementPhase<
             '_,

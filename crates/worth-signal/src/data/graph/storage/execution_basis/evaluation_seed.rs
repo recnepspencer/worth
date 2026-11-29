@@ -69,6 +69,18 @@ impl SignalEvaluationStorage {
         Ok(())
     }
 
+    pub(in crate::data::graph) fn settled_value_components(
+        &self,
+        node: NodeId,
+    ) -> Option<(crate::data::aspect::AspectVersion, Option<crate::data::output::OutputIdentity>)> {
+        let index = node.index() as usize;
+        let hot = self.hot.get(index)?.as_ref()?;
+        let identity = self.warm.get(index)
+            .and_then(|warm| warm.runtime_artifact_state.as_ref())
+            .and_then(|state| state.warm().output_identity.clone());
+        Some((hot.aspect_version_header.global(), identity))
+    }
+
     #[cfg(test)]
     pub(super) fn retained_node_observation(
         &self,

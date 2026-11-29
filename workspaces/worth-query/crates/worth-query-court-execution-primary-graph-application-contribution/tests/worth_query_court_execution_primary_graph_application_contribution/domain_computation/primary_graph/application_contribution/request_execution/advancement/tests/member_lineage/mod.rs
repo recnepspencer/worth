@@ -40,9 +40,9 @@ fn wave_and_member_descendants_share_the_advancements_work_ceiling() {
         worth_query_execution::facade::domain_computation::WorthQueryExecutionObservation::install_on_this_thread();
     const UNITS: u64 = 3;
     for posture in [
-        Placement::Serial,
-        Placement::Leased(NonZeroUsize::MIN),
-        Placement::Leased(NonZeroUsize::new(4).unwrap()),
+        Placement::SERIAL,
+        Placement::parallel(NonZeroUsize::MIN),
+        Placement::parallel(NonZeroUsize::new(4).unwrap()),
     ] {
         let _restore = Restore(
             place(posture),
@@ -100,7 +100,7 @@ fn a_partition_drawn_from_the_root_is_refused_inside_a_wave_member() {
     let _observation =
         worth_query_execution::facade::domain_computation::WorthQueryExecutionObservation::install_on_this_thread();
     for workers in [NonZeroUsize::MIN, NonZeroUsize::new(4).unwrap()] {
-        let _restore = Restore(place(Placement::Leased(workers)), bound(None));
+        let _restore = Restore(place(Placement::parallel(workers)), bound(None));
         let root = request();
         root.run_advancement_for_test(None, None, |_| {
             let wave = root.wave_for_test();

@@ -14,7 +14,7 @@ use worth_foundational::facade::ExecutionFallbackCause;
 use worth_query_host::facade::application_contribution::WorthQueryPartitionedComputationDenial;
 use worth_query_host::facade::primary_graph::{
     place_managed_computations_on_this_thread_for_test as place,
-    WorthQueryExecutionPlacementForTest as Placement,
+    WorthQueryReductionCourtSchedule as Placement,
 };
 
 use super::execution::{association_sensitive_entries, entry, several_refusals};
@@ -37,8 +37,8 @@ pub(super) fn axis() -> Vec<Placement> {
         "the authority admits twice the machine's width"
     );
     let workers = |count: usize| NonZeroUsize::new(count).expect("a worker count is not zero");
-    let mut axis = vec![Placement::Serial];
-    axis.extend([1, 2, width, 2 * width].map(|count| Placement::Leased(workers(count))));
+    let mut axis = vec![Placement::SERIAL];
+    axis.extend([1, 2, width, 2 * width].map(|count| Placement::parallel(workers(count))));
     axis.extend(
         [2, width, 2 * width]
             .into_iter()
@@ -55,8 +55,8 @@ pub(super) fn axis() -> Vec<Placement> {
 /// Parallel worker width: zero for the serial-backed and default postures.
 pub(super) fn workers_of(placement: Placement) -> usize {
     match placement {
-        Placement::Leased(workers) | Placement::Certified { workers, .. } => workers.get(),
-        Placement::Serial | Placement::World => 0,
+        Placement::Physical(worth_execution::workers::ExecutionPlacement::Parallel { max_workers: workers }) | Placement::Certified { workers: workers, .. } => workers.get(),
+        Placement::SERIAL | Placement::Installed => 0,
     }
 }
 
@@ -240,7 +240,7 @@ fn assert_least_failure(
 }
 
 fn one_worker() -> Vec<Placement> {
-    vec![Placement::Serial, Placement::Leased(NonZeroUsize::MIN)]
+    vec![Placement::SERIAL, Placement::parallel(NonZeroUsize::MIN)]
 }
 
 /// The same backend capability that chooses production's serial cause.
@@ -252,14 +252,14 @@ trait PlacementFallback: Sized {
 impl PlacementFallback for Placement {
     worth_execution::needs_os_threads! {
         fn expected_fallback(self) -> Option<ExecutionFallbackCause> {
-            if self == Placement::Serial { Some(ExecutionFallbackCause::PolicySerial) }
+            if self == Placement::SERIAL { Some(ExecutionFallbackCause::PolicySerial) }
             else if workers_of(self) == 1 { Some(ExecutionFallbackCause::WorkerLimit) }
             else { None }
         }
     }
 }
 pub(super) fn serial_fallback() -> Option<ExecutionFallbackCause> {
-    Placement::Serial.expected_fallback()
+    Placement::SERIAL.expected_fallback()
 }
 
 #[cfg(test)]

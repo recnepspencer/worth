@@ -119,10 +119,10 @@ fn foreign_installed_phase_refuses_provider_readmission_before_read_or_charge() 
     use worth_query_execution::facade::domain_computation::advancement_requests_on_this_thread_for_test as reports;
     use worth_query_execution::facade::domain_computation::installed_source_reads_on_this_thread_for_test as reads;
     use worth_query_execution::facade::domain_computation::place_managed_computations_on_this_thread_for_test as place;
-    use worth_query_execution::facade::domain_computation::WorthQueryExecutionPlacementForTest as Placement;
+    use worth_query_execution::facade::domain_computation::WorthQueryReductionCourtSchedule as Placement;
     for placement in [
-        Placement::Serial,
-        Placement::Leased(std::num::NonZeroUsize::MIN),
+        Placement::SERIAL,
+        Placement::parallel(std::num::NonZeroUsize::MIN),
     ] {
         let previous = place(placement);
         let a =

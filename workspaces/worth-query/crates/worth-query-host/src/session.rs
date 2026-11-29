@@ -39,9 +39,11 @@ mod authority_inventory;
 pub(crate) mod auto_key;
 pub(crate) mod branch_divergence;
 mod capability_eligibility;
+mod change_stream;
 pub(crate) mod connectivity;
 mod domain_refusal;
 mod eligibility;
+pub use worth_relational::facade::mvcc::DiscardedRelationalCommitCandidate as WorthQueryDryRunReceipt;
 mod execution;
 mod historical_snapshot;
 mod home_access;
@@ -80,10 +82,7 @@ pub use managed_index::{
 pub use owned_live_subscription::WorthQueryOwnedLiveSubscription;
 pub use owned_session::{WorthQueryOwnedSession, WorthQueryOwnedSessionDenial};
 pub use page::{WorthQueryPage, WorthQueryPageCursor};
-pub use preview::{
-    WorthQueryPreviewComparison, WorthQueryPreviewComparisonDenial, WorthQueryPreviewSubscription,
-    WorthQueryPreviewSubscriptionDenial,
-};
+pub use preview::{WorthQueryPreviewSubscription, WorthQueryPreviewSubscriptionDenial};
 pub use query_intent::{WorthQuerySessionIndexedQuery, WorthQuerySessionQuery};
 pub use renewal::{WorthQueryLocalSessionDenial, WorthQuerySessionPrincipalSource};
 pub use snapshot::{WorthQuerySessionSnapshot, WorthQuerySessionSnapshotDenial};
@@ -256,6 +255,15 @@ impl<'home, Schema: ApplicationSchema, Program> WorthQueryHostSession<'home, Sch
     /// Replaces this session's bounded execution policy.
     pub const fn with_policy(mut self, policy: ExecutionRequestPolicy) -> Self {
         self.settings.policy = policy;
+        self
+    }
+
+    /// Selects placement for future requests under the installed Home's limits.
+    pub const fn with_placement(
+        mut self,
+        placement: worth_execution::workers::ExecutionPlacement,
+    ) -> Self {
+        self.settings.policy = placement.apply_to(self.settings.policy);
         self
     }
 

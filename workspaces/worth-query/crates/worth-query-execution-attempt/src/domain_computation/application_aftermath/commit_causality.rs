@@ -8,6 +8,7 @@ use worth_query_installation::facade::ApplicationSchema;
 
 pub enum ApplicationCommitCausality {
     Ordinary,
+    DryRun,
     RecordedCorrection(std::sync::Arc<dyn crate::ports::PreparedCorrectionSourcePort>),
 }
 
@@ -18,7 +19,7 @@ impl ApplicationCommitCausality {
     ) -> Result<Option<WorthQueryPendingAftermathCausality>, WorthQueryApplicationCommitDenial>
     {
         match self {
-            Self::Ordinary => Ok(None),
+            Self::Ordinary | Self::DryRun => Ok(None),
             Self::RecordedCorrection(source) => {
                 let product = admission
                     .graph_work()

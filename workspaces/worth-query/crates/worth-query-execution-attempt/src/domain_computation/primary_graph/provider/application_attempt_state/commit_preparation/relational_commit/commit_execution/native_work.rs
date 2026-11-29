@@ -97,12 +97,14 @@ pub(super) fn prepare_native_candidate(
     provider: &WorthQueryPrimaryGraphProvider,
     query: &mut QueryPreparingApplicationCommit,
 ) -> Result<(), Denial> {
-    assert!(matches!(query.native, QueryNativeCustody::Proposal(_)));
+    if !matches!(query.native, QueryNativeCustody::Proposal(_)) {
+        return Err(Denial::MissingCustody("Native preparation requires its original proposal"));
+    }
     provider.fault_port.candidate_ready_for_native_preparation();
     let QueryNativeCustody::Proposal(proposal) =
         std::mem::replace(&mut query.native, QueryNativeCustody::OwnerCallInProgress)
     else {
-        unreachable!("the private preparation consumes its original proposal once")
+        return Err(Denial::MissingCustody("Native preparation lost its original proposal"));
     };
     let candidate = provider
         .graph
@@ -121,7 +123,7 @@ pub(super) fn prepare_candidate_support(
     allocation_policy: worth_execution::ExecutionAllocationPolicy<'_, '_>,
 ) -> Result<(), Denial> {
     let QueryNativeCustody::Candidate(candidate) = &mut query.native else {
-        unreachable!("candidate support follows the one completed Native preparation")
+        return Err(Denial::MissingCustody("Native candidate support requires a prepared candidate"));
     };
     if let Some(fence) = query.availability_fence.take() {
         fence.bind(candidate).map_err(Denial::OutputWitness)?;
@@ -146,16 +148,13 @@ pub(super) fn prepare_candidate_support(
     query.prepared_group_publications = if query.members.is_empty() {
         None
     } else {
+        let publication = provider
+            .graph
+            .application_publication_ref()
+            .ok_or(Denial::MissingCustody("output preparation requires the installed group issuer"))?;
         Some(
             candidate
-                .prepare_required_output_publications(
-                    execution,
-                    &provider
-                        .graph
-                        .application_publication_ref()
-                        .expect("Native admitted the installed group issuer")
-                        .native,
-                )
+                .prepare_required_output_publications(execution, &publication.native)
                 .map_err(Denial::Native)?,
         )
     };
@@ -185,7 +184,7 @@ pub(super) fn prepare_candidate_support(
     let source_fact_rebase = query
         .source_fact_rebase
         .take()
-        .expect("the original source preparation is consumed once");
+        .ok_or(Denial::MissingCustody("Native candidate requires the original source preparation"))?;
     query.source_fact_rebase = Some(provider.graph.with_runtime(execution, |runtime| source_fact_rebase.prepare_candidate(
         candidate, runtime, query.before.as_snapshot(),
         crate::domain_computation::primary_graph::application_attempt::retained_decision_facts::StorageControl::new(
@@ -224,6 +223,7 @@ pub(super) fn memory_stop(
 ) -> crate::domain_computation::WorthQueryProviderSessionCommitStop {
     use crate::domain_computation::WorthQueryProviderSessionCommitStop as Stop;
     match cause {
+        Denial::MissingCustody(detail) => Stop::PreEffectDenied(failure(detail)),
         Denial::ConsumedOutput(cause) => consumed_output::memory_stop(cause),
         Denial::CoupledSupport(cause) => cause.into_memory_stop(),
         Denial::Dispatch(cause) => match cause {

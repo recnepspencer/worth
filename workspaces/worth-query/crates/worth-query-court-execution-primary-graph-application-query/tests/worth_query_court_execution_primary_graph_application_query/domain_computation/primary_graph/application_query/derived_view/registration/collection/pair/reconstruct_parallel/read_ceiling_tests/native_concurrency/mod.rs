@@ -8,7 +8,7 @@ fn two_distinct_roots_hold_the_whole_native_read_without_the_owner_lock() {
         worth_query_execution::facade::domain_computation::WorthQueryExecutionObservation::install_on_this_thread();
     let _owner = isolated_request_owner();
     worth_query_execution::facade::domain_computation::place_managed_computations_on_this_thread_for_test(
-        worth_query_execution::facade::domain_computation::WorthQueryExecutionPlacementForTest::Leased(
+        worth_query_execution::facade::domain_computation::WorthQueryReductionCourtSchedule::parallel(
             NonZeroUsize::new(2).unwrap(),
         ),
     );

@@ -10,8 +10,9 @@ use worth_signal::facade::{TemporalWakeId, WakeOrdinal};
 pub use super::temporal_condition::BridgeTemporalCondition;
 
 #[derive(Debug)]
-pub(super) struct BridgeManagedClockLease {
+pub(in crate::conditional_execution) struct BridgeManagedClockLease {
     live: AtomicBool,
+    pub(super) observations: super::subscriptions::ClockObservations,
     pub(super) sampler: Option<super::sampled_clock::BridgeSampledClock>,
     _reservation: super::super::retention::BridgeRetentionReservation,
 }
@@ -23,6 +24,7 @@ impl BridgeManagedClockLease {
     ) -> Self {
         Self {
             live: AtomicBool::new(true),
+            observations: Default::default(),
             sampler,
             _reservation: reservation,
         }
@@ -30,9 +32,10 @@ impl BridgeManagedClockLease {
 
     pub(super) fn revoke(&self) {
         self.live.store(false, Ordering::Release);
+        self.observations.close();
     }
 
-    fn is_live(&self) -> bool {
+    pub(super) fn is_live(&self) -> bool {
         self.live.load(Ordering::Acquire)
     }
 }
@@ -138,7 +141,7 @@ pub struct BridgeManagedDueWake {
     pub(super) ready_coordinate: u64,
     pub(in crate::conditional_execution) signal_wake_id: TemporalWakeId,
     pub(super) scheduled_ordinal: WakeOrdinal,
-    pub(super) ready_ordinal: WakeOrdinal,
+    pub(in crate::conditional_execution) ready_ordinal: WakeOrdinal,
     pub(in crate::conditional_execution) observation_baselines:
         Arc<super::super::observation_retention::BridgeObservationBaselines>,
     pub(super) _reservation: Arc<super::super::retention::BridgeRetentionReservation>,

@@ -55,6 +55,7 @@ impl SignalConditionalServiceExecutionRequest {
 /// contract were admitted against this service's selected branch basis.
 pub struct SignalConditionalEvaluationAdmission {
     pub(super) service_authority: Arc<SignalConditionalServiceAuthority>,
+    pub(super) temporal_lineage: Arc<SignalConditionalServiceAuthority>,
     pub(in crate::branch::owner_services) contract_binding: SignalConditionalServiceContractBinding,
     pub(in crate::branch::owner_services) contract: InstalledSignalConditionalContract,
     pub(super) source: Arc<SignalConditionalEvaluationSourceEvidence>,
@@ -280,6 +281,7 @@ where
             .map_err(map_retention_denial)?;
         Ok(SignalConditionalEvaluationAdmission {
             service_authority: Arc::clone(&self.authority),
+            temporal_lineage: Arc::clone(&self.temporal_lineage),
             contract_binding,
             contract: contract.clone(),
             source,

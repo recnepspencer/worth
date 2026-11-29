@@ -124,6 +124,7 @@ impl WorthQuerySessionPrepareOutcome<'_> {
                 no_effect,
             ))) => WorthQuerySessionCommitOutcome::NoEffect(no_effect),
             Ok(Ok(super::super::super::super::WorthQueryProviderCommitCompletion::OutputAdoptionPrepared(adoption))) => WorthQuerySessionCommitOutcome::OutputAdoptionPrepared(adoption),
+            Ok(Ok(super::super::super::super::WorthQueryProviderCommitCompletion::DryRun(discarded))) => WorthQuerySessionCommitOutcome::DryRun(discarded),
             Ok(Ok(super::super::super::super::WorthQueryProviderCommitCompletion::Committed(provider_receipt))) => WorthQuerySessionCommitOutcome::Committed(
                 WorthQueryClosedProviderSessionDisposition::close(
                     provider_receipt,

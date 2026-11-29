@@ -3,7 +3,7 @@ use super::*;
 use worth_query_host::facade::primary_graph::{
     bound_advancement_requests_on_this_thread_for_test,
     place_managed_computations_on_this_thread_for_test, WorthQueryExecutionObservation,
-    WorthQueryExecutionPlacementForTest,
+    WorthQueryReductionCourtSchedule,
 };
 use worth_query_host::facade::runtime::{
     ExecutionAllocationDenialClass, ExecutionAllocationPolicy, LeaseDenial, MemoryLimitLevel,
@@ -54,7 +54,7 @@ fn ordinary_capture_refusal_returns_original_source_conditions_and_key_for_fresh
     let (builder, returned_key, denial) = {
         let _control = WorthQueryExecutionObservation::install_on_this_thread();
         place_managed_computations_on_this_thread_for_test(
-            WorthQueryExecutionPlacementForTest::Serial,
+            WorthQueryReductionCourtSchedule::SERIAL,
         );
         let inherited = resources::EXECUTION_POLICY
             .accounting()

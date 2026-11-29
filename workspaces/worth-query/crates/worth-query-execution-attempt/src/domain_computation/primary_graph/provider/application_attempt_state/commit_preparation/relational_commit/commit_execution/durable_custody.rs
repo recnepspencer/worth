@@ -116,6 +116,7 @@ pub enum QueryDurablePreparationDenial {
 
 #[derive(Debug)]
 pub(super) enum QueryCandidatePreparationDenial {
+    MissingCustody(&'static str),
     ConsumedOutput(consumed_output::ConsumedOutputPreparationDenial),
     CoupledSupport(coupled::CoupledSupportPreparationDenial),
     Dispatch(

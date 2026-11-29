@@ -1,4 +1,6 @@
 mod observe;
+mod subscriptions;
+pub use subscriptions::WorthQueryConditionalSignalSubscriptionDenial;
 mod writeback;
 use std::marker::PhantomData;
 use worth_query_execution_query::facade::ports::ApplicationRuntimeCoreInternalPort as _;
@@ -231,8 +233,11 @@ impl<Clock> WorthQueryConditionalClockObservationReceipt<Clock> {
         crate::domain_computation::primary_graph::granular_invalidation::collect_granular_invalidations(
             self.granular_invalidation_installation.clone(),
             std::mem::take(&mut self.granular_invalidations),
-            self.granular_source_read_basis.clone(),
-            self.granular_invalidation_coverage,
+            self.granular_source_read_basis.take(),
+            std::mem::replace(
+                &mut self.granular_invalidation_coverage,
+                crate::domain_computation::primary_graph::WorthQueryGranularInvalidationCoverage::Exact,
+            ),
         )
     }
 }

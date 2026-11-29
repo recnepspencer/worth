@@ -368,3 +368,25 @@ impl<Node: 'static> domain::WorthQueryAuthoredHostConditionalPredicateProvider<N
         Ok(Self)
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::{domain, WorthQueryDesktopTemporalNodeSpec};
+
+    #[test]
+    fn explicit_named_clock_wake_survives_either_builder_order() {
+        let spec = WorthQueryDesktopTemporalNodeSpec::new(
+            "remind", 1, "due", "Reminder", "identity", "id", "gate", "active", "temporal",
+        );
+        let condition = domain::TemporalConditionSpec::at_or_after(100);
+        let wake = domain::WorthQueryTemporalWake::MonotonicClock;
+        let wake_first = spec
+            .clone()
+            .with_wake(wake)
+            .with_temporal_condition(condition);
+        let condition_first = spec.with_temporal_condition(condition).with_wake(wake);
+        assert_eq!(wake_first.wake(), wake);
+        assert_eq!(condition_first, wake_first);
+        assert!(wake_first.wake().supports(wake_first.condition));
+    }
+}

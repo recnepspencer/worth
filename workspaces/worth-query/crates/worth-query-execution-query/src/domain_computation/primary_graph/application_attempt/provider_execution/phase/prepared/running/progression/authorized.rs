@@ -160,7 +160,15 @@ where
                 dispatch_outbox,
                 provider_session,
             );
-            let compared = candidate.compare_and_commit_with(|prepared| prepared.commit(control.policy()), |read_authority, fresh| {
+            let compared = candidate.compare_and_commit_with(|prepared| {
+                if authority.dry_run {
+                    prepared.commit_using(|_, session| {
+                        authority.provider().dry_run_prepared_session(session, control.policy())
+                    })
+                } else {
+                    prepared.commit(control.policy())
+                }
+            }, |read_authority, fresh| {
                 authority.provider().recompare_application_read_set(execution,
                     read_authority, fresh,
                     crate::domain_computation::primary_graph::application_attempt::retained_decision_facts::StorageControl::new(

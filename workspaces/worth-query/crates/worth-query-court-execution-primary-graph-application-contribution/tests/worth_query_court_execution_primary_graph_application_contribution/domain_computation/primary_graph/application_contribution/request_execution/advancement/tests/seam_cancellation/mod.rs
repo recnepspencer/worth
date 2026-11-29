@@ -1,6 +1,6 @@
 //! A performing installed advancement lends cancellation to its native seams.
 use worth_query_execution::facade::domain_computation::place_managed_computations_on_this_thread_for_test as place;
-use worth_query_execution::facade::domain_computation::WorthQueryExecutionPlacementForTest as Placement;
+use worth_query_execution::facade::domain_computation::WorthQueryReductionCourtSchedule as Placement;
 use worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::world_installation::installed_authorization_world;
 use std::num::NonZeroUsize;
 use std::sync::mpsc::sync_channel;
@@ -88,9 +88,9 @@ pub fn mapping() -> BridgeMappingRegistration {
 }
 pub fn placements() -> [Placement; 3] {
     [
-        Placement::Serial,
-        Placement::Leased(NonZeroUsize::MIN),
-        Placement::Leased(NonZeroUsize::new(4).unwrap()),
+        Placement::SERIAL,
+        Placement::parallel(NonZeroUsize::MIN),
+        Placement::parallel(NonZeroUsize::new(4).unwrap()),
     ]
 }
 
@@ -102,7 +102,7 @@ fn cancellation_during_bridge_read_remains_cancellation_in_the_advancement() {
         true,
         worth_query_admission::facade::authenticated_principal::WorthQueryAdmissionClock::system(),
     );
-    let _restore = Restore(place(Placement::World));
+    let _restore = Restore(place(Placement::Installed));
     for placement in placements() {
         place(placement);
         let cancellation = WorthQueryCancellationSource::new();
@@ -212,7 +212,7 @@ fn cancellation_during_signal_evaluation_remains_cancellation_in_the_advancement
         true,
         worth_query_admission::facade::authenticated_principal::WorthQueryAdmissionClock::system(),
     );
-    let _restore = Restore(place(Placement::World));
+    let _restore = Restore(place(Placement::Installed));
     for placement in placements() {
         place(placement);
         let cancellation = WorthQueryCancellationSource::new();

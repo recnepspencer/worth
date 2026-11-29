@@ -11,7 +11,7 @@ pub use worth_query_host::facade::{
         bound_advancement_requests_on_this_thread_for_test as bound,
         installed_source_reads_on_this_thread_for_test as reads,
         place_managed_computations_on_this_thread_for_test as place,
-        WorthQueryExecutionPlacementForTest as Placement,
+        WorthQueryReductionCourtSchedule as Placement,
     },
 };
 pub struct Restore(

@@ -8,9 +8,9 @@ fn wake_and_reconsideration_keep_bits_and_order_with_exact_width_work() {
 
     if let Ok(width) = std::env::var(WIDTH) {
         let placement = match width.as_str() {
-            "0" => Placement::Serial,
-            "1" => Placement::Leased(NonZeroUsize::MIN),
-            "4" => Placement::Leased(NonZeroUsize::new(4).unwrap()),
+            "0" => Placement::SERIAL,
+            "1" => Placement::parallel(NonZeroUsize::MIN),
+            "4" => Placement::parallel(NonZeroUsize::new(4).unwrap()),
             _ => panic!("the parent declares exactly three widths"),
         };
         capture(resource_request, placement);

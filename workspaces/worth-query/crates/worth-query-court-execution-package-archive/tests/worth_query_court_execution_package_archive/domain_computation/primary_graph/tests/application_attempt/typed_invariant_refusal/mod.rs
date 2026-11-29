@@ -4,7 +4,7 @@ use worth_relational::facade::durability::CheckpointAllocatorInspection;
 use worth_relational::facade::durability::CheckpointRecordIdentity;
 use worth_query_execution::facade::domain_computation::WorthQueryApplicationCommitDenial;
 use worth_query_execution::facade::domain_computation::WorthQueryApplicationCommitOutcome;
-use worth_query_execution::facade::domain_computation::WorthQueryExecutionPlacementForTest;
+use worth_query_execution::facade::domain_computation::WorthQueryReductionCourtSchedule;
 use worth_query_execution::facade::application_invariants::WorthQueryInvariantProjectionWork;
 use worth_relational::facade::inspection::RecordReservationReport;
 use worth_query_execution::facade::domain_computation::place_managed_computations_on_this_thread_for_test;
@@ -68,7 +68,7 @@ impl Case {
     }
 }
 
-pub struct RestorePlacement(WorthQueryExecutionPlacementForTest);
+pub struct RestorePlacement(WorthQueryReductionCourtSchedule);
 impl Drop for RestorePlacement {
     fn drop(&mut self) {
         place_managed_computations_on_this_thread_for_test(self.0);
@@ -143,7 +143,7 @@ pub fn run_cancelled_by(status: String, canceller: Option<u64>) -> Case {
         })
         .unwrap();
     let _restore = RestorePlacement(place_managed_computations_on_this_thread_for_test(
-        WorthQueryExecutionPlacementForTest::Leased(std::num::NonZeroUsize::new(2).unwrap()),
+        WorthQueryReductionCourtSchedule::parallel(std::num::NonZeroUsize::new(2).unwrap()),
     ));
     let mut original = None;
     let _opening = world

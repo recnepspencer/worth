@@ -3,7 +3,7 @@
 use std::sync::Arc;
 
 use crate::delivery::BridgeDeliveryReceipt;
-use crate::error::{BridgeDeliveryErrorKind, BridgeMessageError};
+use crate::error::BridgeDeliveryErrorKind;
 use crate::routing::BridgeSignalInvalidationDelivery;
 use crate::snapshot::{TruthSnapshotIdentity, TruthSnapshotReader};
 use crate::source::BridgeSourceCapabilitySet;
@@ -25,7 +25,4 @@ pub use truth_sources::{
     CommittedPatchSource, RelationalBridgeSource, RelationalCommittedPatchRequest,
     SnapshotReadSource, SnapshotReaderPool, TruthBranchHeadSource,
 };
-pub use truth_writeback::{
-    TruthWritebackAuthority, TruthWritebackAuthorityError, TruthWritebackReceipt,
-    TruthWritebackRequest,
-};
+pub use truth_writeback::{TruthWritebackAuthority, TruthWritebackReceipt, TruthWritebackRequest};

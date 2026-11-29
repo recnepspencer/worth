@@ -3,7 +3,7 @@ pub use crate::domain_computation::primary_graph::tests::application_attempt::op
 
 pub use worth_query_declaration::facade::application_operation::ApplicationMutationBinding;
 pub use worth_query_execution::facade::domain_computation::place_managed_computations_on_this_thread_for_test as place;
-pub use worth_query_execution::facade::domain_computation::WorthQueryExecutionPlacementForTest as Placement;
+pub use worth_query_execution::facade::domain_computation::WorthQueryReductionCourtSchedule as Placement;
 pub use worth_query_execution::publication_boundary::program_publication_access;
 
 pub struct RestorePlacement(Placement);
@@ -64,7 +64,7 @@ fn authored_non_correctable_source_disclosure_survives_portable_schema_admission
 fn non_correctable_source_keeps_disclosure_and_releases_its_native_input() {
     let _observation =
         worth_query_execution::facade::domain_computation::WorthQueryExecutionObservation::install_on_this_thread();
-    let _placement = RestorePlacement::choose(Placement::Leased(std::num::NonZeroUsize::MIN));
+    let _placement = RestorePlacement::choose(Placement::parallel(std::num::NonZeroUsize::MIN));
     let world = installed_authorization_world(
         true,
         worth_query_admission::facade::authenticated_principal::WorthQueryAdmissionClock::system(),
@@ -180,7 +180,7 @@ fn serial_placement_source_capture_preserves_success_and_original_cancellation()
 
     let _observation =
         worth_query_execution::facade::domain_computation::WorthQueryExecutionObservation::install_on_this_thread();
-    let _placement = RestorePlacement::choose(Placement::Serial);
+    let _placement = RestorePlacement::choose(Placement::SERIAL);
     let resources = product_world_resources_for_test(
         worth_query_admission::facade::authenticated_principal::WorthQueryAdmissionClock::system(),
     )

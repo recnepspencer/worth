@@ -175,10 +175,10 @@ fn carrying_every_partition_has_the_full_bill_and_the_same_one_unit_short_stop()
 #[test]
 fn a_ceiling_inside_carried_checkpoint_steps_has_the_full_runs_exact_stop() {
     use worth_query_execution::facade::domain_computation::place_managed_computations_on_this_thread_for_test as place;
-    use worth_query_execution::facade::domain_computation::WorthQueryExecutionPlacementForTest as Placement;
+    use worth_query_execution::facade::domain_computation::WorthQueryReductionCourtSchedule as Placement;
     let _observation = QueryObservation::install_on_this_thread();
     for width in [1, 2] {
-        let previous = place(Placement::Leased(
+        let previous = place(Placement::parallel(
             std::num::NonZeroUsize::new(width).unwrap(),
         ));
         for steps in [vec![1; 20], vec![3, 5, 7, 9]] {

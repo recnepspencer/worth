@@ -58,6 +58,7 @@ pub struct BridgeConditionalDenial {
     reentry_counters: super::BridgeConditionalReentryCounters,
     signal_counters: worth_signal::facade::SignalConditionalDecisionCounters,
     semantic_observation_reads: usize,
+    previous_value_denial: Option<Box<worth_signal::facade::branch::SignalConditionalTemporalPreviousValueDenial>>,
 }
 
 impl BridgeConditionalDenial {
@@ -85,7 +86,26 @@ impl BridgeConditionalDenial {
             reentry_counters: super::BridgeConditionalReentryCounters::default(),
             signal_counters: worth_signal::facade::SignalConditionalDecisionCounters::default(),
             semantic_observation_reads: 0,
+            previous_value_denial: None,
         }
+    }
+    pub(super) fn previous_value_refused(
+        cause: worth_signal::facade::branch::SignalConditionalTemporalPreviousValueDenial,
+    ) -> Self {
+        use worth_signal::facade::branch::SignalConditionalTemporalPreviousValueDenial as Denial;
+        let kind = match cause {
+            Denial::Execution(cause) => BridgeConditionalDenialKind::ExecutionDenied(cause.into()),
+            _ => BridgeConditionalDenialKind::ManagedWakeMismatch,
+        };
+        let mut refusal = Self::new(kind, "Signal refused the prior value of this ready wake");
+        refusal.previous_value_denial = Some(Box::new(cause));
+        refusal
+    }
+
+    pub fn previous_value_denial(
+        &self,
+    ) -> Option<&worth_signal::facade::branch::SignalConditionalTemporalPreviousValueDenial> {
+        self.previous_value_denial.as_deref()
     }
     pub(crate) fn with_lowering_counters(
         mut self,

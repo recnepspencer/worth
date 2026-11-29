@@ -68,11 +68,11 @@ impl BridgeOwnedSignalRuntime {
         declaration: &BridgeOwnedAsyncRequestResponseDeclaration,
         node: worth_signal::facade::NodeId,
     ) -> Result<LoweredBridgeAsyncSourceDeclaration, BridgeAsyncSourceDeclarationRejection> {
-        let resource = declaration.signal_declaration(node)?;
-        self.signal_runtime_mut()
-            .declare_resource_node(resource)
+        let capability = self
+            .signal_runtime_mut()
+            .attach_async_capability(declaration.signal_capability(node)?)
             .map_err(signal_denial)?;
-        self.finish_owned_async_installation(declaration, node)
+        self.finish_owned_async_installation(declaration, capability.node())
     }
 
     fn install_keyed_owned_async(

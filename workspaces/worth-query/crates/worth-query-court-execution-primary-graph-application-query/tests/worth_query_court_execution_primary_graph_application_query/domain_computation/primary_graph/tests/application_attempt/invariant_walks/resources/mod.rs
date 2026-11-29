@@ -4,7 +4,7 @@ use crate::domain_computation::primary_graph::tests::application_attempt::invari
 use worth_query_execution::facade::domain_computation::advancement_requests_on_this_thread_for_test as reports;
 use worth_query_execution::facade::domain_computation::bound_advancement_requests_on_this_thread_for_test as bound;
 use worth_query_execution::facade::domain_computation::place_managed_computations_on_this_thread_for_test as place;
-use worth_query_execution::facade::domain_computation::WorthQueryExecutionPlacementForTest as Placement;
+use worth_query_execution::facade::domain_computation::WorthQueryReductionCourtSchedule as Placement;
 use worth_query_execution::facade::application_contribution::WorthQueryManagedComputationResourceDenial as Resource;
 use worth_query_execution::facade::domain_computation::WorthQueryProviderSessionControlStopKind as Control;
 use worth_relational::facade::runtime::CustomInvariantInterruption;
@@ -31,7 +31,7 @@ pub struct Case {
 pub fn run(leased: bool, roots: usize, ceiling: Option<u64>, cancel: bool) -> Case {
     let _observation =
         worth_query_execution::facade::domain_computation::WorthQueryExecutionObservation::install_on_this_thread();
-    let _restore = Restore(place(Placement::Serial), bound(None));
+    let _restore = Restore(place(Placement::SERIAL), bound(None));
     let source = WorthQueryCancellationSource::new();
     let cancellation = source.clone();
     let observations = Arc::new(Mutex::new(Vec::new()));
@@ -72,9 +72,9 @@ pub fn run(leased: bool, roots: usize, ceiling: Option<u64>, cancel: bool) -> Ca
     probe.arm();
     reports();
     place(if leased {
-        Placement::Leased(NonZeroUsize::MIN)
+        Placement::parallel(NonZeroUsize::MIN)
     } else {
-        Placement::Serial
+        Placement::SERIAL
     });
     bound(
         ceiling.map(|work| {
@@ -87,7 +87,7 @@ pub fn run(leased: bool, roots: usize, ceiling: Option<u64>, cancel: bool) -> Ca
     let charged = requests[0].as_ref().unwrap().charged_work();
     // Verification has a separate funded request; the attempt and its captured
     // bill retain the original finite ceiling.
-    place(Placement::Serial);
+    place(Placement::SERIAL);
     bound(None);
     if matches!(outcome, WorthQueryApplicationCommitOutcome::Denied(_)) {
         assert_eq!(world.checkpoint(), before);

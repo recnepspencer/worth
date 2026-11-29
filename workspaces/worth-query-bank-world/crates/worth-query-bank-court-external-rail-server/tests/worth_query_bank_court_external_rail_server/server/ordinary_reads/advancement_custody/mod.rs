@@ -14,7 +14,7 @@ fn page_resume_and_live_entries_refuse_before_their_own_reader() {
     };
     let controls = || BankReadControls::current(request_scope(), 1).unwrap();
     let live_controls = || LiveControls::bounded(request_scope(), 16, 8).unwrap();
-    for placement in [Placement::Serial, Placement::Leased(NonZeroUsize::MIN)] {
+    for placement in [Placement::SERIAL, Placement::parallel(NonZeroUsize::MIN)] {
         let _restore = Restore(place(placement), bound(None));
         for zero_memory in [false, true] {
             for entry in 0..4 {

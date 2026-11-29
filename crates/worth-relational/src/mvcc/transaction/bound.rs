@@ -173,6 +173,23 @@ impl BranchBoundRelationalTransaction {
         runtime.commit_branch_transaction(execution, self)
     }
 
+    /// Validates and prepares this transaction through the normal commit
+    /// boundary, then discards the prepared candidate and its reservations.
+    /// The receipt describes the discarded Native candidate.
+    pub fn dry_run(
+        self,
+        lease: &worth_execution::ExecutionResourceLease<'_>,
+        runtime: &crate::runtime::RelationalRuntime,
+    ) -> Result<
+        crate::mvcc::DiscardedRelationalCommitCandidate,
+        crate::transactions::data::TransactionCommitError,
+    > {
+        let execution = worth_execution::ExecutionRequest::leased(lease);
+        let proposal = self.validate(&execution, runtime)?;
+        let candidate = runtime.prepare_validated_proposal(&execution, proposal)?;
+        runtime.discard_prepared_candidate(candidate)
+    }
+
     pub fn validate(
         self,
         execution: &worth_execution::ExecutionRequest<'_, '_>,

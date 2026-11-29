@@ -37,11 +37,11 @@ impl Observer<'_> {
         use worth_query_host::facade::primary_graph::{
             advancement_observations_on_this_thread_for_test as observations,
             place_managed_computations_on_this_thread_for_test as place,
-            WorthQueryExecutionPlacementForTest as Placement,
+            WorthQueryReductionCourtSchedule as Placement,
         };
         let placement = match posture {
-            Posture::Serial => Placement::World,
-            Posture::Leased(width) => Placement::Leased(width),
+            Posture::Serial => Placement::Installed,
+            Posture::Leased(width) => Placement::parallel(width),
         };
         let previous = place(placement);
         observations();

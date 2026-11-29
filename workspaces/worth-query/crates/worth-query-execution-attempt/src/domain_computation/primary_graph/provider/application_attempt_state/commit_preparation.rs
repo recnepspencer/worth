@@ -88,6 +88,26 @@ pub fn commit_prepared_application(
     )
 }
 
+pub fn dry_run_prepared_application(
+    provider: &WorthQueryPrimaryGraphProvider,
+    session: crate::domain_computation::WorthQueryProviderSessionView<'_>,
+    allocation_policy: worth_execution::ExecutionAllocationPolicy<'_, '_>,
+) -> Result<
+    crate::domain_computation::WorthQueryProviderCommitCompletion,
+    crate::domain_computation::WorthQueryProviderSessionCommitStop,
+> {
+    use crate::domain_computation::{WorthQueryProviderCommitCompletion, WorthQueryProviderSessionCommitStop};
+    let prepared =
+        take_prepared_session(provider, session, allocation_policy).map_err(preparation_stop)?;
+    prepared
+        .validate_decision_work()
+        .map_err(WorthQueryProviderSessionCommitStop::PreEffectDenied)?;
+    relational_commit::commit_execution::dry_run::prepare_and_discard(
+        session.execution_request(), provider, prepared, allocation_policy,
+    )
+    .map(WorthQueryProviderCommitCompletion::DryRun)
+}
+
 fn take_prepared_session(
     provider: &WorthQueryPrimaryGraphProvider,
     session: crate::domain_computation::WorthQueryProviderSessionView<'_>,

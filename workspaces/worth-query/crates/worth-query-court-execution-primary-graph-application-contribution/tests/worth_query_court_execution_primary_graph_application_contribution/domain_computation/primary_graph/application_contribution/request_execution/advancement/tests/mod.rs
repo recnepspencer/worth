@@ -1,6 +1,6 @@
 pub use worth_query_execution::facade::domain_computation::bound_advancement_requests_on_this_thread_for_test as bound;
 pub use worth_query_execution::facade::domain_computation::place_managed_computations_on_this_thread_for_test as place;
-pub use worth_query_execution::facade::domain_computation::WorthQueryExecutionPlacementForTest as Placement;
+pub use worth_query_execution::facade::domain_computation::WorthQueryReductionCourtSchedule as Placement;
 pub use worth_query_execution::court_doors_for_test::domain_computation::primary_graph::application_contribution::request_execution::QueryRequestExecution;
 pub use worth_query_execution::court_doors_for_test::domain_computation::primary_graph::application_contribution::request_execution::Resource;
 pub use worth_execution::WorkCeilingDenial;
@@ -64,7 +64,7 @@ fn nested_execution_phases_share_one_work_ceiling() {
         worth_query_execution::facade::domain_computation::WorthQueryExecutionObservation::install_on_this_thread();
     const UNITS: u64 = 3;
     let _restore = Restore(
-        place(Placement::Leased(NonZeroUsize::MIN)),
+        place(Placement::parallel(NonZeroUsize::MIN)),
         bound(Some(ExecutionBudget::new(
             NonZeroUsize::MIN,
             None,
@@ -101,7 +101,7 @@ fn zero_work_refuses_before_the_advancement_body() {
     let _observation =
         worth_query_execution::facade::domain_computation::WorthQueryExecutionObservation::install_on_this_thread();
     let _restore = Restore(
-        place(Placement::Leased(NonZeroUsize::MIN)),
+        place(Placement::parallel(NonZeroUsize::MIN)),
         bound(Some(ExecutionBudget::new(NonZeroUsize::MIN, None, Some(0)))),
     );
     let result = request().run_advancement_for_test(None, None, |_| {
@@ -128,8 +128,8 @@ fn reentrant_host_open_is_typed_at_serial_and_leased_placements() {
         worth_query_admission::facade::authenticated_principal::WorthQueryAdmissionClock::system(),
     );
     let scope = live_scope();
-    let _restore = Restore(place(Placement::World), bound(None));
-    for placement in [Placement::Serial, Placement::Leased(NonZeroUsize::MIN)] {
+    let _restore = Restore(place(Placement::Installed), bound(None));
+    for placement in [Placement::SERIAL, Placement::parallel(NonZeroUsize::MIN)] {
         place(placement);
         worth_query_execution::facade::domain_computation::advancement_requests_on_this_thread_for_test();
         world

@@ -115,11 +115,15 @@ fn actual_resource_writeback_suppresses_noop_replays_and_readmits_revoked_grant(
         .truth_writeback_authority(mutation, |_| false)
         .unwrap();
     let preview_denial = preview_authority.writeback_resource(&staged);
-    assert!(preview_denial
+    let preview_denial = preview_denial
         .rejected()
         .unwrap()
-        .detail()
-        .contains("PreviewWritebackRejected"));
+        .authority_denial()
+        .unwrap();
+    assert_eq!(
+        preview_denial.kind(),
+        BridgeWritebackErrorKind::PreviewWritebackRejected
+    );
     drop(preview_authority);
     drop(preview_session);
     preview.discard(&home).unwrap();
@@ -160,7 +164,10 @@ fn actual_resource_writeback_suppresses_noop_replays_and_readmits_revoked_grant(
         .unwrap();
     let revoked = session.snapshot().unwrap().selected_commit().clone();
     let denied = authority.writeback_resource(&staged);
-    assert!(denied.rejected().is_some(), "{denied:?}");
+    let refusal = denied.rejected().unwrap().authority_denial().unwrap();
+    assert_eq!(refusal.kind(), BridgeWritebackErrorKind::AuthorityDenied);
+    assert!(std::error::Error::source(refusal).is_some());
+    assert!(refusal.authority_denial().is_some());
     assert_eq!(session.snapshot().unwrap().selected_commit(), &revoked);
 
     drop(result);
@@ -304,11 +311,8 @@ fn resource_completion_and_writeback_follow_intersecting_native_touches() {
         .truth_writeback_authority(mutation, |_| false)
         .unwrap();
     let denied = authority.writeback_resource(&staged);
-    assert!(denied
-        .rejected()
-        .unwrap()
-        .detail()
-        .contains("StaleTruthBasis"));
+    let refusal = denied.rejected().unwrap().authority_denial().unwrap();
+    assert_eq!(refusal.kind(), BridgeWritebackErrorKind::StaleTruthBasis);
     assert_eq!(
         session
             .query(ReadRetention {

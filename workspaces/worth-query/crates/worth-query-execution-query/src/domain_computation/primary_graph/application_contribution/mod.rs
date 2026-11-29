@@ -89,7 +89,7 @@ pub use request_execution::query_test_execution_authority_for_test;
 pub use request_execution::{
     bound_advancement_requests_on_this_thread_for_test,
     place_managed_computations_on_this_thread_for_test, test_execution_workers_for_test,
-    WorthQueryExecutionPlacementForTest,
+    WorthQueryReductionCourtSchedule,
 };
 pub use request_execution::{QueryMemoryReservation, QueryRequestExecution};
 pub use request_execution::{

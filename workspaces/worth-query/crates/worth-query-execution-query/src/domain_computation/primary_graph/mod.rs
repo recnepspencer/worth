@@ -359,7 +359,7 @@ pub use application_contribution::{
     query_test_execution_authority_for_test, test_execution_workers_for_test,
     WorthQueryAdvancementEventForTest, WorthQueryAdvancementEventKindForTest,
     WorthQueryAdvancementIdentityForTest, WorthQueryAdvancementObservationForTest,
-    WorthQueryExecutionPlacementForTest, WorthQueryPartitionedComputationRunForTest,
+    WorthQueryReductionCourtSchedule, WorthQueryPartitionedComputationRunForTest,
     WorthQueryPublishedComputationStateForTest,
 };
 pub use application_query::{

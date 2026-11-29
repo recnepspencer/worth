@@ -23,8 +23,10 @@ pub use crate::domain_computation::primary_graph::application_attempt::WorthQuer
 pub use crate::domain_computation::primary_graph::FragmentReadable;
 pub use crate::domain_computation::primary_graph::{
     AdmittedContent, CandidateEntity, ContentReadDenial, ContentWriteDenial, FragmentDenial,
-    ObservedEntity, ObservedTarget, Reading, RelationalContentDenial, RelationalContentRejection,
-    View, Writing,
+    InspectProjectionReader, ObservedEntity, ObservedTarget, Reading, RelationalContentDenial,
+    RelationalContentRejection, View, WorthQueryApplicationProjectionAuthority, WorthQueryReading,
+    WorthQueryReadingMeta, WorthQueryReadingRegistrationDenial, WorthQueryReadingTable,
+    WorthQuerySimpleReading, Writing,
 };
 pub use crate::domain_computation::{
     WorthQueryInvariantExecutionDenialKind, WorthQueryInvariantExecutionFailure,
@@ -171,6 +173,7 @@ pub use crate::domain_computation::primary_graph::{
     WorthQueryConditionalAuthoritativeDeliveryFailure, WorthQueryConditionalClockHandle,
     WorthQueryConditionalClockObservationDenial, WorthQueryConditionalClockObservationDenialKind,
     WorthQueryConditionalClockObservationFailure, WorthQueryConditionalClockObservationFailureKind,
+    WorthQueryConditionalSignalSubscriptionDenial,
     WorthQueryConditionalClockObservationOutcome, WorthQueryConditionalClockObservationPort,
     WorthQueryConditionalClockObservationReceipt, WorthQueryConditionalDefinitionPublicationDenial,
     WorthQueryConditionalDefinitionPublicationOutcome, WorthQueryConditionalExecutionCause,
@@ -388,12 +391,9 @@ pub use crate::domain_computation::primary_graph::{
     WorthQueryRuntimeTimeDenial,
 };
 pub use worth_runtime_bridge::facade::{
+    BridgeManagedSignalSubscription, BridgeManagedSignalSubscriptionDenial, BridgeManagedSignalSubscriptionOptions,
     BackpressurePosture, BridgeLiveResumeBasis, BridgeLiveSubscriptionOptions,
     BridgeLiveSubscriptionWake, DeliveryCoalescing,
 };
 
-pub use crate::domain_computation::primary_graph::{
-    InspectProjectionReader, WorthQueryApplicationProjectionAuthority, WorthQueryReading,
-    WorthQueryReadingMeta, WorthQueryReadingRegistrationDenial, WorthQueryReadingTable,
-    WorthQuerySimpleReading,
-};
+pub use worth_signal::facade::ObservationPolicy;

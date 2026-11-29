@@ -5,7 +5,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 
 use worth_query_host::facade::primary_graph::{
     place_managed_computations_on_this_thread_for_test as place,
-    WorthQueryExecutionPlacementForTest as Placement,
+    WorthQueryReductionCourtSchedule as Placement,
 };
 
 static GENERATION: AtomicUsize = AtomicUsize::new(0);
@@ -41,7 +41,7 @@ pub(super) fn take_nodes() -> usize {
 }
 
 pub(super) fn placement() -> Placement {
-    let current = place(Placement::World);
+    let current = place(Placement::Installed);
     place(current);
     current
 }

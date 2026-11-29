@@ -4,6 +4,7 @@
 //! Home is untouched; authority and session refusals never carry one; and an
 //! inadmissible reason is a deterministic handler defect, never truncated.
 mod authority_court;
+mod dry_run;
 mod handler;
 mod handler_court;
 mod invariant;

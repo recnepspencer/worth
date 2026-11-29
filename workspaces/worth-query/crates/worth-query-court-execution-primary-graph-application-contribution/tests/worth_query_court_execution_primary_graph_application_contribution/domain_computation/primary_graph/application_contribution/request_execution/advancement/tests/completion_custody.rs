@@ -94,7 +94,7 @@ fn installed_completion_refuses_zero_work_before_entering_the_callback() {
     let world = installed_authorization_world(true, clock.clone());
     let scope = worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::schema_types::live_scope();
     let _restore = Restore(
-        place(Placement::Serial),
+        place(Placement::SERIAL),
         bound(Some(ExecutionBudget::new(NonZeroUsize::MIN, None, Some(0)))),
     );
     let refused = world.application.with_funded_application_completion(

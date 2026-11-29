@@ -147,6 +147,10 @@ where
     fn admit_authored_route(&mut self, fresh: &worth_runtime_bridge::facade::BridgeFreshAuthoredBindings) -> Result<(), worth_runtime_bridge::facade::BridgeAuthoredReadmissionDenial> {
         self.bootstrap_route.admit_authored_declaration(fresh)
     }
+    fn managed_clock_binding(&self) -> Option<&worth_runtime_bridge::facade::BridgeManagedClockBinding> {
+        self.managed_clock.as_ref()
+    }
+
     fn selected_lowering(&self) -> Option<Arc<worth_runtime_bridge::facade::BridgeInstalledConditionalLowering>> {
         self.active_lowering().map(Arc::clone)
     }

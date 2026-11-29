@@ -9,7 +9,7 @@ fn present_deadlines_run_in_both_bank_histories() {
     let mut run = 0;
     for width in [0, 1, 2, 5] {
         let previous =
-            place(std::num::NonZeroUsize::new(width).map_or(Placement::World, Placement::Leased));
+            place(std::num::NonZeroUsize::new(width).map_or(Placement::Installed, Placement::parallel));
         let cancellation = WorthQueryCancellationSource::new();
         let expired =
             WorthQueryRequestScope::new(Some(std::time::Instant::now()), cancellation.token(), worth_query_host::facade::admission::authenticated_principal::WorthQueryAdmissionClock::system());

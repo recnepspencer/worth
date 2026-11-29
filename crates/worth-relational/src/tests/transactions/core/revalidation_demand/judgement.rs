@@ -9,6 +9,68 @@ use crate::visibility::materialization::read_records::reader::aspect_version_acc
 use worth_foundational::facade::{AspectKey, AspectValue, FieldKey};
 
 #[test]
+fn dry_run_preserves_commit_boundary_refusal_and_discards_a_passing_candidate() {
+    use worth_execution::{CancellationToken, ExecutionRequest, LeaseRequest};
+    use worth_foundational::{
+        DeterminismContract, ExecutionBudget, ExecutionPosture, ExecutionRequestPolicy,
+    };
+
+    let lease = crate::tests::support::test_execution_authority()
+        .request_lease(LeaseRequest {
+            policy: ExecutionRequestPolicy::new(
+                ExecutionPosture::Serial,
+                DeterminismContract::CanonicalBitwise,
+                ExecutionBudget::new(std::num::NonZeroUsize::MIN, Some(32 << 20), Some(1 << 20)),
+            ),
+            deadline: None,
+            cancellation: CancellationToken::new(),
+        })
+        .unwrap();
+    let execution = ExecutionRequest::leased(&lease);
+    let runtime = strictness_runtime();
+    let offending = create_entity(&execution, &runtime, "oversized");
+    let compliant = create_entity(&execution, &runtime, COMPLIANT_NAME);
+    let mode = create_entity(&execution, &runtime, "lax");
+    let version = runtime.current_version_id();
+    let count = runtime.history().immutable_commit_count();
+    let staged = |name, entity| {
+        let mut transaction = test_owner_begin_transaction_for_main(&runtime);
+        transaction
+            .push_batch(
+                strict_mode_batch(name, mode).push(revalidate(entity)),
+                execution.allocation_policy(),
+            )
+            .unwrap();
+        transaction
+    };
+
+    let error = staged("refused-dry-run", offending)
+        .dry_run(&lease, &runtime)
+        .unwrap_err();
+    assert_rejected_by_strictness_rule(&error);
+    assert_eq!(runtime.current_version_id(), version);
+    let discarded = staged("passing-dry-run", compliant)
+        .dry_run(&lease, &runtime)
+        .unwrap();
+    assert_eq!(discarded.branch(), &BranchId("main".to_owned()));
+    assert_eq!(runtime.current_version_id(), version);
+    assert_eq!(runtime.history().immutable_commit_count(), count);
+    assert_eq!(
+        committed_name(&execution, &runtime, mode).as_deref(),
+        Some("lax")
+    );
+
+    let committed = staged("actual-commit", compliant)
+        .commit(&execution, &runtime)
+        .unwrap();
+    assert_eq!(
+        committed_name(&execution, &runtime, mode).as_deref(),
+        Some("strict")
+    );
+    release_test_commit_snapshot(&runtime, &committed);
+}
+
+#[test]
 fn a_revalidation_demand_makes_a_rule_judge_and_reject_an_unchanged_record() {
     let host_request = crate::test_execution_policy::serial_request();
     let execution = &worth_execution::ExecutionRequest::serial(&host_request);

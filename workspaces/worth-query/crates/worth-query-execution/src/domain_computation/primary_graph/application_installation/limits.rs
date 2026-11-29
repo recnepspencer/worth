@@ -36,6 +36,16 @@ impl WorthQueryApplicationLimits {
         self.world.execution_funding()
     }
 
+    /// Overrides worker placement while retaining the installed funding limits.
+    pub fn with_execution_placement(
+        mut self,
+        placement: worth_execution::workers::ExecutionPlacement,
+    ) -> Self {
+        let (policy, _) = self.world.execution_funding();
+        self.world = self.world.with_execution_policy(placement.apply_to(policy));
+        self
+    }
+
     pub fn admission_clock(&self) -> &worth_execution::MonotonicClock {
         self.world.admission_clock()
     }

@@ -30,7 +30,7 @@ fn returned_findings_retain_native_request_memory_until_the_result_drops() {
     let _observation =
         worth_query_execution::facade::domain_computation::WorthQueryExecutionObservation::install_on_this_thread();
     worth_query_execution::facade::domain_computation::place_managed_computations_on_this_thread_for_test(
-        worth_query_execution::facade::domain_computation::WorthQueryExecutionPlacementForTest::Serial,
+        worth_query_execution::facade::domain_computation::WorthQueryReductionCourtSchedule::SERIAL,
     );
     worth_query_execution::facade::domain_computation::bound_advancement_requests_on_this_thread_for_test(Some(
         worth_foundational::ExecutionBudget::new(

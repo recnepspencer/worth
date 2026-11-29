@@ -233,6 +233,31 @@ fn actual_missing_changed_and_wrong_concrete_bindings_refuse_at_field_locus() {
 }
 
 #[test]
+fn readiness_carries_registered_output_equivalence_into_its_conditional_contract() {
+    struct Comparison;
+    impl domain::WorthQueryComparatorFamily for Comparison {
+        const PORTABLE_IDENTITY: &'static str = "readiness.test.comparison";
+    }
+    let installed = installed();
+    let declaration = installed.installed_declaration();
+    let comparison = domain::WorthQueryOutputEquivalenceRequirement::registered::<Comparison>();
+    let contract = builder(declaration)
+        .field_dependency(
+            declaration,
+            Key::at("Key"),
+            WorthQueryReadinessFieldUse::DeliveryAndEligibility,
+        )
+        .unwrap()
+        .with_output_equivalence(comparison.clone())
+        .build_typed::<(), (), ()>()
+        .unwrap();
+    assert_eq!(
+        contract.definition().semantics().conditional_nodes[0].output_equivalence(),
+        &comparison
+    );
+}
+
+#[test]
 fn canonical_order_and_distinct_delivery_eligibility_are_preserved() {
     let installed = installed();
     let declaration = installed.installed_declaration();
