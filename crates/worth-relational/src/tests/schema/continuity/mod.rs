@@ -11,7 +11,6 @@ use std::sync::Arc;
 use crate::authority::commit::phases::schema_continuity::{
     validate_schema_continuity_publication, SchemaContinuityPlan,
 };
-use crate::diagnostics::data::RelationalDiagnosticValue;
 use crate::facade::history::BranchId;
 use crate::facade::identity::KindId;
 use crate::facade::schema::{

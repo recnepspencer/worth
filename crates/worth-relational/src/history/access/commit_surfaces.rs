@@ -1,6 +1,4 @@
 #[cfg(test)]
-use crate::branch::{RelationalBranchReferenceObservation, RelationalBranchVersion};
-#[cfg(test)]
 use crate::history::data::CanonicalCommitEnvelope;
 use crate::history::data::{BranchId, CommitId, RelationalCommitReceipt};
 use crate::publication::patch::data::PatchStreamPosition;

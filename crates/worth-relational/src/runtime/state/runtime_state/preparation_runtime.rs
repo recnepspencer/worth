@@ -1,7 +1,5 @@
 use std::sync::Arc;
 
-#[cfg(test)]
-use crate::branch::{AdmittedRelationalBranchBasis, SelectedRelationalBranchState};
 use crate::performance::PerformanceAccess;
 use crate::runtime::state::subsystems::visibility::SnapshotIdentityAllocator;
 use crate::runtime::{

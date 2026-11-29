@@ -1,5 +1,3 @@
-use std::time::Instant;
-
 use baseline_assertions::{assert_elapsed_against_baseline, assert_metric_against_baseline};
 use report_records::{
     emit_external_performance_record, PerfMetricSummaryRecord, PerfSampleRecord, PerfSummaryRecord,
