@@ -69,5 +69,6 @@ pub(super) fn retain_bridge_decision(
         query_capability_identity: request.query_capability_identity,
         reentry_counters: BridgeConditionalReentryCounters::default(),
         performed_signal_invalidation,
+        managed_session: None,
     }
 }

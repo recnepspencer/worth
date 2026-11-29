@@ -4,97 +4,57 @@ use crate::domain_computation::primary_graph::application_attempt::WorthQuerySou
 use sha2::{Digest, Sha256};
 use std::{collections::BTreeSet, sync::Arc};
 use worth_execution::ExecutionRequest;
-use worth_foundational::facade::{AspectFieldLocator, AspectValue, RelationDirection};
+use worth_foundational::facade::{AspectFieldLocator, RelationDirection};
 use worth_relational::facade::{
     identity::{EntityId, KindId},
     indexes::{DerivedIndexGenerationId, DerivedIndexId},
-    read::{
-        RelationalPinnedRead, RelationalRelationFieldLookup, RelationalRelationFieldMatch,
-        RelationalRelationFieldMatches,
-    },
-    runtime::RelationalRuntime,
+    read::{RelationalPinnedRead, RelationalRelationFieldMatch, RelationalRelationFieldMatches},
+    runtime::{QueryRelationFieldWitness, RelationalRuntime},
     snapshots::SnapshotHandle,
     storage::AuthoritativeFieldComparisonKey,
     transactions::RelationalExecutionDenialCause as Cause,
 };
 
-/// Descriptive installed query operands. The selected Native pin issues the answer.
-pub struct RelationFieldSelection<'a> {
-    pub index: DerivedIndexId,
-    pub kind: KindId,
-    pub locator: &'a AspectFieldLocator,
-    pub value: &'a AspectValue,
-    pub direction: RelationDirection,
-}
-
 #[derive(Debug)]
 pub struct IndexedRelationObservation {
-    index: DerivedIndexId,
-    kind: KindId,
-    locator: AspectFieldLocator,
-    key: AuthoritativeFieldComparisonKey,
-    direction: RelationDirection,
-    anchors: BTreeSet<EntityId>,
-    answer: RelationalRelationFieldMatches,
+    native: QueryRelationFieldWitness,
     address: [u8; 32],
     commitment: [u8; 32],
     _payment: Arc<SourceFactsAllocation>,
 }
 
 impl IndexedRelationObservation {
-    /// O(anchors + lookup work) with ordered, unique anchors supplied by the caller.
-    pub fn read<Phase>(
-        pin: &RelationalPinnedRead<Phase>,
+    /// Preserve the lookup and its anchors exactly as the selected Native
+    /// plan observed them. Only Query's identity digest is derived here.
+    pub fn from_query_plan(
         execution: &ExecutionRequest<'_, '_>,
-        selection: RelationFieldSelection<'_>,
-        anchors: impl Iterator<Item = EntityId> + ExactSizeIterator,
+        native: QueryRelationFieldWitness,
         mut admit: impl FnMut(usize) -> Result<(), Cause>,
     ) -> Result<Arc<Self>, Cause> {
         let payment = SourceFactsAllocation::open(execution)?;
-        let bytes =
-            AuthoritativeFieldComparisonKey::required_encoded_capacity_bytes(selection.value)
-                .ok_or(Cause::ChargedBytesOverflow)?;
-        payment.claim(execution, bytes)?;
-        payment.claim(
-            execution,
-            selection.locator.owned_allocation_capacity_bytes() as u64,
-        )?;
-        payment.claim_tree_copy::<EntityId>(execution, anchors.len())?;
         payment.claim(
             execution,
             (size_of::<Self>() + 2 * size_of::<usize>()) as u64,
         )?;
-        let mut frontier = BTreeSet::new();
-        for anchor in anchors {
-            admit(1)?;
-            frontier.insert(anchor);
-        }
-        let key = AuthoritativeFieldComparisonKey::from_aspect_value(selection.value);
-        let scope = RelationalRelationFieldLookup {
-            index: selection.index,
-            kind: selection.kind,
-            locator: selection.locator,
-            key: &key,
-            direction: selection.direction,
-            anchors: &frontier,
-        };
-        let answer = pin.lookup_relation_field(execution, scope, &mut admit)?;
+        let scope = native.lookup();
+        let key = scope.key.canonical_value_bytes();
+        admit(key.len())?;
         let mut digest = Sha256::new();
         digest.update(b"worth-query:indexed-relation-selection:v1");
-        digest.update(selection.index.0.to_le_bytes());
-        digest.update(selection.kind.as_u32().to_le_bytes());
-        digest.update([u8::from(selection.direction == RelationDirection::Reverse)]);
-        digest.update(bytes.to_le_bytes());
-        digest.update(key.canonical_value_bytes());
-        digest.update((frontier.len() as u64).to_le_bytes());
-        for id in &frontier {
+        digest.update(scope.index.0.to_le_bytes());
+        digest.update(scope.kind.as_u32().to_le_bytes());
+        digest.update([u8::from(scope.direction == RelationDirection::Reverse)]);
+        digest.update((key.len() as u64).to_le_bytes());
+        digest.update(key);
+        digest.update((scope.anchors.len() as u64).to_le_bytes());
+        for id in scope.anchors {
             admit(1)?;
             append_entity(&mut digest, *id);
         }
         let address = digest.finalize_reset().into();
         digest.update(b"worth-query:indexed-relation-observation:v1");
         digest.update(address);
-        for found in answer.matches() {
+        for found in native.answer().matches() {
             admit(1)?;
             let relation = found.relation;
             digest.update(relation.relation_id.partition_value().to_le_bytes());
@@ -111,13 +71,7 @@ impl IndexedRelationObservation {
             }
         }
         Ok(Arc::new(Self {
-            index: selection.index,
-            kind: selection.kind,
-            locator: selection.locator.clone(),
-            key,
-            direction: selection.direction,
-            anchors: frontier,
-            answer,
+            native,
             address,
             commitment: digest.finalize().into(),
             _payment: payment,
@@ -131,28 +85,28 @@ impl IndexedRelationObservation {
         self.commitment
     }
     pub fn matches(&self) -> &[RelationalRelationFieldMatch] {
-        self.answer.matches()
+        self.native.answer().matches()
     }
     pub fn generation(&self) -> Option<DerivedIndexGenerationId> {
-        self.answer.generation()
+        self.native.answer().generation()
     }
     pub fn index(&self) -> DerivedIndexId {
-        self.index
+        self.native.lookup().index
     }
     pub fn kind(&self) -> KindId {
-        self.kind
+        self.native.lookup().kind
     }
     pub fn locator(&self) -> &AspectFieldLocator {
-        &self.locator
+        self.native.lookup().locator
     }
     pub fn key(&self) -> &AuthoritativeFieldComparisonKey {
-        &self.key
+        self.native.lookup().key
     }
     pub fn anchors(&self) -> &BTreeSet<EntityId> {
-        &self.anchors
+        self.native.lookup().anchors
     }
     pub fn direction(&self) -> RelationDirection {
-        self.direction
+        self.native.lookup().direction
     }
 
     pub fn remains_equal(
@@ -164,7 +118,7 @@ impl IndexedRelationObservation {
         use worth_relational::facade::runtime::RelationalPinnedReadAdmissionDenial as Pin;
         let pin = runtime
             .read_truth()
-            .pin_read_capability(snapshot, &[self.index], execution)
+            .pin_read_capability(snapshot, &[self.index()], execution)
             .map_err(|stop| match stop {
                 Pin::Request(stop) => Failure::Execution(stop),
                 _ => Failure::Unavailable,
@@ -194,19 +148,8 @@ impl IndexedRelationObservation {
         pin: &RelationalPinnedRead<Phase>,
         execution: &ExecutionRequest<'_, '_>,
     ) -> Result<RelationalRelationFieldMatches, Failure> {
-        pin.lookup_relation_field(
-            execution,
-            RelationalRelationFieldLookup {
-                index: self.index,
-                kind: self.kind,
-                locator: &self.locator,
-                key: &self.key,
-                direction: self.direction,
-                anchors: &self.anchors,
-            },
-            |_| Ok(()),
-        )
-        .map_err(Failure::Execution)
+        pin.lookup_relation_field(execution, self.native.lookup(), |_| Ok(()))
+            .map_err(Failure::Execution)
     }
 
     pub fn write_locator(&self, output: &mut dyn std::fmt::Write) -> std::fmt::Result {

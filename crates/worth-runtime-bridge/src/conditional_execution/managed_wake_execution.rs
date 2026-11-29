@@ -2,8 +2,8 @@ use std::sync::Arc;
 
 use super::{
     execution_view::BridgeConditionalExecutionView, BridgeConditionalDecisionEvidence,
-    BridgeConditionalDenial, BridgeConditionalDenialKind, BridgeConditionalExecutionRequest,
-    BridgeInstalledConditionalLowering, BridgeManagedDueWake,
+    BridgeConditionalDenial, BridgeConditionalDenialKind, BridgeConditionalEvaluationSession,
+    BridgeConditionalExecutionRequest, BridgeInstalledConditionalLowering, BridgeManagedDueWake,
 };
 
 /// Exact managed-wake input for one Bridge-owned conditional evaluation.
@@ -22,11 +22,69 @@ pub struct BridgeManagedConditionalExecutionRequest<'a> {
     pub attempt: u64,
 }
 
+/// The logical attempt supplied to a managed wake's compute provider. Its
+/// fallback is evaluated only when Signal actually requests computation.
+pub struct BridgeManagedConditionalComputeInput {
+    attempt: u64,
+}
+
+impl BridgeManagedConditionalComputeInput {
+    pub const fn new(attempt: u64) -> Self {
+        Self { attempt }
+    }
+
+    pub const fn attempt(&self) -> u64 {
+        self.attempt
+    }
+
+    pub fn output_version(&self, before: Option<u64>) -> Option<u64> {
+        match before {
+            Some(version) => version.checked_add(1),
+            None => Some(self.attempt),
+        }
+    }
+}
+
+pub(super) struct RetainedWakeSession {
+    wake: worth_signal::facade::TemporalWakeId,
+    ready: u64,
+    session: BridgeConditionalEvaluationSession,
+    _reservation: super::retention::BridgeRetentionReservation,
+}
+
+impl RetainedWakeSession {
+    fn matches(&self, request: &BridgeManagedConditionalExecutionRequest<'_>) -> bool {
+        self.wake == request.due_wake.signal_wake_id
+            && self.ready == request.due_wake.signal_ready_ordinal()
+            && self.session.signal_basis().admission_identity()
+                == request.signal_basis.admission_identity()
+            && Arc::ptr_eq(&self.session.lowering, request.lowering)
+            && self
+                .session
+                .source_snapshot
+                .as_ref()
+                .map(|source| source.snapshot_identity())
+                == request.bridge_snapshot_identity
+    }
+}
+
 impl BridgeConditionalExecutionView<'_> {
     pub fn execute_managed_due_wake(
         &self,
         execution: worth_execution::ExecutionRequest<'_, '_>,
         request: BridgeManagedConditionalExecutionRequest<'_>,
+        compute_context: &mut dyn std::any::Any,
+    ) -> Result<BridgeConditionalDecisionEvidence, BridgeConditionalDenial> {
+        self.reconsider_managed_due_wake(execution, request, None, compute_context)
+    }
+
+    /// Execute the exact due wake, reusing its Signal evaluation slot when
+    /// the preceding decision still belongs to this source and Signal basis.
+    pub fn reconsider_managed_due_wake(
+        &self,
+        execution: worth_execution::ExecutionRequest<'_, '_>,
+        request: BridgeManagedConditionalExecutionRequest<'_>,
+        preceding: Option<&BridgeConditionalDecisionEvidence>,
         compute_context: &mut dyn std::any::Any,
     ) -> Result<BridgeConditionalDecisionEvidence, BridgeConditionalDenial> {
         self.validate_managed_due_wake(&request)?;
@@ -48,6 +106,48 @@ impl BridgeConditionalExecutionView<'_> {
             request.due_wake.signal_scheduled_ordinal(),
             request.due_wake.signal_ready_ordinal(),
         );
+        let retained = preceding
+            .and_then(|decision| decision.managed_session.as_ref())
+            .filter(|session| session.matches(&request))
+            .map(Arc::clone)
+            .map_or_else(|| self.admit_wake_session(execution, &request), Ok)?;
+        let mut evidence = self.execute_admitted_conditional(
+            execution,
+            &retained.session,
+            BridgeConditionalExecutionRequest {
+                lowering: request.lowering,
+                query_binding_identity: request.query_binding_identity,
+                query_capability_identity: request.query_capability_identity,
+                snapshot_identity: request.snapshot_identity,
+                truth_branch_identity: request.truth_branch_identity,
+                bridge_snapshot_identity: request.bridge_snapshot_identity,
+                execution_identity: &execution_identity,
+                attempt: request.attempt,
+            },
+            compute_context,
+        )?;
+        evidence.managed_session = Some(retained);
+        if let Some(trigger) = retained_trigger {
+            let core = Arc::get_mut(&mut evidence.core)
+                .expect("new managed decision core is uniquely owned");
+            Arc::get_mut(&mut core.observation)
+                .expect("new managed observation is uniquely owned")
+                .triggering_change_set = Some(trigger);
+        }
+        Ok(evidence)
+    }
+
+    fn admit_wake_session(
+        &self,
+        execution: worth_execution::ExecutionRequest<'_, '_>,
+        request: &BridgeManagedConditionalExecutionRequest<'_>,
+    ) -> Result<Arc<RetainedWakeSession>, BridgeConditionalDenial> {
+        let bytes = super::retention::arc_charge::<RetainedWakeSession>()
+            .map_err(super::observation_retention::retention_denial)?;
+        let reservation = self
+            .retention
+            .reserve(0, 0, bytes)
+            .map_err(super::observation_retention::retention_denial)?;
         let admission = match request.bridge_snapshot_identity {
             Some(identity) => {
                 super::BridgeConditionalEvaluationAdmissionRequest::source_present_at_signal_basis(
@@ -67,29 +167,12 @@ impl BridgeConditionalExecutionView<'_> {
             execution,
         )?;
         session.observation_baselines = Arc::clone(&request.due_wake.observation_baselines);
-        let mut evidence = self.execute_admitted_conditional(
-            execution,
-            &session,
-            BridgeConditionalExecutionRequest {
-                lowering: request.lowering,
-                query_binding_identity: request.query_binding_identity,
-                query_capability_identity: request.query_capability_identity,
-                snapshot_identity: request.snapshot_identity,
-                truth_branch_identity: request.truth_branch_identity,
-                bridge_snapshot_identity: request.bridge_snapshot_identity,
-                execution_identity: &execution_identity,
-                attempt: request.attempt,
-            },
-            compute_context,
-        )?;
-        if let Some(trigger) = retained_trigger {
-            let core = std::sync::Arc::get_mut(&mut evidence.core)
-                .expect("new managed decision core is uniquely owned");
-            std::sync::Arc::get_mut(&mut core.observation)
-                .expect("new managed observation is uniquely owned")
-                .triggering_change_set = Some(trigger);
-        }
-        Ok(evidence)
+        Ok(Arc::new(RetainedWakeSession {
+            wake: request.due_wake.signal_wake_id,
+            ready: request.due_wake.signal_ready_ordinal(),
+            session,
+            _reservation: reservation,
+        }))
     }
 
     fn validate_managed_due_wake(

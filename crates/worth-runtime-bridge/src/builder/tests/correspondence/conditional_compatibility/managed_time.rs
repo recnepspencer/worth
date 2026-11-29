@@ -271,6 +271,37 @@ fn managed_due_wake_executes_only_its_exact_conditional_lowering() {
         worth_signal::facade::SignalConditionalDecisionClass::ComputedChanged
     );
 
+    let replay = owner
+        .conditional_execution_view()
+        .reconsider_managed_due_wake(
+            request_execution,
+            BridgeManagedConditionalExecutionRequest {
+                due_wake: &due,
+                lowering: &lowering,
+                signal_basis: &signal_basis,
+                query_binding_identity: "query-binding:one",
+                query_capability_identity: 1,
+                snapshot_identity: "snapshot:one",
+                truth_branch_identity: Some("main"),
+                bridge_snapshot_identity: Some(&crate::truth_identity_fixtures::truth_snapshot(
+                    1, 1,
+                )),
+                triggering_correspondence: None,
+                attempt: 2,
+            },
+            Some(&decision),
+            &mut (),
+        )
+        .unwrap();
+    assert_eq!(replay.bridge_execution_counters().signal_slot_reuse_hits, 1);
+    assert_eq!(
+        replay
+            .bridge_execution_counters()
+            .snapshot_admission_attempts,
+        0
+    );
+    assert_eq!(replay.signal().counters().compute_contacts, 0);
+
     let (_foreign_owner, foreign_lowering) =
         install(always_eligible_contract("query:one"), "managed-time");
     let result = owner.execute_managed_due_wake(

@@ -56,6 +56,30 @@ impl crate::data::graph::SignalGraph {
         graph
     }
 
+    /// Retain the recipe identity with the observed output of a process-local
+    /// projection. The original graph owns both its node and its keyed receipt.
+    pub fn publish_observed_keyed_projection(
+        &mut self,
+        node: NodeId,
+        recipe: crate::data::output::KeyedComputation,
+        dependencies: impl IntoIterator<Item = DependencyEdge>,
+        output: impl crate::data::output::IntoNodeEvaluationResult,
+    ) -> Result<(), SignalError> {
+        apply_observed_output(
+            self,
+            node,
+            dependencies,
+            output,
+            Some(PreparedKeyedContext {
+                family: Some(recipe.family),
+                key: Some(recipe.key),
+                memo_key: recipe.memo_key,
+                ..PreparedKeyedContext::default()
+            }),
+            &mut crate::data::comparator::DefaultComparatorPolicyResolver::default(),
+        )
+    }
+
     /// Settle an already registered process-local projection from its admitted
     /// host output and exact read set.
     pub fn publish_observed_projection(

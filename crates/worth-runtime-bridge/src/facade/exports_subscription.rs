@@ -4,7 +4,8 @@ pub use crate::subscription::live::{
     BridgeLivePublicationDispatch, BridgeLivePublicationGroup, BridgeLivePublicationWindow, BridgeLiveResumeBasis, BridgeLiveSignalTarget,
     BridgeLiveSubscription, BridgeLiveSubscriptionConsumer, BridgeLiveSubscriptionOptions,
     BridgeLiveSubscriptionRequest, BridgeLiveSubscriptionWake, BridgeLiveTouchDenial,
-    BridgeLiveTouchScope, BridgeScopedPublicationRequest, BridgeScopedPublicationSubscription,
+    BridgeLiveTouchScope, BridgeRetainedTouchScope, BridgeRetainedTouchScopeDenial,
+    BridgeScopedPublicationRequest, BridgeScopedPublicationSubscription,
     BridgeScopedTouchObservation, BridgeScopedTouchRequest, DeliveryCoalescing,
     BRIDGE_LIVE_TOUCH_WINDOW_CAPACITY,
 };

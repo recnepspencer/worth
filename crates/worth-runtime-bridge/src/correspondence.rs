@@ -76,7 +76,7 @@ pub use query_delivery::{
     BridgeDeliveredTruthChange, BridgeGranularInvalidationCoverage,
     BridgeGranularInvalidationDelivery, BridgePendingGranularInvalidations,
     BridgePerformedSignalInvalidation, BridgePerformedSignalInvalidationDenial,
-    BridgeReleasedGranularInvalidations,
+    BridgeReleasedGranularInvalidations, BridgeScopedDeliveryTouches,
 };
 pub use rebuild_report::BridgeCorrespondenceRebuildReport;
 pub use registration::BridgeSemanticCorrespondenceRegistration;
@@ -110,4 +110,5 @@ pub use signal_failure::BridgeCorrespondenceSignalFailure;
 #[path = "correspondence_inline_type_budget.rs"]
 pub(crate) mod inline_type_budget;
 pub(crate) mod scoped_recipe;
+pub use scoped_recipe::observe_scoped_recipe_edits_for_test;
 pub(crate) use scoped_recipe::ScopedRecipeRegistry;

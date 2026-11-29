@@ -1,17 +1,15 @@
 //! Complete cold postings are sorted once and allocate each persistent cell once.
 use super::*;
-use crate::domain_computation::primary_graph::application_query::read_execution::fallible_heap::{
-    self, Heap,
-};
 use std::{cell::RefCell, cmp::Ordering};
+use worth_relational::facade::query::read_order::{self, ReadOrder};
 
 struct Pairs<'a, 'control> {
     values: &'a [RefCell<Option<(Slot, usize)>>],
     control: &'a Control<'control>,
 }
-impl Heap for Pairs<'_, '_> {
+impl ReadOrder for Pairs<'_, '_> {
     type Error = Stop;
-    fn len(&self) -> usize {
+    fn positions(&self) -> usize {
         self.values.len()
     }
     fn compare(&mut self, left: usize, right: usize) -> Result<Ordering, Stop> {
@@ -49,7 +47,7 @@ pub fn capture(
             next += 1;
         }
     }
-    fallible_heap::sort(&mut Pairs {
+    read_order::sort(&mut Pairs {
         values: values.elements(),
         control,
     })?;

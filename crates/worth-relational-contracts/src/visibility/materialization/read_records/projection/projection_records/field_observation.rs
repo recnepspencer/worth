@@ -1,5 +1,8 @@
 //! Distinguish aspect and field absence within the selected field projection.
 use super::*;
+use crate::execution::denial_cause::RelationalExecutionDenialCause;
+use crate::storage::data::field_revision::RelationalFieldRevision;
+use worth_execution::ExecutionRequest;
 use worth_foundational::facade::AspectKey;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -58,5 +61,34 @@ impl<'value> EntityProjectionRecord<'value> {
                 .get(field)
                 .map_or(Observation::FieldAbsent, Observation::Present),
         })
+    }
+}
+
+/// The exact selected-record reader provides this native revision column.
+pub trait EntityProjectedRevisionSource: std::fmt::Debug {
+    fn revision(
+        &self,
+        execution: &ExecutionRequest<'_, '_>,
+        aspect: &AspectKey,
+        field: &FieldKey,
+    ) -> Result<Option<RelationalFieldRevision>, RelationalExecutionDenialCause>;
+}
+
+impl EntityProjectionRecord<'_> {
+    /// Revision of a field admitted in this projection. Historical readers
+    /// without exact record provenance return no revision.
+    pub fn observed_field_revision(
+        self,
+        execution: &ExecutionRequest<'_, '_>,
+        aspect: &AspectKey,
+        field: &FieldKey,
+    ) -> Result<Option<RelationalFieldRevision>, RelationalExecutionDenialCause> {
+        if !self.projection_scope.contains_field(aspect, field) {
+            return Ok(None);
+        }
+        match self.revisions {
+            Some(revisions) => revisions.revision(execution, aspect, field),
+            None => Ok(None),
+        }
     }
 }

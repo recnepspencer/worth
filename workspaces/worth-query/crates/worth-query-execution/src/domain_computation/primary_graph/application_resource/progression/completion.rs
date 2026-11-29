@@ -4,7 +4,6 @@ use super::super::{
     WorthQueryResourceFrameKind,
 };
 use super::*;
-use worth_query_execution_query::facade::ports::ApplicationRuntimeCoreInternalPort as _;
 use worth_query_execution_runtime::facade::ports::ProductBranchLeaseInternalPort as _;
 
 pub(super) enum Received {
@@ -14,7 +13,7 @@ pub(super) enum Received {
 }
 
 pub(super) fn settle_result<Schema, Binding>(
-    runtime: &WorthQueryPrimaryGraphApplicationRuntime<Schema>,
+    bridge: &BridgeOwnedAsyncResourceStep,
     execution: &ExecutionRequest<'_, '_>,
     installed: &InstalledResourceBinding<Schema, Binding>,
     row: &mut ResourceRowLease,
@@ -23,14 +22,15 @@ where
     Schema: ApplicationSchema,
     Binding: ApplicationResourceBinding<Schema>,
 {
-    close::drain_candidate(runtime, row)?;
+    close::drain_candidate(bridge, row)?;
     close::close_provider(execution, installed, row)?;
     let retain_stale_after = row.occurrence().recovery.is_none();
-    close::finish_native(runtime, row, retain_stale_after)?;
+    close::finish_native(bridge, row, retain_stale_after)?;
     row.finish_ingress_lane().map_err(ResourceCause::Storage)
 }
 
 pub(super) fn receive<Schema, Binding>(
+    bridge: &BridgeOwnedAsyncResourceStep,
     runtime: &WorthQueryPrimaryGraphApplicationRuntime<Schema>,
     execution: &ExecutionRequest<'_, '_>,
     installed: &InstalledResourceBinding<Schema, Binding>,
@@ -77,21 +77,7 @@ where
         return Err(ResourceCause::Unavailable);
     };
     if matches!(candidate.queue, ResourceCandidateQueue::Unadmitted) {
-        let admitted = runtime
-            .inner
-            .runtime
-            .bridge_ref()
-            .conditional()
-            .with_view(
-                occurrence
-                    .business_product
-                    .observation()
-                    .basis()
-                    .signal_basis(),
-                |bridge| bridge.enqueue_managed_owned_async_queue(owner, 1),
-            )
-            .map_err(ResourceCause::Bridge)?
-            .map_err(ResourceCause::Managed)?;
+        let admitted = bridge.enqueue(owner).map_err(ResourceCause::Managed)?;
         candidate.queue = ResourceCandidateQueue::Admitted(admitted);
     }
     if candidate.verified.is_none() {
@@ -154,20 +140,8 @@ where
                 u64::try_from(candidate.frame.length()).map_err(|_| ResourceCause::Unavailable)?;
             let issued = witness.effects_indeterminate_issuer().certify(bytes);
             candidate.admission = Some(
-                runtime
-                    .inner
-                    .runtime
-                    .bridge_ref()
-                    .conditional()
-                    .with_view(
-                        occurrence
-                            .business_product
-                            .observation()
-                            .basis()
-                            .signal_basis(),
-                        |bridge| bridge.admit_owned_async_effects_indeterminate(issued),
-                    )
-                    .map_err(ResourceCause::Bridge)?
+                bridge
+                    .admit_indeterminate(issued)
                     .map_err(ResourceCause::Completion)?,
             );
         }
@@ -176,20 +150,8 @@ where
             .as_ref()
             .expect("actual indeterminate admission retained");
         if admission.report().denied_completion().is_some() {
-            runtime
-                .inner
-                .runtime
-                .bridge_ref()
-                .conditional()
-                .with_view(
-                    occurrence
-                        .business_product
-                        .observation()
-                        .basis()
-                        .signal_basis(),
-                    |bridge| bridge.release_process_local_completion_denial(owner, admission),
-                )
-                .map_err(ResourceCause::Bridge)?
+            bridge
+                .release_completion_denial(owner, admission)
                 .map_err(ResourceCause::Managed)?;
             return Err(ResourceCause::DeniedCompletion(
                 candidate.admission.take().expect("actual denied admission"),
@@ -227,57 +189,19 @@ where
             digest,
             u64::try_from(candidate.frame.length()).map_err(|_| ResourceCause::Unavailable)?,
         );
-        let validated = runtime
-            .inner
-            .runtime
-            .bridge_ref()
-            .conditional()
-            .with_view(
-                occurrence
-                    .business_product
-                    .observation()
-                    .basis()
-                    .signal_basis(),
-                |bridge| bridge.validate_owned_async_completion_envelope(witness, raw),
-            )
-            .map_err(ResourceCause::Bridge)?
-            .map_err(ResourceCause::Completion)?;
-        let admitted = runtime
-            .inner
-            .runtime
-            .bridge_ref()
-            .conditional()
-            .with_view(
-                occurrence
-                    .business_product
-                    .observation()
-                    .basis()
-                    .signal_basis(),
-                |bridge| bridge.admit_owned_async_completion(witness, &validated),
-            )
-            .map_err(ResourceCause::Bridge)?
-            .map_err(ResourceCause::Completion)?;
-        candidate.admission = Some(admitted);
+        candidate.admission = Some(
+            bridge
+                .admit_completion(witness, raw)
+                .map_err(ResourceCause::Completion)?,
+        );
     }
     let admission = candidate
         .admission
         .as_ref()
         .expect("actual Native admission retained before handoff");
     if admission.report().denied_completion().is_some() {
-        runtime
-            .inner
-            .runtime
-            .bridge_ref()
-            .conditional()
-            .with_view(
-                occurrence
-                    .business_product
-                    .observation()
-                    .basis()
-                    .signal_basis(),
-                |bridge| bridge.release_process_local_completion_denial(owner, admission),
-            )
-            .map_err(ResourceCause::Bridge)?
+        bridge
+            .release_completion_denial(owner, admission)
             .map_err(ResourceCause::Managed)?;
         // Preserve the actual denied admission as the stop, after its real
         // Native denial record has been released by the genuine owner.
@@ -286,20 +210,7 @@ where
         ));
     }
     execution.consult().map_err(ResourceCause::Request)?;
-    let commit = runtime
-        .inner
-        .runtime
-        .bridge_ref()
-        .conditional()
-        .with_view(
-            occurrence
-                .business_product
-                .observation()
-                .basis()
-                .signal_basis(),
-            |bridge| bridge.commit_owned_async_completion(witness, admission, execution),
-        )
-        .map_err(ResourceCause::Bridge)?;
+    let commit = bridge.commit_completion(witness, admission, execution);
     let committed = match commit {
         Ok(committed) => committed,
         Err(cause) => {

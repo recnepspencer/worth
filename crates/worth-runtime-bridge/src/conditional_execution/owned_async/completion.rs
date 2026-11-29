@@ -14,11 +14,48 @@ impl BridgeConditionalExecutionView<'_> {
         request: &super::super::BridgeOwnedAsyncRequestAdmission,
         raw: worth_signal::facade::RawCompletionEnvelope,
     ) -> Result<ValidatedBridgeAsyncCompletionEnvelope, BridgeAsyncCompletionRejection> {
+        self.owned_async_ops()
+            .validate_owned_async_completion_envelope(request, raw)
+    }
+
+    pub fn admit_owned_async_completion(
+        &self,
+        request: &super::super::BridgeOwnedAsyncRequestAdmission,
+        validated: &ValidatedBridgeAsyncCompletionEnvelope,
+    ) -> Result<super::super::BridgeOwnedAsyncCompletionAdmission, BridgeAsyncCompletionRejection>
+    {
+        self.owned_async_ops()
+            .admit_owned_async_completion(request, validated)
+    }
+
+    pub fn admit_owned_async_effects_indeterminate(
+        &self,
+        observation: super::super::BridgeAsyncEffectsIndeterminateObservation,
+    ) -> Result<super::super::BridgeOwnedAsyncCompletionAdmission, BridgeAsyncCompletionRejection>
+    {
+        self.owned_async_ops()
+            .admit_owned_async_effects_indeterminate(observation)
+    }
+
+    pub(super) fn require_owned_async_request(
+        &self,
+        request: &super::super::BridgeOwnedAsyncRequestAdmission,
+    ) -> Result<(), BridgeAsyncCompletionRejection> {
+        self.owned_async_ops().require_owned_async_request(request)
+    }
+}
+
+impl super::resource_step::OwnedAsyncOps<'_> {
+    pub(super) fn validate_owned_async_completion_envelope(
+        &self,
+        request: &super::super::BridgeOwnedAsyncRequestAdmission,
+        raw: worth_signal::facade::RawCompletionEnvelope,
+    ) -> Result<ValidatedBridgeAsyncCompletionEnvelope, BridgeAsyncCompletionRejection> {
         self.require_owned_async_request(request)?;
         ValidatedBridgeAsyncCompletionEnvelope::validate(request.request(), raw)
     }
 
-    pub fn admit_owned_async_completion(
+    pub(super) fn admit_owned_async_completion(
         &self,
         request: &super::super::BridgeOwnedAsyncRequestAdmission,
         validated: &ValidatedBridgeAsyncCompletionEnvelope,
@@ -51,7 +88,7 @@ impl BridgeConditionalExecutionView<'_> {
         ))
     }
 
-    pub fn admit_owned_async_effects_indeterminate(
+    pub(super) fn admit_owned_async_effects_indeterminate(
         &self,
         observation: super::super::BridgeAsyncEffectsIndeterminateObservation,
     ) -> Result<super::super::BridgeOwnedAsyncCompletionAdmission, BridgeAsyncCompletionRejection>

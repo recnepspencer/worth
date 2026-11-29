@@ -25,11 +25,11 @@ use crate::domain_computation::primary_graph::application_query::projection::{
 
 mod bounded_ordering;
 mod read_basis;
+mod read_witnesses;
 use read_basis::ResultTreeRead;
 mod collection_selection;
 pub mod field_presence;
 pub use collection_selection::*;
-pub mod fallible_heap;
 mod fields;
 mod material_storage;
 mod relation_attachment;
@@ -42,7 +42,7 @@ pub mod source_footprint;
 mod work;
 use fields::{direct_projections, project_fields, projection_scope};
 
-use bounded_ordering::AdmittedOrdering;
+pub(super) use bounded_ordering::AdmittedOrdering;
 use relation_attachment::{advance_omitted_relation, attach_relation};
 use work::ResultTreeWork;
 
@@ -159,22 +159,8 @@ fn materialize_projection_tree(
     let projection = &read.projection;
     let mut work = ResultTreeWork::new(interruption, spent, *execution, material_source);
     work.checkpoint("root")?;
-    let ordering = if matches!(
-        collection_selection,
-        ResultTreeCollectionSelection::RootWindow
-    ) {
-        None
-    } else {
-        Some(AdmittedOrdering::new(
-            graph,
-            contract,
-            governance,
-            "root",
-            contract.root_entity(),
-        )?)
-    };
     let mut collection_selection = ActiveResultTreeCollectionSelection::new(collection_selection);
-    let mut rows = project_nodes(
+    let rows = project_nodes(
         execution,
         read,
         projection,
@@ -192,12 +178,8 @@ fn materialize_projection_tree(
     if rows.len() != root_ids.len() {
         return Err(projection_denial(contract.root_entity()));
     }
-    if let Some(ordering) = ordering {
-        ordering.order_rows(execution, read, &mut rows, &mut work)?;
-    }
     let source_footprints = source_footprint::collect_source_footprints(
         execution,
-        projection,
         graph,
         contract,
         governance,

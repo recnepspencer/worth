@@ -1,4 +1,5 @@
 use super::super::canonical_identity::WorthQueryTemporalRuntimeBindingIdentity;
+use crate::domain_computation::primary_graph::conditional_operation::signal_decision_reentry::ConditionalWakeProgress as Progress;
 use crate::domain_computation::primary_graph::WorthQueryAdvancementPhase;
 use std::collections::BTreeMap;
 use worth_runtime_bridge::facade::BridgeConditionalExecutionView;
@@ -169,49 +170,84 @@ where
         );
         let was_indeterminate = matches!(
             decision,
-            WorthQueryRetainedConditionalDecision::OperationIndeterminate(_, _)
+            WorthQueryRetainedConditionalDecision::Evaluated(_, Progress::Indeterminate(_))
         );
         let evidence = match decision {
-            WorthQueryRetainedConditionalDecision::Eligible(evidence)
-            | WorthQueryRetainedConditionalDecision::OperationProductStale(evidence, _)
-            | WorthQueryRetainedConditionalDecision::OperationNoEffect(evidence, _)
-            | WorthQueryRetainedConditionalDecision::OperationCommitRetryable(evidence, _)
-            | WorthQueryRetainedConditionalDecision::OperationExecutionControlRetryable(
+            WorthQueryRetainedConditionalDecision::Evaluated(evidence, Progress::Eligible)
+            | WorthQueryRetainedConditionalDecision::Evaluated(
                 evidence,
-                _,
+                Progress::ProductStale(_),
             )
-            | WorthQueryRetainedConditionalDecision::OperationRetryable(evidence, _)
-            | WorthQueryRetainedConditionalDecision::OperationBackpressured(evidence, _)
-            | WorthQueryRetainedConditionalDecision::OperationIndeterminate(evidence, _)
-            | WorthQueryRetainedConditionalDecision::OperationControlStopped(
+            | WorthQueryRetainedConditionalDecision::Evaluated(evidence, Progress::NoEffect(_))
+            | WorthQueryRetainedConditionalDecision::Evaluated(
                 evidence,
-                super::WorthQueryTemporalControlStop::Cancelled
-                | super::WorthQueryTemporalControlStop::TimedOut,
+                Progress::CommitRetryable(_),
+            )
+            | WorthQueryRetainedConditionalDecision::Evaluated(
+                evidence,
+                Progress::ExecutionControlRetryable(_),
+            )
+            | WorthQueryRetainedConditionalDecision::Evaluated(evidence, Progress::Retryable(_))
+            | WorthQueryRetainedConditionalDecision::Evaluated(
+                evidence,
+                Progress::Backpressured(_),
+            )
+            | WorthQueryRetainedConditionalDecision::Evaluated(
+                evidence,
+                Progress::Indeterminate(_),
+            )
+            | WorthQueryRetainedConditionalDecision::Evaluated(
+                evidence,
+                Progress::ControlStopped(
+                    super::WorthQueryTemporalControlStop::Cancelled
+                    | super::WorthQueryTemporalControlStop::TimedOut,
+                ),
             ) => evidence,
-            WorthQueryRetainedConditionalDecision::OperationCleanupRequired(evidence, cleanup) => {
-                wake.decision = WorthQueryRetainedConditionalDecision::OperationCleanupRequired(
-                    evidence, cleanup,
+            WorthQueryRetainedConditionalDecision::Evaluated(
+                evidence,
+                Progress::CleanupRequired(cleanup),
+            ) => {
+                wake.decision = WorthQueryRetainedConditionalDecision::Evaluated(
+                    evidence,
+                    Progress::CleanupRequired(cleanup),
                 );
                 counts.indeterminate += 1;
                 continue;
             }
-            other @ (WorthQueryRetainedConditionalDecision::Suppressed(_)
-            | WorthQueryRetainedConditionalDecision::Deferred(_)
-            | WorthQueryRetainedConditionalDecision::OperationControlStopped(
+            other @ (WorthQueryRetainedConditionalDecision::Evaluated(_, Progress::Suppressed)
+            | WorthQueryRetainedConditionalDecision::Evaluated(_, Progress::Deferred)
+            | WorthQueryRetainedConditionalDecision::Evaluated(
                 _,
-                super::WorthQueryTemporalControlStop::Authorization(_),
+                Progress::ControlStopped(super::WorthQueryTemporalControlStop::Authorization(_)),
             )
-            | WorthQueryRetainedConditionalDecision::OperationTerminalFailure(_, _)
-            | WorthQueryRetainedConditionalDecision::OperationProductUnpublished(
+            | WorthQueryRetainedConditionalDecision::Evaluated(
                 _,
-                _,
-                _,
+                Progress::TerminalFailure(_),
             )
-            | WorthQueryRetainedConditionalDecision::OperationPreparationPending(_, _)
-            | WorthQueryRetainedConditionalDecision::OperationPreparationRefused(_, _)
-            | WorthQueryRetainedConditionalDecision::OperationCommitted(_, _)
-            | WorthQueryRetainedConditionalDecision::OperationAlreadyCommitted(_, _)
-            | WorthQueryRetainedConditionalDecision::OperationRetiredNoEffect(_)
+            | WorthQueryRetainedConditionalDecision::Evaluated(
+                _,
+                Progress::ProductUnpublished(_, _),
+            )
+            | WorthQueryRetainedConditionalDecision::Evaluated(
+                _,
+                Progress::PreparationPending(_),
+            )
+            | WorthQueryRetainedConditionalDecision::Evaluated(
+                _,
+                Progress::PreparationRefused(_),
+            )
+            | WorthQueryRetainedConditionalDecision::Evaluated(
+                _,
+                Progress::Committed(_),
+            )
+            | WorthQueryRetainedConditionalDecision::Evaluated(
+                _,
+                Progress::AlreadyCommitted(_),
+            )
+            | WorthQueryRetainedConditionalDecision::Evaluated(
+                _,
+                Progress::RetiredNoEffect,
+            )
             | WorthQueryRetainedConditionalDecision::Failed(_)
             | WorthQueryRetainedConditionalDecision::InterruptedDuringReentry) => {
                 wake.decision = other;
@@ -252,8 +288,9 @@ where
                 );
                 super::durable_decision::flush_record(runtime, request_execution, wake)?;
             } else {
-                wake.decision = WorthQueryRetainedConditionalDecision::OperationAlreadyCommitted(
-                    evidence, None,
+                wake.decision = WorthQueryRetainedConditionalDecision::Evaluated(
+                    evidence,
+                    Progress::AlreadyCommitted(None),
                 );
             }
             continue;
@@ -290,7 +327,8 @@ where
         ) {
             Ok(attempt) => attempt,
             Err(cause) => {
-                wake.decision = WorthQueryRetainedConditionalDecision::Eligible(evidence);
+                wake.decision =
+                    WorthQueryRetainedConditionalDecision::Evaluated(evidence, Progress::Eligible);
                 return Err(cause);
             }
         };

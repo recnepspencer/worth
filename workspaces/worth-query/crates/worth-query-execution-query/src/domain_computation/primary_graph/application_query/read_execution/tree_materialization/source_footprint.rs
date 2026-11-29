@@ -1,8 +1,6 @@
 use worth_query_declaration::facade::application_query::ApplicationQueryResultTraversalDirection;
 use worth_query_installation::facade::WorthQueryInstalledGraphReadContract;
-use worth_relational::facade::runtime::{
-    AdjacencyStructuralRevisionDenial, RelationalAdjacencyDirection, VisibilityProjectionView,
-};
+use worth_relational::facade::runtime::RelationalAdjacencyDirection;
 
 use super::{allocate_result_vector, projection_denial, ResultTreeWork};
 use crate::domain_computation::primary_graph::application_query::{
@@ -15,14 +13,22 @@ use crate::domain_computation::primary_graph::application_query::{
     read_execution::WorthQueryApplicationReadExecutionDenial,
 };
 use crate::domain_computation::primary_graph::WorthQueryPrimaryGraphLayout;
-mod material_ordering;
+
 pub mod material_storage;
 mod traversal;
 use material_storage::MaterialFootprintStorage;
+use worth_relational::facade::{
+    query::stable_read_order::stable, transactions::RelationalExecutionDenialCause as Cause,
+};
+type Denial = WorthQueryApplicationReadExecutionDenial;
+type Storage<'a, 'request, 'authority> = MaterialFootprintStorage<'a, 'request, 'authority>;
+
+fn ordering_denial(cause: Cause) -> Denial {
+    super::super::denial::relational_read_denial(cause, "managed footprint order")
+}
 
 pub fn collect_source_footprints(
     execution: &worth_execution::ExecutionRequest<'_, '_>,
-    projection: &VisibilityProjectionView,
     graph: &WorthQueryPrimaryGraphLayout,
     contract: &WorthQueryInstalledGraphReadContract,
     governance: &WorthQueryApplicationQueryGovernance,
@@ -58,8 +64,6 @@ pub fn collect_source_footprints(
                 .transpose()?,
         };
         traversal.collect(
-            execution,
-            projection,
             graph,
             contract,
             governance,
@@ -116,8 +120,6 @@ pub fn normalize_source_footprint(footprint: &mut WorthQueryObservedSourceFootpr
 
 #[allow(clippy::too_many_arguments)]
 fn collect_node_content(
-    execution: &worth_execution::ExecutionRequest<'_, '_>,
-    projection: &VisibilityProjectionView,
     graph: &WorthQueryPrimaryGraphLayout,
     contract: &WorthQueryInstalledGraphReadContract,
     governance: &WorthQueryApplicationQueryGovernance,
@@ -165,17 +167,10 @@ fn collect_node_content(
             aspect,
             field: field_key,
             contract_revision,
-            native_revision: projection.entity_field_revision(
-                execution,
-                node.entity_id(),
-                &worth_foundational::facade::AspectFieldLocator::new(
-                    worth_foundational::facade::LocatorAuthority::Authoritative,
-                    field.aspect_key().clone(),
-                    worth_foundational::facade::CanonicalFieldPath::single(
-                        field.field_key().clone(),
-                    ),
-                ),
-            ).map_err(|cause| crate::domain_computation::primary_graph::application_query::read_execution::denial::relational_read_denial(cause, node.result_path()))?,
+            native_revision: work
+                .witnesses
+                .field(node.entity_id(), field.aspect_key(), field.field_key())
+                .ok_or_else(|| projection_denial(field.result_path()))?,
         });
         work.charge_source_observation(1, field.result_path())?;
     }
@@ -197,27 +192,10 @@ fn collect_node_content(
             }
         };
         work.checkpoint(relation.result_path())?;
-        let revision = projection
-            .bounded_adjacency_structural_revision(execution,
-                node.entity_id(),
-                layout.kind,
-                direction,
-                1,
-            )
-            .map_err(|unavailable| match unavailable {
-                AdjacencyStructuralRevisionDenial::Execution(cause) => super::super::denial::relational_read_denial(cause, relation.result_path()),
-                AdjacencyStructuralRevisionDenial::WorkBudgetExceeded => {
-                    crate::domain_computation::primary_graph::application_query::read_execution::read_execution_denial(
-                        crate::domain_computation::primary_graph::application_query::read_execution::WorthQueryApplicationReadExecutionDenialKind::WorkLimitExceeded,
-                        relation.result_path(),
-                    )
-                }
-                AdjacencyStructuralRevisionDenial::AnchorUnavailable
-                | AdjacencyStructuralRevisionDenial::BasisUnavailable => {
-                    projection_denial(relation.result_path())
-                }
-            })?;
-        work.charge_source_observation(revision.work_units(), relation.result_path())?;
+        let revision = work
+            .witnesses
+            .adjacency(node.entity_id(), layout.kind, direction)
+            .ok_or_else(|| projection_denial(relation.result_path()))?;
         if let Some(predicate) = relation.predicate() {
             for entity_id in projected.predicate_sources() {
                 storage.next(&mut footprint.entities)?;
@@ -242,21 +220,10 @@ fn collect_node_content(
                     aspect: aspect_key.clone(),
                     field: field_key.clone(),
                     contract_revision,
-                    native_revision: projection
-                        .entity_field_revision(
-                            execution,
-                            *entity_id,
-                            &worth_foundational::facade::AspectFieldLocator::new(
-                                worth_foundational::facade::LocatorAuthority::Authoritative,
-                                aspect_key.clone(),
-                                worth_foundational::facade::CanonicalFieldPath::single(
-                                    field_key.clone(),
-                                ),
-                            ),
-                        )
-                        .map_err(|cause| {
-                            super::super::denial::relational_read_denial(cause, node.result_path())
-                        })?,
+                    native_revision: work
+                        .witnesses
+                        .field(*entity_id, aspect_key, field_key)
+                        .ok_or_else(|| projection_denial(relation.result_path()))?,
                 });
             }
         }
@@ -291,10 +258,116 @@ fn collect_node_content(
                 anchor: node.entity_id(),
                 relation_kind: layout.kind,
                 direction,
-                native_revision: revision.revision(),
-                comparison_work_limit: revision.work_units(),
+                native_revision: revision,
+                comparison_work_limit: 1,
                 endpoints,
             });
     }
     Ok(())
+}
+
+fn dedup<T>(
+    storage: &Storage<'_, '_, '_>,
+    values: &mut Vec<T>,
+    mut equal: impl FnMut(&T, &T) -> Result<bool, Denial>,
+) -> Result<(), Denial> {
+    let mut kept = 0;
+    for index in 0..values.len() {
+        storage.work(1)?;
+        if kept > 0 && equal(&values[kept - 1], &values[index])? {
+            continue;
+        }
+        if kept != index {
+            storage.work(1)?;
+            values.swap(kept, index);
+        }
+        kept += 1;
+    }
+    values.truncate(kept);
+    Ok(())
+}
+fn field_work(
+    storage: &Storage<'_, '_, '_>,
+    left: &WorthQueryObservedFieldRevision,
+    right: &WorthQueryObservedFieldRevision,
+) -> Result<(), Denial> {
+    let bytes = [left, right]
+        .iter()
+        .try_fold(
+            2 * size_of::<WorthQueryObservedFieldRevision>(),
+            |n, field| {
+                n.checked_add(field.entity_name.len())?
+                    .checked_add(field.aspect.as_str().len())?
+                    .checked_add(field.field.as_str().len())
+            },
+        )
+        .ok_or_else(|| ordering_denial(Cause::WorkCounterOverflow))?;
+    storage.work(bytes)
+}
+fn normalize_metered(
+    execution: &worth_execution::ExecutionRequest<'_, '_>,
+    storage: &Storage<'_, '_, '_>,
+    footprint: &mut WorthQueryObservedSourceFootprint,
+) -> Result<(), Denial> {
+    // Lengths are O(1); admission precedes every variable traversal below.
+    let visits = footprint
+        .entities
+        .len()
+        .checked_add(footprint.aspects.len())
+        .and_then(|n| n.checked_add(footprint.adjacencies.len()))
+        .ok_or_else(|| ordering_denial(Cause::WorkCounterOverflow))?;
+    storage.work(visits)?;
+    stable(
+        execution,
+        &mut footprint.aspects,
+        |units| storage.work(units),
+        ordering_denial,
+        |l, r| {
+            field_work(storage, l, r)?;
+            Ok((l.entity, &l.aspect, &l.field).cmp(&(r.entity, &r.aspect, &r.field)))
+        },
+    )?;
+    dedup(storage, &mut footprint.aspects, |l, r| {
+        field_work(storage, l, r)?;
+        Ok(l == r)
+    })?;
+    stable(
+        execution,
+        &mut footprint.entities,
+        |units| storage.work(units),
+        ordering_denial,
+        |l, r| {
+            storage.work(2 * size_of_val(l))?;
+            Ok(l.cmp(r))
+        },
+    )?;
+    dedup(storage, &mut footprint.entities, |l, r| {
+        storage.work(2 * size_of_val(l))?;
+        Ok(l == r)
+    })?;
+    stable(
+        execution,
+        &mut footprint.adjacencies,
+        |units| storage.work(units),
+        ordering_denial,
+        |l, r| {
+            storage.work(2 * size_of_val(l))?;
+            Ok((l.anchor, l.relation_kind, l.direction as u8).cmp(&(
+                r.anchor,
+                r.relation_kind,
+                r.direction as u8,
+            )))
+        },
+    )?;
+    dedup(storage, &mut footprint.adjacencies, |l, r| {
+        let bytes = l
+            .endpoints
+            .len()
+            .checked_add(r.endpoints.len())
+            .and_then(|n| n.checked_mul(size_of::<worth_relational::facade::identity::EntityId>()))
+            .and_then(|n| n.checked_add(2 * size_of_val(l)))
+            .ok_or_else(|| ordering_denial(Cause::WorkCounterOverflow))?;
+        storage.work(bytes)?;
+        Ok(l == r)
+    })
 }

@@ -140,6 +140,7 @@ pub fn complete(
         selected_predicate_sources: Vec::new(),
         root_path_source: Some(row_sources),
         result_set_source,
+        ordering_comparisons: 0,
         examined_candidates: work.predicate_records_examined,
         predicate_work_units: work.predicate_work_units,
         work_units: work.work_units,

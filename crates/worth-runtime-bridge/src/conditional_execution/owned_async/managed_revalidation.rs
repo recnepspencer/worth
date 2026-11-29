@@ -52,9 +52,12 @@ impl BridgeConditionalExecutionView<'_> {
             .port
             .revalidate_managed_owned_async_request(&bound.source, &mut owner.native, intent)
             .map_err(Denial::Signal)?;
+        if progress == SignalOwnedAsyncManagedProgress::Replaced {
+            owner.timing = None;
+        }
         let business =
             (progress == SignalOwnedAsyncManagedProgress::Replaced).then_some(bound.request);
-        self.retain_managed_native_progress(owner, bound.port, business)?;
+        owner.retain_native_progress(bound.port, business)?;
         match progress {
             SignalOwnedAsyncManagedProgress::Denied => {
                 Ok(BridgeOwnedAsyncManagedRevalidation::Denied)

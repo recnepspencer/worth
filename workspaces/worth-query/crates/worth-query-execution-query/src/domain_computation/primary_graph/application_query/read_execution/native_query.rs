@@ -12,7 +12,7 @@ use worth_foundational::{
     },
 };
 use worth_relational::facade::{
-    runtime::{QueryField, QueryPlanDenial, RelationalQueryPlanResult},
+    runtime::{QueryField, QueryPlanDenial},
     transactions::RelationalExecutionDenialCause as Cause,
 };
 
@@ -33,13 +33,11 @@ pub fn field(
     }
 }
 
-pub fn execute(
+pub fn execute<ResultRows>(
     subject: &str,
-    run: impl FnOnce(
-        &mut dyn FnMut(u64) -> Result<(), Cause>,
-    ) -> Result<RelationalQueryPlanResult, QueryPlanDenial>,
+    run: impl FnOnce(&mut dyn FnMut(u64) -> Result<(), Cause>) -> Result<ResultRows, QueryPlanDenial>,
     mut admit: impl FnMut(usize) -> Result<(), Denial>,
-) -> Result<RelationalQueryPlanResult, Denial> {
+) -> Result<ResultRows, Denial> {
     let mut query_denial = None;
     let result = run(&mut |units| {
         let units = usize::try_from(units).map_err(|_| Cause::WorkCounterOverflow)?;

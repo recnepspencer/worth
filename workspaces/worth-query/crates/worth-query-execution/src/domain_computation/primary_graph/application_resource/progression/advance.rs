@@ -153,14 +153,16 @@ where
             }
         )
     {
-        return completion::settle_result(runtime, execution, installed, row);
+        let bridge = resource_step(runtime, row)?;
+        return completion::settle_result(&bridge, execution, installed, row);
     }
     match &row.occurrence().lifecycle {
         ResourceLifecycle::Live {
             completion: Some(_),
             ..
         } => {
-            return completion::settle_result(runtime, execution, installed, row);
+            let bridge = resource_step(runtime, row)?;
+            return completion::settle_result(&bridge, execution, installed, row);
         }
         ResourceLifecycle::Released(_) => {
             super::dependency_currency::ingest(runtime, execution, installed, row)?;
@@ -175,13 +177,14 @@ where
     let source = installed.storage.source(row.key());
     let reading = installed.clock.observe().map_err(ResourceCause::Clock)?;
     execution.consult().map_err(ResourceCause::Request)?;
-    let clock = runtime
+    let occurrence = row.occurrence_mut();
+    let (bridge, retry_progress) = runtime
         .inner
         .runtime
         .bridge_ref()
         .conditional()
         .with_view(
-            row.occurrence()
+            occurrence
                 .business_product
                 .observation()
                 .basis()
@@ -197,150 +200,66 @@ where
                         selected,
                         reading.nanoseconds,
                     )
+                    .map_err(ResourceCause::Native)?;
+                execution.consult().map_err(ResourceCause::Request)?;
+                let ResourceLifecycle::Live { owner, .. } = &mut occurrence.lifecycle else {
+                    return Err(ResourceCause::Unavailable);
+                };
+                let timing = bridge.advance_managed_timing(owner, reading.nanoseconds);
+                if let SignalOwnedAsyncManagedReport::Timeout(report) = owner.native_report()
+                    && report.timed_out_request().is_some()
+                    && source
+                        .declaration
+                        .resource_descriptor()
+                        .is_some_and(|descriptor| {
+                            !descriptor
+                                .output_continuity_decision_plan()
+                                .preserves_previous_output_after_timeout()
+                        })
+                {
+                    occurrence.result = None;
+                }
+                Ok((
+                    bridge.owned_async_resource_step(),
+                    timing.map_err(ResourceCause::Managed)?,
+                ))
             },
         )
-        .map_err(ResourceCause::Bridge)?
-        .map_err(ResourceCause::Native)?;
-    row.occurrence_mut().last_clock = Some(clock);
-    execution.consult().map_err(ResourceCause::Request)?;
-    let due = match &row.occurrence().lifecycle {
-        ResourceLifecycle::Live { owner, .. } => owner
-            .request()
-            .and_then(|request| {
-                request
-                    .request()
-                    .in_flight_identity()
-                    .in_flight()
-                    .timeout_due_tick()
-            })
-            .is_some_and(|due| reading.nanoseconds >= due.get()),
-        _ => return Err(ResourceCause::Unavailable),
-    };
-    if !due && row.occurrence().timeout.is_none() && row.occurrence().retry.is_none() {
+        .map_err(ResourceCause::Bridge)??;
+    let Some(retry_progress) = retry_progress else {
         ensure_provider(runtime, execution, installed, row, effect_authority)?;
-        match completion::receive(runtime, execution, installed, row, effect_authority)? {
+        match completion::receive(
+            &bridge,
+            runtime,
+            execution,
+            installed,
+            row,
+            effect_authority,
+        )? {
             completion::Received::Committed => {
-                completion::settle_result(runtime, execution, installed, row)?;
+                completion::settle_result(&bridge, execution, installed, row)?;
             }
             completion::Received::None | completion::Received::EffectsIndeterminate => {}
         }
         return Ok(());
-    }
-    // An owned external effect remains with9.17.7's recovery owner. It cannot
-    // be redispatched by the ordinary request-response retry family.
-    let occurrence = row.occurrence_mut();
-    let ResourceLifecycle::Live { owner, .. } = &mut occurrence.lifecycle else {
-        return Err(ResourceCause::Unavailable);
     };
-    if owner.wake_cleanup_pending() {
-        runtime
-            .inner
-            .runtime
-            .bridge_ref()
-            .conditional()
-            .with_view(
-                occurrence
-                    .business_product
-                    .observation()
-                    .basis()
-                    .signal_basis(),
-                |bridge| bridge.finish_managed_owned_async_wake_cleanup(owner),
-            )
-            .map_err(ResourceCause::Bridge)?
-            .map_err(ResourceCause::Managed)?;
-    }
-    if occurrence.timeout.is_none() && occurrence.retry.is_none() {
-        let timeout = runtime
-            .inner
-            .runtime
-            .bridge_ref()
-            .conditional()
-            .with_view(
-                occurrence
-                    .business_product
-                    .observation()
-                    .basis()
-                    .signal_basis(),
-                |bridge| {
-                    bridge
-                        .advance_managed_owned_async_request_to_timeout(owner, reading.nanoseconds)
-                },
-            )
-            .map_err(ResourceCause::Bridge)?;
-        if let SignalOwnedAsyncManagedReport::Timeout(report) = owner.native_report()
-            && report.timed_out_request().is_some()
-            && source
-                .declaration
-                .resource_descriptor()
-                .is_some_and(|descriptor| {
-                    !descriptor
-                        .output_continuity_decision_plan()
-                        .preserves_previous_output_after_timeout()
-                })
-        {
-            occurrence.result = None;
-        }
-        occurrence.timeout = Some(timeout.map_err(ResourceCause::Managed)?);
-    }
+    // The owned external effect stays with its recovery owner.
+    let occurrence = row.occurrence_mut();
     if occurrence.recovery.is_some() {
         return Err(ResourceCause::RecoveryHandoffRequired);
     }
-    close::drain_candidate(runtime, row)?;
+    close::drain_candidate(&bridge, row)?;
     close::close_provider(execution, installed, row)?;
     let occurrence = row.occurrence_mut();
     let ResourceLifecycle::Live { owner, .. } = &mut occurrence.lifecycle else {
         unreachable!()
     };
-    if occurrence.retry.is_none() {
-        let timeout = occurrence
-            .timeout
-            .as_ref()
-            .ok_or(ResourceCause::Unavailable)?;
-        let scheduled = runtime
-            .inner
-            .runtime
-            .bridge_ref()
-            .conditional()
-            .with_view(
-                occurrence
-                    .business_product
-                    .observation()
-                    .basis()
-                    .signal_basis(),
-                |bridge| bridge.schedule_managed_owned_async_retry(owner, timeout),
-            )
-            .map_err(ResourceCause::Bridge)?
-            .map_err(ResourceCause::Managed)?;
-        occurrence.retry = Some(scheduled);
-    }
-    let before = owner.request_handle();
-    let result = runtime
-        .inner
-        .runtime
-        .bridge_ref()
-        .conditional()
-        .with_view(
-            occurrence
-                .business_product
-                .observation()
-                .basis()
-                .signal_basis(),
-            |bridge| {
-                bridge.advance_managed_owned_async_retry(
-                    owner,
-                    occurrence.retry.as_ref().expect("actual issued schedule"),
-                    reading.nanoseconds,
-                )
-            },
-        )
-        .map_err(ResourceCause::Bridge)?;
+    let (replaced, result) = retry_progress.advance(owner);
     // A post-admission Bridge refusal can already own the successor. Keep that
     // true new occurrence, never an apparently live old provider attempt.
-    if owner.request_handle() != before {
+    if replaced {
         occurrence.relational_supersession = None;
         occurrence.business_product = selected.retained_clone();
-        occurrence.retry = None;
-        occurrence.timeout = None;
         occurrence.attempt = None;
     }
     result.map_err(ResourceCause::Managed)?;

@@ -1,4 +1,5 @@
 use super::*;
+use worth_runtime_bridge::facade::observe_conditional_views_for_test;
 use worth_query_testkit_certification_operation::facade::certification::source_only::capability::resources::definition::{
     HideAfterSupersessionResource, HideAfterTimeoutResource,
 };
@@ -19,7 +20,12 @@ fn stale_refresh_timeout_hides_the_retained_result() {
         .unwrap_or_else(|stop| panic!("resource start: {:?}", stop.into_parts().1));
     let receipt = handle.receipt();
     provider.send(0, 101).unwrap();
-    resources.advance(&mut handle).unwrap();
+    let (progress, views) = observe_conditional_views_for_test(|| resources.advance(&mut handle));
+    progress.unwrap();
+    assert_eq!(
+        views, 1,
+        "frame admission, commit and cleanup share one Bridge view"
+    );
     let result = || {
         resources
             .with_result_governed(
@@ -46,7 +52,9 @@ fn stale_refresh_timeout_hides_the_retained_result() {
     assert_eq!(result(), None);
 
     clock.milliseconds(75);
-    resources.advance(&mut handle).unwrap();
+    let (progress, views) = observe_conditional_views_for_test(|| resources.advance(&mut handle));
+    progress.unwrap();
+    assert_eq!(views, 1, "retry advances on the original Bridge owner");
     provider.send(2, 202).unwrap();
     resources.advance(&mut handle).unwrap();
     assert_eq!(result(), Some(202));

@@ -54,7 +54,7 @@ pub fn image_quote<'a, Key: Clone + Ord, Value: WorthQueryManagedDerivedValue>(
         return Err(WorthQueryManagedDerivedViewDenial::IncompleteDependencies);
     }
     let invalidation = count
-        .checked_mul(std::mem::size_of::<Key>() + 4 * std::mem::size_of::<usize>())
+        .checked_mul(invalidation_entry_quote::<Key>())
         .ok_or(WorthQueryManagedDerivedViewDenial::RetainedBytesExceeded)?;
     let tokens = tokens.map_or(Ok(0), |tokens| {
         tokens.values().try_fold(0usize, |bytes, token| {
@@ -69,7 +69,11 @@ pub fn image_quote<'a, Key: Clone + Ord, Value: WorthQueryManagedDerivedValue>(
         .ok_or(WorthQueryManagedDerivedViewDenial::RetainedBytesExceeded)
 }
 
-fn dependency_quote<Key: Clone + Ord>(
+pub(super) const fn invalidation_entry_quote<Key>() -> usize {
+    std::mem::size_of::<Key>() + 4 * std::mem::size_of::<usize>()
+}
+
+pub(super) fn dependency_quote<Key: Clone + Ord>(
     dependencies: &BTreeSet<ViewDependency>,
 ) -> Result<usize, WorthQueryManagedDerivedViewDenial> {
     dependencies

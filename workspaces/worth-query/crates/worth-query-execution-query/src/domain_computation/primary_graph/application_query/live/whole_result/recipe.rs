@@ -1,15 +1,20 @@
 //! Metered capture and verification of complete whole-result invalidation
 //! footprints (combining result-set negative/related-record evidence with
 //! returned-row positive projection evidence).
+use super::{
+    WorthQueryApplicationWholeResultLiveLease, WorthQueryApplicationWholeResultLiveOutcome,
+};
+use crate::domain_computation::primary_graph::application_query::WorthQueryApplicationProjection;
 use std::sync::Arc;
+use worth_query_declaration::facade::application_schema::ApplicationSchema;
+use worth_query_execution_attempt::facade::ports::PrimaryGraphProviderInternalPort as _;
+use worth_query_execution_runtime::facade::ports::ProductObservationLeaseInternalPort as _;
 
-mod dedup;
-mod index;
-use dedup::deduplicate_facts;
-#[cfg(test)]
-use dedup::sort_and_deduplicate;
-use index::LiveFactIndex;
-use worth_relational::facade::history::CanonicalCommitEnvelope;
+mod observations;
+mod routing;
+use observations::retain_unique_observations;
+use routing::LiveFactRecipe;
+use worth_relational::facade::{publication::PatchStreamPosition, transactions::CommitResult};
 
 use worth_execution::ExecutionRequest;
 use worth_query_admission::facade::authenticated_principal::{
@@ -51,21 +56,26 @@ pub enum FootprintStop {
 ///   Capture: O(F log F) over F total result-set + row facts.
 ///   Verify:  O(T log F + M) selection over T commit touches and M matching
 ///            or unkeyable facts. Source loss uses complete verification.
-pub struct WholeResultInvalidationFootprint {
+pub struct WholeResultInvalidationRecipe {
     facts: Vec<Fact>,
-    index: LiveFactIndex,
+    routing: LiveFactRecipe,
     _allocation: Arc<SourceFactsAllocation>,
 }
 
-impl WholeResultInvalidationFootprint {
+impl WholeResultInvalidationRecipe {
     pub fn capture<Query>(
         execution: &ExecutionRequest<'_, '_>,
+        owner: Result<
+            worth_runtime_bridge::facade::BridgeScopedRecipeOwner,
+            worth_runtime_bridge::facade::BridgeLiveTouchDenial,
+        >,
         layout: &WorthQueryPrimaryGraphLayout,
         subject: &str,
         request: &WorthQueryRequestScope,
         result_set: &WorthQueryObservedResultSet<Query>,
         row_sources: &[WorthQueryObservedSource<Query>],
     ) -> Result<Self, FootprintStop> {
+        let owner = owner.map_err(|_| FootprintStop::Unavailable)?;
         check_interruption(request)?;
         let mut total_hint = 0_usize;
         let mut total_retained_payload_bytes = 0_u64;
@@ -154,13 +164,17 @@ impl WholeResultInvalidationFootprint {
         }
         drop(scratch);
 
-        let facts = deduplicate_facts(execution, request, combined)?;
-        let index = LiveFactIndex::capture(execution, request, &allocation, &facts)?;
+        let facts = retain_unique_observations(execution, request, combined)?;
+        let routing = LiveFactRecipe::capture(execution, request, &allocation, owner, &facts)?;
         Ok(Self {
             facts,
-            index,
+            routing,
             _allocation: allocation,
         })
+    }
+
+    pub(super) fn recipe_owner(&self) -> worth_runtime_bridge::facade::BridgeScopedRecipeOwner {
+        self.routing.owner()
     }
 
     pub fn verify_at_snapshot(
@@ -169,10 +183,13 @@ impl WholeResultInvalidationFootprint {
         runtime: &RelationalRuntime,
         snapshot: &SnapshotHandle,
         request: &WorthQueryRequestScope,
-        envelope: Option<&CanonicalCommitEnvelope>,
+        publication: Option<&CommitResult>,
+        after: Option<PatchStreamPosition>,
     ) -> Result<WholeResultFootprintStatus, FootprintStop> {
         check_interruption(request)?;
-        let selected = self.index.select(execution, request, envelope)?;
+        let selected = self
+            .routing
+            .select(execution, request, publication, after)?;
         let count = selected
             .as_ref()
             .map_or(self.facts.len(), |selected| selected.ordinals().len());
@@ -272,5 +289,63 @@ fn map_fact_stop(stop: RetainedFactStop<'_>) -> FootprintStop {
 }
 
 #[cfg(test)]
-#[path = "footprint/tests.rs"]
 mod tests;
+
+impl<Schema, Query, Parameters, QueryResult, Principal, PrincipalIdentity, Scope>
+    WorthQueryApplicationWholeResultLiveLease<
+        '_,
+        Schema,
+        Query,
+        Parameters,
+        QueryResult,
+        Principal,
+        PrincipalIdentity,
+        Scope,
+    >
+where
+    Schema: ApplicationSchema,
+    QueryResult: WorthQueryApplicationProjection<Schema, Query>,
+{
+    pub(super) fn verify_batch_footprint(
+        &mut self,
+        execution: &ExecutionRequest<'_, '_>,
+        product: &crate::basis::WorthQueryProductObservationLease,
+        request: &WorthQueryRequestScope,
+        publication: Option<&CommitResult>,
+    ) -> Result<
+        WholeResultFootprintStatus,
+        WorthQueryApplicationWholeResultLiveOutcome<Query, QueryResult>,
+    > {
+        let basis = self
+            .runtime
+            .retain_product_application_basis(execution, product.observation())
+            .map_err(|cause| self.handle_basis_admission_denial(cause))?;
+        let status = {
+            let Some(footprint) = self.footprint.as_ref() else {
+                let _ = basis.release();
+                return Err(WorthQueryApplicationWholeResultLiveOutcome::Closed);
+            };
+            self.runtime
+                .runtime
+                .primary_provider
+                .graph_ref()
+                .with_runtime(execution, |relational| {
+                    footprint.verify_at_snapshot(
+                        execution,
+                        relational,
+                        basis.snapshot_handle(),
+                        request,
+                        publication,
+                        self.resume_basis.map(|basis| basis.position),
+                    )
+                })
+        };
+        let released = basis.release().released();
+        if !released {
+            return Err(
+                self.terminate_outcome(WorthQueryApplicationWholeResultLiveOutcome::Unavailable)
+            );
+        }
+        status.map_err(|stop| self.handle_footprint_stop(stop))
+    }
+}

@@ -4,27 +4,38 @@ use super::{
 };
 
 impl BridgeConditionalExecutionView<'_> {
-    pub(super) fn retain_managed_native_progress(
+    pub fn finish_managed_owned_async_wake_cleanup(
         &self,
         owner: &mut Custodian,
+    ) -> Result<(), Denial> {
+        self.owned_async_ops()
+            .finish_managed_owned_async_wake_cleanup(owner)
+    }
+}
+
+impl Custodian {
+    pub(super) fn retain_native_progress(
+        &mut self,
         port: BridgeConditionalSignalPort,
         business: Option<crate::facade::BridgeAsyncRequestAdmissionRequest>,
     ) -> Result<(), Denial> {
         // Native has already retained its exact origin, occurrence and any debt.
         // Install the matching port before fallible descriptive Bridge assembly.
-        owner.port = port;
-        owner.request = None;
+        self.port = port;
+        self.request = None;
         if let Some(business) = business {
-            owner.business = Some(business);
+            self.business = Some(business);
         }
-        self.refresh_managed_owned_async_receipt(owner);
-        match owner.refusal() {
+        self.refresh_receipt();
+        match self.refusal() {
             Some(cause) => Err(cause),
             None => Ok(()),
         }
     }
+}
 
-    pub fn finish_managed_owned_async_wake_cleanup(
+impl super::resource_step::OwnedAsyncOps<'_> {
+    pub(super) fn finish_managed_owned_async_wake_cleanup(
         &self,
         owner: &mut Custodian,
     ) -> Result<(), Denial> {
@@ -33,7 +44,7 @@ impl BridgeConditionalExecutionView<'_> {
             .port
             .finish_managed_owned_async_wake_cleanup(&mut owner.native)
             .map_err(Denial::Service)?;
-        self.refresh_managed_owned_async_receipt(owner);
+        owner.refresh_receipt();
         match owner.refusal() {
             Some(cause) => Err(cause),
             None => Ok(()),

@@ -1,7 +1,9 @@
 mod delivery;
 mod engine;
 mod publication;
+mod retained_touch_scope;
 mod signal;
+pub use retained_touch_scope::{BridgeRetainedTouchScope, BridgeRetainedTouchScopeDenial};
 mod touches;
 mod wake;
 mod window;

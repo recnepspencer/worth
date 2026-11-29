@@ -310,6 +310,7 @@ fn collection_plan_sees_the_link_on_the_retracted_pin_only() {
                                     target_kind: KindId(1),
                                     target: QueryRowPredicate::default(),
                                 }],
+                                relation_fields: &[],
                             },
                             ordering: None,
                             window: None,

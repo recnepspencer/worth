@@ -6,15 +6,18 @@ use worth_signal::facade::adapters::NodeContract;
 use worth_signal::facade::core::DependencyEdge;
 use worth_signal::facade::runtime::{mark_dirty_batch, ChangeBatch};
 use worth_signal::facade::{
-    Aspect, AspectMask, AspectVersion, ChangedRegion, NodeEvaluationResult, NodeId, NodeState,
-    OutputEquivalencePolicy, PartitionSubscription, SignalError, SignalGraph,
+    Aspect, AspectMask, AspectVersion, ChangedRegion, KeyedRecipe, NodeEvaluationResult, NodeId,
+    NodeState, OutputEquivalencePolicy, PartitionSubscription, SignalError, SignalGraph,
 };
 
 const INPUT: Aspect = Aspect::new(0);
 const OUTPUT: Aspect = Aspect::new(1);
 use std::sync::{Mutex, PoisonError, Weak};
 
+mod commit_delivery;
 mod registry;
+mod work_observation;
+pub use work_observation::observe_scoped_recipe_edits_for_test;
 mod relational_scope;
 pub use registry::BridgeScopedRecipeOwner;
 pub(crate) use registry::ScopedRecipeRegistry;
@@ -31,9 +34,13 @@ pub struct BridgeScopedRecipe {
 struct RecipeGraph {
     graph: SignalGraph,
     source: NodeId,
-    nodes: Vec<NodeId>,
+    nodes: BTreeSet<NodeId>,
     usable: bool,
 }
+
+/// An index into a single recipe's currently registered keys.
+#[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
+pub struct BridgeScopedRecipeAddress(NodeId);
 
 pub struct BridgeScopedRecipeKey<Value> {
     node: NodeId,
@@ -57,6 +64,10 @@ pub struct BridgeScopedRecipeOutput<'key, Value> {
 }
 
 impl<Value> BridgeScopedRecipeKey<Value> {
+    pub fn address(&self) -> BridgeScopedRecipeAddress {
+        BridgeScopedRecipeAddress(self.node)
+    }
+
     pub fn has_input_binding(&self) -> bool {
         self.input.is_some()
     }
@@ -99,6 +110,10 @@ pub struct BridgeScopedRecipeInvalidation {
 }
 
 impl BridgeScopedRecipeInvalidation {
+    pub fn addresses(&self) -> impl Iterator<Item = BridgeScopedRecipeAddress> + '_ {
+        self.targets.iter().copied().map(BridgeScopedRecipeAddress)
+    }
+
     pub fn targets<Value>(&self, key: &BridgeScopedRecipeKey<Value>) -> bool {
         Arc::ptr_eq(&key.graph, &self.graph) && self.targets.contains(&key.node)
     }
@@ -147,11 +162,43 @@ impl BridgeScopedRecipe {
         output: Arc<Value>,
     ) -> Result<BridgeScopedRecipeKey<Value>, SignalError> {
         let node = self.with_graph(|state| state.insert(scopes))?;
+        work_observation::record(|edits| edits.inserted += 1);
         Ok(BridgeScopedRecipeKey {
             node,
             graph: self.identity.clone(),
             input,
             output,
+        })
+    }
+
+    /// Retire this key's Signal node and its scoped subscriptions.
+    pub fn remove_key<Value>(
+        &mut self,
+        key: &BridgeScopedRecipeKey<Value>,
+    ) -> Result<(), SignalError> {
+        self.check_key(&key.graph)?;
+        self.with_graph(|state| {
+            state.graph.unregister_node(key.node)?;
+            state.nodes.remove(&key.node);
+            work_observation::record(|edits| edits.removed += 1);
+            Ok(())
+        })
+    }
+
+    /// Copy the subscriptions retained on this key's Signal node.
+    pub fn subscriptions<Value>(
+        &self,
+        key: &BridgeScopedRecipeKey<Value>,
+    ) -> Result<Vec<PartitionSubscription>, SignalError> {
+        self.check_key(&key.graph)?;
+        self.with_graph(|state| {
+            Ok(state
+                .graph
+                .dependencies_of(key.node)?
+                .iter()
+                .filter_map(DependencyEdge::scope_ref)
+                .cloned()
+                .collect())
         })
     }
 
@@ -164,6 +211,7 @@ impl BridgeScopedRecipe {
         self.with_graph(|state| {
             state.evaluate(output.key.node, scopes, output.replacement.is_none())
         })?;
+        work_observation::record(|edits| edits.settled += 1);
         if let Some(value) = output.replacement {
             output.key.output = Arc::new(value);
         }
@@ -183,23 +231,30 @@ impl BridgeScopedRecipe {
         maximum_work: usize,
     ) -> Result<(BridgeScopedRecipeInvalidation, usize), SignalError> {
         let mut remaining = maximum_work;
+        let matched = self.prepare_admitted(changes, |work| {
+            remaining = remaining.checked_sub(work).ok_or_else(|| {
+                SignalError::invalid_input("scoped recipe invalidation work exhausted")
+            })?;
+            Ok(())
+        })?;
+        Ok((matched, maximum_work - remaining))
+    }
+
+    /// Match a delivered change set independently of later publications.
+    pub fn prepare_admitted(
+        &self,
+        changes: impl IntoIterator<Item = ChangedRegion>,
+        mut admit: impl FnMut(usize) -> Result<(), SignalError>,
+    ) -> Result<BridgeScopedRecipeInvalidation, SignalError> {
         let targets = self.with_graph(|state| {
             state
                 .graph
-                .scoped_recompute_targets(state.source, INPUT, changes, &mut |work| {
-                    remaining = remaining.checked_sub(work).ok_or_else(|| {
-                        SignalError::invalid_input("scoped recipe invalidation work exhausted")
-                    })?;
-                    Ok(())
-                })
+                .scoped_recompute_targets(state.source, INPUT, changes, &mut admit)
         })?;
-        Ok((
-            BridgeScopedRecipeInvalidation {
-                graph: self.identity.clone(),
-                targets,
-            },
-            maximum_work - remaining,
-        ))
+        Ok(BridgeScopedRecipeInvalidation {
+            graph: self.identity.clone(),
+            targets,
+        })
     }
 
     pub fn apply(&mut self, prepared: BridgeScopedRecipeInvalidation) -> Result<(), SignalError> {
@@ -227,7 +282,7 @@ impl RecipeGraph {
         Ok(Self {
             graph,
             source,
-            nodes: Vec::new(),
+            nodes: BTreeSet::new(),
             usable: true,
         })
     }
@@ -247,7 +302,7 @@ impl RecipeGraph {
             self.graph.unregister_node(node)?;
             return Err(error);
         }
-        self.nodes.push(node);
+        self.nodes.insert(node);
         Ok(node)
     }
 
@@ -269,8 +324,12 @@ impl RecipeGraph {
         let observed = scopes
             .into_iter()
             .map(|scope| DependencyEdge::with_partition_scope(self.source, INPUT, scope));
-        self.graph.publish_observed_projection(
+        self.graph.publish_observed_keyed_projection(
             node,
+            KeyedRecipe::new(
+                "bridge.scoped-observation",
+                format!("{}:{}", node.index(), node.generation()),
+            ),
             observed,
             NodeEvaluationResult::from_version(version),
         )?;
@@ -285,7 +344,12 @@ impl RecipeGraph {
     }
 
     fn invalidate(&mut self, targets: impl IntoIterator<Item = NodeId>) -> Result<(), SignalError> {
-        let batch = ChangeBatch::from_sources(targets.into_iter().map(|node| (node, OUTPUT)));
+        let batch = ChangeBatch::from_sources(
+            targets
+                .into_iter()
+                .filter(|node| self.nodes.contains(node))
+                .map(|node| (node, OUTPUT)),
+        );
         mark_dirty_batch(&mut self.graph, &batch)?;
         Ok(())
     }

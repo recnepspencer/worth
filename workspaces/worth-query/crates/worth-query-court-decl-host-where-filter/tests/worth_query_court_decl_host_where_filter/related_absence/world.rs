@@ -124,6 +124,12 @@ pub(super) fn seed_board(
             )
             .field(ProjectKey::at("ProjectKey"), project),
         )?;
+        graph.bind_relation(WorthQueryApplicationRelationSeed::new(
+            BoardEditor::reference(),
+            format!("editor-{project}"),
+            WorthQueryApplicationEntityKey::new("board-author").unwrap(),
+            entity_key!("project", project),
+        ))?;
     }
     for task in tasks {
         let mut seed =

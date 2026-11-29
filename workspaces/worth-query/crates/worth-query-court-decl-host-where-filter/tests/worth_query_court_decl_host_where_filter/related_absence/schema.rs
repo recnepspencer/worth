@@ -36,6 +36,7 @@ impl ApplicationSchemaContribution<Schema> for Contribution {
     type Members = (
         Board,
         PrincipalBinding,
+        EditorAuthorization,
         super::mutations::Registered,
         super::queries::Registered,
     );
@@ -132,7 +133,7 @@ macro_rules! entity {
     };
 }
 entity!(ExternalMapping, (ExternalIdentity,), (MappingTarget,));
-entity!(Principal, (PrincipalFacts,), ());
+entity!(Principal, (PrincipalFacts,), (BoardEditor,));
 entity!(Project, (ProjectFacts,), (Contains,));
 entity!(
     Task,
@@ -309,3 +310,6 @@ impl BlockedBy {
         relation(Board, Task, Self)
     }
 }
+
+mod authorization;
+pub use authorization::{BoardEditor, EditorAuthorization};

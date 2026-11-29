@@ -6,7 +6,7 @@ use worth_query_decl::facade::application_schema::fragment::Registration;
 use worth_query_decl::facade::application_schema::{
     ApplicationAuthorizationPathBuilder, ApplicationEncodedScalarValue,
     ApplicationSchemaDeclarationBuilder, ApplicationSchemaDeclarationDenial,
-    StringApplicationValueBinding, U64ApplicationValueBinding,
+    OperationRequiresAbility, StringApplicationValueBinding, U64ApplicationValueBinding,
 };
 use worth_query_decl::facade::*;
 
@@ -15,6 +15,9 @@ worth_query_capability_context!(pub BoardCtx in Schema);
 worth_query_capability_provenance!(pub BoardProv in Schema);
 worth_query_ability!(pub ReadBoardRows scoped_to Project, in Schema);
 worth_query_policy!(pub BoardReadPolicy in Schema);
+worth_query_ability!(pub EditBoard scoped_to Project, in Schema);
+worth_query_policy!(pub BoardEditPolicy in Schema);
+impl OperationRequiresAbility<super::mutations::MutateLiveBoardOp> for EditBoard {}
 
 #[derive(Clone, Debug, worth_foundational::facade::WorthValue)]
 pub struct ReadBoardAccess {
@@ -140,7 +143,18 @@ impl Registration<Schema> for AccessRegistration {
         ))
         .elevation(ApplicationCapabilityElevationRule::not_applicable())
         .build();
+        let edit = ApplicationAuthorizationPathBuilder::from_principal(Principal::reference())
+            .forward(GrantGrantor::reference())
+            .forward(GrantResource::reference())
+            .allow(Project::reference());
         Ok(builder
+            .policy(BoardEditPolicy::reference())
+            .ability(EditBoard::reference())
+            .ability_policy(EditBoard::reference(), BoardEditPolicy::reference(), [edit])
+            .operation_requires_ability(
+                super::mutations::MutateLiveBoardOp::reference(),
+                EditBoard::reference(),
+            )
             .capability_context(BoardCtx::reference())
             .capability_provenance(BoardProv::reference())
             .ability(ReadBoardRows::reference())

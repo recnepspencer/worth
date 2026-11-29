@@ -65,10 +65,7 @@ where
         let Some(old) = retained.entries.get(key) else {
             return Err(WorthQueryManagedDerivedViewDenial::IncompleteDependencies);
         };
-        let old_charge = super::storage_quote::entry_quote::<WorthQueryManagedDerivedViewKey, Value>(
-            old.recipe.retained_output().as_ref(),
-            &old.dependencies,
-        )?;
+        let old_charge = old.charged_bytes;
         let scopes = subscriptions(&dependencies);
         let scope_growth = retained
             .recipe
@@ -109,7 +106,7 @@ where
                 return Err(super::image::recipe_denial(error));
             }
         };
-        entry.dependencies = dependencies;
+        entry.charged_bytes = new_charge;
         retained.charged_bytes = required;
         retained.advance_revision();
         Ok(value)

@@ -1,4 +1,5 @@
 //! Independent native cleanup never makes a conditional operation runnable again.
+use crate::domain_computation::primary_graph::conditional_operation::signal_decision_reentry::ConditionalWakeProgress as Progress;
 use crate::domain_computation::primary_graph::{
     WorthQueryAdvancementPhase, WorthQueryApplicationCleanupRequired,
     WorthQueryApplicationCommitOutcome, WorthQueryApplicationManagedCleanup,
@@ -106,18 +107,26 @@ pub(super) fn pending_kind<'a>(
 ) -> Option<crate::domain_computation::WorthQueryMutationCleanupFailureKind> {
     wakes
         .filter_map(|wake| match &wake.decision {
-            Decision::OperationCleanupRequired(_, cleanup) => cleanup.pending_kind(),
+            Decision::Evaluated(_, Progress::CleanupRequired(cleanup)) => cleanup.pending_kind(),
             _ => None,
         })
         .next()
 }
 pub(super) fn retain_cleanup_wakes(wakes: &mut Vec<Wake>) {
-    wakes.retain(|wake| matches!(wake.decision, Decision::OperationCleanupRequired(_, _)));
+    wakes.retain(|wake| {
+        matches!(
+            wake.decision,
+            Decision::Evaluated(_, Progress::CleanupRequired(_))
+        )
+    });
 }
 pub(super) fn has_cleanup_wakes(wakes: &[Wake]) -> bool {
-    wakes
-        .iter()
-        .any(|wake| matches!(wake.decision, Decision::OperationCleanupRequired(_, _)))
+    wakes.iter().any(|wake| {
+        matches!(
+            wake.decision,
+            Decision::Evaluated(_, Progress::CleanupRequired(_))
+        )
+    })
 }
 
 pub(super) fn admit_reinstallation(
@@ -136,7 +145,7 @@ pub(super) fn retry_wakes<'a>(
     phase: &WorthQueryAdvancementPhase<'_>,
 ) {
     for wake in wakes {
-        if let Decision::OperationCleanupRequired(_, cleanup) = &mut wake.decision {
+        if let Decision::Evaluated(_, Progress::CleanupRequired(cleanup)) = &mut wake.decision {
             cleanup.retry(phase);
         }
     }
@@ -145,9 +154,12 @@ pub(super) fn include_retained_cleanup<'a>(
     receipt: &mut super::clock_observation::ErasedClockObservationReceipt,
     wakes: impl Iterator<Item = &'a Wake>,
 ) {
-    for wake in
-        wakes.filter(|wake| matches!(wake.decision, Decision::OperationCleanupRequired(_, _)))
-    {
+    for wake in wakes.filter(|wake| {
+        matches!(
+            wake.decision,
+            Decision::Evaluated(_, Progress::CleanupRequired(_))
+        )
+    }) {
         receipt.retained_due_wake_count += 1;
         receipt.retained_failed_wake_count += 1;
         receipt
@@ -162,7 +174,7 @@ pub(super) fn take_released_original<'a>(
     wakes: impl Iterator<Item = &'a mut Wake>,
 ) -> Option<crate::domain_computation::primary_graph::WorthQueryApplicationManagedCleanupReceipt> {
     for wake in wakes {
-        if let Decision::OperationCleanupRequired(_, cleanup) = &mut wake.decision
+        if let Decision::Evaluated(_, Progress::CleanupRequired(cleanup)) = &mut wake.decision
             && let Some(original) = cleanup.take_released_original()
         {
             return Some(original);

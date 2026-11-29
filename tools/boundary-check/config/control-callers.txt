@@ -3403,7 +3403,6 @@ workspaces/worth-query/crates/worth-query-execution/ workspaces/worth-query/crat
 workspaces/worth-query/crates/worth-query-execution/ workspaces/worth-query/crates/worth-query-court-execution-primary-graph-application-contribution/tests/worth_query_court_execution_primary_graph_application_contribution/domain_computation/primary_graph/conditional_operation/application_operation_reentry/sealed_commit/denial/tests/mod.rs
 workspaces/worth-query/crates/worth-query-execution/ workspaces/worth-query/crates/worth-query-court-execution-primary-graph-application-contribution/tests/worth_query_court_execution_primary_graph_application_contribution/domain_computation/primary_graph/conditional_operation/authorization_sources/tests/mod.rs
 workspaces/worth-query/crates/worth-query-execution/ workspaces/worth-query/crates/worth-query-court-execution-primary-graph-application-contribution/tests/worth_query_court_execution_primary_graph_application_contribution/domain_computation/primary_graph/conditional_operation/clock_observation/tests/mod.rs
-workspaces/worth-query/crates/worth-query-execution/ workspaces/worth-query/crates/worth-query-court-execution-primary-graph-application-contribution/tests/worth_query_court_execution_primary_graph_application_contribution/domain_computation/primary_graph/conditional_operation/lifecycle/commit_watch/tests/mod.rs
 workspaces/worth-query/crates/worth-query-execution/ workspaces/worth-query/crates/worth-query-court-execution-primary-graph-application-contribution/tests/worth_query_court_execution_primary_graph_application_contribution/domain_computation/primary_graph/conditional_operation/lifecycle/tests/mod.rs
 workspaces/worth-query/crates/worth-query-execution/ workspaces/worth-query/crates/worth-query-court-execution-primary-graph-application-contribution/tests/worth_query_court_execution_primary_graph_application_contribution/domain_computation/primary_graph/workflow/assessment/dependency/tests/mod.rs
 workspaces/worth-query/crates/worth-query-execution/ workspaces/worth-query/crates/worth-query-court-execution-primary-graph-application-contribution/tests/worth_query_court_execution_primary_graph_application_contribution/domain_computation/primary_graph/workflow/assessment/tests/mod.rs
@@ -4388,3 +4387,17 @@ workspaces/worth-query/crates/worth-query-execution/ workspaces/worth-query/crat
 workspaces/worth-query/crates/worth-query-execution/ workspaces/worth-query/crates/worth-query-court-decl-host-macros/tests/worth_query_court_decl_host_macros/unified_hard_dx/home_runtime_policy_courts.rs
 workspaces/worth-query/crates/worth-query-execution-lineage/ workspaces/worth-query/crates/worth-query-court-execution-primary-graph-application-attempt/tests/worth_query_court_execution_primary_graph_application_attempt/domain_computation/primary_graph/application_attempt/fact/workflow_instance_capacity/tests/staged_images.rs
 workspaces/worth-query/crates/worth-query-execution/ workspaces/worth-query/crates/worth-query-court-execution-primary-graph-application-attempt/tests/worth_query_court_execution_primary_graph_application_attempt/domain_computation/primary_graph/application_attempt/fact/workflow_instance_capacity/tests/staged_index.rs
+
+# Query's 500-root window court records the actual Relational read boundaries.
+crates/worth-relational-contracts/ crates/worth-relational/src/facade.rs
+crates/worth-relational-contracts/ workspaces/worth-query/crates/worth-query-execution/src/court_doors_for_test/domain_computation/primary_graph/application_query/read_execution/mod.rs
+crates/worth-relational-contracts/ workspaces/worth-query/crates/worth-query-court-decl-host-where-filter/tests/worth_query_court_decl_host_where_filter/related_absence/fused_window.rs
+
+# The governed S2-A resource observes genuine Bridge view issuance.
+crates/worth-runtime-bridge/ workspaces/worth-query/crates/worth-query-court-decl-host/tests/worth_query_court_decl_host/certification/application_graph/source_only/capability/resources/journeys/output_continuity.rs
+crates/worth-relational-contracts/ crates/worth-relational/src/lib.rs
+workspaces/worth-query/crates/worth-query-execution/ workspaces/worth-query/crates/worth-query-court-decl-host-where-filter/tests/worth_query_court_decl_host_where_filter/related_absence/fused_window.rs
+
+# The S4-B court observes actual Signal recipe edits during Query reconciliation.
+crates/worth-runtime-bridge/ workspaces/worth-query/crates/worth-query-court-execution-primary-graph-application-query/tests/worth_query_court_execution_primary_graph_application_query/domain_computation/primary_graph/tests/application_query/derived_view/membership_reconciliation/mod.rs
+crates/worth-runtime-bridge/ workspaces/worth-query/crates/worth-query-court-execution-primary-graph-application-query/tests/worth_query_court_execution_primary_graph_application_query/domain_computation/primary_graph/tests/application_query/derived_view/owner_sized/mod.rs

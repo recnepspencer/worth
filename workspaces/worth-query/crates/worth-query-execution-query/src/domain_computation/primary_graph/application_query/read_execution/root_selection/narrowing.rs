@@ -1,5 +1,6 @@
 //! Query admission and source custody for Native's collection predicates.
-use super::super::native_query;
+use super::super::{native_query, tree_materialization::AdmittedOrdering};
+use super::window::{AdmittedRootWindow, RootWindowSelection};
 use super::{
     read_execution_denial, BoundedRootSelection, OneShotReadWorkObservation, ReadPlan,
     RootSelectionWork, WorthQueryApplicationReadExecutionDenial,
@@ -27,20 +28,32 @@ pub fn narrow_selected_roots<ReadIdentity>(
     mut selection: BoundedRootSelection,
     spent: Option<&OneShotReadWorkObservation<'_>>,
     interruption: super::super::ReadInterruption<'_>,
-) -> Result<BoundedRootSelection, WorthQueryApplicationReadExecutionDenial> {
+) -> Result<
+    (BoundedRootSelection, Option<RootWindowSelection>),
+    WorthQueryApplicationReadExecutionDenial,
+> {
     let contract = plan.contract;
-    if contract.where_filter().is_none()
-        && contract.related_predicates().is_empty()
-        && (contract.root_paths().is_empty() || contract.predicates().is_empty())
-    {
-        return Ok(selection);
+    let has_root_predicate = contract.where_filter().is_some()
+        || (!contract.root_paths().is_empty() && !contract.predicates().is_empty());
+    let root_order = plan.root_window.is_some()
+        || contract
+            .ordering()
+            .iter()
+            .any(|term| term.collection_path() == "root");
+    let ordering = root_order
+        .then(|| AdmittedOrdering::new(contract, plan.governance, "root"))
+        .transpose()?;
+    if !root_order && !has_root_predicate && contract.related_predicates().is_empty() {
+        return Ok((selection, None));
     }
     let subject = if contract.where_filter().is_some() {
         "where_filter"
     } else if let Some(related) = contract.related_predicates().first() {
         related.relation()
-    } else {
+    } else if has_root_predicate {
         contract.predicates()[0].field().2
+    } else {
+        "root"
     };
     let stop = |cause| super::super::relational_read_denial(cause, subject);
     let mut work = RootSelectionWork::new(interruption, spent);
@@ -54,39 +67,43 @@ pub fn narrow_selected_roots<ReadIdentity>(
     })?;
     let admission = admission::PredicateAdmission { plan, graph };
     let predicate = admission.root()?;
-    let related = contract
-        .related_predicates()
-        .iter()
-        .filter(|term| indexed_relation::field(term).is_none())
-        .map(|term| admission.related(term))
-        .collect::<Result<Vec<_>, _>>()?;
-    let indexed =
-        indexed_relation::narrow(runtime, execution, &admission, &mut selection, &mut work)?;
-    if related.is_empty()
-        && contract.where_filter().is_none()
-        && (contract.root_paths().is_empty() || contract.predicates().is_empty())
-    {
-        selection.retain_indexed_relations(indexed, execution, plan.name)?;
-        selection.predicate_work_units = selection
-            .predicate_work_units
-            .saturating_add(work.predicate_work_units);
-        selection.work_units = work.work_units;
-        return Ok(selection);
+    let mut related = Vec::new();
+    let mut relation_fields = Vec::new();
+    for term in contract.related_predicates() {
+        if let Some(field) = indexed_relation::field(term) {
+            relation_fields.push(indexed_relation::admit(&admission, term, field)?);
+        } else {
+            related.push(admission.related(term)?);
+        }
     }
+    let has_predicates = has_root_predicate || !contract.related_predicates().is_empty();
+    let order_rows = plan.root_window.is_some() || (root_order && selection.candidates.len() > 1);
+    if !order_rows && !has_predicates {
+        return Ok((selection, None));
+    }
+    let window = plan
+        .root_window
+        .zip(ordering.as_ref())
+        .map(|(window, ordering)| AdmittedRootWindow::new(plan, window, ordering))
+        .transpose()?;
     let scope = QueryCollectionScope {
         candidates: &selection.candidates,
         kind,
         predicate,
         related: &related,
+        relation_fields: &relation_fields,
     };
-    let result = native_query::execute(
+    let mut result = native_query::execute(
         subject,
         |admit_work| {
             runtime.execute_query_plan(
                 RelationalQueryPlan {
                     scope,
-                    ordering: None,
-                    window: None,
+                    ordering: ordering
+                        .as_ref()
+                        .filter(|_| order_rows)
+                        .map(AdmittedOrdering::collection_ordering),
+                    window: window.as_ref().map(AdmittedRootWindow::page),
                     admit_work: Some(admit_work),
                 },
                 execution,
@@ -94,15 +111,33 @@ pub fn narrow_selected_roots<ReadIdentity>(
         },
         |units| {
             work.checkpoint(subject)?;
-            work.charge_residual_filter(units, subject)
+            if has_predicates {
+                work.charge_residual_filter(units, subject)
+            } else {
+                work.charge_source_copy(units, subject)
+            }
         },
     )?;
     selection.reads.record_fields(result.field_reads);
     selection
         .reads
         .record_adjacencies(result.adjacency_lists, result.relation_reads);
-    selection.record_native_witness(execution, graph, plan, &result.witness, &mut work, subject)?;
-    selection.retain_indexed_relations(indexed, execution, subject)?;
+    if has_predicates || (contract.orbit().is_none() && contract.component_selection().is_none()) {
+        selection.record_native_witness(
+            execution,
+            graph,
+            plan,
+            &result.witness,
+            &mut work,
+            subject,
+        )?;
+    }
+    selection.retain_indexed_relations(
+        result.witness.take_relation_fields(),
+        execution,
+        &mut work,
+        subject,
+    )?;
     let allocation = SourceFactsAllocation::open(execution).map_err(stop)?;
     allocation
         .claim_slice::<worth_relational::facade::identity::EntityId>(execution, result.rows().len())
@@ -110,10 +145,11 @@ pub fn narrow_selected_roots<ReadIdentity>(
     let mut candidates = Vec::new();
     candidates.try_reserve_exact(result.rows().len()).map_err(|_| stop(worth_relational::facade::transactions::RelationalExecutionDenialCause::AllocationFailed))?;
     candidates.extend(result.rows().map(|row| row.entity));
-    if let Some(sources) = selection.root_path_source.as_mut() {
+    if !order_rows && let Some(sources) = selection.root_path_source.as_mut() {
         sources.retain(|root, _| candidates.binary_search(root).is_ok());
     }
     selection.candidates = candidates;
+    selection.ordering_comparisons = result.ordering_comparisons;
     selection.examined_candidates = selection
         .examined_candidates
         .saturating_add(result.examined_candidates);
@@ -121,5 +157,8 @@ pub fn narrow_selected_roots<ReadIdentity>(
         .predicate_work_units
         .saturating_add(work.predicate_work_units);
     selection.work_units = work.work_units;
-    Ok(selection)
+    let page = window
+        .zip(ordering.as_ref())
+        .map(|(window, ordering)| window.complete(ordering, &result));
+    Ok((selection, page))
 }
