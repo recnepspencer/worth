@@ -4,6 +4,7 @@ use crate::application_operation::{
     WorthQueryApplicationOperationInstallationDenialKind as DenialKind,
 };
 use std::collections::BTreeMap;
+use worth_foundational::facade::is_valid_identifier_text;
 use worth_query_declaration::facade::{
     application_aftermath::{DeclaredCorrectionAuthority, PortableCorrectionMechanism},
     application_operation::ApplicationMutationBindingDescriptor,
@@ -53,7 +54,7 @@ pub(crate) fn resolve_correction_binding(
         || declaration.inverse_handler() != inverse.handler().identity()
         || declaration.source_query() != source.source_query_identifier()
         || declaration.inverse_query() != inverse.source_query_identifier()
-        || declaration.identity().as_str().trim().is_empty()
+        || !is_valid_identifier_text(declaration.identity().as_str())
         || declaration
             .reapplication_source()
             .is_some_and(|binding| binding != source.description().binding_identity())

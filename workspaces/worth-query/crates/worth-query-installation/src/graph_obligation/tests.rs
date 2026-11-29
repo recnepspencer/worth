@@ -244,3 +244,23 @@ fn binding() -> ApplicationSchemaBindingIdentity {
         CanonicalDigestId::new([0x22; 32]),
     )
 }
+
+#[test]
+fn adopting_graph_obligations_preserves_printable_names_and_refuses_controls() {
+    use super::{inspect_installed_graph_obligations, WorthQueryGraphObligationAdoptionDenialKind};
+    use crate::identity_validation_tests::CONTROL_IDENTIFIERS;
+
+    let installed = read_only_obligations("Account");
+    let adopt = |name| inspect_installed_graph_obligations(name, installed.inspect());
+    let proof = adopt("  Account viewer  ").unwrap();
+    assert_eq!(proof.consumer_name(), "Account viewer");
+    for invalid in CONTROL_IDENTIFIERS
+        .into_iter()
+        .chain(["\tAccount", "Account\u{85}"])
+    {
+        assert_eq!(
+            adopt(invalid).unwrap_err().kind(),
+            WorthQueryGraphObligationAdoptionDenialKind::BlankConsumerName
+        );
+    }
+}

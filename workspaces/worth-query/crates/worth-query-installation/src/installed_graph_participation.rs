@@ -134,6 +134,12 @@ impl WorthQueryInstalledGraphParticipationAuthority {
             return Err("invalid-installed-graph-provider-identity");
         }
         let pointer = Arc::as_ptr(&provider_anchor) as *const () as usize;
+        if commit_group_identity
+            .as_deref()
+            .is_some_and(|identity| !is_valid_identifier_text(identity))
+        {
+            return Err("invalid-installed-graph-commit-group-identity");
+        }
         let mut hash = Sha256::new();
         hash.update(b"worth-query-installed-graph-participation-v1");
         hash.update(runtime.ordinal().to_le_bytes());

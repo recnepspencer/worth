@@ -1,5 +1,6 @@
 //! Axis-pair, external-effect, and pre-image coverage checks for aftermath install.
 
+use worth_foundational::facade::is_valid_identifier_text;
 use worth_query_declaration::facade::application_aftermath::{
     DeclaredCorrectionAuthority, PortableApplicationAftermathContract, PortableCorrectionMechanism,
 };
@@ -152,9 +153,9 @@ pub(super) fn validate_preimage_coverage(
         }
     }
     for (index, locus) in demand.relations().iter().enumerate() {
-        let covered = !locus.relation().trim().is_empty()
-            && !locus.from().trim().is_empty()
-            && !locus.to().trim().is_empty()
+        let covered = is_valid_identifier_text(locus.relation())
+            && is_valid_identifier_text(locus.from())
+            && is_valid_identifier_text(locus.to())
             && !demand.relations()[..index].contains(locus)
             && declared_reads.targets().iter().any(|read| {
                 matches!(read,

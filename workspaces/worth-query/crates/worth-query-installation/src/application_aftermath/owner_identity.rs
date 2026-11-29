@@ -5,10 +5,10 @@
 //! Foundational canonical basis — never from hardcoded byte arrays.
 
 use worth_foundational::facade::{
-    canonicalization, prepare_canonical_basis_sequence, CanonicalBasisDomain, CanonicalBasisEntry,
-    CanonicalBasisEntryKind, CanonicalBasisLocus, CanonicalBasisValue, CanonicalDigestAlgorithmId,
-    CanonicalDigestId, CanonicalDigestWorkBudget, CanonicalIntegerWidth,
-    CanonicalizationRuleVersion,
+    canonicalization, is_valid_identifier_text, prepare_canonical_basis_sequence,
+    CanonicalBasisDomain, CanonicalBasisEntry, CanonicalBasisEntryKind, CanonicalBasisLocus,
+    CanonicalBasisValue, CanonicalDigestAlgorithmId, CanonicalDigestId, CanonicalDigestWorkBudget,
+    CanonicalIntegerWidth, CanonicalizationRuleVersion,
 };
 
 use super::denial::{
@@ -30,7 +30,7 @@ pub fn aftermath_owner_identity_digest(
     major: u32,
     minor: u32,
 ) -> Result<CanonicalDigestId, WorthQueryAftermathInstallationDenial> {
-    if namespace.trim().is_empty() || domain_name.trim().is_empty() {
+    if !is_valid_identifier_text(namespace) || !is_valid_identifier_text(domain_name) {
         return Err(WorthQueryAftermathInstallationDenial::new(
             WorthQueryAftermathInstallationDenialKind::CanonicalDigestSlotRejected,
             "empty-aftermath-owner-identity",

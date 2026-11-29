@@ -1,4 +1,5 @@
 use std::collections::BTreeSet;
+use worth_foundational::facade::is_valid_identifier_text;
 
 use super::*;
 
@@ -16,7 +17,7 @@ use workflow::{validate_workflow, validate_workflow_closure};
 pub(super) fn validate_domain_operation_meaning(
     operation: &WorthQueryPortableDomainOperationDefinition,
 ) -> Result<(), &'static str> {
-    if operation.identity().name().trim().is_empty() {
+    if !is_valid_identifier_text(operation.identity().name()) {
         return Err("empty-operation-name");
     }
     if operation.identity().version() == 0 {
@@ -34,7 +35,8 @@ pub(super) fn validate_domain_operation_meaning(
         .iter()
         .enumerate()
         .any(|(index, role)| {
-            semantics.required_domains[..index].contains(role) || role.as_str().trim().is_empty()
+            semantics.required_domains[..index].contains(role)
+                || !is_valid_identifier_text(role.as_str())
         })
     {
         return Err("duplicate-or-empty-required-domain-role");
@@ -60,7 +62,7 @@ pub(super) fn validate_domain_operation_meaning(
     if semantics.terminal.result_states.is_empty() {
         return Err("empty-terminal-result-state-set");
     }
-    if semantics.lowering.family.trim().is_empty() {
+    if !is_valid_identifier_text(&semantics.lowering.family) {
         return Err("empty-lowering-family");
     }
     Ok(())
@@ -74,7 +76,7 @@ fn validate_parameters(
     };
     let mut names = BTreeSet::new();
     for field in fields {
-        if field.name.trim().is_empty() {
+        if !is_valid_identifier_text(&field.name) {
             return Err("empty-parameter-name");
         }
         if !names.insert(field.name.as_str()) {
@@ -98,14 +100,14 @@ fn validate_graph_reads(
         return Err("empty-graph-read-role-set");
     }
     for (index, role) in roles.iter().enumerate() {
-        if role.role.trim().is_empty() {
+        if !is_valid_identifier_text(&role.role) {
             return Err("empty-graph-read-role");
         }
         if let WorthQueryOperationGraphParticipation::SeparateAuthority {
             role: participation_role,
         } = &role.participation
         {
-            if participation_role.trim().is_empty() {
+            if !is_valid_identifier_text(participation_role) {
                 return Err("empty-separate-graph-role");
             }
             if participation_role != &role.role {
@@ -246,7 +248,7 @@ fn validate_publication(
     if matches!(
         contract,
         WorthQueryOperationPublicationContract::DerivedProjection { projection_role }
-            if projection_role.as_str().trim().is_empty()
+            if !is_valid_identifier_text(projection_role.as_str())
     ) {
         return Err("empty-publication-role");
     }
@@ -271,7 +273,7 @@ fn validate_projection_consumption(
 }
 
 fn validate_text_sequence(values: &[String], denial: &'static str) -> Result<(), &'static str> {
-    if values.iter().any(|value| value.trim().is_empty()) {
+    if values.iter().any(|value| !is_valid_identifier_text(value)) {
         return Err(denial);
     }
     Ok(())
