@@ -1,4 +1,4 @@
-use std::collections::{BTreeSet, HashMap, HashSet};
+use std::collections::{hash_map::Entry, BTreeSet, HashMap, HashSet};
 use std::sync::{Arc, Mutex};
 
 use worth_query_declaration::facade::application_program::ApplicationProgramRevision;
@@ -68,8 +68,7 @@ impl WorthQueryProductActivationRegistry {
             state: self.state.clone(),
             gate: Arc::new(WorthQueryProductActivationGate::new(capacity)),
             program: None,
-            program_reservation_active: false,
-            map_reservation_active: true,
+            reserved: true,
         })
     }
 
@@ -108,8 +107,7 @@ impl WorthQueryProductActivationRegistry {
             state: self.state.clone(),
             gate: Arc::new(WorthQueryProductActivationGate::new(capacity)),
             program: program.cloned(),
-            program_reservation_active: true,
-            map_reservation_active: true,
+            reserved: true,
         })
     }
 
@@ -207,17 +205,15 @@ impl WorthQueryProductActivationRegistry {
             .state
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
-        if state
-            .gates
-            .get(identity)
-            .is_some_and(|entry| entry.incarnation == incarnation)
-        {
-            state.gates.remove(identity);
-            state.live_occurrences.remove(&incarnation);
-            true
-        } else {
-            false
+        let Entry::Occupied(entry) = state.gates.entry(identity.clone()) else {
+            return false;
+        };
+        if entry.get().incarnation != incarnation {
+            return false;
         }
+        entry.remove();
+        state.live_occurrences.remove(&incarnation);
+        true
     }
 }
 
@@ -226,8 +222,7 @@ pub struct WorthQueryProductActivationReservation {
     state: Arc<Mutex<ActivationRegistryState>>,
     gate: Arc<WorthQueryProductActivationGate>,
     program: Option<ApplicationProgramRevision>,
-    program_reservation_active: bool,
-    map_reservation_active: bool,
+    reserved: bool,
 }
 
 impl WorthQueryProductActivationReservation {
@@ -239,7 +234,7 @@ impl WorthQueryProductActivationReservation {
         let mut state = original_state
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
-        if !self.map_reservation_active && !self.program_reservation_active {
+        if !self.reserved {
             let original = state
                 .gates
                 .get(branch.branch_identity())
@@ -261,52 +256,38 @@ impl WorthQueryProductActivationReservation {
         state
             .live_occurrences
             .insert(branch.lifecycle_incarnation());
-        self.release_map_reservation(&mut state);
-        self.release_program_reservation(&mut state);
+        self.release_reservation(&mut state);
     }
 
-    fn release_map_reservation(&mut self, state: &mut ActivationRegistryState) {
-        if self.map_reservation_active {
-            state.reserved_gates = state
-                .reserved_gates
-                .checked_sub(1)
-                .expect("an uncommitted activation owns one map reservation");
-            self.map_reservation_active = false;
-        }
-    }
-
-    fn release_program_reservation(&mut self, state: &mut ActivationRegistryState) {
-        if !self.program_reservation_active {
-            return;
-        }
-        if let Some(revision) = &self.program {
-            let remove = {
-                let active = state
-                    .in_flight_programs
-                    .get_mut(revision)
-                    .expect("a source reservation owns one in-flight program use");
-                *active = active.checked_sub(1).expect("program use cannot underflow");
-                *active == 0
+    fn release_reservation(&mut self, state: &mut ActivationRegistryState) {
+        state.reserved_gates = state
+            .reserved_gates
+            .checked_sub(1)
+            .expect("an uncommitted activation owns one map reservation");
+        self.reserved = false;
+        if let Some(revision) = self.program {
+            let Entry::Occupied(mut entry) = state.in_flight_programs.entry(revision) else {
+                unreachable!("a source reservation owns one in-flight program use");
             };
-            if remove {
-                state.in_flight_programs.remove(revision);
+            let active = entry.get_mut();
+            *active = active.checked_sub(1).expect("program use cannot underflow");
+            if *active == 0 {
+                entry.remove();
             }
         }
-        self.program_reservation_active = false;
     }
 }
 
 impl Drop for WorthQueryProductActivationReservation {
     fn drop(&mut self) {
-        if !self.program_reservation_active && !self.map_reservation_active {
+        if !self.reserved {
             return;
         }
         let original_state = self.state.clone();
         let mut state = original_state
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
-        self.release_map_reservation(&mut state);
-        self.release_program_reservation(&mut state);
+        self.release_reservation(&mut state);
     }
 }
 
