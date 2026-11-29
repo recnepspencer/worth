@@ -40,7 +40,7 @@ fn expired_redispatch_handle_precedes_cancelled_admission() {
     );
     world
         .authorization_time
-        .hold(now + Duration::from_secs(3_601));
+        .advance_monotonic(Duration::from_secs(3_601));
     let denial = world
         .application
         .with_host_advancement(|phase| {

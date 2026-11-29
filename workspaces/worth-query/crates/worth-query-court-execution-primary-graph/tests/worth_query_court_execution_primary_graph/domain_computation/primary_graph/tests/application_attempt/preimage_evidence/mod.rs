@@ -179,4 +179,5 @@ fn external_reconciliation_does_no_inverse_preimage_work() {
     }
 }
 
+#[path = "response_loss_and_interleaving_preserve_one_preimage_and_outbox/mod.rs"]
 mod response_loss_and_interleaving;
