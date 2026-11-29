@@ -15,6 +15,7 @@ mod scope;
 mod scope_contract;
 mod scope_resolution;
 mod source_expectation;
+mod workflow_posture;
 mod workflow_requirements;
 
 pub use descriptor::{
@@ -80,6 +81,7 @@ pub use source_expectation::{
     ApplicationMutationSourceExpectation, ApplicationQueryMutationSource,
     NoApplicationMutationSource,
 };
+pub use workflow_posture::WorkflowPosture;
 pub use workflow_requirements::ApplicationWorkflowExecutionRequirements;
 
 #[cfg(test)]

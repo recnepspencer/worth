@@ -1,5 +1,5 @@
 use crate::application_program::workflow::{
-    ApplicationWorkflowConnectionKind, ApplicationWorkflowDataFlow,
+    ApplicationWorkflowConnectionKind, ApplicationWorkflowControlOutcome, ApplicationWorkflowDataFlow,
     ApplicationWorkflowNodeIdentity, ApplicationWorkflowNodeKind,
 };
 use std::mem::size_of;
@@ -100,6 +100,16 @@ fn validate_flows(
             indexed.connection.kind_ref()
         {
             back.validate(graph, indexed, operation, work)?;
+        }
+        if matches!(
+            indexed.connection.kind_ref(),
+            ApplicationWorkflowConnectionKind::Control(ApplicationWorkflowControlOutcome::TimedOut)
+        ) && !matches!(graph.node(indexed.target).kind(), ApplicationWorkflowNodeKind::Terminal)
+        {
+            return Err(denial(
+                ApplicationWorkflowValidationDenialKind::UnexpectedControlOutcome,
+                indexed.connection.target().as_str(),
+            ));
         }
         if let ApplicationWorkflowConnectionKind::Data(flow) = indexed.connection.kind_ref() {
             validate_flow(

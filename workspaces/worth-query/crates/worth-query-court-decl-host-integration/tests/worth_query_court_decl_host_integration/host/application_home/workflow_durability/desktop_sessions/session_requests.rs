@@ -13,6 +13,15 @@ pub(super) fn publish(
     key: u64,
 ) -> (PublishedWorkflowDefinitionRef, TargetNode) {
     let (definition, target) = definition::reviewed();
+    (publish_definition(home, session, definition, key), target)
+}
+
+pub(super) fn publish_definition(
+    home: &Home,
+    session: &Session<'_>,
+    definition: worth_query_decl::facade::application_program::ValidatedWorkflowDefinition<GovernedDocumentWorkflow>,
+    key: u64,
+) -> PublishedWorkflowDefinitionRef {
     let installed = home
         .runtime()
         .with_host_advancement(|phase| {
@@ -33,9 +42,7 @@ pub(super) fn publish(
         .unwrap()
         .execute();
     match outcome {
-        WorkflowDefinitionPublicationOutcome::Published(done) => {
-            (done.definition().clone(), target)
-        }
+        WorkflowDefinitionPublicationOutcome::Published(done) => done.definition().clone(),
         other => panic!("session publication: {other:?}"),
     }
 }

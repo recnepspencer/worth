@@ -123,7 +123,7 @@ impl super::BindingSet for NoBindings {
     }
 }
 /// Correction dispatch follows the same membership tuple as declaration lowering.
-pub fn visit_correction<F, Witness, Visitor>(
+pub fn visit_compensating_action<F, Witness, Visitor>(
     _: F,
     source: std::any::TypeId,
     visitor: Visitor,
@@ -133,7 +133,7 @@ where
     F::Members: FragmentMembers<F, F::Bindings, Witness>,
     Visitor: crate::application_aftermath::ApplicationCorrectionVisitor<F>,
 {
-    match F::Members::visit_correction(source, visitor) {
+    match F::Members::visit_compensating_action(source, visitor) {
         Ok(output) => output,
         Err(visitor) => visitor.unavailable(),
     }

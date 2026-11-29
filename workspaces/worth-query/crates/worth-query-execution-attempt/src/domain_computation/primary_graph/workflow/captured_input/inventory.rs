@@ -93,7 +93,7 @@ impl WorkflowCapturedInputs {
     ) -> Result<Self, WorkflowCapturedInputDenial> {
         let mut result = Self::empty();
         if !inputs.is_empty() {
-            if !B::WORKFLOW_CONTROL || B::REQUIRES_WORKFLOW_AUTHORITY {
+            if !B::WORKFLOW_POSTURE.is_control() || B::WORKFLOW_POSTURE.requires_workflow_authority() {
                 return Err(WorkflowCapturedInputDenial::Binding);
             }
             result.origin_binding = Some(B::IDENTITY);

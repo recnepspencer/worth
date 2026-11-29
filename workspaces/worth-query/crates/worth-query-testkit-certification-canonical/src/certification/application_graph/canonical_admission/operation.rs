@@ -62,9 +62,6 @@ impl ApplicationMutationBinding<AdmissionSchema> for AdvanceBinding {
     const IDENTITY: &'static str = "canonical-admission.advance-binding.v1";
     const HANDLER_IDENTITY: &'static str = "canonical-admission.handler.v1";
     const IDEMPOTENCY_IDENTITY: &'static str = "canonical-admission.command.v1";
-    fn workflow_execution_requirements() -> ApplicationWorkflowExecutionRequirements {
-        ApplicationWorkflowExecutionRequirements::not_applicable()
-    }
     fn scope_field() -> DocumentIdentityField {
         DocumentIdentityField::at("DocumentIdentityField")
     }

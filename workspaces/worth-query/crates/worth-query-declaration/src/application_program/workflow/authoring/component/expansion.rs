@@ -10,11 +10,11 @@ use super::super::{
     ApplicationWorkflowDefinitionBuilder,
 };
 
-pub(in crate::application_program::workflow::authoring) fn expand<Spec>(
-    builder: &mut ApplicationWorkflowDefinitionBuilder<Spec>,
+pub(in crate::application_program::workflow::authoring) fn expand<Spec, Graph>(
+    builder: &mut ApplicationWorkflowDefinitionBuilder<Spec, Graph>,
     occurrence: &str,
     component: &AuthoredWorkflowComponent<Spec>,
-) -> Result<ExpandedWorkflowComponent, ApplicationWorkflowAuthoringDenial>
+) -> Result<ExpandedWorkflowComponent<Graph>, ApplicationWorkflowAuthoringDenial>
 where
     Spec: ApplicationWorkflowSpec,
 {
@@ -161,6 +161,7 @@ where
             .saturating_add(incoming_usage.port_provenance),
     };
     Ok(ExpandedWorkflowComponent {
+        graph: std::marker::PhantomData,
         component: component.identity.clone(),
         occurrence: occurrence.to_owned(),
         ports: component.ports.clone(),
@@ -168,8 +169,8 @@ where
     })
 }
 
-fn require_expansion_capacity<Spec>(
-    builder: &ApplicationWorkflowDefinitionBuilder<Spec>,
+fn require_expansion_capacity<Spec, Graph>(
+    builder: &ApplicationWorkflowDefinitionBuilder<Spec, Graph>,
     component: &AuthoredWorkflowComponent<Spec>,
 ) -> Result<ComponentExpansionUsage, ApplicationWorkflowAuthoringDenial>
 where

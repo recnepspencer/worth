@@ -46,9 +46,6 @@ impl ApplicationMutationAdmissionBinding<DaymarkV3Schema> for CreateTaskV3Bindin
     type Admission = ApplicationConventionalAdmission;
 }
 impl ApplicationMutationBinding<DaymarkV3Schema> for CreateTaskV3Binding {
-    fn workflow_execution_requirements() -> ApplicationWorkflowExecutionRequirements {
-        ApplicationWorkflowExecutionRequirements::not_applicable()
-    }
     type Input = TaskV3Input;
     type InputBinding = TaskV3InputBinding;
     type Result = ();
@@ -164,9 +161,6 @@ impl ApplicationMutationAdmissionBinding<DaymarkV3Schema> for UpdateTaskV3Bindin
     type Admission = ApplicationConventionalAdmission;
 }
 impl ApplicationMutationBinding<DaymarkV3Schema> for UpdateTaskV3Binding {
-    fn workflow_execution_requirements() -> ApplicationWorkflowExecutionRequirements {
-        ApplicationWorkflowExecutionRequirements::not_applicable()
-    }
     type Input = TaskV3Input;
     type InputBinding = TaskV3InputBinding;
     type Result = ();

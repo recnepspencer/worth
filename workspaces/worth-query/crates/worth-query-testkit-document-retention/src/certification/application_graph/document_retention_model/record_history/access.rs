@@ -362,6 +362,7 @@ pub fn page_governed(
                 .unwrap();
             let mut limits = limits();
             limits.maximum_owned_bytes = maximum_bytes;
+            let continuation = cursor.continuation();
             runtime.read_governed_application_history(
                 &phase,
                 &history,
@@ -374,6 +375,7 @@ pub fn page_governed(
                 capabilities.1,
                 &request,
                 limits,
+                continuation,
             )
         })
         .unwrap()

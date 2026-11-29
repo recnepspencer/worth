@@ -1,8 +1,10 @@
 use super::{
     ApplicationWorkflowApprovalNode, ApplicationWorkflowAssessmentNode,
+    ApplicationWorkflowAwaitInboundNode,
     ApplicationWorkflowConditionNode, ApplicationWorkflowDefinitionBuilder,
     ApplicationWorkflowEvidenceJoinNode, ApplicationWorkflowInputBinding,
     ApplicationWorkflowNodeRef, ApplicationWorkflowOperationNode, ApplicationWorkflowOutputBinding,
+    ApplicationWorkflowTerminalNode,
 };
 use crate::application_program::workflow::{
     ApplicationWorkflowAuthoringDenial, ApplicationWorkflowConnection,
@@ -10,7 +12,7 @@ use crate::application_program::workflow::{
     ApplicationWorkflowDataFlow, ApplicationWorkflowRetry, ApplicationWorkflowSpec,
 };
 
-impl<Spec> ApplicationWorkflowDefinitionBuilder<Spec>
+impl<Spec, Graph> ApplicationWorkflowDefinitionBuilder<Spec, Graph>
 where
     Spec: ApplicationWorkflowSpec,
 {
@@ -18,7 +20,7 @@ where
     /// bindings remain explicit; non-completion outcomes never acquire a route.
     pub fn sequence(
         &mut self,
-        operations: &[ApplicationWorkflowNodeRef<ApplicationWorkflowOperationNode>],
+        operations: &[ApplicationWorkflowNodeRef<Graph, ApplicationWorkflowOperationNode>],
     ) -> Result<&mut Self, ApplicationWorkflowAuthoringDenial> {
         if operations.len() < 2 {
             return Err(ApplicationWorkflowAuthoringDenial::InvalidSequenceLength);
@@ -58,7 +60,7 @@ where
 
     pub fn start<Kind, Node>(&mut self, node: &Node) -> &mut Self
     where
-        Node: ApplicationWorkflowInputBinding<Kind>,
+        Node: ApplicationWorkflowInputBinding<Kind, Graph = Graph>,
     {
         self.start = Some(node.workflow_node_identity().clone());
         self
@@ -71,14 +73,41 @@ where
         target: &Target,
     ) -> &mut Self
     where
-        Source: ApplicationWorkflowOutputBinding<SourceKind>,
-        Target: ApplicationWorkflowInputBinding<TargetKind>,
+        Source: ApplicationWorkflowOutputBinding<SourceKind, Graph = Graph>,
+        Target: ApplicationWorkflowInputBinding<TargetKind, Graph = Graph>,
     {
         self.connect(
             source,
             target,
             ApplicationWorkflowConnectionKind::Control(outcome),
         )
+    }
+
+    /// Settle an expired inbound wait at its authored terminal destination.
+    ///
+    /// ```
+    /// use worth_query_declaration::facade::application_program::*;
+    /// fn route<S: ApplicationWorkflowSpec>(
+    ///     graph: &mut ApplicationWorkflowDefinitionBuilder<S>,
+    ///     wait: &ApplicationWorkflowNodeRef<S, ApplicationWorkflowAwaitInboundNode>,
+    ///     target: &ApplicationWorkflowNodeRef<S, ApplicationWorkflowTerminalNode>,
+    /// ) { graph.on_timeout(wait, target); }
+    /// ```
+    ///
+    /// ```compile_fail
+    /// use worth_query_declaration::facade::application_program::*;
+    /// fn route<S: ApplicationWorkflowSpec>(
+    ///     graph: &mut ApplicationWorkflowDefinitionBuilder<S>,
+    ///     step: &ApplicationWorkflowNodeRef<S, ApplicationWorkflowOperationNode>,
+    ///     target: &ApplicationWorkflowNodeRef<S, ApplicationWorkflowTerminalNode>,
+    /// ) { graph.on_timeout(step, target); }
+    /// ```
+    pub fn on_timeout(
+        &mut self,
+        source: &ApplicationWorkflowNodeRef<Graph, ApplicationWorkflowAwaitInboundNode>,
+        target: &impl ApplicationWorkflowInputBinding<ApplicationWorkflowTerminalNode, Graph = Graph>,
+    ) -> &mut Self {
+        self.control(source, ApplicationWorkflowControlOutcome::TimedOut, target)
     }
 
     pub fn retry<SourceKind, TargetKind, Source, Target>(
@@ -88,8 +117,8 @@ where
         target: &Target,
     ) -> &mut Self
     where
-        Source: ApplicationWorkflowOutputBinding<SourceKind>,
-        Target: ApplicationWorkflowInputBinding<TargetKind>,
+        Source: ApplicationWorkflowOutputBinding<SourceKind, Graph = Graph>,
+        Target: ApplicationWorkflowInputBinding<TargetKind, Graph = Graph>,
     {
         self.connect(
             source,
@@ -102,8 +131,8 @@ where
     /// operation once. Native execution must publish its body and navigation together.
     pub fn back_action<Binding, SourceKind, TargetKind>(
         &mut self,
-        source: &impl ApplicationWorkflowOutputBinding<SourceKind>,
-        target: &impl ApplicationWorkflowInputBinding<TargetKind>,
+        source: &impl ApplicationWorkflowOutputBinding<SourceKind, Graph = Graph>,
+        target: &impl ApplicationWorkflowInputBinding<TargetKind, Graph = Graph>,
     ) -> &mut Self
     where
         Binding: crate::application_operation::ApplicationMutationBinding<Spec::Schema>,
@@ -119,8 +148,8 @@ where
         target: &Target,
     ) -> &mut Self
     where
-        Source: ApplicationWorkflowOutputBinding<ApplicationWorkflowOperationNode>,
-        Target: ApplicationWorkflowInputBinding<ApplicationWorkflowAssessmentNode>,
+        Source: ApplicationWorkflowOutputBinding<ApplicationWorkflowOperationNode, Graph = Graph>,
+        Target: ApplicationWorkflowInputBinding<ApplicationWorkflowAssessmentNode, Graph = Graph>,
     {
         self.connect_data(
             source,
@@ -135,8 +164,8 @@ where
         target: &Target,
     ) -> &mut Self
     where
-        Source: ApplicationWorkflowOutputBinding<ApplicationWorkflowOperationNode>,
-        Target: ApplicationWorkflowInputBinding<ApplicationWorkflowConditionNode>,
+        Source: ApplicationWorkflowOutputBinding<ApplicationWorkflowOperationNode, Graph = Graph>,
+        Target: ApplicationWorkflowInputBinding<ApplicationWorkflowConditionNode, Graph = Graph>,
     {
         self.connect_data(
             source,
@@ -151,8 +180,8 @@ where
         target: &Target,
     ) -> &mut Self
     where
-        Source: ApplicationWorkflowOutputBinding<ApplicationWorkflowOperationNode>,
-        Target: ApplicationWorkflowInputBinding<ApplicationWorkflowApprovalNode>,
+        Source: ApplicationWorkflowOutputBinding<ApplicationWorkflowOperationNode, Graph = Graph>,
+        Target: ApplicationWorkflowInputBinding<ApplicationWorkflowApprovalNode, Graph = Graph>,
     {
         self.connect_data(source, target, ApplicationWorkflowDataFlow::ProposalSubject)
     }
@@ -163,8 +192,8 @@ where
         target: &Target,
     ) -> &mut Self
     where
-        Source: ApplicationWorkflowOutputBinding<ApplicationWorkflowAssessmentNode>,
-        Target: ApplicationWorkflowInputBinding<ApplicationWorkflowEvidenceJoinNode>,
+        Source: ApplicationWorkflowOutputBinding<ApplicationWorkflowAssessmentNode, Graph = Graph>,
+        Target: ApplicationWorkflowInputBinding<ApplicationWorkflowEvidenceJoinNode, Graph = Graph>,
     {
         self.connect_data(
             source,
@@ -175,8 +204,8 @@ where
 
     pub fn joined_evidence<Source, Target>(&mut self, source: &Source, target: &Target) -> &mut Self
     where
-        Source: ApplicationWorkflowOutputBinding<ApplicationWorkflowEvidenceJoinNode>,
-        Target: ApplicationWorkflowInputBinding<ApplicationWorkflowApprovalNode>,
+        Source: ApplicationWorkflowOutputBinding<ApplicationWorkflowEvidenceJoinNode, Graph = Graph>,
+        Target: ApplicationWorkflowInputBinding<ApplicationWorkflowApprovalNode, Graph = Graph>,
     {
         self.connect_data(source, target, ApplicationWorkflowDataFlow::JoinedEvidence)
     }
@@ -187,8 +216,8 @@ where
         target: &Target,
     ) -> &mut Self
     where
-        Source: ApplicationWorkflowOutputBinding<ApplicationWorkflowApprovalNode>,
-        Target: ApplicationWorkflowInputBinding<ApplicationWorkflowOperationNode>,
+        Source: ApplicationWorkflowOutputBinding<ApplicationWorkflowApprovalNode, Graph = Graph>,
+        Target: ApplicationWorkflowInputBinding<ApplicationWorkflowOperationNode, Graph = Graph>,
     {
         self.connect_data(
             source,
@@ -199,8 +228,8 @@ where
 
     pub fn operation_input<Source, Target>(&mut self, source: &Source, target: &Target) -> &mut Self
     where
-        Source: ApplicationWorkflowOutputBinding<ApplicationWorkflowOperationNode>,
-        Target: ApplicationWorkflowInputBinding<ApplicationWorkflowOperationNode>,
+        Source: ApplicationWorkflowOutputBinding<ApplicationWorkflowOperationNode, Graph = Graph>,
+        Target: ApplicationWorkflowInputBinding<ApplicationWorkflowOperationNode, Graph = Graph>,
     {
         self.connect_data(source, target, ApplicationWorkflowDataFlow::OperationInput)
     }
@@ -216,8 +245,8 @@ where
     /// };
     /// fn connect<S: ApplicationWorkflowSpec>(
     ///     graph: &mut ApplicationWorkflowDefinitionBuilder<S>,
-    ///     proposal: &ApplicationWorkflowNodeRef<ApplicationWorkflowOperationNode>,
-    ///     target: &ApplicationWorkflowNodeRef<ApplicationWorkflowOperationNode>,
+    ///     proposal: &ApplicationWorkflowNodeRef<S, ApplicationWorkflowOperationNode>,
+    ///     target: &ApplicationWorkflowNodeRef<S, ApplicationWorkflowOperationNode>,
     /// ) { graph.captured_operation_input(proposal, target); }
     /// ```
     pub fn captured_operation_input<Source, Target>(
@@ -226,8 +255,8 @@ where
         target: &Target,
     ) -> &mut Self
     where
-        Source: ApplicationWorkflowOutputBinding<ApplicationWorkflowOperationNode>,
-        Target: ApplicationWorkflowInputBinding<ApplicationWorkflowOperationNode>,
+        Source: ApplicationWorkflowOutputBinding<ApplicationWorkflowOperationNode, Graph = Graph>,
+        Target: ApplicationWorkflowInputBinding<ApplicationWorkflowOperationNode, Graph = Graph>,
     {
         self.connect_data(
             source,
@@ -243,8 +272,8 @@ where
         kind: ApplicationWorkflowConnectionKind,
     ) -> &mut Self
     where
-        Source: ApplicationWorkflowOutputBinding<SourceKind>,
-        Target: ApplicationWorkflowInputBinding<TargetKind>,
+        Source: ApplicationWorkflowOutputBinding<SourceKind, Graph = Graph>,
+        Target: ApplicationWorkflowInputBinding<TargetKind, Graph = Graph>,
     {
         self.connections.push(ApplicationWorkflowConnection::new(
             source.workflow_node_identity().clone(),
@@ -261,8 +290,8 @@ where
         flow: ApplicationWorkflowDataFlow,
     ) -> &mut Self
     where
-        Source: ApplicationWorkflowOutputBinding<SourceKind>,
-        Target: ApplicationWorkflowInputBinding<TargetKind>,
+        Source: ApplicationWorkflowOutputBinding<SourceKind, Graph = Graph>,
+        Target: ApplicationWorkflowInputBinding<TargetKind, Graph = Graph>,
     {
         self.connect(
             source,

@@ -46,71 +46,13 @@ pub enum ApplicationWorkflowApprovalNode {}
 pub enum ApplicationWorkflowEvidenceJoinNode {}
 pub enum ApplicationWorkflowTerminalNode {}
 
-#[derive(Debug, Eq, PartialEq)]
-pub struct ApplicationWorkflowNodeRef<Kind> {
-    identity: ApplicationWorkflowNodeIdentity,
-    marker: PhantomData<fn() -> Kind>,
-}
+mod node_ref;
+use node_ref::binding_seal;
+pub use node_ref::{
+    ApplicationWorkflowInputBinding, ApplicationWorkflowNodeRef, ApplicationWorkflowOutputBinding,
+};
 
-impl<Kind> Clone for ApplicationWorkflowNodeRef<Kind> {
-    fn clone(&self) -> Self {
-        Self {
-            identity: self.identity.clone(),
-            marker: PhantomData,
-        }
-    }
-}
-
-impl<Kind> ApplicationWorkflowNodeRef<Kind> {
-    pub fn identity(&self) -> &ApplicationWorkflowNodeIdentity {
-        &self.identity
-    }
-
-    pub(super) fn qualified(
-        &self,
-        occurrence: &str,
-    ) -> Result<Self, ApplicationWorkflowAuthoringDenial> {
-        Ok(Self {
-            identity: self
-                .identity
-                .prefixed(occurrence)
-                .map_err(ApplicationWorkflowAuthoringDenial::InvalidIdentity)?,
-            marker: PhantomData,
-        })
-    }
-}
-
-mod binding_seal {
-    pub trait Sealed {}
-}
-
-#[allow(private_bounds)]
-pub trait ApplicationWorkflowInputBinding<Kind>: binding_seal::Sealed {
-    #[doc(hidden)]
-    fn workflow_node_identity(&self) -> &ApplicationWorkflowNodeIdentity;
-}
-
-#[allow(private_bounds)]
-pub trait ApplicationWorkflowOutputBinding<Kind>: binding_seal::Sealed {
-    #[doc(hidden)]
-    fn workflow_node_identity(&self) -> &ApplicationWorkflowNodeIdentity;
-}
-
-impl<Kind> binding_seal::Sealed for ApplicationWorkflowNodeRef<Kind> {}
-
-impl<Kind> ApplicationWorkflowInputBinding<Kind> for ApplicationWorkflowNodeRef<Kind> {
-    fn workflow_node_identity(&self) -> &ApplicationWorkflowNodeIdentity {
-        &self.identity
-    }
-}
-
-impl<Kind> ApplicationWorkflowOutputBinding<Kind> for ApplicationWorkflowNodeRef<Kind> {
-    fn workflow_node_identity(&self) -> &ApplicationWorkflowNodeIdentity {
-        &self.identity
-    }
-}
-
-pub struct ApplicationWorkflowDefinitionBuilder<Spec>
+pub struct ApplicationWorkflowDefinitionBuilder<Spec, Graph = Spec>
 where
     Spec: ApplicationWorkflowSpec,
 {
@@ -124,7 +66,7 @@ where
     component_expansions: Vec<super::ApplicationWorkflowComponentExpansion>,
     component_occurrences: BTreeSet<String>,
     component_expansion_usage: component::ComponentExpansionUsage,
-    marker: PhantomData<fn() -> Spec>,
+    marker: PhantomData<fn() -> (Spec, Graph)>,
 }
 
 impl<Spec> ApplicationWorkflowDefinitionBuilder<Spec>
@@ -132,6 +74,16 @@ where
     Spec: ApplicationWorkflowSpec,
 {
     pub fn new(
+        identity: impl Into<String>,
+        limits: ApplicationWorkflowDefinitionLimits,
+    ) -> Result<Self, ApplicationWorkflowAuthoringDenial> {
+        Self::new_branded(identity, limits)
+    }
+}
+
+impl<Spec: ApplicationWorkflowSpec, Graph> ApplicationWorkflowDefinitionBuilder<Spec, Graph> {
+    /// Begin a definition whose authoring references carry the chosen graph brand.
+    pub fn new_branded(
         identity: impl Into<String>,
         limits: ApplicationWorkflowDefinitionLimits,
     ) -> Result<Self, ApplicationWorkflowAuthoringDenial> {
@@ -156,7 +108,7 @@ where
         identity: impl Into<String>,
         requires_workflow_authority: bool,
     ) -> Result<
-        ApplicationWorkflowNodeRef<ApplicationWorkflowOperationNode>,
+        ApplicationWorkflowNodeRef<Graph, ApplicationWorkflowOperationNode>,
         ApplicationWorkflowAuthoringDenial,
     >
     where
@@ -176,11 +128,11 @@ where
     pub fn await_inbound<Effect>(
         &mut self,
         identity: impl Into<String>,
-        origin: &ApplicationWorkflowNodeRef<ApplicationWorkflowOperationNode>,
+        origin: &ApplicationWorkflowNodeRef<Graph, ApplicationWorkflowOperationNode>,
         inbound: ApplicationInboundOccurrenceBinding<Effect>,
         wait: ApplicationWorkflowInboundWait,
     ) -> Result<
-        ApplicationWorkflowNodeRef<ApplicationWorkflowAwaitInboundNode>,
+        ApplicationWorkflowNodeRef<Graph, ApplicationWorkflowAwaitInboundNode>,
         ApplicationWorkflowAuthoringDenial,
     >
     where
@@ -200,7 +152,7 @@ where
         &mut self,
         identity: impl Into<String>,
     ) -> Result<
-        ApplicationWorkflowNodeRef<ApplicationWorkflowAssessmentNode>,
+        ApplicationWorkflowNodeRef<Graph, ApplicationWorkflowAssessmentNode>,
         ApplicationWorkflowAuthoringDenial,
     >
     where
@@ -214,7 +166,7 @@ where
         identity: impl Into<String>,
         subject: ApplicationWorkflowSubjectSelector,
     ) -> Result<
-        ApplicationWorkflowNodeRef<ApplicationWorkflowAssessmentNode>,
+        ApplicationWorkflowNodeRef<Graph, ApplicationWorkflowAssessmentNode>,
         ApplicationWorkflowAuthoringDenial,
     >
     where
@@ -238,7 +190,7 @@ where
             To,
         >,
     ) -> Result<
-        ApplicationWorkflowNodeRef<ApplicationWorkflowAssessmentNode>,
+        ApplicationWorkflowNodeRef<Graph, ApplicationWorkflowAssessmentNode>,
         ApplicationWorkflowAuthoringDenial,
     >
     where
@@ -262,7 +214,7 @@ where
         &mut self,
         identity: impl Into<String>,
     ) -> Result<
-        ApplicationWorkflowNodeRef<ApplicationWorkflowOperationNode>,
+        ApplicationWorkflowNodeRef<Graph, ApplicationWorkflowOperationNode>,
         ApplicationWorkflowAuthoringDenial,
     >
     where
@@ -272,7 +224,7 @@ where
             identity,
             ApplicationWorkflowNodeKind::Operation {
                 operation: ApplicationWorkflowOperationRef::declared_binding::<Spec, Binding>(),
-                requires_workflow_authority: Binding::REQUIRES_WORKFLOW_AUTHORITY,
+                requires_workflow_authority: Binding::WORKFLOW_POSTURE.requires_workflow_authority(),
             },
         )
     }
@@ -285,7 +237,7 @@ where
         source: &str,
         operands: ApplicationWorkflowConditionOperands<Spec>,
     ) -> Result<
-        ApplicationWorkflowNodeRef<ApplicationWorkflowConditionNode>,
+        ApplicationWorkflowNodeRef<Graph, ApplicationWorkflowConditionNode>,
         ApplicationWorkflowAuthoringDenial,
     > {
         let condition = ApplicationWorkflowCondition::parse(source, operands.into_operands())
@@ -297,7 +249,7 @@ where
         &mut self,
         identity: impl Into<String>,
     ) -> Result<
-        ApplicationWorkflowNodeRef<ApplicationWorkflowApprovalNode>,
+        ApplicationWorkflowNodeRef<Graph, ApplicationWorkflowApprovalNode>,
         ApplicationWorkflowAuthoringDenial,
     >
     where
@@ -317,7 +269,7 @@ where
         identity: impl Into<String>,
         policy: ApplicationWorkflowEvidenceJoinPolicy,
     ) -> Result<
-        ApplicationWorkflowNodeRef<ApplicationWorkflowEvidenceJoinNode>,
+        ApplicationWorkflowNodeRef<Graph, ApplicationWorkflowEvidenceJoinNode>,
         ApplicationWorkflowAuthoringDenial,
     > {
         self.push_node(identity, ApplicationWorkflowNodeKind::EvidenceJoin(policy))
@@ -327,7 +279,7 @@ where
         &mut self,
         identity: impl Into<String>,
     ) -> Result<
-        ApplicationWorkflowNodeRef<ApplicationWorkflowTerminalNode>,
+        ApplicationWorkflowNodeRef<Graph, ApplicationWorkflowTerminalNode>,
         ApplicationWorkflowAuthoringDenial,
     > {
         self.push_node(identity, ApplicationWorkflowNodeKind::Terminal)
@@ -337,7 +289,7 @@ where
         &mut self,
         occurrence: &str,
         component: &AuthoredWorkflowComponent<Spec>,
-    ) -> Result<ExpandedWorkflowComponent, ApplicationWorkflowAuthoringDenial> {
+    ) -> Result<ExpandedWorkflowComponent<Graph>, ApplicationWorkflowAuthoringDenial> {
         component::expand(self, occurrence, component)
     }
 
@@ -360,7 +312,7 @@ where
         &mut self,
         identity: impl Into<String>,
         kind: ApplicationWorkflowNodeKind,
-    ) -> Result<ApplicationWorkflowNodeRef<Kind>, ApplicationWorkflowAuthoringDenial> {
+    ) -> Result<ApplicationWorkflowNodeRef<Graph, Kind>, ApplicationWorkflowAuthoringDenial> {
         let identity = ApplicationWorkflowNodeIdentity::new(identity)
             .map_err(ApplicationWorkflowAuthoringDenial::InvalidIdentity)?;
         self.push_erased(identity.clone(), kind)?;

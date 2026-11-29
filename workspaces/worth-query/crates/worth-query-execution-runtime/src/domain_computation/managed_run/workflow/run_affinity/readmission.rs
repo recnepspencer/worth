@@ -82,7 +82,7 @@ impl WorthQueryWorkflowRunRestoredPending {
         bridge_runtime: &worth_runtime_bridge::facade::RuntimeBridge,
         _owner: &WorthQueryWorkflowReadmissionProgressionPermit,
     ) -> (
-        super::super::WorthQueryRunningWorkflowRun,
+        super::super::WorthQueryRunningWorkflow,
         worth_runtime_bridge::facade::BridgeExecutionBasisReadmissionCounters,
     ) {
         let (bridge_basis, bridge_counters) = bridge_runtime

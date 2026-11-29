@@ -23,19 +23,43 @@ impl WorthQueryInboundCleanupReport {
 
     pub fn combine(self, other: Self) -> Self {
         Self {
-            reclaimed: self
-                .reclaimed
-                .checked_add(other.reclaimed)
-                .expect("bounded cleanup count"),
-            released_bytes: self
-                .released_bytes
-                .checked_add(other.released_bytes)
-                .expect("bounded cleanup bytes"),
+            reclaimed: self.reclaimed.saturating_add(other.reclaimed),
+            released_bytes: self.released_bytes.saturating_add(other.released_bytes),
         }
     }
 }
 
+/// An exact message selected from elapsed, settled inbound custody.
+pub struct ExpiredInboundMessage {
+    key: QueryInboundMessageKey,
+    correlation: ExternalEffectCorrelationIdentity,
+}
+
+impl ExpiredInboundMessage {
+    pub fn key(&self) -> &QueryInboundMessageKey {
+        &self.key
+    }
+
+    pub fn correlation(&self) -> &ExternalEffectCorrelationIdentity {
+        &self.correlation
+    }
+}
+
 impl WorthQueryInboundCustody {
+    pub fn elapsed_message(&self, key: QueryInboundMessageKey) -> Option<ExpiredInboundMessage> {
+        let message = MessageKey::from_recorded(&key);
+        let (expiry, correlation) = if let Some(compact) = self.compact_terminal_messages.get(&message) {
+            (compact.expiry?, compact.correlation)
+        } else {
+            let entry = self.by_message.get(&message)?;
+            if entry.terminal_release_pending || !entry.terminal.as_ref()?.delivery_settled() {
+                return None;
+            }
+            (entry.expiry?, *entry.accepted.owner().record().correlation())
+        };
+        (expiry.0 <= self.clock.now_on_timeline()?).then_some(ExpiredInboundMessage { key, correlation })
+    }
+
     pub fn recorded_message_for_correlation(
         &self,
         correlation: &ExternalEffectCorrelationIdentity,
@@ -47,7 +71,6 @@ impl WorthQueryInboundCustody {
     pub fn eligible_expired_compact_terminals(
         &self,
         operation: &str,
-        now_unix_seconds: u64,
         maximum_work: usize,
     ) -> Vec<(
         QueryInboundMessageKey,
@@ -62,15 +85,14 @@ impl WorthQueryInboundCustody {
         let Some(by_expiry) = self.compact_terminal_expiry.get(operation) else {
             return selected;
         };
-        for (&expiry, messages) in by_expiry {
-            if expiry >= now_unix_seconds {
-                break;
-            }
+        let Some(now) = self.clock.now_on_timeline() else {
+            return selected;
+        };
+        for (_, messages) in by_expiry.range(..=(now, u64::MAX)) {
             for message in messages {
-                let compact = self
-                    .compact_terminal_messages
-                    .get(message)
-                    .expect("compact expiry index selects retained signed meaning");
+                let Some(compact) = self.compact_terminal_messages.get(message) else {
+                    continue;
+                };
                 selected.push((
                     message.recorded(),
                     compact.correlation,
@@ -89,7 +111,6 @@ impl WorthQueryInboundCustody {
     pub fn cleanup_compact_exact(
         &mut self,
         operation: &str,
-        now_unix_seconds: u64,
         selected: &[(
             QueryInboundMessageKey,
             ExternalEffectCorrelationIdentity,
@@ -98,55 +119,43 @@ impl WorthQueryInboundCustody {
         )],
     ) -> WorthQueryInboundCleanupReport {
         let mut report = WorthQueryInboundCleanupReport::default();
+        let Some(now) = self.clock.now_on_timeline() else {
+            return report;
+        };
         for (key, correlation, original, completion) in selected {
             let message = MessageKey::from_recorded(key);
             let Some(compact) = self.compact_terminal_messages.get(&message) else {
                 continue;
             };
+            let Some(expiry) = compact.expiry else {
+                continue;
+            };
             if &compact.correlation != correlation
                 || compact.operation != operation
-                || compact.expiry >= now_unix_seconds
+                || expiry.0 > now
                 || &compact.original_world != original
                 || &compact.completion_world != completion
             {
                 continue;
             }
-            let expiry = compact.expiry;
-            let by_expiry = self
-                .compact_terminal_expiry
-                .get_mut(operation)
-                .expect("compact operation remains indexed");
-            let messages = by_expiry
-                .get_mut(&expiry)
-                .expect("compact cutoff remains indexed");
-            assert!(messages.remove(&message));
-            if messages.is_empty() {
-                by_expiry.remove(&expiry);
+            let Some(usage) = self.usage_by_operation.get_mut(operation) else {
+                continue;
+            };
+            let Some(charge) = remaining_charge(usage, compact.charged_bytes) else {
+                continue;
+            };
+            if !remove_expiry(&mut self.compact_terminal_expiry, operation, expiry, &message) {
+                continue;
             }
-            if by_expiry.is_empty() {
-                self.compact_terminal_expiry.remove(operation);
+            usage.count = charge.0;
+            usage.bytes = charge.1;
+            if let Some(compact) = self.compact_terminal_messages.remove(&message) {
+                report.reclaimed += 1;
+                report.released_bytes += compact.charged_bytes;
             }
-            let compact = self
-                .compact_terminal_messages
-                .remove(&message)
-                .expect("selected compact signed meaning remains retained");
             if self.by_correlation.get(correlation) == Some(&message) {
                 self.by_correlation.remove(correlation);
             }
-            let usage = self
-                .usage_by_operation
-                .get_mut(operation)
-                .expect("compact signed meaning keeps admitted charge");
-            usage.count = usage
-                .count
-                .checked_sub(1)
-                .expect("compact count charged once");
-            usage.bytes = usage
-                .bytes
-                .checked_sub(compact.charged_bytes)
-                .expect("compact bytes charged once");
-            report.reclaimed += 1;
-            report.released_bytes += compact.charged_bytes;
         }
         report
     }
@@ -157,22 +166,23 @@ impl WorthQueryInboundCustody {
     pub fn eligible_expired_terminal_correlations(
         &self,
         operation: &str,
-        now_unix_seconds: u64,
         maximum_work: usize,
     ) -> Vec<ExternalEffectCorrelationIdentity> {
         let mut correlations = Vec::new();
+        if maximum_work == 0 {
+            return correlations;
+        }
         let Some(by_expiry) = self.terminal_expiry.get(operation) else {
             return correlations;
         };
-        for (&expiry, messages) in by_expiry {
-            if expiry >= now_unix_seconds {
-                break;
-            }
+        let Some(now) = self.clock.now_on_timeline() else {
+            return correlations;
+        };
+        for (_, messages) in by_expiry.range(..=(now, u64::MAX)) {
             for message in messages {
-                let entry = self
-                    .by_message
-                    .get(message)
-                    .expect("terminal expiry index selects retained custody");
+                let Some(entry) = self.by_message.get(message) else {
+                    continue;
+                };
                 correlations.push(*entry.accepted.owner().record().correlation());
                 if correlations.len() == maximum_work {
                     return correlations;
@@ -187,10 +197,12 @@ impl WorthQueryInboundCustody {
     pub fn cleanup_completed_exact(
         &mut self,
         operation: &str,
-        now_unix_seconds: u64,
         correlations: &[ExternalEffectCorrelationIdentity],
     ) -> WorthQueryInboundCleanupReport {
         let mut report = WorthQueryInboundCleanupReport::default();
+        let Some(now) = self.clock.now_on_timeline() else {
+            return report;
+        };
         for correlation in correlations {
             let Some(message) = self.by_correlation.get(correlation).cloned() else {
                 continue;
@@ -198,9 +210,11 @@ impl WorthQueryInboundCustody {
             let Some(entry) = self.by_message.get(&message) else {
                 continue;
             };
-            let expiry = entry.accepted.claims().expires_at_unix_seconds;
+            let Some(expiry) = entry.expiry else {
+                continue;
+            };
             if entry.accepted.operation() != operation
-                || expiry >= now_unix_seconds
+                || expiry.0 > now
                 || entry.terminal_release_pending
                 || !entry
                     .terminal
@@ -209,58 +223,62 @@ impl WorthQueryInboundCustody {
             {
                 continue;
             }
-            let by_expiry = self
-                .terminal_expiry
-                .get_mut(operation)
-                .expect("selected terminal operation remains indexed");
-            let messages = by_expiry
-                .get_mut(&expiry)
-                .expect("selected terminal expiry remains indexed");
-            assert!(messages.remove(&message));
-            if messages.is_empty() {
-                by_expiry.remove(&expiry);
+            let Some(usage) = self.usage_by_operation.get_mut(operation) else {
+                continue;
+            };
+            let Some(charge) = remaining_charge(usage, entry.charged_bytes) else {
+                continue;
+            };
+            if !remove_expiry(&mut self.terminal_expiry, operation, expiry, &message) {
+                continue;
             }
-            if by_expiry.is_empty() {
-                self.terminal_expiry.remove(operation);
-            }
-            let entry = self
-                .by_message
-                .remove(&message)
-                .expect("expiry index selects retained accepted occurrence");
-            let terminal = entry.terminal.as_ref().expect("only terminal is indexed");
-            assert!(!entry.terminal_release_pending && terminal.delivery_settled());
-            let durable = entry
-                .accepted
-                .owner()
-                .committed_product_publication()
-                .product_branch()
-                .owner_identity()
-                .durable()
-                .is_some();
-            assert_eq!(entry.accepted.operation(), operation);
-            assert_eq!(self.by_correlation.remove(correlation), Some(message));
-            let usage = self
-                .usage_by_operation
-                .get_mut(operation)
-                .expect("accepted operation remains charged");
-            usage.count = usage
-                .count
-                .checked_sub(1)
-                .expect("count charged exactly once");
-            usage.bytes = usage
-                .bytes
-                .checked_sub(entry.charged_bytes)
-                .expect("bytes charged exactly once");
-            report.reclaimed += 1;
-            report.released_bytes += entry.charged_bytes;
-            if durable {
-                self.retired_message_terminals.push(
-                    entry
-                        .terminal
-                        .expect("the actual terminal retires at close"),
-                );
+            usage.count = charge.0;
+            usage.bytes = charge.1;
+            self.by_correlation.remove(correlation);
+            if let Some(entry) = self.by_message.remove(&message) {
+                report.reclaimed += 1;
+                report.released_bytes += entry.charged_bytes;
+                let durable = entry
+                    .accepted
+                    .owner()
+                    .committed_product_publication()
+                    .product_branch()
+                    .owner_identity()
+                    .durable()
+                    .is_some();
+                if durable && let Some(terminal) = entry.terminal {
+                    self.retired_message_terminals.push(terminal);
+                }
             }
         }
         report
     }
+}
+
+fn remaining_charge(usage: &super::Usage, bytes: u64) -> Option<(u64, u64)> {
+    Some((usage.count.checked_sub(1)?, usage.bytes.checked_sub(bytes)?))
+}
+
+fn remove_expiry(
+    index: &mut super::TerminalExpiryIndex,
+    operation: &str,
+    expiry: (std::time::Instant, u64),
+    message: &MessageKey,
+) -> bool {
+    let Some(by_expiry) = index.get_mut(operation) else {
+        return false;
+    };
+    let Some(messages) = by_expiry.get_mut(&expiry) else {
+        return false;
+    };
+    if !messages.remove(message) {
+        return false;
+    }
+    if messages.is_empty() {
+        by_expiry.remove(&expiry);
+    }
+    if by_expiry.is_empty() {
+        index.remove(operation);
+    }
+    true
 }

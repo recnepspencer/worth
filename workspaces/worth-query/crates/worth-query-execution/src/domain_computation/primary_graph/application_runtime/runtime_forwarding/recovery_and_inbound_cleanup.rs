@@ -79,6 +79,13 @@ mod domain_computation_primary_graph_application_runtime_inbound_occurrence_main
     use crate::domain_computation::primary_graph::application_runtime::WorthQueryPrimaryGraphApplicationRuntime;
     use crate::domain_computation::primary_graph::product_operation::context::WorthQuerySelectedProductOperation;
     impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema> {
+        pub fn next_inbound_wake(
+            &self,
+            handle: &WorthQueryInboundVerifierHandle,
+        ) -> Option<worth_execution::MonotonicDeadline> {
+            self.inner.next_inbound_wake(handle)
+        }
+
         pub fn maintain_inbound_occurrences(
             &self,
             handle: &WorthQueryInboundVerifierHandle,
@@ -86,7 +93,7 @@ mod domain_computation_primary_graph_application_runtime_inbound_occurrence_main
             request: &WorthQueryRequestScope,
         ) -> Result<WorthQueryInboundMaintenanceReport, Denial> {
             self.inner
-                .maintain_inbound_occurrences(handle, maximum_work, request)
+                .maintain_inbound_occurrences(handle, maximum_work, request, Some(self))
         }
     }
 }

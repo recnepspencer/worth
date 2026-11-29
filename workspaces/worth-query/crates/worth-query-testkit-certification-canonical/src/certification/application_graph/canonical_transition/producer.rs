@@ -46,9 +46,6 @@ impl ApplicationMutationBinding<CanonicalSchema> for ProduceBinding {
     const IDENTITY: &'static str = "canonical-transition.produce.binding.v1";
     const HANDLER_IDENTITY: &'static str = "canonical-transition.produce.handler.v1";
     const IDEMPOTENCY_IDENTITY: &'static str = "canonical-transition.produce.command.v1";
-    fn workflow_execution_requirements() -> ApplicationWorkflowExecutionRequirements {
-        ApplicationWorkflowExecutionRequirements::not_applicable()
-    }
     fn scope_field() -> DocumentIdentityField {
         DocumentIdentityField::at("DocumentIdentityField")
     }

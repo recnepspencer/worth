@@ -28,6 +28,7 @@ use super::{
 use std::path::Path;
 use std::sync::{atomic::AtomicUsize, Arc};
 use worth_execution::ExecutionRequest;
+use worth_query_host::facade::WorthQueryApplicationHomeCloseReport::Directory;
 use worth_query_host::facade::{
     WorthQueryApplicationHomeCloseOutcome as CloseOutcome,
     WorthQueryApplicationHomeLocation as Location,
@@ -69,10 +70,10 @@ fn prepare_signal_base(
         let closed = home.close(execution).unwrap();
         assert!(matches!(
             closed.outcome(),
-            CloseOutcome::Closed {
+            Directory(CloseOutcome::Closed {
                 checkpoint: Err(ApplicationHomeCheckpointDenial::DerivedStateDiscarded),
                 ..
-            }
+            })
         ));
         closed.reclaim();
         (None, Some(discard_gen))

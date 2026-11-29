@@ -4,6 +4,7 @@
 //! open, so an overdue instance can always end.
 
 use worth_foundational::facade::{AspectFieldLocator, AspectValue, CanonicalTimestamp};
+use crate::domain_computation::primary_graph::workflow::instance::WorkflowInstanceState;
 use worth_relational::facade::identity::{EntityId, KindId};
 use worth_relational::facade::runtime::RelationalRuntime;
 use worth_relational::facade::snapshots::SnapshotHandle;
@@ -119,40 +120,61 @@ impl WorkflowDeadline {
         if self.admitted_at < self.expires_at {
             Ok(())
         } else {
-            Err(WorthQueryApplicationAttemptDenial::new(
-                WorthQueryApplicationAttemptDenialKind::WorkflowInstanceDeadlineElapsed,
-                "workflow instance total deadline has elapsed",
-            ))
+            Err(deadline_elapsed())
         }
     }
+}
+
+#[derive(Clone, Copy)]
+pub(super) enum WorkflowDeadlineAdmission {
+    Open,
+    Elapsed,
+    Latched,
 }
 
 impl<Schema, Operation, Input, Scope, Phase>
     WorthQueryCompleteApplicationReadSet<Schema, Operation, Input, Scope, Phase>
 {
-    /// Reads the instance's deadline, refuses the step once it has elapsed,
-    /// and carries that same admission through commit.
     pub(super) fn bind_workflow_deadline(
         &mut self,
         execution: &worth_execution::ExecutionRequest<'_, '_>,
         time: &WorkflowPreparationTime,
         layout: &WorthQueryWorkflowLayout,
         instance: EntityId,
-    ) -> Result<Option<u64>, WorthQueryApplicationAttemptDenial> {
+        live: bool,
+    ) -> Result<WorkflowDeadlineAdmission, WorthQueryApplicationAttemptDenial> {
         let snapshot = self.lease.snapshot();
-        let mut facts = Vec::with_capacity(1);
-        let deadline = self.lease.handle().with_runtime(execution, |runtime| {
-            instance_deadline(execution, runtime, snapshot, layout, instance, &mut facts)
+        let mut facts = Vec::new();
+        let admission = self.lease.handle().with_runtime(execution, |runtime| {
+            let state = observe_field_value(
+                runtime, execution, snapshot, instance, layout.instance.entity_kind, &layout.instance.state,
+            )?;
+            if state == Some(AspectValue::UInt64(WorkflowInstanceState::DeadlineElapsed.persisted_tag())) {
+                return Ok(WorkflowDeadlineAdmission::Latched);
+            }
+            if !live {
+                return Ok(WorkflowDeadlineAdmission::Open);
+            }
+            if let Some(deadline) = instance_deadline(execution, runtime, snapshot, layout, instance, &mut facts)? {
+                match time.admit_deadline(deadline) {
+                    Ok(admitted) => self.workflow_deadline = Some(admitted),
+                    Err(cause) if cause.kind() == WorthQueryApplicationAttemptDenialKind::WorkflowInstanceDeadlineElapsed =>
+                        return Ok(WorkflowDeadlineAdmission::Elapsed),
+                    Err(cause) => return Err(cause),
+                }
+            }
+            Ok(WorkflowDeadlineAdmission::Open)
         })?;
-        self.append_completed_facts(
-            facts,
-            worth_execution::ExecutionAllocationPolicy::SystemAllocation,
-        )?;
-        if let Some(deadline) = deadline {
-            self.workflow_deadline = Some(time.admit_deadline(deadline)?);
-        }
-        Ok(deadline)
+        self.append_completed_facts(facts, execution.allocation_policy())?;
+        Ok(admission)
     }
+}
+
+pub(super) fn deadline_elapsed() -> WorthQueryApplicationAttemptDenial {
+    WorthQueryApplicationAttemptDenial::new(
+        WorthQueryApplicationAttemptDenialKind::WorkflowInstanceDeadlineElapsed,
+        "workflow instance total deadline has elapsed",
+    )
 }
 
 fn positive_field(

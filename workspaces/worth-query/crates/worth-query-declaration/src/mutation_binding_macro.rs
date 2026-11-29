@@ -74,13 +74,8 @@ macro_rules! worth_query_mutation_binding {
             const IDENTITY: &'static str = $identity;
             const HANDLER_IDENTITY: &'static str = $handler_identity;
             const IDEMPOTENCY_IDENTITY: &'static str = $idempotency_identity;
-            const REQUIRES_APPLICATION_PROGRAM: bool =
-                $crate::worth_query_mutation_binding!(@program_requirement $($program_requirement)?);
-            const REQUIRES_WORKFLOW_AUTHORITY: bool =
-                $crate::worth_query_mutation_binding!(@workflow_authority $($workflow_authority)?);
-            fn workflow_execution_requirements() -> $crate::facade::application_operation::ApplicationWorkflowExecutionRequirements {
-                $crate::worth_query_mutation_binding!(@workflow_requirements [$($workflow_authority)?] [$($workflow_requirements)?])
-            }
+            const WORKFLOW_POSTURE: $crate::facade::application_operation::WorkflowPosture<$Schema> =
+                $crate::worth_query_mutation_binding!(@posture [$($program_requirement)?] [$($workflow_authority)?] [$($workflow_requirements)?]);
 
             $crate::worth_query_mutation_binding!(@coupled_outputs $Schema; $(|$coupled_visitor| $coupled_outputs)?);
 
@@ -289,13 +284,8 @@ macro_rules! worth_query_mutation_binding {
             const IDENTITY: &'static str = $identity;
             const HANDLER_IDENTITY: &'static str = $handler_identity;
             const IDEMPOTENCY_IDENTITY: &'static str = $idempotency_identity;
-            const REQUIRES_APPLICATION_PROGRAM: bool =
-                $crate::worth_query_mutation_binding!(@program_requirement $($program_requirement)?);
-            const REQUIRES_WORKFLOW_AUTHORITY: bool =
-                $crate::worth_query_mutation_binding!(@workflow_authority $($workflow_authority)?);
-            fn workflow_execution_requirements() -> $crate::facade::application_operation::ApplicationWorkflowExecutionRequirements {
-                $crate::worth_query_mutation_binding!(@workflow_requirements [$($workflow_authority)?] [$($workflow_requirements)?])
-            }
+            const WORKFLOW_POSTURE: $crate::facade::application_operation::WorkflowPosture<$Schema> =
+                $crate::worth_query_mutation_binding!(@posture [$($program_requirement)?] [$($workflow_authority)?] [$($workflow_requirements)?]);
 
             $crate::worth_query_mutation_binding!(@coupled_outputs $Schema; $($(|$coupled_visitor| $coupled_outputs)?)?);
 
@@ -327,15 +317,16 @@ macro_rules! worth_query_mutation_binding {
     (@inspection_disclosure $visitor:ident;) => { $visitor.unavailable() };
     (@admission $Admission:ty) => { $Admission };
     (@admission) => { $crate::facade::application_operation::ApplicationConventionalAdmission };
-    (@workflow_requirements [required] []) => {
+    (@posture [$($program:ident)?] [required] []) => {
         compile_error!("guarded mutations must declare workflow_requirements explicitly")
     };
-    (@workflow_requirements [$($authority:ident)?] [$requirements:expr_2021]) => { $requirements };
-    (@workflow_requirements [] []) => {
-        $crate::facade::application_operation::ApplicationWorkflowExecutionRequirements::not_applicable()
+    (@posture [$($program:ident)?] [required] [$requirements:expr_2021]) => {
+        $crate::facade::application_operation::WorkflowPosture::guarded(|| $requirements)
     };
-    (@program_requirement required) => { true };
-    (@program_requirement) => { false };
-    (@workflow_authority required) => { true };
-    (@workflow_authority) => { false };
+    (@posture [required] [] [$($requirements:expr_2021)?]) => {
+        $crate::facade::application_operation::WorkflowPosture::Program
+    };
+    (@posture [] [] [$($requirements:expr_2021)?]) => {
+        $crate::facade::application_operation::WorkflowPosture::Direct
+    };
 }

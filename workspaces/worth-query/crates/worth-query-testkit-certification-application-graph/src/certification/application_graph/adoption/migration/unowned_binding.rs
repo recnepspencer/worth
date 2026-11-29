@@ -26,11 +26,6 @@ impl
         worth_query_testkit_document_retention::facade::document_retention_model::schema::DocumentRetentionSchema,
     > for UnownedMigrationBinding
 {
-    fn workflow_execution_requirements(
-    ) -> worth_query_decl::facade::application_operation::ApplicationWorkflowExecutionRequirements
-    {
-        worth_query_decl::facade::application_operation::ApplicationWorkflowExecutionRequirements::not_applicable()
-    }
 
     type Input = SetRetentionInput;
     type InputBinding =

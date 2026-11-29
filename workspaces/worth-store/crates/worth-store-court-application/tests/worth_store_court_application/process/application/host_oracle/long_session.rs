@@ -2,6 +2,7 @@
 use super::*;
 use host_observation::requests;
 use std::sync::{atomic::AtomicUsize, Arc};
+use worth_query_host::facade::WorthQueryApplicationHomeCloseReport::Directory;
 use worth_query_host::facade::WorthQueryApplicationHomeLocation as Location;
 use worth_store_application::{
     ApplicationHomeCheckpointLimits as Limits, ApplicationHomeCloseOutcome,
@@ -75,14 +76,12 @@ fn session(limits: Limits, commits: u64, observe: bool) -> usize {
     let closed = home
         .close(&execution)
         .unwrap_or_else(|refused| panic!("close: {refused:?}"));
-    match closed.outcome() {
-        ApplicationHomeCloseOutcome::Closed { checkpoint, .. } => {
-            let checkpoint = checkpoint.as_ref().expect("close checkpoint");
-            assert!(checkpoint.covered().0 >= head[0].head);
-            assert!(checkpoint.covered_transitions().0 >= head[1].head);
-        }
-        ApplicationHomeCloseOutcome::CloseRefused { .. } => panic!("quiescent Home must close"),
-    }
+    let Directory(ApplicationHomeCloseOutcome::Closed { checkpoint, .. }) = closed.outcome() else {
+        panic!("quiescent directory Home must close");
+    };
+    let checkpoint = checkpoint.as_ref().expect("close checkpoint");
+    assert!(checkpoint.covered().0 >= head[0].head);
+    assert!(checkpoint.covered_transitions().0 >= head[1].head);
     closed.reclaim();
 
     let home = open();

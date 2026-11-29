@@ -1,10 +1,10 @@
-use super::super::WorthQueryRunningWorkflowRun;
+use super::super::WorthQueryRunningWorkflow;
 use super::{WorthQueryActiveWorkflowGraphExecution, WorthQueryPausedWorkflowGraphExecution};
 use crate::domain_computation::domain_evidence_binding::WorthQueryBoundExecutionSnapshotIdentity;
 use crate::domain_computation::WorthQueryBoundGraphExecutionReceipt;
 
 pub struct WorthQueryCompletedWorkflowGraphExecution {
-    running: WorthQueryRunningWorkflowRun,
+    running: WorthQueryRunningWorkflow,
     receipt: WorthQueryBoundGraphExecutionReceipt,
 }
 
@@ -19,7 +19,7 @@ pub struct WorthQueryCompletedWorkflowEvidenceOwner<'a> {
 
 impl WorthQueryCompletedWorkflowGraphExecution {
     pub(super) fn new(
-        running: WorthQueryRunningWorkflowRun,
+        running: WorthQueryRunningWorkflow,
         receipt: WorthQueryBoundGraphExecutionReceipt,
         _owner: super::WorthQueryWorkflowGraphCompletionPermit,
     ) -> Self {
@@ -34,7 +34,7 @@ impl WorthQueryCompletedWorkflowGraphExecution {
         &self.receipt
     }
 
-    pub fn into_running(self) -> WorthQueryRunningWorkflowRun {
+    pub fn into_running(self) -> WorthQueryRunningWorkflow {
         self.running
     }
 

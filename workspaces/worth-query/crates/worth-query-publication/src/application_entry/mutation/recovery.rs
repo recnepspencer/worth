@@ -192,8 +192,8 @@ where
                 WorthQueryApplicationRecoveryRequestDenial::advancement(cause.into())
             })?;
 
-        if <Intent::Binding as ApplicationMutationBinding<Schema>>::WORKFLOW_CONTROL
-            || <Intent::Binding as ApplicationMutationBinding<Schema>>::REQUIRES_WORKFLOW_AUTHORITY
+        if <Intent::Binding as ApplicationMutationBinding<Schema>>::WORKFLOW_POSTURE.is_control()
+            || <Intent::Binding as ApplicationMutationBinding<Schema>>::WORKFLOW_POSTURE.requires_workflow_authority()
             || self.has_workflow_binding()
         {
             return Err(WorthQueryApplicationRecoveryRequestDenial::WorkflowUnsupported);
@@ -236,8 +236,8 @@ where
     ) -> Result<PreparedMutation<Schema, Intent::Binding>, WorthQueryApplicationRecoveryRequestDenial>
     where Program: ApplicationProgramDefinition<Schema>, Intent::Binding: worth_query_declaration::facade::application_operation::ApplicationMutationAdmissionBinding<Schema>,
     <Intent::Binding as worth_query_declaration::facade::application_operation::ApplicationMutationAdmissionBinding<Schema>>::Admission: super::authorization::WorthQueryBindingAdmission<Schema, Intent::Binding>{
-        if Intent::Binding::WORKFLOW_CONTROL
-            || Intent::Binding::REQUIRES_WORKFLOW_AUTHORITY
+        if Intent::Binding::WORKFLOW_POSTURE.is_control()
+            || Intent::Binding::WORKFLOW_POSTURE.requires_workflow_authority()
             || self.has_workflow_binding()
         {
             return Err(WorthQueryApplicationRecoveryRequestDenial::WorkflowUnsupported);

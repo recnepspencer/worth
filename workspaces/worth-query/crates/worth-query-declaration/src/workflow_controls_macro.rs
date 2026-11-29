@@ -238,13 +238,8 @@ macro_rules! __worth_query_workflow_control {
             const IDENTITY: &'static str = concat!($identity, ".binding.v1");
             const HANDLER_IDENTITY: &'static str = concat!($identity, ".handler.v1");
             const IDEMPOTENCY_IDENTITY: &'static str = concat!($identity, ".command.v1");
-            const REQUIRES_APPLICATION_PROGRAM: bool = true;
-            const WORKFLOW_CONTROL: bool = true;
-
-            fn workflow_execution_requirements(
-            ) -> $crate::facade::application_operation::ApplicationWorkflowExecutionRequirements {
-                $crate::facade::application_operation::ApplicationWorkflowExecutionRequirements::not_applicable()
-            }
+            const WORKFLOW_POSTURE: $crate::facade::application_operation::WorkflowPosture<$Schema> =
+                $crate::facade::application_operation::WorkflowPosture::Control;
 
             fn scope_field() -> $ScopeField {
                 $scope_field

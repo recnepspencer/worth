@@ -108,9 +108,6 @@ impl ApplicationMutationBinding<RailHomeSchema> for NotifyRailBinding {
     const IDENTITY: &'static str = "worth.bank.rail-home.notify.v1";
     const HANDLER_IDENTITY: &'static str = "worth.bank.rail-home.notify-handler.v1";
     const IDEMPOTENCY_IDENTITY: &'static str = "worth.bank.rail-home.notify-command.v1";
-    fn workflow_execution_requirements() -> ApplicationWorkflowExecutionRequirements {
-        ApplicationWorkflowExecutionRequirements::not_applicable()
-    }
     fn scope_field() -> Number {
         Number::at("AccountNumber")
     }

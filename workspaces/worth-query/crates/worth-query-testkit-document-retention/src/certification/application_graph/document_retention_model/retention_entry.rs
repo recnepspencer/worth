@@ -214,11 +214,6 @@ impl
 pub type SetRetentionScope = ApplicationMutationFieldScope<DocumentIdentityField>;
 
 impl ApplicationMutationBinding<DocumentRetentionSchema> for SetRetentionBinding {
-    fn workflow_execution_requirements(
-    ) -> worth_query_decl::facade::application_operation::ApplicationWorkflowExecutionRequirements
-    {
-        worth_query_decl::facade::application_operation::ApplicationWorkflowExecutionRequirements::not_applicable()
-    }
 
     type Input = SetRetentionInput;
     type InputBinding = SetRetentionInputBinding;

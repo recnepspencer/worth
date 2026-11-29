@@ -101,9 +101,18 @@ fn validate_node_outcomes(
             node,
         ));
     }
+    let timeout_count = summary.outcome(ApplicationWorkflowControlOutcome::TimedOut);
+    let allows_timeout = matches!(node.kind(), ApplicationWorkflowNodeKind::AwaitInbound(_));
+    if allows_timeout && timeout_count > 1 {
+        return Err(outcome_denial(
+            ApplicationWorkflowValidationDenialKind::AmbiguousControlOutcome,
+            node,
+        ));
+    }
     if ALL_OUTCOMES.iter().any(|outcome| {
         summary.outcome(*outcome) != 0
             && !expected.contains(outcome)
+            && !(allows_timeout && *outcome == ApplicationWorkflowControlOutcome::TimedOut)
             && !(retry_trigger.is_some()
                 && *outcome == ApplicationWorkflowControlOutcome::RetryExhausted)
     }) {
@@ -276,7 +285,7 @@ fn require_acyclic(
     Ok(order)
 }
 
-const ALL_OUTCOMES: [ApplicationWorkflowControlOutcome; 11] = [
+const ALL_OUTCOMES: [ApplicationWorkflowControlOutcome; 12] = [
     ApplicationWorkflowControlOutcome::Completed,
     ApplicationWorkflowControlOutcome::Approved,
     ApplicationWorkflowControlOutcome::Rejected,
@@ -288,4 +297,5 @@ const ALL_OUTCOMES: [ApplicationWorkflowControlOutcome; 11] = [
     ApplicationWorkflowControlOutcome::NavigatedBack,
     ApplicationWorkflowControlOutcome::Returned,
     ApplicationWorkflowControlOutcome::Terminated,
+    ApplicationWorkflowControlOutcome::TimedOut,
 ];

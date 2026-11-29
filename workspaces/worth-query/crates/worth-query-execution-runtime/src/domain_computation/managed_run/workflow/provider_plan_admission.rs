@@ -2,7 +2,7 @@ use std::sync::Arc;
 
 use worth_runtime_bridge::facade::BridgeBoundExecutionBasis;
 
-use super::WorthQueryRunningWorkflowRun;
+use super::WorthQueryRunningWorkflow;
 use crate::domain_computation::{
     WorthQueryAdmittedProviderExecutionPlan, WorthQueryExecutionBoundOperationAuthority,
     WorthQueryExecutionProviderSession, WorthQueryExecutionResourceAttemptEvidence,
@@ -19,7 +19,7 @@ impl WorthQueryWorkflowProviderPlanPermit {
     }
 }
 
-impl WorthQueryRunningWorkflowRun {
+impl WorthQueryRunningWorkflow {
     pub fn admit_stage_provider_execution_plan(
         &mut self,
         stage_identity: &str,

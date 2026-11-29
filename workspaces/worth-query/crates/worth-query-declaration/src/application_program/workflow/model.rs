@@ -105,6 +105,8 @@ pub enum ApplicationWorkflowControlOutcome {
     Returned,
     /// A definition-level business ending and its native body settled together.
     Terminated,
+    /// The instance deadline elapsed at a timeout-capable wait.
+    TimedOut,
 }
 
 #[derive(Clone, Debug, Eq, Ord, PartialEq, PartialOrd)]

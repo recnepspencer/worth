@@ -26,6 +26,7 @@ pub(crate) fn install_inbound_occurrence(
             protocol,
             source_identity,
             limits,
+            completion_operation,
         } = member
         else {
             continue;
@@ -36,7 +37,11 @@ pub(crate) fn install_inbound_occurrence(
         if resolved.is_some() {
             return Err(InboundOccurrenceInstallationDenial::Duplicate);
         }
-        if declared_effect != effect {
+        if declared_effect != effect || completion_operation.as_ref().is_some_and(|completion| {
+            !members.iter().any(|member| matches!(member,
+                ApplicationSchemaMember::Operation { operation, .. } if operation == completion
+            ))
+        }) {
             return Err(InboundOccurrenceInstallationDenial::Orphaned);
         }
         if !is_valid_identifier_text(source_identity) {
@@ -50,6 +55,7 @@ pub(crate) fn install_inbound_occurrence(
             protocol.clone(),
             source_identity.clone(),
             *limits,
+            completion_operation.clone(),
         ));
     }
     Ok(resolved)

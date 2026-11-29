@@ -1812,7 +1812,7 @@ adjudicates, and records workflow steps; applications reach it through the
 workflow runtime value, `WorthQueryWorkflowApplicationRuntime`):
 
 - **Every workflow action is a governed mutation.** Each control step is a
-  declared mutation intent whose binding sets `WORKFLOW_CONTROL`, gated by
+  declared mutation intent whose binding uses `WorkflowPosture::Control`, gated by
   one installed control capability. The authoring capability publishes and
   retires definitions. The instance-start capability starts, cancels,
   migrates, and continues instances on a fork. The advance capability

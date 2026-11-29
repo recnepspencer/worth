@@ -122,6 +122,30 @@ impl Registration<DispatchHomeSchema> for OtherSourceNotice {
     }
 }
 
+worth_query_operation!(pub AtomicNotice for DispatchHomeSchema, input BalanceValueBinding);
+worth_query_operation_emits!(AtomicNotice => [BalanceNoticeEffect]);
+impl Registration<DispatchHomeSchema> for AtomicNotice {
+    fn register(
+        builder: ApplicationSchemaDeclarationBuilder<DispatchHomeSchema>,
+    ) -> Result<ApplicationSchemaDeclarationBuilder<DispatchHomeSchema>, ApplicationSchemaDeclarationDenial> {
+        let operation = Self::reference();
+        Ok(builder
+            .operation(
+                operation.definition()
+                    .external_effect_with_inbound(
+                        BalanceNoticeEffect::reference(),
+                        WorthQueryExternalEffectCorrelationFamily::new(CORRELATION_FAMILY).unwrap(),
+                        inbound(SOURCE),
+                    )
+                    .on_complete_operation::<super::notify::NotifyBalance>()?
+                    .no_aftermath()
+                    .finish(),
+            )
+            .operation_projection_work_budget(operation, 1)
+            .operation_emit(operation, BalanceNoticeEffect::reference()))
+    }
+}
+
 /// Source slots share their parent contribution's ownership closure.
 pub struct InboundSourceSlots;
 impl Fragment for InboundSourceSlots {
@@ -132,5 +156,7 @@ impl Fragment for InboundSourceSlots {
         InboundSibling,
         OtherSourceNotice,
         super::inbound_action::InboundNoticeBinding,
+        AtomicNotice,
+        super::inbound_action::InboundNoticeBinding<AtomicNotice>,
     );
 }

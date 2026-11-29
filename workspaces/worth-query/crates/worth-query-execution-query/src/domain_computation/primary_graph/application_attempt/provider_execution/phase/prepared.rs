@@ -137,6 +137,7 @@ impl<'a, 'phase, 'request, Schema, Operation, Input, Scope>
 }
 
 struct WorthQueryProviderAttemptPreparation {
+    inbound_completion: Option<std::sync::Arc<crate::domain_computation::application_aftermath::WorthQueryAcceptedInboundOccurrence>>,
     savepoint_transaction: Option<Box<worth_query_execution_attempt::facade::ports::SavepointTransaction>>,
     workflow_origin: Option<crate::domain_computation::primary_graph::workflow::operation_output::WorkflowOperationOrigin>,
     local_action_settlement: Option<super::super::super::workflow_transition_program::LocalActionSettlementProof>,
@@ -246,7 +247,7 @@ where
         }
     };
     let provider_attempt =
-        match prepare_application_provider_attempt(&lease, provider, mutation_partition) {
+        match prepare_application_provider_attempt(application, &lease, provider, mutation_partition) {
             Ok(prepared) => prepared,
             Err(denial) => {
                 return terminal(WorthQueryApplicationCommitOutcome::Denied(

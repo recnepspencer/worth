@@ -67,10 +67,8 @@ impl ApplicationMutationBinding<Catalog> for Binding {
     const IDENTITY: &'static str = "nested-required-support.operation-binding.v1";
     const HANDLER_IDENTITY: &'static str = "nested-required-support.handler.v1";
     const IDEMPOTENCY_IDENTITY: &'static str = "nested-required-support.idempotency.v1";
-    const REQUIRES_APPLICATION_PROGRAM: bool = true;
-    fn workflow_execution_requirements() -> ApplicationWorkflowExecutionRequirements {
-        ApplicationWorkflowExecutionRequirements::not_applicable()
-    }
+    const WORKFLOW_POSTURE: worth_query_decl::facade::application_operation::WorkflowPosture<Catalog> =
+        worth_query_decl::facade::application_operation::WorkflowPosture::Program;
     fn expected_source_parameters(
         input: &Generate,
     ) -> Result<

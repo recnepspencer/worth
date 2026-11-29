@@ -138,8 +138,11 @@ pub fn observe_workflow_instance(
         AspectValue::UInt64(instance.started_occurrence()),
         &mut facts,
     )?;
-    actors::observe(execution, runtime, snapshot, layout, entity, &mut facts)?;
-    instance_binding::deny_ended(execution, runtime, snapshot, layout, entity)?;
+    let roles = actors::observe(execution, runtime, snapshot, layout, entity, &mut facts)?;
+    instance_binding::deny_ended_with_deadline(
+        execution, runtime, snapshot, layout, entity,
+        matches!(purpose, WorkflowInstanceObservationPurpose::Advance | WorkflowInstanceObservationPurpose::Cancel),
+    )?;
     exact(
         execution,
         runtime,
@@ -236,20 +239,16 @@ pub fn observe_workflow_instance(
         maximum_work_units: 2,
         relations: live_memberships.clone(),
     });
-    exact(
-        execution,
-        runtime,
-        snapshot,
-        entity,
-        kind,
-        &layout.instance.state,
-        AspectValue::UInt64(if live_membership.is_some() {
-            WorkflowInstanceState::Ready.persisted_tag()
-        } else {
-            WorkflowInstanceState::Completed.persisted_tag()
-        }),
-        &mut facts,
-    )?;
+    let membership_matches = match roles.state {
+        WorkflowInstanceState::Ready => live_membership.is_some(),
+        WorkflowInstanceState::Completed => live_membership.is_none(),
+        WorkflowInstanceState::DeadlineElapsed => true,
+        WorkflowInstanceState::Cancelled | WorkflowInstanceState::Migrated
+        | WorkflowInstanceState::Terminated => false,
+    };
+    if !membership_matches {
+        return Err(denial("workflow instance state and live membership disagree"));
+    }
     let progress_observation = progression::observe_progress(
         execution, handle, runtime, snapshot, layout, instance, &mut facts,
     )?;

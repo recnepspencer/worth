@@ -1,6 +1,6 @@
 //! Exact completion creation rows from actual Native and World readmission.
 use super::read::{
-    completion_locators, decode_completion_values, WorthQueryCanonicalCompletionRow,
+    completion_locators, decode_completion_row, WorthQueryCanonicalCompletionRow,
     WorthQueryInboundCompletionReadDenial as Denial,
 };
 use super::*;
@@ -47,7 +47,7 @@ impl WorthQueryPrimaryGraphProvider {
             })
             .collect::<Result<Vec<_>, _>>()?;
         self.graph.with_runtime(execution, |runtime| {
-            decode_completion_values(runtime, &values, original.native_receipt().clone())
+            decode_completion_row(runtime, &values, original.native_receipt().clone())
         })
     }
 

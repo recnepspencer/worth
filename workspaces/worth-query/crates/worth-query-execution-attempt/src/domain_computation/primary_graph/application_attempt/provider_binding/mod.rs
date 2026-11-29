@@ -45,6 +45,24 @@ pub struct WorthQueryPreparedApplicationProviderAttempt {
 
 impl WorthQueryPreparedApplicationProviderAttempt {
     #[doc(hidden)]
+    pub fn with_inbound_completion(
+        mut self,
+        provider: &crate::domain_computation::primary_graph::provider::WorthQueryPrimaryGraphProvider,
+        accepted: Option<&crate::domain_computation::application_aftermath::WorthQueryAcceptedInboundOccurrence>,
+    ) -> Result<Self, WorthQueryApplicationAttemptDenial> {
+        if let Some(accepted) = accepted {
+            let marker = provider.authenticated_completion_intent(accepted).map_err(|_| {
+                WorthQueryApplicationAttemptDenial::new(
+                    WorthQueryApplicationAttemptDenialKind::InboundCompletionBindingMismatch,
+                    "accepted inbound completion has no exact original outbox entity",
+                )
+            })?;
+            self.effects.append_inbound_completion(marker);
+        }
+        Ok(self)
+    }
+
+    #[doc(hidden)]
     pub fn with_savepoint_transaction(mut self, transaction: Option<Box<crate::ports::SavepointTransaction>>) -> Self {
         self.effects.bind_savepoint_transaction(transaction);
         self
@@ -131,14 +149,9 @@ impl WorthQueryPreparedApplicationProviderAttempt {
 /// The demand is a property of the installed contract. Nothing about retention
 /// is a caller's to supply.
 pub fn installed_preimage_demand(
-    aftermath: Option<&WorthQueryInstalledAftermathContract>,
+    _aftermath: Option<&WorthQueryInstalledAftermathContract>,
 ) -> Option<InstalledPreImageDemand> {
-    match aftermath?.mechanism()? {
-        InstalledCorrectionMechanism::RecordedInverse(inverse) => {
-            (!inverse.preimage_demand().is_empty()).then(|| inverse.preimage_demand().clone())
-        }
-        InstalledCorrectionMechanism::Compensation(_) => None,
-    }
+    None
 }
 
 pub fn prepare_provider_attempt<'layout>(

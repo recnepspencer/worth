@@ -43,6 +43,7 @@ impl WorthQueryInboundCustody {
         else {
             return WorthQueryInboundCustodyAdmission::CapacityExhausted;
         };
+        let expiry = self.dedupe_expiry(claims.expires_at_unix_seconds);
         let usage = self
             .usage_by_operation
             .entry(operation.to_owned())
@@ -83,6 +84,7 @@ impl WorthQueryInboundCustody {
             message,
             CustodyEntry {
                 accepted: Arc::clone(&accepted),
+                expiry,
                 charged_bytes: bytes,
                 terminal: None,
                 terminal_release_pending: false,

@@ -15,6 +15,7 @@ use std::sync::{
 };
 use std::time::{Duration, Instant};
 use worth_execution::ExecutionRequest;
+use worth_query_host::facade::WorthQueryApplicationHomeCloseReport::Directory;
 use worth_query_host::facade::{
     primary_graph::WorthQueryApplicationCommitOutcome as CommitOutcome,
     WorthQueryApplicationHomeCloseOutcome as CloseOutcome,
@@ -296,21 +297,22 @@ fn signal_dim_child() {
                 let closed = home.take().unwrap().close(&execution).unwrap();
                 assert!(closed.is_closed());
                 let cgen = match closed.outcome() {
-                    CloseOutcome::Closed {
+                    Directory(CloseOutcome::Closed {
                         checkpoint: Err(ApplicationHomeCheckpointDenial::DerivedStateDiscarded),
                         ..
-                    } if expect_discarded => None,
-                    CloseOutcome::Closed {
+                    }) if expect_discarded => None,
+                    Directory(CloseOutcome::Closed {
                         checkpoint: Ok(cp), ..
-                    } if !expect_discarded => Some(cp.generation()),
-                    CloseOutcome::Closed { checkpoint, .. } => {
+                    }) if !expect_discarded => Some(cp.generation()),
+                    Directory(CloseOutcome::Closed { checkpoint, .. }) => {
                         panic!(
                             "unexpected Signal close (expect_discarded={expect_discarded}): {checkpoint:?}"
                         )
                     }
-                    CloseOutcome::CloseRefused { reason, .. } => {
+                    Directory(CloseOutcome::CloseRefused { reason, .. }) => {
                         panic!("unexpected Signal CloseRefused: {reason:?}")
                     }
+                    _ => panic!("expected a directory Home close report"),
                 };
                 closed.reclaim();
                 send_reply(None, None, None, None, None, cgen, true);

@@ -2,10 +2,11 @@
 //! Never exported on `worth-query-execution::facade` or Host.
 
 use worth_execution::ExecutionRequest;
+use worth_query_admission::facade::authenticated_principal::WorthQueryRequestScope;
 
 use crate::domain_computation::execution_runtime::product_world::WorthQueryProductRuntime;
 use crate::domain_computation::primary_graph::application_contribution::request_execution::{
-    QueryRequestExecution, TestHostRequest, WorthQueryAdvancementPhase,
+    QueryRequestExecution, TestHostRequest, WorthQueryAdvancementDenial, WorthQueryAdvancementPhase,
     WorthQueryForeignAdvancementPhase,
 };
 
@@ -31,6 +32,14 @@ pub trait AdvancementPhaseInternalPort<'scope> {
         &self,
         runtime: &WorthQueryProductRuntime,
     ) -> Result<&QueryRequestExecution<'scope>, WorthQueryForeignAdvancementPhase>;
+
+    /// Applies caller controls to work performed within this active advancement.
+    fn with_request_scope<R>(
+        &self,
+        runtime: &WorthQueryProductRuntime,
+        scope: &WorthQueryRequestScope,
+        body: impl for<'request> FnOnce(WorthQueryAdvancementPhase<'request>) -> R,
+    ) -> Result<R, WorthQueryAdvancementDenial>;
 
     fn test_host_request(&self) -> TestHostRequest<'scope>;
 
@@ -75,6 +84,15 @@ impl<'scope> AdvancementPhaseInternalPort<'scope> for WorthQueryAdvancementPhase
         runtime: &WorthQueryProductRuntime,
     ) -> Result<&QueryRequestExecution<'scope>, WorthQueryForeignAdvancementPhase> {
         Self::execution_for(self, runtime)
+    }
+
+    fn with_request_scope<R>(
+        &self,
+        runtime: &WorthQueryProductRuntime,
+        scope: &WorthQueryRequestScope,
+        body: impl for<'request> FnOnce(WorthQueryAdvancementPhase<'request>) -> R,
+    ) -> Result<R, WorthQueryAdvancementDenial> {
+        Self::with_request_scope(self, runtime, scope, body)
     }
 
     fn test_host_request(&self) -> TestHostRequest<'scope> {

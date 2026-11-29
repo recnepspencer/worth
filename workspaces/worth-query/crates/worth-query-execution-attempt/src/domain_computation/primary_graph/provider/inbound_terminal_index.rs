@@ -32,6 +32,7 @@ use crate::domain_computation::application_aftermath::{
 pub struct WorthQueryCanonicalInboundCompletion {
     correlation: ExternalEffectCorrelationIdentity,
     operation: String,
+    completion_operation: Option<String>,
     audience: String,
     source: String,
     key_epoch: Option<u64>,

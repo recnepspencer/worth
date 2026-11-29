@@ -12,6 +12,7 @@ use worth_query_declaration::facade::application_capability::ApplicationCapabili
 use worth_query_installation::facade::ApplicationSchema;
 
 use super::super::WorthQueryInstalledInboundVerifier;
+use super::super::super::inbound_publication::atomic::InboundApplication;
 use super::{
     WorthQueryInboundAdmission, WorthQueryInboundAdmissionDenial as Denial,
     WorthQueryInboundReceipt,
@@ -29,6 +30,7 @@ use crate::domain_computation::primary_graph::{
 /// Fields and constructor are private; signed bytes alone cannot mint this phase.
 pub struct WorthQueryAuthenticatedInboundOccurrence<'a, Schema> {
     pub(crate) runtime: &'a WorthQueryPrimaryGraphApplicationRuntime<Schema>,
+    pub(crate) outer: Option<&'a InboundApplication>,
     pub(crate) operation: String,
     pub(crate) installed: Arc<WorthQueryInstalledInboundVerifier>,
     pub(crate) envelope: &'a [u8],
@@ -50,6 +52,7 @@ pub struct WorthQueryCorrelatedInboundOccurrence<'a, Schema> {
 /// Finite accepted custody, or an already completed exact owner result.
 pub struct WorthQueryAdmittedInboundOccurrence<'a, Schema: ApplicationSchema> {
     pub(crate) runtime: &'a WorthQueryPrimaryGraphApplicationRuntime<Schema>,
+    pub(crate) outer: Option<&'a InboundApplication>,
     pub(crate) envelope: &'a [u8],
     pub(crate) admission: Option<WorthQueryInboundAdmission>,
 }
@@ -61,9 +64,10 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
         &'a self,
         handle: &WorthQueryInboundVerifierHandle,
         envelope: &'a [u8],
+        outer: Option<&'a InboundApplication>,
     ) -> Result<WorthQueryAuthenticatedInboundOccurrence<'a, Schema>, Denial> {
         self.with_host_advancement(|phase| {
-            self.authenticate_inbound_in_advancement(&phase, handle, envelope)
+            self.authenticate_inbound_in_advancement(&phase, handle, envelope, outer)
         })
         .map_err(Denial::advancement)?
     }
@@ -74,6 +78,7 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
         _phase: &crate::domain_computation::primary_graph::WorthQueryAdvancementPhase<'_>,
         handle: &WorthQueryInboundVerifierHandle,
         envelope: &'a [u8],
+        outer: Option<&'a InboundApplication>,
     ) -> Result<WorthQueryAuthenticatedInboundOccurrence<'a, Schema>, Denial> {
         let installed = self
             .installed_inbound_verifier(handle)
@@ -125,6 +130,7 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
         }
         Ok(WorthQueryAuthenticatedInboundOccurrence {
             runtime: self,
+            outer,
             operation: handle.operation().to_owned(),
             installed,
             envelope,
@@ -213,7 +219,7 @@ impl<Schema: ApplicationSchema> WorthQueryAdmittedInboundOccurrence<'_, Schema> 
         // become retryable and another caller can claim the same custody slot.
         let admission = self.admission.take().expect("sealed admitted phase");
         self.runtime
-            .execute_inbound_admission(&execution, phase, admission, self.envelope, request)
+            .execute_inbound_admission(&execution, phase, self.outer, admission, self.envelope, request)
     }
 
     pub fn progress_for_test(

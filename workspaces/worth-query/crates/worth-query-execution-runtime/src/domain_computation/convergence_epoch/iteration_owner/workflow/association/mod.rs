@@ -1,6 +1,6 @@
 //! Move-only association of every authority axis in a workflow iteration.
 
-use crate::domain_computation::{WorthQueryAdmittedWorkflowRun, WorthQueryRunningWorkflowRun};
+use crate::domain_computation::{WorthQueryAdmittedWorkflowRun, WorthQueryRunningWorkflow};
 
 mod admit;
 mod completion;
@@ -15,6 +15,6 @@ pub(super) type WorkflowIterationAssociation<Managed> = IterationAssociation<Man
 use super::super::epoch::EpochAssociation;
 
 type WorkflowAdmittedEpochAssociation = EpochAssociation<WorthQueryAdmittedWorkflowRun>;
-pub(super) type WorkflowIteratingEpochAssociation = EpochAssociation<WorthQueryRunningWorkflowRun>;
+pub(super) type WorkflowIteratingEpochAssociation = EpochAssociation<WorthQueryRunningWorkflow>;
 
 mod test_host_policy;

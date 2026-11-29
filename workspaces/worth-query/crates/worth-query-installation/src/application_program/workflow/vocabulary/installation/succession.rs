@@ -83,9 +83,9 @@ impl<Schema: ApplicationSchema, Spec: ApplicationWorkflowSpec<Schema = Schema>, 
         let body = installed.operation().body().ok_or_else(denied)?;
         let succession = body.succession().ok_or_else(denied)?;
         let role = <Role as WorthQueryApplicationDeclaredOutputRole>::DESCRIPTOR;
-        if !Binding::REQUIRES_APPLICATION_PROGRAM
-            || Binding::REQUIRES_WORKFLOW_AUTHORITY
-            || Binding::WORKFLOW_CONTROL
+        if !Binding::WORKFLOW_POSTURE.requires_program()
+            || Binding::WORKFLOW_POSTURE.requires_workflow_authority()
+            || Binding::WORKFLOW_POSTURE.is_control()
             || installed
                 .operation()
                 .contracts()
@@ -95,7 +95,7 @@ impl<Schema: ApplicationSchema, Spec: ApplicationWorkflowSpec<Schema = Schema>, 
             || succession.binding() != Binding::IDENTITY
             || succession.role() != role.name()
             || body.scope_entity() != Some(role.entity())
-            || Binding::workflow_execution_requirements()
+            || Binding::WORKFLOW_POSTURE.execution_requirements()
                 .approval()
                 .is_some()
         {

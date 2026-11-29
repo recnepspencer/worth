@@ -25,7 +25,7 @@ pub trait ApplicationSchema: Sized + 'static {
     fn declaration(
     ) -> Result<ApplicationSchemaDeclaration<Self>, ApplicationSchemaDeclarationDenial>;
 
-    fn visit_correction<
+    fn visit_compensating_action<
         Visitor: crate::application_aftermath::ApplicationCorrectionVisitor<Self>,
     >(
         _source_binding: std::any::TypeId,

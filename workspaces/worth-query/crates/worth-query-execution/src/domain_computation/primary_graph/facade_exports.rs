@@ -1,5 +1,9 @@
 // Primary graph facade names used by the Execution owners.
 pub use facade::{
+    InspectProjectionReader, WorthQueryApplicationProjectionAuthority,
+    WorthQueryConditionalSignalSubscriptionDenial, WorthQueryInvariantComponentSetBindingDenial,
+    WorthQueryProducerSpec, WorthQueryReading, WorthQueryReadingMeta, WorthQueryReadingRegistrationDenial,
+    WorthQueryReadingTable, WorthQuerySimpleReading,
     CandidateWriter, DecisionReader, ExecutionRequest, HandlerExecutionDenial, HandlerFailure, HandlerInterruption,
     HandlerResult, InvariantViolationFields, KnownProjectedHeapBytes, MutationHandlerExecutionDenial, NamingScope,
     OperationHandler, PerformedWorkflowApproval, PerformedWorkflowAssessmentEvidence, PerformedWorkflowDefinitionPublication,
@@ -282,11 +286,4 @@ pub use facade::{
     WorthQueryOperationProjectionDenial, WorthQueryOperationProjectionDenialKind,
     WorthQueryOutputAvailabilityDenial, WorthQueryOutputAvailabilityState, WorthQueryPreparedEntitySelection,
     WorthQueryPriorOutputFamilyMember, WorthQueryRetainedSnapshotRead, WorthQueryValueDecodeDenial,
-};
-
-pub use facade::{
-    InspectProjectionReader, WorthQueryApplicationProjectionAuthority,
-    WorthQueryConditionalSignalSubscriptionDenial, WorthQueryInvariantComponentSetBindingDenial,
-    WorthQueryProducerSpec, WorthQueryReading, WorthQueryReadingMeta,
-    WorthQueryReadingRegistrationDenial, WorthQueryReadingTable, WorthQuerySimpleReading,
 };

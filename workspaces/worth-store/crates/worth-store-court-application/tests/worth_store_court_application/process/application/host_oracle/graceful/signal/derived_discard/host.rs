@@ -9,6 +9,7 @@ use std::sync::{
     Arc,
 };
 use std::time::Duration;
+use worth_query_host::facade::WorthQueryApplicationHomeCloseReport::Directory;
 use worth_query_host::facade::{
     primary_graph::WorthQueryApplicationCommitOutcome, WorthQueryApplicationHomeCheckpointDenial,
     WorthQueryApplicationHomeCloseOutcome, WorthQueryApplicationHomeLocation,
@@ -329,20 +330,21 @@ fn derived_discard_host_child() {
                     .unwrap_or_else(|cause| panic!("host Home close: {cause:?}"));
                 assert!(closed.is_closed());
                 let close_checkpoint_generation = match closed.outcome() {
-                    WorthQueryApplicationHomeCloseOutcome::Closed {
+                    Directory(WorthQueryApplicationHomeCloseOutcome::Closed {
                         checkpoint: Err(ApplicationHomeCheckpointDenial::DerivedStateDiscarded),
                         ..
-                    } if expect_discarded => None,
-                    WorthQueryApplicationHomeCloseOutcome::Closed {
+                    }) if expect_discarded => None,
+                    Directory(WorthQueryApplicationHomeCloseOutcome::Closed {
                         checkpoint: Ok(checkpoint),
                         ..
-                    } if !expect_discarded => Some(checkpoint.generation()),
-                    WorthQueryApplicationHomeCloseOutcome::Closed { checkpoint, .. } => {
+                    }) if !expect_discarded => Some(checkpoint.generation()),
+                    Directory(WorthQueryApplicationHomeCloseOutcome::Closed { checkpoint, .. }) => {
                         panic!("unexpected close checkpoint (expect_discarded={expect_discarded}): {checkpoint:?}")
                     }
-                    WorthQueryApplicationHomeCloseOutcome::CloseRefused { reason, .. } => {
+                    Directory(WorthQueryApplicationHomeCloseOutcome::CloseRefused { reason, .. }) => {
                         panic!("unexpected CloseRefused (expect_discarded={expect_discarded}): {reason:?}")
                     }
+                    _ => panic!("expected a directory Home close report"),
                 };
                 closed.reclaim();
                 reply(

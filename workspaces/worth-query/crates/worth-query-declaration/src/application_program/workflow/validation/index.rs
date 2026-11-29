@@ -22,7 +22,7 @@ pub(super) struct IndexedConnection<'a> {
 #[derive(Clone, Default)]
 pub(super) struct NodeConnectionSummary {
     incoming_data: [u32; 8],
-    outgoing_control: [u32; 11],
+    outgoing_control: [u32; 12],
     retry_count: u32,
     retry_trigger: Option<ApplicationWorkflowControlOutcome>,
 }
@@ -299,5 +299,6 @@ const fn control_index(outcome: ApplicationWorkflowControlOutcome) -> usize {
         ApplicationWorkflowControlOutcome::NavigatedBack => 8,
         ApplicationWorkflowControlOutcome::Returned => 9,
         ApplicationWorkflowControlOutcome::Terminated => 10,
+        ApplicationWorkflowControlOutcome::TimedOut => 11,
     }
 }

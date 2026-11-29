@@ -64,9 +64,6 @@ impl<L: LawPolicy> ApplicationMutationBinding<GraphSchema<L>> for FeedsBinding<L
     const IDENTITY: &'static str = "worth.query.relation-laws.feeds-binding.v1";
     const HANDLER_IDENTITY: &'static str = "worth.query.relation-laws.feeds-handler.v1";
     const IDEMPOTENCY_IDENTITY: &'static str = "worth.query.relation-laws.feeds-command.v1";
-    fn workflow_execution_requirements() -> ApplicationWorkflowExecutionRequirements {
-        ApplicationWorkflowExecutionRequirements::not_applicable()
-    }
     fn scope_field() -> GraphKey<GraphSchema<L>> {
         node_key::<GraphSchema<L>>()
     }

@@ -57,8 +57,12 @@ impl MonotonicClock {
     }
 
     pub fn now(&self) -> Instant {
+        self.now_on_timeline().unwrap_or(self.origin)
+    }
+
+    /// Observe only while the sampler remains on this clock's original boot.
+    pub fn now_on_timeline(&self) -> Option<Instant> {
         self.project(self.sampler.monotonic())
-            .unwrap_or(self.origin)
     }
 
     pub(crate) fn project(&self, reading: MonotonicInstant) -> Option<Instant> {

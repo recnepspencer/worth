@@ -114,7 +114,7 @@ where
         let operation = self.definition.binding.clocked_node().provider().node().operation().application_operation();
         match super::super::application_operation_reentry::reenter_retained_wakes(&execution, phase, runtime, truth.product(), bridge, managed_clock, operation, &self.definition.reconstruction, &self.definition.execution, &mut self.reconstructed_intents, &mut self.retained_wakes, &self.runtime_canonical_identity, 0) {
             Ok(counts) => ErasedClockObservationOutcome::Accepted(due_wake_retention::complete_continuation_receipt_for_test(counts, &mut self.retained_wakes, &mut self.operation_totals)),
-            Err(cause) => ErasedClockObservationOutcome::Failed { detail: format!("conditional continuation publication refused: {cause:?}"), kind: super::WorthQueryConditionalClockObservationFailureKind::Obligation(cause) },
+            Err(cause) => ErasedClockObservationOutcome::Failed { detail: String::from("conditional continuation publication refused"), kind: super::WorthQueryConditionalClockObservationFailureKind::Obligation(cause) },
         }
     }
     fn binding_identity(&self) -> &str {
@@ -147,10 +147,10 @@ where
     fn admit_authored_route(&mut self, fresh: &worth_runtime_bridge::facade::BridgeFreshAuthoredBindings) -> Result<(), worth_runtime_bridge::facade::BridgeAuthoredReadmissionDenial> {
         self.bootstrap_route.admit_authored_declaration(fresh)
     }
-    fn managed_clock_binding(&self) -> Option<&worth_runtime_bridge::facade::BridgeManagedClockBinding> {
+    fn selected_clock(&self, basis: &crate::basis::WorthQueryProductBranchReadIdentity) -> Option<&worth_runtime_bridge::facade::BridgeManagedClockBinding> {
+        self.active_affinity.as_ref().filter(|affinity| affinity.identity() == basis)?;
         self.managed_clock.as_ref()
     }
-
     fn selected_lowering(&self) -> Option<Arc<worth_runtime_bridge::facade::BridgeInstalledConditionalLowering>> {
         self.active_lowering().map(Arc::clone)
     }
@@ -361,7 +361,7 @@ execution: &worth_execution::ExecutionRequest<'_, '_>,
         let outcome = bridge_clock_outcome::map_bridge_clock_outcome(outcome, retain_and_reenter);
         match persistence_denial {
             Some(cause) => ErasedClockObservationOutcome::Failed {
-                detail: format!("conditional continuation publication refused: {cause:?}"),
+                detail: String::from("conditional continuation publication refused"),
                 kind: super::WorthQueryConditionalClockObservationFailureKind::Obligation(cause),
             },
             None => outcome,

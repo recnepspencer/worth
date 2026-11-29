@@ -5,11 +5,18 @@ pub(super) use document::workflow::home_transition::reviewed;
 
 pub(super) fn unsigned() -> (
     ValidatedWorkflowDefinition<GovernedDocumentWorkflow>,
-    ApplicationWorkflowNodeRef<ApplicationWorkflowOperationNode>,
+    ApplicationWorkflowNodeRef<GovernedDocumentWorkflow, ApplicationWorkflowOperationNode>,
+) {
+    unsigned_with_limits(definition_limits())
+}
+
+pub(super) fn unsigned_with_limits(limits: ApplicationWorkflowDefinitionLimits) -> (
+    ValidatedWorkflowDefinition<GovernedDocumentWorkflow>,
+    ApplicationWorkflowNodeRef<GovernedDocumentWorkflow, ApplicationWorkflowOperationNode>,
 ) {
     let mut graph = ApplicationWorkflowDefinitionBuilder::<GovernedDocumentWorkflow>::new(
         "reviewed-document",
-        definition_limits(),
+        limits,
     )
     .unwrap();
     let proposal = graph

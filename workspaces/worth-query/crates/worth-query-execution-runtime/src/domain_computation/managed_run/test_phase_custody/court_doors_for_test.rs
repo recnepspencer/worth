@@ -31,7 +31,7 @@ impl WorthQueryRunningDirectRun {
     }
 }
 
-impl WorthQueryRunningWorkflowRun {
+impl WorthQueryRunningWorkflow {
     #[doc(hidden)]
     pub fn fixture_phase_for_test<'scope>(
         &self,

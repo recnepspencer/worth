@@ -1,6 +1,6 @@
 //! Classify actual original completion rows before attempting keyed idempotency admission.
 use super::read::{
-    completion_locators, decode_completion_values, WorthQueryCanonicalCompletionRow,
+    completion_locators, decode_completion_row, WorthQueryCanonicalCompletionRow,
     WorthQueryInboundCompletionReadDenial as Denial,
 };
 use super::*;
@@ -65,9 +65,6 @@ impl WorthQueryPrimaryGraphProvider {
                 return Err(Denial::AmbiguousCorrelation);
             }
         }
-        if completion.is_some() && semantic.created_entities().len() != 1 {
-            return Err(Denial::Malformed);
-        }
         Ok(completion)
     }
 
@@ -90,7 +87,7 @@ impl WorthQueryPrimaryGraphProvider {
             })
             .collect::<Result<Vec<_>, _>>()?;
         self.graph.with_runtime(execution, |runtime| {
-            decode_completion_values(runtime, &values, receipt)
+            decode_completion_row(runtime, &values, receipt)
         })
     }
 }
@@ -111,6 +108,7 @@ impl WorthQueryCanonicalCompletionRow {
             && record.operation_slot() == Some(self.operation.as_str())
             && self.family == record.correlation_family().as_str()
             && self.source == contract.source_identity()
+            && self.completion_operation.as_deref() == contract.completion_operation()
             && self.protocol_identity == *record.protocol_identity()
             && self.protocol_version == record.protocol_version()
             && self.payload == record.payload()

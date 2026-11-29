@@ -12,6 +12,7 @@
 /// and approvals.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum WorthQueryApplicationAttemptDenialKind {
+    InboundCompletionBindingMismatch,
     /// Equal certified content identities carried disagreeing bytes.
     ContentInconsistency,
     /// The original request refused an admitted field decode; completion is vetoed.

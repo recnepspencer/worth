@@ -14,9 +14,8 @@ pub struct ReplaceBinding<const DESTINATION: u64>;
 impl<const DESTINATION: u64> ApplicationMutationBinding<DocumentRetentionSchema<DESTINATION>>
     for ReplaceBinding<DESTINATION>
 {
-    fn workflow_execution_requirements() -> ApplicationWorkflowExecutionRequirements {
-        ApplicationWorkflowExecutionRequirements::not_applicable()
-    }
+    const WORKFLOW_POSTURE: worth_query_host::facade::declaration::application_operation::WorkflowPosture<DocumentRetentionSchema<DESTINATION>> =
+        worth_query_host::facade::declaration::application_operation::WorkflowPosture::Program;
     type Input = SetRetentionInput;
     type InputBinding = BodyInputBinding<DESTINATION>;
     type Result = ();
@@ -37,7 +36,6 @@ impl<const DESTINATION: u64> ApplicationMutationBinding<DocumentRetentionSchema<
     const IDENTITY: &'static str = "worth.query.body-court.replace-binding.v1";
     const HANDLER_IDENTITY: &'static str = "worth.query.body-court.replace-body.v1";
     const IDEMPOTENCY_IDENTITY: &'static str = "worth.query.body-court.replace-command.v1";
-    const REQUIRES_APPLICATION_PROGRAM: bool = true;
 
     fn scope_field() -> AuditIdentityField {
         AuditIdentityField::at("AuditIdentityField")

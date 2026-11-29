@@ -38,9 +38,6 @@ impl ApplicationMutationBinding<CanonicalSchema> for PublishBinding {
     const IDENTITY: &'static str = "canonical-related.publish-binding.v1";
     const HANDLER_IDENTITY: &'static str = "canonical-related.publish-handler.v1";
     const IDEMPOTENCY_IDENTITY: &'static str = "canonical-related.publish-command.v1";
-    fn workflow_execution_requirements() -> ApplicationWorkflowExecutionRequirements {
-        ApplicationWorkflowExecutionRequirements::not_applicable()
-    }
     fn scope_field() -> DerivedIdentityField {
         DerivedIdentityField::at("DerivedIdentityField")
     }

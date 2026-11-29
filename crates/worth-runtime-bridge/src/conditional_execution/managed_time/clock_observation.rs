@@ -13,6 +13,31 @@ pub(super) enum ObservationAdmission {
 }
 
 impl BridgeConditionalExecutionView<'_> {
+    /// Return the next scheduled deadline on an installed sampled clock.
+    /// Externally driven tick observations have no host monotonic deadline.
+    pub fn next_wake(
+        &self,
+        binding: &BridgeManagedClockBinding,
+    ) -> Option<worth_execution::MonotonicDeadline> {
+        let (tick, lease) = self.next_scheduled_wake(binding)?;
+        lease.sampler.as_ref()?.deadline(tick)
+    }
+
+    /// Scheduled coordinate on an externally driven clock's own timeline.
+    pub fn next_wake_tick(&self, binding: &BridgeManagedClockBinding) -> Option<worth_signal::facade::ClockTick> {
+        self.next_scheduled_wake(binding).map(|(tick, _)| tick)
+    }
+
+    fn next_scheduled_wake(
+        &self,
+        binding: &BridgeManagedClockBinding,
+    ) -> Option<(worth_signal::facade::ClockTick, std::sync::Arc<super::contract::BridgeManagedClockLease>)> {
+        let cell = self.admit_managed_clock_lane(binding).ok()?;
+        let lane = super::lock_lane(&cell).ok()?;
+        super::lifecycle::require_clock_lane(&lane, binding).ok()?;
+        Some((lane.signal.next_wake().ok()??, std::sync::Arc::clone(&lane.lease)))
+    }
+
     pub fn observe_managed_clock(
         &self,
         parts: BridgeManagedClockObservationParts<'_>,

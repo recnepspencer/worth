@@ -51,13 +51,7 @@ where
     const IDENTITY: &'static str;
     const HANDLER_IDENTITY: &'static str;
     const IDEMPOTENCY_IDENTITY: &'static str;
-    const REQUIRES_APPLICATION_PROGRAM: bool = false;
-    const REQUIRES_WORKFLOW_AUTHORITY: bool = false;
-    /// The binding is a workflow control step, such as definition authoring,
-    /// instance start, advance or approval, that the workflow kernel
-    /// authorizes and records itself. No handler serves it: installing one is
-    /// refused, and the ordinary mutation lane refuses the binding.
-    const WORKFLOW_CONTROL: bool = false;
+    const WORKFLOW_POSTURE: super::WorkflowPosture<Schema> = super::WorkflowPosture::Direct;
 
     /// Declares the finite installed owner demands for an authored source change.
     fn visit_coupled_outputs<
@@ -76,10 +70,6 @@ where
     ) -> Visitor::Output {
         visitor.unavailable()
     }
-
-    /// Explicit workflow applicability. Guarded bindings must choose occurrence
-    /// or approval evidence; a direct/control binding declares NotApplicable.
-    fn workflow_execution_requirements() -> super::ApplicationWorkflowExecutionRequirements;
 
     /// Binds input-selected subjects to the exact parameters of retained source evidence.
     /// Return `None` only when the operation accepts any selection of its source query.
@@ -134,10 +124,10 @@ where
                 field.expected_recipe(),
             ),
             ApplicationMutationPrincipalBindingContract::from_reference(Self::principal_binding()),
-            Self::REQUIRES_APPLICATION_PROGRAM,
-            Self::REQUIRES_WORKFLOW_AUTHORITY,
-            Self::WORKFLOW_CONTROL,
-            Self::workflow_execution_requirements(),
+            Self::WORKFLOW_POSTURE.requires_program(),
+            Self::WORKFLOW_POSTURE.requires_workflow_authority(),
+            Self::WORKFLOW_POSTURE.is_control(),
+            Self::WORKFLOW_POSTURE.execution_requirements(),
             Self::visit_source_disclosure(
                 super::super::source_disclosure::DescribeSourceDisclosure::<Schema, Self>::new(),
             ),

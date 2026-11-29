@@ -54,10 +54,21 @@ impl WorthQueryInboundTerminalIndex {
         world: WorldObservedHomePublication,
         entity: worth_relational::facade::identity::EntityId,
     ) -> Result<(), WorthQueryInboundTerminalIndexDenial> {
+        self.retain_reconstructed(sealed, InboundTerminalSource::Readmitted { world, entity })
+    }
+
+    pub(super) fn retain_reconstructed(
+        &self,
+        sealed: WorthQueryCanonicalInboundCompletion,
+        source: InboundTerminalSource,
+    ) -> Result<(), WorthQueryInboundTerminalIndexDenial> {
         use WorthQueryInboundTerminalIndexDenial as Denial;
-        if world.composite_commit() != sealed.completion_world_commit()
-            || world.publication_attempt() != sealed.completion_attempt()
-            || world.native_receipt() != &sealed.completion_relational_commit
+        if source.commit_identity() != sealed.completion_world_commit() {
+            return Err(Denial::WorldPairMismatch);
+        }
+        if let InboundTerminalSource::Readmitted { world, .. } = &source
+            && (world.publication_attempt() != sealed.completion_attempt()
+                || world.native_receipt() != &sealed.completion_relational_commit)
         {
             return Err(Denial::WorldPairMismatch);
         }
@@ -74,7 +85,7 @@ impl WorthQueryInboundTerminalIndex {
         }
         state.protected.insert(
             sealed.correlation,
-            Arc::new(InboundTerminalSource::Readmitted { world, entity }),
+            Arc::new(source),
         );
         state.generation = state.generation.wrapping_add(1);
         state.rebuilding = None;

@@ -15,6 +15,15 @@ impl WorthQueryApplicationIdempotencyBinding {
         self.bind_workflow_transition(transition)
             .bind_workflow_operation(receipt)
     }
+    pub fn bind_workflow_deadline(mut self, transition: &[u8; 32]) -> Self {
+        let mut digest = Sha256::new();
+        digest.update(b"worth-query:workflow-deadline-key:v1");
+        digest.update(self.key_identity);
+        digest.update(transition);
+        self.key_identity = digest.finalize().into();
+        self.bind_workflow_transition(transition)
+    }
+
     pub fn matches_local_workflow_settlement(
         &self,
         transition: &[u8; 32],

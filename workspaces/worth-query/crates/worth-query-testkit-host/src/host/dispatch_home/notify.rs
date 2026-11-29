@@ -84,9 +84,6 @@ impl ApplicationMutationAdmissionBinding<DispatchHomeSchema> for NotifyBalanceBi
     type Admission = ApplicationConventionalAdmission;
 }
 impl ApplicationMutationBinding<DispatchHomeSchema> for NotifyBalanceBinding {
-    fn workflow_execution_requirements() -> ApplicationWorkflowExecutionRequirements {
-        ApplicationWorkflowExecutionRequirements::not_applicable()
-    }
     type Input = u64;
     type InputBinding = BalanceValueBinding;
     type Result = u64;
@@ -161,10 +158,13 @@ impl OperationHandler<DispatchHomeSchema, NotifyBalanceBinding> for NotifyHandle
     }
     fn decide(
         &self,
-        _: &u64,
+        value: &u64,
         reader: &mut DecisionReader<'_, '_, '_, DispatchHomeSchema, NotifyBalanceBinding>,
     ) -> Result<WorthQueryInvariantMutationTarget<DispatchHomeSchema, Account>, HandlerFailure<()>> {
         self.0.fetch_add(1, Ordering::SeqCst);
+        if *value == u64::MAX {
+            return Err(HandlerFailure::Domain(()));
+        }
         let entity =
             match reader.resolve_entity(Number::at("AccountNumber"), "account-001".to_owned()) {
                 Ok(entity) => entity,

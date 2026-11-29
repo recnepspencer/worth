@@ -95,9 +95,6 @@ impl ApplicationMutationBinding<NumericSchema> for EditBinding {
     > {
         ActorBinding::reference()
     }
-    fn workflow_execution_requirements() -> ApplicationWorkflowExecutionRequirements {
-        ApplicationWorkflowExecutionRequirements::not_applicable()
-    }
 }
 impl ApplicationMutationIntent<NumericSchema> for Edit {
     type Binding = EditBinding;

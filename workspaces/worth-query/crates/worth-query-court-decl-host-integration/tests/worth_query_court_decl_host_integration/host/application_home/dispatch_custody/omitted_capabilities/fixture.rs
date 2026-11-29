@@ -225,9 +225,6 @@ impl ApplicationMutationBinding<OmittedSchema> for OmittedNotifyBinding {
     const IDENTITY: &'static str = "worth.query.host.omitted.notify-binding.v1";
     const HANDLER_IDENTITY: &'static str = "worth.query.host.omitted.notify-handler.v1";
     const IDEMPOTENCY_IDENTITY: &'static str = "worth.query.host.omitted.notify-command.v1";
-    fn workflow_execution_requirements() -> ApplicationWorkflowExecutionRequirements {
-        ApplicationWorkflowExecutionRequirements::not_applicable()
-    }
     fn scope_field() -> Number {
         Number::at("AccountNumber")
     }
@@ -278,9 +275,6 @@ impl ApplicationMutationBinding<OmittedSchema> for PartialInboundBinding {
     const IDENTITY: &'static str = "worth.query.host.omitted.inbound-binding.v1";
     const HANDLER_IDENTITY: &'static str = "worth.query.host.omitted.inbound-handler.v1";
     const IDEMPOTENCY_IDENTITY: &'static str = "worth.query.host.omitted.inbound-command.v1";
-    fn workflow_execution_requirements() -> ApplicationWorkflowExecutionRequirements {
-        ApplicationWorkflowExecutionRequirements::not_applicable()
-    }
     fn scope_field() -> Number {
         Number::at("AccountNumber")
     }

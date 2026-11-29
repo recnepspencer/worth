@@ -75,6 +75,7 @@ mod domain_computation_primary_graph_application_query_history_fresh_paging {
             >,
             request: &'a WorthQueryRequestScope,
             limits: Limits,
+            reference: Option<worth_query_declaration::facade::application_query::HistoryRefValue>,
         ) -> Result<Page, Denial>
         where
             History: ApplicationHistoryQueryBinding<Schema>,
@@ -89,7 +90,7 @@ mod domain_computation_primary_graph_application_query_history_fresh_paging {
                 Scope = SubjectScope<Schema, History>,
             >,
         {
-            self.inner.read_governed_application_history::<History, ReadCapability, ReadOperation, ReadInput, MetadataCapability, MetadataOperation, MetadataInput>(phase, history, external, subjects, cursor, security.into_inner(), truth.inner(), read, metadata, request, limits)
+            self.inner.read_governed_application_history::<History, ReadCapability, ReadOperation, ReadInput, MetadataCapability, MetadataOperation, MetadataInput>(phase, history, external, subjects, cursor, security.into_inner(), truth.inner(), read, metadata, request, limits, reference)
         }
         #[allow(clippy::too_many_arguments)]
         pub fn read_application_history_with_governed_subject<

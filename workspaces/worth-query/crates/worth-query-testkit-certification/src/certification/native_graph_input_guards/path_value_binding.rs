@@ -34,7 +34,8 @@ impl ApplicationMutationBinding<Schema> for BumpBinding {
     const IDENTITY: &'static str = "worth.query.path-value.binding.v1";
     const HANDLER_IDENTITY: &'static str = "worth.query.path-value.body.v1";
     const IDEMPOTENCY_IDENTITY: &'static str = "worth.query.path-value.request.v1";
-    const REQUIRES_APPLICATION_PROGRAM: bool = true;
+    const WORKFLOW_POSTURE: worth_query_decl::facade::application_operation::WorkflowPosture<Schema> =
+        worth_query_decl::facade::application_operation::WorkflowPosture::Program;
     fn scope_field() -> RowIdentity {
         RowIdentity::at("RowIdentity")
     }
@@ -47,9 +48,6 @@ impl ApplicationMutationBinding<Schema> for BumpBinding {
         U64ApplicationValueBinding,
     > {
         PrincipalBinding::reference()
-    }
-    fn workflow_execution_requirements() -> ApplicationWorkflowExecutionRequirements {
-        ApplicationWorkflowExecutionRequirements::not_applicable()
     }
 }
 impl ApplicationMutationIntent<Schema> for BumpRow {

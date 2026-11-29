@@ -66,9 +66,6 @@ impl ApplicationMutationAdmissionBinding<DispatchHomeSchema> for RecoverableNoti
     type Admission = ApplicationConventionalAdmission;
 }
 impl ApplicationMutationBinding<DispatchHomeSchema> for RecoverableNoticeBinding {
-    fn workflow_execution_requirements() -> ApplicationWorkflowExecutionRequirements {
-        ApplicationWorkflowExecutionRequirements::not_applicable()
-    }
     type Input = u64;
     type InputBinding = BalanceValueBinding;
     type Result = u64;

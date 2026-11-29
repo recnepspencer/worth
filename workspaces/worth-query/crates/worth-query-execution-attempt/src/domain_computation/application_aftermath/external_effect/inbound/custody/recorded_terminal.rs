@@ -35,6 +35,7 @@ impl WorthQueryInboundCustody {
         else {
             return Err(WorthQueryInboundCustodyAdmission::CapacityExhausted);
         };
+        let expiry = self.dedupe_expiry(claims.expires_at_unix_seconds);
         let message = MessageKey::from_claims(claims);
         self.compact_terminal_messages.insert(
             message.clone(),
@@ -42,18 +43,20 @@ impl WorthQueryInboundCustody {
                 operation: operation.to_owned(),
                 signed_meaning_digest: claims.signed_meaning_digest,
                 correlation: *owner.record().correlation(),
-                expiry: claims.expires_at_unix_seconds,
+                expiry,
                 charged_bytes: bytes,
                 original_world: terminal.original_world_commit().clone(),
                 completion_world: terminal.completion_world_commit().clone(),
             },
         );
-        self.compact_terminal_expiry
-            .entry(operation.to_owned())
-            .or_default()
-            .entry(claims.expires_at_unix_seconds)
-            .or_default()
-            .insert(message);
+        if let Some(expiry) = expiry {
+            self.compact_terminal_expiry
+                .entry(operation.to_owned())
+                .or_default()
+                .entry(expiry)
+                .or_default()
+                .insert(message);
+        }
         let usage = self
             .usage_by_operation
             .entry(operation.to_owned())

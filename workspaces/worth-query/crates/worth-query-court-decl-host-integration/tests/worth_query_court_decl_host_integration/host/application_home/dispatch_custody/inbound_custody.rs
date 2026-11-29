@@ -8,6 +8,7 @@ use worth_query_host::facade::primary_graph::{
 mod fixture;
 use fixture::*;
 mod acknowledgement;
+mod atomic;
 mod index_repair;
 mod reopening;
 mod transport;

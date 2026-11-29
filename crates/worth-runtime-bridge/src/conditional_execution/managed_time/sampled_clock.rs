@@ -1,4 +1,6 @@
-use std::sync::Arc;
+use std::{sync::Arc, time::Duration};
+
+use worth_execution::{MonotonicClock, MonotonicDeadline};
 
 use worth_execution::time::TimeSampler;
 use worth_foundational::time::{MonotonicElapsedError, MonotonicInstant};
@@ -23,6 +25,12 @@ impl BridgeSampledClock {
     pub(super) fn bind(sampler: Arc<TimeSampler>) -> Self {
         let origin = sampler.monotonic();
         Self { sampler, origin }
+    }
+
+    pub(super) fn deadline(&self, tick: ClockTick) -> Option<MonotonicDeadline> {
+        let at = self.origin.checked_add(Duration::from_nanos(tick.get()))?;
+        at.cmp_same_epoch(self.sampler.monotonic()).ok()?;
+        MonotonicClock::from_sampler(Arc::clone(&self.sampler)).deadline_at_coordinate(at)
     }
 
     pub(super) fn coordinate(&self) -> Result<u64, BridgeManagedTemporalDenial> {

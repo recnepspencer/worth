@@ -54,13 +54,13 @@ fn root(
             > {
                 #frag::declare(Self)
             }
-            fn visit_correction<
+            fn visit_compensating_action<
                 Visitor: #decl::application_aftermath::ApplicationCorrectionVisitor<Self>,
             >(
                 source_binding: ::core::any::TypeId,
                 visitor: Visitor,
             ) -> Visitor::Output {
-                #frag::visit_correction(Self, source_binding, visitor)
+                #frag::visit_compensating_action(Self, source_binding, visitor)
             }
         }
         impl #schema::ApplicationSchemaComposition for #ident {

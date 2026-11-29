@@ -33,7 +33,7 @@ impl<Schema: ApplicationSchema> PendingMutationHandlerRegistry<Schema> {
                 Binding::IDENTITY,
             ));
         }
-        if Binding::WORKFLOW_CONTROL && origin != HandlerOrigin::CompiledBody {
+        if Binding::WORKFLOW_POSTURE.is_control() && origin != HandlerOrigin::CompiledBody {
             return Err(denial(
                 DenialKind::WorkflowControlHandler,
                 Binding::IDENTITY,

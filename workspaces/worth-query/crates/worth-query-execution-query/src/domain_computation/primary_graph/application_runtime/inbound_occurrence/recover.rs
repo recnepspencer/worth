@@ -92,6 +92,7 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
 
         correlation_token: [u8; 32],
         request: &WorthQueryRequestScope,
+        outer: Option<&super::super::inbound_publication::atomic::InboundApplication>,
     ) -> Result<Posture, Denial> {
         let correlation = ExternalEffectCorrelationIdentity::from_digest(CanonicalDigestId::new(
             correlation_token,
@@ -111,7 +112,7 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
             .claim_retryable_publication(&accepted);
         match claim {
             WorthQueryInboundPublicationClaim::Claimed => {
-                self.progress_accepted_inbound_occurrence(execution, phase, accepted, request)
+                self.progress_accepted_inbound_occurrence(execution, phase, accepted, request, outer)
             }
             WorthQueryInboundPublicationClaim::AtCapacity => Err(Denial::CapacityExhausted),
             WorthQueryInboundPublicationClaim::Publishing => Err(Denial::PublicationInProgress),

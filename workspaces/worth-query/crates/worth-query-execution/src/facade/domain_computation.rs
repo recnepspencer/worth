@@ -208,7 +208,7 @@ pub use crate::domain_computation::managed_run::{
     WorthQueryReadmissionCleanupCheckpointInspection, WorthQueryReadmissionCounters,
     WorthQueryReadmissionEvidence, WorthQueryReadmissionRestoredExecutionCleanupInspection,
     WorthQueryReadmittedDirectGraphExecution, WorthQueryReadmittedWorkflowGraphExecution,
-    WorthQueryRunningDirectRun, WorthQueryRunningWorkflowRun,
+    WorthQueryRunningDirectRun, WorthQueryRunningWorkflow,
     WorthQueryWorkflowGraphExecutionStartFailure, WorthQueryWorkflowGraphExecutionStartFailureKind,
     WorthQueryWorkflowGraphStepOutcome, WorthQueryWorkflowReadmissionCleanupInspection,
     WorthQueryWorkflowReadmissionCleanupOutcome, WorthQueryWorkflowReadmissionCleanupPending,

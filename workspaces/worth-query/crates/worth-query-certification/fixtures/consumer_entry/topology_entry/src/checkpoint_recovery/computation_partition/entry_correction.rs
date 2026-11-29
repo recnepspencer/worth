@@ -56,12 +56,6 @@ impl<Schema: TopologySchemaBinding> ApplicationMutationIntent<Schema> for EntryC
 impl<Schema: TopologySchemaBinding> ApplicationMutationBinding<Schema>
     for EntryCorrectionBinding<Schema>
 {
-    fn workflow_execution_requirements(
-    ) -> worth_query_decl::facade::application_operation::ApplicationWorkflowExecutionRequirements
-    {
-        use worth_query_decl::facade::application_operation::ApplicationWorkflowExecutionRequirements;
-        ApplicationWorkflowExecutionRequirements::not_applicable()
-    }
 
     type Input = EntryCorrection;
     type InputBinding = EntryCorrectionInput;

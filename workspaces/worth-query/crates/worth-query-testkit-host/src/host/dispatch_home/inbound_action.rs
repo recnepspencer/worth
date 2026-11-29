@@ -24,17 +24,23 @@ type Number = FieldSelection<
     super::schema::AccountIdentity,
     String,
 >;
-pub struct InboundNoticeBinding;
-impl ApplicationMutationAdmissionBinding<DispatchHomeSchema> for InboundNoticeBinding {
+pub struct InboundNoticeBinding<Op = InboundNotice>(std::marker::PhantomData<Op>);
+impl<Op> ApplicationMutationAdmissionBinding<DispatchHomeSchema> for InboundNoticeBinding<Op>
+where
+    Op: ApplicationOperationMarkerIdentity<DispatchHomeSchema, InputBinding = BalanceValueBinding> + 'static,
+{
     type Admission = ApplicationConventionalAdmission;
 }
-impl ApplicationMutationBinding<DispatchHomeSchema> for InboundNoticeBinding {
+impl<Op> ApplicationMutationBinding<DispatchHomeSchema> for InboundNoticeBinding<Op>
+where
+    Op: ApplicationOperationMarkerIdentity<DispatchHomeSchema, InputBinding = BalanceValueBinding> + 'static,
+{
     type Input = u64;
     type InputBinding = BalanceValueBinding;
     type Result = u64;
     type ResultBinding = BalanceValueBinding;
     type IdempotencyKey = u64;
-    type Operation = InboundNotice;
+    type Operation = Op;
     type Decision = ();
     type Denial = ();
     type DenialBinding = BalanceDenialBinding;
@@ -46,14 +52,10 @@ impl ApplicationMutationBinding<DispatchHomeSchema> for InboundNoticeBinding {
     type PrincipalIdentity = u64;
     type PrincipalIdentityBinding = U64ApplicationValueBinding;
     type SourceExpectation = NoApplicationMutationSource;
-    const IDENTITY: &'static str = "worth.query.host.dispatch-home.inbound-notice.v1";
+    const IDENTITY: &'static str = Op::IDENTIFIER;
     const HANDLER_IDENTITY: &'static str =
         "worth.query.host.dispatch-home.inbound-notice-handler.v1";
-    const IDEMPOTENCY_IDENTITY: &'static str =
-        "worth.query.host.dispatch-home.inbound-notice-command.v1";
-    fn workflow_execution_requirements() -> ApplicationWorkflowExecutionRequirements {
-        ApplicationWorkflowExecutionRequirements::not_applicable()
-    }
+    const IDEMPOTENCY_IDENTITY: &'static str = Op::IDENTIFIER;
     fn scope_field() -> Number {
         Number::at("AccountNumber")
     }
@@ -68,7 +70,10 @@ impl ApplicationMutationBinding<DispatchHomeSchema> for InboundNoticeBinding {
         DispatchIdentityBinding::reference()
     }
 }
-impl Registration<DispatchHomeSchema> for InboundNoticeBinding {
+impl<Op> Registration<DispatchHomeSchema> for InboundNoticeBinding<Op>
+where
+    Op: ApplicationOperationMarkerIdentity<DispatchHomeSchema, InputBinding = BalanceValueBinding> + 'static,
+{
     fn register(
         builder: ApplicationSchemaDeclarationBuilder<DispatchHomeSchema>,
     ) -> Result<
@@ -81,6 +86,20 @@ impl Registration<DispatchHomeSchema> for InboundNoticeBinding {
 
 #[derive(Clone, Debug)]
 pub struct InboundNoticeIntent(pub u64);
+
+#[derive(Clone)]
+pub struct AtomicNoticeIntent(pub u64);
+impl ApplicationMutationIntent<DispatchHomeSchema> for AtomicNoticeIntent {
+    type Binding = InboundNoticeBinding<super::inbound_source::AtomicNotice>;
+
+    fn input(&self) -> &u64 {
+        &self.0
+    }
+
+    fn scope_binding(&self) -> NotifyScope {
+        InboundNoticeIntent(self.0).scope_binding()
+    }
+}
 impl ApplicationMutationIntent<DispatchHomeSchema> for InboundNoticeIntent {
     type Binding = InboundNoticeBinding;
     fn input(&self) -> &u64 {
@@ -92,7 +111,11 @@ impl ApplicationMutationIntent<DispatchHomeSchema> for InboundNoticeIntent {
 }
 
 pub struct InboundNoticeHandler(pub Arc<AtomicUsize>);
-impl OperationHandler<DispatchHomeSchema, InboundNoticeBinding> for InboundNoticeHandler {
+impl<Op> OperationHandler<DispatchHomeSchema, InboundNoticeBinding<Op>> for InboundNoticeHandler
+where
+    Op: ApplicationOperationMarkerIdentity<DispatchHomeSchema, InputBinding = BalanceValueBinding> + 'static,
+    BalanceNoticeEffect: OperationEmits<Op>,
+{
     fn declared_durable_capabilities() -> Option<&'static [WorthQueryOperationDurableCapability]> {
         Some(&[
             WorthQueryOperationDurableCapability::ExternalEmission,
@@ -103,7 +126,7 @@ impl OperationHandler<DispatchHomeSchema, InboundNoticeBinding> for InboundNotic
     fn decide(
         &self,
         _: &u64,
-        _: &mut DecisionReader<'_, '_, '_, DispatchHomeSchema, InboundNoticeBinding>,
+        _: &mut DecisionReader<'_, '_, '_, DispatchHomeSchema, InboundNoticeBinding<Op>>,
     ) -> Result<(), HandlerFailure<()>> {
         self.0.fetch_add(1, Ordering::SeqCst);
         Ok(())
@@ -112,7 +135,7 @@ impl OperationHandler<DispatchHomeSchema, InboundNoticeBinding> for InboundNotic
         &self,
         value: &u64,
         _: (),
-        writer: &mut CandidateWriter<'_, DispatchHomeSchema, InboundNoticeBinding>,
+        writer: &mut CandidateWriter<'_, DispatchHomeSchema, InboundNoticeBinding<Op>>,
     ) -> Result<u64, HandlerFailure<()>> {
         match writer.emit_external(BalanceNoticeEffect::reference(), *value) {
             Ok(()) => Ok(*value),

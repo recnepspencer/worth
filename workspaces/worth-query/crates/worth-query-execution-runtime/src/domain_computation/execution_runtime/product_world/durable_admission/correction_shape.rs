@@ -5,7 +5,7 @@ use super::{
 };
 mod compensation;
 use worth_query_installation::facade::{
-    InstalledCorrectionBinding, InstalledCorrectionMechanism, WorthQueryInstalledAftermathContract,
+    InstalledCorrectionBinding, WorthQueryInstalledAftermathContract,
 };
 impl WorthQueryProductRuntime {
     /// Qualify installed native source meaning without granting current request authority.
@@ -75,33 +75,16 @@ impl WorthQueryProductRuntime {
         if !self.is_directory_home() {
             return Ok(Admission::ExistingShape);
         }
-        let created_entity_material = match aftermath.and_then(|contract| contract.mechanism()) {
-            Some(InstalledCorrectionMechanism::RecordedInverse(inverse)) => {
-                if !inverse.preimage_demand().relations().is_empty() {
-                    return Err(Denial::UnsupportedCorrectionRelationPreimage);
-                }
-                inverse.preimage_demand().is_empty()
-            }
-            Some(InstalledCorrectionMechanism::Compensation(_)) => {
-                if let Some(binding) = correction {
-                    return compensation::classify_native(
-                        aftermath.expect("compensation belongs to this aftermath"),
-                        binding,
-                        usage,
-                    );
-                }
-                return compensation::classify(
-                    aftermath.expect("compensation belongs to this aftermath"),
-                    usage,
-                );
-            }
-            None => false,
-        };
+        if let Some(aftermath) = aftermath.filter(|contract| contract.mechanism().is_some()) {
+            return match correction {
+                Some(binding) => compensation::classify_native(aftermath, binding, usage),
+                None => compensation::classify(aftermath, usage),
+            };
+        }
         if correction.is_some_and(|binding| !binding.declaration().coupled_outputs().is_empty()) {
             return Err(Denial::UnsupportedCorrectionCoupledOutputs);
         }
-        if created_entity_material
-            || correction.is_some_and(|binding| {
+        if correction.is_some_and(|binding| {
                 binding.declaration().authored_identity().is_some()
                     || !binding.declaration().source_output_fields().is_empty()
             })

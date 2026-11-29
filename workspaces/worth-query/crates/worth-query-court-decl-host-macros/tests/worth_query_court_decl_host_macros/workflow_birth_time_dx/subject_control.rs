@@ -54,12 +54,9 @@ macro_rules! subject_control {
                 concat!("workflow-birth-time.dx.", $name, ".handler.v1");
             const IDEMPOTENCY_IDENTITY: &'static str =
                 concat!("workflow-birth-time.dx.", $name, ".key.v1");
-            const REQUIRES_APPLICATION_PROGRAM: bool = true;
-            const WORKFLOW_CONTROL: bool = true;
+            const WORKFLOW_POSTURE: worth_query_decl::facade::application_operation::WorkflowPosture<BirthSchema> =
+                worth_query_decl::facade::application_operation::WorkflowPosture::Control;
 
-            fn workflow_execution_requirements() -> ApplicationWorkflowExecutionRequirements {
-                ApplicationWorkflowExecutionRequirements::not_applicable()
-            }
 
             fn scope_field() -> RequestId {
                 RequestFacts::request_id()

@@ -123,9 +123,10 @@ fn a_recovered_claim_expires_at_its_original_owner_deadline_and_stays_expired() 
     let handle = recover(&home, 0x8503);
     assert_eq!(handle.binding().expires_at_unix_ms(), Some(expiry));
     drop(old);
-    owners
-        .now
-        .set_wall_unix_nanos((expiry / 1000 + 1) * 1_000_000_000);
+    use worth_query_host::facade::runtime::time::RawClockAdapter;
+    let now = owners.now.read_wall_unix_nanos().unwrap() / 1_000_000;
+    owners.now.step_wall_back(Duration::from_secs(30));
+    owners.now.advance(Duration::from_millis(expiry - now + 1));
     let WorthQueryRecoveryExpiryEvaluation::Expired(decision) = home
         .runtime()
         .runtime()

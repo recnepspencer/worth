@@ -12,6 +12,7 @@ use crate::{
     },
 };
 use std::path::{Path, PathBuf};
+use worth_query_decl::facade::application_program::ApplicationWorkflowControlOutcome;
 use worth_query_host::facade::{application_discovery::*, application_entry::*};
 
 /// Only the Home location, non-authoritative intent and plain oracles cross close.
@@ -25,12 +26,12 @@ pub struct CapturedJourney {
     pub directory: PathBuf,
 }
 
-pub fn inspect(captured: CapturedJourney) {
+pub fn inspect(captured: CapturedJourney, expected_state: WorthQueryWorkflowObservedState) {
     let application = crate::document_retention_model::installation::open(
         &captured.home_directory,
         crate::resource_monitor::Configuration::default(),
     );
-    inspect_reopened(&application, captured);
+    inspect_reopened(&application, captured, expected_state);
     crate::document_retention_model::installation::close(application);
 }
 
@@ -39,6 +40,7 @@ pub fn inspect(captured: CapturedJourney) {
 fn inspect_reopened(
     application: &crate::document_retention_model::MixedApplication,
     captured: CapturedJourney,
+    expected_state: WorthQueryWorkflowObservedState,
 ) {
     let CapturedJourney {
         home_directory: _,
@@ -74,19 +76,16 @@ fn inspect_reopened(
             observation,
         } => observation,
         WorthQueryWorkflowInstanceRead::Historical { .. } => {
-            panic!("the original completed main occurrence must be Ended")
+            panic!("the original main occurrence must be Ended")
         }
         WorthQueryWorkflowInstanceRead::Live { .. } => {
-            panic!("completed original workflow cannot become executable after reopen")
+            panic!("ended original workflow cannot become executable after reopen")
         }
         WorthQueryWorkflowInstanceRead::Missing { .. } => {
             panic!("current reopen must retain the performed original start")
         }
     };
-    assert_eq!(
-        observation.state(),
-        WorthQueryWorkflowObservedState::Completed
-    );
+    assert_eq!(observation.state(), expected_state);
     assert_eq!(observation.selected_commit(), basis.selected_commit());
     assert!(observation
         .recorded_paths()
@@ -151,6 +150,11 @@ fn inspect_reopened(
             WorthQueryWorkflowHistoryAudit::Withheld
         ));
     }
+    if expected_state == WorthQueryWorkflowObservedState::DeadlineElapsed {
+        let last = page.entries().last().expect("the persisted timeout transition");
+        assert_eq!(last.node_path(), "archive-completion");
+        assert_eq!(last.outcome(), ApplicationWorkflowControlOutcome::TimedOut);
+    }
     let proposed = page
         .entries()
         .iter()
@@ -205,7 +209,7 @@ fn inspect_reopened(
         "read-only reopening inspection must not publish"
     );
     assert_archive(&directory);
-    println!("reopened the original completed workflow and independent audit without repeating its archive: {}", directory.display());
+    println!("reopened the original workflow ({expected_state:?}) and independent audit without repeating its archive: {}", directory.display());
 }
 
 pub fn assert_archive(directory: &Path) {

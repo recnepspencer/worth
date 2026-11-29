@@ -34,7 +34,7 @@ pub use model::{
     ApplicationWorkflowComponentOutputPort, AuthoredWorkflowComponent, ExpandedWorkflowComponent,
     ExpandedWorkflowComponentInComponent,
 };
-use model::{ComponentAuthoringOwner, ComponentPortDescriptor, PortDirection};
+use model::{ComponentAuthoringOwner, ComponentGraph, ComponentPortDescriptor, PortDirection};
 
 const MAXIMUM_COMPONENT_NODES: u16 = 4_096;
 const MAXIMUM_COMPONENT_CONNECTIONS: u16 = 8_192;
@@ -47,7 +47,7 @@ where
     Spec: ApplicationWorkflowSpec,
 {
     identity: ApplicationWorkflowComponentIdentity,
-    graph: ApplicationWorkflowDefinitionBuilder<Spec>,
+    graph: ApplicationWorkflowDefinitionBuilder<Spec, ComponentGraph>,
     ports: Vec<ComponentPortDescriptor>,
     owner: Arc<ComponentAuthoringOwner>,
 }
@@ -59,7 +59,7 @@ where
     pub fn new(identity: impl Into<String>) -> Result<Self, ApplicationWorkflowAuthoringDenial> {
         let identity = ApplicationWorkflowComponentIdentity::new(identity)
             .map_err(ApplicationWorkflowAuthoringDenial::InvalidIdentity)?;
-        let graph = ApplicationWorkflowDefinitionBuilder::new(
+        let graph = ApplicationWorkflowDefinitionBuilder::new_branded(
             identity.as_str(),
             ApplicationWorkflowDefinitionLimits::new(
                 MAXIMUM_COMPONENT_NODES,

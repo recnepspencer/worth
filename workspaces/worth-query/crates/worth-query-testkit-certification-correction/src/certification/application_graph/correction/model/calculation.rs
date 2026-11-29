@@ -60,9 +60,6 @@ impl ApplicationMutationBinding<NumericSchema> for Binding {
     const IDENTITY: &'static str = "numeric-correction.calculation-binding.v1";
     const HANDLER_IDENTITY: &'static str = "numeric-correction.calculation-handler.v1";
     const IDEMPOTENCY_IDENTITY: &'static str = "numeric-correction.calculation-key.v1";
-    fn workflow_execution_requirements() -> ApplicationWorkflowExecutionRequirements {
-        ApplicationWorkflowExecutionRequirements::not_applicable()
-    }
     fn scope_field() -> Key {
         Key::at("Key")
     }

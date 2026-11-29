@@ -26,6 +26,7 @@ pub struct WorthQueryCanonicalCompletionRow {
     pub correlation: ExternalEffectCorrelationIdentity,
     pub family: String,
     pub operation: String,
+    pub completion_operation: Option<String>,
     pub audience: String,
     pub source: String,
     pub expires_at: Option<u64>,
@@ -51,20 +52,26 @@ pub enum WorthQueryCompletionProvenance {
     },
 }
 
-pub(super) fn decode_completion_values(
+const COMPLETION_FIELDS: usize = 21;
+
+pub(super) fn decode_completion_row(
     runtime: &RelationalRuntime,
     values: &[AspectValue],
     completed: RelationalCommitReceipt,
 ) -> Result<WorthQueryCanonicalCompletionRow, WorthQueryInboundCompletionReadDenial> {
+    decode_completion_values(values, completed, |commit| runtime.history().immutable_commit_receipt(commit))
+}
+
+fn decode_completion_values(
+    values: &[AspectValue],
+    completed: RelationalCommitReceipt,
+    original_receipt: impl FnOnce(CommitId) -> Option<RelationalCommitReceipt>,
+) -> Result<WorthQueryCanonicalCompletionRow, WorthQueryInboundCompletionReadDenial> {
     use WorthQueryInboundCompletionReadDenial as Denial;
-    if values.len() != 20 {
-        return Err(Denial::Malformed);
-    }
+    let values: &[AspectValue; COMPLETION_FIELDS] =
+        values.try_into().map_err(|_| Denial::Malformed)?;
     let original_id = number(&values[12])?;
-    let original = runtime
-        .history()
-        .immutable_commit_receipt(CommitId(original_id))
-        .ok_or(Denial::CommitUnavailable)?;
+    let original = original_receipt(CommitId(original_id)).ok_or(Denial::CommitUnavailable)?;
     if original.branch_id.0 != raw_string(&values[13])? {
         return Err(Denial::Malformed);
     }
@@ -73,6 +80,13 @@ pub(super) fn decode_completion_values(
     let (provenance, expires_at, key_epoch, message_identity, signed_meaning_digest) =
         decode_provenance_fields(values)?;
     let marker = raw_string(&values[16])?;
+    let completion_operation = raw_string(&values[20])?;
+    let completion_operation = (!completion_operation.is_empty()).then_some(completion_operation);
+    if completion_operation.is_some()
+        && !matches!(provenance, WorthQueryCompletionProvenance::AuthenticatedInbound)
+    {
+        return Err(Denial::Malformed);
+    }
     if !matches!(
         (&provenance, marker.as_str()),
         (
@@ -89,6 +103,7 @@ pub(super) fn decode_completion_values(
         correlation: row_correlation,
         family: raw_string(&values[1])?,
         operation: raw_string(&values[2])?,
+        completion_operation,
         audience: raw_string(&values[3])?,
         source: raw_string(&values[4])?,
         expires_at,
@@ -117,12 +132,9 @@ type DecodedProvenance = (
 );
 
 fn decode_provenance_fields(
-    values: &[AspectValue],
+    values: &[AspectValue; COMPLETION_FIELDS],
 ) -> Result<DecodedProvenance, WorthQueryInboundCompletionReadDenial> {
     use WorthQueryInboundCompletionReadDenial as Denial;
-    if values.len() != 20 {
-        return Err(Denial::Malformed);
-    }
     match raw_string(&values[17])?.as_str() {
         "authenticated-inbound" => {
             if !raw_string(&values[18])?.is_empty() || !raw_string(&values[19])?.is_empty() {
@@ -225,7 +237,7 @@ fn decode_hex(value: &str) -> Result<Vec<u8>, WorthQueryInboundCompletionReadDen
 
 pub(super) fn completion_locators(
     layout: &crate::domain_computation::primary_graph::schema_layout::WorthQueryInboundCompletionLayout,
-) -> [&AspectFieldLocator; 20] {
+) -> [&AspectFieldLocator; COMPLETION_FIELDS] {
     [
         &layout.correlation,
         &layout.family,
@@ -247,6 +259,7 @@ pub(super) fn completion_locators(
         &layout.provenance_kind,
         &layout.transport_attempt,
         &layout.transport_observation,
+        &layout.completion_operation,
     ]
 }
 
@@ -260,8 +273,53 @@ mod provenance_tests {
     }
 
     #[test]
+    fn completion_operation_is_optional_and_only_authentic_inbound_may_carry_one() {
+        let original = RelationalCommitReceipt {
+            commit_id: CommitId(17),
+            version_id: worth_relational::facade::identity::VersionId(17),
+            branch_id: worth_relational::facade::history::BranchId("main".to_owned()),
+            parents: Vec::new(),
+        };
+        let completed = RelationalCommitReceipt { commit_id: CommitId(18), ..original.clone() };
+        let decode = |values: &[AspectValue]| {
+            decode_completion_values(values, completed.clone(), |id| {
+                (id == original.commit_id).then(|| original.clone())
+            })
+        };
+        let mut values = std::array::from_fn::<_, COMPLETION_FIELDS, _>(|_| text(""));
+        let digest = text(&hex(&[0x31; 32]));
+        values[0] = digest.clone();
+        values[5] = AspectValue::UInt64(160);
+        values[6] = AspectValue::UInt64(1);
+        values[7] = digest.clone();
+        values[8] = text("worth.query.test.inbound");
+        values[9] = AspectValue::UInt64(1);
+        values[10] = digest.clone();
+        values[12] = AspectValue::UInt64(17);
+        values[13] = text("main");
+        values[15] = AspectValue::UInt64(1);
+        values[16] = text("consumed-completed");
+        values[17] = text("authenticated-inbound");
+        assert_eq!(decode(&values).unwrap().completion_operation, None);
+        values[20] = text("ApplyInbound");
+        assert_eq!(decode(&values).unwrap().completion_operation.as_deref(), Some("ApplyInbound"));
+
+        values[5] = AspectValue::UInt64(0);
+        values[6] = AspectValue::UInt64(0);
+        values[7] = text("");
+        values[10] = text("");
+        values[16] = text("installed-transport-completed");
+        values[17] = text("installed-transport-completion");
+        values[18] = digest.clone();
+        values[19] = digest;
+        assert_eq!(decode(&values), Err(WorthQueryInboundCompletionReadDenial::Malformed));
+        values[20] = text("");
+        assert!(decode(&values).is_ok());
+    }
+
+    #[test]
     fn transport_row_cannot_claim_a_signed_message_or_key_epoch() {
-        let mut values = vec![text(""); 20];
+        let mut values = std::array::from_fn(|_| text(""));
         values[5] = AspectValue::UInt64(0);
         values[6] = AspectValue::UInt64(0);
         values[17] = text("installed-transport-completion");

@@ -164,7 +164,7 @@ pub fn admitted_workflow(
     operation: &worth_query_execution::facade::domain_computation::WorthQueryExecutionBoundOperationAuthority,
     resources: WorthQueryAdmittedWorkflowResourcePlan,
     resource_request: worth_execution::ExecutionRequest<'_, '_>,
-) -> worth_query_execution::facade::domain_computation::WorthQueryRunningWorkflowRun {
+) -> worth_query_execution::facade::domain_computation::WorthQueryRunningWorkflow {
     let attempt = runtime
         .start_workflow_resource_attempt(operation, resources)
         .expect("workflow graph resources should reserve");

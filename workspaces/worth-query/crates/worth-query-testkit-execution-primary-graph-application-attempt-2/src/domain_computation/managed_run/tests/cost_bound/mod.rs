@@ -17,7 +17,7 @@ use worth_query_testkit_execution_primary_graph_application_attempt::domain_comp
 use crate::domain_computation::managed_run::tests::*;
 use worth_query_execution::facade::domain_computation::WorthQueryDirectReadmissionOutcome;
 use worth_query_execution::facade::domain_computation::WorthQueryReadmissionEvidence;
-use worth_query_execution::facade::domain_computation::WorthQueryRunningWorkflowRun;
+use worth_query_execution::facade::domain_computation::WorthQueryRunningWorkflow;
 use worth_query_execution::facade::domain_computation::WorthQueryWorkflowReadmissionOutcome;
 pub const UNRELATED_RUN_COUNT: usize = 12;
 pub fn unrelated_artifact_run(
@@ -25,7 +25,7 @@ pub fn unrelated_artifact_run(
     disposed: Arc<AtomicUsize>,
     resource_request: worth_execution::ExecutionRequest<'_, '_>,
 ) -> (
-    worth_query_execution::facade::domain_computation::WorthQueryRunningWorkflowRun,
+    worth_query_execution::facade::domain_computation::WorthQueryRunningWorkflow,
     worth_query_execution::facade::domain_computation::WorthQueryMoveOnlyArtifactHandle,
 ) {
     let runtime = query_runtime();
@@ -37,7 +37,7 @@ pub fn unrelated_artifact_run_in_runtime(
     disposed: Arc<AtomicUsize>,
     resource_request: worth_execution::ExecutionRequest<'_, '_>,
 ) -> (
-    worth_query_execution::facade::domain_computation::WorthQueryRunningWorkflowRun,
+    worth_query_execution::facade::domain_computation::WorthQueryRunningWorkflow,
     worth_query_execution::facade::domain_computation::WorthQueryMoveOnlyArtifactHandle,
 ) {
     let operation_label = format!("unrelated-workflow-{index}");
@@ -195,7 +195,7 @@ pub fn unrelated_authority(
     resource_request: worth_execution::ExecutionRequest<'_, '_>,
 ) -> (
     Vec<(
-        WorthQueryRunningWorkflowRun,
+        WorthQueryRunningWorkflow,
         worth_query_execution::facade::domain_computation::WorthQueryMoveOnlyArtifactHandle,
     )>,
     Arc<AtomicUsize>,

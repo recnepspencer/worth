@@ -1,4 +1,7 @@
-use super::{ExecutionRequest, QueryRequestExecution};
+use super::{
+    advancement_denial, ExecutionRequest, QueryRequestExecution, WorthQueryAdvancementDenial,
+};
+use worth_query_admission::facade::authenticated_principal::WorthQueryRequestScope;
 
 /// The source is always known; bootstrap and owner-only phases cannot lend a
 /// Relational request by omitting a comparison.
@@ -136,6 +139,30 @@ impl<'scope> WorthQueryAdvancementPhase<'scope> {
             Some(owner) => self.request_for_owner(owner),
             None => self.request_for_source(observation.identity().runtime_instance_id()),
         }
+    }
+
+    pub(crate) fn with_request_scope<R>(
+        &self,
+        runtime: &crate::domain_computation::execution_runtime::product_world::WorthQueryProductRuntime,
+        scope: &WorthQueryRequestScope,
+        body: impl for<'request> FnOnce(WorthQueryAdvancementPhase<'request>) -> R,
+    ) -> Result<R, WorthQueryAdvancementDenial> {
+        let parent = self.execution_for(runtime)?;
+        let execution = parent.descendant(Some(scope));
+        execution
+            .execution_request()
+            .map_err(WorthQueryAdvancementDenial::Resource)?
+            .consult()
+            .map_err(advancement_denial)?;
+        let active = ActiveAdvancement {
+            execution: &execution,
+            admitted_at: std::sync::OnceLock::new(),
+        };
+        Ok(body(WorthQueryAdvancementPhase {
+            active: &active,
+            source: self.source,
+            owner: self.owner,
+        }))
     }
 
     pub fn complete(self) {}

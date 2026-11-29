@@ -54,29 +54,7 @@ pub(super) fn retain_attempt_preimage(
     layout: &crate::domain_computation::primary_graph::WorthQueryPrimaryGraphLayout,
     policy: worth_execution::ExecutionAllocationPolicy<'_, '_>,
 ) -> Result<WorthQueryPreparedPreImageRetention, WorthQueryProviderSessionFailure> {
-    if let Some(source) = attempt
-        .aftermath_causality()
-        .map(|causality| causality.prepared_correction())
-    {
-        source.validate_relation_inverse(candidate, execution, layout)?;
-    }
-    let original_capture = attempt
-        .recorded_reverse()
-        .map(|source| source.changed_field_capture())
-        .transpose()
-        .map_err(|()| {
-            retention_failure(FieldRetentionFailure::missing(
-                "original-changed-field-capture",
-                None,
-                None,
-            ))
-        })?
-        .flatten();
-    let Some(demand) = original_capture
-        .as_ref()
-        .map(|(demand, _)| demand)
-        .or_else(|| attempt.preimage_demand())
-    else {
+    let Some(demand) = attempt.preimage_demand() else {
         return Ok(WorthQueryPreparedPreImageRetention {
             retained: None,
             work: WorthQueryPreImageRetentionWork::default(),
@@ -97,35 +75,31 @@ pub(super) fn retain_attempt_preimage(
     let examined = candidates.examined();
     let (selected, route) = if let Some(output) = demand.output_fields() {
         use worth_relational::facade::transactions::EntityReference;
-        let target = if let Some((_, target)) = &original_capture {
-            *target
-        } else {
-            let mut roles =
-                attempt
-                    .native_publication_roles()
-                    .filter_map(|(name, posture, entity, target)| match target {
-                        EntityReference::Existing(id)
-                            if name == output.role()
-                                && posture == output.capture().posture()
-                                && entity == output.entity() =>
-                        {
-                            Some(*id)
-                        }
-                        _ => None,
-                    });
-            let target = roles.next().ok_or_else(|| {
-                retention_failure(FieldRetentionFailure::missing_output(
-                    output.role(),
-                    output.entity(),
-                ))
-            })?;
-            if roles.next().is_some() {
-                return Err(retention_failure(
-                    WorthQueryPreImageRetentionDenial::AmbiguousDemandedField,
-                ));
-            }
-            target
-        };
+        let mut roles =
+            attempt
+                .native_publication_roles()
+                .filter_map(|(name, posture, entity, target)| match target {
+                    EntityReference::Existing(id)
+                        if name == output.role()
+                            && posture == output.capture().posture()
+                            && entity == output.entity() =>
+                    {
+                        Some(*id)
+                    }
+                    _ => None,
+                });
+        let target = roles.next().ok_or_else(|| {
+            retention_failure(FieldRetentionFailure::missing_output(
+                output.role(),
+                output.entity(),
+            ))
+        })?;
+        if roles.next().is_some() {
+            return Err(retention_failure(
+                WorthQueryPreImageRetentionDenial::AmbiguousDemandedField,
+            ));
+        }
+
         use worth_query_declaration::facade::application_aftermath::PreImageOutputFieldCapture as Capture;
         if output.capture() == Capture::CompleteRetired {
             validate_retired_target(attempt, output, target).map_err(retention_failure)?;
@@ -188,7 +162,7 @@ pub(super) fn retain_attempt_preimage(
                 attempt,
                 member,
                 route,
-                original_capture.is_some(),
+                false,
             ))
         })?
         .into_parts();

@@ -20,6 +20,7 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
         phase: &crate::domain_computation::primary_graph::WorthQueryAdvancementPhase<'_>,
         accepted: Arc<WorthQueryAcceptedInboundOccurrence>,
         request: &WorthQueryRequestScope,
+        outer: Option<&super::super::inbound_publication::atomic::InboundApplication>,
     ) -> Result<WorthQueryInboundReceiptPosture, WorthQueryInboundAdmissionDenial> {
         use WorthQueryInboundReceiptPosture as Posture;
         let _retry = RetryCompletion(|| {
@@ -34,9 +35,10 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
             return Err(denial);
         }
         let (outcome, pending) =
-            self.publish_inbound_completion(execution, phase, Arc::clone(&accepted), request);
+            self.publish_inbound_completion(execution, phase, Arc::clone(&accepted), request, outer);
         match outcome {
-            WorthQueryInboundPublicationOutcome::AlreadyCompleted => {
+            terminal @ (WorthQueryInboundPublicationOutcome::AtomicPerformed
+            | WorthQueryInboundPublicationOutcome::AlreadyCompleted) => {
                 let completion_world = match self
                     .runtime
                     .primary_provider
@@ -45,6 +47,9 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
                     Ok(Some(terminal))
                         if terminal.matches_effect(accepted.operation(), accepted.claims()) =>
                     {
+                        self.runtime.primary_provider
+                            .release_recorded_terminal_dispatch_provenance(accepted.owner(), &terminal)
+                            .map_err(|_| WorthQueryInboundAdmissionDenial::TerminalCleanupUnavailable)?;
                         terminal.completion_world_commit().clone()
                     }
                     _ => {
@@ -61,7 +66,10 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
                     .lock()
                     .unwrap_or_else(|poisoned| poisoned.into_inner())
                     .release_accepted_after_external_terminal(&accepted, completion_world);
-                Ok(Posture::AlreadyCompleted)
+                Ok(match terminal {
+                    WorthQueryInboundPublicationOutcome::AtomicPerformed => Posture::Performed,
+                    _ => Posture::AlreadyCompleted,
+                })
             }
             WorthQueryInboundPublicationOutcome::Performed(performed) => {
                 let terminal = Arc::new(WorthQueryInboundTerminalOwnerResult::from_performed(
@@ -97,6 +105,16 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
                 if let Some(pending) = pending {
                     pending.handoff();
                 }
+                Ok(Posture::AcceptedPending)
+            }
+            WorthQueryInboundPublicationOutcome::AtomicUnresolved(unresolved) => {
+                let retained = self.runtime.inbound_custody.lock().unwrap_or_else(|p| p.into_inner())
+                    .retain_recovery(&accepted,
+                        crate::domain_computation::application_aftermath::WorthQueryInboundRecoveryState::AtomicUnresolved(
+                            Arc::new(std::sync::Mutex::new(unresolved)),
+                        ));
+                assert!(retained, "unresolved completion has exactly one owner custody slot");
+                pending.expect("unresolved completion owns the pending fence").handoff();
                 Ok(Posture::AcceptedPending)
             }
             WorthQueryInboundPublicationOutcome::Denied(denial) => {
@@ -210,7 +228,7 @@ mod court_doors_for_test {
             accepted: Arc<WorthQueryAcceptedInboundOccurrence>,
             request: &WorthQueryRequestScope,
         ) -> Result<WorthQueryInboundReceiptPosture, WorthQueryInboundAdmissionDenial> {
-            Self::progress_accepted_inbound_occurrence(self, execution, phase, accepted, request)
+            Self::progress_accepted_inbound_occurrence(self, execution, phase, accepted, request, None)
         }
     }
 }

@@ -15,6 +15,7 @@ impl<Schema> WorthQueryInstalledApplicationSchema<Schema> {
                 protocol,
                 source_identity,
                 limits,
+                ..
             } = member
             else {
                 return None;

@@ -136,7 +136,7 @@ impl<
             .registration_denial(I::Binding::IDENTITY, target.as_ref())
         {
             Some(cause)
-        } else if !I::Binding::REQUIRES_WORKFLOW_AUTHORITY || I::Binding::WORKFLOW_CONTROL {
+        } else if !I::Binding::WORKFLOW_POSTURE.requires_workflow_authority() || I::Binding::WORKFLOW_POSTURE.is_control() {
             Some(WorthQueryWorkflowInputDenial::NotGuarded)
         } else if !self
             .runtime

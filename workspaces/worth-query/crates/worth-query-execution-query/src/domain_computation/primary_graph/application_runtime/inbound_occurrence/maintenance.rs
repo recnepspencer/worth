@@ -75,6 +75,19 @@ impl WorthQueryInboundMaintenanceReport {
 }
 
 impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema> {
+    /// Next settled inbound dedupe deadline for this installed verifier.
+    pub fn next_inbound_wake(
+        &self,
+        handle: &WorthQueryInboundVerifierHandle,
+    ) -> Option<worth_execution::MonotonicDeadline> {
+        self.installed_inbound_verifier(handle)?;
+        self.runtime
+            .inbound_custody
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .next_wake(handle.operation())
+    }
+
     /// Continue accepted evidence and release finished custody with the exact
     /// installed route. The owner selects raw correlations internally; this
     /// entry never accepts a caller-chosen selector or re-verifies expired
@@ -85,6 +98,7 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
         handle: &WorthQueryInboundVerifierHandle,
         maximum_work: NonZeroUsize,
         request: &WorthQueryRequestScope,
+        outer: Option<&super::super::inbound_publication::atomic::InboundApplication>,
     ) -> Result<WorthQueryInboundMaintenanceReport, Denial> {
         self.with_application_advancement(request, |phase| {
             let phase = &phase;
@@ -103,10 +117,14 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
             let installed = self
                 .installed_inbound_verifier(handle)
                 .ok_or(Denial::ForeignVerifier)?;
-            let work = maximum_work.get().min(
-                usize::try_from(installed.contract.limits().maximum_discovery_work.get())
-                    .unwrap_or(usize::MAX),
-            );
+            let discovery_limit = usize::try_from(
+                installed.contract.limits().maximum_discovery_work.get(),
+            )
+            .ok()
+            .and_then(NonZeroUsize::new)
+            .unwrap_or(NonZeroUsize::MAX);
+            let maximum_work = maximum_work.min(discovery_limit);
+            let work = maximum_work.get();
             let inbound_available = self
                 .runtime
                 .inbound_custody
@@ -158,6 +176,7 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
                     phase,
                     *correlation.bytes(),
                     request,
+                    outer,
                 ) {
                     Ok(Posture::Performed | Posture::AlreadyCompleted) => report.performed += 1,
                     Ok(Posture::AcceptedPending) => {
@@ -245,7 +264,7 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
             match self.cleanup_completed_inbound_in_request(
                 execution,
                 handle,
-                NonZeroUsize::new(work).expect("installed discovery limit is nonzero"),
+                maximum_work,
             ) {
                 Ok(cleaned) => report.reclaimed = cleaned.reclaimed(),
                 Err(_) => report.blocked += 1,

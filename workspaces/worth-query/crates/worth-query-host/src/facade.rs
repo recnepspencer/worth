@@ -112,7 +112,7 @@
 //! };
 //! fn cannot_use_completion_as_wait_permit<Spec, Effect>(
 //!     builder: &mut ApplicationWorkflowDefinitionBuilder<Spec>,
-//!     origin: &ApplicationWorkflowNodeRef<ApplicationWorkflowOperationNode>,
+//!     origin: &ApplicationWorkflowNodeRef<Spec, ApplicationWorkflowOperationNode>,
 //!     receipt: WorthQueryInboundReceipt,
 //! ) where Spec: ApplicationWorkflowSpec,
 //!         Effect: ApplicationEffectMarkerIdentity<Spec::Schema> + 'static {
@@ -154,9 +154,9 @@
 //! }
 //! fn declared_wait<Spec, Effect>(
 //!     builder: &mut ApplicationWorkflowDefinitionBuilder<Spec>,
-//!     origin: &ApplicationWorkflowNodeRef<ApplicationWorkflowOperationNode>,
+//!     origin: &ApplicationWorkflowNodeRef<Spec, ApplicationWorkflowOperationNode>,
 //!     binding: ApplicationInboundOccurrenceBinding<Effect>,
-//! ) -> Result<ApplicationWorkflowNodeRef<ApplicationWorkflowAwaitInboundNode>, ApplicationWorkflowAuthoringDenial>
+//! ) -> Result<ApplicationWorkflowNodeRef<Spec, ApplicationWorkflowAwaitInboundNode>, ApplicationWorkflowAuthoringDenial>
 //! where Spec: ApplicationWorkflowSpec,
 //!       Effect: ApplicationEffectMarkerIdentity<Spec::Schema> + 'static {
 //!     builder.await_inbound("await", origin, binding, ApplicationWorkflowInboundWait::UntilInstanceDeadline)

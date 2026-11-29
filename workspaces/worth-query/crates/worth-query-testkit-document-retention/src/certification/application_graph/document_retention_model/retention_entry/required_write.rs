@@ -56,11 +56,11 @@ impl ApplicationMutationBinding<DocumentRetentionSchema> for ExplicitReviewedSet
         "worth.query.certification.document-retention.explicit-reviewed-handler.v1";
     const IDEMPOTENCY_IDENTITY: &'static str =
         "worth.query.certification.document-retention.explicit-reviewed-command.v1";
-    const REQUIRES_WORKFLOW_AUTHORITY: bool = true;
+    const WORKFLOW_POSTURE: worth_query_decl::facade::application_operation::WorkflowPosture<DocumentRetentionSchema> =
+        worth_query_decl::facade::application_operation::WorkflowPosture::guarded(|| {
+            ApplicationWorkflowExecutionRequirements::requiring_approval::<WorkflowApprovalCapability>()
+        });
 
-    fn workflow_execution_requirements() -> ApplicationWorkflowExecutionRequirements {
-        ApplicationWorkflowExecutionRequirements::requiring_approval::<WorkflowApprovalCapability>()
-    }
 
     fn scope_field() -> DocumentIdentityField {
         DocumentIdentityField::at("DocumentIdentityField")

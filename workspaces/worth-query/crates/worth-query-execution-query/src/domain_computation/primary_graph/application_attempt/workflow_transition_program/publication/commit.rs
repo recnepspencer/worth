@@ -112,8 +112,19 @@ where
             PreparedWorkflowAdvance::AwaitingApproval { required, .. } => {
                 return WorkflowProgressOutcome::AwaitingApproval(required)
             }
-            PreparedWorkflowAdvance::ReplayOnly { denial, .. } => {
-                return WorkflowProgressOutcome::PreparationDenied(denial)
+            PreparedWorkflowAdvance::ReplayOnly { read_set, denial, deadline, .. } => {
+                let Some(deadline) = deadline else {
+                    return WorkflowProgressOutcome::PreparationDenied(denial);
+                };
+                use crate::domain_computation::primary_graph::WorthQueryApplicationLandedCommit;
+                return match self.commit_workflow_deadline(execution, phase, read_set, deadline, idempotency) {
+                    Ok((WorthQueryApplicationLandedCommit::Live { receipt }, Some(target))) =>
+                        WorkflowProgressOutcome::TimedOut { target, receipt },
+                    Ok((WorthQueryApplicationLandedCommit::Recovered(receipt), Some(_))) =>
+                        WorkflowProgressOutcome::RecoveredCommitted(receipt),
+                    Ok((_, None)) => WorkflowProgressOutcome::PreparationDenied(denial),
+                    Err(uncommitted) => WorkflowProgressOutcome::Application(uncommitted),
+                };
             }
         };
         let progress_update = approval_authentication

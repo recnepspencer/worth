@@ -57,6 +57,7 @@ where
         retain_output_demand_observation,
         retain_client_observation,
         producer_required_invariants,
+        inbound_completion,
         output_currentness_facts,
     } = program.into_parts();
     let read_set: CompleteReadSetParts<_, _, _, _, _> = read_set.into_parts();
@@ -185,7 +186,7 @@ where
     let ordinary_basis = conditional_definition.is_none()
         && aftermath_causality.is_none()
         && elevation_currentness.is_none();
-    if let Err(outcome) = validate_elevation_currentness(application, elevation_currentness) {
+    if let Err(outcome) = validate_elevation_currentness(admission.admitted_at(), elevation_currentness) {
         return terminal(outcome);
     }
     if let Err(outcome) = validate_workflow_deadline(workflow_deadline) {
@@ -218,6 +219,7 @@ where
             lease,
             provider: WorthQueryProviderAttemptPreparation {
                 savepoint_transaction,
+                inbound_completion,
                 workflow_origin: None,
                 local_action_settlement: read_set.local_action_settlement,
                 body_external_emission,

@@ -35,6 +35,27 @@ pub fn visit_workflow_transition_facts<Schema, Operation, Input, Scope, Error>(
     visit_transition_facts(layout, admitted, outcome, state, None, None, emit)
 }
 
+pub(crate) fn visit_deadline_transition_facts<Error>(
+    layout: &WorthQueryWorkflowLayout,
+    instance: worth_relational::facade::identity::EntityId,
+    node: worth_relational::facade::identity::EntityId,
+    occurrence: u64,
+    live_membership: worth_relational::facade::identity::RelationId,
+    identity: &str,
+    advancer: WorkflowAdmittedActor,
+    mut emit: impl FnMut(WorthQueryApplicationRealizedEffect) -> Result<(), Error>,
+) -> Result<CreatedEntityRef, Error> {
+    visit_transition_facts_from_basis(
+        layout,
+        TransitionFactBasis { advancer, instance, node, occurrence, live_membership, retire_live_membership: true, identity },
+        worth_query_declaration::facade::application_program::ApplicationWorkflowControlOutcome::TimedOut,
+        super::super::state::WorkflowInstanceState::DeadlineElapsed,
+        None,
+        None,
+        &mut emit,
+    )
+}
+
 pub fn visit_workflow_operation_settlement_facts<Error>(
     layout: &WorthQueryWorkflowLayout,
     basis: &WorkflowOperationSettlementBasis,
@@ -201,6 +222,7 @@ fn visit_transition_facts_from_basis<Error>(
         state,
         super::super::state::WorkflowInstanceState::Completed
             | super::super::state::WorkflowInstanceState::Terminated
+            | super::super::state::WorkflowInstanceState::DeadlineElapsed
     ) {
         crate::domain_computation::primary_graph::workflow::actor::ending::append_ending_actor(
             &layout.instance.ending_actor,

@@ -211,8 +211,12 @@ pub(super) fn append_operation_member(
             protocol,
             source_identity,
             limits,
+            completion_operation,
         } => {
             append_operation_header(basis, prefix, "operation-inbound-occurrence", operation);
+            if let Some(completion) = completion_operation {
+                basis.text(format!("{prefix}.completion-operation"), completion);
+            }
             basis.text(format!("{prefix}.effect"), effect);
             basis.text(
                 format!("{prefix}.protocol-identity"),

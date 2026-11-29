@@ -9,9 +9,10 @@ use worth_query_host::facade::application_contribution::WorthQueryBootstrapAdvan
 use worth_query_host::facade::application_installation::ApplicationBuildIdentity;
 use worth_query_host::facade::application_installation::WorthQueryApplicationProgramRoster;
 use worth_query_host::facade::domain::WorthQueryInstalledApplicationSchema;
-use worth_query_host::facade::{declaration, primary_graph};
+use worth_query_host::facade::{declaration, primary_graph::{self, WorthQueryRuntimeClock}};
 use worth_query_host::facade::{
-    WorthQueryApplicationHome, WorthQueryApplicationHomeLocation, WorthQueryApplicationHomeRequest,
+    WorthQueryApplicationHome, WorthQueryApplicationHomeLocation,
+    WorthQueryApplicationHomeOpenRefusedPhase, WorthQueryApplicationHomeRequest,
 };
 
 pub type Home = WorthQueryApplicationHome<DocumentRetentionSchema, crate::program::MixedProgram>;
@@ -19,6 +20,14 @@ pub type Home = WorthQueryApplicationHome<DocumentRetentionSchema, crate::progra
 pub fn open(
     directory: &std::path::Path,
     configuration: crate::resource_monitor::Configuration,
+) -> crate::document_retention_model::MixedApplication {
+    open_with_clock(directory, configuration, WorthQueryRuntimeClock::system())
+}
+
+pub fn open_with_clock(
+    directory: &std::path::Path,
+    configuration: crate::resource_monitor::Configuration,
+    clock: WorthQueryRuntimeClock,
 ) -> crate::document_retention_model::MixedApplication {
     let funding = funding();
     let home = worth_query_host::facade::application_contribution::with_bootstrap_advancement_from_request(
@@ -31,9 +40,19 @@ pub fn open(
             ApplicationBuildIdentity::parse(env!("WORTH_IMPLEMENTATION_BUILD_ID")).unwrap(),
             host_limits(worth_query_host::facade::admission::authenticated_principal::WorthQueryAdmissionClock::system()),
             seed_host,
-        ).open_in_advancement(&phase),
+        )
+        .with_authorization_time_source(clock)
+        .open_in_advancement(&phase),
     ).expect("the original bootstrap request opens")
-        .unwrap_or_else(|cause| panic!("neutral Directory Home: {cause:?}"));
+        .unwrap_or_else(|refused| match refused.phase() {
+            WorthQueryApplicationHomeOpenRefusedPhase::Preparation(cause) => {
+                panic!("neutral Directory Home preparation: {cause:?}")
+            }
+            WorthQueryApplicationHomeOpenRefusedPhase::CustodyReadmission { cause, .. } => {
+                panic!("neutral Directory Home custody: {cause:?}")
+            }
+            _ => panic!("neutral Directory Home: {refused:?}"),
+        });
     crate::document_retention_model::retain_mixed_workflow(home)
 }
 
@@ -46,7 +65,13 @@ pub fn close(application: crate::document_retention_model::MixedApplication) {
     drop(authentication);
     workflow
         .close(&worth_execution::ExecutionRequest::leased(&funding))
-        .unwrap_or_else(|cause| panic!("neutral Home close retains its refusal: {cause:?}"))
+        .unwrap_or_else(|refused| {
+            panic!(
+                "neutral Home close: {refused:?}, Query: {:?}, directory: {:?}",
+                refused.query_denial(),
+                refused.directory_denial(),
+            )
+        })
         .reclaim();
 }
 

@@ -119,7 +119,7 @@ impl<'runtime, S: ApplicationSchema> WorthQuerySelectedProductOperation<'runtime
         let causality = fact
             .map(|fact| read_lineage(self, execution, &fact, maximum))
             .transpose()?;
-        S::visit_correction(
+        S::visit_compensating_action(
             source_type,
             ReadHomeSelection {
                 target: self,

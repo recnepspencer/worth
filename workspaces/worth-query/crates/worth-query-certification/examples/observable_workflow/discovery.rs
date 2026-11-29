@@ -163,10 +163,10 @@ pub fn reacquire(
             (definition.clone(), instance)
         }
         WorthQueryWorkflowInstanceRead::Missing { .. } => {
-            panic!("the original proposal wait must not disappear")
+            panic!("the original waiting instance must not disappear")
         }
         WorthQueryWorkflowInstanceRead::Historical { .. } => {
-            panic!("the original proposal wait must remain live")
+            panic!("the original waiting instance must remain live")
         }
     }
 }

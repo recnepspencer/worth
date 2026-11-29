@@ -6,10 +6,10 @@ pub use worth_query_host::facade::{
 };
 pub struct ActorBinding;
 impl ApplicationMutationBinding<CapabilitySchema> for ActorBinding {
-    const REQUIRES_WORKFLOW_AUTHORITY: bool = true;
-    fn workflow_execution_requirements() -> ApplicationWorkflowExecutionRequirements {
-        ApplicationWorkflowExecutionRequirements::occurrence_only()
-    }
+    const WORKFLOW_POSTURE: worth_query_host::facade::declaration::application_operation::WorkflowPosture<CapabilitySchema> =
+        worth_query_host::facade::declaration::application_operation::WorkflowPosture::guarded(|| {
+            ApplicationWorkflowExecutionRequirements::occurrence_only()
+        });
     type Input = SetRetentionInput;
     type InputBinding = SetRetentionInputBinding;
     type Result = DocumentRetentionWritten;

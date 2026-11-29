@@ -8,8 +8,8 @@ use bank_domain::schema::{
 use super::bounded::{BoundedProjectionState, BusinessEntity, PaymentEntity, ProjectionReader};
 use super::{account_balance::validated_account_balance, BankProjectionDenial};
 
-pub(crate) fn project_business_payment_initiation(
-    reader: &mut ProjectionReader<'_, '_, InitiateBusinessPaymentOperation>,
+pub(crate) fn project_business_payment_initiation<const MUTABLE: bool>(
+    reader: &mut ProjectionReader<'_, '_, InitiateBusinessPaymentOperation, MUTABLE>,
     business: &BusinessEntity,
     initiator: BankPrincipalId,
     input: &InitiateBusinessPayment,
@@ -54,8 +54,8 @@ pub(crate) fn project_payment_approval<const MUTABLE: bool>(
         .map_err(BankProjectionDenial::InvalidDomainState)
 }
 
-pub(crate) fn project_payment_rejection(
-    reader: &mut ProjectionReader<'_, '_, RejectPaymentOperation>,
+pub(crate) fn project_payment_rejection<const MUTABLE: bool>(
+    reader: &mut ProjectionReader<'_, '_, RejectPaymentOperation, MUTABLE>,
     payment: &PaymentEntity,
     input: &RejectPayment,
 ) -> Result<BankDecisionSnapshot, BankProjectionDenial> {

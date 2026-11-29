@@ -88,9 +88,6 @@ macro_rules! mut_binding {
             const IDENTITY: &'static str = $id;
             const HANDLER_IDENTITY: &'static str = $id;
             const IDEMPOTENCY_IDENTITY: &'static str = $id;
-            fn workflow_execution_requirements() -> ApplicationWorkflowExecutionRequirements {
-                ApplicationWorkflowExecutionRequirements::not_applicable()
-            }
             fn scope_field() -> AnchorKey {
                 AnchorKey::at("AnchorKey")
             }

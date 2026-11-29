@@ -53,32 +53,8 @@ impl ApplicationSchema for Schema {
 }
 
 #[test]
-fn initial_installation_cannot_borrow_a_sibling_operations_exact_read() {
-    let denied = compile(&members("sibling", "freeze", 64));
-    assert!(
-        denied.is_err(),
-        "the exact demanded read belongs to sibling, not freeze"
-    );
-
-    let installed = compile(&members("freeze", "freeze", 64))
-        .expect("moving that read onto the candidate operation installs");
-    assert!(installed.aftermath().is_some());
-}
-
-#[test]
-fn reinstallation_recompiles_only_the_presented_candidates_aftermath() {
-    let baseline = compile(&members("freeze", "freeze", 64)).unwrap();
-    let sibling_owned = compile(&members("freeze", "sibling", 64)).unwrap();
-    assert!(sibling_owned.aftermath().is_none());
-    assert_ne!(baseline, sibling_owned);
-
-    let bound_drift = compile(&members("freeze", "freeze", 65)).unwrap();
-    assert_ne!(baseline, bound_drift);
-}
-
-#[test]
 fn contract_compilation_is_order_independent() {
-    let mut canonical = members("freeze", "freeze", 64);
+    let mut canonical = members("freeze");
     canonical.extend([
         ApplicationSchemaMember::OperationProgram {
             operation: "freeze".to_owned(),
@@ -252,11 +228,7 @@ fn compile_with_portable_members(
     .compile_contracts(vec![requirement], &catalog)
 }
 
-fn members(
-    read_owner: &str,
-    aftermath_owner: &'static str,
-    bound: usize,
-) -> Vec<ApplicationSchemaMember> {
+fn members(read_owner: &str) -> Vec<ApplicationSchemaMember> {
     vec![
         operation("freeze"),
         operation("sibling"),
@@ -278,7 +250,6 @@ fn members(
             operation: "freeze".to_owned(),
             maximum_work_units: 16,
         },
-        recorded_inverse_member(aftermath_owner, bound),
     ]
 }
 
@@ -287,44 +258,4 @@ fn operation(operation: &str) -> ApplicationSchemaMember {
         operation: operation.to_owned(),
         input_type: WorthQueryPortableTypeIdentity::declared("FixtureInput"),
     }
-}
-
-fn recorded_inverse_member(operation: &'static str, bound: usize) -> ApplicationSchemaMember {
-    let field = Balance::at("balance");
-    let inverse = DeclaredRecordedInverse::new(
-        "unfreeze",
-        DeclaredLoweringCorrespondenceRef::new("inverse"),
-        DeclaredAftermathPostcondition::ExactPriorTruth,
-        DeclaredPreImageDemand::new([DeclaredPreImageLocus::from_field(field)], bound),
-    );
-    let contract = DeclaredApplicationAftermathContract::runtime_alone(
-        DeclaredCorrectionMechanism::RecordedInverse(inverse),
-    );
-    let definition =
-        ApplicationOperationRef::<Schema, CompilationOperation, ()>::from_declaration()
-            .definition()
-            .no_external_effect()
-            .aftermath(contract)
-            .finish();
-    let declaration = ApplicationSchemaDeclarationBuilder::<Schema>::from_fragment(AftermathFields)
-        .expect("the actual inverse fields lower")
-        .operation(definition)
-        .build()
-        .expect("the matching operation builder associates the aftermath");
-    let mut member = declaration
-        .erased()
-        .members()
-        .iter()
-        .find(|member| matches!(member, ApplicationSchemaMember::OperationAftermath { .. }))
-        .expect("the matching operation emits its portable aftermath member")
-        .clone();
-    let ApplicationSchemaMember::OperationAftermath {
-        operation: installed,
-        ..
-    } = &mut member
-    else {
-        unreachable!()
-    };
-    *installed = operation.to_owned();
-    member
 }

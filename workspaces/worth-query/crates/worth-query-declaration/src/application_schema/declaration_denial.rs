@@ -203,6 +203,7 @@ pub enum ApplicationSchemaDeclarationDenial {
     },
     InvalidOperationProjectionWorkBudget,
     DuplicateOperationExternalEffect,
+    InvalidInboundCompletionOperation,
     DuplicateOperationAftermath,
     MissingAbilityDependency,
     MissingAbilityPolicyDependency,

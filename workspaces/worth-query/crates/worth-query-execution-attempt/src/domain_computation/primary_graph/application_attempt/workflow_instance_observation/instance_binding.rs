@@ -16,6 +16,17 @@ pub fn deny_ended(
     layout: &WorthQueryWorkflowLayout,
     entity: EntityId,
 ) -> Result<(), WorthQueryApplicationAttemptDenial> {
+    deny_ended_with_deadline(execution, runtime, snapshot, layout, entity, false)
+}
+
+pub(crate) fn deny_ended_with_deadline(
+    execution: &worth_execution::ExecutionRequest<'_, '_>,
+    runtime: &worth_relational::facade::runtime::RelationalRuntime,
+    snapshot: &worth_relational::facade::snapshots::SnapshotHandle,
+    layout: &WorthQueryWorkflowLayout,
+    entity: EntityId,
+    allow_elapsed_deadline: bool,
+) -> Result<(), WorthQueryApplicationAttemptDenial> {
     let kind = layout.instance.entity_kind;
     let state = observe_field_value(
         runtime,
@@ -26,8 +37,9 @@ pub fn deny_ended(
         &layout.instance.state,
     )?;
     match ended_state_denial(&state) {
-        Some(cause) => Err(cause),
-        None => Ok(()),
+        Some(cause) if !allow_elapsed_deadline
+            || cause.kind() != WorthQueryApplicationAttemptDenialKind::WorkflowInstanceDeadlineElapsed => Err(cause),
+        Some(_) | None => Ok(()),
     }
 }
 
@@ -35,6 +47,11 @@ pub(super) fn ended_state_denial(
     state: &Option<AspectValue>,
 ) -> Option<WorthQueryApplicationAttemptDenial> {
     for (ended, denial_kind, subject) in [
+        (
+            WorkflowInstanceState::DeadlineElapsed,
+            WorthQueryApplicationAttemptDenialKind::WorkflowInstanceDeadlineElapsed,
+            "workflow instance total deadline has elapsed",
+        ),
         (
             WorkflowInstanceState::Terminated,
             WorthQueryApplicationAttemptDenialKind::WorkflowInstanceTerminated,

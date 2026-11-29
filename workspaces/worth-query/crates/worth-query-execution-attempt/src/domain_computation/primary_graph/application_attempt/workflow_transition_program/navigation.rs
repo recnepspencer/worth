@@ -53,6 +53,7 @@ where
             approval_authentication: None,
             replays,
             denial,
+            deadline: None,
         }
     }
 

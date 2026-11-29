@@ -69,11 +69,11 @@ pub fn read_live_instances(
         if record.u64(execution, &layout.instance.branch_occurrence)? != branch_occurrence {
             continue;
         }
-        if record.u64(execution, &layout.instance.state)?
-            != WorkflowInstanceState::Ready.persisted_tag()
-        {
-            return Err(unreadable);
-        }
+        let state = WorkflowInstanceState::from_persisted_tag(
+            record.u64(execution, &layout.instance.state)?,
+        )
+        .filter(|state| state.permits_live_membership())
+        .ok_or(unreadable)?;
         if super::super::actor::record::read_adoption_actor_fields(
             &layout.instance.start_advancer,
             &record,
@@ -88,6 +88,7 @@ pub fn read_live_instances(
                 instance,
             )?
             .is_some()
+                != (state == WorkflowInstanceState::DeadlineElapsed)
         {
             return Err(unreadable);
         }

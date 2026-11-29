@@ -78,7 +78,7 @@ impl<Schema: ApplicationSchema> PendingMutationHandlerRegistry<Schema> {
                 Binding::IDENTITY,
             ));
         }
-        if Binding::WORKFLOW_CONTROL
+        if Binding::WORKFLOW_POSTURE.is_control()
             && handler
                 .body()
                 .creation()
@@ -120,7 +120,7 @@ impl<Schema: ApplicationSchema> super::WorthQueryPrimaryGraphApplicationRuntime<
     where
         Binding: ApplicationMutationBinding<Schema>,
     {
-        if !Binding::WORKFLOW_CONTROL
+        if !Binding::WORKFLOW_POSTURE.is_control()
             || !self
                 .mutation_handlers
                 .entries

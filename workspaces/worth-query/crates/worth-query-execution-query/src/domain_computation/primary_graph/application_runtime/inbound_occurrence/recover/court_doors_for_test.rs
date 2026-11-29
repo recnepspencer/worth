@@ -16,6 +16,7 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
             phase,
             correlation_token,
             request,
+            None,
         )
     }
 }

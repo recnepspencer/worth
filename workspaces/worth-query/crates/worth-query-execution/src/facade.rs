@@ -108,7 +108,7 @@ pub mod runtime {
         WorthQueryInstalledDomainExecutionAuthority, WorthQueryManagedDirectRunAdmissionFailure,
         WorthQueryManagedGraphCallRequest, WorthQueryManagedRunAdmission,
         WorthQueryManagedTruthReadRequest, WorthQueryManagedWorkflowRunAdmissionFailure,
-        WorthQueryRunningDirectRun, WorthQueryRunningWorkflowRun,
+        WorthQueryRunningDirectRun, WorthQueryRunningWorkflow,
         WorthQueryWorkflowGraphStepOutcome, WorthQueryWorkflowRunCleanupOutcome,
         WorthQueryWorkflowRunCleanupReceipt, WorthQueryWorkflowRunTerminal,
     };

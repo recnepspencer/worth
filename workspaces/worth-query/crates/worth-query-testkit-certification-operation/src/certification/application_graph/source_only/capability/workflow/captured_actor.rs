@@ -33,7 +33,7 @@ pub fn publish(
     host: &host::Host<Program>,
 ) -> (
     PublishedWorkflowInstanceRef,
-    ApplicationWorkflowNodeRef<ApplicationWorkflowOperationNode>,
+    ApplicationWorkflowNodeRef<Spec, ApplicationWorkflowOperationNode>,
 ) {
     let scope = request_scope();
     let author = host::authenticate(host, 1, &scope);
@@ -145,7 +145,7 @@ pub fn assert_actor_execution(
         .on_branch(instance.branch());
     let owner = inputs
         .select(workflow, required)
-        .unwrap_or_else(|cause| panic!("original target selection: {cause:?}"));
+        .expect("select the original target");
     let owner =
         match owner.advance(&request) {
             WorthQueryWorkflowOperationAdvance::Refused {

@@ -64,10 +64,10 @@ impl ApplicationWorkflowOperationRef {
             binding: Some((
                 Binding::IDENTITY,
                 std::any::TypeId::of::<Binding>(),
-                Binding::REQUIRES_WORKFLOW_AUTHORITY,
+                Binding::WORKFLOW_POSTURE.requires_workflow_authority(),
             )),
-            workflow_control: Binding::WORKFLOW_CONTROL,
-            workflow_execution_requirements: Binding::workflow_execution_requirements(),
+            workflow_control: Binding::WORKFLOW_POSTURE.is_control(),
+            workflow_execution_requirements: Binding::WORKFLOW_POSTURE.execution_requirements(),
         }
     }
 

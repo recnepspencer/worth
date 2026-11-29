@@ -1,11 +1,11 @@
 //! Provider-time validation for elevation request and approval windows.
 
-use worth_foundational::facade::AspectValue;
+use worth_foundational::facade::{AspectValue, CanonicalTimestamp};
 use worth_query_declaration::facade::application_capability::ApplicationCapabilityValidityTimeline;
 
 use super::super::super::super::authorization::{
     WorthQueryElevationApprovalBinding, WorthQueryElevationCloseBinding,
-    WorthQueryElevationRequestBinding, WorthQueryRuntimeClock,
+    WorthQueryElevationRequestBinding,
 };
 use super::super::super::WorthQueryElevationClosureKind;
 
@@ -47,22 +47,29 @@ impl WorthQueryElevationCommitCurrentness {
         }
     }
 
-    pub fn remains_current(&self, clock: &WorthQueryRuntimeClock) -> bool {
+    pub fn remains_current_at(&self, admitted_at: CanonicalTimestamp) -> bool {
         let timeline = match self {
             Self::Window { timeline, .. } | Self::Close { timeline, .. } => *timeline,
         };
-        let Ok(sample) = clock.sample(timeline) else {
+        let micros_per_unit = match timeline {
+            ApplicationCapabilityValidityTimeline::UnixEpochSeconds => 1_000_000,
+            ApplicationCapabilityValidityTimeline::UnixEpochMilliseconds => 1_000,
+            ApplicationCapabilityValidityTimeline::UtcTimestamp
+            | ApplicationCapabilityValidityTimeline::LocalDate => return false,
+        };
+        let Ok(micros) = u64::try_from(admitted_at.micros_since_unix_epoch) else {
             return false;
         };
+        let now = micros / micros_per_unit;
         match self {
             Self::Window {
                 issued_at,
                 expires_at,
                 ..
             } => matches!(
-                (sample.value(), issued_at, expires_at),
-                (AspectValue::UInt64(now), AspectValue::UInt64(start), AspectValue::UInt64(end))
-                    if start <= now && now < end
+                (issued_at, expires_at),
+                (AspectValue::UInt64(start), AspectValue::UInt64(end))
+                    if *start <= now && now < *end
             ),
             Self::Close {
                 expires_at,
@@ -70,19 +77,17 @@ impl WorthQueryElevationCommitCurrentness {
                 ..
             } => {
                 matches!(
-                    (sample.value(), expires_at, closure_kind),
+                    (expires_at, closure_kind),
                     (
-                        AspectValue::UInt64(now),
                         AspectValue::UInt64(end),
                         WorthQueryElevationClosureKind::Revoked,
-                    ) if now < end
+                    ) if now < *end
                 ) || matches!(
-                    (sample.value(), expires_at, closure_kind),
+                    (expires_at, closure_kind),
                     (
-                        AspectValue::UInt64(now),
                         AspectValue::UInt64(end),
                         WorthQueryElevationClosureKind::Expired,
-                    ) if now >= end
+                    ) if now >= *end
                 )
             }
         }

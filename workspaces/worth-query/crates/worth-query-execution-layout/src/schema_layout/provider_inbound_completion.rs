@@ -39,6 +39,7 @@ pub struct WorthQueryInboundCompletionLayout {
     pub provenance_kind: AspectFieldLocator,
     pub transport_attempt: AspectFieldLocator,
     pub transport_observation: AspectFieldLocator,
+    pub completion_operation: AspectFieldLocator,
 }
 
 pub(super) fn lower_provider_inbound_completion(
@@ -72,12 +73,13 @@ pub(super) fn lower_provider_inbound_completion(
         .required("terminal", ScalarAspectType::String)
         .required("provenance-kind", ScalarAspectType::String)
         .required("transport-attempt", ScalarAspectType::String)
-        .required("transport-observation", ScalarAspectType::String);
+        .required("transport-observation", ScalarAspectType::String)
+        .required("completion-operation", ScalarAspectType::String);
     let contract = aspects()
         .contract()
         .for_key(valid_aspect_key(ASPECT)?)
         .identified_by(identity)
-        .at_revision(aspects().vocabulary().revision(3))
+        .at_revision(aspects().vocabulary().revision(4))
         .struct_aspect(
             shape
                 .finish()
@@ -121,6 +123,7 @@ pub(super) fn lower_provider_inbound_completion(
             provenance_kind: locator("provenance-kind")?,
             transport_attempt: locator("transport-attempt")?,
             transport_observation: locator("transport-observation")?,
+            completion_operation: locator("completion-operation")?,
         },
     ))
 }

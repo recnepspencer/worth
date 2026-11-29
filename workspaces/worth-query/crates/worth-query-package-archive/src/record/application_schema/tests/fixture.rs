@@ -8,7 +8,7 @@ mod operation;
 mod query;
 
 use capability::{application_capability, authorization_path};
-use operation::{aftermath_contract, external_effect, inverse_aftermath_contract};
+use operation::{aftermath_contract, external_effect};
 use query::application_query;
 
 pub(super) const EXPECTED_MEMBER_COUNT: usize = 24;
@@ -166,7 +166,7 @@ fn members(projection_work: Option<usize>) -> Vec<ApplicationSchemaMember> {
         },
         ApplicationSchemaMember::OperationAftermath {
             operation: text("Reverse"),
-            contract: inverse_aftermath_contract(),
+            contract: aftermath_contract(),
         },
     ];
     if let Some(maximum_work_units) = projection_work {

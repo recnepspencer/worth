@@ -87,8 +87,11 @@ pub enum WorthQueryInboundPublicationDenial {
 #[must_use = "retain World completion outcome until terminal custody is settled"]
 pub enum WorthQueryInboundPublicationOutcome {
     AlreadyCompleted,
+    /// The combined mutation performed and its canonical terminal is retained.
+    AtomicPerformed,
     Performed(WorthQueryPerformedInboundCompletion),
     NoEffect,
     ProductUnpublished(WorthQueryUnpublishedInboundCompletion),
+    AtomicUnresolved(crate::domain_computation::primary_graph::WorthQueryApplicationUncommitted),
     Denied(WorthQueryInboundPublicationDenial),
 }

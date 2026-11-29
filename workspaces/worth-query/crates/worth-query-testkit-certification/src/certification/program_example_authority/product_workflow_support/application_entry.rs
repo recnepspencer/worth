@@ -117,11 +117,6 @@ impl worth_query_host::facade::declaration::application_operation::ApplicationMu
 pub type AmendTemporalScope = ApplicationMutationFieldScope<IntentIdentityField>;
 
 impl ApplicationMutationBinding<TemporalHostSchema> for AmendTemporalBinding {
-    fn workflow_execution_requirements(
-    ) -> worth_query_decl::facade::application_operation::ApplicationWorkflowExecutionRequirements
-    {
-        worth_query_decl::facade::application_operation::ApplicationWorkflowExecutionRequirements::not_applicable()
-    }
 
     type Input = AmendTemporalInput;
     type InputBinding = AmendTemporalInputBinding;

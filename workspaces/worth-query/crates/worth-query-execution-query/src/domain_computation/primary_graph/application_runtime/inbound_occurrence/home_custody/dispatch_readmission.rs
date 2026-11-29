@@ -20,7 +20,9 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
             .map_err(Denial::OwnerReadDenied)?;
         for owner in originals {
             let correlation = owner.record().correlation();
-            if self.has_retained_installed_transport_completion(correlation) {
+            if self.has_retained_installed_transport_completion(correlation)
+                || owner.record().inbound().is_some_and(|route| route.completion_operation().is_some())
+            {
                 continue;
             }
             if self

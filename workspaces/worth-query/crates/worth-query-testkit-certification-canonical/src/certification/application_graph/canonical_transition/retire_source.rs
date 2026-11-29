@@ -44,9 +44,6 @@ impl ApplicationMutationBinding<CanonicalSchema> for RetireBinding {
     const IDENTITY: &'static str = "canonical-transition.retire-source.binding.v1";
     const HANDLER_IDENTITY: &'static str = "canonical-transition.retire-source.handler.v1";
     const IDEMPOTENCY_IDENTITY: &'static str = "canonical-transition.retire-source.command.v1";
-    fn workflow_execution_requirements() -> ApplicationWorkflowExecutionRequirements {
-        ApplicationWorkflowExecutionRequirements::not_applicable()
-    }
     fn scope_field() -> DocumentIdentityField {
         DocumentIdentityField::at("DocumentIdentityField")
     }

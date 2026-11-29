@@ -163,9 +163,13 @@ fn sampled_clock_rejects_raw_observations_and_reboot_before_temporal_movement() 
             sampler,
         )
         .unwrap();
+    assert!(view.next_wake(&binding).is_none());
     owner
         .reconcile_managed_temporal_intent(super::active(&binding, "intent:one", 1, 5))
         .unwrap();
+
+    let wake = view.next_wake(&binding).expect("scheduled wake");
+    assert_eq!(wake.remaining(), Duration::from_nanos(5));
 
     let raw = view.observe_managed_clock(BridgeManagedClockObservationParts {
         binding: &binding,
@@ -180,6 +184,7 @@ fn sampled_clock_rejects_raw_observations_and_reboot_before_temporal_movement() 
 
     time.advance(Duration::from_nanos(4));
     time.step_wall_back(Duration::from_secs(20));
+    assert_eq!(wake.remaining(), Duration::from_nanos(1));
     let before_due = view.observe_sampled_managed_clock(&binding, 1).unwrap();
     let BridgeManagedClockObservationOutcome::Accepted(before_due) = before_due else {
         panic!("first observation should advance");
@@ -189,6 +194,7 @@ fn sampled_clock_rejects_raw_observations_and_reboot_before_temporal_movement() 
 
     time.reboot_epoch();
     time.advance(Duration::from_nanos(5));
+    assert!(view.next_wake(&binding).is_none());
     let after_reboot = view.observe_sampled_managed_clock(&binding, 2);
     assert!(
         matches!(after_reboot, Err(error) if error.kind() == BridgeManagedTemporalDenialKind::ForeignClockTimeline)

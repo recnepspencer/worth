@@ -40,9 +40,6 @@ macro_rules! decision {
                 "worth.query.tests.managed-parent-decision-handler.v1";
             const IDEMPOTENCY_IDENTITY: &'static str =
                 "worth.query.tests.managed-parent-decision-key.v1";
-            fn workflow_execution_requirements() -> ApplicationWorkflowExecutionRequirements {
-                ApplicationWorkflowExecutionRequirements::not_applicable()
-            }
             fn scope_field() -> PrincipalIdentity<S> {
                 principal_identity::<S>()
             }

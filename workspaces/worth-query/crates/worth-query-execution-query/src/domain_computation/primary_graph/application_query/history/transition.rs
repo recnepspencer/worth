@@ -113,6 +113,7 @@ impl WorldTransition {
         };
         Ok(HistoryTransition {
             page: Page {
+                continuation: None,
                 source_visits: self.world.page.source_visits(),
                 complete: matches!(&position, HistoryPosition::Complete),
                 newly_owned_bytes: storage::add(&[self.newly_owned_bytes, native_bytes])?,
@@ -165,6 +166,7 @@ pub fn prepare_native(
     };
     Ok(HistoryTransition {
         page: Page {
+            continuation: None,
             complete,
             source_visits: native.source_visits(),
             newly_owned_bytes: storage::add(&[size_of::<Page>(), native.owned_backing_bytes()])?,
@@ -179,6 +181,7 @@ pub fn prepare_native(
 pub fn complete() -> HistoryTransition {
     HistoryTransition {
         page: Page {
+            continuation: None,
             world: None,
             native: None,
             complete: true,

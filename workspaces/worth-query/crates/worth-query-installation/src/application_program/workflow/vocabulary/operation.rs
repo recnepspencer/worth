@@ -21,7 +21,7 @@ impl InstalledWorkflowOperation {
             input_type: reference.input_type().clone(),
             binding_type: std::any::TypeId::of::<Binding>(),
             binding_identity: Binding::IDENTITY,
-            requires_workflow_authority: Binding::REQUIRES_WORKFLOW_AUTHORITY,
+            requires_workflow_authority: Binding::WORKFLOW_POSTURE.requires_workflow_authority(),
             supports_local_workflow_action,
             admission_identity: None,
             capability: <Binding::Admission as worth_query_declaration::facade::application_operation::ApplicationMutationAdmissionMode>::capability_identity(),

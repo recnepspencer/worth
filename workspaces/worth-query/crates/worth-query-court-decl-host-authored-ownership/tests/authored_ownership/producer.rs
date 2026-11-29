@@ -74,9 +74,6 @@ impl<S: Scenario> ApplicationMutationBinding<S> for Binding<S> {
     const IDENTITY: &'static str = "authored-ownership.create.v1";
     const HANDLER_IDENTITY: &'static str = "authored-ownership.handler.v1";
     const IDEMPOTENCY_IDENTITY: &'static str = "authored-ownership.key.v1";
-    fn workflow_execution_requirements() -> ApplicationWorkflowExecutionRequirements {
-        ApplicationWorkflowExecutionRequirements::not_applicable()
-    }
     fn scope_field() -> Id<S> {
         schema::id::<S>()
     }

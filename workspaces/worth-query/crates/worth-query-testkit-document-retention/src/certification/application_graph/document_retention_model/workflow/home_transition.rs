@@ -31,7 +31,7 @@ pub use reviewed::reviewed;
 pub type WorkflowHome<Program> =
     WorthQueryApplicationHome<Schema, Program>;
 /// The guarded operation node a proposal captures its target input for.
-pub type TargetNode = ApplicationWorkflowNodeRef<ApplicationWorkflowOperationNode>;
+pub type TargetNode = ApplicationWorkflowNodeRef<GovernedDocumentWorkflow, ApplicationWorkflowOperationNode>;
 
 /// The workflow-holding predecessor; it has no authored Signal programme.
 pub struct SourceProgram;

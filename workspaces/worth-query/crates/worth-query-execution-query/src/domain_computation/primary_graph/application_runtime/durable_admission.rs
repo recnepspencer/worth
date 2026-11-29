@@ -29,9 +29,9 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
             .ok_or(Denial::DurableStateAdmission(
                 DurableDenial::UndeclaredSupplierCapabilities,
             ))?;
-        let workflow = Binding::REQUIRES_WORKFLOW_AUTHORITY
-            || Binding::WORKFLOW_CONTROL
-            || Binding::workflow_execution_requirements().is_applicable();
+        let workflow = Binding::WORKFLOW_POSTURE.requires_workflow_authority()
+            || Binding::WORKFLOW_POSTURE.is_control()
+            || Binding::WORKFLOW_POSTURE.execution_requirements().is_applicable();
         if let Some(inbound) = shape.external_original_inbound() {
             self.admit_external_original_requirements(declared, workflow, inbound)?;
         }

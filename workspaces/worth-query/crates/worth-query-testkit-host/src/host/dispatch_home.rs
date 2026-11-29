@@ -15,6 +15,7 @@ use worth_query_host::facade::{
     WorthQueryApplicationHomeLocation, WorthQueryApplicationHomeRequest,
 };
 
+mod authorization;
 pub mod inbound_action;
 pub mod inbound_source;
 pub mod notify;
@@ -46,6 +47,13 @@ impl ApplicationActionDelivery<DispatchHomeSchema, inbound_action::InboundNotice
     type Mode = ApplicationSourceCompletion;
     const IDENTITY: &'static str = "worth.query.host.dispatch-home.inbound-notice-completion.v1";
 }
+pub struct AtomicNoticeCompletion;
+impl ApplicationActionDelivery<DispatchHomeSchema, inbound_action::InboundNoticeBinding<inbound_source::AtomicNotice>>
+    for AtomicNoticeCompletion
+{
+    type Mode = ApplicationSourceCompletion;
+    const IDENTITY: &'static str = "worth.query.host.dispatch-home.atomic-notice-completion.v1";
+}
 impl ApplicationFeature<DispatchHomeSchema> for DispatchFeature {
     type Inputs = ApplicationFeatureInputLeaf;
     const IDENTITY: &'static str = "worth.query.host.dispatch-home.feature.v1";
@@ -64,6 +72,8 @@ impl ApplicationProgramDefinition<DispatchHomeSchema> for DispatchHomeProgram {
                 .action::<recoverable::RecoverableNoticeBinding, RecoverableNoticeCompletion>()
                 .finish_action()
                 .action::<inbound_action::InboundNoticeBinding, InboundNoticeCompletion>()
+                .finish_action()
+                .action::<inbound_action::InboundNoticeBinding<inbound_source::AtomicNotice>, AtomicNoticeCompletion>()
                 .finish_action()
                 .finish(),
         ]

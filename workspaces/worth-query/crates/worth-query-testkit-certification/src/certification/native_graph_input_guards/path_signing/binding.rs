@@ -41,10 +41,8 @@ macro_rules! worlds_certification_native_graph_input_guards_path_signing_binding
                 concat!("worth.query.signed-path.handler.", stringify!($name));
             const IDEMPOTENCY_IDENTITY: &'static str =
                 concat!("worth.query.signed-path.request.", stringify!($name));
-            const REQUIRES_APPLICATION_PROGRAM: bool = true;
-            fn workflow_execution_requirements() -> ApplicationWorkflowExecutionRequirements {
-                ApplicationWorkflowExecutionRequirements::not_applicable()
-            }
+            const WORKFLOW_POSTURE: worth_query_decl::facade::application_operation::WorkflowPosture<Schema> =
+                worth_query_decl::facade::application_operation::WorkflowPosture::Program;
             fn scope_field() -> RowIdentity {
                 RowIdentity::at("RowIdentity")
             }

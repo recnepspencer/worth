@@ -20,7 +20,7 @@ pub fn install<
         return Ok(None);
     };
     let denied = || Denial::new(Kind::OperationBodyUnavailable, Binding::IDENTITY);
-    if Binding::WORKFLOW_CONTROL
+    if Binding::WORKFLOW_POSTURE.is_control()
         || body.succession().is_some()
         || body
             .creation()

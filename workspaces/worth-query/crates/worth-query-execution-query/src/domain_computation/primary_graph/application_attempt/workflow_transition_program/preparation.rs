@@ -209,4 +209,8 @@ where
 }
 
 #[doc(hidden)]
-pub struct WorthQueryWorkflowAdvanceAdapter;
+pub mod advancement {
+    pub use super::{actor_denial::*, adapter_body::*, adapter_commit::*, adapter_owner::*, adapter_replay::*};
+    pub use super::local_actions::prepare_local_action;
+    pub use super::super::actor_context::bind_operation_actor_context;
+}

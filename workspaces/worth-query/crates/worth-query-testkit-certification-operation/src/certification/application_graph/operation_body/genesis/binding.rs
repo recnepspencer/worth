@@ -30,9 +30,8 @@ pub struct CreateBinding<const MODE: u64>;
 impl<const MODE: u64> ApplicationMutationBinding<DocumentRetentionSchema<MODE>>
     for CreateBinding<MODE>
 {
-    fn workflow_execution_requirements() -> ApplicationWorkflowExecutionRequirements {
-        ApplicationWorkflowExecutionRequirements::not_applicable()
-    }
+    const WORKFLOW_POSTURE: worth_query_host::facade::declaration::application_operation::WorkflowPosture<DocumentRetentionSchema<MODE>> =
+        worth_query_host::facade::declaration::application_operation::WorkflowPosture::Program;
     type Input = CreateInput;
     type InputBinding = CreateInputBinding;
     type Result = ();
@@ -53,7 +52,6 @@ impl<const MODE: u64> ApplicationMutationBinding<DocumentRetentionSchema<MODE>>
     const IDENTITY: &'static str = "worth.query.body-court.create.v1";
     const HANDLER_IDENTITY: &'static str = "worth.query.body-court.create-body.v1";
     const IDEMPOTENCY_IDENTITY: &'static str = "worth.query.body-court.create-command.v1";
-    const REQUIRES_APPLICATION_PROGRAM: bool = true;
 
     fn scope_field() -> TenantIdentity {
         TenantIdentity::at("TenantIdentity")

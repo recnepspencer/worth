@@ -12,7 +12,7 @@ use worth_query_declaration::facade::{
     application_capability::ApplicationCapabilityRequest,
     application_query::{
         ApplicationHistoryQueryBinding, ApplicationQueryBinding, ApplicationQueryIntent,
-        ApplicationQueryScopeBinding, ApplicationQueryScopeResolution,
+        ApplicationQueryScopeBinding, ApplicationQueryScopeResolution, HistoryRefValue,
     },
     application_schema::{
         ApplicationOperationMarkerIdentity, ApplicationSchema, ApplicationStructuredValueBinding,
@@ -54,9 +54,13 @@ pub struct WorthQueryRecordChange {
     structural_change: RecordStructuralChange,
     changed_aspects: Vec<AspectKey>,
     contains_opaque_aspect: bool,
+    producer: Option<HistoryRefValue>,
 }
 
 impl WorthQueryRecordChange {
+    pub fn produced_by(&self) -> Option<HistoryRefValue> {
+        self.producer
+    }
     pub fn commit(&self) -> CommitId {
         self.commit
     }
@@ -250,6 +254,7 @@ fn copy_page_steps(
             structural_change: entry.structural_change(),
             changed_aspects: entry.changed_aspects().cloned().collect(),
             contains_opaque_aspect: entry.contains_opaque_aspect(),
+            producer: entry.produced_by(),
         })
     }));
 }

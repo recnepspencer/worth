@@ -87,7 +87,11 @@ impl ApplicationValueEncodeDenial {
 
 impl std::fmt::Display for ApplicationValueEncodeDenial {
     fn fmt(&self, output: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        output.write_str("application value encoding refused")
+        output.write_str(match self {
+            Self::Canonical { .. } => "The canonical value encoder refused the value.",
+            Self::Validation(_) => "The value failed validation.",
+            Self::CodecRejected { .. } => "The declared value codec refused the value.",
+        })
     }
 }
 

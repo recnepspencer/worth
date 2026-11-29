@@ -75,6 +75,7 @@ pub(super) fn extend(members: &mut Vec<ApplicationSchemaMember>) {
             .unwrap(),
         },
         ApplicationSchemaMember::OperationInboundOccurrence {
+            completion_operation: None,
             operation: "BudgetEmit".into(),
             effect: "BudgetNotification".into(),
             protocol: ApplicationInboundOccurrenceProtocol::new(

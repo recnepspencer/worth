@@ -1,35 +1,8 @@
-//! Installed recorded-inverse mechanism.
+//! Installed field and relation pre-image descriptors.
 
 use worth_query_declaration::facade::application_aftermath::{
-    PortablePreImageDemand, PortablePreImageLocus, PortableRecordedInverse,
+    PortablePreImageDemand, PortablePreImageLocus,
 };
-
-use super::super::lowering_correspondence::InstalledLoweringCorrespondence;
-use super::super::postcondition::InstalledAftermathPostcondition;
-
-/// Installed Bridge lowering correspondence — resolved typed value (R8.9).
-///
-/// The diagnostic slot string is retained for explanation only. Binding identity
-/// is the resolved correspondence digest, generation, and graph participation.
-#[derive(Clone, Debug, Eq, PartialEq, Ord, PartialOrd, Hash)]
-pub struct InstalledLoweringCorrespondenceRef {
-    resolved: InstalledLoweringCorrespondence,
-}
-
-impl InstalledLoweringCorrespondenceRef {
-    pub(crate) fn from_resolved(resolved: InstalledLoweringCorrespondence) -> Self {
-        Self { resolved }
-    }
-
-    pub const fn resolved(&self) -> &InstalledLoweringCorrespondence {
-        &self.resolved
-    }
-
-    /// Diagnostic label only — never use as binding identity.
-    pub fn correspondence_slot(&self) -> &str {
-        self.resolved.correspondence_slot()
-    }
-}
 
 /// Installed pre-image demand bound by the operation's declared reads.
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -114,46 +87,5 @@ impl InstalledPreImageLocus {
 
     pub fn field(&self) -> &str {
         &self.field
-    }
-}
-
-/// Installed recorded-inverse correction mechanism.
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub struct InstalledRecordedInverse {
-    inverse_operation_slot: String,
-    lowering_correspondence: InstalledLoweringCorrespondenceRef,
-    postcondition: InstalledAftermathPostcondition,
-    preimage_demand: InstalledPreImageDemand,
-}
-
-impl InstalledRecordedInverse {
-    pub(crate) fn from_portable(
-        portable: &PortableRecordedInverse,
-        lowering_correspondence: InstalledLoweringCorrespondence,
-    ) -> Self {
-        Self {
-            inverse_operation_slot: portable.inverse_operation_slot().to_owned(),
-            lowering_correspondence: InstalledLoweringCorrespondenceRef::from_resolved(
-                lowering_correspondence,
-            ),
-            postcondition: InstalledAftermathPostcondition::from_declared(portable.postcondition()),
-            preimage_demand: InstalledPreImageDemand::from_portable(portable.preimage_demand()),
-        }
-    }
-
-    pub fn inverse_operation_slot(&self) -> &str {
-        &self.inverse_operation_slot
-    }
-
-    pub const fn lowering_correspondence(&self) -> &InstalledLoweringCorrespondenceRef {
-        &self.lowering_correspondence
-    }
-
-    pub const fn postcondition(&self) -> &InstalledAftermathPostcondition {
-        &self.postcondition
-    }
-
-    pub const fn preimage_demand(&self) -> &InstalledPreImageDemand {
-        &self.preimage_demand
     }
 }

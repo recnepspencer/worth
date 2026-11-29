@@ -30,6 +30,7 @@ use crate::ports::OpaqueAuthoredEditStage;
 /// Unpacked internal fields of a `WorthQueryApplicationEffectProgram` for upper
 /// execution split crates only.
 pub struct EffectProgramParts<Schema, Operation, Input, Scope> {
+    pub inbound_completion: Option<Arc<crate::domain_computation::application_aftermath::WorthQueryAcceptedInboundOccurrence>>,
     pub producer_round_limits: (NonZeroUsize, NonZeroUsize),
     pub authored_stages: Vec<OpaqueAuthoredEditStage<Schema>>,
     pub synchronous_outputs: Vec<CapturedSynchronousOutputs>,
@@ -169,6 +170,7 @@ impl<Schema, Operation, Input, Scope> EffectProgramInternalPort<Schema, Operatio
             retain_output_demand_observation: parts.retain_output_demand_observation,
             retain_client_observation: parts.retain_client_observation,
             producer_required_invariants: parts.producer_required_invariants,
+            inbound_completion: parts.inbound_completion,
             output_currentness_facts: parts.output_currentness_facts,
             content_attachments: parts.content_attachments,
         }
@@ -192,6 +194,7 @@ impl<Schema, Operation, Input, Scope> EffectProgramInternalPort<Schema, Operatio
             retain_output_demand_observation: self.retain_output_demand_observation,
             retain_client_observation: self.retain_client_observation,
             producer_required_invariants: self.producer_required_invariants,
+            inbound_completion: self.inbound_completion,
             output_currentness_facts: self.output_currentness_facts,
             content_attachments: self.content_attachments,
         }

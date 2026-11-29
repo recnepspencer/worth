@@ -1,7 +1,7 @@
 //! Replay-resolution adapters for workflow condition and operation progression.
 
 use super::{
-    ApplicationMutationBinding, ApplicationSchema, InnerAdapter, PreparedWorkflowAdvance,
+    ApplicationMutationBinding, ApplicationSchema, advancement, PreparedWorkflowAdvance,
     RequiredWorkflowCondition, RequiredWorkflowOperation, WorkflowProgressOutcome,
     WorthQueryAdvancementPhase, WorthQueryApplicationCommitReceipt,
     WorthQueryApplicationIdempotencyBinding, WorthQueryApplicationIdempotencyResolutionDenial,
@@ -23,7 +23,7 @@ impl WorthQueryWorkflowAdvanceAdapter {
         Operation: 'static,
         Input: Clone + Send + Sync + 'static,
     {
-        InnerAdapter::resolve_condition_replay::<Schema, Operation, Input, Scope>(
+        advancement::resolve_condition_replay::<Schema, Operation, Input, Scope>(
             phase,
             runtime,
             prepared,
@@ -51,7 +51,7 @@ impl WorthQueryWorkflowAdvanceAdapter {
         Input: Clone + Send + Sync + 'static,
         Binding: ApplicationMutationBinding<Schema>,
     {
-        InnerAdapter::resolve_operation_replay::<Schema, Operation, Input, Scope, Binding>(
+        advancement::resolve_operation_replay::<Schema, Operation, Input, Scope, Binding>(
             phase,
             runtime,
             prepared,

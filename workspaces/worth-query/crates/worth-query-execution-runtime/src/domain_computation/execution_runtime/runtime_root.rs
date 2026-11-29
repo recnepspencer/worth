@@ -1,6 +1,7 @@
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 
+use worth_query_execution_contracts::facade::runtime_time::WorthQueryRuntimeClock;
 use worth_query_installation::facade::{
     WorthQueryAdmittedPortableDomainPackage, WorthQueryInstallationGeneration,
     WorthQueryInstallationRuntimeIdentity, WorthQueryInstalledPackageIndex,
@@ -27,6 +28,7 @@ pub struct WorthQueryExecutionRuntime {
     application_query_resources: WorthQueryApplicationQueryResourceProfile,
     output_demand_resources: WorthQueryOutputDemandResourceProfile,
     branch_coordination_resources: WorthQueryBranchCoordinationResourceProfile,
+    clock: WorthQueryRuntimeClock,
 }
 
 /// Move-only construction authority for one execution runtime.
@@ -39,6 +41,7 @@ pub struct WorthQueryExecutionRuntimeInstaller {
     application_query_resources: WorthQueryApplicationQueryResourceProfile,
     output_demand_resources: WorthQueryOutputDemandResourceProfile,
     branch_coordination_resources: WorthQueryBranchCoordinationResourceProfile,
+    clock: WorthQueryRuntimeClock,
 }
 
 /// Borrow the graph installed at this execution root for typed Query downcast.
@@ -69,6 +72,7 @@ impl WorthQueryExecutionRuntimeInstaller {
             application_query_resources: WorthQueryApplicationQueryResourceProfile::default(),
             output_demand_resources: WorthQueryOutputDemandResourceProfile::default(),
             branch_coordination_resources: WorthQueryBranchCoordinationResourceProfile::default(),
+            clock: WorthQueryRuntimeClock::system(),
         }
     }
 
@@ -127,6 +131,7 @@ impl WorthQueryExecutionRuntimeInstaller {
                 application_query_resources: self.application_query_resources,
                 output_demand_resources: self.output_demand_resources,
                 branch_coordination_resources: self.branch_coordination_resources,
+                clock: self.clock,
             },
             retained_installation_runtime,
         ))
@@ -140,6 +145,10 @@ impl Default for WorthQueryExecutionRuntimeInstaller {
 }
 
 impl WorthQueryExecutionRuntime {
+    pub fn clock(&self) -> &WorthQueryRuntimeClock {
+        &self.clock
+    }
+
     pub const fn branch_coordination_resource_profile(
         &self,
     ) -> WorthQueryBranchCoordinationResourceProfile {

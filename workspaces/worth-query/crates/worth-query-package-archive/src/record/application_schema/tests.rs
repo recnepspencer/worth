@@ -12,12 +12,10 @@ mod inspection;
 mod invariant;
 mod managed_index;
 mod mutation_description;
-mod omitted_reversal;
 mod operation_body;
 mod projected_member_domain;
 mod query_context;
 mod relation_integrity;
-mod relation_preimage;
 mod resource;
 mod resource_path;
 mod retired_fact_budget;
@@ -179,7 +177,8 @@ fn inbound_occurrence_round_trips_under_new_tag_without_changing_old_effect_tag(
     };
 
     let one = NonZeroU64::new(1).unwrap();
-    let member = ApplicationSchemaMember::OperationInboundOccurrence {
+    let mut member = ApplicationSchemaMember::OperationInboundOccurrence {
+        completion_operation: None,
         operation: "notify".to_owned(),
         effect: "death-notice".to_owned(),
         protocol: ApplicationInboundOccurrenceProtocol::new(
@@ -202,10 +201,16 @@ fn inbound_occurrence_round_trips_under_new_tag_without_changing_old_effect_tag(
     };
     assert_eq!(super::member::member_tag(&member), 30);
     assert_eq!(decode_member(&encode_member(&member)), member);
-    assert_eq!(
-        super::member::member_tag(&fixture::complete_untrusted_schema_record().members()[15]),
-        17,
-    );
+    let ApplicationSchemaMember::OperationInboundOccurrence {
+        completion_operation,
+        ..
+    } = &mut member
+    else {
+        unreachable!()
+    };
+    *completion_operation = Some("mark-death-notice-verified".to_owned());
+    assert_eq!(super::member::member_tag(&member), 64);
+    assert_eq!(decode_member(&encode_member(&member)), member);
 }
 
 #[test]

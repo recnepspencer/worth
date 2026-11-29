@@ -14,34 +14,32 @@ use worth_query_installation::facade::{
     ApplicationSchema, WorthQueryInstalledApplicationWorkflowSpec,
 };
 
-impl WorthQueryWorkflowAdvanceAdapter {
-    pub fn bind_operation_actor_context<Schema, Spec, Binding>(
-        access: &worth_query_execution_contracts::facade::WorthQueryProgramPublicationAccess,
-        installed: &WorthQueryInstalledApplicationWorkflowSpec<Schema, Spec>,
-        required: &RequiredWorkflowOperation,
-    ) -> Result<Option<WorthQueryWorkflowActorContext>, WorthQueryApplicationAttemptDenial>
-    where
-        Schema: ApplicationSchema,
-        Spec: ApplicationWorkflowSpec<Schema = Schema>,
-        Binding: ApplicationMutationBinding<Schema>,
-    {
-        WorthQueryWorkflowActorContext::build::<Schema, Spec, Binding>(
-            access,
-            required.original_runtime(),
-            installed,
-            required.original_instance(),
-            Command::Operation {
-                required: OperationActorCommand {
-                    captured_input: required.captured_input_ref().cloned(),
-                    instance: required.instance(),
-                    branch: required.branch(),
-                    node_path: required.node_path().to_owned(),
-                    operation: required.operation().to_owned(),
-                    binding: required.binding().map(str::to_owned),
-                    input_identity: *required.input_identity(),
-                    original_sources: required.original_sources().cloned(),
-                },
+pub fn bind_operation_actor_context<Schema, Spec, Binding>(
+    access: &worth_query_execution_contracts::facade::WorthQueryProgramPublicationAccess,
+    installed: &WorthQueryInstalledApplicationWorkflowSpec<Schema, Spec>,
+    required: &RequiredWorkflowOperation,
+) -> Result<Option<WorthQueryWorkflowActorContext>, WorthQueryApplicationAttemptDenial>
+where
+    Schema: ApplicationSchema,
+    Spec: ApplicationWorkflowSpec<Schema = Schema>,
+    Binding: ApplicationMutationBinding<Schema>,
+{
+    WorthQueryWorkflowActorContext::build::<Schema, Spec, Binding>(
+        access,
+        required.original_runtime(),
+        installed,
+        required.original_instance(),
+        Command::Operation {
+            required: OperationActorCommand {
+                captured_input: required.captured_input_ref().cloned(),
+                instance: required.instance(),
+                branch: required.branch(),
+                node_path: required.node_path().to_owned(),
+                operation: required.operation().to_owned(),
+                binding: required.binding().map(str::to_owned),
+                input_identity: *required.input_identity(),
+                original_sources: required.original_sources().cloned(),
             },
-        )
-    }
+        },
+    )
 }

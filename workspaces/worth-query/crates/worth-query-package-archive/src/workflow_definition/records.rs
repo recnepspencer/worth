@@ -275,6 +275,7 @@ pub(super) const fn control_tag(outcome: ApplicationWorkflowControlOutcome) -> u
         ApplicationWorkflowControlOutcome::NavigatedBack => 8,
         ApplicationWorkflowControlOutcome::Returned => 9,
         ApplicationWorkflowControlOutcome::Terminated => 10,
+        ApplicationWorkflowControlOutcome::TimedOut => 11,
     }
 }
 
@@ -302,6 +303,7 @@ pub(super) fn control_outcome(tag: u8) -> Result<ApplicationWorkflowControlOutco
         6 => ApplicationWorkflowControlOutcome::ConditionSatisfied,
         7 => ApplicationWorkflowControlOutcome::ConditionUnsatisfied,
         8 => ApplicationWorkflowControlOutcome::NavigatedBack,
+        11 => ApplicationWorkflowControlOutcome::TimedOut,
         _ => return Err(Denial::new(Kind::UnsupportedRecordVariant)),
     })
 }

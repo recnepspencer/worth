@@ -104,7 +104,7 @@ where
                 &mut compiled,
                 maximum_transitions,
                 budget,
-                WorkflowInstanceObservationPurpose::Close,
+                WorkflowInstanceObservationPurpose::Cancel,
             )?;
             let Some(live_membership) = observed.live_membership else {
                 return Err(WorthQueryApplicationAttemptDenial::new(

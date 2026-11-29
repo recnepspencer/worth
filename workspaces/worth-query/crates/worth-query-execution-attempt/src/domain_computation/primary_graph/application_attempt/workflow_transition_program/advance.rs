@@ -1,8 +1,11 @@
-use crate::domain_computation::primary_graph::application_attempt::workflow_deadline::WorkflowPreparationTime;
+use crate::domain_computation::primary_graph::application_attempt::workflow_deadline::{
+    WorkflowDeadlineAdmission, WorkflowPreparationTime, deadline_elapsed,
+};
 pub mod admission;
 pub use admission::authorize_advance;
 pub mod navigation;
 pub mod proposal;
+pub(crate) mod timeout;
 use super::*;
 
 pub fn materialize_admitted_workflow_transition<Spec, Schema, Operation, Input, Scope>(
@@ -79,6 +82,25 @@ where
             super::super::workflow_instance_observation::WorkflowInstanceObservationPurpose::Advance,
         )
     })?;
+    let deadline = reads.bind_workflow_deadline(
+        execution, time, &layout, instance.entity_id(), observed.live_membership.is_some(),
+    );
+    let refused = match deadline {
+        Ok(WorkflowDeadlineAdmission::Open) => None,
+        Ok(WorkflowDeadlineAdmission::Elapsed) => {
+            let prepared = timeout::prepare(
+                &mut reads, execution, (&layout, &compiled), instance.entity_id(), &mut observed, facts,
+            )?;
+            return Ok(refuse_after_replay(reads, &layout, instance.entity_id(), request_kind,
+                observed.replays, deadline_elapsed()).with_deadline(Some(prepared)));
+        }
+        Ok(WorkflowDeadlineAdmission::Latched) => Some(deadline_elapsed()),
+        Err(cause) => Some(cause),
+    };
+    if let Some(refused) = refused {
+        return Ok(refuse_after_replay(reads, &layout, instance.entity_id(), request_kind,
+            observed.replays, refused));
+    }
     let (live_membership, retire_live_membership) = match observed.live_membership {
         Some(membership) => (membership, true),
         None => {
@@ -111,18 +133,15 @@ where
                     &compiled,
                 )
             })?;
-            if observed.transitions.is_empty() {
-                return Err(denial(
-                    WorthQueryApplicationAttemptDenialKind::WorkflowTransitionAlreadySettled,
-                    "settled workflow instance has no exact transition",
-                ));
-            }
             let (settled_index, _) = observed
                 .transitions
                 .iter()
                 .enumerate()
                 .max_by_key(|(_, transition)| transition.settlement.occurrence())
-                .expect("settled transition inventory was checked as nonempty");
+                .ok_or_else(|| denial(
+                    WorthQueryApplicationAttemptDenialKind::WorkflowTransitionAlreadySettled,
+                    "settled workflow instance has no exact transition",
+                ))?;
             let settled = observed.transitions.remove(settled_index);
             let selected = select_terminal_transition(
                 &compiled,
@@ -164,6 +183,12 @@ where
                 });
         }
     };
+    let allowance = match observed.ensure_step_left() {
+        Ok(allowance) => allowance,
+        Err(refused) => return Ok(refuse_after_replay(
+            reads, &layout, instance.entity_id(), request_kind, observed.replays, refused,
+        )),
+    };
     let proposal = if matches!(request_kind, WorkflowTransitionRequestKind::Advance) {
         crate::domain_computation::primary_graph::workflow::instance::select_current_proposal_need(
             &compiled,
@@ -175,28 +200,6 @@ where
     if let Some(proposal) = proposal {
         return Ok(reads.await_proposal(&layout, instance.entity_id(), proposal, &mut observed));
     }
-    // A step recorded before the budget is spent or the deadline passes
-    // still replays after it.
-    let allowance = match observed.ensure_step_left().and_then(|allowance| {
-        reads
-            .bind_workflow_deadline(execution, time, &layout, instance.entity_id())
-            .map(|_| allowance)
-    }) {
-        Ok(allowance) => allowance,
-        Err(refused) => {
-            let entity = instance.entity_id();
-            let replays = std::mem::take(&mut observed.replays);
-            return Ok(match request_kind {
-                WorkflowTransitionRequestKind::NavigateBack => {
-                    reads.navigation_replay_denial(&layout, entity, replays, refused)
-                }
-                _ => {
-                    let replays = publication::PreparedWorkflowTransitionReplays::retained(replays);
-                    reads.replay_only_denial(&layout, entity, replays, refused)
-                }
-            });
-        }
-    };
     if let WorkflowTransitionRequestKind::LocalAction {
         kind,
         requested,
@@ -285,6 +288,7 @@ where
     let prepared = match selected.kind().clone() {
         SelectedWorkflowTransitionKind::AwaitInbound(inbound) => reads
             .materialize_inbound_wait_transition(
+                execution,
                 &layout,
                 compiled,
                 instance,
@@ -356,7 +360,10 @@ where
                 live_membership,
                 false,
                 facts,
-                handoff_facts.expect("operation handoff facts were selected"),
+                handoff_facts.ok_or_else(|| denial(
+                    WorthQueryApplicationAttemptDenialKind::WorkflowTransitionAffinityMismatch,
+                    "operation handoff has no retained facts",
+                ))?,
                 observed.progress_basis.progress(),
                 operation,
                 allowance,
@@ -367,4 +374,26 @@ where
         )),
     }?;
     Ok(prepared.with_replays(replays.with_probe_identity(replay_probe_identity)))
+}
+
+
+fn refuse_after_replay<Schema, Operation, Input, Scope>(
+    reads: WorthQueryCompleteApplicationReadSet<Schema, Operation, Input, Scope, WorthQueryProjectedApplicationMutation>,
+    layout: &crate::domain_computation::primary_graph::workflow::schema::WorthQueryWorkflowLayout,
+    instance: worth_relational::facade::identity::EntityId,
+    request: WorkflowTransitionRequestKind,
+    retained: crate::domain_computation::primary_graph::workflow::instance::WorkflowTransitionReplayRetention,
+    denial: WorthQueryApplicationAttemptDenial,
+) -> PreparedWorkflowAdvance<Schema, Operation, Input, Scope>
+where
+    Schema: ApplicationSchema,
+    Operation: ApplicationOperationMarkerIdentity<Schema> + 'static,
+{
+    if matches!(request, WorkflowTransitionRequestKind::NavigateBack) {
+        reads.navigation_replay_denial(layout, instance, retained, denial)
+    } else {
+        reads.replay_only_denial(
+            layout, instance, publication::PreparedWorkflowTransitionReplays::retained(retained), denial,
+        )
+    }
 }

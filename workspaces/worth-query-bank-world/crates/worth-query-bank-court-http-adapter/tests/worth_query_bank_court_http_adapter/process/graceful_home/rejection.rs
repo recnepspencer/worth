@@ -85,9 +85,6 @@ impl ApplicationMutationBinding<RailHomeSchema> for UnservedNoticeBinding {
     const IDENTITY: &'static str = "worth.bank.rail-home.unserved.v1";
     const HANDLER_IDENTITY: &'static str = "worth.bank.rail-home.unserved-handler.v1";
     const IDEMPOTENCY_IDENTITY: &'static str = "worth.bank.rail-home.unserved-command.v1";
-    fn workflow_execution_requirements() -> ApplicationWorkflowExecutionRequirements {
-        ApplicationWorkflowExecutionRequirements::not_applicable()
-    }
     fn scope_field() -> Number {
         Number::at("AccountNumber")
     }

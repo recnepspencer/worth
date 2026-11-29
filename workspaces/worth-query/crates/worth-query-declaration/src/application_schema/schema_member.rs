@@ -259,6 +259,7 @@ pub enum ApplicationSchemaMember {
         protocol: super::ApplicationInboundOccurrenceProtocol,
         source_identity: String,
         limits: super::ApplicationInboundOccurrenceLimits,
+        completion_operation: Option<String>,
     },
     /// Declared aftermath contract for one mutation operation.
     ///

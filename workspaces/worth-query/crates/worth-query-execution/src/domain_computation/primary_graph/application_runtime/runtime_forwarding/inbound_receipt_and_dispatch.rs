@@ -48,7 +48,7 @@ mod domain_computation_primary_graph_application_runtime_inbound_occurrence_rece
             request: &WorthQueryRequestScope,
         ) -> Result<WorthQueryInboundReceipt, WorthQueryInboundAdmissionDenial> {
             self.inner
-                .receive_inbound_occurrence(handle, envelope, request)
+                .receive_inbound_occurrence(Some(self), handle, envelope, request)
         }
     }
 }
@@ -90,7 +90,7 @@ mod domain_computation_primary_graph_application_runtime_inbound_occurrence_rece
             handle: &WorthQueryInboundVerifierHandle,
             envelope: &'a [u8],
         ) -> Result<WorthQueryAuthenticatedInboundOccurrence<'a, Schema>, Denial> {
-            self.inner.authenticate_inbound_occurrence(handle, envelope)
+            self.inner.authenticate_inbound_occurrence(handle, envelope, Some(self))
         }
     }
 }

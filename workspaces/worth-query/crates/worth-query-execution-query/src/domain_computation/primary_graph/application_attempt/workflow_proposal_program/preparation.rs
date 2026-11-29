@@ -8,6 +8,7 @@ use worth_query_declaration::facade::{
     application_schema::ApplicationOperationMarkerIdentity,
 };
 use worth_query_execution_attempt::facade::ports::workflow_read_set;
+use worth_query_execution_attempt::facade::domain_computation::primary_graph::application_attempt::workflow_proposal_program::WorkflowProposalPreparation;
 use worth_query_execution_attempt::facade::ports::AdmittedOperationExecutionPort as _;
 use worth_query_execution_attempt::facade::ports::ProjectedReadSetInternalPort as _;
 use worth_query_execution_attempt::facade::ports::{
@@ -43,6 +44,7 @@ pub enum WorkflowProposalPreparationDenial {
     Binding(WorkflowProposalBindingDenial),
     Projection(WorthQueryOperationProjectionDenial),
     Attempt(WorthQueryApplicationAttemptDenial),
+    DeadlinePublication(Box<crate::domain_computation::primary_graph::WorthQueryApplicationUncommitted>),
 }
 
 impl std::fmt::Display for WorkflowProposalBindingDenial {
@@ -68,6 +70,7 @@ impl std::fmt::Display for WorkflowProposalPreparationDenial {
             Self::Binding(denial) => denial.fmt(formatter),
             Self::Projection(denial) => denial.fmt(formatter),
             Self::Attempt(denial) => denial.fmt(formatter),
+            Self::DeadlinePublication(_) => formatter.write_str("The workflow deadline publication did not settle."),
         }
     }
 }
@@ -78,6 +81,7 @@ impl std::error::Error for WorkflowProposalPreparationDenial {
             Self::Binding(cause) => Some(cause),
             Self::Projection(cause) => Some(cause),
             Self::Attempt(cause) => Some(cause),
+            Self::DeadlinePublication(_) => None,
         }
     }
 }
@@ -87,7 +91,7 @@ where
     Schema: ApplicationSchema,
 {
     #[allow(clippy::too_many_arguments)]
-    pub fn prepare_workflow_proposal<Operation, Input, Scope, Spec>(
+    fn prepare_workflow_proposal<Operation, Input, Scope, Spec>(
         &self,
         execution: &worth_execution::ExecutionRequest<'_, '_>,
         installed: &WorthQueryInstalledApplicationWorkflowSpec<Schema, Spec>,
@@ -97,7 +101,7 @@ where
         source_identity: Option<[u8; 32]>,
         captured: crate::domain_computation::primary_graph::WorkflowCapturedInputs,
     ) -> Result<
-        PreparedWorkflowProposal<Schema, Operation, Input, Scope>,
+        WorkflowProposalPreparation<Schema, Operation, Input, Scope>,
         WorkflowProposalPreparationDenial,
     >
     where
@@ -240,6 +244,7 @@ impl WorthQueryWorkflowProposalAdapter {
     where
         Schema: ApplicationSchema,
         Operation: ApplicationOperationMarkerIdentity<Schema> + 'static,
+        Input: Clone + Send + Sync + 'static,
         Spec: ApplicationWorkflowSpec<Schema = Schema>,
     {
         let selected = selected.selected_inner();
@@ -271,6 +276,7 @@ impl WorthQueryWorkflowProposalAdapter {
     where
         Schema: ApplicationSchema,
         Operation: ApplicationOperationMarkerIdentity<Schema> + 'static,
+        Input: Clone + Send + Sync + 'static,
         Spec: ApplicationWorkflowSpec<Schema = Schema>,
     {
         let selected = selected.selected_inner();
@@ -281,7 +287,7 @@ impl WorthQueryWorkflowProposalAdapter {
         };
         let execution = &phase_request;
 
-        selected.prepare_workflow_proposal(
+        match selected.prepare_workflow_proposal(
             execution,
             installed,
             instance,
@@ -289,7 +295,17 @@ impl WorthQueryWorkflowProposalAdapter {
             *idempotency.intent_identity(),
             idempotency.source_identity(),
             captured,
-        )
+        )? {
+            WorkflowProposalPreparation::Proposal(prepared) => Ok(prepared),
+            WorkflowProposalPreparation::Deadline { reads, deadline } => {
+                selected.application().commit_workflow_deadline(execution, phase, reads, deadline, *idempotency)
+                    .map_err(|cause| WorkflowProposalPreparationDenial::DeadlinePublication(Box::new(cause)))?;
+                Err(WorkflowProposalPreparationDenial::Attempt(WorthQueryApplicationAttemptDenial::new(
+                    crate::domain_computation::primary_graph::WorthQueryApplicationAttemptDenialKind::WorkflowInstanceDeadlineElapsed,
+                    "workflow instance total deadline has elapsed",
+                )))
+            }
+        }
     }
 
     pub fn compare_and_commit<Schema, Operation, Input, Scope>(

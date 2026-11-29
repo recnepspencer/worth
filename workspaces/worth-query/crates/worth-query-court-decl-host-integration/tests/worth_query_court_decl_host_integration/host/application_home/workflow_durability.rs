@@ -10,7 +10,7 @@ use worth_query_decl::facade::application_program::{
 use worth_query_host::facade::application_discovery::*;
 use worth_query_host::facade::application_entry::*;
 use worth_query_testkit_document_retention::facade::document_retention_model as document;
-type TargetNode = ApplicationWorkflowNodeRef<ApplicationWorkflowOperationNode>;
+type TargetNode = ApplicationWorkflowNodeRef<GovernedDocumentWorkflow, ApplicationWorkflowOperationNode>;
 mod assessment;
 mod captured_resume;
 mod definition;

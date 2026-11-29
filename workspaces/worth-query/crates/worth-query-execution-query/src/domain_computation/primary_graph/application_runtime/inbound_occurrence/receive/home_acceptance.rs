@@ -92,6 +92,7 @@ impl<Schema: worth_query_installation::facade::ApplicationSchema>
             .map_err(|_| Denial::TerminalCleanupUnavailable)?
             .ok_or(Denial::TerminalCleanupUnavailable)?;
         if !terminal.matches_effect(&authenticated.operation, &authenticated.claims)
+            || !terminal.matches_completion_operation(authenticated.installed.contract.completion_operation())
             || !terminal.matches_original_dispatch(
                 owner.record(),
                 owner.commit_reference(),

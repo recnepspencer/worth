@@ -26,7 +26,7 @@ where
         .memory()
         .and_then(|value| value.commit_evidence().workflow_origin())
     else {
-        return if C::Source::REQUIRES_WORKFLOW_AUTHORITY {
+        return if C::Source::WORKFLOW_POSTURE.requires_workflow_authority() {
             Err(Denial::Workflow(unavailable(
                 "performed source has no workflow origin",
             )))

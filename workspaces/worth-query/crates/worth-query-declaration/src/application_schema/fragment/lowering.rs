@@ -66,7 +66,7 @@ pub trait FragmentMember<Schema, Set, Witness> {
     ) -> Result<Builder<Schema>, Denial> {
         Ok(builder)
     }
-    fn visit_correction<Visitor>(
+    fn visit_compensating_action<Visitor>(
         source: std::any::TypeId,
         visitor: Visitor,
     ) -> Result<Visitor::Output, Visitor>
@@ -139,7 +139,7 @@ where
             state,
         )
     }
-    fn visit_correction<Visitor>(
+    fn visit_compensating_action<Visitor>(
         source: std::any::TypeId,
         visitor: Visitor,
     ) -> Result<Visitor::Output, Visitor>
@@ -147,7 +147,7 @@ where
         S: crate::application_schema::ApplicationSchema,
         Visitor: crate::application_aftermath::ApplicationCorrectionVisitor<S>,
     {
-        <F::Members as FragmentMembers<S, F::Bindings, W>>::visit_correction(source, visitor)
+        <F::Members as FragmentMembers<S, F::Bindings, W>>::visit_compensating_action(source, visitor)
     }
 }
 
@@ -228,7 +228,7 @@ pub trait FragmentMembers<Schema, Set, Witness> {
     ) -> Result<Builder<Schema>, Denial> {
         Ok(builder)
     }
-    fn visit_correction<Visitor>(
+    fn visit_compensating_action<Visitor>(
         source: std::any::TypeId,
         visitor: Visitor,
     ) -> Result<Visitor::Output, Visitor>
@@ -303,7 +303,7 @@ where
     ) -> Result<Builder<S>, Denial> {
         <Members as FragmentMembers<S, Set, W>>::lower_extensions(builder, prefix, state)
     }
-    fn visit_correction<Visitor>(
+    fn visit_compensating_action<Visitor>(
         source: std::any::TypeId,
         visitor: Visitor,
     ) -> Result<Visitor::Output, Visitor>
@@ -311,7 +311,7 @@ where
         S: crate::application_schema::ApplicationSchema,
         Visitor: crate::application_aftermath::ApplicationCorrectionVisitor<S>,
     {
-        <Members as FragmentMembers<S, Set, W>>::visit_correction(source, visitor)
+        <Members as FragmentMembers<S, Set, W>>::visit_compensating_action(source, visitor)
     }
 }
 impl<S, Set, Members, W> AspectMember<S, Set, NestedWitness<W>> for Members

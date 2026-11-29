@@ -46,7 +46,7 @@ use super::run::{
 };
 
 pub type WorthQueryAdmittedWorkflowRun = AdmittedRun<Workflow>;
-pub type WorthQueryRunningWorkflowRun = RunningRun<Workflow>;
+pub type WorthQueryRunningWorkflow = RunningRun<Workflow>;
 pub type WorthQueryWorkflowRunCompletionRejection = RunCompletionRejection<Workflow>;
 
 impl WorthQueryAdmittedWorkflowRun {
@@ -67,7 +67,7 @@ impl WorthQueryAdmittedWorkflowRun {
 
     pub fn start(
         self,
-    ) -> Result<WorthQueryRunningWorkflowRun, WorthQueryWorkflowRunStartRejection> {
+    ) -> Result<WorthQueryRunningWorkflow, WorthQueryWorkflowRunStartRejection> {
         let artifacts = match self.affinity.bind_managed_workflow_artifacts() {
             Ok(artifacts) => artifacts,
             Err(denial) => {
@@ -85,7 +85,7 @@ impl WorthQueryAdmittedWorkflowRun {
     pub fn start_with_artifacts(
         self,
         artifacts: WorthQueryWorkflowArtifactAuthority,
-    ) -> Result<WorthQueryRunningWorkflowRun, WorthQueryWorkflowRunStartRejection> {
+    ) -> Result<WorthQueryRunningWorkflow, WorthQueryWorkflowRunStartRejection> {
         if !artifacts.belongs_to_binding(self.affinity.binding_authority()) {
             return Err(WorthQueryWorkflowRunStartRejection {
                 denial: WorthQueryArtifactDenial::new(
@@ -103,7 +103,7 @@ impl WorthQueryAdmittedWorkflowRun {
     fn finish_start(
         self,
         artifacts: WorthQueryWorkflowArtifactAuthority,
-    ) -> Result<WorthQueryRunningWorkflowRun, WorthQueryWorkflowRunStartRejection> {
+    ) -> Result<WorthQueryRunningWorkflow, WorthQueryWorkflowRunStartRejection> {
         let provider_artifact_occurrences = Arc::new(WorthQueryArtifactOccurrenceLedger::default());
         Ok(self.into_running(artifacts, provider_artifact_occurrences))
     }
@@ -153,7 +153,7 @@ impl std::fmt::Debug for WorthQueryWorkflowRunStartRejection {
     }
 }
 
-impl WorthQueryRunningWorkflowRun {
+impl WorthQueryRunningWorkflow {
     pub(super) fn relational_basis(&self) -> &WorthQueryManagedRelationalObservation {
         &self.relational_basis
     }

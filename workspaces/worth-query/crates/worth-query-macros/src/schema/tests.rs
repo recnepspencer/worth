@@ -78,8 +78,8 @@ fn a_derived_schema_root_dispatches_declared_correction_members() {
     .expect("the schema root parses");
     let expansion = expand(&input).expect("the schema root expands").to_string();
     assert!(
-        expansion.contains("fn visit_correction")
-            && expansion.contains("visit_correction (Self , source_binding , visitor)"),
+        expansion.contains("fn visit_compensating_action")
+            && expansion.contains("visit_compensating_action (Self , source_binding , visitor)"),
         "{expansion}"
     );
 }

@@ -39,6 +39,9 @@ impl WorthQueryPrimaryGraphProvider {
         {
             return Err(Denial::InstalledBindingMismatch);
         }
+        if contract.completion_operation().is_some() {
+            return Err(Denial::DomainOperationRequired);
+        }
         if !evidence.matches_committed_owner(binding.runtime(), owner) {
             return Err(Denial::DispatchOwnerMismatch);
         }
@@ -51,6 +54,7 @@ impl WorthQueryPrimaryGraphProvider {
         let layout = self.graph.layout_ref().provider_inbound_completion();
         let correlation = hex(record.correlation().digest().bytes());
         let fields = BTreeMap::from([
+            (layout.completion_operation.clone(), string("")),
             (layout.correlation.clone(), string(correlation.clone())),
             (
                 layout.family.clone(),

@@ -183,19 +183,6 @@ impl PreparedCorrectionSourcePort for WorthQueryPreparedCorrectionSource {
         self.validate_workflow_candidate(batch)
     }
 
-    fn validate_relation_inverse(
-        &self,
-        candidate: &ValidatedRelationalProposal,
-        execution: &ExecutionRequest<'_, '_>,
-        layout: &WorthQueryPrimaryGraphLayout,
-    ) -> Result<(), WorthQueryProviderSessionFailure> {
-        self.validate_relation_inverse(candidate, execution, layout)
-    }
-
-    fn changed_field_capture(&self) -> Result<Option<(InstalledPreImageDemand, EntityId)>, ()> {
-        self.changed_field_capture()
-    }
-
     fn capture_coupled_outputs(
         &self,
         execution: &ExecutionRequest<'_, '_>,

@@ -116,12 +116,15 @@ pub fn validate_operation_currentness<Schema, Operation, Input, Scope>(
     })
 }
 
-pub fn validate_elevation_currentness<Schema>(
-    application: &WorthQueryPrimaryGraphApplicationRuntime<Schema>,
+pub fn validate_elevation_currentness(
+    admitted_at: Result<
+        worth_foundational::facade::CanonicalTimestamp,
+        crate::domain_computation::runtime_time::WorthQueryRuntimeTimeDenial,
+    >,
     elevation_currentness: Option<WorthQueryElevationCommitCurrentness>,
 ) -> Result<(), WorthQueryApplicationCommitOutcome> {
     if elevation_currentness.as_ref().is_some_and(|currentness| {
-        !currentness.remains_current(&application.runtime.authorization_clock)
+        !admitted_at.is_ok_and(|instant| currentness.remains_current_at(instant))
     }) {
         Err(denied(DenialStage::DecisionReadSet))
     } else {

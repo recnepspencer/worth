@@ -23,7 +23,7 @@ pub(super) fn install<Schema: ApplicationSchema, Binding: ApplicationMutationBin
     let denied = || Denial::new(Kind::OperationBodyUnavailable, Binding::IDENTITY);
     // A signed root reserves its provenance slot after every ordinary effect,
     // so emitting bodies stay ordinary, like body external emission.
-    if Binding::WORKFLOW_CONTROL
+    if Binding::WORKFLOW_POSTURE.is_control()
         || body.succession().is_some()
         || body
             .creation()

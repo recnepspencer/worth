@@ -66,6 +66,7 @@ where
     pub fn receive_inbound_occurrence(
         &self,
 
+        outer: Option<&super::super::inbound_publication::atomic::InboundApplication>,
         handle: &WorthQueryInboundVerifierHandle,
         envelope: &[u8],
         request: &WorthQueryRequestScope,
@@ -75,7 +76,7 @@ where
         // the caller's control still governs the publication attempt below.
         self.with_host_advancement(|phase| {
             let phase = &phase;
-            self.authenticate_inbound_in_advancement(phase, handle, envelope)?
+            self.authenticate_inbound_in_advancement(phase, handle, envelope, outer)?
                 .correlate_in_advancement(phase)?
                 .accept_in_advancement(phase)?
                 .execute_in_advancement(phase, request)
@@ -87,6 +88,7 @@ where
         &self,
         execution: &worth_execution::ExecutionRequest<'_, '_>,
         phase: &crate::domain_computation::primary_graph::WorthQueryAdvancementPhase<'_>,
+        outer: Option<&super::super::inbound_publication::atomic::InboundApplication>,
         admitted: WorthQueryInboundAdmission,
         envelope: &[u8],
         request: &WorthQueryRequestScope,
@@ -160,6 +162,7 @@ where
             phase,
             Arc::clone(&accepted),
             request,
+            outer,
         );
         self.accepted_progress_result(&accepted, envelope, result)
     }

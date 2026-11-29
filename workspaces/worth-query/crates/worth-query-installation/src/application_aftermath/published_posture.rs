@@ -34,10 +34,6 @@ pub fn derive_published_posture(
         }
         (
             InstalledCorrectionAuthority::RuntimeAlone,
-            Some(InstalledCorrectionMechanism::RecordedInverse(_)),
-        ) => Ok(PublishedAftermathPosture::Reversible),
-        (
-            InstalledCorrectionAuthority::RuntimeAlone,
             Some(InstalledCorrectionMechanism::Compensation(_)),
         ) => Ok(PublishedAftermathPosture::Compensatable),
         (InstalledCorrectionAuthority::RuntimeWithExternalOwner, Some(_)) => {

@@ -207,7 +207,7 @@ where
     where
         Binding: ApplicationMutationBinding<Schema>,
     {
-        if Binding::WORKFLOW_CONTROL {
+        if Binding::WORKFLOW_POSTURE.is_control() {
             return Err(MutationHandlerExecutionDenial::WorkflowControl);
         }
         self.mutation_handlers

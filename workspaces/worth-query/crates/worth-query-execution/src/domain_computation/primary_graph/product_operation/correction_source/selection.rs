@@ -238,7 +238,7 @@ impl<'runtime, Schema: ApplicationSchema> WorthQuerySelectedProductOperation<'ru
             ancestry,
             occurrence: CorrectionOccurrence::Memory(std::sync::Arc::new(occurrence)),
         };
-        Schema::visit_correction(
+        Schema::visit_compensating_action(
             source_type,
             DiscloseSelection {
                 target: self,

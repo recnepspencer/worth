@@ -14,7 +14,7 @@ pub(super) fn inspect_source<Schema: ApplicationSchema>(
         .occurrence()
         .original_binding()
         .ok_or(WorthQueryCorrectionDerivationDenial::UnsupportedSourceMeaning)?;
-    Schema::visit_correction(
+    Schema::visit_compensating_action(
         binding,
         InspectSource {
             target,

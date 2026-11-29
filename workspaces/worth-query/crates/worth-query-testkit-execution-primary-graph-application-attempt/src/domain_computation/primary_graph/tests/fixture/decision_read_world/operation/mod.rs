@@ -36,9 +36,6 @@ impl ApplicationMutationBinding<DecisionReadSchema> for DecisionReadBinding {
     const IDENTITY: &'static str = "worth.query.tests.decision-read-binding.v1";
     const HANDLER_IDENTITY: &'static str = "worth.query.tests.decision-read-handler.v1";
     const IDEMPOTENCY_IDENTITY: &'static str = "worth.query.tests.decision-read-key.v1";
-    fn workflow_execution_requirements() -> ApplicationWorkflowExecutionRequirements {
-        ApplicationWorkflowExecutionRequirements::not_applicable()
-    }
     fn scope_field() -> PrincipalIdentity {
         PrincipalIdentity::at("PrincipalIdentity")
     }

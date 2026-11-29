@@ -29,7 +29,7 @@ impl WorthQueryPausedDirectGraphExecution {
     }
 }
 
-impl WorthQueryRunningWorkflowRun {
+impl WorthQueryRunningWorkflow {
     pub(crate) fn fixture_phase<'scope>(
         &self,
         host: &TestHostRequest<'scope>,

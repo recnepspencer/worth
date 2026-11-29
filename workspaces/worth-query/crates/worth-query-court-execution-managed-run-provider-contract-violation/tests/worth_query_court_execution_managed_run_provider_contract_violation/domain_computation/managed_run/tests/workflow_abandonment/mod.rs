@@ -122,7 +122,7 @@ fn workflow_pending_and_paused_abandonment_release_output_and_queue() {
 pub fn workflow_abandon_world(
     resource_request: worth_execution::ExecutionRequest<'_, '_>,
 ) -> (
-    worth_query_execution::facade::domain_computation::WorthQueryRunningWorkflowRun,
+    worth_query_execution::facade::domain_computation::WorthQueryRunningWorkflow,
     WorthQueryInstalledGraphParticipationAuthority,
 ) {
     let installer = WorthQueryExecutionRuntimeInstaller::new();
@@ -170,7 +170,7 @@ pub fn workflow_abandon_world(
 pub fn begin_workflow_projection(
     execution: &worth_query_execution::court_doors_for_test::domain_computation::primary_graph::application_contribution::request_execution::advancement::test_host_policy::TestHostRequest<'_>,
 
-    running: worth_query_execution::facade::domain_computation::WorthQueryRunningWorkflowRun,
+    running: worth_query_execution::facade::domain_computation::WorthQueryRunningWorkflow,
     graph: &WorthQueryInstalledGraphParticipationAuthority,
     identity: &str,
 ) -> worth_query_execution::facade::domain_computation::WorthQueryActiveWorkflowGraphExecution {

@@ -43,7 +43,7 @@ where
                     Binding::IDENTITY,
                 )
             })?;
-        if Binding::WORKFLOW_CONTROL && installed.operation().body().is_some() {
+        if Binding::WORKFLOW_POSTURE.is_control() && installed.operation().body().is_some() {
             return Err(denial(
                 WorthQueryApplicationWorkflowInstallationDenialKind::OperationNotInstalled,
                 Binding::IDENTITY,
@@ -68,9 +68,9 @@ where
                 Binding::IDENTITY,
             ));
         }
-        let supports_local_workflow_action = Binding::REQUIRES_APPLICATION_PROGRAM
-            && Binding::REQUIRES_WORKFLOW_AUTHORITY
-            && !Binding::WORKFLOW_CONTROL
+        let supports_local_workflow_action = Binding::WORKFLOW_POSTURE.requires_program()
+            && Binding::WORKFLOW_POSTURE.requires_workflow_authority()
+            && !Binding::WORKFLOW_POSTURE.is_control()
             && installed.operation().body().is_some_and(|body| {
                 body.creation()
                     .is_none_or(|creation| creation.signing().is_none())

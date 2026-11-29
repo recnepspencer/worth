@@ -58,6 +58,9 @@ fn refuse_ended_on_subject(
         let Some(ended) = instance_binding::ended_state_denial(&state) else {
             return Ok(());
         };
+        if ended.kind() == WorthQueryApplicationAttemptDenialKind::WorkflowInstanceDeadlineElapsed {
+            return Ok(());
+        }
         let mut facts = Vec::new();
         exact(
             execution,

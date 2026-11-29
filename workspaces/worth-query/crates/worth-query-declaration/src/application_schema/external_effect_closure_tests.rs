@@ -55,6 +55,7 @@ fn inbound_occurrence_requires_the_exact_outbound_effect() {
     let mut members = closed_members();
     let one = NonZeroU64::new(1).unwrap();
     let inbound = ApplicationSchemaMember::OperationInboundOccurrence {
+        completion_operation: None,
         operation: "Operation".to_owned(),
         effect: "ExternalEffect".to_owned(),
         protocol: super::ApplicationInboundOccurrenceProtocol::new(

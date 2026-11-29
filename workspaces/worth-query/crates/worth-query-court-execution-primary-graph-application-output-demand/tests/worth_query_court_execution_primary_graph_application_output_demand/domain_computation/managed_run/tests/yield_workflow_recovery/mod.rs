@@ -156,7 +156,7 @@ fn terminalized_workflow_yield_types_double_artifact_release_panic_as_recovery()
 }
 
 pub struct TerminalizedRecoveryWorld {
-    pub running: worth_query_execution::facade::domain_computation::WorthQueryRunningWorkflowRun,
+    pub running: worth_query_execution::facade::domain_computation::WorthQueryRunningWorkflow,
     pub graph: WorthQueryInstalledGraphParticipationAuthority,
     pub handle: worth_query_execution::facade::domain_computation::WorthQueryMoveOnlyArtifactHandle,
 }
@@ -242,7 +242,7 @@ where
 pub fn terminalize_recovery_world(
     execution: &worth_query_execution::court_doors_for_test::domain_computation::primary_graph::application_contribution::request_execution::advancement::test_host_policy::TestHostRequest<'_>,
 
-    running: worth_query_execution::facade::domain_computation::WorthQueryRunningWorkflowRun,
+    running: worth_query_execution::facade::domain_computation::WorthQueryRunningWorkflow,
     graph: &WorthQueryInstalledGraphParticipationAuthority,
 ) -> worth_query_execution::facade::domain_computation::WorthQueryWorkflowYieldRecoveryRequired {
     let active = {

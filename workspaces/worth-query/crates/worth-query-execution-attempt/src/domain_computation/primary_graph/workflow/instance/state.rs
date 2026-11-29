@@ -9,9 +9,16 @@ pub enum WorkflowInstanceState {
     Migrated,
     /// Ended by an authored business action; its source stage and history remain.
     Terminated,
+    /// Ended after an admitted advancement observed its total deadline.
+    DeadlineElapsed,
 }
 
 impl WorkflowInstanceState {
+    /// An unrouted deadline latches the state without removing live membership.
+    pub const fn permits_live_membership(self) -> bool {
+        matches!(self, Self::Ready | Self::DeadlineElapsed)
+    }
+
     /// Current native record decoding, shared by read projections and command applicability.
     pub fn from_persisted_tag(tag: u64) -> Option<Self> {
         [
@@ -20,6 +27,7 @@ impl WorkflowInstanceState {
             Self::Cancelled,
             Self::Migrated,
             Self::Terminated,
+            Self::DeadlineElapsed,
         ]
         .into_iter()
         .find(|state| state.persisted_tag() == tag)
@@ -32,6 +40,7 @@ impl WorkflowInstanceState {
             Self::Cancelled => 5,
             Self::Migrated => 6,
             Self::Terminated => 7,
+            Self::DeadlineElapsed => 8,
         }
     }
 }

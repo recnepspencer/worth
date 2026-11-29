@@ -1,3 +1,5 @@
+mod reference_resolution;
+
 pub(crate) use worth_query_testkit_document_retention::facade::document_retention_model::record_history::court::*;
 
 #[test]

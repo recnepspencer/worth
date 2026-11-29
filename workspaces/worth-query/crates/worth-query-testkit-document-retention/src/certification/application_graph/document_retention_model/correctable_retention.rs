@@ -49,10 +49,10 @@ impl ApplicationMutationBinding<Schema> for CorrectableRetentionBinding {
     const IDENTITY: &'static str = "document-retention.correctable-reviewed.v1";
     const HANDLER_IDENTITY: &'static str = "document-retention.correctable-reviewed-handler.v1";
     const IDEMPOTENCY_IDENTITY: &'static str = "document-retention.correctable-reviewed-command.v1";
-    const REQUIRES_WORKFLOW_AUTHORITY: bool = true;
-    fn workflow_execution_requirements() -> ApplicationWorkflowExecutionRequirements {
-        Reviewed::workflow_execution_requirements()
-    }
+    const WORKFLOW_POSTURE: worth_query_decl::facade::application_operation::WorkflowPosture<Schema> =
+        worth_query_decl::facade::application_operation::WorkflowPosture::guarded(|| {
+            Reviewed::WORKFLOW_POSTURE.execution_requirements()
+        });
     fn scope_field() -> DocumentIdentityField {
         DocumentIdentityField::at("DocumentIdentityField")
     }

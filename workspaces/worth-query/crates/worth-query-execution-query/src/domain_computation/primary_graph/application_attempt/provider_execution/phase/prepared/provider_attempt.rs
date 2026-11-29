@@ -5,7 +5,8 @@ use crate::domain_computation::primary_graph::application_attempt::{
     WorthQueryApplicationAttemptDenial,
 };
 
-pub fn prepare_application_provider_attempt(
+pub fn prepare_application_provider_attempt<Schema>(
+    application: &crate::domain_computation::primary_graph::WorthQueryPrimaryGraphApplicationRuntime<Schema>,
     lease: &super::WorthQueryApplicationSnapshotLease,
     preparation: WorthQueryProviderAttemptPreparation,
     mutation_partition: worth_relational::facade::identity::PartitionId,
@@ -29,6 +30,12 @@ pub fn prepare_application_provider_attempt(
         preparation.output_currentness_facts,
     )
     .and_then(|prepared| prepared.with_persistent_names(preparation.persistent_names))
+    .and_then(|prepared| {
+        prepared.with_inbound_completion(
+            &application.runtime.primary_provider,
+            preparation.inbound_completion.as_deref(),
+        )
+    })
     .map(|prepared| {
         prepared
             .with_savepoint_transaction(preparation.savepoint_transaction)

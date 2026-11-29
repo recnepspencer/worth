@@ -197,14 +197,14 @@ fn yielded_cleanup_maps_double_artifact_release_panic_into_recovery_evidence() {
 }
 
 pub struct DoublePanickingArtifactWorld {
-    pub running: worth_query_execution::facade::domain_computation::WorthQueryRunningWorkflowRun,
+    pub running: worth_query_execution::facade::domain_computation::WorthQueryRunningWorkflow,
     pub handle: worth_query_execution::facade::domain_computation::WorthQueryMoveOnlyArtifactHandle,
     pub disposal_attempts: Arc<AtomicUsize>,
     pub destructor_attempts: Arc<AtomicUsize>,
 }
 
 pub struct DoublePanickingYieldWorld {
-    pub running: worth_query_execution::facade::domain_computation::WorthQueryRunningWorkflowRun,
+    pub running: worth_query_execution::facade::domain_computation::WorthQueryRunningWorkflow,
     pub graph: WorthQueryInstalledGraphParticipationAuthority,
     pub handle: worth_query_execution::facade::domain_computation::WorthQueryMoveOnlyArtifactHandle,
     pub disposal_attempts: Arc<AtomicUsize>,

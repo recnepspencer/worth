@@ -31,9 +31,6 @@ impl ApplicationMutationAdmissionBinding<SuccessorSchema> for SetBalanceBinding 
     type Admission = ApplicationConventionalAdmission;
 }
 impl ApplicationMutationBinding<SuccessorSchema> for SetBalanceBinding {
-    fn workflow_execution_requirements() -> ApplicationWorkflowExecutionRequirements {
-        ApplicationWorkflowExecutionRequirements::not_applicable()
-    }
     type Input = u64;
     type InputBinding = BalanceValueBinding;
     type Result = u64;

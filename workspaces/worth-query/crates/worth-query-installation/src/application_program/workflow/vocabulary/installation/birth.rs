@@ -59,9 +59,9 @@ where
         let creation = body.creation().ok_or_else(denied)?;
         let enrollment = creation.enrollment().ok_or_else(denied)?;
         let role = <Role as WorthQueryApplicationDeclaredOutputRole>::DESCRIPTOR;
-        if !Binding::REQUIRES_APPLICATION_PROGRAM
-            || Binding::REQUIRES_WORKFLOW_AUTHORITY
-            || Binding::WORKFLOW_CONTROL
+        if !Binding::WORKFLOW_POSTURE.requires_program()
+            || Binding::WORKFLOW_POSTURE.requires_workflow_authority()
+            || Binding::WORKFLOW_POSTURE.is_control()
             || installed
                 .operation()
                 .contracts()
@@ -72,7 +72,7 @@ where
             || enrollment.binding() != Binding::IDENTITY
             || enrollment.role() != role.name()
             || creation.entity() != role.entity()
-            || Binding::workflow_execution_requirements()
+            || Binding::WORKFLOW_POSTURE.execution_requirements()
                 .approval()
                 .is_some()
         {

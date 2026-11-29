@@ -101,7 +101,7 @@ pub fn running_direct(
 pub fn running_workflow(
     label: &str,
     resource_request: worth_execution::ExecutionRequest<'_, '_>,
-) -> worth_query_execution::facade::domain_computation::WorthQueryRunningWorkflowRun {
+) -> worth_query_execution::facade::domain_computation::WorthQueryRunningWorkflow {
     let runtime = query_runtime();
     let operation_resources = admitted_plan(label, 8);
     let stage_resources = admitted_plan(&format!("{label}:stage"), 4);

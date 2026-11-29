@@ -40,6 +40,7 @@ pub use receive::{
 };
 
 pub struct WorthQueryInstalledInboundVerifier {
+    pub(super) completion: Option<super::inbound_publication::atomic::InstalledInboundCompletion>,
     pub contract: InstalledInboundOccurrenceContract,
     pub verifier: Arc<dyn WorthQueryInboundOccurrenceVerifier>,
     pub cost: cost::WorthQueryInboundCostLedger,
@@ -97,6 +98,7 @@ pub enum WorthQueryInboundVerifierInstallationDenial {
     ForeignSchemaBinding,
     NoDeclaredInbound,
     IncompatibleVerifier,
+    CompletionOperationMismatch,
     AlreadyInstalled,
 }
 
@@ -115,6 +117,16 @@ where
         operation: &WorthQueryInstalledApplicationOperation<Schema, Operation, Input>,
         verifier: Arc<dyn WorthQueryInboundOccurrenceVerifier>,
     ) -> Result<WorthQueryInboundVerifierHandle, WorthQueryInboundVerifierInstallationDenial> {
+        self.install_inbound_route(operation, verifier, None)
+    }
+
+    #[doc(hidden)]
+    pub fn install_inbound_route<Operation, Input>(
+        &self,
+        operation: &WorthQueryInstalledApplicationOperation<Schema, Operation, Input>,
+        verifier: Arc<dyn WorthQueryInboundOccurrenceVerifier>,
+        completion: Option<super::inbound_publication::atomic::InstalledInboundCompletion>,
+    ) -> Result<WorthQueryInboundVerifierHandle, WorthQueryInboundVerifierInstallationDenial> {
         if operation.binding_identity() != &self.installed_schema.binding_identity() {
             return Err(WorthQueryInboundVerifierInstallationDenial::ForeignSchemaBinding);
         }
@@ -123,6 +135,9 @@ where
             .external_effect()
             .inbound()
             .ok_or(WorthQueryInboundVerifierInstallationDenial::NoDeclaredInbound)?;
+        if completion.as_ref().map(|binding| binding.operation()) != contract.completion_operation() {
+            return Err(WorthQueryInboundVerifierInstallationDenial::CompletionOperationMismatch);
+        }
         if verifier.source_identity() != contract.source_identity()
             || verifier.protocol_identity() != contract.protocol().identity()
             || verifier.protocol_version() != contract.protocol().version()
@@ -142,6 +157,7 @@ where
         };
         let installed = Arc::new(WorthQueryInstalledInboundVerifier {
             contract: contract.clone(),
+            completion,
             verifier,
             cost: Default::default(),
             source_owner: Arc::downgrade(&self.runtime.dispatch_journal),
@@ -174,11 +190,18 @@ where
         &self,
         operation: &str,
     ) -> Option<WorthQueryInboundSourcePosture> {
+        self.inbound_verifier_for_operation(operation).map(|installed| installed.source_posture())
+    }
+
+    pub(super) fn inbound_verifier_for_operation(
+        &self,
+        operation: &str,
+    ) -> Option<Arc<WorthQueryInstalledInboundVerifier>> {
         self.runtime
             .inbound_verifiers
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner())
             .get(operation)
-            .map(|installed| installed.source_posture())
+            .cloned()
     }
 }

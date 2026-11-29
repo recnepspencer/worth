@@ -118,9 +118,6 @@ impl ApplicationMutationAdmissionBinding<SharedProjectSchema> for SetProjectAlia
     type Admission = ApplicationConventionalAdmission;
 }
 impl ApplicationMutationBinding<SharedProjectSchema> for SetProjectAliasBinding {
-    fn workflow_execution_requirements() -> ApplicationWorkflowExecutionRequirements {
-        ApplicationWorkflowExecutionRequirements::not_applicable()
-    }
     type Input = SetProjectAliasInput;
     type InputBinding = SetProjectAliasInputBinding;
     type Result = u64;

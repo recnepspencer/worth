@@ -31,9 +31,6 @@ impl ApplicationMutationAdmissionBinding<DesktopReminderSchema> for MutateRemind
     type Admission = ApplicationConventionalAdmission;
 }
 impl ApplicationMutationBinding<DesktopReminderSchema> for MutateReminderBinding {
-    fn workflow_execution_requirements() -> ApplicationWorkflowExecutionRequirements {
-        ApplicationWorkflowExecutionRequirements::not_applicable()
-    }
     type Input = MutateReminderInput;
     type InputBinding = MutateReminderInputBinding;
     type Result = u64;

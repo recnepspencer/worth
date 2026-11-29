@@ -164,6 +164,7 @@ where
             retain_output_demand_observation: false,
             retain_client_observation: false,
             producer_required_invariants: &[],
+            inbound_completion: None,
             output_currentness_facts: None,
             content_attachments: Default::default(),
         });
