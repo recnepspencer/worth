@@ -14,6 +14,7 @@ mod courts;
 mod creator;
 mod disclosure;
 mod grants;
+mod home_facade;
 mod invariant;
 mod program;
 mod schema;

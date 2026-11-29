@@ -21,7 +21,7 @@ fn managed_watch_coalesces_to_the_latest_matching_commit_and_acknowledges_it() {
         prefix: "Review".into(),
     };
     session.ensure_index_ready(intent.clone()).unwrap();
-    let mut watch = session.watch(intent).unwrap();
+    let mut watch = session.live().watch(intent).unwrap();
     let initial_basis = watch.acknowledged_resume_basis();
 
     for state in ["REVIEW", "DONE"] {
@@ -151,7 +151,7 @@ fn revoked_managed_watch_withholds_a_pending_delivery_and_retires() {
         prefix: "Review".into(),
     };
     admin.ensure_index_ready(intent.clone()).unwrap();
-    let mut watch = session.watch(intent).unwrap();
+    let mut watch = session.live().watch(intent).unwrap();
     admin
         .run(SetTaskState {
             task: 3,

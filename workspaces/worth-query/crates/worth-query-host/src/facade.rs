@@ -1,5 +1,6 @@
 #![doc = include_str!("facade/contract.md")]
 
+pub use worth_execution::MonotonicDeadline;
 pub use worth_execution::report::{
     DenialClass, DiagnosticDetail, Disposition, OperatorReport, ReportCode, ReportProjection,
     Reportable, RetryHint,
@@ -71,7 +72,12 @@ pub use worth_runtime_bridge::facade::{
     BridgePreviewActiveSubscription, BridgePreviewSessionHandle, BridgePreviewSubscriptionDenial,
 };
 pub mod writeback;
-pub use crate::session::{PrincipalModel, SessionAudit, SessionAuditDenial, SessionAuthority, SessionBatch, SessionCompute, SessionLive, RecoveryProgression, SessionRecovery, SessionResources, SessionSchedule, SessionScheduleDenial, SessionWorkflows, WorthQueryDryRunReceipt};
+pub use crate::session::{
+    PrincipalModel, RecoveryProgression, SessionAudit, SessionAuditDenial, SessionAuthority,
+    SessionBatch, SessionCollection, SessionCompute, SessionLive, SessionNaming, SessionNamingReadDenial,
+    SessionRecovery, SessionResourceCloseDenial, SessionResources, SessionSchedule,
+    SessionScheduleDenial, SessionWorkflows, WorthQueryDryRunReceipt,
+};
 pub use crate::session::{
     WorthQueryAutoIdempotencyKey, WorthQueryHostSession, WorthQueryLocalSessionDenial,
     WorthQueryOwnedLiveSubscription, WorthQueryOwnedSession, WorthQueryOwnedSessionDenial,

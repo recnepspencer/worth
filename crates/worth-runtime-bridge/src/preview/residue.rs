@@ -63,6 +63,12 @@ fn read(
             use BridgeSnapshotDeliveryStage as Stage;
             use BridgeSnapshotReadErrorKind as Kind;
             let stage = match cause.kind() {
+                Kind::SnapshotIdentityMismatch => {
+                    return BridgeDeliveryError::new(
+                        crate::facade::BridgeDeliveryErrorKind::SnapshotIdentityMismatch,
+                        cause.to_string(),
+                    )
+                }
                 Kind::DuplicateRecord
                 | Kind::RecordCountMismatch
                 | Kind::MissingRecord
@@ -71,8 +77,7 @@ fn read(
                 | Kind::AspectContractValidationDenied => Stage::ContractValidation,
                 Kind::ExecutionDenied(_)
                 | Kind::ObservationRead(_)
-                | Kind::ExternalSnapshotReadFailure
-                | Kind::SnapshotIdentityMismatch => Stage::Read,
+                | Kind::ExternalSnapshotReadFailure => Stage::Read,
             };
             BridgeDeliveryError::new(cause.delivery_kind(stage), cause.to_string())
         })

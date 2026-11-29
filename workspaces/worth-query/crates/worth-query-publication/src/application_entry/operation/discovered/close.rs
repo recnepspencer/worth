@@ -43,10 +43,18 @@ where
     > {
         let original = match self.description.original_lookup() {
             Ok(original) => original,
-            Err(cause) => return Err((self, WorthQueryOperationCloseDenial::Original(cause))),
+            Err(cause) => {
+                return Err((
+                    self,
+                    WorthQueryOperationCloseDenial::Original(Box::new(cause)),
+                ))
+            }
         };
         if let Err(cause) = original.admit(request) {
-            return Err((self, WorthQueryOperationCloseDenial::Original(cause)));
+            return Err((
+                self,
+                WorthQueryOperationCloseDenial::Original(Box::new(cause)),
+            ));
         }
         if self.readmitted_recovery.is_some()
             || !matches!(
@@ -141,10 +149,18 @@ where
     > {
         let original = match self.description.original_lookup() {
             Ok(original) => original,
-            Err(cause) => return Err((self, WorthQueryOperationCloseDenial::Original(cause))),
+            Err(cause) => {
+                return Err((
+                    self,
+                    WorthQueryOperationCloseDenial::Original(Box::new(cause)),
+                ))
+            }
         };
         if let Err(cause) = original.admit(request) {
-            return Err((self, WorthQueryOperationCloseDenial::Original(cause)));
+            return Err((
+                self,
+                WorthQueryOperationCloseDenial::Original(Box::new(cause)),
+            ));
         }
         match self.release_native_cleanup(request) {
             Ok(closed) => Ok((original, closed)),

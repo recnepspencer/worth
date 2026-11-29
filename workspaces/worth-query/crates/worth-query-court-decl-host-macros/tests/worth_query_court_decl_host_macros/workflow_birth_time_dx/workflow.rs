@@ -56,10 +56,8 @@ fn components() -> ApplicationWorkflowComponentLimits {
     ApplicationWorkflowComponentLimits::new(8, 2, 32, 64, 64).unwrap()
 }
 
-fn vocabulary(
-    home: &BirthHome,
-) -> WorthQueryInstalledApplicationWorkflowSpec<BirthSchema, RequestWorkflow> {
-    let resources = WorthQueryApplicationWorkflowResourceCeiling::new(
+pub(super) fn resources() -> WorthQueryApplicationWorkflowResourceCeiling {
+    WorthQueryApplicationWorkflowResourceCeiling::new(
         8,
         16,
         2,
@@ -69,12 +67,28 @@ fn vocabulary(
         32,
         64 * 1024,
     )
-    .expect("the workflow ceilings are nonzero");
-    WorthQueryApplicationWorkflowSpecInstallation::<BirthSchema, RequestWorkflow, BirthProgram>::begin(
+    .expect("the workflow ceilings are nonzero")
+}
+
+fn vocabulary(
+    home: &BirthHome,
+) -> WorthQueryInstalledApplicationWorkflowSpec<BirthSchema, RequestWorkflow> {
+    install_vocabulary(WorthQueryApplicationWorkflowSpecInstallation::begin(
         home.runtime().installed_schema(),
         home.runtime().installed_program(),
-        resources,
-    )
+        resources(),
+    ))
+}
+
+pub(super) fn install_vocabulary(
+    installation: WorthQueryApplicationWorkflowSpecInstallation<
+        '_,
+        BirthSchema,
+        RequestWorkflow,
+        BirthProgram,
+    >,
+) -> WorthQueryInstalledApplicationWorkflowSpec<BirthSchema, RequestWorkflow> {
+    installation
     .operation::<ReviewBinding>()
     .expect("the review slot is installed")
     .birth_operation::<OpenRequestBinding, CreatedRequest>()

@@ -24,6 +24,11 @@ use crate::application_home::{
 };
 use crate::facade::storage::HomeStorage;
 
+mod close;
+mod workflow;
+
+pub use workflow::HomeWorkflowBindingRefused;
+
 /// Selects the authored schema for the program's ordinary Host entry.
 pub trait InstallableProgram: ApplicationProgramDefinition<Self::Schema> {
     type Schema: ApplicationSchemaComposition;

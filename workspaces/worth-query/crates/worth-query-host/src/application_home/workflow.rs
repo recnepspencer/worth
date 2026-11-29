@@ -20,14 +20,14 @@ impl<Schema: ApplicationSchema + 'static, Program> WorthQueryApplicationHome<Sch
         worth_execution::run_with_execution_stack(move || {
             match self.query.register_home_workflow(workflow, authentication) {
                 Ok(()) => Ok(self),
-                Err((workflow, authentication, denial)) => {
-                    Err(WorthQueryWorkflowHomeBindingRefused {
+                Err((workflow, authentication, denial)) => Err(
+                    WorthQueryWorkflowHomeBindingRefused(Box::new(WorkflowBindingCustody {
                         home: self,
                         workflow,
                         authentication,
                         denial,
-                    })
-                }
+                    })),
+                ),
             }
         })
     }
@@ -62,7 +62,14 @@ impl<Schema: ApplicationSchema + 'static, Program> WorthQueryApplicationHome<Sch
 
 /// No binding failure replaces the original Home or drops the supplied owners.
 #[must_use = "binding refusal retains the original Home, spec and signing owner"]
-pub struct WorthQueryWorkflowHomeBindingRefused<Schema, Spec, Program>
+pub struct WorthQueryWorkflowHomeBindingRefused<Schema, Spec, Program>(
+    Box<WorkflowBindingCustody<Schema, Spec, Program>>,
+)
+where
+    Schema: ApplicationSchema,
+    Spec: ApplicationWorkflowSpec<Schema = Schema>;
+
+struct WorkflowBindingCustody<Schema, Spec, Program>
 where
     Schema: ApplicationSchema,
     Spec: ApplicationWorkflowSpec<Schema = Schema>,
@@ -78,7 +85,7 @@ where
     Spec: ApplicationWorkflowSpec<Schema = Schema>,
 {
     pub fn denial(&self) -> &WorthQueryWorkflowRuntimeBindingDenial {
-        &self.denial
+        &self.0.denial
     }
     pub fn into_parts(
         self,
@@ -88,7 +95,13 @@ where
         WorthQueryAuthenticationEventSigningOwner<Schema>,
         WorthQueryWorkflowRuntimeBindingDenial,
     ) {
-        (self.home, self.workflow, self.authentication, self.denial)
+        let WorkflowBindingCustody {
+            home,
+            workflow,
+            authentication,
+            denial,
+        } = *self.0;
+        (home, workflow, authentication, denial)
     }
 }
 impl<Schema, Spec, Program> std::fmt::Debug
@@ -99,7 +112,7 @@ where
 {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("WorthQueryWorkflowHomeBindingRefused")
-            .field("denial", &self.denial)
+            .field("denial", &self.0.denial)
             .finish_non_exhaustive()
     }
 }
@@ -108,5 +121,5 @@ worth_query_admission::query_denial_report!(
     impl [Schema: ApplicationSchema + 'static, Spec: ApplicationWorkflowSpec<Schema = Schema> + 'static, Program: 'static]
     WorthQueryWorkflowHomeBindingRefused<Schema, Spec, Program>,
     "query.host.workflow.binding", "The Home could not bind the workflow.",
-    match { Self { denial, .. } => (from denial) }
+    match { Self(custody) => (from &custody.denial) }
 );
