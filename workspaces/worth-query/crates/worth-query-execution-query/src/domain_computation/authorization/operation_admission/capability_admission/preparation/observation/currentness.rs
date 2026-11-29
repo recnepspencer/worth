@@ -170,7 +170,9 @@ where
                 &snapshot,
                 WorthQueryPrincipalResolutionMode::Ordinary,
             )
-            .map_err(|_| denial::projection_rejected(prepared.capability().contract().name()))?;
+            .map_err(|cause| WorthQueryOperationAuthorizationDenial::capability_resolution_rejected(
+                prepared.capability().contract().name(), cause,
+            ))?;
         let resolved = resolve_capability_request(
             execution,
             &truth,
@@ -272,7 +274,9 @@ where
     let expected = WorthQueryExternalPrincipalIdentityBinding::encode(
         prepared.principal().external_identity(),
     )
-    .map_err(|_| denial::stale_principal(prepared.principal().binding()))?;
+    .map_err(|cause| WorthQueryOperationAuthorizationDenial::principal_encoding_rejected(
+        prepared.principal().binding(), cause,
+    ))?;
     validate_freshness_at_snapshot(
         execution,
         relational,

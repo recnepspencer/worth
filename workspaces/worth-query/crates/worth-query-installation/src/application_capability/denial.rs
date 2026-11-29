@@ -31,6 +31,13 @@ impl WorthQueryApplicationCapabilityInstallationDenial {
         }
     }
 
+    pub fn not_installed(subject: impl Into<String>) -> Self {
+        Self::new(
+            WorthQueryApplicationCapabilityInstallationDenialKind::CapabilityNotInstalled,
+            subject,
+        )
+    }
+
     pub const fn kind(&self) -> WorthQueryApplicationCapabilityInstallationDenialKind {
         self.kind
     }
@@ -64,4 +71,8 @@ impl std::fmt::Display for WorthQueryApplicationCapabilityInstallationDenial {
     }
 }
 
-impl std::error::Error for WorthQueryApplicationCapabilityInstallationDenial {}
+impl std::error::Error for WorthQueryApplicationCapabilityInstallationDenial {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        self.canonical_denial().map(|cause| cause as _)
+    }
+}

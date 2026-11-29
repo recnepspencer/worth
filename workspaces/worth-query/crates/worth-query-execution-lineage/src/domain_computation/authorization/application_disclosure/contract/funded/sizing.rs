@@ -48,13 +48,13 @@ pub(super) fn backing_bytes<Schema, Query, Parameters, QueryResult, Scope>(
     let total_internal = internal_fields.checked_add(internal_rels).ok_or_else(ovf)?;
     let vec_tables =
         Layout::array::<AdmittedDisclosureRule>(total_internal.checked_mul(2).ok_or_else(ovf)?)
-            .map_err(|_| ovf())?
+            .map_err(|std::alloc::LayoutError { .. }| ovf())?
             .size()
             .checked_add(
                 Layout::array::<((String, String, String), GovernedInternalRuleGroup)>(
                     internal_fields,
                 )
-                .map_err(|_| ovf())?
+                .map_err(|std::alloc::LayoutError { .. }| ovf())?
                 .size(),
             )
             .and_then(|n| {
@@ -90,7 +90,7 @@ pub(super) fn backing_bytes<Schema, Query, Parameters, QueryResult, Scope>(
     bytes = add(bytes, text)?;
     let header = Layout::new::<[AtomicUsize; 2]>()
         .extend(Layout::new::<WorthQueryAdmittedApplicationDisclosureRule>())
-        .map_err(|_| ovf())?
+        .map_err(|std::alloc::LayoutError { .. }| ovf())?
         .0
         .pad_to_align()
         .size();
@@ -147,7 +147,7 @@ pub(super) fn backing_bytes<Schema, Query, Parameters, QueryResult, Scope>(
     add(
         bytes,
         Layout::array::<ApplicationQueryObservableInfluence>(vocabulary)
-            .map_err(|_| ovf())?
+            .map_err(|std::alloc::LayoutError { .. }| ovf())?
             .size(),
     )
 }

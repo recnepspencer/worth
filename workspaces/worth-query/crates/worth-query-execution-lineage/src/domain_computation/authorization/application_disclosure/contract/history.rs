@@ -20,7 +20,7 @@ pub fn compile_history_disclosure_contract<
 > {
     let definition = history.definition();
     let parts = definition.parts();
-    definition.validate().map_err(|_| denial(&parts.name))?;
+    definition.validate().map_err(|cause| denial(&parts.name).caused_by(super::DisclosureContractCause::History(cause)))?;
     let contract = history.metadata_disclosure();
     compile_metadata(&parts.history_type, contract, &parts.name)
 }
@@ -36,7 +36,7 @@ fn compile_metadata(
 > {
     contract
         .validate_history_metadata(history_type)
-        .map_err(|_| denial(name))?;
+        .map_err(|worth_query_declaration::facade::application_query::ApplicationHistoryMetadataDisclosureDenial| denial(name).caused_by(super::DisclosureContractCause::HistoryMetadata))?;
     if contract.posture() == ApplicationQueryDisclosurePosture::Public {
         return Ok(WorthQueryAdmittedApplicationDisclosureContract::Public);
     }

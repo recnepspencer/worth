@@ -186,7 +186,7 @@ where
                 field.field(),
                 value,
             )
-            .map_err(|_| denial(field.field()))
+            .map_err(|cause| WorthQueryOperationAuthorizationDenial::capability_resolution_rejected(field.field(), cause))
     }
 
     fn resolution_truth(
@@ -199,7 +199,7 @@ where
                 self.snapshot,
                 WorthQueryPrincipalResolutionMode::Ordinary,
             )
-            .map_err(|_| denial(subject))
+            .map_err(|cause| WorthQueryOperationAuthorizationDenial::capability_resolution_rejected(subject, cause))
     }
 }
 

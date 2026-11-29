@@ -174,9 +174,46 @@ pub enum WorthQueryAdmittedApplicationDisclosureContract {
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct WorthQueryApplicationDisclosureContractDenial {
     subject: String,
+    cause: Option<DisclosureContractCause>,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum DisclosureContractCause {
+    History(worth_query_declaration::facade::application_query::ApplicationHistoryQueryDefinitionDenial),
+    Resource(worth_query_declaration::facade::application_resource::ApplicationResourceDefinitionDenial),
+    ProjectionMask(worth_foundational::facade::MaskAdmissibilityDenial),
+    DiagnosticMask(worth_foundational::facade::MaskAdmissibilityDenial),
+    HistoryMetadata,
+}
+
+impl std::fmt::Display for DisclosureContractCause {
+    fn fmt(&self, output: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        output.write_str(match self {
+            Self::History(_) => "History definition rejected.",
+            Self::Resource(_) => "Resource definition rejected.",
+            Self::ProjectionMask(_) => "Projection mask rejected.",
+            Self::DiagnosticMask(_) => "Diagnostic mask rejected.",
+            Self::HistoryMetadata => "History metadata rejected.",
+        })
+    }
+}
+
+impl std::error::Error for DisclosureContractCause {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        None
+    }
 }
 
 impl WorthQueryApplicationDisclosureContractDenial {
+    fn caused_by(mut self, cause: DisclosureContractCause) -> Self {
+        self.cause = Some(cause);
+        self
+    }
+
+    pub fn cause(&self) -> Option<&DisclosureContractCause> {
+        self.cause.as_ref()
+    }
+
     pub fn subject(&self) -> &str {
         &self.subject
     }
@@ -185,7 +222,21 @@ impl WorthQueryApplicationDisclosureContractDenial {
 pub fn denial(subject: impl Into<String>) -> WorthQueryApplicationDisclosureContractDenial {
     WorthQueryApplicationDisclosureContractDenial {
         subject: subject.into(),
+        cause: None,
     }
 }
 
 pub use diagnostic::DiagnosticContractDenial;
+
+
+impl std::fmt::Display for WorthQueryApplicationDisclosureContractDenial {
+    fn fmt(&self, output: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        output.write_str("Application disclosure contract rejected.")
+    }
+}
+
+impl std::error::Error for WorthQueryApplicationDisclosureContractDenial {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        self.cause().map(|cause| cause as _)
+    }
+}

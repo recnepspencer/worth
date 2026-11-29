@@ -141,7 +141,7 @@ fn diagnostic_rule(
             .checked_add(field.diagnostic_mask().owned_allocation_capacity_bytes())
             .ok_or_else(overflow)?;
     }
-    checkpoint(context, u64::try_from(work).map_err(|_| overflow())?)
+    checkpoint(context, work as u64)
         .map_err(MapKernelFailure::Stop)?;
     Ok(rule
         .influence()

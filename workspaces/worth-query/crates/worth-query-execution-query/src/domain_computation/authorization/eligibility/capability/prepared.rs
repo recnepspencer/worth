@@ -138,7 +138,7 @@ where
                             &snapshot,
                             WorthQueryPrincipalResolutionMode::Ordinary,
                         )
-                        .map_err(|_| projection_rejected(self.name()))?;
+                        .map_err(|cause| WorthQueryOperationAuthorizationDenial::capability_resolution_rejected(self.name(), cause))?;
                     resolve(&truth)
                 },
             )

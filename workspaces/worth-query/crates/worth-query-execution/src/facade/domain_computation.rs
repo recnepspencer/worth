@@ -72,7 +72,7 @@ pub use super::convergence_epoch::{
     WorthQueryWorkflowConvergenceYieldTerminalCleanupRequired,
     WorthQueryYieldedDirectConvergenceIteration, WorthQueryYieldedWorkflowConvergenceIteration,
 };
-pub use super::primary_graph::*;
+include!("domain_computation/primary_graph_exports.rs");
 pub use super::provider_session::{
     ExecutionRequest, InvariantViolationFields,
     WorthQueryAdmittedProviderExecutionPlan, WorthQueryBoundGraphExecutionReceipt,

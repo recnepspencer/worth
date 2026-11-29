@@ -13,7 +13,7 @@ use worth_runtime_bridge::facade::RuntimeBridge;
 pub trait ReadmissionLane: ReadmissionCleanupLane {
     type Yielded;
     type Readmitted;
-    type Denied;
+    type Denied: std::error::Error + 'static;
     type Reassembly;
     type TerminalRecovery;
     type Reassembled;

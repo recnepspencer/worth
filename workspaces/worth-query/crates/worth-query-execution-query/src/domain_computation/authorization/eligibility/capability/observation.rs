@@ -193,8 +193,9 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
         let capability = self
             .installed_schema()
             .capability(capability_ref, operation_ref)
-            .map_err(|_| Denial::CapabilityNotInstalled {
+            .map_err(|cause| Denial::CapabilityNotInstalled {
                 capability: key.capability(),
+                cause,
             })?;
         let installed = preflight::admit_installed_plan(self, &capability, None)
             .map_err(Denial::Authorization)?;

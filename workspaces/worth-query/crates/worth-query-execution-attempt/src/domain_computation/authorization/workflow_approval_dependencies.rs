@@ -77,7 +77,7 @@ impl WorthQueryWorkflowApprovalDependencies {
         // Escaped string scratch <2*input; owned decoded text <=input.
         let text_funding = fund_actor_codec(execution, encoded.len().checked_mul(3).ok_or(())?)?;
         let inventory: parse_inventory::Inventory =
-            serde_json::from_str(encoded).map_err(|_| ())?;
+            serde_json::from_str(encoded)?;
         if inventory.version != VERSION {
             return Err(().into());
         }
@@ -90,7 +90,7 @@ impl WorthQueryWorkflowApprovalDependencies {
                 >())
                 .ok_or(())?,
         )?;
-        let dependencies: Dependencies = serde_json::from_str(encoded).map_err(|_| ())?;
+        let dependencies: Dependencies = serde_json::from_str(encoded)?;
         crate::domain_computation::primary_graph::workflow::actor::encoding::check_live(execution)?;
         if dependencies.version != VERSION {
             return Err(().into());

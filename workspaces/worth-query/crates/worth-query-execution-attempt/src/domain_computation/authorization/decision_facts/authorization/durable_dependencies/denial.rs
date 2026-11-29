@@ -18,13 +18,19 @@ pub(super) fn decode(cause: Native) -> Decode {
             cause,
             "authorization durable dependency wire",
         ))),
-        _ => Decode::InvalidRequest,
+        cause => Decode::Actor(Box::new(Attempt::approval_encoding_rejected(
+            "authorization durable dependency wire",
+            cause,
+        ))),
     }
 }
 
 pub(super) fn admission(cause: Native) -> Admission {
-    match decode(cause) {
-        Decode::Actor(cause) => Admission::workflow_actor_native(*cause),
-        Decode::InvalidRequest => Admission::inconsistent("authorization durable dependency wire"),
+    let subject = "authorization durable dependency wire";
+    match cause {
+        stop @ (Native::Execution(_) | Native::Allocation(_)) => {
+            Admission::workflow_actor_native(actor::decoded_denial(decode(stop), subject))
+        }
+        cause => Admission::durable_dependencies_rejected(subject, cause),
     }
 }

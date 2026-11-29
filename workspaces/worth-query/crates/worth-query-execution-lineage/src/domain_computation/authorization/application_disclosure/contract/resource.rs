@@ -21,7 +21,7 @@ where
 {
     let definition = resource.definition();
     let parts = definition.parts();
-    definition.validate().map_err(|_| denial(&parts.name))?;
+    definition.validate().map_err(|cause| denial(&parts.name).caused_by(super::DisclosureContractCause::Resource(cause)))?;
     let contract = &parts.disclosure;
     if purpose.facets().is_empty()
         || contract.posture() == ApplicationQueryDisclosurePosture::Public

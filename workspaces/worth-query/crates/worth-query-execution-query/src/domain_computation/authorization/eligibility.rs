@@ -181,7 +181,10 @@ pub enum WorthQueryAbilityEligibilityDenial {
     /// The policy decision was refused or stopped before a verdict.
     Authorization(WorthQueryOperationAuthorizationDenial),
     /// The capability is not installed for its operation in this schema.
-    CapabilityNotInstalled { capability: &'static str },
+    CapabilityNotInstalled {
+        capability: &'static str,
+        cause: worth_query_installation::facade::WorthQueryApplicationCapabilityInstallationDenial,
+    },
     /// The capability is exercised only through an approved elevation, which
     /// a fact-free question cannot carry.
     CapabilityRequiresElevation { capability: &'static str },
@@ -200,6 +203,6 @@ worth_query_admission::query_denial_report!(
         Self::CapabilityRequest(cause) => (from cause),
         Self::PrincipalBinding(_) | Self::AbilityNotInstalled{..} | Self::PrincipalEntityMismatch{..} => (Defect),
         Self::RosterNotDisclosed{..} | Self::CapabilityRequiresElevation{..} => (Authorization),
-        Self::CapabilityNotInstalled{..} => (NotFound),
+        Self::CapabilityNotInstalled { cause, .. } => (NotFound; cause),
     }
 );

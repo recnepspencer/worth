@@ -174,7 +174,7 @@ pub fn decode_workflow_approval_support(
     type Ignored = serde::de::IgnoredAny;
     let inventory: Option<
         PortableApprovalSupport<Ignored, Ignored, lineage_inventory::LineageCount, Ignored>,
-    > = serde_json::from_str(encoded).map_err(|_| ())?;
+    > = serde_json::from_str(encoded)?;
     let nodes = inventory.as_ref().map_or(0, |support| support.lineage.0);
     let node_funding = fund_actor_codec(
         execution,
@@ -183,7 +183,7 @@ pub fn decode_workflow_approval_support(
             .ok_or(())?,
     )?;
     let portable: Option<PortableApprovalSupport> =
-        serde_json::from_str(encoded).map_err(|_| ())?;
+        serde_json::from_str(encoded)?;
     crate::domain_computation::primary_graph::workflow::actor::encoding::check_live(execution)?;
     portable
         .map(|support| {

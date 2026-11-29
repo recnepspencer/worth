@@ -42,17 +42,13 @@ impl<Kind: Copy, Yielded> ReadmissionDenied<Kind, Yielded> {
     }
 }
 
-impl<Kind: std::fmt::Debug + Send + Sync + 'static, Yielded: Send + Sync + 'static>
-    std::fmt::Display for ReadmissionDenied<Kind, Yielded>
-{
+impl<Kind, Yielded> std::fmt::Display for ReadmissionDenied<Kind, Yielded> {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         formatter.write_str("Readmission denied.")
     }
 }
 
-impl<Kind: std::fmt::Debug + Send + Sync + 'static, Yielded: Send + Sync + 'static> std::fmt::Debug
-    for ReadmissionDenied<Kind, Yielded>
-{
+impl<Kind, Yielded> std::fmt::Debug for ReadmissionDenied<Kind, Yielded> {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         formatter
             .debug_struct("ReadmissionDenied")
@@ -60,7 +56,8 @@ impl<Kind: std::fmt::Debug + Send + Sync + 'static, Yielded: Send + Sync + 'stat
     }
 }
 
-impl<Kind: std::fmt::Debug + Send + Sync + 'static, Yielded: Send + Sync + 'static>
-    std::error::Error for ReadmissionDenied<Kind, Yielded>
-{
+impl<Kind, Yielded> std::error::Error for ReadmissionDenied<Kind, Yielded> {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        None
+    }
 }

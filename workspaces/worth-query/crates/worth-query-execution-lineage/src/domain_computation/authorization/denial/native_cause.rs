@@ -33,6 +33,9 @@ pub(super) enum NativeAuthorizationCause {
     InputValidation(ApplicationValueValidationDenial),
     ProductSelection(crate::basis::WorthQueryProductBranchAdmissionDenial),
     ForeignPhase(WorthQueryForeignAdvancementPhase),
+    EntityResolution(crate::domain_computation::primary_graph::WorthQueryEntityResolutionDenial),
+    DurableDependencies(worth_relational::facade::authorization::RelationalAuthorizationDependencyDenial),
+    GrantLookup(worth_relational::facade::indexes::BoundedRelationJoinLookupDenial),
 }
 
 impl fmt::Debug for NativeAuthorizationCause {
@@ -54,6 +57,9 @@ impl fmt::Debug for NativeAuthorizationCause {
             Self::InputValidation(_) => f.write_str("InputValidation"),
             Self::ProductSelection(_) => f.write_str("ProductSelection"),
             Self::ForeignPhase(_) => f.write_str("ForeignPhase"),
+            Self::EntityResolution(_) => f.write_str("EntityResolution"),
+            Self::DurableDependencies(_) => f.write_str("DurableDependencies"),
+            Self::GrantLookup(cause) => f.debug_tuple("GrantLookup").field(&cause.kind()).finish(),
         }
     }
 }
@@ -74,6 +80,9 @@ impl NativeAuthorizationCause {
             Self::InputValidation(cause) => cause,
             Self::ProductSelection(cause) => cause,
             Self::ForeignPhase(cause) => cause,
+            Self::EntityResolution(cause) => cause,
+            Self::DurableDependencies(cause) => cause,
+            Self::GrantLookup(cause) => cause,
         }
     }
 }
@@ -206,6 +215,36 @@ impl Denial {
             subject,
             NativeAuthorizationCause::ForeignPhase(cause),
         )
+    }
+
+    pub fn principal_encoding_rejected(subject: &str, cause: ApplicationValueEncodeDenial) -> Self {
+        Self::retaining(AuthorizationRefusal::StalePrincipal, subject, NativeAuthorizationCause::InputEncoding(cause))
+    }
+
+    pub fn capability_resolution_rejected(
+        subject: &str,
+        cause: crate::domain_computation::primary_graph::WorthQueryEntityResolutionDenial,
+    ) -> Self {
+        if let worth_query_execution_contracts::facade::WorthQueryEntityResolutionDenialKind::Stopped(stop) = cause.kind() {
+            let mut denial = super::relational_read_denial(stop, subject);
+            denial.native_cause = Some(Arc::new(NativeAuthorizationCause::EntityResolution(cause)));
+            return denial;
+        }
+        Self::retaining(AuthorizationRefusal::CapabilityProjectionRejected, subject, NativeAuthorizationCause::EntityResolution(cause))
+    }
+
+    pub fn grant_lookup_rejected(
+        subject: &str,
+        cause: worth_relational::facade::indexes::BoundedRelationJoinLookupDenial,
+    ) -> Self {
+        Self::retaining(AuthorizationRefusal::InvalidInstalledPolicy, subject, NativeAuthorizationCause::GrantLookup(cause))
+    }
+
+    pub fn durable_dependencies_rejected(
+        subject: &str,
+        cause: worth_relational::facade::authorization::RelationalAuthorizationDependencyDenial,
+    ) -> Self {
+        Self::retaining(AuthorizationRefusal::InconsistentDecision, subject, NativeAuthorizationCause::DurableDependencies(cause))
     }
 
     fn retaining(

@@ -86,10 +86,7 @@ pub fn observe_retained_approval_binding(
         facts,
         |request| {
             crate::domain_computation::authorization::WorthQueryRetainedCapabilityRequest::decode_workflow_approval_request(execution, request)
-        .map_err(|cause| match cause {
-            crate::domain_computation::authorization::WorkflowApprovalRequestDecodingDenial::InvalidRequest => denial("workflow approval authorization request is invalid"),
-            crate::domain_computation::authorization::WorkflowApprovalRequestDecodingDenial::Actor(cause) => *cause,
-        })
+        .map_err(|cause| crate::domain_computation::primary_graph::workflow::actor::decoded_denial(cause, "workflow approval authorization request is invalid"))
         },
     )?;
     let principal_owner = super::approval_text::decode(
@@ -264,10 +261,7 @@ pub fn observe_retained_approval_binding(
         facts,
         |support| {
             crate::domain_computation::authorization::decode_workflow_approval_support(execution, support)
-            .map_err(|cause| match cause {
-                crate::domain_computation::authorization::WorkflowApprovalRequestDecodingDenial::InvalidRequest => denial("workflow approval capability support is invalid"),
-                crate::domain_computation::authorization::WorkflowApprovalRequestDecodingDenial::Actor(cause) => *cause,
-            })
+            .map_err(|cause| crate::domain_computation::primary_graph::workflow::actor::decoded_denial(cause, "workflow approval capability support is invalid"))
         },
     )?;
     let dependencies = super::approval_text::decode(
@@ -282,10 +276,7 @@ pub fn observe_retained_approval_binding(
             crate::domain_computation::authorization::WorthQueryWorkflowApprovalDependencies::decode(
             execution, dependencies,
         )
-        .map_err(|cause| match cause {
-            crate::domain_computation::authorization::WorkflowApprovalRequestDecodingDenial::InvalidRequest => denial("workflow approval native authority dependencies are invalid"),
-            crate::domain_computation::authorization::WorkflowApprovalRequestDecodingDenial::Actor(cause) => *cause,
-        })
+        .map_err(|cause| crate::domain_computation::primary_graph::workflow::actor::decoded_denial(cause, "workflow approval native authority dependencies are invalid"))
         },
     )?;
     if dependencies.support_present() != support.is_some() {

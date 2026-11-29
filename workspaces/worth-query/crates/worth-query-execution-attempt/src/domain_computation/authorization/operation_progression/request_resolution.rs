@@ -249,7 +249,7 @@ where
             selector.field(),
             selector.value().clone(),
         )
-        .map_err(|_| denial(selector.field()))
+        .map_err(|cause| WorthQueryOperationAuthorizationDenial::capability_resolution_rejected(selector.field(), cause))
 }
 
 trait WorthQueryCapabilityEntitySelector {

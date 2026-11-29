@@ -67,7 +67,9 @@ fn lookup_candidate_grants(
         indexed_resource(installed, request)?,
         MAX_BOUNDED_INDEX_CANDIDATES,
     )
-    .map_err(|_| invalid_policy(installed.contract().name()))?;
+    .map_err(|cause| WorthQueryOperationAuthorizationDenial::grant_lookup_rejected(
+        installed.contract().name(), cause,
+    ))?;
     late_cancellation::cancel_at_join();
     let lookup = relational
         .index_access()
