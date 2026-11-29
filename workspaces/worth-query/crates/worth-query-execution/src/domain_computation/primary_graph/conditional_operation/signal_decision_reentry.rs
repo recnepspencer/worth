@@ -9,29 +9,27 @@ use super::application_operation_reentry::WorthQueryTemporalControlStop;
 pub use worth_query_execution_query::facade::domain_computation::primary_graph::conditional_operation::WorthQueryConditionalTruthBasis;
 
 mod retained_decision;
-#[cfg(test)]
-mod tests;
-pub(super) use retained_decision::{
+pub use retained_decision::{
     ConditionalWakeProgress, WorthQueryOperationBackpressureCause,
     WorthQueryRetainedConditionalDecision,
 };
 use ConditionalWakeProgress as Progress;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub(super) struct WorthQueryConditionalContinuationIdentity {
-    pub(super) key: [u8; 32],
-    pub(super) intent: [u8; 32],
-    pub(super) product: Option<worth_foundational::facade::DurableProductBranchIncarnation>,
+pub struct WorthQueryConditionalContinuationIdentity {
+    pub key: [u8; 32],
+    pub intent: [u8; 32],
+    pub product: Option<worth_foundational::facade::DurableProductBranchIncarnation>,
 }
 
-pub(super) struct WorthQueryRetainedConditionalWake {
+pub struct WorthQueryRetainedConditionalWake {
     pub(super) lifecycle_token: std::sync::Arc<()>,
-    pub(super) due: BridgeManagedDueWake,
-    pub(super) decision: WorthQueryRetainedConditionalDecision,
+    pub due: BridgeManagedDueWake,
+    pub decision: WorthQueryRetainedConditionalDecision,
     pub(super) attempt: u64,
     pub(super) last_signal_decision: Option<super::WorthQueryConditionalSignalDecision>,
-    pub(super) application_attempted: bool,
-    pub(super) continuation_identity: Option<WorthQueryConditionalContinuationIdentity>,
+    pub application_attempted: bool,
+    pub continuation_identity: Option<WorthQueryConditionalContinuationIdentity>,
     /// Explicit settlement state recorded by `retry_original_key`:
     /// `None` = unresolved, `Some(false)` = resolved in World but durable
     /// `Finish` was refused and must retry, `Some(true)` = durable `Finish`
@@ -42,7 +40,26 @@ pub(super) struct WorthQueryRetainedConditionalWake {
 }
 
 impl WorthQueryRetainedConditionalWake {
-    pub(super) fn awaiting_reentry(&self) -> Option<&BridgeManagedDueWake> {
+    pub fn from_evaluation(
+        due: BridgeManagedDueWake,
+        decision: WorthQueryRetainedConditionalDecision,
+        last_signal_decision: Option<super::WorthQueryConditionalSignalDecision>,
+    ) -> Self {
+        Self {
+            lifecycle_token: Default::default(),
+            attempt: due.signal_ready_ordinal(),
+            due,
+            decision,
+            last_signal_decision,
+            application_attempted: false,
+            continuation_identity: None,
+            original_retry_finish_confirmed: None,
+            application_admission_canonical_work:
+                worth_query_installation::facade::WorthQueryCanonicalWorkEvidence::zero(),
+        }
+    }
+
+    pub fn awaiting_reentry(&self) -> Option<&BridgeManagedDueWake> {
         // Retryable wakes must survive snapshot changes even after acquiring a continuation.
         // Settled and terminal wakes stay closed, and custody follows its own recovery path.
         match &self.decision {
@@ -156,18 +173,7 @@ pub(super) fn evaluate_due_wake(
         None,
         attempt,
     );
-    WorthQueryRetainedConditionalWake {
-        lifecycle_token: Default::default(),
-        due,
-        decision,
-        attempt,
-        last_signal_decision,
-        application_attempted: false,
-        continuation_identity: None,
-        original_retry_finish_confirmed: None,
-        application_admission_canonical_work:
-            worth_query_installation::facade::WorthQueryCanonicalWorkEvidence::zero(),
-    }
+    WorthQueryRetainedConditionalWake::from_evaluation(due, decision, last_signal_decision)
 }
 
 #[derive(Clone, Copy)]

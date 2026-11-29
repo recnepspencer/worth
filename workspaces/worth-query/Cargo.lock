@@ -1805,6 +1805,7 @@ dependencies = [
  "worth-runtime-bridge",
  "worth-runtime-world",
  "worth-signal",
+ "worth-testkit-relational",
 ]
 
 [[package]]
@@ -1999,7 +2000,6 @@ dependencies = [
  "worth-runtime-bridge",
  "worth-runtime-world",
  "worth-signal",
- "worth-testkit-relational",
 ]
 
 [[package]]
