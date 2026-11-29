@@ -95,9 +95,10 @@ mod principal_binding_authoring;
 mod principal_binding_reference;
 mod projected_member_domain;
 pub use projected_member_domain::{
-    ApplicationProjectedMemberCaseRef, ApplicationProjectedMemberDomainDefinition,
-    ApplicationProjectedMemberDomainDefinitionDenial, ApplicationProjectedMemberDomainRef,
-    ErasedApplicationProjectedMemberDomainDefinition, WorthQueryPortableProjectedMemberDomainParts,
+    ApplicationProjectedDomain, ApplicationProjectedMemberCaseRef,
+    ApplicationProjectedMemberDomainDefinition, ApplicationProjectedMemberDomainDefinitionDenial,
+    ApplicationProjectedMemberDomainRef, ErasedApplicationProjectedMemberDomainDefinition,
+    FiniteCase, WorthQueryPortableProjectedMemberDomainParts,
 };
 mod query_member_closure;
 #[cfg(test)]
@@ -112,6 +113,8 @@ pub use relation_aspect::{
     ErasedApplicationRelationAspectDefinition, WorthQueryPortableRelationAspectParts,
 };
 pub use relation_integrity::ApplicationRelationGraphLaws;
+mod relation_family;
+pub use relation_family::{ApplicationRelationFamily, ApplicationRelationFamilyMember};
 
 mod root_path_closure;
 pub(crate) use relation_integrity::ApplicationRelationLawMeaning;
@@ -207,7 +210,7 @@ pub use capabilities::{
 };
 pub use component_set::{
     ApplicationComponentSetDefinition, ApplicationComponentSetMeaning, ApplicationComponentSetRef,
-    WorthQueryPortableApplicationComponentSetParts,
+    Projected, Stored, WorthQueryPortableApplicationComponentSetParts,
 };
 pub use contribution::{
     ApplicationSchemaComposition, ApplicationSchemaContribution,

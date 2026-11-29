@@ -4,6 +4,7 @@
 //! and which owner binding serves it.
 
 use std::marker::PhantomData;
+use worth_query_decl::facade::application_program::{PartitionedComputation, SerialComputation};
 
 use serde::Serialize;
 use worth_query_decl::facade::application_program::{
@@ -76,7 +77,7 @@ impl ApplicationComputationStopped for RegionStopped {
 // Every variant keeps one computation identity, so two programs differ only
 // in the declared member under test.
 macro_rules! region_totals {
-    ($computation:ident, $partition:ty, $execution:expr $(, $determinism:expr)?) => {
+    ($computation:ident, $partition:ty, $execution:ty $(, $determinism:expr)?) => {
         struct $computation;
         impl ApplicationManagedComputation<CheckpointSchema, PlanarFinalOutputFeature>
             for $computation
@@ -87,37 +88,31 @@ macro_rules! region_totals {
             type Reuse = NoWarmStart;
             type Stopped = RegionStopped;
             const IDENTITY: &'static str = "checkpoint-region-totals";
-            const EXECUTION: ApplicationComputationExecution = $execution;
+            type Execution = $execution;
             $(const DETERMINISM: DeterminismContract = $determinism;)?
         }
     };
 }
-const PARTITIONED: ApplicationComputationExecution =
-    ApplicationComputationExecution::DeterministicPartitioned;
-region_totals!(RegionTotals, RegionKey, PARTITIONED);
-region_totals!(RenamedKeyTotals, RenamedRegionKey, PARTITIONED);
+region_totals!(RegionTotals, RegionKey, PartitionedComputation);
+region_totals!(RenamedKeyTotals, RenamedRegionKey, PartitionedComputation);
 region_totals!(
     EquivalentTotals,
     RegionKey,
-    PARTITIONED,
+    PartitionedComputation,
     DeterminismContract::ContractEquivalent(EquivalenceContractId::new(1))
 );
 region_totals!(
     SingleKeyPartitionedTotals,
     ApplicationSingleComputationPartition,
-    PARTITIONED
+    PartitionedComputation
 );
-region_totals!(
-    KeyedSerialTotals,
-    RegionKey,
-    ApplicationComputationExecution::Deterministic
-);
+region_totals!(KeyedSerialTotals, RegionKey, SerialComputation);
 region_totals!(
     SerialTotals,
     ApplicationSingleComputationPartition,
-    ApplicationComputationExecution::Deterministic
+    SerialComputation
 );
-region_totals!(ProbedTotals, probe::ProbeKey, PARTITIONED);
+region_totals!(ProbedTotals, probe::ProbeKey, PartitionedComputation);
 
 /// Which computation a region totals program declares, and which owner binding
 /// its contribution installs for it.

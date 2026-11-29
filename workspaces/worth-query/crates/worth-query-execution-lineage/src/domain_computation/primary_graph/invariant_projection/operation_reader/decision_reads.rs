@@ -304,8 +304,8 @@ impl DecisionReads {
     }
 }
 
-impl<Schema, Operation>
-    WorthQueryApplicationOperationInvariantProjectionReader<'_, '_, Schema, Operation>
+impl<Schema, Operation, const MUTABLE: bool>
+    WorthQueryApplicationOperationInvariantProjectionReader<'_, '_, Schema, Operation, MUTABLE>
 {
     pub fn begin_native_carriage(
         &mut self,

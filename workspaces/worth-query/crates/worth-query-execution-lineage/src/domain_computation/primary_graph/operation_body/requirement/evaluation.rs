@@ -19,8 +19,15 @@ pub fn evaluate_requirements<
     Schema: worth_query_installation::facade::ApplicationSchema,
     Operation,
     Entity,
+    const MUTABLE: bool,
 >(
-    reader: &mut WorthQueryApplicationOperationInvariantProjectionReader<'_, '_, Schema, Operation>,
+    reader: &mut WorthQueryApplicationOperationInvariantProjectionReader<
+        '_,
+        '_,
+        Schema,
+        Operation,
+        MUTABLE,
+    >,
     identity: &WorthQueryInvariantEntityIdentity<Schema, Entity>,
     body: &ApplicationOperationBodyProgram,
     execution: &QueryRequestExecution<'_>,
@@ -53,8 +60,15 @@ pub fn evaluate_requirement<
     Schema: worth_query_installation::facade::ApplicationSchema,
     Operation,
     Entity,
+    const MUTABLE: bool,
 >(
-    reader: &mut WorthQueryApplicationOperationInvariantProjectionReader<'_, '_, Schema, Operation>,
+    reader: &mut WorthQueryApplicationOperationInvariantProjectionReader<
+        '_,
+        '_,
+        Schema,
+        Operation,
+        MUTABLE,
+    >,
     identity: &WorthQueryInvariantEntityIdentity<Schema, Entity>,
     requirement: &worth_query_declaration::facade::application_schema::ApplicationOperationBodyRequirementProgram,
     execution: &QueryRequestExecution<'_>,
@@ -145,8 +159,19 @@ fn finding_quote(
     Ok((count, bytes))
 }
 
-fn evaluate<Schema: worth_query_installation::facade::ApplicationSchema, Operation, Entity>(
-    reader: &mut WorthQueryApplicationOperationInvariantProjectionReader<'_, '_, Schema, Operation>,
+fn evaluate<
+    Schema: worth_query_installation::facade::ApplicationSchema,
+    Operation,
+    Entity,
+    const MUTABLE: bool,
+>(
+    reader: &mut WorthQueryApplicationOperationInvariantProjectionReader<
+        '_,
+        '_,
+        Schema,
+        Operation,
+        MUTABLE,
+    >,
     identity: &WorthQueryInvariantEntityIdentity<Schema, Entity>,
     requirement: &worth_query_declaration::facade::application_schema::ApplicationOperationBodyRequirementProgram,
     expression: &Expression,

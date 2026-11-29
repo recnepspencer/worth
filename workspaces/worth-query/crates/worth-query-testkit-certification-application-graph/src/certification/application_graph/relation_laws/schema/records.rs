@@ -39,6 +39,22 @@ impl Entity for Leaf {
     type Aspects = (LeafFacts,);
     type Relations = ();
 }
+pub struct GraphEditor;
+impl Relation for GraphEditor {
+    const NAME: &'static str = "GraphEditor";
+    type To = Principal;
+}
+impl GraphEditor {
+    pub fn reference<L: LawPolicy>(
+    ) -> ApplicationRelationRef<GraphSchema<L>, Self, GraphNode<GraphSchema<L>>, Principal> {
+        ApplicationRelationRef::from_schema_identifiers(
+            Self::NAME,
+            "Node",
+            Principal::NAME,
+            ApplicationRelationIntegrity::same_context_unbounded_retain_dangling(),
+        )
+    }
+}
 pub struct Node;
 impl Entity for Node {
     const NAME: &'static str = "Node";

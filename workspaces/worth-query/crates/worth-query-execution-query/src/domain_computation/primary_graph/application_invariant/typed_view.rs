@@ -40,12 +40,15 @@ pub use derived_source::{
 mod content;
 mod entity_reobservation;
 mod field_reads;
+mod fragment;
+pub use fragment::WorthQueryInvariantFragment;
 mod graph_member;
 pub use graph_member::WorthQueryApplicationInvariantGraphMember;
 mod interruption;
 mod naming;
 pub use naming::WorthQueryInvariantNameDenial;
 mod orbit;
+mod relation_field;
 mod relation_reads;
 mod touched_entities;
 mod walk;
@@ -185,6 +188,7 @@ pub struct WorthQueryApplicationInvariantScopePlanner<'borrow, 'runtime, Schema 
     reads: InvariantReadObservation,
     content_fields: &'borrow super::content_fields::InvariantContentFields,
     content_decode: super::super::value_decode::ValueDecodeState,
+    lease_budget: &'borrow dyn worth_relational::facade::runtime::CustomInvariantLeaseBudget,
     _schema: PhantomData<fn() -> Schema>,
 }
 
@@ -195,6 +199,7 @@ pub struct WorthQueryApplicationInvariantContext<'borrow, 'runtime, Schema = ()>
     reads: InvariantReadObservation,
     content_fields: &'borrow super::content_fields::InvariantContentFields,
     content_decode: super::super::value_decode::ValueDecodeState,
+    lease_budget: &'borrow dyn worth_relational::facade::runtime::CustomInvariantLeaseBudget,
     _schema: PhantomData<fn() -> Schema>,
 }
 

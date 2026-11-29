@@ -5,8 +5,14 @@ use std::marker::PhantomData;
 use worth_relational::facade::runtime::ProjectionAspectScope;
 use worth_relational::facade::storage::RecordLifecycleState;
 
-impl<'reader, 'runtime, Schema, Operation>
-    WorthQueryApplicationOperationInvariantProjectionReader<'reader, 'runtime, Schema, Operation>
+impl<'reader, 'runtime, Schema, Operation, const MUTABLE: bool>
+    WorthQueryApplicationOperationInvariantProjectionReader<
+        'reader,
+        'runtime,
+        Schema,
+        Operation,
+        MUTABLE,
+    >
 where
     Schema: ApplicationSchema,
 {

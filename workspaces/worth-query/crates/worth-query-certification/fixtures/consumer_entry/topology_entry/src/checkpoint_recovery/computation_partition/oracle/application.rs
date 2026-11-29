@@ -1,5 +1,6 @@
 //! The neutral partitioned application and independent owner-entry counters.
 use super::*;
+use worth_query_decl::facade::application_program::PartitionedComputation;
 
 pub(super) struct OracleTotals<const WORK: usize = TOTALS_WORK>;
 impl<const WORK: usize> ApplicationManagedComputation<CheckpointSchema, PlanarFinalOutputFeature>
@@ -11,8 +12,7 @@ impl<const WORK: usize> ApplicationManagedComputation<CheckpointSchema, PlanarFi
     type Reuse = NoWarmStart;
     type Stopped = RegionStopped;
     const IDENTITY: &'static str = "checkpoint-region-output-totals";
-    const EXECUTION: ApplicationComputationExecution =
-        ApplicationComputationExecution::DeterministicPartitioned;
+    type Execution = PartitionedComputation;
 }
 
 pub(super) static COMBINES: AtomicUsize = AtomicUsize::new(0);

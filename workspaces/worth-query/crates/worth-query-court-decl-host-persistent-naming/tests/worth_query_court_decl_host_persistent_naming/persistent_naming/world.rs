@@ -73,7 +73,8 @@ pub fn seed(
         operator_identity(),
         WorthQueryPrincipalMappingStatus::Enabled,
     )?;
-    for key in ["a", "b"] {
+    let models = ["a", "b"];
+    for key in models {
         graph.bind_entity(
             WorthQueryApplicationEntitySeed::new(
                 Model::reference(),
@@ -83,13 +84,14 @@ pub fn seed(
             .field(ModelValue::at("ModelValue"), 1),
         )?;
     }
-    for (key, value) in [
+    let members = [
         ("direct", 11),
         ("nested", 22),
         ("foreign", 33),
         ("reference", 44),
         ("loose", 55),
-    ] {
+    ];
+    for (key, value) in members {
         let seed = WorthQueryApplicationEntitySeed::new(
             Member::reference(),
             WorthQueryApplicationEntityKey::new(key).unwrap(),
@@ -129,7 +131,7 @@ pub fn seed(
         WorthQueryApplicationEntityKey::new("b").unwrap(),
         WorthQueryApplicationEntityKey::new("loose").unwrap(),
     ))?;
-    Ok(())
+    authorization::grant(graph, &models, &members)
 }
 /// A description for independent comparison; it never admits an edit or owner.
 pub fn member_identity<P>(

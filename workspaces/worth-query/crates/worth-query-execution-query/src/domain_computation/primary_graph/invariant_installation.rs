@@ -6,7 +6,9 @@ mod program_activation_work_reserve;
 use descriptor::{is_mandatory_candidate_registration, lower_descriptor};
 mod schema_resolver;
 mod workflow_publication;
-pub use schema_resolver::WorthQueryApplicationInvariantSchemaResolver;
+pub use schema_resolver::{
+    WorthQueryApplicationInvariantSchemaResolver, WorthQueryInvariantComponentSetBindingDenial,
+};
 
 use worth_query_declaration::facade::application_schema::{
     ApplicationInvariantExecutionPoint, ApplicationSchema, ApplicationSchemaBindingIdentity,

@@ -10,10 +10,9 @@ use worth_query_installation::facade::{ApplicationReadableScalarValueBinding, Ap
 use super::read_basis::NativeProjectionRead;
 use super::work::WorthQueryInvariantProjectionWorkBudget;
 use super::{
-    WorthQueryApplicationInvariantProjectionAuthority,
-    WorthQueryApplicationInvariantProjectionSnapshot, WorthQueryInvariantEntityIdentity,
-    WorthQueryInvariantProjectionDenial, WorthQueryInvariantProjectionWork,
-    WorthQueryRealizedProjectionScope,
+    WorthQueryApplicationInvariantProjectionSnapshot, WorthQueryApplicationProjectionAuthority,
+    WorthQueryInvariantEntityIdentity, WorthQueryInvariantProjectionDenial,
+    WorthQueryInvariantProjectionWork, WorthQueryRealizedProjectionScope,
 };
 use crate::domain_computation::primary_graph::WorthQueryEntityResolutionDenial;
 
@@ -101,7 +100,7 @@ pub struct WorthQueryCompletedInvariantProjection<Schema, Output> {
     work: WorthQueryInvariantProjectionWork,
 }
 
-impl<Schema> WorthQueryApplicationInvariantProjectionAuthority<Schema>
+impl<Schema> WorthQueryApplicationProjectionAuthority<Schema>
 where
     Schema: ApplicationSchema,
 {

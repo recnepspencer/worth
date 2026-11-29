@@ -89,10 +89,20 @@ fn typed_derived_paths_are_closed_only_in_their_exact_entity_namespace() {
             ApplicationGraphMemberSelector::Projected("Node"),
         ),
     ] {
-        let alias =
-            ApplicationDerivedRelationRef::<Schema, Live, Node, Node>::from_member_identifiers(
-                "Live", from, to,
-            );
+        let domain = ApplicationProjectedMemberDomainRef::<Schema, Node, Node>::new("Node", node());
+        let alias = if matches!(from, ApplicationGraphMemberSelector::Entity(_)) {
+            ApplicationDerivedRelationRef::<Schema, Live, Node, Node>::to_projected(
+                "Live",
+                node(),
+                domain,
+            )
+        } else {
+            ApplicationDerivedRelationRef::<Schema, Live, Node, Node>::from_projected(
+                "Live",
+                domain,
+                node(),
+            )
+        };
         let path = ApplicationQueryRootPath::from(node())
             .forward_derived(alias)
             .into_meaning();

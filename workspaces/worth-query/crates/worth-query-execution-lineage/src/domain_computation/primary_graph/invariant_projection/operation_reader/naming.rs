@@ -113,8 +113,8 @@ pub type WorthQueryDecisionNameResolution<Schema, Entity> = Result<
     >,
 >;
 
-impl<Schema: ApplicationSchema, Operation>
-    WorthQueryApplicationOperationInvariantProjectionReader<'_, '_, Schema, Operation>
+impl<Schema: ApplicationSchema, Operation, const MUTABLE: bool>
+    WorthQueryApplicationOperationInvariantProjectionReader<'_, '_, Schema, Operation, MUTABLE>
 {
     /// The admitted `WorthQueryName<Entity>` the live entity carries, as a
     /// tracked decision read keyed on the entity's lifecycle.
@@ -269,8 +269,8 @@ impl<Schema: ApplicationSchema, Operation>
     }
 }
 
-impl<Schema: ApplicationSchema, Operation>
-    WorthQueryApplicationOperationInvariantProjectionReader<'_, '_, Schema, Operation>
+impl<Schema: ApplicationSchema, Operation, const MUTABLE: bool>
+    WorthQueryApplicationOperationInvariantProjectionReader<'_, '_, Schema, Operation, MUTABLE>
 {
     /// Keys what a read's answer rested on in name history, beyond its live
     /// records, as `PersistentNameHistory` decision facts admitted under the

@@ -1,5 +1,6 @@
 //! Actual pure partition kernels; only gathering may read committed upstream facts.
 use super::{application::*, expected_history::Partition, operation::Apply};
+use worth_query_decl::facade::application_program::PartitionedComputation;
 use worth_query_decl::facade::{
     application_operation::application_computation_partition_identity, application_program::*,
 };
@@ -67,8 +68,7 @@ impl ApplicationManagedComputation<Schema, Feature> for Computation {
     type Reuse = Reuse;
     type Stopped = Stop;
     const IDENTITY: &'static str = "neutral-computation";
-    const EXECUTION: ApplicationComputationExecution =
-        ApplicationComputationExecution::DeterministicPartitioned;
+    type Execution = PartitionedComputation;
 }
 pub struct Owner;
 type Reader<'a, 'b, 'c> = WorthQueryComputationReader<'a, 'b, 'c, Schema, Apply>;

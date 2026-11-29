@@ -9,6 +9,7 @@ use crate::history::data::coordinates::CommitId;
 use crate::identity::data::{EntityId, LineageId, RelationId};
 
 use super::naming::{PersistentNameIdentity, PersistentNameSubjectKind};
+use super::postures::LineageRecordTarget;
 
 /// A held persistent name of any subject class, as the index keys it.
 ///
@@ -77,6 +78,53 @@ impl PersistentNameTarget {
     }
 }
 
+/// A live name in invariant validation, including records whose lineage has
+/// yet to be assigned by publication.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum InvariantNameTarget {
+    Entity {
+        name: PersistentNameIdentity,
+        entity: EntityId,
+    },
+    Relation {
+        name: PersistentNameIdentity,
+        relation: RelationId,
+    },
+    Group {
+        group: AggregateIdentity,
+    },
+}
+
+impl InvariantNameTarget {
+    pub const fn key(self) -> PersistentNameKey {
+        match self {
+            Self::Entity { name, .. } => PersistentNameKey::Entity(name),
+            Self::Relation { name, .. } => PersistentNameKey::Relation(name),
+            Self::Group { group } => PersistentNameKey::Group(group),
+        }
+    }
+
+    pub const fn record(self) -> Option<LineageRecordTarget> {
+        match self {
+            Self::Entity { entity, .. } => Some(LineageRecordTarget::Entity(entity)),
+            Self::Relation { relation, .. } => Some(LineageRecordTarget::Relation(relation)),
+            Self::Group { .. } => None,
+        }
+    }
+}
+
+impl From<PersistentNameTarget> for InvariantNameTarget {
+    fn from(target: PersistentNameTarget) -> Self {
+        match target {
+            PersistentNameTarget::Entity { name, entity, .. } => Self::Entity { name, entity },
+            PersistentNameTarget::Relation { name, relation, .. } => {
+                Self::Relation { name, relation }
+            }
+            PersistentNameTarget::Group { group } => Self::Group { group },
+        }
+    }
+}
+
 /// The persistent name a record carries at a resolution basis.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum PersistentNameOfRecord {
@@ -121,10 +169,10 @@ pub enum PersistentNameSelection {
 
 /// Successful resolution of a held name at a basis.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
-pub enum PersistentNameResolution {
-    Exact(PersistentNameTarget),
+pub enum PersistentNameResolution<Target = PersistentNameTarget> {
+    Exact(Target),
     /// Two or more live descendants in ascending [`PersistentNameKey`] order.
-    Plural(Vec<PersistentNameTarget>),
+    Plural(Vec<Target>),
     /// No live descendant; the latest commit at which a reached name ended.
     Retired {
         at_commit: CommitId,
@@ -165,10 +213,10 @@ pub struct PersistentNameResolutionMetrics {
 
 /// One resolution answer with the work it cost and what it rests on.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct PersistentNameResolutionOutcome {
-    pub result: Result<PersistentNameResolution, PersistentNameResolutionDenial>,
+pub struct PersistentNameResolutionOutcome<Target = PersistentNameTarget> {
+    pub result: Result<PersistentNameResolution<Target>, PersistentNameResolutionDenial>,
     pub metrics: PersistentNameResolutionMetrics,
-    pub footprint: PersistentNameResolutionFootprint,
+    pub footprint: PersistentNameResolutionFootprint<Target>,
 }
 
 /// Everything one resolution read, so a tracked reader can key on it.
@@ -177,16 +225,26 @@ pub struct PersistentNameResolutionOutcome {
 /// is a footprint lineage: a `Retire`, `Replace`, `Split` or `Merge` ending a
 /// live descendant, or a `Restore` reviving a name that had ended on the
 /// walked path. Groups carry no lineage: a group read keys on its groups.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct PersistentNameResolutionFootprint {
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PersistentNameResolutionFootprint<Target = PersistentNameTarget> {
     /// Every live descendant found at the basis, before the selection
     /// narrowed them, in ascending name order.
-    pub live: Vec<PersistentNameTarget>,
+    pub live: Vec<Target>,
     /// The lineage each ended name on the walked path held until it ended,
     /// ascending.
     pub ended_lineages: Vec<LineageId>,
     /// Every group name ended on the walked path, ascending.
     pub ended_groups: Vec<AggregateIdentity>,
+}
+
+impl<Target> Default for PersistentNameResolutionFootprint<Target> {
+    fn default() -> Self {
+        Self {
+            live: Vec::new(),
+            ended_lineages: Vec::new(),
+            ended_groups: Vec::new(),
+        }
+    }
 }
 
 impl PersistentNameResolutionFootprint {

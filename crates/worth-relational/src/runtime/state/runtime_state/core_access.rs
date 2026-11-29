@@ -243,13 +243,10 @@ impl RelationalRuntime {
         subject_kind: crate::lineage::data::PersistentNameSubjectKind,
         subject_name: &str,
     ) -> Option<String> {
-        let schemes = self.config.schema.registry.persistent_name_schemes();
-        schemes
-            .iter()
-            .find(|scheme| {
-                scheme.subject_kind() == subject_kind && scheme.subject_name() == subject_name
-            })
-            .map(|scheme| scheme.scheme_id().to_owned())
+        self.config
+            .schema
+            .registry
+            .persistent_name_scheme_id(subject_kind, subject_name)
     }
 
     /// Read-only view of every currently live persistent-name holder derived

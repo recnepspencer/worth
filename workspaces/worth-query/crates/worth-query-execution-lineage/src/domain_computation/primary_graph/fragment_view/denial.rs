@@ -30,6 +30,7 @@ pub enum FragmentDenial {
         path: String,
     },
     Read(HandlerExecutionDenial),
+    InvariantAccess(super::super::application_invariant::WorthQueryInvariantAccessDenial),
     Write(WorthQueryApplicationAttemptDenial),
     DecodeControl {
         path: String,

@@ -50,14 +50,51 @@ impl<S, Set, M> WorthQueryInvariantGraphComponent<S, Set, M> {
         false
     }
 }
-impl<S: ApplicationSchema, O: ApplicationOperationMarkerIdentity<S>>
-    WorthQueryApplicationOperationInvariantProjectionReader<'_, '_, S, O>
+impl<S: ApplicationSchema, O: ApplicationOperationMarkerIdentity<S>, const MUTABLE: bool>
+    WorthQueryApplicationOperationInvariantProjectionReader<'_, '_, S, O, MUTABLE>
 {
-    /// Member46 association and this operation's genuine Member43 source scope
-    /// are both required; atomic carrier reads alone cannot issue this answer.
-    pub fn decision_graph_component_of<Set, R: OperationReads<O>, M>(
+    /// Component selection and derived source reads require separate installed grants.
+    ///
+    /// ```
+    /// use worth_query_execution_lineage::facade::primary_graph::{
+    ///     ordinary_read::projection::InspectProjectionReader, WorthQueryInvariantGraphMember,
+    /// };
+    /// use worth_query_declaration::facade::application_schema::{
+    ///     ApplicationSchema, ApplicationOperationMarkerIdentity, ApplicationComponentSetRef,
+    ///     ApplicationDerivedRelationRef, OperationReads,
+    /// };
+    /// fn inspect<S: ApplicationSchema, O: ApplicationOperationMarkerIdentity<S>,
+    ///     Set: OperationReads<O>, R: OperationReads<O>, M, Space>(
+    ///     reader: &mut InspectProjectionReader<'_, '_, S, O>,
+    ///     set: ApplicationComponentSetRef<S, Set, M, Space>,
+    ///     edge: ApplicationDerivedRelationRef<S, R, M, M>,
+    ///     member: &WorthQueryInvariantGraphMember<S, M>,
+    /// ) {
+    ///     let _ = reader.decision_graph_component_of(set, edge, member);
+    /// }
+    /// ```
+    ///
+    /// ```compile_fail,E0277
+    /// use worth_query_execution_lineage::facade::primary_graph::{
+    ///     WorthQueryApplicationOperationInvariantProjectionReader as Reader,
+    ///     WorthQueryInvariantGraphMember as Member,
+    /// };
+    /// use worth_query_declaration::facade::application_schema::{
+    ///     ApplicationSchema, ApplicationOperationMarkerIdentity, ApplicationComponentSetRef,
+    ///     ApplicationDerivedRelationRef, OperationReads,
+    /// };
+    /// fn edge_only<S: ApplicationSchema, O: ApplicationOperationMarkerIdentity<S>, R: OperationReads<O>, M>(
+    ///     reader: &mut Reader<'_, '_, S, O>,
+    ///     set: ApplicationComponentSetRef<S, (), M>,
+    ///     edge: ApplicationDerivedRelationRef<S, R, M, M>,
+    ///     member: &Member<S, M>,
+    /// ) {
+    ///     let _ = reader.decision_graph_component_of(set, edge, member);
+    /// }
+    /// ```
+    pub fn decision_graph_component_of<Set: OperationReads<O>, R: OperationReads<O>, M, Space>(
         &mut self,
-        set: ApplicationComponentSetRef<S, Set, M>,
+        set: ApplicationComponentSetRef<S, Set, M, Space>,
         relation: ApplicationDerivedRelationRef<S, R, M, M>,
         member: &WorthQueryInvariantGraphMember<S, M>,
     ) -> Result<WorthQueryInvariantGraphComponent<S, Set, M>, Denial> {
@@ -68,12 +105,7 @@ impl<S: ApplicationSchema, O: ApplicationOperationMarkerIdentity<S>>
                 return Err(denied());
             }
             self.check_derived_member(member, &from)?;
-            let layout = self
-                .reader
-                .layout
-                .component_set(set.name())
-                .ok_or_else(denied)?
-                .clone();
+            let (component_scope, layout, root) = self.component_scope(set)?;
             let source = self
                 .reader
                 .layout
@@ -94,7 +126,6 @@ impl<S: ApplicationSchema, O: ApplicationOperationMarkerIdentity<S>>
             }
             let admission = self.admission_identity.ok_or_else(denied)?;
             let contracts = self.admitted_contracts.clone().ok_or_else(denied)?;
-            let root = self.admitted_root.as_ref().ok_or_else(denied)?.entity;
             let scope = contracts
                 .graph_reads()
                 .roles()
@@ -118,7 +149,8 @@ impl<S: ApplicationSchema, O: ApplicationOperationMarkerIdentity<S>>
             })?;
             let execution = *self.reader.execution;
             let acquired=execution.run_native_with_checkpoint(|context|{
-                if !layout.matches_native_definition(&pin,||AggregateObservation::checkpoint(context)).map_err(|cause|self.reader.walk_stop(cause,set.name()))? {return Err(denied());}
+                AggregateObservation::checkpoint(context).map_err(|cause|self.reader.walk_stop(cause,set.name()))?;
+                if !layout.admits_schema(pin.schema()) {return Err(denied());}
                 crate::domain_computation::primary_graph::component_selection::storage::aggregate::<Key>(&execution,&allocation,set.name()).map_err(|cause|self.reader.walk_stop(cause,set.name()))?;
                 let aggregate=self.reader.read_member_aggregate_identity(&pin,layout.member_kind,layout.definition,member.key.clone(),set.name(),&allocation)?;
                 let witness = aggregate.native().touched_witness()
@@ -142,11 +174,27 @@ impl<S: ApplicationSchema, O: ApplicationOperationMarkerIdentity<S>>
                     .map_err(|stop| self.component_source_denial(stop, set.name()))?;
                 let mut aggregates=crate::domain_computation::primary_graph::component_selection::storage::vector(&execution,&allocation,1).map_err(|cause|self.reader.walk_stop(cause,set.name()))?;
                 aggregates.push(Arc::clone(&aggregate));
-                let mut source_facts=crate::domain_computation::primary_graph::component_selection::storage::vector(&execution,&allocation,1).map_err(|cause|self.reader.walk_stop(cause,set.name()))?;
+                let capacity = aggregate.native().len().checked_add(1)
+                    .ok_or_else(|| self.reader.walk_stop(Cause::ChargedBytesOverflow, set.name()))?;
+                let mut source_facts=crate::domain_computation::primary_graph::component_selection::storage::vector(&execution,&allocation,capacity).map_err(|cause|self.reader.walk_stop(cause,set.name()))?;
+                use crate::domain_computation::primary_graph::root_path_selection::RootPathOrientation;
+                for key in aggregate.native().members() {
+                    let mut visible = self.select_component_paths(
+                        &component_scope,
+                        key.carrier(),
+                        RootPathOrientation::ReverseWitness { required_root: root },
+                        false,
+                        &pin,
+                        set.name(),
+                        &allocation,
+                    )?;
+                    source_facts.push(visible.roots.remove(&root)
+                        .ok_or_else(|| Denial::new(Kind::ComponentOutsideScope, set.name()))?);
+                }
                 source_facts.push(facts);
                 allocation.claim(&execution,u64::try_from(scope.relation().len()).map_err(|_|self.reader.walk_stop(Cause::ChargedBytesOverflow,set.name()))?).map_err(|cause|self.reader.walk_stop(cause,set.name()))?;
                 crate::domain_computation::primary_graph::component_selection::storage::body(&execution,&allocation).map_err(|cause|self.reader.walk_stop(cause,set.name()))?;
-                let selection=Arc::new(ComponentSelection::from_derived(scope.clone(),layout.clone(),root,member.key.clone(),self.reader.native.origin(self.reader.snapshot).retained(),aggregates,source_facts,allocation.clone(),||AggregateObservation::checkpoint(context)).map_err(|cause|self.reader.walk_stop(cause,set.name()))?.ok_or_else(denied)?);
+                let selection=Arc::new(ComponentSelection::from_derived(component_scope,scope,layout.clone(),root,member.key.clone(),self.reader.native.origin(self.reader.snapshot).retained(),aggregates,source_facts,allocation.clone(),||AggregateObservation::checkpoint(context)).map_err(|cause|self.reader.walk_stop(cause,set.name()))?.ok_or_else(denied)?);
                 self.decision_facts.record_component(&selection,admission,Arc::clone(&contracts),self.reader.authority_identity,context).map_err(|error|match error {
                     crate::domain_computation::primary_graph::invariant_projection::operation_reader::decision_reads::structural_walks::WalkRecordDenial::Execution(cause)=>self.reader.walk_stop(cause,set.name()),
                     _=>Denial::new(Kind::ForeignIdentity,set.name()),
@@ -157,26 +205,24 @@ impl<S: ApplicationSchema, O: ApplicationOperationMarkerIdentity<S>>
                 Ok((answer, _)) => answer?,
                 Err(stop) => return Err(self.reader.walk_stop(stop.into(), set.name())),
             };
-            let mut members =
+            let result =
                 crate::domain_computation::primary_graph::component_selection::storage::vector(
                     self.reader.execution,
                     &allocation,
                     aggregate.native().len(),
                 )
                 .map_err(|cause| self.reader.walk_stop(cause, set.name()))?;
-            for key in aggregate.native().members() {
-                self.reader
-                    .execution
-                    .check_live()
-                    .map_err(|stop| self.reader.walk_stop(stop.into(), set.name()))?;
-                members.push(WorthQueryInvariantGraphMember::from_aggregate(
-                    self.reader,
-                    key,
-                    &from,
-                    &aggregate,
-                    &allocation,
-                )?);
-            }
+            let members = crate::domain_computation::primary_graph::invariant_projection::graph_member::materialize_cohort(
+                result,
+                aggregate.native().members(),
+                |key| {
+                    self.reader.execution.check_live()
+                        .map_err(|stop| self.reader.walk_stop(stop.into(), set.name()))?;
+                    WorthQueryInvariantGraphMember::from_aggregate(
+                        self.reader, key, &from, &aggregate, &allocation,
+                    )
+                },
+            )?;
             self.reader
                 .execution
                 .check_live()

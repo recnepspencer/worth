@@ -1,8 +1,8 @@
 //! Persistent names through an installed Query world: scheme installation,
 //! named seeds and tracked operation reads.
 use worth_query_decl::facade::{
- application_operation::*, application_program::*, application_query::*,
-    application_schema::*, authentication::*, *,
+    application_operation::*, application_program::*, application_query::*, application_schema::*,
+    authentication::*, *,
 };
 use worth_query_host::facade::{
     application_contribution::*, application_entry::*, application_installation::*,
@@ -13,6 +13,7 @@ use worth_query_testkit_document_retention::facade::document_retention_model::{
 };
 mod schema;
 use schema::*;
+mod authorization;
 pub(crate) use schema::{GroupRole, Loop, Member, MemberRole, MEMBER_SCHEME};
 mod branches;
 mod cell_complex;

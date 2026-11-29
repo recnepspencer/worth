@@ -105,6 +105,13 @@ pub fn declare<S: Scenario>(
                 Components::reference(),
                 DerivedCell::reference(),
             ))
+            .operation_component_read(ApplicationOperationComponentReadDefinition::new(
+                coupled::producer::Operation::reference(),
+                Components::reference(),
+                ApplicationQueryRootPath::from(schema::node::<S>())
+                    .forward(StageVisible::reference())
+                    .reverse_closure(OwnCell::reference()),
+            ))
             .operation_link(
                 ApplicationOperationRef::<S, producer::Operation, query::Input>::from_declaration(),
                 OwnCell::reference(),

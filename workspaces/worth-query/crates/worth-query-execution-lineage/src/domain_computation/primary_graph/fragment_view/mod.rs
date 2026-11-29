@@ -10,8 +10,8 @@ pub mod read;
 pub mod relation;
 pub mod write;
 
-pub use access::{ReadPort, WritePort};
-pub use access::{Reading, Writing};
+pub use access::{AdmittedReadPort, ReadPort, WritePort};
+pub use access::{Inspecting, Reading, Writing};
 pub use denial::FragmentDenial;
 pub use entity::{CandidateEntity, ObservedEntity, ObservedTarget};
 pub use entity::{ErasedCandidate, ErasedObserved};
@@ -28,11 +28,8 @@ pub struct View<'a, F: Fragment, Access> {
     marker: PhantomData<fn() -> F>,
 }
 
-impl<'a, F: Fragment> View<'a, F, Reading<'a>> {
-    pub(crate) fn reading(
-        definition: &'a FragmentDefinition,
-        access: &'a mut dyn ReadPort,
-    ) -> Self {
+impl<'a, F: Fragment, Port: ReadPort + ?Sized> View<'a, F, Reading<'a, Port>> {
+    pub(crate) fn reading(definition: &'a FragmentDefinition, access: &'a mut Port) -> Self {
         Self {
             definition,
             access: Reading { port: access },
@@ -59,7 +56,7 @@ pub trait FragmentReadingViewInternalPort<'a, F: Fragment>: Sized {
     fn from_reading(definition: &'a FragmentDefinition, access: &'a mut dyn ReadPort) -> Self;
 }
 
-impl<'a, F: Fragment> FragmentReadingViewInternalPort<'a, F> for View<'a, F, Reading<'a>> {
+impl<'a, F: Fragment> FragmentReadingViewInternalPort<'a, F> for View<'a, F, Inspecting<'a>> {
     fn from_reading(definition: &'a FragmentDefinition, access: &'a mut dyn ReadPort) -> Self {
         Self::reading(definition, access)
     }

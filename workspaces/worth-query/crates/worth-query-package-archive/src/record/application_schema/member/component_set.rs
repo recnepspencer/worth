@@ -27,14 +27,16 @@ pub(super) fn decode(
     // The sole sequence decoder admits nested entries and minimum frame bytes
     // before allocating the source roster.
     let relations = decode_sequence(input, budget, 4, |input, _| Ok(input.text()?.to_owned()))?;
-    Ok(ApplicationSchemaMember::ComponentSet {
-        definition: ApplicationComponentSetMeaning::from_untrusted_parts(
-            ARCHIVE_DECODE,
-            WorthQueryPortableApplicationComponentSetParts {
-                name,
-                member,
-                relations,
-            },
-        ),
-    })
+    let definition = ApplicationComponentSetMeaning::from_untrusted_parts(
+        ARCHIVE_DECODE,
+        WorthQueryPortableApplicationComponentSetParts {
+            name,
+            member,
+            relations,
+        },
+    );
+    if !definition.has_canonical_roster() {
+        return Err(Denial::new(Kind::InvalidRecordShape));
+    }
+    Ok(ApplicationSchemaMember::ComponentSet { definition })
 }

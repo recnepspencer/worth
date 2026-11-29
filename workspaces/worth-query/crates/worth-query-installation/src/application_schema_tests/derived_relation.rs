@@ -1,5 +1,6 @@
 //! Complete derived meaning binds; the closed count Input stays entity-rooted.
 use super::*;
+use worth_query_declaration::facade::application_program::SerialComputation;
 use worth_query_declaration::facade::application_program::*;
 use worth_query_declaration::facade::application_schema::{
     ApplicationDerivedRelation, ApplicationDerivedRelationRef, ApplicationRelationGraphLaws,
@@ -170,8 +171,7 @@ impl<const L: bool> ApplicationManagedComputation<DerivedSchema<L>, Feature> for
     type Reuse = Contract;
     type Stopped = Contract;
     const IDENTITY: &'static str = "derived.fixture.computation";
-    const EXECUTION: ApplicationComputationExecution =
-        ApplicationComputationExecution::Deterministic;
+    type Execution = SerialComputation;
 }
 impl ApplicationCollectionContributor for Contract {
     const IDENTITY: &'static str = "derived.fixture.contributor";

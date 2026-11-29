@@ -8,8 +8,9 @@ use worth_relational::facade::{
 };
 impl ComponentSelection {
     pub fn from_derived(
-        scope: Scope,
-        layout: ComponentSetLayout,
+        component_scope: WorthQueryOperationComponentReadScope,
+        scope: &Scope,
+        layout: ComponentSetBinding,
         root: EntityId,
         member: Key,
         source: impl Into<ProjectionReadOrigin>,
@@ -27,7 +28,8 @@ impl ComponentSelection {
         for body in &aggregates {
             crate::domain_computation::primary_graph::aggregate_observation::member_work::checkpoint_names(body.key().member(),&mut poll)?;
         }
-        if handle.parts().identity.name != scope.relation()
+        if component_scope.schema() != scope.schema()
+            || handle.parts().identity.name != scope.relation()
             || aggregates.len() != 1
             || aggregates.iter().any(|body| {
                 body.source() != &source
@@ -38,11 +40,12 @@ impl ComponentSelection {
         {
             return Ok(None);
         }
-        let key = ComponentSelectionKey::for_derived(&scope, layout.definition, root, member);
+        let key =
+            ComponentSelectionKey::for_derived(&component_scope, layout.definition, root, member);
         let commitment = commitment::derive_members(&key, &aggregates, &facts, poll)?;
         Ok(Some(Self {
             key,
-            origin: ComponentSelectionOrigin::Derived(scope),
+            origin: ComponentSelectionOrigin::Derived(component_scope),
             layout,
             source,
             aggregates: ComponentAggregateBodies::Derived(aggregates),
@@ -54,12 +57,8 @@ impl ComponentSelection {
     pub fn installed_scope_matches(&self, scope: &WorthQueryOperationGraphReadScope) -> bool {
         match (&self.origin, scope) {
             (
-                ComponentSelectionOrigin::Operation(a),
+                ComponentSelectionOrigin::Operation(a) | ComponentSelectionOrigin::Derived(a),
                 WorthQueryOperationGraphReadScope::Components(b),
-            ) => a == b,
-            (
-                ComponentSelectionOrigin::Derived(a),
-                WorthQueryOperationGraphReadScope::DerivedSource(b),
             ) => a == b,
             _ => false,
         }

@@ -13,6 +13,29 @@ pub enum ApplicationComputationExecution {
     DeterministicPartitioned,
 }
 
+mod execution_mode {
+    pub trait Sealed {}
+    impl Sealed for super::SerialComputation {}
+    impl Sealed for super::PartitionedComputation {}
+}
+
+/// Type-level execution posture, with its durable declaration value.
+pub trait ApplicationComputationMode: execution_mode::Sealed + 'static {
+    const MEANING: ApplicationComputationExecution;
+}
+
+pub struct SerialComputation;
+pub struct PartitionedComputation;
+
+impl ApplicationComputationMode for SerialComputation {
+    const MEANING: ApplicationComputationExecution = ApplicationComputationExecution::Deterministic;
+}
+
+impl ApplicationComputationMode for PartitionedComputation {
+    const MEANING: ApplicationComputationExecution =
+        ApplicationComputationExecution::DeterministicPartitioned;
+}
+
 impl ApplicationComputationExecution {
     /// Names this execution posture in the durable canonical manifest record
     /// that the program revision digests.
@@ -115,9 +138,9 @@ where
     type Partition: ApplicationComputationPartition;
     type Reuse: ApplicationComputationReuse;
     type Stopped: ApplicationComputationStopped;
+    type Execution: ApplicationComputationMode;
 
     const IDENTITY: &'static str;
-    const EXECUTION: ApplicationComputationExecution;
     const DETERMINISM: DeterminismContract = DeterminismContract::CanonicalBitwise;
 }
 
@@ -155,7 +178,7 @@ impl ApplicationManagedComputationDeclaration {
             partition_type: TypeId::of::<Computation::Partition>(),
             reuse: Computation::Reuse::IDENTITY,
             stopped: Computation::Stopped::IDENTITY,
-            execution: Computation::EXECUTION,
+            execution: Computation::Execution::MEANING,
             determinism: Computation::DETERMINISM,
         }
     }

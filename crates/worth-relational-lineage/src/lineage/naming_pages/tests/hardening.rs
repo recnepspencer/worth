@@ -105,6 +105,29 @@ fn chunked_large_values_above_32kib_roundtrip_and_shrink_cleanly() {
     );
     assert!(state.validate().is_ok());
     let store = ColdNamingStore::open(Arc::clone(&state), MemSource::from_sink(sink));
+    let root = state.root(&BranchId("main".into())).unwrap();
+    let limited = store.get_root_with(root, &huge_name_key, |_, bytes| {
+        (bytes == 0).then_some(()).ok_or(Cause::MemoryExhausted)
+    });
+    assert_eq!(limited, Err(Cause::MemoryExhausted));
+    assert_eq!(
+        store.observation().faults,
+        1,
+        "no continuation pages before row admission"
+    );
+    let mut visited = false;
+    let limited_scan = store.scan_root_with(
+        root,
+        &huge_name_key,
+        |_, bytes| (bytes == 0).then_some(()).ok_or(Cause::MemoryExhausted),
+        |_, _| {
+            visited = true;
+            Ok(true)
+        },
+    );
+    assert_eq!(limited_scan, Err(Cause::MemoryExhausted));
+    assert!(!visited);
+    assert_eq!(store.observation().faults, 1);
     assert_eq!(
         store.get(&branch_pages, &small_key).unwrap(),
         Some(small_val)

@@ -1,5 +1,6 @@
 //! One checked owner, one complete population, pure count/available-value reduction.
 use super::*;
+use worth_query_decl::facade::application_program::PartitionedComputation;
 type Reader<'a, 'b, 'c> = WorthQueryComputationReader<'a, 'b, 'c, Schema, binding::PublishQuantity>;
 type InputDenial = WorthQueryComputationInputDenial<u32>;
 pub(super) struct PopulationInput;
@@ -28,8 +29,7 @@ impl ApplicationManagedComputation<Schema, program::QuantityFeature> for Totals 
     type Reuse = NoWarmStart;
     type Stopped = Stopped;
     const IDENTITY: &'static str = "availability-count-and-observed-total";
-    const EXECUTION: ApplicationComputationExecution =
-        ApplicationComputationExecution::DeterministicPartitioned;
+    type Execution = PartitionedComputation;
     // This bounds one pure gathered/reduced snapshot, not the producer's
     // native source/query custody. Each fixture population has one member.
 }

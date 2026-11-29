@@ -31,12 +31,19 @@ pub enum ApplicationIdentityRole {
     Projection,
     /// Effect-driven live cause of a query.
     LiveCause,
+    Feature,
+    Contribution,
+    Program,
+    Producer,
+    OutputFamily,
+    Computation,
+    Reading,
 }
 
 pub(super) const ROLE_COUNT: usize = ApplicationIdentityRole::ALL.len();
 
 impl ApplicationIdentityRole {
-    pub const ALL: [Self; 13] = [
+    pub const ALL: [Self; 20] = [
         Self::Input,
         Self::Request,
         Self::Parameters,
@@ -50,6 +57,13 @@ impl ApplicationIdentityRole {
         Self::Completion,
         Self::Projection,
         Self::LiveCause,
+        Self::Feature,
+        Self::Contribution,
+        Self::Program,
+        Self::Producer,
+        Self::OutputFamily,
+        Self::Computation,
+        Self::Reading,
     ];
 
     /// The segment appended to the namespace root.
@@ -68,6 +82,13 @@ impl ApplicationIdentityRole {
             Self::Completion => "completion",
             Self::Projection => "projection",
             Self::LiveCause => "live_cause",
+            Self::Feature => "feature",
+            Self::Contribution => "contribution",
+            Self::Program => "program",
+            Self::Producer => "producer",
+            Self::OutputFamily => "output_family",
+            Self::Computation => "computation",
+            Self::Reading => "reading",
         }
     }
 

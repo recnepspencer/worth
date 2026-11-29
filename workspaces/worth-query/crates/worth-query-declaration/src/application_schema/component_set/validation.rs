@@ -20,7 +20,7 @@ pub(in crate::application_schema) fn validate_closure(
     entities: &BTreeSet<&str>,
     relations: &BTreeSet<(&str, &str, &str)>,
 ) -> Result<(), Denial> {
-    if definition.relations().is_empty() {
+    if definition.relations().is_empty() || !definition.has_canonical_roster() {
         return Err(Denial::InvalidComponentSet);
     }
     if !entities.contains(definition.member()) {

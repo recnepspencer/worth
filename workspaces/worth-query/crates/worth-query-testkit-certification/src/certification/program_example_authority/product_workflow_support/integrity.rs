@@ -49,36 +49,14 @@ impl WorthQueryApplicationInvariantRule<TemporalHostSchema> for TemporalIntegrit
     type RefusalBinding = TemporalIntegrityRefusalBinding;
     type Scope = Vec<WorthQueryApplicationInvariantEntity<TemporalHostSchema, TemporalIntent>>;
 
-    fn supports_checked_preparation(&self) -> bool {
-        true
-    }
-    fn prepare_scope_checked(
-        &self,
-        planner: &mut WorthQueryApplicationInvariantScopePlanner<'_, '_, TemporalHostSchema>,
-        budget: &dyn CustomInvariantLeaseBudget,
-    ) -> Option<Result<Self::Scope, WorthQueryApplicationInvariantError<TemporalIntegrityRefusal>>>
-    {
-        Some(self.prepare_under(planner, Some(budget)))
-    }
-    fn evaluate_checked(
-        &self,
-        context: &WorthQueryApplicationInvariantContext<'_, '_, TemporalHostSchema>,
-        scope: &Self::Scope,
-        budget: &dyn CustomInvariantLeaseBudget,
-    ) -> Option<
-        Result<
-            WorthQueryApplicationInvariantVerdict<TemporalIntegrityRefusal>,
-            WorthQueryApplicationInvariantError<TemporalIntegrityRefusal>,
-        >,
-    > {
-        Some(self.evaluate_under(context, scope, Some(budget)))
-    }
+    const USES_LEASE_BUDGET: bool = true;
 
     fn prepare_scope(
         &self,
         planner: &mut WorthQueryApplicationInvariantScopePlanner<'_, '_, TemporalHostSchema>,
     ) -> Result<Self::Scope, WorthQueryApplicationInvariantError<TemporalIntegrityRefusal>> {
-        self.prepare_under(planner, None)
+        let budget = planner.lease_budget();
+        self.prepare_under(planner, Some(budget))
     }
 
     fn evaluate(
@@ -89,7 +67,8 @@ impl WorthQueryApplicationInvariantRule<TemporalHostSchema> for TemporalIntegrit
         WorthQueryApplicationInvariantVerdict<TemporalIntegrityRefusal>,
         WorthQueryApplicationInvariantError<TemporalIntegrityRefusal>,
     > {
-        self.evaluate_under(context, scope, None)
+        let budget = context.lease_budget();
+        self.evaluate_under(context, scope, Some(budget))
     }
 }
 

@@ -142,6 +142,13 @@ impl ApplicationIdentityNamespace {
         completion => Completion,
         projection => Projection,
         live_cause => LiveCause,
+        feature => Feature,
+        contribution => Contribution,
+        program => Program,
+        producer => Producer,
+        output_family => OutputFamily,
+        computation => Computation,
+        reading => Reading,
     );
 
     /// The identity of one result or capability slot: `root.slot.<field>`.

@@ -74,6 +74,7 @@ impl<Schema: ApplicationSchema> WorthQueryApplicationInvariantProjectionReader<'
             member,
             self.work_budget.remaining().map(|n| n as u64),
             Some(allocation),
+            None,
         );
         self.finish_aggregate_read(
             result,

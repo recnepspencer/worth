@@ -75,13 +75,13 @@ pub use prior_output::WorthQueryPriorOutputRead;
 
 use super::super::request_local::{assert_request_local, RequestLocal};
 use super::{
-    WorthQueryApplicationInvariantProjectionAuthority,
     WorthQueryApplicationInvariantProjectionReader,
-    WorthQueryApplicationInvariantProjectionSnapshot, WorthQueryCompletedInvariantProjection,
-    WorthQueryInvariantAggregateDenial, WorthQueryInvariantEntityIdentity,
-    WorthQueryInvariantMutationTarget, WorthQueryInvariantProjectionDenial,
-    WorthQueryInvariantProjectionTraversalDenial, WorthQueryInvariantProjectionWork,
-    WorthQueryInvariantRelation, WorthQueryOperationProjectionDenial,
+    WorthQueryApplicationInvariantProjectionSnapshot, WorthQueryApplicationProjectionAuthority,
+    WorthQueryCompletedInvariantProjection, WorthQueryInvariantAggregateDenial,
+    WorthQueryInvariantEntityIdentity, WorthQueryInvariantMutationTarget,
+    WorthQueryInvariantProjectionDenial, WorthQueryInvariantProjectionTraversalDenial,
+    WorthQueryInvariantProjectionWork, WorthQueryInvariantRelation,
+    WorthQueryOperationProjectionDenial,
 };
 use crate::domain_computation::authorization::WorthQueryOperationAdmissionIdentity;
 use crate::domain_computation::primary_graph::WorthQueryEntityResolutionDenial;
@@ -96,6 +96,7 @@ pub struct WorthQueryApplicationOperationInvariantProjectionReader<
     'runtime,
     Schema,
     Operation,
+    const MUTABLE: bool = true,
 > {
     pub(crate) reader:
         &'reader mut WorthQueryApplicationInvariantProjectionReader<'runtime, Schema>,
@@ -161,7 +162,7 @@ pub struct WorthQueryApplicationOperationInvariantProjectionSnapshot<Schema, Ope
     _operation: PhantomData<fn() -> Operation>,
 }
 
-impl<Schema> WorthQueryApplicationInvariantProjectionAuthority<Schema>
+impl<Schema> WorthQueryApplicationProjectionAuthority<Schema>
 where
     Schema: ApplicationSchema,
 {
@@ -172,7 +173,13 @@ where
         &self,
         phase: &crate::domain_computation::primary_graph::WorthQueryAdvancementPhase<'_>,
         projection: impl FnOnce(
-            &mut WorthQueryApplicationOperationInvariantProjectionReader<'_, '_, Schema, Operation>,
+            &mut WorthQueryApplicationOperationInvariantProjectionReader<
+                '_,
+                '_,
+                Schema,
+                Operation,
+                false,
+            >,
         ) -> Output,
         allocation_policy: worth_execution::ExecutionAllocationPolicy<'_, '_>,
     ) -> Result<
@@ -198,7 +205,13 @@ where
         execution: &worth_execution::ExecutionRequest<'_, '_>,
         product: &crate::basis::WorthQueryProductBranchLease,
         projection: impl FnOnce(
-            &mut WorthQueryApplicationOperationInvariantProjectionReader<'_, '_, Schema, Operation>,
+            &mut WorthQueryApplicationOperationInvariantProjectionReader<
+                '_,
+                '_,
+                Schema,
+                Operation,
+                false,
+            >,
         ) -> Output,
         allocation_policy: worth_execution::ExecutionAllocationPolicy<'_, '_>,
     ) -> Result<

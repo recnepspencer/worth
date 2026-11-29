@@ -13,8 +13,8 @@ pub struct SharedOwnerRelation<'a> {
     pub member: &'a str,
 }
 
-impl<Schema: ApplicationSchema, Operation>
-    WorthQueryApplicationOperationInvariantProjectionReader<'_, '_, Schema, Operation>
+impl<Schema: ApplicationSchema, Operation, const MUTABLE: bool>
+    WorthQueryApplicationOperationInvariantProjectionReader<'_, '_, Schema, Operation, MUTABLE>
 {
     /// Whether `peer` shares an owner with the operation's own admitted scope
     /// through `relation`. Both

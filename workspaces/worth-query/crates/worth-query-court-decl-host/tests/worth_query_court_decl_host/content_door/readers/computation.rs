@@ -1,5 +1,6 @@
 //! One partition gathers the actual content field through its lent reader.
 use super::super::*;
+use worth_query_declaration::facade::application_program::PartitionedComputation;
 pub struct Port;
 impl ApplicationOutputPort<Schema, world::Feature> for Port {
     type Value = operation::ResultBinding;
@@ -59,8 +60,7 @@ impl ApplicationManagedComputation<Schema, world::Feature> for Computation {
     type Reuse = Reuse;
     type Stopped = Stopped;
     const IDENTITY: &'static str = "content-reader.computation";
-    const EXECUTION: ApplicationComputationExecution =
-        ApplicationComputationExecution::DeterministicPartitioned;
+    type Execution = PartitionedComputation;
 }
 pub struct Owner;
 pub type Installed =

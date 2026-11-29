@@ -74,6 +74,7 @@ where
             conditionals,
             resources,
             managed_indexes,
+            readings,
         },
         activation,
     ) = super::super::contribution_preparation::prepare(
@@ -118,6 +119,7 @@ where
     graph.mutation_handlers = handlers;
     graph.resources = resources;
     graph.managed_indexes = managed_indexes;
+    graph.graph.install_readings(readings);
     graph.program_activation = admitted_program_support
         .as_ref()
         .map(|_| activation.clone());

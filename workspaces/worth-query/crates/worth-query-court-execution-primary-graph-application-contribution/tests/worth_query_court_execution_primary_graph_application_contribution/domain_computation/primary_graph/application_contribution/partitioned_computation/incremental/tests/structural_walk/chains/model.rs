@@ -1,4 +1,5 @@
 //! Two independently rooted partitions over the installed walk schema.
+use worth_query_declaration::facade::application_program::PartitionedComputation;
 use worth_query_execution::facade::application_contribution::WorthQueryComputationInputDenial;
 use worth_query_execution::facade::application_contribution::WorthQueryComputationPartitionMembers;
 use worth_query_execution::facade::application_contribution::WorthQueryComputationPartitionPlan;
@@ -87,8 +88,7 @@ impl ApplicationManagedComputation<WalkSchema, Feature> for Computation {
     type Reuse = Reuse;
     type Stopped = Stopped;
     const IDENTITY: &'static str = "worth.query.test.structural-chains-computation.v1";
-    const EXECUTION: ApplicationComputationExecution =
-        ApplicationComputationExecution::DeterministicPartitioned;
+    type Execution = PartitionedComputation;
 }
 #[derive(Default)]
 pub struct Owner {

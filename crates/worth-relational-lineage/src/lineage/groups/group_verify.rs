@@ -18,16 +18,19 @@ use crate::contracts::aggregate_identity::transition::group::model::CanonicalGro
 use super::branch_state::{GroupStateDenial, SchemeGroups};
 use super::group_rows::GroupMemberKey;
 use super::{CommittedGroupTransition, GroupTransitionKind};
+use crate::lineage::tiered::NamingReadScope;
 
 /// Complexity: O(T log N) for T named groups and touched members, plus each
 /// retired group's member rows (preflighted before durable append).
 pub(super) fn verify(
     groups: &SchemeGroups,
     committed: &CommittedGroupTransition,
+    scope: &NamingReadScope<'_>,
 ) -> Result<(), GroupStateDenial> {
     let check = Check {
         groups,
         scheme_id: committed.scheme_id(),
+        scope,
     };
     if groups.rule != committed.scheme.rule() {
         return Err(GroupStateDenial::RuleChanged {
@@ -36,20 +39,23 @@ pub(super) fn verify(
     }
     let transition = &committed.transition;
     for retired in &transition.retired {
+        scope.admit_fault(1, 256)?;
         check.retiring(*retired)?;
     }
     let mut moves = Moves::default();
     let mut touched = transition.retired.clone();
     for assignment in &transition.assignments {
+        scope.admit_fault(1, 256)?;
         let identity = assignment.identity;
         for name in assignment.touched_members() {
+            scope.admit_fault(1, 0)?;
             if matches!(name, CanonicalGroupMemberIdentity::ProjectedCase { .. }) {
                 check.projected_key(identity, name)?;
             }
         }
         let key = groups.key(identity);
-        let header = groups.live.get(&key)?;
-        let retired = groups.retired.contains_key(&key)?;
+        let header = groups.live.get_funded(&key, scope)?;
+        let retired = groups.retired.get_funded(&key, scope)?.is_some();
         let lawful = match assignment.origin() {
             AggregateGroupOrigin::Kept => {
                 header.is_some() && !transition.retired.contains(&identity)
@@ -73,6 +79,7 @@ pub(super) fn verify(
                     return Err(check.empty(identity));
                 }
                 for (name, _) in members.iter() {
+                    scope.admit_fault(1, 512)?;
                     moves
                         .enter(name.clone(), identity)
                         .map_err(|name| check.overlap(name))?;
@@ -82,14 +89,16 @@ pub(super) fn verify(
     }
     // An entering member must leave its current group in this transition.
     for member in moves.entering.keys() {
-        if let Some(owner) = groups.member_owner.get(&groups.key(member.clone()))?
+        if let Some(owner) = groups
+            .member_owner
+            .get_funded(&groups.key(member.clone()), scope)?
             && !transition.retired.contains(&owner.group)
             && !moves.released.contains(&(owner.group, member.clone()))
         {
             return Err(check.overlap(member.clone()));
         }
     }
-    verify_events(groups, committed)
+    verify_events(groups, committed, scope)
 }
 
 /// Members a transition moves: those kept groups release, and those
@@ -118,6 +127,7 @@ impl Moves {
 struct Check<'g> {
     groups: &'g SchemeGroups,
     scheme_id: &'g str,
+    scope: &'g NamingReadScope<'g>,
 }
 
 impl Check<'_> {
@@ -172,12 +182,19 @@ impl Check<'_> {
     /// preflighted so damaged cold group pages refuse before durable append.
     fn retiring(&self, group: AggregateIdentity) -> Result<(), GroupStateDenial> {
         let groups = self.groups;
-        if !groups.live.contains_key(&groups.key(group))? {
+        if groups
+            .live
+            .get_funded(&groups.key(group), self.scope)?
+            .is_none()
+        {
             return Err(self.posture(group, "only a live group retires"));
         }
-        for key in groups.member_keys(group)? {
-            let _ = groups.member_owner.get(&groups.key(key.name))?;
-        }
+        groups.scan_members_funded(group, None, self.scope, |key, _| {
+            groups
+                .member_owner
+                .get_funded(&groups.key(key.name), self.scope)?;
+            Ok(true)
+        })?;
         Ok(())
     }
 
@@ -194,9 +211,10 @@ impl Check<'_> {
     ) -> Result<(), GroupStateDenial> {
         let groups = self.groups;
         for name in delta.removed() {
+            self.scope.admit_fault(1, 512)?;
             match groups
                 .member_owner
-                .get(&groups.key(name.clone()))?
+                .get_funded(&groups.key(name.clone()), self.scope)?
                 .as_deref()
             {
                 Some(owner) if owner.group == identity => {
@@ -207,9 +225,10 @@ impl Check<'_> {
             }
         }
         for (name, member) in delta.upserted() {
+            self.scope.admit_fault(1, 512)?;
             match groups
                 .member_owner
-                .get(&groups.key(name.clone()))?
+                .get_funded(&groups.key(name.clone()), self.scope)?
                 .as_deref()
             {
                 Some(owner) if owner.group == identity => {
@@ -218,7 +237,7 @@ impl Check<'_> {
                         role: owner.role,
                         name: name.clone(),
                     };
-                    let carrier = groups.members.get(&groups.key(held))?;
+                    let carrier = groups.members.get_funded(&groups.key(held), self.scope)?;
                     if owner.role == member.role && carrier.as_deref() == Some(&member.carrier) {
                         return Err(
                             self.posture(identity, "a kept delta repeats an unchanged member")
@@ -243,12 +262,18 @@ impl Check<'_> {
 fn verify_events(
     groups: &SchemeGroups,
     committed: &CommittedGroupTransition,
+    scope: &NamingReadScope<'_>,
 ) -> Result<(), GroupStateDenial> {
     let mismatch = |detail| GroupStateDenial::EventMismatch {
         scheme_id: committed.scheme_id().to_owned(),
         detail,
     };
     let transition = &committed.transition;
+    let entries = transition
+        .assignments
+        .len()
+        .saturating_add(transition.retired.len()) as u64;
+    scope.admit_fault(entries, entries.saturating_mul(512))?;
     let assigned: BTreeSet<_> = transition.assignments.iter().map(|a| a.identity).collect();
     let mut implied = BTreeSet::new();
     for assignment in &transition.assignments {
@@ -269,12 +294,16 @@ fn verify_events(
             .map(|group| Event::Retired { group: *group }),
     );
     for event in &transition.lineage {
+        scope.admit_fault(1, 0)?;
         match *event {
             Event::SplitFrom { fragment, source } => {
                 let lawful = committed.kind == GroupTransitionKind::Partition
                     && assigned.contains(&fragment)
                     && fragment != source
-                    && groups.live.contains_key(&groups.key(source))?;
+                    && groups
+                        .live
+                        .get_funded(&groups.key(source), scope)?
+                        .is_some();
                 if !lawful {
                     return Err(mismatch(
                         "a split edge must leave a live group for a next-state group",

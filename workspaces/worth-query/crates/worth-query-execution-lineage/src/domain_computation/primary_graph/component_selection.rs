@@ -1,6 +1,6 @@
 //! A scoped answer retains original Native bodies and the physical visibility facts.
 use super::{
-    aggregate_observation::AggregateObservation, schema_layout::ComponentSetLayout,
+    aggregate_observation::AggregateObservation, schema_layout::ComponentSetBinding,
     source_facts::SourceFacts,
 };
 use std::sync::Arc;
@@ -24,7 +24,7 @@ use origin::ComponentSelectionOrigin;
 pub struct ComponentSelection {
     key: ComponentSelectionKey,
     origin: ComponentSelectionOrigin,
-    layout: ComponentSetLayout,
+    layout: ComponentSetBinding,
     source: ProjectionReadOrigin,
     aggregates: ComponentAggregateBodies,
     facts: Vec<SourceFacts>,
@@ -34,7 +34,7 @@ pub struct ComponentSelection {
 impl ComponentSelection {
     pub fn new(
         scope: WorthQueryOperationComponentReadScope,
-        layout: ComponentSetLayout,
+        layout: ComponentSetBinding,
         root: EntityId,
         subject: ComponentSelectionSubject,
         source: impl Into<ProjectionReadOrigin>,
@@ -63,7 +63,7 @@ impl ComponentSelection {
     fn from_parts(
         origin: ComponentSelectionOrigin,
         key: ComponentSelectionKey,
-        layout: ComponentSetLayout,
+        layout: ComponentSetBinding,
         source: ProjectionReadOrigin,
         aggregates: Vec<Arc<AggregateObservation>>,
         facts: Vec<SourceFacts>,
@@ -107,7 +107,7 @@ impl ComponentSelection {
             ComponentSelectionOrigin::Query { .. } | ComponentSelectionOrigin::Derived(_) => None,
         }
     }
-    pub fn layout(&self) -> &ComponentSetLayout {
+    pub fn layout(&self) -> &ComponentSetBinding {
         &self.layout
     }
     pub fn aggregate_bodies(&self) -> &ComponentAggregateBodies {

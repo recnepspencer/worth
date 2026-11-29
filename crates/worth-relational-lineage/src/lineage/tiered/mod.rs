@@ -19,6 +19,7 @@ use crate::lineage::naming_pages::BranchNamingRoot;
 mod cow_map;
 mod merged;
 mod pinned_store;
+mod prefix;
 mod read_scope;
 mod row_ref;
 
@@ -132,6 +133,16 @@ impl NamingBaseLink {
         let store = self.source.store().ok_or(Cause::SourceUnavailable)?;
         match self.root_in(&store) {
             Some(root) => store.get_root(root, key),
+            None => Ok(None),
+        }
+    }
+
+    fn get_in(&self, key: &[u8], scope: &NamingReadScope<'_>) -> Result<Option<Vec<u8>>, Cause> {
+        let store = self.source.store().ok_or(Cause::SourceUnavailable)?;
+        match self.root_in(&store) {
+            Some(root) => {
+                store.get_root_with(root, key, |work, bytes| scope.admit_fault(work, bytes))
+            }
             None => Ok(None),
         }
     }
@@ -256,16 +267,33 @@ where
     where
         V: Send + Sync + 'static,
     {
-        if let Some(slot) = self.delta.get(key) {
-            return slot.as_ref();
-        }
-        match self.base_value(key) {
-            Ok(value) => value.map(|value| scope.alloc(value)),
+        match self.get_funded(key, scope) {
+            Ok(Some(RowRef::Borrowed(value))) => Some(value),
+            Ok(Some(RowRef::Owned(value))) => Some(scope.alloc(value)),
+            Ok(None) => None,
             Err(cause) => {
                 scope.fail(cause);
                 None
             }
         }
+    }
+
+    /// One point read that leaves a faulted value owned by the caller.
+    pub(crate) fn get_funded(
+        &self,
+        key: &K,
+        scope: &NamingReadScope<'_>,
+    ) -> Result<Option<RowRef<'_, V>>, Cause> {
+        scope.admit_fault(1, 0)?;
+        if let Some(slot) = self.delta.get(key) {
+            return Ok(slot.as_ref().map(RowRef::Borrowed));
+        }
+        let Some(base) = &self.base else {
+            return Ok(None);
+        };
+        base.get_in(&self.row_key(key), scope)?
+            .map(|bytes| V::from_bytes(&bytes).map(RowRef::Owned))
+            .transpose()
     }
 
     /// The value of `key` for a writer, faulting the base on a delta miss.

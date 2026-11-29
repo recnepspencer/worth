@@ -1,6 +1,8 @@
 //! Fragment reads retain native snapshot reads, decision facts and original controls.
 
-use super::super::super::fragment_view::{ErasedObserved, FragmentDenial, ReadPort, Reading, View};
+use super::super::super::fragment_view::{
+    AdmittedReadPort, ErasedObserved, FragmentDenial, Inspecting, ReadPort, Reading, View,
+};
 use super::super::super::HandlerExecutionDenial;
 use super::WorthQueryApplicationOperationInvariantProjectionReader as Reader;
 use std::collections::BTreeMap;
@@ -20,7 +22,21 @@ impl<S: ApplicationSchema, O> Reader<'_, '_, S, O> {
     }
 }
 
-impl<S: ApplicationSchema, O> ReadPort for Reader<'_, '_, S, O> {
+impl<S: ApplicationSchema, O> Reader<'_, '_, S, O, false> {
+    pub fn fragment<F: Fragment>(
+        &mut self,
+        marker: F,
+    ) -> Result<View<'_, F, Inspecting<'_>>, FragmentDenial> {
+        let definition = self
+            .reader
+            .value_bindings
+            .fragment(marker)
+            .ok_or(FragmentDenial::NotInstalled { fragment: F::NAME })?;
+        Ok(View::reading(definition, self as &mut dyn ReadPort))
+    }
+}
+
+impl<S: ApplicationSchema, O, const MUTABLE: bool> ReadPort for Reader<'_, '_, S, O, MUTABLE> {
     fn with_decode_admission(
         &mut self,
         path: &str,
@@ -84,7 +100,9 @@ impl<S: ApplicationSchema, O> ReadPort for Reader<'_, '_, S, O> {
         )
         .map_err(|cause| FragmentDenial::Read(HandlerExecutionDenial::new(cause)))
     }
+}
 
+impl<S: ApplicationSchema, O> AdmittedReadPort for Reader<'_, '_, S, O> {
     fn target(
         &self,
         target: &ErasedObserved,

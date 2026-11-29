@@ -55,7 +55,13 @@ impl ApplicationReadableScalarValueBinding for DecodeProbeKey {
         value: &AspectValue,
         admission: &mut ValueDecodeAdmission<'_>,
     ) -> Result<String, ApplicationValueDecodeDenial> {
-        StringApplicationValueBinding::decode_admitted(value, admission)
+        let decoded = StringApplicationValueBinding::decode_admitted(value, admission)?;
+        if REFUSE.get() {
+            return Err(ApplicationValueDecodeDenial::CodecRejected {
+                binding_identity: Self::IDENTITY,
+            });
+        }
+        Ok(decoded)
     }
 }
 

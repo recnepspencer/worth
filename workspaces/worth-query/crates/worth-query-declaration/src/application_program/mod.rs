@@ -107,10 +107,11 @@ pub use locality::{
     ApplicationLocalityDeclaration, ApplicationLocalityGranule, ApplicationLocalityScope,
 };
 pub use managed_computation::{
-    ApplicationComputationExecution, ApplicationComputationInput, ApplicationComputationPartition,
-    ApplicationComputationReuse, ApplicationComputationStopped,
+    ApplicationComputationExecution, ApplicationComputationInput, ApplicationComputationMode,
+    ApplicationComputationPartition, ApplicationComputationReuse, ApplicationComputationStopped,
     ApplicationDerivedRelationCountPartition, ApplicationManagedComputation,
     ApplicationManagedComputationDeclaration, ApplicationSingleComputationPartition,
+    PartitionedComputation, SerialComputation,
 };
 pub use manifest::ApplicationProgramManifest;
 pub use output_graph::{

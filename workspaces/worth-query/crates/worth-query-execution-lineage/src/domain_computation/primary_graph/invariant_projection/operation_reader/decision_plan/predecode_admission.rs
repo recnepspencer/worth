@@ -6,8 +6,8 @@ use crate::domain_computation::primary_graph::{
 use worth_foundational::facade::AspectValue as ApplicationValue;
 use worth_query_installation::facade::{ApplicationReadableScalarValueBinding, ApplicationSchema};
 
-impl<Schema, Operation>
-    WorthQueryApplicationOperationInvariantProjectionReader<'_, '_, Schema, Operation>
+impl<Schema, Operation, const MUTABLE: bool>
+    WorthQueryApplicationOperationInvariantProjectionReader<'_, '_, Schema, Operation, MUTABLE>
 where
     Schema: ApplicationSchema,
 {

@@ -39,8 +39,14 @@ use crate::domain_computation::primary_graph::WorthQueryApplicationOperationInva
 use crate::domain_computation::primary_graph::WorthQueryApplicationOutputCorrespondence;
 use crate::domain_computation::primary_graph::WorthQueryInvariantEntityIdentity;
 
-impl<'reader, 'runtime, Schema, Operation>
-    WorthQueryApplicationOperationInvariantProjectionReader<'reader, 'runtime, Schema, Operation>
+impl<'reader, 'runtime, Schema, Operation, const MUTABLE: bool>
+    WorthQueryApplicationOperationInvariantProjectionReader<
+        'reader,
+        'runtime,
+        Schema,
+        Operation,
+        MUTABLE,
+    >
 where
     Schema: ApplicationSchema,
 {

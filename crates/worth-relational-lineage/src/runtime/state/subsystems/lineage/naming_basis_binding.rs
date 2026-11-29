@@ -9,9 +9,7 @@ use crate::contracts::lineage::data::postures::LineageBasisView;
 use crate::lineage::tiered::NamingReadScope;
 use worth_relational_storage::internal_port::storage::substrate::owned_state::RuntimeOwnedState;
 
-use super::naming_basis::{
-    AuthoritativeLineageBasis, NamingBasisUnavailable,
-};
+use super::naming_basis::{AuthoritativeLineageBasis, NamingBasisUnavailable};
 pub use super::naming_fork::PreparedForkLineage;
 use super::LineageState;
 
@@ -25,7 +23,7 @@ use super::LineageState;
 pub struct BranchNamingBasisGuard<'a> {
     guard: RwLockReadGuard<'a, LineageState>,
     branch_id: BranchId,
-    scope: NamingReadScope,
+    scope: NamingReadScope<'static>,
     unavailable: Cell<Option<NamingBasisUnavailable>>,
 }
 
@@ -56,26 +54,82 @@ impl BranchNamingBasisGuard<'_> {
     }
 
     /// The guard's read scope, for views built over its name index.
-    pub fn scope(&self) -> &NamingReadScope {
+    pub fn scope(&self) -> &NamingReadScope<'static> {
         &self.scope
     }
 }
 
 impl LineageBasisView for BranchNamingBasisGuard<'_> {
     fn live_holder(&self, id: &PersistentNameIdentity) -> Option<PersistentNameHolder> {
-        self.index()?.live_holder_in(*id, &self.scope)
+        self.read_in(&self.scope).live_holder(id)
     }
 
     fn live_lineage(&self, holder: &PersistentNameHolder) -> Option<LineageId> {
-        self.index()?.live_lineage_in(holder, &self.scope)
+        self.read_in(&self.scope).live_lineage(holder)
     }
 
     fn retired_lineage(&self, id: &PersistentNameIdentity) -> Option<(LineageSubject, LineageId)> {
-        self.index()?.retired_lineage_in(*id, &self.scope)
+        self.read_in(&self.scope).retired_lineage(id)
     }
 
     fn holder_name(&self, holder: &PersistentNameHolder) -> Option<PersistentNameIdentity> {
-        self.index()?.holder_name_in(holder, &self.scope)
+        self.read_in(&self.scope).holder_name(holder)
+    }
+}
+
+/// Point reads under the same branch guard and the caller's naming payer.
+#[derive(Clone, Copy)]
+pub struct BranchNamingBasisRead<'s, 'guard> {
+    guard: &'s BranchNamingBasisGuard<'guard>,
+    scope: &'s NamingReadScope<'s>,
+}
+
+impl LineageBasisView for BranchNamingBasisRead<'_, '_> {
+    fn live_holder(&self, id: &PersistentNameIdentity) -> Option<PersistentNameHolder> {
+        self.guard.index()?.live_holder_in(*id, self.scope)
+    }
+
+    fn live_lineage(&self, holder: &PersistentNameHolder) -> Option<LineageId> {
+        self.guard.index()?.live_lineage_in(holder, self.scope)
+    }
+
+    fn retired_lineage(&self, id: &PersistentNameIdentity) -> Option<(LineageSubject, LineageId)> {
+        self.guard.index()?.retired_lineage_in(*id, self.scope)
+    }
+
+    fn holder_name(&self, holder: &PersistentNameHolder) -> Option<PersistentNameIdentity> {
+        self.guard.index()?.holder_name_in(holder, self.scope)
+    }
+}
+
+impl<'s> BranchNamingBasisRead<'s, '_> {
+    pub fn group_state(
+        &self,
+    ) -> Result<
+        Option<crate::lineage::groups::GroupStateRead<'s>>,
+        &'s crate::lineage::groups::GroupStateDenial,
+    > {
+        Ok(self
+            .guard
+            .guard
+            .branch_group_state(&self.guard.branch_id)?
+            .map(|state| state.read(self.scope)))
+    }
+
+    pub fn holder_and_name_for_lineage(
+        &self,
+        lineage: LineageId,
+    ) -> Option<(PersistentNameHolder, PersistentNameIdentity)> {
+        self.guard.index()?.holder_and_name_in(lineage, self.scope)
+    }
+}
+
+impl<'guard> BranchNamingBasisGuard<'guard> {
+    pub fn read_in<'s>(
+        &'s self,
+        scope: &'s NamingReadScope<'s>,
+    ) -> BranchNamingBasisRead<'s, 'guard> {
+        BranchNamingBasisRead { guard: self, scope }
     }
 }
 
@@ -106,10 +160,7 @@ impl BranchNamingBasisGuard<'_> {
         Option<crate::lineage::groups::GroupStateRead<'_>>,
         &crate::lineage::groups::GroupStateDenial,
     > {
-        Ok(self
-            .guard
-            .branch_group_state(&self.branch_id)?
-            .map(|state| state.read(&self.scope)))
+        self.read_in(&self.scope).group_state()
     }
 
     /// `branch`'s group state exactly as of `commit`: the maintained state
@@ -142,7 +193,13 @@ impl BranchNamingBasisGuard<'_> {
         group_transitions: &[crate::lineage::groups::CommittedGroupTransition],
     ) {
         if let Some(index) = self.index() {
-            index.preflight_commit(events, entity_bindings, relation_bindings, group_transitions, &self.scope);
+            index.preflight_commit(
+                events,
+                entity_bindings,
+                relation_bindings,
+                group_transitions,
+                &self.scope,
+            );
         }
     }
 
@@ -151,16 +208,8 @@ impl BranchNamingBasisGuard<'_> {
         &self,
         lineage_id: LineageId,
     ) -> Option<(PersistentNameHolder, PersistentNameIdentity)> {
-        match self
-            .guard
-            .holder_and_name_for_lineage(&self.branch_id, lineage_id)
-        {
-            Ok(found) => found,
-            Err(denial) => {
-                self.latch(denial);
-                None
-            }
-        }
+        self.read_in(&self.scope)
+            .holder_and_name_for_lineage(lineage_id)
     }
 }
 

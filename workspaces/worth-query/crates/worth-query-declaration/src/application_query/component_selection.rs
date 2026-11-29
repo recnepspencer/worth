@@ -2,7 +2,9 @@
 use super::{ApplicationQueryMarkerIdentity, ApplicationQueryResultSlotKey};
 use crate::archive_decode_authority::{ArchiveDecodeAuthority, ARCHIVE_DECODE};
 use crate::{
-    application_schema::ApplicationComponentSetRef,
+    application_schema::{
+        ApplicationComponentSetRef, ApplicationProjectedMemberDomainRef, Projected,
+    },
     portable_identity::{WorthQueryPortableType, WorthQueryPortableTypeIdentity},
 };
 use std::marker::PhantomData;
@@ -113,9 +115,19 @@ where
     ) -> Self {
         Self::declared(output_name, set, ApplicationQueryComponentSelection::Census)
     }
-    fn declared(
+
+    /// Return complete projected cohorts as carrier rows, in native case order.
+    pub fn projected_census<Domain>(
         output_name: &'static str,
-        set: ApplicationComponentSetRef<Schema, Set, Entity>,
+        set: ApplicationComponentSetRef<Schema, Set, Domain, Projected<Domain>>,
+        _domain: ApplicationProjectedMemberDomainRef<Schema, Domain, Entity>,
+    ) -> Self {
+        Self::declared(output_name, set, ApplicationQueryComponentSelection::Census)
+    }
+
+    fn declared<Member, Space>(
+        output_name: &'static str,
+        set: ApplicationComponentSetRef<Schema, Set, Member, Space>,
         selection: ApplicationQueryComponentSelection,
     ) -> Self {
         Self {

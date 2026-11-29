@@ -28,7 +28,7 @@ pub use graph::{
 pub use invariants::LineageInvariant;
 pub use metrics::LineageFinalizationCounters;
 pub use name_resolution::{
-    PersistentNameKey, PersistentNameOfRecord, PersistentNameResolution,
+    InvariantNameTarget, PersistentNameKey, PersistentNameOfRecord, PersistentNameResolution,
     PersistentNameResolutionDenial, PersistentNameResolutionFootprint,
     PersistentNameResolutionMetrics, PersistentNameResolutionOutcome, PersistentNameSelection,
     PersistentNameTarget,

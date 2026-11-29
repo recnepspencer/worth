@@ -1,24 +1,55 @@
 //! Row construction stays typed by the fragment and the value marker.
 
-use super::{FragmentDenial, ObservedEntity, ObservedTarget, Reading, View};
+use super::access::ReadPortLoan;
+use super::{FragmentDenial, Inspecting, ObservedEntity, ObservedTarget, Reading, View};
 use std::marker::PhantomData;
 use worth_query_declaration::facade::application_schema::fragment::{
-    Aspect, BindingSet, Entity, Fragment, FragmentDefinition, In, OptionalWitness, Record,
-    RequiredWitness, Shape,
+    Aspect, AspectDefinition, BindingSet, Entity, Fragment, FragmentDefinition, In,
+    OptionalWitness, Record, RequiredWitness, Shape,
 };
+
+#[doc(hidden)]
+pub trait RecordReadPort {
+    fn record(&mut self, aspect: &AspectDefinition) -> Result<Option<RawRecord>, FragmentDenial>;
+    fn with_decode_admission(
+        &mut self,
+        path: &str,
+        decode: &mut dyn FnMut(
+            &mut worth_query_declaration::facade::application_schema::ValueDecodeAdmission<'_>,
+        ) -> Result<(), FragmentDenial>,
+    ) -> Result<(), FragmentDenial>;
+}
+
+struct ObservedRecordRead<'a, 'port> {
+    access: Inspecting<'port>,
+    target: &'a super::ErasedObserved,
+}
+impl RecordReadPort for ObservedRecordRead<'_, '_> {
+    fn record(&mut self, aspect: &AspectDefinition) -> Result<Option<RawRecord>, FragmentDenial> {
+        self.access.port.record(self.target, aspect)
+    }
+    fn with_decode_admission(
+        &mut self,
+        path: &str,
+        decode: &mut dyn FnMut(
+            &mut worth_query_declaration::facade::application_schema::ValueDecodeAdmission<'_>,
+        ) -> Result<(), FragmentDenial>,
+    ) -> Result<(), FragmentDenial> {
+        self.access.port.with_decode_admission(path, decode)
+    }
+}
 
 #[doc(hidden)]
 pub trait Readable<Set: BindingSet, Kind, E: Entity> {
     type Output;
     fn read(
-        access: &mut Reading<'_>,
+        access: &mut dyn RecordReadPort,
         definition: &FragmentDefinition,
-        target: &ObservedEntity<E>,
         work: &mut Set::Work<'_>,
     ) -> Result<Self::Output, FragmentDenial>;
 }
 
-impl<F: Fragment> View<'_, F, Reading<'_>> {
+impl<F: Fragment, Port: ReadPortLoan + ?Sized> View<'_, F, Reading<'_, Port>> {
     #[inline(always)]
     pub fn read<E, Marker, EntityWitness, MemberWitness>(
         &mut self,
@@ -32,7 +63,13 @@ impl<F: Fragment> View<'_, F, Reading<'_>> {
         Marker: In<F::Members, (EntityWitness, MemberWitness), (F, E)>
             + Readable<F::Bindings, MemberWitness, E>,
     {
-        Marker::read(&mut self.access, self.definition, target, work)
+        let mut record = ObservedRecordRead {
+            access: Inspecting {
+                port: self.access.port.inspect(),
+            },
+            target: &target.erased,
+        };
+        Marker::read(&mut record, self.definition, work)
     }
 
     pub fn resolve<E, A, T, EntityWitness, AspectWitness>(
@@ -60,7 +97,9 @@ impl<F: Fragment> View<'_, F, Reading<'_>> {
             marker: PhantomData,
         })
     }
+}
 
+impl<F: Fragment> View<'_, F, Reading<'_>> {
     pub fn target<E>(&self, target: &ObservedEntity<E>) -> Result<ObservedTarget<E>, FragmentDenial>
     where
         E: Entity,
@@ -80,15 +119,13 @@ where
 {
     type Output = A::Row;
     fn read(
-        access: &mut Reading<'_>,
+        access: &mut dyn RecordReadPort,
         fragment: &FragmentDefinition,
-        target: &ObservedEntity<E>,
         work: &mut Set::Work<'_>,
     ) -> Result<Self::Output, FragmentDenial> {
         let (definition, raw) = read_record(
             access,
             fragment,
-            &target.erased,
             crate::equality_type_id::EqualityTypeId::of::<E>().into_external(),
             crate::equality_type_id::EqualityTypeId::of::<A>().into_external(),
             (E::NAME, A::NAME),
@@ -111,15 +148,13 @@ where
 {
     type Output = Option<A::Row>;
     fn read(
-        access: &mut Reading<'_>,
+        access: &mut dyn RecordReadPort,
         fragment: &FragmentDefinition,
-        target: &ObservedEntity<E>,
         work: &mut Set::Work<'_>,
     ) -> Result<Self::Output, FragmentDenial> {
         let (definition, raw) = read_record(
             access,
             fragment,
-            &target.erased,
             crate::equality_type_id::EqualityTypeId::of::<E>().into_external(),
             crate::equality_type_id::EqualityTypeId::of::<A>().into_external(),
             (E::NAME, A::NAME),
@@ -131,24 +166,23 @@ where
 }
 
 pub fn decode_record<Set: Record<T>, T: 'static>(
-    access: &mut Reading<'_>,
+    access: &mut dyn RecordReadPort,
     raw: &std::collections::BTreeMap<String, worth_foundational::facade::AspectValue>,
     path: &str,
     work: &mut Set::Work<'_>,
 ) -> Result<T, FragmentDenial> {
     let mut decoded = None;
-    access.port.with_decode_admission(path, &mut |admission| {
+    access.with_decode_admission(path, &mut |admission| {
         decoded = Some(Set::record().decode_admitted(raw, path, work, admission)?);
         Ok(())
     })?;
     Ok(decoded.expect("the original owner invokes its decode loan exactly once"))
 }
 
-type RawRecord = std::collections::BTreeMap<String, worth_foundational::facade::AspectValue>;
+pub type RawRecord = std::collections::BTreeMap<String, worth_foundational::facade::AspectValue>;
 fn read_record<'a>(
-    access: &mut Reading<'_>,
+    access: &mut dyn RecordReadPort,
     fragment: &'a FragmentDefinition,
-    target: &super::ErasedObserved,
     entity: std::any::TypeId,
     aspect: std::any::TypeId,
     names: (&'static str, &'static str),
@@ -167,7 +201,7 @@ fn read_record<'a>(
                 entity: names.0,
                 member: names.1,
             })?;
-    let raw = access.port.record(target, definition)?;
+    let raw = access.record(definition)?;
     if required && raw.is_none() {
         return Err(FragmentDenial::MissingAspect {
             path: definition.path().to_owned(),

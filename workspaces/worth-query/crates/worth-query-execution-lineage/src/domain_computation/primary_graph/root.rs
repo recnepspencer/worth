@@ -11,6 +11,7 @@ use worth_query_execution_runtime::facade::ports::RelationalSourceOwnerInternalP
 use worth_query_installation::facade::ApplicationSchemaBindingIdentity;
 use worth_relational::facade::runtime::RelationalRuntime;
 
+use super::ordinary_read::WorthQueryReadingTable;
 use super::schema_layout::WorthQueryPrimaryGraphLayout;
 use crate::domain_computation::execution_runtime::product_world::WorthQueryRelationalSourceOwner;
 
@@ -36,6 +37,8 @@ pub struct WorthQueryPrimaryGraph {
     output_lineage: super::output_lineage::SharedOutputLineage,
     managed_derived_views: Arc<dyn crate::ports::ManagedDerivedViewPort>,
     workflow_retention: Arc<dyn crate::ports::WorkflowRetentionPort>,
+    readings: Option<Arc<WorthQueryReadingTable>>,
+    installation_contract_digest: worth_foundational::facade::CanonicalDigestId,
     truth_partition_role: Option<worth_foundational::facade::TruthPartitionRole>,
 }
 
@@ -82,6 +85,11 @@ impl WorthQueryPrimaryGraph {
             application_publication: None,
             runtime_authority,
             relational_runtime_instance_id,
+            installation_contract_digest:
+                super::ordinary_read::reading_table::installed_contract_digest(
+                    &binding_identity,
+                    None,
+                ),
             binding_identity,
             layout,
             source_owner: home_retirement::PrimaryGraphSourceCustody::new(source_owner),
@@ -89,6 +97,7 @@ impl WorthQueryPrimaryGraph {
             managed_derived_views,
             workflow_retention: Arc::new(crate::ports::EmptyWorkflowRetentionPort),
             truth_partition_role: None,
+            readings: None,
         }
     }
 
@@ -151,6 +160,8 @@ impl WorthQueryPrimaryGraph {
             managed_derived_views: Arc::clone(&self.managed_derived_views),
             workflow_retention: Arc::clone(&self.workflow_retention),
             truth_partition_role: self.truth_partition_role.clone(),
+            readings: self.readings.clone(),
+            installation_contract_digest: self.installation_contract_digest,
         }
     }
 
@@ -186,10 +197,22 @@ pub struct WorthQueryPrimaryGraphIntegrationHandle {
     pub output_lineage: super::output_lineage::SharedOutputLineage,
     pub(crate) managed_derived_views: Arc<dyn crate::ports::ManagedDerivedViewPort>,
     pub(crate) workflow_retention: Arc<dyn crate::ports::WorkflowRetentionPort>,
+    readings: Option<Arc<WorthQueryReadingTable>>,
+    installation_contract_digest: worth_foundational::facade::CanonicalDigestId,
     pub(crate) truth_partition_role: Option<worth_foundational::facade::TruthPartitionRole>,
 }
 
 impl WorthQueryPrimaryGraphIntegrationHandle {
+    pub const fn installation_contract_digest(
+        &self,
+    ) -> worth_foundational::facade::CanonicalDigestId {
+        self.installation_contract_digest
+    }
+
+    pub fn readings(&self) -> Option<&WorthQueryReadingTable> {
+        self.readings.as_deref()
+    }
+
     pub fn managed_derived_views(&self) -> Arc<dyn crate::ports::ManagedDerivedViewPort> {
         Arc::clone(&self.managed_derived_views)
     }
@@ -236,7 +259,10 @@ impl WorthQueryPrimaryGraphIntegrationHandle {
     pub fn current_truth_snapshot(
         &self,
         branch: &worth_runtime_bridge::facade::TruthBranchIdentity,
-    ) -> Result<Option<worth_runtime_bridge::facade::TruthSnapshotIdentity>, worth_relational::facade::branch::RelationalBranchBasisDenial> {
+    ) -> Result<
+        Option<worth_runtime_bridge::facade::TruthSnapshotIdentity>,
+        worth_relational::facade::branch::RelationalBranchBasisDenial,
+    > {
         self.source_owner.current_truth_snapshot(branch)
     }
 

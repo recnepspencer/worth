@@ -53,13 +53,14 @@ where
         next_due_nanoseconds: u64,
     ) -> Result<(), WorthQueryTemporalInvocationFailure>;
 
-    fn observe_and_verify_due(
+    fn observe_and_verify_due<const MUTABLE: bool>(
         &self,
         reader: &mut WorthQueryApplicationOperationInvariantProjectionReader<
             '_,
             '_,
             Schema,
             Operation,
+            MUTABLE,
         >,
         intent: &WorthQueryInvariantEntityIdentity<Schema, IntentEntity>,
         expected_due_nanoseconds: u64,
@@ -73,7 +74,8 @@ where
     ) -> Result<(), super::super::WorthQueryConditionalReentryFailure>;
 }
 
-impl<Schema, IntentEntity, Operation> WorthQueryTemporalDueFieldWriter<Schema, IntentEntity, Operation>
+impl<Schema, IntentEntity, Operation>
+    WorthQueryTemporalDueFieldWriter<Schema, IntentEntity, Operation>
     for WorthQueryNoTemporalDueField
 where
     Schema: ApplicationSchema,
@@ -92,13 +94,14 @@ where
         ))
     }
 
-    fn observe_and_verify_due(
+    fn observe_and_verify_due<const MUTABLE: bool>(
         &self,
         _reader: &mut WorthQueryApplicationOperationInvariantProjectionReader<
             '_,
             '_,
             Schema,
             Operation,
+            MUTABLE,
         >,
         _intent: &WorthQueryInvariantEntityIdentity<Schema, IntentEntity>,
         _expected_due_nanoseconds: u64,
@@ -123,7 +126,8 @@ where
     }
 }
 
-impl<Schema, IntentEntity, Operation, Field> WorthQueryTemporalDueFieldWriter<Schema, IntentEntity, Operation>
+impl<Schema, IntentEntity, Operation, Field>
+    WorthQueryTemporalDueFieldWriter<Schema, IntentEntity, Operation>
     for WorthQueryTemporalDueField<Field>
 where
     Schema: ApplicationSchema,
@@ -181,13 +185,14 @@ where
         }
     }
 
-    fn observe_and_verify_due(
+    fn observe_and_verify_due<const MUTABLE: bool>(
         &self,
         reader: &mut WorthQueryApplicationOperationInvariantProjectionReader<
             '_,
             '_,
             Schema,
             Operation,
+            MUTABLE,
         >,
         intent: &WorthQueryInvariantEntityIdentity<Schema, IntentEntity>,
         expected_due_nanoseconds: u64,

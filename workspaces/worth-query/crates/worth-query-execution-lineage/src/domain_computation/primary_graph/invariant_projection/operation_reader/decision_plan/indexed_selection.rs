@@ -18,8 +18,8 @@ use crate::domain_computation::primary_graph::{
     WorthQueryInvariantEntityIdentity,
 };
 
-impl<Schema: ApplicationSchema, Operation>
-    WorthQueryApplicationOperationInvariantProjectionReader<'_, '_, Schema, Operation>
+impl<Schema: ApplicationSchema, Operation, const MUTABLE: bool>
+    WorthQueryApplicationOperationInvariantProjectionReader<'_, '_, Schema, Operation, MUTABLE>
 {
     /// Shared unique-selection admission for decision and readonly input owners.
     pub fn resolve_optional_decision_entity<Entity, Aspect, Field, Value>(

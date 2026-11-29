@@ -7,8 +7,8 @@ use crate::domain_computation::primary_graph::{
     },
 };
 use std::ops::Range;
-impl<Schema, Operation>
-    WorthQueryApplicationOperationInvariantProjectionReader<'_, '_, Schema, Operation>
+impl<Schema, Operation, const MUTABLE: bool>
+    WorthQueryApplicationOperationInvariantProjectionReader<'_, '_, Schema, Operation, MUTABLE>
 {
     pub fn can_carry_call_range(&self, _: &Comparator, summary: &CallSummary) -> bool {
         if !self.reader.execution.has_accounting() {

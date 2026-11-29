@@ -1,5 +1,7 @@
 //! Two genuinely authored schema types; publication rebinds the same declaration.
+mod authorization;
 pub(super) mod records;
+pub use authorization::OrbitEditor;
 pub use records::*;
 use worth_query_declaration::facade::application_schema::*;
 use worth_query_declaration::facade::authentication::*;
@@ -105,7 +107,7 @@ impl<const O: bool> Registration<OrbitSchema<O>> for OrbitContracts<O> {
         ApplicationSchemaDeclarationBuilder<OrbitSchema<O>>,
         ApplicationSchemaDeclarationDenial,
     > {
-        Ok(super::declared_queries::declarations::declare(
+        let schema =
             super::decision::binding::declare(super::component_invariants::declaration::declare(
                 schema
                     .principal_binding(IdentityBinding::reference())
@@ -123,7 +125,9 @@ impl<const O: bool> Registration<OrbitSchema<O>> for OrbitContracts<O> {
                     .operation_link(ReplaceNext::reference(), Next::reference())
                     .operation_unlink(ReplaceNext::reference(), Next::reference())
                     .invariant(super::probe::definition::<O>()),
-            )),
+            ));
+        Ok(super::declared_queries::declarations::declare(
+            authorization::declare(schema),
         ))
     }
 }

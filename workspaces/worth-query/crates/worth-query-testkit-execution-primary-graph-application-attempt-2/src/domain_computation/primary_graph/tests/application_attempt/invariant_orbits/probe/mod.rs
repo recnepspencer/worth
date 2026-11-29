@@ -1,7 +1,6 @@
 //! One installed orbit policy and a read-only, receiver-owned observer.
 use worth_query_execution::facade::application_invariants::WorthQueryApplicationInvariantError;
 use crate::domain_computation::primary_graph::tests::application_attempt::invariant_orbits::schema::*;
-use worth_relational::facade::runtime::CustomInvariantLeaseBudget;
 use worth_foundational::facade::RelationDirection;
 use worth_query_execution::facade::application_invariants::WorthQueryApplicationInvariantComponentSetBinding;
 use worth_query_execution::facade::application_invariants::WorthQueryApplicationInvariantContext;
@@ -159,10 +158,10 @@ pub fn resolve<const O: bool>(
     Ok(Rule {
         shells: resolver
             .typed_component_set(crate::domain_computation::primary_graph::tests::application_attempt::invariant_orbits::decision::components::binding::Shells::reference())
-            .ok_or("shells missing read/applicability")?,
+            .map_err(|denial| format!("shells missing read/applicability: {denial}"))?,
         spares: resolver
             .typed_component_set(crate::domain_computation::primary_graph::tests::application_attempt::invariant_orbits::component_invariants::declaration::Spares::reference())
-            .ok_or("spares missing read/applicability")?,
+            .map_err(|denial| format!("spares missing read/applicability: {denial}"))?,
         key: resolver
             .typed_field(NodeKey::at("NodeKey"))
             .ok_or("key missing")?,
@@ -220,46 +219,24 @@ impl<const O: bool> WorthQueryApplicationInvariantRule<OrbitSchema<O>> for Rule<
     type Scope = Scope<O>;
     type Refusal = Refusal;
     type RefusalBinding = RefusalBinding;
-    fn supports_checked_preparation(&self) -> bool {
-        true
-    }
-    fn prepare_scope_checked(
-        &self,
-        planner: &mut WorthQueryApplicationInvariantScopePlanner<'_, '_, OrbitSchema<O>>,
-        budget: &dyn CustomInvariantLeaseBudget,
-    ) -> Option<Result<Self::Scope, WorthQueryApplicationInvariantError<Refusal>>> {
-        if !budget.checkpoint(0) {
-            return Some(Err(WorthQueryApplicationInvariantError::Stopped));
-        }
-        Some(self.prepare_scope(planner))
-    }
-    fn evaluate_checked(
-        &self,
-        context: &WorthQueryApplicationInvariantContext<'_, '_, OrbitSchema<O>>,
-        scope: &Scope<O>,
-        budget: &dyn CustomInvariantLeaseBudget,
-    ) -> Option<
-        Result<
-            WorthQueryApplicationInvariantVerdict<Refusal>,
-            WorthQueryApplicationInvariantError<Refusal>,
-        >,
-    > {
-        if !budget.checkpoint(0) {
-            return Some(Err(WorthQueryApplicationInvariantError::Stopped));
-        }
-        Some(self.evaluate(context, scope))
-    }
+    const USES_LEASE_BUDGET: bool = true;
 
     fn prepare_scope(
         &self,
         planner: &mut WorthQueryApplicationInvariantScopePlanner<'_, '_, OrbitSchema<O>>,
     ) -> Result<Self::Scope, WorthQueryApplicationInvariantError<Refusal>> {
-        let scope = Scope {
-            proposed: self.nodes(&planner.proposed())?,
-            committed: self.nodes(&planner.committed())?,
-        };
-        self.observation.0[0].fetch_add(1, Ordering::SeqCst);
-        Ok(scope)
+        let budget = planner.lease_budget();
+        if !budget.checkpoint(0) {
+            return Err(WorthQueryApplicationInvariantError::Stopped);
+        }
+        (|| {
+            let scope = Scope {
+                proposed: self.nodes(&planner.proposed())?,
+                committed: self.nodes(&planner.committed())?,
+            };
+            self.observation.0[0].fetch_add(1, Ordering::SeqCst);
+            Ok(scope)
+        })()
     }
     fn evaluate(
         &self,
@@ -269,49 +246,55 @@ impl<const O: bool> WorthQueryApplicationInvariantRule<OrbitSchema<O>> for Rule<
         WorthQueryApplicationInvariantVerdict<Refusal>,
         WorthQueryApplicationInvariantError<Refusal>,
     > {
-        context
-            .check_live()
-            .map_err(WorthQueryApplicationInvariantError::from)?;
-        self.observation.0[1].fetch_add(1, Ordering::SeqCst);
-        if self.observer.armed.load(Ordering::SeqCst) {
-            (self.observer.callback)(context, scope, self);
+        let budget = context.lease_budget();
+        if !budget.checkpoint(0) {
+            return Err(WorthQueryApplicationInvariantError::Stopped);
         }
-        if let Some(expected) = self.observer.expected_count {
-            let actual = context
-                .proposed()
-                .component_count(&self.shells)
+        (|| {
+            context
+                .check_live()
                 .map_err(WorthQueryApplicationInvariantError::from)?;
-            if actual != expected {
-                return Ok(WorthQueryApplicationInvariantVerdict::Violation(Refusal {
-                    root: 0,
-                    blocked: actual as u64,
-                    ordinal: expected as u64,
-                }));
+            self.observation.0[1].fetch_add(1, Ordering::SeqCst);
+            if self.observer.armed.load(Ordering::SeqCst) {
+                (self.observer.callback)(context, scope, self);
             }
-        }
-        if O && let Some((_, root)) = scope.proposed.iter().find(|(key, _)| *key == 0) {
-            let view = context.proposed();
-            let orbit = view
-                .orbit(&self.next, root)
-                .map_err(WorthQueryApplicationInvariantError::from)?;
-            if orbit.len() > 3 {
-                self.observation.0[2].fetch_add(1, Ordering::SeqCst);
-            }
-            for (ordinal, entity) in orbit.members().enumerate() {
-                let key = view
-                    .field(&self.key, &entity)
-                    .map_err(WorthQueryApplicationInvariantError::from)?
-                    .unwrap();
-                if self.blocked.contains(&key) {
+            if let Some(expected) = self.observer.expected_count {
+                let actual = context
+                    .proposed()
+                    .component_count(&self.shells)
+                    .map_err(WorthQueryApplicationInvariantError::from)?;
+                if actual != expected {
                     return Ok(WorthQueryApplicationInvariantVerdict::Violation(Refusal {
                         root: 0,
-                        blocked: key,
-                        ordinal: ordinal as u64,
+                        blocked: actual as u64,
+                        ordinal: expected as u64,
                     }));
                 }
             }
-        }
-        Ok(WorthQueryApplicationInvariantVerdict::Pass)
+            if O && let Some((_, root)) = scope.proposed.iter().find(|(key, _)| *key == 0) {
+                let view = context.proposed();
+                let orbit = view
+                    .orbit(&self.next, root)
+                    .map_err(WorthQueryApplicationInvariantError::from)?;
+                if orbit.len() > 3 {
+                    self.observation.0[2].fetch_add(1, Ordering::SeqCst);
+                }
+                for (ordinal, entity) in orbit.members().enumerate() {
+                    let key = view
+                        .field(&self.key, &entity)
+                        .map_err(WorthQueryApplicationInvariantError::from)?
+                        .unwrap();
+                    if self.blocked.contains(&key) {
+                        return Ok(WorthQueryApplicationInvariantVerdict::Violation(Refusal {
+                            root: 0,
+                            blocked: key,
+                            ordinal: ordinal as u64,
+                        }));
+                    }
+                }
+            }
+            Ok(WorthQueryApplicationInvariantVerdict::Pass)
+        })()
     }
 }
 pub fn preparation_error(

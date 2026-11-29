@@ -5,8 +5,7 @@ use crate::domain_computation::primary_graph::application_attempt::retained_deci
 };
 use worth_query_execution_runtime::facade::ports::ProductBranchLeaseInternalPort as _;
 use worth_relational::facade::runtime::{
-    RelationalAppliedCandidateReadIdentity,
-    RelationalPinnedRead,
+    RelationalAppliedCandidateReadIdentity, RelationalPinnedRead,
 };
 
 /// Plain decision facts remain qualified by the actual Native proposal and revision.
@@ -27,7 +26,7 @@ pub struct AppliedOperationProjection<Schema, Operation> {
     marker: PhantomData<fn() -> (Schema, Operation)>,
 }
 
-impl<Schema: ApplicationSchema> WorthQueryApplicationInvariantProjectionAuthority<Schema> {
+impl<Schema: ApplicationSchema> WorthQueryApplicationProjectionAuthority<Schema> {
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn project_applied_operation<A, Output>(
         &self,
@@ -37,7 +36,9 @@ impl<Schema: ApplicationSchema> WorthQueryApplicationInvariantProjectionAuthorit
         candidate: &RelationalPinnedRead<RelationalAppliedCandidateReadIdentity>,
         own_outputs: Option<&RelationalPinnedRead<RelationalAppliedCandidateReadIdentity>>,
         predecessor_access: Option<&dyn SourceQueryReaderPort>,
-        source_context_use: Option<&std::cell::Cell<crate::domain_computation::primary_graph::handler::DecisionContextUse>>,
+        source_context_use: Option<
+            &std::cell::Cell<crate::domain_computation::primary_graph::handler::DecisionContextUse>,
+        >,
         projection: impl FnOnce(
             &mut WorthQueryApplicationOperationInvariantProjectionReader<
                 '_,
@@ -81,7 +82,9 @@ impl<Schema: ApplicationSchema> WorthQueryApplicationInvariantProjectionAuthorit
         candidate: &RelationalPinnedRead<RelationalAppliedCandidateReadIdentity>,
         own_outputs: Option<&RelationalPinnedRead<RelationalAppliedCandidateReadIdentity>>,
         predecessor_access: Option<&dyn SourceQueryReaderPort>,
-        source_context_use: Option<&std::cell::Cell<crate::domain_computation::primary_graph::handler::DecisionContextUse>>,
+        source_context_use: Option<
+            &std::cell::Cell<crate::domain_computation::primary_graph::handler::DecisionContextUse>,
+        >,
         projection: impl FnOnce(
             &mut WorthQueryApplicationOperationInvariantProjectionReader<'_, '_, Schema, Operation>,
             &WorthQueryInvariantEntityIdentity<Schema, Scope>,
