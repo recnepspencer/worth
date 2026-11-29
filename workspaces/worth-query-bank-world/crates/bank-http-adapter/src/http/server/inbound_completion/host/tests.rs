@@ -80,6 +80,6 @@ fn close_assessment_with_one_pending() -> BankRailCloseAssessment {
         retained_accepted_occurrences: 0,
         blocked: 1,
         unavailable_routes: 0,
-        next_expiry_unix_seconds: None,
+        next_wake: None,
     }
 }

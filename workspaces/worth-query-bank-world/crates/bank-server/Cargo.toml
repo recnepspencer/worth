@@ -13,6 +13,7 @@ bank-domain.workspace = true
 getrandom = "0.4"
 serde.workspace = true
 worth-foundational.workspace = true
+worth-execution.workspace = true
 worth-query-host.workspace = true
 worth-query-decl.workspace = true
 

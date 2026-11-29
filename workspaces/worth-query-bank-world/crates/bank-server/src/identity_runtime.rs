@@ -86,6 +86,7 @@ type InstalledBankPrincipalBinding = WorthQueryInstalledPrincipalBinding<
 
 pub struct BankIdentityRuntime {
     runtime: BankApplicationCustody,
+    pub(crate) estate_completion_route: std::sync::OnceLock<crate::BankEstateRailCompletionRoute>,
     binding: InstalledBankPrincipalBinding,
     invariant_projection:
         std::sync::Arc<WorthQueryApplicationInvariantProjectionAuthority<BankSchema>>,
@@ -348,8 +349,17 @@ fn prepare_seeds(
     seeds
         .into_iter()
         .map(|seed| {
-            seed.prepare()
-                .map_err(BankIdentityRuntimeBuildError::PrincipalKey)
+            let seed = seed
+                .prepare()
+                .map_err(BankIdentityRuntimeBuildError::PrincipalKey)?;
+            if seed.principal_id == bank_domain::schema::RAIL_COMPLETION_PRINCIPAL
+                || seed.external_identity == crate::inbound_completion::rail_completion_principal()
+            {
+                return Err(BankIdentityRuntimeBuildError::WorldSeed(
+                    BankWorldSeedDenial::ReservedRailPrincipal,
+                ));
+            }
+            Ok(seed)
         })
         .collect()
 }

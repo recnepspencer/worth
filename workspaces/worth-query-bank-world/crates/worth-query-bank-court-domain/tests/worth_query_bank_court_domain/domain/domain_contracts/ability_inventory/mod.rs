@@ -27,6 +27,7 @@ fn bank_ability_inventory_and_operation_requirements_are_exact() {
             ("RevokeProgramDeploymentGrant", "ProgramDeploymentGrant"),
             ("SendPersonalFunds", "Account"),
             ("ServiceInstitutionAccount", "Institution"),
+            ("VerifyRailDeathNotice", "Principal"),
             ("ViewAccount", "Account"),
             ("ViewAccountAccess", "Account"),
             ("ViewEstateCase", "EstateCase"),
@@ -99,6 +100,10 @@ fn bank_ability_inventory_and_operation_requirements_are_exact() {
             ),
             ("SendMoneyOperation", ("SendPersonalFunds", "Account")),
             (
+                "VerifyDeathNoticeOp",
+                ("VerifyRailDeathNotice", "Principal")
+            ),
+            (
                 "WithdrawOperation",
                 ("ServiceInstitutionAccount", "Institution")
             ),
@@ -125,7 +130,21 @@ fn bank_ability_policies_are_closed_over_declared_graph_paths() {
         })
         .collect::<BTreeMap<_, _>>();
 
-    assert_eq!(policies.len(), 15);
+    assert_eq!(policies.len(), 16);
+    let (rail_scope, rail_paths) = policies.get("VerifyRailDeathNotice").unwrap();
+    assert_eq!(*rail_scope, "Principal");
+    let [rail_path] = rail_paths.as_slice() else {
+        panic!("the verification policy must have one service-principal path");
+    };
+    assert_eq!(
+        rail_path.effect(),
+        ApplicationAuthorizationPathEffect::Allow
+    );
+    assert!(rail_path.traversals().is_empty());
+    let [principal_predicate] = rail_path.predicates() else {
+        panic!("the rail path must be restricted by principal identity");
+    };
+    assert_eq!(principal_predicate.field(), "PrincipalIdentityField");
     let (revocation_scope, revocation_paths) = policies
         .get("RevokeProgramDeploymentGrant")
         .expect("program grant revocation policy must be installed");

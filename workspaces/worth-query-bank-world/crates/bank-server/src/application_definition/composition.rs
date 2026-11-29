@@ -1,10 +1,9 @@
 use bank_domain::schema::{BankPostingIntegrity, BankSchema};
 use worth_query_host::facade::declaration::application_program::{
-    ApplicationCommitBoundary, ApplicationFeature, ApplicationFeatureInputLeaf,
-    ApplicationFeatureSpec, ApplicationLocalRuleRef, ApplicationNoOutputGraph,
-    ApplicationProgramAuthoring, ApplicationProgramDefinition, ApplicationProgramIdentity,
-    ApplicationProgramOutputs, ApplicationRuleAt, ApplicationRuleLeaf, ApplicationRuleList,
-    ValidatedApplicationProgram,
+    ApplicationCommitBoundary, ApplicationFeatureDefinition, ApplicationFeatureSpec,
+    ApplicationLocalRuleRef, ApplicationNoOutputGraph, ApplicationProgramAuthoring,
+    ApplicationProgramDefinition, ApplicationProgramIdentity, ApplicationProgramOutputs,
+    ApplicationRuleAt, ApplicationRuleLeaf, ApplicationRuleList, ValidatedApplicationProgram,
 };
 
 use super::providers::{BankAccountsProvider, BankEstateProvider, BankPaymentsProvider};
@@ -15,29 +14,26 @@ pub struct BankApplicationP1;
 #[doc(hidden)]
 pub struct BankApplicationP2;
 #[doc(hidden)]
+#[derive(worth_query_decl::facade::WorthQueryFeature)]
+#[worth_query(
+    schema = BankSchema, identity = "worth.bank.feature.accounts.v1",
+    actions(
+        (bank_domain::schema::ProgramDeploymentRevocationBinding, super::deployment_actions::ProgramDeploymentRevocationDelivery),
+        (bank_domain::schema::CreatePersonalAccountMutationBinding, super::account_actions::PersonalAccountCreationDelivery),
+        (bank_domain::schema::CreateBusinessAccountMutationBinding, super::account_actions::BusinessAccountCreationDelivery),
+        (bank_domain::schema::GrantAccountAccessMutationBinding, super::account_actions::AccountAccessGrantDelivery),
+        (bank_domain::schema::RevokeAccountAccessMutationBinding, super::account_actions::AccountAccessRevocationDelivery),
+    )
+)]
 pub struct BankAccountsFeature;
 #[doc(hidden)]
+#[derive(worth_query_decl::facade::WorthQueryFeature)]
+#[worth_query(schema = BankSchema, identity = "worth.bank.feature.payments.v1")]
 pub struct BankPaymentsFeature;
 #[doc(hidden)]
+#[derive(worth_query_decl::facade::WorthQueryFeature)]
+#[worth_query(schema = BankSchema, identity = "worth.bank.feature.estate.v1")]
 pub struct BankEstateFeature;
-
-impl ApplicationFeature<BankSchema> for BankAccountsFeature {
-    type Inputs = ApplicationFeatureInputLeaf;
-
-    const IDENTITY: &'static str = "worth.bank.feature.accounts.v1";
-}
-
-impl ApplicationFeature<BankSchema> for BankPaymentsFeature {
-    type Inputs = ApplicationFeatureInputLeaf;
-
-    const IDENTITY: &'static str = "worth.bank.feature.payments.v1";
-}
-
-impl ApplicationFeature<BankSchema> for BankEstateFeature {
-    type Inputs = ApplicationFeatureInputLeaf;
-
-    const IDENTITY: &'static str = "worth.bank.feature.estate.v1";
-}
 
 pub(crate) type BankRules = ApplicationRuleList<
     ApplicationRuleAt<
@@ -97,27 +93,17 @@ where
     } else {
         payments
     };
-    vec![
-        bank_account_feature_spec(),
+    let mut features = BankAccountsFeature::feature_specs();
+    features.push(
         payments
             .action::<RejectPaymentMutationBinding, Delivery>()
             .finish_action()
             .action::<ReverseJournalMutationBinding, super::money_actions::ReverseJournalDelivery>()
             .finish_action()
             .finish(),
-        bank_estate_feature_spec(include_estate_notification),
-    ]
-}
-
-pub(super) fn bank_account_feature_spec() -> ApplicationFeatureSpec {
-    use bank_domain::schema::*;
-    ApplicationFeatureSpec::root::<BankSchema, BankAccountsFeature>()
-            .action::<ProgramDeploymentRevocationBinding, super::deployment_actions::ProgramDeploymentRevocationDelivery>().finish_action()
-            .action::<CreatePersonalAccountMutationBinding, super::account_actions::PersonalAccountCreationDelivery>().finish_action()
-            .action::<CreateBusinessAccountMutationBinding, super::account_actions::BusinessAccountCreationDelivery>().finish_action()
-            .action::<GrantAccountAccessMutationBinding, super::account_actions::AccountAccessGrantDelivery>().finish_action()
-            .action::<RevokeAccountAccessMutationBinding, super::account_actions::AccountAccessRevocationDelivery>().finish_action()
-            .finish()
+    );
+    features.push(bank_estate_feature_spec(include_estate_notification));
+    features
 }
 
 pub(super) fn bank_estate_feature_spec(
@@ -131,6 +117,7 @@ pub(super) fn bank_estate_feature_spec(
         estate
     };
     estate
+            .native_action::<VerifyDeathNoticeBinding>().finish_action()
             .action::<FreezeEstateAccountMutationBinding, super::estate_actions::EstateAccountFreezeDelivery>().finish_action()
             .action::<OpenEstateCaseMutationBinding, super::estate_actions::EstateCaseOpeningDelivery>().finish_action()
             .action::<RecognizeEstateExecutorMutationBinding, super::estate_actions::ExecutorRecognitionDelivery>().finish_action()

@@ -132,6 +132,7 @@ pub fn assert_governance_inventory(members: &[ApplicationSchemaMember]) {
             "EmployeeScopePolicy",
             "EstateCapabilityScopePolicy",
             "ProgramDeploymentGrantIssuerPolicy",
+            "RailDeathNoticeCompletionPolicy",
         ])
     );
     assert_eq!(names(members, unit_name), expected(&["UsdCurrency"]));

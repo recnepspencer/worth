@@ -3,12 +3,6 @@ pub(crate) use worth_query_bank_testkit_server::facade::estate_operations::phase
 #[test]
 fn safe_retry_of_already_completed_effect_adds_no_contact_and_no_physical_consequence() {
     let world = world::cross_gate_world("safe-retry-completed");
-    let route = world
-        .fixture
-        .world
-        .runtime
-        .install_estate_rail_completion_verifier(Arc::new(EstateRailSource))
-        .expect("the estate rail source installs once");
     world.transport.under(FaultScript::Succeed, world::PATIENT);
     let (receipt_closed, source) = world.commit_with_source(
         bank_domain::proposals::BankIdempotencyKey::new("completed-notice-recovery").unwrap(),
@@ -24,12 +18,19 @@ fn safe_retry_of_already_completed_effect_adds_no_contact_and_no_physical_conseq
     );
     let correlation = world.transport.attempts()[0].clone();
     let token: [u8; 32] = correlation.token().try_into().expect("32-byte token");
+    let bank = &world.fixture.world.runtime;
+    let route = install_completion_source(bank, receipt);
+    assert!(bank.observe_estate_rail_completion(&route, token).is_none());
+    assert_eq!(
+        deliver_completion(bank, &route),
+        worth_query_host::facade::primary_graph::WorthQueryInboundReceiptPosture::Performed
+    );
     let terminal = world
         .fixture
         .world
         .runtime
         .observe_estate_rail_completion(&route, token)
-        .expect("synchronous completion entered the one terminal owner");
+        .expect("authenticated completion entered the one terminal owner");
 
     let mut handle = world.open_recovery(receipt);
     let specialist = world.fixture.authenticate_specialist();

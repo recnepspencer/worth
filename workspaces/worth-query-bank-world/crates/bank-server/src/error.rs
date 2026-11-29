@@ -21,11 +21,19 @@ use worth_query_host::facade::primary_graph::{
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum BankWorldSeedDenial {
     PrincipalSetMismatch,
+    ReservedRailPrincipal,
 }
 
 impl std::fmt::Display for BankWorldSeedDenial {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        formatter.write_str("bank world seed does not map every and only snapshot principal")
+        formatter.write_str(match self {
+            Self::PrincipalSetMismatch => {
+                "bank world seed does not map every and only snapshot principal"
+            }
+            Self::ReservedRailPrincipal => {
+                "bank principal seed uses the reserved rail completion identity"
+            }
+        })
     }
 }
 

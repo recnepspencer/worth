@@ -1,7 +1,7 @@
 //! Safe retry while the one terminal owner cannot yet answer.
 //!
 //! A completion the rail already performed may still be settling: its World
-//! publication can wait for the estate rail source. That state refuses with
+//! publication waits for the authenticated completion. That state refuses with
 //! its own recovery kind, returns the live handle, contacts nothing, and later
 //! answers `AlreadyCompleted` once the completion settles.
 
@@ -15,7 +15,7 @@ pub use bank_server::{
 pub use worth_query_host::facade::publication::application_aftermath::WorthQueryPublishedExternalEffectPostureKind;
 
 pub use super::phase8_cross_gate::world::{self, CrossGateWorld};
-pub use super::phase8_safe_retry_completed::EstateRailSource;
+pub use super::phase8_safe_retry_completed::{deliver_completion, install_completion_source};
 pub use crate::facade::support::request_scope;
 
 /// Commits one notification whose transport completes synchronously while no
@@ -83,13 +83,4 @@ pub fn refused_retry(
     );
     assert_eq!(observed, (1, 1, 1, 1), "{expected:?} contacted the rail");
     retained.expect("a settling refusal returns the live handle")
-}
-
-pub fn install_source(world: &CrossGateWorld) -> BankEstateRailCompletionRoute {
-    world
-        .fixture
-        .world
-        .runtime
-        .install_estate_rail_completion_verifier(Arc::new(EstateRailSource))
-        .expect("the estate rail source installs once")
 }

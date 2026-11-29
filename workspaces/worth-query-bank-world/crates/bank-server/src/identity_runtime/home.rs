@@ -122,6 +122,9 @@ where Program: worth_query_host::facade::declaration::application_program::Appli
         application_limits::bank_application_limits(application_limits::BANK_EXECUTION_POLICY),
         move |_phase, graph, installed| {
             installation::bind_principals(graph, installed, principals)?;
+            if world.estate.is_some() {
+                installation::bind_rail_completion_principal(graph, installed)?;
+            }
             crate::graph_bootstrap::bind_program_deployment_scopes(graph, &revisions)?;
             installation::bind_world_truth(graph, Some(&world))
         },

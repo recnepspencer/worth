@@ -23,7 +23,9 @@ pub use account_summary::{
 };
 pub use aftermath::{BankHttpEstateDisbursementOutcome, BankHttpEstateDisbursementRequest};
 pub use controls::{BankHttpEffectControls, BankHttpProtocolVersion, BankHttpRequestControls};
-pub use correction_source::{BankHttpCorrectionCommit, BankHttpCorrectionSource};
+pub use correction_source::{
+    BankHttpCorrectionCommit, BankHttpCorrectionSource, BankHttpCorrectionSourceMember,
+};
 pub use credential::BankHttpCredential;
 pub use denial::{BankHttpDenial, BankHttpDenialKind, BankHttpNextAction};
 pub use elevation::{

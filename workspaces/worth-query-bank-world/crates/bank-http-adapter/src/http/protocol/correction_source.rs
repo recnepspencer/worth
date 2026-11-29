@@ -7,7 +7,14 @@ pub struct BankHttpCorrectionSource {
     pub world_owner: worth_foundational::WorldOwnerCoordinate,
     pub world_commit: u64,
     pub relational: BankHttpCorrectionCommit,
-    pub member: worth_query_host::facade::primary_graph::WorthQueryCorrectionSourceMember,
+    pub member: BankHttpCorrectionSourceMember,
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub enum BankHttpCorrectionSourceMember {
+    Primary,
+    AuthoredStage { ordinal: u64, identity: [u8; 32] },
 }
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]

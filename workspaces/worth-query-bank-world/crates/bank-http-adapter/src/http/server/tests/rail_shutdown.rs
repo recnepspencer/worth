@@ -81,7 +81,7 @@ async fn failed_http_worker_preserves_rail_route_in_close_failure() {
             retained_accepted_occurrences: 0,
             blocked: 0,
             unavailable_routes: 0,
-            next_expiry_unix_seconds: None,
+            next_wake: None,
         }
     );
     assert!(matches!(

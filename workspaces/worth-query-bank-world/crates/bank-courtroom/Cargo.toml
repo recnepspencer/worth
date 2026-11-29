@@ -24,7 +24,6 @@ tokio.workspace = true
 url.workspace = true
 worth-query-host.workspace = true
 worth-query-decl.workspace = true
-worth-query-package-archive = { path = "../../../worth-query/crates/worth-query-package-archive" }
 
 [[bin]]
 name = "cold-bank-http-server"

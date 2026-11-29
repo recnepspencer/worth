@@ -1,3 +1,5 @@
+mod inbound_verification;
+
 pub(crate) use worth_query_bank_testkit_server::facade::estate_operations::notify_death::*;
 
 #[test]

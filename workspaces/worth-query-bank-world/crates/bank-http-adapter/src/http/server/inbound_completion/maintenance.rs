@@ -2,11 +2,11 @@
 
 use std::io;
 use std::sync::Arc;
-use std::time::{Duration, UNIX_EPOCH};
+use std::time::Duration;
 
 use tokio::sync::{watch, Notify};
 use tokio::task::JoinHandle;
-use worth_execution::{MonotonicClock, MonotonicDeadline};
+use worth_execution::MonotonicDeadline;
 use worth_query_host::facade::admission::authenticated_principal::{
     WorthQueryCancellationSource, WorthQueryRequestScope,
 };
@@ -100,9 +100,7 @@ pub(in crate::http::server) fn start_maintenance(
                     .map(|lanes| lanes[0].saturating_add(lanes[1]))
                     .sum::<usize>();
                 unexamined = Some(remaining);
-                next_expiry = report
-                    .next_expiry_unix_seconds
-                    .and_then(|expiry| expiry_deadline(&clock, expiry));
+                next_expiry = report.next_wake;
                 if !made_progress
                     && report.blocked > 0
                     && next_expiry
@@ -127,15 +125,6 @@ pub(in crate::http::server) fn start_maintenance(
             }
         }
     })
-}
-
-fn expiry_deadline(clock: &MonotonicClock, expiry_unix_seconds: u64) -> Option<MonotonicDeadline> {
-    let expiry =
-        UNIX_EPOCH.checked_add(Duration::from_secs(expiry_unix_seconds.checked_add(1)?))?;
-    let delay = expiry
-        .duration_since(clock.sampler().system_time().ok()?)
-        .unwrap_or(Duration::ZERO);
-    Some(clock.deadline_at(clock.now().checked_add(delay)?))
 }
 
 #[cfg(test)]

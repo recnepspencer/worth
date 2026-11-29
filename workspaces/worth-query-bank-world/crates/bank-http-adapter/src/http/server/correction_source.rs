@@ -1,29 +1,10 @@
-//! Transport descriptions enter fresh native occurrence lookup.
-use super::super::protocol::{BankHttpCorrectionCommit, BankHttpCorrectionSource};
-use worth_query_host::facade::primary_graph::{
-    BranchId, CommitId, RelationalCommitReceipt, VersionId, WorthQueryCorrectionSourceCoordinates,
+//! Project the native receipt's descriptive source into the HTTP protocol.
+use super::super::protocol::{
+    BankHttpCorrectionCommit, BankHttpCorrectionSource, BankHttpCorrectionSourceMember,
 };
-
-impl From<BankHttpCorrectionSource> for WorthQueryCorrectionSourceCoordinates {
-    fn from(source: BankHttpCorrectionSource) -> Self {
-        Self::new(
-            source.world_owner,
-            source.world_commit,
-            RelationalCommitReceipt {
-                commit_id: CommitId(source.relational.commit_id),
-                version_id: VersionId(source.relational.version_id),
-                branch_id: BranchId(source.relational.branch_id),
-                parents: source
-                    .relational
-                    .parents
-                    .into_iter()
-                    .map(CommitId)
-                    .collect(),
-            },
-            source.member,
-        )
-    }
-}
+use worth_query_host::facade::primary_graph::{
+    WorthQueryCorrectionSourceCoordinates, WorthQueryCorrectionSourceMember,
+};
 
 impl From<WorthQueryCorrectionSourceCoordinates> for BankHttpCorrectionSource {
     fn from(source: WorthQueryCorrectionSourceCoordinates) -> Self {
@@ -36,7 +17,14 @@ impl From<WorthQueryCorrectionSourceCoordinates> for BankHttpCorrectionSource {
                 branch_id: source.relational().branch_id.0.clone(),
                 parents: source.relational().parents.iter().map(|id| id.0).collect(),
             },
-            member: source.member(),
+            member: match source.member() {
+                WorthQueryCorrectionSourceMember::Primary => {
+                    BankHttpCorrectionSourceMember::Primary
+                }
+                WorthQueryCorrectionSourceMember::AuthoredStage { ordinal, identity } => {
+                    BankHttpCorrectionSourceMember::AuthoredStage { ordinal, identity }
+                }
+            },
         }
     }
 }
@@ -56,33 +44,19 @@ mod tests {
             },
             "member": {"AuthoredStage": {"ordinal": 2, "identity": identity}}
         });
-        let description: BankHttpCorrectionSource = serde_json::from_value(wire.clone()).unwrap();
-        let native = WorthQueryCorrectionSourceCoordinates::from(description);
-        assert_eq!(
-            (native.world_owner(), native.world_commit()),
-            (
-                worth_foundational::WorldOwnerCoordinate::MemoryOnly { observation: 7 },
-                19
-            )
-        );
-        assert_eq!(native.relational().branch_id.0, "product:fork");
-        assert_eq!(native.relational().commit_id.0, 23);
-        assert_eq!(native.relational().version_id.0, 29);
-        assert_eq!(
-            native.member(),
-            worth_query_host::facade::primary_graph::WorthQueryCorrectionSourceMember::AuthoredStage {
+        let native = WorthQueryCorrectionSourceCoordinates::new(
+            worth_foundational::WorldOwnerCoordinate::MemoryOnly { observation: 7 },
+            19,
+            worth_query_host::facade::primary_graph::RelationalCommitReceipt {
+                branch_id: worth_query_host::facade::primary_graph::BranchId("product:fork".into()),
+                commit_id: worth_query_host::facade::primary_graph::CommitId(23),
+                version_id: worth_query_host::facade::primary_graph::VersionId(29),
+                parents: vec![worth_query_host::facade::primary_graph::CommitId(17)],
+            },
+            WorthQueryCorrectionSourceMember::AuthoredStage {
                 ordinal: 2,
-                identity: [7; 32]
-            }
-        );
-        assert_eq!(
-            native
-                .relational()
-                .parents
-                .iter()
-                .map(|id| id.0)
-                .collect::<Vec<_>>(),
-            vec![17]
+                identity: [7; 32],
+            },
         );
         assert_eq!(
             serde_json::to_value(BankHttpCorrectionSource::from(native)).unwrap(),

@@ -85,6 +85,7 @@ impl BankIdentityRuntimeWorkflowBinding {
         match runtime.retain_workflow_spec(workflow, authentication) {
             Ok(runtime) => Ok(BankIdentityRuntime {
                 runtime,
+                estate_completion_route: std::sync::OnceLock::new(),
                 binding,
                 invariant_projection: std::sync::Arc::new(invariant_projection),
                 approval_authentication,

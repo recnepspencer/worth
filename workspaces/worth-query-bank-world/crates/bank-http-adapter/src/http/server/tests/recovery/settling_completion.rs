@@ -12,7 +12,10 @@ use super::super::super::super::protocol::{
 };
 use super::*;
 use std::net::SocketAddr;
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{
+    atomic::{AtomicUsize, Ordering},
+    Mutex,
+};
 use worth_foundational::facade::{BoundaryProtocolIdentity, BoundaryProtocolVersion};
 use worth_query_host::facade::primary_graph::{
     WorthQueryExternalDispatchRequest, WorthQueryExternalEffectTransport,
@@ -20,21 +23,31 @@ use worth_query_host::facade::primary_graph::{
     WorthQueryInboundOccurrenceVerifier, WorthQueryInboundVerificationDenial,
 };
 
-struct CompletingTransport(AtomicUsize);
+struct CompletingTransport {
+    contacts: AtomicUsize,
+    observed: Mutex<Option<EstateRailSource>>,
+}
 
 impl WorthQueryExternalEffectTransport for CompletingTransport {
     fn dispatch(
         &self,
-        _request: WorthQueryExternalDispatchRequest<'_>,
+        request: WorthQueryExternalDispatchRequest<'_>,
     ) -> WorthQueryExternalTransportOutcome {
-        self.0.fetch_add(1, Ordering::SeqCst);
+        self.contacts.fetch_add(1, Ordering::SeqCst);
+        *self.observed.lock().unwrap() = Some(EstateRailSource {
+            family: request.correlation_family().as_str().into(),
+            token: *request.correlation_token(),
+            payload: request.payload().to_vec(),
+        });
         WorthQueryExternalTransportOutcome::Completed
     }
 }
 
-/// The estate rail source, installed only after the synchronous completion,
-/// so that completion's publication waits for it. No callback authenticates.
-struct EstateRailSource;
+struct EstateRailSource {
+    family: String,
+    token: [u8; 32],
+    payload: Vec<u8>,
+}
 
 impl WorthQueryInboundOccurrenceVerifier for EstateRailSource {
     fn audience(&self) -> &str {
@@ -57,11 +70,25 @@ impl WorthQueryInboundOccurrenceVerifier for EstateRailSource {
 
     fn verify(
         &self,
-        _envelope: &[u8],
-        _now_unix_seconds: u64,
+        envelope: &[u8],
+        now: u64,
         _maximum_work: std::num::NonZeroU64,
     ) -> Result<WorthQueryInboundOccurrenceClaims, WorthQueryInboundVerificationDenial> {
-        Err(WorthQueryInboundVerificationDenial::AuthenticationFailed)
+        assert_eq!(envelope, b"estate-completion");
+        Ok(WorthQueryInboundOccurrenceClaims {
+            audience: self.audience().into(),
+            source_identity: self.source_identity().into(),
+            key_epoch: 1,
+            message_identity: [3; 32],
+            signed_meaning_digest: [4; 32],
+            issued_at_unix_seconds: now,
+            expires_at_unix_seconds: now + 60,
+            protocol_identity: self.protocol_identity().clone(),
+            protocol_version: self.protocol_version(),
+            correlation_family: self.family.clone(),
+            correlation_token: self.token,
+            payload: self.payload.clone(),
+        })
     }
 }
 
@@ -128,7 +155,10 @@ fn assert_already_completed(
 #[tokio::test]
 async fn settling_completion_asks_to_retry_later_then_answers_already_completed() {
     let application = Arc::new(application(AccountId::new(100).unwrap()));
-    let transport = Arc::new(CompletingTransport(AtomicUsize::new(0)));
+    let transport = Arc::new(CompletingTransport {
+        contacts: AtomicUsize::new(0),
+        observed: Mutex::new(None),
+    });
     application
         .runtime
         .install_external_effect_transport(transport.clone())
@@ -152,15 +182,29 @@ async fn settling_completion_asks_to_retry_later_then_answers_already_completed(
         )
         .await,
     );
-    assert_eq!(transport.0.load(Ordering::SeqCst), 1);
+    assert_eq!(transport.contacts.load(Ordering::SeqCst), 1);
 
     let pending = safe_retry(&client, address, &action, "publication-pending", &token).await;
     assert_try_again_later(&pending, "a pending completion publication");
 
-    application
+    let source = transport.observed.lock().unwrap().take().unwrap();
+    let route = application
         .runtime
-        .install_estate_rail_completion_verifier(Arc::new(EstateRailSource))
+        .install_estate_rail_completion_verifier(Arc::new(source))
         .expect("the estate rail source installs once");
+    let scope = worth_query_host::facade::admission::authenticated_principal::WorthQueryRequestScope::new(
+        None,
+        worth_query_host::facade::admission::authenticated_principal::WorthQueryCancellationSource::new().token(),
+        application.runtime.request_clock().clone(),
+    );
+    let receipt = application
+        .runtime
+        .receive_estate_rail_completion(&route, b"estate-completion", &scope)
+        .unwrap();
+    assert_eq!(
+        receipt.posture(),
+        worth_query_host::facade::primary_graph::WorthQueryInboundReceiptPosture::Performed
+    );
     let completed = safe_retry(&client, address, &action, "completed", &token).await;
     assert!(
         decodes_as_protocol_v1(&pending),
@@ -196,7 +240,7 @@ async fn settling_completion_asks_to_retry_later_then_answers_already_completed(
     let replay = safe_retry(&client, address, &action, "completed-replay", &token).await;
     assert_already_completed(replay, original);
     assert_eq!(
-        transport.0.load(Ordering::SeqCst),
+        transport.contacts.load(Ordering::SeqCst),
         1,
         "no refused or settled retry contacted the rail"
     );

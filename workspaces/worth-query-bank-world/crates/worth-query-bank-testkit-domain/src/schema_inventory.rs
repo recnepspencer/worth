@@ -138,6 +138,7 @@ pub fn assert_operation_inventory(members: &[ApplicationSchemaMember]) {
             "RevokeEstateCapabilityOperation",
             "RevokeEstateEmergencyAccessOperation",
             "SendMoneyOperation",
+            "VerifyDeathNoticeOp",
             "ViewRestrictedEstateOperation",
             "WithdrawOperation",
         ])

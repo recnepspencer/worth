@@ -211,15 +211,11 @@ async fn successful_intermediate_recovery_cues_next_ready_stage() {
 
 #[tokio::test]
 async fn new_terminal_schedules_one_expiry_cleanup_without_polling() {
-    let now = worth_execution::time::system_time_sampler()
-        .system_time()
-        .unwrap()
-        .duration_since(UNIX_EPOCH)
-        .expect("test wall clock follows Unix epoch")
-        .as_secs();
+    let clock = worth_execution::MonotonicClock::system();
+    let wake_deadline = clock.deadline_at(clock.now() + Duration::from_millis(50));
     let route = Arc::new(ScriptedRoute::with_batches([
         BankRailMaintenanceBatch {
-            next_expiry_unix_seconds: Some(now),
+            next_wake: Some(wake_deadline),
             ..Default::default()
         },
         BankRailMaintenanceBatch {
@@ -265,7 +261,9 @@ async fn persistent_republication_is_bounded_per_owner_cue() {
         remaining: 1,
         ..Default::default()
     };
-    let route = Arc::new(ScriptedRoute::with_batches([recurring; 8]));
+    let route = Arc::new(ScriptedRoute::with_batches(std::iter::repeat_n(
+        recurring, 8,
+    )));
     let (stop, receiver) = watch::channel(false);
     let wake = Arc::new(Notify::new());
     let task = start_maintenance(

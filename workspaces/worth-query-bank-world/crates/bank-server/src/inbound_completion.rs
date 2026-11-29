@@ -1,5 +1,9 @@
 //! Bank's fixed rail completion routes over Query's installed owners.
 
+mod estate_verification;
+pub(crate) use estate_verification::rail_completion_principal;
+pub(crate) use estate_verification::VerifyDeathNoticeHandler;
+
 use std::num::NonZeroUsize;
 use std::sync::Arc;
 
@@ -15,6 +19,7 @@ use worth_query_host::facade::primary_graph::{
 use crate::BankIdentityRuntime;
 
 /// Opaque installation selected by the Bank process, never by callback bytes.
+#[derive(Clone)]
 pub struct BankEstateRailCompletionRoute {
     handle: WorthQueryInboundVerifierHandle,
 }
@@ -27,6 +32,7 @@ pub struct BankPaymentRailCompletionRoute {
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum BankEstateRailCompletionInstallationDenial {
     OperationUnavailable,
+    AuthenticationUnavailable,
     Verifier(WorthQueryInboundVerifierInstallationDenial),
 }
 
@@ -53,8 +59,9 @@ impl BankIdentityRuntime {
         envelope: &[u8],
         request: &WorthQueryRequestScope,
     ) -> Result<WorthQueryInboundReceipt, WorthQueryInboundAdmissionDenial> {
-        self.application_runtime()
-            .receive_inbound_occurrence(&route.handle, envelope, request)
+        self.inbound()
+            .receive(&route.handle, envelope, request)
+            .execute()
     }
 
     pub fn observe_payment_rail_completion(
@@ -64,6 +71,13 @@ impl BankIdentityRuntime {
     ) -> Option<WorthQueryInboundTerminalObservation> {
         self.application_runtime()
             .observe_inbound_terminal(&route.handle, correlation_token)
+    }
+
+    pub fn next_payment_rail_completion_wake(
+        &self,
+        route: &BankPaymentRailCompletionRoute,
+    ) -> Option<worth_execution::MonotonicDeadline> {
+        self.inbound().next_wake(&route.handle)
     }
 
     pub fn observe_payment_rail_completion_cost(
@@ -79,7 +93,7 @@ impl BankIdentityRuntime {
         route: &BankPaymentRailCompletionRoute,
         request: &WorthQueryRequestScope,
     ) -> Result<WorthQueryInboundMaintenanceReport, WorthQueryInboundAdmissionDenial> {
-        self.application_runtime().maintain_inbound_occurrences(
+        self.inbound().maintain(
             &route.handle,
             NonZeroUsize::new(4).expect("fixed positive maintenance batch"),
             request,
@@ -95,11 +109,17 @@ impl BankIdentityRuntime {
             .installed_schema()
             .installed_operation(NotifyDeathEstateOperation::reference())
             .map_err(|_| BankEstateRailCompletionInstallationDenial::OperationUnavailable)?;
-        let handle = self
-            .application_runtime()
-            .install_inbound_occurrence_verifier(&operation, verifier)
-            .map_err(BankEstateRailCompletionInstallationDenial::Verifier)?;
-        Ok(BankEstateRailCompletionRoute { handle })
+        let handle = estate_verification::install(
+            self.application_runtime(),
+            self.request_clock().clone(),
+            &operation,
+            verifier,
+        )?;
+        let route = BankEstateRailCompletionRoute { handle };
+        // Query permits one successful installation of this operation's
+        // verifier. Keep its observation handle for estate recovery requests.
+        let _ = self.estate_completion_route.set(route.clone());
+        Ok(route)
     }
 
     pub fn receive_estate_rail_completion(
@@ -108,8 +128,9 @@ impl BankIdentityRuntime {
         envelope: &[u8],
         request: &WorthQueryRequestScope,
     ) -> Result<WorthQueryInboundReceipt, WorthQueryInboundAdmissionDenial> {
-        self.application_runtime()
-            .receive_inbound_occurrence(&route.handle, envelope, request)
+        self.inbound()
+            .receive(&route.handle, envelope, request)
+            .execute()
     }
 
     pub fn observe_estate_rail_completion(
@@ -119,6 +140,13 @@ impl BankIdentityRuntime {
     ) -> Option<WorthQueryInboundTerminalObservation> {
         self.application_runtime()
             .observe_inbound_terminal(&route.handle, correlation_token)
+    }
+
+    pub fn next_estate_rail_completion_wake(
+        &self,
+        route: &BankEstateRailCompletionRoute,
+    ) -> Option<worth_execution::MonotonicDeadline> {
+        self.inbound().next_wake(&route.handle)
     }
 
     pub fn observe_estate_rail_completion_cost(
@@ -136,7 +164,7 @@ impl BankIdentityRuntime {
         route: &BankEstateRailCompletionRoute,
         request: &WorthQueryRequestScope,
     ) -> Result<WorthQueryInboundMaintenanceReport, WorthQueryInboundAdmissionDenial> {
-        self.application_runtime().maintain_inbound_occurrences(
+        self.inbound().maintain(
             &route.handle,
             NonZeroUsize::new(4).expect("fixed positive maintenance batch"),
             request,

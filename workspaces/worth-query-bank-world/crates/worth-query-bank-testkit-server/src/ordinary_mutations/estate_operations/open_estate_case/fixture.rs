@@ -48,6 +48,31 @@ pub fn case_opening_world(
     case_status: EstateCaseStatus,
     notice_status: DeathNoticeStatus,
 ) -> CaseOpeningFixture {
+    build_case_opening_world(scenario, estate_world(case_status, notice_status), runtime)
+}
+
+pub fn pending_case_with_notification_grant(
+    scenario: &str,
+    clock: crate::facade::authorization_time::AuthorizationTimeController,
+) -> CaseOpeningFixture {
+    let mut notification = case_opening_grant();
+    notification.id = CapabilityGrantId::new(14).unwrap();
+    notification.scope.operation = EstateCapabilityOperation::NotifyDeath;
+    let world = estate_world(
+        EstateCaseStatus::PendingOpening,
+        DeathNoticeStatus::Reported,
+    )
+    .with_grant(notification);
+    build_case_opening_world(scenario, world, |seed| {
+        crate::facade::authorization_time::runtime_with_authorization_time(seed, clock)
+    })
+}
+
+fn build_case_opening_world(
+    scenario: &str,
+    estate: BankEstateWorld,
+    install: impl FnOnce(BankWorldSeed) -> TestIdentityWorld,
+) -> CaseOpeningFixture {
     let identities = [
         DynamicIdentity::new(&format!("{scenario}-deceased")),
         DynamicIdentity::new(&format!("{scenario}-specialist")),
@@ -62,7 +87,7 @@ pub fn case_opening_world(
                 SPECIALIST,
                 EmployeeRole::EstateSpecialist,
             ))
-            .estate(estate_world(case_status, notice_status)),
+            .estate(estate),
         |seed, (ordinal, identity)| {
             seed.principal(BankPrincipalSeed::enabled(
                 principals[ordinal],
@@ -71,7 +96,7 @@ pub fn case_opening_world(
         },
     );
     CaseOpeningFixture {
-        world: runtime(seed),
+        world: install(seed),
         identities,
         estate: ESTATE,
         notice: NOTICE,

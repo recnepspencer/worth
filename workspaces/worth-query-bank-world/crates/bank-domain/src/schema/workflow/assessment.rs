@@ -2,9 +2,8 @@ use worth_query_decl::facade::{worth_query_operation, worth_query_structured_val
 
 use worth_query_host::facade::{
     application_contribution::{
-        WorthQueryApplicationOutputDemand, WorthQueryApplicationProducerBinding,
-        WorthQueryApplicationProducerProvider, WorthQueryProducerApplicability,
-        WorthQueryProducerInvariantRequirement, WorthQueryProducerLifecyclePosture,
+        WorthQueryApplicationOutputDemand, WorthQueryApplicationProducerProvider,
+        WorthQueryProducerApplicability, WorthQueryProducerLifecyclePosture,
         WorthQueryProducerOutputFamily, WorthQueryUndeclaredProducerDenial,
         WorthQueryWorkflowAssessmentOutputFamily, WorthQueryWorkflowAssessmentPosture,
     },
@@ -64,6 +63,12 @@ worth_query_structured_value_binding!(pub ApprovedPaymentAssessmentDenialBinding
 worth_query_operation!(pub PublishApprovedPaymentAssessment for BankSchema, input ApprovedPaymentAssessmentInputBinding;
     reads [PaymentIntent];
 );
+impl worth_query_decl::facade::application_schema::ApplicationOperationAuthorization<BankSchema>
+    for PublishApprovedPaymentAssessment
+{
+    type Mode = worth_query_decl::facade::application_schema::PrincipalOnly;
+}
+
 pub struct ApprovedPaymentAssessmentOutputs;
 
 /// The approved payment an assessment preserves.
@@ -89,7 +94,6 @@ pub struct ApprovedPaymentAssessmentBinding;
 type AssessmentScope = ApplicationMutationFieldScope<PaymentIdentityField>;
 
 impl ApplicationMutationBinding<BankSchema> for ApprovedPaymentAssessmentBinding {
-
     type Input = ApprovedPaymentAssessmentInput;
     type InputBinding = ApprovedPaymentAssessmentInputBinding;
     type Result = ApprovedPaymentAssessmentPublished;
@@ -192,19 +196,19 @@ impl WorthQueryApplicationOutputDemand<BankSchema> for ApprovedPaymentAssessment
     }
 }
 
+#[derive(worth_query_decl::facade::WorthQueryProducer)]
+#[worth_query(
+    schema = BankSchema,
+    identity = "worth.bank.approved-payment-assessment.producer.v1",
+    operation = ApprovedPaymentAssessmentBinding,
+    family = ApprovedPaymentAssessmentOutputFamily,
+    provider = ApprovedPaymentAssessmentProvider,
+    role = ApprovedPaymentAssessmentOutput,
+    applicability = APPLICABILITY,
+    reuse = "exact-source",
+)]
 pub struct ApprovedPaymentAssessmentProducer;
 pub struct ApprovedPaymentAssessmentProvider;
-
-impl WorthQueryApplicationProducerBinding<BankSchema> for ApprovedPaymentAssessmentProducer {
-    type Operation = ApprovedPaymentAssessmentBinding;
-    type OutputFamily = ApprovedPaymentAssessmentOutputFamily;
-    type Provider = ApprovedPaymentAssessmentProvider;
-    type OutputRole = ApprovedPaymentAssessmentOutput;
-    const IDENTITY: &'static str = "worth.bank.approved-payment-assessment.producer.v1";
-    const APPLICABILITY: &'static [WorthQueryProducerApplicability] = APPLICABILITY;
-    const REQUIRED_INVARIANTS: &'static [WorthQueryProducerInvariantRequirement] = &[];
-    const REUSE_POLICY: &'static str = "exact-source";
-}
 
 impl WorthQueryApplicationProducerProvider<BankSchema, ApprovedPaymentAssessmentProducer>
     for ApprovedPaymentAssessmentProvider
@@ -244,6 +248,7 @@ pub(crate) fn install_approved_payment_assessment(
                 .no_aftermath()
                 .finish(),
         )
+        .operation_requires_principal(PublishApprovedPaymentAssessment::reference())
         .operation_projection_work_budget(PublishApprovedPaymentAssessment::reference(), 1_024)
         .operation_read_field(
             PublishApprovedPaymentAssessment::reference(),

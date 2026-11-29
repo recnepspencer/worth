@@ -10,10 +10,7 @@ pub struct BankEstate;
 impl ApplicationSchemaContribution<BankSchema> for BankEstate {
     const IDENTITY: ApplicationSchemaContributionIdentity =
         ApplicationSchemaContributionIdentity::new("worth.bank.estate.v1");
-    type Members = (
-        crate::schema::EstateRecords,
-        Contracts,
-    );
+    type Members = (crate::schema::EstateRecords, Contracts);
 }
 impl BankEstate {
     pub const fn reference() -> ApplicationSchemaContributionRef<BankSchema, Self> {
@@ -52,7 +49,7 @@ impl Registration<BankSchema> for Contracts {
                 .application_mutation_binding::<crate::schema::RecognizeEstateExecutorMutationBinding>()
                 .application_mutation_binding::<crate::schema::ReleaseEstateMutationBinding>()
                 .application_mutation_binding::<crate::schema::DisburseEstateMutationBinding>();
-            install_estate_ability_policies(schema)
+            crate::schema::install_rail_completion_policy(install_estate_ability_policies(schema))
         })
     }
 }

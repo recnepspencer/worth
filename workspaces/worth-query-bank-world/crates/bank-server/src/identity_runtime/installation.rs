@@ -93,6 +93,9 @@ pub(super) fn prepare_installation(
          graph: &mut WorthQueryPrimaryGraphBootstrap<BankSchema>,
          installed: &WorthQueryInstalledApplicationSchema<BankSchema>| {
             bind_principals(graph, installed, seeds)?;
+            if world.as_ref().is_some_and(|seed| seed.estate.is_some()) {
+                bind_rail_completion_principal(graph, installed)?;
+            }
             crate::graph_bootstrap::bind_program_deployment_scopes(graph, &deployment_revisions)?;
             bind_world_truth(graph, world.as_ref())?;
             invariant_projection = Some(graph.retain_invariant_projection_authority());
@@ -250,6 +253,19 @@ pub(super) fn bind_principals(
         )?;
     }
     Ok(())
+}
+
+pub(super) fn bind_rail_completion_principal(
+    graph: &mut WorthQueryPrimaryGraphBootstrap<BankSchema>,
+    installed: &WorthQueryInstalledApplicationSchema<BankSchema>,
+) -> Result<(), WorthQueryPrimaryGraphInstallationDenial> {
+    let seed = crate::BankPrincipalSeed::enabled(
+        bank_domain::schema::RAIL_COMPLETION_PRINCIPAL,
+        crate::inbound_completion::rail_completion_principal(),
+    )
+    .prepare()
+    .expect("the reserved rail principal has a fixed valid key");
+    bind_principals(graph, installed, vec![seed])
 }
 
 pub(super) fn bind_world_truth(
