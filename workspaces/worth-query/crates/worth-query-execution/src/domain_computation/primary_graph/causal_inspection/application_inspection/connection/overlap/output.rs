@@ -6,7 +6,7 @@ use worth_relational::facade::{
 };
 use WorthQueryProducerOutputConnectionDenial as Refusal;
 
-impl ObservationConnection<'_, '_> {
+impl ObservationConnection<'_, '_, '_, '_> {
     /// Diagnostic O(roles × observed fields × (installed fields + producer patches)).
     pub(in super::super) fn output_role(
         &self,

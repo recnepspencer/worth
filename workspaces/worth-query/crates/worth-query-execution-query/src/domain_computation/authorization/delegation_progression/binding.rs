@@ -192,7 +192,7 @@ fn derive_activation_proposal<Schema, Scope, Context>(
         },
         authority.proposal_budget,
     )
-    .map_err(|_| delegation_denial(installed))?;
+    .map_err(|worth_query_installation::facade::WorthQueryDelegationProposalIdentityDenial| delegation_denial(installed))?;
     Ok((proposal_identity, canonical_work))
 }
 

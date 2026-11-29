@@ -9,7 +9,7 @@ use crate::domain_computation::managed_run::{
 };
 
 pub trait YieldLane: ReadmissionLane + YieldRecoveryLane {
-    type Denial;
+    type Denial: std::error::Error + 'static;
 
     fn yield_managed(
         paused: PausedGraphExecution<Self>,
@@ -81,4 +81,8 @@ impl<Lane: YieldLane + 'static> std::fmt::Debug for ConvergenceYieldDenied<Lane>
     }
 }
 
-impl<Lane: YieldLane + 'static> std::error::Error for ConvergenceYieldDenied<Lane> {}
+impl<Lane: YieldLane + 'static> std::error::Error for ConvergenceYieldDenied<Lane> {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        Some(&self.association.managed)
+    }
+}

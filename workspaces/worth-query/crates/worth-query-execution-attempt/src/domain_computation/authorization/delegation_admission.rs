@@ -27,7 +27,7 @@ struct DelegationFrame {
 pub struct WorthQueryCapabilityObservationPermit(());
 
 impl WorthQueryCapabilityObservationPermit {
-    pub fn new() -> Self {
+    pub(in crate::domain_computation::authorization) fn new() -> Self {
         Self(())
     }
 }

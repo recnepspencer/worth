@@ -4,6 +4,7 @@
 //! before disclosure is decided. The inventory reads the head only: its
 //! capability entries judge grant validity at one trusted instant of now.
 
+use crate::domain_computation::authorization::WorthQueryOperationAuthorizationDenial;
 use worth_query_admission::facade::authenticated_principal::{
     WorthQueryAuthenticatedExternalPrincipal, WorthQueryRequestScope,
 };
@@ -19,7 +20,7 @@ use worth_relational::facade::identity::EntityId;
 
 use super::super::capability::prepared::CapabilityVerdictSite;
 use super::super::prepared::{
-    admit_asker_at, authorization, observe_ability_on, requirement_for, InstalledBinding,
+    admit_asker_at, authorization, observe_ability_on, scan_abilities_on, requirement_for, InstalledBinding,
     PolicyDecisionSite,
 };
 use super::super::{
@@ -70,7 +71,9 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
         let (field, value) = question.scope_selection();
         let execution = phase
             .execution_request_for(&self.runtime.product_runtime)
-            .map_err(|_| authorization(AuthorizationRefusal::ForeignPhase, field.entity()))?;
+            .map_err(|cause| Denial::Authorization(
+                WorthQueryOperationAuthorizationDenial::foreign_phase(field.entity(), cause),
+            ))?;
         admit_request(request, field.entity()).map_err(Denial::Authorization)?;
         let (head, _) =
             self.select_eligibility_bases(&execution, WorthQueryEligibilityBasis::Current(branch))?;
@@ -132,31 +135,26 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
             scope,
             principal,
         };
-        let mut entries = Vec::new();
-        // One trusted instant judges every capability of this inventory.
-        let mut instant = None;
-        for requirement in self
+        let requirements = self
             .installed_schema()
             .installed_ability_requirements_on(field.entity())
-        {
-            if !starts_at::<Schema, Context>(requirement, &binding) {
-                continue;
-            }
-            let decision = observe_ability_on(
-                site(selected),
-                native,
-                &subject.scope,
-                principal,
-                requirement,
-            )?;
-            entries.push(WorthQueryAuthorityEntry {
+            .filter(|requirement| starts_at::<Schema, Context>(requirement, &binding));
+        let mut entries = scan_abilities_on(
+            site(selected),
+            native,
+            &subject.scope,
+            principal,
+            requirements,
+            |requirement, decision| WorthQueryAuthorityEntry {
                 authority: WorthQueryAuthority::Ability {
                     ability: requirement.ability().to_owned(),
                     policy: requirement.policy().to_owned(),
                 },
                 verdict: ability_verdict(requirement, decision),
-            });
-        }
+            },
+        )?;
+        // One trusted instant judges every capability of this inventory.
+        let mut instant = None;
         for (identity, installed) in self.runtime.authorization.capability_plans() {
             let contract = installed.contract();
             if installed.request().resource_entity != field.entity()
@@ -199,11 +197,8 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
         &self,
         installed: &WorthQueryInstalledCapabilityPlan,
     ) -> Result<WorthQueryRuntimeTimeReading<'_>, Denial> {
-        self.runtime.authorization_clock.read().map_err(|_| {
-            authorization(
-                AuthorizationRefusal::TrustedTimeUnavailable,
-                installed.contract().name(),
-            )
+        self.runtime.authorization_clock.read().map_err(|cause| {
+            Denial::Authorization(crate::domain_computation::authorization::WorthQueryOperationAuthorizationDenial::trusted_time_unavailable(installed.contract().name(), cause))
         })
     }
 
@@ -221,7 +216,7 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
         let name = installed.contract().name();
         let sample = reading
             .sample(installed.request().timeline)
-            .map_err(|_| authorization(AuthorizationRefusal::TrustedTimeUnavailable, name))?;
+            .map_err(|cause| Denial::Authorization(crate::domain_computation::authorization::WorthQueryOperationAuthorizationDenial::trusted_time_unavailable(name, cause)))?;
         let session = WorthQueryGraphWorkSessionIdentity::for_fact_free_observation()
             .ok_or_else(|| authorization(AuthorizationRefusal::AdmissionIdentityExhausted, name))?;
         let request = WorthQueryRetainedCapabilityRequest::for_installed_target(

@@ -1,11 +1,11 @@
-# worth-query-replay
+# worth-query-cert-replay
 
 Generated from the machine-owned Road 1 boundary model. Do not edit by hand.
 Canonical machine constitution: `tools/boundary-check/config/road1.toml`
 
 - Constitutional class: `framework/query-audience`
 - Domain noun: `replay`
-- Crate root: `workspaces/worth-query/crates/worth-query-replay`
+- Crate root: `workspaces/worth-query/crates/worth-query-cert-replay`
 - Road 1 exemplar role: Query replay audience facade over `worth-query-execution`
 - Deferred next homes:
 

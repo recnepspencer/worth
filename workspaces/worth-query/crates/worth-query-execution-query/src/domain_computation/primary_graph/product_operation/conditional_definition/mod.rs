@@ -25,4 +25,8 @@ impl std::fmt::Display for WorthQueryApplicationConditionalDefinitionAdmissionDe
         )
     }
 }
-impl std::error::Error for WorthQueryApplicationConditionalDefinitionAdmissionDenial {}
+impl std::error::Error for WorthQueryApplicationConditionalDefinitionAdmissionDenial {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        None
+    }
+}

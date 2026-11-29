@@ -29,6 +29,7 @@ impl ChargedBytes for AttemptDenialCause {
                 (std::mem::size_of_val(cause.as_ref()) as u64)
                     .saturating_add(cause.retained_heap_bytes() as u64),
             AttemptDenialCause::None => 0,
+            AttemptDenialCause::ApprovalEncoding(cause) => std::mem::size_of_val(cause.0.as_ref()) as u64,
             // A naming refusal holds short owned diagnostics only.
             AttemptDenialCause::PersistentName(cause) => std::mem::size_of_val(cause.as_ref()) as u64,
             AttemptDenialCause::KeyedEntity(keyed) => (std::mem::size_of_val(keyed.as_ref()) as u64)

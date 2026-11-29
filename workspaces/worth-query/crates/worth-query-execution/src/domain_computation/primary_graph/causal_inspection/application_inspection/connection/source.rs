@@ -67,7 +67,7 @@ pub(super) fn validate(
 }
 
 pub(super) fn require_input(
-    observed: &overlap::ObservationConnection<'_, '_>,
+    observed: &overlap::ObservationConnection<'_, '_, '_, '_>,
     context: &mut worth_execution::MapKernelContext<'_, '_>,
     target: &WorthQueryApplicationInspectionTarget,
     source: &WorthQueryApplicationCommittedChanges,

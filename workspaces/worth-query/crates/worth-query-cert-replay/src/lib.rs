@@ -7,13 +7,13 @@
 //! Blessed import:
 //!
 //! ```
-//! use worth_query_replay::facade::WorthQueryCertificationCostRuntimeExt;
+//! use worth_query_cert_replay::facade::WorthQueryCertificationCostRuntimeExt;
 //! ```
 //!
 //! Type identity with the owner (no wrapper drift):
 //!
 //! ```
-//! use worth_query_replay::facade::WorthQueryCertificationCostScope;
+//! use worth_query_cert_replay::facade::WorthQueryCertificationCostScope;
 //! # fn _same_type(
 //! #     owner: worth_query_execution::facade::certification::WorthQueryCertificationCostScope,
 //! # ) -> WorthQueryCertificationCostScope {

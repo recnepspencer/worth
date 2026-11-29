@@ -124,7 +124,7 @@ fn arc_bytes<T>() -> Result<u64, Cause> {
 }
 fn add(bytes: &mut u64, more: usize) -> Result<(), Cause> {
     *bytes = bytes
-        .checked_add(u64::try_from(more).map_err(|_| Cause::ChargedBytesOverflow)?)
+        .checked_add(more as u64)
         .ok_or(Cause::ChargedBytesOverflow)?;
     Ok(())
 }

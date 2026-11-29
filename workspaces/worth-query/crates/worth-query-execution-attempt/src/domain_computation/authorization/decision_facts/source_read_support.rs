@@ -29,8 +29,7 @@ impl SourceReadSupport {
         allocation: &Arc<SourceFactsAllocation>,
     ) -> Result<Self, CompanionPreflightStop> {
         let principal_facts = authorization.source_query_principal_facts(|bytes| {
-            let bytes = u64::try_from(bytes)
-                .map_err(|_| CompanionPreflightStop::PreparationMemoryCounterOverflow)?;
+            let bytes = bytes as u64;
             allocation
                 .claim(execution, bytes)
                 .map_err(CompanionPreflightStop::Execution)?;

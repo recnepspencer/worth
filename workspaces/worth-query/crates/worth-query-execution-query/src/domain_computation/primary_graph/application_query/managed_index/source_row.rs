@@ -248,4 +248,11 @@ impl std::fmt::Display for WorthQueryManagedIndexTextReadDenial {
         write!(f, "managed Source text read denied: {self:?}")
     }
 }
-impl std::error::Error for WorthQueryManagedIndexTextReadDenial {}
+impl std::error::Error for WorthQueryManagedIndexTextReadDenial {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            Self::Projection(cause) => Some(cause),
+            Self::Controlled(cause) => Some(cause),
+        }
+    }
+}

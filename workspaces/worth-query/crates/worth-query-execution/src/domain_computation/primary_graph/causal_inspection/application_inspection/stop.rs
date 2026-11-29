@@ -70,7 +70,7 @@ pub struct WorthQueryApplicationInspectionDenial {
 impl WorthQueryApplicationInspectionDenial {
     /// A requested source/producer join refused after fresh diagnostic admission.
     pub fn producer_connection_refusal(&self) -> Option<super::WorthQueryProducerConnectionDenial> {
-        self.connection_refusal().map(|cause| cause.kind())
+        self.connection_refusal().and_then(super::connection::ConnectionRefusal::producer_denial)
     }
 
     /// Evaluation refusal after both original source and query diagnostics were admitted.
@@ -138,6 +138,8 @@ impl WorthQueryApplicationInspectionDenial {
         match self.connection_refusal()? {
             super::connection::ConnectionRefusal::Output(cause) => Some(*cause),
             super::connection::ConnectionRefusal::General(_)
+            | super::connection::ConnectionRefusal::StorageReservation(_)
+            | super::connection::ConnectionRefusal::StorageAllocation(_)
             | super::connection::ConnectionRefusal::Capture(_) => None,
         }
     }
@@ -297,9 +299,17 @@ impl WorthQueryApplicationInspectionDenial {
 
 impl std::fmt::Debug for WorthQueryApplicationInspectionDenial {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("WorthQueryApplicationInspectionDenial")
-            .field("kind", &self.kind())
-            .finish_non_exhaustive()
+        // Report descriptions are owner-authored and omit protected payloads.
+        let mut debug = f.debug_struct("WorthQueryApplicationInspectionDenial");
+        debug.field("kind", &self.kind());
+        if let Some(cause) = self.report_cause() {
+            debug.field("cause", &cause.report_code());
+        } else if let Some(cause) = self.producer_output_refusal() {
+            debug.field("cause", &cause);
+        } else if let Some(cause) = self.producer_connection_refusal() {
+            debug.field("cause", &cause);
+        }
+        debug.finish_non_exhaustive()
     }
 }
 

@@ -47,15 +47,18 @@ pub(super) fn observe_parent(
         installed.grant_kind(),
         parent_path.into_iter().chain([grantee_path]),
     )
-    .map_err(|_| invalid_policy(installed.contract().name()))?;
+    .map_err(|cause| {
+        WorthQueryOperationAuthorizationDenial::invalid_authorization_plan(
+            installed.contract().name(),
+            cause,
+        )
+    })?;
     let evidence = relational
         .observe_authorization(plan, execution)
-        .map_err(|_| {
-            denial(
-                WorthQueryOperationAuthorizationDenialKind::Refused(
-                    AuthorizationRefusal::RelationalObservationRejected,
-                ),
+        .map_err(|cause| {
+            WorthQueryOperationAuthorizationDenial::relational_observation_rejected(
                 installed.contract().name(),
+                cause,
             )
         })?;
     let (parent_path, grantee_path) = match (delegable, evidence.paths()) {

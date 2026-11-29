@@ -35,12 +35,10 @@ where
         self.runtime
             .authorization_clock
             .sample(installed.request().timeline)
-            .map_err(|_| {
-                denial(
-                    WorthQueryOperationAuthorizationDenialKind::Refused(
-                        AuthorizationRefusal::TrustedTimeUnavailable,
-                    ),
+            .map_err(|cause| {
+                WorthQueryOperationAuthorizationDenial::trusted_time_unavailable(
                     installed.contract().name(),
+                    cause,
                 )
             })
     }

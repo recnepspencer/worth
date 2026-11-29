@@ -77,9 +77,10 @@ where
         scope: OperationScopeObservation<'_>,
     ) -> Result<WorthQueryRetainedAuthorizationDecisionFacts, WorthQueryOperationAuthorizationDenial>
     {
+        let inconsistent = || WorthQueryOperationAuthorizationDenial::inconsistent(operation.operation());
         let snapshot = graph_work
             .mutation_snapshot()
-            .expect("a mutation session owns its admitted snapshot")
+            .ok_or_else(inconsistent)?
             .clone();
         let handle = graph_work
             .mutation_lease()
@@ -88,7 +89,7 @@ where
                     .as_any()
                     .downcast_ref::<crate::domain_computation::primary_graph::WorthQueryApplicationSnapshotLease>()
             })
-            .expect("a mutation session owns its graph handle")
+            .ok_or_else(inconsistent)?
             .handle()
             .clone();
         handle.with_runtime(execution, |relational| {
@@ -170,14 +171,9 @@ where
         let entity_resolution = graph.retain_entity_resolution_context();
         let expected_external_identity =
             WorthQueryExternalPrincipalIdentityBinding::encode(principal.external_identity())
-                .map_err(|_| {
-                    denial(
-                        WorthQueryOperationAuthorizationDenialKind::Refused(
-                            AuthorizationRefusal::StalePrincipal,
-                        ),
-                        principal.binding(),
-                    )
-                })?;
+                .map_err(|cause| WorthQueryOperationAuthorizationDenial::principal_encoding_rejected(
+                    principal.binding(), cause,
+                ))?;
         let decision_facts = {
             validate_freshness_at_snapshot(
                 execution,

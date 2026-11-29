@@ -196,10 +196,10 @@ impl WorthQueryAdmittedOperation {
             .unwrap_or(0)
     }
 
-    pub fn authorization_mut(
+    pub fn capability_authorization_refresh(
         &mut self,
-    ) -> Option<&mut WorthQueryRetainedAuthorizationDecisionFacts> {
-        self.data.authorization.as_mut()
+    ) -> Option<crate::domain_computation::authorization::capability_decision_fact::CapabilityAuthorizationRefresh<'_>> {
+        self.data.authorization.as_mut()?.capability_authorization_mut().map(|authorization| authorization.refresh())
     }
 
     pub fn authorization(&self) -> Option<&WorthQueryRetainedAuthorizationDecisionFacts> {

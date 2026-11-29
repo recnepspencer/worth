@@ -97,3 +97,46 @@ pub enum RelationalAuthorizationObservationDenial {
     ObservationIdentityExhausted,
     PreparationAccountingOverflow,
 }
+
+impl std::fmt::Display for RelationalAuthorizationPlanDenial {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("The authorization observation plan is invalid.")
+    }
+}
+
+impl std::error::Error for RelationalAuthorizationPlanDenial {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        None
+    }
+}
+
+impl std::fmt::Display for RelationalAuthorizationObservationDenial {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(match self {
+            Self::Execution(_) => "The authorization observation stopped during execution.",
+            Self::ForeignRuntime { .. } => "The observation belongs to another runtime.",
+            Self::SnapshotUnavailable => "The authorization snapshot is unavailable.",
+            Self::PrincipalUnavailableOrWrongKind => {
+                "The authorization principal is unavailable or has the wrong kind."
+            }
+            Self::ScopeUnavailableOrWrongKind => {
+                "The authorization scope is unavailable or has the wrong kind."
+            }
+            Self::ObservationIdentityExhausted => {
+                "Authorization observation identities are exhausted."
+            }
+            Self::PreparationAccountingOverflow => {
+                "Authorization observation accounting overflowed."
+            }
+        })
+    }
+}
+
+impl std::error::Error for RelationalAuthorizationObservationDenial {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            Self::Execution(cause) => Some(cause),
+            _ => None,
+        }
+    }
+}

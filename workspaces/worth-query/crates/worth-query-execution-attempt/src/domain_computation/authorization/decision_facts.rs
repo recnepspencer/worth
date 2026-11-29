@@ -90,6 +90,13 @@ impl WorthQueryRetainedAuthorizationDecisionFacts {
         1usize.saturating_add(self.policy_count())
     }
 
+    pub(super) fn admits_graph_principal(
+        &self,
+        graph_work: &crate::domain_computation::provider_session::WorthQueryManagedGraphWorkSession,
+    ) -> bool {
+        principal(self).admits_graph_principal(graph_work)
+    }
+
     pub fn belongs_to_session(
         &self,
         session: crate::domain_computation::provider_session::WorthQueryGraphWorkSessionIdentity,

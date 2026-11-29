@@ -62,7 +62,15 @@ impl std::fmt::Display for WorkflowCapturedInputDenial {
         write!(f, "captured workflow input refused: {self:?}")
     }
 }
-impl std::error::Error for WorkflowCapturedInputDenial {}
+impl std::error::Error for WorkflowCapturedInputDenial {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            Self::ResourceRead(cause) => Some(cause.as_ref()),
+            Self::Source(cause) => Some(cause),
+            _ => None,
+        }
+    }
+}
 
 pub enum WorkflowCapturedInputSource<'a, Q> {
     None,

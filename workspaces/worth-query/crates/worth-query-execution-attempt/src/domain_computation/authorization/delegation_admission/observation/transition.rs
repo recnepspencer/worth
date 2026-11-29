@@ -66,15 +66,18 @@ pub(super) fn observe_transition(
         installed.scope_kind(),
         [narrowing, link],
     )
-    .map_err(|_| invalid_policy(installed.contract().name()))?;
+    .map_err(|cause| {
+        WorthQueryOperationAuthorizationDenial::invalid_authorization_plan(
+            installed.contract().name(),
+            cause,
+        )
+    })?;
     let evidence = relational
         .observe_authorization(plan, execution)
-        .map_err(|_| {
-            denial(
-                WorthQueryOperationAuthorizationDenialKind::Refused(
-                    AuthorizationRefusal::RelationalObservationRejected,
-                ),
+        .map_err(|cause| {
+            WorthQueryOperationAuthorizationDenial::relational_observation_rejected(
                 installed.contract().name(),
+                cause,
             )
         })?;
     let [narrowing, link] = evidence.paths() else {

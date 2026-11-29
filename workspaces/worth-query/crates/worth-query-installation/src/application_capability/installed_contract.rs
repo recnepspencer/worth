@@ -125,12 +125,14 @@ impl<Schema, Capability, Operation, Input>
                     .capability_registry
                     .keys()
                     .any(|candidate| candidate.name() == capability.name());
-                let kind = if name_exists {
-                    WorthQueryApplicationCapabilityInstallationDenialKind::CapabilityMeaningChanged
+                if name_exists {
+                    denial(
+                        WorthQueryApplicationCapabilityInstallationDenialKind::CapabilityMeaningChanged,
+                        capability.name(),
+                    )
                 } else {
-                    WorthQueryApplicationCapabilityInstallationDenialKind::CapabilityNotInstalled
-                };
-                denial(kind, capability.name())
+                    WorthQueryApplicationCapabilityInstallationDenial::not_installed(capability.name())
+                }
             })?;
         Ok(Self {
             binding_identity: schema.binding_identity(),

@@ -93,12 +93,10 @@ fn evaluate(
     worth_runtime_bridge::facade::BridgeAuthorizationDecisionEvidence,
     WorthQueryOperationAuthorizationDenial,
 > {
-    let bridge_evidence = bridge.evaluate(observation).map_err(|_| {
-        WorthQueryOperationAuthorizationDenial::new(
-            WorthQueryOperationAuthorizationDenialKind::Refused(
-                AuthorizationRefusal::BridgeEvaluationRejected,
-            ),
+    let bridge_evidence = bridge.evaluate(observation).map_err(|cause| {
+        WorthQueryOperationAuthorizationDenial::bridge_evaluation_rejected(
             installed.contract().name(),
+            cause,
         )
     })?;
     if bridge_evidence.dependency_identity() != &dependency_identity

@@ -28,7 +28,7 @@ hostile-world, reconstruction, or replay behavior changes:
 
 ```text
 cargo test -p worth-query-execution --lib -- --test-threads=4
-cargo test -p worth-query-certification -p worth-query-replay
+cargo test -p worth-query-certification -p worth-query-cert-replay
 ```
 
 Positive facade journeys belong in ordinary integration tests and doctests.

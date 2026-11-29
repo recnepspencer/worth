@@ -32,7 +32,7 @@ pub fn mint_operation_identity_admitted(
 
     let mut text = String::with_capacity(length);
     write!(&mut text, "{RESOURCE_LABEL}{}", identity.raw())
-        .map_err(|_| Stop::AccountingOverflow)?;
+        .map_err(|std::fmt::Error| Stop::AccountingOverflow)?;
     debug_assert_eq!(text.len(), length);
     Ok((identity, Arc::from(text.as_str())))
 }

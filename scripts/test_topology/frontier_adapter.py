@@ -63,6 +63,11 @@ def surface(stem, frontier):
     if not frontier:
         return 'source'
     prefix = stem.removeprefix('worth-query-')
-    return '-'.join(name.removeprefix(prefix + '-') if name.startswith(prefix + '-')
-                    else name.rsplit('-', 1)[-1] if name == prefix else name
-                    for name in sorted(frontier))
+    labels = [
+        name.removeprefix(prefix + '-') if name.startswith(prefix + '-')
+        else name.rsplit('-', 1)[-1] if name == prefix else name
+        for name in frontier
+    ]
+    if stem == 'worth-query' and any(name.startswith('worth-query-cert-') for name in frontier):
+        labels = sorted(label.removeprefix('cert-') for label in labels)
+    return '-'.join(labels)

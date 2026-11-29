@@ -22,7 +22,14 @@ impl std::fmt::Display for WorthQueryExecutionLeaseDenial {
     }
 }
 
-impl std::error::Error for WorthQueryExecutionLeaseDenial {}
+impl std::error::Error for WorthQueryExecutionLeaseDenial {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            Self::Lease(cause) => Some(cause),
+            Self::Unavailable => None,
+        }
+    }
+}
 
 impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema> {
     pub fn runtime_clock(

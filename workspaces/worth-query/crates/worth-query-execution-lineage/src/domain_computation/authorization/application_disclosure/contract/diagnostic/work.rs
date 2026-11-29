@@ -10,7 +10,7 @@ pub fn admit(
     let overflow = || MapKernelFailure::Stop(MapKernelStop::WorkCounterOverflow);
     let units = match work {
         CompilationWork::Visit => 1,
-        CompilationWork::Copy(bytes) => u64::try_from(bytes).map_err(|_| overflow())?.max(1),
+        CompilationWork::Copy(bytes) => (bytes as u64).max(1),
         CompilationWork::Scan { entries, parts } | CompilationWork::Lookup { entries, parts } => {
             // A comparison can examine at most each target text plus its end.
             // entries+1 is a portable upper bound, without assuming a particular

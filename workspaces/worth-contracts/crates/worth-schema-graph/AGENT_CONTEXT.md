@@ -20,7 +20,7 @@ Boundary guidance (the compiler and retained checks own enforcement):
 - No Query audience facade is legal for this band; derived and other ordinary bands have no Query audience in this milestone.
 - Must not depend on Query audience facade `worth-query-decl` (allowed bands: entry, cert).
 - Must not depend on Query audience facade `worth-query-host` (allowed bands: entry, cert).
-- Must not depend on Query audience facade `worth-query-replay` (allowed bands: cert).
+- Must not depend on Query audience facade `worth-query-cert-replay` (allowed bands: cert).
 - Must not depend on replay surface families such as certification replay [worth-cert-replay, worthy-cert-replay; cert domains: replay, reconstruction].
 
 Skeleton fence:

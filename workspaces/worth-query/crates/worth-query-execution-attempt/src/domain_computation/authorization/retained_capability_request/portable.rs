@@ -62,11 +62,83 @@ pub enum WorkflowApprovalRequestEncodingDenial {
     Native(Box<crate::domain_computation::primary_graph::WorthQueryApplicationAttemptDenial>),
 }
 
+impl std::fmt::Display for WorkflowApprovalRequestEncodingDenial {
+    fn fmt(&self, output: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        output.write_str(match self {
+            Self::TooLarge => "Workflow approval request exceeds its encoding limit.",
+            Self::NonPortableValue => "Workflow approval request contains a nonportable value.",
+            Self::InvalidRequest => "Workflow approval request is invalid.",
+            Self::Native(_) => "Workflow approval request encoding was stopped.",
+        })
+    }
+}
+
+impl std::error::Error for WorkflowApprovalRequestEncodingDenial {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            Self::Native(cause) => Some(cause.as_ref()),
+            _ => None,
+        }
+    }
+}
+
 #[derive(Debug)]
 pub enum WorkflowApprovalRequestDecodingDenial {
     InvalidRequest,
+    Json(ApprovalJsonDenial),
     Actor(Box<crate::domain_computation::primary_graph::WorthQueryApplicationAttemptDenial>),
 }
+
+impl std::fmt::Display for WorkflowApprovalRequestDecodingDenial {
+    fn fmt(&self, output: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        output.write_str(match self {
+            Self::InvalidRequest => "Workflow approval request is invalid.",
+            Self::Json(_) => "Workflow approval request JSON was rejected.",
+            Self::Actor(_) => "Workflow approval request decoding was stopped.",
+        })
+    }
+}
+
+impl std::error::Error for WorkflowApprovalRequestDecodingDenial {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            Self::InvalidRequest => None,
+            Self::Json(cause) => Some(cause),
+            Self::Actor(cause) => Some(cause.as_ref()),
+        }
+    }
+}
+
+pub struct ApprovalJsonDenial(serde_json::Error);
+
+impl std::fmt::Debug for ApprovalJsonDenial {
+    fn fmt(&self, output: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        output.debug_struct("ApprovalJsonDenial")
+            .field("category", &self.0.classify())
+            .field("line", &self.0.line())
+            .field("column", &self.0.column())
+            .finish()
+    }
+}
+
+impl std::fmt::Display for ApprovalJsonDenial {
+    fn fmt(&self, output: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        output.write_str("Workflow approval JSON was rejected.")
+    }
+}
+
+impl std::error::Error for ApprovalJsonDenial {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        Some(&self.0)
+    }
+}
+
+impl From<serde_json::Error> for WorkflowApprovalRequestDecodingDenial {
+    fn from(cause: serde_json::Error) -> Self {
+        Self::Json(ApprovalJsonDenial(cause))
+    }
+}
+
 impl From<crate::domain_computation::primary_graph::WorthQueryApplicationAttemptDenial>
     for WorkflowApprovalRequestDecodingDenial
 {
@@ -97,7 +169,7 @@ impl WorthQueryRetainedCapabilityRequest {
             )
             .map_err(|cause| WorkflowApprovalRequestDecodingDenial::Actor(Box::new(cause)))?;
         let inventory: PortableRequest<context_inventory::ContextCount> =
-            serde_json::from_str(encoded).map_err(|_| ())?;
+            serde_json::from_str(encoded)?;
         if inventory.version != PORTABLE_VERSION {
             return Err(().into());
         }
@@ -124,10 +196,14 @@ impl WorthQueryRetainedCapabilityRequest {
                 execution, bytes,
             )
             .map_err(|cause| WorkflowApprovalRequestDecodingDenial::Actor(Box::new(cause)))?;
-        let portable: PortableRequest = serde_json::from_str(encoded).map_err(|_| ())?;
+        let portable: PortableRequest = serde_json::from_str(encoded)?;
         crate::domain_computation::primary_graph::workflow::actor::encoding::check_live(execution)?;
-        validate_portable(&portable).map_err(|_| ())?;
-        let context = super::context::RetainedContext::decoded(portable.context).map_err(|_| ())?;
+        validate_portable(&portable).map_err(|cause| {
+            crate::domain_computation::primary_graph::WorthQueryApplicationAttemptDenial::approval_encoding_rejected(
+                "workflow approval request validation", cause,
+            )
+        })?;
+        let context = super::context::RetainedContext::decoded(portable.context)?;
         let related_relation = portable.related_relation.map(|parts| {
             ApplicationCapabilityRelationBinding::from_untrusted_parts(
                 ARCHIVE_DECODE,
@@ -207,3 +283,25 @@ fn portable_value(value: &AspectValue) -> bool {
 }
 
 pub mod court_doors_for_test;
+
+#[cfg(test)]
+mod tests {
+    use super::WorkflowApprovalRequestDecodingDenial;
+    use std::error::Error;
+
+    #[test]
+    fn approval_decode_retains_the_parse_cause_and_redacts_the_payload() {
+        let cause = serde_json::from_str::<u8>(r#""credential-payload""#)
+            .expect_err("a string cannot be decoded as a byte");
+        let denial = WorkflowApprovalRequestDecodingDenial::from(cause);
+        let codec = denial.source().expect("the denial retains the codec");
+        let parse = codec
+            .source()
+            .and_then(|source| source.downcast_ref::<serde_json::Error>())
+            .expect("the codec retains the parse error");
+
+        assert!(parse.is_data());
+        assert!(!format!("{denial:?}").contains("credential-payload"));
+        assert!(!codec.to_string().contains("credential-payload"));
+    }
+}

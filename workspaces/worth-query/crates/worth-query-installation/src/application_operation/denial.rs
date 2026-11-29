@@ -100,4 +100,8 @@ impl std::fmt::Display for WorthQueryApplicationOperationInstallationDenial {
     }
 }
 
-impl std::error::Error for WorthQueryApplicationOperationInstallationDenial {}
+impl std::error::Error for WorthQueryApplicationOperationInstallationDenial {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        self.canonical_denial.as_ref().map(|cause| cause as _)
+    }
+}

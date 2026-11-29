@@ -12,20 +12,18 @@ mod action;
 mod rich;
 pub use rich::WorthQueryMaterializedSourceInspectionRequest;
 
-pub struct WorthQuerySourceInspectionRequest<'a, 'p, 'r, 'source, Schema, Disclosure> {
-    runtime: &'a WorthQueryPrimaryGraphApplicationRuntime<Schema>,
-    external: &'p WorthQueryAuthenticatedExternalPrincipal<Schema>,
-    request: &'r WorthQueryRequestScope,
-    source: &'source WorthQueryApplicationCommitReceipt,
-    allocation_policy: ExecutionAllocationPolicy<'a, 'a>,
-    disclosure: PhantomData<fn() -> Disclosure>,
-}
-pub struct WorthQueryPerformedSourceInspectionRequest<'a, 'p, 'r, 'source, Schema, Disclosure>(
-    WorthQuerySourceInspectionRequest<'a, 'p, 'r, 'source, Schema, Disclosure>,
-);
-pub struct WorthQuerySourceReferenceOnlyInspectionRequest<'a, 'p, 'r, 'source, Schema, Disclosure>(
-    WorthQuerySourceInspectionRequest<'a, 'p, 'r, 'source, Schema, Disclosure>,
-);
+pub type WorthQuerySourceInspectionRequest<'a, 'p, 'r, 'source, Schema, Disclosure> =
+    InspectionOrigin<'a, 'p, 'r, Schema, &'source WorthQueryApplicationCommitReceipt, Disclosure>;
+pub type WorthQueryPerformedSourceInspectionRequest<'a, 'p, 'r, 'source, Schema, Disclosure> =
+    InspectionSelection<
+        WorthQuerySourceInspectionRequest<'a, 'p, 'r, 'source, Schema, Disclosure>,
+        Explanation,
+    >;
+pub type WorthQuerySourceReferenceOnlyInspectionRequest<'a, 'p, 'r, 'source, Schema, Disclosure> =
+    InspectionSelection<
+        WorthQuerySourceInspectionRequest<'a, 'p, 'r, 'source, Schema, Disclosure>,
+        ReferenceOnly,
+    >;
 impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema> {
     pub fn inspect_application_source<
         'a,
@@ -39,13 +37,13 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
         request: &'r WorthQueryRequestScope,
         source: &'source WorthQueryApplicationCommitReceipt,
     ) -> WorthQuerySourceInspectionRequest<'a, 'p, 'r, 'source, Schema, Disclosure> {
-        WorthQuerySourceInspectionRequest {
+        InspectionOrigin {
             runtime: self,
             external,
             request,
-            source,
+            original: source,
             allocation_policy: ExecutionAllocationPolicy::SystemAllocation,
-            disclosure: PhantomData,
+            binding: PhantomData,
         }
     }
 }
@@ -55,7 +53,7 @@ impl<'a, 'p, 'r, 'source, Schema, Disclosure>
     pub fn why_performed(
         self,
     ) -> WorthQueryPerformedSourceInspectionRequest<'a, 'p, 'r, 'source, Schema, Disclosure> {
-        WorthQueryPerformedSourceInspectionRequest(self)
+        InspectionSelection::<_, Explanation>::select(self)
     }
 }
 impl<'a, 'p, 'r, 'source, Schema, Disclosure>
@@ -65,7 +63,7 @@ impl<'a, 'p, 'r, 'source, Schema, Disclosure>
         self,
     ) -> WorthQuerySourceReferenceOnlyInspectionRequest<'a, 'p, 'r, 'source, Schema, Disclosure>
     {
-        WorthQuerySourceReferenceOnlyInspectionRequest(self.0)
+        InspectionSelection::<_, ReferenceOnly>::select(self.0)
     }
 }
 impl<
@@ -84,7 +82,7 @@ impl<
     where
         'a: 'funding,
     {
-        WorthQuerySourceReferenceOnlyInspectionRequest(
+        InspectionSelection::<_, ReferenceOnly>::select(
             self.0.with_allocation_policy_core(allocation_policy),
         )
     }
@@ -99,31 +97,10 @@ impl<
         let request = self.0.request;
         self.0
             .execute_with(|execution, installed, principal, scope, memory| {
-                governed::prepare_capability(
+                prepare_capability(
                     runtime, request, execution, installed, principal, scope, metadata, memory,
                 )
                 .map(Some)
             })
-    }
-}
-
-impl<'a, 'p, 'r, 's, Schema, Disclosure>
-    WorthQuerySourceInspectionRequest<'a, 'p, 'r, 's, Schema, Disclosure>
-{
-    fn with_allocation_policy_core<'funding>(
-        self,
-        allocation_policy: ExecutionAllocationPolicy<'funding, 'funding>,
-    ) -> WorthQuerySourceInspectionRequest<'funding, 'p, 'r, 's, Schema, Disclosure>
-    where
-        'a: 'funding,
-    {
-        WorthQuerySourceInspectionRequest {
-            runtime: self.runtime,
-            external: self.external,
-            request: self.request,
-            source: self.source,
-            allocation_policy,
-            disclosure: PhantomData,
-        }
     }
 }

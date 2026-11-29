@@ -10,7 +10,7 @@ pub use worth_query_host::facade::primary_graph::{
     WorthQueryApplicationCommitDenialKind, WorthQueryApplicationUncommitted,
     WorthQueryOutputDemandDenialKind,
 };
-pub use worth_query_replay::facade::WorthQueryCertificationCostRuntimeExt;
+pub use worth_query_cert_replay::facade::WorthQueryCertificationCostRuntimeExt;
 
 pub use super::document_retention_model::{
     assessment_output::{AssessmentOutput, RetentionAssessmentOutputs},

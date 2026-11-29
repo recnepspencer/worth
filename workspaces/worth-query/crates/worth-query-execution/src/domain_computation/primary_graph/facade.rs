@@ -357,8 +357,8 @@ pub use crate::domain_computation::{
     InvariantViolationFields, WorthQueryProductStaleApplication,
     WorthQueryProductUnpublishedApplication, WorthQueryProductUnpublishedRecovery,
 };
-pub use decision_read::*;
-pub use product_operation::*;
+include!("facade/decision_read_exports.rs");
+include!("facade/product_operation_exports.rs");
 
 /// Exhaustive translation of a Relational execution refusal.
 pub use super::provider::relational_execution_denial::relational_execution_kind;
@@ -375,7 +375,18 @@ pub use worth_execution::ExecutionRequest;
 mod authorization;
 mod operation_body;
 
-pub use authorization::*;
-pub use operation_body::*;
+pub use authorization::{
+    WorthQueryAdmittedApplicationCapabilityAccess, WorthQueryAdmittedApplicationOperation,
+    WorthQueryApplicationAuthorizationExplanationCause, WorthQueryElevationApprovalAuthorizationDenial,
+    WorthQueryElevationCloseAuthorizationDenial, WorthQueryMandatoryReviewAuthorizationDenial,
+    WorthQueryOperationAuthorizationDenial, WorthQueryOperationAuthorizationDenialIdentity,
+    WorthQueryOperationAuthorizationDenialKind, WorthQueryOperationAuthorizationRefusalKind,
+    WorthQueryOperationScopeBinding, WorthQueryOperationScopeEntityBinding,
+};
+pub use operation_body::{
+    WorthQueryCurrentBodyRequirementAssessment, WorthQueryOperationBodyAssessmentDenial,
+    WorthQueryOperationBodyDecision, WorthQueryOperationBodyDenial, WorthQueryOperationBodyRequirementFinding,
+    WorthQueryOperationBodyRequirementStatus, WorthQueryOperationBodyRequirementTarget,
+};
 
 pub use super::application_attempt::WorthQueryManagedPhaseStorageForTest;

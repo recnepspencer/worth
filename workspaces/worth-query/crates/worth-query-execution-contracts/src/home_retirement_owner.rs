@@ -102,4 +102,8 @@ worth_query_admission::query_denial_report!(
     }
 );
 
-impl std::error::Error for WorthQueryHeadCellBranchIdentityRefusal {}
+impl std::error::Error for WorthQueryHeadCellBranchIdentityRefusal {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        Some(&self.0)
+    }
+}

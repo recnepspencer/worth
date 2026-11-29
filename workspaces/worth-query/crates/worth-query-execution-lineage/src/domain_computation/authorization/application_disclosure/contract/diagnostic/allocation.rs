@@ -53,13 +53,13 @@ pub fn backing_bytes<Schema, Query, Parameters, QueryResult, Scope>(
         Layout::array::<AdmittedDisclosureRule>(
             internal_count.checked_mul(2).ok_or_else(overflow)?,
         )
-        .map_err(|_| overflow())?
+        .map_err(|std::alloc::LayoutError { .. }| overflow())?
         .size(),
     )?;
     bytes = add(
         bytes,
         Layout::array::<((String, String, String), GovernedInternalRuleGroup)>(internal_count)
-            .map_err(|_| overflow())?
+            .map_err(|std::alloc::LayoutError { .. }| overflow())?
             .size(),
     )?;
     // The same compiler's single grouping pass borrows immutable declaration
@@ -131,7 +131,7 @@ pub fn backing_bytes<Schema, Query, Parameters, QueryResult, Scope>(
         bytes = add(bytes, slot)?;
         let header = Layout::new::<[AtomicUsize; 2]>()
             .extend(Layout::new::<WorthQueryAdmittedApplicationDisclosureRule>())
-            .map_err(|_| overflow())?
+            .map_err(|std::alloc::LayoutError { .. }| overflow())?
             .0
             .pad_to_align()
             .size();
@@ -183,7 +183,7 @@ pub fn backing_bytes<Schema, Query, Parameters, QueryResult, Scope>(
     add(
         bytes,
         Layout::array::<ApplicationQueryObservableInfluence>(vocabulary)
-            .map_err(|_| overflow())?
+            .map_err(|std::alloc::LayoutError { .. }| overflow())?
             .size(),
     )
 }

@@ -4403,3 +4403,24 @@ workspaces/worth-query/crates/worth-query-execution/ workspaces/worth-query/crat
 # The S4-B court observes actual Signal recipe edits during Query reconciliation.
 crates/worth-runtime-bridge/ workspaces/worth-query/crates/worth-query-court-execution-primary-graph-application-query/tests/worth_query_court_execution_primary_graph_application_query/domain_computation/primary_graph/tests/application_query/derived_view/membership_reconciliation/mod.rs
 crates/worth-runtime-bridge/ workspaces/worth-query/crates/worth-query-court-execution-primary-graph-application-query/tests/worth_query_court_execution_primary_graph_application_query/domain_computation/primary_graph/tests/application_query/derived_view/owner_sized/mod.rs
+
+# Existing court exports made explicit at their original Execution facade paths.
+crates/worth-signal/ workspaces/worth-query/crates/worth-query-execution/src/facade/domain_computation/primary_graph_exports.rs
+workspaces/worth-query/crates/worth-query-execution-attempt/ workspaces/worth-query/crates/worth-query-execution/src/domain_computation/primary_graph/facade_exports.rs
+workspaces/worth-query/crates/worth-query-execution-attempt/ workspaces/worth-query/crates/worth-query-execution/src/facade/domain_computation/primary_graph_exports.rs
+workspaces/worth-query/crates/worth-query-execution-attempt/ workspaces/worth-query/crates/worth-query-execution/src/facade/primary_graph/contract_exports.rs
+workspaces/worth-query/crates/worth-query-execution-contracts/ workspaces/worth-query/crates/worth-query-execution/src/domain_computation/primary_graph/facade_exports.rs
+workspaces/worth-query/crates/worth-query-execution-contracts/ workspaces/worth-query/crates/worth-query-execution/src/facade/domain_computation/primary_graph_exports.rs
+workspaces/worth-query/crates/worth-query-execution-contracts/ workspaces/worth-query/crates/worth-query-execution/src/facade/primary_graph/contract_exports.rs
+workspaces/worth-query/crates/worth-query-execution-lineage/ workspaces/worth-query/crates/worth-query-execution/src/domain_computation/primary_graph/facade_exports.rs
+workspaces/worth-query/crates/worth-query-execution-lineage/ workspaces/worth-query/crates/worth-query-execution/src/facade/domain_computation/primary_graph_exports.rs
+workspaces/worth-query/crates/worth-query-execution-lineage/ workspaces/worth-query/crates/worth-query-execution/src/facade/primary_graph/contract_exports.rs
+workspaces/worth-query/crates/worth-query-execution-query/ workspaces/worth-query/crates/worth-query-execution/src/domain_computation/primary_graph/application_attempt/mod.rs
+workspaces/worth-query/crates/worth-query-execution-query/ workspaces/worth-query/crates/worth-query-execution/src/domain_computation/primary_graph/application_query/mod.rs
+workspaces/worth-query/crates/worth-query-execution-query/ workspaces/worth-query/crates/worth-query-execution/src/domain_computation/primary_graph/facade_exports.rs
+workspaces/worth-query/crates/worth-query-execution-query/ workspaces/worth-query/crates/worth-query-execution/src/facade/domain_computation/primary_graph_exports.rs
+workspaces/worth-query/crates/worth-query-execution-query/ workspaces/worth-query/crates/worth-query-execution/src/facade/primary_graph/contract_exports.rs
+workspaces/worth-query/crates/worth-query-execution-runtime/ workspaces/worth-query/crates/worth-query-execution/src/domain_computation/mod.rs
+workspaces/worth-query/crates/worth-query-execution-runtime/ workspaces/worth-query/crates/worth-query-execution/src/domain_computation/primary_graph/facade_exports.rs
+workspaces/worth-query/crates/worth-query-execution-runtime/ workspaces/worth-query/crates/worth-query-execution/src/facade/domain_computation/primary_graph_exports.rs
+workspaces/worth-query/crates/worth-query-execution-runtime/ workspaces/worth-query/crates/worth-query-execution/src/facade/primary_graph/contract_exports.rs

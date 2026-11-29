@@ -267,15 +267,18 @@ fn observe_exact_policy(
         installed.scope_kind(),
         paths,
     )
-    .map_err(|_| invalid_policy(installed.contract().name()))?;
+    .map_err(|cause| {
+        WorthQueryOperationAuthorizationDenial::invalid_authorization_plan(
+            installed.contract().name(),
+            cause,
+        )
+    })?;
     relational
         .observe_authorization(observation_plan, execution)
-        .map_err(|_| {
-            WorthQueryOperationAuthorizationDenial::new(
-                WorthQueryOperationAuthorizationDenialKind::Refused(
-                    AuthorizationRefusal::RelationalObservationRejected,
-                ),
+        .map_err(|cause| {
+            WorthQueryOperationAuthorizationDenial::relational_observation_rejected(
                 installed.contract().name(),
+                cause,
             )
         })
 }
@@ -292,12 +295,10 @@ fn evaluate_exact_policy(
 > {
     let bridge_observation =
         bridge_observation::lower_bridge_observation(installed, request, evidence, recorded)?;
-    let bridge_evidence = bridge.evaluate(bridge_observation).map_err(|_| {
-        WorthQueryOperationAuthorizationDenial::new(
-            WorthQueryOperationAuthorizationDenialKind::Refused(
-                AuthorizationRefusal::BridgeEvaluationRejected,
-            ),
+    let bridge_evidence = bridge.evaluate(bridge_observation).map_err(|cause| {
+        WorthQueryOperationAuthorizationDenial::bridge_evaluation_rejected(
             installed.contract().name(),
+            cause,
         )
     })?;
     if bridge_evidence.dependency_identity() != evidence.observation_identity().bytes()

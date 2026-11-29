@@ -14,6 +14,14 @@ use super::WorthQueryAdmittedOperation;
 
 /// Copied at mint from the installed operation; type identities serve
 /// equality only.
+///
+/// ```compile_fail,E0624
+/// use worth_query_execution_attempt::facade::domain_computation::authorization::BrandTag;
+/// fn raw_tag(runtime: worth_query_execution_runtime::facade::execution_runtime::WorthQueryRuntimeAuthorityIdentity) {
+///     let _ = BrandTag::new(runtime, [0; 32], [0; 32],
+///         std::any::TypeId::of::<()>(), std::any::TypeId::of::<()>());
+/// }
+/// ```
 pub struct BrandTag {
     pub(super) runtime_authority: WorthQueryRuntimeAuthorityIdentity,
     pub(super) operation_authority_identity_bytes: [u8; 32],
@@ -23,7 +31,24 @@ pub struct BrandTag {
 }
 
 impl BrandTag {
-    pub fn new(
+    pub(crate) fn from_installed<Schema, Operation, Input>(
+        runtime_authority: WorthQueryRuntimeAuthorityIdentity,
+        operation: &worth_query_installation::facade::WorthQueryInstalledApplicationOperation<
+            Schema,
+            Operation,
+            Input,
+        >,
+    ) -> Self {
+        Self::new(
+            runtime_authority,
+            operation.authority_identity_bytes(),
+            operation.definition_identity_bytes(),
+            operation.operation_type_id(),
+            operation.input_type_id(),
+        )
+    }
+
+    fn new(
         runtime_authority: WorthQueryRuntimeAuthorityIdentity,
         operation_authority_identity_bytes: [u8; 32],
         operation_definition_identity: [u8; 32],

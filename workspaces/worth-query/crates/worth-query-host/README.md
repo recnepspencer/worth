@@ -930,7 +930,7 @@ and work budgets. Invalid values, missing required fields, and truncated travers
 are typed denials rather than empty successful observations.
 
 Certification cost observations are intentionally exposed by
-`worth-query-replay`, not this host facade. Ordinary host code cannot turn those
+`worth-query-cert-replay`, not this host facade. Ordinary host code cannot turn those
 diagnostics into execution authority.
 
 ## Ordinary Typed Query Entry

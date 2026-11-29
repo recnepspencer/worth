@@ -50,7 +50,19 @@ impl std::fmt::Display for WorkflowApprovalBodyDenial {
         write!(f, "workflow approval body: {self:?}")
     }
 }
-impl std::error::Error for WorkflowApprovalBodyDenial {}
+impl std::error::Error for WorkflowApprovalBodyDenial {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            Self::Body(cause) => Some(cause),
+            Self::Handler(cause) => Some(cause),
+            Self::Attempt(cause) => Some(cause),
+            Self::Signing(cause) => Some(cause),
+            Self::Idempotency(cause) => Some(cause),
+            Self::Authentication(cause) => Some(cause),
+            _ => None,
+        }
+    }
+}
 
 pub trait PreparedWorkflowAdvanceBodyExt<Schema, Operation, Input, Scope>: Sized
 where

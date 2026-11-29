@@ -82,4 +82,11 @@ impl std::fmt::Display for WorthQueryPriorOutputDenial {
     }
 }
 
-impl std::error::Error for WorthQueryPriorOutputDenial {}
+impl std::error::Error for WorthQueryPriorOutputDenial {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match &self.kind {
+            WorthQueryPriorOutputDenialKind::ExecutionRequest(cause) => Some(cause),
+            _ => None,
+        }
+    }
+}

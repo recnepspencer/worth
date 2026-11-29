@@ -21,7 +21,11 @@ impl std::fmt::Display for HandlerInterruption {
     }
 }
 
-impl std::error::Error for HandlerInterruption {}
+impl std::error::Error for HandlerInterruption {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        None
+    }
+}
 
 impl From<worth_query_admission::facade::authenticated_principal::WorthQueryRequestInterruption>
     for HandlerInterruption

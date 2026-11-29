@@ -1,10 +1,12 @@
 //! A distinct typed intent/result delegates to the common fresh source/query session.
 use super::super::super::result::WorthQueryEvaluatedApplicationInspection;
 use super::*;
-pub struct WorthQueryEvaluatedInspectionRequest<'a, 'p, 'r, 'o, 's, Schema, Binding, Disclosure>(
-    pub(super) WorthQueryConnectedInspectionRequest<'a, 'p, 'r, 'o, 's, Schema, Binding, Disclosure>,
-);
-pub struct WorthQueryEvaluatedReferenceOnlyInspectionRequest<
+pub type WorthQueryEvaluatedInspectionRequest<'a, 'p, 'r, 'o, 's, Schema, Binding, Disclosure> =
+    InspectionSelection<
+        WorthQueryConnectedInspectionRequest<'a, 'p, 'r, 'o, 's, Schema, Binding, Disclosure>,
+        Evaluated,
+    >;
+pub type WorthQueryEvaluatedReferenceOnlyInspectionRequest<
     'a,
     'p,
     'r,
@@ -13,7 +15,10 @@ pub struct WorthQueryEvaluatedReferenceOnlyInspectionRequest<
     Schema,
     Binding,
     Disclosure,
->(WorthQueryConnectedInspectionRequest<'a, 'p, 'r, 'o, 's, Schema, Binding, Disclosure>);
+> = InspectionSelection<
+    WorthQueryConnectedInspectionRequest<'a, 'p, 'r, 'o, 's, Schema, Binding, Disclosure>,
+    EvaluatedReferenceOnly,
+>;
 impl<'a, 'p, 'r, 'o, 's, Schema, Binding, Disclosure>
     WorthQueryEvaluatedInspectionRequest<'a, 'p, 'r, 'o, 's, Schema, Binding, Disclosure>
 {
@@ -29,7 +34,7 @@ impl<'a, 'p, 'r, 'o, 's, Schema, Binding, Disclosure>
         Binding,
         Disclosure,
     > {
-        WorthQueryEvaluatedReferenceOnlyInspectionRequest(self.0)
+        InspectionSelection::<_, EvaluatedReferenceOnly>::select(self.0)
     }
 }
 impl<'a, 'p, 'r, 'o, 's, Schema, Binding, Disclosure>
@@ -60,8 +65,8 @@ impl<'a, 'p, 'r, 'o, 's, Schema, Binding, Disclosure>
     where
         'a: 'funding,
     {
-        WorthQueryEvaluatedReferenceOnlyInspectionRequest(
-            WorthQueryConnectedReferenceOnlyInspectionRequest(self.0)
+        InspectionSelection::<_, EvaluatedReferenceOnly>::select(
+            InspectionSelection::<_, ReferenceOnly>::select(self.0)
                 .with_allocation_policy(policy)
                 .0,
         )

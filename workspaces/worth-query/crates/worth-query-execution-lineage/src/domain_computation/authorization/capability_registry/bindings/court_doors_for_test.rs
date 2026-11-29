@@ -3,37 +3,37 @@ use super::*;
 
 impl WorthQueryCapabilityDecisionRuleBindings {
     #[doc(hidden)]
-    pub fn allow_for_test(&self) -> &usize {
-        &self.allow
+    pub fn allow_for_test(&self) -> usize {
+        self.allow.ordinal()
     }
 }
 
 impl WorthQueryCapabilityDecisionRuleBindings {
     #[doc(hidden)]
-    pub fn conflict_for_test(&self) -> &Option<usize> {
-        &self.conflict
+    pub fn conflict_for_test(&self) -> Option<usize> {
+        self.conflict.map(RuleId::ordinal)
     }
 }
 
 impl WorthQueryCapabilityDecisionRuleBindings {
     #[doc(hidden)]
-    pub fn deny_for_test(&self) -> &Option<usize> {
-        &self.deny
+    pub fn deny_for_test(&self) -> Option<usize> {
+        self.deny.map(RuleId::ordinal)
     }
 }
 
 impl WorthQueryCapabilityDecisionRuleBindings {
     #[doc(hidden)]
-    pub fn distinct_actor_for_test(&self) -> &Option<usize> {
-        &self.distinct_actor
+    pub fn distinct_actor_for_test(&self) -> Option<usize> {
+        self.distinct_actor.map(RuleId::ordinal)
     }
 }
 
 impl WorthQueryCapabilityDecisionRuleBindings {
     /// Not the plain field name: the store's physical backend owns that control name.
     #[doc(hidden)]
-    pub fn grant_field_for_test(&self) -> &usize {
-        &self.grant
+    pub fn grant_field_for_test(&self) -> usize {
+        self.grant.ordinal()
     }
 }
 
@@ -46,8 +46,8 @@ impl WorthQueryCapabilityPathTemplate {
 
 impl WorthQueryCapabilityDecisionRuleBindings {
     #[doc(hidden)]
-    pub fn separation_of_duty_for_test(&self) -> &Option<usize> {
-        &self.separation_of_duty
+    pub fn separation_of_duty_for_test(&self) -> Option<usize> {
+        self.separation_of_duty.map(RuleId::ordinal)
     }
 }
 

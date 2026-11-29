@@ -128,7 +128,7 @@ where
         .runtime
         .installed_packages()
         .validate_application_operation(operation)
-        .map_err(|_| stale_operation(operation.operation()))
+        .map_err(|cause| WorthQueryOperationAuthorizationDenial::installed_operation_rejected(operation.operation(), cause))
 }
 
 fn validate_capability_graph_work_authority<Schema, Capability, Operation, Input>(

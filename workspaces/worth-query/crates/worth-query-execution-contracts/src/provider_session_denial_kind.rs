@@ -107,7 +107,11 @@ worth_query_admission::query_denial_report!(WorthQueryProviderSessionControlStop
     }
 });
 
-impl std::error::Error for WorthQueryProviderSessionControlStopKind {}
+impl std::error::Error for WorthQueryProviderSessionControlStopKind {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        None
+    }
+}
 
 worth_query_admission::query_denial_report!(WorthQueryProviderSessionDenialKind, denial => {
     use worth_query_admission::query_denial_description as description;

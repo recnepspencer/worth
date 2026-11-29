@@ -106,7 +106,7 @@ pub use decision_facts::{
 };
 pub use delegation_progression::binding::WorthQueryDelegationActivationBinding;
 pub use operation_admission::admitted_operation_core::{
-    WorthQueryAdmittedOperation, WorthQueryAdmittedOperationData,
+    WorthQueryAdmittedOperation,
 };
 pub use operation_admission::ReadCompletionAdmission;
 

@@ -11,9 +11,10 @@ pub(super) struct PerformedInput<'a> {
     pub(super) entity: EntityId,
     pub(super) kind: KindId,
     pub(super) locator: &'a AspectFieldLocator,
-    presence: Presence,
+    pub(super) presence: Presence,
 }
-enum Presence {
+#[derive(Clone, Copy, Eq, Ord, PartialEq, PartialOrd)]
+pub(super) enum Presence {
     Present,
     FieldAbsent,
     AspectAbsent,

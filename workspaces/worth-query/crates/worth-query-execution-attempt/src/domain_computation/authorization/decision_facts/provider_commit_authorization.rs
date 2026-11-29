@@ -9,7 +9,7 @@ pub struct WorthQueryProviderCommitAuthorization {
 }
 
 impl WorthQueryProviderCommitAuthorization {
-    pub fn new(
+    pub(in crate::domain_computation::authorization) fn new(
         provider: WorthQueryProviderAuthorizationDecisionFacts,
         commit: WorthQueryCommitAuthorizationBasis,
     ) -> Self {

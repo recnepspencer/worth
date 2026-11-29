@@ -1,7 +1,7 @@
 pub use std::{fs, path::Path, process::Command};
 
 pub const FORBIDDEN_DEPENDENCIES: [&str; 5] = [
-    "worth-query-replay",
+    "worth-query-cert-replay",
     "worth-query-execution",
     "worth-query-installation",
     "worth-query-admission",
@@ -45,7 +45,7 @@ pub fn production_dependency_violations(metadata: &serde_json::Value) -> Vec<Str
         "worth-query-execution",
         "worth-query-installation",
         "worth-query-publication",
-        "worth-query-replay",
+        "worth-query-cert-replay",
         "worth-runtime-bridge",
         "worth-signal",
         "worth-relational",

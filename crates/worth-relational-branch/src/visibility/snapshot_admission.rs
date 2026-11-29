@@ -10,6 +10,22 @@ pub enum RelationalSnapshotAdmissionDenial {
     SnapshotIdentityExhausted,
 }
 
+impl std::fmt::Display for RelationalSnapshotAdmissionDenial {
+    fn fmt(&self, output: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        output.write_str(match self {
+            Self::ForeignRuntime { .. } => "snapshot belongs to another Relational runtime",
+            Self::ActiveSnapshotCapacityExhausted { .. } => "active snapshot capacity exhausted",
+            Self::SnapshotIdentityExhausted => "snapshot identity exhausted",
+        })
+    }
+}
+
+impl std::error::Error for RelationalSnapshotAdmissionDenial {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        None
+    }
+}
+
 pub enum CurrentBranchSnapshotAdmissionDenial {
     Basis(crate::branch::basis_denial::RelationalBranchBasisDenial),
     Snapshot(RelationalSnapshotAdmissionDenial),

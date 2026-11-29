@@ -128,4 +128,11 @@ worth_query_admission::query_denial_report!(QueryHomeInitialStateDenial, denial 
         Self::Callback(_) => describe!("query.home.initialize.refused", InvalidInput, "The Home initializer refused its input."),
     }
 });
-impl std::error::Error for QueryHomeInitialStateDenial {}
+impl std::error::Error for QueryHomeInitialStateDenial {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            Self::Callback(cause) => Some(cause),
+            _ => None,
+        }
+    }
+}

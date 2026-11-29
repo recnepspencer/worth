@@ -62,6 +62,18 @@ where
                 request(WorthQueryOutputDemandDenialKind::ProducerUnavailable)
             }
 
+            SelectedConventionalAdmissionStop::GraphWork(GraphStop::Capacity(cause)) => {
+                super::super::denial::request_authority_denied(
+                    Binding::IDENTITY,
+                    crate::domain_computation::authorization::WorthQueryOperationAuthorizationDenial::graph_admission_denied(Binding::IDENTITY, cause),
+                )
+            }
+            SelectedConventionalAdmissionStop::GraphWork(GraphStop::Session(cause)) => {
+                super::super::denial::request_authority_denied(
+                    Binding::IDENTITY,
+                    crate::domain_computation::authorization::WorthQueryOperationAuthorizationDenial::graph_session_denied(Binding::IDENTITY, cause),
+                )
+            }
             SelectedConventionalAdmissionStop::GraphWork(GraphStop::Source(stop)) => resource(stop),
             SelectedConventionalAdmissionStop::GraphWork(GraphStop::Interrupted(kind)) => {
                 interrupted(kind)

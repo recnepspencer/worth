@@ -21,7 +21,7 @@ pub struct WorthQueryCapabilityRuleBinding {
 }
 
 impl WorthQueryCapabilityRuleBinding {
-    pub fn new(
+    pub(crate) fn new(
         bridge: BridgeAuthorizationRuleContract,
         path_requirements: Vec<Vec<usize>>,
     ) -> Self {
@@ -81,15 +81,29 @@ pub const fn bridge_recorded_actor_comparison(
     }
 }
 
+/// An ordinal in the installed Bridge decision-rule roster.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct RuleId(usize);
+
+impl RuleId {
+    pub(in crate::domain_computation::authorization) const fn from_ordinal(ordinal: usize) -> Self {
+        Self(ordinal)
+    }
+
+    pub const fn ordinal(self) -> usize {
+        self.0
+    }
+}
+
 #[derive(Clone)]
 pub struct WorthQueryCapabilityDecisionRuleBindings {
-    pub grant: usize,
-    pub allow: usize,
-    pub deny: Option<usize>,
-    pub conflict: Option<usize>,
-    pub separation_of_duty: Option<usize>,
-    pub distinct_actor: Option<usize>,
-    pub recorded_actor: Option<usize>,
+    pub grant: RuleId,
+    pub allow: RuleId,
+    pub deny: Option<RuleId>,
+    pub conflict: Option<RuleId>,
+    pub separation_of_duty: Option<RuleId>,
+    pub distinct_actor: Option<RuleId>,
+    pub recorded_actor: Option<RuleId>,
 }
 
 #[derive(Clone, Copy)]
@@ -99,7 +113,7 @@ pub struct WorthQueryCapabilityGrantWitnessBinding {
 }
 
 impl WorthQueryCapabilityGrantWitnessBinding {
-    pub const fn new(path_index: usize, entity_ordinal: usize) -> Self {
+    pub(crate) const fn new(path_index: usize, entity_ordinal: usize) -> Self {
         Self {
             path_index,
             entity_ordinal,

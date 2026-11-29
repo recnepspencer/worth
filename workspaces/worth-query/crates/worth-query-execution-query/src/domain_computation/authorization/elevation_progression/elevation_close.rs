@@ -199,12 +199,10 @@ where
         .runtime
         .authorization_clock
         .sample(lifecycle.temporal.timeline)
-        .map_err(|_| {
-            denial(
-                WorthQueryOperationAuthorizationDenialKind::Refused(
-                    AuthorizationRefusal::TrustedTimeUnavailable,
-                ),
+        .map_err(|cause| {
+            WorthQueryOperationAuthorizationDenial::trusted_time_unavailable(
                 installed.contract().name(),
+                cause,
             )
         })?;
     let (closure_kind, closed_status) = match (sample.value(), approved.expires_at()) {

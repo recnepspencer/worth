@@ -9,6 +9,8 @@ pub struct WorthQueryPrincipalCurrentnessDependency {
     session_identity:
         crate::domain_computation::provider_session::WorthQueryGraphWorkSessionIdentity,
     binding: Arc<str>,
+    entity: worth_relational::facade::identity::EntityId,
+    runtime: crate::domain_computation::execution_runtime::WorthQueryRuntimeAuthorityIdentity,
     layout: WorthQueryPrimaryPrincipalBindingLayout,
     freshness: WorthQueryPrincipalFreshnessEvidence,
     external_identity:
@@ -30,6 +32,8 @@ impl WorthQueryPrincipalCurrentnessDependency {
         Self {
             session_identity,
             binding: Arc::from(principal.binding()),
+            entity: principal.principal_entity_id(),
+            runtime: principal.runtime_authority(),
             layout: layout.clone(),
             freshness: principal.freshness().clone(),
             external_identity: Arc::new(principal.external_identity().clone()),
@@ -50,6 +54,13 @@ impl WorthQueryPrincipalCurrentnessDependency {
         &self.external_identity
     }
 
+    pub(in crate::domain_computation::authorization) fn admits_graph_principal(
+        &self,
+        graph_work: &crate::domain_computation::provider_session::WorthQueryManagedGraphWorkSession,
+    ) -> bool {
+        self.entity == graph_work.principal() && self.runtime == graph_work.runtime_authority()
+    }
+
     pub fn retained_for_session(
         &self,
         session_identity: crate::domain_computation::provider_session::WorthQueryGraphWorkSessionIdentity,
@@ -57,6 +68,8 @@ impl WorthQueryPrincipalCurrentnessDependency {
         Self {
             session_identity,
             binding: Arc::clone(&self.binding),
+            entity: self.entity,
+            runtime: self.runtime,
             layout: self.layout.clone(),
             freshness: self.freshness.clone(),
             external_identity: Arc::clone(&self.external_identity),

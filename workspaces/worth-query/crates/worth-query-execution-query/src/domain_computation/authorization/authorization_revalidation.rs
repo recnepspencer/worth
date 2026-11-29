@@ -46,7 +46,7 @@ where
             .admit_product_security_basis(execution, &product)
             .map_err(|denial| super::denial::product_security_basis_denial(denial, &operation))?;
         let authorization = admission
-            .authorization_mut()
+            .authorization()
             .ok_or_else(|| WorthQueryOperationAuthorizationDenial::inconsistent(&operation))?;
         if !authorization.belongs_to_session(session) {
             return Err(inconsistent_authorization());

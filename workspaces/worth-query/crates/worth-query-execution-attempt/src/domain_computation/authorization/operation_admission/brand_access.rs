@@ -141,10 +141,10 @@ impl<Schema, Operation, Input, Scope>
     }
 
     #[inline]
-    pub(crate) fn authorization_mut(
+    pub(crate) fn capability_authorization_refresh(
         &mut self,
-    ) -> Option<&mut WorthQueryRetainedAuthorizationDecisionFacts> {
-        self.core.authorization_mut()
+    ) -> Option<crate::domain_computation::authorization::capability_decision_fact::CapabilityAuthorizationRefresh<'_>> {
+        self.core.capability_authorization_refresh()
     }
 
     #[inline]

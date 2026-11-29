@@ -183,13 +183,8 @@ where
     match input {
         CapabilityAdmissionInput::Encoded(encoded) => Ok(encoded),
         CapabilityAdmissionInput::Derive(input) => {
-            ApplicationEncodedInput::encode(input).map_err(|_| {
-                denial(
-                    WorthQueryOperationAuthorizationDenialKind::Refused(
-                        AuthorizationRefusal::InvalidOperationInput,
-                    ),
-                    capability.contract().name(),
-                )
+            ApplicationEncodedInput::encode(input).map_err(|cause| {
+                WorthQueryOperationAuthorizationDenial::input_encoding_rejected(capability.contract().name(), cause)
             })
         }
     }
@@ -211,12 +206,7 @@ where
         >,
 {
     <Operation::InputBinding as worth_query_declaration::facade::application_schema::ApplicationStructuredValueBinding>::validate(input)
-        .map_err(|_| {
-            denial(
-                WorthQueryOperationAuthorizationDenialKind::Refused(AuthorizationRefusal::InvalidOperationInput),
-                operation.operation(),
-            )
-        })
+        .map_err(|cause| WorthQueryOperationAuthorizationDenial::input_validation_rejected(operation.operation(), cause))
 }
 
 pub fn sample_trusted_time<Schema, Capability, Operation, Input>(
@@ -228,12 +218,10 @@ pub fn sample_trusted_time<Schema, Capability, Operation, Input>(
         .runtime
         .authorization_clock
         .sample(installed.request().timeline)
-        .map_err(|_| {
-            denial(
-                WorthQueryOperationAuthorizationDenialKind::Refused(
-                    AuthorizationRefusal::TrustedTimeUnavailable,
-                ),
+        .map_err(|cause| {
+            WorthQueryOperationAuthorizationDenial::trusted_time_unavailable(
                 capability.contract().name(),
+                cause,
             )
         })
 }
@@ -260,14 +248,7 @@ where
     runtime
         .installed_schema
         .installed_operation_for_capability(capability)
-        .map_err(|_| {
-            denial(
-                WorthQueryOperationAuthorizationDenialKind::Refused(
-                    AuthorizationRefusal::StaleInstalledOperation,
-                ),
-                capability.contract().operation(),
-            )
-        })
+        .map_err(|cause| WorthQueryOperationAuthorizationDenial::installed_operation_rejected(capability.contract().operation(), cause))
 }
 
 pub fn mint_operation_admission<Schema, Capability, Operation, Input>(

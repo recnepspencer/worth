@@ -113,4 +113,8 @@ worth_query_admission::query_denial_report!(WorthQueryConvergenceEpochDenial, de
     }
 });
 
-impl std::error::Error for WorthQueryConvergenceEpochDenial {}
+impl std::error::Error for WorthQueryConvergenceEpochDenial {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        None
+    }
+}

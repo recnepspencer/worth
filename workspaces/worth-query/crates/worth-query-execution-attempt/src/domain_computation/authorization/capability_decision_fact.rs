@@ -13,6 +13,10 @@ use super::{
     WorthQueryRuntimeTimeSample,
 };
 
+/// ```compile_fail,E0624
+/// use worth_query_execution_attempt::facade::authorization::WorthQueryRetainedCapabilityAuthorization;
+/// let _ = WorthQueryRetainedCapabilityAuthorization::new;
+/// ```
 pub struct WorthQueryRetainedCapabilityAuthorization {
     principal: WorthQueryPrincipalCurrentnessDependency,
     decision: WorthQueryAuthorizationDecisionFact,
@@ -24,8 +28,12 @@ pub struct WorthQueryRetainedCapabilityAuthorization {
     supporting: Option<WorthQueryRetainedCapabilitySupport>,
 }
 
+#[path = "capability_decision_fact/refresh.rs"]
+mod refresh;
+pub use refresh::CapabilityAuthorizationRefresh;
+
 impl WorthQueryRetainedCapabilityAuthorization {
-    pub fn new(
+    pub(in crate::domain_computation::authorization) fn new(
         _permit: super::capability_observation::WorthQueryCapabilityRetentionPermit,
         principal: WorthQueryPrincipalCurrentnessDependency,
         decision: WorthQueryAuthorizationDecisionFact,

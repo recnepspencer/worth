@@ -34,7 +34,7 @@ pub fn decode_principal(
         return Err(().into());
     }
     let funding = fund_actor_codec(execution, encoded.len().checked_mul(3).ok_or(())?)?;
-    let value = serde_json::from_str(encoded).map_err(|_| ())?;
+    let value = serde_json::from_str(encoded)?;
     crate::domain_computation::primary_graph::workflow::actor::encoding::check_live(execution)?;
     Ok(DecodedApprovalPrincipal {
         value,
@@ -51,7 +51,7 @@ pub fn decode_lineage(
     }
     let text_funding = fund_actor_codec(execution, encoded.len().checked_mul(3).ok_or(())?)?;
     let inventory: lineage_inventory::LineageCount =
-        serde_json::from_str(encoded).map_err(|_| ())?;
+        serde_json::from_str(encoded)?;
     let node_funding = fund_actor_codec(
         execution,
         inventory
@@ -61,7 +61,7 @@ pub fn decode_lineage(
             >())
             .ok_or(())?,
     )?;
-    let value = serde_json::from_str(encoded).map_err(|_| ())?;
+    let value = serde_json::from_str(encoded)?;
     crate::domain_computation::primary_graph::workflow::actor::encoding::check_live(execution)?;
     Ok(DecodedApprovalLineage {
         value,

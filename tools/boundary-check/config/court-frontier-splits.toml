@@ -3,14 +3,14 @@
 
 [[splits]]
 court = "worth-query-court-decl-host-package-archive-replay-application-graph"
-frontier = ["worth-query-decl", "worth-query-host", "worth-query-package-archive", "worth-query-replay"]
+frontier = ["worth-query-cert-replay", "worth-query-decl", "worth-query-host", "worth-query-package-archive"]
 area = "application-graph"
 owners = ["certification/application_graph"]
 delegates = ["workflow_approval"]
 
 [[splits]]
 court = "worth-query-court-decl-host-package-archive-replay-workflow-approval"
-frontier = ["worth-query-decl", "worth-query-host", "worth-query-package-archive", "worth-query-replay"]
+frontier = ["worth-query-cert-replay", "worth-query-decl", "worth-query-host", "worth-query-package-archive"]
 area = "workflow-approval"
 owners = ["certification/application_graph/workflow_approval"]
 delegates = []

@@ -28,7 +28,7 @@ pub fn compare<A: RelationalAuthorizationObservationAdmission>(
                 let work = left_len.checked_mul(3).ok_or(Stop::AccountingOverflow)?;
                 admission::prepare(
                     admission,
-                    u64::try_from(work).map_err(|_| Stop::AccountingOverflow)?,
+                    work as u64,
                     0,
                 )?;
             }

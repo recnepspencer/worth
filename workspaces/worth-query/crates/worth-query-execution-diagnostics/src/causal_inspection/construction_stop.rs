@@ -124,4 +124,13 @@ worth_query_admission::query_denial_report!(
     }
 );
 
-impl std::error::Error for CausalInspectionBridgeConstructionDenial {}
+impl std::error::Error for CausalInspectionBridgeConstructionDenial {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self.bridge_stop() {
+            worth_runtime_bridge::facade::BridgeCausalEnvelopeConstructionStop::Digest(refusal) => {
+                Some(&refusal.cause)
+            }
+            worth_runtime_bridge::facade::BridgeCausalEnvelopeConstructionStop::Denied(_) => None,
+        }
+    }
+}

@@ -122,4 +122,8 @@ worth_query_admission::query_denial_report!(WorthQueryProviderSessionGrantContro
     }
 });
 
-impl std::error::Error for WorthQueryProviderSessionGrantControlDenial {}
+impl std::error::Error for WorthQueryProviderSessionGrantControlDenial {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        None
+    }
+}

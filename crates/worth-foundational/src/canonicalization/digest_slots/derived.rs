@@ -95,6 +95,29 @@ pub enum CanonicalDigestDerivationDenial {
     EncodedByteLimitExceeded { maximum: usize, attempted: usize },
 }
 
+impl std::fmt::Display for CanonicalDigestDerivationDenial {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(match self {
+            Self::UnsupportedAlgorithm => "The canonical digest algorithm is unsupported.",
+            Self::AllocationUnavailable => "Canonical digest storage is unavailable.",
+            Self::LengthOverflow => "Canonical digest length accounting overflowed.",
+            Self::RuleVersionMismatch => "The canonical digest rule version mismatched.",
+            Self::InputDomainMismatch => "The canonical digest input domain mismatched.",
+            Self::InputShapeMismatch => "The canonical digest input shape mismatched.",
+            Self::EntryLimitExceeded { .. } => "The canonical digest entry limit was exceeded.",
+            Self::EncodedByteLimitExceeded { .. } => {
+                "The canonical digest byte limit was exceeded."
+            }
+        })
+    }
+}
+
+impl std::error::Error for CanonicalDigestDerivationDenial {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        None
+    }
+}
+
 pub fn derive_canonical_digest(
     ready: CanonicalDigestDerivationReadyArtifact,
 ) -> CanonicalDerivedDigest {

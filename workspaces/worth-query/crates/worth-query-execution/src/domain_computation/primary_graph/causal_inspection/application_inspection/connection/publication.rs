@@ -12,7 +12,7 @@ pub(super) struct ConnectedOutputPublication {
 }
 
 pub(super) fn select(
-    observed: &overlap::ObservationConnection<'_, '_>,
+    observed: &overlap::ObservationConnection<'_, '_, '_, '_>,
     context: &mut MapKernelContext<'_, '_>,
     target: &WorthQueryApplicationInspectionTarget,
     source: &WorthQueryApplicationCommitReceipt,
@@ -94,7 +94,7 @@ fn preserves_output_role(
 ) -> bool {
     use crate::domain_computation::primary_graph::WorthQueryApplicationOutputPosture;
     matches!(
-        (original.native_witness_roles().nth(role), current.native_witness_roles().nth(role)),
+        (original.native_witness_role_at(role), current.native_witness_role_at(role)),
         (Some(old), Some(now))
             if now.1 != WorthQueryApplicationOutputPosture::Retire
                 && (old.0, old.2, old.3) == (now.0, now.2, now.3)

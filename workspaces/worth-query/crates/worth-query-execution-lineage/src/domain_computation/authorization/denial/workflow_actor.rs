@@ -9,7 +9,10 @@ use std::sync::Arc;
 pub struct WorkflowActorNativeDenial(Arc<NativeDenial>);
 impl PartialEq for WorkflowActorNativeDenial {
     fn eq(&self, other: &Self) -> bool {
-        Arc::ptr_eq(&self.0, &other.0)
+        // This is equality of the actor observation refusal, not of its storage.
+        self.0.kind() == other.0.kind()
+            && self.0.subject() == other.0.subject()
+            && self.0.relational_execution_cause() == other.0.relational_execution_cause()
     }
 }
 impl Eq for WorkflowActorNativeDenial {}

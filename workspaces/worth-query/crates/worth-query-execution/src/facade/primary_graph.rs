@@ -43,10 +43,7 @@ pub use worth_relational::facade::history::{
     BranchId, CommitId, RelationalAuthoredWriteDenial, RelationalCommitReceipt,
 };
 pub use worth_relational::facade::identity::VersionId;
-pub use {
-    controls::*, inbound_completion::*, managed_cleanup::*, managed_index::*, mutation_handler::*,
-    native_refusals::*, product::*, read_denials::*, resources::*,
-};
+include!("primary_graph/contract_exports.rs");
 
 pub use worth_relational::facade::{
     indexes::{

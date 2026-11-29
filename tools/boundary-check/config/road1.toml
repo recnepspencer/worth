@@ -642,7 +642,7 @@ mirrored_docs = []
 [rule_contracts.query_audience]
 workspace = "workspaces/worth-query"
 certification_package = "worth-query-certification"
-certification_authority_packages = ["worth-query-host", "worth-query-replay"]
+certification_authority_packages = ["worth-query-host", "worth-query-cert-replay"]
 certification_consumers = []
 internal_packages = [
   "worth-query-testkit-certification",
@@ -785,7 +785,7 @@ authority_packages = [
 ]
 
 [[rule_contracts.query_audience.audiences]]
-package = "worth-query-replay"
+package = "worth-query-cert-replay"
 label = "replay"
 allowed_bands = ["cert"]
 guidance = "cert-only certification cost evidence"

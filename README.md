@@ -141,7 +141,7 @@ database, identity provider, or policy truth store: it composes those owners.
 |---|---|---|---|
 | [`worth-query-decl`](workspaces/worth-query/crates/worth-query-decl/README.md) | Declaration facade: schema, operations, queries, capabilities, workflows, and programs, as types and macros. It adds no behavior. | **Consumer** | **Stable** |
 | [`worth-query-host`](workspaces/worth-query/crates/worth-query-host/README.md) | Host facade: installation, requests, admission, execution, commit outcomes, publication, branches, programs, workflows, and aftermath. | **Consumer** | **Stable** |
-| [`worth-query-replay`](workspaces/worth-query/crates/worth-query-replay/README.md) | Certification cost evidence, for certification code only. | Certification | Stable |
+| [`worth-query-cert-replay`](workspaces/worth-query/crates/worth-query-cert-replay/README.md) | Certification cost evidence, for certification code only. | Certification | Stable |
 | `worth-query-certification` | Reusable certification support, and runnable examples of complete applications. | Certification | Stable |
 | `worth-query-declaration` | Owns canonical declarations, validation, and binding grammar. | Internal | Active |
 | `worth-query-installation` | Owns portable packages, installed contracts, graph obligations, and touch contracts. | Internal | Active |

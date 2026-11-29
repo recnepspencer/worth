@@ -8,15 +8,14 @@ pub fn inspection_disclosure_backing_bytes(
     inspection: &WorthQueryInstalledApplicationInspectionContract,
     context: &mut MapKernelContext<'_, '_>,
 ) -> Result<u64, MapKernelFailure<RetainedStorageDenial>> {
-    let visits = u64::try_from(
+    let visits = (
         inspection
             .definition()
             .parts()
             .metadata_disclosure
             .rules()
-            .len(),
-    )
-    .map_err(|_| MapKernelFailure::Stop(worth_execution::MapKernelStop::WorkCounterOverflow))?;
+            .len()
+    ) as u64;
     checkpoint(context, visits).map_err(MapKernelFailure::Stop)?;
     backing_bytes(inspection).ok_or(MapKernelFailure::Domain(RetainedStorageDenial::Overflow))
 }
@@ -35,7 +34,7 @@ fn backing_bytes(inspection: &WorthQueryInstalledApplicationInspectionContract) 
         contract.rules().len(),
     )?
     .checked_mul(2)?;
-    let mut bytes = u64::try_from(strings).ok()?.checked_add(trees)?;
+    let mut bytes = (strings as u64).checked_add(trees)?;
     for rule in contract.rules() {
         let slot = slot_for_rule(inspection, rule);
         let rule_header = Layout::new::<[AtomicUsize; 2]>()
@@ -52,7 +51,7 @@ fn backing_bytes(inspection: &WorthQueryInstalledApplicationInspectionContract) 
             rule.influence().permitted().len(),
         )?;
         bytes = bytes
-            .checked_add(u64::try_from(copied).ok()?)?
+            .checked_add(copied as u64)?
             .checked_add(influences)?;
     }
     Some(bytes)

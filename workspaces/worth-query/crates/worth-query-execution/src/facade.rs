@@ -14,15 +14,19 @@ pub use worth_query_declaration::worth_query_feature_spec;
 /// These identities describe evidence; they grant no execution or inspection authority.
 #[doc(hidden)]
 pub mod evidence_identity {
-    pub use crate::domain_computation::evidence_identity::*;
+    pub use crate::domain_computation::evidence_identity::{
+        canonical_hash_parts, digest_hash_parts, worth_query_evidence_identity,
+        WorthQueryAuthorityLane, WorthQueryEvidenceIdentity,
+        WorthQueryEvidenceIdentityComparisonError, WorthQueryEvidenceIdentityDerivationDenial,
+        WorthQueryEvidenceIdentityEncoder, WorthQueryEvidenceIdentityKey,
+        WorthQueryEvidenceIdentityScheme, WorthQueryEvidenceScope, WorthQueryEvidenceTag,
+        WorthQueryReadExecutionEngine,
+    };
 }
 
 /// Operational causal inspection owner; application entry still requires native receipts.
 #[doc(hidden)]
-pub mod causal_inspection {
-    pub use crate::domain_computation::primary_graph::causal_inspection::*;
-    pub use crate::domain_computation::primary_graph::managed_bridge::causal_reporting::WorthQueryBridgeCausalReportingDenial;
-}
+pub mod causal_inspection;
 
 /// Fresh application inspection; only its supported result and request vocabulary.
 pub mod application_inspection {
@@ -348,6 +352,22 @@ pub mod application_naming {
         NameOwnerOf, PersistentNameReadVeto, WorthQueryDecisionGroupResolution,
         WorthQueryDecisionNameDenial, WorthQueryDecisionNameResolution,
     };
-    pub use worth_query_execution_naming::facade::*;
+    pub use worth_query_execution_naming::facade::{
+        admit_output_birth, admit_same_commit_names, candidate_entity_birth_of,
+        candidate_entity_name_of, candidate_relation_birth_of, candidate_relation_name_of,
+        invariant_entity_birth_of, invariant_entity_name_of, same_commit_name_of,
+        AdmittedCommitNames, AuthoredOperationNaming, BoundOperationNaming, CandidateBirth,
+        CommittedNamedTransaction, DiscriminatorBasisDenialReason, ExecutionNameBirthPlan,
+        ExecutionNameBirthPlanBuilder, ExecutionNameReadDenial, ExecutionNameReader,
+        ExecutionNameResolveDenial, ExecutionNamedMergeKeeper, ExecutionNamingCommitAuthority,
+        ExecutionNamingDenial, ExecutionPendingEntityBirth, ExecutionPendingRelationBirth,
+        ExecutionSplitChildSpec, InvariantNameRead, LineageNameDenial, LineagePostureKind,
+        LineageRecordTarget, LoweredExecutionGroupScheme, LoweredExecutionNameSchemeCatalog,
+        NameReadCurrentness, NameReadDependencies, NameReadStaleness, NameResolutionCandidates,
+        ObservedEntityNames, OperationMergeKeeper, OperationNamedOutput, OperationNamingEntry,
+        OperationNamingProgram, OperationOutputKey, OutputBirthPosture, PersistentNameHolder,
+        WorthQueryLeastMergeKeeper, WorthQueryOutputBirth, WorthQueryOutputMergeKeeper,
+        WorthQueryOutputNameDenial,
+    };
     pub use worth_relational::facade::aggregate_identity::AggregateGroupNamingDenial;
 }

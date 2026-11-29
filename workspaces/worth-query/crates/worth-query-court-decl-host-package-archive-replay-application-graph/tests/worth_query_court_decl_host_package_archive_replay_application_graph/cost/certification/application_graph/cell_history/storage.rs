@@ -5,7 +5,7 @@ use super::{
     values,
 };
 use worth_query_host::facade::application_entry::WorthQueryApplicationMutationOutcome;
-use worth_query_replay::facade::WorthQueryCertificationCostRuntimeExt;
+use worth_query_cert_replay::facade::WorthQueryCertificationCostRuntimeExt;
 use worth_relational::facade::inspection::RelationalRetainedStorageObservation;
 
 pub fn observe(host: &Host) -> RelationalRetainedStorageObservation {

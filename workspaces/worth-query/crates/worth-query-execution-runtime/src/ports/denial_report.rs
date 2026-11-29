@@ -69,4 +69,8 @@ impl std::error::Error for RuntimeHomeRetirementDenial {
 
 worth_query_admission::query_denial_report!(OpaquePrerequisiteDenial, _denial => worth_query_admission::query_denial_description!("query.runtime.opaque_prerequisite", InvalidInput, "Opaque prerequisite denied."));
 
-impl std::error::Error for OpaquePrerequisiteDenial {}
+impl std::error::Error for OpaquePrerequisiteDenial {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        None
+    }
+}

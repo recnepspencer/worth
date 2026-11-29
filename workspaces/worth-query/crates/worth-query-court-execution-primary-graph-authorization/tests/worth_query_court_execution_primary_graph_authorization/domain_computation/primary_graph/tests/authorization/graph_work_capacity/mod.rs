@@ -90,7 +90,11 @@ fn operation_graph_capacity_denial_and_drop_return_exact_reservations() {
                     AuthorizationRefusal::GraphWorkAdmissionUnavailable
                 )
             );
-            assert!(denial.subject().contains("CapacityUnavailable"));
+            use worth_query_admission::facade::graph_obligation::WorthQueryGraphWorkAdmissionDenial;
+            assert_eq!(
+                std::error::Error::source(&denial).and_then(|cause| cause.downcast_ref()),
+                Some(&WorthQueryGraphWorkAdmissionDenial::CapacityUnavailable),
+            );
             drop(retained.pop());
             retained
                 .push(authorize().expect("dropping one session returns its provider reservations"));

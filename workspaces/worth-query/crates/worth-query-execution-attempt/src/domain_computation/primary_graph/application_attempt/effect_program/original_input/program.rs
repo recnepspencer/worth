@@ -33,7 +33,9 @@ impl<Schema, Operation, Input, Scope>
         if !meaning.declares_binding(binding) {
             return Err(WorthQueryApplicationCommitDenial::mutation_binding_mismatch());
         }
-        admission.retain_original_program(meaning);
+        admission
+            .retain_original_program(meaning)
+            .ok_or_else(WorthQueryApplicationCommitDenial::mutation_input_mismatch)?;
         Ok(self)
     }
 }

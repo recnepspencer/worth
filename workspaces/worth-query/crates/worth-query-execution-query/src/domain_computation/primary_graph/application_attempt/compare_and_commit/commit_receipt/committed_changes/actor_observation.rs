@@ -100,6 +100,9 @@ impl<Schema: worth_query_installation::facade::ApplicationSchema>
                                 invalid("committed approval request JSON is invalid")
                             }
                             Decode::Actor(cause) => *cause,
+                            Decode::Json(cause) => Denial::approval_encoding_rejected(
+                                "committed approval request JSON is invalid", cause,
+                            ),
                         })?;
                     Ok(())
                 },

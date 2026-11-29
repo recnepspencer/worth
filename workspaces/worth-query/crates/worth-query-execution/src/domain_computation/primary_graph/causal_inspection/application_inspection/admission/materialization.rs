@@ -42,9 +42,7 @@ impl<Schema: ApplicationSchema, Scope> InspectionRead<'_, '_, Schema, Scope> {
             QueryResult,
             QueryScope,
         >,
-        source: Option<
-            &crate::domain_computation::primary_graph::WorthQueryApplicationCommitReceipt,
-        >,
+        source: Option<super::super::request::ComparisonSource<'_>>,
     ) -> Result<FundedComparisonReport, InspectionAdmissionDenial> {
         let (reason, connection) = self.compare(execution, query, source)?;
         drop(self.check(execution)?);

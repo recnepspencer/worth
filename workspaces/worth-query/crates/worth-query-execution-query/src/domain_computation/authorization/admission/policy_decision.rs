@@ -23,8 +23,7 @@ use worth_query_installation::facade::{
     ApplicationSchemaBindingIdentity, WorthQueryInstalledAbilityRequirement,
 };
 use worth_relational::facade::authorization::{
-    RelationalAuthorizationObservationDenial, RelationalAuthorizationObservationEvidence,
-    RelationalAuthorizationObservationPlan,
+    RelationalAuthorizationObservationEvidence, RelationalAuthorizationObservationPlan,
 };
 use worth_relational::facade::identity::{EntityId, KindId};
 use worth_relational::facade::runtime::RelationalRuntime;
@@ -126,10 +125,10 @@ where
         let dependency_identity = *relational.observation_identity().bytes();
         let observation = lower_bridge_observation(installed, &relational, requirement.policy())?;
         let bridge_runtime = runtime.runtime.authorization.bridge();
-        let bridge = bridge_runtime.evaluate(observation).map_err(|_| {
-            refused(
-                AuthorizationRefusal::BridgeEvaluationRejected,
+        let bridge = bridge_runtime.evaluate(observation).map_err(|cause| {
+            WorthQueryOperationAuthorizationDenial::bridge_evaluation_rejected(
                 requirement.policy(),
+                cause,
             )
         })?;
         validate_decision_consistency(
@@ -196,25 +195,19 @@ where
             installed.scope_kind(),
             installed.relational_paths().to_vec(),
         )
-        .map_err(|_| {
-            refused(
-                AuthorizationRefusal::InvalidInstalledPolicy,
+        .map_err(|cause| {
+            WorthQueryOperationAuthorizationDenial::invalid_authorization_plan(
                 requirement.policy(),
+                cause,
             )
         })?;
         self.relational
             .observe_authorization(plan, execution)
-            .map_err(|stop| match stop {
-                RelationalAuthorizationObservationDenial::Execution(cause) => {
-                    crate::domain_computation::authorization::denial::relational_read_denial(
-                        cause,
-                        requirement.policy(),
-                    )
-                }
-                _ => refused(
-                    AuthorizationRefusal::RelationalObservationRejected,
+            .map_err(|cause| {
+                WorthQueryOperationAuthorizationDenial::relational_observation_rejected(
                     requirement.policy(),
-                ),
+                    cause,
+                )
             })
     }
 }

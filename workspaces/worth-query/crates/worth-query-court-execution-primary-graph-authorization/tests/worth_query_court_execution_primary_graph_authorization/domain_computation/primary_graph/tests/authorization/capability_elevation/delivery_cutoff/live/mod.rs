@@ -107,7 +107,7 @@ fn query_time_expiry_after_a_queued_live_cause_terminates_delivery() {
     context
         .world
         .authorization_time
-        .script([time(100), time(100), time(100), time(106)]);
+        .hold(time(100));
     let capability = context
         .world
         .application
@@ -149,6 +149,7 @@ fn query_time_expiry_after_a_queued_live_cause_terminates_delivery() {
         })
         .expect("the fixture read owns its installed host call");
     commit_live_activity(&context.world, &context.committer, &context.request);
+    context.world.authorization_time.hold(time(106));
 
     context
         .world

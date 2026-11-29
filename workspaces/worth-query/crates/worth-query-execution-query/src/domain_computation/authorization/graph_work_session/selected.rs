@@ -22,8 +22,8 @@ pub enum SelectedOperationGraphWorkStop {
     ForeignInstalledIssuer,
     Interrupted(WorthQueryRequestInterruption),
     Source(CompanionPreflightStop),
-    Capacity,
-    Session,
+    Capacity(worth_query_admission::facade::graph_obligation::WorthQueryGraphWorkAdmissionDenial),
+    Session(crate::domain_computation::provider_session::WorthQueryManagedGraphWorkSessionStartDenial),
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -65,7 +65,7 @@ where
         resource_binding_identity,
         runtime.graph_work_resource_support_ref(),
     )
-    .map_err(|_| SelectedOperationGraphWorkStop::Capacity)?;
+    .map_err(SelectedOperationGraphWorkStop::Capacity)?;
     check_request(request)?;
     let session = WorthQueryManagedGraphWorkSession::start_mutation_with_control(
         plan,
@@ -79,7 +79,7 @@ where
         control,
         runtime.graph_work_provider_identity(),
     )
-    .map_err(|_| SelectedOperationGraphWorkStop::Session)?;
+    .map_err(SelectedOperationGraphWorkStop::Session)?;
     check_request(request)?;
     Ok(session)
 }
