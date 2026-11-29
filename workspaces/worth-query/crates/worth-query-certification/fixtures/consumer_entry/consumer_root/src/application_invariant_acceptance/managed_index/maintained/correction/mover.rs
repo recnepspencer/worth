@@ -18,7 +18,9 @@ pub enum Denial {
 worth_query_structured_value_binding!(pub InputBinding for Input { identity: "maintained-catalog.recorded-mover.input.v1" });
 worth_query_structured_value_binding!(pub ResultBinding for Changed { identity: "maintained-catalog.recorded-mover.result.v1" });
 worth_query_structured_value_binding!(pub DenialBinding for Denial { identity: "maintained-catalog.recorded-mover.denial.v1" });
-worth_query_operation!(pub MoveName for Catalog, input InputBinding);
+worth_query_operation!(pub MoveName for Catalog, input InputBinding;
+    writes [ItemName]
+);
 worth_query_operation_reads!(MoveName => [Item]);
 
 fn scope(input: &Input) -> String {

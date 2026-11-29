@@ -26,9 +26,13 @@ worth_query_structured_value_binding!(pub MaterializeInputBinding for Materializ
 worth_query_structured_value_binding!(pub DoneBinding for Done { identity: "optional-aspect-reopen.done.v1" });
 worth_query_operation!(pub InitialProduce for OptionalAspectSchema, input InitialInputBinding);
 worth_query_operation_creates!(InitialProduce => [Derived]);
-worth_query_operation!(pub PreserveProduce for OptionalAspectSchema, input PreserveInputBinding);
+worth_query_operation!(pub PreserveProduce for OptionalAspectSchema, input PreserveInputBinding;
+    writes [DerivedTag]
+);
 worth_query_operation_reads!(PreserveProduce => [Derived]);
-worth_query_operation!(pub MaterializeOther for OptionalAspectSchema, input MaterializeInputBinding);
+worth_query_operation!(pub MaterializeOther for OptionalAspectSchema, input MaterializeInputBinding;
+    writes [SourceContent]
+);
 
 pub struct InitialOutputs;
 pub struct BornDerived;

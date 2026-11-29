@@ -15,7 +15,9 @@ pub enum Denial {
 }
 worth_query_structured_value_binding!(pub Input for Mode { identity: "class-read-cost.input.v1" });
 worth_query_structured_value_binding!(pub Refusal for Denial { identity: "class-read-cost.denial.v1" });
-worth_query_operation!(pub CopySelected for Schema, input Input);
+worth_query_operation!(pub CopySelected for Schema, input Input;
+    writes [Sink]
+);
 
 fn scope(_: &Mode) -> String {
     "record".into()

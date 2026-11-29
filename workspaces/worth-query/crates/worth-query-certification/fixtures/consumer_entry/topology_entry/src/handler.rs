@@ -2,7 +2,7 @@ use super::*;
 use worth_query_consumer_values::{PlanarAdjustmentResult, PlanarMutationDenial, PlanarOperation};
 
 use worth_query_decl::facade::application_schema::{
-    OperationCreates, OperationLinks, OperationReads, OperationUnlinks,
+    OperationCreates, OperationLinks, OperationReads, OperationUnlinks, OperationWrites,
 };
 use worth_query_host::facade::primary_graph::{
     CandidateWriter, DecisionReader, HandlerExecutionDenial, HandlerResult, OperationHandler,
@@ -76,6 +76,8 @@ impl<Schema: TopologySchemaBinding, Binding: PlanarHandlerBinding<Schema>>
     OperationHandler<Schema, Binding> for PlanarHandler
 where
     Body: OperationReads<Binding::Operation> + OperationCreates<Binding::Operation>,
+    PositionY: OperationWrites<Binding::Operation>,
+    Length: OperationWrites<Binding::Operation>,
 
     PlanarSuccessor: OperationReads<Binding::Operation>
         + OperationLinks<Binding::Operation>
@@ -267,6 +269,8 @@ fn author<Schema: TopologySchemaBinding, Binding: PlanarHandlerBinding<Schema>>(
 ) -> Result<usize, HandlerExecutionDenial>
 where
     Body: OperationReads<Binding::Operation> + OperationCreates<Binding::Operation>,
+    PositionY: OperationWrites<Binding::Operation>,
+    Length: OperationWrites<Binding::Operation>,
 
     PlanarSuccessor: OperationReads<Binding::Operation>
         + OperationLinks<Binding::Operation>

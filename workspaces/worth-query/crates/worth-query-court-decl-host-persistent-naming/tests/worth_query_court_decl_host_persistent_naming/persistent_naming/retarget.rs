@@ -304,3 +304,6 @@ fn a_named_target_input_refuses_stored_text_of_another_kind() {
         "a member target never decodes as a seam target"
     );
 }
+
+impl worth_query_decl::facade::application_schema::OperationWrites<RetargetMember> for HeldTarget {}
+impl worth_query_decl::facade::application_schema::OperationWrites<RetargetMember> for HeldAnchor {}

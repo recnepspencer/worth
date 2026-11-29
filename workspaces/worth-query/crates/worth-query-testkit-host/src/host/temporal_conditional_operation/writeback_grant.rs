@@ -308,3 +308,7 @@ pub(super) fn seed(graph: &mut WorthQueryPrimaryGraphBootstrap<TemporalHostSchem
         ))
         .unwrap();
 }
+
+impl worth_query_decl::facade::application_schema::OperationWrites<SetSummary> for IntentInputField {}
+impl worth_query_decl::facade::application_schema::OperationWrites<SetSummary> for IntentRevisionField {}
+impl worth_query_decl::facade::application_schema::OperationWrites<SetSummary> for GrantField {}

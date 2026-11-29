@@ -20,7 +20,9 @@ impl Withdraw {
     }
 }
 worth_query_structured_value_binding!(pub InputBinding for Withdraw { identity: "inspection-grant.withdraw-input.v1" });
-worth_query_operation!(pub WithdrawInspectionGrant for NumericSchema, input InputBinding);
+worth_query_operation!(pub WithdrawInspectionGrant for NumericSchema, input InputBinding;
+    writes [GrantStatus]
+);
 
 worth_query_mutation_binding!(pub Binding for Withdraw, schema NumericSchema,
     identity "inspection-grant.withdraw-binding.v1", input InputBinding, operation WithdrawInspectionGrant, result ResultBinding,

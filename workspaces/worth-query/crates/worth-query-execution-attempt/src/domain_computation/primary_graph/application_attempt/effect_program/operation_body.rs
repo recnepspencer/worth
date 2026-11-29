@@ -26,7 +26,10 @@ impl<Schema, Operation, Input, Scope>
             aspect: field.aspect().to_owned(),
             field: field.field().to_owned(),
         })?;
-        let locator = self.field_locator(field.entity(), field.aspect(), field.field())?;
+        let locator = self
+            .native_effects()
+            .scalar_body_field_locator(field)?
+            .clone();
         use worth_query_execution_lineage::facade::ports::EffectEntityInternalPort as _;
         let effect = target.created_effect().ok_or_else(|| {
             denial(

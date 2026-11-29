@@ -1559,6 +1559,25 @@ retained workflow pages. Supply opaque-reference choices or native
 carry-compatible intent to adoption, and handle its typed workflow denials.
 Request instance-enumeration authorization separately from definition metadata.
 
+### Typed record updates
+
+The declaration facet exposes `fragment::Column<Key>` and `ColumnKey` for
+zero-sized, nominal selectors usable in projections and edits. Record builders
+declare column posture with `.posture(ColumnPosture::Key)` or
+`.posture(ColumnPosture::ReadOnly)`, and can override a legacy scalar default
+with `ColumnPosture::Writable`. Use `.then(other_fields)` to compose wider
+records. Nested `Option<Record>` carries a structural presence column and
+refuses malformed partial rows.
+
+On a fragment candidate view, `apply_edit` accepts an `EntityEdit` built from
+`FieldEdit::Keep`, `Set(value)`, and `Clear` for optional scalar columns.
+Whole-row writes on existing entities require every column to be writable.
+Use whole-row writes for nested optional entity records and exclusive case
+transitions. Scalar relation initialization also refuses nested record members.
+Hand-written scalar writes require `OperationWrites<Op>` on the selector's
+nominal key or on the type alias for path-based selectors. Installed operation
+admission checks the exact column in either case.
+
 ### Explicit optional aspects
 
 Applications declare whole-aspect absence with

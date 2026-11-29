@@ -23,7 +23,9 @@ pub enum Denial {
 worth_query_structured_value_binding!(pub SetStatusInputBinding for SetStatus { identity: "managed-catalog.box-grant.status-input.v1" });
 worth_query_structured_value_binding!(pub StatusChangedBinding for StatusChanged { identity: "managed-catalog.box-grant.status-result.v1" });
 worth_query_structured_value_binding!(pub DenialBinding for Denial { identity: "managed-catalog.box-grant.status-denial.v1" });
-worth_query_operation!(pub SetGrantStatus for Catalog, input SetStatusInputBinding);
+worth_query_operation!(pub SetGrantStatus for Catalog, input SetStatusInputBinding;
+    writes [GrantStatus]
+);
 
 fn identity(input: &SetStatus) -> String {
     input.identity.clone()

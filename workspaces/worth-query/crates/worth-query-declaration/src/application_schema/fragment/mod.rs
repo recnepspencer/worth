@@ -2,8 +2,11 @@
 
 mod aspect_selection;
 mod catalog;
+mod column;
 mod column_identity;
+mod column_posture;
 mod declaration;
+mod entity_edit;
 mod extension;
 mod field_encode_refusal;
 mod field_handle;
@@ -32,12 +35,15 @@ pub use catalog::{
     AspectDefinition, FragmentCatalog, FragmentDefinition, RecordFieldDefinition,
     RelationDefinition,
 };
+pub use column::{Column, ColumnKey};
 #[doc(hidden)]
 pub use column_identity::ColumnIdentity;
+pub use column_posture::ColumnPosture;
 pub use declaration::{
     declaration_builder, declare, relation_integrity, visit_correction, Aspect, Entity, Fragment,
     NoBindings, Registration, Relation,
 };
+pub use entity_edit::{EntityEdit, FieldEdit};
 pub use extension::Extend;
 #[doc(hidden)]
 pub use extension::OptionalExtensionMembers;
@@ -56,6 +62,7 @@ pub use one_of::{CaseRows, CaseWitness, GroupWitness, OptionalCaseWitness, Optio
 pub use one_of::{Exclusive, JoinCases, OneOf};
 pub use provenance::RecordBinding;
 pub use record::{field, BindingSet, Record, Scalar, Shape};
+pub use record_fields::Then;
 pub use references::{entity, relation};
 pub use refusal::{RecordRefusal, RecordRefusalKind};
 pub use relation_field_selection::{

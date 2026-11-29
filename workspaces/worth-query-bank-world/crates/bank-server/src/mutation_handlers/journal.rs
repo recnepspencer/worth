@@ -27,6 +27,7 @@ pub(super) fn author_journal<Binding>(
 ) -> Result<WorthQueryApplicationEffectEntity<BankSchema, JournalEntry>, HandlerExecutionDenial>
 where
     Binding: ApplicationMutationBinding<BankSchema>,
+    AccountingRevision: worth_query_host::facade::declaration::application_schema::OperationWrites<Binding::Operation>,
 
     JournalEntry: OperationCreates<Binding::Operation>,
     Posting: OperationCreates<Binding::Operation>,

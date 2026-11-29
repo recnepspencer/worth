@@ -368,3 +368,6 @@ impl<Schema: TopologySchemaBinding> WorthQueryApplicationProducerBinding<Schema>
             WorthQueryDecisionContextDependencies::NONE,
         ));
 }
+
+impl worth_query_decl::facade::application_schema::OperationWrites<PreserveFinalPlanarOutput> for PositionY {}
+impl worth_query_decl::facade::application_schema::OperationWrites<PreserveFinalPlanarOutput> for Length {}

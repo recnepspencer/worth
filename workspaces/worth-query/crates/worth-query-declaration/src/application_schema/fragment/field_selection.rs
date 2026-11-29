@@ -79,6 +79,13 @@ where
         A: In<F::Members, (EP, AP), (F, E)>,
         F::Bindings: Record<A::Row>,
     {
+        Self::from_proven_path(path)
+    }
+
+    pub(super) const fn from_proven_path(path: &'static str) -> Self
+    where
+        F::Bindings: Record<A::Row>,
+    {
         Self {
             path,
             fragment_name: F::NAME,
@@ -134,9 +141,13 @@ impl<F, E, A, T> sealed::Sealed for FieldSelection<F, E, A, T> {}
 /// A field selected from an owned record. The constructor proves membership;
 /// declaration or installed metadata proves the path and the exact value codec.
 pub trait RecordSelection: sealed::Sealed + Copy + Send + Sync + 'static {
+    type Fragment;
     type Entity;
     type Aspect;
     type Value: 'static;
+    /// Marker named in the operation's compile-time write declaration.
+    /// Path-based selections use their selector type; nominal columns use their key.
+    type WriteMarker;
     type Binding: crate::application_schema::ApplicationReadableScalarValueBinding<
         Value = Self::Value,
     >;
@@ -174,9 +185,11 @@ impl<F: Fragment, E: Entity, A: Aspect, T: 'static> RecordSelection for FieldSel
 where
     F::Bindings: Scalar<T> + Record<A::Row>,
 {
+    type Fragment = F;
     type Entity = E;
     type Aspect = A;
     type Value = T;
+    type WriteMarker = Self;
     type Binding = <F::Bindings as Scalar<T>>::Binding;
     fn checked(self) -> Result<RecordField<E, A, T>, ApplicationSchemaDeclarationDenial> {
         self.resolve()

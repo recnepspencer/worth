@@ -116,12 +116,14 @@ impl Registration<Fixture> for ChangeForm {
             .operation_read_record(operation, Fixture, Item, Form)
             .operation_read_record(operation, Fixture, Item, Note)
             .operation_read_record(operation, Fixture, Item, RequiredNote)
+            .operation_read_record(operation, Fixture, Item, crate::fragment_edit_fixture::MixedNote)
             .operation_create(operation, entity(Fixture, Item))
             .operation_write_record(operation, Fixture, Item, ItemIdentity)
             .operation_write_record(operation, Fixture, Item, Metrics)
             .operation_write_record(operation, Fixture, Item, Noted)
             .operation_write_record(operation, Fixture, Item, Note)
             .operation_write_record(operation, Fixture, Item, RequiredNote)
+            .operation_write_record(operation, Fixture, Item, crate::fragment_edit_fixture::MixedNote)
             .operation_write_record(operation, Fixture, Item, Named)
             .operation_write_record(operation, Fixture, Item, Measured))
     }
@@ -175,3 +177,8 @@ impl Registration<Fixture> for InspectOptional {
             .operation_read_record(operation, Authentication, OptionalItem, OptionalForm))
     }
 }
+
+impl worth_query_decl::facade::application_schema::OperationWrites<ChangeForm> for FieldSelection<Fixture, Item, Measured, u64> {}
+impl worth_query_decl::facade::application_schema::OperationWrites<ChangeForm> for FieldSelection<Fixture, Item, Note, String> {}
+
+impl OperationWrites<ChangeForm> for crate::fragment_edit_fixture::ContentKey {}

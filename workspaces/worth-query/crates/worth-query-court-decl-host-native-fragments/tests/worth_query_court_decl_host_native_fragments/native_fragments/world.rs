@@ -110,6 +110,7 @@ impl World {
                     11u64,
                 )
                 .unwrap();
+                seed = seed.field(worth_query_testkit_decl::fragment_edit_fixture::KEY, 17);
                 for (path, value) in [
                     ("components[0]", 2u64),
                     ("components[1]", 3),

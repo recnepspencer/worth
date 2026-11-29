@@ -40,7 +40,9 @@ pub(super) struct RegionOutputInput {
 worth_query_structured_value_binding!(pub(super) RegionOutputInputBinding for RegionOutputInput {
     identity: "worth.query.certification.region-output-input.v1"
 });
-worth_query_operation!(pub(super) TotalRegionOutput for Schema: TopologyModelBinding, input RegionOutputInputBinding);
+worth_query_operation!(pub(super) TotalRegionOutput for Schema: TopologyModelBinding, input RegionOutputInputBinding;
+    writes [Length, EntryValueBits]
+);
 worth_query_operation_reads!(TotalRegionOutput =>[Body,EntrySet,EntrySetMember,SetEntry]);
 
 worth_query_operation_creates!(TotalRegionOutput => [Body]);

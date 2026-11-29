@@ -14,7 +14,9 @@ pub enum Denial {}
 worth_query_structured_value_binding!(pub InputBinding for RequestEdge { identity: "maintained-generated-geometry.request-input.v1" });
 worth_query_structured_value_binding!(pub ResultBinding for Changed { identity: "maintained-generated-geometry.request-result.v1" });
 worth_query_structured_value_binding!(pub DenialBinding for Denial { identity: "maintained-generated-geometry.request-denial.v1" });
-worth_query_operation!(pub RequestGeneratedEdge for Catalog, input InputBinding);
+worth_query_operation!(pub RequestGeneratedEdge for Catalog, input InputBinding;
+    writes [DirectoryNote]
+);
 worth_query_operation_reads!(RequestGeneratedEdge => [Directory]);
 
 fn scope(input: &RequestEdge) -> String {

@@ -16,7 +16,9 @@ pub struct Edit {
     pub value: u64,
 }
 worth_query_structured_value_binding!(pub InputBinding for Edit { identity: "numeric-scalar.edit-input.v1" });
-worth_query_operation!(pub SetScalar for NumericSchema, input InputBinding);
+worth_query_operation!(pub SetScalar for NumericSchema, input InputBinding;
+    writes [Value]
+);
 
 fn key(input: &Edit) -> String {
     input.key.clone()

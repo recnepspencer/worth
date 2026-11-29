@@ -282,3 +282,10 @@ impl FinancialCourtroomWorld {
         }
     }
 }
+
+impl worth_query_host::facade::declaration::application_schema::OperationWrites<AmendMarket> for MarketRevisionField {}
+impl worth_query_host::facade::declaration::application_schema::OperationWrites<AmendMarket> for MarketLifecycleField {}
+impl worth_query_host::facade::declaration::application_schema::OperationWrites<AmendMarket> for CurveZeroRateField {}
+impl worth_query_host::facade::declaration::application_schema::OperationWrites<AmendMarket> for QuoteMidField {}
+impl worth_query_host::facade::declaration::application_schema::OperationWrites<AmendMarket> for PortfolioValueField {}
+impl worth_query_host::facade::declaration::application_schema::OperationWrites<AmendMarket> for PortfolioDeskField {}

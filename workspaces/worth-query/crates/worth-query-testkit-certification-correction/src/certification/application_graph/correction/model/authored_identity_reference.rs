@@ -28,7 +28,9 @@ impl Inspect {
     }
 }
 worth_query_structured_value_binding!(pub Input for Inspect { identity: "authored-identity.inspect.input.v1" });
-worth_query_operation!(pub Operation for NumericSchema, input Input);
+worth_query_operation!(pub Operation for NumericSchema, input Input;
+    writes [Primary]
+);
 worth_query_operation_reads!(Operation => [Number, AuthoredReference]);
 
 pub struct Decision {

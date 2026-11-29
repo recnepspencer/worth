@@ -182,3 +182,5 @@ pub fn install(
     child::install(setup)?;
     setup.handler::<Binding, _>(Handler)
 }
+
+impl worth_query_decl::facade::application_schema::OperationWrites<Stir> for ModelValue {}

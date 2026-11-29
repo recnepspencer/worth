@@ -18,7 +18,9 @@ pub struct Input {
     pub reads: Reads,
 }
 worth_query_structured_value_binding!(pub InputBinding for Input { identity: "canonical-admission.input.v1" });
-worth_query_operation!(pub Advance for AdmissionSchema, input InputBinding);
+worth_query_operation!(pub Advance for AdmissionSchema, input InputBinding;
+    writes [CounterField]
+);
 worth_query_operation_reads!(Advance => [ChildLink]);
 
 #[derive(Clone, Debug, PartialEq, Eq)]

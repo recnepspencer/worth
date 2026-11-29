@@ -29,12 +29,15 @@ pub trait NodeProfile<S>: 'static {
         Binding = U64ApplicationValueBinding,
     >;
     type Value: RecordSelection<
+        WriteMarker: OperationWrites<parameter_inverse::EditOp>
+            + OperationWrites<coupled::producer::Operation>,
         Entity = Self::Node,
         Aspect = Values,
         Value = u64,
         Binding = U64ApplicationValueBinding,
     >;
     type Word: RecordSelection<
+        WriteMarker: OperationWrites<coupled::producer::Operation>,
         Entity = Self::Node,
         Aspect = content::Payload,
         Value = ContentRefId,

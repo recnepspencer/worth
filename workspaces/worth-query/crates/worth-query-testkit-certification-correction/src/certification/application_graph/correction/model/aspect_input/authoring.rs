@@ -26,7 +26,9 @@ pub enum Action {
     WrongAspect,
 }
 worth_query_structured_value_binding!(pub InputBinding for AspectEdit { identity: "numeric-aspect.edit-input.v1" });
-worth_query_operation!(pub EditInputAspect for NumericSchema, input InputBinding);
+worth_query_operation!(pub EditInputAspect for NumericSchema, input InputBinding;
+    writes [Bias]
+);
 
 worth_query_decl::facade::// Deliberately overclaims a Rust capability: the installed program still grants only InputFacts.
 worth_query_operation_removes_aspects!(EditInputAspect => [InputFacts, NumberFacts]);

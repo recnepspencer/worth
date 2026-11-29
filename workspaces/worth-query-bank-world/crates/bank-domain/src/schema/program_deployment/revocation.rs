@@ -19,7 +19,9 @@ worth_query_portable_type!(ProgramDeploymentRevocationInput => "worth.bank.progr
 worth_query_structured_value_binding!(pub ProgramDeploymentRevocationInputBinding for ProgramDeploymentRevocationInput {
     identity: "worth.bank.program-deployment-revocation-input.v1"
 });
-worth_query_operation!(pub ProgramDeploymentRevocationOperation for BankSchema, input ProgramDeploymentRevocationInputBinding);
+worth_query_operation!(pub ProgramDeploymentRevocationOperation for BankSchema, input ProgramDeploymentRevocationInputBinding;
+    writes [ProgramDeploymentGrantStatus]
+);
 worth_query_decl::facade::worth_query_operation_requires!(ProgramDeploymentRevocationOperation => [RevokeProgramDeploymentGrant]);
 
 #[derive(Clone, Debug)]

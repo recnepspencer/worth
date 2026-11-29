@@ -14,7 +14,9 @@ pub(super) struct Input {
     pub(super) entries: String,
 }
 worth_query_structured_value_binding!(pub(super) InputBinding for Input { identity: "courtroom-equal-root-input" });
-worth_query_operation!(pub(super) PublishRoot for Schema: TopologySchemaBinding, input InputBinding);
+worth_query_operation!(pub(super) PublishRoot for Schema: TopologySchemaBinding, input InputBinding;
+    writes [Length]
+);
 worth_query_operation_reads!(PublishRoot =>[Body]);
 
 pub(super) struct Binding;

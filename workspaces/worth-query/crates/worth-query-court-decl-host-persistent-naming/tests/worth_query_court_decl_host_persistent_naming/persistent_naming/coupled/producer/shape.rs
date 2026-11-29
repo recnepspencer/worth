@@ -143,3 +143,5 @@ pub fn declare(
         )
         .application_mutation_binding::<Binding>()
 }
+
+impl worth_query_decl::facade::application_schema::OperationWrites<Shape> for ModelValue {}

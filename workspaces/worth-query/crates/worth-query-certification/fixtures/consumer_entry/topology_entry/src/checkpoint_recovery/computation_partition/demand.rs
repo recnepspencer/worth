@@ -31,7 +31,9 @@ pub(super) struct RegionTotalsDemand {
 worth_query_structured_value_binding!(pub(super) RegionTotalsDemandInputBinding for RegionTotalsDemand {
     identity: "worth.query.certification.region-totals-demand-input.v1"
 });
-worth_query_operation!(pub(super) TotalRegions for Schema: TopologySchemaBinding, input RegionTotalsDemandInputBinding);
+worth_query_operation!(pub(super) TotalRegions for Schema: TopologySchemaBinding, input RegionTotalsDemandInputBinding;
+    writes [PositionY]
+);
 worth_query_operation_reads!(TotalRegions =>[Body,EntrySet,EntrySetMember,SetEntry]);
 
 pub(super) struct RegionTotalsDemandBinding<Schema>(PhantomData<fn() -> Schema>);

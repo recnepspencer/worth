@@ -17,7 +17,9 @@ worth_query_portable_type!(CheckOrbitInput => "worth.query.test.check-orbit-inpu
 worth_query_structured_value_binding!(pub CheckOrbitInputBinding for CheckOrbitInput {identity:"worth.query.test.check-orbit-input.v1"});
 worth_query_portable_type!(CheckOrbitOutcome => "worth.query.test.check-orbit-outcome.v1");
 worth_query_structured_value_binding!(pub CheckOrbitOutcomeBinding for CheckOrbitOutcome {identity:"worth.query.test.check-orbit-outcome.v1"});
-worth_query_operation!(pub CheckOrbit for S: OrbitModel,input CheckOrbitInputBinding);
+worth_query_operation!(pub CheckOrbit for S: OrbitModel,input CheckOrbitInputBinding;
+    writes [Marked]
+);
 worth_query_operation_reads!(CheckOrbit => [Node, Next]);
 
 worth_query_mutation_binding!(pub CheckOrbitBinding for CheckOrbitInput,

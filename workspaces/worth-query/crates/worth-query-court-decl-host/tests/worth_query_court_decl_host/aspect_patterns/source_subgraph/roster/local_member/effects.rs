@@ -244,3 +244,9 @@ impl OperationHandler<Schema, RestoreBinding> for Handler {
         }
     }
 }
+
+impl worth_query_declaration::facade::application_schema::OperationWrites<DeleteMember> for SourceValue {}
+impl worth_query_declaration::facade::application_schema::OperationWrites<DeleteMember> for Value {}
+
+impl worth_query_declaration::facade::application_schema::OperationWrites<RestoreMember> for SourceValue {}
+impl worth_query_declaration::facade::application_schema::OperationWrites<RestoreMember> for Value {}

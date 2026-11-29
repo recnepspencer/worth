@@ -217,7 +217,9 @@ pub struct AmendTemporalInput {
 worth_query_portable_type!(AmendTemporalInput => "worth.query.test.host.temporal.amend_input.v1");
 
 worth_query_structured_value_binding!(pub TemporalInputBinding for TemporalInput { identity: "worth.query.test.host.temporal.input.v1" });
-worth_query_operation!(pub ExecuteTemporal for TemporalHostSchema, input TemporalInputBinding);
+worth_query_operation!(pub ExecuteTemporal for TemporalHostSchema, input TemporalInputBinding;
+    writes [IntentRevisionField, IntentLifecycleField]
+);
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct TemporalExecutionNotice {
@@ -230,7 +232,9 @@ worth_query_structured_value_binding!(pub TemporalExecutionNoticeBinding for Tem
 worth_query_effect!(pub TemporalExecutionEffect for TemporalHostSchema, payload TemporalExecutionNoticeBinding);
 worth_query_operation_emits!(ExecuteTemporal => [TemporalExecutionEffect]);
 worth_query_structured_value_binding!(pub AmendTemporalInputBinding for AmendTemporalInput { identity: "worth.query.test.host.temporal.amend_input.v1" });
-worth_query_operation!(pub AmendTemporal for TemporalHostSchema, input AmendTemporalInputBinding);
+worth_query_operation!(pub AmendTemporal for TemporalHostSchema, input AmendTemporalInputBinding;
+    writes [IntentRevisionField, IntentLifecycleField]
+);
 
 worth_query_operation!(pub RevokeTemporalPrincipal for TemporalHostSchema, input TemporalInputBinding);
 

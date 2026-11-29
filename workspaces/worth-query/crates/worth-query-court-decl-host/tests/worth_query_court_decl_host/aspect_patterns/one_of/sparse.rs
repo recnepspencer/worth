@@ -76,7 +76,9 @@ impl OperationReads<Edit> for Companion {}
 impl OperationLinks<Edit> for Companion {}
 impl OperationUnlinks<Edit> for Companion {}
 worth_query_structured_value_binding!(pub InputValue for Input {identity: "native-record-patterns.sparse.input.v1"});
-worth_query_operation!(pub Edit for Schema, input InputValue);
+worth_query_operation!(pub Edit for Schema, input InputValue;
+    writes [AnnotationValue]
+);
 worth_query_operation_reads!(Edit => [Record]);
 worth_query_operation_removes_aspects!(Edit => [First, Second, Third, Annotation]);
 pub struct Outputs;

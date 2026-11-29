@@ -146,6 +146,7 @@ impl<Schema, Operation, Input, Scope>
         field: &worth_query_declaration::facade::application_schema::ApplicationFieldBindingLocus,
         value: std::borrow::Cow<'_, worth_foundational::facade::AspectValue>,
     ) -> Result<(), WorthQueryApplicationAttemptDenial> {
+        self.native_effects().scalar_body_field_locator(field)?;
         self.initialize_encoded_field(target, field, value)
     }
 
@@ -221,7 +222,9 @@ impl<Schema, Operation, Input, Scope>
         entity: &str,
     ) -> Result<(), WorthQueryApplicationAttemptDenial> {
         let target = target.borrowed();
-        let grant = target.created_effect.map_or(&self.program, |position| self.creation_grant(position));
+        let grant = target
+            .created_effect
+            .map_or(&self.program, |position| self.creation_grant(position));
         core::validate_target(grant, target, entity)
     }
 

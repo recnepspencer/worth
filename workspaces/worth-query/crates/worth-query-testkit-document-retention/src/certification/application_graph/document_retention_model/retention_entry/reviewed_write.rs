@@ -107,6 +107,7 @@ where
         Decision = WorthQueryInvariantMutationTarget<DocumentRetentionSchema, Document>,
         Denial = SetRetentionDenial,
     >,
+    DocumentRetentionField: OperationWrites<Binding::Operation>,
 {
     fn declared_durable_capabilities() -> Option<
         &'static [worth_query_host::facade::primary_graph::WorthQueryOperationDurableCapability],

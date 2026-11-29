@@ -46,7 +46,9 @@ impl<F: Fragment, E: Entity, R: Relation, A: Aspect, T: 'static> RecordSelection
 where
     F::Bindings: Scalar<T> + Record<A::Row>,
 {
+    type Fragment = F;
     type Entity = R;
+    type WriteMarker = Self;
     type Aspect = A;
     type Value = T;
     type Binding = <F::Bindings as Scalar<T>>::Binding;

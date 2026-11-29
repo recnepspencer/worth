@@ -270,3 +270,5 @@ pub struct NoteDecision {
     pub target: WorthQueryInvariantMutationTarget<DeskSchema, Desk>,
     pub noted_at: CanonicalTimestamp,
 }
+
+impl worth_query_decl::facade::application_schema::OperationWrites<NoteDeskOp> for NotedAt {}

@@ -38,7 +38,9 @@ worth_query_structured_value_binding!(pub EntryCorrectionDenialBinding for Entry
 worth_query_structured_value_binding!(pub EntryCorrectionInput for EntryCorrection {
     identity: "worth.query.certification.entry-correction-input.v1"
 });
-worth_query_operation!(pub CorrectEntryValue for Schema: TopologySchemaBinding, input EntryCorrectionInput);
+worth_query_operation!(pub CorrectEntryValue for Schema: TopologySchemaBinding, input EntryCorrectionInput;
+    writes [EntryValueBits]
+);
 worth_query_operation_reads!(CorrectEntryValue =>[Body,BodyEntrySet,EntrySet,EntrySetMember,SetEntry]);
 
 pub struct EntryCorrectionBinding<Schema>(PhantomData<fn() -> Schema>);

@@ -98,6 +98,7 @@ fn author_movement<Binding>(
 ) -> Result<MoneyMovementResult, HandlerExecutionDenial>
 where
     Binding: ApplicationMutationBinding<BankSchema>,
+    bank_domain::schema::AccountingRevision: worth_query_host::facade::declaration::application_schema::OperationWrites<Binding::Operation>,
 
     bank_domain::schema::JournalEntry:
         worth_query_host::facade::domain::OperationCreates<Binding::Operation>,

@@ -16,7 +16,9 @@ pub struct DisablePrincipal {
     pub identity: u64,
 }
 worth_query_structured_value_binding!(pub InputBinding for DisablePrincipal { identity: "numeric-correction.disable-principal.input.v1" });
-worth_query_operation!(pub Disable for NumericSchema, input InputBinding);
+worth_query_operation!(pub Disable for NumericSchema, input InputBinding;
+    writes [MappingStatusField]
+);
 
 pub fn identity(input: &DisablePrincipal) -> WorthQueryExternalPrincipalIdentity {
     if input.identity == 1 {

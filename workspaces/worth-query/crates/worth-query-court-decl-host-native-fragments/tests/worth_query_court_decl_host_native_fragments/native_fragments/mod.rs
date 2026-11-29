@@ -29,6 +29,7 @@ pub(crate) fn measured() -> Measurements {
 }
 
 mod extensions;
+mod fragment_edits;
 
 mod relation_compile_fail;
 

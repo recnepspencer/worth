@@ -61,7 +61,9 @@ pub struct Decision {
 worth_query_structured_value_binding!(pub InputBinding for Edit { identity:"event-catalog.history.input.v1" });
 worth_query_structured_value_binding!(pub ResultBinding for Changed { identity:"event-catalog.history.result.v1" });
 worth_query_structured_value_binding!(pub DenialBinding for Denial { identity:"event-catalog.history.denial.v1" });
-worth_query_operation!(pub EditHistory for Catalog,input InputBinding);
+worth_query_operation!(pub EditHistory for Catalog,input InputBinding;
+    writes [ItemName]
+);
 worth_query_operation_reads!(EditHistory=> [Directory,Item,Previous,Retires,Contains]);
 worth_query_operation_links!(EditHistory=>[Previous,Retires,Contains,catalog_authorization::DirectoryParent<Directory>]);
 worth_query_operation_creates!(EditHistory=>[Directory,Item]);

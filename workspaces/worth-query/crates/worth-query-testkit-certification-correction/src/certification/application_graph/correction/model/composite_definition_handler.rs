@@ -59,3 +59,6 @@ impl OperationHandler<NumericSchema, Binding> for Handler {
         }
     }
 }
+
+impl worth_query_decl::facade::application_schema::OperationWrites<ChangeDefinition> for Primary {}
+impl worth_query_decl::facade::application_schema::OperationWrites<ChangeDefinition> for DefinitionRevision {}

@@ -18,7 +18,9 @@ pub struct Denial;
 worth_query_structured_value_binding!(pub InputBinding for Edit { identity: "content-door.input.v1" });
 worth_query_structured_value_binding!(pub ResultBinding for Edited { identity: "content-door.result.v1" });
 worth_query_structured_value_binding!(pub DenialBinding for Denial { identity: "content-door.denial.v1" });
-worth_query_operation!(pub Change for Schema, input InputBinding);
+worth_query_operation!(pub Change for Schema, input InputBinding;
+    writes [UnboundValues, Values, OtherValues, VersionedValues]
+);
 
 worth_query_operation_creates!(Change => [Record]);
 worth_query_operation_removes_aspects!(Change => [Samples]);

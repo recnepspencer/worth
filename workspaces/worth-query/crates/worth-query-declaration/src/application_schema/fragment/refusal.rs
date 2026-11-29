@@ -15,6 +15,7 @@ pub enum RecordRefusalKind {
     Decode(ApplicationValueDecodeDenial),
     Constructor(Box<dyn std::error::Error + Send + Sync>),
     MissingField,
+    InvalidRecordPresence,
     DuplicateField,
     UnexpectedField,
     InvalidFieldName,

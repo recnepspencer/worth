@@ -81,3 +81,6 @@ pub fn declare(
         )
         .application_mutation_binding::<Binding>()
 }
+
+impl worth_query_decl::facade::application_schema::OperationWrites<HoldName> for HeldTarget {}
+impl worth_query_decl::facade::application_schema::OperationWrites<HoldName> for HeldAnchor {}

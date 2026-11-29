@@ -42,7 +42,6 @@ pub trait EffectProgramBuilderAuthoringInternalPort<Schema, Operation, Input, Sc
         value: Cow<'_, AspectValue>,
     ) -> Result<(), WorthQueryApplicationAttemptDenial>;
 
-
     fn field_locator(
         &self,
         entity: &str,
@@ -110,6 +109,8 @@ pub trait EffectProgramBuilderAuthoringInternalPort<Schema, Operation, Input, Sc
         value: &C::Value,
     ) -> Result<(), ContentWriteDenial>
     where
+        F::WriteMarker:
+            worth_query_declaration::facade::application_schema::OperationWrites<Operation>,
         F: RecordSelection<Entity = E>,
         F::Binding: ApplicationContentReferenceBinding,
         C: ApplicationContentBinding;

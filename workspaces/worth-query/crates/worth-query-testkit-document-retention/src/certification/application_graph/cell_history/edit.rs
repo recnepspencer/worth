@@ -18,7 +18,9 @@ pub enum Denied {
 worth_query_structured_value_binding!(pub InputBinding for EditCell {identity:"cell-history.edit.input.v1"});
 worth_query_structured_value_binding!(pub ResultBinding for Edited {identity:"cell-history.edit.result.v1"});
 worth_query_structured_value_binding!(pub DenialBinding for Denied {identity:"cell-history.edit.denial.v1"});
-worth_query_operation!(pub Edit for Schema,input InputBinding);
+worth_query_operation!(pub Edit for Schema,input InputBinding;
+    writes [CellValue]
+);
 worth_query_operation_reads!(Edit=>[OwnsCell]);
 fn feature(input: &EditCell) -> u64 {
     input.feature

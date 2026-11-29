@@ -35,7 +35,9 @@ where
         + WorthQueryTemporalIntentRevisionValue,
     LifecycleField: worth_query_declaration::facade::application_schema::fragment::RecordSelection<Entity = IntentEntity, Value = LifecycleValue>,
     LifecycleField::Binding: ApplicationScalarValueBinding<Value = LifecycleValue>,
-    DueField: WorthQueryTemporalDueFieldWriter<Schema, IntentEntity>,
+    RevisionField::WriteMarker: worth_query_declaration::facade::application_schema::OperationWrites<Operation>,
+    LifecycleField::WriteMarker: worth_query_declaration::facade::application_schema::OperationWrites<Operation>,
+    DueField: WorthQueryTemporalDueFieldWriter<Schema, IntentEntity, Operation>,
 {
     pub(super) fn commit_projected_temporal_effect<Clock>(
         &self,

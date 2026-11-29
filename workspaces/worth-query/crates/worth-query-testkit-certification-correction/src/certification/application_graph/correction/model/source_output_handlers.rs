@@ -209,3 +209,7 @@ impl OperationHandler<NumericSchema, RetireBinding> for RetireHandler {
         }
     }
 }
+
+impl worth_query_decl::facade::application_schema::OperationWrites<IssueOperation> for Secondary {}
+
+impl worth_query_decl::facade::application_schema::OperationWrites<RecordOperation> for Primary {}

@@ -177,7 +177,7 @@ impl NativeFragmentRead<'_, '_> {
                         .transpose()?;
                     Ok(())
                 })?;
-            if let Some(raw) = raw.filter(|_| !field.internal_presence()) {
+            if let Some(raw) = raw.filter(|_| !field.root_presence()) {
                 values.insert(path, raw);
             }
         }

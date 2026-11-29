@@ -299,7 +299,7 @@ where
     ) -> Result<(), String>
     where
         Schema: ApplicationSchema,
-        DueField: WorthQueryTemporalDueFieldWriter<Schema, IntentEntity>,
+        DueField: WorthQueryTemporalDueFieldWriter<Schema, IntentEntity, Operation>,
     {
         if !self.invariant.belongs_to_installation(
             publication.bootstrap.runtime_authority,

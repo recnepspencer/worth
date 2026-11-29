@@ -312,3 +312,5 @@ fn build_retained_status_program(
         .unwrap();
     effects.finish().unwrap()
 }
+
+impl worth_query_declaration::facade::application_schema::OperationWrites<ExactStatusRetentionOperation> for AccountStatus {}

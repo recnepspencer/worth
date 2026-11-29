@@ -24,7 +24,9 @@ pub struct PlanarInitialAdjustment {
 worth_query_structured_value_binding!(pub PlanarInitialAdjustmentInputBinding for PlanarInitialAdjustment {
     identity: "worth.query.certification.planar-initial-adjustment-input.v1"
 });
-worth_query_operation!(pub AdjustInitialPlanar for Schema: TopologySchemaBinding, input PlanarInitialAdjustmentInputBinding);
+worth_query_operation!(pub AdjustInitialPlanar for Schema: TopologySchemaBinding, input PlanarInitialAdjustmentInputBinding;
+    writes [PositionY]
+);
 worth_query_operation_reads!(AdjustInitialPlanar => [Body]);
 
 worth_query_mutation_binding! {

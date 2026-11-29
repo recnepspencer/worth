@@ -151,7 +151,9 @@ worth_query_operation_reads!(InspectWalk => [Node, Next]);
 pub struct SetActiveInput;
 worth_query_portable_type!(SetActiveInput => "worth.query.test.activate-walk-root.v1");
 worth_query_structured_value_binding!(pub SetActiveInputBinding for SetActiveInput { identity: "worth.query.test.activate-walk-root.v1" });
-worth_query_operation!(pub SetActive for WalkSchema, input SetActiveInputBinding);
+worth_query_operation!(pub SetActive for WalkSchema, input SetActiveInputBinding;
+    writes [Active]
+);
 worth_query_operation_requires!(SetActive => [EditNode]);
 worth_query_operation_reads!(SetActive => [Node]);
 

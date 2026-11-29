@@ -53,6 +53,14 @@ impl<Set: Scalar<T>, T: 'static> Shape<T, Set> for ScalarRecord<Set, T> {
         <Set as ScalarValue<T>>::encode(value, prefix, &mut values)?;
         Ok(values)
     }
+    fn encode_field_into(
+        &self,
+        value: &T,
+        prefix: &str,
+        output: &mut BTreeMap<String, ApplicationValue>,
+    ) -> Result<(), RecordRefusal> {
+        <Set as ScalarValue<T>>::encode(value, prefix, output)
+    }
     fn decode_fields(
         &self,
         values: &BTreeMap<String, ApplicationValue>,

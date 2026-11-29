@@ -3,7 +3,8 @@
 use super::{CandidateEntity, FragmentDenial, ObservedTarget, View, Writing};
 use std::marker::PhantomData;
 use worth_query_declaration::facade::application_schema::fragment::{
-    Aspect, BindingSet, Entity, Fragment, In, Record, Relation,
+    Aspect, AspectDefinition, BindingSet, Entity, EntityEdit, Fragment, FragmentDefinition, In,
+    Record, Relation,
 };
 
 impl<F: Fragment> View<'_, F, Writing<'_>> {
@@ -42,6 +43,8 @@ impl<F: Fragment> View<'_, F, Writing<'_>> {
         })
     }
 
+    /// Replaces the complete row. After creation, a row containing a key or
+    /// read-only column requires [Self::apply_edit] for updates.
     #[inline(always)]
     pub fn write<E, A, EntityWitness, AspectWitness>(
         &mut self,
@@ -55,25 +58,59 @@ impl<F: Fragment> View<'_, F, Writing<'_>> {
         A: Aspect + In<F::Members, (EntityWitness, AspectWitness), (F, E)>,
         F::Bindings: Record<A::Row>,
     {
-        let entity = crate::equality_type_id::EqualityTypeId::of::<E>().into_external();
-        let aspect = crate::equality_type_id::EqualityTypeId::of::<A>().into_external();
-        let definition = record_for_write(
-            self.definition,
-            &target.erased,
-            entity,
-            aspect,
-            E::NAME,
-            A::NAME,
-        )?;
+        let definition = installed_aspect::<E, A>(self.definition)?;
+        if target.erased.created_effect.is_none()
+            && let Some(field) = definition.fields().iter().find(|field| !field.writable())
+        {
+            return Err(FragmentDenial::ReadOnly {
+                path: field.path().to_owned(),
+            });
+        }
         let encoded = definition.encode::<F::Bindings, A::Row>(value)?;
         write_record(
             self.access.port,
             self.definition,
             &target.erased,
-            (entity, aspect, E::NAME),
+            (
+                crate::equality_type_id::EqualityTypeId::of::<E>().into_external(),
+                crate::equality_type_id::EqualityTypeId::of::<A>().into_external(),
+                E::NAME,
+            ),
             definition,
             encoded,
         )
+    }
+
+    /// Updates an existing row using only the selected columns.
+    /// Use a whole-row write to initialize a new entity or replace a nested
+    /// optional record. A partial edit cannot switch an exclusive case.
+    pub fn apply_edit<E, A, EntityWitness, AspectWitness>(
+        &mut self,
+        target: &CandidateEntity<E>,
+        _: A,
+        edit: EntityEdit<F, E, A>,
+    ) -> Result<(), FragmentDenial>
+    where
+        E: Entity,
+        A: Aspect + In<F::Members, (EntityWitness, AspectWitness), (F, E)>,
+    {
+        let definition = installed_aspect::<E, A>(self.definition)?;
+        let changes = edit.into_changes().map(|(column, value)| {
+            let field = self.definition.selected_column(column).ok_or_else(|| FragmentDenial::InvalidField {
+                path: column.field().to_owned(),
+            })?;
+            if !field.writable() {
+                return Err(FragmentDenial::ReadOnly { path: field.path().to_owned() });
+            }
+            if field.within_optional_record()
+                || (value.is_none()
+                && field.presence() != worth_query_declaration::facade::application_schema::ApplicationFieldPresence::Optional)
+            {
+                return Err(FragmentDenial::InvalidField { path: field.path().to_owned() });
+            }
+            Ok((field, value))
+        }).collect::<Result<Vec<_>, _>>()?;
+        self.access.port.edit(&target.erased, definition, changes)
     }
 
     #[inline(always)]
@@ -98,33 +135,19 @@ impl<F: Fragment> View<'_, F, Writing<'_>> {
     }
 }
 
-fn record_for_write<'a>(
-    fragment: &'a worth_query_declaration::facade::application_schema::fragment::FragmentDefinition,
-    target: &super::ErasedCandidate,
-    entity: std::any::TypeId,
-    aspect: std::any::TypeId,
-    entity_name: &'static str,
-    aspect_name: &'static str,
-) -> Result<
-    &'a worth_query_declaration::facade::application_schema::fragment::AspectDefinition,
-    FragmentDenial,
-> {
-    let definition =
-        fragment
-            .aspect_by_identity(entity, aspect)
-            .ok_or(FragmentDenial::MemberNotInstalled {
-                entity: entity_name,
-                member: aspect_name,
-            })?;
-    if target.created_effect.is_none()
-        && let Some(field) = definition.fields().iter().find(|field| !field.writable())
-    {
-        return Err(FragmentDenial::ReadOnly {
-            path: field.path().to_owned(),
-        });
-    }
-    Ok(definition)
+fn installed_aspect<E: Entity, A: Aspect>(
+    fragment: &FragmentDefinition,
+) -> Result<&AspectDefinition, FragmentDenial> {
+    let entity = crate::equality_type_id::EqualityTypeId::of::<E>().into_external();
+    let aspect = crate::equality_type_id::EqualityTypeId::of::<A>().into_external();
+    fragment
+        .aspect_by_identity(entity, aspect)
+        .ok_or(FragmentDenial::MemberNotInstalled {
+            entity: E::NAME,
+            member: A::NAME,
+        })
 }
+
 fn write_record(
     port: &mut dyn super::WritePort,
     fragment: &worth_query_declaration::facade::application_schema::fragment::FragmentDefinition,
