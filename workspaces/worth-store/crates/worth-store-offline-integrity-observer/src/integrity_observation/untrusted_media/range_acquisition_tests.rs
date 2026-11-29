@@ -1,4 +1,6 @@
 use super::BoundedMediaWalk;
+use crate::integrity_observation::observation_clock::monotonic_now;
+use crate::integrity_observation::temporary_root::next_scratch_id;
 use crate::{
     OfflineIndeterminatePhysicalReason, OfflineIntegrityObservationLimits, OfflineIntegrityOutcome,
 };
@@ -6,7 +8,7 @@ use std::io::{Seek, SeekFrom, Write};
 
 #[test]
 fn arena_ranges_charge_only_observed_bytes_and_reject_changed_source() {
-    let unique = getrandom::u64().expect("test scratch identity requires OS entropy");
+    let unique = next_scratch_id();
     let root =
         std::env::temp_dir().join(format!("worth-arena-range-{}-{unique}", std::process::id()));
     std::fs::create_dir(&root).unwrap();
@@ -18,7 +20,7 @@ fn arena_ranges_charge_only_observed_bytes_and_reject_changed_source() {
     file.write_all(b"routed bytes").unwrap();
     drop(file);
     let limits = OfflineIntegrityObservationLimits::new(8, 4096, 5, 4, 0, 10_000, 4096).unwrap();
-    let mut walk = BoundedMediaWalk::new(limits, root.clone(), worth_execution::MonotonicClock::system().now());
+    let mut walk = BoundedMediaWalk::new(limits, root.clone(), monotonic_now());
     let observed = walk.acquire_range(&path, 1, 1024 * 1024, 12).unwrap();
     assert_eq!(observed.bytes.as_ref(), b"routed bytes");
     assert_eq!(observed.byte_length, 16 * 1024 * 1024);
@@ -45,7 +47,7 @@ fn arena_ranges_charge_only_observed_bytes_and_reject_changed_source() {
 #[cfg(windows)]
 #[test]
 fn arena_range_rejects_same_length_path_replacement() {
-    let unique = getrandom::u64().expect("test scratch identity requires OS entropy");
+    let unique = next_scratch_id();
     let root = std::env::temp_dir().join(format!(
         "worth-arena-replacement-{}-{unique}",
         std::process::id()
@@ -55,7 +57,7 @@ fn arena_range_rejects_same_length_path_replacement() {
     let path = root.join("arena");
     std::fs::write(&path, b"old frame").unwrap();
     let limits = OfflineIntegrityObservationLimits::new(8, 4096, 5, 4, 0, 10_000, 4096).unwrap();
-    let mut walk = BoundedMediaWalk::new(limits, root.clone(), worth_execution::MonotonicClock::system().now());
+    let mut walk = BoundedMediaWalk::new(limits, root.clone(), monotonic_now());
     assert_eq!(
         walk.acquire_range(&path, 1, 0, 9).unwrap().bytes.as_ref(),
         b"old frame"

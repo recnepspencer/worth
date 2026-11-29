@@ -5,6 +5,7 @@ use super::super::reuse_source_fixture::{
 };
 use super::super::{ExtentRoute, Pending};
 use super::*;
+use crate::integrity_observation::observation_clock::monotonic_now;
 use crate::integrity_observation::OfflineIndeterminatePhysicalReason as Indeterminate;
 use crate::integrity_observation::OfflinePhysicalDamageCause as Cause;
 use crate::integrity_observation::{BoundedMediaWalk, OfflineIntegrityObservationLimits};
@@ -183,7 +184,7 @@ fn arena_bytes_that_no_route_accounts_for_hide_no_selected_row() {
         rows.remove(SOURCE_PUBLICATION);
         let root = std::env::temp_dir();
         let limits = OfflineIntegrityObservationLimits::new(8, 4096, 6, 4, 0, 10_000, 4096);
-        let started = worth_execution::MonotonicClock::system().now();
+        let started = monotonic_now();
         let mut media = BoundedMediaWalk::new(limits.unwrap(), root.clone(), started);
         let rows = walk_over(rows).finish(&root, &mut media, arena_routes_intact);
         let outcome = |row: usize| rows[row].outcome().clone();

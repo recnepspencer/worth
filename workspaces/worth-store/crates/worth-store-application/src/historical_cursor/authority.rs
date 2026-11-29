@@ -264,16 +264,11 @@ fn ct_eq_32(a: &[u8; 32], b: &[u8; 32]) -> bool {
 
 /// Generates a fresh unpredictable 256-bit per-Home MAC key.
 pub(crate) fn generate_home_mac_key(home_identity: &[u8; 16]) -> [u8; 32] {
-    let (mut h1, mut h2) = (
-        RandomState::new().build_hasher(),
-        RandomState::new().build_hasher(),
-    );
-    h1.write(home_identity);
-    h2.write_u32(std::process::id());
+    let mut entropy = [0_u8; 32];
+    getrandom::fill(&mut entropy).expect("historical cursor MAC key requires OS entropy");
     let mut hasher = Sha256::new();
     hasher.update(b"worth.historical.home.mac-key.v1");
     hasher.update(home_identity);
-    hasher.update(h1.finish().to_le_bytes());
-    hasher.update(h2.finish().to_le_bytes());
+    hasher.update(entropy);
     hasher.finalize().into()
 }

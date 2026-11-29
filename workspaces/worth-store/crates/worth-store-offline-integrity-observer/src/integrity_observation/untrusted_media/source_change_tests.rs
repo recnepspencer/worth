@@ -1,3 +1,5 @@
+use crate::integrity_observation::observation_clock::monotonic_now;
+use crate::integrity_observation::temporary_root::next_scratch_id;
 use std::fs;
 #[cfg(not(windows))]
 use std::thread;
@@ -12,7 +14,7 @@ use crate::{
 #[cfg(not(windows))]
 #[test]
 fn same_length_change_after_read_is_indeterminate() {
-    let unique = getrandom::u64().expect("test scratch identity requires OS entropy");
+    let unique = next_scratch_id();
     let root = std::env::temp_dir().join(format!(
         "worth-offline-source-change-{}-{unique}",
         std::process::id()
@@ -24,7 +26,7 @@ fn same_length_change_after_read_is_indeterminate() {
         OfflineIntegrityObservationLimits::new(8, 4096, 5, 4, 0, 10_000, 4096).expect("limits");
     let canonical_root = fs::canonicalize(&root).expect("canonical root");
     let path = canonical_root.join("artifact");
-    let mut walk = BoundedMediaWalk::new(limits, canonical_root, worth_execution::MonotonicClock::system().now());
+    let mut walk = BoundedMediaWalk::new(limits, canonical_root, monotonic_now());
     let outcome = walk.acquire_with_after_read(&path, 1, || {
         thread::sleep(Duration::from_millis(20));
         fs::write(&path, b"after!!!").expect("same-length mutation");
@@ -43,7 +45,7 @@ fn atomic_path_replacement_after_read_is_indeterminate() {
     let displaced = root.join("displaced");
     let canonical_root = fs::canonicalize(&root).expect("canonical root");
     let path = canonical_root.join("artifact");
-    let mut walk = BoundedMediaWalk::new(limits, canonical_root, worth_execution::MonotonicClock::system().now());
+    let mut walk = BoundedMediaWalk::new(limits, canonical_root, monotonic_now());
     let outcome = walk.acquire_with_after_read(&path, 1, || {
         fs::rename(&path, &displaced).expect("displace observed inode");
         fs::write(&path, b"after!!!").expect("install same-length replacement");
@@ -68,7 +70,7 @@ fn pre_open_escaping_symlink_swap_is_refused_before_read() {
     fs::write(&external, b"outside!").expect("external target");
     let canonical_root = fs::canonicalize(&root).expect("canonical root");
     let path = canonical_root.join("artifact");
-    let mut walk = BoundedMediaWalk::new(limits, canonical_root, worth_execution::MonotonicClock::system().now());
+    let mut walk = BoundedMediaWalk::new(limits, canonical_root, monotonic_now());
     let outcome = walk.acquire_with_before_open(&path, 1, || {
         fs::remove_file(&path).expect("remove admitted path");
         symlink(&external, &path).expect("install escaping symlink");
@@ -104,7 +106,7 @@ fn unknown_parent_symlink_swap_is_indeterminate_before_identity_registration() {
     let mut walk = BoundedMediaWalk::new(
         limits,
         fs::canonicalize(&root).expect("canonical root"),
-        worth_execution::MonotonicClock::system().now(),
+        monotonic_now(),
     );
     let classification = walk.classify_unrecognized_with_before_open(&unknown, || {
         fs::rename(&records, &displaced).expect("displace admitted parent");
@@ -129,7 +131,7 @@ fn unix_fixture(
     std::path::PathBuf,
     OfflineIntegrityObservationLimits,
 ) {
-    let unique = getrandom::u64().expect("test scratch identity requires OS entropy");
+    let unique = next_scratch_id();
     let root = std::env::temp_dir().join(format!(
         "worth-offline-{label}-{}-{unique}",
         std::process::id()
@@ -145,7 +147,7 @@ fn unix_fixture(
 #[cfg(windows)]
 #[test]
 fn live_observer_handle_denies_same_length_replacement() {
-    let unique = getrandom::u64().expect("test scratch identity requires OS entropy");
+    let unique = next_scratch_id();
     let root = std::env::temp_dir().join(format!(
         "worth-offline-source-lock-{}-{unique}",
         std::process::id()
@@ -158,7 +160,7 @@ fn live_observer_handle_denies_same_length_replacement() {
     let canonical_root = fs::canonicalize(&root).expect("canonical root");
     let path = canonical_root.join("artifact");
     let displaced = canonical_root.join("displaced");
-    let mut walk = BoundedMediaWalk::new(limits, canonical_root, worth_execution::MonotonicClock::system().now());
+    let mut walk = BoundedMediaWalk::new(limits, canonical_root, monotonic_now());
     let mut rename_denied = false;
     let mut write_denied = false;
     let acquired = walk
@@ -181,7 +183,7 @@ fn live_observer_handle_denies_same_length_replacement() {
 fn final_symlink_swap_is_refused_before_windows_read() {
     use std::os::windows::fs::symlink_file;
 
-    let unique = getrandom::u64().expect("test scratch identity requires OS entropy");
+    let unique = next_scratch_id();
     let root = std::env::temp_dir().join(format!(
         "worth-offline-final-link-{}-{unique}",
         std::process::id()
@@ -198,7 +200,7 @@ fn final_symlink_swap_is_refused_before_windows_read() {
     let path = canonical_root.join("artifact");
     let limits =
         OfflineIntegrityObservationLimits::new(8, 4096, 5, 4, 0, 10_000, 4096).expect("limits");
-    let mut walk = BoundedMediaWalk::new(limits, canonical_root, worth_execution::MonotonicClock::system().now());
+    let mut walk = BoundedMediaWalk::new(limits, canonical_root, monotonic_now());
     let outcome = walk.acquire_with_before_open(&path, 1, || {
         fs::remove_file(&path).expect("remove admitted file");
         symlink_file(&external, &path).expect("install final symlink");
@@ -217,7 +219,7 @@ fn final_symlink_swap_is_refused_before_windows_read() {
 fn unknown_parent_symlink_swap_is_refused_before_windows_registration() {
     use std::os::windows::fs::symlink_dir;
 
-    let unique = getrandom::u64().expect("test scratch identity requires OS entropy");
+    let unique = next_scratch_id();
     let root = std::env::temp_dir().join(format!(
         "worth-offline-parent-link-{}-{unique}",
         std::process::id()
@@ -237,7 +239,7 @@ fn unknown_parent_symlink_swap_is_refused_before_windows_registration() {
     let displaced = canonical_root.join("displaced-records");
     let limits =
         OfflineIntegrityObservationLimits::new(8, 4096, 5, 4, 0, 10_000, 4096).expect("limits");
-    let mut walk = BoundedMediaWalk::new(limits, canonical_root, worth_execution::MonotonicClock::system().now());
+    let mut walk = BoundedMediaWalk::new(limits, canonical_root, monotonic_now());
     let classification = walk.classify_unrecognized_with_before_open(&unknown, || {
         fs::rename(&records, &displaced).expect("displace admitted parent");
         symlink_dir(&external, &records).expect("install parent symlink");

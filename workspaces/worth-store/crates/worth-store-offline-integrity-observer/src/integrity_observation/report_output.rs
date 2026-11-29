@@ -1,3 +1,4 @@
+use super::observation_clock::monotonic_now;
 use std::fs::OpenOptions;
 use std::io::{self, Write};
 use std::time::{Duration, Instant};
@@ -54,7 +55,7 @@ fn emit_with(
     request: &OfflineIntegrityObservationRequest,
     encode: impl FnOnce() -> Result<String, OfflineIntegrityReportEmissionDenial>,
 ) -> Result<(), OfflineIntegrityReportEmissionDenial> {
-    let started = worth_execution::MonotonicClock::system().now();
+    let started = monotonic_now();
     let (_, destination) = prove_report_destination(
         request.store_root(),
         request.report_destination(),

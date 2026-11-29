@@ -6,19 +6,17 @@ use crate::media_acquisition::{
     acquire_read_only_media, OfflineMediaAcquisitionDenial, UntrustedOfflineMediaSet,
 };
 
+use worth_foundational::time::TimeUnavailable;
+
 pub trait OfflineInspectionClock: Send + Sync {
-    fn now(&self) -> std::time::SystemTime;
+    fn now(&self) -> Result<std::time::SystemTime, TimeUnavailable>;
 }
 
 pub(super) struct SystemInspectionClock;
 
 impl OfflineInspectionClock for SystemInspectionClock {
-    #[allow(
-        clippy::disallowed_methods,
-        reason = "default wall-clock adapter for caller-supplied absolute inspection deadlines"
-    )]
-    fn now(&self) -> std::time::SystemTime {
-        std::time::SystemTime::now()
+    fn now(&self) -> Result<std::time::SystemTime, TimeUnavailable> {
+        worth_execution::time::system_time_sampler().system_time()
     }
 }
 
@@ -95,7 +93,7 @@ impl OfflineStoreInspection {
             self.budget,
             &self.cancellation,
             started_at,
-            self.clock.now(),
+            self.clock.as_ref(),
         )
         .map_err(OfflineMediaAcquisitionDenial::Interrupted)?;
         OfflineInspectionSession::new(

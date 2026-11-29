@@ -2102,6 +2102,7 @@ dependencies = [
 name = "worth-store-application"
 version = "0.1.0"
 dependencies = [
+ "getrandom",
  "sha2",
  "tempfile",
  "worth-execution",
@@ -2850,10 +2851,8 @@ name = "worth-store-offline-integrity-observer"
 version = "0.1.0"
 dependencies = [
  "file-id",
- "getrandom",
  "serde",
  "serde_json",
- "worth-execution",
  "worth-foundational",
  "worth-store-physical-format",
 ]
