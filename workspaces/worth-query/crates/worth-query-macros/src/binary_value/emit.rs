@@ -13,7 +13,6 @@ use syn::{DeriveInput, Index};
 pub(super) fn binary_value(input: &DeriveInput, spec: &BinaryValueDeclaration) -> TokenStream {
     let (decl, vis, ident, binding) = (declaration(), &input.vis, &input.ident, &spec.binding);
     let aschema = quote!(#decl::application_schema);
-    let typed = quote!(#decl::typed);
     let names = HygienicNames::new(input, spec);
     let HygienicNames {
         value_alias,
@@ -155,8 +154,8 @@ pub(super) fn binary_value(input: &DeriveInput, spec: &BinaryValueDeclaration) -
                     type Identity = #aschema::ApplicationValueIsNotIdentity;
                     type SignedAggregate = #aschema::ApplicationValueSignedAggregateUnavailable;
                     const IDENTITY_NAME: &'static str = #identity;
-                    const SCALAR_FAMILY: #typed::ScalarAspectType =
-                        #typed::ScalarAspectType::InlineBytes;
+                    const SCALAR_FAMILY: #aschema::ScalarAspectType =
+                        #aschema::ScalarAspectType::InlineBytes;
                     const DOMAIN_VALUE: bool = true;
                     const SUPPORTS_ADMITTED_DECODE: bool = true;
                     const UNIT: ::core::option::Option<#aschema::ApplicationUnitIdentity> =

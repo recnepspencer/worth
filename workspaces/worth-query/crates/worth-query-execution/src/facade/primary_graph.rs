@@ -6,7 +6,6 @@ pub use crate::domain_computation::primary_graph::query_obligations::{
 };
 pub use crate::domain_computation::primary_graph::WorthQueryOriginalOperationDenial;
 mod controls;
-mod correction;
 mod inbound_completion;
 mod managed_cleanup;
 mod managed_index;
@@ -15,7 +14,6 @@ mod native_refusals;
 mod product;
 mod read_denials;
 mod resources;
-mod runtime_time;
 pub use crate::domain_computation::application_aftermath::{
     WorthQueryPreImageRetentionDenial, WorthQueryRelationPreImageDenial,
     WorthQueryRelationPreImageFailure,
@@ -44,9 +42,8 @@ pub use worth_relational::facade::history::{
 };
 pub use worth_relational::facade::identity::VersionId;
 pub use {
-    controls::*, correction::*, inbound_completion::*, managed_cleanup::*, managed_index::*,
-    mutation_handler::*, native_refusals::*, product::*, read_denials::*, resources::*,
-    runtime_time::*,
+    controls::*, inbound_completion::*, managed_cleanup::*, managed_index::*, mutation_handler::*,
+    native_refusals::*, product::*, read_denials::*, resources::*,
 };
 
 pub use worth_relational::facade::{
@@ -176,34 +173,32 @@ pub use crate::domain_computation::primary_graph::{
     WorthQueryConditionalClockObservationFailure, WorthQueryConditionalClockObservationFailureKind,
     WorthQueryConditionalClockObservationOutcome, WorthQueryConditionalClockObservationPort,
     WorthQueryConditionalClockObservationReceipt, WorthQueryConditionalDefinitionPublicationDenial,
-    WorthQueryConditionalWritebackSource,
     WorthQueryConditionalDefinitionPublicationOutcome, WorthQueryConditionalExecutionCause,
     WorthQueryConditionalExecutionProvenance, WorthQueryConditionalExecutionTerminal,
     WorthQueryConditionalOriginalResolution, WorthQueryConditionalReentryFailure,
     WorthQueryConditionalRuntimeInspection, WorthQueryConditionalRuntimeInstallationDenial,
     WorthQueryConditionalRuntimeInstallationDenialKind, WorthQueryConditionalRuntimeLifecycleProbe,
     WorthQueryConditionalRuntimeReinstallationReceipt, WorthQueryConditionalSignalDecision,
-    WorthQueryCorrectionAlternativeRef, WorthQueryCorrectionAlternativeResolution,
-    WorthQueryCorrectionAlternativesContinuation, WorthQueryCorrectionAlternativesPage,
-    WorthQueryCorrectionDerivationDenial, WorthQueryCorrectionHistoryDenial,
-    WorthQueryCorrectionHistoryRecord, WorthQueryCorrectionHistoryState,
-    WorthQueryCorrectionOutputProjectionDenial, WorthQueryCorrectionRestoredSupportDenial,
-    WorthQueryCorrectionSelectionDenial, WorthQueryCorrelatedInboundOccurrence,
-    WorthQueryCurrentBodyRequirementAssessment, WorthQueryCurrentOutputDenial,
-    WorthQueryCurrentOutputDenialKind, WorthQueryCurrentOutputSelection,
-    WorthQueryDelegationActivationProgram, WorthQueryDependentPairReadContext,
-    WorthQueryDerivedPairReadPlans, WorthQueryDiscoveredRetentionControlDenial,
-    WorthQueryDiscoveredRetentionReservationForTest, WorthQueryDurableDispatchRecordDenial,
-    WorthQueryElevationApprovalAuthorizationDenial, WorthQueryElevationApprovalOutcome,
-    WorthQueryElevationApprovalProgram, WorthQueryElevationCloseAuthorizationDenial,
-    WorthQueryElevationCloseOutcome, WorthQueryElevationCloseProgram,
-    WorthQueryElevationClosureKind, WorthQueryElevationRequestOutcome,
-    WorthQueryElevationRequestProgram, WorthQueryEntityResolutionDenial,
-    WorthQueryEntityResolutionDenialKind, WorthQueryEntityResolutionRefusalKind,
-    WorthQueryExecutionLeaseDenial, WorthQueryExternalDispatchAttemptDenial,
-    WorthQueryExternalDispatchPreparationDenial, WorthQueryExternalRedispatchDenial,
-    WorthQueryExternalTransportInstallationDenial, WorthQueryFulfilledRequiredRoot,
-    WorthQueryGeneratedEntity, WorthQueryGeneratedOutputInvariantAdmissionDenial,
+    WorthQueryConditionalWritebackSource, WorthQueryCorrectionDerivationDenial,
+    WorthQueryCorrectionHistoryDenial, WorthQueryCorrectionHistoryRecord,
+    WorthQueryCorrectionHistoryState, WorthQueryCorrectionOutputProjectionDenial,
+    WorthQueryCorrectionRestoredSupportDenial, WorthQueryCorrectionSelectionDenial,
+    WorthQueryCorrelatedInboundOccurrence, WorthQueryCurrentBodyRequirementAssessment,
+    WorthQueryCurrentOutputDenial, WorthQueryCurrentOutputDenialKind,
+    WorthQueryCurrentOutputSelection, WorthQueryDelegationActivationProgram,
+    WorthQueryDependentPairReadContext, WorthQueryDerivedPairReadPlans,
+    WorthQueryDiscoveredRetentionControlDenial, WorthQueryDiscoveredRetentionReservationForTest,
+    WorthQueryDurableDispatchRecordDenial, WorthQueryElevationApprovalAuthorizationDenial,
+    WorthQueryElevationApprovalOutcome, WorthQueryElevationApprovalProgram,
+    WorthQueryElevationCloseAuthorizationDenial, WorthQueryElevationCloseOutcome,
+    WorthQueryElevationCloseProgram, WorthQueryElevationClosureKind,
+    WorthQueryElevationRequestOutcome, WorthQueryElevationRequestProgram,
+    WorthQueryEntityResolutionDenial, WorthQueryEntityResolutionDenialKind,
+    WorthQueryEntityResolutionRefusalKind, WorthQueryExecutionLeaseDenial,
+    WorthQueryExternalDispatchAttemptDenial, WorthQueryExternalDispatchPreparationDenial,
+    WorthQueryExternalRedispatchDenial, WorthQueryExternalTransportInstallationDenial,
+    WorthQueryFulfilledRequiredRoot, WorthQueryGeneratedEntity,
+    WorthQueryGeneratedOutputInvariantAdmissionDenial,
     WorthQueryGeneratedOutputPublicationNoEffect,
     WorthQueryGeneratedOutputPublicationNoEffectCause, WorthQueryGeneratedOutputReconstruction,
     WorthQueryGeneratedOutputReconstructionDenial, WorthQueryGeneratedOutputReconstructionFailure,
@@ -290,12 +285,12 @@ pub use crate::domain_computation::primary_graph::{
     WorthQueryRetainedBatchQueryAdmissionDenial, WorthQueryRetainedGeneratedOutputEntity,
     WorthQueryRetainedSnapshotRead, WorthQueryReviewedElevation, WorthQueryScopeFreshnessCheck,
     WorthQueryScopeFreshnessDiagnostic, WorthQuerySelectedApplicationProducer,
-    WorthQuerySelectedCorrectionAlternative, WorthQuerySelectedCorrectionSource,
-    WorthQuerySelectedProductOperation, WorthQuerySelectedProgramInspection,
-    WorthQuerySelectedProgramInspectionDenial, WorthQuerySourceExpectationDenial,
-    WorthQuerySourceExpectationDenialKind, WorthQueryStoppedBranchSetAdoption,
-    WorthQueryStorageRetentionDenial, WorthQueryStorageRetentionProgress,
-    WorthQueryStorageRetentionStop, WorthQuerySuspendedGeneratedOutput, WorthQueryTemporalDueField,
+    WorthQuerySelectedCorrectionSource, WorthQuerySelectedProductOperation,
+    WorthQuerySelectedProgramInspection, WorthQuerySelectedProgramInspectionDenial,
+    WorthQuerySourceExpectationDenial, WorthQuerySourceExpectationDenialKind,
+    WorthQueryStoppedBranchSetAdoption, WorthQueryStorageRetentionDenial,
+    WorthQueryStorageRetentionProgress, WorthQueryStorageRetentionStop,
+    WorthQuerySuspendedGeneratedOutput, WorthQueryTemporalDueField,
     WorthQueryTemporalDueFieldWriter, WorthQueryTemporalInvocationFailure,
     WorthQueryTemporalInvocationFailureKind, WorthQueryTemporalOccurrenceOutcome,
     WorthQueryTemporalOperationAuthorization, WorthQueryTemporalOperationExecution,
@@ -345,7 +340,6 @@ pub use crate::domain_computation::runtime_time::WorthQueryRuntimeTimeSample;
 pub use worth_runtime_bridge::facade::RelationalBridgeRecordIdentityParts;
 pub use worth_signal::facade::runtime::SignalConditionalEvaluationBudget;
 
-pub use crate::domain_computation::primary_graph::relational_execution_kind;
 pub use crate::domain_computation::{
     WorthQueryProviderSessionControlStopKind, WorthQueryProviderSessionDenialKind,
     WorthQueryProviderSessionGrant, WorthQueryProviderSessionGrantControlDenial,
@@ -376,11 +370,6 @@ pub use worth_runtime_bridge::facade::{
 };
 
 /// Original field refusals carried through primary-graph installation.
-pub use worth_foundational::facade::{ContractValidationDenial, PortableAspectReadmissionDenial};
-pub use worth_relational::facade::transactions::{
-    ConflictClass, RecordAspectPatchDenial, RecordAspectPatchTarget, TransactionCommitError,
-};
-
 pub use crate::domain_computation::application_aftermath::dispatch_journal::{
     QueryDispatchCustody, QueryDispatchRecordedObservation, QueryDispatchUnresolvedCause,
 };
@@ -389,9 +378,15 @@ pub use crate::domain_computation::primary_graph::application_contribution::prod
     SynchronousOutputEdges,
 };
 pub use crate::domain_computation::primary_graph::application_contribution::synchronous_outputs::SynchronousDiscoveredOutputRoot;
-pub use worth_relational::facade::transactions::InvariantViolationFields;
 
+pub use crate::domain_computation::application_aftermath::correction_material::QueryCorrectionMaterialDenial;
 pub use crate::domain_computation::primary_graph::conditional_operation::WorthQueryTemporalOccurrenceSchedule;
+pub use crate::domain_computation::primary_graph::provider::aftermath_causality::readmission::QueryHomeCorrectionLineageDenial;
+pub use crate::domain_computation::primary_graph::WorthQueryCorrectionRetentionDenial;
+pub use crate::domain_computation::primary_graph::{
+    WorthQueryCapabilityCalendar, WorthQueryCapabilityCalendarDenial, WorthQueryRuntimeClock,
+    WorthQueryRuntimeTimeDenial,
+};
 pub use worth_runtime_bridge::facade::{
     BackpressurePosture, BridgeLiveResumeBasis, BridgeLiveSubscriptionOptions,
     BridgeLiveSubscriptionWake, DeliveryCoalescing,

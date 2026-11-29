@@ -30,14 +30,11 @@ pub mod original_read_outputs {
     pub use crate::domain_computation::primary_graph::WorthQueryOriginalReadOutputDenial;
 }
 
-
 pub mod recorded_correction {
     pub use crate::domain_computation::primary_graph::{
-        WorthQueryCorrectionActionInputSelection, WorthQueryCorrectionAlternativeRef,
-        WorthQueryCorrectionAlternativeResolution, WorthQueryCorrectionAlternativesContinuation,
-        WorthQueryCorrectionAlternativesPage, WorthQueryCorrectionCommandKey,
+        WorthQueryCorrectionActionInputSelection, WorthQueryCorrectionCommandKey,
         WorthQueryCorrectionInputSelection, WorthQueryCorrectionIntent,
-        WorthQueryPreparedCorrectionSource, WorthQuerySelectedCorrectionAlternative,
+        WorthQueryPreparedCorrectionSource,
     };
 }
 

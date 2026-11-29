@@ -16,7 +16,7 @@ macro_rules! __worth_query_binary_value_binding {
             type Identity = $crate::facade::application_schema::ApplicationValueIsNotIdentity;
             type SignedAggregate = $crate::facade::application_schema::ApplicationValueSignedAggregateUnavailable;
             const IDENTITY_NAME: &'static str = $identity;
-            const SCALAR_FAMILY: $crate::facade::typed::ScalarAspectType = $crate::facade::typed::ScalarAspectType::InlineBytes;
+            const SCALAR_FAMILY: $crate::facade::application_schema::ScalarAspectType = $crate::facade::application_schema::ScalarAspectType::InlineBytes;
             const DOMAIN_VALUE: bool = true;
             const SUPPORTS_ADMITTED_DECODE: bool = true;
             const UNIT: Option<$crate::facade::application_schema::ApplicationUnitIdentity> = $crate::worth_query_value_binding!(@unit $($unit)?);

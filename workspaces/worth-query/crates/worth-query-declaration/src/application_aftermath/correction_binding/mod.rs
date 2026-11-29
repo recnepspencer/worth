@@ -5,18 +5,9 @@ pub use authored_identity::{
     ApplicationAuthoredCorrection, ApplicationAuthoredCorrectionFamily,
     ApplicationAuthoredLogicalKey, DeclaredAuthoredCorrection, DeclaredAuthoredCorrectionParts,
 };
-mod dispatch;
 mod inverse;
 mod preimage;
-pub use preimage::{
-    decode_optional_preimage_field, decode_preimage_field, ApplicationCorrectionFieldPreImage,
-    ApplicationCorrectionPreImage,
-};
-mod reapplication;
-pub use reapplication::{
-    dispatch_application_reapplication, ApplicationReapplicationDispatch,
-    ApplicationReapplicationVisitor,
-};
+pub use preimage::{ApplicationCorrectionFieldPreImage, ApplicationCorrectionPreImage};
 mod source_material;
 mod source_output;
 pub use source_material::{
@@ -30,7 +21,6 @@ pub use source_output::{
 mod visitor;
 
 pub use disclosure::{DeclaredCorrectionDisclosure, DeclaredCorrectionDisclosureParts};
-pub use dispatch::{dispatch_application_correction, ApplicationCorrectionDispatch};
 
 pub use inverse::{
     ApplicationCorrectionBinding, ApplicationCorrectionDerivationDenial, ApplicationInverseBinding,

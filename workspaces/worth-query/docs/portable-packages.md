@@ -37,14 +37,13 @@ Query meaning is available through `worth_query_host::facade::domain`:
 - `WorthQueryExpectedPortablePackageIdentity`
 - `WorthQueryPortablePackageReconstructionLimits`
 
-Canonical bytes and repository contracts are available through
+Canonical bytes are available through
 `worth_query_package_archive::facade`:
 
 - `prepare_package_release_envelope(...)`
 - `decode_package_release_signing_payload(...)`
 - `assemble_untrusted_package_release_envelope(...)`
 - `decode_package_release_envelope(...)`
-- `WorthQueryPackageArchiveRepository`
 - `WorthQueryPackageArchiveCompatibilityProfile::CURRENT`
 
 The host release tool provides `worth-query-release preflight` and

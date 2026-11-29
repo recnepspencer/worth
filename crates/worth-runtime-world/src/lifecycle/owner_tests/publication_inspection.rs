@@ -1,4 +1,4 @@
-use super::publication::{prepare_relational, ready_relational_publication, setup};
+use super::publication::{ready_relational_publication, setup};
 use crate::lifecycle::RuntimeWorldObservationService;
 use crate::publication::{CompositeLateCancellationPosture, RuntimeWorldPublicationOutcome};
 
@@ -41,11 +41,6 @@ fn performed_publication_page_resumes_and_protects_canonical_owner_evidence() {
     assert_eq!(publication_page.examined(), 1);
     assert!(publication_page.next_after().is_none());
     assert!(!publication_page.pending());
-    assert!(owner
-        .state
-        .history
-        .publication_frontier_is_current(publication_page.frontier())
-        .unwrap());
     let row = &publication_page.rows()[0];
     assert_eq!(row.commit().identity(), performed.commit().identity());
     assert_eq!(
@@ -154,30 +149,4 @@ fn performed_publication_lease_blocks_explicit_reclamation_after_branch_retireme
             .reclaimed_commits(),
         &[identity]
     );
-}
-
-#[test]
-fn publication_frontier_rejects_later_history_reservation() {
-    let host_request = crate::test_execution_policy::serial_request();
-    let execution = &worth_execution::ExecutionRequest::serial(&host_request);
-
-    use std::num::NonZeroUsize;
-
-    let (fixture, owner, expected) = setup();
-    let page = owner
-        .state
-        .history
-        .performed_publication_page(None, NonZeroUsize::new(1).unwrap())
-        .unwrap();
-    assert!(owner
-        .state
-        .history
-        .publication_frontier_is_current(page.frontier())
-        .unwrap());
-    let _prepared = prepare_relational(execution, &fixture, &owner, expected, "frontier");
-    assert!(!owner
-        .state
-        .history
-        .publication_frontier_is_current(page.frontier())
-        .unwrap());
 }

@@ -1,6 +1,6 @@
 pub use worth_query_execution_attempt::facade::domain_computation::primary_graph::provider::*;
 pub mod aftermath_causality;
-pub mod application_attempt_state;
+pub use worth_query_execution_attempt::facade::domain_computation::primary_graph::provider::application_attempt_state;
 pub mod committed_dispatch_outbox;
 pub mod managed_application_recovery;
 pub use managed_application_recovery::{

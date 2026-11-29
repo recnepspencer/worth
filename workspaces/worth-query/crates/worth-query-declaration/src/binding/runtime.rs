@@ -1,5 +1,4 @@
 use crate::identity::BindingFulfillmentDigest;
-use crate::validation::ValidatedQueryBundle;
 
 use super::{QueryBindingSlot, QueryBindingSubject};
 
@@ -188,18 +187,6 @@ impl BindingResolution {
             digest: BindingFulfillmentDigest::from_parts(&parts),
         }
     }
-}
-
-pub fn derive_binding_requirements(bundle: &ValidatedQueryBundle) -> BindingRequirements {
-    let requirements = bundle
-        .query()
-        .identity_bindings()
-        .iter()
-        .map(|binding| {
-            BindingRequirement::new(binding.slot().clone(), binding.subject().clone(), true)
-        })
-        .collect();
-    BindingRequirements::new(requirements)
 }
 
 pub fn resolve_bindings(

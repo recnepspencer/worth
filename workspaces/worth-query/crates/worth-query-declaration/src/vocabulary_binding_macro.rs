@@ -20,8 +20,8 @@ macro_rules! __worth_query_vocabulary_binding {
                 $crate::facade::application_schema::ApplicationValueSignedAggregateUnavailable;
 
             const IDENTITY_NAME: &'static str = $identity;
-            const SCALAR_FAMILY: $crate::facade::typed::ScalarAspectType =
-                $crate::facade::typed::ScalarAspectType::String;
+            const SCALAR_FAMILY: $crate::facade::application_schema::ScalarAspectType =
+                $crate::facade::application_schema::ScalarAspectType::String;
 
             fn validate(
                 _: &Self::Value,

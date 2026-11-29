@@ -10,7 +10,6 @@ mod admission;
 mod drain;
 #[path = "close/history_reclamation.rs"]
 mod history_reclamation;
-pub use admission::RuntimeWorldPreCloseAdmission;
 pub(crate) use admission::{checkpoint as checkpoint_close_step, RecoveredCloseReceipt};
 mod recovered;
 mod recovered_native;
@@ -20,12 +19,10 @@ mod result_snapshots;
 pub(in crate::lifecycle) use recovered::retire as retire_recovered;
 pub use result_snapshots::{
     RuntimeWorldResultSnapshotCleanup, RuntimeWorldResultSnapshotCleanupDenial,
-    RuntimeWorldResultSnapshotCleanupProgress, RuntimeWorldResultSnapshotCleanupReport,
+    RuntimeWorldResultSnapshotCleanupProgress,
 };
 
-pub use report::{
-    RuntimeWorldCloseReport, RuntimeWorldRecoveredCustodyReport, RuntimeWorldRetainedRecordReport,
-};
+pub use report::{RuntimeWorldCloseReport, RuntimeWorldRecoveredCustodyReport};
 
 /// Internal close progression for a managed Runtime World owner. The state
 /// is explicit so close cannot be represented by a boolean with no transition

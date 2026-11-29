@@ -11,23 +11,21 @@ mod ports;
 
 pub use clock::{RuntimeWorldClock, RuntimeWorldClockSource, RuntimeWorldInstant};
 pub use close::{
-    RuntimeWorldCloseDenial, RuntimeWorldCloseReport, RuntimeWorldPreCloseAdmission,
-    RuntimeWorldRecoveredCustodyReport, RuntimeWorldResultSnapshotCleanup,
-    RuntimeWorldResultSnapshotCleanupDenial, RuntimeWorldResultSnapshotCleanupProgress,
-    RuntimeWorldResultSnapshotCleanupReport, RuntimeWorldRetainedRecordReport,
+    RuntimeWorldCloseDenial, RuntimeWorldCloseReport, RuntimeWorldRecoveredCustodyReport,
+    RuntimeWorldResultSnapshotCleanup, RuntimeWorldResultSnapshotCleanupDenial,
+    RuntimeWorldResultSnapshotCleanupProgress,
 };
 pub use owner::{
-    PreparedWorldRelationalCutover, RuntimeWorldOwnedAsyncManagedRevalidationDenial,
-    RuntimeWorldOwnedAsyncRequestAdmissionDenial, RuntimeWorldOwnedAsyncRevalidationDenial,
+    RuntimeWorldOwnedAsyncManagedRevalidationDenial, RuntimeWorldOwnedAsyncRequestAdmissionDenial,
     RuntimeWorldOwnerRoot,
 };
 pub use owner_inputs::RuntimeWorldOwnerInputs;
-#[allow(unused_imports)]
+#[cfg(test)]
 pub(crate) use ports::{
-    RuntimeWorldBranchCreationRequest, RuntimeWorldBranchService, RuntimeWorldLifecycleService,
-    RuntimeWorldObservationService, RuntimeWorldOwnerExecutionService,
-    RuntimeWorldPreparationService, RuntimeWorldRecoveryService,
+    RuntimeWorldBranchCreationRequest, RuntimeWorldBranchService, RuntimeWorldObservationService,
+    RuntimeWorldRecoveryService,
 };
+pub(crate) use ports::{RuntimeWorldOwnerExecutionService, RuntimeWorldPreparationService};
 pub use ports::{RuntimeWorldOwnerLifecycleObservation, RuntimeWorldOwnerUnavailable};
 
 pub(crate) mod availability;
@@ -36,9 +34,9 @@ mod execution;
 pub use execution::{RuntimeWorldBuildDenial, RuntimeWorldExecutionPlacement};
 mod public_owner;
 mod service_ports;
-pub use builder::{
-    MissingRuntimeWorldInput, RuntimeWorldOwnerBuilder, RuntimeWorldUnboundHomeBuilder,
-};
+#[cfg(test)]
+pub(crate) use builder::RuntimeWorldOwnerBuilder;
+pub use builder::RuntimeWorldUnboundHomeBuilder;
 pub use public_owner::RuntimeWorldOwner;
 pub use service_ports::*;
 
@@ -54,9 +52,7 @@ pub use service_denial::RuntimeWorldServiceDenial;
 #[path = "operation_control.rs"]
 pub(crate) mod operation_control_for_test;
 pub use operation_control_for_test::{
-    RuntimeWorldOperationControlForTest, RuntimeWorldPerformedPublicationObservationForTest,
-    RuntimeWorldProductComparePauseForTest, RuntimeWorldProductCurrentnessPauseForTest,
-    RuntimeWorldRecoveredDispositionObservationForTest,
+    RuntimeWorldOperationControlForTest, RuntimeWorldProductCurrentnessPauseForTest,
 };
 
 #[cfg(test)]

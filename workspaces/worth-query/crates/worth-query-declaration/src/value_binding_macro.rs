@@ -49,7 +49,7 @@ macro_rules! worth_query_value_binding {
             type Identity = $crate::facade::application_schema::ApplicationValueIsNotIdentity;
             type SignedAggregate = $crate::facade::application_schema::ApplicationValueSignedAggregateUnavailable;
             const IDENTITY_NAME: &'static str = $identity;
-            const SCALAR_FAMILY: $crate::facade::typed::ScalarAspectType = $crate::facade::typed::ScalarAspectType::String;
+            const SCALAR_FAMILY: $crate::facade::application_schema::ScalarAspectType = $crate::facade::application_schema::ScalarAspectType::String;
             const SUPPORTS_ADMITTED_DECODE: bool = <$Codec as $crate::facade::application_schema::CanonicalValue>::SUPPORTS_ADMISSION;
             fn canonical_contract() -> Option<$crate::facade::application_schema::ApplicationCanonicalValueContract> {
                 Some($crate::facade::application_schema::ApplicationCanonicalValueContract::of::<$Codec>(
@@ -128,7 +128,7 @@ macro_rules! worth_query_value_binding {
             const DOMAIN_VALUE: bool = $crate::worth_query_value_binding!(@domain $posture);
             const UNIT: Option<$crate::facade::application_schema::ApplicationUnitIdentity> = $crate::worth_query_value_binding!(@unit $($unit)?);
             const FRAME: Option<$crate::facade::application_schema::ApplicationFrameIdentity> = $crate::worth_query_value_binding!(@frame $($frame)?);
-            const SCALAR_FAMILY: $crate::facade::typed::ScalarAspectType = $crate::facade::typed::ScalarAspectType::String;
+            const SCALAR_FAMILY: $crate::facade::application_schema::ScalarAspectType = $crate::facade::application_schema::ScalarAspectType::String;
             const SUPPORTS_ADMITTED_DECODE: bool = <$Value as $crate::facade::application_schema::CanonicalValue>::SUPPORTS_ADMISSION;
             fn canonical_contract() -> Option<$crate::facade::application_schema::ApplicationCanonicalValueContract> {
                 Some($crate::worth_query_value_binding!(@contract $posture; $Value; Self::CANONICAL_BOUNDS))
@@ -191,8 +191,8 @@ macro_rules! worth_query_value_binding {
             type SignedAggregate = $crate::facade::application_schema::ApplicationValueSignedAggregateUnavailable;
 
             const IDENTITY_NAME: &'static str = $identity;
-            const SCALAR_FAMILY: $crate::facade::typed::ScalarAspectType =
-                $crate::facade::typed::ScalarAspectType::$scalar;
+            const SCALAR_FAMILY: $crate::facade::application_schema::ScalarAspectType =
+                $crate::facade::application_schema::ScalarAspectType::$scalar;
             const UNIT: Option<
                 $crate::facade::application_schema::ApplicationUnitIdentity,
             > = $crate::worth_query_value_binding!(@unit $($unit)?);

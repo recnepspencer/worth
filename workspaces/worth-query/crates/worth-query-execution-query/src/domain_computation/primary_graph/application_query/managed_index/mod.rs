@@ -9,7 +9,9 @@ pub use admitted_read::{read_decision, DecisionSource};
 mod build;
 mod candidates;
 pub mod configuration;
-mod control;
+mod control {
+    pub use worth_query_execution_contracts::facade::managed_index_denial::WorthQueryManagedIndexControl;
+}
 pub mod denial;
 mod execution;
 pub mod handle;
@@ -30,7 +32,9 @@ pub use predicate::{
     WorthQueryManagedIndexPredicateProvider, WorthQueryManagedIndexPredicateSummary,
 };
 pub use refinement::WorthQueryManagedIndexRefinementProvider;
-mod provider_failure;
+mod provider_failure {
+    pub use worth_query_execution_contracts::facade::managed_index_denial::WorthQueryManagedIndexProviderFailure;
+}
 pub mod receiver;
 pub mod retention;
 pub mod selection;
@@ -60,7 +64,11 @@ pub use source_structure::SourceTree;
 pub use source_structure::{
     WorthQueryManagedIndexNodeRegion, WorthQueryManagedIndexSummarySources,
 };
-mod stop;
+mod stop {
+    pub use worth_query_execution_contracts::facade::managed_index_denial::{
+        WorthQueryManagedIndexProviderStop, WorthQueryManagedIndexStop,
+    };
+}
 
 pub use candidates::WorthQueryManagedIndexCandidateWriter;
 pub use configuration::ManagedIndexProviderCatalog;

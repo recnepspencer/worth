@@ -37,11 +37,21 @@ pub use worth_query_execution_lineage::facade::primary_graph::{
     read_observation, resolution_denial, root, root_path_selection, source_facts,
     source_read_equivalence, source_read_verification, structural_walk,
 };
-pub mod access_strategy;
+pub mod access_strategy {
+    //! Managed candidate execution; legal narrowing remains a separate verified handoff.
+    pub mod coverage;
+    pub mod ordered_storage;
+    pub use worth_query_execution_lineage::facade::primary_graph::access_strategy::realized_footprint;
+}
 pub mod application_attempt;
 pub mod application_contribution;
 pub mod application_discovery;
-pub mod application_entry;
+pub mod application_entry {
+    #[cfg(test)]
+    #[path = "../application_entry_inline_type_budget.rs"]
+    pub(crate) mod inline_type_budget;
+    pub mod mutation;
+}
 pub mod application_installation;
 pub mod application_invariant;
 pub mod application_output_demand;
@@ -50,7 +60,11 @@ pub mod application_query;
 pub mod application_resource;
 pub mod application_runtime;
 pub mod attempt_ports;
-pub mod authenticated_principal;
+pub mod authenticated_principal {
+    pub use worth_query_execution_attempt::facade::domain_computation::primary_graph::authenticated_principal::*;
+
+    pub use command_pin::WorthQueryCommandPrincipalPin;
+}
 pub mod causal_inspection;
 pub mod conditional_operation;
 pub mod entity_resolution;
@@ -61,11 +75,22 @@ pub mod invariant_installation;
 pub mod invariant_projection;
 pub mod lineage_ports;
 pub mod operation_body;
-pub mod ordinary_read;
+pub mod ordinary_read {
+    pub use worth_query_execution_lineage::facade::primary_graph::ordinary_read::{
+        WorthQueryOrdinaryReadBatch, WorthQueryOrdinaryReadMetadata,
+        WorthQueryOrdinaryReadProjection, WorthQueryOrdinaryReadVersion,
+    };
+}
 pub mod original_operation;
 pub mod output_reuse;
 pub mod principal_currentness_capture;
-pub mod product_activation;
+pub mod product_activation {
+    pub mod inspection;
+    pub use inspection::{
+        inspect_selected_program, WorthQuerySelectedProgramInspection,
+        WorthQuerySelectedProgramInspectionDenial,
+    };
+}
 pub mod product_operation;
 pub mod provider;
 pub mod query_obligations;
@@ -304,34 +329,12 @@ pub use product_operation::{
 pub use provider::publication_fault_control::{
     WorthQueryPublicationFaultGuardForTest, WorthQueryPublicationFaultRegistrationDenial,
 };
-pub use provider::relational_execution_denial::relational_execution_kind;
-pub use provider::ApplicationFactTable;
-pub use provider::CompletedApplicationFacts;
-pub use provider::QueryDurablePreparationGuard;
-pub use provider::WorthQueryApplicationBranchCommitCoordination;
-pub use provider::WorthQueryCommittedDispatchOutboxBinding;
-pub use provider::WorthQueryPrimaryGraphApplicationDecisionFact;
-pub use provider::WorthQueryPrimaryGraphProvider;
-pub use provider::WorthQueryPrimaryLogicalGraph;
-pub use provider::WorthQueryUnpublishedIdempotencyDisposition;
 pub use provider::{
-    OutstandingDispatchInFlightLease, PrimaryDecisionReadSetComparison,
-    QueryPreparingApplicationCommit, RegisteredPrimaryRead,
+    WorthQueryManagedCleanupScheduleForTest, WorthQueryRecoveredProgramSourceDeliveryDenialForTest,
+    WorthQueryRecoveredProgramSourceDeliveryForTest,
 };
-pub use provider::{
-    WorthQueryAftermathCausalityReadDenial, WorthQueryCommittedDispatchOutboxObservation,
-    WorthQueryCommittedDispatchOutboxReadDenial, WorthQueryCommittedDispatchOutboxReadWork,
-    WorthQueryManagedApplicationRecoveryDenial, WorthQueryManagedApplicationRecoveryOutcome,
-    WorthQueryManagedApplicationRecoveryPerformed, WorthQueryManagedCleanupRegistrationDenial,
-    WorthQueryManagedCleanupScheduleForTest, WorthQueryPrimaryMutationWorkEvidence,
-    WorthQueryRecoveredProgramSourceDeliveryDenialForTest,
-    WorthQueryRecoveredProgramSourceDeliveryForTest, WorthQueryTouchedRecordIdentity,
-};
-pub use provider::{
-    WorthQueryRecoveredAftermathCausality, WorthQueryRecoveredApplicationCommitReceipt,
-    WorthQueryRecoveredDispatchOutbox, WorthQueryReleasedApplicationEffect,
-};
-pub use provider::{WorthQueryRetainedPreImageSeal, WorthQueryRetainedRelationPreImageSeal};
+mod provider_exports;
+pub use provider_exports::*;
 pub use resolution::WorthQueryIssuedSelectedPrincipal;
 pub use resolution::WorthQueryPrincipalResolutionMode;
 pub use workflow::definition::{

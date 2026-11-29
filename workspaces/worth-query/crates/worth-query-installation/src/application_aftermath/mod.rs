@@ -11,7 +11,6 @@ mod external_effect_contract;
 mod install;
 mod install_validation;
 mod lowering_correspondence;
-mod next_action_contract;
 mod owner_identity;
 mod postcondition;
 mod published_posture;
@@ -26,7 +25,6 @@ pub use correction_authority::InstalledCorrectionAuthority;
 pub use correction_mechanism::{
     InstalledCompensation, InstalledCorrectionMechanism, InstalledLoweringCorrespondenceRef,
     InstalledPreImageDemand, InstalledPreImageLocus, InstalledPreImageRelationLocus,
-    InstalledRecordedInverse,
 };
 pub use denial::{
     WorthQueryAftermathInstallationDenial, WorthQueryAftermathInstallationDenialKind,
@@ -39,11 +37,6 @@ pub use install::{WorthQueryInstalledAftermathContract, WorthQueryInstalledAfter
 pub use lowering_correspondence::{
     AftermathLoweringCorrespondenceCatalog, InstalledLoweringCorrespondence,
     LoweringCorrespondenceResolutionDenial,
-};
-pub use next_action_contract::{
-    CompensatableNextActionContract, CompensateNextAction, InstalledAftermathNextActionContract,
-    IrreversibleNextActionContract, ReconcilableNextActionContract, ReconcileNextAction,
-    ReversibleNextActionContract, UndoViaRecordedInverse,
 };
 pub use owner_identity::aftermath_owner_identity_digest;
 pub use postcondition::InstalledAftermathPostcondition;

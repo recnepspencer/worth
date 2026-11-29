@@ -123,29 +123,6 @@ pub trait ApplicationCorrectionBinding<Schema: ApplicationSchema>: Sized + 'stat
         <ApplicationInverseBinding<Schema, Self> as ApplicationMutationBinding<Schema>>::IdempotencyKey,
         crate::application_schema::ApplicationValueEncodeDenial,
     >;
-    fn visit<Visitor: super::ApplicationCorrectionVisitor<Schema>>(
-        dispatch: super::ApplicationCorrectionDispatch<Schema, Self, Visitor>,
-    ) -> Visitor::Output;
-    /// Enables the original source binding's ordinary admission for retained reapplication.
-    fn visit_reapplication<Visitor: super::ApplicationReapplicationVisitor<Schema>>(
-        dispatch: super::ApplicationReapplicationDispatch<Schema, Self, Visitor>,
-    ) -> Visitor::Output {
-        dispatch.unavailable()
-    }
-    fn reapplication_key(
-        key: &str,
-    ) -> Result<
-        <Self::Source as ApplicationMutationBinding<Schema>>::IdempotencyKey,
-        crate::application_schema::ApplicationValueEncodeDenial,
-    > {
-        let _ = key;
-        Err(
-            crate::application_schema::ApplicationValueEncodeDenial::CodecRejected {
-                binding_identity: WorthQueryPortableTypeIdentity::declared(Self::IDENTITY),
-                reason: "source reapplication is not declared",
-            },
-        )
-    }
 }
 
 /// Portable descriptive association derived from both actual mutation bindings.
@@ -248,7 +225,7 @@ impl DeclaredCorrectionBinding {
                 visitor.finish()
             },
             completed_external_reconciliation: reconciliation,
-            reapplication_source: super::reapplication::declared_source::<Schema, Correction>(),
+            reapplication_source: None,
             source_output_fields: outputs
                 .into_iter()
                 .map(|field| {

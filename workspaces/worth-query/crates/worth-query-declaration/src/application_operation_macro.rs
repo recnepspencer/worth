@@ -200,56 +200,6 @@ macro_rules! worth_query_operation_requires {
     };
 }
 
-/// Declares a named unit marker in an application schema for one domain unit
-/// type, for use by fields that declare a unit.
-///
-/// Input: `vis Unit(DomainUnit) in Schema`, or `for Schema: SchemaBinding` to
-/// declare it for every schema implementing that trait. It generates a unit
-/// struct `Unit` that implements `ApplicationUnitMarker<DomainUnit>`, with a
-/// `const fn reference()` returning its typed `ApplicationUnitRef`.
-#[macro_export]
-macro_rules! worth_query_unit {
-    ($vis:vis $Unit:ident($DomainUnit:ty) for $Schema:ident : $Binding:path) => {
-        #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-        $vis struct $Unit;
-
-        impl $crate::facade::application_schema::ApplicationUnitMarker<$DomainUnit>
-            for $Unit
-        {
-            const NAME: &'static str = stringify!($Unit);
-        }
-
-        impl $Unit {
-            pub const fn reference<$Schema>() -> $crate::facade::application_schema::ApplicationUnitRef<$Schema, Self>
-            where
-                $Schema: $Binding,
-            {
-                $crate::facade::application_schema::ApplicationUnitRef::from_schema_identifier(
-                    stringify!($Unit),
-                )
-            }
-        }
-    };
-    ($vis:vis $Unit:ident($DomainUnit:ty) in $Schema:ty) => {
-        #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-        $vis struct $Unit;
-
-        impl $crate::facade::application_schema::ApplicationUnitMarker<$DomainUnit>
-            for $Unit
-        {
-            const NAME: &'static str = stringify!($Unit);
-        }
-
-        impl $Unit {
-            pub const fn reference() -> $crate::facade::application_schema::ApplicationUnitRef<$Schema, Self> {
-                $crate::facade::application_schema::ApplicationUnitRef::from_schema_identifier(
-                    stringify!($Unit),
-                )
-            }
-        }
-    };
-}
-
 /// Declares a typed external effect marker in an application schema, with the
 /// structured value binding of its payload.
 ///

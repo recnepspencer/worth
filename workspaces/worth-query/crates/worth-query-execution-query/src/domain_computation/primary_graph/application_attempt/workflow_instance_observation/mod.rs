@@ -8,4 +8,4 @@ use worth_query_execution_attempt::facade::domain_computation::primary_graph::ap
 };
 pub mod audit;
 pub mod governed_record;
-pub mod history_projection;
+pub use worth_query_execution_attempt::facade::domain_computation::primary_graph::application_attempt::workflow_instance_observation::history_projection;

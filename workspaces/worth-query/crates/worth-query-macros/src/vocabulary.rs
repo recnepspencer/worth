@@ -158,7 +158,7 @@ fn emit(input: &DeriveInput, vocabulary: &Vocabulary) -> TokenStream {
             type Identity = #schema::ApplicationValueIsIdentity;
             type SignedAggregate = #schema::ApplicationValueSignedAggregateUnavailable;
             const IDENTITY_NAME: &'static str = #identity;
-            const SCALAR_FAMILY: #decl::typed::ScalarAspectType =
+            const SCALAR_FAMILY: #schema::ScalarAspectType =
                 <#schema::U64ApplicationValueBinding as #schema::ApplicationScalarValueBinding>::SCALAR_FAMILY;
             const SUPPORTS_ADMITTED_DECODE: bool = true;
             const NATIVE_INPUT_ADMISSION: ::core::option::Option<#schema::ApplicationNativeInputDecodeProfile> =

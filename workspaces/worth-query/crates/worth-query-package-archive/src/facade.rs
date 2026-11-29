@@ -38,14 +38,6 @@ pub use crate::record::{
     WorthQueryUntrustedPortablePackageRecordFrame,
     WORTH_QUERY_PACKAGE_ARCHIVE_RECORD_PROTOCOL_VERSION,
 };
-pub use crate::repository::{
-    WorthQueryExactPackageArchiveRequest, WorthQueryPackageArchiveIdentityConflict,
-    WorthQueryPackageArchiveLoadOutcome, WorthQueryPackageArchiveRepository,
-    WorthQueryPackageArchiveRepositoryDenial, WorthQueryPackageArchiveRepositoryDenialKind,
-    WorthQueryPackageArchiveStoreIndeterminate, WorthQueryPackageArchiveStoreIndeterminateKind,
-    WorthQueryPackageArchiveStoreOutcome, WorthQuerySignedPackageArchiveRecord,
-    WorthQueryUntrustedLoadedPackageArchive,
-};
 pub use crate::workflow_definition::{
     decode_workflow_definition_draft, encode_workflow_definition_draft,
     WorthQueryUntrustedWorkflowDefinitionDraft, WorthQueryWorkflowDefinitionDraftDenial,

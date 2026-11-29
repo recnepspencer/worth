@@ -69,7 +69,6 @@ fn runtime_alone_recorded_inverse_publishes_reversible() {
     assert_eq!(installed.canonical().basis_preparation_count(), 1);
     assert_eq!(installed.canonical().digest_derivation_count(), 1);
     assert_eq!(installed.canonical().digest_text_materializations(), 0);
-    let _ = installed.next_actions().posture();
 }
 
 #[test]
@@ -109,7 +108,7 @@ fn external_owner_publishes_reconcilable() {
 }
 
 #[test]
-fn not_correctable_publishes_irreversible_without_undo_surface() {
+fn not_correctable_publishes_irreversible() {
     let installed = AftermathInstall::new(binding(digest(7), digest(8), 1), "release-estate")
         .install(DeclaredApplicationAftermathContract::not_correctable())
         .expect("irreversible installs");
@@ -117,12 +116,6 @@ fn not_correctable_publishes_irreversible_without_undo_surface() {
         installed.published_posture(),
         PublishedAftermathPosture::Irreversible
     );
-    match installed.next_actions() {
-        super::super::InstalledAftermathNextActionContract::Irreversible(actions) => {
-            let _ = actions;
-        }
-        _ => panic!("irreversible must expose irreversible next actions only"),
-    }
 }
 
 #[test]

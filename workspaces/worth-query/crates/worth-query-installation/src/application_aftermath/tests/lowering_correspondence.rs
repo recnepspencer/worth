@@ -302,30 +302,6 @@ fn published_posture_exhaustive_match_has_no_provisional_or_nomutation() {
     }
 }
 
-/// Positive twin for the irreversible compile-fail UI case: irreversible next
-/// actions are constructible and expose no correction method names in source.
-#[test]
-fn irreversible_next_action_contract_has_no_undo_method_in_source() {
-    let source = include_str!(concat!(
-        env!("CARGO_MANIFEST_DIR"),
-        "/src/application_aftermath/next_action_contract.rs"
-    ));
-    let irreversible_impl = source
-        .split("impl IrreversibleNextActionContract")
-        .nth(1)
-        .expect("irreversible impl");
-    let irreversible_impl = irreversible_impl
-        .split("impl InstalledAftermathNextActionContract")
-        .next()
-        .expect("irreversible impl body");
-    for method in ["fn undo", "fn compensate", "fn reconcile"] {
-        assert!(
-            !irreversible_impl.contains(method),
-            "IrreversibleNextActionContract must not expose {method}"
-        );
-    }
-}
-
 #[test]
 fn lowering_catalog_denials_remain_exact_at_the_catalog_owner() {
     use LoweringCorrespondenceResolutionDenial as Denial;

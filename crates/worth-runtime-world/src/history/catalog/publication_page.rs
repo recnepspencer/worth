@@ -203,19 +203,6 @@ impl CompositeHistoryCatalog {
             pending,
         })
     }
-
-    pub(crate) fn publication_frontier_is_current(
-        &self,
-        frontier: &RuntimeWorldPublicationFrontier,
-    ) -> Result<bool, CompositeHistoryCatalogDenial> {
-        let state = lock_state(&self.state);
-        validate_owner(&state, frontier.owner)?;
-        if frontier.catalog_affinity != self.allocation_affinity() {
-            return Err(CompositeHistoryCatalogDenial::ForeignInspectionCursor);
-        }
-        Ok(frontier.revision != u64::MAX
-            && state.publication_revision.current() == frontier.revision)
-    }
 }
 
 fn validate_frontier(

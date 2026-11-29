@@ -1,7 +1,7 @@
 //! Canonical Query declaration authority.
 //!
 //! This package owns authored intent, canonicalization, schema validation,
-//! bindings, result shapes and collection declarations. Installation,
+//! bindings and result shapes. Installation,
 //! execution, publication and replay are downstream.
 //!
 //! Application membership is declared top-down through [`facade::application_schema::fragment`].
@@ -97,7 +97,6 @@ pub mod archive_decode_authority;
 mod binding;
 mod branch;
 mod canonicalization;
-mod collection;
 mod diagnostics;
 mod domain_computation;
 mod identity;
@@ -108,14 +107,6 @@ pub mod lifecycle_effect_derivation_authority;
 #[doc(hidden)]
 pub mod persistent_name_admission_authority;
 mod result_shape;
-#[macro_use]
-mod schema_macro;
-#[path = "schema_basis_authority.rs"]
-mod schema_basis_authority;
-mod schema_view;
-mod typed;
-mod validation;
-mod view_declaration;
 
 #[cfg(test)]
 mod ability_declaration_tests;
@@ -133,11 +124,5 @@ mod canonicalization_normalization_tests;
 mod feature_spec_macro_tests;
 #[cfg(test)]
 mod principal_binding_tests;
-#[cfg(test)]
-mod typed_contract_tests;
-
-mod basis {
-    pub use crate::schema_basis_authority::QuerySchemaBasisAuthority;
-}
 
 pub mod facade;

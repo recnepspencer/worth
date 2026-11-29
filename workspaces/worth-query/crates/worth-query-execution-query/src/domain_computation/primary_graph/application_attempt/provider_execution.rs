@@ -1,5 +1,5 @@
 pub use worth_query_execution_attempt::facade::domain_computation::primary_graph::application_attempt::provider_execution::*;
-pub mod application_attempt_affinity;
+pub use worth_query_execution_attempt::facade::domain_computation::primary_graph::application_attempt::provider_execution::application_attempt_affinity;
 mod capability_revocation;
 mod delegation_activation;
 mod elevation_lifecycle;

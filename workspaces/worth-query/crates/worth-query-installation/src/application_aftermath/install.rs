@@ -20,7 +20,6 @@ use super::install_validation::{
 use super::lowering_correspondence::{
     AftermathLoweringCorrespondenceCatalog, InstalledLoweringCorrespondence,
 };
-use super::next_action_contract::InstalledAftermathNextActionContract;
 use super::owner_identity::aftermath_owner_identity_digest;
 use super::published_posture::{derive_published_posture, PublishedAftermathPosture};
 use super::reconciliation::WorthQueryInstalledReconciliationProcedure;
@@ -56,7 +55,6 @@ pub struct WorthQueryInstalledAftermathContract {
     >,
     external_effect: InstalledExternalEffectPosture,
     published_posture: PublishedAftermathPosture,
-    next_actions: InstalledAftermathNextActionContract,
     recovery: InstalledAftermathRecoveryContract,
     reconciliation: Option<WorthQueryInstalledReconciliationProcedure>,
     canonical: WorthQueryAftermathCanonicalArtifact,
@@ -94,10 +92,6 @@ impl WorthQueryInstalledAftermathContract {
 
     pub const fn published_posture(&self) -> PublishedAftermathPosture {
         self.published_posture
-    }
-
-    pub const fn next_actions(&self) -> InstalledAftermathNextActionContract {
-        self.next_actions
     }
 
     pub const fn recovery(&self) -> InstalledAftermathRecoveryContract {
@@ -185,7 +179,6 @@ pub(crate) fn install_application_aftermath(
             escaping_effect_subject(external_effect),
         ));
     }
-    let next_actions = InstalledAftermathNextActionContract::for_posture(published_posture);
     let recovery = InstalledAftermathRecoveryContract::for_posture(published_posture);
     Ok(Some(WorthQueryInstalledAftermathContract {
         identity: WorthQueryInstalledAftermathIdentity(*canonical.digest()),
@@ -200,7 +193,6 @@ pub(crate) fn install_application_aftermath(
             .cloned(),
         external_effect: InstalledExternalEffectPosture::from_operation_contract(external_effect),
         published_posture,
-        next_actions,
         recovery,
         reconciliation,
         canonical,

@@ -162,39 +162,6 @@ where
     Ok(interpretation)
 }
 
-pub(super) fn require_reapplication_program<'check, 'target, 'source, Schema, C>(
-    target: &'check WorthQuerySelectedProductOperation<'target, Schema>,
-    source: &'check WorthQuerySelectedCorrectionSource<'source, Schema>,
-    ancestry: ProductBranchAncestorSelection,
-    required_root: Option<PreparedOutputRootKind>,
-) -> Result<CheckedCorrectionSource<'check, 'target, 'source, Schema, C, C::Source>, Denial>
-where
-    Schema: ApplicationSchema,
-    C: ApplicationCorrectionBinding<Schema>,
-{
-    require_selected_ancestry(target, source, &ancestry)?;
-    let association = source
-        .occurrence()
-        .disclosure()
-        .ok_or(Denial::UnsupportedSourceMeaning)?
-        .association();
-    if association.declaration().reapplication_source()
-        != Some(C::Source::descriptor().description().binding_identity())
-    {
-        return Err(Denial::ReapplicationUnavailable);
-    }
-    let interpretation =
-        require_action_program::<Schema, C::Source>(target, source, required_root)?;
-    Ok(CheckedCorrectionSource {
-        target,
-        source,
-        ancestry,
-        interpretation,
-        required_root,
-        binding: std::marker::PhantomData,
-    })
-}
-
 fn require_action_program<Schema, Binding>(
     target: &WorthQuerySelectedProductOperation<'_, Schema>,
     source: &WorthQuerySelectedCorrectionSource<'_, Schema>,
