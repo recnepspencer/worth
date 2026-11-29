@@ -6,7 +6,7 @@ use crate::domain_computation::primary_graph::{
 };
 use worth_query_execution_lineage::facade::ports::ManagedCleanupReceiptInternalPort as _;
 use worth_query_execution_query::facade::ports::ConditionalRuntimeInstallationDenialInternalPort as _;
-pub(super) struct RetainedManagedCleanup {
+pub struct RetainedManagedCleanup {
     outcome: WorthQueryApplicationCommitOutcome,
     pending: Option<WorthQueryApplicationManagedCleanup>,
     receipt: Option<

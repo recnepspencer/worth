@@ -1,17 +1,20 @@
-use super::{
-    Progress, WorthQueryConditionalContinuationIdentity, WorthQueryRetainedConditionalDecision,
-    WorthQueryRetainedConditionalWake, WorthQueryTemporalControlStop,
-};
-use crate::domain_computation::primary_graph::conditional_operation::{
-    application_operation_reentry::WorthQueryTemporalTerminalFailure,
-    WorthQueryConditionalReentryFailure,
-};
-use crate::domain_computation::primary_graph::WorthQueryApplicationCommitDenialKind;
-use crate::domain_computation::WorthQueryProductStaleApplication;
 use std::sync::Arc;
 use worth_execution::{
     time::{ControlledTime, TimeSampler},
     CancellationToken, ExecutionRequest, SerialRequest,
+};
+use worth_query_execution::court_doors_for_test::domain_computation::primary_graph::conditional_operation::{
+    application_operation_reentry::{
+        WorthQueryTemporalControlStop, WorthQueryTemporalTerminalFailure,
+    },
+    signal_decision_reentry::{
+        ConditionalWakeProgress as Progress, WorthQueryConditionalContinuationIdentity,
+        WorthQueryRetainedConditionalDecision, WorthQueryRetainedConditionalWake,
+    },
+};
+use worth_query_execution::facade::primary_graph::{
+    WorthQueryApplicationCommitDenialKind, WorthQueryConditionalReentryFailure,
+    WorthQueryConditionalSignalDecision, WorthQueryProductStaleApplication,
 };
 use worth_runtime_bridge::facade::*;
 use worth_runtime_world::facade::{
@@ -181,22 +184,18 @@ fn evaluated_wake(
             &mut (),
         )
         .unwrap();
-    WorthQueryRetainedConditionalWake {
-        lifecycle_token: Default::default(),
-        attempt: due.signal_ready_ordinal(),
+    let mut wake = WorthQueryRetainedConditionalWake::from_evaluation(
         due,
-        last_signal_decision: Some(super::classify_bridge_signal(&evidence)),
-        decision: WorthQueryRetainedConditionalDecision::Evaluated(evidence, Progress::Eligible),
-        application_attempted: true,
-        continuation_identity: Some(WorthQueryConditionalContinuationIdentity {
-            key: [1; 32],
-            intent: [2; 32],
-            product: None,
-        }),
-        original_retry_finish_confirmed: None,
-        application_admission_canonical_work:
-            worth_query_installation::facade::WorthQueryCanonicalWorkEvidence::zero(),
-    }
+        WorthQueryRetainedConditionalDecision::Evaluated(evidence, Progress::Eligible),
+        Some(WorthQueryConditionalSignalDecision::Eligible),
+    );
+    wake.application_attempted = true;
+    wake.continuation_identity = Some(WorthQueryConditionalContinuationIdentity {
+        key: [1; 32],
+        intent: [2; 32],
+        product: None,
+    });
+    wake
 }
 
 fn stale_product(
