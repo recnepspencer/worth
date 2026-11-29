@@ -170,7 +170,7 @@ pub(super) fn run_costs(
             .unwrap();
         assert_eq!(output.rows()[0].value, length(expected));
     }
-    let overlap = matches!(placement, Placement::parallel(width) if width.get() > 1)
+    let overlap = matches!(placement, Placement::Physical(worth_execution::workers::ExecutionPlacement::Parallel { max_workers }) if max_workers.get() > 1)
         && !matches!(failure, Some((_, Failure::Prepare)));
     let schedule = Schedule::declared(roots.to_vec(), costs.to_vec(), failure, overlap);
     arm(Some(schedule.clone()));
