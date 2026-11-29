@@ -72,6 +72,8 @@ impl EffectCore<'_> {
         }
         self.require_exclusive_removal(entity, id, &key)?;
         let contract = PortableAspectContractBasis::from_contract(contract);
+        self.field_write_positions
+            .remember_destruction(id, self.effects.len());
         self.effects
             .push(model::WorthQueryApplicationRealizedEffect::RemoveAspect {
                 entity: entity.into(),
@@ -88,21 +90,24 @@ impl EffectCore<'_> {
         key: &AspectKey,
     ) -> Result<(), WorthQueryApplicationAttemptDenial> {
         use model::WorthQueryApplicationRealizedEffect as Effect;
-        let conflict = self.effects.iter().any(|e| match e {
-            Effect::UpdateEntity {
-                entity_id, fields, ..
-            } => *entity_id == id && fields.keys().any(|f| f.aspect().aspect_key() == key),
-            Effect::PatchOptionalEntityFields {
-                entity_id, fields, ..
-            } => *entity_id == id && fields.keys().any(|f| f.aspect().aspect_key() == key),
-            Effect::RemoveAspect {
-                entity_id,
-                contract,
-                ..
-            } => *entity_id == id && contract.key() == key,
-            Effect::DeleteEntity { entity_id } => *entity_id == id,
-            _ => false,
-        });
+        let field_changed =
+            self.field_write_positions
+                .positions_for(id)
+                .any(|position| match &self.effects[position] {
+                    Effect::PatchEntityFields { fields, .. } => fields
+                        .keys()
+                        .any(|field| field.aspect().aspect_key() == key),
+                    _ => false,
+                });
+        let conflict = field_changed
+            || self
+                .field_write_positions
+                .destructive_edits(self.effects, id)
+                .any(|(_, effect)| match effect {
+                    Effect::RemoveAspect { contract, .. } => contract.key() == key,
+                    Effect::DeleteEntity { .. } => true,
+                    _ => false,
+                });
         if conflict {
             Err(aspect_conflict(entity, id, key))
         } else {

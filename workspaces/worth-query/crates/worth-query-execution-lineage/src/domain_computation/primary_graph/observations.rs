@@ -10,7 +10,7 @@ use worth_relational::facade::query::{
     QueryLocalityClass, QueryOrderingContract, QueryScope, ReductionDiscipline,
 };
 use worth_relational::facade::runtime::{
-    ProjectionAspectRequirement, ProjectionAspectScope, RelationalRuntime,
+    ProjectionAspectRequirement, ProjectionAspectScope, RelationalRuntime, VisibilityProjectionView,
 };
 use worth_relational::facade::snapshots::SnapshotHandle;
 use worth_relational::facade::storage::RecordLifecycleState;
@@ -42,6 +42,7 @@ pub struct WorthQueryPrincipalTargetObservation {
 
 pub mod principal_mapping;
 pub use principal_mapping::observe_mapping;
+use principal_mapping::observe_mapping_on_view;
 
 pub fn resolve_principal_target(
     execution: &worth_execution::ExecutionRequest<'_, '_>,
@@ -117,16 +118,16 @@ pub fn resolve_principal_target(
             binding,
         ));
     }
+    let view = principal_view(execution, runtime, snapshot, binding)?;
     let (principal_identity, principal_identity_revision) = observe_principal_identity(
         execution,
-        runtime,
-        snapshot,
+        &view,
         principal.entity_id,
         layout,
         binding,
     )?;
     let adjacency_revision =
-        principal_adjacency_revision(execution, runtime, snapshot, mapping_id, layout, binding)?;
+        principal_adjacency_revision(execution, &view, mapping_id, layout, binding)?;
     Ok(WorthQueryPrincipalTargetObservation {
         relation_id: relation.relation_id,
         relation_kind: relation.kind.kind_id,
@@ -139,10 +140,40 @@ pub fn resolve_principal_target(
     })
 }
 
-pub fn observe_exact_principal_target(
+pub(super) fn observe_principal_freshness(
     execution: &worth_execution::ExecutionRequest<'_, '_>,
     runtime: &RelationalRuntime,
     snapshot: &SnapshotHandle,
+    mapping: EntityId,
+    relation: RelationId,
+    principal: EntityId,
+    layout: &WorthQueryPrimaryPrincipalBindingLayout,
+    binding: &str,
+) -> Result<(WorthQueryPrincipalMappingObservation, WorthQueryPrincipalTargetObservation), WorthQueryPrincipalResolutionDenial> {
+    let view = principal_view(execution, runtime, snapshot, binding)?;
+    let mapping = observe_mapping_on_view(execution, &view, mapping, layout, binding)?;
+    let target = observe_exact_principal_target(execution, &view, relation, principal, layout, binding)?;
+    Ok((mapping, target))
+}
+
+fn principal_view(
+    execution: &worth_execution::ExecutionRequest<'_, '_>,
+    runtime: &RelationalRuntime,
+    snapshot: &SnapshotHandle,
+    binding: &str,
+) -> Result<VisibilityProjectionView, WorthQueryPrincipalResolutionDenial> {
+    execution.consult().map_err(|stop| {
+        super::resolution_denial::query_read_resolution_denial(
+            worth_relational::facade::runtime::QueryReadExecutionStop::Request(stop),
+            binding,
+        )
+    })?;
+    runtime.read_truth().project_snapshot(snapshot).ok_or_else(|| stale_proof_denial(binding))
+}
+
+fn observe_exact_principal_target(
+    execution: &worth_execution::ExecutionRequest<'_, '_>,
+    view: &VisibilityProjectionView,
     relation_id: RelationId,
     principal_id: EntityId,
     layout: &WorthQueryPrimaryPrincipalBindingLayout,
@@ -154,10 +185,6 @@ pub fn observe_exact_principal_target(
             binding,
         )
     })?;
-    let view = runtime
-        .read_truth()
-        .project_snapshot(snapshot)
-        .ok_or_else(|| stale_proof_denial(binding))?;
     let relation = view
         .relation_record_with_projection_scope(
             execution,
@@ -174,34 +201,23 @@ pub fn observe_exact_principal_target(
         )
         .map_err(|cause| super::resolution_denial::relational_read_denial(cause, binding))?
         .ok_or_else(|| stale_proof_denial(binding))?;
-    let principal = view
-        .entity_record_with_projection_scope(
-            execution,
-            principal_id,
-            ProjectionAspectScope::empty(),
-            |record| Some((record.kind_id(), record.lifecycle())),
-        )
-        .map_err(|cause| super::resolution_denial::relational_read_denial(cause, binding))?
-        .ok_or_else(|| stale_proof_denial(binding))?;
     if relation.0 != layout.relation_kind
         || relation.1 != RecordLifecycleState::Live
         || relation.2 == relation.3
         || relation.3 != principal_id
-        || principal.0 != layout.principal_kind
-        || principal.1 != RecordLifecycleState::Live
     {
         return Err(stale_proof_denial(binding));
     }
     let (principal_identity, principal_identity_revision) =
-        observe_principal_identity(execution, runtime, snapshot, principal_id, layout, binding)?;
+        observe_principal_identity(execution, view, principal_id, layout, binding)?;
     let adjacency_revision =
-        principal_adjacency_revision(execution, runtime, snapshot, relation.2, layout, binding)?;
+        principal_adjacency_revision(execution, view, relation.2, layout, binding)?;
     Ok(WorthQueryPrincipalTargetObservation {
         relation_id,
         relation_kind: relation.0,
         source: relation.2,
         target: relation.3,
-        principal_kind: principal.0,
+        principal_kind: layout.principal_kind,
         principal_identity,
         principal_identity_revision,
         adjacency_revision,
@@ -210,8 +226,7 @@ pub fn observe_exact_principal_target(
 
 fn observe_principal_identity(
     execution: &worth_execution::ExecutionRequest<'_, '_>,
-    runtime: &RelationalRuntime,
-    snapshot: &SnapshotHandle,
+    view: &VisibilityProjectionView,
     principal_id: EntityId,
     layout: &WorthQueryPrimaryPrincipalBindingLayout,
     binding: &str,
@@ -228,10 +243,6 @@ fn observe_principal_identity(
             binding,
         )
     })?;
-    let view = runtime
-        .read_truth()
-        .project_snapshot(snapshot)
-        .ok_or_else(|| stale_proof_denial(binding))?;
     let scope = ProjectionAspectScope::from_requirements([projection_requirement(
         &layout.principal_identity_locator,
     )]);
@@ -278,8 +289,7 @@ pub fn authoritative(
 
 fn principal_adjacency_revision(
     execution: &worth_execution::ExecutionRequest<'_, '_>,
-    runtime: &RelationalRuntime,
-    snapshot: &SnapshotHandle,
+    view: &VisibilityProjectionView,
     mapping: EntityId,
     layout: &WorthQueryPrimaryPrincipalBindingLayout,
     binding: &str,
@@ -293,10 +303,6 @@ fn principal_adjacency_revision(
             binding,
         )
     })?;
-    let view = runtime
-        .read_truth()
-        .project_snapshot(snapshot)
-        .ok_or_else(|| stale_proof_denial(binding))?;
     view.bounded_adjacency_structural_revision(execution,
         mapping,
         layout.relation_kind,

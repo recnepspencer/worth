@@ -3,11 +3,12 @@ use super::*;
 use crate::domain_computation::primary_graph::application_attempt::effect_program::WorthQueryApplicationOptionalFieldWrite;
 use worth_foundational::facade::PortableAspectContractBasis;
 
-pub(super) fn optional(
+pub(super) fn lower(
     facts: &ObservedFactIndex<'_, impl FactSequence + ?Sized>,
     contracts: &AspectContracts<'_>,
     entity: &str,
     entity_id: EntityId,
+    mut mode: AspectMutationMode,
     fields: BTreeMap<AspectFieldLocator, WorthQueryApplicationOptionalFieldWrite>,
 ) -> Result<WorthQueryLoweredProviderEffect, WorthQueryApplicationAttemptDenial> {
     let mut field_sets = BTreeMap::new();
@@ -19,7 +20,14 @@ pub(super) fn optional(
         if PortableAspectContractBasis::from_contract(&installed.contract) != write.contract {
             return Err(progression_denial());
         }
-        let target_identity = facts.field_identity(entity_id, &locator)?.into();
+        let fact = facts.field_fact(entity_id, &locator)?;
+        if matches!(
+            fact,
+            super::super::WorthQueryApplicationObservedFact::OptionalAspectAbsent { .. }
+        ) {
+            mode = AspectMutationMode::UpsertOptionalOrNoopClear;
+        }
+        let target_identity = fact.locator_identity().into();
         let action = if let Some(value) = write.value {
             field_sets.insert(locator, value);
             WorthQueryProvisionalEffectAction::Replace { target_identity }
@@ -38,7 +46,7 @@ pub(super) fn optional(
                     field_sets: AspectFieldPatch::from(field_sets),
                     field_clears,
                     aspect_clears: Vec::new(),
-                    mode: AspectMutationMode::UpsertOptionalOrNoopClear,
+                    mode,
                 },
             },
         )),

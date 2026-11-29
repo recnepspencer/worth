@@ -40,12 +40,13 @@ pub(super) fn in_cases(
         .any(|case| case.name() == field.aspect().aspect_key().as_str())
 }
 
-pub(super) fn check_case_slots(
+pub(super) fn check_case_slots<'a>(
     effects: &[Effect],
     id: EntityId,
     entity: &str,
     cases: &[&AspectDefinition],
     owned: &[usize],
+    destructive: impl Iterator<Item = (usize, &'a Effect)>,
 ) -> Result<(), Denial> {
     for &slot in owned {
         if !matches!(effects.get(slot), Some(Effect::RemoveAspect { entity: owner, entity_id, contract, .. })
@@ -54,7 +55,7 @@ pub(super) fn check_case_slots(
             return Err(Denial::new(Kind::ConflictingEffectStep, entity));
         }
     }
-    for (index, effect) in effects.iter().enumerate() {
+    for (index, effect) in destructive {
         let conflicts = match effect {
             Effect::RemoveAspect {
                 entity_id,

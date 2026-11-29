@@ -200,3 +200,42 @@ fn mid_poll_revocation_after_refresh_and_footprint_capture_before_delivery_fails
         "post-refresh-delivery-confirm",
     );
 }
+
+#[test]
+fn publication_after_authority_admission_is_delivered_once_at_the_new_head() {
+    let host = install(&[seed(1, "p1", "open", Some(FUTURE_DUE_DAYS))], &[]);
+    let scope = request_scope();
+    let subscriber = authenticate_operator(host.installed_schema(), &scope);
+    let mut sub = host.runtime().request(&subscriber, &scope)
+        .query(GovTodayIntent { project: "p1".into(), cutoff_days: TODAY_CUTOFF_DAYS })
+        .subscribe_whole_result_governed(
+            ReadBoard::reference(), InspectBoard::reference(),
+            ReadBoardAccess { project: "p1".into() }, live_limits(),
+        ).unwrap();
+    let mut committed = false;
+    let mut advanced = false;
+    let delivered = host.runtime().with_application_advancement(&scope, |phase| {
+        let mut hook = |stage| match stage {
+            WholeResultLiveStageForTest::AfterInitialAuthorityBeforePoll if !committed => {
+                run_mutate_in_advancement(
+                    &phase, &host, mutate_op("p1", 1, 1, 0, TODAY_CUTOFF_DAYS, ""), 100,
+                );
+                committed = true;
+            }
+            WholeResultLiveStageForTest::HeadAdvanced => advanced = true,
+            _ => {}
+        };
+        sub.next_in_advancement_with_stage_hook_for_test(
+            &phase, &host.runtime().request(&subscriber, &scope), &mut hook,
+        ).unwrap()
+    }).unwrap();
+    assert!(committed && advanced);
+    assert!(matches!(delivered, WorthQueryApplicationWholeResultLiveOutcome::Delivered(_)), "{delivered:?}");
+
+    let next = host.runtime().with_application_advancement(&scope, |phase| {
+        sub.next_in_advancement_with_stage_hook_for_test(
+            &phase, &host.runtime().request(&subscriber, &scope), &mut |_| {},
+        ).unwrap()
+    }).unwrap();
+    assert!(matches!(next, WorthQueryApplicationWholeResultLiveOutcome::Pending), "{next:?}");
+}

@@ -173,9 +173,10 @@ pub enum WorthQueryApplicationRealizedEffect {
         entity_id: EntityId,
         fields: BTreeMap<AspectFieldLocator, AspectValue>,
     },
-    PatchOptionalEntityFields {
+    PatchEntityFields {
         entity: String,
         entity_id: EntityId,
+        mode: worth_relational::facade::transactions::AspectMutationMode,
         fields: BTreeMap<AspectFieldLocator, WorthQueryApplicationOptionalFieldWrite>,
     },
     DeleteEntity {

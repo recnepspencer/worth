@@ -1,11 +1,11 @@
 //! A reversible authoring scope holds one Native transaction across all nested work.
 mod field_observation;
-mod snapshot;
+pub(super) mod undo;
 
 use super::{WorthQueryApplicationEffectProgramBuilder as Builder, *};
 use crate::domain_computation::primary_graph::provider::invariant_execution::validation_control::ValidationRequestControl;
-use snapshot::AuthoringSnapshot;
 use std::collections::BTreeMap;
+use undo::AuthoringUndo;
 use worth_execution::ExecutionRequest;
 use worth_query_execution_runtime::facade::ports::ProductBranchLeaseInternalPort as _;
 use worth_relational::facade::{
@@ -56,6 +56,10 @@ pub(super) struct AuthoringSavepoints {
     active: Option<SavepointId>,
     failed_cleanup: bool,
     body_current: bool,
+    staged_effect_count: usize,
+    staged_partition: Option<PartitionId>,
+    revised_effects: BTreeSet<usize>,
+    pub(super) undo: Vec<AuthoringUndo>,
     pub(super) creation_grants: BTreeMap<usize, Arc<()>>,
 }
 
@@ -82,6 +86,22 @@ impl AuthoringSavepoints {
         self.creation_grants.get(&position).unwrap_or(program)
     }
 
+    pub(super) fn effect_changed(
+        &mut self,
+        position: usize,
+        prior: &WorthQueryApplicationRealizedEffect,
+    ) {
+        if self.transaction.is_none() {
+            return;
+        }
+        if position < self.staged_effect_count {
+            self.revised_effects.insert(position);
+        }
+        if let Some(undo) = self.undo.last_mut() {
+            undo.record(position, prior);
+        }
+    }
+
     pub(super) fn body_changed(&mut self) {
         self.body_current = false;
     }
@@ -93,7 +113,7 @@ pub struct WorthQueryAuthoringSavepoint<'a, S, O, I, Scope> {
     builder: &'a mut Builder<S, O, I, Scope>,
     id: SavepointId,
     parent: Option<SavepointId>,
-    before: Option<AuthoringSnapshot>,
+    settled: bool,
 }
 
 impl<S, O, I, Scope> Builder<S, O, I, Scope> {
@@ -108,6 +128,8 @@ impl<S, O, I, Scope> Builder<S, O, I, Scope> {
             self.savepoints.transaction = Some(Box::new(
                 self.open_savepoint_transaction(issue_partition, execution)?,
             ));
+            // An empty authored body is already the Native transaction's body.
+            self.savepoints.body_current = self.effects.is_empty();
         }
         self.stage_savepoint_body(execution)?;
         let id = self
@@ -115,13 +137,14 @@ impl<S, O, I, Scope> Builder<S, O, I, Scope> {
             .native
             .create_savepoint()
             .map_err(WorthQuerySavepointDenial::Create)?;
-        let before = AuthoringSnapshot::capture(self);
+        let undo = AuthoringUndo::open(self);
+        self.savepoints.undo.push(undo);
         let parent = self.savepoints.active.replace(id);
         Ok(WorthQueryAuthoringSavepoint {
             builder: self,
             id,
             parent,
-            before: Some(before),
+            settled: false,
         })
     }
 
@@ -198,21 +221,66 @@ impl<S, O, I, Scope> Builder<S, O, I, Scope> {
         if self.savepoints.body_current {
             return Ok(());
         }
-        // Reuse the ordinary effect lowering. A coalesced field write can edit
-        // an earlier effect in place, so Native stages one replacement body.
-        let partition = self.savepoint_transaction_mut().partition;
-        let batch = super::super::provider_binding::prepare_savepoint_batch(
-            partition,
-            &self.layout,
-            &self.read_set.effect_routes,
-            &self.effects,
-        )?;
-        let content = self.content_attachments.clone();
-        self.savepoint_transaction_mut()
-            .native
-            .restage_ordinary_body(execution, batch, &content, execution.allocation_policy())
-            .map_err(WorthQuerySavepointDenial::Validate)?;
+        self.stage_ordinary_edits(execution)?;
         self.savepoints.body_current = true;
+        Ok(())
+    }
+
+    fn stage_ordinary_edits(
+        &mut self,
+        execution: &ExecutionRequest<'_, '_>,
+    ) -> Result<(), WorthQuerySavepointDenial> {
+        use super::super::provider_binding::{prepare_savepoint_batch, prepare_savepoint_edits};
+        let default_partition = self.savepoint_transaction_mut().partition;
+        let partition = self
+            .creation_partition
+            .map_or(default_partition, |creation| {
+                creation.resolve(default_partition)
+            });
+        let content = &self.content_attachments;
+        let transaction = self.savepoints.transaction.as_deref_mut().expect("authoring transaction");
+        let suffix_has_emission = self.effects[self.savepoints.staged_effect_count..]
+            .iter()
+            .any(|effect| matches!(effect, WorthQueryApplicationRealizedEffect::Emit(_)));
+        let edited = if !suffix_has_emission && self.savepoints.staged_partition == Some(partition)
+        {
+            let (revised, suffix) = prepare_savepoint_edits::lower(
+                partition,
+                &self.layout,
+                &self.read_set.effect_routes,
+                &self.effects,
+                &self.savepoints.revised_effects,
+                self.savepoints.staged_effect_count,
+            )?;
+            transaction
+                .native
+                .edit_ordinary_authoring_body(
+                    execution,
+                    revised,
+                    suffix,
+                    content,
+                    execution.allocation_policy(),
+                )
+                .map_err(WorthQuerySavepointDenial::Validate)?
+        } else {
+            false
+        };
+        if !edited {
+            let batch = prepare_savepoint_batch(
+                default_partition,
+                &self.layout,
+                &self.read_set.effect_routes,
+                &self.effects,
+            )?;
+            let one_intent_per_effect = batch.intents.len() == self.effects.len();
+            transaction
+                .native
+                .restage_ordinary_body(execution, batch, content, execution.allocation_policy())
+                .map_err(WorthQuerySavepointDenial::Validate)?;
+            self.savepoints.staged_partition = one_intent_per_effect.then_some(partition);
+        }
+        self.savepoints.staged_effect_count = self.effects.len();
+        self.savepoints.revised_effects.clear();
         Ok(())
     }
 
@@ -273,7 +341,16 @@ impl<S, O, I, Scope> WorthQueryAuthoringSavepoint<'_, S, O, I, Scope> {
             .native
             .release_savepoint(self.id)
             .map_err(WorthQuerySavepointDenial::Settle)?;
-        self.before.take();
+        self.settled = true;
+        let undo = self
+            .builder
+            .savepoints
+            .undo
+            .pop()
+            .expect("active authoring undo");
+        if let Some(parent) = self.builder.savepoints.undo.last_mut() {
+            parent.adopt(undo);
+        }
         self.builder.savepoints.active = self.parent;
         Ok(())
     }
@@ -281,7 +358,7 @@ impl<S, O, I, Scope> WorthQueryAuthoringSavepoint<'_, S, O, I, Scope> {
 
 impl<S, O, I, Scope> Drop for WorthQueryAuthoringSavepoint<'_, S, O, I, Scope> {
     fn drop(&mut self) {
-        if let Some(before) = self.before.take() {
+        if !self.settled {
             if self
                 .builder
                 .savepoint_transaction_mut()
@@ -291,7 +368,14 @@ impl<S, O, I, Scope> Drop for WorthQueryAuthoringSavepoint<'_, S, O, I, Scope> {
             {
                 self.builder.savepoints.failed_cleanup = true;
             }
-            before.restore(self.builder);
+            let undo = self
+                .builder
+                .savepoints
+                .undo
+                .pop()
+                .expect("active authoring undo");
+            undo.restore(self.builder);
+            self.builder.savepoints.revised_effects.clear();
             self.builder.savepoints.body_current = true;
             self.builder.savepoints.active = self.parent;
         }

@@ -45,6 +45,7 @@ impl EffectCore<'_> {
             ));
         };
         let presence = self.layout.record_presence_locator(field).cloned();
+        self.revise_effect(created_effect);
         let WorthQueryApplicationRealizedEffect::CreateEntity { fields, .. } =
             &mut self.effects[created_effect]
         else {

@@ -17,13 +17,14 @@ impl RelationalTransactionFootprint {
         &self,
         batch: &WorkerIntentBatch,
         batch_index: usize,
+        first_intent: usize,
         policy: ExecutionAllocationPolicy<'_, '_>,
         mut emit: impl FnMut(IndexRow) -> Result<(), Denial>,
     ) -> Result<Self, Denial> {
         let mut reads = Author::new(&self.reads, policy)?;
         let mut writes = Author::new(&self.writes, policy)?;
         let mut partitions = Author::new(&self.write_partitions, policy)?;
-        super::overlay_indexing::index_batch(batch, batch_index, |row| {
+        super::overlay_indexing::index_intents(&batch.intents, batch_index, first_intent, |row| {
             if let Some(read) = row.read() {
                 reads.insert(read)?;
             }

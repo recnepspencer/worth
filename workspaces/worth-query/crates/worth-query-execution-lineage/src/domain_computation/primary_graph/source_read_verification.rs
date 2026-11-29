@@ -1,12 +1,11 @@
 //! Completed exact-Arc comparisons live only in one selected-pin verification extent.
 use super::{
-    aggregate_observation::AggregateObservation,
-    structural_walk::{memory, StructuralWalkObservation},
+    aggregate_observation::AggregateObservation, source_read_memo::SourceReadMemoBudget,
+    structural_walk::StructuralWalkObservation,
 };
 use crate::domain_computation::primary_graph::application_attempt::WorthQuerySourceCurrentnessFailure as Failure;
 use std::collections::BTreeMap;
 use std::sync::Arc;
-use worth_execution::ExecutionMemoryReservation;
 use worth_relational::facade::runtime::{RelationalPinnedRead, RelationalRuntime};
 use worth_relational::facade::{
     snapshots::SnapshotHandle, transactions::RelationalExecutionDenialCause as Cause,
@@ -18,8 +17,14 @@ pub struct SourceReadVerification<'runtime> {
     completed: BTreeMap<usize, (Arc<StructuralWalkObservation>, bool)>,
     derived: BTreeMap<usize, (Arc<super::derived_source::DerivedSourceObservation>, bool)>,
     aggregates: BTreeMap<usize, (Arc<AggregateObservation>, bool)>,
-    bytes: u64,
-    _memory: Option<ExecutionMemoryReservation>,
+    derived_aggregates: BTreeMap<
+        usize,
+        (
+            Arc<AggregateObservation<worth_relational::facade::schema::NativeMemberKey>>,
+            bool,
+        ),
+    >,
+    memo_budget: SourceReadMemoBudget,
 }
 pub mod components;
 pub mod derived;
@@ -72,8 +77,8 @@ impl<'runtime> SourceReadVerification<'runtime> {
             completed: BTreeMap::new(),
             derived: BTreeMap::new(),
             aggregates: BTreeMap::new(),
-            bytes: 0,
-            _memory: None,
+            derived_aggregates: BTreeMap::new(),
+            memo_budget: SourceReadMemoBudget::default(),
         }
     }
 
@@ -116,15 +121,15 @@ impl<'runtime> SourceReadVerification<'runtime> {
                         control,
                     ),
                 }?;
-                memory::grow_tree::<(usize, (Arc<StructuralWalkObservation>, bool))>(
-                    &mut self._memory,
-                    &mut self.bytes,
-                    self.completed.len(),
-                    execution,
-                    context.has_accounting(),
-                )
-                .map_err(Failure::Execution)?;
-                self.completed.insert(address, (Arc::clone(body), equal));
+                self.memo_budget
+                    .insert(
+                        &mut self.completed,
+                        address,
+                        (Arc::clone(body), equal),
+                        execution,
+                        context.has_accounting(),
+                    )
+                    .map_err(Failure::Execution)?;
                 equal
             };
             StructuralWalkObservation::checkpoint(context).map_err(Failure::Execution)?;
@@ -173,7 +178,15 @@ impl<'runtime> SourceReadVerification<'runtime> {
                     ),
                 }?;
 
-                self.aggregates.insert(address, (Arc::clone(body), equal));
+                self.memo_budget
+                    .insert(
+                        &mut self.aggregates,
+                        address,
+                        (Arc::clone(body), equal),
+                        execution,
+                        context.has_accounting(),
+                    )
+                    .map_err(Failure::Execution)?;
                 equal
             };
             AggregateObservation::checkpoint(context).map_err(Failure::Execution)?;

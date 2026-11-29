@@ -28,23 +28,19 @@ impl SourceReadVerification<'_> {
                     image::VerificationImage::Committed(pin) => {
                         body.remains_equal_at(pin, execution, context, control)
                     }
-                    image::VerificationImage::Applied { pin, .. } => body.remains_equal_on_pin(
-                        pin,
-                        self.pin.origin(),
-                        execution,
-                        context,
-                        control,
-                    ),
+                    image::VerificationImage::Applied { pin, .. } => {
+                        body.remains_equal_applied(pin, execution, context, control)
+                    }
                 }?;
-                memory::grow_tree::<(usize, (Arc<DerivedSourceObservation>, bool))>(
-                    &mut self._memory,
-                    &mut self.bytes,
-                    self.derived.len(),
-                    execution,
-                    context.has_accounting(),
-                )
-                .map_err(Failure::Execution)?;
-                self.derived.insert(address, (Arc::clone(body), equal));
+                self.memo_budget
+                    .insert(
+                        &mut self.derived,
+                        address,
+                        (Arc::clone(body), equal),
+                        execution,
+                        context.has_accounting(),
+                    )
+                    .map_err(Failure::Execution)?;
                 equal
             };
             DerivedSourceObservation::checkpoint(context).map_err(Failure::Execution)?;

@@ -204,6 +204,8 @@ pub fn prepare_provider_attempt<'layout>(
     })
 }
 
+pub(super) mod prepare_savepoint_edits;
+
 pub(super) fn prepare_savepoint_batch(
     partition: worth_relational::facade::identity::PartitionId,
     layout: &crate::domain_computation::primary_graph::schema_layout::WorthQueryPrimaryGraphLayout,

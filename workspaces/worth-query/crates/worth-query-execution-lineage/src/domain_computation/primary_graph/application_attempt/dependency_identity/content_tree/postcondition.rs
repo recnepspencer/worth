@@ -211,7 +211,7 @@ fn each_write<'a>(
                 write(*entity_id, locator, FieldPostcondition::Present(value));
             }
         }
-        Effect::PatchOptionalEntityFields {
+        Effect::PatchEntityFields {
             entity_id, fields, ..
         } => {
             for (locator, value) in fields {

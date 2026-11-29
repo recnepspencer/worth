@@ -12,7 +12,7 @@ pub(super) struct PreparedPartition {
 impl WorthQueryLiveProductPartition {
     pub fn new(observation: &worth_runtime_world::facade::ProductBranchObservation) -> Self {
         Self {
-            windows: BTreeMap::new(),
+            windows: BridgeLivePublicationGroup::default(),
             last_product_commit: Some(observation.selected_commit().clone()),
             subscriber_count: 0,
             reservation_live: false,

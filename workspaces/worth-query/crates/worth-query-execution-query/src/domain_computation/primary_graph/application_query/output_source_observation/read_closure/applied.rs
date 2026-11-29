@@ -117,6 +117,26 @@ impl SourceQueryReadClosure {
         }
         Ok(())
     }
+    pub(crate) fn applied_current_in(
+        &self,
+        execution: &worth_execution::ExecutionRequest<'_, '_>,
+        runtime: &RelationalRuntime,
+        before: &SnapshotHandle,
+        candidate: &Candidate,
+    ) -> Result<bool, Denial> {
+        let SourceQueryReadAuthority::Applied(applied) = &self.authority else {
+            return Ok(false);
+        };
+        let original = {
+            let state = applied.state.lock().unwrap();
+            let AppliedReadState::Unpublished(original) = &*state else {
+                return Ok(false);
+            };
+            original.clone()
+        };
+        self.applied_support_equal(execution, runtime, before, &original, candidate)
+    }
+
     pub fn applied_support_equal(
         &self,
         execution: &worth_execution::ExecutionRequest<'_, '_>,

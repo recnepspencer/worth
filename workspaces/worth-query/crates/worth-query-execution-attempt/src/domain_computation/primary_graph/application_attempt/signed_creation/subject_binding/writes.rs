@@ -25,7 +25,7 @@ pub fn require_unchanged<S: ApplicationSchema, B: ApplicationMutationBinding<S>>
             Effect::UpdateEntity {
                 entity_id, fields, ..
             } => *entity_id == source && fields.keys().any(same_field),
-            Effect::PatchOptionalEntityFields {
+            Effect::PatchEntityFields {
                 entity_id, fields, ..
             } => *entity_id == source && fields.keys().any(same_field),
             Effect::DeleteEntity { entity_id } => *entity_id == source,

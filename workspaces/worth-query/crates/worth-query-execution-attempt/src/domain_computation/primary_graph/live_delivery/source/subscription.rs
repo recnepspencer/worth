@@ -189,21 +189,16 @@ impl WorthQueryLiveProductPartition {
             None => (PublicationScope::All, None),
         };
         let window_key = LiveWindowKey { scope, options };
-        let consumer = if let Some(window) = self.windows.get(&window_key) {
-            window.add_consumer(wake)?
-        } else {
+        let consumer = self.windows.subscribe(window_key.clone(), wake, || {
             let window = match bridge {
                 Some(bridge) => bridge.subscribe_publications(options),
                 None => BridgeLivePublicationWindow::new(options),
             }?;
-            let window = match selects {
+            Some(match selects {
                 Some(selects) => window.with_selection(selects),
                 None => window,
-            };
-            let consumer = window.add_consumer(wake)?;
-            self.windows.insert(window_key.clone(), Arc::new(window));
-            consumer
-        };
+            })
+        })?;
         Some(WorthQueryLiveSubscription {
             state,
             key,

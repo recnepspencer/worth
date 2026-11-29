@@ -62,20 +62,18 @@ impl EffectCore<'_> {
                 Effect::UpdateEntity { fields, .. } => fields
                     .keys()
                     .any(|field| field.aspect().aspect_key() == aspect),
-                Effect::PatchOptionalEntityFields { fields, .. } => {
-                    fields.iter().any(|(field, write)| {
-                        field.aspect().aspect_key() == aspect && write.value.is_some()
-                    })
-                }
+                Effect::PatchEntityFields { fields, .. } => fields.iter().any(|(field, write)| {
+                    field.aspect().aspect_key() == aspect && write.value.is_some()
+                }),
                 _ => false,
             })
         {
             return Some(true);
         }
-        if self.effects.iter().any(|effect| {
-            matches!(effect, Effect::RemoveAspect { entity_id, contract, .. }
-                if *entity_id == id && contract.key() == aspect)
-        }) {
+        if self
+            .field_write_positions
+            .aspect_removed(self.effects, id, aspect)
+        {
             return Some(false);
         }
         self.routes.aspect_presence(self.facts, id, aspect)

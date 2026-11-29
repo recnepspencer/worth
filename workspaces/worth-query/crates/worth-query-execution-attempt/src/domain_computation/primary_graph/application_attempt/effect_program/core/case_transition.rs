@@ -40,7 +40,15 @@ impl EffectCore<'_> {
             let key = (id, group.marker());
             let old_slots = self.case_transitions.get(&key).cloned();
             let owned = old_slots.as_deref().unwrap_or(&[]);
-            check_case_slots(self.effects, id, selected.entity(), cases, owned)?;
+            check_case_slots(
+                self.effects,
+                id,
+                selected.entity(),
+                cases,
+                owned,
+                self.field_write_positions
+                    .destructive_edits(self.effects, id),
+            )?;
             self.preflight_record(native, selected, owned)?;
             let removals = siblings
                 .iter()
@@ -72,9 +80,13 @@ impl EffectCore<'_> {
             self.clear_pending_case_fields(id, cases);
             if let Some(slots) = old_slots {
                 for (slot, removal) in slots.into_iter().zip(removals) {
+                    self.revise_effect(slot);
                     self.effects[slot] = removal;
                 }
             } else {
+                for &slot in &fresh_slots {
+                    self.field_write_positions.remember_destruction(id, slot);
+                }
                 self.effects.extend(removals);
                 self.case_transitions.insert(key, fresh_slots);
             }
@@ -86,6 +98,7 @@ impl EffectCore<'_> {
             let index = native
                 .created_effect
                 .ok_or_else(|| Denial::new(Kind::ForeignEffectTarget, selected.path()))?;
+            self.revise_effect(index);
             let Some(Effect::CreateEntity { fields, .. }) = self.effects.get_mut(index) else {
                 return Err(Denial::new(Kind::ForeignEffectTarget, selected.path()).into());
             };
@@ -136,16 +149,15 @@ impl EffectCore<'_> {
     }
 
     fn clear_pending_case_fields(&mut self, id: EntityId, cases: &[&AspectDefinition]) {
-        for effect in self.effects.iter_mut() {
+        for position in self.field_write_positions.positions_for(id) {
+            self.savepoints
+                .effect_changed(position, &self.effects[position]);
+            let effect = &mut self.effects[position];
             match effect {
-                Effect::UpdateEntity {
-                    entity_id, fields, ..
-                } if *entity_id == id => {
+                Effect::UpdateEntity { fields, .. } => {
                     fields.retain(|field, _| !in_cases(field, cases));
                 }
-                Effect::PatchOptionalEntityFields {
-                    entity_id, fields, ..
-                } if *entity_id == id => {
+                Effect::PatchEntityFields { fields, .. } => {
                     fields.retain(|field, _| !in_cases(field, cases));
                 }
                 _ => {}

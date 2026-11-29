@@ -29,7 +29,7 @@ impl RuntimeBridge {
         if !allocations.is_empty() || !self.semantic_dependency_registry.is_empty_for_home_stop() {
             return Err(Denial::CorrespondenceInstalled);
         }
-        let mapping_registry = FrozenMappingRegistry::freeze(mappings).map_err(Denial::Mappings)?;
+        let mapping_registry = FrozenMappingRegistry::freeze_delivery_routing(mappings, self.signal_sink.is_none()).map_err(Denial::Mappings)?;
         let aspect_registry =
             FrozenAspectMappingRegistry::freeze(aspects).map_err(Denial::Mappings)?;
         let mut prepared = self.clone();

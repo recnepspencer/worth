@@ -1,6 +1,30 @@
 use worth_relational::facade::mvcc::CompanionPreflightStop;
 pub mod comparison;
-use super::{FactMovement, WorthQueryApplicationObservedFact};
+use super::super::WorthQueryApplicationAttemptDenial as Denial;
+use super::{
+    effect_support::CoupledImages, image::FactReadImage, FactMovement,
+    WorthQueryApplicationObservedFact,
+};
+use worth_execution::ExecutionRequest;
+use WorthQuerySourceCurrentnessFailure as Failure;
+
+pub(super) enum Comparison<'a> {
+    SourceCurrentness,
+    DecisionEquality,
+    Coupled(&'a CoupledImages<'a>),
+}
+
+pub(super) enum Stop {
+    Observation(Failure),
+    Support(Denial),
+}
+
+impl From<Failure> for Stop {
+    fn from(cause: Failure) -> Self {
+        Self::Observation(cause)
+    }
+}
+
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum WorthQuerySourceCurrentnessFailure {
     /// The fact's own recorded bound refuses the comparison.
@@ -11,7 +35,64 @@ pub enum WorthQuerySourceCurrentnessFailure {
     OutputObservation(crate::domain_computation::primary_graph::invariant_projection::ConsumedOutputVerificationStop),
 }
 
+pub(super) fn attempt_failure(denial: super::super::WorthQueryApplicationAttemptDenial) -> Failure {
+    use super::super::WorthQueryApplicationAttemptDenialKind as Kind;
+    use worth_relational::facade::transactions::RelationalExecutionDenialCause as Cause;
+    if let Some(cause) = denial.relational_execution_cause() {
+        return Failure::Execution(cause);
+    }
+    match denial.kind() {
+        Kind::DecisionFactBudgetExceeded => Failure::WorkBudgetExceeded,
+        Kind::Cancelled => Failure::Execution(Cause::Cancelled),
+        Kind::DeadlineExceeded => Failure::Execution(Cause::DeadlineElapsed),
+        _ => Failure::Unavailable,
+    }
+}
+
 impl WorthQueryApplicationObservedFact {
+    pub(super) fn reobserve(
+        &self,
+        image: &FactReadImage<'_>,
+        execution: &ExecutionRequest<'_, '_>,
+        comparison: Comparison<'_>,
+    ) -> Result<bool, Failure> {
+        self.compare_observation(image, execution, comparison)
+            .map_err(|stop| match stop {
+                Stop::Observation(cause) => cause,
+                Stop::Support(cause) => attempt_failure(cause),
+            })
+    }
+
+    pub fn comparison(
+        &self,
+        runtime: &worth_relational::facade::runtime::RelationalRuntime,
+        execution: &worth_execution::ExecutionRequest<'_, '_>,
+        snapshot: &worth_relational::facade::snapshots::SnapshotHandle,
+    ) -> Result<bool, WorthQuerySourceCurrentnessFailure> {
+        self.comparison_in_image(runtime, execution, snapshot, None)
+    }
+    pub fn comparison_in_image(
+        &self,
+        runtime: &worth_relational::facade::runtime::RelationalRuntime,
+        execution: &worth_execution::ExecutionRequest<'_, '_>,
+        snapshot: &worth_relational::facade::snapshots::SnapshotHandle,
+        applied: Option<
+            &worth_relational::facade::runtime::RelationalPinnedRead<
+                worth_relational::facade::runtime::RelationalAppliedCandidateReadIdentity,
+            >,
+        >,
+    ) -> Result<bool, WorthQuerySourceCurrentnessFailure> {
+        self.reobserve(
+            &super::image::FactReadImage {
+                runtime,
+                before: snapshot,
+                applied,
+            },
+            execution,
+            Comparison::SourceCurrentness,
+        )
+    }
+
     /// The extent retains actual bodies and its one admitted pin. It cannot
     /// answer for another runtime/image or omit an original control poll.
     pub fn source_currentness_with<'runtime>(
@@ -85,35 +166,6 @@ impl WorthQueryApplicationObservedFact {
     {
         check_request(execution)?;
         super::super::super::fact_verification_observation::source_currentness();
-        if matches!(
-            self,
-            Self::Field { .. } | Self::AbsentField { .. } | Self::OptionalAspectAbsent { .. }
-        ) {
-            return Ok(Err(WorthQuerySourceCurrentnessFailure::Unavailable));
-        }
-        if let Self::Relation {
-            relation_kind,
-            from,
-            to,
-            matching_relations,
-        } = self
-        {
-            let Some(view) = runtime.read_truth().project_snapshot(snapshot) else {
-                return Ok(Err(WorthQuerySourceCurrentnessFailure::Unavailable));
-            };
-            let read = view
-                .bounded_outgoing_relations_of_kind(execution, *from, *relation_kind, None)
-                .map_err(CompanionPreflightStop::Execution)?
-                .expect("no separate traversal quota");
-            let records = read.into_records();
-            let actual = records
-                .iter()
-                .filter(|relation| relation.target == *to)
-                .map(|relation| relation.relation_id);
-            return Ok(Ok(FactMovement::from_equal(
-                actual.eq(matching_relations.iter().copied()),
-            )));
-        }
         comparison_result(self.comparison(runtime, execution, snapshot))
     }
 }

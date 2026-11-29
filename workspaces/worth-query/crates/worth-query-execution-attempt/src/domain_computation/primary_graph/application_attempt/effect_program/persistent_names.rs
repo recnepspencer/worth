@@ -42,8 +42,7 @@ impl<Schema, Operation, Input, Scope>
         birth: WorthQueryOutputBirth,
     ) -> Result<(), Refused> {
         let output = self.entity_output(created, birth, Posture::Birth)?;
-        self.persistent_names
-            .push(OperationNamingEntry::Birth(output));
+        self.reversible_names().push(OperationNamingEntry::Birth(output));
         Ok(())
     }
 
@@ -56,8 +55,7 @@ impl<Schema, Operation, Input, Scope>
         birth: WorthQueryOutputBirth,
     ) -> Result<(), Refused> {
         let output = self.relation_output(created, birth, Posture::Birth)?;
-        self.persistent_names
-            .push(OperationNamingEntry::Birth(output));
+        self.reversible_names().push(OperationNamingEntry::Birth(output));
         Ok(())
     }
 
@@ -93,7 +91,7 @@ impl<Schema, Operation, Input, Scope>
             .into_iter()
             .map(|(child, birth)| self.entity_output(child, birth, Posture::SplitChild))
             .collect::<Result<_, _>>()?;
-        self.persistent_names.push(OperationNamingEntry::Split {
+        self.reversible_names().push(OperationNamingEntry::Split {
             subject: Subject::Entity,
             parent: *parent.as_bytes(),
             children,
@@ -116,7 +114,7 @@ impl<Schema, Operation, Input, Scope>
             .into_iter()
             .map(|(child, birth)| self.relation_output(child, birth, Posture::SplitChild))
             .collect::<Result<_, _>>()?;
-        self.persistent_names.push(OperationNamingEntry::Split {
+        self.reversible_names().push(OperationNamingEntry::Split {
             subject: Subject::Relation,
             parent: *parent.as_bytes(),
             children,
@@ -316,8 +314,7 @@ impl<Schema, Operation, Input, Scope>
                 members.map(|(role, name)| (role.to_owned(), name)).collect()
             })
             .collect();
-        self.persistent_names
-            .push(OperationNamingEntry::GroupPartition {
+        self.reversible_names().push(OperationNamingEntry::GroupPartition {
                 group_name: G::NAME.to_owned(),
                 dissolved,
                 groups,
@@ -326,8 +323,7 @@ impl<Schema, Operation, Input, Scope>
     }
 
     fn push_retire(&mut self, subject: Subject, name: [u8; 32]) -> Result<(), Refused> {
-        self.persistent_names
-            .push(OperationNamingEntry::Retire { subject, name });
+        self.reversible_names().push(OperationNamingEntry::Retire { subject, name });
         Ok(())
     }
 
@@ -337,11 +333,20 @@ impl<Schema, Operation, Input, Scope>
         parents: &[WorthQueryName<K>],
         keeper: OperationMergeKeeper<OperationOutputKey>,
     ) -> Result<(), Refused> {
-        self.persistent_names.push(OperationNamingEntry::Merge {
+        self.reversible_names().push(OperationNamingEntry::Merge {
             subject,
             parents: parents.iter().map(|parent| *parent.as_bytes()).collect(),
             keeper,
         });
         Ok(())
+    }
+}
+
+impl<Schema, Operation, Input, Scope> WorthQueryApplicationEffectProgramBuilder<Schema, Operation, Input, Scope> {
+    fn reversible_names(&mut self) -> &mut worth_query_execution_lineage::facade::persistent_naming::AuthoredOperationNaming {
+        if let Some(undo) = self.savepoints.undo.last_mut() {
+            undo.names_changed(&self.persistent_names);
+        }
+        &mut self.persistent_names
     }
 }
