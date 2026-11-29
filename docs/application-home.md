@@ -445,10 +445,12 @@ members) so reopen reconstructs strictly from authoritative journals and
 recomputes derived state only on demand.
 
 Install a caller-pumped clock with `install_desktop_temporal_clock_operation`.
-Resolve the installed binding with `home.runtime().conditional::<Binding>()`
-and use `host::temporal_contribution::pump_temporal_catch_up_until` to advance
-the clock and fire due occurrences on the selected branch under your
-execution request and catch-up policy.
+On reopen or a foreground tick, call
+`session.schedule().catch_up_until::<Binding>(now, policy)`. This advances the
+Home-wide clock for that binding and fires due occurrences on the Session's
+branch under its execution policy and stop controls. Runtime integrations can
+use the low-level `host::temporal_contribution::pump_temporal_catch_up_until`
+and `pump_temporal_catch_up` functions with an explicit execution request.
 
 The default execution policy's work ceiling (`DEFAULT_HOST_EXECUTION_WORK_CEILING`)
 covers reopening a Directory Home: reopen rebuilds its admission image from

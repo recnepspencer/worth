@@ -263,6 +263,6 @@ worth_query_admission::query_denial_report!(
         Self::BranchSelection(cause) => (from cause),
         Self::InvalidMaxSteps{..} => (InvalidInput),
         Self::ForeignClockHandle => (Authorization),
-        Self::ClockPort(_) => (Unavailable),
+        Self::ClockPort(cause) => (Unavailable; cause),
     }
 );

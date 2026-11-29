@@ -1,7 +1,7 @@
 //! Session actions, live views, managed-index watches, catch-up and sharing.
 use crate::session::{
-    WorthQueryLocalSessionDenial, WorthQueryOwnedSessionDenial, WorthQuerySessionRunDenial,
-    WorthQuerySessionSnapshotDenial, WorthQueryTypedLiveCloseDenial,
+    SessionScheduleDenial, WorthQueryLocalSessionDenial, WorthQueryOwnedSessionDenial,
+    WorthQuerySessionRunDenial, WorthQuerySessionSnapshotDenial, WorthQueryTypedLiveCloseDenial,
     WorthQueryTypedLiveRefreshDenial, WorthQueryTypedManagedIndexRefreshDenial,
 };
 use crate::shared_access::{
@@ -139,6 +139,20 @@ impl WorthQueryUserFacingRefusal for WorthQuerySessionSnapshotDenial {
         match self {
             Self::ExecutionRequest(cause) => cause.user_summary(),
             Self::ProductSelection(_) => BUSY,
+        }
+        .with_report(self)
+    }
+}
+
+impl WorthQueryUserFacingRefusal for SessionScheduleDenial {
+    fn user_summary(&self) -> Summary {
+        match self {
+            Self::Execution(cause) => cause.user_summary(),
+            Self::CatchUp(cause) => cause.user_summary(),
+            Self::AuthenticationExpired => SESSION_EXPIRED,
+            Self::ForeignPrincipal => PERMISSION,
+            Self::TemporalBindingNotInstalled => MISSING_ITEM,
+            Self::Branch(_) | Self::Clock(_) => BUSY,
         }
         .with_report(self)
     }
