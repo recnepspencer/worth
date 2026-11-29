@@ -28,6 +28,15 @@ impl RuntimeBridgeRelationalSource {
         let selected = self.observation_bindings.resolve(identity)?;
         Ok(branch.branch_id() == Some(selected.branch_id()))
     }
+
+    pub(crate) fn retained_snapshot_matches_branch(
+        &self,
+        lease: &super::RelationalBridgeObservationLease,
+        branch: &crate::facade::TruthBranchIdentity,
+    ) -> Result<bool, RelationalBridgeSourceError> {
+        let selected = lease.resolve_for(&self.observation_bindings)?;
+        Ok(branch.branch_id() == Some(selected.branch_id()))
+    }
 }
 
 impl SnapshotReadSource for RuntimeBridgeRelationalSource {

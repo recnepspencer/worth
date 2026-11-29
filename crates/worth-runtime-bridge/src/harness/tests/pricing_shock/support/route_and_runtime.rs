@@ -59,6 +59,16 @@ impl RelationalPricing {
         self.main_head.snapshot_identity()
     }
 
+    pub fn retain_main_observation(&self) -> RelationalBridgeObservationLease {
+        let branch = worth_relational::facade::history::BranchId("main".to_owned());
+        let main = self.native.runtime.branch_identity(&branch).unwrap();
+        let (_, basis) = self.native.source.observe_branch_basis(&main).unwrap();
+        self.native
+            .source
+            .retain_branch_basis_for_bridge(&basis)
+            .unwrap()
+    }
+
     pub fn shock_snapshot(&self) -> &TruthSnapshotIdentity {
         self.shock_head.snapshot_identity()
     }

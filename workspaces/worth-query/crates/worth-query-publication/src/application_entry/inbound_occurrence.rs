@@ -10,6 +10,7 @@ use worth_query_execution::facade::primary_graph::{
     WorthQueryInboundVerifierHandle,
     WorthQueryPrimaryGraphApplicationRuntime,
 };
+pub use worth_query_execution::facade::primary_graph::WorthQueryInboundTerminalObservation;
 use worth_query_installation::facade::ApplicationSchema;
 
 /// Borrowed inbound entry. The runtime has already bound its verifier to the
@@ -64,6 +65,16 @@ where
         source: &WorthQueryInboundVerifierHandle,
     ) -> Option<worth_execution::MonotonicDeadline> {
         self.application.next_inbound_wake(source)
+    }
+
+    /// Observe actual performed World completion for the installed source.
+    pub fn observe_terminal(
+        &self,
+        source: &WorthQueryInboundVerifierHandle,
+        correlation: [u8; 32],
+    ) -> Option<WorthQueryInboundTerminalObservation> {
+        self.application
+            .observe_inbound_terminal(source, correlation)
     }
 
     pub fn receive<'envelope, 'scope>(

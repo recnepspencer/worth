@@ -1,9 +1,5 @@
 //! One private gesture backed by the existing World fork and preview custody.
 
-use worth_foundational::facade::{
-    DurableCompositeCommitIdentity, DurableProductBranchIdentity, DurableProductBranchIncarnation,
-    DurableProductReferenceGeneration,
-};
 use worth_query_declaration::facade::application_schema::ApplicationSchema;
 use worth_query_execution::facade::product::WorthQueryProductBranchCloseReceipt;
 use worth_query_execution::facade::product::WorthQueryProductBranchReadIdentity;
@@ -90,24 +86,10 @@ impl<'home, S: ApplicationSchema, P> PersonalWorkspacePermit<'_, 'home, S, P> {
     }
 
     /// The durable description of the source head for a Directory gesture.
-    pub fn product_ref(&self) -> Option<ProductRef> {
-        let source = self.source();
-        let branch = source.branch_identity();
-        let owner = branch.owner_identity().durable()?;
-        ProductRef::from_recorded(
-            DurableProductBranchIdentity::from_recorded(owner, branch.name().as_str().to_owned())
-                .ok()?,
-            DurableProductBranchIncarnation::from_recorded(
-                owner,
-                source.lifecycle_incarnation().ordinal(),
-            ),
-            DurableProductReferenceGeneration::from_recorded(source.reference_generation().get()),
-            DurableCompositeCommitIdentity::from_recorded(
-                owner,
-                source.selected_commit().ordinal(),
-            ),
-        )
-        .ok()
+    pub fn product_ref(
+        &self,
+    ) -> Result<Option<ProductRef>, worth_runtime_world::facade::WorldDurableMediumDenial> {
+        self.preview.source_product_reference()
     }
 
     /// Lend a Session targeting the gesture's isolated branch. Every operation

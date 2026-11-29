@@ -10,7 +10,7 @@ use worth_query_declaration::facade::{
 use worth_query_execution::facade::application_inspection::{
     WorthQueryApplicationInspectionDenial, WorthQueryApplicationQueryObservation,
     WorthQueryComparedApplicationInspection, WorthQueryEvaluatedApplicationInspection,
-    WorthQueryObservedApplicationInspection,
+    WorthQueryInspectionSupplierEvidence, WorthQueryObservedApplicationInspection,
 };
 use worth_query_execution::facade::primary_graph::{
     WorthQueryAdmittedApplicationCapabilityAccess, WorthQueryApplicationCommitReceipt,
@@ -47,6 +47,16 @@ impl<'home, Schema: ApplicationSchema, Program> WorthQueryHostSession<'home, Sch
 }
 
 impl<Schema: ApplicationSchema, Program> SessionAudit<'_, '_, Schema, Program> {
+    /// Explain the supplier evidence retained by this query's original
+    /// observation. Fresh disclosure is required for every inspection.
+    pub fn explain_reuse<Binding: ApplicationQueryBinding<Schema>>(
+        &self,
+        original: &WorthQueryApplicationQueryObservation,
+    ) -> Result<WorthQueryInspectionSupplierEvidence, SessionAuditDenial> {
+        self.why_observed::<Binding>(original)
+            .map(|report| report.evidence_availability().supplier())
+    }
+
     /// Read the reference-only explanation for one original. The original
     /// observation carries data identity, and current access is admitted again.
     pub fn why_observed<'original, Binding: ApplicationQueryBinding<Schema>>(

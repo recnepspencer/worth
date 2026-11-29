@@ -191,3 +191,45 @@ fn semantic_git_grandchild_lease_survives_parent_expiry_segment_retirement_and_c
     drop(retention);
     crate::durable_run::world::close(home, &execution);
 }
+
+#[test]
+fn durable_history_reference_uses_the_same_home_key_after_reopening() {
+    let directory = tempfile::tempdir().unwrap();
+    let location = directory.path().join("home");
+    let request = crate::workload::serial_request();
+    let execution = ExecutionRequest::serial(&request);
+    let observe_reference = |home: &super::WorldHome| {
+        let world = home.home.world();
+        let branch = world
+            .observation_port()
+            .observe_root_product_branch()
+            .unwrap();
+        let reference = world
+            .publication_port()
+            .history_custody_port()
+            .unwrap()
+            .blind_history_occurrence(&execution, branch.selected_commit())
+            .unwrap()
+            .expect("the Directory key is available");
+        (branch.selected_commit().ordinal(), reference)
+    };
+
+    let home = open_budgeted(&location, consumer_budget(), true, &execution);
+    let original = observe_reference(&home);
+    crate::durable_run::world::close(home, &execution);
+
+    let reopened = open_budgeted(&location, consumer_budget(), false, &execution);
+    assert_eq!(observe_reference(&reopened), original);
+    crate::durable_run::world::close(reopened, &execution);
+
+    let other = open_budgeted(
+        &directory.path().join("other"),
+        consumer_budget(),
+        true,
+        &execution,
+    );
+    let other_reference = observe_reference(&other);
+    assert_eq!(other_reference.0, original.0);
+    assert_ne!(other_reference.1, original.1);
+    crate::durable_run::world::close(other, &execution);
+}

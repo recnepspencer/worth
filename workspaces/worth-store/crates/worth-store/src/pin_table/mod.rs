@@ -190,6 +190,10 @@ impl VolatileRootPinTable {
     pub fn live_pin_ids(&self) -> Vec<RootPinId> {
         self.lock().live_pin_ids()
     }
+
+    pub fn live_pin_ids_after(&self, after: Option<RootPinId>, maximum: usize) -> Vec<RootPinId> {
+        self.lock().live_pin_ids_after(after, maximum)
+    }
 }
 
 /// Complete `pin` and then each ancestor while it is `Expiring` and drained.

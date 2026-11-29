@@ -3,8 +3,8 @@
 //! state machine, held for the live Home's lifetime.
 use std::sync::Arc;
 use worth_runtime_world::facade::{
-    FrontierPinCustody, HomeRootManifest, LeaseTransition, PinId, PinSpec, PinnedFrontierLease,
-    RetentionPortDenial, RuntimeWorldRetentionPort,
+    FrontierPinCustody, FrontierPinPage, HomeRootManifest, LeaseTransition, PinId, PinSpec,
+    PinnedFrontierLease, RetentionPortDenial, RuntimeWorldRetentionPort,
 };
 use worth_store::pin_table::VolatileRootPinTable;
 
@@ -77,6 +77,29 @@ impl RuntimeWorldRetentionPort for VolatileHomeRetention {
         self.table.state(root_pin(pin)).map(lease_state)
     }
 
+    fn read_pinned_manifest(&self, pin: PinId) -> Result<HomeRootManifest, RetentionPortDenial> {
+        let pin = root_pin(pin);
+        let bytes = self.table.loan(pin).map_err(denial)?;
+        self.table.release_loan(pin);
+        HomeRootManifest::decode(&bytes).ok_or(RetentionPortDenial::CorruptManifest)
+    }
+
+    fn live_pins_after(
+        &self,
+        after: Option<PinId>,
+        maximum: std::num::NonZeroUsize,
+    ) -> Result<FrontierPinPage, RetentionPortDenial> {
+        let examined = self
+            .table
+            .live_pin_ids_after(after.map(root_pin), maximum.get());
+        let next_after = super::continuation(&examined, maximum);
+        let pins = examined
+            .into_iter()
+            .map(|pin| PinId::from_retention_owner(pin.ordinal()))
+            .collect();
+        Ok(FrontierPinPage::from_owner(pins, next_after))
+    }
+
     fn pinned_manifest(&self, pin: PinId) -> Result<HomeRootManifest, RetentionPortDenial> {
         let bytes = self
             .table
@@ -99,10 +122,7 @@ struct VolatileFrontierCustody {
 
 impl FrontierPinCustody for VolatileFrontierCustody {
     fn read_pinned_manifest(&self) -> Result<HomeRootManifest, RetentionPortDenial> {
-        let pin = root_pin(self.pin);
-        let bytes = self.retention.table.loan(pin).map_err(denial)?;
-        self.retention.table.release_loan(pin);
-        HomeRootManifest::decode(&bytes).ok_or(RetentionPortDenial::CorruptManifest)
+        RuntimeWorldRetentionPort::read_pinned_manifest(&self.retention, self.pin)
     }
 
     fn release(&self) {

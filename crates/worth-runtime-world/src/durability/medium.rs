@@ -194,6 +194,15 @@ pub enum WorldPublicationTaskPosture {
 /// An arbitrary implementation does not authenticate filesystem ownership.
 pub trait RuntimeWorldDurableMedium: Debug + Send + Sync {
     fn binding(&self) -> &WorldDurableHomeBinding;
+    /// Blind an occurrence coordinate using the attached Home's secret.
+    /// This produces disclosure data without granting any history access.
+    fn blind_history_occurrence(
+        &self,
+        _request: &ExecutionRequest<'_, '_>,
+        _commit: worth_foundational::facade::DurableCompositeCommitIdentity,
+    ) -> Result<[u8; 32], WorldDurableMediumDenial> {
+        Err(WorldDurableMediumDenial::Unavailable)
+    }
     /// A no-I/O snapshot of the actual retained task slots. Terminal includes
     /// terminal indeterminate custody: it permits teardown, never serving or
     /// a NoEffect conclusion. Home retains those tasks through physical close.

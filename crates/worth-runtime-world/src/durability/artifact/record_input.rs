@@ -48,6 +48,19 @@ impl<'a> WorldHeadInput<'a> {
             commit: self.commit,
         })
     }
+
+    pub(crate) fn product_reference(
+        self,
+    ) -> Result<worth_foundational::facade::DurableProductBranchReference, Denial> {
+        let head = self.materialize()?;
+        worth_foundational::facade::DurableProductBranchReference::from_recorded(
+            head.branch,
+            head.incarnation,
+            head.generation,
+            head.commit,
+        )
+        .map_err(|_| WorldDurableFrameDenial::IdentityMismatch.into())
+    }
 }
 
 pub(crate) struct WorldOpenAttemptInput<'a> {

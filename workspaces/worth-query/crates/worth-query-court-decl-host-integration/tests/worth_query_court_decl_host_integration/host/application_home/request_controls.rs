@@ -281,13 +281,30 @@ fn assert_directory_frontier_pin(
 ) {
     use worth_query_host::facade::storage::{LeaseState, NestedDropPolicy, PinScope, PinSpec};
 
-    let pins = home.storage().durable_frontier_retention().expect("installed Store");
-    let (pin, _) = pins.pin(execution, PinSpec {
-        scope: PinScope::new(14),
-        parent_pin: None,
-        nested_drop_policy: NestedDropPolicy::RefuseIfPinnedByChild,
-    }).expect("funded pin");
+    let pins = home.storage().frontier_pins().expect("installed Store");
+    let (pin, manifest) = pins
+        .pin(
+            execution,
+            PinSpec {
+                scope: PinScope::new(14),
+                parent_pin: None,
+                nested_drop_policy: NestedDropPolicy::RefuseIfPinnedByChild,
+            },
+        )
+        .expect("funded pin");
+    let page = pins
+        .list(execution, None, std::num::NonZeroUsize::MIN)
+        .unwrap();
+    assert_eq!(page.pins(), &[pin]);
+    assert_eq!(page.next_after(), Some(pin));
+    assert_eq!(pins.read(execution, pin).unwrap(), manifest);
     let expired = pins.expire(execution, pin).expect("funded expiry");
     assert_eq!(expired.pin(), pin);
     assert_eq!(expired.state(), LeaseState::Expired);
+    assert!(pins
+        .list(execution, None, std::num::NonZeroUsize::MIN)
+        .unwrap()
+        .pins()
+        .is_empty());
+    assert!(pins.read(execution, pin).is_err());
 }

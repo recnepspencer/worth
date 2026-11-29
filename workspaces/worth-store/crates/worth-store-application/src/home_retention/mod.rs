@@ -12,8 +12,8 @@ pub mod volatile;
 use std::sync::Arc;
 use worth_foundational::facade::HomeIncarnation;
 use worth_runtime_world::facade::{
-    FrontierPinCustody, HomeFrontierComponents, HomeRootManifest, LeaseState, LeaseTransition,
-    NestedDropPolicy, PhysicalRootPointer, PinId, PinSpec, PinnedFrontierLease,
+    FrontierPinCustody, FrontierPinPage, HomeFrontierComponents, HomeRootManifest, LeaseState,
+    LeaseTransition, NestedDropPolicy, PhysicalRootPointer, PinId, PinSpec, PinnedFrontierLease,
     RetentionPortDenial, RuntimeWorldRetentionPort,
 };
 use worth_store::physical_runtime::stability::durable_pins::{
@@ -173,6 +173,30 @@ impl RuntimeWorldRetentionPort for DurableHomeRetention {
         self.pins().ok()?.state(root_pin(pin)).map(lease_state)
     }
 
+    fn read_pinned_manifest(&self, pin: PinId) -> Result<HomeRootManifest, RetentionPortDenial> {
+        let pins = self.pins()?;
+        let loan = pins.loan(root_pin(pin)).map_err(denial)?;
+        self.manifest_of(&pins, loan.pin())
+    }
+
+    fn live_pins_after(
+        &self,
+        after: Option<PinId>,
+        maximum: std::num::NonZeroUsize,
+    ) -> Result<FrontierPinPage, RetentionPortDenial> {
+        let pins = self.pins()?;
+        let examined = pins
+            .live_pin_ids_after(after.map(root_pin), maximum.get())
+            .map_err(denial)?;
+        let next_after = continuation(&examined, maximum);
+        let frontier_pins = examined
+            .into_iter()
+            .filter(|&pin| owns_pin(&pins, pin))
+            .map(|pin| PinId::from_retention_owner(pin.ordinal()))
+            .collect();
+        Ok(FrontierPinPage::from_owner(frontier_pins, next_after))
+    }
+
     fn pinned_manifest(&self, pin: PinId) -> Result<HomeRootManifest, RetentionPortDenial> {
         self.manifest_of(&self.pins()?, root_pin(pin))
     }
@@ -180,6 +204,20 @@ impl RuntimeWorldRetentionPort for DurableHomeRetention {
     fn settle_drained(&self) -> Result<usize, RetentionPortDenial> {
         self.pins()?.settle_drained(Self::write()?).map_err(denial)
     }
+}
+
+fn owns_pin(pins: &PhysicalRootPins<'_>, pin: RootPinId) -> bool {
+    pins.payload(pin)
+        .is_some_and(|bytes| payload::decode(&bytes).is_some())
+}
+
+fn continuation(examined: &[RootPinId], maximum: std::num::NonZeroUsize) -> Option<PinId> {
+    if examined.len() < maximum.get() {
+        return None;
+    }
+    examined
+        .last()
+        .map(|pin| PinId::from_retention_owner(pin.ordinal()))
 }
 
 #[derive(Debug)]
@@ -190,11 +228,7 @@ struct DurableFrontierCustody {
 
 impl FrontierPinCustody for DurableFrontierCustody {
     fn read_pinned_manifest(&self) -> Result<HomeRootManifest, RetentionPortDenial> {
-        let pins = self.retention.pins()?;
-        let loan = pins.loan(root_pin(self.pin)).map_err(denial)?;
-        let manifest = self.retention.manifest_of(&pins, loan.pin());
-        drop(loan);
-        manifest
+        RuntimeWorldRetentionPort::read_pinned_manifest(&self.retention, self.pin)
     }
 
     fn release(&self) {

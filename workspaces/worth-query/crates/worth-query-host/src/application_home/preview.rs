@@ -107,6 +107,15 @@ impl<'home, Schema: ApplicationSchema> WorthQueryPreviewFork<'home, Schema> {
         self.expected.expected_source()
     }
 
+    pub(crate) fn source_product_reference(
+        &self,
+    ) -> Result<
+        Option<worth_foundational::facade::DurableProductBranchReference>,
+        worth_runtime_world::facade::WorldDurableMediumDenial,
+    > {
+        self.expected.source_product_reference()
+    }
+
     /// Discards this preview fork cleanly without modifying the Home's active head.
     pub fn discard<Program>(
         self,
@@ -286,17 +295,17 @@ impl<Schema: ApplicationSchema, Program> WorthQueryApplicationHome<Schema, Progr
         &self,
         branch: WorthQueryProductBranch,
     ) -> Result<WorthQueryProductBranchCloseReceipt, WorthQueryPreviewDiscardDenial> {
-        let _root_change = self
-            .root_change
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-        if self.active_branch() == branch {
-            return Err(WorthQueryPreviewDiscardDenial::ActiveBranchProtected);
-        }
         let scope = fresh_preview_scope(self.graph_runtime().runtime_clock().admission_clock());
         let result = self
             .graph_runtime()
             .with_application_completion(&scope, |phase| {
+                let _root_change = self
+                    .root_change
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner);
+                if self.active_branch() == branch {
+                    return Err(WorthQueryPreviewDiscardDenial::ActiveBranchProtected);
+                }
                 self.graph_runtime()
                     .on_branch(branch)
                     .close(&phase)

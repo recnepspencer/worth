@@ -1,8 +1,10 @@
 use crate::identity::CompositeCommitIdentity;
 
 use super::{
-    ProductBranchHeadProtection, ProductBranchReferenceCell, ProductBranchReferenceCellDenial,
-    ProductBranchReferenceImage, ProductBranchReferenceSnapshot, ProductMovementPhase,
+    CompositeHistoryCatalog, ProductBranchHeadProtection, ProductBranchObservation,
+    ProductBranchReferenceCell, ProductBranchReferenceCellDenial, ProductBranchReferenceImage,
+    ProductBranchReferenceObservationFailure, ProductBranchReferenceSnapshot, ProductMovementPhase,
+    RuntimeWorldRetentionOwner,
 };
 
 impl ProductBranchReferenceImage {
@@ -88,15 +90,52 @@ impl Drop for WorldProductRetirementPermit {
 }
 
 impl ProductBranchReferenceCell {
+    /// Archives have immutable heads. Preserve ordinary observation's history
+    /// and component custody without admitting an active branch selection.
+    pub(crate) fn observe_archived<D, I, T>(
+        &self,
+        history: &CompositeHistoryCatalog,
+        retention: &RuntimeWorldRetentionOwner<D, I, T>,
+    ) -> Result<ProductBranchObservation, ProductBranchReferenceObservationFailure>
+    where
+        D: Copy + Ord + std::fmt::Debug + Send + Sync + 'static,
+        I: Copy + Ord + Send + Sync + 'static,
+        T: Copy + Ord + Send + Sync + 'static,
+    {
+        use ProductBranchReferenceObservationFailure as Failure;
+        let snapshot = {
+            let archived = self.state.read();
+            if !archived.movement.is_archived() || archived.protection.is_none() {
+                return Err(Failure::Retired);
+            }
+            archived.snapshot.clone()
+        };
+        let history = history
+            .protect_explicit_commit(snapshot.commit())
+            .map_err(Failure::HistoryProtection)?;
+        let components = retention
+            .issue_observation(snapshot.commit())
+            .map_err(Failure::Retention)?;
+        ProductBranchObservation::owner_issued(snapshot, components, history)
+            .map_err(Failure::ObservationBinding)
+    }
+
     pub(crate) fn inventory_head(&self) -> Option<(ProductBranchReferenceSnapshot, bool)> {
         let current = self.state.read();
-        let archived = matches!(current.movement, ProductMovementPhase::Archived);
+        let archived = current.movement.is_archived();
         (!current.is_retired_or_retiring() || archived)
             .then(|| (current.snapshot.clone(), archived))
     }
 
+    pub(crate) fn admits_retained_source(&self, source: &ProductBranchObservation) -> bool {
+        self.inventory_head().is_some_and(|(head, archived)| {
+            head.lifecycle_incarnation() == source.lifecycle_incarnation()
+                && (!archived || head.matches_observation(source))
+        })
+    }
+
     pub(crate) fn is_archived(&self) -> bool {
-        matches!(self.state.read().movement, ProductMovementPhase::Archived)
+        self.state.read().movement.is_archived()
     }
 
     pub(crate) fn is_checked_out(&self) -> bool {
@@ -135,8 +174,10 @@ impl ProductBranchReferenceCell {
     /// head snapshot for durable `BranchRetired` publication.
     pub(crate) fn begin_durable_retirement(
         &self,
-    ) -> Result<(WorldProductRetirementPermit, ProductBranchReferenceSnapshot), ProductBranchReferenceCellDenial>
-    {
+    ) -> Result<
+        (WorldProductRetirementPermit, ProductBranchReferenceSnapshot),
+        ProductBranchReferenceCellDenial,
+    > {
         let mut current = self.state.write();
         if current.checkouts != 0 {
             return Err(ProductBranchReferenceCellDenial::MovementInFlight);

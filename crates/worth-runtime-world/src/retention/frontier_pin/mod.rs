@@ -17,6 +17,28 @@ pub use manifest::{HomeFrontierComponents, HomeRootManifest, PhysicalRootPointer
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct PinId(u64);
 
+/// A bounded examination of the current pin table. A page may be empty
+/// with a continuation when another Store owner uses the same table.
+pub struct FrontierPinPage {
+    pins: Vec<PinId>,
+    next_after: Option<PinId>,
+}
+
+impl FrontierPinPage {
+    /// Constructed by the retention owner using the last examined position.
+    pub fn from_owner(pins: Vec<PinId>, next_after: Option<PinId>) -> Self {
+        Self { pins, next_after }
+    }
+
+    pub fn pins(&self) -> &[PinId] {
+        &self.pins
+    }
+
+    pub const fn next_after(&self) -> Option<PinId> {
+        self.next_after
+    }
+}
+
 impl PinId {
     /// Issued only by the Home's retention owner.
     pub const fn from_retention_owner(ordinal: u64) -> Self {
@@ -180,6 +202,14 @@ pub trait RuntimeWorldRetentionPort: Send + Sync {
     /// pins drain.
     fn expire_lease(&self, pin: PinId) -> Result<LeaseTransition, RetentionPortDenial>;
     fn lease_state(&self, pin: PinId) -> Option<LeaseState>;
+    /// Read the manifest while holding the physical owner's reader loan.
+    fn read_pinned_manifest(&self, pin: PinId) -> Result<HomeRootManifest, RetentionPortDenial>;
+    /// Return at most `maximum` pin identities still protecting roots.
+    fn live_pins_after(
+        &self,
+        after: Option<PinId>,
+        maximum: std::num::NonZeroUsize,
+    ) -> Result<FrontierPinPage, RetentionPortDenial>;
     /// The recorded frontier of a pin that still protects its roots, without
     /// taking a loan (recovery and catalog rebinding).
     fn pinned_manifest(&self, pin: PinId) -> Result<HomeRootManifest, RetentionPortDenial>;
