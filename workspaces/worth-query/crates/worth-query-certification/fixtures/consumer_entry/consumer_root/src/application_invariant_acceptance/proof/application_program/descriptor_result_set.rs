@@ -65,7 +65,7 @@ fn owning_result_set_false_original_condition_refuses_before_candidate_effect() 
         original.result_set_observation().unwrap().clone(),
         10_077,
     )
-    .unwrap_or_else(|(_, _, denial)| panic!("input capture: {denial:?}"))
+    .unwrap_or_else(|failure| panic!("input capture: {:?}", failure.2))
     .retain_operation::<crate::ConsumerProgram, ConsumerFixedAction>(&world.application)
     .unwrap_or_else(|(_, denial)| {
         panic!("native precondition is checked after construction: {denial:?}")
