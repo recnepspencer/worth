@@ -1,3 +1,5 @@
+use worth_query_declaration::archive_decode_authority::ARCHIVE_DECODE;
+
 use super::{
     WorthQueryArtifactCarriageContract, WorthQueryArtifactCompatibilityContract,
     WorthQueryArtifactContentIdentityContract, WorthQueryArtifactContractIdentity,
@@ -45,7 +47,7 @@ impl WorthQueryPortableArtifactContract {
         protocol_version: WorthQueryArtifactProtocolVersion,
     ) -> WorthQueryPortableArtifactContractBuilder {
         WorthQueryPortableArtifactContractBuilder::new(
-            WorthQueryArtifactFamilyIdentity::declared::<F>(),
+            WorthQueryArtifactFamilyIdentity::declared::<F>(ARCHIVE_DECODE),
             schema_version,
             protocol_version,
         )
@@ -73,6 +75,7 @@ impl WorthQueryPortableArtifactContract {
 
     pub fn reference(&self) -> WorthQueryArtifactContractReference {
         WorthQueryArtifactContractReference::new(
+            ARCHIVE_DECODE,
             self.family.clone(),
             self.schema_version,
             self.protocol_version,

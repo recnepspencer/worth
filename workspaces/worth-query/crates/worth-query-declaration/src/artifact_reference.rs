@@ -17,7 +17,7 @@ impl WorthQueryArtifactFamilyIdentity {
     }
 
     #[doc(hidden)]
-    pub fn declared<F: WorthQueryArtifactFamily>() -> Self {
+    pub fn declared<F: WorthQueryArtifactFamily>(_: ArchiveDecodeAuthority) -> Self {
         Self(F::SEMANTIC_FAMILY.to_string())
     }
 
@@ -84,6 +84,7 @@ impl WorthQueryArtifactContractReference {
 
     #[doc(hidden)]
     pub fn new(
+        _: ArchiveDecodeAuthority,
         family: WorthQueryArtifactFamilyIdentity,
         schema_version: WorthQueryArtifactSchemaVersion,
         protocol_version: WorthQueryArtifactProtocolVersion,
