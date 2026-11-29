@@ -140,6 +140,7 @@ fn phase_six_semantic_families_share_the_foundational_digest_slot() {
     assert!(installed_authorization_policy.contains("InstallationCanonicalIdentityBasis"));
     assert!(!installed_authorization_policy.contains("use sha2"));
     assert!(bridge_authorization.contains(".get(&observation.correspondence)"));
+    assert!(!bridge_authorization.contains(".get(&request.correspondence)"));
     assert!(!bridge_authorization.contains("Sha256"));
     assert!(!live_open.contains("render_support_hex"));
     assert!(!live_open.contains("render_hex"));
@@ -152,6 +153,19 @@ fn phase_six_semantic_families_share_the_foundational_digest_slot() {
 
 #[test]
 fn warm_consumers_cannot_hide_hashing_behind_a_helper() {
+    let plan = include_str!(
+        "../../../../worth-query-execution-query/src/domain_computation/primary_graph/application_query/read_execution/read_plan.rs"
+    );
+    let (_, window_binding) = plan
+        .split_once("let request_binding_digest = plan.root_window.as_ref().map(|_| {")
+        .expect("only an explicit root window may compute its request binding");
+    let (window_body, _) = window_binding.split_once("});").unwrap();
+    assert!(window_body.contains("compute_admitted_request_binding_digest("));
+    assert_eq!(
+        plan.matches("compute_admitted_request_binding_digest(")
+            .count(),
+        1
+    );
     let manifest = Path::new(env!("CARGO_MANIFEST_DIR"));
     for relative in [
         "../worth-query-execution/src/domain_computation/primary_graph/application_query",

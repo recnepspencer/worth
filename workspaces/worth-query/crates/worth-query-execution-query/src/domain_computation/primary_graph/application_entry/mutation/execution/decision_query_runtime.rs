@@ -173,7 +173,11 @@ impl<S: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<S> {
                 Some((before_pin, candidate)),
                 access.with_applied_participants(participants).with_applied_managed_sources(assembly),
             ),
-            None => (None, access),
+            None => {
+                let mut access = access;
+                access.authored_prefix = true;
+                (None, access)
+            }
         };
         let report = match self.prepare_mutation_handler_plan_on_basis::<B>(
             phase,

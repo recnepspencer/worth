@@ -71,6 +71,8 @@ pub(super) fn project_replays(
             node_path: selected.node_path().to_owned(),
             terminal: selected.terminal(),
             navigation_back: settled.outcome() == worth_query_declaration::facade::application_program::ApplicationWorkflowControlOutcome::NavigatedBack,
+            timed_out: settled.outcome()
+                == worth_query_declaration::facade::application_program::ApplicationWorkflowControlOutcome::TimedOut,
             operation_receipt_identity: settled.operation_receipt_identity(),
         });
         if selected.terminal() {

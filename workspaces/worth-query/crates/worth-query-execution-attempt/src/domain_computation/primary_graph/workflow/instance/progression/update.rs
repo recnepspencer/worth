@@ -70,6 +70,7 @@ impl WorkflowTransitionProgressBasis {
                 // Terminal settlement has no successor and bypasses progress updates.
                 terminal: false,
                 navigation_back: outcome == ApplicationWorkflowControlOutcome::NavigatedBack,
+                timed_out: false,
                 operation_receipt_identity,
             },
         })
@@ -105,6 +106,7 @@ impl WorkflowTransitionProgressBasis {
                 node_path,
                 terminal: false,
                 navigation_back: false,
+                timed_out: false,
                 operation_receipt_identity: None,
             },
         })

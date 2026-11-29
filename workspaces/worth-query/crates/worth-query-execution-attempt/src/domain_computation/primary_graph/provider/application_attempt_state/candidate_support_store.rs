@@ -33,18 +33,45 @@ impl WorthQueryPrimaryGraphApplicationAttemptStore {
 impl super::super::WorthQueryPrimaryGraphProvider {
     pub fn retain_authored_prefix_after_own(
         &self,
+        execution: &worth_execution::ExecutionRequest<'_, '_>,
         root: &WorthQueryProviderSessionTerminalBinding,
         identity: worth_query_declaration::facade::application_operation::ApplicationEditStageIdentity,
         binding: &'static str,
         pin: worth_relational::facade::runtime::RelationalPinnedRead<
             worth_relational::facade::runtime::RelationalAppliedCandidateReadIdentity,
         >,
+        mut retain_alignment: impl FnMut(
+            std::sync::Arc<crate::domain_computation::primary_graph::application_attempt::AppliedSourceAlignment>,
+            &worth_relational::facade::runtime::RelationalPinnedRead<
+                worth_relational::facade::runtime::RelationalAppliedCandidateReadIdentity,
+            >,
+        ),
     ) -> Result<(), Denial> {
-        self.attempts
-            .lock()
-            .unwrap_or_else(|p| p.into_inner())
-            .query_support_root(root)?
-            .replace_authored_prefix_after_own(identity, binding, pin);
+        use crate::domain_computation::primary_graph::{
+            application_attempt::WorthQueryApplicationObservedFact as ReadFact,
+            source_facts::SourceFactsAllocation,
+            WorthQueryPrimaryGraphApplicationDecisionFact as Fact,
+        };
+        let mut attempts = self.attempts.lock().unwrap_or_else(|p| p.into_inner());
+        let attempt = attempts.query_support_root(root)?;
+        SourceFactsAllocation::work(execution, attempt.facts().len() as u64)
+            .map_err(|cause| Denial::relational_read_stopped(cause, "authored prefix decisions"))?;
+        for fact in attempt.facts().values() {
+            let (Fact::Application { fact, .. } | Fact::ApplicationObservedSource { fact, .. }) =
+                fact
+            else {
+                continue;
+            };
+            if let ReadFact::ManagedIndexSource { observation } = fact.as_ref()
+                && let Some(alignment) = observation.applied_alignment()
+            {
+                if !alignment.bind_authored_prefix(pin.candidate_identity()) {
+                    return Err(Denial::new(Kind::ForeignPhase, "authored prefix alignment"));
+                }
+                retain_alignment(std::sync::Arc::clone(alignment), &pin);
+            }
+        }
+        attempt.replace_authored_prefix_after_own(identity, binding, pin);
         Ok(())
     }
     pub fn retain_candidate_read_support(

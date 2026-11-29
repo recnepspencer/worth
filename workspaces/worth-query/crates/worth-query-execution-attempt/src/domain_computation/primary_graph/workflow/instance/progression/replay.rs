@@ -8,6 +8,7 @@ pub struct WorkflowTransitionReplayProjection {
     pub node_path: String,
     pub terminal: bool,
     pub navigation_back: bool,
+    pub timed_out: bool,
     pub operation_receipt_identity: Option<[u8; 32]>,
 }
 
@@ -100,6 +101,7 @@ mod tests {
             node_path: format!("node-{identity}"),
             terminal: false,
             navigation_back: false,
+            timed_out: false,
             operation_receipt_identity: None,
         }
     }

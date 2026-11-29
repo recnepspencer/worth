@@ -35,7 +35,18 @@ impl std::fmt::Display for WorthQueryOutputAvailabilityDenial {
         write!(output, "output availability: {:?}", self.cause)
     }
 }
-impl std::error::Error for WorthQueryOutputAvailabilityDenial {}
+impl std::error::Error for WorthQueryOutputAvailabilityDenial {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self.cause.as_ref() {
+            Cause::Decision(cause) => Some(cause),
+            Cause::SourceQuery(cause) => Some(cause),
+            Cause::Producer(cause) => Some(cause),
+            Cause::Verification(cause) => Some(cause),
+            Cause::Current(cause) => Some(cause),
+            Cause::ContextUnavailable | Cause::SourceMismatch | Cause::Registration(_) => None,
+        }
+    }
+}
 
 impl WorthQueryOutputAvailabilityDenial {
     pub fn source_query_stop(stop: SourceQueryObservationStop) -> Self {

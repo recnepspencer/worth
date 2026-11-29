@@ -1,6 +1,10 @@
 //! One nominal mutation admission retains its real registered session through inspection.
 use super::*;
 use crate::domain_computation::primary_graph::application_attempt::provider_execution::phase::prepared::running::progression::registered::RegisteredProviderAttemptRuntimeExt as _;
+use crate::domain_computation::{
+    WorthQueryInvariantExecutionFailure,
+    primary_graph::{WorthQueryApplicationCommitDenial, WorthQueryApplicationCommitDenialStage},
+};
 pub struct InspectedRegistration<'run> {
     pub custody: CoupledWriterCustody,
     pub inspection: crate::domain_computation::WorthQueryStagedProviderCandidate<'run>,
@@ -51,6 +55,29 @@ where
     let (inspection, dispatch_outbox) = match inspected {
         Ok(inspected) => inspected,
         Err(outcome) => {
+            let outcome = match outcome {
+                WorthQueryProviderProgressionOutcome::Stale(stale)
+                    if authority.idempotency.authored_stage_identity().is_some() =>
+                {
+                    // Inspection already compared at the stage's exact basis on
+                    // the applied prefix. A mismatch is support lost inside this edit.
+                    let failure = WorthQueryInvariantExecutionFailure::coupled_read_support(
+                        authority.admission.scope_entity_id(),
+                        None,
+                        format!(
+                            "the applied prefix does not support {} of the authored stage's decision facts",
+                            stale.stale_fact_count(),
+                        ),
+                    );
+                    WorthQueryProviderProgressionOutcome::Denied(
+                        WorthQueryApplicationCommitDenial::invariant_execution_denied(
+                            WorthQueryApplicationCommitDenialStage::InvariantExecution,
+                            failure,
+                        ),
+                    )
+                }
+                outcome => outcome,
+            };
             drop(typed);
             return Err(progressed::finish_coupled_application_commit(
                 execution,

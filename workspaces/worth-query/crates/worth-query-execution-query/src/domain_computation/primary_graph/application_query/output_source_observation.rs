@@ -50,6 +50,7 @@ pub struct SourceQueryReaderAccess<'a, Schema> {
         &'a WorthQueryAuthenticatedExternalPrincipal<Schema>,
     pub request: &'a WorthQueryRequestScope,
     pub applied_participants: Option<&'a dyn crate::domain_computation::primary_graph::provider::AppliedOutputParticipants>,
+    pub(in super::super) authored_prefix: bool,
     pub applied_source_publication: Option<applied::AppliedSourcePublicationLoan>,
     /// The live coupled assembly a producer decision's applied candidate came
     /// from; it certifies alignment and lends the actual applied Source.

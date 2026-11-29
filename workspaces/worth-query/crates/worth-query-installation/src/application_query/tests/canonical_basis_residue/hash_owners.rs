@@ -36,5 +36,29 @@ pub(super) fn admits(path: &Path, source: &str) -> bool {
         assert!(source.contains("length.checked_add(8).ok_or(Cause::WorkCounterOverflow)?"));
         return true;
     }
+    if path.ends_with(Path::new("application_query/history/reference.rs")) {
+        // Opaque disclosure references are emitted by explicit history reads.
+        assert!(source.contains("worth-query:history-reference:v1:durable-occurrence"));
+        assert!(source.contains("worth-query:history-reference:v1"));
+        assert!(source.contains("HistoryRefValue::from_opaque_bytes"));
+        return true;
+    }
+    for (owner, domain) in [
+        (
+            "application_query/root_window/request_binding.rs",
+            "worth.query.window.request-binding.v2",
+        ),
+        (
+            "application_query/root_window.rs",
+            "worth.query.root_window.recomputed_anchor.v1",
+        ),
+    ] {
+        if path.ends_with(Path::new(owner)) {
+            // These proofs bind explicit keyset-window requests and resume
+            // anchors. They do not derive installed semantic identities.
+            assert!(source.contains(domain));
+            return true;
+        }
+    }
     false
 }

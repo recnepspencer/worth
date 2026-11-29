@@ -324,6 +324,29 @@ pub fn select_applied_source_root(
     {
         return Err(path_union::traversal_denial(permission.name));
     }
+    let selection = select_applied_roots(runtime, execution, graph, permission, interruption)?;
+    narrowing::narrow_selected_roots(
+        runtime,
+        execution,
+        graph,
+        permission,
+        selection,
+        None,
+        interruption,
+    )
+    .map(|(selection, _)| selection)
+}
+
+fn select_applied_roots(
+    runtime: &worth_relational::facade::runtime::RelationalPinnedRead<
+        worth_relational::facade::runtime::RelationalAppliedCandidateReadIdentity,
+    >,
+    execution: &worth_execution::ExecutionRequest<'_, '_>,
+    graph: &crate::domain_computation::primary_graph::WorthQueryPrimaryGraphLayout,
+    permission: &ReadPlan<'_>,
+    interruption: super::ReadInterruption<'_>,
+) -> Result<BoundedRootSelection, WorthQueryApplicationReadExecutionDenial> {
+    let contract = permission.contract;
     if contract.managed_index_selection().is_some() {
         return managed_index::select_applied(runtime, execution, graph, permission, interruption);
     }
@@ -332,7 +355,7 @@ pub fn select_applied_source_root(
     }
     interruption.checkpoint(permission.name)?;
     let projection = runtime.project_candidate();
-    let selection = match contract.predicates() {
+    match contract.predicates() {
         [] => Ok(BoundedRootSelection {
             candidates: vec![permission.root],
             selected_predicate_sources: Vec::new(),
@@ -357,17 +380,7 @@ pub fn select_applied_source_root(
             None,
             interruption,
         ),
-    }?;
-    narrowing::narrow_selected_roots(
-        runtime,
-        execution,
-        graph,
-        permission,
-        selection,
-        None,
-        interruption,
-    )
-    .map(|(selection, _)| selection)
+    }
 }
 
 fn direct_root_source(

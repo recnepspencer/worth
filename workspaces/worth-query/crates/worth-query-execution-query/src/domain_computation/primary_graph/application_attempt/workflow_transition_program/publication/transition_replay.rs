@@ -147,6 +147,9 @@ impl<Schema, Operation, Input, Scope>
         }
         let mut drift = false;
         let bindings = replays.iter().map(|replay| {
+            if replay.timed_out {
+                return idempotency.bind_workflow_deadline(&replay.identity_bytes);
+            }
             approval_identity.map_or_else(
                 || idempotency.bind_workflow_transition(&replay.identity_bytes),
                 |approval| {

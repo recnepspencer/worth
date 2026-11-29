@@ -18,6 +18,26 @@ pub enum ExecutionOrderedMapDenial {
     Request(crate::WorkCeilingDenial),
     CapacityOverflow,
 }
+impl std::fmt::Display for ExecutionOrderedMapDenial {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str(match self {
+            Self::Request(_) => "ordered map request refused",
+            Self::Allocation(_) => "ordered map allocation refused",
+            Self::CapacityOverflow => "ordered map capacity overflow",
+        })
+    }
+}
+
+impl std::error::Error for ExecutionOrderedMapDenial {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            Self::Request(cause) => Some(cause),
+            Self::Allocation(cause) => Some(cause),
+            Self::CapacityOverflow => None,
+        }
+    }
+}
+
 impl From<ExecutionAllocationDenial> for ExecutionOrderedMapDenial {
     fn from(value: ExecutionAllocationDenial) -> Self {
         Self::Allocation(value)

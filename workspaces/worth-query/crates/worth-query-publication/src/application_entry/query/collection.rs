@@ -32,7 +32,8 @@ impl std::error::Error for WorthQueryCollectionShapingDenial {
         match self {
             Self::Query(cause) => Some(cause),
             Self::Execution(cause) => Some(cause),
-            Self::Storage(_) | Self::OrderedStorage(_) => None,
+            Self::Storage(cause) => Some(cause),
+            Self::OrderedStorage(cause) => Some(cause),
         }
     }
 }

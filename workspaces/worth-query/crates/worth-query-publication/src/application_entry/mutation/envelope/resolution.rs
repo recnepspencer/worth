@@ -116,11 +116,12 @@ where
                 },
             )?,
         );
-        let mut entries = Vec::new();
-        self.envelope.stages.entries(&mut entries);
-        if entries.is_empty() {
+        let stage_count = self.envelope.stages.len();
+        if stage_count == 0 {
             return Ok(WorthQueryEditEnvelopeOutcome::Empty);
         }
+        let mut entries = Vec::with_capacity(stage_count);
+        self.envelope.stages.entries(&mut entries);
         let intents = entries
             .iter()
             .enumerate()
@@ -238,7 +239,7 @@ where
                     for entry in &entries {
                         entry.retain_commit();
                     }
-                    receipt.stage_count = entries.len();
+                    receipt.stage_count = stage_count;
                     Ok(WorthQueryEditEnvelopeOutcome::Committed(receipt))
                 }
                 WorthQueryEditEnvelopeOutcome::Uncommitted(mut outcome) => {

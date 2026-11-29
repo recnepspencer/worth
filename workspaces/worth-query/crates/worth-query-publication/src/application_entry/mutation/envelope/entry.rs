@@ -27,12 +27,10 @@ impl<S: ApplicationSchema, Order> EditStageList<S> for NoEditStages<Order> {
         0
     }
 }
-impl<S, Prev, Root, I, E, KeyMode> EditStageList<S>
-    for WithEditStage<Prev, TypedEntry<S, I, Root, E, KeyMode>>
+impl<S, Prev, Stage> EditStageList<S> for WithEditStage<Prev, Stage>
 where
     S: ApplicationSchema,
     Prev: EditStageList<S>,
-    I: ApplicationMutationIntent<S>,
 {
     fn len(&self) -> usize {
         self.previous.len() + 1

@@ -12,6 +12,7 @@ mod operations;
 mod queries;
 mod schema;
 mod title_prefix;
+mod tree_shape;
 
 use focus_interval::FocusIntervalDomain;
 use harness::*;

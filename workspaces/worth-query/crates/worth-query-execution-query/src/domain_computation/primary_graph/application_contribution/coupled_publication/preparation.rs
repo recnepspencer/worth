@@ -53,10 +53,12 @@ impl<'a, 'run, 'phase, S: ApplicationSchema> CoupledApplicationAssembly<'a, 'run
                 .runtime
                 .primary_provider
                 .retain_authored_prefix_after_own(
+                    execution,
                     &self.root_session,
                     prefix.identity,
                     prefix.binding,
                     pin,
+                    |alignment, pin| self.alignments.borrow_mut().retain(alignment, pin),
                 )
                 .map_err(CoupledSourceReadStop::capture)?;
         }

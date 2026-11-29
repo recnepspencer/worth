@@ -1,9 +1,13 @@
 //! Select the before-basis fast path only when the applied read is aligned.
 use super::execution::ProviderExecutionDenial as Denial;
 mod footprint;
+use super::receiver::BoundPlan;
 use crate::domain_computation::primary_graph::{
-    application_attempt::AppliedSourceAlignment, WorthQueryPrimaryGraphApplicationRuntime,
+    application_attempt::AppliedSourceAlignment, application_query::SourceQueryReaderAccess,
+    source_facts::SourceFactsAllocation, WorthQueryPrimaryGraphApplicationRuntime,
 };
+use footprint::parent_footprint;
+use std::sync::Arc;
 use worth_execution::ExecutionRequest;
 use worth_query_execution_lineage::facade::ports::PrimaryGraphInternalPort as _;
 use worth_query_installation::facade::{ApplicationSchema, WorthQueryInstalledManagedIndexParent};
@@ -22,6 +26,41 @@ pub struct AppliedManagedIndexRead<'a> {
         &'a dyn crate::domain_computation::primary_graph::provider::AppliedOutputParticipants,
     pub before: &'a RelationalPinnedRead,
     pub candidate: &'a RelationalPinnedRead<RelationalAppliedCandidateReadIdentity>,
+}
+
+/// Before any Native candidate exists, retain the footprint of the prefix's
+/// committed read. Publication gives it a post-own image and tracks later appends.
+pub(super) fn authored_prefix<S, B>(
+    execution: &ExecutionRequest<'_, '_>,
+    access: &SourceQueryReaderAccess<'_, S>,
+    plan: &BoundPlan<'_, S, B>,
+    association: &WorthQueryInstalledManagedIndexParent,
+    allocation: &SourceFactsAllocation,
+) -> Result<Arc<AppliedSourceAlignment>, Denial>
+where
+    S: ApplicationSchema,
+    B: worth_query_declaration::facade::application_query::ApplicationQueryBinding<S>,
+{
+    let graph = access
+        .application
+        .runtime
+        .primary_graph()
+        .ok_or(Denial::ForeignAssociation)?;
+    let footprint = parent_footprint(
+        graph.layout_ref(),
+        plan.query.read_graph(),
+        &worth_query_declaration::facade::application_query::ApplicationQueryBindingReference::of::<
+            S,
+            B,
+        >(),
+    )?;
+    allocation.claim_arc::<AppliedSourceAlignment>(execution)?;
+    Ok(Arc::new(AppliedSourceAlignment::new(
+        &association.definition().parts().name,
+        plan.scope.entity_id(),
+        footprint,
+        None,
+    )))
 }
 
 impl AppliedManagedIndexRead<'_> {
@@ -45,7 +84,7 @@ impl AppliedManagedIndexRead<'_> {
             .layout_ref()
             .managed_source(&association.definition().parts().name)
             .ok_or(Denial::ForeignAssociation)?;
-        let footprint = footprint::parent_footprint(graph.layout_ref(), reads, parent)?;
+        let footprint = parent_footprint(graph.layout_ref(), reads, parent)?;
         if !self
             .assembly
             .managed_source_unchanged_at(execution, program, self.candidate, scope, &footprint)
@@ -60,7 +99,7 @@ impl AppliedManagedIndexRead<'_> {
             &association.definition().parts().name,
             scope,
             footprint,
-            self.candidate.candidate_identity().clone(),
+            Some(self.candidate.candidate_identity().clone()),
         ));
         self.participants
             .retain_source_alignment(std::sync::Arc::clone(&alignment), self.candidate);

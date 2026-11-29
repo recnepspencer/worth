@@ -271,6 +271,20 @@ impl std::fmt::Display for ConsumedOutputVerificationStop {
         write!(f, "native output verification: {self:?}")
     }
 }
-impl std::error::Error for ConsumedOutputVerificationStop {}
+impl std::error::Error for ConsumedOutputVerificationStop {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            Self::ManagedIndex(cause) => Some(cause),
+            Self::CapacityExhausted(cause) => Some(cause),
+            Self::Execution(_)
+            | Self::SourceQueryAuthorization(_)
+            | Self::Unavailable
+            | Self::PendingUpstream
+            | Self::RetryCurrentness(_)
+            | Self::WorkExhausted
+            | Self::Interrupted(_) => None,
+        }
+    }
+}
 
 mod court_doors_for_test;

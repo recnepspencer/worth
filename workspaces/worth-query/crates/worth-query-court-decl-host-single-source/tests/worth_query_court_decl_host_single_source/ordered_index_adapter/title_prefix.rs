@@ -59,6 +59,7 @@ impl WorthQueryOrderedIndexDomain<DaymarkSchema, TitlePrefixIndex> for TitlePref
         probe: &String,
         control: &WorthQueryManagedIndexControl<'_>,
     ) -> Result<bool, WorthQueryManagedIndexProviderStop<Self::Denial>> {
+        super::tree_shape::record(summary, sources)?;
         prefix_bounds_may_match_field(summary, sources, task_title(), probe, ORDER, control)
     }
     fn matches_source(

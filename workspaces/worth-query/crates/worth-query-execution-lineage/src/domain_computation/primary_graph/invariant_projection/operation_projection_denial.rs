@@ -101,4 +101,12 @@ impl std::fmt::Display for WorthQueryOperationProjectionDenial {
     }
 }
 
-impl std::error::Error for WorthQueryOperationProjectionDenial {}
+impl std::error::Error for WorthQueryOperationProjectionDenial {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        if let Some(cause) = self.authorization_denial() {
+            return Some(cause);
+        }
+        self.invariant_denial()
+            .map(|cause| cause as &(dyn std::error::Error + 'static))
+    }
+}

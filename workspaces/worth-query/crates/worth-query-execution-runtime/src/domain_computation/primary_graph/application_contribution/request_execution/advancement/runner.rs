@@ -94,9 +94,10 @@ fn run_admitted_advancement(
             observation::record_workers(
                 lease.map_or(1, |lease| lease.policy().max_workers().get()),
             );
+            let admitted_at = std::sync::OnceLock::new();
             let active = ActiveAdvancement {
                 execution: active_execution,
-                admitted_at: std::sync::OnceLock::new(),
+                admitted_at: &admitted_at,
             };
             let source = match (source_instance, owner) {
                 (Some(source), _) => AdvancementSource::Relational(source),
