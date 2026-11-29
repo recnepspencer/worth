@@ -1,5 +1,7 @@
 //! Store custody for the Home's durable occurrence-reference blinding key.
 
+use std::sync::{Mutex, OnceLock};
+
 use hmac::{Hmac, Mac};
 use worth_execution::ExecutionRequest;
 use worth_foundational::facade::DurableCompositeCommitIdentity;
@@ -14,7 +16,32 @@ const KEY_ANCHOR: &str = "home.history-reference-key";
 const MAGIC: &[u8; 8] = b"WHREFK01";
 const FRAME_BYTES: usize = MAGIC.len() + 32;
 
-pub(super) struct HistoryReferenceKey([u8; 32]);
+#[derive(Default)]
+pub(super) struct HistoryReferenceKeyCache {
+    key: OnceLock<[u8; 32]>,
+    initialization: Mutex<()>,
+}
+
+impl HistoryReferenceKeyCache {
+    fn get_or_load(
+        &self,
+        medium: &ApplicationWorldMedium,
+        request: &ExecutionRequest<'_, '_>,
+    ) -> Result<&[u8; 32], Denial> {
+        if let Some(key) = self.key.get() {
+            return Ok(key);
+        }
+        let _initialization = self
+            .initialization
+            .try_lock()
+            .map_err(|_| Denial::PublicationBusy)?;
+        if let Some(key) = self.key.get() {
+            return Ok(key);
+        }
+        let key = load_or_publish(medium, request)?;
+        Ok(self.key.get_or_init(|| key))
+    }
+}
 
 pub(super) fn blind(
     medium: &ApplicationWorldMedium,
@@ -25,18 +52,8 @@ pub(super) fn blind(
         return Err(Denial::Unavailable);
     }
     request.consult().map_err(Denial::Request)?;
-    let mut key = medium
-        .history_reference_key
-        .try_lock()
-        .map_err(|_| Denial::PublicationBusy)?;
-    if key.is_none() {
-        *key = Some(load_or_publish(medium, request)?);
-    }
-    let key = key
-        .as_ref()
-        .expect("key is loaded before a reference is issued");
-    let mut mac =
-        Hmac::<sha2::Sha256>::new_from_slice(&key.0).expect("HMAC admits every 32-byte key");
+    let key = medium.history_reference_key.get_or_load(medium, request)?;
+    let mut mac = Hmac::<sha2::Sha256>::new_from_slice(key).expect("HMAC admits every 32-byte key");
     mac.update(b"worth-query:history-reference:v1:durable-occurrence");
     mac.update(&commit.owner().home().bytes());
     mac.update(&commit.owner().slot().get().to_le_bytes());
@@ -47,7 +64,7 @@ pub(super) fn blind(
 fn load_or_publish(
     medium: &ApplicationWorldMedium,
     request: &ExecutionRequest<'_, '_>,
-) -> Result<HistoryReferenceKey, Denial> {
+) -> Result<[u8; 32], Denial> {
     let serving = medium.serving()?;
     let records = serving
         .anchored_records()
@@ -61,8 +78,7 @@ fn load_or_publish(
             .bytes()
             .strip_prefix(MAGIC)
             .ok_or(Denial::Unavailable)?;
-        let key = bytes.try_into().map_err(|_| Denial::Unavailable)?;
-        return Ok(HistoryReferenceKey(key));
+        return bytes.try_into().map_err(|_| Denial::Unavailable);
     }
 
     let mut frame = [0; FRAME_BYTES];
@@ -96,5 +112,5 @@ fn load_or_publish(
     let key = frame[MAGIC.len()..]
         .try_into()
         .expect("fixed-length key frame");
-    Ok(HistoryReferenceKey(key))
+    Ok(key)
 }

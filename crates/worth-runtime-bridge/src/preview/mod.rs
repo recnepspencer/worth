@@ -1,7 +1,7 @@
 use crate::facade::{
     BridgeDeliveryError, BridgeDeliveryErrorKind, BridgeTruthViewEvaluation,
-    BridgeTruthViewEvaluationRequest, RuntimeBridge, SnapshotReadPacket, TruthBranchIdentity,
-    TruthSnapshotIdentity,
+    BridgeTruthViewEvaluationRequest, RelationalBridgeObservationLease, RuntimeBridge,
+    SnapshotReadPacket, TruthBranchIdentity, TruthSnapshotIdentity,
 };
 use crate::identity::{BridgeIdentity, PreviewSessionIdentityTag};
 use worth_execution::ExecutionRequest;
@@ -49,7 +49,7 @@ pub struct BridgePreviewSessionHandle {
     pub(crate) runtime_key: u64,
     branches: BridgePreviewBranchBinding,
     snapshot: TruthSnapshotIdentity,
-    retained_source: Option<std::sync::Arc<crate::facade::RelationalBridgeObservationLease>>,
+    retained_source: Option<std::sync::Arc<RelationalBridgeObservationLease>>,
 }
 
 /// Materialized truth from the same read packet on the selected main and
@@ -91,7 +91,7 @@ impl RuntimeBridge {
         &self,
         identity: BridgePreviewSessionIdentity,
         branches: BridgePreviewBranchBinding,
-        source: std::sync::Arc<crate::facade::RelationalBridgeObservationLease>,
+        source: std::sync::Arc<RelationalBridgeObservationLease>,
     ) -> BridgePreviewSessionHandle {
         let mut session = self.begin_preview(identity, branches, *source.snapshot_identity());
         session.retained_source = Some(source);
@@ -109,6 +109,7 @@ impl RuntimeBridge {
         self.compare_preview(
             preview,
             BridgeTruthViewEvaluationRequest::for_branch_head(main),
+            None,
             packet,
             execution,
         )
@@ -120,7 +121,7 @@ impl RuntimeBridge {
         &self,
         preview: &BridgePreviewSessionHandle,
         main: TruthBranchIdentity,
-        snapshot: &crate::facade::RelationalBridgeObservationLease,
+        snapshot: &RelationalBridgeObservationLease,
         packet: SnapshotReadPacket,
         execution: ExecutionRequest<'_, '_>,
     ) -> Result<BridgePreviewResidueReport, BridgeDeliveryError> {
@@ -130,6 +131,7 @@ impl RuntimeBridge {
                 main,
                 *snapshot.snapshot_identity(),
             ),
+            Some(snapshot),
             packet,
             execution,
         )
@@ -139,6 +141,7 @@ impl RuntimeBridge {
         &self,
         preview: &BridgePreviewSessionHandle,
         main: BridgeTruthViewEvaluationRequest,
+        main_snapshot: Option<&RelationalBridgeObservationLease>,
         packet: SnapshotReadPacket,
         execution: ExecutionRequest<'_, '_>,
     ) -> Result<BridgePreviewResidueReport, BridgeDeliveryError> {
@@ -161,17 +164,30 @@ impl RuntimeBridge {
                 cause.label(),
             )
         })?;
-        if let Some(source) = self.relational_source()
-            && !source
+        if let Some(source) = self.relational_source() {
+            if let Some(snapshot) = main_snapshot
+                && !source
+                    .retained_snapshot_matches_branch(snapshot, main.selector().branch_identity())
+                    .map_err(|error| {
+                        BridgeDeliveryError::new(error.delivery_kind(), error.to_string())
+                    })?
+            {
+                return Err(BridgeDeliveryError::new(
+                    BridgeDeliveryErrorKind::HistoricalBranchMismatch,
+                    "main snapshot belongs to a different Relational branch",
+                ));
+            }
+            if !source
                 .snapshot_matches_branch(&preview.snapshot, preview.branches.relational())
                 .map_err(|error| {
                     BridgeDeliveryError::new(error.delivery_kind(), error.to_string())
                 })?
-        {
-            return Err(BridgeDeliveryError::new(
-                BridgeDeliveryErrorKind::HistoricalBranchMismatch,
-                "preview snapshot belongs to a different Relational branch",
-            ));
+            {
+                return Err(BridgeDeliveryError::new(
+                    BridgeDeliveryErrorKind::HistoricalBranchMismatch,
+                    "preview snapshot belongs to a different Relational branch",
+                ));
+            }
         }
         let main = self.evaluate(main.with_read_packet(packet.clone()), execution)?;
         let preview = self.evaluate(

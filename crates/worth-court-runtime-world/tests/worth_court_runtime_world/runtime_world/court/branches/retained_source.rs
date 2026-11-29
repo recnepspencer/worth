@@ -1,5 +1,6 @@
 //! Genuine old component roots create independent writable destinations.
 use super::*;
+mod archive;
 mod refusals;
 use std::collections::BTreeMap;
 use worth_relational::facade::mvcc::RelationalPublicationOutcome;

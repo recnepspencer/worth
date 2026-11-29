@@ -49,7 +49,7 @@ pub(crate) struct ApplicationWorldMedium {
     placement: AdmittedRecordPlacementPolicy,
     publications: Arc<WorldPublications>,
     checkpoint: std::sync::Weak<crate::checkpoint::owner::HomeCheckpointOwner>,
-    history_reference_key: std::sync::Mutex<Option<history_reference_key::HistoryReferenceKey>>,
+    history_reference_key: history_reference_key::HistoryReferenceKeyCache,
 }
 impl ApplicationWorldMedium {
     fn serving(

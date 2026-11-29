@@ -92,6 +92,12 @@ fn connectivity_retains_exact_edge_facts_and_refuses_undisclosed_influence() {
         closure.connectivity,
         Graph::DirectedClosure([id(1), id(2), id(3)].into())
     );
+    let mut reverse = walk(subject(), 2, 3);
+    reverse.root = id(5);
+    assert_eq!(
+        session.graph().closure(reverse).unwrap().connectivity,
+        Graph::DirectedClosure([id(5)].into())
+    );
     assert!(
         session
             .graph()

@@ -45,12 +45,7 @@ where
             .branches
             .branch_cell(source.branch_identity())
             .ok_or(RuntimeWorldBranchAdmissionDenial::RetiredBranch)?;
-        let (head, archived) = cell
-            .inventory_head()
-            .ok_or(RuntimeWorldBranchAdmissionDenial::RetiredBranch)?;
-        if head.lifecycle_incarnation() != source.lifecycle_incarnation()
-            || (archived && !head.matches_observation(source))
-        {
+        if !cell.admits_retained_source(source) {
             return Err(RuntimeWorldBranchAdmissionDenial::RetiredBranch);
         }
         Ok(())

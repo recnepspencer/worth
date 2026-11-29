@@ -127,6 +127,13 @@ impl ProductBranchReferenceCell {
             .then(|| (current.snapshot.clone(), archived))
     }
 
+    pub(crate) fn admits_retained_source(&self, source: &ProductBranchObservation) -> bool {
+        self.inventory_head().is_some_and(|(head, archived)| {
+            head.lifecycle_incarnation() == source.lifecycle_incarnation()
+                && (!archived || head.matches_observation(source))
+        })
+    }
+
     pub(crate) fn is_archived(&self) -> bool {
         self.state.read().movement.is_archived()
     }
