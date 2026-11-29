@@ -18,7 +18,7 @@ use worth_query_execution_runtime::facade::ports::ProductBranchLeaseInternalPort
 use worth_query_installation::facade::WorthQueryResourceAccessPurpose as Purpose;
 
 pub use crate::domain_computation::primary_graph::query_obligations::QueryColdReleaseTerminal as WorthQueryResourceColdRelease;
-pub use crate::domain_computation::primary_graph::query_obligations::QueryOwnedAsyncTerminal as WorthQueryResourceTerminal;
+pub use worth_signal::facade::ResourceInFlightStatus as WorthQueryResourceTerminal;
 /// Descriptive original identity and actual recorded release posture only.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct WorthQueryRetainedResourceState {
@@ -294,24 +294,8 @@ fn state(row: &QueryResourceObligation) -> WorthQueryRetainedResourceState {
             release
                 .terminal
                 .as_ref()
-                .and_then(|terminal| match terminal.status() {
-                    worth_signal::facade::ResourceInFlightStatus::Active => None,
-                    worth_signal::facade::ResourceInFlightStatus::Fulfilled => {
-                        Some(WorthQueryResourceTerminal::Fulfilled)
-                    }
-                    worth_signal::facade::ResourceInFlightStatus::Rejected => {
-                        Some(WorthQueryResourceTerminal::Rejected)
-                    }
-                    worth_signal::facade::ResourceInFlightStatus::Cancelled => {
-                        Some(WorthQueryResourceTerminal::Cancelled)
-                    }
-                    worth_signal::facade::ResourceInFlightStatus::TimedOut => {
-                        Some(WorthQueryResourceTerminal::TimedOut)
-                    }
-                    worth_signal::facade::ResourceInFlightStatus::Superseded => {
-                        Some(WorthQueryResourceTerminal::Superseded)
-                    }
-                })
+                .map(|terminal| terminal.status())
+                .filter(|status| *status != WorthQueryResourceTerminal::Active)
         }),
     }
 }

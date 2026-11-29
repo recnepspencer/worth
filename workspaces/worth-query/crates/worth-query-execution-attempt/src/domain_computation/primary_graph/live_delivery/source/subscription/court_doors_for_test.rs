@@ -7,6 +7,6 @@ impl WorthQueryLiveDeliverySource {
         &self,
         observation: &worth_runtime_world::facade::ProductBranchObservation,
     ) -> Result<WorthQueryLiveSubscription, WorthQueryLiveSubscriptionCapacityExhausted> {
-        Self::open(self, observation)
+        self.subscribe_filtered(observation, self.default_options(), None, None, None)
     }
 }

@@ -67,10 +67,17 @@ impl BridgeConditionalCausalObservation {
     }
 
     /// Project a writeback source only from an actual computed decision.
-    pub fn writeback_source(&self) -> Option<crate::facade::BridgeConditionalWritebackSource> {
+    pub fn writeback_source(
+        &self,
+        wake: &super::BridgeManagedDueWake,
+    ) -> Option<crate::facade::BridgeConditionalWritebackSource> {
         self.computed_evaluation()?;
+        let binding = &self.observation.query_binding_identity;
+        let record = wake.source_record_identity().bridge_entity_identity();
+        let correlation_key = format!("{}:{binding}:{record}", binding.len()).into();
         Some(crate::facade::BridgeConditionalWritebackSource {
             snapshot: *self.bridge_snapshot_identity()?,
+            correlation_key,
             evaluation: Arc::clone(&self.observation.signal_execution_projection),
             lease: None,
         })

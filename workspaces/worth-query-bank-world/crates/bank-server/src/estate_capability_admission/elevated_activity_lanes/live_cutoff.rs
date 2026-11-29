@@ -43,7 +43,7 @@ fn queued_real_lifecycle_cause_is_cut_off_before_live_payload_and_closes() {
         BankEstateEmergencyAccessActivityLiveOutcome::Closed
     ));
     assert_eq!(live.buffered_cause_count(), 0);
-    let BankApplicationLiveCloseOutcome::Completed = live.close() else {
+    let BankApplicationLiveCloseOutcome::Completed(_) = live.close() else {
         panic!("the denied live lane must release its opening graph-read session");
     };
     assert_exact_revoked_alternate_active(&world);
@@ -80,7 +80,7 @@ fn failed_fresh_principal_resolution_ends_the_live_lease() {
     assert_eq!(live.buffered_cause_count(), 0);
     assert!(matches!(
         live.close(),
-        BankApplicationLiveCloseOutcome::Completed
+        BankApplicationLiveCloseOutcome::Completed(_)
     ));
     let application = world.fixture.runtime.application_runtime();
     assert_eq!(

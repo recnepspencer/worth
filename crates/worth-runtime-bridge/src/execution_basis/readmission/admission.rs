@@ -170,12 +170,7 @@ fn validate_signal_attempt(
         .map_err(|error| {
             (
                 BridgeExecutionBasisReadmissionDenialKind::SignalAttemptMissing,
-                format!(
-                    "bridge Signal runtime {} belongs to thread {:?}, not {:?}",
-                    error.runtime_key(),
-                    error.owner(),
-                    error.current()
-                ),
+                error.to_string(),
             )
         })?
         .ok_or_else(|| {
@@ -212,12 +207,7 @@ fn bind_managed_queue(
         .map_err(|error| {
             (
                 BridgeExecutionBasisReadmissionDenialKind::SignalManagedQueueBindingFailed,
-                format!(
-                    "bridge Signal runtime {} belongs to thread {:?}, not {:?}",
-                    error.runtime_key(),
-                    error.owner(),
-                    error.current()
-                ),
+                error.to_string(),
             )
         })?
         .map_err(|denial| {

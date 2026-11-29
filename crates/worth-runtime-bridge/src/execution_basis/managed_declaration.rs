@@ -35,13 +35,13 @@ pub(super) fn reissue_execution_declaration(
     let deadline = contract.deadline_nanos();
     let node = runtime
         .signal_runtime_custody
-        .with_state(|state| {
+        .with_local_state(|state| {
             state.install_local_resource(&identity, |node| signal_declaration(node, deadline))
         })
         .map_err(|cause| {
             BridgeAsyncSourceDeclarationRejection::new(
                 crate::source::BridgeAsyncSourceDeclarationRejectionKind::SignalDeclarationRejected,
-                format!("Bridge Signal owner is unavailable: {cause:?}"),
+                cause.to_string(),
             )
         })?
         .map_err(BridgeAsyncSourceDeclarationRejection::from_signal)?;

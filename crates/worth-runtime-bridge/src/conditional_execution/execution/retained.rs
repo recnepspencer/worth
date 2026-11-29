@@ -32,6 +32,7 @@ pub(super) fn retain_bridge_decision(
     let bridge_snapshot_identity = source_snapshot
         .as_ref()
         .map(|source| source.snapshot_identity().clone());
+    let query_binding_identity: std::sync::Arc<str> = request.query_binding_identity.into();
     let observation = std::sync::Arc::new(
         super::super::causal_observation::BridgeRetainedConditionalObservation {
             _reservation: reservation.core,
@@ -45,6 +46,7 @@ pub(super) fn retain_bridge_decision(
                 .map(std::sync::Arc::clone),
             bridge_snapshot_identity,
             signal_snapshot_projection: request.snapshot_identity.into(),
+            query_binding_identity: query_binding_identity.clone(),
             signal_execution_projection: request.execution_identity.into(),
             attempt: request.attempt,
             signal,
@@ -63,7 +65,7 @@ pub(super) fn retain_bridge_decision(
             source_snapshot,
             observation,
         }),
-        query_binding_identity: request.query_binding_identity.into(),
+        query_binding_identity,
         query_capability_identity: request.query_capability_identity,
         reentry_counters: BridgeConditionalReentryCounters::default(),
         performed_signal_invalidation,

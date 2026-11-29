@@ -1,6 +1,9 @@
 //! Bounded selection from canonical publication history across authoring branches.
 use super::canonical_history::try_patch_stream_commits_after;
 mod matching;
+mod live;
+pub use live::CommitTouchPublication;
+pub(crate) use live::CommitTouchListeners;
 use crate::runtime::state::subsystems::history::history_canonical_routes::RelationalPublicationHistory;
 use contracts::execution::denial_cause::RelationalExecutionDenialCause as Denial;
 use contracts::history::data::coordinates::{BranchId, CommitId};
@@ -30,6 +33,8 @@ pub enum CommitTouchInterest<'a> {
     EveryCommit(CommitTouchEntities<'a>),
     Entities(CommitTouchEntities<'a>),
     RelationMembership(RelationMembership),
+    EntityKind(KindId),
+    EntityAspect(EntityId, &'a worth_foundational::facade::AspectKey),
 }
 
 pub struct CommitTouchWindow<'a> {
@@ -85,6 +90,12 @@ impl<'a> CommitTouchFeed<'a> {
         Self { history }
     }
 
+    /// Register for newly settled publications. The receiver owns the listener.
+    /// Listeners must not reenter the publishing runtime.
+    pub fn listen(&self, listener: &std::sync::Arc<dyn Fn(CommitTouchPublication<'_>) + Send + Sync>) {
+        self.history.canonical_publication_routes.touch_listeners.insert(listener);
+    }
+
     pub fn latest_position(&self) -> Option<PatchStreamPosition> {
         self.history.latest_patch_stream_position()
     }
@@ -117,7 +128,7 @@ impl<'a> CommitTouchFeed<'a> {
         }
     }
 
-    fn selected_latest(
+    pub fn selected_latest(
         &self,
         branch: Option<&BranchId>,
     ) -> Result<Option<PatchStreamPosition>, Denial> {

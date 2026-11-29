@@ -196,6 +196,10 @@ impl RuntimeBridgeRelationalSource {
 }
 
 impl CommittedPatchSource for RuntimeBridgeRelationalSource {
+    fn native_attachment(self: std::sync::Arc<Self>) -> Option<std::sync::Arc<Self>> {
+        Some(self)
+    }
+
     fn runtime_world_baseline_graph_role(&self) -> Option<&str> {
         self.partition.is_none().then_some(self.graph_role.as_ref())
     }

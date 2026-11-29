@@ -30,13 +30,7 @@ pub(super) fn install<S: ApplicationSchema + 'static>(
         resources,
     } = published.consume();
     let mut graph = graph.consume();
-    let authoritative_commit_cursor = graph
-        .primary_provider
-        .graph_ref()
-        .source_owner_ref()
-        .with_runtime(&phase.execution_request(), |runtime| {
-            runtime.publication().commit_touches().latest_position()
-        });
+    let authoritative_commit_cursor = graph.bridge.latest_touch_position().map_err(publication_denial)?;
     let conditional_operations =
         crate::domain_computation::primary_graph::conditional_operation::install_pending_bindings(
             bindings,

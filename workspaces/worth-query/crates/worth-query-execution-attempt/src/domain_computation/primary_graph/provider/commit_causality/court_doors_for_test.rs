@@ -1,5 +1,6 @@
 //! Sealed test doors over this module's private members.
 use super::*;
+use worth_query_execution_runtime::facade::ports::ProductBranchLeaseInternalPort as _;
 
 impl WorthQueryPrimaryGraphProvider {
     #[doc(hidden)]
@@ -22,7 +23,9 @@ impl WorthQueryPrimaryGraphProvider {
         &self,
         product: &crate::basis::WorthQueryProductBranchLease,
     ) -> crate::domain_computation::primary_graph::live_delivery::WorthQueryLiveSubscription {
-        Self::observe_application_commit_causality(self, product)
+        self.live_delivery
+            .open_for_test(product.observation())
+            .expect("the test observer has subscription capacity")
     }
 }
 

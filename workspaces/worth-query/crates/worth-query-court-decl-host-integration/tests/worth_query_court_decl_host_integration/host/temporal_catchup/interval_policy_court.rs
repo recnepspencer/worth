@@ -1,4 +1,4 @@
-use worth_query_decl::facade::conditional::MissedTickPolicy;
+use worth_query_decl::facade::conditional::{IntervalAnchor, MissedTickPolicy};
 use worth_query_host::facade::{
     domain::WorthQueryClockCoordinate,
     temporal_contribution::{WorthQueryTemporalCatchUpPolicy, WorthQueryTemporalCatchUpStatus},
@@ -14,15 +14,31 @@ use super::{
 
 #[test]
 fn missed_tick_policy_commits_the_native_successor_and_survives_reopen() {
-    for (policy, fired, due) in [
-        (MissedTickPolicy::CatchUpAll, vec![10, 20, 30], 40),
-        (MissedTickPolicy::SkipToLatest, vec![10, 30], 40),
-        (MissedTickPolicy::CollapseToOne, vec![10], 40),
+    for (anchor, policy, fired, due) in [
+        (
+            IntervalAnchor::Registration,
+            MissedTickPolicy::CatchUpAll,
+            vec![10, 20, 30],
+            40,
+        ),
+        (
+            IntervalAnchor::ExplicitTick(4),
+            MissedTickPolicy::SkipToLatest,
+            vec![4, 34],
+            44,
+        ),
+        (
+            IntervalAnchor::Registration,
+            MissedTickPolicy::CollapseToOne,
+            vec![10],
+            40,
+        ),
     ] {
         let dir = unique_temp_dir("native-interval");
         let log = ReminderFireLog::default();
         let mut controls = InvokerControls::default();
         controls.missed_tick = Some(policy);
+        controls.interval_anchor = Some(anchor);
         with_leased_request(512 * 1024 * 1024, None, |execution| {
             let open = || {
                 open_directory_home_configured(
@@ -40,7 +56,7 @@ fn missed_tick_policy_commits_the_native_successor_and_survives_reopen() {
                 MutateReminderInput {
                     identity: "i1".into(),
                     revision: 1,
-                    due: 10,
+                    due: fired[0],
                     interval: 10,
                     max_fires: 10,
                     fired_count: 0,

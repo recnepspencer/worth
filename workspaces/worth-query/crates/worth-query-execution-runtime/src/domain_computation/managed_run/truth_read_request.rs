@@ -1,14 +1,13 @@
 use worth_relational::facade::branch::RelationalBranchBasisDescriptor;
 use worth_runtime_bridge::facade::{
-    BridgeDeliveryIntent, BridgeDiagnosticsTier, BridgeReplayMode, SnapshotReadPacket,
+    BridgeDeliveryIntent, BridgeDiagnosticsTier, BridgeReplayMode,
+    BridgeTruthViewEvaluationRequest, SnapshotReadPacket, TruthBranchIdentity,
 };
 
 pub struct WorthQueryManagedTruthReadRequest {
     relational_basis: RelationalBranchBasisDescriptor,
-    packet: SnapshotReadPacket,
-    replay_mode: BridgeReplayMode,
-    diagnostics_tier: Option<BridgeDiagnosticsTier>,
-    delivery_intent: BridgeDeliveryIntent,
+    evaluation: BridgeTruthViewEvaluationRequest,
+    diagnostics_override: Option<BridgeDiagnosticsTier>,
     product_observation: Option<worth_runtime_world::facade::ProductBranchObservation>,
 }
 
@@ -17,12 +16,15 @@ impl WorthQueryManagedTruthReadRequest {
         relational_basis: RelationalBranchBasisDescriptor,
         packet: SnapshotReadPacket,
     ) -> Self {
+        let evaluation = BridgeTruthViewEvaluationRequest::for_branch_head(
+            TruthBranchIdentity::relational(relational_basis.branch_id().clone()),
+        )
+        .with_read_packet(packet)
+        .with_replay_mode(BridgeReplayMode::Disabled);
         Self {
             relational_basis,
-            packet,
-            replay_mode: BridgeReplayMode::Disabled,
-            diagnostics_tier: None,
-            delivery_intent: BridgeDeliveryIntent::PrepareSignalEvaluation,
+            evaluation,
+            diagnostics_override: None,
             product_observation: None,
         }
     }
@@ -31,28 +33,24 @@ impl WorthQueryManagedTruthReadRequest {
         product: &crate::basis::WorthQueryProductBranchLease,
         packet: SnapshotReadPacket,
     ) -> Self {
-        Self {
-            relational_basis: product.relational_basis_descriptor().clone(),
-            packet,
-            replay_mode: BridgeReplayMode::Disabled,
-            diagnostics_tier: None,
-            delivery_intent: BridgeDeliveryIntent::PrepareSignalEvaluation,
-            product_observation: Some(product.observation().clone()),
-        }
+        let mut request =
+            Self::from_relational_basis(product.relational_basis_descriptor().clone(), packet);
+        request.product_observation = Some(product.observation().clone());
+        request
     }
 
     pub fn with_replay_mode(mut self, replay_mode: BridgeReplayMode) -> Self {
-        self.replay_mode = replay_mode;
+        self.evaluation = self.evaluation.with_replay_mode(replay_mode);
         self
     }
 
     pub fn with_diagnostics_tier(mut self, diagnostics_tier: BridgeDiagnosticsTier) -> Self {
-        self.diagnostics_tier = Some(diagnostics_tier);
+        self.diagnostics_override = Some(diagnostics_tier);
         self
     }
 
     pub fn with_delivery_intent(mut self, delivery_intent: BridgeDeliveryIntent) -> Self {
-        self.delivery_intent = delivery_intent;
+        self.evaluation = self.evaluation.with_delivery_intent(delivery_intent);
         self
     }
 
@@ -61,18 +59,13 @@ impl WorthQueryManagedTruthReadRequest {
         baseline: BridgeDiagnosticsTier,
     ) -> (
         RelationalBranchBasisDescriptor,
-        SnapshotReadPacket,
-        BridgeReplayMode,
-        BridgeDiagnosticsTier,
-        BridgeDeliveryIntent,
+        BridgeTruthViewEvaluationRequest,
         Option<worth_runtime_world::facade::ProductBranchObservation>,
     ) {
         (
             self.relational_basis,
-            self.packet,
-            self.replay_mode,
-            self.diagnostics_tier.unwrap_or(baseline),
-            self.delivery_intent,
+            self.evaluation
+                .with_diagnostics_tier(self.diagnostics_override.unwrap_or(baseline)),
             self.product_observation,
         )
     }

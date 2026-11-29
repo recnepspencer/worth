@@ -222,13 +222,14 @@ pub(super) fn finalize_signal_request(
         })
         .map_err(|error| {
             (
-                BridgeExecutionBasisFinalizationFailureKind::SignalRuntimeThreadAffinityViolation,
-                format!(
-                    "bridge Signal runtime {} belongs to thread {:?}, not {:?}",
-                    error.runtime_key(),
-                    error.owner(),
-                    error.current()
-                ),
+                if error.is_wrong_thread() {
+                    BridgeExecutionBasisFinalizationFailureKind::SignalRuntimeThreadAffinityViolation
+                } else if disposition == BridgeExecutionBasisTerminalDisposition::Completed {
+                    BridgeExecutionBasisFinalizationFailureKind::SignalCompletionDenied
+                } else {
+                    BridgeExecutionBasisFinalizationFailureKind::SignalCancellationFailed
+                },
+                error.to_string(),
             )
         })?
 }

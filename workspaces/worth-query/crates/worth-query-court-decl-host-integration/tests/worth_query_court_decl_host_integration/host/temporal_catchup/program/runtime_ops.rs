@@ -20,8 +20,8 @@ use crate::host::temporal_catchup::{
     schema::{
         due_field, fired_count_field, gate_field, identity_field, interval_field, lifecycle_field,
         max_fires_field, revision_field, DesktopReminderSchema, ExternalMapping,
-        MutateReminderInput, Principal, ReminderIntent, ReminderPrincipalBinding, ReminderRow,
-        ReminderTarget, ReminderTargetsReadRequest,
+        MutateReminderInput, Principal, ReminderEditor, ReminderIntent, ReminderPrincipalBinding,
+        ReminderRow, ReminderTarget, ReminderTargetsReadRequest,
     },
 };
 
@@ -63,6 +63,14 @@ pub(super) fn seed_reminder_graph(
                 .field(lifecycle_field(), "absent".to_owned())
                 .field(gate_field(), "ready".to_owned()),
             )
+            .unwrap();
+        graph
+            .bind_relation(primary_graph::WorthQueryApplicationRelationSeed::new(
+                ReminderEditor::reference(),
+                format!("{row_key}-editor"),
+                primary_graph::WorthQueryApplicationEntityKey::new(row_key).unwrap(),
+                primary_graph::WorthQueryApplicationEntityKey::new("daymark-user").unwrap(),
+            ))
             .unwrap();
     }
     for (rel_id, target_key) in [("hub-to-i1", "row-i1"), ("hub-to-i2", "row-i2")] {

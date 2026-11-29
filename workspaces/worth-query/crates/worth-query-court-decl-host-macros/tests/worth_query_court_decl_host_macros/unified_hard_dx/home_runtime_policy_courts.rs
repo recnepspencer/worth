@@ -8,9 +8,9 @@ use worth_query_host::facade::{
         CancellationToken, ExecutionAllocationPolicy, ExecutionAuthority, ExecutionAuthorityConfig,
         LeaseRequest,
     },
-    BridgeDiagnosticsTier, BridgeRuntimePosture, ParallelAdmissionPolicy, SignalDiagnosticsTier,
-    SignalRuntimePolicy, WorthQueryApplicationHome, WorthQueryHomeConfig,
-    DEFAULT_HOST_EXECUTION_POLICY,
+    BridgeDiagnosticsRetentionBudget, BridgeDiagnosticsTier, BridgeRuntimePosture,
+    ParallelAdmissionPolicy, SignalDiagnosticsTier, SignalRuntimePolicy, WorthQueryApplicationHome,
+    WorthQueryHomeConfig, DEFAULT_HOST_EXECUTION_POLICY,
 };
 
 use super::actions::SetTaskState;
@@ -39,6 +39,10 @@ fn assert_bridge_policy(
     };
     assert_eq!(installed.diagnostics_tier(), tier);
     assert_eq!(installed.route_artifacts(), route_artifacts);
+    assert_eq!(
+        installed.replay_artifacts(),
+        posture != BridgeRuntimePosture::Operational
+    );
 }
 
 fn lease_request() -> LeaseRequest {
@@ -125,4 +129,60 @@ fn home_operations_admit_against_the_callers_execution_authority() {
             state: "REVIEW".to_owned(),
         })
         .expect("the ordinary operation runs under installed World placement");
+}
+
+#[test]
+fn forensic_home_retains_explanations_after_real_actions() {
+    let clock = WorthQueryAdmissionClock::system();
+    let budget = BridgeDiagnosticsRetentionBudget::new(1, 2);
+    let home = WorthQueryApplicationHome::open_memory(
+        config(&clock)
+            .with_runtime_posture(BridgeRuntimePosture::Forensic)
+            .with_diagnostics_tier(BridgeDiagnosticsTier::Exhaustive)
+            .with_bridge_diagnostics_retention_budget(budget),
+    )
+    .unwrap();
+    assert_bridge_policy(
+        &home,
+        BridgeRuntimePosture::Forensic,
+        BridgeDiagnosticsTier::Exhaustive,
+        true,
+    );
+    assert_eq!(
+        home.bridge_policy_provenance_report().rows()[0].retention_budget(),
+        budget
+    );
+
+    let session = home.session(owner(&home, &clock));
+    for state in ["REVIEW", "DONE"] {
+        session
+            .run(SetTaskState {
+                task: 1,
+                state: state.into(),
+            })
+            .unwrap();
+        assert_eq!(home.primary_graph().route_committed_head_for_test(), 1);
+    }
+    assert!(home.explain_last_bridge_action().is_some());
+    let route = home
+        .explain_last_bridge_route()
+        .expect("the committed action routed");
+    assert!(route
+        .snapshot_identity()
+        .relational_snapshot_parts()
+        .is_some());
+    let intent = super::queries::FindTasksByTitle {
+        project: 1,
+        prefix: "Draft".into(),
+    };
+    session.ensure_index_ready(intent.clone()).unwrap();
+    let watch = session.watch(intent).unwrap();
+    let evaluation = home
+        .explain_last_bridge_evaluation()
+        .expect("managed watch evaluates Bridge truth");
+    assert!(evaluation
+        .snapshot_identity()
+        .relational_snapshot_parts()
+        .is_some());
+    watch.close().unwrap();
 }

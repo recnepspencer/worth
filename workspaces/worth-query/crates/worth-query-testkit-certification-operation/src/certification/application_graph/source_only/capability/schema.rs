@@ -73,7 +73,8 @@ impl Registration<CapabilitySchema> for Contracts {
         ApplicationSchemaDeclarationDenial,
     > {
         use super::resources::definition::{
-            definition, HideAfterSupersessionResource, HideAfterTimeoutResource, Resource,
+            definition, dependency_definition, DependencyResource, HiddenDependencyResource,
+            HideAfterSupersessionResource, HideAfterTimeoutResource, Resource,
             ResourceOutputContinuityPolicy as Continuity,
         };
         Ok(super::resources::declare(super::grants::declare(schema))
@@ -111,6 +112,12 @@ impl Registration<CapabilitySchema> for Contracts {
             .application_query_binding::<super::readback::ReadBinding>()
             .application_query(super::readback::definition())
             .application_resource(definition::<Resource>(Continuity::KeepLastGood))
+            .application_resource(dependency_definition::<DependencyResource>(
+                Continuity::KeepLastGood,
+            ))
+            .application_resource(dependency_definition::<HiddenDependencyResource>(
+                Continuity::HideAfterSupersession,
+            ))
             .application_resource(definition::<HideAfterTimeoutResource>(
                 Continuity::HideAfterTimeout,
             ))

@@ -7,6 +7,7 @@ use worth_signal::facade::branch::{
 };
 
 /// Native coalescing retains the original business source; it is not a new read.
+#[derive(Clone, Debug, Eq, PartialEq)]
 pub enum BridgeOwnedAsyncManagedRevalidation {
     Coalesced,
     Denied,
@@ -25,7 +26,15 @@ impl BridgeConditionalExecutionView<'_> {
             .business
             .as_ref()
             .ok_or(Denial::ProvenanceUnavailable)?;
-        if business.basis_binding().truth_view_basis().digest() == truth_basis.digest() {
+        let original = business.basis_binding().truth_view_basis();
+        let truth_basis = truth_basis.with_dependency_entities(
+            original
+                .dependency_entities()
+                .into_iter()
+                .flatten()
+                .copied(),
+        );
+        if original.digest() == truth_basis.digest() {
             return Err(Denial::ProgressDenied);
         }
         let prior = owner

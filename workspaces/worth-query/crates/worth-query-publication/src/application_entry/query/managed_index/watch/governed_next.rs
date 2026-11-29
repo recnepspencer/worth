@@ -198,6 +198,6 @@ where
                 ));
             })
             .map_err(WorthQueryApplicationRequestQueryDenial::ExecutionRequest);
-        finish_next(advancement, completed)
+        revocation::cancel_if_revoked(watch, finish_next(advancement, completed))
     }
 }

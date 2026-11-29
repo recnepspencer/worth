@@ -79,6 +79,10 @@ fn admit_execution_basis(
             )
         })?;
 
+    if runtime.policy().record_route_artifacts() {
+        runtime.canonicalize_historical_evaluation_record(&observation);
+    }
+
     let lowered = execution_declaration(
         runtime,
         intent.identity().as_str(),
@@ -161,13 +165,12 @@ fn bind_signal_managed_queue(
         })
         .map_err(|error| {
             denial(
-                BridgeExecutionBasisDenialKind::SignalRuntimeThreadAffinityViolation,
-                format!(
-                    "bridge Signal runtime {} belongs to thread {:?}, not {:?}",
-                    error.runtime_key(),
-                    error.owner(),
-                    error.current()
-                ),
+                if error.is_wrong_thread() {
+                    BridgeExecutionBasisDenialKind::SignalRuntimeThreadAffinityViolation
+                } else {
+                    BridgeExecutionBasisDenialKind::SignalDeclarationUnavailable
+                },
+                error.to_string(),
                 counters,
             )
         })?;
@@ -225,13 +228,12 @@ fn validate_signal_attempt(
         })
         .map_err(|error| {
             denial(
-                BridgeExecutionBasisDenialKind::SignalRuntimeThreadAffinityViolation,
-                format!(
-                    "bridge Signal runtime {} belongs to thread {:?}, not {:?}",
-                    error.runtime_key(),
-                    error.owner(),
-                    error.current()
-                ),
+                if error.is_wrong_thread() {
+                    BridgeExecutionBasisDenialKind::SignalRuntimeThreadAffinityViolation
+                } else {
+                    BridgeExecutionBasisDenialKind::SignalDeclarationUnavailable
+                },
+                error.to_string(),
                 counters,
             )
         })?

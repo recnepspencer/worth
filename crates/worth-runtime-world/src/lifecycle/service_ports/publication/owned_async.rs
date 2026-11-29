@@ -24,10 +24,17 @@ where
         declaration: &LoweredBridgeAsyncSourceDeclaration,
         observation: &ProductBranchObservation,
         source: &RelationalBridgeObservationLease,
+        dependencies: &[worth_relational::facade::identity::EntityId],
     ) -> Result<BridgeOwnedAsyncManagedRequestAdmission, AdmissionDenial> {
         self.service()
             .map_err(|_| AdmissionDenial::OwnerUnavailable)?
-            .admit_managed_owned_async_request(bridge, declaration, observation, source)
+            .admit_managed_owned_async_request(
+                bridge,
+                declaration,
+                observation,
+                source,
+                dependencies,
+            )
     }
 
     pub fn advance_owned_async_source_clock(

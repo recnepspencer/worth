@@ -26,31 +26,79 @@ impl<T: Copy + Ord> DefinedKeyedComputation<'_, T, ()> {
             ));
         }
         let node = self.node(runtime);
-        let dependencies = CanonicalDependencies::new(dependencies);
-        let edits = runtime
-            .graph
-            .reconcile_dependencies(node, dependencies.as_slice())?;
-        let prepared = PreparedEvaluation::from_result(output).with_keyed(PreparedKeyedContext {
-            family: Some(self.family().clone()),
-            key: Some(self.key().clone()),
-            ..PreparedKeyedContext::default()
-        });
-        let mut resolver = TierPolicyResolver::new(
-            runtime.config.node_meta(),
-            runtime.config.tier_policies(),
-            runtime.config.fallback_comparator(),
-        );
-        apply_prepared_evaluation_after_dependencies_with_policy(
+        apply_observed_output(
             &mut runtime.graph,
             node,
-            prepared,
-            &mut resolver,
-            None,
-            edits.added.saturating_add(edits.removed),
-            None,
-            false,
-            &mut EvaluationWork::Ordinary,
+            dependencies,
+            output,
+            Some(PreparedKeyedContext {
+                family: Some(self.family().clone()),
+                key: Some(self.key().clone()),
+                ..PreparedKeyedContext::default()
+            }),
+            &mut TierPolicyResolver::new(
+                runtime.config.node_meta(),
+                runtime.config.tier_policies(),
+                runtime.config.fallback_comparator(),
+            ),
         )?;
         Ok(node)
     }
+}
+
+impl crate::data::graph::SignalGraph {
+    /// Create a process-local projection graph using the operational policy.
+    pub fn for_observed_projections() -> Self {
+        let mut graph = Self::new();
+        graph
+            .try_set_runtime_policy(crate::runtime_policy::SignalRuntimePolicy::operational())
+            .expect("the operational Signal preset is valid");
+        graph
+    }
+
+    /// Settle an already registered process-local projection from its admitted
+    /// host output and exact read set.
+    pub fn publish_observed_projection(
+        &mut self,
+        node: NodeId,
+        dependencies: impl IntoIterator<Item = DependencyEdge>,
+        output: impl crate::data::output::IntoNodeEvaluationResult,
+    ) -> Result<(), SignalError> {
+        apply_observed_output(
+            self,
+            node,
+            dependencies,
+            output,
+            None,
+            &mut crate::data::comparator::DefaultComparatorPolicyResolver::default(),
+        )
+    }
+}
+
+fn apply_observed_output(
+    graph: &mut crate::data::graph::SignalGraph,
+    node: NodeId,
+    dependencies: impl IntoIterator<Item = DependencyEdge>,
+    output: impl crate::data::output::IntoNodeEvaluationResult,
+    keyed: Option<PreparedKeyedContext>,
+    resolver: &mut impl crate::data::comparator::ComparatorPolicyResolver,
+) -> Result<(), SignalError> {
+    let dependencies = CanonicalDependencies::new(dependencies);
+    let edits = graph.reconcile_dependencies(node, dependencies.as_slice())?;
+    let mut prepared = PreparedEvaluation::from_result(output);
+    if let Some(keyed) = keyed {
+        prepared = prepared.with_keyed(keyed);
+    }
+    apply_prepared_evaluation_after_dependencies_with_policy(
+        graph,
+        node,
+        prepared,
+        resolver,
+        None,
+        edits.added.saturating_add(edits.removed),
+        None,
+        false,
+        &mut EvaluationWork::Ordinary,
+    )?;
+    Ok(())
 }

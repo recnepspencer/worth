@@ -22,10 +22,10 @@ fn installed_resource_keeps_a_retained_result_separate_from_reused_ingress() {
     assert_eq!(host.contacts.resource.counts(), (2, 0, 0));
     assert_eq!(host.contacts.resource.input(0), 10);
     assert_eq!(host.contacts.resource.input(1), 20);
-    assert_eq!(
+    assert!(matches!(
         resources.revalidate_with_outcome(&mut b).unwrap(),
-        WorthQueryResourceRevalidation::Replaced,
-    );
+        WorthQueryResourceRevalidation::Replaced(_)
+    ));
     assert!(host.contacts.resource.send(1, 999).is_err());
     let contacts = host.contacts.resource.counts();
     assert_eq!(contacts, (3, 0, 1));

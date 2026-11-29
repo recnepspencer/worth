@@ -131,6 +131,7 @@ where
         declaration: &worth_runtime_bridge::facade::LoweredBridgeAsyncSourceDeclaration,
         observation: &ProductBranchObservation,
         relational_source: &worth_runtime_bridge::facade::RelationalBridgeObservationLease,
+        dependencies: &[worth_relational::facade::identity::EntityId],
     ) -> Result<
         worth_runtime_bridge::facade::BridgeOwnedAsyncManagedRequestAdmission,
         RuntimeWorldOwnedAsyncRequestAdmissionDenial,
@@ -147,7 +148,7 @@ where
             .admit_managed_owned_async_request_identity(
                 declaration,
                 observation.basis().signal_basis(),
-                truth_basis,
+                truth_basis.with_dependency_entities(dependencies.iter().copied()),
             )
             .map_err(RuntimeWorldOwnedAsyncRequestAdmissionDenial::Bridge)
     }

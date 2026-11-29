@@ -200,7 +200,7 @@ execution: &worth_execution::ExecutionRequest<'_, '_>,
             Arc::clone(&self.runtime_binding_identity),
             product,
         )?;
-        prepared.authoritative_commit_cursor = runtime.inner.runtime.primary_provider_ref().graph_ref().source_owner_ref().with_runtime(execution, |runtime| runtime.publication().commit_touches().latest_position());
+        prepared.authoritative_commit_cursor = super::super::authoritative_reconsideration::current_installation_cursor(runtime)?;
         let reconstruction = super::super::temporal_reconstruction::reconstruct_temporal_intents(execution,
             runtime, &self.definition.binding, &self.definition.reconstruction, self.definition.execution.identity_field,
             product,
@@ -248,8 +248,19 @@ execution: &worth_execution::ExecutionRequest<'_, '_>,
             Ok(observation) => observation,
             Err(outcome) => return outcome,
         };
-        let sequence = observation.sequence();
         let coordinate = observation.observed_time().nanoseconds();
+        let managed_clock = self.managed_clock.as_ref().expect("selected operation retains its clock");
+        let clock_observation = BridgeManagedClockObservationParts {
+            binding: managed_clock,
+            source_identity: observation.source().as_str(),
+            timeline_identity: observation.timeline().as_str(),
+            sequence: observation.sequence(),
+            observed_coordinate: coordinate,
+        };
+        match bridge.managed_input_observation_stop(&clock_observation) {
+            Ok(None) => {}
+            outcome => return bridge_clock_outcome::map_bridge_clock_outcome(outcome.map(Option::unwrap), |_| unreachable!()),
+        }
         self.pending_invalidations.carry_owed();
         let authoritative = {
             let Some(affinity) = self.active_affinity.as_ref() else {
@@ -258,9 +269,6 @@ execution: &worth_execution::ExecutionRequest<'_, '_>,
                         .to_string(),
                 );
             };
-            // The owner's retained touches decide relevance: exact watched
-            // entities, or every commit for whole-graph dependencies and until
-            // the bootstrap evaluation first catches up with the branch.
             use worth_relational::facade::publication::{CommitTouchEntities, CommitTouchInterest};
             let watched = CommitTouchEntities::Set(self.commit_watch.entities());
             let interest = if self.commit_watch.includes_whole_graph() || self.bootstrap_commit_catch_up_pending {
@@ -273,6 +281,7 @@ execution: &worth_execution::ExecutionRequest<'_, '_>,
                     runtime,
                     bridge,
                     signal_basis: affinity.signal_basis(),
+                    clock_observation: &clock_observation,
                     relational_branch: truth.product().relational_basis_descriptor().branch_id(),
                     relational_commit_ceiling: affinity.relational_commit_ceiling(),
                     cursor: &mut self.authoritative_commit_cursor,
@@ -289,15 +298,11 @@ execution: &worth_execution::ExecutionRequest<'_, '_>,
                 Err(authoritative_clock_progression::AuthoritativeClockStop::Failed(outcome)) => return outcome,
             }
         };
-        let signal_basis = self
-            .active_affinity
-            .as_ref()
-            .expect("progressed conditional operation retains its selected binding")
-            .signal_basis();
-        let managed_clock = self
-            .managed_clock
-            .as_ref()
-            .expect("selected conditional operation retains a managed clock");
+        let signal_basis = self.active_affinity.as_ref()
+            .expect("progressed operation retains its selected binding").signal_basis();
+        self.retained_wakes.retain(|wake| {
+            wake.continuation_identity.is_some() || !bridge.managed_due_wake_was_rearmed(managed_clock, &wake.due)
+        });
         if !authoritative.work_remaining {
             super::super::authoritative_reconsideration::reconsider_retained_wakes_for_deliveries(
                 phase,
@@ -314,15 +319,9 @@ execution: &worth_execution::ExecutionRequest<'_, '_>,
         if authoritative.caught_up_to_latest {
             self.bootstrap_commit_catch_up_pending = false;
         }
-        let outcome = bridge.observe_managed_clock(BridgeManagedClockObservationParts {
-            binding: managed_clock,
-            source_identity: observation.source().as_str(),
-            timeline_identity: observation.timeline().as_str(),
-            sequence,
-            observed_coordinate: coordinate,
-        });
-        // Only an accepted or duplicate reading emits what this binding owes;
-        // any other outcome leaves it owed to the next one.
+        let defer_reentry = authoritative.work_remaining
+            && bridge.managed_clock_has_event_driven_wakes(managed_clock).unwrap_or(true);
+        let outcome = bridge.observe_managed_clock(clock_observation);
         let mut persistence_denial = None;
         let retain_and_reenter = |accepted| {
             let mut released = self.pending_invalidations.release();
@@ -332,13 +331,14 @@ execution: &worth_execution::ExecutionRequest<'_, '_>,
                 &mut self.retained_wakes,
             );
             let operation = self.definition.binding.clocked_node().provider().node().operation().application_operation();
-            let counts = match super::super::application_operation_reentry::reenter_retained_wakes(
+            let reentry = (!defer_reentry).then(|| super::super::application_operation_reentry::reenter_retained_wakes(
                 &phase_exec, phase, runtime, truth.product(), bridge, managed_clock, operation,
                 &self.definition.reconstruction, &self.definition.execution,
                 &mut self.reconstructed_intents, &mut self.retained_wakes,
                 &self.runtime_canonical_identity, coordinate,
-            ) {
-                Ok(counts) => counts,
+            )).transpose();
+            let counts = match reentry {
+                Ok(counts) => counts.unwrap_or_default(),
                 Err(cause) => {
                     self.pending_invalidations.restore_released(released);
                     persistence_denial = Some(cause);

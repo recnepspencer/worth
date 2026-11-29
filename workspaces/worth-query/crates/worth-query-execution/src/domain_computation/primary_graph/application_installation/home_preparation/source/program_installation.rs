@@ -123,7 +123,7 @@ pub(in crate::domain_computation::primary_graph::application_installation::home_
             )
             .map_err(|cause| D::Bridge(Box::new(cause)))?,
         ));
-        ctx.install_temporal_bindings(phase)?;
+        ctx.install_temporal_bindings()?;
         let services = ctx.services.as_ref().expect("actual prepared services");
         let builder = ctx.builder.as_mut().expect("actual programme builder");
         let producers = ctx

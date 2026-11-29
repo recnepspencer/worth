@@ -29,11 +29,11 @@ pub fn configuration() -> (TemporalContributionConfiguration,) {
         install_route: true,
         definition_only: false,
         multi_intent_targets: false,
+        temporal_condition: None,
     },)
 }
 
-pub fn transition_resources(
-) -> worth_relational::facade::indexes::DerivedIndexMaintenanceBudget {
+pub fn transition_resources() -> worth_relational::facade::indexes::DerivedIndexMaintenanceBudget {
     worth_relational::facade::indexes::DerivedIndexMaintenanceBudget {
         maximum_work_units: Some(500_000),
         maximum_cold_record_slots: Some(8_192),

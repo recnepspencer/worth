@@ -6,7 +6,6 @@ pub use fragment_view::{
     CandidateEntity, FragmentDenial, ObservedEntity, ObservedTarget, Readable as FragmentReadable,
     Reading, View, Writing,
 };
-pub use managed_bridge::build_primary_graph_product_bridge;
 pub use output_lineage::SourceInvalidationOwner;
 pub use principal_key::WorthQueryApplicationPrincipalKey;
 pub use program_occurrence::OriginalProgramMeaning;

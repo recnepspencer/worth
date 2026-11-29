@@ -224,7 +224,7 @@ pub mod publication {
         PublishedRelationBirth, RecordStructuralChange,
     };
     pub use crate::publication::touch_window::{
-        CommitTouchEntities, CommitTouchFeed, CommitTouchInterest, CommitTouchWindow,
+        CommitTouchEntities, CommitTouchFeed, CommitTouchInterest, CommitTouchPublication, CommitTouchWindow,
         RelationMembership, TouchedCommit, TouchedCommits,
     };
     pub use crate::publication::{

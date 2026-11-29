@@ -9,6 +9,7 @@ use super::{BridgeManagedTemporalDenial, BridgeManagedTemporalDenialKind};
 pub struct BridgeTemporalCondition {
     condition: TemporalCondition,
     resumed_due: Option<ClockTick>,
+    leading_throttle: bool,
 }
 
 impl BridgeTemporalCondition {
@@ -16,6 +17,7 @@ impl BridgeTemporalCondition {
         Self {
             condition,
             resumed_due: None,
+            leading_throttle: false,
         }
     }
 
@@ -34,6 +36,18 @@ impl BridgeTemporalCondition {
     pub fn resuming_at(mut self, due: u64) -> Self {
         self.resumed_due = Some(ClockTick::new(due));
         self
+    }
+
+    /// Select a leading edge for a managed throttle. Ordinary throttle uses
+    /// the trailing edge at the end of the fixed window.
+    pub fn throttle_leading(window: u64) -> Result<Self, BridgeManagedTemporalDenial> {
+        let mut schedule = Self::from_spec(TemporalConditionSpec::throttle(window))?;
+        schedule.leading_throttle = true;
+        Ok(schedule)
+    }
+
+    pub(super) fn throttle_on_leading_edge(&self) -> bool {
+        self.leading_throttle
     }
 
     pub fn first_due(&self, current: u64) -> u64 {

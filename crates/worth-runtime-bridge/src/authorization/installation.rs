@@ -90,14 +90,13 @@ impl BridgeAuthorizationRuntime {
                 request.rules.iter().map(lower_rule_contract),
             )
         });
-        let signal_policies = self
+        let graph = self
             .signal
-            .install_on_graph(|graph| {
-                graph.install_authorization_policies(
-                    &graph.installed_graph_capability(),
-                    definitions,
-                )
-            })
+            .get_mut()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .get_or_insert_with(|| Box::new(worth_signal::facade::SignalGraph::new()));
+        let signal_policies = graph
+            .install_authorization_policies(&graph.installed_graph_capability(), definitions)
             .map_err(|_| {
                 denial(
                     BridgeAuthorizationDenialKind::SignalInstallationRejected,

@@ -159,12 +159,38 @@ impl<PatchState, SnapshotState, BranchHeadState, MappingState>
     where
         S: InvalidationSink,
     {
+        self.with_invalidation_destination(Some(Arc::new(sink)))
+    }
+
+    /// Uses this Bridge's native publication feed for live invalidation.
+    pub fn with_native_publications(
+        self,
+    ) -> RuntimeBridgeBuilder<
+        PatchState,
+        SnapshotState,
+        PresentSignalSink,
+        BranchHeadState,
+        MappingState,
+    > {
+        self.with_invalidation_destination(None)
+    }
+
+    fn with_invalidation_destination(
+        self,
+        sink: Option<Arc<dyn InvalidationSink>>,
+    ) -> RuntimeBridgeBuilder<
+        PatchState,
+        SnapshotState,
+        PresentSignalSink,
+        BranchHeadState,
+        MappingState,
+    > {
         RuntimeBridgeBuilder {
             policy: self.policy,
             diagnostic_sink: self.diagnostic_sink,
             committed_patch_source: self.committed_patch_source,
             snapshot_read_source: self.snapshot_read_source,
-            signal_sink: PresentSignalSink(Arc::new(sink)),
+            signal_sink: PresentSignalSink(sink),
             truth_branch_head_source: self.truth_branch_head_source,
             writeback_authority: self.writeback_authority,
             snapshot_reader_pool: self.snapshot_reader_pool,

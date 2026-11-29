@@ -3,7 +3,10 @@ pub use crate::subscription::live::{
     BridgeLiveDeliveryBatch, BridgeLiveDeliveryCause, BridgeLiveMissedDeliveries,
     BridgeLivePublicationWindow, BridgeLiveResumeBasis, BridgeLiveSignalTarget,
     BridgeLiveSubscription, BridgeLiveSubscriptionConsumer, BridgeLiveSubscriptionOptions,
-    BridgeLiveSubscriptionRequest, BridgeLiveSubscriptionWake, DeliveryCoalescing,
+    BridgeLiveSubscriptionRequest, BridgeLiveSubscriptionWake, BridgeLiveTouchDenial,
+    BridgeLiveTouchScope, BridgeScopedPublicationRequest, BridgeScopedPublicationSubscription,
+    BridgeScopedTouchObservation, BridgeScopedTouchRequest, DeliveryCoalescing,
+    BRIDGE_LIVE_TOUCH_WINDOW_CAPACITY,
 };
 
 pub use crate::writeback::*;

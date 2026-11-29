@@ -90,15 +90,17 @@ impl StagedBridgeAsyncWritebackEffect {
             truth_snapshot.clone(),
             truth_snapshot,
         );
-        let effect = runtime.lower_writeback_effect(
-            &writeback_contract,
-            &causality,
-            crate::facade::BridgeWritebackEffectIdentity::admit_bridge_owned(format!(
-                "bridge-async-writeback-effect:{}",
-                admitted.admission_identity().as_str()
-            )),
-            mapper_output.effect_intent().clone(),
-        );
+        let effect = runtime
+            .lower_writeback_effect(
+                &writeback_contract,
+                &causality,
+                crate::facade::BridgeWritebackEffectIdentity::admit_bridge_owned(format!(
+                    "bridge-async-writeback-effect:{}",
+                    admitted.admission_identity().as_str()
+                )),
+                mapper_output.effect_intent().clone(),
+            )
+            .with_async_basis(truth_basis);
         let authoritative_state_basis =
             BridgeWritebackAuthoritativeStateBasis::from_effect(&effect);
         let idempotence = runtime.classify_writeback_idempotence(

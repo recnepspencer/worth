@@ -32,6 +32,7 @@ pub enum WorthQueryTypedManagedIndexRefreshDenial {
     Overflow { missed_commit_batches: u64 },
     Unavailable,
     Closed,
+    SessionExpired,
 }
 
 /// Typed managed-index watch holding the latest projected rows, the configured
@@ -47,6 +48,7 @@ where
     watch: WorthQueryManagedIndexWatch<Schema, Intent::Index>,
     result_limit: Option<NonZeroUsize>,
     current: Option<Vec<QueryRow<Schema, Intent>>>,
+    withheld: Option<Vec<QueryRow<Schema, Intent>>>,
     last_notification: Option<WorthQueryCommittedProductPublication>,
 }
 
@@ -63,6 +65,7 @@ where
 {
     fn invalidate(&mut self) {
         self.current = None;
+        self.withheld = None;
         self.last_notification = None;
     }
 
@@ -75,6 +78,13 @@ where
     /// a refusal invalidated currentness.
     pub fn current(&self) -> Option<&[QueryRow<Schema, Intent>]> {
         self.current.as_deref()
+    }
+
+    /// Native patch basis last acknowledged by this watch.
+    pub fn acknowledged_resume_basis(
+        &self,
+    ) -> Option<worth_query_execution::facade::primary_graph::BridgeLiveResumeBasis> {
+        self.watch.acknowledged_resume_basis()
     }
 
     /// The latest notification publication that triggered a refresh, if current.
@@ -112,8 +122,7 @@ where
         ) {
             Ok(outcome) => outcome,
             Err(query_denial) => {
-                self.invalidate();
-                return Err(Denial::Query(query_denial));
+                return self.refuse_query(query_denial);
             }
         };
         self.apply_outcome(outcome)
@@ -125,7 +134,6 @@ where
         &mut self,
         fresh_request: &WorthQueryApplicationRequest<'_, '_, '_, Schema>,
     ) -> Result<Option<&[QueryRow<Schema, Intent>]>, WorthQueryTypedManagedIndexRefreshDenial> {
-        use WorthQueryTypedManagedIndexRefreshDenial as Denial;
         let query_req = fresh_request.query(self.intent.clone());
         let query_req = match self.result_limit {
             Some(limit) => query_req.limit_results(limit),
@@ -134,11 +142,29 @@ where
         let outcome = match query_req.next_watch(&mut self.watch) {
             Ok(outcome) => outcome,
             Err(query_denial) => {
-                self.invalidate();
-                return Err(Denial::Query(query_denial));
+                return self.refuse_query(query_denial);
             }
         };
         self.apply_outcome(outcome)
+    }
+
+    fn refuse_query(
+        &mut self,
+        denial: WorthQueryApplicationRequestQueryDenial,
+    ) -> Result<Option<&[QueryRow<Schema, Intent>]>, WorthQueryTypedManagedIndexRefreshDenial> {
+        use worth_query_execution::facade::primary_graph::{
+            WorthQueryPrincipalResolutionDenialKind as Principal,
+            WorthQueryPrincipalResolutionRefusalKind as Refusal,
+        };
+        if let WorthQueryApplicationRequestQueryDenial::PrincipalResolution(cause) = &denial
+            && cause.kind() == Principal::Refused(Refusal::ExpiredAuthentication)
+        {
+            self.withheld = self.current.take().or(self.withheld.take());
+            self.last_notification = None;
+            return Err(WorthQueryTypedManagedIndexRefreshDenial::SessionExpired);
+        }
+        self.invalidate();
+        Err(WorthQueryTypedManagedIndexRefreshDenial::Query(denial))
     }
 
     fn apply_outcome(
@@ -151,10 +177,17 @@ where
         use WorthQueryManagedIndexWatchOutcome as Outcome;
         use WorthQueryTypedManagedIndexRefreshDenial as Denial;
         match outcome {
-            Outcome::Pending => Ok(None),
+            Outcome::Pending => match self.withheld.take() {
+                Some(rows) => {
+                    self.current = Some(rows);
+                    Ok(self.current.as_deref())
+                }
+                None => Ok(None),
+            },
             Outcome::Delivered(update) => {
                 self.last_notification = Some(update.notification().clone());
                 self.current = Some(update.into_read().into_rows());
+                self.withheld = None;
                 Ok(self.current.as_deref())
             }
             Outcome::Overflow {
@@ -214,7 +247,11 @@ where
         };
         let (initial, watch) = self
             .with_funded_advancement(&scope, |phase| {
-                query_req.watch_index_in_advancement::<Intent::Index>(&phase)
+                query_req.watch_index_with_delivery_in_advancement::<Intent::Index>(
+                    &phase,
+                    self.settings.live_delivery,
+                    self.settings.live_wake.clone(),
+                )
             })
             .map_err(WorthQueryApplicationRequestQueryDenial::ExecutionRequest)??;
         Ok(WorthQueryTypedManagedIndexWatch {
@@ -222,6 +259,7 @@ where
             watch,
             result_limit: self.settings.query_result_limit,
             current: Some(initial.into_rows()),
+            withheld: None,
             last_notification: None,
         })
     }

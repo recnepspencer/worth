@@ -21,12 +21,12 @@ use worth_query_publication::facade::application_entry::{
     WorthQueryApplicationProgramMutationPreparation as Preparation,
 };
 use worth_runtime_bridge::facade::{
-    BridgeAsyncWritebackCommitReport, BridgeConditionalWritebackReceipt,
-    BridgeRequestKind, BridgeWritebackEffectIntent,
-    BridgeWritebackError, BridgeWritebackFailureClass as Failure, BridgeWritebackFeedbackContext,
-    BridgeWritebackIdempotenceClass, BridgeWritebackOutcomeClass, PreparedBridgeAsyncWriteback,
-    PreparedBridgeConditionalWriteback, TruthCommitIdentity, TruthWritebackAuthority,
-    TruthWritebackAuthorityError, TruthWritebackReceipt, TruthWritebackRequest,
+    BridgeAsyncWritebackCommitReport, BridgeConditionalWritebackReceipt, BridgeRequestKind,
+    BridgeWritebackEffectIntent, BridgeWritebackError, BridgeWritebackFailureClass as Failure,
+    BridgeWritebackFeedbackContext, BridgeWritebackIdempotenceClass, BridgeWritebackOutcomeClass,
+    PreparedBridgeAsyncWriteback, PreparedBridgeConditionalWriteback, TruthCommitIdentity,
+    TruthWritebackAuthority, TruthWritebackAuthorityError, TruthWritebackReceipt,
+    TruthWritebackRequest,
 };
 
 use super::{WorthQueryAutoIdempotencyKey, WorthQueryHostSession};
@@ -197,7 +197,7 @@ where
             .map_err(|_| Failure::AuthorityDenied)?;
         let allocation = ExecutionAllocationPolicy::Execution(&lease);
         let graph = home.primary_graph();
-        let outcome = graph
+        graph
             .with_funded_application_completion(&scope, allocation, |phase| {
                 home.with_active_branch(|main| {
                     if main != self.branch() || main != graph.current_world() {
@@ -223,7 +223,7 @@ where
                             allocation,
                         )
                         .map_err(|_| Failure::AuthorityDenied)?;
-                    Ok(match preparation {
+                    let outcome = match preparation {
                         Preparation::Settled(outcome) => outcome,
                         Preparation::Prepared(_) if writeback.is_replay_only() => {
                             return Err(Failure::IdempotenceBasisMismatch);
@@ -231,11 +231,18 @@ where
                         Preparation::Prepared(candidate) => candidate
                             .commit_report_in_advancement(&phase, allocation)
                             .into_outcome(),
-                    })
+                    };
+                    Ok(settle_writeback(
+                        writeback,
+                        outcome,
+                        semantic_noop,
+                        |commit| {
+                            graph.record_committed_writeback_origin(commit, writeback);
+                        },
+                    ))
                 })
             })
-            .map_err(|_| Failure::AuthorityDenied)??;
-        settle_writeback(writeback, outcome, semantic_noop)
+            .map_err(|_| Failure::AuthorityDenied)??
     }
 }
 
@@ -243,9 +250,13 @@ fn settle_writeback<Denial, Output>(
     request: &TruthWritebackRequest,
     outcome: MutationOutcome<Denial, Output>,
     semantic_noop: &impl Fn(&Denial) -> bool,
+    record_origin: impl FnOnce(&worth_relational::facade::history::RelationalCommitReceipt),
 ) -> Result<TruthWritebackReceipt, WritebackStop> {
     let (commit, replayed) = match outcome {
-        MutationOutcome::Committed { receipt, .. } => (receipt.commit_reference().commit_id, false),
+        MutationOutcome::Committed { receipt, .. } => {
+            record_origin(receipt.commit_reference());
+            (receipt.commit_reference().commit_id, false)
+        }
         MutationOutcome::AlreadyCommitted(receipt) => (receipt.commit_reference().commit_id, true),
         MutationOutcome::RecoveredCommitted(receipt) => {
             (receipt.commit_reference().commit_id, true)

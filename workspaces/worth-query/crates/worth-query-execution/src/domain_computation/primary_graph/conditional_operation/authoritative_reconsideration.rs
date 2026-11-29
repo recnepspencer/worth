@@ -1,6 +1,4 @@
 use crate::domain_computation::primary_graph::WorthQueryAdvancementPhase;
-use worth_query_execution_attempt::facade::ports::PrimaryGraphProviderInternalPort as _;
-use worth_query_execution_lineage::facade::ports::PrimaryGraphIntegrationHandleInternalPort as _;
 use worth_query_execution_query::facade::ports::ApplicationRuntimeCoreInternalPort as _;
 use worth_query_execution_runtime::facade::ports::AdvancementPhaseInternalPort as _;
 use worth_relational::facade::publication::PatchStreamPosition;
@@ -12,15 +10,17 @@ use worth_runtime_bridge::facade::{
 use super::signal_decision_reentry::{
     reconsider_retained_wake, WorthQueryConditionalTruthBasis, WorthQueryRetainedConditionalWake,
 };
-use worth_relational::facade::publication::{
-    CommitTouchInterest, CommitTouchWindow, TouchedCommits,
-};
+use worth_relational::facade::publication::CommitTouchInterest;
 use worth_relational::facade::transactions::RelationalExecutionDenialCause;
+use worth_runtime_bridge::facade::{
+    BridgeLiveTouchDenial, BridgeLiveTouchScope, BridgeScopedTouchObservation,
+    BridgeScopedTouchRequest,
+};
 
 /// Commits selected from the canonical subscription's retained touches. Any
 /// writer's commit on the branch is visible here, not only Query's own.
 pub(super) struct WorthQueryRelevantAuthoritativeCommits {
-    batch: TouchedCommits,
+    batch: BridgeScopedTouchObservation,
 }
 
 pub(super) struct WorthQueryDeliveredAuthoritativeCommits {
@@ -30,7 +30,7 @@ pub(super) struct WorthQueryDeliveredAuthoritativeCommits {
 
 impl WorthQueryRelevantAuthoritativeCommits {
     pub(super) fn commit_count(&self) -> usize {
-        self.batch.commits().len()
+        self.batch.matched_commits().len()
     }
 }
 
@@ -45,32 +45,34 @@ pub(super) fn relevant_authoritative_commits<Schema>(
     maximum_commits: usize,
     interest: CommitTouchInterest<'_>,
 ) -> Result<WorthQueryRelevantAuthoritativeCommits, RelationalExecutionDenialCause> {
-    let batch = runtime
-        .inner
-        .runtime
-        .primary_provider_ref()
-        .graph_ref()
-        .source_owner_ref()
-        .with_runtime(execution, |runtime| {
-            let feed = runtime.publication().commit_touches();
-            let through = match commit_ceiling {
-                Some(commit) => feed
-                    .position_of(commit)
-                    .ok_or(RelationalExecutionDenialCause::ContentInconsistency)?,
-                None => PatchStreamPosition(0),
-            };
-            feed.touched_commits_after(
-                execution,
-                CommitTouchWindow {
-                    branch: Some(branch),
-                    after: cursor,
-                    through: Some(through),
-                    maximum_commits,
-                    interest,
-                },
-            )
-        })?;
+    let bridge = runtime.inner.runtime.bridge_ref().ordinary();
+    let through = match commit_ceiling {
+        Some(commit) => bridge.touch_position_of(commit).map_err(touch_denial)?,
+        None => PatchStreamPosition(0),
+    };
+    let batch = bridge
+        .observe_scoped_touches_after(
+            execution,
+            BridgeScopedTouchRequest {
+                branch,
+                after: cursor,
+                through: Some(through),
+                maximum_commits,
+                scope: BridgeLiveTouchScope::Scoped(interest),
+            },
+        )
+        .map_err(touch_denial)?;
+    if batch.window_gap {
+        return Err(RelationalExecutionDenialCause::ContentInconsistency);
+    }
     Ok(WorthQueryRelevantAuthoritativeCommits { batch })
+}
+
+fn touch_denial(cause: BridgeLiveTouchDenial) -> RelationalExecutionDenialCause {
+    match cause {
+        BridgeLiveTouchDenial::Native(cause) => cause,
+        _ => RelationalExecutionDenialCause::ContentInconsistency,
+    }
 }
 
 // These module-private entries are called only by the temporal lifecycle after
@@ -86,19 +88,20 @@ pub(super) fn deliver_authoritative_commits(
 
     bridge: &BridgeConditionalExecutionView<'_>,
     signal_basis: &BridgeConditionalSignalBasisBinding,
+    clock: &worth_runtime_bridge::facade::BridgeManagedClockObservationParts<'_>,
     cursor: &mut Option<PatchStreamPosition>,
     commits: WorthQueryRelevantAuthoritativeCommits,
     wakes: &mut [WorthQueryRetainedConditionalWake],
     query_binding_identity: &str,
     query_capability_identity: u64,
     truth: &WorthQueryConditionalTruthBasis,
-    pending: &mut super::lifecycle::WorthQueryPendingGranularInvalidations,
+    pending: &mut super::lifecycle::BridgePendingGranularInvalidations,
 ) -> Result<
     WorthQueryDeliveredAuthoritativeCommits,
     super::WorthQueryConditionalAuthoritativeDeliveryFailure,
 > {
     let batch = commits.batch;
-    for touched in batch.commits() {
+    for touched in batch.matched_commits() {
         // Bridge deliveries only feed Signal-hosted nodes. Which wakes are
         // reconsidered is decided by the owner's retained touches.
         let mut delivered = match deliver_commit_dependencies(
@@ -122,10 +125,32 @@ pub(super) fn deliver_authoritative_commits(
         };
         let mut direct_for_commit = pending.take_direct_for_commit(touched.commit);
         delivered.append(&mut direct_for_commit);
+        let reset = bridge.notify_managed_input_change(clock, Some(touched.position), |record| {
+            !wakes.iter().any(|wake| {
+                wake.continuation_identity.is_some() && wake.due.source_record_identity() == record
+            }) && (touched.touches(&super::lifecycle::source_entity(record))
+                || delivered.iter().any(|delivery| {
+                    delivery
+                        .correspondence_receipt()
+                        .change_set()
+                        .changes()
+                        .iter()
+                        .any(|change| change.relational_record_identity() == Some(record))
+                }))
+        });
+        if let Err(cause) = reset {
+            for delivery in &delivered {
+                pending.retain_direct(delivery.correspondence_receipt());
+            }
+            return Err(
+                super::WorthQueryConditionalAuthoritativeDeliveryFailure::TemporalReset(cause),
+            );
+        }
         for wake in wakes.iter_mut().filter(|wake| {
-            touched.touches(&super::lifecycle::source_entity(
-                wake.due.source_record_identity(),
-            ))
+            !bridge.managed_due_wake_was_rearmed(clock.binding, &wake.due)
+                && touched.touches(&super::lifecycle::source_entity(
+                    wake.due.source_record_identity(),
+                ))
         }) {
             let record = wake.due.source_record_identity();
             let triggering_correspondence = delivered
@@ -154,10 +179,10 @@ pub(super) fn deliver_authoritative_commits(
         pending.owe(promote_performed_signal_deliveries(delivered, wakes));
         *cursor = Some(touched.position);
     }
-    *cursor = batch.next_cursor;
+    *cursor = batch.through_position;
     Ok(WorthQueryDeliveredAuthoritativeCommits {
-        work_remaining: batch.work_remaining,
-        caught_up_to_latest: batch.caught_up_to_latest,
+        work_remaining: batch.work_remaining(),
+        caught_up_to_latest: batch.caught_up_to_latest(),
     })
 }
 
@@ -307,4 +332,19 @@ fn deliver_commit_dependencies(
         }
     }
     Ok(granular_invalidations)
+}
+
+pub(super) fn current_installation_cursor<Schema>(
+    runtime: &crate::domain_computation::primary_graph::WorthQueryPrimaryGraphApplicationRuntime<
+        Schema,
+    >,
+) -> Result<
+    Option<PatchStreamPosition>,
+    super::installation::WorthQueryConditionalRuntimeInstallationDenial,
+> {
+    runtime.inner.runtime.bridge_ref().ordinary().latest_touch_position().map_err(|cause| {
+        use super::installation::{WorthQueryConditionalRuntimeInstallationDenial as Denial, WorthQueryConditionalRuntimeInstallationDenialKind as Kind};
+        use worth_query_execution_query::facade::ports::ConditionalRuntimeInstallationDenialInternalPort as _;
+        Denial::from_kind_and_subject(Kind::ApplicationHomeOwnsLifecycle, format!("native publication cursor: {cause:?}"))
+    })
 }

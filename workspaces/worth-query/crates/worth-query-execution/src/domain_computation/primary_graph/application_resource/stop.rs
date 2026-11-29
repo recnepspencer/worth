@@ -68,6 +68,36 @@ pub(super) enum ResourceRecoveryAffinity {
 }
 
 impl ResourceCausePort for ResourceCause {
+    fn bridge_managed_denial(
+        &self,
+    ) -> Option<&worth_runtime_bridge::facade::BridgeOwnedAsyncManagedDenial> {
+        match self {
+            Self::Managed(cause)
+            | Self::Revalidation(
+                worth_runtime_world::facade::RuntimeWorldOwnedAsyncManagedRevalidationDenial::Bridge(cause),
+            ) => Some(cause),
+            _ => None,
+        }
+    }
+
+    fn bridge_completion_rejection(
+        &self,
+    ) -> Option<&worth_runtime_bridge::facade::BridgeAsyncCompletionRejection> {
+        match self {
+            Self::Completion(cause) => Some(cause),
+            _ => None,
+        }
+    }
+
+    fn bridge_completion_report(
+        &self,
+    ) -> Option<&worth_runtime_bridge::facade::BridgeAsyncCompletionAdmissionReport> {
+        match self {
+            Self::DeniedCompletion(admission) => Some(admission.report()),
+            _ => None,
+        }
+    }
+
     fn kind(&self) -> WorthQueryResourceStopKind {
         use ResourceCause as C;
         use WorthQueryResourceStopKind as K;

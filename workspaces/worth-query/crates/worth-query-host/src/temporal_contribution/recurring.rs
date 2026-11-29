@@ -186,43 +186,6 @@ pub fn recurring_invocation_failure(
     WorthQueryTemporalInvocationFailure::new(kind, format!("{cause:?}"))
 }
 
-/// Decides what follows the occurrence firing now: completion after
-/// `max_fires` fires (or for a zero interval), otherwise the next occurrence
-/// one interval later under `next_revision`.
-pub fn recurring_next_occurrence(
-    fired: &WorthQueryRecurringOccurrence,
-    current_due_ns: u64,
-    next_revision: u64,
-) -> Result<
-    WorthQueryTemporalOccurrenceOutcome<WorthQueryRecurringOccurrence>,
-    WorthQueryTemporalInvocationFailure,
-> {
-    let fired_count = fired.fired_count.saturating_add(1);
-    if fired_count >= fired.max_fires || fired.interval_ns == 0 {
-        return Ok(WorthQueryTemporalOccurrenceOutcome::Complete);
-    }
-    let rejected = |detail: String| {
-        WorthQueryTemporalInvocationFailure::new(
-            WorthQueryTemporalInvocationFailureKind::InvocationRejected,
-            detail,
-        )
-    };
-    use worth_foundational::time::{IntervalAnchor, MissedTickPolicy, TemporalConditionSpec};
-    let condition = worth_runtime_bridge::facade::BridgeTemporalCondition::from_spec(
-        TemporalConditionSpec::interval(
-            fired.interval_ns,
-            IntervalAnchor::Registration,
-            MissedTickPolicy::CatchUpAll,
-        ),
-    )
-    .map_err(|denial| rejected(denial.detail().to_owned()))?;
-    let due_ns = condition
-        .interval_successor(current_due_ns, current_due_ns)
-        .map_err(|denial| rejected(denial.detail().to_owned()))?
-        .expect("recurring rule uses an interval");
-    reschedule_occurrence(fired, next_revision, fired_count, due_ns)
-}
-
 /// Authors the next rule-row input using the installed Signal interval policy.
 pub fn recurring_next_occurrence_with_schedule(
     fired: &WorthQueryRecurringOccurrence,

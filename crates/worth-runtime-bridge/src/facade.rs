@@ -86,7 +86,7 @@ pub use crate::authorization::{
     BridgeAuthorizationRuleObservation, BridgeAuthorizationRuntime, BridgeRecordedActorComparison,
 };
 pub use crate::correspondence::scoped_recipe::{
-    BridgeScopedRecipe, BridgeScopedRecipeInput, BridgeScopedRecipeInvalidation,
+    BridgeRelationalRecipeScope, BridgeScopedRecipe, BridgeScopedRecipeInput, BridgeScopedRecipeInvalidation, BridgeScopedRecipeOwner,
     BridgeScopedRecipeKey, BridgeScopedRecipeOutput,
 };
 pub use crate::correspondence::{

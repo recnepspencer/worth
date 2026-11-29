@@ -5,13 +5,16 @@ use worth_query_execution_runtime::facade::ports::ProductRuntimeBranchLifecycleI
 mod advance;
 pub(super) mod close;
 mod completion;
+pub(super) mod dependency_currency;
+mod revalidation;
 mod stale_after;
 use super::{
     installation::InstalledResourceBinding, occurrence::ResourceLifecycle, stop::ResourceCause,
     storage::ResourceRowLease,
 };
 use crate::domain_computation::primary_graph::WorthQueryPrimaryGraphApplicationRuntime;
-pub(super) use advance::{advance, revalidate};
+pub(super) use advance::advance;
+pub(super) use revalidation::revalidate;
 use worth_execution::ExecutionRequest;
 use worth_query_declaration::facade::{
     application_resource::{ApplicationResourceBinding, ApplicationResourceInput},
@@ -90,6 +93,7 @@ where
                         &bridge,
                         &source.declaration,
                         &row.occurrence().business_product,
+                        &row.occurrence().dependency_entities(),
                     )
             },
         )

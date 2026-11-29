@@ -10,7 +10,6 @@ mod home_handoff;
 pub(crate) mod installed_operation;
 pub(crate) mod operation_cell;
 mod operation_totals;
-mod pending_invalidations;
 mod predecessor_custody;
 pub(crate) mod registry;
 mod resource_observation;
@@ -25,7 +24,7 @@ pub(super) use super::signal_decision_reentry::WorthQueryConditionalTruthBasis;
 pub(in crate::domain_computation::primary_graph::conditional_operation) use clock_source_observation::isolate_clock_source;
 pub(in crate::domain_computation::primary_graph::conditional_operation) use due_wake_retention::prime_global_plateaus_for_test;
 pub(in crate::domain_computation::primary_graph::conditional_operation) use commit_watch::source_entity;
-pub(in crate::domain_computation::primary_graph::conditional_operation) use pending_invalidations::WorthQueryPendingGranularInvalidations;
+pub(in crate::domain_computation::primary_graph::conditional_operation) use worth_runtime_bridge::facade::BridgePendingGranularInvalidations;
 pub(in crate::domain_computation::primary_graph) use installed_operation::{
     WorthQueryConditionalRetainedResourceCounts, WorthQueryInstalledConditionalOperation,
     WorthQueryInstalledTemporalOperation, WorthQueryPreparedConditionalRuntimeBinding,

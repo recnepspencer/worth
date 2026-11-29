@@ -69,9 +69,11 @@ pub use crate::conditional_execution::{
     BridgePreparedAuthoredDefinitionPublication, BridgePreparedConditionalInstallationExtension,
     BridgePublishedInitialSource, BridgeReadmittedAuthoredAssembly,
     BridgeRetainedConditionalDecisionSeed, BridgeSealedRuntimeAssembly, BridgeSignalDenial,
-    BridgeTemporalCondition, RetiringBridgeAuthoredAssembly, BRIDGE_AUTHORED_SECTION_PROTOCOL,
-    BRIDGE_AUTHORED_SECTION_VERSION, BRIDGE_PLANNED_DEFINITION_LEG_VERSION,
+    BridgeTemporalCondition, BridgeTemporalEventResetReport, RetiringBridgeAuthoredAssembly,
+    BRIDGE_AUTHORED_SECTION_PROTOCOL, BRIDGE_AUTHORED_SECTION_VERSION,
+    BRIDGE_PLANNED_DEFINITION_LEG_VERSION,
 };
+pub use crate::relational_source::BridgeAsyncBasisCurrencyOutcome;
 
 pub use crate::correspondence::{
     assemble_granular_invalidation_delivery, bind_performed_signal_invalidation,
@@ -83,13 +85,14 @@ pub use crate::correspondence::{
     BridgeCorrespondenceRebindRequired, BridgeCorrespondenceRebuildReport,
     BridgeCorrespondenceStale, BridgeDeliveredCorrespondenceChange,
     BridgeDeliveredCorrespondenceChangeSet, BridgeDeliveredTruthChange,
-    BridgeGranularInvalidationDelivery, BridgeInstalledSemanticCorrespondence,
+    BridgeGranularInvalidationCoverage, BridgeGranularInvalidationDelivery,
+    BridgeInstalledSemanticCorrespondence, BridgePendingGranularInvalidations,
     BridgePerformedSignalInvalidation, BridgePerformedSignalInvalidationDenial,
-    BridgePreparedScopedSignalInvalidation, BridgeSemanticCorrespondenceRegistration,
-    BridgeSemanticDependencyCandidate, BridgeSemanticDependencyCandidateParts,
-    BridgeSemanticLocality, BridgeSignalAspectTargetDeclaration, BridgeSignalGraphBinding,
-    CorrespondenceAdmissionCounters, CorrespondenceAdmissionOutcome,
-    CorrespondenceDeliveryCounters, CorrespondenceDeliveryOutcome,
+    BridgePreparedScopedSignalInvalidation, BridgeReleasedGranularInvalidations,
+    BridgeSemanticCorrespondenceRegistration, BridgeSemanticDependencyCandidate,
+    BridgeSemanticDependencyCandidateParts, BridgeSemanticLocality,
+    BridgeSignalAspectTargetDeclaration, BridgeSignalGraphBinding, CorrespondenceAdmissionCounters,
+    CorrespondenceAdmissionOutcome, CorrespondenceDeliveryCounters, CorrespondenceDeliveryOutcome,
 };
 pub use crate::delivery::{
     BridgeDeliveryReceipt, BridgePreparedDeliveryRequest, BridgeSignalEvaluationRequest,

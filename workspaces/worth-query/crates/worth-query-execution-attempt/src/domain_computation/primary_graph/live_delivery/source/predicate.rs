@@ -21,14 +21,12 @@ pub struct WorthQueryLivePredicateSubscription {
 #[derive(PartialEq, Eq)]
 struct Stamp {
     completed_commit: Option<CompositeCommitIdentity>,
-    sequence: u64,
     resync_epoch: u64,
 }
 impl Stamp {
     fn of(partition: &WorthQueryLiveProductPartition) -> Self {
         Self {
             completed_commit: partition.last_product_commit.clone(),
-            sequence: partition.next_sequence,
             resync_epoch: partition.resync_epoch,
         }
     }
@@ -78,7 +76,37 @@ impl WorthQueryLiveDeliverySource {
         &self,
         execution: &ExecutionRequest<'_, '_>,
         observation: &ProductBranchObservation,
+        bridge: &worth_runtime_bridge::facade::RuntimeBridge,
+        options: Option<worth_runtime_bridge::facade::BridgeLiveSubscriptionOptions>,
+        wake: Option<Arc<worth_runtime_bridge::facade::BridgeLiveSubscriptionWake>>,
+        slot: crate::ports::WatchSlot,
     ) -> Result<WorthQueryLivePredicateSubscription, WorthQueryLiveAdmissionDenial> {
+        let options = options.unwrap_or_else(|| self.default_options());
+        let selection = (options.coalescing
+            == worth_runtime_bridge::facade::DeliveryCoalescing::KeepLatest)
+            .then(|| subscription::PublicationSelection::predicate(slot));
+        self.open_predicate_window(
+            execution,
+            observation,
+            Some(bridge),
+            options,
+            wake,
+            selection,
+        )
+    }
+
+    fn open_predicate_window(
+        &self,
+        execution: &ExecutionRequest<'_, '_>,
+        observation: &ProductBranchObservation,
+        bridge: Option<&worth_runtime_bridge::facade::RuntimeBridge>,
+        options: worth_runtime_bridge::facade::BridgeLiveSubscriptionOptions,
+        wake: Option<Arc<worth_runtime_bridge::facade::BridgeLiveSubscriptionWake>>,
+        selection: Option<subscription::PublicationSelection>,
+    ) -> Result<WorthQueryLivePredicateSubscription, WorthQueryLiveAdmissionDenial> {
+        if options.coalescing == worth_runtime_bridge::facade::DeliveryCoalescing::BoundedBatch(0) {
+            return Err("managed watch requires nonzero delivery capacity".into());
+        }
         let key = WorthQueryLiveProductKey::from_observation(observation);
         let mut candidate = self.funded_partition(execution, observation)?;
         let mut state = self
@@ -112,14 +140,7 @@ impl WorthQueryLiveDeliverySource {
             .expect("actual opening partition");
         let stamp = Stamp::of(partition);
         let subscription = partition
-            .subscribe(
-                self.state.clone(),
-                key,
-                self.default_options(),
-                None,
-                None,
-                None,
-            )
+            .subscribe(self.state.clone(), key, options, wake, selection, bridge)
             .ok_or("managed watch consumer identities exhausted")?;
         partition.subscriber_count += 1;
         state.subscriber_count = total;

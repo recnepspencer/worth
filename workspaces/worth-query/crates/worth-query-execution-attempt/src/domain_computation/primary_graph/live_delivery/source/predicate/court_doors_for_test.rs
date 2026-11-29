@@ -31,7 +31,14 @@ impl WorthQueryLiveDeliverySource {
         execution: &ExecutionRequest<'_, '_>,
         observation: &ProductBranchObservation,
     ) -> Result<WorthQueryLivePredicateSubscription, WorthQueryLiveAdmissionDenial> {
-        Self::open_predicate(self, execution, observation)
+        self.open_predicate_window(
+            execution,
+            observation,
+            None,
+            self.default_options(),
+            None,
+            None,
+        )
     }
 }
 

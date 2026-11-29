@@ -286,7 +286,7 @@ where
         ));
     }
     execution.consult().map_err(ResourceCause::Request)?;
-    let committed = runtime
+    let commit = runtime
         .inner
         .runtime
         .bridge_ref()
@@ -297,10 +297,19 @@ where
                 .observation()
                 .basis()
                 .signal_basis(),
-            |bridge| bridge.commit_owned_async_completion(witness, admission),
+            |bridge| bridge.commit_owned_async_completion(witness, admission, execution),
         )
-        .map_err(ResourceCause::Bridge)?
-        .map_err(ResourceCause::Completion)?;
+        .map_err(ResourceCause::Bridge)?;
+    let committed = match commit {
+        Ok(committed) => committed,
+        Err(cause) => {
+            if let Some(currency) = cause.basis_currency() {
+                let source = installed.storage.source(key);
+                super::dependency_currency::record(occurrence, &source.declaration, currency);
+            }
+            return Err(ResourceCause::Completion(cause));
+        }
+    };
     // This is a genuine committed result even when timeout cleanup or the
     // later original request handoff refuses. Store all custody first.
     *completion = Some(committed);
@@ -310,8 +319,8 @@ where
         .expect("committed typed projection");
     let writeback_source = (kind == WorthQueryResourceFrameKind::Result
         && occurrence.business_product.product_branch() == runtime.current_world())
-        .then(|| admission.report().admitted_completion().cloned())
-        .flatten();
+    .then(|| admission.report().admitted_completion().cloned())
+    .flatten();
     if let Some(result) = &mut occurrence.result {
         result.kind = kind;
         result.value = value;
@@ -325,6 +334,7 @@ where
                 .retain(kind, value, writeback_source),
         );
     }
+    occurrence.relational_supersession = None;
     execution.consult().map_err(ResourceCause::Request)?;
     Ok(Received::Committed)
 }

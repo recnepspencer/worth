@@ -5,7 +5,7 @@ use worth_query_execution_runtime::facade::ports::ProductBranchLeaseInternalPort
 use worth_query_execution_runtime::facade::ports::ProductRuntimeBranchLifecycleInternalPort as _;
 use worth_signal::facade::branch::SignalOwnedAsyncManagedReport;
 
-fn finish_previous_provider<Schema, Binding>(
+pub(super) fn finish_previous_provider<Schema, Binding>(
     execution: &ExecutionRequest<'_, '_>,
     installed: &InstalledResourceBinding<Schema, Binding>,
     row: &mut ResourceRowLease,
@@ -144,6 +144,17 @@ where
             &row.occurrence().business_product,
         )?;
     }
+    if row.occurrence().relational_supersession.is_some()
+        && matches!(
+            row.occurrence().lifecycle,
+            ResourceLifecycle::Live {
+                completion: None,
+                ..
+            }
+        )
+    {
+        return completion::settle_result(runtime, execution, installed, row);
+    }
     match &row.occurrence().lifecycle {
         ResourceLifecycle::Live {
             completion: Some(_),
@@ -152,6 +163,7 @@ where
             return completion::settle_result(runtime, execution, installed, row);
         }
         ResourceLifecycle::Released(_) => {
+            super::dependency_currency::ingest(runtime, execution, installed, row)?;
             row.finish_ingress_lane().map_err(ResourceCause::Storage)?;
             return super::stale_after::advance(runtime, execution, installed, row, selected);
         }
@@ -325,74 +337,12 @@ where
     // A post-admission Bridge refusal can already own the successor. Keep that
     // true new occurrence, never an apparently live old provider attempt.
     if owner.request_handle() != before {
+        occurrence.relational_supersession = None;
+        occurrence.business_product = selected.retained_clone();
         occurrence.retry = None;
         occurrence.timeout = None;
         occurrence.attempt = None;
     }
     result.map_err(ResourceCause::Managed)?;
     ensure_provider(runtime, execution, installed, row, None)
-}
-
-pub(in crate::domain_computation::primary_graph::application_resource) fn revalidate<
-    Schema,
-    Binding,
->(
-    runtime: &WorthQueryPrimaryGraphApplicationRuntime<Schema>,
-    execution: &ExecutionRequest<'_, '_>,
-    installed: &InstalledResourceBinding<Schema, Binding>,
-    row: &mut ResourceRowLease,
-    selected: &crate::basis::WorthQueryProductBranchLease,
-) -> Result<super::super::WorthQueryResourceRevalidation, ResourceCause>
-where
-    Schema: ApplicationSchema,
-    Binding: ApplicationResourceBinding<Schema>,
-{
-    if row.occurrence().recovery.is_some() {
-        return Err(ResourceCause::RecoveryHandoffRequired);
-    }
-    close::drain_candidate(runtime, row)?;
-    finish_previous_provider(execution, installed, row)?;
-    let source = installed.storage.source(row.key());
-    let occurrence = row.occurrence_mut();
-    let ResourceLifecycle::Live { owner, .. } = &mut occurrence.lifecycle else {
-        return Err(ResourceCause::Unavailable);
-    };
-    let before = owner.request_handle();
-    let result = runtime
-        .inner
-        .runtime
-        .bridge_ref()
-        .conditional()
-        .with_view(selected.observation().basis().signal_basis(), |bridge| {
-            runtime
-                .inner
-                .runtime
-                .product_runtime_ref()
-                .revalidate_custodied_owned_async_request(&bridge, owner, selected)
-        })
-        .map_err(ResourceCause::Bridge)?;
-    if owner.request_handle() != before {
-        occurrence.retry = None;
-        occurrence.timeout = None;
-        if source
-            .declaration
-            .resource_descriptor()
-            .is_some_and(|descriptor| {
-                !descriptor
-                    .output_continuity_decision_plan()
-                    .preserves_previous_output_after_supersession()
-            })
-        {
-            occurrence.result = None;
-        }
-    }
-    use super::super::WorthQueryResourceRevalidation as Outcome;
-    use worth_runtime_bridge::facade::BridgeOwnedAsyncManagedRevalidation as Native;
-    let outcome = match result.map_err(ResourceCause::Revalidation)? {
-        Native::Coalesced => Outcome::Coalesced,
-        Native::Denied => Outcome::Denied,
-        Native::Replaced(_) => Outcome::Replaced,
-    };
-    ensure_provider(runtime, execution, installed, row, None)?;
-    Ok(outcome)
 }

@@ -18,8 +18,8 @@ use worth_query_execution::facade::{
 };
 use worth_query_installation::facade::WorthQueryInstalledApplicationSchema;
 use worth_runtime_bridge::facade::{
-    BridgeDiagnosticsPolicyBaseline, BridgeDiagnosticsTier, BridgeRuntimePolicy,
-    BridgeRuntimePosture,
+    BridgeDiagnosticsPolicyBaseline, BridgeDiagnosticsRetentionBudget, BridgeDiagnosticsTier,
+    BridgeRuntimePolicy, BridgeRuntimePosture,
 };
 use worth_runtime_world::facade::RuntimeWorldBudgetDenial;
 use worth_store_application::ApplicationHomeCheckpointLimits;
@@ -51,6 +51,7 @@ where
     execution_authority: Option<std::sync::Arc<worth_execution::ExecutionAuthority>>,
     runtime_posture: BridgeRuntimePosture,
     diagnostics_tier: BridgeDiagnosticsTier,
+    diagnostics_retention_budget: Option<BridgeDiagnosticsRetentionBudget>,
     signal_policy: Option<SignalRuntimePolicy>,
     limits: Option<WorthQueryApplicationLimits>,
     pub(super) checkpoint_limits: ApplicationHomeCheckpointLimits,
@@ -94,6 +95,7 @@ where
             execution_authority: None,
             runtime_posture: BridgeRuntimePosture::Operational,
             diagnostics_tier: BridgeDiagnosticsTier::Standard,
+            diagnostics_retention_budget: None,
             signal_policy: None,
             limits: None,
             checkpoint_limits: ApplicationHomeCheckpointLimits::default(),
@@ -136,6 +138,15 @@ where
     /// Defaults to Standard independently of the runtime posture.
     pub fn with_diagnostics_tier(mut self, tier: BridgeDiagnosticsTier) -> Self {
         self.diagnostics_tier = tier;
+        self
+    }
+
+    /// Overrides the Bridge retention limits for diagnostics records.
+    pub fn with_bridge_diagnostics_retention_budget(
+        mut self,
+        budget: BridgeDiagnosticsRetentionBudget,
+    ) -> Self {
+        self.diagnostics_retention_budget = Some(budget);
         self
     }
 
@@ -219,11 +230,12 @@ where
             BridgeRuntimePosture::Operational => BridgeRuntimePolicy::operational(),
             BridgeRuntimePosture::Development => BridgeRuntimePolicy::development(),
             BridgeRuntimePosture::Forensic => BridgeRuntimePolicy::forensic(),
-        }
-        .with_diagnostics(BridgeDiagnosticsPolicyBaseline::for_tier(
-            self.diagnostics_tier,
-        ));
-        limits = limits.with_bridge_policy(bridge_policy);
+        };
+        let diagnostics = match self.diagnostics_retention_budget {
+            Some(budget) => BridgeDiagnosticsPolicyBaseline::new(self.diagnostics_tier, budget),
+            None => BridgeDiagnosticsPolicyBaseline::for_tier(self.diagnostics_tier),
+        };
+        limits = limits.with_bridge_policy(bridge_policy.with_diagnostics(diagnostics));
         if let Some(policy) = self.signal_policy {
             limits = limits.with_signal_policy(policy);
         }

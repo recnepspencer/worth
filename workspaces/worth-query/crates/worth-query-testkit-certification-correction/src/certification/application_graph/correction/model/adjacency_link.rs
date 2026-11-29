@@ -5,6 +5,7 @@ use super::{
     query,
     schema::*,
 };
+use worth_query_decl::facade::application_schema::fragment::Registration;
 use worth_query_decl::facade::worth_query_mutation_binding;
 use worth_query_host::facade::{
     declaration::{
@@ -59,11 +60,6 @@ impl ApplicationDeclaredOperation<NumericSchema> for ConfigureAdjacencyLink {
             .operation_link(Self::reference(), AuthoredReference::reference())
             .operation_unlink(Self::reference(), AuthoredReference::reference())
     }
-}
-pub fn declare(
-    schema: ApplicationSchemaDeclarationBuilder<NumericSchema>,
-) -> ApplicationSchemaDeclarationBuilder<NumericSchema> {
-    schema.application_mutation_binding::<Binding>()
 }
 pub struct Handler;
 impl OperationHandler<NumericSchema, Binding> for Handler {
@@ -158,18 +154,18 @@ impl OperationHandler<NumericSchema, Binding> for Handler {
 }
 
 pub struct RegisterLink;
-impl worth_query_decl::facade::application_schema::fragment::Registration<NumericSchema> for RegisterLink {
+impl Registration<NumericSchema> for RegisterLink {
     fn register(
-        schema: worth_query_decl::facade::application_schema::ApplicationSchemaDeclarationBuilder<NumericSchema>,
+        schema: ApplicationSchemaDeclarationBuilder<NumericSchema>,
     ) -> Result<
-        worth_query_decl::facade::application_schema::ApplicationSchemaDeclarationBuilder<NumericSchema>,
-        worth_query_decl::facade::application_schema::ApplicationSchemaDeclarationDenial,
+        ApplicationSchemaDeclarationBuilder<NumericSchema>,
+        ApplicationSchemaDeclarationDenial,
     > {
         Ok(schema
             .declared_operation(
                 ConfigureAdjacencyLink::reference()
-            .definition()
-            .no_external_effect()
+                    .definition()
+                    .no_external_effect()
                     .no_aftermath()
                     .finish(),
             )

@@ -164,7 +164,7 @@ pub(super) fn wake_matches_candidate<Clock, Input>(
 ) -> bool {
     let candidate = reconstructed.candidate();
     wake.due.revision() == candidate.revision()
-        && wake.due.due_coordinate() == reconstructed.scheduled_due_coordinate()
+        && wake.due.authored_due_coordinate() == reconstructed.scheduled_due_coordinate()
         && wake.due.idempotency_identity() == candidate.idempotency().as_str()
         && wake.due.intent_identity().as_str() == candidate.identity().as_str()
 }

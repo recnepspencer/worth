@@ -104,7 +104,7 @@ fn exact_activity_meaning_survives_every_public_lane() {
         "live and current one-shot must assign identical meaning to the changed child"
     );
     assert_terminal_release(update.receipt());
-    let BankApplicationLiveCloseOutcome::Completed = live.close() else {
+    let BankApplicationLiveCloseOutcome::Completed(_) = live.close() else {
         panic!("the live lane must release its opening graph-read session");
     };
     // Each result owns the custody of the sources it disclosed until it drops.

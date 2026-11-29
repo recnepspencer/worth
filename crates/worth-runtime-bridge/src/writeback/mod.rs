@@ -1,5 +1,8 @@
 mod aspect_intent;
+mod committed_origin;
 mod contracts;
+pub use committed_origin::BridgeCommittedWritebackOrigin;
+pub(crate) use committed_origin::CommittedWritebackOrigins;
 mod declaration;
 mod effect;
 mod idempotence;

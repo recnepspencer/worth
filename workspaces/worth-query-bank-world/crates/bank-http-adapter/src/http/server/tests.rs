@@ -296,10 +296,10 @@ async fn assert_live_fixture_admits(application: &CausalHttpApplication, account
         .subscribe(controls)
     {
         Ok(lease) => {
-            assert_eq!(
+            assert!(matches!(
                 lease.close(),
-                bank_server::BankApplicationLiveCloseOutcome::Completed
-            );
+                bank_server::BankApplicationLiveCloseOutcome::Completed(_)
+            ));
         }
         Err(error) => panic!("live fixture must admit: {error:?}"),
     };

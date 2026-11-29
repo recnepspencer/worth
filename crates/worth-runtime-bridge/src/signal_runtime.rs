@@ -17,6 +17,7 @@ pub(crate) struct BridgeSignalRuntimeCustody(Arc<RuntimeLifetime>);
 struct RuntimeLifetime {
     key: u64,
     affinity: Option<OnceLock<ThreadId>>,
+    recipes: OnceLock<Arc<crate::correspondence::ScopedRecipeRegistry>>,
     state: Mutex<BridgeSignalState>,
     detached_observations: Mutex<Vec<ObservationHandle>>,
 }
@@ -24,11 +25,6 @@ struct RuntimeLifetime {
 impl BridgeSignalRuntimeCustody {
     pub(crate) fn affine(key: u64) -> Self {
         Self::new(key, Some(OnceLock::new()), BridgeSignalState::default())
-    }
-
-    pub(crate) fn authorization() -> Self {
-        // Policy installation has no RuntimeBridge request identity.
-        Self::new(0, None, BridgeSignalState::default())
     }
 
     pub(crate) fn conditional(key: u64, runtime: BridgeSignalRuntime) -> Self {
@@ -41,6 +37,7 @@ impl BridgeSignalRuntimeCustody {
         Self(Arc::new(RuntimeLifetime {
             key,
             affinity,
+            recipes: Default::default(),
             state: Mutex::new(state),
             detached_observations: Mutex::default(),
         }))
@@ -72,34 +69,62 @@ impl BridgeSignalRuntimeCustody {
     pub(crate) fn with_runtime<T>(
         &self,
         operation: impl FnOnce(&mut BridgeSignalRuntime) -> T,
-    ) -> Result<T, SignalRuntimeThreadAffinityError> {
-        self.with_state(|state| operation(state.runtime()))
+    ) -> Result<T, SignalRuntimeAccessError> {
+        self.with_local_state(|state| operation(state.runtime()))
     }
 
-    pub(crate) fn with_state<T>(
+    pub(crate) fn with_local_state<T>(
         &self,
         operation: impl FnOnce(&mut BridgeSignalState) -> T,
-    ) -> Result<T, SignalRuntimeThreadAffinityError> {
-        let current = std::thread::current().id();
-        let owner = self
-            .0
-            .affinity
-            .as_ref()
-            .map(|thread| *thread.get_or_init(|| current))
-            .unwrap_or(current);
-        let denial = || SignalRuntimeThreadAffinityError {
-            runtime_key: self.key(),
-            owner,
-            current,
-        };
-        if self.0.affinity.is_none() || owner != current {
-            return Err(denial());
+    ) -> Result<T, SignalRuntimeAccessError> {
+        self.with_state(|state| {
+            if self.0.affinity.is_none() {
+                return Err(SignalRuntimeAccessError::Sealed);
+            }
+            Ok(operation(state))
+        })?
+    }
+
+    pub(crate) fn observe_signal_branch(
+        &self,
+    ) -> Result<
+        worth_signal::facade::branch::AdmittedSignalBranchBasis,
+        worth_signal::facade::SignalError,
+    > {
+        use worth_signal::facade::SignalError;
+        self.with_state(|state| {
+            let runtime = state.runtime();
+            runtime.observe_signal_branch_basis(runtime.current_branch())
+        })
+        .map_err(|error| SignalError::invalid_input(error.to_string()))?
+        .map_err(|error| {
+            SignalError::invalid_input(format!("Signal branch observation denied: {error:?}"))
+        })
+    }
+
+    fn with_state<T>(
+        &self,
+        operation: impl FnOnce(&mut BridgeSignalState) -> T,
+    ) -> Result<T, SignalRuntimeAccessError> {
+        if let Some(affinity) = &self.0.affinity {
+            let current = std::thread::current().id();
+            let owner = *affinity.get_or_init(|| current);
+            if owner != current {
+                return Err(SignalRuntimeAccessError::WrongThread {
+                    runtime_key: self.key(),
+                    owner,
+                    current,
+                });
+            }
         }
-        let state = match self.0.state.try_lock() {
+        let state = match self.try_lock_state() {
             Ok(state) => state,
             Err(TryLockError::Poisoned(poisoned)) => poisoned.into_inner(),
-            Err(TryLockError::WouldBlock) => return Err(denial()),
+            Err(TryLockError::WouldBlock) => return Err(SignalRuntimeAccessError::Busy),
         };
+        if self.0.affinity.is_none() && state.runtime.is_none() {
+            return Err(SignalRuntimeAccessError::Stopped);
+        }
         Ok(self.0.with_locked_state(state, operation))
     }
 
@@ -119,25 +144,13 @@ impl BridgeSignalRuntimeCustody {
                 return;
             }
         };
-        state.runtime().unobserve(handle);
+        if let Some(runtime) = state.runtime.as_mut() {
+            runtime.unobserve(handle);
+        }
     }
 
-    pub(crate) fn install_on_graph<T>(&self, operation: impl FnOnce(&mut SignalGraph) -> T) -> T {
-        self.0.with_locked_state(self.lock_state(), |state| {
-            operation(&mut state.runtime().graph_mut())
-        })
-    }
-
-    pub(crate) fn read_graph<T>(&self, read: impl FnOnce(&SignalGraph) -> T) -> T {
-        self.0.with_locked_state(self.lock_state(), |state| {
-            read(
-                state
-                    .runtime
-                    .as_deref()
-                    .expect("installed correspondence retains Signal")
-                    .graph(),
-            )
-        })
+    pub(crate) fn scoped_recipes(&self) -> &Arc<crate::correspondence::ScopedRecipeRegistry> {
+        self.0.recipes.get_or_init(Default::default)
     }
 
     #[cfg(test)]
@@ -213,23 +226,40 @@ pub(crate) fn new_signal_runtime() -> BridgeSignalRuntime {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) struct SignalRuntimeThreadAffinityError {
-    runtime_key: u64,
-    owner: ThreadId,
-    current: ThreadId,
+pub(crate) enum SignalRuntimeAccessError {
+    WrongThread {
+        runtime_key: u64,
+        owner: ThreadId,
+        current: ThreadId,
+    },
+    Busy,
+    Stopped,
+    Sealed,
 }
 
-impl SignalRuntimeThreadAffinityError {
-    pub(crate) fn runtime_key(&self) -> u64 {
-        self.runtime_key
+impl SignalRuntimeAccessError {
+    pub(crate) fn is_wrong_thread(self) -> bool {
+        matches!(self, Self::WrongThread { .. })
     }
+}
 
-    pub(crate) fn owner(&self) -> ThreadId {
-        self.owner
-    }
-
-    pub(crate) fn current(&self) -> ThreadId {
-        self.current
+impl fmt::Display for SignalRuntimeAccessError {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::WrongThread {
+                runtime_key,
+                owner,
+                current,
+            } => write!(
+                formatter,
+                "Bridge Signal runtime {runtime_key} belongs to thread {owner:?}, got {current:?}"
+            ),
+            Self::Busy => formatter.write_str("Bridge Signal runtime is busy"),
+            Self::Stopped => formatter.write_str("Bridge Signal runtime is stopped"),
+            Self::Sealed => {
+                formatter.write_str("Bridge local Signal operations require an unsealed runtime")
+            }
+        }
     }
 }
 #[cfg(test)]

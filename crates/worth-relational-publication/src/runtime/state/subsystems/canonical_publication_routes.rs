@@ -36,7 +36,6 @@ pub(crate) use authored_writes::commit_denial as authored_write_commit_denial;
 pub(crate) use worth_relational_branch::internal_port::history::access::relevant_writes::generation::AuthoredWriteGeneration;
 #[path = "canonical_publication_routes/indexed_catalog.rs"]
 pub mod indexed_catalog;
-
 #[path = "canonical_publication_routes/source_retirement.rs"]
 pub mod source_retirement;
 pub(crate) use branch_transition_stream::BranchTransitionPublication;
@@ -49,6 +48,7 @@ use performed_stream::PerformedPublicationStream;
 pub(crate) use source_retirement::RelationalPerformedSourceWalk;
 
 pub struct RelationalCanonicalPublicationRoutes {
+    pub(crate) touch_listeners: crate::publication::touch_window::CommitTouchListeners,
     checkpoint_catalog: RwLock<Arc<indexed_catalog::IndexedPublicationCatalog>>,
     by_commit: DashMap<CommitId, Arc<CanonicalPublicationRoute>>,
     by_version: DashMap<VersionId, Arc<CanonicalPublicationRoute>>,
@@ -113,6 +113,7 @@ pub struct PreparedCanonicalPublicationRoute {
 impl Default for RelationalCanonicalPublicationRoutes {
     fn default() -> Self {
         Self {
+            touch_listeners: Default::default(),
             checkpoint_catalog: Default::default(),
             by_commit: DashMap::new(),
             by_version: DashMap::new(),

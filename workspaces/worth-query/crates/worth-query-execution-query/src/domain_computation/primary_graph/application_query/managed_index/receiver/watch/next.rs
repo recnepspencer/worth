@@ -188,6 +188,10 @@ impl<S: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<S> {
                 .queue
                 .acknowledge(state.basis.as_mut().expect("open queue basis"))
                 .map_err(|_| ReceiverCause::Refused(Refusal::TerminalReleaseMismatch))?;
+            watch.resume_basis = state
+                .queue
+                .acknowledged_resume_basis()
+                .or(watch.resume_basis);
             state.selection = selection;
             Ok(WorthQueryManagedIndexWatchOutcome::Delivered(
                 WorthQueryManagedIndexWatchUpdate {

@@ -79,6 +79,13 @@ impl PreparedPredicateNotices {
         }
     }
 
+    pub(crate) fn contains(&self, slot: WatchSlot) -> bool {
+        self.slots
+            .elements()
+            .binary_search_by_key(&slot, |(slot, _)| *slot)
+            .is_ok()
+    }
+
     pub fn disposition(
         &self,
         execution: &ExecutionRequest<'_, '_>,
@@ -245,7 +252,9 @@ pub trait PreparedCorrectionSourcePort: std::fmt::Debug + Send + Sync + Any {
     fn target_branch(&self) -> &worth_relational::facade::history::BranchId;
     fn source_world(&self) -> &worth_runtime_world::facade::CompositeCommitIdentity;
     fn source_commit(&self) -> &worth_relational::facade::history::RelationalCommitReceipt;
-    fn source_member(&self) -> crate::domain_computation::application_aftermath::WorthQueryCorrectionSourceMember;
+    fn source_member(
+        &self,
+    ) -> crate::domain_computation::application_aftermath::WorthQueryCorrectionSourceMember;
     fn intent_causal_key(&self) -> String;
     fn authored_declaration(
         &self,
@@ -318,7 +327,6 @@ pub trait PreparedCorrectionSourcePort: std::fmt::Debug + Send + Sync + Any {
     ) -> Option<crate::domain_computation::primary_graph::application_attempt::coupled_outputs::DeclaredCoupledOutputDemands>;
     fn content(&self) -> &worth_relational::facade::content::RelationalContentAttachments;
 }
-
 
 mod opaque_synchronous_outputs;
 pub use opaque_synchronous_outputs::OpaqueSynchronousOutputs;

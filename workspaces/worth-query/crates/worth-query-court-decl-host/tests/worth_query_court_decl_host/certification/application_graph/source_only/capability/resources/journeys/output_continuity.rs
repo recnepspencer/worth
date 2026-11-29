@@ -85,9 +85,14 @@ fn stale_refresh_supersession_hides_the_retained_result() {
     assert_eq!(provider.counts(), (2, 1, 1));
     assert_eq!(result(), Some(101));
 
-    assert_eq!(
-        resources.revalidate_with_outcome(&mut handle).unwrap(),
-        WorthQueryResourceRevalidation::Replaced
+    let WorthQueryResourceRevalidation::Replaced(lineage) =
+        resources.revalidate_with_outcome(&mut handle).unwrap()
+    else {
+        panic!("expected a replacement with its Bridge lineage");
+    };
+    assert_ne!(
+        lineage.prior_request().request_identity(),
+        lineage.newer_request().request_identity(),
     );
     assert_eq!(provider.counts(), (3, 1, 2));
     assert!(provider.send(1, 999).is_err());

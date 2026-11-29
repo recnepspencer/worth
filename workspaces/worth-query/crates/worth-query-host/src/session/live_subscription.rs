@@ -49,6 +49,7 @@ pub enum WorthQueryTypedLiveRefreshDenial {
     /// The refreshing session's proof expired. The subscription stays open;
     /// refreshing with a renewed (or self-renewing) session resumes it.
     SessionExpired,
+    PreviewClosed,
 }
 
 /// Refusal when closing a [`WorthQueryTypedLiveSubscription`].

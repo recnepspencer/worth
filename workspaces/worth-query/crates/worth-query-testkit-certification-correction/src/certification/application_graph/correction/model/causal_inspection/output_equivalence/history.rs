@@ -120,6 +120,9 @@ pub fn real_history_eviction_preserves_original_projection_source_and_evaluation
         Outcome::Provided
     );
     let history = old_rich.materialization().conditional_history().unwrap();
+    assert!(!history.semantic_observations().is_empty());
+    assert!(history.performed_signal_invalidation().is_some());
+    let lowering = history.lowering_projection().clone();
     let original_history = (
         history.attempt(),
         history.decision_class(),
@@ -202,6 +205,7 @@ pub fn real_history_eviction_preserves_original_projection_source_and_evaluation
     );
     assert_ne!(newer.report_identity(), old_identity);
     let still = old_rich.materialization().conditional_history().unwrap();
+    assert_eq!(still.lowering_projection(), &lowering);
     assert_eq!(
         (
             still.attempt(),

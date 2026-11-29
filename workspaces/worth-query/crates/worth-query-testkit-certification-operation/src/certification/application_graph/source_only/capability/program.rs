@@ -38,6 +38,7 @@ impl ApplicationProgramDefinition<CapabilitySchema> for Program {
             .finish()]
     }
 }
+#[derive(Clone)]
 pub struct Original {
     pub input: SetRetentionInput,
 }

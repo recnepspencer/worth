@@ -18,6 +18,8 @@ mod publication_outcome;
 #[cfg(test)]
 pub(crate) mod relational_test_support;
 mod runtime_source;
+pub(crate) use runtime_source::AdmittedRelationalAsyncBasis;
+pub use runtime_source::BridgeAsyncBasisCurrencyOutcome;
 #[cfg(test)]
 mod snapshot_catalog_tests;
 pub(crate) mod snapshot_reading;

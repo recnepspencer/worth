@@ -70,6 +70,10 @@ impl<Event> BridgeLivePublicationWindow<Event> {
         }
     }
 
+    pub fn has_consumers(&self) -> bool {
+        self.window.has_consumers()
+    }
+
     pub fn retained_events(&self) -> Vec<Arc<Event>> {
         self.window.retained_events()
     }

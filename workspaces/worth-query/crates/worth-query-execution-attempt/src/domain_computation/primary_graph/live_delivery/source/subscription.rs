@@ -9,7 +9,50 @@ use worth_runtime_bridge::facade::{
     BridgeLiveSubscriptionWake, DeliveryCoalescing, RuntimeBridge,
 };
 
-pub type PublicationSelection = Box<dyn Fn(&WorthQueryLiveCommitBatchCell) -> bool + Send + Sync>;
+type SelectPublication = Box<dyn Fn(&WorthQueryLiveCommitBatchCell) -> bool + Send + Sync>;
+
+pub struct PublicationSelection {
+    scope: PublicationScope,
+    selects: SelectPublication,
+}
+
+impl PublicationSelection {
+    pub fn cause<Binding: 'static>(
+        scope: worth_foundational::facade::AspectValue,
+        selects: impl Fn(&WorthQueryLiveCommitBatchCell) -> bool + Send + Sync + 'static,
+    ) -> Self {
+        Self {
+            scope: PublicationScope::Cause(std::any::TypeId::of::<Binding>(), scope),
+            selects: Box::new(selects),
+        }
+    }
+
+    pub(super) fn predicate(slot: crate::ports::WatchSlot) -> Self {
+        Self {
+            scope: PublicationScope::Predicate(slot),
+            selects: Box::new(move |batch| {
+                batch
+                    .batch()
+                    .predicate
+                    .as_ref()
+                    .is_some_and(|notices| notices.contains(slot))
+            }),
+        }
+    }
+}
+
+#[derive(Clone, PartialEq, Eq, PartialOrd, Ord)]
+enum PublicationScope {
+    All,
+    Cause(std::any::TypeId, worth_foundational::facade::AspectValue),
+    Predicate(crate::ports::WatchSlot),
+}
+
+#[derive(Clone, PartialEq, Eq, PartialOrd, Ord)]
+pub(super) struct LiveWindowKey {
+    scope: PublicationScope,
+    options: BridgeLiveSubscriptionOptions,
+}
 
 #[derive(Debug)]
 pub struct WorthQueryLiveSubscriptionCapacityExhausted;
@@ -18,8 +61,15 @@ impl WorthQueryLiveDeliverySource {
     pub fn open(
         &self,
         observation: &worth_runtime_world::facade::ProductBranchObservation,
+        bridge: &RuntimeBridge,
     ) -> Result<WorthQueryLiveSubscription, WorthQueryLiveSubscriptionCapacityExhausted> {
-        self.subscribe_filtered(observation, self.default_options(), None, None, None)
+        self.subscribe_filtered(
+            observation,
+            self.default_options(),
+            None,
+            None,
+            Some(bridge),
+        )
     }
 
     pub fn subscribe_filtered(
@@ -53,7 +103,7 @@ impl WorthQueryLiveDeliverySource {
             .partitions
             .entry(key.clone())
             .or_insert_with(|| WorthQueryLiveProductPartition::new(observation));
-        if partition.retired {
+        if partition.retired || partition.reservation_live {
             return Err(WorthQueryLiveSubscriptionCapacityExhausted);
         }
         let subscription = partition
@@ -134,25 +184,31 @@ impl WorthQueryLiveProductPartition {
         selection: Option<PublicationSelection>,
         bridge: Option<&RuntimeBridge>,
     ) -> Option<WorthQueryLiveSubscription> {
-        let window_id = self.next_consumer;
-        self.next_consumer = window_id.checked_add(1)?;
-        let window = match bridge {
-            Some(bridge) => bridge.subscribe_publications(options),
-            None => BridgeLivePublicationWindow::new(options),
-        }?;
-        let window = Arc::new(match selection {
-            Some(selection) => window.with_selection(selection),
-            None => window,
-        });
-        let consumer = window.add_consumer(wake)?;
-        self.windows.insert(window_id, window);
+        let (scope, selects) = match selection {
+            Some(selection) => (selection.scope, Some(selection.selects)),
+            None => (PublicationScope::All, None),
+        };
+        let window_key = LiveWindowKey { scope, options };
+        let consumer = if let Some(window) = self.windows.get(&window_key) {
+            window.add_consumer(wake)?
+        } else {
+            let window = match bridge {
+                Some(bridge) => bridge.subscribe_publications(options),
+                None => BridgeLivePublicationWindow::new(options),
+            }?;
+            let window = match selects {
+                Some(selects) => window.with_selection(selects),
+                None => window,
+            };
+            let consumer = window.add_consumer(wake)?;
+            self.windows.insert(window_key.clone(), Arc::new(window));
+            consumer
+        };
         Some(WorthQueryLiveSubscription {
             state,
             key,
-            cursor: self.next_sequence,
-            window_id,
-            consumer,
-            progress: Default::default(),
+            window_key,
+            consumer: Some(consumer),
         })
     }
 }

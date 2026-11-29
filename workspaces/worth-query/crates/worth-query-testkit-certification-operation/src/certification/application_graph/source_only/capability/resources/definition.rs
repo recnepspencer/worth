@@ -49,6 +49,27 @@ resource_binding!(
     "capability-retention.resource.v1.hide-after-supersession"
 );
 
+resource_binding!(
+    DependencyResource,
+    "capability-retention.resource.v1.dependency"
+);
+resource_binding!(
+    HiddenDependencyResource,
+    "capability-retention.resource.v1.hidden-dependency"
+);
+
+pub fn dependency_definition<Binding: ApplicationResourceBinding<CapabilitySchema>>(
+    continuity: ResourceOutputContinuityPolicy,
+) -> ApplicationResourceDefinition<CapabilitySchema, Binding> {
+    let definition = definition::<Binding>(continuity);
+    let mut policies = definition.policies().clone();
+    policies.stale_after = ResourceStaleAfterPolicy::Disabled;
+    policies.revalidation = ResourceRevalidationPolicy::ExplicitOrDependencyChange;
+    definition
+        .with_policies(policies)
+        .expect("dependency-driven resource policies")
+}
+
 pub fn definition<Binding: ApplicationResourceBinding<CapabilitySchema>>(
     output_continuity: ResourceOutputContinuityPolicy,
 ) -> ApplicationResourceDefinition<CapabilitySchema, Binding> {

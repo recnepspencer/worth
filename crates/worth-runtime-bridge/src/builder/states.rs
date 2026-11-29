@@ -16,7 +16,7 @@ pub struct PresentSnapshotReadSource(pub(super) Arc<dyn SnapshotReadSource>);
 pub struct MissingSignalSink;
 
 #[derive(Clone)]
-pub struct PresentSignalSink(pub(super) Arc<dyn InvalidationSink>);
+pub struct PresentSignalSink(pub(super) Option<Arc<dyn InvalidationSink>>);
 
 #[derive(Clone)]
 pub struct MissingTruthBranchHeadSource;

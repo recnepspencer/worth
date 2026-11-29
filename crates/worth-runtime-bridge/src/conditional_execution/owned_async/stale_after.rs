@@ -26,6 +26,14 @@ impl BridgeConditionalExecutionView<'_> {
         let capacity = self
             .owned_async_queue_capacity(declaration)
             .ok_or(Denial::QueueUnavailable)?;
+        let truth_basis = truth_basis.with_dependency_entities(
+            released
+                .truth_basis()
+                .and_then(BridgeAsyncRequestTruthViewBasis::dependency_entities)
+                .into_iter()
+                .flatten()
+                .copied(),
+        );
         let bound = self
             .bind_owned_async_basis(declaration, signal_basis, truth_basis)
             .map_err(Denial::Request)?;
@@ -58,5 +66,29 @@ impl BridgeConditionalExecutionView<'_> {
             .map_err(Denial::Service)?;
         released.stale_after_origin = None;
         Ok(())
+    }
+}
+
+impl crate::facade::RuntimeBridge {
+    /// Ingest the native touches owed to a completed resource's dependency policy.
+    pub fn observe_resource_dependency_change(
+        &self,
+        execution: &worth_execution::ExecutionRequest<'_, '_>,
+        declaration: &LoweredBridgeAsyncSourceDeclaration,
+        basis: &BridgeAsyncRequestTruthViewBasis,
+    ) -> Result<
+        Option<crate::facade::BridgeAsyncBasisCurrencyOutcome>,
+        crate::facade::BridgeAsyncCompletionRejection,
+    > {
+        use crate::facade::BridgeAsyncBasisCurrencyOutcome::Current;
+        if !declaration
+            .descriptor()
+            .revalidation_decision_plan()
+            .permits_dependency_change_revalidation()
+        {
+            return Ok(None);
+        }
+        let currency = self.observe_async_basis_currency(execution, basis)?;
+        Ok((currency != Current).then_some(currency))
     }
 }

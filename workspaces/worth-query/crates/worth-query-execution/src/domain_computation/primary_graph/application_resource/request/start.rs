@@ -205,6 +205,7 @@ impl<Schema: ApplicationSchema> WorthQueryApplicationResourcesRequest<'_, '_, '_
                 timeout: None,
                 retry: None,
                 candidate: None,
+                relational_supersession: None,
                 result: None,
                 recovery: None,
                 last_action: None,

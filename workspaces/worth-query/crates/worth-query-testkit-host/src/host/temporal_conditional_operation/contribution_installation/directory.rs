@@ -13,31 +13,60 @@ pub fn request(
         WorthQueryApplicationHomeLocation::Directory(location),
         false,
         false,
+        None,
     )
 }
 
 pub fn memory_request(
 ) -> WorthQueryApplicationHomeRequest<'static, TemporalHostSchema, TemporalInstallationProgram> {
-    request_at(WorthQueryApplicationHomeLocation::MemoryOnly, false, false)
+    request_at(
+        WorthQueryApplicationHomeLocation::MemoryOnly,
+        false,
+        false,
+        None,
+    )
 }
 
 pub fn writeback_memory_request(
 ) -> WorthQueryApplicationHomeRequest<'static, TemporalHostSchema, TemporalInstallationProgram> {
-    request_at(WorthQueryApplicationHomeLocation::MemoryOnly, false, true)
+    request_at(
+        WorthQueryApplicationHomeLocation::MemoryOnly,
+        false,
+        true,
+        None,
+    )
 }
 
 pub fn colliding_memory_request(
 ) -> WorthQueryApplicationHomeRequest<'static, TemporalHostSchema, TemporalInstallationProgram> {
-    request_at(WorthQueryApplicationHomeLocation::MemoryOnly, true, false)
+    request_at(
+        WorthQueryApplicationHomeLocation::MemoryOnly,
+        true,
+        false,
+        None,
+    )
+}
+
+pub fn event_reset_memory_request(
+    condition: domain::WorthQueryTemporalCondition,
+) -> WorthQueryApplicationHomeRequest<'static, TemporalHostSchema, TemporalInstallationProgram> {
+    request_at(
+        WorthQueryApplicationHomeLocation::MemoryOnly,
+        false,
+        true,
+        Some(condition),
+    )
 }
 
 fn request_at(
     location: WorthQueryApplicationHomeLocation,
     colliding_intents: bool,
     writeback_grant: bool,
+    temporal_condition: Option<domain::WorthQueryTemporalCondition>,
 ) -> WorthQueryApplicationHomeRequest<'static, TemporalHostSchema, TemporalInstallationProgram> {
     let mut config = publication_limit::configuration();
     config.multi_intent_targets = colliding_intents;
+    config.temporal_condition = temporal_condition;
     WorthQueryApplicationHomeRequest::new(
         location,
         validated_program(),
@@ -130,6 +159,7 @@ fn seed_colliding_intents(
                 ),
             )
             .unwrap();
+        super::super::world::seed::grant_intent_editor(graph, &row);
         // Link the scoped intent ("intent-1") to all three targets so
         // `TemporalIntentTargetsQuery` projects all three distinct intents on
         // the same Memory branch and conditional definition.

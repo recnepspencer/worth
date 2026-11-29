@@ -17,10 +17,7 @@ impl WorthQueryManagedTruthReadRequest {
         self,
     ) -> (
         RelationalBranchBasisDescriptor,
-        SnapshotReadPacket,
-        BridgeReplayMode,
-        BridgeDiagnosticsTier,
-        BridgeDeliveryIntent,
+        BridgeTruthViewEvaluationRequest,
         Option<worth_runtime_world::facade::ProductBranchObservation>,
     ) {
         Self::into_parts(self, BridgeDiagnosticsTier::Standard)

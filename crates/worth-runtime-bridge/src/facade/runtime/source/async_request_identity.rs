@@ -25,7 +25,7 @@ impl RuntimeBridge {
         &self,
         request: BridgeAsyncRequestAdmissionRequest,
     ) -> Result<AdmittedBridgeAsyncRequestIdentity, BridgeAsyncRequestIdentityRejection> {
-        self.signal_runtime_custody.with_state(|signal_runtime| {
+        self.signal_runtime_custody.with_local_state(|signal_runtime| {
             AdmittedBridgeAsyncRequestIdentity::admit(
                 self.signal_runtime_key,
                 signal_runtime,
@@ -35,13 +35,12 @@ impl RuntimeBridge {
         })
         .map_err(|error| {
             BridgeAsyncRequestIdentityRejection::new(
-                BridgeAsyncRequestIdentityRejectionKind::SignalRuntimeThreadAffinityViolation,
-                format!(
-                    "bridge async request identity runtime {} is already bound to thread {:?} and cannot admit from thread {:?}",
-                    error.runtime_key(),
-                    error.owner(),
-                    error.current()
-                ),
+                if error.is_wrong_thread() {
+                    BridgeAsyncRequestIdentityRejectionKind::SignalRuntimeThreadAffinityViolation
+                } else {
+                    BridgeAsyncRequestIdentityRejectionKind::SignalRequestAdmissionRejected
+                },
+                error.to_string(),
             )
         })?
     }

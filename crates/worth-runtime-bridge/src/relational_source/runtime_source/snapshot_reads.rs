@@ -6,16 +6,18 @@ use super::RuntimeBridgeRelationalSource;
 use crate::relational_source::snapshot_reading::RuntimePublicationSnapshotReader;
 
 impl RuntimeBridgeRelationalSource {
-    pub(crate) fn writeback_snapshot_commit(
+    pub(crate) fn writeback_snapshot_basis(
         &self,
-        identity: &TruthSnapshotIdentity,
-    ) -> Option<crate::facade::TruthCommitIdentity> {
-        self.observation_bindings
-            .resolve(identity)
-            .ok()?
-            .observation
-            .commit_id()
-            .map(crate::facade::TruthCommitIdentity::relational)
+        lease: &super::observation_bindings::RelationalBridgeObservationLease,
+    ) -> Option<(
+        worth_relational::facade::history::BranchId,
+        worth_relational::facade::history::CommitId,
+        worth_relational::facade::publication::PatchStreamPosition,
+    )> {
+        let selected = lease.resolve_for(&self.observation_bindings).ok()?;
+        let commit = selected.observation.commit_id()?;
+        let position = self.with_commit_touches(|feed| feed.position_of(commit))?;
+        Some((selected.branch_id().clone(), commit, position))
     }
 
     pub(crate) fn snapshot_matches_branch(
@@ -29,6 +31,10 @@ impl RuntimeBridgeRelationalSource {
 }
 
 impl SnapshotReadSource for RuntimeBridgeRelationalSource {
+    fn native_attachment(self: std::sync::Arc<Self>) -> Option<std::sync::Arc<Self>> {
+        Some(self)
+    }
+
     fn open_snapshot(
         &self,
         identity: &TruthSnapshotIdentity,

@@ -24,19 +24,34 @@ pub(super) fn select_touches(
     };
     let mut entities = ExecutionOrderedMap::default();
     let (watched, every_commit) = match interest {
+        CommitTouchInterest::EntityKind(_) | CommitTouchInterest::EntityAspect(..) => {
+            for touch in touches {
+                context
+                    .checkpoint(1)
+                    .map_err(worth_execution::WorkCeilingDenial::Stopped)?;
+                if matches_touch(interest, touch) {
+                    for entity in endpoints(touch).into_iter().flatten() {
+                        if entities.get(&entity).is_none() {
+                            entities
+                                .insert_cloned_native_for_request(&entity, &(), execution)
+                                .map_err(ordered_storage_denial)?;
+                        }
+                    }
+                }
+            }
+            return Ok(if entities.is_empty() {
+                CommitMatch::Irrelevant
+            } else {
+                CommitMatch::Exact(entities)
+            });
+        }
+
         CommitTouchInterest::RelationMembership(expected) => {
             for touch in touches {
                 context
                     .checkpoint(1)
                     .map_err(worth_execution::WorkCeilingDenial::Stopped)?;
-                if let Touch::RelationMembership {
-                    kind,
-                    source,
-                    target,
-                    ..
-                } = touch
-                    && expected == RelationMembership(*kind, *source, *target)
-                {
+                if matches_touch(CommitTouchInterest::RelationMembership(expected), touch) {
                     return Ok(CommitMatch::Exact(entities));
                 }
             }
@@ -82,7 +97,48 @@ pub(super) fn select_touches(
     })
 }
 
+pub(super) fn matches_touch(interest: CommitTouchInterest<'_>, touch: &Touch) -> bool {
+    match interest {
+        CommitTouchInterest::EveryCommit(_) => true,
+        CommitTouchInterest::Entities(watched) => endpoints(touch)
+            .into_iter()
+            .flatten()
+            .any(|entity| watched.includes(&entity)),
+        CommitTouchInterest::RelationMembership(expected) => matches!(
+            touch,
+            Touch::RelationMembership { kind, source, target, .. }
+                if expected == RelationMembership(*kind, *source, *target)
+        ),
+        CommitTouchInterest::EntityKind(expected) => matches!(
+            touch,
+            Touch::EntityLifecycle { kind, .. }
+            | Touch::FieldRevision { record: RecordRef::Entity(_), kind, .. }
+                if *kind == expected
+        ),
+        CommitTouchInterest::EntityAspect(entity, expected) => match touch {
+            Touch::EntityLifecycle { entity: actual, .. } => *actual == entity,
+            Touch::AspectRevision {
+                record: RecordRef::Entity(actual),
+                aspect,
+            }
+            | Touch::FieldRevision {
+                record: RecordRef::Entity(actual),
+                aspect,
+                ..
+            } => *actual == entity && aspect == expected,
+            _ => false,
+        },
+    }
+}
+
 impl CommitTouchEntities<'_> {
+    fn includes(&self, entity: &EntityId) -> bool {
+        match self {
+            Self::Set(set) => set.contains(entity),
+            Self::Slice(slice) => slice.contains(entity),
+        }
+    }
+
     fn is_empty(&self) -> bool {
         match self {
             Self::Set(set) => set.is_empty(),
@@ -102,10 +158,7 @@ impl CommitTouchEntities<'_> {
         context
             .checkpoint(work)
             .map_err(worth_execution::WorkCeilingDenial::Stopped)?;
-        Ok(match self {
-            Self::Set(set) => set.contains(entity),
-            Self::Slice(slice) => slice.contains(entity),
-        })
+        Ok(self.includes(entity))
     }
 }
 

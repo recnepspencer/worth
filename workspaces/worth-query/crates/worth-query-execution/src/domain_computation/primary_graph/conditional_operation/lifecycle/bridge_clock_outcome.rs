@@ -36,13 +36,10 @@ fn map_bridge_denial(
         BridgeManagedTemporalDenialKind::ClosedClockBinding => {
             ErasedClockObservationOutcome::Closed
         }
-        BridgeManagedTemporalDenialKind::RetentionCapacityExhausted => {
-            ErasedClockObservationOutcome::Failed {
-                kind: super::WorthQueryConditionalClockObservationFailureKind::RetentionCapacityExhausted,
-                detail,
-            }
-        }
-        _ => super::authoritative_clock_progression::runtime_rejection(detail),
+        kind => ErasedClockObservationOutcome::Failed {
+            kind: super::WorthQueryConditionalClockObservationFailureKind::Bridge(kind),
+            detail,
+        },
     }
 }
 
@@ -51,18 +48,20 @@ mod tests {
     use super::*;
 
     #[test]
-    fn bridge_retention_capacity_exhausted_preserves_typed_failure_kind() {
-        let outcome = map_bridge_denial(
+    fn bridge_denials_preserve_the_exact_failure_kind() {
+        for expected in [
             BridgeManagedTemporalDenialKind::RetentionCapacityExhausted,
-            "retained slot ceiling reached".to_string(),
-        );
-        assert!(matches!(
-            outcome,
-            ErasedClockObservationOutcome::Failed {
-                kind: super::super::WorthQueryConditionalClockObservationFailureKind::RetentionCapacityExhausted,
-                ..
-            }
-        ));
+            BridgeManagedTemporalDenialKind::ForeignClockTimeline,
+            BridgeManagedTemporalDenialKind::SignalTemporalFailure,
+        ] {
+            assert!(matches!(
+                map_bridge_denial(expected, "native clock refusal".into()),
+                ErasedClockObservationOutcome::Failed {
+                    kind: super::super::WorthQueryConditionalClockObservationFailureKind::Bridge(actual),
+                    ..
+                } if actual == expected
+            ));
+        }
         assert!(matches!(
             map_bridge_denial(
                 BridgeManagedTemporalDenialKind::ClosedClockBinding,

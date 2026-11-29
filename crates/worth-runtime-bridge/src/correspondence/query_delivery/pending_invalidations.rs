@@ -1,8 +1,16 @@
-use worth_runtime_bridge::facade::{
-    BridgeCorrespondenceDeliveryReceipt, BridgeGranularInvalidationDelivery,
-};
+use super::BridgeGranularInvalidationDelivery;
+use crate::correspondence::BridgeCorrespondenceDeliveryReceipt;
 
-use crate::domain_computation::primary_graph::WorthQueryGranularInvalidationCoverage;
+/// What one batch's deliveries cover since the producer's previous batch.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum BridgeGranularInvalidationCoverage {
+    /// The deliveries are every relevant change since the previous batch.
+    Exact,
+    /// The producer lost subscription continuity and rebuilt from truth, so
+    /// changes inside the gap were never delivered. Every consumer refreshes
+    /// its full scope at the batch's source read basis.
+    RefreshAll,
+}
 
 /// Granular invalidations one evaluation binding owes its next accepted clock
 /// observation.
@@ -18,33 +26,31 @@ use crate::domain_computation::primary_graph::WorthQueryGranularInvalidationCove
 /// impact keep only the newest commit. A dependency carried past a reading that did not accept it
 /// takes no further distinct invalidation; one escalates the binding to
 /// `RefreshAll`, which absorbs everything owed after it.
-pub(in crate::domain_computation::primary_graph::conditional_operation) struct WorthQueryPendingGranularInvalidations
-{
+pub struct BridgePendingGranularInvalidations {
     direct: Vec<BridgeGranularInvalidationDelivery>,
     owed: Vec<BridgeGranularInvalidationDelivery>,
     /// `owed[..carried]` was already owed before the current observation.
     carried: usize,
-    coverage: WorthQueryGranularInvalidationCoverage,
+    coverage: BridgeGranularInvalidationCoverage,
 }
 
 /// The owed invalidations one accepted observation emits.
-pub(super) struct WorthQueryReleasedGranularInvalidations {
-    pub(super) deliveries: Vec<BridgeGranularInvalidationDelivery>,
-    pub(super) coverage: WorthQueryGranularInvalidationCoverage,
+pub struct BridgeReleasedGranularInvalidations {
+    pub deliveries: Vec<BridgeGranularInvalidationDelivery>,
+    pub coverage: BridgeGranularInvalidationCoverage,
 }
 
-impl WorthQueryPendingGranularInvalidations {
-    pub(in crate::domain_computation::primary_graph::conditional_operation) const fn empty() -> Self
-    {
+impl BridgePendingGranularInvalidations {
+    pub const fn empty() -> Self {
         Self {
             direct: Vec::new(),
             owed: Vec::new(),
             carried: 0,
-            coverage: WorthQueryGranularInvalidationCoverage::Exact,
+            coverage: BridgeGranularInvalidationCoverage::Exact,
         }
     }
 
-    pub(super) fn retain_direct(&mut self, receipt: &BridgeCorrespondenceDeliveryReceipt) {
+    pub fn retain_direct(&mut self, receipt: &BridgeCorrespondenceDeliveryReceipt) {
         let incoming = receipt.change_set();
         assert!(
             !self.direct.iter().any(|existing| {
@@ -61,20 +67,18 @@ impl WorthQueryPendingGranularInvalidations {
 
     /// The Query-performed deliveries the next observation must not deliver
     /// again and must reconsider retained wakes against.
-    pub(in crate::domain_computation::primary_graph::conditional_operation) fn direct(
-        &self,
-    ) -> &[BridgeGranularInvalidationDelivery] {
+    pub fn direct(&self) -> &[BridgeGranularInvalidationDelivery] {
         &self.direct
     }
 
     /// Starts an observation: everything still owed was carried past a
     /// reading that did not accept it.
-    pub(super) fn carry_owed(&mut self) {
+    pub fn carry_owed(&mut self) {
         self.carried = self.owed.len();
     }
 
     /// Records invalidations consumed from the subscription.
-    pub(in crate::domain_computation::primary_graph::conditional_operation) fn owe(
+    pub fn owe(
         &mut self,
         deliveries: impl IntoIterator<Item = BridgeGranularInvalidationDelivery>,
     ) {
@@ -86,11 +90,11 @@ impl WorthQueryPendingGranularInvalidations {
     /// Removes and returns only the direct deliveries whose exact commit has
     /// just been passed by the observation cursor, leaving later preperformed
     /// commits retained as deduplication evidence across bounded partial scans.
-    pub(in crate::domain_computation::primary_graph::conditional_operation) fn take_direct_for_commit(
+    pub fn take_direct_for_commit(
         &mut self,
         commit: worth_relational::facade::history::CommitId,
     ) -> Vec<BridgeGranularInvalidationDelivery> {
-        let target = worth_runtime_bridge::facade::TruthCommitIdentity::relational(commit);
+        let target = crate::facade::TruthCommitIdentity::relational(commit);
         let mut matched = Vec::new();
         let mut remaining = Vec::new();
         for delivery in std::mem::take(&mut self.direct) {
@@ -110,14 +114,14 @@ impl WorthQueryPendingGranularInvalidations {
     }
 
     /// Owes the reconsidered direct deliveries alongside consumed ones.
-    pub(super) fn owe_direct(&mut self) {
+    pub fn owe_direct(&mut self) {
         for delivery in std::mem::take(&mut self.direct) {
             self.owe_one(delivery);
         }
     }
 
     fn owe_one(&mut self, delivery: BridgeGranularInvalidationDelivery) {
-        if self.coverage == WorthQueryGranularInvalidationCoverage::RefreshAll {
+        if self.coverage == BridgeGranularInvalidationCoverage::RefreshAll {
             return;
         }
         if let Some(owed) = self
@@ -145,27 +149,27 @@ impl WorthQueryPendingGranularInvalidations {
     /// invalidation, so nothing further is owed exactly. The binding was
     /// rebuilt after losing subscription continuity, or a carried dependency
     /// kept changing while readings were refused.
-    pub(super) fn refresh_all(&mut self) {
-        self.coverage = WorthQueryGranularInvalidationCoverage::RefreshAll;
+    pub fn refresh_all(&mut self) {
+        self.coverage = BridgeGranularInvalidationCoverage::RefreshAll;
         self.owed.clear();
         self.carried = 0;
     }
 
-    pub(super) fn release(&mut self) -> WorthQueryReleasedGranularInvalidations {
+    pub fn release(&mut self) -> BridgeReleasedGranularInvalidations {
         self.carried = 0;
-        WorthQueryReleasedGranularInvalidations {
+        BridgeReleasedGranularInvalidations {
             deliveries: std::mem::take(&mut self.owed),
             coverage: std::mem::replace(
                 &mut self.coverage,
-                WorthQueryGranularInvalidationCoverage::Exact,
+                BridgeGranularInvalidationCoverage::Exact,
             ),
         }
     }
 
     /// Restores released invalidations when an accepted observation cannot
     /// complete persistence and therefore cannot return a receipt to the caller.
-    pub(super) fn restore_released(&mut self, released: WorthQueryReleasedGranularInvalidations) {
-        if released.coverage == WorthQueryGranularInvalidationCoverage::RefreshAll {
+    pub fn restore_released(&mut self, released: BridgeReleasedGranularInvalidations) {
+        if released.coverage == BridgeGranularInvalidationCoverage::RefreshAll {
             self.refresh_all();
             return;
         }
@@ -178,7 +182,7 @@ impl WorthQueryPendingGranularInvalidations {
     /// preserving direct preperformed-delivery evidence in `self.direct` so
     /// `authoritative_reconsideration` skips duplicate Bridge delivery until
     /// the inherited cursor passes those commits.
-    pub(super) fn absorb_predecessor(&mut self, predecessor: &mut Self) {
+    pub fn absorb_predecessor(&mut self, predecessor: &mut Self) {
         for direct in std::mem::take(&mut predecessor.direct) {
             let incoming = direct.correspondence_receipt().change_set();
             let duplicate = self.direct.iter().any(|existing| {
@@ -192,19 +196,19 @@ impl WorthQueryPendingGranularInvalidations {
             }
         }
         let released = predecessor.release();
-        if released.coverage == WorthQueryGranularInvalidationCoverage::RefreshAll {
+        if released.coverage == BridgeGranularInvalidationCoverage::RefreshAll {
             self.refresh_all();
         } else {
             self.owe(released.deliveries);
         }
     }
 
-    pub(super) fn has_owed(&self) -> bool {
+    pub fn has_owed(&self) -> bool {
         self.retained_delivery_count() > 0
-            || self.coverage == WorthQueryGranularInvalidationCoverage::RefreshAll
+            || self.coverage == BridgeGranularInvalidationCoverage::RefreshAll
     }
 
-    pub(super) fn retained_delivery_count(&self) -> usize {
+    pub fn retained_delivery_count(&self) -> usize {
         self.direct.len() + self.owed.len()
     }
 }
@@ -238,12 +242,12 @@ mod tests {
 
     #[test]
     fn absorb_predecessor_propagates_refresh_all_and_clears_predecessor() {
-        let mut predecessor = WorthQueryPendingGranularInvalidations::empty();
+        let mut predecessor = BridgePendingGranularInvalidations::empty();
         assert!(!predecessor.has_owed());
         predecessor.refresh_all();
         assert!(predecessor.has_owed());
 
-        let mut successor = WorthQueryPendingGranularInvalidations::empty();
+        let mut successor = BridgePendingGranularInvalidations::empty();
         successor.absorb_predecessor(&mut predecessor);
         assert!(!predecessor.has_owed());
         assert!(successor.has_owed());
@@ -251,7 +255,7 @@ mod tests {
         let released = successor.release();
         assert_eq!(
             released.coverage,
-            WorthQueryGranularInvalidationCoverage::RefreshAll
+            BridgeGranularInvalidationCoverage::RefreshAll
         );
         assert!(!successor.has_owed());
     }

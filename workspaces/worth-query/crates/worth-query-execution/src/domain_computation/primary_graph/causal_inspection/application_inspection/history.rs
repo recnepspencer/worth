@@ -40,6 +40,21 @@ impl WorthQueryMaterializedConditionalHistory {
     pub fn output_version(&self) -> u64 {
         self.detail.output_version()
     }
+    pub fn semantic_observations(
+        &self,
+    ) -> &[worth_runtime_bridge::facade::BridgeConditionalSemanticObservation] {
+        self.original.semantic_observations()
+    }
+    pub fn performed_signal_invalidation(
+        &self,
+    ) -> Option<&worth_signal::facade::adapters::SignalInvalidationCausalObservation> {
+        self.original.performed_signal_invalidation()
+    }
+    pub fn lowering_projection(
+        &self,
+    ) -> &worth_runtime_bridge::facade::BridgeConditionalLoweringProjectionIdentity {
+        self.original.lowering_projection()
+    }
     pub(super) fn matches(&self, original: &WorthQueryApplicationQueryObservation) -> bool {
         original_native(original).is_some_and(|native| self.original.same_observation(native))
     }

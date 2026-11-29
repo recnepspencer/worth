@@ -64,7 +64,6 @@ pub use fragment_view::Readable as FragmentReadable;
 pub use fragment_view::{
     CandidateEntity, FragmentDenial, ObservedEntity, ObservedTarget, Reading, View, Writing,
 };
-pub(crate) use managed_bridge::build_primary_graph_product_bridge;
 pub(in crate::domain_computation) use output_lineage::SourceInvalidationOwner;
 pub(in crate::domain_computation) use principal_currentness_capture::capture_principal_currentness_admitted;
 pub(in crate::domain_computation) use program_occurrence::OriginalProgramMeaning;

@@ -7,6 +7,7 @@ use crate::identity::{BridgeIdentity, WritebackLoopPreventionIdentityTag};
 use super::{
     BridgeDerivedWritebackEffect, BridgeWritebackFeedbackContext,
     BridgeWritebackFeedbackProvenance, BridgeWritebackIdempotenceBasis,
+    BridgeWritebackIdempotenceClass,
 };
 
 pub type BridgeWritebackLoopPreventionIdentity = BridgeIdentity<WritebackLoopPreventionIdentityTag>;
@@ -28,12 +29,31 @@ impl BridgeWritebackLoopPreventionReport {
         idempotence: &BridgeWritebackIdempotenceBasis,
         incoming_feedback_context: Option<&BridgeWritebackFeedbackContext>,
     ) -> Self {
+        Self::classify_with_native(
+            effect,
+            idempotence,
+            incoming_feedback_context,
+            BridgeWritebackLoopDisposition::AllowAuthoritativeAttempt,
+        )
+    }
+
+    pub(crate) fn classify_with_native(
+        effect: &BridgeDerivedWritebackEffect,
+        idempotence: &BridgeWritebackIdempotenceBasis,
+        incoming_feedback_context: Option<&BridgeWritebackFeedbackContext>,
+        native: BridgeWritebackLoopDisposition,
+    ) -> Self {
         let current_feedback_provenance = BridgeWritebackFeedbackProvenance::new(effect);
+        let native = match native {
+            BridgeWritebackLoopDisposition::CanonicalNoop => identical_feedback(idempotence),
+            other => other,
+        };
         let disposition = classify_disposition(
             &current_feedback_provenance,
             idempotence,
             incoming_feedback_context,
-        );
+        )
+        .max(native);
         let incoming_feedback_context = incoming_feedback_context.cloned();
         let canonical_basis = Arc::<str>::from(format!(
             "bridge-writeback-loop-prevention|feedback-provenance={}|causality={}|incoming-feedback={}|incoming-causality={}|idempotence={}|disposition:{disposition:?}",
@@ -131,14 +151,7 @@ fn classify_disposition(
             let same_causality = incoming_feedback_context.causality_digest()
                 == current_feedback_provenance.causality_digest();
             if same_feedback && same_causality {
-                match idempotence.idempotence_class() {
-                    crate::writeback::BridgeWritebackIdempotenceClass::RequireSemanticNoopSuppression => {
-                        BridgeWritebackLoopDisposition::CanonicalNoop
-                    }
-                    crate::writeback::BridgeWritebackIdempotenceClass::AllowRepeatedAuthorityAttempt => {
-                        BridgeWritebackLoopDisposition::RejectAsUnsafeFeedback
-                    }
-                }
+                identical_feedback(idempotence)
             } else if same_feedback || same_causality {
                 BridgeWritebackLoopDisposition::RejectAsUnsafeFeedback
             } else {
@@ -148,6 +161,20 @@ fn classify_disposition(
     }
 }
 
+fn identical_feedback(
+    idempotence: &BridgeWritebackIdempotenceBasis,
+) -> BridgeWritebackLoopDisposition {
+    match idempotence.idempotence_class() {
+        BridgeWritebackIdempotenceClass::RequireSemanticNoopSuppression => {
+            BridgeWritebackLoopDisposition::CanonicalNoop
+        }
+        BridgeWritebackIdempotenceClass::AllowRepeatedAuthorityAttempt => {
+            BridgeWritebackLoopDisposition::RejectAsUnsafeFeedback
+        }
+    }
+}
+
+/// Increasing restrictiveness when several sources report feedback.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum BridgeWritebackLoopDisposition {
     AllowAuthoritativeAttempt,

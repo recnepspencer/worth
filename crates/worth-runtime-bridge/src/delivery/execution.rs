@@ -66,7 +66,7 @@ fn deliver_prepared_route_in_scope(
             )
             .with_context(delivery_context(
                 route_identity.clone(),
-                lowering_plan.source_snapshot().clone(),
+                *lowering_plan.source_snapshot(),
             ));
             return Err(reject_delivery(runtime, failure_base.clone(), failure));
         }
@@ -88,7 +88,7 @@ fn deliver_prepared_route_in_scope(
             )
             .with_context(delivery_context(
                 route_identity.clone(),
-                lowering_plan.source_snapshot().clone(),
+                *lowering_plan.source_snapshot(),
             ));
             return Err(reject_delivery(
                 runtime,
@@ -110,7 +110,7 @@ fn deliver_prepared_route_in_scope(
             )
             .with_context(delivery_context(
                 route_identity.clone(),
-                lowering_plan.source_snapshot().clone(),
+                *lowering_plan.source_snapshot(),
             ))
         })?;
     if read_result.snapshot_identity() != lowering_plan.source_snapshot() {
@@ -125,7 +125,7 @@ fn deliver_prepared_route_in_scope(
         )
         .with_context(delivery_context(
             route_identity.clone(),
-            lowering_plan.source_snapshot().clone(),
+            *lowering_plan.source_snapshot(),
         ));
         return Err(reject_delivery(
             runtime,
@@ -145,11 +145,8 @@ fn deliver_prepared_route_in_scope(
                 ),
             )
             .with_context(
-                delivery_context(
-                    route_identity.clone(),
-                    lowering_plan.source_snapshot().clone(),
-                )
-                .with_snapshot_read(first_snapshot_read_coordinate(read_packet)),
+                delivery_context(route_identity.clone(), *lowering_plan.source_snapshot())
+                    .with_snapshot_read(first_snapshot_read_coordinate(read_packet)),
             );
             return Err(reject_delivery(runtime, failure_base.clone(), failure));
         }
@@ -171,29 +168,33 @@ fn deliver_prepared_route_in_scope(
             ),
         )
     })?;
-    let receipt = runtime
-        .signal_sink
-        .deliver_invalidation(delivery, request)
-        .map_err(|error| {
-            reject_delivery(
-                runtime,
-                lowered_failure_base.clone(),
-                BridgeDeliveryError::new(
-                    error.delivery_kind(),
-                    format!("Signal bridge sink rejected invalidation delivery: {error}"),
-                )
-                .with_context(
-                    delivery_context(
-                        lowered.artifact().route_identity().clone(),
-                        lowered.artifact().source_snapshot().clone(),
+    let receipt = if let Some(sink) = &runtime.signal_sink {
+        sink.deliver_invalidation(delivery, request)
+            .map_err(|error| {
+                reject_delivery(
+                    runtime,
+                    lowered_failure_base,
+                    BridgeDeliveryError::new(
+                        error.delivery_kind(),
+                        format!("Signal bridge sink rejected invalidation delivery: {error}"),
                     )
-                    .with_invalidation_identity(lowered.artifact().invalidation_identity().clone())
-                    .with_subscription_slice_identity(
-                        lowered.artifact().subscription_slice_identity().clone(),
+                    .with_context(
+                        delivery_context(
+                            lowered.artifact().route_identity().clone(),
+                            *lowered.artifact().source_snapshot(),
+                        )
+                        .with_invalidation_identity(
+                            lowered.artifact().invalidation_identity().clone(),
+                        )
+                        .with_subscription_slice_identity(
+                            lowered.artifact().subscription_slice_identity().clone(),
+                        ),
                     ),
-                ),
-            )
-        })?;
+                )
+            })?
+    } else {
+        super::BridgeDeliveryReceipt::new(0, *delivery.source_snapshot())
+    };
     runtime
         .live_subscriptions
         .publish_routed_patch(lowered.artifact());
@@ -203,9 +204,9 @@ fn deliver_prepared_route_in_scope(
             lowered.artifact().invalidation_identity().clone(),
             BridgeRouteSourceSummary::new(
                 lowered.artifact().source_branch().clone(),
-                lowered.artifact().source_commit().clone(),
-                lowered.artifact().source_patch().clone(),
-                lowered.artifact().source_snapshot().clone(),
+                *lowered.artifact().source_commit(),
+                *lowered.artifact().source_patch(),
+                *lowered.artifact().source_snapshot(),
             ),
             lowered.artifact().subscription_slice_identity().clone(),
         ),
@@ -223,9 +224,9 @@ fn deliver_prepared_route_in_scope(
             lowered.artifact().route_identity().clone(),
             lowered.artifact().invalidation_identity().clone(),
             lowered.artifact().source_branch().clone(),
-            lowered.artifact().source_commit().clone(),
-            lowered.artifact().source_patch().clone(),
-            lowered.artifact().source_snapshot().clone(),
+            *lowered.artifact().source_commit(),
+            *lowered.artifact().source_patch(),
+            *lowered.artifact().source_snapshot(),
             lowered.contract_proof().clone(),
             lowered.artifact().subscription_slice_identity().clone(),
             std::sync::Arc::clone(lowered.route_record_entries()),

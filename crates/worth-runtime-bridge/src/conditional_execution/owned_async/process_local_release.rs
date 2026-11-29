@@ -7,6 +7,7 @@ use std::sync::Arc;
 
 /// Exact Native release evidence, without a live request cleanup capability.
 pub struct BridgeOwnedAsyncReleasedResource {
+    pub(super) truth_basis: Option<crate::facade::BridgeAsyncRequestTruthViewBasis>,
     pub(super) native: worth_signal::facade::branch::SignalOwnedAsyncReleasedResource,
     pub(super) stale_after_origin: Option<(
         Arc<()>,
@@ -21,6 +22,10 @@ pub struct BridgeOwnedAsyncResourceReleaseRefusal {
 }
 
 impl BridgeOwnedAsyncReleasedResource {
+    pub fn truth_basis(&self) -> Option<&crate::facade::BridgeAsyncRequestTruthViewBasis> {
+        self.truth_basis.as_ref()
+    }
+
     pub fn stale_after_due_tick(&self) -> Option<worth_signal::facade::ClockTick> {
         self.native.stale_after_due_tick()
     }
@@ -101,6 +106,10 @@ impl BridgeConditionalExecutionView<'_> {
         let completion_context = completion
             .as_ref()
             .map(|value| (Arc::clone(&value.authority), value.port.clone()));
+        let truth_basis = owner
+            .business
+            .as_ref()
+            .map(|business| business.basis_binding().truth_view_basis().clone());
         let native_completion = completion.map(|value| value.native);
         let result = match native_completion {
             Some(completion) if retain_stale_after => owner
@@ -116,6 +125,7 @@ impl BridgeConditionalExecutionView<'_> {
                     .stale_after_due_tick()
                     .map(|_| (owner.authority, owner.port));
                 Ok(BridgeOwnedAsyncReleasedResource {
+                    truth_basis,
                     native,
                     stale_after_origin,
                 })

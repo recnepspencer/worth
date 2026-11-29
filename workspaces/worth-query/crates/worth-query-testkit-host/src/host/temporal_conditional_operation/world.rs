@@ -13,6 +13,7 @@ pub use super::adapters::{
 pub use super::contract::{self, TemporalReadyNode};
 pub use super::schema::current_read::TemporalIntentCurrentReadBinding;
 pub use super::schema::*;
+use super::temporal_conditional_operation::writeback_grant::{SummaryBinding, SummaryHandler};
 
 #[path = "world/amendment.rs"]
 pub mod amendment;
@@ -274,7 +275,7 @@ impl CourtroomWorld {
             .bind_temporal_intent_projection(
                 query.into_query(),
                 ApplicationQueryParameterSet::new(),
-                IntentProjector,
+                IntentProjector::default(),
                 domain::WorthQueryTemporalIntentBounds::new(8, 13, 8).unwrap(),
             )
             .unwrap();
@@ -311,6 +312,12 @@ impl CourtroomWorld {
                 .unwrap(),
             (Some(_), Some(_)) => panic!("one installation capacity boundary per courtroom"),
         };
+        let summary_binding = schema
+            .installed_mutation_binding::<SummaryBinding>()
+            .unwrap();
+        graph
+            .install_handler(&summary_binding, SummaryHandler)
+            .unwrap();
         seed::seed_graph(
             &mut graph,
             &principal_binding,

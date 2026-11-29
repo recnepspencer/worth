@@ -18,6 +18,8 @@ pub(super) struct AuthoritativeClockWork<'a, Schema> {
             Schema,
         >,
     pub(super) bridge: &'a BridgeConditionalExecutionView<'a>,
+    pub(super) clock_observation:
+        &'a worth_runtime_bridge::facade::BridgeManagedClockObservationParts<'a>,
     pub(super) signal_basis: &'a BridgeConditionalSignalBasisBinding,
     pub(super) relational_branch: &'a worth_relational::facade::history::BranchId,
     pub(super) relational_commit_ceiling: Option<worth_relational::facade::history::CommitId>,
@@ -26,7 +28,7 @@ pub(super) struct AuthoritativeClockWork<'a, Schema> {
     pub(super) interest: CommitTouchInterest<'a>,
     /// Receives every invalidation consumed from the subscription, so a
     /// later failure or refused reading cannot drop it.
-    pub(super) pending: &'a mut super::WorthQueryPendingGranularInvalidations,
+    pub(super) pending: &'a mut super::BridgePendingGranularInvalidations,
     pub(super) retained_wakes: &'a mut [WorthQueryRetainedConditionalWake],
     pub(super) runtime_binding_identity: &'a str,
     pub(super) runtime_capability_identity: u64,
@@ -69,6 +71,7 @@ pub(super) fn reconsider_authoritative_clock_work<Schema>(
         phase,
         work.bridge,
         work.signal_basis,
+        work.clock_observation,
         work.cursor,
         commits,
         work.retained_wakes,

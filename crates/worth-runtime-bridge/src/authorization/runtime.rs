@@ -13,7 +13,7 @@ use super::{
     BridgeAuthorizationInstallationRequest, BridgeAuthorizationObservation,
     BridgeAuthorizationRuleContract,
 };
-use crate::signal_runtime::BridgeSignalRuntimeCustody;
+use worth_signal::facade::SignalGraph;
 
 mod retention;
 pub use retention::BridgeAuthorizationRetentionStop;
@@ -44,7 +44,7 @@ impl BridgeInstalledAuthorizationCorrespondence {
 }
 
 pub struct BridgeAuthorizationRuntime {
-    pub(super) signal: BridgeSignalRuntimeCustody,
+    pub(super) signal: std::sync::Mutex<Option<Box<SignalGraph>>>,
     pub(super) correspondences: BTreeMap<
         BridgeAuthorizationCorrespondenceIdentity,
         BridgeInstalledAuthorizationCorrespondence,
@@ -60,7 +60,7 @@ impl BridgeAuthorizationRuntime {
 
     pub fn new() -> Self {
         Self {
-            signal: BridgeSignalRuntimeCustody::authorization(),
+            signal: std::sync::Mutex::default(),
             correspondences: BTreeMap::new(),
         }
     }
@@ -106,9 +106,11 @@ impl BridgeAuthorizationRuntime {
         }
         let signal_observation = lower_signal_observation(&installed.signal_policy, &observation);
         self.signal
-            .read_graph(|graph| {
-                graph.evaluate_authorization(&installed.signal_policy, signal_observation)
-            })
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .as_ref()
+            .expect("installed policy retains its Signal graph")
+            .evaluate_authorization(&installed.signal_policy, signal_observation)
             .map(BridgeAuthorizationDecisionEvidence::from_signal)
             .map_err(|cause| {
                 let kind = match cause {

@@ -83,7 +83,7 @@ impl WorthQueryUserFacingRefusal for WorthQueryTypedLiveRefreshDenial {
             Self::Next(_) | Self::Unavailable => BUSY,
             Self::Cancelled => CANCELLED,
             Self::DeadlineExceeded => TIMED_OUT,
-            Self::Closed => LIVE_CLOSED,
+            Self::Closed | Self::PreviewClosed => LIVE_CLOSED,
             Self::SessionExpired => SESSION_EXPIRED,
         }
     }
@@ -101,6 +101,7 @@ impl WorthQueryUserFacingRefusal for WorthQueryTypedManagedIndexRefreshDenial {
     fn user_summary(&self) -> Summary {
         match self {
             Self::Query(cause) => cause.user_summary(),
+            Self::SessionExpired => SESSION_EXPIRED,
             Self::Overflow { .. } => LIVE_BEHIND,
             Self::Unavailable => BUSY,
             Self::Closed => LIVE_CLOSED,

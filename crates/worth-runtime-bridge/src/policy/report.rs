@@ -30,6 +30,10 @@ impl BridgePolicyProvenanceReportRow {
         self.policy.record_route_artifacts()
     }
 
+    pub fn retention_budget(&self) -> super::BridgeDiagnosticsRetentionBudget {
+        self.policy.retention_budget()
+    }
+
     pub fn replay_artifacts(&self) -> bool {
         self.policy.allow_replay_artifacts()
     }

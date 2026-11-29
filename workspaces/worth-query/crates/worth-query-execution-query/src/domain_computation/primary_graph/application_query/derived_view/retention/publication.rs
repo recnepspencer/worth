@@ -67,9 +67,8 @@ where
             .membership_recipe
             .as_ref()
             .is_some_and(|key| prepared.targets.targets(key));
-        let cannot_reconcile = self.entry_query.is_none() || self.secondary_entry_query.is_none();
         if basis_changed
-            || (membership_invalidated && cannot_reconcile)
+            || (membership_invalidated && !self.can_reconcile_membership())
             || retained
                 .recipe
                 .as_mut()
