@@ -88,10 +88,10 @@ fn submitted_cancelled_publication_releases_world_replacement_guard() {
     stopped.request_cancellation();
     gate.release();
     assert!(arrived, "worker must reach the fixed pre-effect seam");
-    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
+    let deadline = worth_execution::MonotonicClock::system().now() + std::time::Duration::from_secs(30);
     let observation = loop {
         assert!(
-            std::time::Instant::now() < deadline,
+            worth_execution::MonotonicClock::system().now() < deadline,
             "cancelled original must terminate"
         );
         request.consult().unwrap();

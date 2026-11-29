@@ -20,7 +20,7 @@ pub enum OfflineIntegrityObservationDenial {
 pub fn observe_store(
     request: &OfflineIntegrityObservationRequest,
 ) -> Result<OfflineIntegrityReport, OfflineIntegrityObservationDenial> {
-    let started = Instant::now();
+    let started = worth_execution::MonotonicClock::system().now();
     let (store_root, _) = prove_report_destination(
         request.store_root(),
         request.report_destination(),

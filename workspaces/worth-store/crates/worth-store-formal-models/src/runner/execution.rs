@@ -94,7 +94,7 @@ pub fn execute_protocol_check(
     let stdout_reader = std::thread::spawn(move || read_process_stream(stdout));
     let stderr_reader = std::thread::spawn(move || read_process_stream(stderr));
     let deadline =
-        Instant::now() + Duration::from_millis(invocation.bounds().maximum_runtime_millis().get());
+        worth_execution::MonotonicClock::system().now() + Duration::from_millis(invocation.bounds().maximum_runtime_millis().get());
     let status = match wait_for_checker(&mut child, deadline) {
         Ok(status) => status,
         Err(failure) => {
@@ -186,7 +186,7 @@ fn wait_for_checker(
         if let Some(status) = status {
             return Ok(status);
         }
-        if Instant::now() >= deadline {
+        if worth_execution::MonotonicClock::system().now() >= deadline {
             let kill_error = child.kill().err();
             child
                 .wait()
@@ -280,7 +280,7 @@ mod tests {
     #[test]
     fn checker_process_is_killed_when_its_runtime_bound_expires() {
         let mut child = sleeping_child();
-        let result = wait_for_checker(&mut child, Instant::now());
+        let result = wait_for_checker(&mut child, worth_execution::MonotonicClock::system().now());
 
         assert_eq!(result, Err(ProtocolRunnerFailure::ProcessTimedOut));
         assert!(child.try_wait().unwrap().is_some());

@@ -1,8 +1,8 @@
-//! response loss and interleaving preserve one preimage and outbox bundle.
+//! Response loss and interleaving preserve the original outbox and authority.
 use crate::domain_computation::primary_graph::tests::application_attempt::preimage_evidence::*;
 
 #[test]
-fn response_loss_and_interleaving_preserve_one_preimage_and_outbox_bundle() {
+fn response_loss_and_interleaving_preserve_the_original_outbox() {
     let host_request = worth_query_testkit_execution_primary_graph_application_attempt_2::test_request_policy::serial_request();
     let request_execution = &worth_execution::ExecutionRequest::serial(&host_request);
 
@@ -144,7 +144,7 @@ fn response_loss_and_interleaving_preserve_one_preimage_and_outbox_bundle() {
         panic!("independent retained decision must commit: {outcome:?}");
     };
     assert_eq!(commit_count(), baseline + 2);
-    assert_retained_status(&interleave_receipt, "unrelated");
+    assert!(!interleave_receipt.has_retained_preimage());
 
     assert!(matches!(
         world.application.compare_and_commit_application(
@@ -168,10 +168,9 @@ fn response_loss_and_interleaving_preserve_one_preimage_and_outbox_bundle() {
     worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::recorded_receipt::assert_original(
         &recovered, &original,
     );
-    assert_retained_status(&original, "open");
+    assert!(!original.has_retained_preimage());
     assert_eq!(original.terminal().attempt_resources_released(), Some(true));
-    // Recorded data cannot supply live preimage authority. Inspect the actual
-    // already-retained owner custody independently, without minting a receipt.
+    // Inspect the performed source's custody independently of the recovered receipt.
     assert!(recovered.world_journal_position().is_none());
     assert!(recovered.dispatch_outbox().is_some());
     assert_eq!(
@@ -185,29 +184,12 @@ fn response_loss_and_interleaving_preserve_one_preimage_and_outbox_bundle() {
         .runtime_for_test()
         .primary_provider_for_test()
         .observe_completed_application_for_test(&commit)
-        .expect("the actual performed source still owns its preimage");
-    let retained = owner_evidence
-        .commit_evidence()
-        .retained_preimage_for_test()
-        .unwrap();
-    assert!(!format!("{retained:?}").contains("open"));
-    assert_eq!(
-        retained
-            .field_for(AccountStatus::at("AccountStatus"))
-            .unwrap()
-            .value(),
-        &worth_foundational::facade::AspectValue::String(
-            worth_foundational::facade::InternedString::from("open")
-        )
-    );
+        .expect("the actual performed source still owns its original evidence");
+    assert!(owner_evidence.commit_evidence().retained_preimage_for_test().is_none());
     let original_meaning = owner_evidence
         .commit_evidence()
         .original_authority_for_test()
         .clone();
-    let original_preimage = owner_evidence
-        .commit_evidence()
-        .retained_preimage_for_test()
-        .cloned();
     drop(owner_evidence);
     drop(original);
     drop(recovered);
@@ -218,8 +200,5 @@ fn response_loss_and_interleaving_preserve_one_preimage_and_outbox_bundle() {
         occurrence.commit_evidence().original_authority_for_test(),
         &original_meaning
     );
-    assert_eq!(
-        occurrence.commit_evidence().retained_preimage_for_test(),
-        original_preimage.as_ref()
-    );
+    assert!(occurrence.commit_evidence().retained_preimage_for_test().is_none());
 }

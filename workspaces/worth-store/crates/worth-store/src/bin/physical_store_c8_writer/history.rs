@@ -14,7 +14,7 @@ pub(super) fn seed_initial_history(
     invocation: &Invocation,
 ) -> Result<(), String> {
     let stage = &invocation.stage;
-    let started = std::time::Instant::now();
+    let started = worth_execution::MonotonicClock::system().now();
     let scheduled_operations = writer
         .operation_program
         .scheduled_operations(stage.schedule_seed);

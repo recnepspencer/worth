@@ -151,7 +151,7 @@ pub fn start(
 pub fn await_checkpoint_admission_stop(
     submission: &worth_store::physical_runtime::PhysicalCheckpointSubmission,
 ) {
-    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+    let deadline = worth_execution::MonotonicClock::system().now() + std::time::Duration::from_secs(5);
     loop {
         if matches!(
             submission.start(checkpoint_request(32)).into_raw(),
@@ -162,7 +162,7 @@ pub fn await_checkpoint_admission_stop(
             return;
         }
         assert!(
-            std::time::Instant::now() < deadline,
+            worth_execution::MonotonicClock::system().now() < deadline,
             "checkpoint close did not stop admission"
         );
         std::thread::yield_now();

@@ -48,13 +48,13 @@ pub(super) fn execute(request: &Request) -> Value {
     let mut child = spawn(request);
     let pid = child.id();
     assert_ne!(pid, std::process::id());
-    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
+    let deadline = worth_execution::MonotonicClock::system().now() + std::time::Duration::from_secs(30);
     loop {
         if let Some(status) = child.try_wait().unwrap() {
             assert!(status.success(), "PW subject failed: {status}");
             break;
         }
-        if std::time::Instant::now() > deadline {
+        if worth_execution::MonotonicClock::system().now() > deadline {
             child.kill().unwrap();
             child.wait().unwrap();
             panic!("PW subject exceeded its process deadline");

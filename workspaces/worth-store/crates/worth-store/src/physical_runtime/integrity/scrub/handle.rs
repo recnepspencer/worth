@@ -96,7 +96,7 @@ impl ManagedPhysicalIntegrityScrubHandle {
             identity,
             next_target: 0,
             paused: false,
-            started: Instant::now(),
+            started: worth_execution::MonotonicClock::system().now(),
             counters,
             terminal: None,
             validator: worth_store_physical_integrity::PhysicalIntegrityScrubValidator::new(),

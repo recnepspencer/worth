@@ -183,7 +183,7 @@ fn arena_bytes_that_no_route_accounts_for_hide_no_selected_row() {
         rows.remove(SOURCE_PUBLICATION);
         let root = std::env::temp_dir();
         let limits = OfflineIntegrityObservationLimits::new(8, 4096, 6, 4, 0, 10_000, 4096);
-        let started = std::time::Instant::now();
+        let started = worth_execution::MonotonicClock::system().now();
         let mut media = BoundedMediaWalk::new(limits.unwrap(), root.clone(), started);
         let rows = walk_over(rows).finish(&root, &mut media, arena_routes_intact);
         let outcome = |row: usize| rows[row].outcome().clone();

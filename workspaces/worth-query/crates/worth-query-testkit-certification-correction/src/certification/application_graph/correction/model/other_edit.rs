@@ -16,7 +16,7 @@ pub struct OtherEdit {
 }
 worth_query_structured_value_binding!(pub OtherInputBinding for OtherEdit { identity: "numeric-correction.other-input.v1" });
 worth_query_operation!(pub EditOther for NumericSchema, input OtherInputBinding;
-    writes [Primary, Ceiling, ReadEnabled]
+    writes [Primary, Secondary, Ceiling, ReadEnabled]
 );
 
 pub fn key(input: &OtherEdit) -> String {

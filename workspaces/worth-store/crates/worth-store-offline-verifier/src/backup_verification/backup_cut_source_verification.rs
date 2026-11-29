@@ -87,7 +87,7 @@ pub fn verify_backup_cut_sources_with_cancellation(
     budget: OfflineInspectionBudget,
     cancellation: OfflineInspectionCancellation,
 ) -> Result<BackupCutSourceVerificationReport, BackupCutSourceVerificationDenial> {
-    let started_at = std::time::Instant::now();
+    let started_at = worth_execution::MonotonicClock::system().now();
     reject_interruption(budget, &cancellation, started_at)?;
     let required = manifest.total_bytes();
     if required > budget.max_total_read_bytes() {

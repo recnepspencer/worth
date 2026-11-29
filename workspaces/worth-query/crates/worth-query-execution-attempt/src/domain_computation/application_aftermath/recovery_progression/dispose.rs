@@ -5,8 +5,9 @@ use crate::domain_computation::managed_run::RecoveryClaimDisposition;
 use super::super::recovery_handle::{
     RelinquishOnDenial, WorthQueryRecoveryHandle, WorthQueryRecoveryHandleBinding,
     WorthQueryRecoveryHandleDenial, WorthQueryRecoveryHandleDenialKind,
+    WorthQueryRecoveryTransitionDenial,
 };
-use super::authority::{require_fresh_effect_authority, WorthQueryRecoveryEffectAuthority};
+use super::authority::{admit_funded_effect, WorthQueryRecoveryEffectAuthority};
 
 /// Proof that dispose completed and the handle is gone.
 #[derive(Debug)]
@@ -56,26 +57,15 @@ impl WorthQueryRecoveryDisposalDenial {
 ///
 /// `authority` must be fresh effect authority minted for this exact handle. On
 /// success the handle is consumed as disposed and the receipt names its binding.
-/// On refusal the actual handle is returned; only native terminal consumption returns none.
+/// Refusal retains the handle while it remains live. A witnessed expiry is
+/// recorded as a terminal disposition in this funded phase.
 pub fn dispose_recovery_handle(
     phase: &crate::domain_computation::primary_graph::WorthQueryAdvancementPhase<'_>,
     handle: WorthQueryRecoveryHandle,
     authority: &WorthQueryRecoveryEffectAuthority,
 ) -> Result<WorthQueryRecoveryDisposalReceipt, WorthQueryRecoveryDisposalDenial> {
-    if let Err(denial) = require_fresh_effect_authority(&handle, authority) {
-        return Err(
-            if denial.kind() == WorthQueryRecoveryHandleDenialKind::AlreadyTerminal {
-                WorthQueryRecoveryDisposalDenial::Terminal(denial)
-            } else {
-                WorthQueryRecoveryDisposalDenial::Retained {
-                    denial,
-                    handle: Box::new(handle),
-                }
-            },
-        );
-    }
-    handle
-        .consume(phase, RecoveryClaimDisposition::Disposed)
+    admit_funded_effect(phase, handle, authority, retain_disposal_refusal)
+        .and_then(|handle| handle.consume(phase, RecoveryClaimDisposition::Disposed))
         .map(|binding| WorthQueryRecoveryDisposalReceipt { binding })
         .map_err(|failed| {
             let (denial, handle) = failed.into_parts();
@@ -87,6 +77,20 @@ pub fn dispose_recovery_handle(
                 None => WorthQueryRecoveryDisposalDenial::Terminal(denial),
             }
         })
+}
+
+fn retain_disposal_refusal(
+    handle: WorthQueryRecoveryHandle,
+    denial: WorthQueryRecoveryHandleDenial,
+) -> WorthQueryRecoveryTransitionDenial {
+    if denial.kind() == WorthQueryRecoveryHandleDenialKind::AlreadyTerminal {
+        WorthQueryRecoveryTransitionDenial::Terminal(denial)
+    } else {
+        WorthQueryRecoveryTransitionDenial::Retained {
+            denial,
+            handle: Box::new(handle),
+        }
+    }
 }
 
 /// Expire after `evaluate_expiry` proves the deadline. Records the sample via

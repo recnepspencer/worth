@@ -143,7 +143,7 @@ impl WorldHomeFixture {
                     &cancellation.token(),
                 )
                 .unwrap();
-            let deadline = std::time::Instant::now() + std::time::Duration::from_secs(120);
+            let deadline = worth_execution::MonotonicClock::system().now() + std::time::Duration::from_secs(120);
             loop {
                 match outcome {
                     RuntimeWorldBranchCreationOutcome::Performed(observation) => {
@@ -153,7 +153,7 @@ impl WorldHomeFixture {
                     RuntimeWorldBranchCreationOutcome::ProductUnpublished(effects) => {
                         let handle = effects.recovery_handle();
                         drop(effects);
-                        assert!(std::time::Instant::now() < deadline);
+                        assert!(worth_execution::MonotonicClock::system().now() < deadline);
                         execution.consult().unwrap();
                         std::thread::yield_now();
                         outcome = port
@@ -213,7 +213,7 @@ impl WorldHomeFixture {
                 None,
             )
             .unwrap();
-        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
+        let deadline = worth_execution::MonotonicClock::system().now() + std::time::Duration::from_secs(30);
         let mut opening = pending.advance(execution);
         let open = loop {
             match opening {
@@ -222,7 +222,7 @@ impl WorldHomeFixture {
                 | WorldOpenAttemptOutcome::Unresolved(pending)
                 | WorldOpenAttemptOutcome::EvidenceRequired(pending) => {
                     execution.consult().unwrap();
-                    assert!(std::time::Instant::now() < deadline);
+                    assert!(worth_execution::MonotonicClock::system().now() < deadline);
                     std::thread::yield_now();
                     opening = pending.advance(execution);
                 }
@@ -250,7 +250,7 @@ impl WorldHomeFixture {
         );
         loop {
             if let WorldDurablePublicationOutcome::Pending(pending) = outcome {
-                assert!(std::time::Instant::now() < deadline);
+                assert!(worth_execution::MonotonicClock::system().now() < deadline);
                 std::thread::yield_now();
                 outcome = pending.advance(execution);
                 continue;

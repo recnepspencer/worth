@@ -60,7 +60,7 @@ pub fn kill_recovery_at(root: &Path, stage: PhysicalRecoveryYieldpointStage) -> 
         .unwrap();
     let reached = markers.path().join("reached");
     let finished = markers.path().join("finished");
-    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(240);
+    let deadline = worth_execution::MonotonicClock::system().now() + std::time::Duration::from_secs(240);
     loop {
         if reached.is_file() {
             child.kill().unwrap();
@@ -78,7 +78,7 @@ pub fn kill_recovery_at(root: &Path, stage: PhysicalRecoveryYieldpointStage) -> 
             return false;
         }
         assert!(
-            std::time::Instant::now() < deadline,
+            worth_execution::MonotonicClock::system().now() < deadline,
             "recovery child hung at {}",
             stage.label()
         );

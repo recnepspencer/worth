@@ -151,6 +151,59 @@ fn a_recovered_claim_expires_at_its_original_owner_deadline_and_stays_expired() 
 }
 
 #[test]
+fn disposal_after_monotone_expiry_latches_the_original_claim_before_cold_reopen() {
+    use worth_query_host::facade::runtime::time::RawClockAdapter;
+
+    let owners = Owners::new();
+    let lease = checkpoint_capture::lease(128 << 20);
+    let execution = worth_execution::ExecutionRequest::leased(&lease);
+    let (home, _) = owners.open(execution, true, &[Outcome::LostResponse]);
+    let key = 0x8504;
+    let receipt = emit(&home, key);
+    let handle = mint(&home, &receipt);
+    let expiry = handle.binding().expires_at_unix_ms().unwrap();
+    let authority = admitted(&home, key, |_, admission, _, _| {
+        home.runtime()
+            .runtime()
+            .admit_recovery_effect_authority(&handle, admission)
+    })
+    .unwrap();
+
+    let now = owners.now.read_wall_unix_nanos().unwrap() / 1_000_000;
+    owners.now.step_wall_back(Duration::from_secs(30));
+    owners.now.advance(Duration::from_millis(expiry - now + 1));
+    assert!(owners.now.read_wall_unix_nanos().unwrap() / 1_000_000 < expiry);
+
+    let denial = home
+        .runtime()
+        .runtime()
+        .with_host_advancement(|phase| dispose_recovery_handle(&phase, handle, &authority))
+        .unwrap()
+        .unwrap_err();
+    let (denial, retained) = denial.into_parts();
+    assert_eq!(denial.kind(), WorthQueryRecoveryHandleDenialKind::Expired);
+    assert!(retained.is_none());
+    assert_eq!(status(&home, key), Status::Expired);
+    drop(receipt);
+    close(home, &execution);
+
+    let (home, rail) = owners.open(execution, false, &[]);
+    assert_eq!(status(&home, key), Status::Expired);
+    let denial = admitted(&home, key, |phase, admission, binding, input| {
+        home.runtime()
+            .runtime()
+            .mint_admitted_recovery_handle(phase, admission, binding, input)
+    })
+    .unwrap_err();
+    assert_eq!(
+        denial.kind(),
+        WorthQueryRecoveryHandleDenialKind::RecoveryAlreadyMinted
+    );
+    assert!(rail.contacts().is_empty());
+    close(home, &execution);
+}
+
+#[test]
 fn a_relinquished_claim_records_its_release_before_a_new_generation_is_admitted() {
     let owners = Owners::new();
     let lease = checkpoint_capture::lease(128 << 20);

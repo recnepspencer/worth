@@ -78,9 +78,9 @@ fn append_from_child_process() -> bool {
     ) else {
         return false;
     };
-    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    let deadline = worth_execution::MonotonicClock::system().now() + std::time::Duration::from_secs(10);
     while !std::path::Path::new(&start).exists() {
-        assert!(std::time::Instant::now() < deadline, "parent start barrier");
+        assert!(worth_execution::MonotonicClock::system().now() < deadline, "parent start barrier");
         std::thread::sleep(std::time::Duration::from_millis(1));
     }
     PhysicalOperationalControlStore::open(ControlMediaLocation::new(path))

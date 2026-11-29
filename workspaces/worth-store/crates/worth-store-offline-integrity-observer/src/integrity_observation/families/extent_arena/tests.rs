@@ -6,19 +6,15 @@ fn free_range_over_historical_hold_is_damaged_until_the_release_root() {
     use crate::{
         OfflineIntegrityObservationLimits, OfflineIntegrityOutcome, OfflinePhysicalDamageCause,
     };
-    use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
-    let nonce = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .unwrap()
-        .as_nanos();
+    let nonce = getrandom::u64().expect("test scratch identity requires OS entropy");
     let root =
         std::env::temp_dir().join(format!("worth-held-arena-{}-{nonce}", std::process::id()));
     std::fs::create_dir(&root).unwrap();
     let root = std::fs::canonicalize(root).unwrap();
     std::fs::write(root.join("arena.data"), [0; 4096]).unwrap();
     let limits = OfflineIntegrityObservationLimits::new(8, 4096, 5, 4, 0, 10_000, 4096).unwrap();
-    let mut walk = BoundedMediaWalk::new(limits, root.clone(), Instant::now());
+    let mut walk = BoundedMediaWalk::new(limits, root.clone(), worth_execution::MonotonicClock::system().now());
     let mut accounting = ArenaAccounting::default();
     accounting.held_coverage("arena.data".to_owned(), 0, 4096, 7, 1, 10, 15);
     for generation in [14, 15] {

@@ -54,7 +54,7 @@ fn emit_with(
     request: &OfflineIntegrityObservationRequest,
     encode: impl FnOnce() -> Result<String, OfflineIntegrityReportEmissionDenial>,
 ) -> Result<(), OfflineIntegrityReportEmissionDenial> {
-    let started = Instant::now();
+    let started = worth_execution::MonotonicClock::system().now();
     let (_, destination) = prove_report_destination(
         request.store_root(),
         request.report_destination(),

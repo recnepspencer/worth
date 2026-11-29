@@ -10,9 +10,13 @@ pub trait OfflineInspectionClock: Send + Sync {
     fn now(&self) -> std::time::SystemTime;
 }
 
-struct SystemInspectionClock;
+pub(super) struct SystemInspectionClock;
 
 impl OfflineInspectionClock for SystemInspectionClock {
+    #[allow(
+        clippy::disallowed_methods,
+        reason = "default wall-clock adapter for caller-supplied absolute inspection deadlines"
+    )]
     fn now(&self) -> std::time::SystemTime {
         std::time::SystemTime::now()
     }
@@ -86,7 +90,7 @@ impl OfflineStoreInspection {
     }
 
     fn fresh_session(self) -> Result<OfflineInspectionSession, OfflineMediaAcquisitionDenial> {
-        let started_at = std::time::Instant::now();
+        let started_at = worth_execution::MonotonicClock::system().now();
         super::reject_inspection_interruption_at(
             self.budget,
             &self.cancellation,

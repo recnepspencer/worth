@@ -6,11 +6,16 @@
 //! can open a transition.
 
 use super::super::recovery_handle::{
-    WorthQueryRecoveryHandle, WorthQueryRecoveryHandleAuthorityIdentity,
+    RelinquishOnDenial, WorthQueryRecoveryHandle, WorthQueryRecoveryHandleAuthorityIdentity,
     WorthQueryRecoveryHandleDenial, WorthQueryRecoveryHandleDenialKind,
+    WorthQueryRecoveryTransitionDenial,
 };
 use super::expiry::deny_if_expired;
-use crate::domain_computation::execution_runtime::WorthQueryRuntimeAuthorityIdentity;
+use crate::domain_computation::{
+    execution_runtime::WorthQueryRuntimeAuthorityIdentity,
+    managed_run::RecoveryClaimDisposition,
+    primary_graph::WorthQueryAdvancementPhase,
+};
 use worth_proof::{
     Artifact, AssumptionBasis, CurrentValidity, FreshnessScopedBasis, NoProofs, PhaseMarker,
 };
@@ -123,6 +128,34 @@ pub fn require_fresh_effect_authority(
     authority: &WorthQueryRecoveryEffectAuthority,
 ) -> Result<(), WorthQueryRecoveryHandleDenial> {
     authority.ensure_for(handle)
+}
+
+/// A funded effect transition durably ends expired custody before refusing it.
+pub(super) fn admit_funded_effect(
+    phase: &WorthQueryAdvancementPhase<'_>,
+    handle: WorthQueryRecoveryHandle,
+    authority: &WorthQueryRecoveryEffectAuthority,
+    refuse: fn(
+        WorthQueryRecoveryHandle,
+        WorthQueryRecoveryHandleDenial,
+    ) -> WorthQueryRecoveryTransitionDenial,
+) -> Result<WorthQueryRecoveryHandle, WorthQueryRecoveryTransitionDenial> {
+    match require_fresh_effect_authority(&handle, authority) {
+        Ok(()) => Ok(handle),
+        Err(denial) if denial.kind() == WorthQueryRecoveryHandleDenialKind::Expired => {
+            handle.consume(phase, RecoveryClaimDisposition::Expired)?;
+            Err(WorthQueryRecoveryTransitionDenial::Terminal(denial))
+        }
+        Err(denial) => Err(refuse(handle, denial)),
+    }
+}
+
+pub(super) fn relinquish_effect_refusal(
+    handle: WorthQueryRecoveryHandle,
+    denial: WorthQueryRecoveryHandleDenial,
+) -> WorthQueryRecoveryTransitionDenial {
+    handle.relinquish_held_handle();
+    WorthQueryRecoveryTransitionDenial::Relinquished(denial)
 }
 
 /// Inspection requires disclosure-backed authority for this exact live handle.

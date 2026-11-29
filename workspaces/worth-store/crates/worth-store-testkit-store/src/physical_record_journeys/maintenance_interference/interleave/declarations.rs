@@ -135,8 +135,8 @@ pub fn run_cold_extent(
         });
         // The scaled reopened world may capture many frames before its first
         // sync. Match the checkpoint's own deadline; the gate proves ordering.
-        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
-        while gate.reached_context().is_none() && std::time::Instant::now() < deadline {
+        let deadline = worth_execution::MonotonicClock::system().now() + std::time::Duration::from_secs(30);
+        while gate.reached_context().is_none() && worth_execution::MonotonicClock::system().now() < deadline {
             std::thread::sleep(std::time::Duration::from_millis(1));
         }
         // Only the checkpoint runs after arming; the cold reader is parked
@@ -194,9 +194,9 @@ pub fn run_cold_extent(
             let _ = floor_completed.send(());
             drop(held);
         });
-        let floor_deadline = std::time::Instant::now() + std::time::Duration::from_secs(2);
+        let floor_deadline = worth_execution::MonotonicClock::system().now() + std::time::Duration::from_secs(2);
         let _ = floor_completion
-            .recv_timeout(floor_deadline.saturating_duration_since(std::time::Instant::now()));
+            .recv_timeout(floor_deadline.saturating_duration_since(worth_execution::MonotonicClock::system().now()));
         assert!(
             floor_finished.load(std::sync::atomic::Ordering::Acquire),
             "the foreground floor did not admit while the checkpoint sync was paused"
@@ -223,9 +223,9 @@ pub fn run_cold_extent(
         // The gate stays closed until this wait ends, so completion here
         // proves the foreground did not queue behind the paused sync. The
         // bound only turns a hang into a failure.
-        let hang_guard = std::time::Instant::now() + std::time::Duration::from_secs(120);
+        let hang_guard = worth_execution::MonotonicClock::system().now() + std::time::Duration::from_secs(120);
         let _ = foreground_completion
-            .recv_timeout(hang_guard.saturating_duration_since(std::time::Instant::now()));
+            .recv_timeout(hang_guard.saturating_duration_since(worth_execution::MonotonicClock::system().now()));
         let foreground_during_pause =
             foreground_finished.load(std::sync::atomic::Ordering::Acquire);
         let still_paused = !checkpoint_finished.load(std::sync::atomic::Ordering::Acquire);

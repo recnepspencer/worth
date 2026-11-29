@@ -7,12 +7,13 @@ impl PhysicalMutationAttempt {
         &self,
         deadline: std::time::Instant,
     ) -> bool {
+        let clock = worth_execution::MonotonicClock::system();
         let mut state = self.state();
         loop {
             if state.terminal_visible {
                 return true;
             }
-            let now = std::time::Instant::now();
+            let now = clock.now();
             if now >= deadline {
                 return false;
             }

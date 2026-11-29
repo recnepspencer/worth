@@ -1,8 +1,8 @@
-//! Exact-locus recorded-inverse fixtures for provider retention proofs.
+//! Aftermath contracts for the provider retention fixtures.
 
 use worth_query_declaration::facade::application_aftermath::DeclaredAftermathPostcondition;
 use worth_query_declaration::facade::application_aftermath::DeclaredApplicationAftermathContract;
-use worth_query_declaration::facade::application_aftermath::DeclaredCorrectionMechanism;
+use worth_query_declaration::facade::application_aftermath::{DeclaredCompensation, DeclaredCorrectionMechanism};
 use worth_query_declaration::facade::application_aftermath::DeclaredLoweringCorrespondenceRef;
 use worth_query_declaration::facade::application_aftermath::DeclaredPreImageDemand;
 use worth_query_declaration::facade::application_aftermath::DeclaredPreImageLocus;
@@ -13,13 +13,12 @@ pub fn status_with_external_owner() -> DeclaredApplicationAftermathContract<
     crate::domain_computation::primary_graph::tests::fixture::schema_types::IdentityExecutionSchema,
 > {
     DeclaredApplicationAftermathContract::runtime_with_external_owner(
-        recorded_inverse(
-            "test-status-external-inverse",
-            "test-status-external-lowering",
-            [DeclaredPreImageLocus::from_field(
-                crate::domain_computation::primary_graph::tests::fixture::schema_types::AccountStatus::at("AccountStatus"),
-            )],
-        ),
+        DeclaredCorrectionMechanism::Compensation(DeclaredCompensation::new(
+            "reconcile-retained-status",
+            DeclaredAftermathPostcondition::BusinessPostcondition {
+                identity: "status-effect-reconciled".into(),
+            },
+        )),
         DeclaredReconciliationProcedure::new("confirm-test-status-effect"),
     )
 }

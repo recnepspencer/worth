@@ -38,7 +38,7 @@ fn run_planned_product(arguments: Arguments, workspace_root: &Path) -> Result<()
     }
 
     println!("{}: {} unit(s)", plan.product_name(), plan.units().len());
-    let started = std::time::Instant::now();
+    let started = worth_execution::MonotonicClock::system().now();
     execution::execute(plan.units(), arguments.target_root.as_deref())?;
     println!(
         "{}: passed in {:.2}s",

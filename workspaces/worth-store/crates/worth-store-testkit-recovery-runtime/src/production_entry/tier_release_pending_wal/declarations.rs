@@ -189,12 +189,12 @@ pub fn park_at_descriptor_wal(
     let cancelled = std::sync::atomic::AtomicBool::new(false);
     std::thread::scope(|workers| {
         workers.spawn(|| {
-            let deadline = std::time::Instant::now() + std::time::Duration::from_secs(180);
+            let deadline = worth_execution::MonotonicClock::system().now() + std::time::Duration::from_secs(180);
             while !first.await_arrival() {
                 if cancelled.load(std::sync::atomic::Ordering::SeqCst) {
                     return;
                 }
-                assert!(std::time::Instant::now() < deadline, "manifest WAL durability");
+                assert!(worth_execution::MonotonicClock::system().now() < deadline, "manifest WAL durability");
             }
             let second =
                 serving.pause_physical_mutation_at(worth_store::physical_runtime::production::PhysicalMutationCheckpoint::AfterWalDurability);
@@ -203,7 +203,7 @@ pub fn park_at_descriptor_wal(
                 if cancelled.load(std::sync::atomic::Ordering::SeqCst) {
                     return;
                 }
-                assert!(std::time::Instant::now() < deadline, "reservation WAL durability");
+                assert!(worth_execution::MonotonicClock::system().now() < deadline, "reservation WAL durability");
             }
             let third =
                 serving.pause_physical_mutation_at(worth_store::physical_runtime::production::PhysicalMutationCheckpoint::AfterWalDurability);
@@ -212,7 +212,7 @@ pub fn park_at_descriptor_wal(
                 if cancelled.load(std::sync::atomic::Ordering::SeqCst) {
                     return;
                 }
-                assert!(std::time::Instant::now() < deadline, "descriptor WAL durability");
+                assert!(worth_execution::MonotonicClock::system().now() < deadline, "descriptor WAL durability");
             }
             let pending = marker.with_extension("pending");
             std::fs::write(&pending, root.to_string_lossy().as_bytes()).unwrap();
@@ -263,9 +263,9 @@ pub fn kill_producer_after_descriptor_wal() -> KilledWorld {
         .stderr(std::process::Stdio::piped())
         .spawn()
         .unwrap();
-    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(240);
+    let deadline = worth_execution::MonotonicClock::system().now() + std::time::Duration::from_secs(240);
     while !marker.is_file() {
-        if child.try_wait().unwrap().is_some() || std::time::Instant::now() >= deadline {
+        if child.try_wait().unwrap().is_some() || worth_execution::MonotonicClock::system().now() >= deadline {
             let _ = child.kill();
             let output = child.wait_with_output().unwrap();
             panic!(

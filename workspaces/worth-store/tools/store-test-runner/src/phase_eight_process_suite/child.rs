@@ -1,15 +1,15 @@
 use std::process::{Command, ExitStatus};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 pub(super) fn run_within(command: &mut Command, timeout: Duration) -> Result<ExitStatus, String> {
     let mut child = command
         .spawn()
         .map_err(|error| format!("launch Phase 8 process suite: {error}"))?;
-    let deadline = Instant::now() + timeout;
+    let deadline = worth_execution::MonotonicClock::system().now() + timeout;
     loop {
         match child.try_wait() {
             Ok(Some(status)) => return Ok(status),
-            Ok(None) if Instant::now() < deadline => {
+            Ok(None) if worth_execution::MonotonicClock::system().now() < deadline => {
                 std::thread::sleep(Duration::from_millis(20));
             }
             Ok(None) => {

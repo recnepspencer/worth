@@ -90,16 +90,17 @@ impl OrderedJournal<'_> {
     ) -> OrderedJournalPublicationStart {
         let patience =
             std::time::Duration::from_millis(publication.deadline.signal_deadline().get());
-        let deadline = std::time::Instant::now() + patience;
+        let clock = worth_execution::MonotonicClock::system();
+        let deadline = clock.now() + patience;
         let (mut publication, mut interruption) = (Some(publication), interruption.map(Arc::new));
         loop {
             match self.admit_owned(&mut publication, &mut interruption) {
                 Ok(start) => return start,
                 Err(OrderedJournalOperationFailure::Busy)
-                    if std::time::Instant::now() < deadline =>
+                    if clock.now() < deadline =>
                 {
                     let until = if interruption.is_some() {
-                        deadline.min(std::time::Instant::now() + std::time::Duration::from_millis(20))
+                        deadline.min(clock.now() + std::time::Duration::from_millis(20))
                     } else {
                         deadline
                     };
