@@ -50,21 +50,23 @@ impl WorthQueryInboundCustody {
             .is_some_and(|entry| entry.publication == PublicationState::Retryable)
     }
 
-    pub fn next_terminal_expiry(&self, operation: &str) -> Option<u64> {
-        let settled = self
-            .terminal_expiry
-            .get(operation)
-            .and_then(|by_expiry| by_expiry.first_key_value().map(|(expiry, _)| *expiry));
-        let compact = self
-            .compact_terminal_expiry
-            .get(operation)
-            .and_then(|by_expiry| by_expiry.first_key_value().map(|(expiry, _)| *expiry));
-        match (settled, compact) {
-            (Some(a), Some(b)) => Some(a.min(b)),
-            (Some(a), None) | (None, Some(a)) => Some(a),
-            (None, None) => None,
-        }
+    fn next_terminal_deadline(&self, operation: &str) -> Option<(std::time::Instant, u64)> {
+        [&self.terminal_expiry, &self.compact_terminal_expiry]
+            .into_iter()
+            .filter_map(|index| index.get(operation)?.first_key_value().map(|(expiry, _)| *expiry))
+            .min()
     }
+
+    pub fn next_terminal_expiry(&self, operation: &str) -> Option<u64> {
+        self.next_terminal_deadline(operation).map(|(_, cutoff)| cutoff)
+    }
+
+    pub fn next_wake(&self, operation: &str) -> Option<worth_execution::MonotonicDeadline> {
+        self.clock.now_on_timeline()?;
+        self.next_terminal_deadline(operation)
+            .map(|(deadline, _)| self.clock.deadline_at(deadline))
+    }
+
 }
 
 #[cfg(test)]
@@ -79,7 +81,7 @@ mod tests {
 
     #[test]
     fn one_item_batch_stays_with_its_operation_and_rotates_pending_work() {
-        let mut custody = WorthQueryInboundCustody::default();
+        let mut custody = WorthQueryInboundCustody::new(worth_execution::MonotonicClock::system());
         custody
             .pending_by_operation
             .insert("unrelated".into(), [correlation(1)].into_iter().collect());

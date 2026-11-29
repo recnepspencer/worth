@@ -9,6 +9,8 @@ pub enum WorkflowInstanceState {
     Migrated,
     /// Ended by an authored business action; its source stage and history remain.
     Terminated,
+    /// Ended after an admitted advancement observed its total deadline.
+    DeadlineElapsed,
 }
 
 impl WorkflowInstanceState {
@@ -20,6 +22,7 @@ impl WorkflowInstanceState {
             Self::Cancelled,
             Self::Migrated,
             Self::Terminated,
+            Self::DeadlineElapsed,
         ]
         .into_iter()
         .find(|state| state.persisted_tag() == tag)
@@ -32,6 +35,7 @@ impl WorkflowInstanceState {
             Self::Cancelled => 5,
             Self::Migrated => 6,
             Self::Terminated => 7,
+            Self::DeadlineElapsed => 8,
         }
     }
 }

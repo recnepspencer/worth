@@ -139,6 +139,9 @@ where
     // re-check its own deadline, which is why no recovery transition takes a
     // clock argument (R8.31).
     let authorization_clock = std::sync::Arc::new(authorization_clock);
+    let inbound_custody = crate::domain_computation::application_aftermath::WorthQueryInboundCustody::new(
+        worth_execution::MonotonicClock::from_sampler(authorization_clock.sampler().clone()),
+    );
     let dispatch_journal = std::sync::Arc::new(crate::domain_computation::application_aftermath::dispatch_journal::WorthQueryDispatchJournal::process_local());
     let dispatch_journal_port: std::sync::Arc<
         dyn worth_query_execution_runtime::facade::ports::RecoveryDispatchJournalPort,
@@ -207,7 +210,7 @@ where
                     std::sync::atomic::AtomicU64::new(1),
                     std::sync::OnceLock::new(),
                     std::sync::Mutex::new(std::collections::BTreeMap::new()),
-                    std::sync::Arc::new(std::sync::Mutex::new(Default::default())),
+                    std::sync::Arc::new(std::sync::Mutex::new(inbound_custody)),
                     std::sync::Mutex::new(Default::default()),
                     std::sync::atomic::AtomicU64::new(0),
                     dispatch_journal,

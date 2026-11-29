@@ -105,12 +105,12 @@ pub fn safe_retry_recovery_handle(
         match redispatch.dispatch().posture().kind() {
             Posture::Completed => {}
             Posture::ProvenNoEffect => {
-                let cause = redispatch
-                    .dispatch()
-                    .posture()
-                    .proven_no_effect()
-                    .expect("the no-effect posture retains its cause")
-                    .cause();
+                let Some(no_effect) = redispatch.dispatch().posture().proven_no_effect() else {
+                    return Err(WorthQueryRecoveryHandleDenial::new(
+                        WorthQueryRecoveryHandleDenialKind::UnresolvedExternalPosture,
+                    ));
+                };
+                let cause = no_effect.cause();
                 return Err(WorthQueryRecoveryHandleDenial::new(
                     WorthQueryRecoveryHandleDenialKind::ProvenNoEffect(cause),
                 ));

@@ -9,30 +9,28 @@ use crate::domain_computation::authorization::{
     WorthQueryOperationAuthorizationDenial, WorthQueryOperationAuthorizationDenialKind,
 };
 
-impl WorthQueryWorkflowAdvanceAdapter {
-    /// An actor permission denial can identify the blocked posture, but never
-    /// authorizes reading the workflow's live head.
-    pub fn redacted_awaiting_actor<Capability, Operation, Schema, Spec>(
-        installed: &WorthQueryInstalledApplicationWorkflowSpec<Schema, Spec>,
-        instance: &PublishedWorkflowInstanceRef,
-        denial: &WorthQueryOperationAuthorizationDenial,
-    ) -> Option<super::super::RequiredWorkflowActor>
-    where
-        Capability: worth_query_declaration::facade::application_capability::ApplicationCapabilityMarkerIdentity<Schema = Schema> + 'static,
-        Operation: worth_query_declaration::facade::application_schema::ApplicationOperationMarkerIdentity<Schema> + 'static,
-        Schema: ApplicationSchema,
-        Spec: ApplicationWorkflowSpec<Schema = Schema>,
+/// An actor permission denial can identify the blocked posture, but never
+/// authorizes reading the workflow's live head.
+pub fn redacted_awaiting_actor<Capability, Operation, Schema, Spec>(
+    installed: &WorthQueryInstalledApplicationWorkflowSpec<Schema, Spec>,
+    instance: &PublishedWorkflowInstanceRef,
+    denial: &WorthQueryOperationAuthorizationDenial,
+) -> Option<super::super::RequiredWorkflowActor>
+where
+    Capability: worth_query_declaration::facade::application_capability::ApplicationCapabilityMarkerIdentity<Schema = Schema> + 'static,
+    Operation: worth_query_declaration::facade::application_schema::ApplicationOperationMarkerIdentity<Schema> + 'static,
+    Schema: ApplicationSchema,
+    Spec: ApplicationWorkflowSpec<Schema = Schema>,
 {
-        if !actor_permission_denial(denial)
-            || !installed.advance_binding_matches::<Capability, Operation>()
-        {
-            return None;
-        }
-        Some(super::super::RequiredWorkflowActor::new(
-            instance.entity_id(),
-            denial.clone(),
-        ))
+    if !actor_permission_denial(denial)
+        || !installed.advance_binding_matches::<Capability, Operation>()
+    {
+        return None;
     }
+    Some(super::super::RequiredWorkflowActor::new(
+        instance.entity_id(),
+        denial.clone(),
+    ))
 }
 
 fn actor_permission_denial(denial: &WorthQueryOperationAuthorizationDenial) -> bool {

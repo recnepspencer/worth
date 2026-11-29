@@ -156,7 +156,7 @@ pub use terminal::{
 pub use truth_read_request::WorthQueryManagedTruthReadRequest;
 pub use workflow::WorthQueryWorkflowProviderPlanPermit;
 pub use workflow::{
-    WorthQueryAdmittedWorkflowRun, WorthQueryRunningWorkflowRun,
+    WorthQueryAdmittedWorkflowRun, WorthQueryRunningWorkflow,
     WorthQueryWorkflowRunCleanupFailure, WorthQueryWorkflowRunCleanupInspection,
     WorthQueryWorkflowRunCleanupOutcome, WorthQueryWorkflowRunCleanupPending,
     WorthQueryWorkflowRunCleanupReceipt, WorthQueryWorkflowRunCompletionRejection,

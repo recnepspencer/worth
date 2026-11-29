@@ -179,7 +179,7 @@ pub use programs::{
 pub use query::{
     WorthQueryApplicationProjectionRetentionRequest, WorthQueryApplicationQueryRequest,
     WorthQueryGovernedHistoryCompleteness, WorthQueryGovernedHistoryDenial,
-    WorthQueryGovernedHistoryLimits, WorthQueryProjectedQuery, WorthQueryProjectedQueryBinding,
+    WorthQueryGovernedHistoryLimits, WorthQueryResolvedHistoryOccurrence, WorthQueryProjectedQuery, WorthQueryProjectedQueryBinding,
     WorthQueryProjectedValue,
 };
 pub use query_batch::{

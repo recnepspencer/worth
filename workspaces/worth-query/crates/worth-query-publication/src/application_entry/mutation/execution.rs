@@ -238,12 +238,12 @@ where
     pub(super) fn require_workflow_transition(
         &self,
     ) -> Result<(), WorthQueryApplicationRequestMutationDenial> {
-        if <Intent::Binding as ApplicationMutationBinding<Schema>>::WORKFLOW_CONTROL {
+        if <Intent::Binding as ApplicationMutationBinding<Schema>>::WORKFLOW_POSTURE.is_control() {
             return Err(WorthQueryApplicationRequestMutationDenial::Handler(
                 MutationHandlerExecutionDenial::WorkflowControl,
             ));
         }
-        if <Intent::Binding as ApplicationMutationBinding<Schema>>::REQUIRES_WORKFLOW_AUTHORITY
+        if <Intent::Binding as ApplicationMutationBinding<Schema>>::WORKFLOW_POSTURE.requires_workflow_authority()
             && self.workflow_authority().is_none()
         {
             return Err(WorthQueryApplicationRequestMutationDenial::RequiresWorkflowTransition);

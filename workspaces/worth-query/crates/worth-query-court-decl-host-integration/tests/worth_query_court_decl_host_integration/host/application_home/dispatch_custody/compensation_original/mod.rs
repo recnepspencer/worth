@@ -25,7 +25,7 @@ fn declared_external_original_refuses_savepoints_and_recovers_after_reopen() {
     let execution = worth_execution::ExecutionRequest::leased(&lease);
     let first = owners.open(execution, true, Supplier::Complete(owners.handlers.clone()));
     let receipt = emit(&first, 901);
-    let coordinates = coordinates(&receipt);
+    let coordinates = receipt.correction_source().coordinates();
     let callback = Callback::from_original(&receipt);
     let original = receipt.commit_reference().clone();
     let world = receipt
@@ -166,7 +166,7 @@ fn recovery_requires_its_retained_original_input() {
     let execution = worth_execution::ExecutionRequest::leased(&lease);
     let first = owners.open(execution, true, Supplier::Complete(owners.handlers.clone()));
     let receipt = emit(&first, 903);
-    let coordinates = coordinates(&receipt);
+    let coordinates = receipt.correction_source().coordinates();
     // Separate unclaimed original: no mandatory recovery pin is discarded to expire it.
     first
         .runtime()

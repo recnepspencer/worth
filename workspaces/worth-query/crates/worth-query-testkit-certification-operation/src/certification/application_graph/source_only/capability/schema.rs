@@ -34,13 +34,13 @@ impl ApplicationSchema for CapabilitySchema {
     ) -> Result<ApplicationSchemaDeclaration<Self>, ApplicationSchemaDeclarationDenial> {
         fragment::declare(Self)
     }
-    fn visit_correction<
+    fn visit_compensating_action<
         V: worth_query_decl::facade::application_aftermath::ApplicationCorrectionVisitor<Self>,
     >(
         source: std::any::TypeId,
         visitor: V,
     ) -> V::Output {
-        fragment::visit_correction(Self, source, visitor)
+        fragment::visit_compensating_action(Self, source, visitor)
     }
 }
 impl CapabilitySchema {
@@ -164,11 +164,6 @@ impl OperationExpectsFact<SetRetention> for DocumentIdentityField {}
 pub struct SetRetentionBinding;
 pub type Scope = ApplicationMutationFieldScope<DocumentIdentityField>;
 impl ApplicationMutationBinding<CapabilitySchema> for SetRetentionBinding {
-    fn workflow_execution_requirements(
-    ) -> worth_query_decl::facade::application_operation::ApplicationWorkflowExecutionRequirements
-    {
-        worth_query_decl::facade::application_operation::ApplicationWorkflowExecutionRequirements::not_applicable()
-    }
 
     type Input = SetRetentionInput;
     type InputBinding = SetRetentionInputBinding;

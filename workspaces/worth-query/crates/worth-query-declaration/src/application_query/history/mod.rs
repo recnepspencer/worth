@@ -25,3 +25,6 @@ pub trait ApplicationHistoryQueryBinding<Schema: ApplicationSchema>:
     type SubjectRead: super::ApplicationQueryBinding<Schema>;
     const IDENTITY: &'static str;
 }
+
+mod reference;
+pub use reference::{HistoryRefValue, InvalidHistoryRefValue};

@@ -53,10 +53,8 @@ impl ApplicationMutationBinding<Catalog> for Binding {
     const IDENTITY: &'static str = "event-catalog.plain-rename.binding.v1";
     const HANDLER_IDENTITY: &'static str = "event-catalog.plain-rename.handler.v1";
     const IDEMPOTENCY_IDENTITY: &'static str = "event-catalog.plain-rename.key.v1";
-    const REQUIRES_APPLICATION_PROGRAM: bool = true;
-    fn workflow_execution_requirements() -> ApplicationWorkflowExecutionRequirements {
-        ApplicationWorkflowExecutionRequirements::not_applicable()
-    }
+    const WORKFLOW_POSTURE: worth_query_decl::facade::application_operation::WorkflowPosture<Catalog> =
+        worth_query_decl::facade::application_operation::WorkflowPosture::Program;
     fn scope_field() -> DirectoryIdentity {
         DirectoryIdentity::at("DirectoryIdentity")
     }

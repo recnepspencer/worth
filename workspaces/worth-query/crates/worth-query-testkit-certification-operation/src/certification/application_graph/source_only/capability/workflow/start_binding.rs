@@ -3,10 +3,8 @@ pub use super::*;
 
 pub struct StartBinding;
 impl ApplicationMutationBinding<CapabilitySchema> for StartBinding {
-    fn workflow_execution_requirements() -> ApplicationWorkflowExecutionRequirements {
-        ApplicationWorkflowExecutionRequirements::not_applicable()
-    }
-    const WORKFLOW_CONTROL: bool = true;
+    const WORKFLOW_POSTURE: worth_query_decl::facade::application_operation::WorkflowPosture<CapabilitySchema> =
+        worth_query_decl::facade::application_operation::WorkflowPosture::Control;
     type Input = SetRetentionInput;
     type InputBinding = SetRetentionInputBinding;
     type Result = DocumentRetentionWritten;

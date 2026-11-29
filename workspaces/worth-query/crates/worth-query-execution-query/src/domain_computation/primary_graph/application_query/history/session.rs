@@ -1,7 +1,7 @@
 //! A page's real graph-session proof and both decisions close before aggregate handoff.
 use std::sync::Arc;
 use worth_query_declaration::facade::{
-    application_query::ApplicationHistoryQueryBinding, application_schema::ApplicationSchema,
+    application_query::{ApplicationHistoryQueryBinding, HistoryRefValue}, application_schema::ApplicationSchema,
 };
 use worth_query_execution_runtime::facade::ports::ProductObservationLeaseInternalPort as _;
 
@@ -74,7 +74,12 @@ pub fn open<Schema: ApplicationSchema, History: ApplicationHistoryQueryBinding<S
         .map_err(Denial::Request)
 }
 
-pub fn page<Schema: ApplicationSchema, History: ApplicationHistoryQueryBinding<Schema>>(
+pub(super) enum ExpectedHistoryPosition {
+    Retained,
+    Reference(Option<HistoryRefValue>),
+}
+
+pub(super) fn page<Schema: ApplicationSchema, History: ApplicationHistoryQueryBinding<Schema>>(
     execution: worth_execution::ExecutionRequest<'_, '_>,
     application: &WorthQueryPrimaryGraphApplicationRuntime<Schema>,
     mut plan: SubjectPlan<'_, Schema, History>,
@@ -82,6 +87,7 @@ pub fn page<Schema: ApplicationSchema, History: ApplicationHistoryQueryBinding<S
     subjects: &Subjects<Schema, History>,
     original: &Cursor<Schema, History>,
     limits: Limits,
+    expected: ExpectedHistoryPosition,
 ) -> Result<(Page, Cursor<Schema, History>), Denial> {
     validate_one_shot_plan(&execution, application, &plan)?;
     refresh_governed_authorization(&execution, application, &mut plan).map_err(Denial::from)?;
@@ -94,6 +100,7 @@ pub fn page<Schema: ApplicationSchema, History: ApplicationHistoryQueryBinding<S
             if !Arc::ptr_eq(&subjects.owner, &original.source.subjects.owner)
                 || plan.basis.selected_product().observation()
                     != original.source.target.observation()
+                || matches!(expected, ExpectedHistoryPosition::Reference(reference) if !original.matches_reference(reference))
             {
                 return Err(Denial::InvalidContinuation);
             }
@@ -145,8 +152,10 @@ pub fn page<Schema: ApplicationSchema, History: ApplicationHistoryQueryBinding<S
     accepted.page.authorization_work =
         authorization_work.with_execution_security_product_resolution();
     complete::<Schema, History>(execution, application, plan, proof)?;
+    let successor = original.successor(accepted.position)?;
+    accepted.page.continuation = successor.continuation();
     execution
-        .run_native(|_| (accepted.page, original.successor(accepted.position)))
+        .run_native(|_| (accepted.page, successor))
         .map(|(accepted, _)| accepted)
         .map_err(Denial::Request)
 }

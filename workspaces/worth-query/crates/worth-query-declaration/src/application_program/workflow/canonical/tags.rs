@@ -15,6 +15,7 @@ pub(super) const fn control_tag(outcome: Control) -> u8 {
         Control::NavigatedBack => 8,
         Control::Returned => 9,
         Control::Terminated => 10,
+        Control::TimedOut => 11,
     }
 }
 pub(super) const fn data_tag(flow: Data) -> u8 {

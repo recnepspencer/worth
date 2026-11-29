@@ -35,6 +35,7 @@ impl WorthQueryCanonicalInboundCompletion {
         self.correlation == *record.correlation()
             && record.operation_slot() == Some(self.operation.as_str())
             && record.effect() == inbound.effect()
+            && self.matches_completion_operation(inbound.completion_operation())
             && self.source == inbound.source_identity()
             && self.correlation_family == record.correlation_family().as_str()
             && self.protocol_identity == *record.protocol_identity()
@@ -57,6 +58,7 @@ impl WorthQueryCanonicalInboundCompletion {
         Self {
             correlation: row.correlation,
             operation: row.operation,
+            completion_operation: row.completion_operation,
             audience: row.audience,
             source: row.source,
             key_epoch: row.key_epoch,
@@ -102,6 +104,7 @@ impl WorthQueryCanonicalInboundCompletion {
         Some(Self {
             correlation: *original.record().correlation(),
             operation: accepted.operation().to_owned(),
+            completion_operation: accepted.completion_operation().map(str::to_owned),
             audience: claims.audience.clone(),
             source: claims.source_identity.clone(),
             key_epoch: Some(claims.key_epoch),
@@ -145,6 +148,10 @@ impl WorthQueryCanonicalInboundCompletion {
             && self.protocol_identity == claims.protocol_identity
             && self.protocol_version == claims.protocol_version
             && self.payload == claims.payload
+    }
+
+    pub fn matches_completion_operation(&self, operation: Option<&str>) -> bool {
+        self.completion_operation.as_deref() == operation
     }
 
     pub fn matches_message(&self, claims: &WorthQueryInboundOccurrenceClaims) -> bool {

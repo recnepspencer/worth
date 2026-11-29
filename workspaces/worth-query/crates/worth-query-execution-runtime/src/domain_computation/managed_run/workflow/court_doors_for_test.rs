@@ -1,7 +1,7 @@
 //! Sealed test doors over this module's private members.
 use super::*;
 
-impl WorthQueryRunningWorkflowRun {
+impl WorthQueryRunningWorkflow {
     #[doc(hidden)]
     pub fn terminate_for_convergence_for_test(
         self,

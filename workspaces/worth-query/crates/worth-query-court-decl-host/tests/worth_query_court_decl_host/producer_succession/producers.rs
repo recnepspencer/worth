@@ -52,7 +52,6 @@ macro_rules! split_phase {
                 type PrincipalIdentity = u64; type PrincipalIdentityBinding = U64ApplicationValueBinding;
                 type SourceExpectation = ApplicationQueryMutationSource<SourceQuery>;
                 const IDENTITY: &'static str = $identity; const HANDLER_IDENTITY: &'static str = $identity; const IDEMPOTENCY_IDENTITY: &'static str = $identity;
-                fn workflow_execution_requirements() -> ApplicationWorkflowExecutionRequirements { ApplicationWorkflowExecutionRequirements::not_applicable() }
                 fn scope_field() -> Key { Key::at("Key") }
                 fn principal_binding() -> ApplicationPrincipalBindingRef<Schema, PrincipalBinding, Mapping, Principal, u64, U64ApplicationValueBinding> { PrincipalBinding::reference() }
             }

@@ -12,6 +12,7 @@ use crate::application_schema::{
 fn inbound_source_protocol_and_capacity_change_schema_identity() {
     let one = NonZeroU64::new(1).unwrap();
     let base = ApplicationSchemaMember::OperationInboundOccurrence {
+        completion_operation: None,
         operation: "Operation".to_owned(),
         effect: "ExternalEffect".to_owned(),
         protocol: ApplicationInboundOccurrenceProtocol::new(

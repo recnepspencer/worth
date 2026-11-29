@@ -57,9 +57,8 @@ impl<const DESTINATION: u64, Operation>
 where
     Operation: DraftOperation<DocumentRetentionSchema<DESTINATION>>,
 {
-    fn workflow_execution_requirements() -> ApplicationWorkflowExecutionRequirements {
-        ApplicationWorkflowExecutionRequirements::not_applicable()
-    }
+    const WORKFLOW_POSTURE: worth_query_host::facade::declaration::application_operation::WorkflowPosture<DocumentRetentionSchema<DESTINATION>> =
+        worth_query_host::facade::declaration::application_operation::WorkflowPosture::Program;
     type Input = DraftInput;
     type InputBinding = DraftInputBinding;
     type Result = ();
@@ -80,7 +79,6 @@ where
     const IDENTITY: &'static str = Operation::BINDING_IDENTITY;
     const HANDLER_IDENTITY: &'static str = Operation::HANDLER_IDENTITY;
     const IDEMPOTENCY_IDENTITY: &'static str = Operation::IDEMPOTENCY_IDENTITY;
-    const REQUIRES_APPLICATION_PROGRAM: bool = true;
 
     fn scope_field() -> DocumentIdentityField {
         DocumentIdentityField::at("DocumentIdentityField")

@@ -10,15 +10,6 @@ pub fn reversal_posture(contract: Option<&WorthQueryInstalledAftermathContract>)
     match (contract.published_posture(), contract.mechanism()) {
         (PublishedAftermathPosture::Irreversible, _) => "irreversible".to_owned(),
         (
-            PublishedAftermathPosture::Reversible,
-            Some(InstalledCorrectionMechanism::RecordedInverse(inverse)),
-        ) => format!(
-            "exact-inverse:{}:{}:{}",
-            inverse.inverse_operation_slot(),
-            inverse.lowering_correspondence().correspondence_slot(),
-            aftermath_postcondition(inverse.postcondition())
-        ),
-        (
             PublishedAftermathPosture::Compensatable,
             Some(InstalledCorrectionMechanism::Compensation(compensation)),
         ) => format!(
@@ -27,11 +18,6 @@ pub fn reversal_posture(contract: Option<&WorthQueryInstalledAftermathContract>)
             aftermath_postcondition(compensation.postcondition())
         ),
         (PublishedAftermathPosture::Reconcilable, mechanism) => match mechanism {
-            Some(InstalledCorrectionMechanism::RecordedInverse(inverse)) => format!(
-                "reconcilable-exact-inverse:{}:{}",
-                inverse.inverse_operation_slot(),
-                aftermath_postcondition(inverse.postcondition())
-            ),
             Some(InstalledCorrectionMechanism::Compensation(compensation)) => format!(
                 "reconcilable-compensation:{}:{}",
                 compensation.compensating_operation_slot(),

@@ -99,7 +99,8 @@ pub use history::{
     ApplicationHistoryMetadataMeaning, ApplicationHistoryMetadataRef,
     ApplicationHistoryQueryBinding, ApplicationHistoryQueryDefinition,
     ApplicationHistoryQueryDefinitionBuilder, ApplicationHistoryQueryDefinitionDenial,
-    ApplicationHistoryTarget, ErasedApplicationHistoryQueryDefinition,
+    ApplicationHistoryTarget, ErasedApplicationHistoryQueryDefinition, HistoryRefValue,
+    InvalidHistoryRefValue,
     WorthQueryPortableApplicationHistoryQueryParts,
 };
 pub use inspection::{

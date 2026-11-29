@@ -275,7 +275,7 @@ fn provider_step_evidence_ignores_preexisting_artifacts_and_keeps_checkpoint_con
 pub fn complete_observe_call(
     execution: &worth_query_execution::court_doors_for_test::domain_computation::primary_graph::application_contribution::request_execution::advancement::test_host_policy::TestHostRequest<'_>,
 
-    running: worth_query_execution::facade::domain_computation::WorthQueryRunningWorkflowRun,
+    running: worth_query_execution::facade::domain_computation::WorthQueryRunningWorkflow,
     graph: &WorthQueryInstalledGraphParticipationAuthority,
     scope: &str,
 ) -> worth_query_execution::facade::domain_computation::WorthQueryCompletedWorkflowGraphExecution {

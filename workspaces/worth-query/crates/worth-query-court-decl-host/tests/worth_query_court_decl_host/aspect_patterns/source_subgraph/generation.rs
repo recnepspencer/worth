@@ -53,9 +53,6 @@ impl ApplicationMutationBinding<Schema> for Binding {
     const IDENTITY: &'static str = "source-subgraph.generate.v1";
     const HANDLER_IDENTITY: &'static str = "source-subgraph.generate-handler.v1";
     const IDEMPOTENCY_IDENTITY: &'static str = "source-subgraph.generate-command.v1";
-    fn workflow_execution_requirements() -> ApplicationWorkflowExecutionRequirements {
-        ApplicationWorkflowExecutionRequirements::not_applicable()
-    }
     fn scope_field() -> SourceKey {
         SourceKey::at("SourceKey")
     }

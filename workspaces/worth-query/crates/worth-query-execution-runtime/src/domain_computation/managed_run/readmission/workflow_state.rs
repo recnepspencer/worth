@@ -198,8 +198,8 @@ impl WorthQueryWorkflowReadmissionCommitState {
         affinity: WorthQueryWorkflowRunAffinity,
         bridge_basis: worth_runtime_bridge::facade::BridgeBoundExecutionBasis,
         _owner: &WorthQueryWorkflowRunTransitionPermit,
-    ) -> super::super::super::WorthQueryRunningWorkflowRun {
-        super::super::super::WorthQueryRunningWorkflowRun::owner_restore_readmission(
+    ) -> super::super::super::WorthQueryRunningWorkflow {
+        super::super::super::WorthQueryRunningWorkflow::owner_restore_readmission(
             affinity,
             bridge_basis,
             self.relational_basis,

@@ -262,7 +262,7 @@ where
     prepare_authorized(phase, request, identities, staged.source, authorized)
 }
 
-pub(super) fn prepare_selected<Schema, Intent, SourcePreparation>(
+pub(in crate::application_entry) fn prepare_selected<Schema, Intent, SourcePreparation>(
     phase: &worth_query_execution::facade::application_contribution::WorthQueryAdvancementPhase<'_>,
     request: &Request<'_, '_, '_, '_, Schema, Intent, SourcePreparation>,
     identities: &Identities<'_, Schema, Intent>,

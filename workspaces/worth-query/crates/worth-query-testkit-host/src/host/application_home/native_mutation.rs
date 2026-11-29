@@ -31,9 +31,6 @@ impl ApplicationMutationAdmissionBinding<HomeIdentitySchema> for SetBalanceBindi
     type Admission = ApplicationConventionalAdmission;
 }
 impl ApplicationMutationBinding<HomeIdentitySchema> for SetBalanceBinding {
-    fn workflow_execution_requirements() -> ApplicationWorkflowExecutionRequirements {
-        ApplicationWorkflowExecutionRequirements::not_applicable()
-    }
     type Input = u64;
     type InputBinding = BalanceValueBinding;
     type Result = u64;

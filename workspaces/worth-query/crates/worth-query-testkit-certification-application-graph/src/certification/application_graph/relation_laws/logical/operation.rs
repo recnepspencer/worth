@@ -56,9 +56,6 @@ impl<L: LawPolicy> ApplicationMutationBinding<GraphSchema<L>> for CheckBinding<L
     const IDENTITY: &'static str = "worth.query.derived.logical-binding.v1";
     const HANDLER_IDENTITY: &'static str = "worth.query.derived.logical-handler.v1";
     const IDEMPOTENCY_IDENTITY: &'static str = "worth.query.derived.logical-command.v1";
-    fn workflow_execution_requirements() -> ApplicationWorkflowExecutionRequirements {
-        ApplicationWorkflowExecutionRequirements::not_applicable()
-    }
     fn scope_field() -> GraphKey<GraphSchema<L>> {
         node_key::<GraphSchema<L>>()
     }

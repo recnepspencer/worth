@@ -113,7 +113,7 @@ pub use managed_run::{
     WorthQueryReadmissionCounters, WorthQueryReadmissionEvidence,
     WorthQueryReadmissionRestoredExecutionCleanupInspection, WorthQueryReadmittedDirectGraphExecution,
     WorthQueryReadmittedWorkflowGraphExecution, WorthQueryRecoveryHandleRegistry, WorthQueryRecoveryMintClaim,
-    WorthQueryRecoveryRegistrySlot, WorthQueryRunningDirectRun, WorthQueryRunningWorkflowRun,
+    WorthQueryRecoveryRegistrySlot, WorthQueryRunningDirectRun, WorthQueryRunningWorkflow,
     WorthQueryWorkflowGraphExecutionStartFailure, WorthQueryWorkflowGraphExecutionStartFailureKind,
     WorthQueryWorkflowGraphStepOutcome, WorthQueryWorkflowProviderPlanPermit,
     WorthQueryWorkflowReadmissionCleanupInspection, WorthQueryWorkflowReadmissionCleanupOutcome,

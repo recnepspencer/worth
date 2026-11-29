@@ -74,6 +74,15 @@ mod domain_computation_primary_graph_application_runtime_inbound_occurrence {
             self.inner
                 .install_inbound_occurrence_verifier::<Operation, Input>(operation, verifier)
         }
+
+        pub(crate) fn install_inbound_route<Operation, Input>(
+            &self,
+            operation: &WorthQueryInstalledApplicationOperation<Schema, Operation, Input>,
+            verifier: Arc<dyn WorthQueryInboundOccurrenceVerifier>,
+            completion: crate::publication_boundary::inbound_completion::InstalledInboundCompletion,
+        ) -> Result<WorthQueryInboundVerifierHandle, WorthQueryInboundVerifierInstallationDenial> {
+            self.inner.install_inbound_route(operation, verifier, Some(completion))
+        }
     }
 }
 

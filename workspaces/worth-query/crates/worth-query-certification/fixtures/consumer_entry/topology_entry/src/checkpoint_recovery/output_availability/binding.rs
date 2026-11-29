@@ -53,9 +53,6 @@ macro_rules! binding {
             const HANDLER_IDENTITY: &'static str = concat!("availability-handler-", $id);
             const IDEMPOTENCY_IDENTITY: &'static str = concat!("availability-command-", $id);
 
-            fn workflow_execution_requirements() -> ApplicationWorkflowExecutionRequirements {
-                ApplicationWorkflowExecutionRequirements::not_applicable()
-            }
             fn scope_field() -> BodyKey {
                 BodyKey::at("BodyKey")
             }

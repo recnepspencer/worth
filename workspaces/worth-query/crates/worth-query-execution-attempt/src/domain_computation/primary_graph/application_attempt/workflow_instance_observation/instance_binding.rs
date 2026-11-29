@@ -36,6 +36,11 @@ pub(super) fn ended_state_denial(
 ) -> Option<WorthQueryApplicationAttemptDenial> {
     for (ended, denial_kind, subject) in [
         (
+            WorkflowInstanceState::DeadlineElapsed,
+            WorthQueryApplicationAttemptDenialKind::WorkflowInstanceDeadlineElapsed,
+            "workflow instance total deadline has elapsed",
+        ),
+        (
             WorkflowInstanceState::Terminated,
             WorthQueryApplicationAttemptDenialKind::WorkflowInstanceTerminated,
             "workflow instance was ended by its business termination action",

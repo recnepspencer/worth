@@ -68,9 +68,6 @@ impl ApplicationMutationBinding<NumericSchema> for Binding {
     const IDENTITY: &'static str = "numeric-correction.reciprocal-binding.v1";
     const HANDLER_IDENTITY: &'static str = "numeric-correction.reciprocal-handler.v1";
     const IDEMPOTENCY_IDENTITY: &'static str = "numeric-correction.reciprocal-key.v1";
-    fn workflow_execution_requirements() -> ApplicationWorkflowExecutionRequirements {
-        ApplicationWorkflowExecutionRequirements::not_applicable()
-    }
     fn scope_field() -> Key {
         Key::at("Key")
     }

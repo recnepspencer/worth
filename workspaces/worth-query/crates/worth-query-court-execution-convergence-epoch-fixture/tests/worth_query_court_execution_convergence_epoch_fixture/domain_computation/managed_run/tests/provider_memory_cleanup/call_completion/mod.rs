@@ -31,10 +31,10 @@ pub fn complete_call(
 pub fn complete_workflow_memory_call(
     execution: &worth_query_execution::court_doors_for_test::domain_computation::primary_graph::application_contribution::request_execution::advancement::test_host_policy::TestHostRequest<'_>,
 
-    running: worth_query_execution::facade::domain_computation::WorthQueryRunningWorkflowRun,
+    running: worth_query_execution::facade::domain_computation::WorthQueryRunningWorkflow,
     graph: &WorthQueryInstalledGraphParticipationAuthority,
     scope: &str,
-) -> worth_query_execution::facade::domain_computation::WorthQueryRunningWorkflowRun {
+) -> worth_query_execution::facade::domain_computation::WorthQueryRunningWorkflow {
     let active = {
         let installed_fixture_phase = running.fixture_phase_for_test(execution);
         running.begin_stage_graph_execution(

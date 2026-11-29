@@ -27,6 +27,28 @@ pub use crate::domain_computation::primary_graph::application_contribution::prod
 
 pub use crate::domain_computation::primary_graph::application_installation::WorthQueryBoundProgramRecoverySource;
 
+pub mod inbound_completion {
+    use std::sync::Arc;
+    use crate::facade::primary_graph::{
+        WorthQueryInboundOccurrenceVerifier, WorthQueryInboundVerifierHandle,
+        WorthQueryInboundVerifierInstallationDenial, WorthQueryPrimaryGraphApplicationRuntime,
+    };
+    use worth_query_installation::facade::{ApplicationSchema, WorthQueryInstalledApplicationOperation};
+
+    pub use worth_query_execution_query::facade::domain_computation::primary_graph::application_runtime::inbound_publication::atomic::{
+        InboundCompletionRequest, InboundDomainPublication, InstalledInboundCompletion,
+    };
+
+    pub fn install<Schema: ApplicationSchema, Operation, Input>(
+        runtime: &WorthQueryPrimaryGraphApplicationRuntime<Schema>,
+        operation: &WorthQueryInstalledApplicationOperation<Schema, Operation, Input>,
+        verifier: Arc<dyn WorthQueryInboundOccurrenceVerifier>,
+        completion: InstalledInboundCompletion,
+    ) -> Result<WorthQueryInboundVerifierHandle, WorthQueryInboundVerifierInstallationDenial> {
+        runtime.install_inbound_route(operation, verifier, completion)
+    }
+}
+
 pub mod original_read_outputs {
     pub use crate::domain_computation::primary_graph::application_query::observed_source::capture_original_operation_source;
     pub use crate::domain_computation::primary_graph::WorthQueryOriginalReadOutputDenial;

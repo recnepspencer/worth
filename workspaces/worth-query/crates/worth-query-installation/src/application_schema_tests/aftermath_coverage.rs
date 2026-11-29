@@ -82,58 +82,18 @@ fn index_for<Schema: ApplicationSchema>() -> WorthQueryInstalledPackageIndex {
 }
 
 #[test]
-fn covered_preimage_demand_installs_with_operation_decision_reads() {
+fn covered_recorded_inverse_is_refused_at_operation_installation() {
     let index = index_for::<CoveredAftermathSchema>();
     let schema = index
         .bind_application_schema(CoveredAftermathSchema::declaration().unwrap())
         .unwrap();
-    let installed = schema
-        .installed_operation(ApplicationOperationRef::<
-            CoveredAftermathSchema,
-            TestOperation<CoveredAftermathSchema>,
-            TestInput,
-        >::from_declaration())
-        .expect("covered demand must install through operation compile");
-    let aftermath = installed
-        .contracts()
-        .aftermath()
-        .expect("aftermath compiles onto the operation");
-    assert_eq!(
-        aftermath.published_posture(),
-        crate::facade::PublishedAftermathPosture::Reversible
-    );
-    assert!(
-        installed
-            .contracts()
-            .graph_reads()
-            .roles()
-            .iter()
-            .flat_map(|role| role.read_scopes())
-            .any(|read| matches!(
-                read,
-                crate::facade::WorthQueryOperationGraphReadScope::NativeProjection(scope)
-                    if scope.projection().mask().paths().iter().any(|path| {
-                        path.fields().iter().any(|field| field.as_str() == "PrincipalIdentityField")
-                    })
-            )),
-        "coverage must be retained in the operation's installed typed reads"
-    );
-}
-
-#[test]
-fn uncovered_preimage_demand_denies_operation_installation_by_name() {
-    let index = index_for::<UncoveredAftermathSchema>();
-    let schema = index
-        .bind_application_schema(UncoveredAftermathSchema::declaration().unwrap())
-        .unwrap();
-    let denial = match schema.installed_operation(ApplicationOperationRef::<
-        UncoveredAftermathSchema,
-        TestOperation<UncoveredAftermathSchema>,
+    let result = schema.installed_operation(ApplicationOperationRef::<
+        CoveredAftermathSchema,
+        TestOperation<CoveredAftermathSchema>,
         TestInput,
-    >::from_declaration())
-    {
-        Ok(_) => panic!("uncovered pre-image demand must deny operation installation"),
-        Err(denial) => denial,
+    >::from_declaration());
+    let Err(denial) = result else {
+        panic!("recorded inverse cannot be installed");
     };
     assert_eq!(
         denial.kind(),

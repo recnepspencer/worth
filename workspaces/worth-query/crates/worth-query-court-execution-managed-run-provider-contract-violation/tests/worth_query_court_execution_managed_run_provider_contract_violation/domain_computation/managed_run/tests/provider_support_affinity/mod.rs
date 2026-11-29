@@ -184,7 +184,7 @@ fn workflow_stage_safe_point_family_must_match_the_running_bridge_basis() {
 pub fn foreign_safe_point_workflow(
     resource_request: worth_execution::ExecutionRequest<'_, '_>,
 ) -> (
-    worth_query_execution::facade::domain_computation::WorthQueryRunningWorkflowRun,
+    worth_query_execution::facade::domain_computation::WorthQueryRunningWorkflow,
     WorthQueryInstalledGraphParticipationAuthority,
     Arc<AtomicUsize>,
 ) {

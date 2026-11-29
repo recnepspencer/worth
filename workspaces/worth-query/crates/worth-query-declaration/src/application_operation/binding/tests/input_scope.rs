@@ -41,10 +41,8 @@ macro_rules! binding {
             const IDENTITY: &'static str = $id;
             const HANDLER_IDENTITY: &'static str = concat!($id, ".handler");
             const IDEMPOTENCY_IDENTITY: &'static str = concat!($id, ".command");
-            fn workflow_execution_requirements(
-            ) -> crate::application_operation::ApplicationWorkflowExecutionRequirements {
-                RenameBinding::workflow_execution_requirements()
-            }
+            const WORKFLOW_POSTURE: crate::application_operation::WorkflowPosture<MutationSchema> =
+                RenameBinding::WORKFLOW_POSTURE;
             fn scope_field() -> AccountIdField {
                 RenameBinding::scope_field()
             }

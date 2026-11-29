@@ -129,11 +129,35 @@ impl<Schema, Operation, Input, const AFTERMATH_DECIDED: bool>
                     protocol,
                     source_identity,
                     limits,
+                    completion_operation: None,
                 }),
             }),
             aftermath: self.aftermath,
             marker: PhantomData,
         }
+    }
+}
+
+impl<Schema, Operation, Input, const AFTERMATH_DECIDED: bool>
+    ApplicationOperationDefinitionBuilder<Schema, Operation, Input, true, AFTERMATH_DECIDED>
+where
+    Schema: super::super::ApplicationSchema,
+{
+    /// Bind the exact operation required in the inbound completion publication.
+    pub fn on_complete_operation<Op>(
+        mut self,
+    ) -> Result<Self, super::super::ApplicationSchemaDeclarationDenial>
+    where
+        Op: super::super::ApplicationOperationMarkerIdentity<Schema>,
+    {
+        use super::super::ApplicationSchemaDeclarationDenial::InvalidInboundCompletionOperation;
+        let inbound = self.external_effect.as_mut().and_then(|effect| effect.inbound.as_mut())
+            .ok_or(InvalidInboundCompletionOperation)?;
+        if inbound.completion_operation.is_some() {
+            return Err(InvalidInboundCompletionOperation);
+        }
+        inbound.completion_operation = Some(Op::IDENTIFIER.to_owned());
+        Ok(self)
     }
 }
 

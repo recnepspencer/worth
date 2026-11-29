@@ -24,7 +24,7 @@ impl WorthQueryWorkflowCommittedAssociation {
         bridge_runtime: &worth_runtime_bridge::facade::RuntimeBridge,
         owner: &WorthQueryWorkflowReadmissionProgressionPermit,
     ) -> (
-        crate::domain_computation::managed_run::WorthQueryRunningWorkflowRun,
+        crate::domain_computation::managed_run::WorthQueryRunningWorkflow,
         worth_runtime_bridge::facade::BridgeExecutionBasisReadmissionCounters,
     ) {
         self.resource

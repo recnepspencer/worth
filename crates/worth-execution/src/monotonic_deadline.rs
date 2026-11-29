@@ -26,6 +26,24 @@ enum Deadline {
 }
 
 impl MonotonicClock {
+    /// Build a deadline from an exact coordinate on this clock's boot timeline.
+    pub fn deadline_at_coordinate(&self, at: MonotonicInstant) -> Option<MonotonicDeadline> {
+        Some(MonotonicDeadline(Deadline::At(ClockDeadline {
+            instant: self.project(at)?,
+            coordinate: Some(at),
+            clock: self.clone(),
+        })))
+    }
+
+    /// Project a civil deadline once. Later checks depend only on the
+    /// same monotonic timeline. Failure to sample or represent it is explicit.
+    pub fn deadline_at_unix_time(&self, unix_time: Duration) -> Option<MonotonicDeadline> {
+        let observed = self.sampler().monotonic();
+        let wall = Duration::from_nanos(self.sampler().wall().ok()?.unix_nanos());
+        let deadline = observed.checked_add(unix_time.saturating_sub(wall))?;
+        self.deadline_at_coordinate(deadline)
+    }
+
     pub fn deadline_at(&self, instant: Instant) -> MonotonicDeadline {
         MonotonicDeadline(Deadline::At(ClockDeadline {
             instant,

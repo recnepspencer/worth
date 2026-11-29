@@ -21,6 +21,7 @@ pub use worth_query_execution_lineage::facade::primary_graph::application_attemp
 /// application runtime's `compare_and_commit_application` with an idempotency
 /// binding. Building it changed nothing.
 pub struct WorthQueryApplicationEffectProgram<Schema, Operation, Input, Scope> {
+    pub(crate) inbound_completion: Option<Arc<crate::domain_computation::application_aftermath::WorthQueryAcceptedInboundOccurrence>>,
     pub(crate) producer_round_limits: (std::num::NonZeroUsize, std::num::NonZeroUsize),
     pub(crate) authored_stages: Vec<crate::ports::OpaqueAuthoredEditStage<Schema>>,
     pub(crate) synchronous_outputs: Vec<crate::domain_computation::primary_graph::application_contribution::producer::synchronous_outputs::CapturedSynchronousOutputs>,
@@ -74,6 +75,7 @@ impl<Schema, Operation, Input, Scope>
             savepoint_transaction: None,
             synchronous_outputs: Vec::new(),
             authored_stages: Vec::new(),
+            inbound_completion: None,
             producer_round_limits: crate::domain_computation::primary_graph::application_contribution::producer::synchronous_outputs::default_producer_round_bounds(),
             read_set,
             effects,
@@ -87,6 +89,30 @@ impl<Schema, Operation, Input, Scope>
             output_currentness_facts,
             content_attachments: Default::default(),
         }
+    }
+
+    /// Bind accepted custody to this already authorized operation and product.
+    #[doc(hidden)]
+    pub fn bind_inbound_completion(
+        &mut self,
+        accepted: Arc<crate::domain_computation::application_aftermath::WorthQueryAcceptedInboundOccurrence>,
+    ) -> Result<(), super::super::WorthQueryApplicationAttemptDenial> {
+        use worth_query_execution_runtime::facade::ports::ProductBranchLeaseInternalPort as _;
+        let owner = accepted.owner();
+        let operation = owner.record().inbound().and_then(|route| route.completion_operation());
+        if self.inbound_completion.is_some()
+            || operation != Some(self.read_set.admission.operation())
+            || owner.committed_product_publication().product_incarnation()
+                != self.read_set.lease.product().observation().lifecycle_incarnation()
+            || owner.relational_runtime_instance_id() != self.read_set.lease.handle().relational_runtime_instance_id()
+        {
+            return Err(super::super::WorthQueryApplicationAttemptDenial::new(
+                super::super::WorthQueryApplicationAttemptDenialKind::InboundCompletionBindingMismatch,
+                "accepted inbound completion is outside the admitted operation or product",
+            ));
+        }
+        self.inbound_completion = Some(accepted);
+        Ok(())
     }
 
     /// Original host controls, carried as facts rather than execution custody.

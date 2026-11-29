@@ -222,7 +222,7 @@ pub fn workflow_session_run(
     label: &str,
     resource_request: worth_execution::ExecutionRequest<'_, '_>,
 ) -> (
-    worth_query_execution::facade::domain_computation::WorthQueryRunningWorkflowRun,
+    worth_query_execution::facade::domain_computation::WorthQueryRunningWorkflow,
     WorthQueryInstalledGraphParticipationAuthority,
 ) {
     workflow_session_run_with_output(label, None, resource_request)
@@ -235,7 +235,7 @@ pub fn workflow_session_run_with_output(
     >,
     resource_request: worth_execution::ExecutionRequest<'_, '_>,
 ) -> (
-    worth_query_execution::facade::domain_computation::WorthQueryRunningWorkflowRun,
+    worth_query_execution::facade::domain_computation::WorthQueryRunningWorkflow,
     WorthQueryInstalledGraphParticipationAuthority,
 ) {
     let (installer, graph, provider_support) = install_workflow_session_graph();
@@ -314,7 +314,7 @@ pub fn workflow_session_resources(
 }
 
 pub fn cleanup_workflow(
-    running: worth_query_execution::facade::domain_computation::WorthQueryRunningWorkflowRun,
+    running: worth_query_execution::facade::domain_computation::WorthQueryRunningWorkflow,
 ) {
     let outcome = running
         .terminate_for_convergence_for_test(WorthQueryManagedRunTerminalKind::Failed)

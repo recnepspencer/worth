@@ -40,7 +40,7 @@ pub use column::{Column, ColumnKey};
 pub use column_identity::ColumnIdentity;
 pub use column_posture::ColumnPosture;
 pub use declaration::{
-    declaration_builder, declare, relation_integrity, visit_correction, Aspect, Entity, Fragment,
+    declaration_builder, declare, relation_integrity, visit_compensating_action, Aspect, Entity, Fragment,
     NoBindings, Registration, Relation,
 };
 pub use entity_edit::{EntityEdit, FieldEdit};

@@ -29,12 +29,13 @@ pub(super) type JournalEntity = WorthQueryInvariantEntityIdentity<BankSchema, Jo
 pub(super) type PostingEntity = WorthQueryInvariantEntityIdentity<BankSchema, Posting>;
 pub(super) type PaymentEntity = WorthQueryInvariantEntityIdentity<BankSchema, PaymentIntent>;
 pub(super) type PrincipalEntity = WorthQueryInvariantEntityIdentity<BankSchema, Principal>;
-pub(super) type ProjectionReader<'reader, 'runtime, Operation> =
+pub(super) type ProjectionReader<'reader, 'runtime, Operation, const MUTABLE: bool = true> =
     WorthQueryApplicationOperationInvariantProjectionReader<
         'reader,
         'runtime,
         BankSchema,
         Operation,
+        MUTABLE,
     >;
 
 pub(super) struct BoundedProjectionState {
@@ -50,8 +51,8 @@ enum ProjectionDependencyMode {
 }
 
 impl BoundedProjectionState {
-    pub(super) fn new<Operation>(
-        reader: &ProjectionReader<'_, '_, Operation>,
+    pub(super) fn new<Operation, const MUTABLE: bool>(
+        reader: &ProjectionReader<'_, '_, Operation, MUTABLE>,
     ) -> Result<Self, BankProjectionDenial> {
         let version = BankSnapshotVersion::new(reader.version().as_u64())
             .ok_or(BankProjectionDenial::InvalidSnapshotVersion)?;
@@ -62,8 +63,8 @@ impl BoundedProjectionState {
         })
     }
 
-    pub(super) fn for_capability_projection<Operation>(
-        reader: &ProjectionReader<'_, '_, Operation>,
+    pub(super) fn for_capability_projection<Operation, const MUTABLE: bool>(
+        reader: &ProjectionReader<'_, '_, Operation, MUTABLE>,
     ) -> Result<Self, BankProjectionDenial> {
         let mut state = Self::new(reader)?;
         state.dependency_mode = ProjectionDependencyMode::CapabilityOnly;

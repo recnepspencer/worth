@@ -1,4 +1,5 @@
 use std::{num::NonZeroUsize, sync::Arc};
+use worth_query_declaration::facade::application_query::HistoryRefValue;
 use worth_relational::facade::history::{
     RelationalRecordHistoryChange, RelationalRecordHistoryPage,
 };
@@ -20,6 +21,7 @@ pub struct WorthQueryApplicationHistoryPage {
     pub(crate) world: Option<Arc<RetainedWorldPage>>,
     pub(crate) native: Option<RelationalRecordHistoryPage>,
     pub(crate) complete: bool,
+    pub(crate) continuation: Option<HistoryRefValue>,
     pub(crate) source_visits: usize,
     pub(crate) newly_owned_bytes: usize,
     pub(crate) authorization_work: super::super::WorthQueryApplicationAuthorizationWorkEvidence,
@@ -28,9 +30,15 @@ pub struct WorthQueryApplicationHistoryPage {
 /// Borrowed canonical metadata, without a Native cursor, retained source or payload image.
 pub struct WorthQueryApplicationHistoryEntry<'page> {
     native: &'page RelationalRecordHistoryChange,
+    producer: Option<HistoryRefValue>,
 }
 
 impl WorthQueryApplicationHistoryEntry<'_> {
+    /// Opaque occurrence reference from the World commit paired with this row.
+    pub fn produced_by(&self) -> Option<HistoryRefValue> {
+        self.producer
+    }
+
     pub fn commit_id(&self) -> worth_relational::facade::history::CommitId {
         self.native.commit_id()
     }
@@ -70,11 +78,25 @@ impl WorthQueryApplicationHistoryEntry<'_> {
 
 impl WorthQueryApplicationHistoryPage {
     pub fn entries(&self) -> impl Iterator<Item = WorthQueryApplicationHistoryEntry<'_>> {
+        let producer = self.producer_reference();
         self.native
             .iter()
             .flat_map(RelationalRecordHistoryPage::entries)
-            .map(|native| WorthQueryApplicationHistoryEntry { native })
+            .map(move |native| WorthQueryApplicationHistoryEntry { native, producer })
     }
+    /// The already paired World publication underlying these history entries.
+    pub fn producer_reference(&self) -> Option<HistoryRefValue> {
+        if self.is_root_import() || self.native.as_ref()?.entries().next().is_none() {
+            return None;
+        }
+        self.product_commit().map(super::reference::occurrence_reference)
+    }
+
+    /// Resume this page's retained position through a fresh governed request.
+    pub const fn continuation(&self) -> Option<HistoryRefValue> {
+        self.continuation
+    }
+
     pub const fn is_complete(&self) -> bool {
         self.complete
     }

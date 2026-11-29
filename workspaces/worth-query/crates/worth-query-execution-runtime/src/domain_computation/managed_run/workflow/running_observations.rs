@@ -5,7 +5,7 @@ pub(in crate::domain_computation::managed_run) enum StageGraphCallDenial {
     Binding(crate::domain_computation::WorthQueryGraphCallBindingDenial),
 }
 
-impl WorthQueryRunningWorkflowRun {
+impl WorthQueryRunningWorkflow {
     pub fn resources(
         &self,
     ) -> &worth_query_admission::facade::resource_admission::WorthQueryAdmittedWorkflowResourcePlan

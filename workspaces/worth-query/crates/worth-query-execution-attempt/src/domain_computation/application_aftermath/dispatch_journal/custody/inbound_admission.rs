@@ -73,15 +73,15 @@ impl QueryInboundJournalAdmission<'_> {
     }
     pub fn expire(
         &self,
-        key: QueryInboundMessageKey,
+        expiry: crate::domain_computation::application_aftermath::external_effect::inbound::custody::cleanup::ExpiredInboundMessage,
         terminal: &crate::domain_computation::primary_graph::provider::WorthQueryCanonicalInboundCompletion,
-        now_unix_seconds: u64,
         request: &ExecutionRequest<'_, '_>,
     ) -> Result<(), QueryDispatchJournalDenial> {
-        let Some(recorded) = self.message(&key) else {
+        let key = expiry.key();
+        let Some(recorded) = self.message(key) else {
             return Ok(());
         };
-        if recorded.accepted.claims.expires_at_unix_seconds >= now_unix_seconds
+        if expiry.correlation() != terminal.correlation()
             || recorded.acknowledgement != Some(terminal.completion_world_commit().ordinal())
             || !terminal.matches_recorded_message(
                 &recorded.accepted,
@@ -90,7 +90,7 @@ impl QueryInboundJournalAdmission<'_> {
         {
             return Err(QueryDispatchJournalDenial::MalformedFrame);
         }
-        self.publish(QueryInboundRecord::Expired { message: key }, request)
+        self.publish(QueryInboundRecord::Expired { message: key.clone() }, request)
     }
     pub fn publish(
         &self,

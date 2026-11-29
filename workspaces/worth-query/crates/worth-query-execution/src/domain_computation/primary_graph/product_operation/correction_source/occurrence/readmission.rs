@@ -118,7 +118,7 @@ impl HomeCorrectionOccurrence {
             request,
         )
         .map_err(|_| Denial::SemanticMaterialUnavailable)?;
-        output_fields::validate(capture, &aftermath, &correspondence)?;
+        output_fields::validate(capture)?;
         Ok(Arc::new(Self {
             material,
             binding: descriptor.binding_type(),

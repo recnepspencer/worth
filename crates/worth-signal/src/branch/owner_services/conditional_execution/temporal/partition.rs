@@ -72,6 +72,11 @@ where
     I: Copy + Ord,
     T: Copy + Ord,
 {
+    /// Inspect the next scheduled tick without promoting any wake.
+    pub fn next_wake(&self) -> Result<Option<crate::data::temporal::ClockTick>, SignalConditionalTemporalPartitionDenial> {
+        self.with_admitted_partition(|state| Ok(state.temporal.frontier_snapshot().next_due_tick()))
+    }
+
     pub fn issuance_basis(&self) -> &AdmittedSignalBranchBasis {
         &self.basis
     }

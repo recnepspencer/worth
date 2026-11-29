@@ -38,7 +38,12 @@ fn a_no_effect_terminal_ack_remains_maintainable_after_the_callback_caller_leave
     );
     assert_eq!(report.performed(), 1);
     assert_eq!(report.remaining(), 0);
+    let wake = home.runtime().runtime().next_inbound_wake(&route.handle)
+        .expect("settled inbound custody schedules expiry");
+    assert!(!wake.is_elapsed());
+    owners.now.step_wall_back(std::time::Duration::from_secs(30));
     owners.expire_messages();
+    assert!(wake.is_elapsed());
     assert_eq!(
         home.runtime()
             .runtime()

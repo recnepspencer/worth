@@ -23,7 +23,7 @@ where
     Binding: ApplicationMutationBinding<BankSchema>,
     Capability: ApplicationCapabilityMarkerIdentity + WorthQueryPortableType,
 {
-    assert!(Binding::WORKFLOW_CONTROL && Binding::REQUIRES_APPLICATION_PROGRAM);
+    assert!(Binding::WORKFLOW_POSTURE.is_control() && Binding::WORKFLOW_POSTURE.requires_program());
     [
         Capability::IDENTIFIER,
         Capability::PORTABLE_TYPE_NAME,

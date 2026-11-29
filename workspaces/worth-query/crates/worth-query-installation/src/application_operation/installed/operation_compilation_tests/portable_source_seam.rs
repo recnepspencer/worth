@@ -8,21 +8,6 @@ use worth_query_declaration::facade::application_aftermath::{
 use super::*;
 
 #[test]
-fn retained_portable_reads_are_the_aftermath_coverage_source() {
-    let portable_members = members("freeze", "freeze", 64);
-    let mut divergent_summaries = portable_members.clone();
-    for member in &mut divergent_summaries {
-        if let ApplicationSchemaMember::OperationDecisionRead { operation, .. } = member {
-            *operation = "sibling".to_owned();
-        }
-    }
-
-    let installed = compile_with_portable_members(&divergent_summaries, &portable_members)
-        .expect("retained portable read covers the inverse despite divergent summaries");
-    assert!(installed.aftermath().is_some());
-}
-
-#[test]
 fn retained_portable_reconciliation_is_the_installed_source() {
     let portable_members = external_owner_members("portable-confirmation");
     let divergent_summaries = external_owner_members("member-summary-confirmation");

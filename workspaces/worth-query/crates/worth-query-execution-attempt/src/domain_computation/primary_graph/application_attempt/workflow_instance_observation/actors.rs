@@ -53,6 +53,7 @@ pub fn observe(
             WorkflowInstanceState::Completed
             | WorkflowInstanceState::Cancelled
             | WorkflowInstanceState::Terminated
+            | WorkflowInstanceState::DeadlineElapsed
             | WorkflowInstanceState::Migrated,
         ) => true,
         None => return Err(denial("workflow instance state is unsupported")),

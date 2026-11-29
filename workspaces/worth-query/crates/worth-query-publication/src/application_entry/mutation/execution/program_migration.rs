@@ -36,7 +36,7 @@ where
         >,
         WorthQueryApplicationProgramMigrationPreparationDenial,
     > {
-        if <Intent::Binding as ApplicationMutationBinding<Schema>>::REQUIRES_WORKFLOW_AUTHORITY {
+        if <Intent::Binding as ApplicationMutationBinding<Schema>>::WORKFLOW_POSTURE.requires_workflow_authority() {
             return Err(
                 WorthQueryApplicationProgramMigrationPreparationDenial::Request(
                     WorthQueryApplicationRequestMutationDenial::RequiresWorkflowTransition,

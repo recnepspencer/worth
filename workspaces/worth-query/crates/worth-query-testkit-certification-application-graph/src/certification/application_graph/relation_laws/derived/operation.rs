@@ -52,9 +52,6 @@ impl<L: LawPolicy> ApplicationMutationBinding<GraphSchema<L>> for CountBinding<L
     const IDENTITY: &'static str = "worth.query.derived.count-binding.v1";
     const HANDLER_IDENTITY: &'static str = "worth.query.derived.count-handler.v1";
     const IDEMPOTENCY_IDENTITY: &'static str = "worth.query.derived.count-command.v1";
-    fn workflow_execution_requirements() -> ApplicationWorkflowExecutionRequirements {
-        ApplicationWorkflowExecutionRequirements::not_applicable()
-    }
     fn scope_field() -> GraphKey<GraphSchema<L>> {
         node_key::<GraphSchema<L>>()
     }

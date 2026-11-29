@@ -20,6 +20,7 @@ mod tests {
     fn exact_effect_installs_and_old_operation_has_no_inbound_support() {
         let one = NonZeroU64::new(1).unwrap();
         let member = ApplicationSchemaMember::OperationInboundOccurrence {
+            completion_operation: None,
             operation: "notify".to_owned(),
             effect: "death-notice".to_owned(),
             protocol: ApplicationInboundOccurrenceProtocol::new(

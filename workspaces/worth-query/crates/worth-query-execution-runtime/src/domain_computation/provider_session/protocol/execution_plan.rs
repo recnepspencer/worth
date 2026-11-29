@@ -11,7 +11,7 @@ use super::{
 };
 
 use crate::domain_computation::managed_run::{
-    WorthQueryRunningDirectRun, WorthQueryRunningWorkflowRun,
+    WorthQueryRunningDirectRun, WorthQueryRunningWorkflow,
 };
 use crate::domain_computation::provider_session::graph_provider::bounded_step::provider_anchor::WorthQueryGraphProviderAnchor;
 
@@ -91,7 +91,7 @@ mod direct;
 
 pub(super) enum WorthQueryProviderRunCustody<'run> {
     Direct(&'run mut WorthQueryRunningDirectRun),
-    Workflow(&'run mut WorthQueryRunningWorkflowRun),
+    Workflow(&'run mut WorthQueryRunningWorkflow),
     CoupledDirect(Box<owned_direct::OwnedDirectRun>),
 }
 
@@ -164,7 +164,7 @@ impl<'run> WorthQueryAdmittedProviderExecutionPlan<'run> {
     }
 
     pub fn workflow_stage(
-        run: &'run mut WorthQueryRunningWorkflowRun,
+        run: &'run mut WorthQueryRunningWorkflow,
         stage_identity: &str,
         graph: &WorthQueryInstalledGraphParticipationAuthority,
         owner: &crate::domain_computation::managed_run::WorthQueryWorkflowProviderPlanPermit,

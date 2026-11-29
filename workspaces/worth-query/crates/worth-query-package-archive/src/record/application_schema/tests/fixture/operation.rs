@@ -38,29 +38,3 @@ pub(super) fn aftermath_contract() -> PortableApplicationAftermathContract {
         Some(DeclaredReconciliationProcedure::new("reconcile")),
     )
 }
-
-pub(super) fn inverse_aftermath_contract() -> PortableApplicationAftermathContract {
-    let demand = PortablePreImageDemand::from_untrusted_fields(
-        ARCHIVE_DECODE,
-        vec![PortablePreImageLocus::from_untrusted_fields(
-            ARCHIVE_DECODE,
-            text("Entity"),
-            text("Aspect"),
-            text("field"),
-        )],
-        512,
-    );
-    let inverse = PortableRecordedInverse::from_untrusted_fields(
-        ARCHIVE_DECODE,
-        text("Reverse"),
-        DeclaredLoweringCorrespondenceRef::new("reverse-correspondence"),
-        DeclaredAftermathPostcondition::ExactPriorTruth,
-        demand,
-    );
-    PortableApplicationAftermathContract::from_untrusted_fields(
-        ARCHIVE_DECODE,
-        DeclaredCorrectionAuthority::RuntimeAlone,
-        Some(PortableCorrectionMechanism::RecordedInverse(inverse)),
-        None,
-    )
-}

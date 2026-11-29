@@ -62,12 +62,14 @@ pub(super) struct ComponentPortDescriptor {
 /// ```
 #[derive(Debug)]
 pub struct ApplicationWorkflowComponentNodeRef<Kind> {
-    pub(super) inner: ApplicationWorkflowNodeRef<Kind>,
+    pub(super) inner: ApplicationWorkflowNodeRef<ComponentGraph, Kind>,
     pub(super) owner: Arc<ComponentAuthoringOwner>,
 }
 
 #[derive(Debug)]
 pub(super) struct ComponentAuthoringOwner;
+
+pub(super) enum ComponentGraph {}
 
 impl<Kind> PartialEq for ApplicationWorkflowComponentNodeRef<Kind> {
     fn eq(&self, other: &Self) -> bool {
@@ -169,7 +171,8 @@ where
     }
 }
 
-pub struct ExpandedWorkflowComponent {
+pub struct ExpandedWorkflowComponent<Graph> {
+    pub(super) graph: PhantomData<fn() -> Graph>,
     pub(super) component: ApplicationWorkflowComponentIdentity,
     pub(super) occurrence: String,
     pub(super) ports: Vec<ComponentPortDescriptor>,
@@ -177,21 +180,23 @@ pub struct ExpandedWorkflowComponent {
 }
 
 #[derive(Debug, Eq, PartialEq)]
-pub struct ApplicationWorkflowComponentInputBinding<Kind> {
-    node: ApplicationWorkflowNodeRef<Kind>,
+pub struct ApplicationWorkflowComponentInputBinding<Graph, Kind> {
+    node: ApplicationWorkflowNodeRef<Graph, Kind>,
 }
 
-impl<Kind> ApplicationWorkflowComponentInputBinding<Kind> {
+impl<Graph, Kind> ApplicationWorkflowComponentInputBinding<Graph, Kind> {
     pub fn identity(&self) -> &ApplicationWorkflowNodeIdentity {
         self.node.identity()
     }
 }
 
-impl<Kind> binding_seal::Sealed for ApplicationWorkflowComponentInputBinding<Kind> {}
+impl<Graph, Kind> binding_seal::Sealed for ApplicationWorkflowComponentInputBinding<Graph, Kind> {}
 
-impl<Kind> ApplicationWorkflowInputBinding<Kind>
-    for ApplicationWorkflowComponentInputBinding<Kind>
+impl<Graph, Kind> ApplicationWorkflowInputBinding<Kind>
+    for ApplicationWorkflowComponentInputBinding<Graph, Kind>
 {
+    type Graph = Graph;
+
     fn workflow_node_identity(&self) -> &ApplicationWorkflowNodeIdentity {
         self.node.identity()
     }
@@ -207,28 +212,30 @@ impl<Kind> ApplicationWorkflowInputBinding<Kind>
 /// };
 /// fn reverse_port_direction<Spec: ApplicationWorkflowSpec>(
 ///     builder: &mut ApplicationWorkflowDefinitionBuilder<Spec>,
-///     source: &ApplicationWorkflowNodeRef<ApplicationWorkflowOperationNode>,
-///     output: &ApplicationWorkflowComponentOutputBinding<ApplicationWorkflowAssessmentNode>,
+///     source: &ApplicationWorkflowNodeRef<Spec, ApplicationWorkflowOperationNode>,
+///     output: &ApplicationWorkflowComponentOutputBinding<Spec, ApplicationWorkflowAssessmentNode>,
 /// ) {
 ///     builder.proposal_for_assessment(source, output);
 /// }
 /// ```
 #[derive(Debug, Eq, PartialEq)]
-pub struct ApplicationWorkflowComponentOutputBinding<Kind> {
-    node: ApplicationWorkflowNodeRef<Kind>,
+pub struct ApplicationWorkflowComponentOutputBinding<Graph, Kind> {
+    node: ApplicationWorkflowNodeRef<Graph, Kind>,
 }
 
-impl<Kind> ApplicationWorkflowComponentOutputBinding<Kind> {
+impl<Graph, Kind> ApplicationWorkflowComponentOutputBinding<Graph, Kind> {
     pub fn identity(&self) -> &ApplicationWorkflowNodeIdentity {
         self.node.identity()
     }
 }
 
-impl<Kind> binding_seal::Sealed for ApplicationWorkflowComponentOutputBinding<Kind> {}
+impl<Graph, Kind> binding_seal::Sealed for ApplicationWorkflowComponentOutputBinding<Graph, Kind> {}
 
-impl<Kind> ApplicationWorkflowOutputBinding<Kind>
-    for ApplicationWorkflowComponentOutputBinding<Kind>
+impl<Graph, Kind> ApplicationWorkflowOutputBinding<Kind>
+    for ApplicationWorkflowComponentOutputBinding<Graph, Kind>
 {
+    type Graph = Graph;
+
     fn workflow_node_identity(&self) -> &ApplicationWorkflowNodeIdentity {
         self.node.identity()
     }
@@ -242,11 +249,11 @@ pub struct ExpandedWorkflowComponentInComponent {
     pub(super) owner: Arc<ComponentAuthoringOwner>,
 }
 
-impl ExpandedWorkflowComponent {
+impl<Graph> ExpandedWorkflowComponent<Graph> {
     pub fn input<Kind>(
         &self,
         port: &ApplicationWorkflowComponentInputPort<Kind>,
-    ) -> Result<ApplicationWorkflowComponentInputBinding<Kind>, ApplicationWorkflowAuthoringDenial>
+    ) -> Result<ApplicationWorkflowComponentInputBinding<Graph, Kind>, ApplicationWorkflowAuthoringDenial>
     {
         bind_port(
             &self.component,
@@ -266,7 +273,7 @@ impl ExpandedWorkflowComponent {
     pub fn output<Kind>(
         &self,
         port: &ApplicationWorkflowComponentOutputPort<Kind>,
-    ) -> Result<ApplicationWorkflowComponentOutputBinding<Kind>, ApplicationWorkflowAuthoringDenial>
+    ) -> Result<ApplicationWorkflowComponentOutputBinding<Graph, Kind>, ApplicationWorkflowAuthoringDenial>
     {
         bind_port(
             &self.component,

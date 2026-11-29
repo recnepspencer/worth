@@ -33,7 +33,7 @@ impl WorthQueryInboundCustody {
             .remove(&message)
             .expect("accepted message was indexed");
         let operation = accepted.operation().to_owned();
-        let expiry = accepted.claims().expires_at_unix_seconds;
+        let expiry = entry.expiry;
         assert!(self
             .compact_terminal_messages
             .insert(
@@ -53,12 +53,14 @@ impl WorthQueryInboundCustody {
                 }
             )
             .is_none());
-        self.compact_terminal_expiry
-            .entry(operation)
-            .or_default()
-            .entry(expiry)
-            .or_default()
-            .insert(message);
+        if let Some(expiry) = expiry {
+            self.compact_terminal_expiry
+                .entry(operation)
+                .or_default()
+                .entry(expiry)
+                .or_default()
+                .insert(message);
+        }
         let usage = self
             .usage_by_operation
             .get_mut(accepted.operation())
@@ -94,13 +96,16 @@ impl WorthQueryInboundCustody {
             .as_ref()
             .is_some_and(|terminal| terminal.delivery_settled())
         {
+            let expiry = entry.expiry;
             self.remove_pending(accepted);
-            self.terminal_expiry
-                .entry(accepted.operation().to_owned())
-                .or_default()
-                .entry(accepted.claims().expires_at_unix_seconds)
-                .or_default()
-                .insert(MessageKey::from_claims(accepted.claims()));
+            if let Some(expiry) = expiry {
+                self.terminal_expiry
+                    .entry(accepted.operation().to_owned())
+                    .or_default()
+                    .entry(expiry)
+                    .or_default()
+                    .insert(MessageKey::from_claims(accepted.claims()));
+            }
         }
     }
 

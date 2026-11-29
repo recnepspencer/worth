@@ -51,11 +51,8 @@ pub struct WorkflowApprovalBinding;
 pub type WorkflowAdvanceScope = ApplicationMutationFieldScope<DocumentIdentityField>;
 
 impl ApplicationMutationBinding<DocumentRetentionSchema> for WorkflowAdvanceBinding {
-    fn workflow_execution_requirements(
-    ) -> worth_query_decl::facade::application_operation::ApplicationWorkflowExecutionRequirements
-    {
-        worth_query_decl::facade::application_operation::ApplicationWorkflowExecutionRequirements::not_applicable()
-    }
+    const WORKFLOW_POSTURE: worth_query_decl::facade::application_operation::WorkflowPosture<DocumentRetentionSchema> =
+        worth_query_decl::facade::application_operation::WorkflowPosture::Control;
 
     type Input = WorkflowAdvanceInput;
     type InputBinding = WorkflowAdvanceInputBinding;
@@ -78,8 +75,6 @@ impl ApplicationMutationBinding<DocumentRetentionSchema> for WorkflowAdvanceBind
     const IDENTITY: &'static str = "worth.query.certification.workflow-advance-binding.v1";
     const HANDLER_IDENTITY: &'static str = "worth.query.certification.workflow-advance-handler.v1";
     const IDEMPOTENCY_IDENTITY: &'static str = "worth.query.certification.workflow-advance.v1";
-    const REQUIRES_APPLICATION_PROGRAM: bool = true;
-    const WORKFLOW_CONTROL: bool = true;
 
     fn scope_field() -> DocumentIdentityField {
         DocumentIdentityField::at("DocumentIdentityField")
@@ -102,11 +97,8 @@ impl ApplicationCapabilityMutationBinding<DocumentRetentionSchema> for WorkflowA
 }
 
 impl ApplicationMutationBinding<DocumentRetentionSchema> for WorkflowApprovalBinding {
-    fn workflow_execution_requirements(
-    ) -> worth_query_decl::facade::application_operation::ApplicationWorkflowExecutionRequirements
-    {
-        worth_query_decl::facade::application_operation::ApplicationWorkflowExecutionRequirements::not_applicable()
-    }
+    const WORKFLOW_POSTURE: worth_query_decl::facade::application_operation::WorkflowPosture<DocumentRetentionSchema> =
+        worth_query_decl::facade::application_operation::WorkflowPosture::Control;
 
     type Input = WorkflowAdvanceInput;
     type InputBinding = WorkflowAdvanceInputBinding;
@@ -129,8 +121,6 @@ impl ApplicationMutationBinding<DocumentRetentionSchema> for WorkflowApprovalBin
     const IDENTITY: &'static str = "worth.query.certification.workflow-approval-binding.v1";
     const HANDLER_IDENTITY: &'static str = "worth.query.certification.workflow-approval-handler.v1";
     const IDEMPOTENCY_IDENTITY: &'static str = "worth.query.certification.workflow-approval.v1";
-    const REQUIRES_APPLICATION_PROGRAM: bool = true;
-    const WORKFLOW_CONTROL: bool = true;
 
     fn scope_field() -> DocumentIdentityField {
         DocumentIdentityField::at("DocumentIdentityField")

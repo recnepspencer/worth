@@ -1,7 +1,7 @@
 // Explicit exports from the primary graph contract modules.
 pub use controls::{
     WorthQueryAdvancementEventForTest, WorthQueryAdvancementEventKindForTest, WorthQueryAdvancementIdentityForTest,
-    WorthQueryAdvancementObservationForTest, WorthQueryExecutionPlacementForTest, WorthQueryFactVerificationForTest,
+    WorthQueryAdvancementObservationForTest, WorthQueryReductionCourtSchedule, WorthQueryFactVerificationForTest,
     WorthQueryInputCutoffCandidateForTest, WorthQueryInputCutoffForTest, WorthQueryInputCutoffGateForTest,
     WorthQueryInputCutoffNativeBasisForTest, WorthQueryInputCutoffNoRowReasonForTest, WorthQueryInputCutoffOutcomeForTest,
     WorthQueryInputCutoffSettlementForTest, WorthQueryInputCutoffSettlementPostureForTest, WorthQueryMarkedOutputForTest,

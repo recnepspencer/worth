@@ -11,6 +11,7 @@ pub struct InstalledInboundOccurrenceContract {
     protocol: ApplicationInboundOccurrenceProtocol,
     source_identity: String,
     limits: ApplicationInboundOccurrenceLimits,
+    completion_operation: Option<String>,
 }
 
 impl InstalledInboundOccurrenceContract {
@@ -19,13 +20,19 @@ impl InstalledInboundOccurrenceContract {
         protocol: ApplicationInboundOccurrenceProtocol,
         source_identity: String,
         limits: ApplicationInboundOccurrenceLimits,
+        completion_operation: Option<String>,
     ) -> Self {
         Self {
             effect,
             protocol,
             source_identity,
             limits,
+            completion_operation,
         }
+    }
+
+    pub fn completion_operation(&self) -> Option<&str> {
+        self.completion_operation.as_deref()
     }
 
     pub fn effect(&self) -> &str {

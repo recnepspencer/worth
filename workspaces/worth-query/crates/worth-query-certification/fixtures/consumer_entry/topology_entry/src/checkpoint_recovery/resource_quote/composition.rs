@@ -19,13 +19,13 @@ impl worth_query_decl::facade::application_schema::ApplicationSchema for QuoteSc
     > {
         worth_query_decl::facade::application_schema::fragment::declare(Self)
     }
-    fn visit_correction<
+    fn visit_compensating_action<
         V: worth_query_decl::facade::application_aftermath::ApplicationCorrectionVisitor<Self>,
     >(
         source: std::any::TypeId,
         visitor: V,
     ) -> V::Output {
-        worth_query_decl::facade::application_schema::fragment::visit_correction(
+        worth_query_decl::facade::application_schema::fragment::visit_compensating_action(
             Self, source, visitor,
         )
     }

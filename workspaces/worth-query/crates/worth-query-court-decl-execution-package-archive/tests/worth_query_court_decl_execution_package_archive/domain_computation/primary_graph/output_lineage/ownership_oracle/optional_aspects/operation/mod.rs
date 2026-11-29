@@ -76,9 +76,6 @@ macro_rules! binding {
             const HANDLER_IDENTITY: &'static str = Self::IDENTITY;
             const IDEMPOTENCY_IDENTITY: &'static str = Self::IDENTITY;
 
-            fn workflow_execution_requirements() -> ApplicationWorkflowExecutionRequirements {
-                ApplicationWorkflowExecutionRequirements::not_applicable()
-            }
             fn scope_field() -> BodyKey {
                 BodyKey::at("BodyKey")
             }

@@ -56,6 +56,7 @@ pub fn observe<Schema>(
         WorkflowInstanceState::Cancelled => State::Cancelled,
         WorkflowInstanceState::Migrated => State::Migrated,
         WorkflowInstanceState::Terminated => State::Terminated,
+        WorkflowInstanceState::DeadlineElapsed => State::DeadlineElapsed,
     };
     let occurrence = exact_u64(
         execution,

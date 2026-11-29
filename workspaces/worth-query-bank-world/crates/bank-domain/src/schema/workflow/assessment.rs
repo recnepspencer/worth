@@ -89,11 +89,6 @@ pub struct ApprovedPaymentAssessmentBinding;
 type AssessmentScope = ApplicationMutationFieldScope<PaymentIdentityField>;
 
 impl ApplicationMutationBinding<BankSchema> for ApprovedPaymentAssessmentBinding {
-    fn workflow_execution_requirements(
-    ) -> worth_query_decl::facade::application_operation::ApplicationWorkflowExecutionRequirements
-    {
-        worth_query_decl::facade::application_operation::ApplicationWorkflowExecutionRequirements::not_applicable()
-    }
 
     type Input = ApprovedPaymentAssessmentInput;
     type InputBinding = ApprovedPaymentAssessmentInputBinding;

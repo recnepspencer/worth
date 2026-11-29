@@ -30,10 +30,8 @@ impl ApplicationMutationBinding<Schema> for Binding {
     const IDENTITY: &'static str = "content-source.observer.v1";
     const HANDLER_IDENTITY: &'static str = "content-source.observer-handler.v1";
     const IDEMPOTENCY_IDENTITY: &'static str = "content-source.observer-key.v1";
-    const REQUIRES_APPLICATION_PROGRAM: bool = true;
-    fn workflow_execution_requirements() -> ApplicationWorkflowExecutionRequirements {
-        ApplicationWorkflowExecutionRequirements::not_applicable()
-    }
+    const WORKFLOW_POSTURE: worth_query_decl::facade::application_operation::WorkflowPosture<Schema> =
+        worth_query_decl::facade::application_operation::WorkflowPosture::Program;
     fn scope_field() -> Key {
         Key::at("Key")
     }

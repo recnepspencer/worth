@@ -8,7 +8,7 @@ use super::governance::QueryGovernance;
 use super::*;
 use worth_query_declaration::facade::{
     application_capability::ApplicationCapabilityRequest,
-    application_query::{ApplicationHistoryQueryBinding, ApplicationQueryScopeBinding},
+    application_query::{ApplicationHistoryQueryBinding, ApplicationQueryScopeBinding, HistoryRefValue},
     application_schema::ApplicationOperationMarkerIdentity,
 };
 use worth_query_execution::facade::primary_graph::{
@@ -68,6 +68,13 @@ impl WorthQueryGovernedHistoryDenial {
             Self::Installation(_) | Self::Request(_) => false,
         }
     }
+}
+
+/// A history reference resolved against one freshly authorized scoped walk.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct WorthQueryResolvedHistoryOccurrence {
+    pub reference: HistoryRefValue,
+    pub disclosed_rows: NonZeroUsize,
 }
 
 type Access<S, C, O, I> = WorthQueryAdmittedApplicationCapabilityAccess<S, C, O, I>;
@@ -151,6 +158,7 @@ where
                 limits.page,
             )
             .map_err(Denial::History)?;
+        let mut continuation = None;
         for _ in 0..limits.maximum_pages.get() {
             let page = application
                 .read_governed_application_history(
@@ -165,14 +173,58 @@ where
                     reader.admit::<Intent::Binding, _, _, _>(phase, &metadata)?,
                     reader.request.scope,
                     limits.page,
+                    continuation,
                 )
                 .map_err(Denial::History)?;
+            continuation = page.continuation();
             on_page(&page);
             if page.is_complete() {
                 return Ok(WorthQueryGovernedHistoryCompleteness::Complete);
             }
         }
         Ok(WorthQueryGovernedHistoryCompleteness::PageLimitReached)
+    }
+
+    /// Resolve an occurrence reference under this fresh governed request.
+    /// A match is visible only within the disclosed subject's exact paired history.
+    /// The selected result contains the opaque reference and its disclosed row count.
+    pub fn resolve_history_reference_in_advancement<History, RC, RO, RI, MC, MO, MI>(
+        self,
+        phase: &AdvancementPhase<'_>,
+        read: WorthQueryGovernedReadAccess<Schema, RC, RO, RI>,
+        metadata: WorthQueryGovernedReadAccess<Schema, MC, MO, MI>,
+        limits: WorthQueryGovernedHistoryLimits,
+        reference: HistoryRefValue,
+    ) -> Result<Option<WorthQueryResolvedHistoryOccurrence>, WorthQueryGovernedHistoryDenial>
+    where
+        History: ApplicationHistoryQueryBinding<Schema, SubjectRead = Intent::Binding>,
+        RO: ApplicationOperationMarkerIdentity<Schema> + 'static,
+        RO::InputBinding: ApplicationStructuredValueBinding<Value = RI>,
+        RI: ApplicationCapabilityRequest<Schema, RC, Scope = ScopeEntity<Schema, Intent>>
+            + Clone
+            + 'static,
+        MO: ApplicationOperationMarkerIdentity<Schema> + 'static,
+        MO::InputBinding: ApplicationStructuredValueBinding<Value = MI>,
+        MI: ApplicationCapabilityRequest<Schema, MC, Scope = ScopeEntity<Schema, Intent>>
+            + Clone
+            + 'static,
+    {
+        let mut rows: usize = 0;
+        self.read_history_governed_in_advancement::<History, _, _, _, _, _, _>(
+            phase,
+            read,
+            metadata,
+            limits,
+            |page| {
+                if page.producer_reference() == Some(reference) {
+                    rows = rows.saturating_add(page.entries().count());
+                }
+            },
+        )?;
+        Ok(NonZeroUsize::new(rows).map(|disclosed_rows| WorthQueryResolvedHistoryOccurrence {
+            reference,
+            disclosed_rows,
+        }))
     }
 
     fn history_binding<History>(&self) -> Result<WorthQueryInstalledApplicationHistoryQuery<Schema, History>, WorthQueryGovernedHistoryDenial>

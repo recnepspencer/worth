@@ -4,10 +4,10 @@ pub use super::super::grants::*;
 pub use worth_query_host::facade::{declaration::application_operation::*, primary_graph};
 pub struct GuardedBinding;
 impl ApplicationMutationBinding<CapabilitySchema> for GuardedBinding {
-    const REQUIRES_WORKFLOW_AUTHORITY: bool = true;
-    fn workflow_execution_requirements() -> ApplicationWorkflowExecutionRequirements {
-        ApplicationWorkflowExecutionRequirements::occurrence_only()
-    }
+    const WORKFLOW_POSTURE: worth_query_host::facade::declaration::application_operation::WorkflowPosture<CapabilitySchema> =
+        worth_query_host::facade::declaration::application_operation::WorkflowPosture::guarded(|| {
+            ApplicationWorkflowExecutionRequirements::occurrence_only()
+        });
     type Input = SetRetentionInput;
     type InputBinding = SetRetentionInputBinding;
     type Result = DocumentRetentionWritten;
@@ -51,10 +51,8 @@ impl ApplicationMutationAdmissionBinding<CapabilitySchema> for GuardedBinding {
 }
 pub struct ControlBinding;
 impl ApplicationMutationBinding<CapabilitySchema> for ControlBinding {
-    fn workflow_execution_requirements() -> ApplicationWorkflowExecutionRequirements {
-        ApplicationWorkflowExecutionRequirements::not_applicable()
-    }
-    const WORKFLOW_CONTROL: bool = true;
+    const WORKFLOW_POSTURE: worth_query_host::facade::declaration::application_operation::WorkflowPosture<CapabilitySchema> =
+        worth_query_host::facade::declaration::application_operation::WorkflowPosture::Control;
     type Input = SetRetentionInput;
     type InputBinding = SetRetentionInputBinding;
     type Result = DocumentRetentionWritten;

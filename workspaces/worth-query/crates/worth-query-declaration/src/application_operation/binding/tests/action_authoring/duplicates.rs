@@ -6,10 +6,8 @@ use super::*;
 struct SameIdentityBinding;
 
 impl ApplicationMutationBinding<MutationSchema> for SameIdentityBinding {
-    fn workflow_execution_requirements(
-    ) -> crate::application_operation::ApplicationWorkflowExecutionRequirements {
-        RenameBinding::workflow_execution_requirements()
-    }
+    const WORKFLOW_POSTURE: crate::application_operation::WorkflowPosture<MutationSchema> =
+        RenameBinding::WORKFLOW_POSTURE;
 
     type Input = <RenameBinding as ApplicationMutationBinding<MutationSchema>>::Input;
     type InputBinding = <RenameBinding as ApplicationMutationBinding<MutationSchema>>::InputBinding;

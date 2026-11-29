@@ -38,9 +38,6 @@ impl ApplicationMutationBinding<AdmissionSchema> for PublishBinding {
     const IDENTITY: &'static str = "canonical-admission.publish-binding.v1";
     const HANDLER_IDENTITY: &'static str = "canonical-admission.publish-handler.v1";
     const IDEMPOTENCY_IDENTITY: &'static str = "canonical-admission.publish-command.v1";
-    fn workflow_execution_requirements() -> ApplicationWorkflowExecutionRequirements {
-        ApplicationWorkflowExecutionRequirements::not_applicable()
-    }
     fn scope_field() -> DocumentIdentityField {
         DocumentIdentityField::at("DocumentIdentityField")
     }

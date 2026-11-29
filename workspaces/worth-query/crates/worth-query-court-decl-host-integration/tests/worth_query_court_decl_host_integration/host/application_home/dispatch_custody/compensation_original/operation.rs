@@ -69,9 +69,6 @@ impl ApplicationMutationAdmissionBinding<Schema> for NoticeBinding {
     type Admission = ApplicationConventionalAdmission;
 }
 impl ApplicationMutationBinding<Schema> for NoticeBinding {
-    fn workflow_execution_requirements() -> ApplicationWorkflowExecutionRequirements {
-        ApplicationWorkflowExecutionRequirements::not_applicable()
-    }
     type Input = u64;
     type InputBinding = BalanceValueBinding;
     type Result = u64;

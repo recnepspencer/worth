@@ -264,3 +264,28 @@ fn inbound_origin_must_dominate_both_arms_of_a_diamond() {
         "origin before both arms dominates the wait"
     );
 }
+
+#[test]
+fn inbound_timeout_is_an_independent_control_route() {
+    let mut builder =
+        ApplicationWorkflowDefinitionBuilder::<ReviewedChange>::new("timed-wait", deadline_limits())
+            .unwrap();
+    let origin = builder.operation::<ProposeChange>("origin", false).unwrap();
+    let wait = builder
+        .await_inbound("wait", &origin, inbound("rail"), ApplicationWorkflowInboundWait::UntilInstanceDeadline)
+        .unwrap();
+    let done = builder.terminal("done").unwrap();
+    let expired = builder.terminal("expired").unwrap();
+    use ApplicationWorkflowControlOutcome as Outcome;
+    builder
+        .start(&origin)
+        .control(&origin, Outcome::Completed, &wait)
+        .control(&wait, Outcome::Completed, &done)
+        .on_timeout(&wait, &expired);
+    let validated = builder.finish().unwrap().validate().unwrap();
+    assert!(validated.connections().iter().any(|edge| {
+        edge.source() == wait.identity()
+            && edge.target() == expired.identity()
+            && edge.kind() == ApplicationWorkflowConnectionKind::Control(Outcome::TimedOut)
+    }));
+}

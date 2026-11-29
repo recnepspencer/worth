@@ -220,10 +220,9 @@ impl WorthQueryCommittedProductPublication {
     }
 }
 
-/// Crate-boundary port for internal `WorthQueryCommittedProductPublication`
-/// lifecycle, custody, and one-shot observation extraction. Never exported on
-/// `worth-query-execution::facade` or Host.
+/// Internal publication lifecycle, receipt custody and one-shot observations.
 pub trait CommittedProductPublicationInternalPort: Sized {
+    fn performed_publication(&self) -> Option<&WorthQueryProductPublicationReceipt>;
     fn from_observed_home(
         original: &WorldObservedHomePublication,
         signal_publication: Option<CompositeSignalPublicationIdentity>,
@@ -246,9 +245,7 @@ pub trait CommittedProductPublicationInternalPort: Sized {
         crate::domain_computation::primary_graph::WorthQueryOperationHomeRetirementProgress,
         crate::domain_computation::primary_graph::WorthQueryHomeRetirementDenial,
     >;
-    fn original_movement(
-        &self,
-    ) -> Option<&worth_runtime_world::facade::ConsumedCompositePublication>;
+    fn original_movement(&self) -> Option<&worth_runtime_world::facade::ConsumedCompositePublication>;
     fn original_movement_endpoints(
         &self,
     ) -> Option<(
@@ -282,6 +279,9 @@ pub trait CommittedProductPublicationInternalPort: Sized {
 }
 
 impl CommittedProductPublicationInternalPort for WorthQueryCommittedProductPublication {
+    fn performed_publication(&self) -> Option<&WorthQueryProductPublicationReceipt> {
+        self.performed()
+    }
     fn from_observed_home(
         original: &WorldObservedHomePublication,
         signal_publication: Option<CompositeSignalPublicationIdentity>,

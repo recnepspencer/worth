@@ -5,7 +5,7 @@ pub(super) use document::workflow::home_transition::reviewed;
 
 pub(super) fn unsigned() -> (
     ValidatedWorkflowDefinition<GovernedDocumentWorkflow>,
-    ApplicationWorkflowNodeRef<ApplicationWorkflowOperationNode>,
+    ApplicationWorkflowNodeRef<GovernedDocumentWorkflow, ApplicationWorkflowOperationNode>,
 ) {
     let mut graph = ApplicationWorkflowDefinitionBuilder::<GovernedDocumentWorkflow>::new(
         "reviewed-document",

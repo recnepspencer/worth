@@ -16,16 +16,6 @@ pub struct DeclaredPreImageDemand<Schema> {
 }
 
 impl<Schema> DeclaredPreImageDemand<Schema> {
-    pub(super) fn created_entity() -> Self {
-        Self {
-            loci: Vec::new(),
-            relations: Vec::new(),
-            omitted_reversals: Vec::new(),
-            maximum_encoded_bytes: 0,
-            created_entity: true,
-            output_fields: None,
-        }
-    }
     /// Records a demand expression; operation association checks its bounds.
     pub fn new(
         loci: impl IntoIterator<Item = DeclaredPreImageLocus<Schema>>,

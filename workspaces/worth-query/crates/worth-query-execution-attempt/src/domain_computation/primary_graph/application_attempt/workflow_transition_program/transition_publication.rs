@@ -11,6 +11,7 @@ use worth_query_declaration::facade::application_program::ApplicationProgramRevi
 
 pub(super) enum TransitionSettlement {
     Terminal,
+    TimedOut(Option<PreparedWorkflowProgressUpdate>),
     Continue {
         progress: PreparedWorkflowProgressUpdate,
         evidence: TransitionEvidence,
@@ -38,9 +39,10 @@ pub(super) fn finish<Schema, Operation, Input, Scope>(
     let transition_identity_bytes = *admitted.identity_bytes();
     let instance = admitted.instance();
     let node_path = admitted.node_path().to_owned();
-    let (progress_update, evidence) = match settlement {
-        TransitionSettlement::Terminal => (None, TransitionEvidence::None),
-        TransitionSettlement::Continue { progress, evidence } => (Some(progress), evidence),
+    let (progress_update, evidence, terminal) = match settlement {
+        TransitionSettlement::Terminal => (None, TransitionEvidence::None, true),
+        TransitionSettlement::TimedOut(progress) => (progress, TransitionEvidence::None, true),
+        TransitionSettlement::Continue { progress, evidence } => (Some(progress), evidence, false),
     };
     let (supporting_identity, approval, approval_identity) = match evidence {
         TransitionEvidence::None => (None, None, None),
@@ -63,7 +65,7 @@ pub(super) fn finish<Schema, Operation, Input, Scope>(
         assessment_identity_locator: layout.assessment_evidence.identity.clone(),
         instance,
         node_path,
-        terminal: progress_update.is_none(),
+        terminal,
         assessment: None,
         supporting_identity,
         operation_receipt_identity: None,

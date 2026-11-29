@@ -122,11 +122,6 @@ pub struct RetentionAssessmentBinding;
 pub type RetentionAssessmentScope = ApplicationMutationFieldScope<DocumentIdentityField>;
 
 impl ApplicationMutationBinding<DocumentRetentionSchema> for RetentionAssessmentBinding {
-    fn workflow_execution_requirements(
-    ) -> worth_query_decl::facade::application_operation::ApplicationWorkflowExecutionRequirements
-    {
-        worth_query_decl::facade::application_operation::ApplicationWorkflowExecutionRequirements::not_applicable()
-    }
 
     type Input = RetentionAssessmentInput;
     type InputBinding = RetentionAssessmentInputBinding;

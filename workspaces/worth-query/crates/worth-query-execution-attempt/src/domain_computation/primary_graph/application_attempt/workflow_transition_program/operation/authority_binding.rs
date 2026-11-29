@@ -76,9 +76,9 @@ impl<Schema, Operation, Input, Scope>
         Binding: ApplicationMutationBinding<Schema>,
     {
         match &self.read_set.workflow_authority_binding {
-            None => !Binding::REQUIRES_WORKFLOW_AUTHORITY,
+            None => !Binding::WORKFLOW_POSTURE.requires_workflow_authority(),
             Some(proof) => {
-                Binding::REQUIRES_WORKFLOW_AUTHORITY
+                Binding::WORKFLOW_POSTURE.requires_workflow_authority()
                     && proof.captured_input.as_ref().is_none_or(|expected| {
                         expected.resource == self.read_set.admission.scope_entity_id()
                             && expected.source.map(|source| source.0)
@@ -96,7 +96,7 @@ impl<Schema, Operation, Input, Scope>
                             )
                     })
                     && proof.workflow_execution_requirements
-                        == Binding::workflow_execution_requirements()
+                        == Binding::WORKFLOW_POSTURE.execution_requirements()
                     && proof.binding == Binding::IDENTITY
                     && self
                         .read_set

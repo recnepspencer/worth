@@ -42,7 +42,7 @@ where
         builder.extend_contribution_closure(&C::IDENTITY, first_member);
         Ok(builder)
     }
-    fn visit_correction<Visitor>(
+    fn visit_compensating_action<Visitor>(
         source: std::any::TypeId,
         visitor: Visitor,
     ) -> Result<Visitor::Output, Visitor>
@@ -50,6 +50,6 @@ where
         S: ApplicationSchema,
         Visitor: crate::application_aftermath::ApplicationCorrectionVisitor<S>,
     {
-        <C::Members as FragmentMembers<S, Set, W>>::visit_correction(source, visitor)
+        <C::Members as FragmentMembers<S, Set, W>>::visit_compensating_action(source, visitor)
     }
 }

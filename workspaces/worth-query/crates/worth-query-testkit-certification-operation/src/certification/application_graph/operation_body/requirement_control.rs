@@ -24,9 +24,8 @@ pub struct Targets<const MODE: u64> {
 impl<const MODE: u64> ApplicationMutationBinding<DocumentRetentionSchema<MODE>>
     for UnlinkBinding<MODE>
 {
-    fn workflow_execution_requirements() -> ApplicationWorkflowExecutionRequirements {
-        ApplicationWorkflowExecutionRequirements::not_applicable()
-    }
+    const WORKFLOW_POSTURE: worth_query_host::facade::declaration::application_operation::WorkflowPosture<DocumentRetentionSchema<MODE>> =
+        worth_query_host::facade::declaration::application_operation::WorkflowPosture::Program;
     type Input = DraftInput;
     type InputBinding = DraftInputBinding;
     type Result = ();
@@ -47,7 +46,6 @@ impl<const MODE: u64> ApplicationMutationBinding<DocumentRetentionSchema<MODE>>
     const IDENTITY: &'static str = "worth.query.body-court.unlink-member.v1";
     const HANDLER_IDENTITY: &'static str = "worth.query.body-court.unlink-member-handler.v1";
     const IDEMPOTENCY_IDENTITY: &'static str = "worth.query.body-court.unlink-member-command.v1";
-    const REQUIRES_APPLICATION_PROGRAM: bool = true;
 
     fn scope_field() -> DocumentIdentityField {
         DocumentIdentityField::at("DocumentIdentityField")

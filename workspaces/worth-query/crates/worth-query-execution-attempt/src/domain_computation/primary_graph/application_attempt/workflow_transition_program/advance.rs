@@ -3,6 +3,7 @@ pub mod admission;
 pub use admission::authorize_advance;
 pub mod navigation;
 pub mod proposal;
+mod timeout;
 use super::*;
 
 pub fn materialize_admitted_workflow_transition<Spec, Schema, Operation, Input, Scope>(
@@ -111,18 +112,15 @@ where
                     &compiled,
                 )
             })?;
-            if observed.transitions.is_empty() {
-                return Err(denial(
-                    WorthQueryApplicationAttemptDenialKind::WorkflowTransitionAlreadySettled,
-                    "settled workflow instance has no exact transition",
-                ));
-            }
             let (settled_index, _) = observed
                 .transitions
                 .iter()
                 .enumerate()
                 .max_by_key(|(_, transition)| transition.settlement.occurrence())
-                .expect("settled transition inventory was checked as nonempty");
+                .ok_or_else(|| denial(
+                    WorthQueryApplicationAttemptDenialKind::WorkflowTransitionAlreadySettled,
+                    "settled workflow instance has no exact transition",
+                ))?;
             let settled = observed.transitions.remove(settled_index);
             let selected = select_terminal_transition(
                 &compiled,
@@ -164,23 +162,22 @@ where
                 });
         }
     };
-    let proposal = if matches!(request_kind, WorkflowTransitionRequestKind::Advance) {
-        crate::domain_computation::primary_graph::workflow::instance::select_current_proposal_need(
-            &compiled,
-            &observed.progress_basis,
-        )?
-    } else {
-        None
-    };
-    if let Some(proposal) = proposal {
-        return Ok(reads.await_proposal(&layout, instance.entity_id(), proposal, &mut observed));
-    }
     // A step recorded before the budget is spent or the deadline passes
     // still replays after it.
+    let mut timeout = false;
     let allowance = match observed.ensure_step_left().and_then(|allowance| {
-        reads
-            .bind_workflow_deadline(execution, time, &layout, instance.entity_id())
-            .map(|_| allowance)
+        match reads.bind_workflow_deadline(execution, time, &layout, instance.entity_id()) {
+            Ok(_) => Ok(allowance),
+            Err(denial)
+                if denial.kind()
+                    == WorthQueryApplicationAttemptDenialKind::WorkflowInstanceDeadlineElapsed
+                    && matches!(request_kind, WorkflowTransitionRequestKind::Advance) =>
+            {
+                timeout = true;
+                Ok(allowance)
+            }
+            Err(denial) => Err(denial),
+        }
     }) {
         Ok(allowance) => allowance,
         Err(refused) => {
@@ -197,6 +194,23 @@ where
             });
         }
     };
+    if timeout {
+        return timeout::materialize(
+            reads, execution, (&layout, &compiled), (instance.entity_id(), live_membership),
+            observed, facts, allowance,
+        );
+    }
+    let proposal = if matches!(request_kind, WorkflowTransitionRequestKind::Advance) {
+        crate::domain_computation::primary_graph::workflow::instance::select_current_proposal_need(
+            &compiled,
+            &observed.progress_basis,
+        )?
+    } else {
+        None
+    };
+    if let Some(proposal) = proposal {
+        return Ok(reads.await_proposal(&layout, instance.entity_id(), proposal, &mut observed));
+    }
     if let WorkflowTransitionRequestKind::LocalAction {
         kind,
         requested,
@@ -285,6 +299,7 @@ where
     let prepared = match selected.kind().clone() {
         SelectedWorkflowTransitionKind::AwaitInbound(inbound) => reads
             .materialize_inbound_wait_transition(
+                execution,
                 &layout,
                 compiled,
                 instance,
@@ -356,7 +371,10 @@ where
                 live_membership,
                 false,
                 facts,
-                handoff_facts.expect("operation handoff facts were selected"),
+                handoff_facts.ok_or_else(|| denial(
+                    WorthQueryApplicationAttemptDenialKind::WorkflowTransitionAffinityMismatch,
+                    "operation handoff has no retained facts",
+                ))?,
                 observed.progress_basis.progress(),
                 operation,
                 allowance,

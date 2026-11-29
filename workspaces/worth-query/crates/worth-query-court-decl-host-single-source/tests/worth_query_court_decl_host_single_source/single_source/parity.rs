@@ -49,10 +49,8 @@ impl<const KEY: u8> ApplicationMutationBinding<Schema> for ExplicitRename<KEY> {
     };
     const HANDLER_IDENTITY: &'static str = "single-source.tasks.rename.v1.body";
     const IDEMPOTENCY_IDENTITY: &'static str = "single-source.board.v1.idempotency";
-    const REQUIRES_APPLICATION_PROGRAM: bool = true;
-    fn workflow_execution_requirements() -> ApplicationWorkflowExecutionRequirements {
-        ApplicationWorkflowExecutionRequirements::not_applicable()
-    }
+    const WORKFLOW_POSTURE: worth_query_decl::facade::application_operation::WorkflowPosture<Schema> =
+        worth_query_decl::facade::application_operation::WorkflowPosture::Program;
     fn scope_field() -> TaskKey {
         TaskKey::at("TaskKey")
     }

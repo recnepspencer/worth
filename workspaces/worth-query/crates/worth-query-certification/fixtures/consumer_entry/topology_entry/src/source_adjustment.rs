@@ -41,11 +41,8 @@ pub struct PlanarSourceAdjustmentBinding<Schema>(PhantomData<fn() -> Schema>);
 impl<Schema: TopologySchemaBinding> ApplicationMutationBinding<Schema>
     for PlanarSourceAdjustmentBinding<Schema>
 {
-    fn workflow_execution_requirements(
-    ) -> worth_query_decl::facade::application_operation::ApplicationWorkflowExecutionRequirements
-    {
-        worth_query_decl::facade::application_operation::ApplicationWorkflowExecutionRequirements::not_applicable()
-    }
+    const WORKFLOW_POSTURE: worth_query_decl::facade::application_operation::WorkflowPosture<Schema> =
+        worth_query_decl::facade::application_operation::WorkflowPosture::Program;
 
     type Input = PlanarSourceAdjustment;
     type InputBinding = PlanarSourceAdjustmentInputBinding;
@@ -70,7 +67,6 @@ impl<Schema: TopologySchemaBinding> ApplicationMutationBinding<Schema>
         "worth.query.certification.planar-source-adjustment-handler.v1";
     const IDEMPOTENCY_IDENTITY: &'static str =
         "worth.query.certification.planar-source-adjustment-command.v1";
-    const REQUIRES_APPLICATION_PROGRAM: bool = true;
 
     fn scope_field() -> BodyKey {
         BodyKey::at("BodyKey")

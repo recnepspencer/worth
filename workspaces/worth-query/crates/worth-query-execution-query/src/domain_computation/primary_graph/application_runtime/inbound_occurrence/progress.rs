@@ -20,6 +20,7 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
         phase: &crate::domain_computation::primary_graph::WorthQueryAdvancementPhase<'_>,
         accepted: Arc<WorthQueryAcceptedInboundOccurrence>,
         request: &WorthQueryRequestScope,
+        outer: Option<&super::super::inbound_publication::atomic::InboundApplication>,
     ) -> Result<WorthQueryInboundReceiptPosture, WorthQueryInboundAdmissionDenial> {
         use WorthQueryInboundReceiptPosture as Posture;
         let _retry = RetryCompletion(|| {
@@ -34,7 +35,7 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
             return Err(denial);
         }
         let (outcome, pending) =
-            self.publish_inbound_completion(execution, phase, Arc::clone(&accepted), request);
+            self.publish_inbound_completion(execution, phase, Arc::clone(&accepted), request, outer);
         match outcome {
             WorthQueryInboundPublicationOutcome::AlreadyCompleted => {
                 let completion_world = match self
@@ -210,7 +211,7 @@ mod court_doors_for_test {
             accepted: Arc<WorthQueryAcceptedInboundOccurrence>,
             request: &WorthQueryRequestScope,
         ) -> Result<WorthQueryInboundReceiptPosture, WorthQueryInboundAdmissionDenial> {
-            Self::progress_accepted_inbound_occurrence(self, execution, phase, accepted, request)
+            Self::progress_accepted_inbound_occurrence(self, execution, phase, accepted, request, None)
         }
     }
 }

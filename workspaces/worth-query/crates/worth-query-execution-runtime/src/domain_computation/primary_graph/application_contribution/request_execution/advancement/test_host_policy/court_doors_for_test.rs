@@ -33,7 +33,7 @@ impl<'scope> TestHostRequest<'scope> {
     #[doc(hidden)]
     pub fn phase_for_workflow_for_test(
         &self,
-        run: &crate::domain_computation::WorthQueryRunningWorkflowRun,
+        run: &crate::domain_computation::WorthQueryRunningWorkflow,
     ) -> WorthQueryAdvancementPhase<'scope> {
         Self::phase_for_workflow(self, run)
     }

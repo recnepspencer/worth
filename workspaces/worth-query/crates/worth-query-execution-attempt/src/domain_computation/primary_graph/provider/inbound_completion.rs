@@ -56,6 +56,7 @@ pub enum WorthQueryInboundCompletionPreparationDenial {
     SnapshotUnavailable,
     InstalledBindingMismatch,
     DispatchOwnerMismatch,
+    DomainOperationRequired,
 }
 
 impl WorthQueryPrimaryGraphProvider {
@@ -68,6 +69,19 @@ impl WorthQueryPrimaryGraphProvider {
         basis: &AdmittedRelationalBranchBasis,
         accepted: &WorthQueryAcceptedInboundOccurrence,
     ) -> Result<ValidatedRelationalProposal, WorthQueryInboundCompletionPreparationDenial> {
+        if accepted.completion_operation().is_some() {
+            return Err(WorthQueryInboundCompletionPreparationDenial::DomainOperationRequired);
+        }
+        let marker = self.authenticated_completion_intent(accepted)?;
+        self.validate_completion_intent(execution, basis, marker)
+    }
+
+    /// Lower a marker from the sealed accepted occurrence so the operation
+    /// candidate can stage the exact same completion meaning.
+    pub(crate) fn authenticated_completion_intent(
+        &self,
+        accepted: &WorthQueryAcceptedInboundOccurrence,
+    ) -> Result<MutationIntent, WorthQueryInboundCompletionPreparationDenial> {
         use WorthQueryInboundCompletionPreparationDenial as Denial;
         let RecordRef::Entity(original_entity) = accepted.owner().record_ref() else {
             return Err(Denial::OriginalOutboxNotAnEntity);
@@ -144,8 +158,9 @@ impl WorthQueryPrimaryGraphProvider {
             ),
             (layout.transport_attempt.clone(), string("")),
             (layout.transport_observation.clone(), string("")),
+            (layout.completion_operation.clone(), string(accepted.completion_operation().unwrap_or_default())),
         ]);
-        self.validate_completion_fields(execution, basis, *original_entity, &correlation, fields)
+        Ok(self.completion_intent(*original_entity, &correlation, fields))
     }
 
     pub fn prepare_completion_proposal(
@@ -187,16 +202,45 @@ impl WorthQueryPrimaryGraphProvider {
         correlation: &str,
         fields: BTreeMap<worth_foundational::facade::AspectFieldLocator, AspectValue>,
     ) -> Result<ValidatedRelationalProposal, WorthQueryInboundCompletionPreparationDenial> {
-        use WorthQueryInboundCompletionPreparationDenial as Denial;
+        let marker = self.completion_intent(original_entity, correlation, fields);
+        self.validate_completion_intent(execution, basis, marker)
+    }
+
+    /// Match the platform marker in the actual Native result of the performed World commit.
+    pub fn performed_atomic_completion_contains_marker(
+        &self,
+        publication: &crate::domain_computation::execution_runtime::product_world::WorthQueryProductPublicationReceipt,
+        accepted: &WorthQueryAcceptedInboundOccurrence,
+    ) -> bool {
+        let kind = self.graph.layout_ref().provider_inbound_completion().kind;
+        let key = completion_key(&hex(accepted.owner().record().correlation().bytes()));
+        publication.publication().component_results().relational_commit_result()
+            .is_some_and(|native| native.semantic_result().created_entities().iter()
+                .any(|entity| entity.key.kind == kind && entity.key.client_key == key))
+    }
+
+    fn completion_intent(
+        &self,
+        original_entity: worth_relational::facade::identity::EntityId,
+        correlation: &str,
+        fields: BTreeMap<worth_foundational::facade::AspectFieldLocator, AspectValue>,
+    ) -> MutationIntent {
         let layout = self.graph.layout_ref().provider_inbound_completion();
-        let intent = MutationIntent::Create(CreateIntent::Entity(EntitySpec {
+        MutationIntent::Create(CreateIntent::Entity(EntitySpec {
             partition_id: original_entity.partition_id,
             kind_id: layout.kind,
-            client_key: worth_relational::facade::symbols::ClientKey::raw(format!(
-                "worth-query-inbound-completion:{correlation}"
-            )),
+            client_key: worth_relational::facade::symbols::ClientKey::raw(completion_key(correlation)),
             fields: worth_relational::facade::transactions::AspectFieldPatch::from(fields),
-        }));
+        }))
+    }
+
+    fn validate_completion_intent(
+        &self,
+        execution: &worth_execution::ExecutionRequest<'_, '_>,
+        basis: &AdmittedRelationalBranchBasis,
+        intent: MutationIntent,
+    ) -> Result<ValidatedRelationalProposal, WorthQueryInboundCompletionPreparationDenial> {
+        use WorthQueryInboundCompletionPreparationDenial as Denial;
         self.graph.with_runtime(execution, |runtime| {
             let before = crate::domain_computation::primary_graph::exact_basis_access::open_exact_basis_snapshot(runtime, basis)
                 .map_err(|_| Denial::SnapshotUnavailable)?;
@@ -207,7 +251,7 @@ impl WorthQueryPrimaryGraphProvider {
                 transaction
                     .push_batch(
                         WorkerIntentBatch::new("inbound-external-effect-completion").push(intent),
-                     worth_execution::ExecutionAllocationPolicy::SystemAllocation)
+                     execution.allocation_policy())
                     .map_err(|denial| match denial {
                         worth_relational::facade::mvcc::RelationalTransactionStagingDenial::AllocationDenied(allocation) => Denial::StagingAllocationDenied {
                             kind: allocation.classify(),
@@ -238,4 +282,8 @@ fn string(value: impl Into<String>) -> AspectValue {
 
 fn hex(bytes: &[u8]) -> String {
     bytes.iter().map(|byte| format!("{byte:02x}")).collect()
+}
+
+fn completion_key(correlation: &str) -> String {
+    format!("worth-query-inbound-completion:{correlation}")
 }

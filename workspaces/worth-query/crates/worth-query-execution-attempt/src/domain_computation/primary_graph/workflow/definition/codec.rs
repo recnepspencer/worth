@@ -159,6 +159,7 @@ impl WorkflowConnectionTag {
             Self::Control(ApplicationWorkflowControlOutcome::NavigatedBack) => 8,
             Self::Control(ApplicationWorkflowControlOutcome::Returned) => 9,
             Self::Control(ApplicationWorkflowControlOutcome::Terminated) => 10,
+            Self::Control(ApplicationWorkflowControlOutcome::TimedOut) => 11,
             Self::Data(ApplicationWorkflowDataFlow::ConditionSubject) => 6,
             Self::Data(ApplicationWorkflowDataFlow::CapturedOperationInput) => 7,
             Self::Retry(outcome) => control_variant(outcome),
@@ -191,6 +192,7 @@ impl WorkflowConnectionTag {
             }
             Self::Control(ApplicationWorkflowControlOutcome::Returned) => "control-returned",
             Self::Control(ApplicationWorkflowControlOutcome::Terminated) => "control-terminated",
+            Self::Control(ApplicationWorkflowControlOutcome::TimedOut) => "control-timed-out",
             Self::Data(ApplicationWorkflowDataFlow::ProposalSubject) => "data-proposal-subject",
             Self::Data(ApplicationWorkflowDataFlow::AssessmentSubject) => "data-assessment-subject",
             Self::Data(ApplicationWorkflowDataFlow::AssessmentEvidence) => {
@@ -221,6 +223,7 @@ const fn control_variant(outcome: ApplicationWorkflowControlOutcome) -> u64 {
         ApplicationWorkflowControlOutcome::NavigatedBack => 8,
         ApplicationWorkflowControlOutcome::Returned => 9,
         ApplicationWorkflowControlOutcome::Terminated => 10,
+        ApplicationWorkflowControlOutcome::TimedOut => 11,
     }
 }
 

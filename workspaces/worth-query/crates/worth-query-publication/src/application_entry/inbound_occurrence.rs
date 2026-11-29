@@ -1,5 +1,7 @@
 //! Host entry for an installed inbound source contract.
 
+mod completion;
+
 use worth_query_admission::facade::authenticated_principal::WorthQueryRequestScope;
 use worth_query_execution::facade::primary_graph::{
     WorthQueryInboundAdmissionDenial, WorthQueryInboundReceipt, WorthQueryInboundVerifierHandle,

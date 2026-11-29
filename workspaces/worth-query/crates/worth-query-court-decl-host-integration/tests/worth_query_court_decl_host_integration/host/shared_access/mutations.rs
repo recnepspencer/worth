@@ -79,9 +79,6 @@ impl ApplicationMutationAdmissionBinding<SharedProjectSchema> for WriteProjectVe
     type Admission = ApplicationConventionalAdmission;
 }
 impl ApplicationMutationBinding<SharedProjectSchema> for WriteProjectVersionBinding {
-    fn workflow_execution_requirements() -> ApplicationWorkflowExecutionRequirements {
-        ApplicationWorkflowExecutionRequirements::not_applicable()
-    }
     type Input = WriteProjectInput;
     type InputBinding = WriteProjectInputBinding;
     type Result = u64;
@@ -173,9 +170,6 @@ impl ApplicationMutationAdmissionBinding<SharedProjectSchema> for GrantProjectAc
     type Admission = ApplicationConventionalAdmission;
 }
 impl ApplicationMutationBinding<SharedProjectSchema> for GrantProjectAccessBinding {
-    fn workflow_execution_requirements() -> ApplicationWorkflowExecutionRequirements {
-        ApplicationWorkflowExecutionRequirements::not_applicable()
-    }
     type Input = GrantProjectInput;
     type InputBinding = GrantProjectInputBinding;
     type Result = u64;
@@ -246,9 +240,6 @@ impl ApplicationMutationAdmissionBinding<SharedProjectSchema> for RevokeProjectA
     type Admission = ApplicationConventionalAdmission;
 }
 impl ApplicationMutationBinding<SharedProjectSchema> for RevokeProjectAccessBinding {
-    fn workflow_execution_requirements() -> ApplicationWorkflowExecutionRequirements {
-        ApplicationWorkflowExecutionRequirements::not_applicable()
-    }
     type Input = RevokeProjectInput;
     type InputBinding = RevokeProjectInputBinding;
     type Result = u64;

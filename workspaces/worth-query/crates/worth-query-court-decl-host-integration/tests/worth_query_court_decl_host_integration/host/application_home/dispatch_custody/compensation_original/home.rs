@@ -190,12 +190,6 @@ pub fn recover(
             .mint_admitted_recovery_handle(phase, admission, binding, input)
     })
 }
-pub fn coordinates(
-    receipt: &WorthQueryApplicationCommitReceipt,
-) -> WorthQueryCorrectionSourceCoordinates {
-    receipt.correction_source().coordinates()
-}
-
 /// This trusted adapter authenticates one exact external envelope; it never issues completion.
 pub struct Callback {
     body: Vec<u8>,

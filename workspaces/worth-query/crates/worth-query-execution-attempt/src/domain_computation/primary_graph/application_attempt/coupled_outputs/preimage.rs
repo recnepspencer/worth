@@ -26,17 +26,7 @@ impl<'a> CoupledPreImage<'a> {
         Self {
             facts: &reads.facts,
             projection: reads.application_projection.as_deref(),
-            demand: reads
-                .admission
-                .allowed_graph_contract()
-                .aftermath()
-                .and_then(|aftermath| aftermath.mechanism())
-                .and_then(|mechanism| match mechanism {
-                    InstalledCorrectionMechanism::RecordedInverse(inverse) => {
-                        Some(inverse.preimage_demand())
-                    }
-                    _ => None,
-                }),
+            demand: None,
             outputs,
         }
     }

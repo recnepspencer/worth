@@ -3,6 +3,7 @@
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum WorthQueryAftermathInstallationDenialKind {
     MechanismRequired,
+    InverseUndoUnsupported,
     MechanismPresentForNotCorrectable,
     ReconciliationRequired,
     ReconciliationForbidden,

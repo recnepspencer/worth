@@ -114,6 +114,7 @@ where
         );
     }
     let EffectProgramParts {
+        inbound_completion,
         synchronous_outputs,
         authored_stages,
         producer_round_limits: _,
@@ -131,7 +132,7 @@ where
     } = program.into_parts();
     let read_set = read_set.into_parts();
 
-    if !authored_stages.is_empty() || !synchronous_outputs.is_empty() {
+    if inbound_completion.is_some() || !authored_stages.is_empty() || !synchronous_outputs.is_empty() {
         return Err(
             WorthQueryProgramMigrationPreparationDenial::UnsupportedPosture(
                 "program migration cannot transfer a pending synchronous graph",

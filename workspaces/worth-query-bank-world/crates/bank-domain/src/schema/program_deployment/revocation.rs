@@ -49,11 +49,8 @@ pub struct ProgramDeploymentRevocationBinding;
 type GrantScope = ApplicationMutationFieldScope<ProgramDeploymentGrantIdentity>;
 
 impl ApplicationMutationBinding<BankSchema> for ProgramDeploymentRevocationBinding {
-    fn workflow_execution_requirements(
-    ) -> worth_query_decl::facade::application_operation::ApplicationWorkflowExecutionRequirements
-    {
-        worth_query_decl::facade::application_operation::ApplicationWorkflowExecutionRequirements::not_applicable()
-    }
+    const WORKFLOW_POSTURE: worth_query_decl::facade::application_operation::WorkflowPosture<BankSchema> =
+        worth_query_decl::facade::application_operation::WorkflowPosture::Program;
 
     type Input = ProgramDeploymentRevocationInput;
     type InputBinding = ProgramDeploymentRevocationInputBinding;
@@ -73,7 +70,6 @@ impl ApplicationMutationBinding<BankSchema> for ProgramDeploymentRevocationBindi
     type PrincipalIdentityBinding = BankPrincipalIdBinding;
     type SourceExpectation = NoApplicationMutationSource;
 
-    const REQUIRES_APPLICATION_PROGRAM: bool = true;
     const IDENTITY: &'static str = "worth.bank.program-deployment-revocation-binding.v1";
     const HANDLER_IDENTITY: &'static str = "worth.bank.program-deployment-revocation-handler.v1";
     const IDEMPOTENCY_IDENTITY: &'static str =

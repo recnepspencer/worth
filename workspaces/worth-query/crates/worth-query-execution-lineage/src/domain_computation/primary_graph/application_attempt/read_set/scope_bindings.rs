@@ -56,16 +56,7 @@ impl CompletedReadScopes {
     pub fn preimage_demand(
         &self,
     ) -> Option<&worth_query_installation::facade::InstalledPreImageDemand> {
-        use worth_query_installation::facade::InstalledCorrectionMechanism;
-        match self {
-            Self::Installed { contracts, .. } => match contracts.aftermath()?.mechanism()? {
-                InstalledCorrectionMechanism::RecordedInverse(inverse) => {
-                    Some(inverse.preimage_demand())
-                }
-                InstalledCorrectionMechanism::Compensation(_) => None,
-            },
-            Self::EmptyOwnerFixture => None,
-        }
+        None
     }
     pub fn from_completed(
         contracts: Arc<Contracts>,

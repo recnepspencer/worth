@@ -60,9 +60,8 @@ macro_rules! schedule_binding {
         impl<const MODE: u64> ApplicationMutationBinding<DocumentRetentionSchema<MODE>>
             for $Binding<MODE>
         {
-            fn workflow_execution_requirements() -> ApplicationWorkflowExecutionRequirements {
-                ApplicationWorkflowExecutionRequirements::not_applicable()
-            }
+            const WORKFLOW_POSTURE: worth_query_host::facade::declaration::application_operation::WorkflowPosture<DocumentRetentionSchema<MODE>> =
+                worth_query_host::facade::declaration::application_operation::WorkflowPosture::Program;
             type Input = ScheduleInput<$Day>;
             type InputBinding = ScheduleInputBinding<$Day>;
             type Result = ();
@@ -86,7 +85,6 @@ macro_rules! schedule_binding {
                 concat!("worth.query.body-court.", $name, "-body.v1");
             const IDEMPOTENCY_IDENTITY: &'static str =
                 concat!("worth.query.body-court.", $name, "-command.v1");
-            const REQUIRES_APPLICATION_PROGRAM: bool = true;
 
             fn scope_field() -> DocumentIdentityField {
                 DocumentIdentityField::at("DocumentIdentityField")

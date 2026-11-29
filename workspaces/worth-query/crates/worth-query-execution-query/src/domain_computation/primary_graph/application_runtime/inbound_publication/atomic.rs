@@ -1,0 +1,134 @@
+//! Publishes a declared domain operation and its inbound marker as one edit.
+use std::{any::Any, sync::Arc};
+
+use worth_query_admission::facade::authenticated_principal::WorthQueryRequestScope;
+use worth_query_execution_lineage::facade::ports::CommittedProductPublicationInternalPort as _;
+use worth_query_installation::facade::ApplicationSchema;
+
+use super::outcome::WorthQueryInboundPublicationDenial as Denial;
+use super::progression::{CompletionProgress, PendingCompletion};
+use crate::basis::WorthQueryProductBranch;
+use crate::domain_computation::application_aftermath::{
+    WorthQueryAcceptedInboundOccurrence, WorthQueryInboundOccurrenceClaims,
+};
+use crate::domain_computation::primary_graph::{
+    WorthQueryAdvancementPhase, WorthQueryApplicationAttemptDenial,
+    WorthQueryApplicationCommitReceipt, WorthQueryApplicationEffectProgram,
+    WorthQueryApplicationUncommitted, WorthQueryPrimaryGraphApplicationRuntime,
+};
+
+pub type InboundApplication = dyn Any + Send + Sync;
+
+/// One installed completion plan. Only the admission owner supplies accepted
+/// custody and the branch on which that occurrence may publish.
+pub struct InstalledInboundCompletion {
+    operation: &'static str,
+    publish:
+        Box<dyn Fn(InboundCompletionRequest<'_, '_>) -> InboundDomainPublication + Send + Sync>,
+}
+
+impl InstalledInboundCompletion {
+    pub fn new(
+        operation: &'static str,
+        publish: impl Fn(InboundCompletionRequest<'_, '_>) -> InboundDomainPublication
+            + Send
+            + Sync
+            + 'static,
+    ) -> Self {
+        Self {
+            operation,
+            publish: Box::new(publish),
+        }
+    }
+
+    pub fn operation(&self) -> &'static str {
+        self.operation
+    }
+}
+
+/// Loan of the accepted occurrence at its authorized publication boundary.
+pub struct InboundCompletionRequest<'a, 'phase> {
+    pub application: &'a InboundApplication,
+    pub branch: WorthQueryProductBranch,
+    pub phase: &'a WorthQueryAdvancementPhase<'phase>,
+    pub scope: &'a WorthQueryRequestScope,
+    accepted: &'a Arc<WorthQueryAcceptedInboundOccurrence>,
+}
+
+impl InboundCompletionRequest<'_, '_> {
+    pub fn claims(&self) -> &WorthQueryInboundOccurrenceClaims {
+        self.accepted.claims()
+    }
+
+    pub fn bind<Schema, Operation, Input, Scope>(
+        &self,
+        program: &mut WorthQueryApplicationEffectProgram<Schema, Operation, Input, Scope>,
+    ) -> Result<(), WorthQueryApplicationAttemptDenial> {
+        program.bind_inbound_completion(Arc::clone(self.accepted))
+    }
+}
+
+pub enum InboundDomainPublication {
+    Committed(WorthQueryApplicationCommitReceipt),
+    Uncommitted(WorthQueryApplicationUncommitted),
+    Refused,
+}
+
+impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema> {
+    pub(super) fn publish_atomic<'a>(
+        &self,
+        execution: worth_execution::ExecutionRequest<'_, '_>,
+        request: &WorthQueryRequestScope,
+        application: &InboundApplication,
+        branch: WorthQueryProductBranch,
+        accepted: &Arc<WorthQueryAcceptedInboundOccurrence>,
+        pending: PendingCompletion<'a>,
+    ) -> CompletionProgress<'a> {
+        use CompletionProgress as Progress;
+        use crate::domain_computation::primary_graph::provider::WorthQueryInboundCompletionPreparationDenial::DomainOperationRequired;
+
+        let installed = self.inbound_verifier_for_operation(accepted.operation());
+        let Some(binding) = installed
+            .as_ref()
+            .and_then(|entry| entry.completion.as_ref())
+            .filter(|entry| accepted.completion_operation() == Some(entry.operation()))
+        else {
+            return Progress::Denied(Denial::CompletionPreparation(DomainOperationRequired));
+        };
+
+        let outcome = self.with_application_execution_request(execution, request, true, |phase| {
+            (binding.publish)(InboundCompletionRequest {
+                application,
+                branch,
+                phase: &phase,
+                scope: request,
+                accepted,
+            })
+        });
+        match outcome {
+            Ok(InboundDomainPublication::Committed(receipt)) => {
+                let Some(publication) = receipt
+                    .committed_product_publication()
+                    .performed_publication()
+                    .filter(|publication| {
+                        self.runtime
+                            .primary_provider
+                            .performed_atomic_completion_contains_marker(publication, accepted)
+                    })
+                else {
+                    return Progress::Denied(Denial::CompletionPreparation(
+                        DomainOperationRequired,
+                    ));
+                };
+                Progress::Performed(publication.clone(), pending)
+            }
+            Ok(InboundDomainPublication::Uncommitted(
+                WorthQueryApplicationUncommitted::ProductUnpublished(unpublished),
+            )) => Progress::ProductUnpublished(unpublished, pending),
+            Ok(InboundDomainPublication::Uncommitted(_) | InboundDomainPublication::Refused) => {
+                Progress::NoEffect
+            }
+            Err(denial) => Progress::Denied(Denial::ExecutionDenied(denial)),
+        }
+    }
+}

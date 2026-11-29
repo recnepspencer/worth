@@ -43,10 +43,8 @@ impl ApplicationMutationBinding<Schema> for Binding {
     const IDENTITY: &'static str = "persistent-naming.observe-grouped.v1";
     const HANDLER_IDENTITY: &'static str = "persistent-naming.observe-grouped-handler.v1";
     const IDEMPOTENCY_IDENTITY: &'static str = "persistent-naming.observe-grouped-key.v1";
-    const REQUIRES_APPLICATION_PROGRAM: bool = true;
-    fn workflow_execution_requirements() -> ApplicationWorkflowExecutionRequirements {
-        ApplicationWorkflowExecutionRequirements::not_applicable()
-    }
+    const WORKFLOW_POSTURE: worth_query_decl::facade::application_operation::WorkflowPosture<Schema> =
+        worth_query_decl::facade::application_operation::WorkflowPosture::Program;
     fn scope_field() -> MemberKey {
         MemberKey::at("MemberKey")
     }
@@ -116,7 +114,7 @@ fn grouped_source(world: &World, key: &str) -> WorthQueryObservedSource<grouped_
     let read = on_world
         .query(grouped_member::Read(key.into()))
         .execute()
-        .unwrap_or_else(|cause| panic!("{key}: {cause:?}"));
+        .expect("read the grouped source");
     read.observed_sources()[0].clone()
 }
 

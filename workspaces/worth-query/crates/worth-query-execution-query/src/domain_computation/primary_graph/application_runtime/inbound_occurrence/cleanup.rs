@@ -4,8 +4,6 @@ use std::num::NonZeroUsize;
 use worth_query_execution_attempt::facade::ports::InboundAdmissionDenialInternalPort as _;
 use worth_query_execution_runtime::facade::ports::AdvancementPhaseInternalPort as _;
 
-use worth_foundational::facade::AspectValue;
-use worth_query_declaration::facade::application_capability::ApplicationCapabilityValidityTimeline;
 
 use super::receive::WorthQueryInboundAdmissionDenial as Denial;
 use super::{WorthQueryInboundVerifierHandle, WorthQueryPrimaryGraphApplicationRuntime};
@@ -77,14 +75,6 @@ impl<Schema: worth_query_installation::facade::ApplicationSchema>
         let installed = self
             .installed_inbound_verifier(handle)
             .ok_or(Denial::ForeignVerifier)?;
-        let sample = self
-            .runtime
-            .authorization_clock
-            .sample(ApplicationCapabilityValidityTimeline::UnixEpochSeconds)
-            .map_err(|_| Denial::TimeUnavailable)?;
-        let AspectValue::UInt64(now) = sample.value() else {
-            return Err(Denial::TimeUnavailable);
-        };
         let limits = installed.contract.limits();
         let work = maximum_work
             .get()
@@ -94,11 +84,7 @@ impl<Schema: worth_query_installation::facade::ApplicationSchema>
             .inbound_custody
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner())
-            .eligible_expired_terminal_correlations(handle.operation(), *now, work);
-        if !correlations.is_empty() {
-            self.verify_completed_inbound_for_cleanup(&correlations, *now)
-                .map_err(|_| Denial::TerminalCleanupUnavailable)?;
-        }
+            .eligible_expired_terminal_correlations(handle.operation(), work);
         let compact = self
             .runtime
             .inbound_custody
@@ -106,7 +92,6 @@ impl<Schema: worth_query_installation::facade::ApplicationSchema>
             .unwrap_or_else(|poisoned| poisoned.into_inner())
             .eligible_expired_compact_terminals(
                 handle.operation(),
-                *now,
                 work - correlations.len(),
             );
         for (key, correlation, original, completion) in &compact {
@@ -122,8 +107,12 @@ impl<Schema: worth_query_installation::facade::ApplicationSchema>
             {
                 return Err(Denial::TerminalCleanupUnavailable);
             }
+            let expiry = self.runtime.inbound_custody.lock()
+                .unwrap_or_else(|p| p.into_inner())
+                .elapsed_message(key.clone())
+                .ok_or(Denial::TerminalCleanupUnavailable)?;
             driver
-                .expire(key.clone(), &terminal, *now, execution)
+                .expire(expiry, &terminal, execution)
                 .map_err(|_| Denial::TerminalCleanupUnavailable)?;
         }
         for correlation in &correlations {
@@ -140,8 +129,12 @@ impl<Schema: worth_query_installation::facade::ApplicationSchema>
                 .lookup_completed_inbound(correlation)
                 .map_err(|_| Denial::TerminalCleanupUnavailable)?
                 .ok_or(Denial::TerminalCleanupUnavailable)?;
+            let expiry = self.runtime.inbound_custody.lock()
+                .unwrap_or_else(|p| p.into_inner())
+                .elapsed_message(key)
+                .ok_or(Denial::TerminalCleanupUnavailable)?;
             driver
-                .expire(key, &terminal, *now, execution)
+                .expire(expiry, &terminal, execution)
                 .map_err(|_| Denial::TerminalCleanupUnavailable)?;
         }
         let mut custody = self
@@ -149,8 +142,8 @@ impl<Schema: worth_query_installation::facade::ApplicationSchema>
             .inbound_custody
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
-        let settled = custody.cleanup_completed_exact(handle.operation(), *now, &correlations);
-        let compact = custody.cleanup_compact_exact(handle.operation(), *now, &compact);
+        let settled = custody.cleanup_completed_exact(handle.operation(), &correlations);
+        let compact = custody.cleanup_compact_exact(handle.operation(), &compact);
         Ok(settled.combine(compact))
     }
 }

@@ -34,13 +34,13 @@ impl ApplicationSchema for DecisionReadSchema {
     ) -> Result<ApplicationSchemaDeclaration<Self>, ApplicationSchemaDeclarationDenial> {
         fragment::declare(Self)
     }
-    fn visit_correction<
+    fn visit_compensating_action<
         V: worth_query_declaration::facade::application_aftermath::ApplicationCorrectionVisitor<Self>,
     >(
         source: std::any::TypeId,
         visitor: V,
     ) -> V::Output {
-        fragment::visit_correction(Self, source, visitor)
+        fragment::visit_compensating_action(Self, source, visitor)
     }
 }
 impl DecisionReadSchema {

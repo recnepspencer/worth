@@ -9,9 +9,9 @@ use super::{
 use crate::bank_projection::{missing_field, BankProjectionDenial};
 
 impl BoundedProjectionState {
-    pub(in crate::bank_projection) fn project_authorization_by_id<Operation>(
+    pub(in crate::bank_projection) fn project_authorization_by_id<Operation, const MUTABLE: bool>(
         &mut self,
-        reader: &mut ProjectionReader<'_, '_, Operation>,
+        reader: &mut ProjectionReader<'_, '_, Operation, MUTABLE>,
         id: AccountAuthorizationId,
     ) -> Result<AuthorizationEntity, BankProjectionDenial>
     where
@@ -34,9 +34,9 @@ impl BoundedProjectionState {
         Ok(authorization)
     }
 
-    pub(in crate::bank_projection) fn project_matching_authorization<Operation>(
+    pub(in crate::bank_projection) fn project_matching_authorization<Operation, const MUTABLE: bool>(
         &mut self,
-        reader: &mut ProjectionReader<'_, '_, Operation>,
+        reader: &mut ProjectionReader<'_, '_, Operation, MUTABLE>,
         principal: &PrincipalEntity,
         account: AccountId,
     ) -> Result<(), BankProjectionDenial>
@@ -78,9 +78,9 @@ impl BoundedProjectionState {
 
     /// Projects every authorization on one account, so a decision can see
     /// who holds which role there.
-    pub(in crate::bank_projection) fn project_account_authorizations<Operation>(
+    pub(in crate::bank_projection) fn project_account_authorizations<Operation, const MUTABLE: bool>(
         &mut self,
-        reader: &mut ProjectionReader<'_, '_, Operation>,
+        reader: &mut ProjectionReader<'_, '_, Operation, MUTABLE>,
         account: &AccountEntity,
     ) -> Result<(), BankProjectionDenial>
     where
@@ -99,9 +99,9 @@ impl BoundedProjectionState {
         Ok(())
     }
 
-    fn project_authorization<Operation>(
+    fn project_authorization<Operation, const MUTABLE: bool>(
         &mut self,
-        reader: &mut ProjectionReader<'_, '_, Operation>,
+        reader: &mut ProjectionReader<'_, '_, Operation, MUTABLE>,
         authorization: &AuthorizationEntity,
     ) -> Result<(), BankProjectionDenial>
     where
@@ -165,8 +165,8 @@ impl BoundedProjectionState {
     }
 }
 
-fn validate_authorization_principal<Operation>(
-    reader: &mut ProjectionReader<'_, '_, Operation>,
+fn validate_authorization_principal<Operation, const MUTABLE: bool>(
+    reader: &mut ProjectionReader<'_, '_, Operation, MUTABLE>,
     authorization: &AuthorizationEntity,
     principal: &PrincipalEntity,
 ) -> Result<(), BankProjectionDenial>
@@ -184,8 +184,8 @@ where
     }
 }
 
-fn authorization_account<Operation>(
-    reader: &mut ProjectionReader<'_, '_, Operation>,
+fn authorization_account<Operation, const MUTABLE: bool>(
+    reader: &mut ProjectionReader<'_, '_, Operation, MUTABLE>,
     authorization: &AuthorizationEntity,
 ) -> Result<
     worth_query_host::facade::primary_graph::WorthQueryInvariantRelation<

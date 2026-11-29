@@ -161,7 +161,7 @@ pub mod facade {
         InstalledAftermathRecoveryContract, InstalledCompensation, InstalledCorrectionAuthority,
         InstalledCorrectionBinding, InstalledCorrectionMechanism, InstalledExternalEffectContract,
         InstalledExternalEffectPosture, InstalledLoweringCorrespondence,
-        InstalledLoweringCorrespondenceRef, InstalledPreImageDemand, InstalledPreImageLocus,
+        InstalledPreImageDemand, InstalledPreImageLocus,
         InstalledPreImageRelationLocus, PublishedAftermathPosture,
         WorthQueryAftermathCanonicalArtifact, WorthQueryAftermathInstallationDenial,
         WorthQueryAftermathInstallationDenialKind, WorthQueryInstalledAftermathContract,

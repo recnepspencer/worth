@@ -34,6 +34,10 @@ impl WorthQueryAcceptedInboundOccurrence {
         &self.claims
     }
 
+    pub fn completion_operation(&self) -> Option<&str> {
+        self.owner.record().inbound().and_then(|route| route.completion_operation())
+    }
+
     pub fn operation(&self) -> &str {
         &self.operation
     }

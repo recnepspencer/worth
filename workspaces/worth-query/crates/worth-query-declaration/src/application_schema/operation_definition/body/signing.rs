@@ -103,7 +103,7 @@ impl<Schema: ApplicationSchema, Operation, Input, Entity>
         )?;
         if actor_field.writable()
             || provenance_field.writable()
-            || !Binding::REQUIRES_APPLICATION_PROGRAM
+            || !Binding::WORKFLOW_POSTURE.requires_program()
             || actor_field.presence() != ApplicationFieldPresence::Required
             || provenance_field.presence() != ApplicationFieldPresence::Required
         {

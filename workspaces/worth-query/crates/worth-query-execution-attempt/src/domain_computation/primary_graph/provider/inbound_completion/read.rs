@@ -26,6 +26,7 @@ pub struct WorthQueryCanonicalCompletionRow {
     pub correlation: ExternalEffectCorrelationIdentity,
     pub family: String,
     pub operation: String,
+    pub completion_operation: Option<String>,
     pub audience: String,
     pub source: String,
     pub expires_at: Option<u64>,
@@ -57,7 +58,7 @@ pub(super) fn decode_completion_values(
     completed: RelationalCommitReceipt,
 ) -> Result<WorthQueryCanonicalCompletionRow, WorthQueryInboundCompletionReadDenial> {
     use WorthQueryInboundCompletionReadDenial as Denial;
-    if values.len() != 20 {
+    if values.len() != 21 {
         return Err(Denial::Malformed);
     }
     let original_id = number(&values[12])?;
@@ -73,6 +74,13 @@ pub(super) fn decode_completion_values(
     let (provenance, expires_at, key_epoch, message_identity, signed_meaning_digest) =
         decode_provenance_fields(values)?;
     let marker = raw_string(&values[16])?;
+    let completion_operation = raw_string(&values[20])?;
+    let completion_operation = (!completion_operation.is_empty()).then_some(completion_operation);
+    if completion_operation.is_some()
+        && !matches!(provenance, WorthQueryCompletionProvenance::AuthenticatedInbound)
+    {
+        return Err(Denial::Malformed);
+    }
     if !matches!(
         (&provenance, marker.as_str()),
         (
@@ -89,6 +97,7 @@ pub(super) fn decode_completion_values(
         correlation: row_correlation,
         family: raw_string(&values[1])?,
         operation: raw_string(&values[2])?,
+        completion_operation,
         audience: raw_string(&values[3])?,
         source: raw_string(&values[4])?,
         expires_at,
@@ -225,7 +234,7 @@ fn decode_hex(value: &str) -> Result<Vec<u8>, WorthQueryInboundCompletionReadDen
 
 pub(super) fn completion_locators(
     layout: &crate::domain_computation::primary_graph::schema_layout::WorthQueryInboundCompletionLayout,
-) -> [&AspectFieldLocator; 20] {
+) -> [&AspectFieldLocator; 21] {
     [
         &layout.correlation,
         &layout.family,
@@ -247,6 +256,7 @@ pub(super) fn completion_locators(
         &layout.provenance_kind,
         &layout.transport_attempt,
         &layout.transport_observation,
+        &layout.completion_operation,
     ]
 }
 

@@ -156,7 +156,7 @@ pub fn prepared_target(
 ) -> (
     worth_query_execution::facade::domain_computation::WorthQueryPausedDirectGraphExecution,
     Vec<(
-        worth_query_execution::facade::domain_computation::WorthQueryRunningWorkflowRun,
+        worth_query_execution::facade::domain_computation::WorthQueryRunningWorkflow,
         worth_query_execution::facade::domain_computation::WorthQueryMoveOnlyArtifactHandle,
     )>,
     Arc<AtomicUsize>,
@@ -214,7 +214,7 @@ pub fn prepared_workflow_target(
 ) -> (
     worth_query_execution::facade::domain_computation::WorthQueryPausedWorkflowGraphExecution,
     Vec<(
-        worth_query_execution::facade::domain_computation::WorthQueryRunningWorkflowRun,
+        worth_query_execution::facade::domain_computation::WorthQueryRunningWorkflow,
         worth_query_execution::facade::domain_computation::WorthQueryMoveOnlyArtifactHandle,
     )>,
 ) {

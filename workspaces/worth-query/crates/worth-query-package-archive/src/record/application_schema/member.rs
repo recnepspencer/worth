@@ -235,7 +235,7 @@ pub(super) fn decode(
             schema::decode(tag, input, budget)
         }
         tag @ (6..=10 | 33 | 59) => capability::decode(tag, input, budget),
-        tag @ 11..=14 | tag @ 16..=18 | tag @ (29 | 30 | 35) => {
+        tag @ 11..=14 | tag @ 16..=18 | tag @ (29 | 30 | 35 | operation::INBOUND_WITH_COMPLETION_TAG) => {
             operation::decode(tag, input, budget)
         }
         tag @ 19..=22 => authorization::decode(tag, input, budget),
@@ -297,6 +297,7 @@ pub(super) fn member_tag(member: &ApplicationSchemaMember) -> u16 {
         ApplicationSchemaMember::OperationMutationPrecondition { .. } => 14,
         ApplicationSchemaMember::OperationProjectionWorkBudget { .. } => 16,
         ApplicationSchemaMember::OperationExternalEffect { .. } => 17,
+        ApplicationSchemaMember::OperationInboundOccurrence { completion_operation: Some(_), .. } => operation::INBOUND_WITH_COMPLETION_TAG,
         ApplicationSchemaMember::OperationInboundOccurrence { .. } => 30,
         ApplicationSchemaMember::OperationAftermath { contract, .. }
             if contract.correction_binding().is_some() => 35,

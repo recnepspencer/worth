@@ -1,5 +1,5 @@
 //! L6 workflow transition adapter combining L6 vocabulary/approval/local-completion
-//! operations with thin forwarding onto `worth-query-execution-query`'s adapter.
+//! operations with thin forwarding onto the execution query preparation functions.
 
 use worth_query_declaration::facade::{
     application_capability::ApplicationCapabilityMarkerIdentity,
@@ -10,7 +10,7 @@ use worth_query_declaration::facade::{
     application_program::ApplicationWorkflowSpec,
     application_schema::ApplicationOperationMarkerIdentity,
 };
-use worth_query_execution_query::facade::domain_computation::primary_graph::application_attempt::workflow_transition_program::WorthQueryWorkflowAdvanceAdapter as InnerAdapter;
+use worth_query_execution_query::facade::domain_computation::primary_graph::application_attempt::workflow_transition_program::advancement;
 use worth_query_installation::facade::{
     ApplicationSchema, WorthQueryInstalledApplicationWorkflowSpec,
 };
@@ -67,7 +67,7 @@ impl WorthQueryWorkflowAdvanceAdapter {
         Schema: ApplicationSchema,
         Input: Clone + Send + Sync + 'static,
 {
-        InnerAdapter::resolve_guarded_operation_custody::<Schema, Operation, Input, Scope>(
+        advancement::resolve_guarded_operation_custody::<Schema, Operation, Input, Scope>(
             phase,
             runtime,
             admission,
@@ -87,7 +87,7 @@ impl WorthQueryWorkflowAdvanceAdapter {
         Spec: ApplicationWorkflowSpec<Schema = Schema>,
         Binding: ApplicationMutationBinding<Schema>,
     {
-        InnerAdapter::bind_operation_actor_context::<Schema, Spec, Binding>(
+        advancement::bind_operation_actor_context::<Schema, Spec, Binding>(
             access, installed, required,
         )
     }
@@ -113,7 +113,7 @@ impl WorthQueryWorkflowAdvanceAdapter {
                 Value = I,
             >,
     {
-        InnerAdapter::prepare_local_action::<S, O, I, Scope, Spec, B>(
+        advancement::prepare_local_action::<S, O, I, Scope, Spec, B>(
             phase, selected, installed, instance, admission, identities, kind,
         )
     }
@@ -156,7 +156,7 @@ impl WorthQueryWorkflowAdvanceAdapter {
         >,
         Binding::Input: Clone + Send + Sync + 'static,
 {
-        InnerAdapter::prepare_body::<Schema, Binding>(
+        advancement::prepare_body::<Schema, Binding>(
             access,
             phase,
             runtime,
@@ -181,7 +181,7 @@ impl WorthQueryWorkflowAdvanceAdapter {
         Operation: 'static,
         Input: Clone + Send + Sync + 'static,
     {
-        InnerAdapter::compare_and_commit_assessment::<Schema, Operation, Input, Scope, Query>(
+        advancement::compare_and_commit_assessment::<Schema, Operation, Input, Scope, Query>(
             phase,
             runtime,
             prepared,
@@ -204,7 +204,7 @@ impl WorthQueryWorkflowAdvanceAdapter {
         Operation: 'static,
         Input: Clone + Send + Sync + 'static,
     {
-        InnerAdapter::compare_and_commit_condition::<Schema, Operation, Input, Scope>(
+        advancement::compare_and_commit_condition::<Schema, Operation, Input, Scope>(
             phase,
             runtime,
             prepared,
@@ -248,7 +248,7 @@ impl WorthQueryWorkflowAdvanceAdapter {
         Binding: ApplicationMutationBinding<Schema>,
         EffectInput: Clone + Send + Sync + 'static,
     {
-        InnerAdapter::compare_and_commit_operation::<
+        advancement::compare_and_commit_operation::<
             Schema,
             Operation,
             Input,
@@ -281,7 +281,7 @@ impl WorthQueryWorkflowAdvanceAdapter {
         Operation: 'static,
         Input: Clone + Send + Sync + 'static,
     {
-        InnerAdapter::compare_and_commit::<Schema, Operation, Input, Scope>(
+        advancement::compare_and_commit::<Schema, Operation, Input, Scope>(
             phase,
             runtime,
             prepared,
@@ -300,7 +300,7 @@ impl WorthQueryWorkflowAdvanceAdapter {
         Schema: ApplicationSchema,
         Spec: ApplicationWorkflowSpec<Schema = Schema>,
     {
-        InnerAdapter::redacted_awaiting_actor::<Capability, Operation, Schema, Spec>(
+        advancement::redacted_awaiting_actor::<Capability, Operation, Schema, Spec>(
             installed, instance, denial,
         )
     }
@@ -312,7 +312,7 @@ impl WorthQueryWorkflowAdvanceAdapter {
         Schema: ApplicationSchema,
         Operation: 'static,
     {
-        InnerAdapter::requested_instance::<Schema, Operation, Input, Scope>(prepared)
+        advancement::requested_instance::<Schema, Operation, Input, Scope>(prepared)
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -331,7 +331,7 @@ impl WorthQueryWorkflowAdvanceAdapter {
         Operation: 'static,
         Input: Clone + Send + Sync + 'static,
     {
-        InnerAdapter::resolve_assessment_replay::<Schema, Operation, Input, Scope, Query>(
+        advancement::resolve_assessment_replay::<Schema, Operation, Input, Scope, Query>(
             phase,
             runtime,
             prepared,
@@ -348,7 +348,7 @@ impl WorthQueryWorkflowAdvanceAdapter {
         idempotency: WorthQueryApplicationIdempotencyBinding,
         transition_identity: &[u8; 32],
     ) -> WorthQueryApplicationIdempotencyBinding {
-        InnerAdapter::bind_operation_idempotency(idempotency, transition_identity)
+        advancement::bind_operation_idempotency(idempotency, transition_identity)
     }
 }
 

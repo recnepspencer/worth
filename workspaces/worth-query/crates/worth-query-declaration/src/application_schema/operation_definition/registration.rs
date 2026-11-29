@@ -189,6 +189,7 @@ impl<Schema> ApplicationSchemaDeclarationBuilder<Schema> {
                     protocol: inbound.protocol,
                     source_identity: inbound.source_identity,
                     limits: inbound.limits,
+                    completion_operation: inbound.completion_operation,
                 });
             }
             self.push_member_in_place(ApplicationSchemaMember::OperationExternalEffect {

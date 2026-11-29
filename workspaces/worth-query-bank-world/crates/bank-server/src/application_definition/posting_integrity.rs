@@ -81,36 +81,12 @@ impl WorthQueryApplicationInvariantRule<BankSchema> for BankPostingIntegrityRule
     type RefusalBinding = PostingIntegrityRefusalBinding;
     type Scope = Vec<WorthQueryApplicationInvariantEntity<BankSchema, JournalEntry>>;
 
-    fn supports_checked_preparation(&self) -> bool {
-        true
-    }
-    fn prepare_scope_checked(
-        &self,
-        planner: &mut WorthQueryApplicationInvariantScopePlanner<'_, '_, BankSchema>,
-        budget: &dyn CustomInvariantLeaseBudget,
-    ) -> Option<Result<Self::Scope, WorthQueryApplicationInvariantError<PostingIntegrityRefusal>>>
-    {
-        Some(self.prepare_under(planner, Some(budget)))
-    }
-    fn evaluate_checked(
-        &self,
-        context: &WorthQueryApplicationInvariantContext<'_, '_, BankSchema>,
-        scope: &Self::Scope,
-        budget: &dyn CustomInvariantLeaseBudget,
-    ) -> Option<
-        Result<
-            WorthQueryApplicationInvariantVerdict<PostingIntegrityRefusal>,
-            WorthQueryApplicationInvariantError<PostingIntegrityRefusal>,
-        >,
-    > {
-        Some(self.evaluate_under(context, scope, Some(budget)))
-    }
-
     fn prepare_scope(
         &self,
         planner: &mut WorthQueryApplicationInvariantScopePlanner<'_, '_, BankSchema>,
     ) -> Result<Self::Scope, WorthQueryApplicationInvariantError<PostingIntegrityRefusal>> {
-        self.prepare_under(planner, None)
+        let budget = planner.lease_budget();
+        self.prepare_under(planner, Some(budget))
     }
 
     fn evaluate(
@@ -121,7 +97,7 @@ impl WorthQueryApplicationInvariantRule<BankSchema> for BankPostingIntegrityRule
         WorthQueryApplicationInvariantVerdict<PostingIntegrityRefusal>,
         WorthQueryApplicationInvariantError<PostingIntegrityRefusal>,
     > {
-        self.evaluate_under(context, scope, None)
+        self.evaluate_under(context, scope, Some(context.lease_budget()))
     }
 }
 

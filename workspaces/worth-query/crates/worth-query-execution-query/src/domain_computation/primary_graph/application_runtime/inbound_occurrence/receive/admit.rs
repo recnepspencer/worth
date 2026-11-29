@@ -17,7 +17,7 @@ where
         handle: &WorthQueryInboundVerifierHandle,
         envelope: &[u8],
     ) -> Result<WorthQueryInboundAdmission, WorthQueryInboundAdmissionDenial> {
-        self.authenticate_inbound_occurrence(handle, envelope)?
+        self.authenticate_inbound_occurrence(handle, envelope, None)?
             .correlate()?
             .accept()
             .map(WorthQueryAdmittedInboundOccurrence::into_admission)
@@ -78,7 +78,9 @@ where
             .lookup_completed_inbound(&correlation)
         {
             Ok(Some(terminal)) => {
-                if !terminal.matches_effect(operation, claims) {
+                if !terminal.matches_effect(operation, claims)
+                    || !terminal.matches_completion_operation(installed.contract.completion_operation())
+                {
                     return Err(authenticated_owner_conflict(
                         Denial::CorrelationAlreadyOwned,
                         claims.message_identity,
@@ -196,6 +198,7 @@ where
         })?;
         Ok(WorthQueryAdmittedInboundOccurrence {
             runtime: authenticated.runtime,
+            outer: authenticated.outer,
             envelope: authenticated.envelope,
             admission: Some(admission),
         })

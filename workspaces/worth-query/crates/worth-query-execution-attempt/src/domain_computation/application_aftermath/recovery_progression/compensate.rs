@@ -41,7 +41,7 @@ pub fn compensate_recovery_handle(
         require_fresh_effect_authority(handle, authority)?;
         match handle.binding().installed_aftermath().mechanism() {
             Some(InstalledCorrectionMechanism::Compensation(_)) => Ok(()),
-            Some(InstalledCorrectionMechanism::RecordedInverse(_)) | None => {
+            None => {
                 Err(WorthQueryRecoveryHandleDenial::new(
                     WorthQueryRecoveryHandleDenialKind::CompensationNotAdmitted,
                 ))

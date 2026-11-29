@@ -1,5 +1,9 @@
 // Primary graph facade names used by the Execution owners.
 pub use facade::{
+    InspectProjectionReader, WorthQueryApplicationProjectionAuthority,
+    WorthQueryConditionalSignalSubscriptionDenial, WorthQueryInvariantComponentSetBindingDenial,
+    WorthQueryProducerSpec, WorthQueryReading, WorthQueryReadingMeta, WorthQueryReadingRegistrationDenial,
+    WorthQueryReadingTable, WorthQuerySimpleReading,
     CandidateWriter, DecisionReader, ExecutionRequest, HandlerExecutionDenial, HandlerFailure, HandlerInterruption,
     HandlerResult, InvariantViolationFields, KnownProjectedHeapBytes, MutationHandlerExecutionDenial, NamingScope,
     OperationHandler, PerformedWorkflowApproval, PerformedWorkflowAssessmentEvidence, PerformedWorkflowDefinitionPublication,
@@ -126,7 +130,7 @@ pub use facade::{
     WorthQueryElevationCloseAuthorizationDenial, WorthQueryElevationCloseOutcome, WorthQueryElevationCloseProgram,
     WorthQueryElevationClosureKind, WorthQueryElevationRequestOutcome, WorthQueryElevationRequestProgram,
     WorthQueryEntityResolutionDenial, WorthQueryEntityResolutionDenialKind, WorthQueryEntityResolutionRefusalKind,
-    WorthQueryExecutionLeaseDenial, WorthQueryExecutionPlacementForTest, WorthQueryExpectedProductBasisSelectionDenial,
+    WorthQueryExecutionLeaseDenial, WorthQueryReductionCourtSchedule, WorthQueryExpectedProductBasisSelectionDenial,
     WorthQueryExpectedProductBranch, WorthQueryExpectedProductBranchAdoptionDenial,
     WorthQueryExpectedProductBranchAdoptionFailure, WorthQueryExpectedProductBranchCloseFailure,
     WorthQueryExpectedProductBranchCreationContinuation, WorthQueryExpectedProductBranchFork,
@@ -195,7 +199,7 @@ pub use facade::{
     WorthQueryOutputDemandSettlement, WorthQueryOutputReadCleanup, WorthQueryOutputReadCloseDenial,
     WorthQueryOutputReadinessContract, WorthQueryOutputReadinessContractBuilder, WorthQueryOutputReadinessContractDenial,
     WorthQueryOutputReadinessDeliveryEvidence, WorthQueryOutputSettlementPosture, WorthQueryOutputSettlementProvenanceDenial,
-    WorthQueryOwnedProductHead, WorthQueryOwnedProductHeadCloseFailure, WorthQueryPartitionedComputationDenial,
+    WorthQueryPartitionedComputationDenial,
     WorthQueryPartitionedComputationFullCause, WorthQueryPartitionedComputationOwner,
     WorthQueryPartitionedComputationRunForTest, WorthQueryPartitionedTreeAccounting, WorthQueryPartitionedTreeMetrics,
     WorthQueryPartitionedTreeRebuildCause, WorthQueryPartitionedTreeRun, WorthQueryPendingSourceExpectation,

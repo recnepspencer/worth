@@ -74,6 +74,24 @@ pub(super) struct Effect {
     source: String,
 }
 pub(super) fn emit(home: &Home, key: u64, scope: &WorthQueryRequestScope) -> Effect {
+    emit_notice(home, InboundNoticeIntent(key), key, scope)
+}
+
+pub(super) fn emit_notice<I>(
+    home: &Home,
+    intent: I,
+    key: u64,
+    scope: &WorthQueryRequestScope,
+) -> Effect
+where
+    I: worth_query_decl::facade::application_operation::ApplicationMutationIntent<DispatchHomeSchema> + Clone + Send + Sync,
+    I::Binding: worth_query_decl::facade::application_operation::ApplicationMutationBinding<
+        DispatchHomeSchema, Input = u64, Result = u64, IdempotencyKey = u64,
+        ScopeBinding = dispatch::notify::NotifyScope, PrincipalIdentity = u64,
+        SourceExpectation = worth_query_decl::facade::application_operation::NoApplicationMutationSource,
+    >,
+    <I::Binding as worth_query_decl::facade::application_operation::ApplicationMutationBinding<DispatchHomeSchema>>::Denial: std::fmt::Debug,
+{
     let runtime = home.runtime();
     let principal = identity::inspection_authentication::authenticate(
         runtime.runtime().installed_schema(),
@@ -82,7 +100,7 @@ pub(super) fn emit(home: &Home, key: u64, scope: &WorthQueryRequestScope) -> Eff
     let outcome = runtime
         .request(&principal, scope)
         .advanced()
-        .mutate(InboundNoticeIntent(key))
+        .mutate(intent)
         .without_source()
         .idempotency(&key)
         .execute_in_program(
@@ -115,15 +133,11 @@ pub(super) fn emit(home: &Home, key: u64, scope: &WorthQueryRequestScope) -> Eff
 
 pub(super) struct Route {
     pub handle: WorthQueryInboundVerifierHandle,
-    verifier: Arc<PinnedVerifier>,
+    pub(super) verifier: Arc<PinnedVerifier>,
 }
 impl Route {
     pub fn install(home: &Home, audience: &str) -> Self {
-        let verifier = Arc::new(PinnedVerifier {
-            audience: audience.to_owned(),
-            messages: Mutex::new(BTreeMap::new()),
-            protocol: sources::protocol_identity(),
-        });
+        let verifier = Arc::new(PinnedVerifier::new(audience));
         let operation = home
             .runtime()
             .runtime()
@@ -185,11 +199,21 @@ impl Route {
         body.into_bytes()
     }
 }
-struct PinnedVerifier {
+pub(super) struct PinnedVerifier {
     audience: String,
     protocol: BoundaryProtocolIdentity,
     messages: Mutex<BTreeMap<Vec<u8>, WorthQueryInboundOccurrenceClaims>>,
 }
+impl PinnedVerifier {
+    pub(super) fn new(audience: &str) -> Self {
+        Self {
+            audience: audience.to_owned(),
+            messages: Mutex::new(BTreeMap::new()),
+            protocol: sources::protocol_identity(),
+        }
+    }
+}
+
 impl WorthQueryInboundOccurrenceVerifier for PinnedVerifier {
     fn audience(&self) -> &str {
         &self.audience

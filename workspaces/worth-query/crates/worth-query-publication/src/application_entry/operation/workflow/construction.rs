@@ -75,8 +75,8 @@ impl<S: ApplicationSchema, I: ApplicationMutationIntent<S>> WorthQueryOperationD
             != <I::Binding as ApplicationMutationBinding<S>>::Operation::IDENTIFIER
             || required.binding() != Some(I::Binding::IDENTITY)
             || required.workflow_execution_requirements()
-                != &I::Binding::workflow_execution_requirements()
-            || !I::Binding::REQUIRES_WORKFLOW_AUTHORITY
+                != &I::Binding::WORKFLOW_POSTURE.execution_requirements()
+            || !I::Binding::WORKFLOW_POSTURE.requires_workflow_authority()
             || required.input_type()
                 != <I::Binding as ApplicationMutationBinding<S>>::InputBinding::IDENTITY.as_str()
             || &identity != required.input_identity()

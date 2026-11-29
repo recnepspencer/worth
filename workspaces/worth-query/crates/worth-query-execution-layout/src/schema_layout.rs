@@ -240,6 +240,7 @@ impl WorthQueryPrimaryGraphLayout {
             self.program_activation.entity_kind,
             self.provider_idempotency.entity_kind,
             self.provider_dispatch_outbox.entity_kind,
+            self.provider_inbound_completion.kind,
             self.provider_aftermath_causality.entity_kind,
         ]
         .into_iter()

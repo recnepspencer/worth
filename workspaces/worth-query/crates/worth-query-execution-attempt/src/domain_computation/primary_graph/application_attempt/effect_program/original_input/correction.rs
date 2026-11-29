@@ -47,7 +47,7 @@ where
             "correction capture names another native source binding",
         ));
     }
-    Schema::visit_correction(
+    Schema::visit_compensating_action(
         TypeId::of::<Binding>(),
         Capture {
             execution,

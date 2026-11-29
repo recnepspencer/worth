@@ -13,6 +13,7 @@ pub const fn encode_transition_outcome(outcome: ApplicationWorkflowControlOutcom
         ApplicationWorkflowControlOutcome::NavigatedBack => 8,
         ApplicationWorkflowControlOutcome::Returned => 9,
         ApplicationWorkflowControlOutcome::Terminated => 10,
+        ApplicationWorkflowControlOutcome::TimedOut => 11,
     }
 }
 
@@ -29,6 +30,7 @@ pub const fn decode_transition_outcome(tag: u64) -> Option<ApplicationWorkflowCo
         8 => Some(ApplicationWorkflowControlOutcome::NavigatedBack),
         9 => Some(ApplicationWorkflowControlOutcome::Returned),
         10 => Some(ApplicationWorkflowControlOutcome::Terminated),
+        11 => Some(ApplicationWorkflowControlOutcome::TimedOut),
         _ => None,
     }
 }
@@ -51,6 +53,7 @@ mod tests {
             ApplicationWorkflowControlOutcome::NavigatedBack,
             ApplicationWorkflowControlOutcome::Returned,
             ApplicationWorkflowControlOutcome::Terminated,
+            ApplicationWorkflowControlOutcome::TimedOut,
         ] {
             assert_eq!(
                 decode_transition_outcome(encode_transition_outcome(outcome)),

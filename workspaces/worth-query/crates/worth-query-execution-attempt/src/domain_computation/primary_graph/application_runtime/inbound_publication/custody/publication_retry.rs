@@ -28,6 +28,7 @@ impl Denial {
                 | Preparation::PreparationUnavailable
                 | Preparation::SnapshotUnavailable
                 | Preparation::InstalledBindingMismatch
+                | Preparation::DomainOperationRequired
                 | Preparation::DispatchOwnerMismatch => Pending::PublicationRetryRequired,
             },
             Denial::PublicationPermit => Pending::PublicationAtCapacity,

@@ -1,6 +1,6 @@
 use super::super::super::completion::CompletionLane;
 use crate::domain_computation::managed_run::execution_lane::Workflow;
-use crate::domain_computation::WorthQueryRunningWorkflowRun;
+use crate::domain_computation::WorthQueryRunningWorkflow;
 use crate::domain_computation::{
     WorthQueryBoundGraphExecutionReceipt, WorthQueryConvergenceDomainEvidenceBinding,
     WorthQueryConvergenceDomainEvidenceBindingDenial, WorthQueryManagedRunTerminalKind,
@@ -22,7 +22,7 @@ impl CompletionLane for Workflow {
         completed.bind_convergence_candidate_evidence(stage, candidate)
     }
 
-    fn into_running(completed: Self::Completion) -> WorthQueryRunningWorkflowRun {
+    fn into_running(completed: Self::Completion) -> WorthQueryRunningWorkflow {
         completed.into_running()
     }
 

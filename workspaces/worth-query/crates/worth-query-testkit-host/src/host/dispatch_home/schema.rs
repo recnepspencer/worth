@@ -69,6 +69,9 @@ impl WorthQueryApplicationContribution<DispatchHomeSchema> for DispatchSurface {
             super::recoverable::RecoverableNoticeHandler(configuration.clone()),
         )?;
         setup.handler::<super::inbound_action::InboundNoticeBinding, _>(
+            super::inbound_action::InboundNoticeHandler(configuration.clone()),
+        )?;
+        setup.handler::<super::inbound_action::InboundNoticeBinding<super::inbound_source::AtomicNotice>, _>(
             super::inbound_action::InboundNoticeHandler(configuration),
         )?;
         Ok(())

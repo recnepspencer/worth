@@ -82,6 +82,7 @@ pub(super) fn write(
             protocol,
             source_identity,
             limits,
+            completion_operation,
         } => {
             output.text(operation)?;
             output.text(effect)?;
@@ -97,7 +98,11 @@ pub(super) fn write(
             output.u64(limits.maximum_concurrent_publications.get())?;
             output.u64(limits.maximum_discovery_work.get())?;
             output.u64(limits.replay_window_milliseconds.get())?;
-            output.u64(limits.maximum_cleanup_work.get())
+            output.u64(limits.maximum_cleanup_work.get())?;
+            if let Some(completion) = completion_operation {
+                output.text(completion)?;
+            }
+            Ok(())
         }
         _ => unreachable!("operation member dispatch is exhaustive"),
     }
@@ -150,7 +155,7 @@ pub(super) fn decode(
             operation,
             contract: aftermath::decode(input, budget, tag == 35)?,
         },
-        29 | 30 => ApplicationSchemaMember::OperationInboundOccurrence {
+        29 | 30 | INBOUND_WITH_COMPLETION_TAG => ApplicationSchemaMember::OperationInboundOccurrence {
             operation,
             effect: input.text()?.to_owned(),
             protocol: ApplicationInboundOccurrenceProtocol::new(
@@ -161,6 +166,7 @@ pub(super) fn decode(
             ),
             source_identity: input.text()?.to_owned(),
             limits: decode_inbound_limits(input, tag)?,
+            completion_operation: if tag == INBOUND_WITH_COMPLETION_TAG { Some(input.text()?.to_owned()) } else { None },
         },
         _ => return Err(Denial::new(Kind::UnsupportedRecordVariant)),
     })
@@ -336,3 +342,5 @@ fn write_three_texts(
 
 #[cfg(test)]
 mod removal_encoding;
+
+pub(super) const INBOUND_WITH_COMPLETION_TAG: u16 = 64;

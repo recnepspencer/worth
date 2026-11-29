@@ -1,3 +1,4 @@
+use super::atomic::InboundApplication;
 use super::completion_publication::{CompletionPreparationDenial, PreparedCompletionPublication};
 use crate::domain_computation::execution_runtime::product_world::publication_denial::{
     WorthQueryProductPublicationDenial as PublicationDenial,
@@ -36,43 +37,10 @@ use crate::domain_computation::primary_graph::{
 };
 use worth_runtime_world::facade::ProductBranchIncarnation;
 
-/// Keeps terminal reconstruction fenced until the caller installs the exact
-/// World outcome in its retained custody. Refusal and unwind release the fence.
-pub(in crate::domain_computation::primary_graph::application_runtime) struct PendingCompletion<'a> {
-    provider: &'a WorthQueryPrimaryGraphProvider,
-    correlation: ExternalEffectCorrelationIdentity,
-    handed_off: bool,
-}
-
-impl PendingCompletion<'_> {
-    pub(in crate::domain_computation::primary_graph::application_runtime) fn handoff(mut self) {
-        self.handed_off = true;
-    }
-}
-
-impl Drop for PendingCompletion<'_> {
-    fn drop(&mut self) {
-        if !self.handed_off {
-            self.provider
-                .clear_inbound_completion_publication_pending(&self.correlation);
-        }
-    }
-}
-
-/// Restores a claimed custody slot if the publication path exits before
-/// writing the matching outcome. The closure must check the original slot.
-pub(in crate::domain_computation::primary_graph::application_runtime) struct RetryCompletion<
-    F: FnMut(),
->(pub F);
-
-impl<F: FnMut()> Drop for RetryCompletion<F> {
-    fn drop(&mut self) {
-        (self.0)();
-    }
-}
+pub(in crate::domain_computation::primary_graph::application_runtime) use super::pending::{PendingCompletion, RetryCompletion};
 
 pub(super) enum CompletionEvidence<'a> {
-    Signed(&'a WorthQueryAcceptedInboundOccurrence),
+    Signed(&'a Arc<WorthQueryAcceptedInboundOccurrence>, Option<&'a InboundApplication>),
     Transport(
         &'a InstalledTransportCompletion,
         &'a WorthQueryInstalledTransportCompletionBinding,
@@ -82,7 +50,7 @@ pub(super) enum CompletionEvidence<'a> {
 impl CompletionEvidence<'_> {
     fn original(&self) -> &WorthQueryCommittedDispatchOutboxObservation {
         match self {
-            Self::Signed(accepted) => accepted.owner(),
+            Self::Signed(accepted, _) => accepted.owner(),
             Self::Transport(evidence, _) => evidence.committed(),
         }
     }
@@ -106,6 +74,7 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
         phase: &WorthQueryAdvancementPhase<'_>,
         accepted: Arc<WorthQueryAcceptedInboundOccurrence>,
         request: &WorthQueryRequestScope,
+        outer: Option<&InboundApplication>,
     ) -> (Outcome, Option<PendingCompletion<'_>>) {
         let incarnation = match self.admit_completion_owner(accepted.owner()) {
             Ok(incarnation) => incarnation,
@@ -114,7 +83,7 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
         match self.progress_completion(
             execution,
             phase,
-            CompletionEvidence::Signed(&accepted),
+            CompletionEvidence::Signed(&accepted, outer),
             incarnation,
             request,
         ) {
@@ -181,9 +150,9 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
         let provider = &self.runtime.primary_provider;
         let correlation = *evidence.original().record().correlation();
         let lane = provider.application_branch_commit_lane_for_occurrence(incarnation);
-        let _coordination = lane.enter();
+        let coordination = lane.enter();
         let cost = match evidence {
-            CompletionEvidence::Signed(accepted) => {
+            CompletionEvidence::Signed(accepted, _) => {
                 self.inbound_cost_for_operation(accepted.operation())
             }
             CompletionEvidence::Transport(_, _) => None,
@@ -196,8 +165,14 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
         match provider.lookup_completed_inbound(&correlation) {
             Ok(Some(terminal)) => {
                 let matches = match evidence {
-                    CompletionEvidence::Signed(accepted) => {
+                    CompletionEvidence::Signed(accepted, _) => {
                         terminal.matches_effect(accepted.operation(), accepted.claims())
+                            && terminal.matches_original_dispatch(
+                                accepted.owner().record(),
+                                accepted.owner().commit_reference(),
+                                accepted.owner().committed_product_publication().composite_commit(),
+                                incarnation,
+                            )
                     }
                     CompletionEvidence::Transport(evidence, binding) => {
                         terminal.matches_transport_observation(evidence, binding)
@@ -219,7 +194,7 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
                     Err(_) => return Progress::Denied(Denial::PublicationPermit),
                 }
             }
-            CompletionEvidence::Signed(_) => None,
+            CompletionEvidence::Signed(..) => None,
         };
         let lease = match self
             .runtime
@@ -239,8 +214,23 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
             Err(_) => return Progress::Denied(Denial::ProductAdmission),
         };
         let lease = selected.product();
+        if let CompletionEvidence::Signed(accepted, outer) = evidence
+            && accepted.completion_operation().is_some()
+        {
+            let Some(outer) = outer else {
+                return Progress::Denied(Denial::CompletionPreparation(Preparation::DomainOperationRequired));
+            };
+            let Some(pending) = PendingCompletion::claim(provider, correlation) else {
+                return Progress::Denied(Denial::PublicationPermit);
+            };
+            let branch = lease.product_branch();
+            drop(selected);
+            // The normal mutation pipeline acquires this lane for its own commit.
+            drop(coordination);
+            return self.publish_atomic(publication_execution, request, outer, branch, accepted, pending);
+        }
         let candidate = match evidence {
-            CompletionEvidence::Signed(accepted) => provider.validate_inbound_completion_proposal(
+            CompletionEvidence::Signed(accepted, _) => provider.validate_inbound_completion_proposal(
                 execution,
                 lease.relational_basis(),
                 accepted,
@@ -276,7 +266,7 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
             }
             Err(CompletionPreparationDenial::Request(cause)) => return publication_denial(cause),
         };
-        if let CompletionEvidence::Signed(accepted) = evidence {
+        if let CompletionEvidence::Signed(accepted, _) = evidence {
             accepted.record_preparation_denial(prepared.preparation_denial());
         }
         let original = prepared.unpublished_recovery_handle();
@@ -287,13 +277,8 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
             false,
             false,
         );
-        if !provider.claim_inbound_completion_publication(correlation) {
+        let Some(pending) = PendingCompletion::claim(provider, correlation) else {
             return Progress::Denied(Denial::PublicationPermit);
-        }
-        let pending = PendingCompletion {
-            provider,
-            correlation,
-            handed_off: false,
         };
         if let Some(cost) = &cost {
             cost.cost
@@ -366,7 +351,8 @@ pub fn completion_candidate(
             | Preparation::PreparationUnavailable
             | Preparation::SnapshotUnavailable
             | Preparation::InstalledBindingMismatch
-            | Preparation::DispatchOwnerMismatch),
+            | Preparation::DispatchOwnerMismatch
+            | Preparation::DomainOperationRequired),
         ) => Err(Denial::CompletionPreparation(denial)),
     }
 }

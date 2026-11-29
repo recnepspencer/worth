@@ -5,70 +5,21 @@ use worth_query_declaration::facade::application_aftermath::{
 };
 
 use super::super::{
-    InstalledCorrectionAuthority, InstalledCorrectionMechanism, PublishedAftermathPosture,
+    PublishedAftermathPosture,
     WorthQueryAftermathInstallationDenialKind,
 };
 use super::{binding, compensation, digest, recorded_inverse, AftermathInstall, Balance};
 
 #[test]
-fn runtime_alone_recorded_inverse_publishes_reversible() {
-    let schema = digest(2);
-    let installed = AftermathInstall::new(binding(digest(1), schema, 1), "freeze-account")
+fn recorded_inverse_cannot_install_even_with_complete_declared_reads() {
+    let refusal = AftermathInstall::new(binding(digest(1), digest(2), 1), "freeze-account")
         .reads(Balance::at("balance"))
         .install(DeclaredApplicationAftermathContract::runtime_alone(
             recorded_inverse(Balance::at("balance")),
         ))
-        .expect("recorded inverse installs");
-    assert!(installed.correction_disclosure().is_none());
-    assert_eq!(
-        installed.published_posture(),
-        PublishedAftermathPosture::Reversible
-    );
-    assert_eq!(
-        installed.authority(),
-        InstalledCorrectionAuthority::RuntimeAlone
-    );
-    assert!(matches!(
-        installed.mechanism(),
-        Some(InstalledCorrectionMechanism::RecordedInverse(_))
-    ));
-    let Some(InstalledCorrectionMechanism::RecordedInverse(inverse)) = installed.mechanism() else {
-        panic!("expected recorded inverse");
-    };
-    assert_eq!(
-        inverse
-            .lowering_correspondence()
-            .resolved()
-            .correspondence_identity(),
-        &super::super::aftermath_owner_identity_digest(
-            "worth-query.lowering-correspondence",
-            "geometry-inverse",
-            1,
-            0,
-        )
-        .unwrap()
-    );
-    assert_eq!(
-        inverse
-            .lowering_correspondence()
-            .resolved()
-            .compatibility_generation(),
-        1
-    );
-    assert_eq!(
-        inverse
-            .lowering_correspondence()
-            .resolved()
-            .graph_participation_identity(),
-        &schema
-    );
-    assert_eq!(
-        inverse.lowering_correspondence().correspondence_slot(),
-        "geometry-inverse"
-    );
-    assert_eq!(installed.canonical().basis_preparation_count(), 1);
-    assert_eq!(installed.canonical().digest_derivation_count(), 1);
-    assert_eq!(installed.canonical().digest_text_materializations(), 0);
+        .expect_err("installation must refuse inverse undo");
+    assert_eq!(refusal.kind(), WorthQueryAftermathInstallationDenialKind::InverseUndoUnsupported);
+    assert_eq!(refusal.subject(), "freeze-account");
 }
 
 #[test]
@@ -136,43 +87,6 @@ fn authority_axis_drift_changes_installed_identity() {
         )
         .unwrap();
     assert_ne!(left.identity().bytes(), right.identity().bytes());
-}
-
-#[test]
-fn mechanism_axis_drift_changes_installed_identity() {
-    let package = digest(11);
-    let schema = digest(12);
-    let left = AftermathInstall::new(binding(package, schema, 1), "same-operation")
-        .reads(Balance::at("balance"))
-        .install(DeclaredApplicationAftermathContract::runtime_alone(
-            recorded_inverse(Balance::at("balance")),
-        ))
-        .unwrap();
-    let right = AftermathInstall::new(binding(package, schema, 1), "same-operation")
-        .reads(Balance::at("balance"))
-        .install(DeclaredApplicationAftermathContract::runtime_alone(
-            compensation(),
-        ))
-        .unwrap();
-    assert_ne!(left.identity().bytes(), right.identity().bytes());
-    assert_ne!(left.published_posture(), right.published_posture());
-}
-
-#[test]
-fn external_effect_rejects_reversible_with_named_cause() {
-    let schema = digest(14);
-    let denial = AftermathInstall::new(binding(digest(13), schema, 1), "wire-instruction")
-        .reads(Balance::at("balance"))
-        .escaping()
-        .install(DeclaredApplicationAftermathContract::runtime_alone(
-            recorded_inverse(Balance::at("balance")),
-        ))
-        .expect_err("escaping effect cannot install as reversible");
-    assert_eq!(
-        denial.kind(),
-        WorthQueryAftermathInstallationDenialKind::ExternalEffectRejectsReversible
-    );
-    assert_eq!(denial.subject(), "escaped-rail");
 }
 
 #[test]

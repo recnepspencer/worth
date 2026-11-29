@@ -40,9 +40,6 @@ macro_rules! producer_binding {
             const IDENTITY: &'static str = $identity;
             const HANDLER_IDENTITY: &'static str = $identity;
             const IDEMPOTENCY_IDENTITY: &'static str = $identity;
-            fn workflow_execution_requirements() -> ApplicationWorkflowExecutionRequirements {
-                ApplicationWorkflowExecutionRequirements::not_applicable()
-            }
             fn scope_field() -> ModelKey {
                 model_key()
             }

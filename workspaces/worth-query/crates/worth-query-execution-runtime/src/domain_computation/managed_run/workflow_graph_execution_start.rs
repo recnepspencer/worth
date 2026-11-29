@@ -8,7 +8,7 @@ use super::graph_execution_start::{
     StartFailureKind, StartLane,
 };
 use super::{workflow::StageGraphCallDenial, WorthQueryManagedGraphCallRequest};
-use super::{WorthQueryActiveWorkflowGraphExecution, WorthQueryRunningWorkflowRun};
+use super::{WorthQueryActiveWorkflowGraphExecution, WorthQueryRunningWorkflow};
 use crate::domain_computation::primary_graph::WorthQueryAdvancementPhase;
 use crate::domain_computation::provider_session::graph_provider::bounded_step::WorthQueryGraphProviderStepArtifactContext;
 use crate::domain_computation::WorthQueryGraphProviderCall;
@@ -35,7 +35,7 @@ pub type WorthQueryWorkflowGraphExecutionStartFailure = GraphStartFailure<Workfl
 
 pub(super) fn begin(
     phase: &WorthQueryAdvancementPhase<'_>,
-    running: WorthQueryRunningWorkflowRun,
+    running: WorthQueryRunningWorkflow,
     stage: &str,
     graph: &WorthQueryInstalledGraphParticipationAuthority,
     request: WorthQueryManagedGraphCallRequest,

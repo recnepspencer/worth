@@ -53,9 +53,8 @@ impl ApplicationMutationBinding<S> for CreatedSource {
     const IDENTITY: &'static str = "correction-output.preflight-source.v1";
     const HANDLER_IDENTITY: &'static str = Base::HANDLER_IDENTITY;
     const IDEMPOTENCY_IDENTITY: &'static str = Base::IDEMPOTENCY_IDENTITY;
-    fn workflow_execution_requirements() -> ApplicationWorkflowExecutionRequirements {
-        Base::workflow_execution_requirements()
-    }
+    const WORKFLOW_POSTURE: worth_query_declaration::facade::application_operation::WorkflowPosture<S> =
+        Base::WORKFLOW_POSTURE;
     fn scope_field() -> AccountStatus {
         Base::scope_field()
     }

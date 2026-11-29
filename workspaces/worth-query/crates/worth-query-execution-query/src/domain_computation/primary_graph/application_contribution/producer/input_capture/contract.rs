@@ -46,7 +46,7 @@ impl InputCaptureMeaning {
         P: WorthQueryApplicationProducerBinding<S>,
     {
         self.family == EqualityTypeId::of::<P::OutputFamily>()
-            && <P::Operation as ApplicationMutationBinding<S>>::REQUIRES_APPLICATION_PROGRAM
+            && <P::Operation as ApplicationMutationBinding<S>>::WORKFLOW_POSTURE.requires_program()
             && !self.identity.is_empty()
             && !self.ports.is_empty()
             && self.ports.len() == self.types.len()

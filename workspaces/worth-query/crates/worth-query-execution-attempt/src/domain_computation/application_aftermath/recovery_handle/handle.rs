@@ -39,6 +39,7 @@ pub struct WorthQueryRecoveryHandle {
     slot: WorthQueryRecoveryRegistrySlot,
     registry: Arc<WorthQueryRecoveryHandleRegistry>,
     binding: WorthQueryRecoveryHandleBinding,
+    expiry: super::super::recovery_progression::expiry::RecoveryCustodyExpiry,
     canonical_work: WorthQueryCanonicalWorkPhases,
 }
 
@@ -50,6 +51,9 @@ impl WorthQueryRecoveryHandle {
         binding: WorthQueryRecoveryHandleBinding,
         canonical_work: WorthQueryCanonicalWorkPhases,
     ) -> Self {
+        let expiry = super::super::recovery_progression::expiry::RecoveryCustodyExpiry::bind(
+            registry.clock(), binding.expires_at_unix_ms(),
+        );
         Self {
             lifecycle: Some(LinearResource::mint(
                 identity,
@@ -58,6 +62,7 @@ impl WorthQueryRecoveryHandle {
             slot,
             registry,
             binding,
+            expiry,
             canonical_work,
         }
     }
@@ -114,6 +119,10 @@ impl WorthQueryRecoveryHandle {
         &self,
     ) -> &crate::domain_computation::runtime_time::WorthQueryRuntimeClock {
         self.registry.clock()
+    }
+
+    pub(crate) fn custody_expiry(&self) -> &super::super::recovery_progression::expiry::RecoveryCustodyExpiry {
+        &self.expiry
     }
 
     pub fn canonical_work(&self) -> WorthQueryCanonicalWorkPhases {

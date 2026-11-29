@@ -306,21 +306,6 @@ pub trait PreparedCorrectionSourcePort: std::fmt::Debug + Send + Sync + Any {
         &self,
         batch: &worth_relational::facade::transactions::WorkerIntentBatch,
     ) -> Result<(), crate::domain_computation::primary_graph::WorthQueryApplicationAttemptDenial>;
-    fn validate_relation_inverse(
-        &self,
-        candidate: &worth_relational::facade::mvcc::ValidatedRelationalProposal,
-        execution: &ExecutionRequest<'_, '_>,
-        layout: &crate::domain_computation::primary_graph::WorthQueryPrimaryGraphLayout,
-    ) -> Result<(), crate::domain_computation::WorthQueryProviderSessionFailure>;
-    fn changed_field_capture(
-        &self,
-    ) -> Result<
-        Option<(
-            worth_query_installation::facade::InstalledPreImageDemand,
-            worth_relational::facade::identity::EntityId,
-        )>,
-        (),
-    >;
     fn capture_coupled_outputs(
         &self,
         execution: &ExecutionRequest<'_, '_>,

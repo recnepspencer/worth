@@ -1,9 +1,12 @@
 //! Private World publication of an owner-admitted external completion.
 
+pub mod atomic;
+
 pub mod custody;
 pub use worth_query_execution_attempt::facade::domain_computation::primary_graph::application_runtime::inbound_publication::installed_transport;
 pub use worth_query_execution_attempt::facade::domain_computation::primary_graph::application_runtime::inbound_publication::outcome;
 pub mod progression;
+mod pending;
 pub mod recovered;
 pub mod transport_progression;
 

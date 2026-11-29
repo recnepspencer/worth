@@ -1,6 +1,7 @@
 //! Attach a Signal observer to this selected product's admitted clock lane.
 use super::{ApplicationSchema, WorthQueryConditionalClockObservationPort};
 use worth_query_execution_query::facade::ports::ApplicationRuntimeCoreInternalPort as _;
+use worth_query_execution_runtime::facade::ports::ProductBranchLeaseInternalPort as _;
 use worth_runtime_bridge::facade::{
     BridgeConditionalDenial, BridgeManagedSignalSubscription,
     BridgeManagedSignalSubscriptionDenial, BridgeManagedSignalSubscriptionOptions,
@@ -25,6 +26,9 @@ where
     ) -> Result<BridgeManagedSignalSubscription, WorthQueryConditionalSignalSubscriptionDenial>
     {
         use WorthQueryConditionalSignalSubscriptionDenial as Denial;
+        let basis = crate::basis::WorthQueryProductBranchReadIdentity::from_observation(
+            self.truth.product().observation(),
+        );
         let owner = self
             .runtime
             .inner
@@ -41,7 +45,7 @@ where
                     .select_product_binding(execution, &view, self.runtime, &self.truth)
                     .map_err(Denial::Product)?;
                 operation
-                    .managed_clock_binding()
+                    .selected_clock(&basis)
                     .ok_or(Denial::ClockUnavailable)?
                     .subscribe_signal(execution, options)
                     .map_err(Denial::Subscription)

@@ -212,6 +212,22 @@ pub fn select_current_transition(
     )
 }
 
+pub(crate) fn select_deadline_transition(
+    compiled: &CompiledWorkflowDefinition,
+    instance: EntityId,
+    basis: &WorkflowTransitionProgressBasis,
+) -> Result<SelectedWorkflowTransition, WorthQueryApplicationAttemptDenial> {
+    let progress = basis.progress();
+    select_transition(
+        compiled,
+        instance,
+        select_current_node(compiled, progress)?,
+        progress.next_occurrence(),
+        SelectedWorkflowTransitionKind::Terminal,
+        Some(basis.clone()),
+    )
+}
+
 pub fn select_navigation_back_transition(
     compiled: &CompiledWorkflowDefinition,
     instance: EntityId,

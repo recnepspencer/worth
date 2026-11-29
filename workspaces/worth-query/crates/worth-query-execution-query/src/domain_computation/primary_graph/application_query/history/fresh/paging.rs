@@ -9,7 +9,7 @@ use crate::domain_computation::{
     authorization::WorthQueryAdmittedApplicationCapabilityAccess as CapabilityAccess,
     primary_graph::WorthQueryAdvancementPhase,
 };
-use worth_query_declaration::facade::application_capability::ApplicationCapabilityRequest;
+use worth_query_declaration::facade::{application_capability::ApplicationCapabilityRequest, application_query::HistoryRefValue};
 
 impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema> {
     /// Both authored disclosure contracts must admit Public decisions. The captured
@@ -40,6 +40,7 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
             truth,
             request,
             limits,
+            session::ExpectedHistoryPosition::Retained,
             |_| Ok((None, None)),
         )
     }
@@ -68,6 +69,7 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
         metadata: CapabilityAccess<Schema, MetadataCapability, MetadataOperation, MetadataInput>,
         request: &'a WorthQueryRequestScope,
         limits: Limits,
+        reference: Option<HistoryRefValue>,
     ) -> Result<Page, Denial>
     where
         History: ApplicationHistoryQueryBinding<Schema>,
@@ -92,6 +94,7 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
             truth,
             request,
             limits,
+            session::ExpectedHistoryPosition::Reference(reference),
             |access| {
                 Ok((
                     Some(
@@ -154,6 +157,7 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
             truth,
             request,
             limits,
+            session::ExpectedHistoryPosition::Retained,
             |access| {
                 Ok((
                     Some(
@@ -207,6 +211,7 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
             truth,
             request,
             limits,
+            session::ExpectedHistoryPosition::Retained,
             |access| {
                 Ok((
                     None,
@@ -237,6 +242,7 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
         truth: &WorthQuerySelectedProductOperation<'a, Schema>,
         request: &'a WorthQueryRequestScope,
         limits: Limits,
+        expected: session::ExpectedHistoryPosition,
         authorize: impl for<'fresh> FnOnce(
             &SubjectAccess<'fresh, Schema, History>,
         ) -> Result<PendingDecisions, Denial>,
@@ -256,7 +262,7 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
             request,
             authorize,
             |plan, metadata| {
-                session::page(execution, self, plan, metadata, subjects, cursor, limits)
+                session::page(execution, self, plan, metadata, subjects, cursor, limits, expected)
             },
         )?;
         // The immutable staged position becomes current only after the actual session

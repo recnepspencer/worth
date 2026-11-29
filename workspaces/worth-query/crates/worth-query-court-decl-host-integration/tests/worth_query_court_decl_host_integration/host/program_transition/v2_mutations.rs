@@ -46,9 +46,6 @@ impl ApplicationMutationAdmissionBinding<DaymarkV2Schema> for CreateTaskV2Bindin
     type Admission = ApplicationConventionalAdmission;
 }
 impl ApplicationMutationBinding<DaymarkV2Schema> for CreateTaskV2Binding {
-    fn workflow_execution_requirements() -> ApplicationWorkflowExecutionRequirements {
-        ApplicationWorkflowExecutionRequirements::not_applicable()
-    }
     type Input = TaskV2Input;
     type InputBinding = TaskV2InputBinding;
     type Result = ();
@@ -159,9 +156,6 @@ impl ApplicationMutationAdmissionBinding<DaymarkV2Schema> for UpdateTaskV2Bindin
     type Admission = ApplicationConventionalAdmission;
 }
 impl ApplicationMutationBinding<DaymarkV2Schema> for UpdateTaskV2Binding {
-    fn workflow_execution_requirements() -> ApplicationWorkflowExecutionRequirements {
-        ApplicationWorkflowExecutionRequirements::not_applicable()
-    }
     type Input = TaskV2Input;
     type InputBinding = TaskV2InputBinding;
     type Result = ();

@@ -8,6 +8,8 @@ use crate::domain_computation::primary_graph::WorthQueryCommittedDispatchOutboxO
 pub use recovery::WorthQueryInboundRecoveryState;
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Arc, Mutex};
+use std::time::Instant;
+use worth_execution::MonotonicClock;
 use worth_query_installation::facade::InstalledInboundOccurrenceContract;
 use worth_runtime_world::facade::CompositeCommitIdentity;
 pub mod acceptance;
@@ -83,15 +85,17 @@ struct Usage {
     publishing: u64,
 }
 
-#[derive(Default)]
+type TerminalExpiryIndex = BTreeMap<String, BTreeMap<(Instant, u64), BTreeSet<MessageKey>>>;
+
 pub struct WorthQueryInboundCustody {
+    clock: MonotonicClock,
     pub durable_admission_cursor: u64,
     by_message: BTreeMap<MessageKey, CustodyEntry>,
     compact_terminal_messages: BTreeMap<MessageKey, CompactTerminalMessage>,
     by_correlation: BTreeMap<ExternalEffectCorrelationIdentity, MessageKey>,
     usage_by_operation: BTreeMap<String, Usage>,
-    terminal_expiry: BTreeMap<String, BTreeMap<u64, BTreeSet<MessageKey>>>,
-    compact_terminal_expiry: BTreeMap<String, BTreeMap<u64, BTreeSet<MessageKey>>>,
+    terminal_expiry: TerminalExpiryIndex,
+    compact_terminal_expiry: TerminalExpiryIndex,
     pending_by_operation: BTreeMap<String, BTreeSet<ExternalEffectCorrelationIdentity>>,
     maintenance_cursor_by_operation: BTreeMap<String, ExternalEffectCorrelationIdentity>,
     retired_message_terminals: Vec<Arc<WorthQueryInboundTerminalOwnerResult>>,
@@ -99,22 +103,44 @@ pub struct WorthQueryInboundCustody {
     retired_entries: Vec<CustodyEntry>,
 }
 
+impl WorthQueryInboundCustody {
+    pub fn new(clock: MonotonicClock) -> Self {
+        Self {
+            clock,
+            durable_admission_cursor: Default::default(),
+            by_message: Default::default(),
+            compact_terminal_messages: Default::default(),
+            by_correlation: Default::default(),
+            usage_by_operation: Default::default(),
+            terminal_expiry: Default::default(),
+            compact_terminal_expiry: Default::default(),
+            pending_by_operation: Default::default(),
+            maintenance_cursor_by_operation: Default::default(),
+            retired_message_terminals: Default::default(),
+            retired_terminal_receipts: Default::default(),
+            retired_entries: Default::default(),
+        }
+    }
+}
+
 struct CompactTerminalMessage {
     operation: String,
     signed_meaning_digest: [u8; 32],
     correlation: ExternalEffectCorrelationIdentity,
-    expiry: u64,
+    expiry: Option<(Instant, u64)>,
     charged_bytes: u64,
     original_world: CompositeCommitIdentity,
     completion_world: CompositeCommitIdentity,
 }
 
 pub mod cleanup;
+mod dedupe_expiry;
 pub mod maintenance;
 pub use cleanup::WorthQueryInboundCleanupReport;
 
 struct CustodyEntry {
     accepted: Arc<WorthQueryAcceptedInboundOccurrence>,
+    expiry: Option<(Instant, u64)>,
     charged_bytes: u64,
     terminal: Option<Arc<WorthQueryInboundTerminalOwnerResult>>,
     terminal_release_pending: bool,

@@ -201,6 +201,7 @@ fn visit_transition_facts_from_basis<Error>(
         state,
         super::super::state::WorkflowInstanceState::Completed
             | super::super::state::WorkflowInstanceState::Terminated
+            | super::super::state::WorkflowInstanceState::DeadlineElapsed
     ) {
         crate::domain_computation::primary_graph::workflow::actor::ending::append_ending_actor(
             &layout.instance.ending_actor,

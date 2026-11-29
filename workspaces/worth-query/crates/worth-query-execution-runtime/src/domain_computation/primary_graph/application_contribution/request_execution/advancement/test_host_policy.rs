@@ -102,7 +102,7 @@ impl<'scope> TestHostRequest<'scope> {
 
     pub fn phase_for_workflow(
         &self,
-        run: &crate::domain_computation::WorthQueryRunningWorkflowRun,
+        run: &crate::domain_computation::WorthQueryRunningWorkflow,
     ) -> WorthQueryAdvancementPhase<'scope> {
         self.lend_installed(
             AdvancementSource::Relational(run.execution_source_instance_id()),

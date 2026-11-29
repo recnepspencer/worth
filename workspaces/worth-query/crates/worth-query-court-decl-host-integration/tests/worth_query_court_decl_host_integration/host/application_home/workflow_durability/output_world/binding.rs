@@ -45,10 +45,10 @@ impl ApplicationMutationBinding<Schema> for Binding {
     const IDENTITY: &'static str = "durable-workflow.preserve-binding.v1";
     const HANDLER_IDENTITY: &'static str = "durable-workflow.preserve-body.v1";
     const IDEMPOTENCY_IDENTITY: &'static str = "durable-workflow.preserve-command.v1";
-    const REQUIRES_WORKFLOW_AUTHORITY: bool = true;
-    fn workflow_execution_requirements() -> ApplicationWorkflowExecutionRequirements {
-        ApplicationWorkflowExecutionRequirements::occurrence_only()
-    }
+    const WORKFLOW_POSTURE: worth_query_decl::facade::application_operation::WorkflowPosture<Schema> =
+        worth_query_decl::facade::application_operation::WorkflowPosture::guarded(|| {
+            ApplicationWorkflowExecutionRequirements::occurrence_only()
+        });
     fn scope_field() -> DocumentIdentityField {
         DocumentIdentityField::at("DocumentIdentityField")
     }
@@ -105,10 +105,8 @@ impl<C: ApplicationCapabilityMarkerIdentity<Schema = Schema> + 'static>
     const IDENTITY: &'static str = C::IDENTIFIER;
     const HANDLER_IDENTITY: &'static str = "durable-workflow.native-control.v1";
     const IDEMPOTENCY_IDENTITY: &'static str = "durable-workflow.control-key.v1";
-    const WORKFLOW_CONTROL: bool = true;
-    fn workflow_execution_requirements() -> ApplicationWorkflowExecutionRequirements {
-        ApplicationWorkflowExecutionRequirements::not_applicable()
-    }
+    const WORKFLOW_POSTURE: worth_query_decl::facade::application_operation::WorkflowPosture<Schema> =
+        worth_query_decl::facade::application_operation::WorkflowPosture::Control;
     fn scope_field() -> DocumentIdentityField {
         DocumentIdentityField::at("DocumentIdentityField")
     }

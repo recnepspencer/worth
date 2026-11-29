@@ -65,9 +65,6 @@ macro_rules! binding {
             const IDEMPOTENCY_IDENTITY: &'static str =
                 concat!("collection-lifecycle-command-", $id);
 
-            fn workflow_execution_requirements() -> ApplicationWorkflowExecutionRequirements {
-                ApplicationWorkflowExecutionRequirements::not_applicable()
-            }
             fn scope_field() -> BodyKey {
                 BodyKey::at("BodyKey")
             }

@@ -4,8 +4,8 @@ use bank_domain::schema::*;
 use super::bounded::{AccountEntity, BoundedProjectionState, ProjectionReader};
 use super::{account_balance::validated_account_balance, missing_field, BankProjectionDenial};
 
-pub(crate) fn project_send_money_decision(
-    reader: &mut ProjectionReader<'_, '_, SendMoneyOperation>,
+pub(crate) fn project_send_money_decision<const MUTABLE: bool>(
+    reader: &mut ProjectionReader<'_, '_, SendMoneyOperation, MUTABLE>,
     source: &AccountEntity,
     input: &SendMoney,
 ) -> Result<BankDecisionSnapshot, BankProjectionDenial> {

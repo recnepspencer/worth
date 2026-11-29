@@ -342,14 +342,14 @@ fn component_definition(
 #[allow(clippy::too_many_arguments)]
 fn connect_definition(
     builder: &mut ApplicationWorkflowDefinitionBuilder<ReviewedChange>,
-    propose: &ApplicationWorkflowNodeRef<ApplicationWorkflowOperationNode>,
-    consistency: &ApplicationWorkflowNodeRef<ApplicationWorkflowAssessmentNode>,
-    compliance: &ApplicationWorkflowNodeRef<ApplicationWorkflowAssessmentNode>,
-    evidence: &ApplicationWorkflowNodeRef<ApplicationWorkflowEvidenceJoinNode>,
-    approval: &ApplicationWorkflowNodeRef<ApplicationWorkflowApprovalNode>,
-    apply: &ApplicationWorkflowNodeRef<ApplicationWorkflowOperationNode>,
-    completed: &ApplicationWorkflowNodeRef<ApplicationWorkflowTerminalNode>,
-    rejected: &ApplicationWorkflowNodeRef<ApplicationWorkflowTerminalNode>,
+    propose: &ApplicationWorkflowNodeRef<ReviewedChange, ApplicationWorkflowOperationNode>,
+    consistency: &ApplicationWorkflowNodeRef<ReviewedChange, ApplicationWorkflowAssessmentNode>,
+    compliance: &ApplicationWorkflowNodeRef<ReviewedChange, ApplicationWorkflowAssessmentNode>,
+    evidence: &ApplicationWorkflowNodeRef<ReviewedChange, ApplicationWorkflowEvidenceJoinNode>,
+    approval: &ApplicationWorkflowNodeRef<ReviewedChange, ApplicationWorkflowApprovalNode>,
+    apply: &ApplicationWorkflowNodeRef<ReviewedChange, ApplicationWorkflowOperationNode>,
+    completed: &ApplicationWorkflowNodeRef<ReviewedChange, ApplicationWorkflowTerminalNode>,
+    rejected: &ApplicationWorkflowNodeRef<ReviewedChange, ApplicationWorkflowTerminalNode>,
 ) {
     builder
         .start(propose)

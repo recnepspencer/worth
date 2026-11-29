@@ -40,13 +40,13 @@ impl ApplicationSchema for Schema {
     ) -> Result<ApplicationSchemaDeclaration<Self>, ApplicationSchemaDeclarationDenial> {
         declare(Self)
     }
-    fn visit_correction<
+    fn visit_compensating_action<
         V: worth_query_decl::facade::application_aftermath::ApplicationCorrectionVisitor<Self>,
     >(
         source: std::any::TypeId,
         visitor: V,
     ) -> V::Output {
-        visit_correction(Self, source, visitor)
+        visit_compensating_action(Self, source, visitor)
     }
 }
 impl ApplicationSchemaComposition for Schema {
@@ -221,7 +221,7 @@ impl OperationHandler<Schema, SplitBinding> for SplitHandler {
                 let name = reader
                     .reader()
                     .name_of(&base)
-                    .map_err(|cause| HandlerExecutionDenial::new(std::io::Error::other(format!("{cause:?}"))))?;
+                    .map_err(HandlerExecutionDenial::new)?;
                 *HELD_BADGE.lock().unwrap() = Some(name);
                 return Ok(Some((reader.mutation_target(&base)?, name)));
             }
@@ -229,7 +229,7 @@ impl OperationHandler<Schema, SplitBinding> for SplitHandler {
             match reader
                 .reader()
                 .resolve(&held, &NameSelection::Exact)
-                .map_err(|cause| HandlerExecutionDenial::new(std::io::Error::other(format!("{cause:?}"))))?
+                .map_err(HandlerExecutionDenial::new)?
             {
                 Err(ExecutionNameResolveDenial::Resolution(NameResolutionDenial::Ambiguous { candidates })) => {
                     let summary = candidates

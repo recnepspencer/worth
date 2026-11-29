@@ -35,11 +35,6 @@ impl<Schema: TopologySchemaBinding> ApplicationMutationIntent<Schema> for ValueS
 impl<Schema: TopologySchemaBinding> ApplicationMutationBinding<Schema>
     for ValueSourceBinding<Schema>
 {
-    fn workflow_execution_requirements(
-    ) -> worth_query_decl::facade::application_operation::ApplicationWorkflowExecutionRequirements
-    {
-        worth_query_decl::facade::application_operation::ApplicationWorkflowExecutionRequirements::not_applicable()
-    }
 
     type Input = ValueSourceInput;
     type InputBinding = ValueSourceInputBinding;

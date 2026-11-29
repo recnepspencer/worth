@@ -72,9 +72,6 @@ impl<S: TopologySchemaBinding> ApplicationMutationBinding<S> for EscapingPlanarB
     const HANDLER_IDENTITY: &'static str = "worth.query.certification.escaping-planar-handler.v1";
     const IDEMPOTENCY_IDENTITY: &'static str =
         "worth.query.certification.escaping-planar-command.v1";
-    fn workflow_execution_requirements() -> ApplicationWorkflowExecutionRequirements {
-        ApplicationWorkflowExecutionRequirements::not_applicable()
-    }
     fn scope_field() -> BodyKey {
         BodyKey::at("BodyKey")
     }

@@ -2,7 +2,7 @@ use super::super::WorthQueryManagedRelationalObservation;
 use worth_runtime_bridge::facade::BridgeBoundExecutionBasis;
 
 use super::super::run_affinity::WorthQueryWorkflowRunTerminalAffinity;
-use super::super::WorthQueryRunningWorkflowRun;
+use super::super::WorthQueryRunningWorkflow;
 use super::{cleanup, WorthQueryWorkflowRunCleanupOutcome};
 use crate::domain_computation::artifact_owner::{
     WorthQueryWorkflowArtifactAuthority, WorthQueryWorkflowArtifactRegistryEvidence,
@@ -28,7 +28,7 @@ pub struct WorthQueryWorkflowRunTerminal {
 
 impl WorthQueryWorkflowRunTerminal {
     pub(crate) fn from_running(
-        mut running: WorthQueryRunningWorkflowRun,
+        mut running: WorthQueryRunningWorkflow,
         kind: WorthQueryManagedRunTerminalKind,
     ) -> Self {
         let artifact_evidence_at_terminal = running.artifacts.registry().freeze_production();

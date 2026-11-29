@@ -57,7 +57,7 @@ impl ApplicationWorkflowAuthoringCommand {
             identity,
             ApplicationWorkflowNodeKind::Operation {
                 operation: ApplicationWorkflowOperationRef::declared_binding::<Spec, Binding>(),
-                requires_workflow_authority: Binding::REQUIRES_WORKFLOW_AUTHORITY,
+                requires_workflow_authority: Binding::WORKFLOW_POSTURE.requires_workflow_authority(),
             },
         )
     }

@@ -75,38 +75,13 @@ pub(super) fn derive<S: ApplicationSchema, C: ApplicationCorrectionBinding<S>>(
     request: worth_execution::ExecutionRequest<'_, '_>,
     input: &<C::Source as ApplicationMutationBinding<S>>::Input,
 ) -> Result<C::InverseIntent, Denial> {
-    match mechanism(source)? {
-        InstalledCorrectionMechanism::RecordedInverse(inverse)
-            if inverse.preimage_demand().is_empty() =>
-        {
-            let outputs = source_outputs::SourceOutputs::<S, C>::new(source, request);
-            let result = C::derive_correction(
-                input,
-                ApplicationCorrectionSourceMaterial::CreatedEntity(&outputs),
-            );
-            finish_derivation(result, outputs.take_failure())
-        }
-        InstalledCorrectionMechanism::RecordedInverse(_) => {
-            if !source.occurrence().has_preimage() {
-                return Err(Denial::MissingPreImage);
-            }
-            C::derive_correction(
-                input,
-                ApplicationCorrectionSourceMaterial::RecordedInverse(&DisclosedPreImage::Retained(
-                    source.occurrence(),
-                )),
-            )
-            .map_err(Denial::Domain)
-        }
-        InstalledCorrectionMechanism::Compensation(_) => {
-            let outputs = source_outputs::SourceOutputs::<S, C>::new(source, request);
-            let result = C::derive_correction(
-                input,
-                ApplicationCorrectionSourceMaterial::Compensation(&outputs),
-            );
-            finish_derivation(result, outputs.take_failure())
-        }
-    }
+    mechanism(source)?;
+    let outputs = source_outputs::SourceOutputs::<S, C>::new(source, request);
+    let result = C::derive_correction(
+        input,
+        ApplicationCorrectionSourceMaterial::Compensation(&outputs),
+    );
+    finish_derivation(result, outputs.take_failure())
 }
 
 pub fn finish_derivation<T>(

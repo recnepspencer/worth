@@ -1,9 +1,9 @@
-use super::WorthQueryRunningWorkflowRun;
+use super::WorthQueryRunningWorkflow;
 use crate::domain_computation::{
     WorthQueryGraphProviderStepReport, WorthQueryProviderExecutionReleaseEvidence,
 };
 
-impl WorthQueryRunningWorkflowRun {
+impl WorthQueryRunningWorkflow {
     pub(crate) fn interrupt_provider_step_call(&mut self) {
         self.affinity.provider_work_mut().interrupt_step_call();
     }

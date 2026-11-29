@@ -6,6 +6,7 @@ pub(super) struct DeclaredInboundOccurrenceSlot {
     pub(super) protocol: ApplicationInboundOccurrenceProtocol,
     pub(super) source_identity: String,
     pub(super) limits: ApplicationInboundOccurrenceLimits,
+    pub(super) completion_operation: Option<String>,
 }
 
 pub(super) struct DeclaredExternalEffectSlot {

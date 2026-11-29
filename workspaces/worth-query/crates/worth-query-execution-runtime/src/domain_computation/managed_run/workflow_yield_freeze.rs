@@ -10,7 +10,7 @@ use super::super::workflow_yield_transition::WorthQueryWorkflowYieldCheckpointPe
 use super::super::yield_eligibility::WorthQueryManagedYieldSafePoint;
 use super::super::{
     WorthQueryManagedRunCounters, WorthQueryPausedWorkflowGraphExecution,
-    WorthQueryRunningWorkflowRun, WorthQueryWorkflowYieldDenied, WorthQueryWorkflowYieldOutcome,
+    WorthQueryRunningWorkflow, WorthQueryWorkflowYieldDenied, WorthQueryWorkflowYieldOutcome,
     WorthQueryYieldRecoveryKind, WorthQueryYieldTransitionCounters,
 };
 use super::WorthQueryWorkflowRunAffinity;
@@ -47,7 +47,7 @@ impl WorthQueryWorkflowYieldBridgePending {
     ) -> Self {
         let WorthQueryPausedWorkflowGraphExecution { active, safe_point } = paused;
         let super::super::WorthQueryActiveWorkflowGraphExecution { running, execution } = active;
-        let WorthQueryRunningWorkflowRun {
+        let WorthQueryRunningWorkflow {
             affinity,
             bridge_basis,
             relational_basis,
@@ -125,7 +125,7 @@ impl WorthQueryWorkflowYieldBridgePending {
     fn into_paused(self) -> WorthQueryPausedWorkflowGraphExecution {
         WorthQueryPausedWorkflowGraphExecution {
             active: super::super::WorthQueryActiveWorkflowGraphExecution {
-                running: WorthQueryRunningWorkflowRun {
+                running: WorthQueryRunningWorkflow {
                     affinity: self.affinity,
                     bridge_basis: self.bridge_basis,
                     relational_basis: self.relational_basis,
@@ -163,7 +163,7 @@ impl WorthQueryWorkflowYieldArtifactFreezePending {
                 let kind = failure.kind();
                 let detail = Arc::from(failure.detail());
                 let artifacts = self.artifacts.abort();
-                let running = WorthQueryRunningWorkflowRun {
+                let running = WorthQueryRunningWorkflow {
                     affinity: self.affinity,
                     bridge_basis: failure.into_basis(),
                     relational_basis: self.relational_basis,

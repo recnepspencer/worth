@@ -46,4 +46,5 @@ pub enum WorthQueryWorkflowObservedState {
     Cancelled,
     Migrated,
     Terminated,
+    DeadlineElapsed,
 }

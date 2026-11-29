@@ -28,13 +28,13 @@ pub struct PlanarMutationBinding<Schema>(PhantomData<fn() -> Schema>);
 impl<Schema: TopologySchemaBinding> ApplicationMutationBinding<Schema>
     for PlanarMutationBinding<Schema>
 {
-    fn workflow_execution_requirements(
-    ) -> worth_query_decl::facade::application_operation::ApplicationWorkflowExecutionRequirements
-    {
-        worth_query_decl::facade::application_operation::ApplicationWorkflowExecutionRequirements::not_applicable()
-    }
+    const WORKFLOW_POSTURE: worth_query_decl::facade::application_operation::WorkflowPosture<Schema> =
+        if Schema::PLANAR_REQUIRES_APPLICATION_PROGRAM {
+            worth_query_decl::facade::application_operation::WorkflowPosture::Program
+        } else {
+            worth_query_decl::facade::application_operation::WorkflowPosture::Direct
+        };
 
-    const REQUIRES_APPLICATION_PROGRAM: bool = Schema::PLANAR_REQUIRES_APPLICATION_PROGRAM;
 
     type Input = PlanarMutation;
     type InputBinding = PlanarMutationInputBinding;

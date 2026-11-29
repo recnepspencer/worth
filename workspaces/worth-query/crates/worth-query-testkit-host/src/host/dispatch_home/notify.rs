@@ -84,9 +84,6 @@ impl ApplicationMutationAdmissionBinding<DispatchHomeSchema> for NotifyBalanceBi
     type Admission = ApplicationConventionalAdmission;
 }
 impl ApplicationMutationBinding<DispatchHomeSchema> for NotifyBalanceBinding {
-    fn workflow_execution_requirements() -> ApplicationWorkflowExecutionRequirements {
-        ApplicationWorkflowExecutionRequirements::not_applicable()
-    }
     type Input = u64;
     type InputBinding = BalanceValueBinding;
     type Result = u64;

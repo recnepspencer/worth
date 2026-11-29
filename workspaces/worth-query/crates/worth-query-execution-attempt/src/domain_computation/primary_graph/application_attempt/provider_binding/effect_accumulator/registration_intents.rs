@@ -1,6 +1,10 @@
 //! Append registration records without replacing the sealed producer program.
 use super::*;
 impl WorthQueryRegisteredProviderEffects {
+    pub(in super::super) fn append_inbound_completion(&mut self, marker: MutationIntent) {
+        self.batch.intents.push(marker);
+    }
+
     /// Appends the Primary Graph registration records without releasing or
     /// replacing the sealed provider-effect batch.
     pub fn bind_registration_intents(

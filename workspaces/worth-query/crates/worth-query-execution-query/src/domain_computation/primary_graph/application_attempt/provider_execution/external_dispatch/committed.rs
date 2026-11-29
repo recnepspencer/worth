@@ -31,6 +31,7 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
                     phase,
                     *committed.record().correlation().bytes(),
                     request,
+                    None,
                 );
             }
             return Err(match resumed {
@@ -100,7 +101,9 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
         // Durable before live: the record precedes every observer of the outcome.
         contact.observe(execution, durable_attempt::recorded_observation(&dispatch));
         observe(OriginalDispatchObservation::Observed(&dispatch));
-        if completion_owner.record().inbound().is_some() && dispatch.is_external_completion() {
+        if dispatch.is_external_completion()
+            && completion_owner.record().inbound().is_some_and(|route| route.completion_operation().is_none())
+        {
             let evidence =
                 InstalledTransportCompletion::from_observed_dispatch(completion_owner, &dispatch)
                     .map_err(|_| {
@@ -127,6 +130,7 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
                     phase,
                     *dispatch.correlation().bytes(),
                     request,
+                    None,
                 );
             }
         }

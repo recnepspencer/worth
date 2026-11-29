@@ -13,7 +13,7 @@
 //!  const OWNER: &'static str = "wrong-feature-handler"; const NAME: &'static str = "Schema";
 //!  const MAJOR: u32 = 1; const MINOR: u32 = 0;
 //!  fn declaration() -> Result<worth_query_decl::facade::application_schema::ApplicationSchemaDeclaration<Self>, worth_query_decl::facade::application_schema::ApplicationSchemaDeclarationDenial> { worth_query_decl::facade::application_schema::fragment::declare(Self) }
-//!  fn visit_correction<V: worth_query_decl::facade::application_aftermath::ApplicationCorrectionVisitor<Self>>(source: std::any::TypeId, visitor: V) -> V::Output { worth_query_decl::facade::application_schema::fragment::visit_correction(Self, source, visitor) }
+//!  fn visit_compensating_action<V: worth_query_decl::facade::application_aftermath::ApplicationCorrectionVisitor<Self>>(source: std::any::TypeId, visitor: V) -> V::Output { worth_query_decl::facade::application_schema::fragment::visit_compensating_action(Self, source, visitor) }
 //! }
 //! impl worth_query_decl::facade::application_schema::ApplicationSchemaComposition for Schema { type Contributions = (TopologyContribution,); }
 //!

@@ -43,6 +43,7 @@ where
         WorthQueryPrimaryGraphInstallationDenial,
     > {
         installation::require_no_conditional_bindings(&runtime, &installed_schema)?;
+        let authorization_clock = runtime.clock().clone();
         installation::publish_application_runtime_with_clock(
             phase,
             installation::ApplicationRuntimePublication {
@@ -50,7 +51,7 @@ where
                 runtime,
                 authority,
                 installed_schema,
-                authorization_clock: WorthQueryRuntimeClock::system(),
+                authorization_clock,
                 fault_port: production_fault_port(),
                 conditional_evaluation_budget,
             },
@@ -72,6 +73,7 @@ where
         WorthQueryConditionalApplicationRuntimeInstallation<Schema>,
         WorthQueryConditionalRuntimeInstallationDenial,
     > {
+        let authorization_clock = runtime.clock().clone();
         WorthQueryConditionalApplicationRuntimeInstallation::new(
             phase,
             installation::ApplicationRuntimePublication {
@@ -79,7 +81,7 @@ where
                 runtime,
                 authority,
                 installed_schema,
-                authorization_clock: WorthQueryRuntimeClock::system(),
+                authorization_clock,
                 fault_port: production_fault_port(),
                 conditional_evaluation_budget,
             },

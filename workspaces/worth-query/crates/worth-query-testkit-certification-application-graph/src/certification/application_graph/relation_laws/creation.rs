@@ -58,9 +58,6 @@ impl<L: LawPolicy> ApplicationMutationBinding<GraphSchema<L>> for CreateBinding<
     const IDENTITY: &'static str = "worth.query.relation-laws.create-binding.v1";
     const HANDLER_IDENTITY: &'static str = "worth.query.relation-laws.create-handler.v3";
     const IDEMPOTENCY_IDENTITY: &'static str = "worth.query.relation-laws.create-command.v1";
-    fn workflow_execution_requirements() -> ApplicationWorkflowExecutionRequirements {
-        ApplicationWorkflowExecutionRequirements::not_applicable()
-    }
     fn scope_field() -> GraphKey<GraphSchema<L>> {
         node_key::<GraphSchema<L>>()
     }

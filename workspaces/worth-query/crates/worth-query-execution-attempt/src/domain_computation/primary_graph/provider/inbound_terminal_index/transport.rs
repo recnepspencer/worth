@@ -78,6 +78,7 @@ impl WorthQueryCanonicalInboundCompletion {
         Some(Self {
             correlation: *record.correlation(),
             operation: binding.operation().to_owned(),
+            completion_operation: None,
             audience: binding.audience().to_owned(),
             source: contract.source_identity().to_owned(),
             key_epoch: None,

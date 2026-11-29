@@ -36,9 +36,9 @@ impl ProjectedPaymentAccounts {
 }
 
 impl BoundedProjectionState {
-    pub(in crate::bank_projection) fn project_admitted_payment<Operation>(
+    pub(in crate::bank_projection) fn project_admitted_payment<Operation, const MUTABLE: bool>(
         &mut self,
-        reader: &mut ProjectionReader<'_, '_, Operation>,
+        reader: &mut ProjectionReader<'_, '_, Operation, MUTABLE>,
         payment: &PaymentEntity,
         id: PaymentId,
     ) -> Result<ProjectedPaymentAccounts, BankProjectionDenial>
@@ -58,9 +58,9 @@ impl BoundedProjectionState {
         self.project_payment(reader, payment, id)
     }
 
-    fn project_payment<Operation>(
+    fn project_payment<Operation, const MUTABLE: bool>(
         &mut self,
-        reader: &mut ProjectionReader<'_, '_, Operation>,
+        reader: &mut ProjectionReader<'_, '_, Operation, MUTABLE>,
         payment: &PaymentEntity,
         id: PaymentId,
     ) -> Result<ProjectedPaymentAccounts, BankProjectionDenial>
@@ -112,9 +112,9 @@ impl BoundedProjectionState {
         })
     }
 
-    fn project_payment_accounts<Operation>(
+    fn project_payment_accounts<Operation, const MUTABLE: bool>(
         &mut self,
-        reader: &mut ProjectionReader<'_, '_, Operation>,
+        reader: &mut ProjectionReader<'_, '_, Operation, MUTABLE>,
         payment: &PaymentEntity,
     ) -> Result<PaymentAccountProjection, BankProjectionDenial>
     where
@@ -150,9 +150,9 @@ impl BoundedProjectionState {
         })
     }
 
-    fn project_payment_business<Operation>(
+    fn project_payment_business<Operation, const MUTABLE: bool>(
         &mut self,
-        reader: &mut ProjectionReader<'_, '_, Operation>,
+        reader: &mut ProjectionReader<'_, '_, Operation, MUTABLE>,
         payment: &PaymentEntity,
     ) -> Result<bank_domain::model::BusinessId, BankProjectionDenial>
     where
@@ -168,9 +168,9 @@ impl BoundedProjectionState {
         Ok(id)
     }
 
-    fn project_payment_initiator<Operation>(
+    fn project_payment_initiator<Operation, const MUTABLE: bool>(
         &mut self,
-        reader: &mut ProjectionReader<'_, '_, Operation>,
+        reader: &mut ProjectionReader<'_, '_, Operation, MUTABLE>,
         payment: &PaymentEntity,
     ) -> Result<bank_domain::model::BankPrincipalId, BankProjectionDenial>
     where
@@ -189,9 +189,9 @@ impl BoundedProjectionState {
         Ok(id)
     }
 
-    fn validate_payment_identity<Operation>(
+    fn validate_payment_identity<Operation, const MUTABLE: bool>(
         &self,
-        reader: &mut ProjectionReader<'_, '_, Operation>,
+        reader: &mut ProjectionReader<'_, '_, Operation, MUTABLE>,
         payment: &PaymentEntity,
         expected: PaymentId,
     ) -> Result<(), BankProjectionDenial>
@@ -209,9 +209,9 @@ where {
         }
     }
 
-    fn project_payment_decision<Operation>(
+    fn project_payment_decision<Operation, const MUTABLE: bool>(
         &mut self,
-        reader: &mut ProjectionReader<'_, '_, Operation>,
+        reader: &mut ProjectionReader<'_, '_, Operation, MUTABLE>,
         payment: &PaymentEntity,
     ) -> Result<Option<bank_domain::model::BankPrincipalId>, BankProjectionDenial>
     where
@@ -240,8 +240,8 @@ where {
     }
 }
 
-fn validate_approval_owner<Operation>(
-    reader: &mut ProjectionReader<'_, '_, Operation>,
+fn validate_approval_owner<Operation, const MUTABLE: bool>(
+    reader: &mut ProjectionReader<'_, '_, Operation, MUTABLE>,
     payment: &PaymentEntity,
     approval: &ApprovalEntity,
 ) -> Result<(), BankProjectionDenial>
@@ -256,8 +256,8 @@ where
     }
 }
 
-fn required_account_id<Operation>(
-    reader: &mut ProjectionReader<'_, '_, Operation>,
+fn required_account_id<Operation, const MUTABLE: bool>(
+    reader: &mut ProjectionReader<'_, '_, Operation, MUTABLE>,
     account: &AccountEntity,
 ) -> Result<AccountId, BankProjectionDenial>
 where

@@ -38,9 +38,6 @@ impl ApplicationMutationBinding<DocumentRetentionSchema> for Binding {
     const IDENTITY: &'static str = "record-history.reaffirm-retention.v1";
     const HANDLER_IDENTITY: &'static str = "record-history.reaffirm-retention.handler.v1";
     const IDEMPOTENCY_IDENTITY: &'static str = "record-history.reaffirm-retention.command.v1";
-    fn workflow_execution_requirements() -> ApplicationWorkflowExecutionRequirements {
-        ApplicationWorkflowExecutionRequirements::not_applicable()
-    }
     fn scope_field() -> DocumentIdentityField {
         Base::scope_field()
     }

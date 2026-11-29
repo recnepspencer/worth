@@ -23,7 +23,7 @@ mod tests;
 pub use canonical_basis::WorthQueryAftermathCanonicalArtifact;
 pub use correction_authority::InstalledCorrectionAuthority;
 pub use correction_mechanism::{
-    InstalledCompensation, InstalledCorrectionMechanism, InstalledLoweringCorrespondenceRef,
+    InstalledCompensation, InstalledCorrectionMechanism,
     InstalledPreImageDemand, InstalledPreImageLocus, InstalledPreImageRelationLocus,
 };
 pub use denial::{

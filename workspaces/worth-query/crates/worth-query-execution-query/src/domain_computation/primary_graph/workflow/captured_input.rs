@@ -52,7 +52,7 @@ impl<S: ApplicationSchema> WorthQuerySelectedProductOperation<'_, S> {
         {
             return Err(WorkflowCapturedInputDenial::ForeignSelection);
         }
-        if !B::REQUIRES_WORKFLOW_AUTHORITY || B::WORKFLOW_CONTROL {
+        if !B::WORKFLOW_POSTURE.requires_workflow_authority() || B::WORKFLOW_POSTURE.is_control() {
             return Err(WorkflowCapturedInputDenial::Binding);
         }
         let binding = runtime

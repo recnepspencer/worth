@@ -249,7 +249,7 @@ pub fn freeze_probe_workflow(
     provider: FreezeProbeProvider,
     resource_request: worth_execution::ExecutionRequest<'_, '_>,
 ) -> (
-    worth_query_execution::facade::domain_computation::WorthQueryRunningWorkflowRun,
+    worth_query_execution::facade::domain_computation::WorthQueryRunningWorkflow,
     WorthQueryInstalledGraphParticipationAuthority,
     ProductionAuthority,
 ) {

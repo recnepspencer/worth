@@ -14,6 +14,7 @@ mod cursor;
 mod denial;
 mod fresh;
 mod page;
+mod reference;
 mod request_stage;
 mod session;
 mod storage;

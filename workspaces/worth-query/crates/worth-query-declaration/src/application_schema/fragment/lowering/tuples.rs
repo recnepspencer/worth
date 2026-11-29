@@ -10,9 +10,9 @@ macro_rules! tuples {
             fn lower_extensions(builder: Builder<S>, prefix: &str, state: &mut Lowering) -> Result<Builder<S>, Denial> {
                 $(let builder = $member::lower_extensions(builder, prefix, state)?;)+ Ok(builder)
             }
-            fn visit_correction<Visitor>(source: std::any::TypeId, visitor: Visitor) -> Result<Visitor::Output, Visitor>
+            fn visit_compensating_action<Visitor>(source: std::any::TypeId, visitor: Visitor) -> Result<Visitor::Output, Visitor>
             where S: crate::application_schema::ApplicationSchema, Visitor: crate::application_aftermath::ApplicationCorrectionVisitor<S> {
-                $(let visitor = match <$member as FragmentMember<S, Set, $witness>>::visit_correction(source, visitor) {
+                $(let visitor = match <$member as FragmentMember<S, Set, $witness>>::visit_compensating_action(source, visitor) {
                     Ok(output) => return Ok(output), Err(visitor) => visitor,
                 };)+
                 Err(visitor)

@@ -1,0 +1,178 @@
+//! Typed host binding from authenticated completion claims to a mutation request.
+use std::sync::Arc;
+
+use worth_query_admission::facade::authenticated_principal::WorthQueryAuthenticatedExternalPrincipal;
+use worth_query_declaration::facade::application_operation::{
+    ApplicationMutationBinding, ApplicationMutationIntent, ApplicationMutationScopeResolution,
+    NoApplicationMutationSource,
+};
+use worth_query_declaration::facade::application_schema::ApplicationOperationMarkerIdentity;
+use worth_query_execution::facade::application_installation::WorthQueryProgramOwner as _;
+use worth_query_execution::facade::primary_graph::{
+    WorthQueryApplicationCommitDenial, WorthQueryApplicationCommitOutcome,
+    WorthQueryInboundOccurrenceClaims, WorthQueryInboundOccurrenceVerifier,
+    WorthQueryInboundVerifierInstallationDenial,
+};
+use worth_query_execution::publication_boundary::inbound_completion::{
+    self, InboundCompletionRequest, InboundDomainPublication, InstalledInboundCompletion,
+};
+use worth_query_installation::facade::WorthQueryInstalledApplicationOperation;
+
+use super::*;
+use crate::application_entry::mutation::{
+    authorization, WorthQueryApplicationMutationOutcome, WorthQueryApplicationMutationRequest,
+};
+
+type Key<Schema, Intent> =
+    <<Intent as ApplicationMutationIntent<Schema>>::Binding as ApplicationMutationBinding<
+        Schema,
+    >>::IdempotencyKey;
+
+impl<Schema: ApplicationSchema> WorthQueryApplicationInboundOccurrences<'_, Schema> {
+    /// Installs the verifier and the request mapping for the operation named by
+    /// the outbox declaration's `on_complete_operation`. The mapping receives
+    /// authenticated claims and supplies a normal authenticated application
+    /// principal and typed intent. Its key is scoped to the accepted message.
+    pub fn install_with_completion<Operation, Input, Intent>(
+        &self,
+        outbox: &WorthQueryInstalledApplicationOperation<Schema, Operation, Input>,
+        verifier: Arc<dyn WorthQueryInboundOccurrenceVerifier>,
+        map: impl Fn(
+                &WorthQueryInboundOccurrenceClaims,
+            ) -> Option<(
+                WorthQueryAuthenticatedExternalPrincipal<Schema>,
+                Intent,
+                Key<Schema, Intent>,
+            )> + Send
+            + Sync
+            + 'static,
+    ) -> Result<WorthQueryInboundVerifierHandle, WorthQueryInboundVerifierInstallationDenial>
+    where
+        Intent: ApplicationMutationIntent<Schema>,
+        Intent::Binding:
+            ApplicationMutationBinding<Schema, SourceExpectation = NoApplicationMutationSource>,
+        <Intent::Binding as ApplicationMutationBinding<Schema>>::Input: Clone + Send + Sync,
+        <Intent::Binding as ApplicationMutationBinding<Schema>>::ScopeBinding:
+            ApplicationMutationScopeResolution<
+                Schema,
+                <Intent::Binding as ApplicationMutationBinding<Schema>>::PrincipalIdentity,
+            >,
+    {
+        let posture = <Intent::Binding as ApplicationMutationBinding<Schema>>::WORKFLOW_POSTURE;
+        if posture.is_control()
+            || posture.requires_workflow_authority()
+            || self
+                .application
+                .installed_schema()
+                .installed_mutation_binding::<Intent::Binding>()
+                .is_err()
+        {
+            return Err(WorthQueryInboundVerifierInstallationDenial::CompletionOperationMismatch);
+        }
+        let completion = InstalledInboundCompletion::new(
+            <Intent::Binding as ApplicationMutationBinding<Schema>>::Operation::IDENTIFIER,
+            move |accepted| {
+                let Some((principal, intent, key)) = map(accepted.claims()) else {
+                    return InboundDomainPublication::Refused;
+                };
+                publish_atomic(accepted, &principal, intent, &key)
+            },
+        );
+        inbound_completion::install(self.application, outbox, verifier, completion)
+    }
+}
+
+fn publish_atomic<Schema, Intent>(
+    accepted: InboundCompletionRequest<'_, '_>,
+    principal: &WorthQueryAuthenticatedExternalPrincipal<Schema>,
+    intent: Intent,
+    key: &Key<Schema, Intent>,
+) -> InboundDomainPublication
+where
+    Schema: ApplicationSchema,
+    Intent: ApplicationMutationIntent<Schema>,
+    Intent::Binding:
+        ApplicationMutationBinding<Schema, SourceExpectation = NoApplicationMutationSource>,
+    <Intent::Binding as ApplicationMutationBinding<Schema>>::Input: Clone + Send + Sync,
+    <Intent::Binding as ApplicationMutationBinding<Schema>>::ScopeBinding:
+        ApplicationMutationScopeResolution<
+            Schema,
+            <Intent::Binding as ApplicationMutationBinding<Schema>>::PrincipalIdentity,
+        >,
+{
+    let Some(application) = accepted
+        .application
+        .downcast_ref::<WorthQueryPrimaryGraphApplicationRuntime<Schema>>()
+    else {
+        return InboundDomainPublication::Refused;
+    };
+    let phase = accepted.phase;
+    let Ok(execution) = phase.checked_execution_request_for(application.product_runtime()) else {
+        return InboundDomainPublication::Refused;
+    };
+    let Ok(selected) = application.on_branch(accepted.branch).select(phase) else {
+        return InboundDomainPublication::Refused;
+    };
+    let program_owner = if application.requires_application_program::<Intent::Binding>() {
+        match application.selected_program_owner(&selected) {
+            Ok(owner) if owner.contains_action::<Intent::Binding>() => Some(owner),
+            _ => return InboundDomainPublication::Refused,
+        }
+    } else {
+        None
+    };
+    let allocation = execution.allocation_policy();
+    let claims = accepted.claims();
+    let request = WorthQueryApplicationMutationRequest::new(
+        application,
+        principal,
+        accepted.scope,
+        accepted.branch,
+        intent,
+    )
+    .without_source()
+    .idempotency(key)
+    .with_transport_idempotency(claims.message_identity, claims.signed_meaning_digest);
+
+    let outcome = request.execute_with_preparation_and_commit(
+        phase,
+        |request, identities, staged| {
+            authorization::prepare_selected(phase, request, identities, staged, &selected)
+        },
+        |runtime, mut program, binding| {
+            if let Err(denial) = accepted.bind(&mut program) {
+                return WorthQueryApplicationCommitOutcome::Denied(
+                    WorthQueryApplicationCommitDenial::effect_lowering_denied(&denial),
+                );
+            }
+            match program_owner {
+                Some(owner) => owner.commit_program_action_in_advancement(
+                    phase,
+                    program,
+                    binding.identities(),
+                    |idempotency| binding.extension().apply(idempotency),
+                    allocation,
+                ),
+                None => runtime.compare_and_commit_application_in_advancement(
+                    phase,
+                    program,
+                    binding.idempotency(),
+                    allocation,
+                ),
+            }
+        },
+        allocation,
+    );
+
+    match outcome {
+        Ok(WorthQueryApplicationMutationOutcome::Committed { receipt, .. }) => {
+            InboundDomainPublication::Committed(receipt)
+        }
+        Ok(WorthQueryApplicationMutationOutcome::Commit(uncommitted)) => {
+            InboundDomainPublication::Uncommitted(uncommitted)
+        }
+        // A replayed mutation receipt is insufficient to acknowledge inbound
+        // completion. Only the canonical combined publication can settle it.
+        _ => InboundDomainPublication::Refused,
+    }
+}

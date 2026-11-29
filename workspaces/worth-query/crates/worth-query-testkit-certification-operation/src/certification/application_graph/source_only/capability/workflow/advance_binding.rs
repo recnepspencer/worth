@@ -4,10 +4,8 @@ pub use super::super::super::grants::*;
 pub use worth_query_host::facade::{declaration::application_operation::*, primary_graph};
 pub struct AdvanceBinding;
 impl ApplicationMutationBinding<CapabilitySchema> for AdvanceBinding {
-    fn workflow_execution_requirements() -> ApplicationWorkflowExecutionRequirements {
-        ApplicationWorkflowExecutionRequirements::not_applicable()
-    }
-    const WORKFLOW_CONTROL: bool = true;
+    const WORKFLOW_POSTURE: worth_query_host::facade::declaration::application_operation::WorkflowPosture<CapabilitySchema> =
+        worth_query_host::facade::declaration::application_operation::WorkflowPosture::Control;
     type Input = SetRetentionInput;
     type InputBinding = SetRetentionInputBinding;
     type Result = DocumentRetentionWritten;

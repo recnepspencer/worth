@@ -286,7 +286,7 @@ where
             binding: Binding::IDENTITY,
             action_type: TypeId::of::<Binding>(),
             mutation_binding_type: Some(TypeId::of::<Binding>()),
-            workflow_execution_requirements: Binding::workflow_execution_requirements(),
+            workflow_execution_requirements: Binding::WORKFLOW_POSTURE.execution_requirements(),
             operation_type: TypeId::of::<Binding::Operation>(),
             operation_identifier: Binding::Operation::IDENTIFIER,
             operation_body: None,

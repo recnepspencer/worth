@@ -144,10 +144,7 @@ impl<Schema, Operation, Input, Scope, Phase>
         let deadline = self.lease.handle().with_runtime(execution, |runtime| {
             instance_deadline(execution, runtime, snapshot, layout, instance, &mut facts)
         })?;
-        self.append_completed_facts(
-            facts,
-            worth_execution::ExecutionAllocationPolicy::SystemAllocation,
-        )?;
+        self.append_completed_facts(facts, execution.allocation_policy())?;
         if let Some(deadline) = deadline {
             self.workflow_deadline = Some(time.admit_deadline(deadline)?);
         }

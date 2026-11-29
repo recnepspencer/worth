@@ -65,9 +65,6 @@ impl WorthQueryPrimaryGraphProvider {
                 return Err(Denial::AmbiguousCorrelation);
             }
         }
-        if completion.is_some() && semantic.created_entities().len() != 1 {
-            return Err(Denial::Malformed);
-        }
         Ok(completion)
     }
 
@@ -111,6 +108,7 @@ impl WorthQueryCanonicalCompletionRow {
             && record.operation_slot() == Some(self.operation.as_str())
             && self.family == record.correlation_family().as_str()
             && self.source == contract.source_identity()
+            && self.completion_operation.as_deref() == contract.completion_operation()
             && self.protocol_identity == *record.protocol_identity()
             && self.protocol_version == record.protocol_version()
             && self.payload == record.payload()

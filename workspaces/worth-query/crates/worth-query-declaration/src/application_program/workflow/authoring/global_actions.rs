@@ -6,7 +6,7 @@ use crate::{
     },
 };
 
-impl<Spec: ApplicationWorkflowSpec> ApplicationWorkflowDefinitionBuilder<Spec> {
+impl<Spec: ApplicationWorkflowSpec, Graph> ApplicationWorkflowDefinitionBuilder<Spec, Graph> {
     /// Declare one independently authorized business termination for every live frontier.
     /// The body must be local, unsigned, occurrence-bound and explicitly approval-free.
     pub fn termination_action<Binding: ApplicationMutationBinding<Spec::Schema>>(

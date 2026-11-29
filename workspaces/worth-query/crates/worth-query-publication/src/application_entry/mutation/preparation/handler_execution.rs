@@ -71,7 +71,7 @@ where
                 .map_err(WorthQueryApplicationRequestMutationDenial::SourceExpectation)?;
         }
         let workflow_authority = self.workflow_authority().and_then(|slot| slot.take());
-        if <Intent::Binding as ApplicationMutationBinding<Schema>>::REQUIRES_WORKFLOW_AUTHORITY {
+        if <Intent::Binding as ApplicationMutationBinding<Schema>>::WORKFLOW_POSTURE.requires_workflow_authority() {
             workflow_authority
                 .as_ref()
                 .ok_or(WorthQueryApplicationRequestMutationDenial::WorkflowAuthoritySpent)?
