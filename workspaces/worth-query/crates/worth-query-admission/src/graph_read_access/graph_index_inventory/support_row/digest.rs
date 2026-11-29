@@ -110,7 +110,7 @@ pub(super) fn admitted_digest<Stop>(
     let mut parts = Vec::new();
     parts
         .try_reserve_exact(PART_COUNT)
-        .map_err(|_| Refusal::AllocationUnavailable)?;
+        .map_err(Refusal::AllocationFailed)?;
     for part in 0..PART_COUNT {
         let mut counter = AdmittedCounter {
             bytes: 0,

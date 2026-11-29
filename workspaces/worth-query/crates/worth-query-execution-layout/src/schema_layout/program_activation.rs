@@ -1,3 +1,4 @@
+use crate::denial::WorthQuerySchemaLayoutCause as LayoutCause;
 use worth_foundational::facade::{aspects, AspectFieldLocator, AspectIdentity, ScalarAspectType};
 use worth_relational::facade::identity::KindId;
 use worth_relational::facade::schema::{
@@ -42,7 +43,7 @@ pub(super) fn lower_program_activation(
         .struct_fields()
         .required(PROGRAM_REVISION_FIELD, ScalarAspectType::String)
         .finish()
-        .map_err(|_| super::invalid_member(ASPECT))?;
+        .map_err(|cause| super::invalid_member(ASPECT).with_cause(LayoutCause::Aspect(cause)))?;
     let contract = aspects()
         .contract()
         .for_key(valid_aspect_key(ASPECT)?)

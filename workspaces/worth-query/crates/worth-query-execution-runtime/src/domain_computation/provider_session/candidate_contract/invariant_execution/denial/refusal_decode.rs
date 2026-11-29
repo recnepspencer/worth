@@ -14,6 +14,7 @@ pub enum WorthQueryInvariantRefusalDecodeDenial {
     NoDomainRefusal,
     TypeMismatch { expected: String, observed: String },
     InvalidEncoding,
+    InvalidUtf8(std::str::Utf8Error),
     Value(ApplicationValueDecodeDenial),
 }
 
@@ -48,7 +49,7 @@ pub fn decode_refusal_payload<Binding: ApplicationReadableScalarValueBinding>(
     if bytes.len() > maximum {
         return Err(Denial::InvalidEncoding);
     }
-    let text = std::str::from_utf8(bytes).map_err(|_| Denial::InvalidEncoding)?;
+    let text = std::str::from_utf8(bytes).map_err(Denial::InvalidUtf8)?;
     Binding::decode(&AspectValue::String(text.to_owned().into())).map_err(Denial::Value)
 }
 
@@ -73,5 +74,48 @@ pub fn invariant_refusal_payload(
             _ => None,
         },
         _ => None,
+    }
+}
+
+worth_query_admission::query_denial_report!(WorthQueryInvariantRefusalDecodeDenial, denial => {
+    use worth_query_admission::query_denial_description as description;
+    match denial {
+        Self::NoDomainRefusal => description!(
+            "query.runtime.invariant_refusal_decode.no_domain_refusal",
+            InvalidInput,
+            "Invariant refusal decode: no domain refusal.",
+        ),
+        Self::TypeMismatch { .. } => description!(
+            "query.runtime.invariant_refusal_decode.type_mismatch",
+            Conflict,
+            "Invariant refusal decode: type mismatch.",
+        ),
+        Self::InvalidUtf8(_) => description!(
+            "query.runtime.invariant_refusal_decode.invalid_utf8",
+            InvalidInput,
+            "The invariant refusal contains invalid UTF-8.",
+        ),
+        Self::InvalidEncoding => description!(
+            "query.runtime.invariant_refusal_decode.invalid_encoding",
+            InvalidInput,
+            "Invariant refusal decode: invalid encoding.",
+        ),
+        Self::Value(..) => description!(
+            "query.runtime.invariant_refusal_decode.value",
+            InvalidInput,
+            "Invariant refusal decode: value.",
+        ),
+    }
+});
+
+impl std::error::Error for WorthQueryInvariantRefusalDecodeDenial {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            Self::InvalidUtf8(cause) => Some(cause),
+            Self::NoDomainRefusal
+            | Self::TypeMismatch { .. }
+            | Self::InvalidEncoding
+            | Self::Value(_) => None,
+        }
     }
 }

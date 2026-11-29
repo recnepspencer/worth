@@ -255,3 +255,7 @@ fn canonical_work_denial(
     };
     WorthQueryApplicationQueryParameterDenial::new(kind, parameter)
 }
+
+crate::query_denial_report!(WorthQueryApplicationQueryParameterDenial, _denial => crate::query_denial_description!("query.admission.application_query_parameter", InvalidInput, "Application query parameter denied."));
+
+impl std::error::Error for WorthQueryApplicationQueryParameterDenial {}

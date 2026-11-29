@@ -108,3 +108,19 @@ impl WorthQueryWorkflowConvergenceStartRejection {
         }
     }
 }
+
+impl std::fmt::Display for WorthQueryWorkflowConvergenceStartRejection {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str("Workflow convergence start denied.")
+    }
+}
+
+impl std::fmt::Debug for WorthQueryWorkflowConvergenceStartRejection {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter
+            .debug_struct("WorthQueryWorkflowConvergenceStartRejection")
+            .finish_non_exhaustive()
+    }
+}
+
+impl std::error::Error for WorthQueryWorkflowConvergenceStartRejection {}

@@ -267,3 +267,15 @@ macro_rules! run_affinity_operations {
 }
 
 pub(super) use run_affinity_operations;
+
+impl<Lane: ManagedRunLane + 'static> std::fmt::Display for RunCompletionRejection<Lane> {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str("Run completion denied.")
+    }
+}
+
+impl<Lane: ManagedRunLane + 'static> std::error::Error for RunCompletionRejection<Lane> {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        Some(&self.denial)
+    }
+}

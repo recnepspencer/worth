@@ -158,3 +158,31 @@ fn valid_text(value: &str, maximum_bytes: usize) -> bool {
         && value.len() <= maximum_bytes
         && !value.chars().any(char::is_control)
 }
+
+crate::query_denial_report!(WorthQueryValidatedExternalPrincipalDenial, denial => {
+    use crate::query_denial_description as description;
+    match denial {
+        Self::InvalidTimeRange => description!(
+            "query.admission.validated_external_principal.invalid_time_range",
+            InvalidInput,
+            "Validated external principal: invalid time range.",
+        ),
+        Self::InvalidAttribute => description!(
+            "query.admission.validated_external_principal.invalid_attribute",
+            InvalidInput,
+            "Validated external principal: invalid attribute.",
+        ),
+        Self::TooManyAttributes => description!(
+            "query.admission.validated_external_principal.too_many_attributes",
+            Exhausted,
+            "Validated external principal: too many attributes.",
+        ),
+        Self::AttributesTooLarge => description!(
+            "query.admission.validated_external_principal.attributes_too_large",
+            Exhausted,
+            "Validated external principal: attributes too large.",
+        ),
+    }
+});
+
+impl std::error::Error for WorthQueryValidatedExternalPrincipalDenial {}

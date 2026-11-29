@@ -22,6 +22,9 @@ pub enum WorthQueryProductBranchCreationOutcome {
 #[derive(Debug)]
 pub enum WorthQueryProductBranchCreationDenial {
     CoordinationCapacityExhausted,
+    CoordinationFunding(worth_execution::WorkCeilingDenial),
+    Activation(WorthQueryProductActivationDenial),
+    ProgramSource(worth_runtime_world::facade::WorldDurableMediumDenial),
     CoordinationUnavailable,
     ProgramSupportUnavailable,
     World(RuntimeWorldServiceDenial<RuntimeWorldBranchAdmissionDenial>),
@@ -55,7 +58,7 @@ impl WorthQueryProductRuntime {
                     WorthQueryProductActivationDenial::ProgramSupportUnavailable => {
                         WorthQueryProductBranchCreationDenial::ProgramSupportUnavailable
                     }
-                    _ => WorthQueryProductBranchCreationDenial::CoordinationUnavailable,
+                    cause => WorthQueryProductBranchCreationDenial::Activation(cause),
                 })?,
         );
         let outcome = match &self.fields().branch_program_source_owner {
@@ -68,9 +71,7 @@ impl WorthQueryProductRuntime {
                         source.observation(),
                         revision,
                     )
-                    .map_err(|_| {
-                        WorthQueryProductBranchCreationDenial::ProgramSupportUnavailable
-                    })?;
+                    .map_err(WorthQueryProductBranchCreationDenial::ProgramSource)?;
                 let request =
                     worth_runtime_world::facade::RuntimeWorldHomeBranchCreationRequest::new(
                         source.observation().clone(),
@@ -139,3 +140,58 @@ impl WorthQueryProductRuntime {
 }
 
 mod court_doors_for_test;
+
+worth_query_admission::query_denial_report!(WorthQueryProductBranchCreationDenial, denial => {
+    use worth_query_admission::query_denial_description as description;
+    match denial {
+        Self::CoordinationFunding(cause) => worth_query_admission::integration::denial_report::DenialDescription::from_cause(
+            worth_execution::report::ReportCode::new("query.runtime.product_branch_creation.coordination_funding").expect("static report code"),
+            "Execution could not fund branch creation coordination.",
+            cause,
+        ),
+        Self::Activation(_) => description!(
+            "query.runtime.product_branch_creation.activation",
+            Unavailable,
+            "The Query branch activation was refused.",
+        ),
+        Self::ProgramSource(_) => description!(
+            "query.runtime.product_branch_creation.program_source",
+            InvalidInput,
+            "World rejected the branch program source.",
+        ),
+        Self::CoordinationCapacityExhausted => description!(
+            "query.runtime.product_branch_creation.coordination_capacity_exhausted",
+            Exhausted,
+            "Product branch creation: coordination capacity exhausted.",
+        ),
+        Self::CoordinationUnavailable => description!(
+            "query.runtime.product_branch_creation.coordination_unavailable",
+            Unavailable,
+            "Product branch creation: coordination unavailable.",
+        ),
+        Self::ProgramSupportUnavailable => description!(
+            "query.runtime.product_branch_creation.program_support_unavailable",
+            Unavailable,
+            "Product branch creation: program support unavailable.",
+        ),
+        Self::World(cause) => worth_query_admission::integration::denial_report::DenialDescription::from_cause(
+            worth_execution::report::ReportCode::new("query.runtime.product_branch_creation.world").expect("static report code"),
+            "World refused product branch creation.",
+            cause,
+        ),
+    }
+});
+
+impl std::error::Error for WorthQueryProductBranchCreationDenial {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            Self::World(cause) => Some(cause),
+            Self::Activation(cause) => Some(cause),
+            Self::CoordinationFunding(cause) => Some(cause),
+            Self::ProgramSource(..) => None,
+            Self::CoordinationCapacityExhausted
+            | Self::CoordinationUnavailable
+            | Self::ProgramSupportUnavailable => None,
+        }
+    }
+}

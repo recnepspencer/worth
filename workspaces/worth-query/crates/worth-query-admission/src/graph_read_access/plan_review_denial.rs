@@ -37,3 +37,7 @@ impl WorthQueryGraphReadPlanReviewDenial {
         }
     }
 }
+
+crate::query_denial_report!(WorthQueryGraphReadPlanReviewDenial, _denial => crate::query_denial_description!("query.admission.graph_read_plan_review", InvalidInput, "Graph read plan review denied."));
+
+impl std::error::Error for WorthQueryGraphReadPlanReviewDenial {}

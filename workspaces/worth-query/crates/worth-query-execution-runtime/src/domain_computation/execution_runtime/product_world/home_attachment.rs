@@ -42,7 +42,7 @@ impl WorthQueryProductRuntime {
             inspection,
             recovery,
         )
-        .map_err(|_| home_denial("Home World owner is unavailable"))?;
+        .map_err(|cause| home_denial("Home World owner is unavailable").with_world(cause))?;
         let (budgets, clock, _, _) = resources.into_parts();
         let cleanup_capacity = match (
             budgets.live_product_branches().get(),

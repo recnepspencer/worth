@@ -276,3 +276,5 @@ fn operation_resource_contract(
         })
         .ok_or(WorthQueryGraphWorkAdmissionDenial::IntentMismatch)
 }
+
+mod denial_report;

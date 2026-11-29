@@ -1,3 +1,4 @@
+use crate::denial::WorthQuerySchemaLayoutCause as LayoutCause;
 use worth_foundational::facade::{aspects, AspectIdentity, ScalarAspectType};
 use worth_relational::facade::identity::KindId;
 use worth_relational::facade::schema::{RelationalSchemaRegistry, SchemaId, SchemaVersionId};
@@ -53,7 +54,9 @@ pub(super) fn lower_transition(
         .optional("executor-slot", ScalarAspectType::UInt64)
         .optional("executor-generation", ScalarAspectType::UInt64)
         .finish()
-        .map_err(|_| invalid_member(TRANSITION_ASPECT))?;
+        .map_err(|cause| {
+            invalid_member(TRANSITION_ASPECT).with_cause(LayoutCause::Aspect(cause))
+        })?;
     let registry = register_platform_entity_at_revision(
         registry,
         schema_id,

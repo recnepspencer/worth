@@ -113,3 +113,42 @@ pub fn admit_application_query_parameters_admitted<
         budget: query.canonical_work_policy().parameters(),
     })
 }
+
+crate::query_denial_report!(impl [Stop: std::error::Error + Send + Sync + 'static] WorthQueryParameterPreparationStop<Stop>, denial => {
+    use crate::query_denial_description as description;
+    match denial {
+        Self::Admission(..) => description!(
+            "query.admission.parameter_preparation.admission",
+            InvalidInput,
+            "Parameter preparation: admission.",
+        ),
+        Self::Preparation { .. } => description!(
+            "query.admission.parameter_preparation.preparation",
+            InvalidInput,
+            "Parameter preparation: preparation.",
+        ),
+        Self::Parameters(..) => description!(
+            "query.admission.parameter_preparation.parameters",
+            InvalidInput,
+            "Parameter preparation: parameters.",
+        ),
+        Self::AccountingOverflow => description!(
+            "query.admission.parameter_preparation.accounting_overflow",
+            Exhausted,
+            "Parameter preparation: accounting overflow.",
+        ),
+    }
+});
+
+impl<Stop: std::error::Error + Send + Sync + 'static> std::error::Error
+    for WorthQueryParameterPreparationStop<Stop>
+{
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            Self::Admission(cause) => Some(cause),
+            Self::Preparation { cause, .. } => Some(cause),
+            Self::Parameters(cause) => Some(cause),
+            Self::AccountingOverflow => None,
+        }
+    }
+}

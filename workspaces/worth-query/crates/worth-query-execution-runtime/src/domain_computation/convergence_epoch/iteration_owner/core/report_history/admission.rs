@@ -17,6 +17,7 @@ use crate::domain_computation::{
 };
 use crate::execution_digest::hash_parts;
 
+#[derive(Debug)]
 pub enum WorthQueryConvergenceReportAdmissionFailure {
     Epoch(WorthQueryConvergenceEpochDenial),
 }
@@ -212,4 +213,23 @@ fn domain_report_failure(
         Arc::<str>::from(detail),
         core.counters().clone(),
     ))
+}
+
+worth_query_admission::query_denial_report!(WorthQueryConvergenceReportAdmissionFailure, denial => {
+    use worth_query_admission::query_denial_description as description;
+    match denial {
+        Self::Epoch(..) => description!(
+            "query.runtime.convergence_report_admission.epoch",
+            InvalidInput,
+            "Convergence report admission: epoch.",
+        ),
+    }
+});
+
+impl std::error::Error for WorthQueryConvergenceReportAdmissionFailure {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            Self::Epoch(cause) => Some(cause),
+        }
+    }
 }

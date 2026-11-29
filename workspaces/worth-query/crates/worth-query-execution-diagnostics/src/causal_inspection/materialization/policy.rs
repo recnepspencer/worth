@@ -143,3 +143,7 @@ pub(super) fn boundary_categories() -> Vec<CausalInspectionBoundaryEnvelopeCateg
         CausalInspectionBoundaryEnvelopeCategory::PerformanceAccounting,
     ]
 }
+
+worth_query_admission::query_denial_report!(CausalInspectionMaterializationError, _denial => worth_query_admission::query_denial_description!("query.diagnostics.causal_inspection_materialization", InvalidInput, "Causal inspection materialization denied."));
+
+impl std::error::Error for CausalInspectionMaterializationError {}

@@ -75,3 +75,53 @@ impl NativeDenial {
         }
     }
 }
+
+impl std::fmt::Display for NativeDenial {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str(match self {
+            Self::Execution(_) => "Relational execution refused the invariant check.",
+            Self::Validation(_) => "Relational rejected commit validation.",
+            Self::PublicationReadmission(_) => "Relational refused publication readmission.",
+            Self::PublicationCellRegistration(_) => {
+                "Relational refused publication cell registration."
+            }
+            Self::PublicationCompanion(_) => "The Relational publication companion stopped.",
+            Self::Staging(_) => "Relational refused to stage the transaction.",
+            Self::Content(_) => "Relational rejected transaction content.",
+            Self::AuthoredRetirement(_) => "Relational refused authored retirement.",
+            Self::Allocation(_) => "Execution refused to allocate invariant working storage.",
+            Self::ManagedSource(_) => "Relational refused managed source preparation.",
+        })
+    }
+}
+
+impl std::error::Error for NativeDenial {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            Self::Content(cause) => Some(cause),
+            Self::Allocation(cause) => Some(cause),
+            Self::Execution(denial) => {
+                let worth_relational::facade::transactions::CommitExecutionDenialKind::Cause(cause) =
+                    &denial.kind;
+                Some(cause)
+            }
+            Self::Validation(error) | Self::PublicationReadmission(error) => {
+                match error.as_ref() {
+                    worth_relational::facade::transactions::TransactionCommitError::Execution {
+                        denial,
+                        ..
+                    } => {
+                        let worth_relational::facade::transactions::CommitExecutionDenialKind::Cause(cause) = &denial.kind;
+                        Some(cause)
+                    }
+                    _ => None,
+                }
+            }
+            Self::PublicationCellRegistration(_)
+            | Self::PublicationCompanion(_)
+            | Self::Staging(_)
+            | Self::AuthoredRetirement(_)
+            | Self::ManagedSource(_) => None,
+        }
+    }
+}

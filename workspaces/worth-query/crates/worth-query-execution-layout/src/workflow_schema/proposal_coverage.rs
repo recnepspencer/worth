@@ -1,3 +1,4 @@
+use crate::denial::WorthQuerySchemaLayoutCause as LayoutCause;
 use worth_foundational::facade::{aspects, AspectIdentity, ScalarAspectType};
 use worth_relational::facade::identity::KindId;
 use worth_relational::facade::schema::{RelationalSchemaRegistry, SchemaId, SchemaVersionId};
@@ -30,7 +31,7 @@ pub(super) fn lower_proposal_coverage(
         .required("subject-slot", ScalarAspectType::UInt64)
         .required("subject-generation", ScalarAspectType::UInt64)
         .finish()
-        .map_err(|_| invalid_member(ASPECT))?;
+        .map_err(|cause| invalid_member(ASPECT).with_cause(LayoutCause::Aspect(cause)))?;
     let registry = register_platform_entity(
         registry, schema_id, version, ENTITY, kind, ASPECT, identity, shape,
     )?;

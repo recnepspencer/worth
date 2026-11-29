@@ -87,7 +87,7 @@ fn reserve_vec<T, Stop>(
     count: usize,
     admit: &mut impl FnMut(u64, u64) -> Result<(), Stop>,
 ) -> Result<Vec<T>, WorthQueryCanonicalIdentityStop<Stop>> {
-    use WorthQueryCanonicalIdentityStop::{AccountingOverflow, Admission, AllocationUnavailable};
+    use WorthQueryCanonicalIdentityStop::{AccountingOverflow, Admission, AllocationFailed};
     let bytes = count
         .checked_mul(size_of::<T>())
         .ok_or(AccountingOverflow)?;
@@ -96,8 +96,7 @@ fn reserve_vec<T, Stop>(
     let work = bytes.checked_add(1).ok_or(AccountingOverflow)?;
     admit(work, bytes).map_err(Admission)?;
     let mut rows = Vec::new();
-    rows.try_reserve_exact(count)
-        .map_err(|_| AllocationUnavailable)?;
+    rows.try_reserve_exact(count).map_err(AllocationFailed)?;
     Ok(rows)
 }
 

@@ -346,3 +346,5 @@ impl WorthQueryInvariantExecutionFailure {
         })
     }
 }
+
+mod denial_report;

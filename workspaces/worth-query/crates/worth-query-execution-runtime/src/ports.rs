@@ -380,3 +380,5 @@ pub trait SessionBoundAttemptBasisPort: Sized {
         >,
     ) -> Result<Self::Affinity, ()>;
 }
+
+mod denial_report;

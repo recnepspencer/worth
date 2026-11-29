@@ -310,3 +310,5 @@ impl WorthQueryExecutionResourceSupportSnapshot {
             .map(|support| ("parallel admission provider".into(), support))
     }
 }
+
+mod denial_report;

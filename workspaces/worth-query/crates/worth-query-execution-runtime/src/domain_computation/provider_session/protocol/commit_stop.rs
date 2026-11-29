@@ -98,3 +98,45 @@ impl From<WorthQueryProviderSessionFailure> for WorthQueryProviderSessionCommitS
 }
 
 mod court_doors_for_test;
+
+impl std::fmt::Display for WorthQueryProviderSessionCommitStop {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str(match self {
+            Self::ProductStale(_) => "The product application basis is stale.",
+            Self::ProductUnpublished(_) => "The product application remains unpublished.",
+            Self::ProductPreparationPending(_) => "Product preparation is pending.",
+            Self::ProductPreparationRefused(_) => "Product preparation was refused.",
+            Self::NoEffect(_) => "No product publication effect occurred.",
+            Self::PreEffectDenied(_) => "The provider commit was refused before effect.",
+            Self::Denied(_) => "The provider commit was refused.",
+            Self::Deferred(_) => "The provider commit was deferred.",
+            Self::ControlStopped(_) => "Request control stopped the provider commit.",
+        })
+    }
+}
+
+impl std::error::Error for WorthQueryProviderSessionCommitStop {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            Self::PreEffectDenied(cause) => Some(cause),
+            Self::Denied(cause) => Some(cause),
+            Self::Deferred(cause) => Some(cause),
+            Self::ControlStopped(cause) => Some(cause),
+            Self::ProductStale(..)
+            | Self::ProductUnpublished(..)
+            | Self::ProductPreparationPending(..)
+            | Self::ProductPreparationRefused(..)
+            | Self::NoEffect(..) => None,
+        }
+    }
+}
+
+worth_query_admission::query_denial_report!(WorthQueryProviderSessionCommitDeferred, _denial => worth_query_admission::query_denial_description!("query.runtime.provider_session_commit_deferred", Unavailable, "Provider session commit deferred denied."));
+
+impl std::error::Error for WorthQueryProviderSessionCommitDeferred {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        self.prerequisite_denial
+            .as_ref()
+            .map(|cause| cause as &(dyn std::error::Error + 'static))
+    }
+}

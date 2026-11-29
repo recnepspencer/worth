@@ -23,9 +23,7 @@ impl WorthQueryGraphReadAccessRequirementSet {
         prior_work: WorthQueryCanonicalWorkEvidence,
         admit: &mut impl FnMut(u64, u64) -> Result<(), Stop>,
     ) -> Result<Self, WorthQueryCanonicalIdentityStop<Stop>> {
-        use WorthQueryCanonicalIdentityStop::{
-            AccountingOverflow, Admission, AllocationUnavailable,
-        };
+        use WorthQueryCanonicalIdentityStop::{AccountingOverflow, Admission, AllocationFailed};
         let count = u64::try_from(rows.len()).map_err(|_| AccountingOverflow)?;
         let pair_width = size_of::<(String, WorthQueryGraphReadAccessRequirementRow)>() as u64;
         admit(
@@ -36,7 +34,7 @@ impl WorthQueryGraphReadAccessRequirementSet {
         let mut keyed = Vec::new();
         keyed
             .try_reserve_exact(rows.len())
-            .map_err(|_| AllocationUnavailable)?;
+            .map_err(AllocationFailed)?;
         for row in rows {
             admit(1, 0).map_err(Admission)?;
             let visits = row.digest_visit_work().ok_or(AccountingOverflow)?;
@@ -54,7 +52,7 @@ impl WorthQueryGraphReadAccessRequirementSet {
         .map_err(Admission)?;
         let mut rows: Vec<WorthQueryGraphReadAccessRequirementRow> = Vec::new();
         rows.try_reserve_exact(keyed.len())
-            .map_err(|_| AllocationUnavailable)?;
+            .map_err(AllocationFailed)?;
         let mut previous_key_width = 0_u64;
         let mut previous_inline_width = 0_u64;
         for (key, row) in keyed {

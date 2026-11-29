@@ -16,3 +16,6 @@ mod workflow_read_indexes;
 mod workflow_schema;
 
 pub mod facade;
+
+#[cfg(test)]
+mod denial_report_tests;

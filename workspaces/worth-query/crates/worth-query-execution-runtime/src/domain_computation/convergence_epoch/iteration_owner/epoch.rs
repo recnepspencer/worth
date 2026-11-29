@@ -245,3 +245,27 @@ impl<Lane: CompletionLane> ConvergenceIterationStartTermination<Lane> {
         (self.denial, self.outcome)
     }
 }
+
+impl<Lane: CompletionLane + 'static> std::fmt::Display
+    for ConvergenceIterationStartRejection<Lane>
+{
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str("Convergence iteration start denied.")
+    }
+}
+
+impl<Lane: CompletionLane + 'static> std::fmt::Debug for ConvergenceIterationStartRejection<Lane> {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter
+            .debug_struct("ConvergenceIterationStartRejection")
+            .finish_non_exhaustive()
+    }
+}
+
+impl<Lane: CompletionLane + 'static> std::error::Error
+    for ConvergenceIterationStartRejection<Lane>
+{
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        Some(&self.denial)
+    }
+}

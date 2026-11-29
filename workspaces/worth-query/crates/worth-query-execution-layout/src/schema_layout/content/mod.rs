@@ -1,7 +1,8 @@
 //! Lower actual installed recipes and their full field-meaning aliases into Native.
 mod codec;
 use crate::denial::{
-    WorthQuerySchemaLayoutDenial as Stop, WorthQuerySchemaLayoutDenialKind as Kind,
+    WorthQuerySchemaLayoutCause as LayoutCause, WorthQuerySchemaLayoutDenial as Stop,
+    WorthQuerySchemaLayoutDenialKind as Kind,
 };
 use std::sync::Arc;
 use worth_foundational::facade::{CanonicalDigestId, ContentFormat};
@@ -18,8 +19,14 @@ pub(super) fn lower(
         let declaration = recipe.declaration();
         let maximum = usize::try_from(declaration.maximum_frame_bytes)
             .map_err(|_| refusal(Denial::ArithmeticOverflow))?;
-        let descriptor = ContentFormat::new(&declaration.name, declaration.version)
-            .map_err(|_| refusal(Denial::InvalidFormat))?;
+        let descriptor =
+            ContentFormat::new(&declaration.name, declaration.version).map_err(|cause| {
+                Stop::new(
+                    Kind::ContentAdmissionRejected,
+                    "Native content format installation refused",
+                )
+                .with_cause(LayoutCause::ContentFormat(cause))
+            })?;
         registry = registry
             .register_content_format(
                 CanonicalDigestId::new(declaration.identity),

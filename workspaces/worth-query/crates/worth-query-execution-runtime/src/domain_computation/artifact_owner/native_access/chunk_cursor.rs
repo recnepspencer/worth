@@ -100,11 +100,13 @@ impl<'a> WorthQueryArtifactProjectedChunkCursor<'a> {
             width,
             self.projection.destination_alignment(),
         )
-        .map_err(|_| {
-            self.admission.denial(
-                super::WorthQueryArtifactNativeAccessDenialKind::AlignmentMismatch,
-                "declared projection alignment exceeds the bounded destination sink",
-            )
+        .map_err(|cause| {
+            self.admission
+                .denial(
+                    super::WorthQueryArtifactNativeAccessDenialKind::AlignmentMismatch,
+                    "declared projection alignment exceeds the bounded destination sink",
+                )
+                .with_provider_cause(cause)
         })?;
         let start_row = self.next_row;
         let projection_identity = self.request.projection_identity().to_owned();

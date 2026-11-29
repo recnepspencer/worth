@@ -1,3 +1,4 @@
+use crate::denial::WorthQuerySchemaLayoutCause as LayoutCause;
 use worth_foundational::facade::{aspects, AspectIdentity, ScalarAspectType};
 use worth_relational::facade::identity::KindId;
 use worth_relational::facade::schema::{RelationalSchemaRegistry, SchemaId, SchemaVersionId};
@@ -63,7 +64,7 @@ pub(super) fn lower_assessment_evidence(
         .optional("program-revision", ScalarAspectType::String)
         .required("retained-bytes", ScalarAspectType::UInt64)
         .finish()
-        .map_err(|_| invalid_member(EVIDENCE_ASPECT))?;
+        .map_err(|cause| invalid_member(EVIDENCE_ASPECT).with_cause(LayoutCause::Aspect(cause)))?;
     let registry = register_platform_entity(
         registry,
         schema_id,

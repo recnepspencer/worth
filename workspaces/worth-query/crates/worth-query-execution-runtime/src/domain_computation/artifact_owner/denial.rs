@@ -48,3 +48,7 @@ impl WorthQueryArtifactDenial {
         self
     }
 }
+
+worth_query_admission::query_denial_report!(WorthQueryArtifactDenial, _denial => worth_query_admission::query_denial_description!("query.runtime.artifact", InvalidInput, "Artifact denied."));
+
+impl std::error::Error for WorthQueryArtifactDenial {}

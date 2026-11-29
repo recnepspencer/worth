@@ -1,5 +1,6 @@
 //! Bind each supported endpoint projection to an actual Native schema-owned route.
 use super::*;
+use crate::denial::WorthQuerySchemaLayoutCause as LayoutCause;
 use worth_foundational::facade::encode_canonical_text_hex;
 use worth_query_declaration::facade::application_query::{
     ApplicationQueryResultShape, ApplicationQueryResultTraversalDirection,
@@ -77,7 +78,9 @@ pub(super) fn lower(
                     laws: None,
                 }],
             )
-            .map_err(|_| unsupported(source.name()))?;
+            .map_err(|cause| {
+                unsupported(source.name()).with_cause(LayoutCause::DerivedRelation(cause))
+            })?;
         let path = registry
             .derived_relation(&route_identity)
             .ok_or_else(|| unsupported(source.name()))?;
@@ -88,7 +91,9 @@ pub(super) fn lower(
             None => ManagedIndexSourceProjectionRoute::new(name, path, columns),
             Some(parent) => ManagedIndexSourceProjectionRoute::nested(name, parent, path, columns),
         }
-        .map_err(|_| unsupported(source.name()))?;
+        .map_err(|cause| {
+            unsupported(source.name()).with_cause(LayoutCause::DerivedRelation(cause))
+        })?;
         routes.push(route);
         stack.push((relation.nested_shape(), Some(index), 0));
     }

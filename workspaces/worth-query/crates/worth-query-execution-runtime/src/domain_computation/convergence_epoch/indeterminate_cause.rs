@@ -69,3 +69,7 @@ pub enum WorthQueryConvergenceIndeterminateCause {
     ManagedTerminal(WorthQueryManagedRunTerminalKind),
     EpochProgression(WorthQueryConvergenceEpochDenial),
 }
+
+worth_query_admission::query_denial_report!(WorthQueryConvergenceDomainInvocationFailure, _denial => worth_query_admission::query_denial_description!("query.runtime.convergence_domain_invocation", InvalidInput, "Convergence domain invocation failed."));
+
+impl std::error::Error for WorthQueryConvergenceDomainInvocationFailure {}

@@ -108,3 +108,24 @@ fn identity_denial(denial: RelationalBranchIdentityDenial) -> RelationalBranchBa
         }
     }
 }
+
+worth_query_admission::query_denial_report!(WorthQuerySourceHeadDenial, denial => {
+    use worth_query_admission::query_denial_description as description;
+    match denial {
+        Self::Native(..) => description!("query.runtime.source_head.native", InvalidInput, "Source head: native."),
+        Self::ForeignPhase(..) => description!(
+            "query.runtime.source_head.foreign_phase",
+            Conflict,
+            "Source head: foreign phase.",
+        ),
+    }
+});
+
+impl std::error::Error for WorthQuerySourceHeadDenial {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            Self::ForeignPhase(cause) => Some(cause),
+            Self::Native(..) => None,
+        }
+    }
+}

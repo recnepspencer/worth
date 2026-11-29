@@ -12,6 +12,8 @@ mod application_query;
 mod authenticated_principal;
 mod authentication_event;
 mod canonical_identity_derivation;
+#[doc(hidden)]
+mod denial_report;
 mod domain_computation;
 mod graph_obligation;
 mod graph_read_access;
@@ -20,6 +22,10 @@ pub mod facade;
 
 #[doc(hidden)]
 pub mod integration {
+    #[doc(hidden)]
+    pub mod denial_report {
+        pub use crate::denial_report::{report, DenialDescription};
+    }
     pub use crate::application_query::requirements::derive_graph_read_access_requirements_for_contract;
     pub use crate::application_query::requirements::derive_graph_read_access_requirements_for_contract_admitted;
     pub use crate::canonical_identity_derivation::{
@@ -50,3 +56,6 @@ pub mod integration {
         WorthQueryGraphReadPlanningShape,
     };
 }
+
+#[cfg(test)]
+mod denial_report_tests;

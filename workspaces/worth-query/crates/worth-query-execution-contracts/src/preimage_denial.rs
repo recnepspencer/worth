@@ -50,3 +50,113 @@ impl WorthQueryRelationPreImageFailure {
         }
     }
 }
+
+worth_query_admission::query_denial_report!(WorthQueryPreImageRetentionDenial, denial => {
+    use worth_query_admission::query_denial_description as description;
+    match denial {
+        Self::Content(..) => description!(
+            "query.contracts.preimage_retention.content",
+            InvalidInput,
+            "Preimage retention: content.",
+        ),
+        Self::MissingDemandedField => description!(
+            "query.contracts.preimage_retention.missing_demanded_field",
+            NotFound,
+            "Preimage retention: missing demanded field.",
+        ),
+        Self::ExceedsByteBound => description!(
+            "query.contracts.preimage_retention.exceeds_byte_bound",
+            Exhausted,
+            "Preimage retention: exceeds byte bound.",
+        ),
+        Self::EmptyDemand => description!(
+            "query.contracts.preimage_retention.empty_demand",
+            InvalidInput,
+            "Preimage retention: empty demand.",
+        ),
+        Self::AmbiguousDemandedField => description!(
+            "query.contracts.preimage_retention.ambiguous_demanded_field",
+            InvalidInput,
+            "Preimage retention: ambiguous demanded field.",
+        ),
+        Self::NoMutatedRecord => description!(
+            "query.contracts.preimage_retention.no_mutated_record",
+            InvalidInput,
+            "Preimage retention: no mutated record.",
+        ),
+    }
+});
+
+impl std::error::Error for WorthQueryPreImageRetentionDenial {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            Self::Content(cause) => Some(cause),
+            Self::MissingDemandedField
+            | Self::ExceedsByteBound
+            | Self::EmptyDemand
+            | Self::AmbiguousDemandedField
+            | Self::NoMutatedRecord => None,
+        }
+    }
+}
+
+worth_query_admission::query_denial_report!(WorthQueryRelationPreImageDenial, denial => {
+    use worth_query_admission::query_denial_description as description;
+    match denial {
+        Self::MissingObservation => description!(
+            "query.contracts.relation_preimage.missing_observation",
+            NotFound,
+            "Relation preimage: missing observation.",
+        ),
+        Self::MissingMutation => description!(
+            "query.contracts.relation_preimage.missing_mutation",
+            NotFound,
+            "Relation preimage: missing mutation.",
+        ),
+        Self::ExceedsByteBound => description!(
+            "query.contracts.relation_preimage.exceeds_byte_bound",
+            Exhausted,
+            "Relation preimage: exceeds byte bound.",
+        ),
+        Self::UnsupportedVisibility => description!(
+            "query.contracts.relation_preimage.unsupported_visibility",
+            InvalidInput,
+            "Relation preimage: unsupported visibility.",
+        ),
+        Self::IncompleteInverse => description!(
+            "query.contracts.relation_preimage.incomplete_inverse",
+            Invariant,
+            "Relation preimage: incomplete inverse.",
+        ),
+        Self::ForeignEndpoint => description!(
+            "query.contracts.relation_preimage.foreign_endpoint",
+            Conflict,
+            "Relation preimage: foreign endpoint.",
+        ),
+        Self::ExtraInverse => description!(
+            "query.contracts.relation_preimage.extra_inverse",
+            InvalidInput,
+            "Relation preimage: extra inverse.",
+        ),
+        Self::RepeatedInverse => description!(
+            "query.contracts.relation_preimage.repeated_inverse",
+            InvalidInput,
+            "Relation preimage: repeated inverse.",
+        ),
+        Self::RestoredFieldMismatch => description!(
+            "query.contracts.relation_preimage.restored_field_mismatch",
+            Conflict,
+            "Relation preimage: restored field mismatch.",
+        ),
+    }
+});
+
+impl std::error::Error for WorthQueryRelationPreImageDenial {}
+
+worth_query_admission::query_denial_report!(WorthQueryRelationPreImageFailure, _denial => worth_query_admission::query_denial_description!("query.contracts.relation_preimage", Unavailable, "Relation preimage failed."));
+
+impl std::error::Error for WorthQueryRelationPreImageFailure {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        Some(&self.kind)
+    }
+}

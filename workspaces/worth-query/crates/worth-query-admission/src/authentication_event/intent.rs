@@ -137,3 +137,21 @@ impl WorthQueryAuthenticationEventChallenge {
         &self.intent
     }
 }
+
+crate::query_denial_report!(WorthQueryAuthenticationEventPolicyDenial, denial => {
+    use crate::query_denial_description as description;
+    match denial {
+        Self::InvalidPurpose => description!(
+            "query.admission.authentication_event_policy.invalid_purpose",
+            InvalidInput,
+            "Authentication event policy: invalid purpose.",
+        ),
+        Self::InvalidMaximumAge => description!(
+            "query.admission.authentication_event_policy.invalid_maximum_age",
+            InvalidInput,
+            "Authentication event policy: invalid maximum age.",
+        ),
+    }
+});
+
+impl std::error::Error for WorthQueryAuthenticationEventPolicyDenial {}

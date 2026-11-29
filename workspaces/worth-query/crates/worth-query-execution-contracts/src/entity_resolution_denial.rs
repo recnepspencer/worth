@@ -108,18 +108,6 @@ impl WorthQueryEntityResolutionDenial {
     }
 }
 
-impl std::fmt::Display for WorthQueryEntityResolutionDenial {
-    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(
-            formatter,
-            "application entity resolution denied: {:?} ({})",
-            self.kind, self.subject
-        )
-    }
-}
-
-impl std::error::Error for WorthQueryEntityResolutionDenial {}
-
 impl worth_execution::ChargedBytes for WorthQueryEntityResolutionDenial {
     fn additional_charged_bytes(&self) -> u64 {
         let keyed = self.keyed.as_deref().map_or(0, |keyed| {
@@ -128,3 +116,7 @@ impl worth_execution::ChargedBytes for WorthQueryEntityResolutionDenial {
         self.subject.capacity() as u64 + keyed as u64
     }
 }
+
+worth_query_admission::query_denial_report!(WorthQueryEntityResolutionDenial, _denial => worth_query_admission::query_denial_description!("query.contracts.entity_resolution", InvalidInput, "Entity resolution denied."));
+
+impl std::error::Error for WorthQueryEntityResolutionDenial {}

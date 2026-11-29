@@ -222,3 +222,26 @@ pub enum WorthQueryExecutionInstallationCommitDenial {
 }
 
 mod court_doors_for_test;
+
+worth_query_admission::query_denial_report!(WorthQueryExecutionInstallationCommitDenial, denial => {
+    use worth_query_admission::query_denial_description as description;
+    match denial {
+        Self::EquivalentRebuildRequired => description!(
+            "query.runtime.execution_installation_commit.equivalent_rebuild_required",
+            InvalidInput,
+            "Execution installation commit: equivalent rebuild required.",
+        ),
+        Self::ExactSuccessorRequired => description!(
+            "query.runtime.execution_installation_commit.exact_successor_required",
+            InvalidInput,
+            "Execution installation commit: exact successor required.",
+        ),
+        Self::ForeignRuntime => description!(
+            "query.runtime.execution_installation_commit.foreign_runtime",
+            Conflict,
+            "Execution installation commit: foreign runtime.",
+        ),
+    }
+});
+
+impl std::error::Error for WorthQueryExecutionInstallationCommitDenial {}

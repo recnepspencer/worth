@@ -265,3 +265,21 @@ pub(super) fn branch_read_stop(
         _ => Denial::OwnerUnavailable,
     }
 }
+
+worth_query_admission::query_denial_report!(WorthQueryRelationalSourceInstallationDenial, denial => {
+    use worth_query_admission::query_denial_description as description;
+    match denial {
+        Self::BridgeConfiguration(..) => description!(
+            "query.runtime.relational_source_installation.bridge_configuration",
+            InvalidInput,
+            "Relational source installation: bridge configuration.",
+        ),
+        Self::CompanionRegistration(..) => description!(
+            "query.runtime.relational_source_installation.companion_registration",
+            InvalidInput,
+            "Relational source installation: companion registration.",
+        ),
+    }
+});
+
+impl std::error::Error for WorthQueryRelationalSourceInstallationDenial {}

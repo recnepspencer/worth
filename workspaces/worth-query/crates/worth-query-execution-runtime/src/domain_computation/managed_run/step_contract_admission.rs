@@ -16,13 +16,13 @@ pub enum WorthQueryManagedStepContractDenialKind {
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub(super) struct WorthQueryManagedStepContractDenial {
+pub struct WorthQueryManagedStepContractDenial {
     kind: WorthQueryManagedStepContractDenialKind,
     detail: &'static str,
 }
 
 impl WorthQueryManagedStepContractDenial {
-    pub(super) const fn kind(self) -> WorthQueryManagedStepContractDenialKind {
+    pub const fn kind(self) -> WorthQueryManagedStepContractDenialKind {
         self.kind
     }
 
@@ -296,3 +296,7 @@ mod tests {
         .unwrap()
     }
 }
+
+worth_query_admission::query_denial_report!(WorthQueryManagedStepContractDenial, _denial => worth_query_admission::query_denial_description!("query.runtime.managed_step_contract", InvalidInput, "Managed step contract denied."));
+
+impl std::error::Error for WorthQueryManagedStepContractDenial {}

@@ -122,3 +122,11 @@ impl WorthQueryArtifactProductionGenerationCommitted {
 }
 
 mod court_doors_for_test;
+
+worth_query_admission::query_denial_report!(WorthQueryArtifactProductionGenerationAbortFailure, _denial => worth_query_admission::query_denial_description!("query.runtime.artifact_production_generation_abort", Unavailable, "Artifact production generation abort failed."));
+
+impl std::error::Error for WorthQueryArtifactProductionGenerationAbortFailure {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        Some(&self.denial)
+    }
+}

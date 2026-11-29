@@ -32,10 +32,7 @@ impl WorthQueryManagedGraphWorkSession {
         if read.identity != *basis || !self.branch.admits_query_basis(basis) {
             return Err(WorthQueryManagedGraphReadDenial::ForeignBasis);
         }
-        let output = read
-            .port
-            .execute(execution, &self.binding, read_graph)
-            .map_err(|_| WorthQueryManagedGraphReadDenial::ForeignGraph)?;
+        let output = read.port.execute(execution, &self.binding, read_graph)?;
         Ok((
             output,
             WorthQuerySessionResourceReadProof {

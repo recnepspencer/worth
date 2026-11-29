@@ -209,3 +209,21 @@ impl std::fmt::Debug for WorthQueryRequestScope {
             .finish()
     }
 }
+
+crate::query_denial_report!(WorthQueryRequestInterruption, denial => {
+    use crate::query_denial_description as description;
+    match denial {
+        Self::Cancelled => description!(
+            "query.admission.request_interruption.cancelled",
+            Cancelled,
+            "Request interruption: cancelled.",
+        ),
+        Self::DeadlineExceeded => description!(
+            "query.admission.request_interruption.deadline_exceeded",
+            DeadlineElapsed,
+            "Request interruption: deadline exceeded.",
+        ),
+    }
+});
+
+impl std::error::Error for WorthQueryRequestInterruption {}

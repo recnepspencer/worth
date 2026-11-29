@@ -183,3 +183,11 @@ impl std::fmt::Debug for WorthQueryDirectRunCleanupFailure {
             .finish()
     }
 }
+
+impl std::fmt::Display for WorthQueryDirectRunCleanupFailure {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str("Direct run cleanup failed.")
+    }
+}
+
+impl std::error::Error for WorthQueryDirectRunCleanupFailure {}

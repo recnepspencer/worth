@@ -92,6 +92,41 @@ plan_error! {
     Request(CausalInspectionRequestError) => "request",
 }
 
+worth_query_admission::query_denial_report!(
+    CausalInspectionBasisMismatch,
+    "query.diagnostics.causal_inspection_basis_mismatch",
+    Conflict,
+    "The inspection basis differs from the observation basis."
+);
+impl std::error::Error for CausalInspectionBasisMismatch {}
+
+worth_query_admission::query_denial_report!(CausalInspectionPlanError, denial => {
+    use worth_query_admission::query_denial_description as describe;
+    match denial {
+        Self::Construction(_) => describe!(
+            "query.diagnostics.causal_inspection_plan.construction",
+            Unavailable,
+            "Inspection plan construction stopped.",
+        ),
+        Self::BasisMismatch(cause) => cause.report_description(),
+        Self::Anchor(cause) => cause.report_description(),
+        Self::MissingEvidence(cause) => cause.report_description(),
+        Self::Request(cause) => cause.report_description(),
+    }
+});
+
+impl std::error::Error for CausalInspectionPlanError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            Self::Construction(cause) => Some(cause),
+            Self::BasisMismatch(cause) => Some(cause),
+            Self::Anchor(cause) => Some(cause),
+            Self::MissingEvidence(cause) => Some(cause),
+            Self::Request(cause) => Some(cause),
+        }
+    }
+}
+
 impl CausalInspectionPlanError {
     pub fn failure_digest(&self) -> Option<&str> {
         match self {

@@ -73,3 +73,11 @@ impl std::fmt::Debug for WorthQueryManagedWorkflowRunAdmissionFailure {
             .finish()
     }
 }
+
+impl std::fmt::Display for WorthQueryManagedWorkflowRunAdmissionFailure {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str("Managed workflow run admission failed.")
+    }
+}
+
+impl std::error::Error for WorthQueryManagedWorkflowRunAdmissionFailure {}

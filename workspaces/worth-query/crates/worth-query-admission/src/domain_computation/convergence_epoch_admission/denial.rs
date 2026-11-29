@@ -44,3 +44,7 @@ impl WorthQueryConvergenceAdmissionDenial {
         self.counters
     }
 }
+
+crate::query_denial_report!(WorthQueryConvergenceAdmissionDenial, _denial => crate::query_denial_description!("query.admission.convergence_admission", InvalidInput, "Convergence admission denied."));
+
+impl std::error::Error for WorthQueryConvergenceAdmissionDenial {}

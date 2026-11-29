@@ -261,3 +261,16 @@ impl WorthQueryAdmittedGraphWorkPlan {
         }
     }
 }
+
+crate::query_denial_report!(WorthQueryGraphWorkReleaseDenial, denial => {
+    use crate::query_denial_description as description;
+    match denial {
+        Self::OperationCapacityTransferred => description!(
+            "query.admission.graph_work_release.operation_capacity_transferred",
+            Exhausted,
+            "Graph work release: operation capacity transferred.",
+        ),
+    }
+});
+
+impl std::error::Error for WorthQueryGraphWorkReleaseDenial {}

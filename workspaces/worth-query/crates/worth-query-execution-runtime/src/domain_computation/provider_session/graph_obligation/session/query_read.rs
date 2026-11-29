@@ -202,9 +202,7 @@ impl WorthQueryManagedGraphWorkSession {
         if identity != basis || !self.branch.admits_query_basis(basis) {
             return Err(WorthQueryManagedGraphReadDenial::ForeignBasis);
         }
-        let output = port
-            .execute(execution, &self.binding, read)
-            .map_err(|_| WorthQueryManagedGraphReadDenial::ForeignGraph)?;
+        let output = port.execute(execution, &self.binding, read)?;
         Ok((
             output,
             WorthQuerySessionGraphReadProof::new(
@@ -277,9 +275,7 @@ impl WorthQueryManagedGraphWorkSession {
         if identity != basis || !self.branch.admits_query_basis(basis) {
             return Err(WorthQueryManagedGraphReadDenial::ForeignBasis);
         }
-        let output = port
-            .execute_borrowed(&self.binding, runtime, read)
-            .map_err(|_| WorthQueryManagedGraphReadDenial::ForeignGraph)?;
+        let output = port.execute_borrowed(&self.binding, runtime, read)?;
         Ok((
             output,
             WorthQuerySessionGraphReadProof::new(

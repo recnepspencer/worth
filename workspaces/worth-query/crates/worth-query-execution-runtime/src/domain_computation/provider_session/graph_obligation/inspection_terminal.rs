@@ -72,3 +72,28 @@ impl From<super::session::WorthQueryManagedGraphReadDenial>
         Self::Read(cause)
     }
 }
+
+worth_query_admission::query_denial_report!(WorthQueryInspectionReadTerminalDenial, denial => {
+    use worth_query_admission::query_denial_description as description;
+    match denial {
+        Self::Request(..) => description!(
+            "query.runtime.inspection_read_terminal.request",
+            InvalidInput,
+            "Inspection read terminal: request.",
+        ),
+        Self::Read(..) => description!(
+            "query.runtime.inspection_read_terminal.read",
+            InvalidInput,
+            "Inspection read terminal: read.",
+        ),
+    }
+});
+
+impl std::error::Error for WorthQueryInspectionReadTerminalDenial {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            Self::Request(cause) => Some(cause),
+            Self::Read(cause) => Some(cause),
+        }
+    }
+}

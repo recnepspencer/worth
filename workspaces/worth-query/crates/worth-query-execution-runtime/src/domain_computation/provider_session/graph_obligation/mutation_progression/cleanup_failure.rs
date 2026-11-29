@@ -166,3 +166,11 @@ impl std::fmt::Debug for WorthQueryMutationCleanupFailure {
             .finish_non_exhaustive()
     }
 }
+
+impl std::fmt::Display for WorthQueryMutationCleanupFailure {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str("Mutation cleanup failed.")
+    }
+}
+
+impl std::error::Error for WorthQueryMutationCleanupFailure {}

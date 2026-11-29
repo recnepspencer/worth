@@ -120,7 +120,7 @@ pub fn classify_denial(denial: &Denial) -> Outcome {
                     | Session::IndexGenerationIdentityExhausted
                     | Session::ProviderIdentityMismatch
                     | Session::SessionProtocolUnsupported
-                    | Session::ProviderRejected
+                    | Session::ProviderRejected | Session::RelationalPreEffect(_)
                     | Session::ProviderPanicked
                     | Session::TokenNotMintedForPlan
                     | Session::EmptyPhysicalSessionIdentity

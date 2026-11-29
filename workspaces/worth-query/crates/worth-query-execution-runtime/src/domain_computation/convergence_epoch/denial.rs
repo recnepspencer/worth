@@ -62,3 +62,7 @@ impl WorthQueryConvergenceEpochDenial {
         &self.counters
     }
 }
+
+worth_query_admission::query_denial_report!(WorthQueryConvergenceEpochDenial, _denial => worth_query_admission::query_denial_description!("query.runtime.convergence_epoch", InvalidInput, "Convergence epoch denied."));
+
+impl std::error::Error for WorthQueryConvergenceEpochDenial {}

@@ -46,7 +46,7 @@ impl WorthQueryProductRuntime {
                     .fields()
                     .signal_basis
                     .observe_current(reference)
-                    .map_err(|_| WorthQueryProductBranchOwnerCleanupDenial::SignalOwnerDenied)?;
+                    .map_err(WorthQueryProductBranchOwnerCleanupDenial::SignalObservation)?;
                 let plan = match lifecycle.plan_retirement_exact(
                     basis,
                     SignalBranchRetirementReason::DependencyCancellation,

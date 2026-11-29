@@ -23,3 +23,6 @@ pub(crate) use worth_query_execution_foundation::facade::{
 };
 
 pub mod facade;
+
+#[cfg(test)]
+mod denial_report_tests;

@@ -61,3 +61,7 @@ impl worth_execution::ChargedBytes for WorthQueryExecutionResourceAdmissionDenia
         u64::try_from(self.detail.capacity()).unwrap_or(u64::MAX)
     }
 }
+
+crate::query_denial_report!(WorthQueryExecutionResourceAdmissionDenial, _denial => crate::query_denial_description!("query.admission.execution_resource_admission", InvalidInput, "Execution resource admission denied."));
+
+impl std::error::Error for WorthQueryExecutionResourceAdmissionDenial {}

@@ -59,7 +59,7 @@ impl CausalInspectionPlan {
             ),
             Err(BridgeCausalEnvelopeConstructionStop::Denied(denial)) => Ok(inspection
                 .materialize_denial(&denial, self.redaction_policy, self.materialization_policy)?),
-            Err(stop) => Err(CausalInspectionConstructionStop::Bridge(stop)),
+            Err(stop) => Err(CausalInspectionConstructionStop::from(stop)),
         }
     }
 }
@@ -75,9 +75,9 @@ fn bridge_request_from_summary(
         BridgeCausalEvidenceReferenceIdentity::query_observation(
             query_observation_identity.bridge_evidence_identity(),
         )
-        .map_err(CausalInspectionConstructionStop::Bridge)?,
+        .map_err(CausalInspectionConstructionStop::from)?,
     )
-    .map_err(CausalInspectionConstructionStop::Bridge)?];
+    .map_err(CausalInspectionConstructionStop::from)?];
     for reference in references {
         if let Some(family) = reference.family().bridge_family() {
             let owner = reference.owner();
@@ -87,12 +87,12 @@ fn bridge_request_from_summary(
                     family,
                     bridge_reference_identity(owner, family, reference.reference_digest())?,
                 )
-                .map_err(CausalInspectionConstructionStop::Bridge)?,
+                .map_err(CausalInspectionConstructionStop::from)?,
             );
         }
     }
     BridgeCausalEnvelopeAssemblyRequest::from_query_admission(summary, bridge_references)
-        .map_err(CausalInspectionConstructionStop::Bridge)
+        .map_err(CausalInspectionConstructionStop::from)
 }
 
 fn bridge_reference_identity(
@@ -124,5 +124,5 @@ fn bridge_reference_identity(
             reference_digest.bridge_authority_evidence(),
         ),
     };
-    identity.map_err(CausalInspectionConstructionStop::Bridge)
+    identity.map_err(CausalInspectionConstructionStop::from)
 }

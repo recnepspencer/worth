@@ -1,13 +1,13 @@
 use crate::domain_computation::managed_run::run::RunningRun;
-use std::sync::Arc;
 use worth_query_admission::facade::resource_admission::WorthQueryExecutionResourceSupport;
 use worth_query_installation::facade::WorthQueryInstalledGraphParticipationAuthority;
 
 use super::execution_lane::Workflow;
 use super::graph_execution_start::{
-    self, start_failure_kind, GraphStartFailure, StartFailureKind, StartLane,
+    self, start_failure_kind, GraphStartCause, GraphStartDenial, GraphStartFailure,
+    StartFailureKind, StartLane,
 };
-use super::WorthQueryManagedGraphCallRequest;
+use super::{workflow::StageGraphCallDenial, WorthQueryManagedGraphCallRequest};
 use super::{WorthQueryActiveWorkflowGraphExecution, WorthQueryRunningWorkflowRun};
 use crate::domain_computation::primary_graph::WorthQueryAdvancementPhase;
 use crate::domain_computation::provider_session::graph_provider::bounded_step::WorthQueryGraphProviderStepArtifactContext;
@@ -69,28 +69,31 @@ impl StartLane for Workflow {
         stage: &Self::Stage,
         graph: &WorthQueryInstalledGraphParticipationAuthority,
         request: WorthQueryManagedGraphCallRequest,
-    ) -> Result<WorthQueryGraphProviderCall, (Self::FailureKind, Arc<str>)> {
+    ) -> Result<WorthQueryGraphProviderCall, GraphStartDenial<Self::FailureKind>> {
         running
             .mint_stage_graph_provider_call(stage, graph, request)
-            .map_err(|detail| match detail {
-                "workflow-stage-resources-unavailable" => (
+            .map_err(|denial| match denial {
+                StageGraphCallDenial::ResourcesUnavailable => GraphStartDenial::new(
                     Self::FailureKind::StageResourcesUnavailable,
-                    Arc::from("workflow stage has no admitted graph resources"),
+                    "workflow stage has no admitted graph resources",
                 ),
-                detail => (Self::FailureKind::ProviderBinding, Arc::from(detail)),
+                StageGraphCallDenial::Binding(cause) => {
+                    GraphStartDenial::new(Self::FailureKind::ProviderBinding, cause.to_string())
+                        .caused_by(GraphStartCause::Binding(cause))
+                }
             })
     }
 
     fn bind_artifacts(
         running: &RunningRun<Self>,
         stage: &Self::Stage,
-    ) -> Result<Option<WorthQueryGraphProviderStepArtifactContext>, (Self::FailureKind, Arc<str>)>
-    {
+    ) -> Result<
+        Option<WorthQueryGraphProviderStepArtifactContext>,
+        GraphStartDenial<Self::FailureKind>,
+    > {
         running.stage_artifact_context(stage).map_err(|denial| {
-            (
-                Self::FailureKind::ArtifactAuthority,
-                Arc::from(denial.detail()),
-            )
+            GraphStartDenial::new(Self::FailureKind::ArtifactAuthority, denial.detail())
+                .caused_by(GraphStartCause::Artifact(denial))
         })
     }
 }

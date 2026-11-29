@@ -155,7 +155,7 @@ impl WorthQueryAdmittedCanonicalIdentityBasis {
         admit: &mut impl FnMut(u64, u64) -> Result<(), Stop>,
     ) -> Result<(), WorthQueryCanonicalIdentityStop<Stop>> {
         use WorthQueryCanonicalIdentityStop::{
-            AccountingOverflow, Admission, AllocationUnavailable, Derivation,
+            AccountingOverflow, Admission, AllocationFailed, Derivation,
         };
         admit(1, 0).map_err(Admission)?;
         self.basis.check_entry_limit().map_err(Derivation)?;
@@ -183,7 +183,7 @@ impl WorthQueryAdmittedCanonicalIdentityBasis {
             self.basis
                 .entries
                 .try_reserve_exact(requested - initialized)
-                .map_err(|_| AllocationUnavailable)?;
+                .map_err(AllocationFailed)?;
         }
         // One initialized entry is written into its admitted slot.
         admit(size_of::<CanonicalBasisEntry>() as u64, 0).map_err(Admission)?;

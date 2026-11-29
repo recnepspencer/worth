@@ -370,3 +370,5 @@ impl CausalEvidenceReferenceResolution {
         }
     }
 }
+
+mod denial_report;

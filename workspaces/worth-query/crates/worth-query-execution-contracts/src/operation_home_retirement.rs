@@ -12,3 +12,33 @@ pub enum WorthQueryOperationHomeRetirementProgress {
     Advanced,
     Complete,
 }
+
+worth_query_admission::query_denial_report!(WorthQueryOperationHomeRetirementDenial, denial => {
+    use worth_query_admission::query_denial_description as description;
+    match denial {
+        Self::Busy => description!(
+            "query.contracts.operation_home_retirement.busy",
+            Conflict,
+            "Operation home retirement: busy.",
+        ),
+        Self::Unsupported => description!(
+            "query.contracts.operation_home_retirement.unsupported",
+            InvalidInput,
+            "Operation home retirement: unsupported.",
+        ),
+        Self::Execution(..) => description!(
+            "query.contracts.operation_home_retirement.execution",
+            InvalidInput,
+            "Operation home retirement: execution.",
+        ),
+    }
+});
+
+impl std::error::Error for WorthQueryOperationHomeRetirementDenial {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            Self::Execution(cause) => Some(cause),
+            Self::Busy | Self::Unsupported => None,
+        }
+    }
+}

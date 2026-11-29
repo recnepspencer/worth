@@ -125,3 +125,18 @@ impl ChargedBytes for WorthQueryDecisionReadSetFailure {
 }
 
 mod court_doors_for_test;
+
+worth_query_admission::query_denial_report!(WorthQueryDecisionReadSetFailure, _denial => worth_query_admission::query_denial_description!("query.runtime.decision_read_set", Unavailable, "Decision read set failed."));
+
+impl std::error::Error for WorthQueryDecisionReadSetFailure {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        self.allocation
+            .as_ref()
+            .map(|cause| cause as &(dyn std::error::Error + 'static))
+            .or_else(|| {
+                self.managed_index
+                    .as_ref()
+                    .map(|cause| cause as &(dyn std::error::Error + 'static))
+            })
+    }
+}

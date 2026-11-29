@@ -92,18 +92,6 @@ impl WorthQueryKeyedEntityRefusal {
     }
 }
 
-impl std::fmt::Display for WorthQueryKeyedEntityRefusal {
-    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        let found = match self.outcome {
-            WorthQueryKeyedEntityOutcome::NotFound => "no entity holds",
-            WorthQueryKeyedEntityOutcome::AlreadyExists => "another entity already holds",
-        };
-        write!(formatter, "{} {found} {}", self.entity, self.field)?;
-        match &self.key {
-            Some(key) => write!(formatter, " = {key:?}"),
-            None => Ok(()),
-        }
-    }
-}
+worth_query_admission::query_denial_report!(WorthQueryKeyedEntityRefusal, _denial => worth_query_admission::query_denial_description!("query.contracts.keyed_entity", InvalidInput, "Keyed entity denied."));
 
 impl std::error::Error for WorthQueryKeyedEntityRefusal {}

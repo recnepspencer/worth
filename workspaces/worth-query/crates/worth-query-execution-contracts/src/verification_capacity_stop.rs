@@ -38,3 +38,26 @@ impl VerificationCapacityStop {
         }
     }
 }
+
+worth_query_admission::query_denial_report!(VerificationCapacityStop, denial => {
+    use worth_query_admission::query_denial_description as description;
+    match denial {
+        Self::Meter(..) => description!(
+            "query.contracts.verification_capacity.meter",
+            InvalidInput,
+            "Verification capacity: meter.",
+        ),
+        Self::ScratchSizeOverflow => description!(
+            "query.contracts.verification_capacity.scratch_size_overflow",
+            Exhausted,
+            "Verification capacity: scratch size overflow.",
+        ),
+        Self::ScratchAllocationRefused { .. } => description!(
+            "query.contracts.verification_capacity.scratch_allocation_refused",
+            Exhausted,
+            "Verification capacity: scratch allocation refused.",
+        ),
+    }
+});
+
+impl std::error::Error for VerificationCapacityStop {}

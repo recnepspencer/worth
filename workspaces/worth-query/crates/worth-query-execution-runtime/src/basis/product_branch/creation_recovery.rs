@@ -296,3 +296,5 @@ pub fn map_recovery_denial(
         }
     }
 }
+
+mod denial_report;

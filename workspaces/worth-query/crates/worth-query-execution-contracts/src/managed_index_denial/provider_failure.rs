@@ -97,13 +97,9 @@ impl WorthQueryManagedIndexProviderFailure {
     }
 }
 
-impl std::fmt::Display for WorthQueryManagedIndexProviderFailure {
-    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        std::fmt::Display::fmt(&self.cause, formatter)
-    }
-}
 impl std::error::Error for WorthQueryManagedIndexProviderFailure {
     fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
         Some(self.cause.as_ref())
     }
 }
+worth_query_admission::query_denial_report!(WorthQueryManagedIndexProviderFailure, _denial => worth_query_admission::query_denial_description!("query.contracts.managed_index_provider", InvalidInput, "The managed index provider rejected the requested work."));

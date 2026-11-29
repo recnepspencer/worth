@@ -278,3 +278,29 @@ impl WorkflowTerminalCleanupLifecycleEvent {
         self.kind
     }
 }
+
+impl<State: WorthQueryConvergenceTerminalState + Send + Sync + 'static> std::fmt::Display
+    for WorthQueryWorkflowConvergenceCleanupFailure<State>
+{
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str("Workflow convergence cleanup failed.")
+    }
+}
+
+impl<State: WorthQueryConvergenceTerminalState + Send + Sync + 'static> std::fmt::Debug
+    for WorthQueryWorkflowConvergenceCleanupFailure<State>
+{
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter
+            .debug_struct("WorthQueryWorkflowConvergenceCleanupFailure")
+            .finish_non_exhaustive()
+    }
+}
+
+impl<State: WorthQueryConvergenceTerminalState + Send + Sync + 'static> std::error::Error
+    for WorthQueryWorkflowConvergenceCleanupFailure<State>
+{
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        Some(&self.run_cleanup_failure)
+    }
+}

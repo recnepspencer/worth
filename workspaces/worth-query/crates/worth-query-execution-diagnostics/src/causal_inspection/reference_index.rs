@@ -242,3 +242,7 @@ fn index_identity(
             .into(),
     )
 }
+
+worth_query_admission::query_denial_report!(CausalEvidenceReferenceIndexError, _denial => worth_query_admission::query_denial_description!("query.diagnostics.causal_evidence_reference_index", InvalidInput, "Causal evidence reference index denied."));
+
+impl std::error::Error for CausalEvidenceReferenceIndexError {}

@@ -178,3 +178,21 @@ impl std::fmt::Debug for SelectedProgramSourceRetentionDenial {
         }
     }
 }
+
+worth_query_admission::query_denial_report!(SelectedProgramSourceRetentionDenial, denial => {
+    use worth_query_admission::query_denial_description as description;
+    match denial {
+        Self::Head(..) => description!(
+            "query.runtime.selected_program_source_retention.head",
+            InvalidInput,
+            "Selected program source retention: head.",
+        ),
+        Self::ConflictingObservation => description!(
+            "query.runtime.selected_program_source_retention.conflicting_observation",
+            Conflict,
+            "Selected program source retention: conflicting observation.",
+        ),
+    }
+});
+
+impl std::error::Error for SelectedProgramSourceRetentionDenial {}

@@ -71,14 +71,6 @@ impl WorthQueryApplicationProjectionDenial {
     }
 }
 
-impl std::fmt::Display for WorthQueryApplicationProjectionDenial {
-    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(
-            formatter,
-            "application-query projection denied: {:?} ({})",
-            self.kind, self.subject
-        )
-    }
-}
+worth_query_admission::query_denial_report!(WorthQueryApplicationProjectionDenial, _denial => worth_query_admission::query_denial_description!("query.contracts.application_projection", InvalidInput, "Application projection denied."));
 
 impl std::error::Error for WorthQueryApplicationProjectionDenial {}

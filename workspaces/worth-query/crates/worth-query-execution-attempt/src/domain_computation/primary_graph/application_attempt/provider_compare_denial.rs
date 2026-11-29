@@ -126,7 +126,7 @@ pub fn provider_session_denied(
             Denial::provider_rejected_with_detail(Stage::ProviderCommit, detail)
         }
         Kind::AllocationDenied
-        | Kind::ProviderRejected
+        | Kind::ProviderRejected | Kind::RelationalPreEffect(_)
         | Kind::OutputCorrespondenceMismatch { .. } => {
             Denial::provider_rejected_with_detail(Stage::ProviderCommit, detail)
         }

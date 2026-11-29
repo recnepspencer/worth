@@ -1,3 +1,4 @@
+use crate::denial::WorthQuerySchemaLayoutCause as LayoutCause;
 use worth_foundational::facade::{aspects, AspectIdentity, ScalarAspectType, StructAspectShape};
 use worth_relational::facade::identity::KindId;
 use worth_relational::facade::indexes::DerivedIndexId;
@@ -38,7 +39,7 @@ pub(super) fn lower_lineage(
         .required("spec", ScalarAspectType::String)
         .required("protocol-version", ScalarAspectType::UInt64)
         .finish()
-        .map_err(|_| invalid_member(LINEAGE_ASPECT))?;
+        .map_err(|cause| invalid_member(LINEAGE_ASPECT).with_cause(LayoutCause::Aspect(cause)))?;
     let registry = register_platform_entity(
         registry,
         schema_id,
@@ -106,7 +107,9 @@ pub(super) fn lower_definition(
         .required("maximum-canonical-bytes", ScalarAspectType::UInt64)
         .optional("total-deadline-milliseconds", ScalarAspectType::UInt64)
         .finish()
-        .map_err(|_| invalid_member(DEFINITION_ASPECT))?;
+        .map_err(|cause| {
+            invalid_member(DEFINITION_ASPECT).with_cause(LayoutCause::Aspect(cause))
+        })?;
     let registry = register_platform_entity(
         registry,
         schema_id,
@@ -202,7 +205,7 @@ pub(super) fn lower_node(
         .optional("approval-capability-identity", ScalarAspectType::String)
         .required("requires-authority", ScalarAspectType::Bool)
         .finish()
-        .map_err(|_| invalid_member(NODE_ASPECT))?;
+        .map_err(|cause| invalid_member(NODE_ASPECT).with_cause(LayoutCause::Aspect(cause)))?;
     let registry = register_platform_entity(
         registry,
         schema_id,
@@ -266,7 +269,9 @@ pub(super) fn lower_connection(
         .optional("back-action-binding", ScalarAspectType::String)
         .optional("back-action-requirements", ScalarAspectType::String)
         .finish()
-        .map_err(|_| invalid_member(CONNECTION_ASPECT))?;
+        .map_err(|cause| {
+            invalid_member(CONNECTION_ASPECT).with_cause(LayoutCause::Aspect(cause))
+        })?;
     let registry = register_platform_entity(
         registry,
         schema_id,

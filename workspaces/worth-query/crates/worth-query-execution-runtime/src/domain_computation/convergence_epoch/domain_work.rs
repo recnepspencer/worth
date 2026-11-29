@@ -98,3 +98,7 @@ impl WorthQueryConvergenceDomainFailure {
         &self.detail
     }
 }
+
+worth_query_admission::query_denial_report!(WorthQueryConvergenceDomainFailure, _denial => worth_query_admission::query_denial_description!("query.runtime.convergence_domain", InvalidInput, "Convergence domain failed."));
+
+impl std::error::Error for WorthQueryConvergenceDomainFailure {}

@@ -106,3 +106,11 @@ impl std::fmt::Debug for WorthQueryManagedDirectRunAdmissionFailure {
             .finish()
     }
 }
+
+impl std::fmt::Display for WorthQueryManagedDirectRunAdmissionFailure {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str("Managed direct run admission failed.")
+    }
+}
+
+impl std::error::Error for WorthQueryManagedDirectRunAdmissionFailure {}

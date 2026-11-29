@@ -334,3 +334,5 @@ fn denial(
 }
 
 mod court_doors_for_test;
+
+mod denial_report;

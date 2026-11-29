@@ -28,14 +28,6 @@ impl WorthQueryAuthenticationAdapterFailure {
     }
 }
 
-impl std::fmt::Display for WorthQueryAuthenticationAdapterFailure {
-    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(formatter, "authentication adapter failed: {:?}", self.kind)
-    }
-}
-
-impl std::error::Error for WorthQueryAuthenticationAdapterFailure {}
-
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum WorthQueryAuthenticationDenialKind {
     ForeignClock,
@@ -85,10 +77,10 @@ impl WorthQueryAuthenticationDenial {
     }
 }
 
-impl std::fmt::Display for WorthQueryAuthenticationDenial {
-    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(formatter, "authentication denied: {:?}", self.kind)
-    }
-}
+crate::query_denial_report!(WorthQueryAuthenticationAdapterFailure, _denial => crate::query_denial_description!("query.admission.authentication_adapter", Authorization, "Authentication adapter failed."));
+
+impl std::error::Error for WorthQueryAuthenticationAdapterFailure {}
+
+crate::query_denial_report!(WorthQueryAuthenticationDenial, _denial => crate::query_denial_description!("query.admission.authentication", Authorization, "Authentication denied."));
 
 impl std::error::Error for WorthQueryAuthenticationDenial {}

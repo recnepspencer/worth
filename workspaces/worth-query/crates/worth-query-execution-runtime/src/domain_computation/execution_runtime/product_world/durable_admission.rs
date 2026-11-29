@@ -41,15 +41,42 @@ pub enum WorthQueryDurableStateAdmissionDenial {
     UnsupportedCorrectionOutputMaterial,
     UndeclaredSupplierCapabilities,
 }
-impl std::fmt::Display for WorthQueryDurableStateAdmissionDenial {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "directory capability admission refused: {self:?}")
-    }
-}
-impl std::error::Error for WorthQueryDurableStateAdmissionDenial {}
 
 impl WorthQueryProductRuntime {
     pub(crate) fn is_directory_home(&self) -> bool {
         self.fields().owner.owner_identity().durable().is_some()
     }
 }
+
+worth_query_admission::query_denial_report!(WorthQueryDurableStateAdmissionDenial, denial => {
+    use worth_query_admission::query_denial_description as description;
+    match denial {
+        Self::UnsupportedCorrectionRelationPreimage => description!(
+            "query.runtime.durable_state_admission.unsupported_correction_relation_preimage",
+            InvalidInput,
+            "Durable state admission: unsupported correction relation preimage.",
+        ),
+        Self::UnsupportedCorrectionCoupledOutputs => description!(
+            "query.runtime.durable_state_admission.unsupported_correction_coupled_outputs",
+            InvalidInput,
+            "Durable state admission: unsupported correction coupled outputs.",
+        ),
+        Self::UnsupportedCorrectionCompensation => description!(
+            "query.runtime.durable_state_admission.unsupported_correction_compensation",
+            InvalidInput,
+            "Durable state admission: unsupported correction compensation.",
+        ),
+        Self::UnsupportedCorrectionOutputMaterial => description!(
+            "query.runtime.durable_state_admission.unsupported_correction_output_material",
+            InvalidInput,
+            "Durable state admission: unsupported correction output material.",
+        ),
+        Self::UndeclaredSupplierCapabilities => description!(
+            "query.runtime.durable_state_admission.undeclared_supplier_capabilities",
+            InvalidInput,
+            "Durable state admission: undeclared supplier capabilities.",
+        ),
+    }
+});
+
+impl std::error::Error for WorthQueryDurableStateAdmissionDenial {}

@@ -1,11 +1,11 @@
 use crate::domain_computation::managed_run::run::RunningRun;
-use std::sync::Arc;
 use worth_query_admission::facade::resource_admission::WorthQueryExecutionResourceSupport;
 use worth_query_installation::facade::WorthQueryInstalledGraphParticipationAuthority;
 
 use super::execution_lane::Direct;
 use super::graph_execution_start::{
-    self, start_failure_kind, GraphStartFailure, StartFailureKind, StartLane,
+    self, start_failure_kind, GraphStartCause, GraphStartDenial, GraphStartFailure,
+    StartFailureKind, StartLane,
 };
 use super::WorthQueryManagedGraphCallRequest;
 use super::{WorthQueryActiveDirectGraphExecution, WorthQueryRunningDirectRun};
@@ -67,22 +67,22 @@ impl StartLane for Direct {
         _stage: &Self::Stage,
         graph: &WorthQueryInstalledGraphParticipationAuthority,
         request: WorthQueryManagedGraphCallRequest,
-    ) -> Result<WorthQueryGraphProviderCall, (Self::FailureKind, Arc<str>)> {
+    ) -> Result<WorthQueryGraphProviderCall, GraphStartDenial<Self::FailureKind>> {
         running
             .mint_graph_provider_call(graph, request)
             .map_err(|denial| {
-                (
-                    Self::FailureKind::GraphCallBinding,
-                    Arc::from(format!("{denial:?}")),
-                )
+                GraphStartDenial::new(Self::FailureKind::GraphCallBinding, denial.to_string())
+                    .caused_by(GraphStartCause::Binding(denial))
             })
     }
 
     fn bind_artifacts(
         _running: &RunningRun<Self>,
         _stage: &Self::Stage,
-    ) -> Result<Option<WorthQueryGraphProviderStepArtifactContext>, (Self::FailureKind, Arc<str>)>
-    {
+    ) -> Result<
+        Option<WorthQueryGraphProviderStepArtifactContext>,
+        GraphStartDenial<Self::FailureKind>,
+    > {
         Ok(None)
     }
 }

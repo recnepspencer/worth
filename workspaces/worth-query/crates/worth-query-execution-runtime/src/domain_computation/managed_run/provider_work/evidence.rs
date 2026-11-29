@@ -1,3 +1,4 @@
+use super::super::WorthQueryGraphCompletionDenial;
 use std::sync::Arc;
 
 use super::WorthQueryManagedProviderExecutionReleaseSummary;
@@ -37,6 +38,7 @@ pub struct WorthQueryManagedProviderWorkEvidence {
     queue_request_lookup_count: usize,
     queue_state_mutation_count: usize,
     last_safe_point: Option<super::super::WorthQueryManagedSafePointObservation>,
+    completion_denial: Option<WorthQueryGraphCompletionDenial>,
     last_step_failure:
         Option<crate::domain_computation::WorthQueryGraphProviderStepFailureEvidence>,
     provider_execution_release: WorthQueryManagedProviderExecutionReleaseSummary,
@@ -68,6 +70,7 @@ pub(super) struct WorthQueryManagedProviderWorkEvidenceParts {
     pub(super) queue_request_lookup_count: usize,
     pub(super) queue_state_mutation_count: usize,
     pub(super) last_safe_point: Option<super::super::WorthQueryManagedSafePointObservation>,
+    pub(super) completion_denial: Option<WorthQueryGraphCompletionDenial>,
     pub(super) last_step_failure:
         Option<crate::domain_computation::WorthQueryGraphProviderStepFailureEvidence>,
     pub(super) provider_execution_release: WorthQueryManagedProviderExecutionReleaseSummary,
@@ -101,6 +104,7 @@ impl WorthQueryManagedProviderWorkEvidence {
             queue_request_lookup_count: parts.queue_request_lookup_count,
             queue_state_mutation_count: parts.queue_state_mutation_count,
             last_safe_point: parts.last_safe_point,
+            completion_denial: parts.completion_denial,
             last_step_failure: parts.last_step_failure,
             provider_execution_release: parts.provider_execution_release,
         }
@@ -218,6 +222,10 @@ impl WorthQueryManagedProviderWorkEvidence {
         &self,
     ) -> Option<&super::super::WorthQueryManagedSafePointObservation> {
         self.last_safe_point.as_ref()
+    }
+
+    pub const fn completion_denial(&self) -> Option<&WorthQueryGraphCompletionDenial> {
+        self.completion_denial.as_ref()
     }
 
     pub const fn last_step_failure(
