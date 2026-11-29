@@ -256,13 +256,21 @@ execution: &worth_execution::ExecutionRequest<'_, '_>,
             )?;
             use super::evaluation_predecessor::PredecessorBindingSource;
             if let Some(predecessor) = predecessor.filter(|state| state.same_branch) {
-                let previous_clock = match &predecessor.source {
-                    PredecessorBindingSource::Active => self.managed_clock.as_ref(),
-                    PredecessorBindingSource::Inactive(position) => self.inactive_bindings
-                        .get(position).map(|binding| &binding.managed_clock),
+                let previous = match &predecessor.source {
+                    PredecessorBindingSource::Active => self
+                        .managed_clock
+                        .as_ref()
+                        .map(|clock| (clock, &self.retained_wakes)),
+                    PredecessorBindingSource::Inactive(position) => self
+                        .inactive_bindings
+                        .get(position)
+                        .map(|binding| (&binding.managed_clock, &binding.retained_wakes)),
                 };
-                if let Some(previous) = previous_clock {
-                    bridge.inherit_managed_input_changes(*execution, previous, &managed_clock)
+                if let Some((clock, wakes)) = previous {
+                    let unsettled = wakes
+                        .iter()
+                        .filter_map(WorthQueryRetainedConditionalWake::awaiting_reentry);
+                    bridge.inherit_managed_input_changes(*execution, clock, &managed_clock, unsettled)
                         .map_err(|denial| super::super::temporal_reconstruction::bridge_reconstruction_denial(denial.detail()))?;
                 }
             }

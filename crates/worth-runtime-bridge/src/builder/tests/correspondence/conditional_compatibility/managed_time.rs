@@ -342,6 +342,7 @@ fn managed_due_wake_executes_only_its_exact_conditional_lowering() {
 
 mod resource_bounds;
 
+mod event_inheritance;
 mod portable_conditions;
 
 fn with_operational_request(test: impl FnOnce(worth_execution::ExecutionRequest<'_, '_>)) {

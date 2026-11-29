@@ -138,11 +138,6 @@ pub(super) fn deliver_authoritative_commits(
         });
         let shared_input_changed =
             routes.shared_input().is_some() || lowering.fixed_input_records().any(touched_record);
-        let shared_receipt = routes.shared_input().or_else(|| {
-            lowering
-                .fixed_input_records()
-                .find_map(|record| routes.first_touch(record))
-        });
         let input_changed =
             |record| shared_input_changed || (watches_managed_source && touched_record(record));
         let reset = bridge.notify_managed_input_change(
@@ -169,8 +164,9 @@ pub(super) fn deliver_authoritative_commits(
             !bridge.managed_due_wake_was_rearmed(clock.binding, &wake.due)
                 && input_changed(wake.due.source_record_identity())
         }) {
+            // A shared change can invalidate the wake without touching its source record.
             let record = wake.due.source_record_identity();
-            let triggering_correspondence = routes.first_touch(record).or(shared_receipt);
+            let triggering_correspondence = routes.first_touch(record);
             reconsider_retained_wake(
                 execution,
                 bridge,

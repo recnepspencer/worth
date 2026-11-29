@@ -37,6 +37,7 @@ fn mutation(request: &TruthWritebackRequest) -> Option<WriteSummary> {
         text: text.raw_text()?.to_owned(),
         revoke: false,
         gate: None,
+        shared_gate: None,
         rearm_at_revision: None,
     })
 }
@@ -144,6 +145,7 @@ fn conditional_clock_writeback_commits_replays_fences_feedback_and_readmits_revo
                 text: String::new(),
                 revoke: true,
                 gate: None,
+                shared_gate: None,
                 rearm_at_revision: None,
             },
             &9001,
@@ -189,10 +191,6 @@ fn conditional_clock_writeback_issues_no_source_for_a_preview_commit() {
     };
     assert_eq!(preview_observed.committed_operation_count(), 1);
     assert!(preview_observed.writeback_sources().is_empty());
-    drop(preview_observed);
-    drop(port);
-
-    drop(preview);
 }
 
 #[test]
@@ -312,6 +310,7 @@ fn adopted_memory_and_directory_heads_accept_authoritative_writeback() {
                     text: "preview-edit".to_owned(),
                     revoke: false,
                     gate: None,
+                    shared_gate: None,
                     rearm_at_revision: None,
                 },
                 &9201,

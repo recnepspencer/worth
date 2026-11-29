@@ -174,6 +174,10 @@ fn seed_colliding_intents(
                 .field(IntentInputField::at("IntentInputField"), input.to_string())
                 .field(IntentGateField::at("IntentGateField"), "ready".to_string())
                 .field(
+                    IntentSharedGateField::at("IntentSharedGateField"),
+                    "ready".to_string(),
+                )
+                .field(
                     IntentEffectField::at("IntentEffectField"),
                     "pending".to_string(),
                 ),

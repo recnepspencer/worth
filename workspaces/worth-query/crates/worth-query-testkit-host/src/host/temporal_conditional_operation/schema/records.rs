@@ -1,6 +1,8 @@
 //! One record model owns field lowering and reusable scalar bindings.
 use super::*;
-use crate::facade::host::temporal_conditional_operation::writeback_grant::{GrantHolder, WritebackGrant};
+use crate::facade::host::temporal_conditional_operation::writeback_grant::{
+    GrantHolder, WritebackGrant,
+};
 use worth_query_decl::facade::application_schema::{
     fragment::{self, *},
     *,
@@ -9,7 +11,13 @@ pub struct TemporalModel;
 impl Fragment for TemporalModel {
     const NAME: &'static str = "temporal_model";
     type Bindings = TemporalModelBindings;
-    type Members = (ExternalMapping, Principal, TemporalIntent, UnrelatedRecord, WritebackGrant);
+    type Members = (
+        ExternalMapping,
+        Principal,
+        TemporalIntent,
+        UnrelatedRecord,
+        WritebackGrant,
+    );
 }
 pub struct TemporalModelBindings;
 impl BindingSet for TemporalModelBindings {
@@ -84,8 +92,8 @@ impl Relation for TemporalIntentEditor {
     type To = Principal;
 }
 impl TemporalIntentEditor {
-    pub fn reference(
-    ) -> ApplicationRelationRef<TemporalHostSchema, Self, TemporalIntent, Principal> {
+    pub fn reference() -> ApplicationRelationRef<TemporalHostSchema, Self, TemporalIntent, Principal>
+    {
         relation(TemporalModel, TemporalIntent, Self)
     }
 }
@@ -180,6 +188,7 @@ pub struct IntentFactsValue {
     pub intent_lifecycle_field: String,
     pub intent_input_field: String,
     pub intent_gate_field: String,
+    pub intent_shared_gate_field: String,
     pub intent_effect_field: String,
 }
 impl Record<IntentFactsValue> for TemporalModelBindings {
@@ -209,6 +218,9 @@ impl Record<IntentFactsValue> for TemporalModelBindings {
             row.intent_gate_field.clone()
         })
         .equality_queryable(true)
+        .and("IntentSharedGateField", |row: &IntentFactsValue| {
+            row.intent_shared_gate_field.clone()
+        })
         .and("IntentEffectField", |row: &IntentFactsValue| {
             row.intent_effect_field.clone()
         })
@@ -220,6 +232,7 @@ impl Record<IntentFactsValue> for TemporalModelBindings {
              intent_lifecycle_field,
              intent_input_field,
              intent_gate_field,
+             intent_shared_gate_field,
              intent_effect_field,
              _: &mut ValueDecodeAdmission<'_>| {
                 Ok::<_, std::convert::Infallible>(IntentFactsValue {
@@ -229,6 +242,7 @@ impl Record<IntentFactsValue> for TemporalModelBindings {
                     intent_lifecycle_field,
                     intent_input_field,
                     intent_gate_field,
+                    intent_shared_gate_field,
                     intent_effect_field,
                 })
             },
@@ -281,6 +295,7 @@ pub type IntentDueField = FieldSelection<TemporalModel, TemporalIntent, IntentFa
 pub type IntentLifecycleField = FieldSelection<TemporalModel, TemporalIntent, IntentFacts, String>;
 pub type IntentInputField = FieldSelection<TemporalModel, TemporalIntent, IntentFacts, String>;
 pub type IntentGateField = FieldSelection<TemporalModel, TemporalIntent, IntentFacts, String>;
+pub type IntentSharedGateField = FieldSelection<TemporalModel, TemporalIntent, IntentFacts, String>;
 pub type IntentEffectField = FieldSelection<TemporalModel, TemporalIntent, IntentFacts, String>;
 pub type UnrelatedValueField = FieldSelection<TemporalModel, UnrelatedRecord, UnrelatedFacts, u64>;
 pub struct MappingTarget;

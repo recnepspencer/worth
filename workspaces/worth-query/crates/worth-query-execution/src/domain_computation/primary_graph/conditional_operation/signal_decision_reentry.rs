@@ -37,6 +37,29 @@ pub(super) struct WorthQueryRetainedConditionalWake {
         worth_query_installation::facade::WorthQueryCanonicalWorkEvidence,
 }
 
+impl WorthQueryRetainedConditionalWake {
+    pub(super) fn awaiting_reentry(&self) -> Option<&BridgeManagedDueWake> {
+        if self.continuation_identity.is_some() {
+            return None;
+        }
+        match &self.decision {
+            WorthQueryRetainedConditionalDecision::Evaluated(
+                _,
+                Progress::Eligible | Progress::Suppressed | Progress::Deferred,
+            ) => Some(&self.due),
+            WorthQueryRetainedConditionalDecision::Failed(denial)
+                if matches!(
+                    denial.kind(),
+                    worth_runtime_bridge::facade::BridgeConditionalDenialKind::ExecutionDenied(_)
+                ) =>
+            {
+                Some(&self.due)
+            }
+            _ => None,
+        }
+    }
+}
+
 #[derive(Clone, Copy, Default)]
 pub(super) struct WorthQueryConditionalDecisionCounts {
     pub(super) eligible: usize,

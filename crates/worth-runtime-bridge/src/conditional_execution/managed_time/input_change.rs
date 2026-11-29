@@ -1,7 +1,11 @@
 //! Reset the event-driven wakes of the installed clock lane.
+use std::collections::BTreeSet;
+
 use worth_execution::{ExecutionRequest, MapKernelContext};
 use worth_relational::facade::publication::PatchStreamPosition;
-use worth_signal::facade::{ClockTick, TemporalCondition, TemporalWakeRetirementReason};
+use worth_signal::facade::{
+    ClockTick, TemporalCondition, TemporalWakeId, TemporalWakeRetirementReason,
+};
 
 use super::clock_lane::BridgeManagedTemporalIntentRecord;
 use super::{
@@ -96,11 +100,13 @@ impl BridgeConditionalExecutionView<'_> {
 
     /// Carry live deadlines to the fresh evaluation lane for a successor
     /// snapshot. Only the same durable intent revision can inherit its event.
-    pub fn inherit_managed_input_changes(
+    /// The caller supplies promoted wakes that still await application re-entry.
+    pub fn inherit_managed_input_changes<'wake>(
         &self,
         execution: ExecutionRequest<'_, '_>,
         predecessor: &super::BridgeManagedClockBinding,
         successor: &super::BridgeManagedClockBinding,
+        unsettled_wakes: impl IntoIterator<Item = &'wake BridgeManagedDueWake>,
     ) -> Result<(), BridgeManagedTemporalDenial> {
         let from = self.admit_managed_clock_lane(predecessor)?;
         let to = self.admit_managed_clock_lane(successor)?;
@@ -127,7 +133,18 @@ impl BridgeConditionalExecutionView<'_> {
             ));
         }
         let (result, _) = execution
-            .run_native_with_checkpoint(|control| to.inherit_input_changes(&from, control))
+            .run_native_with_checkpoint(|control| {
+                let mut unsettled = BTreeSet::new();
+                for wake in unsettled_wakes {
+                    checkpoint(control)?;
+                    if wake.binding_identity() == predecessor.binding_identity()
+                        && from.retains_own_due_wake(wake)
+                    {
+                        unsettled.insert(wake.signal_wake_id);
+                    }
+                }
+                to.inherit_input_changes(&from, &unsettled, control)
+            })
             .map_err(BridgeManagedTemporalDenial::execution_denied)?;
         result
     }
@@ -158,6 +175,7 @@ impl BridgeManagedClockLane {
     fn inherit_input_changes(
         &mut self,
         from: &Self,
+        unsettled_wakes: &BTreeSet<TemporalWakeId>,
         control: &mut MapKernelContext<'_, '_>,
     ) -> Result<(), BridgeManagedTemporalDenial> {
         for (identity, previous) in &from.intents {
@@ -172,7 +190,10 @@ impl BridgeManagedClockLane {
             {
                 continue;
             }
-            if previous.wake_promoted {
+            let unsettled = previous
+                .wake_id
+                .is_some_and(|wake| unsettled_wakes.contains(&wake));
+            if previous.wake_promoted && !unsettled {
                 self.inherit_promoted_wake(identity, previous.due_coordinate)?;
             } else {
                 self.rearm_event_wake(identity, ClockTick::new(previous.due_coordinate))?;

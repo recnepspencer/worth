@@ -49,7 +49,7 @@ pub fn operation_definition() -> domain::WorthQueryDomainOperationDefinition<
     TemporalDomainOperation,
     TemporalDomainFamily,
 > {
-    operation_with_gate_locality(domain::WorthQuerySemanticLocality::SourceRecord)
+    operation_with_node(temporal_node())
 }
 
 pub(super) fn installed_gate_operation() -> domain::WorthQueryDomainOperationDefinition<
@@ -57,16 +57,33 @@ pub(super) fn installed_gate_operation() -> domain::WorthQueryDomainOperationDef
     TemporalDomainOperation,
     TemporalDomainFamily,
 > {
-    operation_with_gate_locality(domain::WorthQuerySemanticLocality::WholeLogicalGraph)
+    operation_with_node(node_with_dependencies([
+        source_gate(),
+        gate_dependency(
+            domain::WorthQuerySemanticLocality::WholeLogicalGraph,
+            field_mask("IntentSharedGateField"),
+        ),
+    ]))
 }
 
-fn operation_with_gate_locality(
-    locality: domain::WorthQuerySemanticLocality,
+fn operation_with_node(
+    node: domain::WorthQueryPortableConditionalNodeDeclaration,
 ) -> domain::WorthQueryDomainOperationDefinition<
     TemporalDomain,
     TemporalDomainOperation,
     TemporalDomainFamily,
 > {
+    let semantic_reads = node
+        .dependencies()
+        .iter()
+        .map(|dependency| {
+            domain::WorthQueryOperationNativeProjectionContract::new(
+                dependency.contract().clone(),
+                dependency.projection_mask().clone(),
+            )
+            .unwrap()
+        })
+        .collect();
     domain::WorthQueryDomainOperationDefinition::new(
         domain::WorthQueryDomainOperationIdentity::new("temporal-operation", 1),
         domain::WorthQueryDomainOperationSemanticClosure {
@@ -78,14 +95,14 @@ fn operation_with_gate_locality(
             required_domains: Vec::new(),
             workflow: domain::WorthQueryOperationWorkflowContract::NotRequired,
             evidence: domain::WorthQueryDomainEvidenceContract::not_required(),
-            conditional_nodes: vec![node_with_gate_locality(locality)],
+            conditional_nodes: vec![node],
             graph_reads: domain::WorthQueryOperationGraphReadContract::DeclaredDomain {
                 roles: vec![domain::WorthQueryDomainOperationGraphReadRole {
                     role: "primary".into(),
                     participation:
                         domain::WorthQueryOperationGraphParticipation::PrimaryLogicalGraph,
                     access: domain::WorthQueryOperationGraphAccess::Project,
-                    semantic_reads: vec![gate_projection()],
+                    semantic_reads,
                 }],
             },
             decision_facts: domain::WorthQueryOperationDecisionFactContract::NotRequired,
@@ -122,16 +139,24 @@ fn operation_with_gate_locality(
 }
 
 pub fn temporal_node() -> domain::WorthQueryPortableConditionalNodeDeclaration {
-    node_with_gate_locality(domain::WorthQuerySemanticLocality::SourceRecord)
+    node_with_dependencies([source_gate()])
 }
 
-fn node_with_gate_locality(
+fn source_gate() -> domain::WorthQuerySemanticTruthDependency {
+    gate_dependency(
+        domain::WorthQuerySemanticLocality::SourceRecord,
+        gate_mask(),
+    )
+}
+
+fn gate_dependency(
     locality: domain::WorthQuerySemanticLocality,
-) -> domain::WorthQueryPortableConditionalNodeDeclaration {
-    let dependency = domain::WorthQuerySemanticTruthDependency::new(
+    mask: AspectMask<ProjectionMask>,
+) -> domain::WorthQuerySemanticTruthDependency {
+    domain::WorthQuerySemanticTruthDependency::new(
         domain::WorthQueryConditionalGraphReadRole::new("primary").unwrap(),
         gate_contract(),
-        gate_mask(),
+        mask,
         AspectBinding::EntityField {
             field: FieldKey::new(super::schema::IntentGateField::at("IntentGateField").aspect())
                 .unwrap(),
@@ -139,12 +164,17 @@ fn node_with_gate_locality(
         locality,
         [AuthoritativeAspectChangeKind::FieldSet],
     )
-    .unwrap();
+    .unwrap()
+}
+
+fn node_with_dependencies(
+    dependencies: impl IntoIterator<Item = domain::WorthQuerySemanticTruthDependency>,
+) -> domain::WorthQueryPortableConditionalNodeDeclaration {
     domain::WorthQueryPortableConditionalNodeDeclaration::declare(
         "temporal-ready",
         domain::WorthQueryConditionalNodeRole::OperationGate,
     )
-    .dependencies([dependency])
+    .dependencies(dependencies)
     .outputs([domain::WorthQueryConditionalNodeOutput::OperationOutput {
         projection_role: domain::WorthQueryOperationProjectionRole::new("intent").unwrap(),
     }])
@@ -184,8 +214,12 @@ pub fn gate_contract() -> AspectContract {
 }
 
 pub fn gate_mask() -> AspectMask<ProjectionMask> {
+    field_mask("IntentGateField")
+}
+
+fn field_mask(field: &str) -> AspectMask<ProjectionMask> {
     AspectMask::new([domain::CanonicalFieldPath::single(
-        FieldKey::new("IntentGateField").unwrap(),
+        FieldKey::new(field).unwrap(),
     )])
 }
 
@@ -197,10 +231,6 @@ pub fn native_projection() -> domain::WorthQueryOperationNativeProjectionContrac
         )]),
     )
     .unwrap()
-}
-
-pub fn gate_projection() -> domain::WorthQueryOperationNativeProjectionContract {
-    domain::WorthQueryOperationNativeProjectionContract::new(gate_contract(), gate_mask()).unwrap()
 }
 
 pub fn canonical_query(
