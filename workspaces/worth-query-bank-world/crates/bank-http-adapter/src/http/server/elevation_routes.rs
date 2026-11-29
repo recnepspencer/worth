@@ -19,8 +19,9 @@ use super::elevation_executor::{
     AdmittedBankHttpElevationRequest, AdmittedBankHttpElevationTransition,
 };
 use super::elevation_registry::BankHttpElevationContext;
+use super::operator_denial::response_status;
 use super::request_admission::UnadmittedBankHttpControls;
-use super::routes::{response_status, BankHttpRouteState};
+use super::routes::BankHttpRouteState;
 
 pub(super) async fn request_elevation(
     State(state): State<BankHttpRouteState>,

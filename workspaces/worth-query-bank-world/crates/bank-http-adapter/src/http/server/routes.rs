@@ -1,3 +1,4 @@
+use super::operator_denial::response_status;
 use std::time::Duration;
 
 use axum::extract::{rejection::JsonRejection, DefaultBodyLimit, State};
@@ -164,26 +165,4 @@ fn response(
         BankHttpAccountSummaryOutcome::Denied { denial, .. } => response_status(denial.kind),
     };
     (status, Json(outcome))
-}
-
-pub(super) const fn response_status(kind: BankHttpDenialKind) -> StatusCode {
-    match kind {
-        BankHttpDenialKind::MalformedRequest | BankHttpDenialKind::UnsupportedProtocol => {
-            StatusCode::BAD_REQUEST
-        }
-        BankHttpDenialKind::Unauthenticated => StatusCode::UNAUTHORIZED,
-        BankHttpDenialKind::PermissionDenied => StatusCode::FORBIDDEN,
-        BankHttpDenialKind::NotFound => StatusCode::NOT_FOUND,
-        BankHttpDenialKind::Cancelled | BankHttpDenialKind::DeadlineExceeded => {
-            StatusCode::REQUEST_TIMEOUT
-        }
-        BankHttpDenialKind::Stale => StatusCode::CONFLICT,
-        BankHttpDenialKind::ManagedCleanupRequired => StatusCode::SERVICE_UNAVAILABLE,
-        BankHttpDenialKind::OriginalEffectReleased => StatusCode::CONFLICT,
-        BankHttpDenialKind::Unavailable => StatusCode::SERVICE_UNAVAILABLE,
-        BankHttpDenialKind::ResourceExhausted | BankHttpDenialKind::Saturated => {
-            StatusCode::TOO_MANY_REQUESTS
-        }
-        BankHttpDenialKind::InternalDenied => StatusCode::INTERNAL_SERVER_ERROR,
-    }
 }

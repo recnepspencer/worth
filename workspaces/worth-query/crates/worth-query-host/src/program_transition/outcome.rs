@@ -179,3 +179,16 @@ impl<A: ApplicationSchemaComposition, AP, B: ApplicationSchemaComposition, BP> s
         }
     }
 }
+
+worth_query_admission::query_denial_report!(
+    impl [A: ApplicationSchemaComposition + 'static, AP: 'static, B: ApplicationSchemaComposition + 'static, BP: 'static]
+    WorthQueryProgramTransitionOpenDenial<A, AP, B, BP>,
+    "query.host.transition.admit", "The program transition could not be admitted.",
+    match {
+        Self::InvalidConfiguration(cause) => (from cause),
+        Self::PredecessorMismatch { kind, .. } => (from kind),
+        Self::BudgetOrCancellationStopped { refused } | Self::Host(refused) => (from refused),
+        Self::EntityScanLimitExceeded { .. } => (Exhausted),
+        Self::Declaration(_) => (InvalidInput),
+    }
+);

@@ -40,7 +40,16 @@ fn main() -> Result<(), ExampleFailure> {
     let close = worth_execution::run_with_execution_stack(run)?;
     // The returned continuation remains owned through the reported assessment.
     // Final example exit is not a promise of native disposal or crash durability.
-    println!("callback host stopped: {:?}", close.assessment());
+    match close.assessment() {
+        bank_http_adapter::BankRailCloseAssessment::Assessed {
+            known_remaining, ..
+        } => println!(
+            "The callback host stopped with {known_remaining} known items awaiting maintenance."
+        ),
+        bank_http_adapter::BankRailCloseAssessment::Unavailable => {
+            println!("The callback host stopped. Its maintenance assessment was unavailable.")
+        }
+    }
     Ok(())
 }
 
@@ -215,8 +224,8 @@ async fn exercise_completion(
             runtime.observe_committed_dispatch_outbox(&phase, receipt)
         })
     })
-    .map_err(|cause| format!("Bank request refused: {cause:?}"))?
-    .map_err(|cause| format!("original outbox read refused: {cause:?}"))?
+    .map_err(|_| "Bank request refused.".to_owned())?
+    .map_err(|_| "The original outbox read was refused.".to_owned())?
     .expect("the original declared effect has its co-committed row");
     let dispatched = transport.production_dispatches();
     assert_eq!(dispatched.len(), 1);

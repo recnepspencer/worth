@@ -232,14 +232,6 @@ impl<Schema: ApplicationSchemaComposition, Program> std::fmt::Debug
     }
 }
 
-impl<Schema: ApplicationSchemaComposition, Program> std::fmt::Display
-    for WorthQueryApplicationHomeOpenRefused<Schema, Program>
-{
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str(&self.detail())
-    }
-}
-
 impl<Schema: ApplicationSchemaComposition, Program> std::fmt::Debug
     for WorthQueryApplicationHomeOpenRefusedPhase<Schema, Program>
 {
@@ -262,50 +254,113 @@ impl<Schema: ApplicationSchemaComposition, Program>
     WorthQueryApplicationHomeOpenRefusedPhase<Schema, Program>
 {
     pub fn detail(&self) -> String {
-        match self {
-            Self::TransitionProgrammeHandoff { handoff, .. } => {
-                format!("authored programme handoff refused: {:?}", handoff.reason())
-            }
+        self.report_cause()
+            .map_or("The Home could not open.", |cause| {
+                cause.diagnostic_summary()
+            })
+            .to_owned()
+    }
 
-            Self::SignalProgramPreparation { query, .. } => format!("{:?}", query.reason()),
-            Self::TransitionSignalProgramPreparation { query, .. } => {
-                format!("{:?}", query.reason())
+    fn report_cause(&self) -> Option<&dyn worth_execution::report::Reportable> {
+        match self {
+            Self::Physical { cause, .. } | Self::NativeFinalizationInput { cause, .. } => {
+                Some(cause)
             }
-            Self::TransitionComposition { cause, .. } => format!("{cause:?}"),
-            Self::Preparation(cause) => format!("{cause:?}"),
-            Self::Binding { cause, .. } => format!("{cause:?}"),
-            Self::Physical { cause, .. } => format!("{cause:?}"),
-            Self::RelationalAttachment { home, .. } => format!("{home:?}"),
-            Self::NativePreparation { cause, .. } => format!("{cause:?}"),
-            Self::NativeInstallation { query, .. } => query.reason().to_string(),
-            Self::NativeReadmission { home, .. } => format!("{:?}", home.reason()),
-            Self::QueryPublicationReadmissionRequired { home, .. } => {
-                format!("{:?}", home.reason())
+            Self::ExistingWorldRoot {
+                cause: ApplicationHomeQueryRootDenial::Execution(cause),
+                ..
             }
-            Self::NativeFinalizationInput { cause, .. } => format!("{cause:?}"),
-            Self::ExistingNativeFinalization { query, .. } => query.reason().to_string(),
-            Self::ExistingBridgeDefinition { cause, .. } => cause.to_string(),
-            Self::ExistingWorldSourcePreparation { home, .. } => format!("{:?}", home.reason()),
-            Self::ExistingWorldReadmission { home, .. } => format!("{:?}", home.reason()),
-            Self::ExistingComposition { cause, .. } => format!("{cause:?}"),
-            Self::ExistingSourceAttachment { query, .. } => query.reason().to_string(),
-            Self::ExistingCheckpointMaintenance { cause, .. } => format!("{cause:?}"),
-            Self::ExistingWorldRoot { cause, .. } => format!("{cause:?}"),
-            Self::ExistingQueryAttachment { query, .. } => query.detail(),
-            Self::NativeFinalization { query, .. } => query.reason().to_string(),
-            Self::BridgeDefinition { cause, .. } => cause.to_string(),
-            Self::WorldSourcePreparation { home, .. } => format!("{:?}", home.reason()),
-            Self::WorldReadmission { home, .. } => format!("{:?}", home.reason()),
-            Self::Composition { cause, .. } => format!("{cause:?}"),
-            Self::SourceAttachment { query, .. } => query.reason().to_string(),
-            Self::InitialState { cause, .. } => format!("{cause:?}"),
-            Self::SeedPublication { cause, .. } => cause.to_string(),
-            Self::CheckpointMaintenance { cause, .. } => format!("{cause:?}"),
-            Self::WorldRoot { cause, .. } => format!("{cause:?}"),
-            Self::QueryAttachment { query, .. } => query.detail(),
-            Self::CustodyReadmission { cause, .. } => format!("{cause:?}"),
-            Self::OwnerAdmission { home, .. } => format!("{:?}", home.reason()),
-            Self::HistoricalBranchReconciliation { cause, .. } => format!("{cause:?}"),
+            | Self::WorldRoot {
+                cause: ApplicationHomeQueryRootDenial::Execution(cause),
+                ..
+            } => Some(cause),
+            Self::Preparation(cause) => Some(cause),
+            Self::NativeInstallation { query, .. } => Some(query.reason()),
+            Self::NativeFinalization { query, .. } => Some(query.reason()),
+            Self::ExistingNativeFinalization { query, .. } => Some(query.reason()),
+            Self::InitialState { cause, .. } => Some(cause),
+            Self::ExistingBridgeDefinition { cause, .. }
+            | Self::BridgeDefinition { cause, .. }
+            | Self::SeedPublication { cause, .. } => Some(cause),
+            Self::CheckpointMaintenance { cause, .. }
+            | Self::ExistingCheckpointMaintenance { cause, .. } => Some(cause),
+            Self::HistoricalBranchReconciliation { cause, .. } => Some(cause),
+            Self::CustodyReadmission { cause, .. } => Some(cause),
+            _ => None,
         }
+    }
+}
+
+worth_query_admission::query_denial_report!(
+    impl [Schema: ApplicationSchemaComposition + 'static, Program: 'static]
+    WorthQueryApplicationHomeOpenRefusedPhase<Schema, Program>, denial => {
+        use worth_query_admission::query_denial_description as describe;
+        if let Some(cause) = denial.report_cause() {
+            return worth_query_admission::integration::denial_report::DenialDescription::forward(cause);
+        }
+        match denial {
+            Self::Binding { .. } =>
+                describe!("query.host.home.open", InvalidInput, "The Home configuration could not be admitted."),
+            _ => describe!("query.host.home.open", Unavailable, "The Home could not open."),
+        }
+    }
+);
+
+impl<Schema: ApplicationSchemaComposition + 'static, Program: 'static> std::error::Error
+    for WorthQueryApplicationHomeOpenRefusedPhase<Schema, Program>
+{
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        self.report_cause()
+            .map(|cause| cause as &dyn std::error::Error)
+    }
+}
+
+worth_query_admission::query_denial_report!(
+    impl [Schema: ApplicationSchemaComposition + 'static, Program: 'static]
+    WorthQueryApplicationHomeOpenRefused<Schema, Program>,
+    "query.host.home.open", "The Home could not open.",
+    match { Self { phase, .. } => (from phase.as_ref()) }
+);
+
+worth_query_admission::query_denial_report!(
+    HomeCustodyReadmissionDenial, "query.host.home.custody_readmission", "The Home custody could not be readmitted.",
+    match {
+        Self::Query(cause) => (from cause),
+        Self::DispatchJournal(_) => (Unavailable),
+    }
+);
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::error::Error;
+    use worth_execution::report::{DenialClass, DiagnosticDetail, ReportProjection};
+    use worth_query_execution::facade::primary_graph::{
+        WorthQueryPrimaryGraphInstallationDenialKind, WorthQueryProviderSessionControlStopKind,
+    };
+
+    #[test]
+    fn home_preparation_preserves_cancelled_installation_and_redacts_the_subject() {
+        let subject = "private installed graph identity";
+        let graph = WorthQueryPrimaryGraphInstallationDenial::new(
+            WorthQueryPrimaryGraphInstallationDenialKind::ExecutionControlStopped {
+                kind: WorthQueryProviderSessionControlStopKind::Cancelled,
+            },
+            subject,
+        );
+        let denial = WorthQueryApplicationPreparationDenial::Contributions(graph);
+        let cause = denial.source().unwrap();
+        assert_eq!(
+            cause
+                .downcast_ref::<WorthQueryPrimaryGraphInstallationDenial>()
+                .unwrap()
+                .subject(),
+            subject,
+        );
+        let report = denial.to_operator_report(DiagnosticDetail::Redacted);
+        assert_eq!(report.denial_class(), DenialClass::Cancelled);
+        assert_eq!(report.summary(), "Operation denied.");
+        assert!(!report.to_canonical_json().contains(subject));
+        assert!(!denial.to_string().contains(subject));
     }
 }

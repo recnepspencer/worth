@@ -107,3 +107,20 @@ impl<Schema: ApplicationSchemaComposition, Program: 'static>
         }
     }
 }
+
+impl<S: ApplicationSchemaComposition, P> std::fmt::Debug
+    for UnadmittedHomeQueryCustodyRefused<S, P>
+{
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("UnadmittedHomeQueryCustodyRefused")
+            .field("cause", &self.cause)
+            .finish_non_exhaustive()
+    }
+}
+
+worth_query_admission::query_denial_report!(
+    impl [S: ApplicationSchemaComposition + 'static, P: 'static]
+    UnadmittedHomeQueryCustodyRefused<S, P>,
+    "query.host.custody_readmission", "The original Home query custody remains quarantined.",
+    match { Self { cause, .. } => (from cause) }
+);

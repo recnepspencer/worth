@@ -68,7 +68,6 @@ impl<Schema: ApplicationSchema, Intent: ApplicationMutationIntent<Schema>>
             preconditions: self_native.preconditions,
             source: self_native.source,
             branch: self_native.branch,
-
         })
     }
 }
@@ -171,3 +170,16 @@ impl<Schema: ApplicationSchema + 'static, Intent: ApplicationMutationIntent<Sche
         })
     }
 }
+
+worth_query_admission::query_denial_report!(
+    WorthQueryOperationConstructionDenial, "query.operation.construct", "The operation could not be constructed.",
+    match {
+        Self::Original(cause) => (from cause),
+        Self::DurableStateAdmission(cause) => (from cause),
+        Self::OutputSource(cause) => (from cause),
+        Self::ForeignRuntime => (Authorization),
+        Self::UndeclaredRoot | Self::RequiredOutputSource => (NotFound),
+        Self::Action(_) => (Defect),
+        Self::Query(cause) => (Defect; cause),
+    }
+);

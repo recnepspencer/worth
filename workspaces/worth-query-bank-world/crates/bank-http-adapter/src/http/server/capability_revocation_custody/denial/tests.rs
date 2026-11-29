@@ -45,19 +45,16 @@ fn command_preparation_and_recovery_keep_native_refusals() {
         );
         let kind = match interruption {
             WorthQueryManagedComputationInterruption::Cancelled => {
-                bank_server::BankApplicationAttemptDenialKind::Cancelled
+                bank_server::WorthQueryApplicationAttemptDenialKind::Cancelled
             }
             WorthQueryManagedComputationInterruption::DeadlineExceeded => {
-                bank_server::BankApplicationAttemptDenialKind::DeadlineExceeded
+                bank_server::WorthQueryApplicationAttemptDenialKind::DeadlineExceeded
             }
         };
         assert_eq!(
             native_denial(NativeDenial::Preparation(
                 bank_server::BankEstateProgressionDenial::Attempt(Box::new(
-                    bank_server::BankCommitPreparationDenial::Application {
-                        kind,
-                        allocation: None
-                    }
+                    WorthQueryApplicationAttemptDenial::new(kind, "private subject")
                 )),
             )),
             expected,
@@ -70,14 +67,14 @@ fn command_preparation_and_recovery_keep_native_refusals() {
     assert_eq!(
         native_denial(NativeDenial::Preparation(
             bank_server::BankEstateProgressionDenial::Attempt(Box::new(
-                bank_server::BankCommitPreparationDenial::Application {
-                    kind: bank_server::BankApplicationAttemptDenialKind::ExecutionRequest(
+                WorthQueryApplicationAttemptDenial::new(
+                    bank_server::WorthQueryApplicationAttemptDenialKind::ExecutionRequest(
                         WorthQueryProviderSessionDenialKind::ExecutionWorkerPanicked {
                             partition_identity: None,
                         },
                     ),
-                    allocation: None,
-                }
+                    "private subject"
+                )
             )),
         )),
         BankHttpDenial::new(Kind::InternalDenied, Next::ContactOperator),
@@ -88,10 +85,10 @@ fn command_preparation_and_recovery_keep_native_refusals() {
 fn storage_unavailability_preparation_is_unavailable_and_retryable() {
     let denial = native_denial(NativeDenial::Preparation(
         bank_server::BankEstateProgressionDenial::Attempt(Box::new(
-            bank_server::BankCommitPreparationDenial::Application {
-                kind: bank_server::BankApplicationAttemptDenialKind::StorageUnavailable,
-                allocation: None,
-            },
+            WorthQueryApplicationAttemptDenial::new(
+                bank_server::WorthQueryApplicationAttemptDenialKind::StorageUnavailable,
+                "private subject",
+            ),
         )),
     ));
     assert_eq!(denial, BankHttpDenial::new(Kind::Unavailable, Next::Retry));

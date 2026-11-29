@@ -9,8 +9,8 @@ pub use bank_domain::model::Money;
 pub use bank_domain::proposals::BankIdempotencyKey;
 pub use bank_domain::schema::{Deposit, RevokeAccountAuthorization};
 pub use bank_server::{
-    mutations, queries, BankApplicationQueryAdmissionDenialKind, BankApplicationQueryDenial,
-    BankMutationControls, BankReadControls,
+    mutations, queries, BankApplicationQueryDenial, BankMutationControls, BankReadControls,
+    WorthQueryApplicationQueryAdmissionDenialKind,
 };
 pub use fixture::{ordinary_read_world, OWNER, TELLER, VIEWER};
 pub use support::request_scope;

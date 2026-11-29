@@ -17,26 +17,20 @@ pub enum WorthQueryRecurringRuleRefusal {
     InvalidRuleKey,
 }
 
-impl std::fmt::Display for WorthQueryRecurringRuleRefusal {
-    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        formatter.write_str(match self {
-            Self::HubRuleIdentifier => "a recurring rule may not reuse the hub's identifier",
-            Self::InvalidRuleKey => "the recurring rule identifier is not a valid entity key",
-        })
-    }
-}
-
-impl std::error::Error for WorthQueryRecurringRuleRefusal {}
-
 /// A recurring rule installation refusal: `stage` names the part that
 /// refused and `cause` its typed denial.
 #[doc(hidden)]
 pub fn recurring_installation_denial(
     stage: &str,
-    cause: impl std::fmt::Debug,
+    _cause: impl std::fmt::Debug,
 ) -> WorthQueryConditionalRuntimeInstallationDenial {
-    WorthQueryOutputReadinessContractDenial::from_detail(format!(
-        "recurring rule {stage} refused: {cause:?}"
-    ))
-    .into()
+    WorthQueryOutputReadinessContractDenial::from_detail(format!("recurring rule {stage} refused"))
+        .into()
 }
+
+worth_query_admission::query_denial_report!(
+    WorthQueryRecurringRuleRefusal, "query.host.temporal.recurring_rule", "The recurring rule could not be identified.",
+    match {
+        Self::HubRuleIdentifier | Self::InvalidRuleKey => (InvalidInput),
+    }
+);

@@ -140,21 +140,37 @@ impl WorthQueryInvariantProjectionTraversalDenial {
     }
 }
 
-impl std::fmt::Display for WorthQueryInvariantProjectionTraversalDenial {
-    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(
-            formatter,
-            "invariant projection traversal denied: {:?} ({})",
-            self.kind, self.relation
-        )
-    }
-}
-
-impl std::error::Error for WorthQueryInvariantProjectionTraversalDenial {}
-
 impl worth_execution::ChargedBytes for WorthQueryInvariantProjectionTraversalDenial {
     fn additional_charged_bytes(&self) -> u64 {
         let Self { kind: _, relation } = self;
         relation.capacity() as u64
     }
 }
+
+worth_query_admission::query_denial_report!(WorthQueryInvariantProjectionTraversalDenialKind, denial => {
+    use worth_query_admission::query_denial_description as describe;
+    use worth_execution::report::Disposition;
+    let (class, disposition) = match denial {
+        Self::DerivedSource(cause) => return describe!("query.invariant_traversal", from cause, "Invariant projection traversal was refused."),
+        Self::ReadExecution(Ok(cause)) => return describe!("query.invariant_traversal", from cause, "Invariant projection traversal was refused."),
+        Self::ReadExecution(Err(cause)) => return describe!("query.invariant_traversal", from cause, "Invariant projection traversal was refused."),
+        Self::ExecutionRequest(cause) => return describe!("query.invariant_traversal", from cause, "Invariant projection traversal was refused."),
+        Self::WorkBudgetExceeded | Self::WalkBoundExhausted(_) => (worth_execution::report::DenialClass::Exhausted, Disposition::Final),
+        Self::RelationNotInstalled | Self::ComponentSetNotInstalled | Self::AggregateDefinitionUnavailable | Self::AggregateIdentityUnavailable => (worth_execution::report::DenialClass::NotFound, Disposition::Final),
+        Self::AggregatePublicationRequired | Self::MutationTargetUnavailable | Self::EndpointUnavailable => (worth_execution::report::DenialClass::Unavailable, Disposition::Final),
+        Self::ComponentOutsideScope | Self::UndeclaredDecisionTarget | Self::ForeignIdentity => (worth_execution::report::DenialClass::Authorization, Disposition::Reauthorize),
+        Self::NotOrbitRelation | Self::CardinalityContractMismatch | Self::MissingTarget | Self::MultipleTargets | Self::MissingSource | Self::MultipleSources => (worth_execution::report::DenialClass::RelationLaw, Disposition::Final),
+        Self::InvalidComponent | Self::InvalidOrbit | Self::InvalidAggregateLineage => (worth_execution::report::DenialClass::Defect, Disposition::Escalate),
+    };
+    worth_query_admission::integration::denial_report::DenialDescription::new(
+        describe!(@code "query.invariant_traversal"), class, "Invariant projection traversal was refused.",
+    ).with_disposition(disposition)
+}; denial => match denial {
+    Self::ReadExecution(Ok(cause)) => Some(cause),
+    Self::ReadExecution(Err(cause)) => Some(cause),
+    Self::ExecutionRequest(cause) => Some(cause),
+    Self::DerivedSource(cause) => Some(cause),
+    _ => None,
+});
+
+worth_query_admission::query_denial_report!(WorthQueryInvariantProjectionTraversalDenial, forwarding kind);

@@ -119,3 +119,5 @@ pub(crate) fn worldless_checkpoint(
         .map_err(ApplicationHomeCheckpointDenial::Execution)?;
     Err(ApplicationHomeCheckpointDenial::WorldSectionRequired)
 }
+
+mod denial_report;

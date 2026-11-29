@@ -24,9 +24,7 @@ fn query_admission_request_stops_keep_the_existing_request_instruction() {
             policy_ancestor: None,
         };
         assert_eq!(
-            admission(BankApplicationQueryAdmissionDenialKind::ExecutionRequest(
-                cause
-            )),
+            admission(WorthQueryApplicationQueryAdmissionDenialKind::ExecutionRequest(cause)),
             BankHttpDenial::new(Kind::MalformedRequest, Next::CorrectRequest)
         );
     }
@@ -35,7 +33,9 @@ fn query_admission_request_stops_keep_the_existing_request_instruction() {
 #[test]
 fn stale_product_incarnation_requests_a_fresh_product_selection() {
     assert_eq!(
-        product_selection(BankProductSelectionDenialKind::StaleIncarnation),
+        product_selection(worth_query_host::facade::primary_graph::WorthQueryProductBranchAdmissionDenial::Refused(
+            worth_query_host::facade::product::WorthQueryProductBranchAdmissionRefusalKind::StaleIncarnation
+        )),
         BankHttpDenial::new(Kind::Stale, Next::Refresh)
     );
 }

@@ -64,3 +64,20 @@ impl WorthQueryTemporalOccurrenceRefusal {
         }
     }
 }
+
+worth_query_admission::query_denial_report!(WorthQueryTemporalOccurrenceRefusal, denial => {
+    use worth_query_admission::query_denial_description as describe;
+    match denial.cause() {
+        Some(cause) => describe!("query.host.temporal.occurrence", from cause, "The recurring occurrence could not commit."),
+        None => describe!("query.host.temporal.occurrence", Invariant, "The recurring occurrence was refused."),
+    }
+}; denial => denial.cause().map(|cause| cause as &dyn std::error::Error));
+
+worth_query_admission::query_denial_report!(
+    WorthQueryTemporalOccurrenceRefusalKind, "query.host.temporal.occurrence", "The recurring occurrence was refused.",
+    match {
+        Self::UniqueValueTaken => (Conflict),
+        Self::ContextUnresolved => (NotFound),
+        Self::EffectRefused | Self::CommitRefused => (Invariant),
+    }
+);

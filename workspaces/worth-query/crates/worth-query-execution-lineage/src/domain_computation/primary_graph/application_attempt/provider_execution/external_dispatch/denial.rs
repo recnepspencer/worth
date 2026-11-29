@@ -376,3 +376,5 @@ impl WorthQueryExternalRedispatchDenial {
 }
 
 mod court_doors_for_test;
+
+mod attempt_report;

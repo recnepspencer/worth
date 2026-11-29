@@ -2,6 +2,9 @@
 use std::borrow::Cow;
 use std::fmt;
 
+use worth_execution::report::{
+    DenialClass, DiagnosticDetail, Disposition, OperatorReport, Reportable, RetryHint,
+};
 use worth_query_execution::facade::domain_refusal::WorthQueryDomainRefusal;
 
 /// What kind of problem stopped an operation, from the end user's side.
@@ -69,14 +72,16 @@ impl WorthQueryRefusalCategory {
 /// A refusal rendered for an end user: a category plus one safe sentence.
 ///
 /// The message never contains Rust type names, `Debug` structure, internal
-/// paths or identifiers; log the original refusal with `{:?}` for developers.
+/// paths or identifiers. For operator diagnostics, project the original refusal
+/// with `ReportProjection::to_operator_report` at the approved disclosure level.
 /// A [`WorthQueryDomainRefusal`] is the one exception to fixed sentences: its
 /// application-authored message is shown as written.
-#[derive(Clone, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug)]
 pub struct WorthQueryRefusalSummary {
     category: WorthQueryRefusalCategory,
     message: Cow<'static, str>,
     domain_refusal: Option<WorthQueryDomainRefusal>,
+    operator_report: Option<OperatorReport>,
 }
 
 impl WorthQueryRefusalSummary {
@@ -86,6 +91,7 @@ impl WorthQueryRefusalSummary {
             category,
             message: Cow::Borrowed(category.default_message()),
             domain_refusal: None,
+            operator_report: None,
         }
     }
 
@@ -95,6 +101,7 @@ impl WorthQueryRefusalSummary {
             category,
             message: Cow::Borrowed(message),
             domain_refusal: None,
+            operator_report: None,
         }
     }
 
@@ -105,7 +112,52 @@ impl WorthQueryRefusalSummary {
             category: WorthQueryRefusalCategory::Validation,
             message: Cow::Owned(refusal.message().to_owned()),
             domain_refusal: Some(refusal),
+            operator_report: None,
         }
+    }
+
+    /// A disclosure-safe report for the platform cause when retained by this projection.
+    pub const fn operator_report(&self) -> Option<&OperatorReport> {
+        self.operator_report.as_ref()
+    }
+
+    /// The owner's condition for retrying, when it reported one.
+    pub fn retry_hint(&self) -> Option<RetryHint> {
+        match self.operator_report()?.disposition() {
+            Disposition::Retry(hint) => Some(hint),
+            _ => None,
+        }
+    }
+
+    pub(super) fn with_report(mut self, denial: &dyn Reportable) -> Self {
+        self.operator_report = Some(denial.to_operator_report(DiagnosticDetail::Redacted));
+        self
+    }
+
+    pub(super) fn from_denial(denial: &dyn Reportable) -> Self {
+        use super::request::{CANCELLED, TIMED_OUT};
+        use WorthQueryRefusalCategory as Category;
+
+        let report = denial.to_operator_report(DiagnosticDetail::Redacted);
+        let mut summary = match report.denial_class() {
+            DenialClass::Cancelled => CANCELLED,
+            DenialClass::DeadlineElapsed => TIMED_OUT,
+            class => Self::of(match class {
+                DenialClass::InvalidInput | DenialClass::Invariant | DenialClass::RelationLaw => {
+                    Category::Validation
+                }
+                DenialClass::Conflict => Category::Conflict,
+                DenialClass::Authorization => Category::PermissionDenied,
+                DenialClass::NotFound => Category::NotFound,
+                DenialClass::Exhausted => Category::Capacity,
+                DenialClass::Unavailable
+                | DenialClass::ExternalEffect
+                | DenialClass::Indeterminate => Category::Unavailable,
+                _ => Category::Internal,
+            }),
+        };
+        summary.operator_report = Some(report);
+        summary
     }
 
     pub const fn category(&self) -> WorthQueryRefusalCategory {
@@ -128,6 +180,16 @@ impl WorthQueryRefusalSummary {
     }
 }
 
+impl PartialEq for WorthQueryRefusalSummary {
+    fn eq(&self, other: &Self) -> bool {
+        self.category == other.category
+            && self.message == other.message
+            && self.domain_refusal == other.domain_refusal
+    }
+}
+
+impl Eq for WorthQueryRefusalSummary {}
+
 impl fmt::Display for WorthQueryRefusalSummary {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(&self.message)
@@ -136,9 +198,8 @@ impl fmt::Display for WorthQueryRefusalSummary {
 
 /// A refusal, denial or stop that can explain itself to an end user.
 ///
-/// Every primary facade refusal implements it, so a UI shows
-/// `refusal.user_message()` while logs keep `{refusal:?}`. Applications
-/// implement it for their own domain denials to make
+/// A UI displays `refusal.user_message()`. Applications implement this trait for
+/// their own domain denials to make
 /// [`crate::facade::WorthQuerySessionRunDenial`] fully readable.
 pub trait WorthQueryUserFacingRefusal {
     fn user_summary(&self) -> WorthQueryRefusalSummary;

@@ -41,7 +41,18 @@ pub enum BankProposalDenial {
 
 impl std::fmt::Display for BankProposalDenial {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(formatter, "{self:?}")
+        formatter.write_str(match self {
+            Self::UnknownInstitution
+            | Self::UnknownPrincipal
+            | Self::UnknownBusiness
+            | Self::UnknownAccount(_)
+            | Self::UnknownRecipient
+            | Self::UnknownPayment(_)
+            | Self::UnknownJournal(_)
+            | Self::UnknownAuthorization => "The requested banking record is unavailable.",
+            Self::SnapshotInvariantViolated => "The banking state failed a consistency check.",
+            _ => "The proposed banking change was refused.",
+        })
     }
 }
 

@@ -188,3 +188,18 @@ pub enum WorthQueryAbilityEligibilityDenial {
     /// The capability request did not resolve at the selected basis.
     CapabilityRequest(WorthQueryOperationAuthorizationDenial),
 }
+
+worth_query_admission::query_denial_report!(
+    WorthQueryAbilityEligibilityDenial, "query.eligibility", "The eligibility request was refused.",
+    match {
+        Self::Basis(cause) => (from cause),
+        Self::Scope(cause) => (from cause),
+        Self::Asker(cause) => (from cause),
+        Self::Candidate(cause) => (from cause),
+        Self::Authorization(cause) => (from cause),
+        Self::CapabilityRequest(cause) => (from cause),
+        Self::PrincipalBinding(_) | Self::AbilityNotInstalled{..} | Self::PrincipalEntityMismatch{..} => (Defect),
+        Self::RosterNotDisclosed{..} | Self::CapabilityRequiresElevation{..} => (Authorization),
+        Self::CapabilityNotInstalled{..} => (NotFound),
+    }
+);

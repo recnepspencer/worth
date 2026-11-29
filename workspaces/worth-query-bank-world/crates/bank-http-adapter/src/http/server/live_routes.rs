@@ -1,5 +1,4 @@
 use axum::extract::{rejection::JsonRejection, State};
-use axum::http::StatusCode;
 use axum::response::sse::{KeepAlive, Sse};
 use axum::response::{IntoResponse, Response};
 use axum::Json;
@@ -65,15 +64,7 @@ fn admit_request(
 }
 
 fn denial_response(denial: BankHttpDenial) -> Response {
-    let status = match denial.kind {
-        BankHttpDenialKind::Saturated | BankHttpDenialKind::ResourceExhausted => {
-            StatusCode::TOO_MANY_REQUESTS
-        }
-        BankHttpDenialKind::Unauthenticated => StatusCode::UNAUTHORIZED,
-        BankHttpDenialKind::PermissionDenied => StatusCode::FORBIDDEN,
-        BankHttpDenialKind::Unavailable => StatusCode::SERVICE_UNAVAILABLE,
-        _ => StatusCode::BAD_REQUEST,
-    };
+    let status = super::operator_denial::response_status(denial.kind);
     (status, Json(denial)).into_response()
 }
 

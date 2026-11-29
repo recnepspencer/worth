@@ -149,3 +149,11 @@ impl<Schema: ApplicationSchema + 'static, Program> WorthQueryApplicationHome<Sch
         Ok(self.session(principal).with_principal_renewal(adapter))
     }
 }
+
+worth_query_admission::query_denial_report!(
+    WorthQueryLocalSessionDenial, "query.host.session.local", "The local session could not be opened.",
+    match {
+        Self::Admission(cause) => (from cause),
+        Self::Authentication(cause) => (from cause),
+    }
+);

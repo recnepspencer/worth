@@ -78,5 +78,8 @@ fn clock_advanced_expiry_terminalizes_through_bank() {
         .runtime
         .open_commit_recovery(receipt)
         .expect_err("expired recovery remains terminal");
-    assert_eq!(denied.kind(), BankRecoveryDenialKind::RecoveryAlreadyMinted);
+    assert_eq!(
+        denied.kind(),
+        WorthQueryRecoveryHandleDenialKind::RecoveryAlreadyMinted
+    );
 }

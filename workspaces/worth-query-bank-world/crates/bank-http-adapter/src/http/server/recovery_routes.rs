@@ -12,12 +12,13 @@ use super::super::protocol::{
     BankHttpEstateNotificationRequest, BankHttpNextAction, BankHttpRecoveryInspectionOutcome,
     BankHttpRecoveryRequest, BankHttpRecoverySafeRetryOutcome,
 };
+use super::operator_denial::response_status;
 use super::recovery_executor::{
     AdmittedBankHttpNotificationRequest, AdmittedBankHttpRecoveryRequest,
 };
 use super::recovery_registry::BankHttpRecoveryRegistry;
 use super::request_admission::UnadmittedBankHttpControls;
-use super::routes::{response_status, BankHttpRouteState};
+use super::routes::BankHttpRouteState;
 
 pub(super) async fn notify_death(
     State(state): State<BankHttpRouteState>,

@@ -168,7 +168,7 @@ fn decision_relevant_protected_beneficiary_changes_the_public_outcome() {
     };
     assert_eq!(
         conflict.kind(),
-        crate::BankAuthorizationDenialKind::ConflictRuleMatched
+        crate::WorthQueryOperationAuthorizationDenialKind::Refused(worth_query_host::facade::primary_graph::WorthQueryOperationAuthorizationRefusalKind::ConflictRuleMatched)
     );
     assert!(conflict.contributing_cause_count() > 0);
 
@@ -231,7 +231,7 @@ fn bank_consumer_cannot_repurpose_an_administration_grant_for_identity_disclosur
     };
     assert_eq!(
         denial.kind(),
-        crate::BankAuthorizationDenialKind::CapabilityAuthorizationMissing
+        crate::WorthQueryOperationAuthorizationDenialKind::Refused(worth_query_host::facade::primary_graph::WorthQueryOperationAuthorizationRefusalKind::CapabilityAuthorizationMissing)
     );
     assert!(denial.contributing_cause_count() > 0);
 }

@@ -44,9 +44,5 @@ impl WorthQueryEditEnvelopeExecutionDenial {
         }
     }
 }
-impl std::fmt::Display for WorthQueryEditEnvelopeExecutionDenial {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "{:?}: {:?}", self.subject, self.cause)
-    }
-}
-impl std::error::Error for WorthQueryEditEnvelopeExecutionDenial {}
+
+worth_query_admission::query_denial_report!(WorthQueryEditEnvelopeExecutionDenial, forwarding cause);

@@ -116,9 +116,7 @@ pub(in crate::http::server) fn work(
         }
         Work::Controlled(Stop::Storage(Storage::Allocation(cause))) => allocation(cause),
         Work::Controlled(Stop::OrderedStorage(cause)) => ordered_storage(cause),
-        Work::Controlled(Stop::Projection(cause)) => {
-            projection(bank_server::BankApplicationProjectionDenialKind::from_query(cause.kind()))
-        }
+        Work::Controlled(Stop::Projection(cause)) => projection(cause.kind()),
         Work::Controlled(Stop::ValueDecode(cause)) => value_decode(*cause),
         Work::Controlled(Stop::NodeCapacityExceeded) => exhausted(),
         Work::Controlled(
@@ -146,26 +144,7 @@ fn ordered_storage(
 pub(super) fn native_admission(
     cause: &worth_query_host::facade::primary_graph::CompanionPreflightStop,
 ) -> BankHttpDenial {
-    use worth_query_host::facade::primary_graph::{
-        CompanionPreflightStop as Denial, RelationalOperationInterruption as Stop,
-    };
-    match cause {
-        Denial::Execution(cause) => {
-            crate::http::server::relational_execution_denial::denial(*cause)
-        }
-        Denial::Interrupted(cause) => match cause.interruption() {
-            Stop::Cancelled => cancelled(),
-            Stop::TimedOut => deadline(),
-        },
-        Denial::ManagedSourceChanged
-        | Denial::SelectedSourceMismatch
-        | Denial::SelectedPositionUnavailable { .. }
-        | Denial::RegistrationChanged => stale(),
-        Denial::ManagedSourceNotPrepared | Denial::TopologyPending => unavailable(),
-        Denial::ForeignCell
-        | Denial::WorkCounterOverflow
-        | Denial::PreparationMemoryCounterOverflow => internal_denied(),
-    }
+    crate::http::server::relational_execution_denial::companion(*cause)
 }
 
 #[cfg(test)]

@@ -1,5 +1,5 @@
 pub use bank_server::{
-    queries, BankApplicationOneShotDenialKind, BankApplicationQueryDenial, BankReadControls,
+    queries, BankApplicationQueryDenial, BankReadControls, WorthQueryApplicationOneShotDenialKind,
 };
 
 pub use super::fixture::{ordinary_read_world, over_budget_discovery_world, OWNER};

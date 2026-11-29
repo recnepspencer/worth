@@ -7,9 +7,9 @@ use worth_query_host::facade::primary_graph::{
 
 #[derive(Debug)]
 pub enum BankCapabilityDelegationProjectionDenial {
-    EntityResolution(crate::BankEntityResolutionDenial),
-    DecisionPlan(crate::BankInvariantDecisionPlanDenial),
-    Traversal(crate::BankInvariantProjectionTraversalDenial),
+    EntityResolution(WorthQueryEntityResolutionDenial),
+    DecisionPlan(WorthQueryInvariantDecisionPlanDenial),
+    Traversal(WorthQueryInvariantProjectionTraversalDenial),
     /// The requested child id already names a capability grant.
     ChildGrantExists,
     /// Query refused the child id selection outside resolution and its plan.
@@ -30,8 +30,6 @@ impl std::fmt::Display for BankCapabilityDelegationProjectionDenial {
     }
 }
 
-impl std::error::Error for BankCapabilityDelegationProjectionDenial {}
-
 /// The selection erases its denial: each type it reports keeps its Bank
 /// description, and any other stays the denial Query reported.
 pub(super) fn child_selection_denial(
@@ -50,24 +48,13 @@ pub(super) fn child_selection_denial(
 
 impl From<WorthQueryEntityResolutionDenial> for BankCapabilityDelegationProjectionDenial {
     fn from(value: WorthQueryEntityResolutionDenial) -> Self {
-        Self::EntityResolution(crate::BankEntityResolutionDenial::from_query(value.kind()))
+        Self::EntityResolution(value)
     }
 }
 
-impl From<WorthQueryInvariantDecisionPlanDenial> for BankCapabilityDelegationProjectionDenial {
-    fn from(value: WorthQueryInvariantDecisionPlanDenial) -> Self {
-        Self::DecisionPlan(crate::BankInvariantDecisionPlanDenial::from_query(
-            value.kind(),
-        ))
-    }
-}
-
-impl From<WorthQueryInvariantProjectionTraversalDenial>
-    for BankCapabilityDelegationProjectionDenial
-{
-    fn from(value: WorthQueryInvariantProjectionTraversalDenial) -> Self {
-        Self::Traversal(crate::BankInvariantProjectionTraversalDenial::from_query(
-            value.kind(),
-        ))
-    }
-}
+crate::bank_projection::projection_sources!(
+    BankCapabilityDelegationProjectionDenial,
+    InvalidInput,
+    worth_query_host::facade::Disposition::CorrectInput,
+    EntityResolution
+);

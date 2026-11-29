@@ -12,8 +12,7 @@ use super::{
     BankApprovedEstateElevation, BankEstateMandatoryReview, BankRequestedEstateElevation,
     BankReviewedEstateElevation,
 };
-use crate::operation_commit::{denial_kind, denial_stage};
-use crate::{BankCommitDenialKind, BankCommitDenialStage};
+use crate::{WorthQueryApplicationCommitDenialKind, WorthQueryApplicationCommitDenialStage};
 
 #[derive(Debug)]
 pub enum BankEstateElevationRequestOutcome {
@@ -35,8 +34,8 @@ pub enum BankEstateElevationRequestOutcome {
     Cancelled,
     TimedOut,
     Denied {
-        kind: BankCommitDenialKind,
-        stage: BankCommitDenialStage,
+        kind: WorthQueryApplicationCommitDenialKind,
+        stage: WorthQueryApplicationCommitDenialStage,
     },
     Aborted,
     Deferred(WorthQueryApplicationCommitDeferred),
@@ -73,8 +72,8 @@ pub enum BankEstateElevationApprovalOutcome {
     Cancelled(BankRequestedEstateElevation),
     TimedOut,
     Denied {
-        kind: BankCommitDenialKind,
-        stage: BankCommitDenialStage,
+        kind: WorthQueryApplicationCommitDenialKind,
+        stage: WorthQueryApplicationCommitDenialStage,
         requested: BankRequestedEstateElevation,
     },
     Aborted(BankRequestedEstateElevation),
@@ -112,8 +111,8 @@ pub enum BankEstateElevationCloseOutcome {
     Cancelled(BankApprovedEstateElevation),
     TimedOut,
     Denied {
-        kind: BankCommitDenialKind,
-        stage: BankCommitDenialStage,
+        kind: WorthQueryApplicationCommitDenialKind,
+        stage: WorthQueryApplicationCommitDenialStage,
         approved: BankApprovedEstateElevation,
     },
     Aborted(BankApprovedEstateElevation),
@@ -148,8 +147,8 @@ pub enum BankEstateMandatoryReviewOutcome {
     Cancelled(BankEstateMandatoryReview),
     TimedOut,
     Denied {
-        kind: BankCommitDenialKind,
-        stage: BankCommitDenialStage,
+        kind: WorthQueryApplicationCommitDenialKind,
+        stage: WorthQueryApplicationCommitDenialStage,
         mandatory: BankEstateMandatoryReview,
     },
     Aborted(BankEstateMandatoryReview),
@@ -188,8 +187,8 @@ impl BankEstateElevationRequestOutcome {
             WorthQueryElevationRequestOutcome::Cancelled => Self::Cancelled,
             WorthQueryElevationRequestOutcome::TimedOut => Self::TimedOut,
             WorthQueryElevationRequestOutcome::Denied(denial) => Self::Denied {
-                kind: denial_kind(denial.kind()),
-                stage: denial_stage(denial.stage()),
+                kind: denial.kind(),
+                stage: denial.stage(),
             },
             WorthQueryElevationRequestOutcome::Aborted => Self::Aborted,
             WorthQueryElevationRequestOutcome::Deferred(deferred) => Self::Deferred(deferred),
@@ -238,8 +237,8 @@ impl BankEstateElevationApprovalOutcome {
             }
             WorthQueryElevationApprovalOutcome::TimedOut => Self::TimedOut,
             WorthQueryElevationApprovalOutcome::Denied(denial, requested) => Self::Denied {
-                kind: denial_kind(denial.kind()),
-                stage: denial_stage(denial.stage()),
+                kind: denial.kind(),
+                stage: denial.stage(),
                 requested: BankRequestedEstateElevation::from_query(requested),
             },
             WorthQueryElevationApprovalOutcome::Aborted(requested) => {
@@ -291,8 +290,8 @@ impl BankEstateElevationCloseOutcome {
             }
             WorthQueryElevationCloseOutcome::TimedOut => Self::TimedOut,
             WorthQueryElevationCloseOutcome::Denied(denial, approved) => Self::Denied {
-                kind: denial_kind(denial.kind()),
-                stage: denial_stage(denial.stage()),
+                kind: denial.kind(),
+                stage: denial.stage(),
                 approved: BankApprovedEstateElevation::from_query(approved),
             },
             WorthQueryElevationCloseOutcome::Aborted(approved) => {
@@ -344,8 +343,8 @@ impl BankEstateMandatoryReviewOutcome {
             }
             WorthQueryMandatoryReviewOutcome::TimedOut => Self::TimedOut,
             WorthQueryMandatoryReviewOutcome::Denied(denial, mandatory) => Self::Denied {
-                kind: denial_kind(denial.kind()),
-                stage: denial_stage(denial.stage()),
+                kind: denial.kind(),
+                stage: denial.stage(),
                 mandatory: BankEstateMandatoryReview::from_query(mandatory),
             },
             WorthQueryMandatoryReviewOutcome::Aborted(mandatory) => {

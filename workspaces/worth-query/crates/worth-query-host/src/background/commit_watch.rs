@@ -224,3 +224,13 @@ impl<Schema: ApplicationSchema, Program> WorthQueryApplicationHome<Schema, Progr
         )
     }
 }
+
+worth_query_admission::query_denial_report!(
+    WorthQueryCommitWatchDenial, "query.host.commit_watch", "The commit watch could not be opened.",
+    match {
+        Self::HomeClosed => (NotFound),
+        Self::NotifierUnavailable => (Unavailable, Retry(RetryHint::AfterBackoff)),
+    }
+);
+
+use worth_execution::report::{Disposition::Retry, RetryHint};

@@ -1,12 +1,15 @@
 use bank_server::{
-    BankApplicationOneShotDenialKind, BankApplicationOutputSettlementDenialKind,
-    BankApplicationProjectionDenialKind, BankApplicationQueryAdmissionDenialKind,
-    BankApplicationQueryDenial, BankApplicationQueryParameterDenialKind,
-    BankEntityResolutionDenialKind, BankGraphReadPlanReviewDenialKind,
-    BankProductSelectionDenialKind,
+    BankApplicationQueryDenial, WorthQueryApplicationOneShotDenialKind,
+    WorthQueryApplicationProjectionDenialKind, WorthQueryApplicationQueryAdmissionDenialKind,
+    WorthQueryApplicationQueryParameterDenialKind, WorthQueryOutputDemandDenialKind,
 };
 
 use super::authorization_denial::authorization_denial;
+
+use worth_query_host::facade::primary_graph::{
+    WorthQueryEntityResolutionDenial as Entity, WorthQueryEntityResolutionDenialKind as Resolve,
+    WorthQueryEntityResolutionRefusalKind as Refused,
+};
 
 use super::super::protocol::{
     BankHttpDenial, BankHttpDenialKind as Kind, BankHttpNextAction as Next,
@@ -38,7 +41,7 @@ pub(super) fn query_denial(denial: BankApplicationQueryDenial) -> BankHttpDenial
         BankApplicationQueryDenial::CapabilityAdmission(denial) => {
             authorization_denial(denial.kind())
         }
-        BankApplicationQueryDenial::ScopeResolution(denial) => entity(denial.kind()),
+        BankApplicationQueryDenial::ScopeResolution(denial) => entity(&denial),
         BankApplicationQueryDenial::Admission(denial) => admission(denial.kind()),
         BankApplicationQueryDenial::Execution(denial) => execution(denial.kind()),
         BankApplicationQueryDenial::OutputSettlement(kind) => output_settlement::output_settlement(kind),
@@ -52,162 +55,72 @@ mod publication_read;
 mod source_observation;
 use managed_index::managed_index;
 
-fn product_selection(kind: BankProductSelectionDenialKind) -> BankHttpDenial {
-    use BankProductSelectionDenialKind as Selection;
-    match kind {
-        Selection::ExpectedDescriptionVersionUnsupported { .. } => {
+fn product_selection(
+    cause: worth_query_host::facade::primary_graph::WorthQueryProductBranchAdmissionDenial,
+) -> BankHttpDenial {
+    use worth_query_host::facade::primary_graph::WorthQueryProductBranchAdmissionDenial as Selection;
+    use worth_query_host::facade::product::WorthQueryProductBranchAdmissionRefusalKind as Refusal;
+    match cause {
+        Selection::Stopped(stop) => super::mutation_application::pending_execution_stop(stop),
+        Selection::Refused(Refusal::ExpectedDescriptionVersionUnsupported { .. }) => {
             BankHttpDenial::new(Kind::UnsupportedProtocol, Next::CorrectRequest)
         }
-        Selection::ExpectedDescriptionNameInvalid => malformed(),
-        Selection::ReadExecution(stop) => super::mutation_application::pending_execution_stop(stop),
-        Selection::ForeignPhase => internal_denied(),
-        Selection::ForeignOwner
-        | Selection::RetiredBranch
-        | Selection::IncarnationChanged
-        | Selection::StaleIncarnation
-        | Selection::ObservationRejected
-        | Selection::ObservationStaleSourceHead => stale(),
-        Selection::ObservationStatePoisoned | Selection::ProductActivationRefused => {
-            internal_denied()
-        }
-        Selection::OwnerUnavailable
-        | Selection::ProductActivationUnavailable
-        | Selection::RelationalBasisUnavailable
-        | Selection::RelationalSnapshotUnavailable
-        | Selection::BridgeSourceUnavailable => unavailable(),
-        Selection::ObservationCapacityExhausted
-        | Selection::CustodyCapacityExhausted
-        | Selection::ActiveSnapshotCapacityExhausted { .. }
-        | Selection::RetentionCapacityExhausted => {
-            BankHttpDenial::new(Kind::ResourceExhausted, Next::Retry)
-        }
-        Selection::ObservationIdentityExhausted
-        | Selection::RetentionIdentityExhausted
-        | Selection::SnapshotIdentityExhausted => {
-            BankHttpDenial::new(Kind::ResourceExhausted, Next::ContactOperator)
-        }
+        Selection::Refused(Refusal::ExpectedDescriptionNameInvalid) => malformed(),
+        Selection::Refused(
+            Refusal::StaleIncarnation | Refusal::ForeignOwner | Refusal::ObservationRejected,
+        ) => stale(),
+        Selection::Refused(
+            Refusal::ForeignPhase
+            | Refusal::ObservationStatePoisoned
+            | Refusal::ProductActivationRefused(_),
+        )
+        | Selection::Activation(_) => internal_denied(),
+        Selection::BridgeBasis(_) => unavailable(),
+        _ => super::operator_denial::denial(&cause),
     }
 }
 
-fn admission(kind: BankApplicationQueryAdmissionDenialKind) -> BankHttpDenial {
-    use BankApplicationQueryAdmissionDenialKind as Admission;
+fn admission(kind: WorthQueryApplicationQueryAdmissionDenialKind) -> BankHttpDenial {
+    use WorthQueryApplicationQueryAdmissionDenialKind as Admission;
     match kind {
         Admission::ExecutionRequest(kind) => {
             super::mutation_application::pending_execution_denial(kind)
         }
         Admission::Authorization(kind) => authorization_denial(kind),
-        Admission::Cancelled => cancelled(),
-        Admission::DeadlineExceeded => deadline(),
-        Admission::StalePrincipal
-        | Admission::StaleScope
-        | Admission::StaleBasis
-        | Admission::ExpiredBasis
-        | Admission::StaleContinuation => stale(),
-        Admission::ForeignPrincipal
-        | Admission::ForeignScope
-        | Admission::ScopeTypeMismatch
-        | Admission::ForeignBasis
-        | Admission::WrongProviderBasis
-        | Admission::ForeignHistoricalReceipt
-        | Admission::ForeignContinuation
-        | Admission::ContinuationParameterMismatch
-        | Admission::ContinuationScopeMismatch
-        | Admission::ContinuationProviderMismatch
-        | Admission::DisclosureAuthorizationMismatch => permission_denied(),
-        Admission::Parameter(kind) => parameter(kind),
-        Admission::WorkLimitExceeded
-        | Admission::CanonicalWorkDenied
-        | Admission::GraphReadPlan(BankGraphReadPlanReviewDenialKind::BudgetExceeded) => {
-            exhausted()
-        }
-        Admission::InstalledQuery(_)
-        | Admission::BasisUnsupported
-        | Admission::BasisUnavailable
-        | Admission::RuntimeSupportUnavailable
-        | Admission::ContinuationPageWidthUnsupported
-        | Admission::LaneUnsupported
-        | Admission::GraphReadPlan(_)
-        | Admission::GraphWorkAdmissionUnavailable
-        | Admission::ExecutionShapeUnsupported => unavailable(),
-        Admission::ActiveSnapshotCapacityExhausted { .. }
-        | Admission::SnapshotIdentityExhausted
-        | Admission::RetentionCapacityExhausted
-        | Admission::RetentionIdentityExhausted => exhausted(),
+        Admission::InstalledQuery(_) | Admission::GraphReadPlan(_) => unavailable(),
         Admission::DisclosureGovernanceRequired
         | Admission::DisclosureContractInvalid
         | Admission::InternalComputationDenied => internal_denied(),
+        Admission::Parameter(
+            WorthQueryApplicationQueryParameterDenialKind::UnsupportedSortImplementation(_),
+        ) => internal_denied(),
+        _ => super::operator_denial::denial(&kind),
     }
 }
 
-fn execution(kind: BankApplicationOneShotDenialKind) -> BankHttpDenial {
-    use BankApplicationOneShotDenialKind as Execution;
+fn execution(kind: WorthQueryApplicationOneShotDenialKind) -> BankHttpDenial {
+    use WorthQueryApplicationOneShotDenialKind as Execution;
     match kind {
         Execution::ExecutionRequest(kind) => {
             super::mutation_application::pending_execution_denial(kind)
         }
         Execution::Content(cause) => super::relational_execution_denial::content(cause),
         Execution::Authorization(kind) => authorization_denial(kind),
-        Execution::Cancelled => cancelled(),
-        Execution::DeadlineExceeded => deadline(),
-        Execution::StaleInstalledQuery | Execution::StalePrincipal | Execution::StaleScope => {
-            stale()
-        }
-        Execution::ForeignPlan => permission_denied(),
-        Execution::ResultLimitExceeded
-        | Execution::ResultBufferLimitExceeded
-        | Execution::WorkLimitExceeded
-        | Execution::ActiveSnapshotCapacityExhausted { .. }
-        | Execution::RetentionCapacityExhausted
-        | Execution::RetentionIdentityExhausted
-        | Execution::SnapshotIdentityExhausted
-        | Execution::SourceIdentityExhausted => exhausted(),
         Execution::Projection(kind) => projection(kind),
         Execution::SourceObservationAllocation { kind, .. } => {
             super::advancement_denial::physical_allocation(kind)
         }
-        Execution::BasisUnavailable
-        | Execution::ExpiredBasis
-        | Execution::BasisReleaseFailed
-        | Execution::PredicateIndexUnavailable
-        | Execution::TraversalUnavailable
-        | Execution::ExpressionContextUnavailable
-        | Execution::ExpressionContextIncomplete
-        | Execution::ProjectionInspectionUnavailable
-        | Execution::ProjectionInspectionIncomplete
-        | Execution::ProjectionUnavailable => unavailable(),
         Execution::CardinalityMismatch => internal_denied(),
+        _ => super::operator_denial::denial(&kind),
     }
 }
 
-fn parameter(kind: BankApplicationQueryParameterDenialKind) -> BankHttpDenial {
-    use BankApplicationQueryParameterDenialKind as Parameter;
-    match kind {
-        Parameter::ParameterSetMismatch | Parameter::ParameterTypeMismatch => malformed(),
-        Parameter::CanonicalEntryBudgetExceeded | Parameter::CanonicalEncodedByteBudgetExceeded => {
-            exhausted()
-        }
-        Parameter::CanonicalDigestSlotRejected | Parameter::UnsupportedSortImplementation(_) => {
-            internal_denied()
-        }
-    }
-}
-
-fn projection(kind: BankApplicationProjectionDenialKind) -> BankHttpDenial {
-    use BankApplicationProjectionDenialKind as Projection;
+fn projection(kind: WorthQueryApplicationProjectionDenialKind) -> BankHttpDenial {
+    use WorthQueryApplicationProjectionDenialKind as Projection;
     match kind {
         Projection::ValueDecode(cause) => value_decode(cause),
-        Projection::DomainProjectionRejected => permission_denied(),
-        Projection::FieldNotProjected
-        | Projection::FieldContractMismatch
-        | Projection::FieldTypeMismatch
-        | Projection::FieldOmitted
-        | Projection::RelationNotProjected
-        | Projection::RelationContractMismatch
-        | Projection::RelationCardinalityMismatch
-        | Projection::RelationOmitted
-        | Projection::PersistentNamesUnavailable
-        | Projection::PersistentNameMissing
-        | Projection::PersistentNameKindMismatch => internal_denied(),
+        Projection::DomainProjectionRejected => super::operator_denial::denial(&kind),
+        _ => internal_denied(),
     }
 }
 
@@ -238,47 +151,40 @@ pub(in crate::http::server) fn value_decode(
     }
 }
 
-fn entity(kind: BankEntityResolutionDenialKind) -> BankHttpDenial {
-    use BankEntityResolutionDenialKind as Entity;
-    match kind {
-        Entity::ExecutionRequest(worth_query_host::facade::primary_graph::WorthQueryProviderSessionDenialKind::ExecutionResource { denial: worth_query_host::facade::application_contribution::WorthQueryManagedComputationResourceDenial::WorkExhausted, .. }) => exhausted(),
-        Entity::ExecutionRequest(kind) => {
-            super::mutation_application::pending_execution_denial(kind)
-        }
-        Entity::ForeignPhase => internal_denied(),
-        Entity::Cancelled => cancelled(),
-        Entity::DeadlineExceeded => deadline(),
-        Entity::UnknownEntity => BankHttpDenial::new(Kind::NotFound, Next::CorrectRequest),
-        Entity::ValueEncodingRejected => malformed(),
-        Entity::ProjectionWorkBudgetExceeded
-        | Entity::ProjectionPreparationMemoryExhausted
-        | Entity::ActiveSnapshotCapacityExhausted { .. }
-        | Entity::SnapshotIdentityExhausted
-        | Entity::RetentionCapacityExhausted
-        | Entity::RetentionIdentityExhausted => exhausted(),
-        Entity::ForeignResolutionTruth => stale(),
-        Entity::PrimaryGraphNotInstalled
-        | Entity::FieldNotInstalled
-        | Entity::EqualityIndexUnavailable => unavailable(),
-        // The server's own handler sets a selection's candidate limit, so no
-        // retry and no client correction can pass either refusal.
-        Entity::AmbiguousEntity
-        | Entity::CorruptIdentityIndex
-        | Entity::InvalidCandidateLimit
-        | Entity::CandidateLimitExceeded { .. } => internal_denied(),
+fn entity(cause: &Entity) -> BankHttpDenial {
+    use worth_query_host::facade::primary_graph::{
+        relational_execution_kind, RelationalExecutionDenialCause as Native,
+    };
+    match cause.kind() {
+        Resolve::Stopped(Native::WorkExhausted) => exhausted(),
+        Resolve::Stopped(stop) => super::mutation_application::pending_execution_stop(
+            relational_execution_kind(stop, None),
+        ),
+        Resolve::Refused(Refused::ForeignResolutionTruth) => stale(),
+        Resolve::Refused(
+            Refused::PrimaryGraphNotInstalled
+            | Refused::FieldNotInstalled
+            | Refused::EqualityIndexUnavailable,
+        ) => unavailable(),
+        // Candidate selection policy is owned by this server.
+        Resolve::Refused(
+            Refused::ForeignPhase
+            | Refused::AmbiguousEntity
+            | Refused::CorruptIdentityIndex
+            | Refused::InvalidCandidateLimit
+            | Refused::CandidateLimitExceeded { .. },
+        ) => internal_denied(),
+        _ => super::operator_denial::denial(cause),
     }
 }
 
 mod output_settlement;
+pub(super) use output_settlement::original_receipt;
 use output_settlement::output_settlement;
 mod retained_execution;
 
 const fn malformed() -> BankHttpDenial {
     BankHttpDenial::new(Kind::MalformedRequest, Next::CorrectRequest)
-}
-
-const fn permission_denied() -> BankHttpDenial {
-    BankHttpDenial::new(Kind::PermissionDenied, Next::None)
 }
 
 const fn cancelled() -> BankHttpDenial {

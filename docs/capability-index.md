@@ -2649,3 +2649,13 @@ schedule and interval regeneration. Owned request-response declarations can
 carry all twelve Signal resource policy families. The standard async writeback
 entry accepts admitted completions and classified supersessions. It returns
 the supersession evidence before staging any mutation.
+
+### Disclose a Query denial to an operator
+
+Import `Reportable`, `ReportProjection` and `DiagnosticDetail` from
+`worth_query_host::facade`. Project a reportable denial with
+`denial.to_operator_report(DiagnosticDetail::Redacted)` at an external
+boundary, or select `Standard` for the owner's static summary. Read
+`denial_class()` and `disposition()` from the resulting `OperatorReport`.
+A retry disposition carries its `RetryHint`. See
+[Boundary denial reports](coding-guidelines/diagnostic_reports.md).

@@ -172,7 +172,7 @@ pub enum BankMutationPreconditionDenial {
 }
 impl std::fmt::Display for BankMutationPreconditionDenial {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "mutation precondition refused: {self:?}")
+        f.write_str("The mutation precondition was refused.")
     }
 }
 impl std::error::Error for BankMutationPreconditionDenial {}

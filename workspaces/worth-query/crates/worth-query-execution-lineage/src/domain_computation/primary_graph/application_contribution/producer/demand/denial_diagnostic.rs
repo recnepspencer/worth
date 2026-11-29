@@ -9,19 +9,11 @@ impl WorthQueryOutputDemandDenial {
     }
 }
 
-impl std::fmt::Display for WorthQueryOutputDemandDenial {
-    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(
-            formatter,
-            "output demand denied: {:?} ({})",
-            self.kind, self.subject
-        )
+worth_query_admission::query_denial_report!(WorthQueryOutputDemandDenial, denial => {
+    use worth_query_admission::integration::denial_report::DenialDescription;
+    match denial.managed_index_denial() {
+        Some(cause) => DenialDescription::forward(cause),
+        None => DenialDescription::forward(denial.kind.as_ref()),
     }
-}
-
-impl std::error::Error for WorthQueryOutputDemandDenial {
-    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
-        self.managed_index_denial()
-            .map(|cause| cause as &dyn std::error::Error)
-    }
-}
+}; denial => denial.managed_index_denial().map(|cause| cause as &dyn std::error::Error)
+    .or(Some(denial.kind.as_ref())));

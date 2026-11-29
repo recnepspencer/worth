@@ -49,7 +49,7 @@ fn assert_context_denied(fixture: CapabilityFixture, child: CapabilityGrantId, s
     };
     assert_eq!(
         denial.kind(),
-        crate::BankAuthorizationDenialKind::DelegationRejected
+        crate::WorthQueryOperationAuthorizationDenialKind::Refused(worth_query_host::facade::primary_graph::WorthQueryOperationAuthorizationRefusalKind::DelegationRejected)
     );
     let readback = fixture
         .runtime

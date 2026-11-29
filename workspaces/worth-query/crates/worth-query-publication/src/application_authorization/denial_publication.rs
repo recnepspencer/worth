@@ -206,3 +206,22 @@ const fn publish_denial_cause(
         }
     }
 }
+
+worth_query_admission::query_denial_report!(
+    WorthQueryPublishedApplicationAuthorizationDenialCause, "query.authorization.published_cause", "Published application authorization was refused.",
+    match {
+        Self::ElevationExpired => (Authorization, worth_execution::report::Disposition::Retry(worth_execution::report::RetryHint::WithFreshAuthority)),
+        Self::MissingCapability | Self::ExplicitPolicyDenial | Self::ScopeMismatch |
+        Self::PurposeMismatch | Self::Conflict | Self::SeparationOfDuty | Self::ElevationRequired |
+        Self::ElevationDenied => (Authorization),
+    }
+);
+worth_query_admission::query_denial_report!(
+    WorthQueryPublishedApplicationAuthorizationDenial, denial => {
+        let cause = &denial.artifact().cause;
+        worth_query_admission::query_denial_description!(
+            "query.authorization.published", from cause, "Published application authorization was refused."
+        )
+    };
+    denial => Some(&denial.artifact().cause)
+);

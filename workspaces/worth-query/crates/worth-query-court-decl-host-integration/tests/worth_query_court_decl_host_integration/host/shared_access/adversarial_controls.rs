@@ -90,21 +90,21 @@ fn assert_wrong_issuer_and_nonloopback_boundaries(
     .expect("bob grant commits");
 
     let cfg = make_auth_config();
-    assert_eq!(
+    assert!(matches!(
         home.serve_remote("0.0.0.0:0".parse().unwrap(), cfg.clone())
             .err(),
         Some(SharedAccessDenial::NonLoopbackAddressRefused)
-    );
-    assert_eq!(
+    ));
+    assert!(matches!(
         home.serve_remote("192.0.2.1:9000".parse().unwrap(), cfg.clone())
             .err(),
         Some(SharedAccessDenial::NonLoopbackAddressRefused)
-    );
+    ));
     let tok = issue_principal_token(&cfg, home, 0, 77);
-    assert_eq!(
+    assert!(matches!(
         WorthQueryRemoteClient::connect("192.0.2.1:9000".parse().unwrap(), tok).err(),
         Some(SharedAccessDenial::NonLoopbackAddressRefused)
-    );
+    ));
 
     let min_limits = RemoteServerLimits::default()
         .with_max_frame_bytes(MIN_MAX_FRAME_BYTES)

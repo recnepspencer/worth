@@ -251,3 +251,54 @@ impl<A: ApplicationSchemaComposition, AP, B: ApplicationSchemaComposition, BP> s
         self.phase.fmt(f)
     }
 }
+
+worth_query_admission::query_denial_report!(
+    WorthQueryHomeProgramTransitionDenial, "query.host.transition", "The Home program could not advance its transition.",
+    match {
+        Self::Request(cause) | Self::StoppedOpen { cause, .. }
+        | Self::StoppedPublication { cause, .. } | Self::StoppedContinuation { cause, .. } => (from cause),
+        Self::Commit(cause) => (from cause),
+        Self::Observation(cause) => (from cause),
+        Self::OpenPreparation { cause, .. } => (from cause),
+        Self::NativePreparation(cause) => (from cause),
+        Self::UnopenedStep(cause) => (from cause),
+        Self::DirectoryRequired | Self::FiniteResourcesRequired | Self::InvalidPlan
+        | Self::Author(_) | Self::AuthoredBody(_) | Self::PlanningRequest(_) => (InvalidInput),
+        Self::BindingAdmission(_) | Self::Source(_) | Self::Workflow(_) | Self::Binding(_) => (Conflict),
+        Self::IntentOutcome(_) | Self::Open(_) | Self::Publication(_) |
+        Self::Completion(_) | Self::Resumption(_) | Self::ResumedOpen(_) | Self::Continuation(_) => (Indeterminate),
+        Self::Native(_) | Self::Body(_) | Self::Staging(_) | Self::Indexes(_)
+        | Self::Intent(_) | Self::Plan(_) | Self::Composition(_) | Self::BridgeProgramme(_) => (Unavailable),
+    }
+);
+
+worth_query_admission::query_denial_report!(
+    impl [A: ApplicationSchemaComposition + 'static, AP: 'static, B: ApplicationSchemaComposition + 'static, BP: 'static]
+    WorthQueryHomeProgramTransitionOpenPhase<A, AP, B, BP>,
+    "query.host.transition.open", "The Home could not open the program transition.",
+    match {
+        Self::Predecessor { refused, .. } => (from refused),
+        Self::Successor(cause) => (from cause),
+        Self::Configuration(cause) | Self::BeforeCompilation { cause, .. } | Self::Transition { cause, .. } => (from cause),
+        Self::Compilation { .. } => (InvalidInput),
+        Self::Promotion { .. } => (Unavailable),
+    }
+);
+
+worth_query_admission::query_denial_report!(
+    impl [A: ApplicationSchemaComposition + 'static, AP: 'static, B: ApplicationSchemaComposition + 'static, BP: 'static]
+    WorthQueryHomeProgramTransitionOpenRefused<A, AP, B, BP>, denial =>
+        worth_query_admission::integration::denial_report::DenialDescription::forward(denial.phase())
+);
+
+impl<
+        A: ApplicationSchemaComposition + 'static,
+        AP: 'static,
+        B: ApplicationSchemaComposition + 'static,
+        BP: 'static,
+    > std::error::Error for WorthQueryHomeProgramTransitionOpenRefused<A, AP, B, BP>
+{
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        Some(self.phase())
+    }
+}

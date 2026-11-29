@@ -262,6 +262,6 @@ pub struct BankHttpNativeCleanupDescription {
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 pub struct BankHttpNativeCleanupFailureDescription {
     pub run_identity: String,
-    pub(crate) graph_session_identity: String,
+    pub graph_session_identity: String,
     pub failure: String,
 }

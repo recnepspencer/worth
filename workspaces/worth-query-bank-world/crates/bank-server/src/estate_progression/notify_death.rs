@@ -41,9 +41,9 @@ pub enum BankDeathNotificationProjectionDenial {
     MissingSubjectIdentity(&'static str),
     NoticeSubjectMismatch,
     EstateSubjectMismatch,
-    EntityResolution(crate::BankEntityResolutionDenial),
-    DecisionPlan(crate::BankInvariantDecisionPlanDenial),
-    Traversal(crate::BankInvariantProjectionTraversalDenial),
+    EntityResolution(WorthQueryEntityResolutionDenial),
+    DecisionPlan(WorthQueryInvariantDecisionPlanDenial),
+    Traversal(WorthQueryInvariantProjectionTraversalDenial),
 }
 impl BankIdentityRuntime {
     pub(crate) fn admit_notification_operation(
@@ -223,25 +223,16 @@ fn relation_cardinality(
 
 impl From<WorthQueryEntityResolutionDenial> for BankDeathNotificationProjectionDenial {
     fn from(denial: WorthQueryEntityResolutionDenial) -> Self {
-        Self::EntityResolution(crate::BankEntityResolutionDenial::from_query(denial.kind()))
+        Self::EntityResolution(denial)
     }
 }
 
-impl From<WorthQueryInvariantDecisionPlanDenial> for BankDeathNotificationProjectionDenial {
-    fn from(denial: WorthQueryInvariantDecisionPlanDenial) -> Self {
-        Self::DecisionPlan(crate::BankInvariantDecisionPlanDenial::from_query(
-            denial.kind(),
-        ))
-    }
-}
-
-impl From<WorthQueryInvariantProjectionTraversalDenial> for BankDeathNotificationProjectionDenial {
-    fn from(denial: WorthQueryInvariantProjectionTraversalDenial) -> Self {
-        Self::Traversal(crate::BankInvariantProjectionTraversalDenial::from_query(
-            denial.kind(),
-        ))
-    }
-}
+crate::bank_projection::projection_sources!(
+    BankDeathNotificationProjectionDenial,
+    InvalidInput,
+    worth_query_host::facade::Disposition::CorrectInput,
+    EntityResolution
+);
 
 impl std::fmt::Display for BankDeathNotificationProjectionDenial {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -275,5 +266,3 @@ impl std::fmt::Display for BankDeathNotificationProjectionDenial {
         }
     }
 }
-
-impl std::error::Error for BankDeathNotificationProjectionDenial {}

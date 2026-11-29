@@ -127,9 +127,7 @@ pub enum BankPrincipalAdmissionError {
 impl std::fmt::Display for BankPrincipalAdmissionError {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            Self::ExecutionRequest(cause) => {
-                write!(formatter, "principal advancement denied: {cause:?}")
-            }
+            Self::ExecutionRequest(cause) => cause.fmt(formatter),
             Self::Authentication(error) => error.fmt(formatter),
             Self::ProductSelection(error) => error.fmt(formatter),
             Self::Resolution(error) => error.fmt(formatter),

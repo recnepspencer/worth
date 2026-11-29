@@ -32,15 +32,8 @@ pub(in crate::http::server::query_denial) fn source(
 pub(in crate::http::server::query_denial) fn walk(
     cause: StructuralWalkDenialKind,
 ) -> BankHttpDenial {
-    use worth_query_host::facade::{
-        application_invariants::CustomInvariantInterruption as Interrupted,
-        runtime::{LeaseDenial, WorkCeilingDenial},
-    };
+    use worth_query_host::facade::runtime::{LeaseDenial, WorkCeilingDenial};
     match cause {
-        StructuralWalkDenialKind::Interrupted(Interrupted::Cancelled) => cancelled(),
-        StructuralWalkDenialKind::Interrupted(Interrupted::DeadlineElapsed) => deadline(),
-        StructuralWalkDenialKind::MemoryBudgetExceeded
-        | StructuralWalkDenialKind::Read(StructuralReadError::WorkBudgetExceeded) => exhausted(),
         StructuralWalkDenialKind::MemoryAdmission(cause) => {
             crate::http::server::advancement_denial::request(WorkCeilingDenial::Admission(
                 LeaseDenial::MemoryExhausted(cause),
@@ -50,5 +43,6 @@ pub(in crate::http::server::query_denial) fn walk(
             internal_denied()
         }
         StructuralWalkDenialKind::Read(StructuralReadError::RecordUnavailable) => unavailable(),
+        _ => crate::http::server::operator_denial::denial(&cause),
     }
 }

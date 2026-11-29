@@ -109,3 +109,39 @@ impl fmt::Display for KernelStop {
 }
 
 impl Error for KernelStop {}
+
+impl Reportable for LeaseDenial {
+    fn denial_class(&self) -> DenialClass {
+        WorkCeilingDenial::Admission(*self).denial_class()
+    }
+
+    fn disposition(&self) -> Disposition {
+        WorkCeilingDenial::Admission(*self).disposition()
+    }
+
+    fn report_code(&self) -> ReportCode {
+        WorkCeilingDenial::Admission(*self).report_code()
+    }
+
+    fn diagnostic_summary(&self) -> &'static str {
+        "Execution lease admission refused."
+    }
+}
+
+impl Reportable for KernelStop {
+    fn denial_class(&self) -> DenialClass {
+        WorkCeilingDenial::Stopped(*self).denial_class()
+    }
+
+    fn disposition(&self) -> Disposition {
+        WorkCeilingDenial::Stopped(*self).disposition()
+    }
+
+    fn report_code(&self) -> ReportCode {
+        WorkCeilingDenial::Stopped(*self).report_code()
+    }
+
+    fn diagnostic_summary(&self) -> &'static str {
+        "The execution kernel stopped the request."
+    }
+}

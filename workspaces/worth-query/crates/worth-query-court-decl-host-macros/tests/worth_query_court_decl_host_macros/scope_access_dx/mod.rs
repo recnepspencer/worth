@@ -96,7 +96,7 @@ fn stock_scope_grants_gate_remote_read_watch_and_revoke_across_restart() {
     let mut client =
         WorthQueryRemoteClient::connect(server.local_addr(), token(&home, &auth, identity(ALICE)))
             .unwrap();
-    assert_eq!(read(&mut server, &mut client), Ok(project("Launch")));
+    assert_eq!(read(&mut server, &mut client).unwrap(), project("Launch"));
 
     client
         .send_watch_open::<BoardSchema, BoardProgram>(&PROJECT.to_owned(), &SharedParams)
@@ -111,8 +111,8 @@ fn stock_scope_grants_gate_remote_read_watch_and_revoke_across_restart() {
     watch.send_poll().unwrap();
     assert!(server.serve_once(Duration::from_secs(2)).unwrap());
     assert_eq!(
-        watch.recv_poll(),
-        Ok(RemoteWatchPollOutcome::Delivered(project("Liftoff")))
+        watch.recv_poll().unwrap(),
+        RemoteWatchPollOutcome::Delivered(project("Liftoff"))
     );
     drop(watch);
 
@@ -136,7 +136,7 @@ fn stock_scope_grants_gate_remote_read_watch_and_revoke_across_restart() {
     let mut client =
         WorthQueryRemoteClient::connect(server.local_addr(), token(&home, &auth, identity(ALICE)))
             .unwrap();
-    assert_eq!(read(&mut server, &mut client), Ok(project("Liftoff")));
+    assert_eq!(read(&mut server, &mut client).unwrap(), project("Liftoff"));
     client
         .send_watch_open::<BoardSchema, BoardProgram>(&PROJECT.to_owned(), &SharedParams)
         .unwrap();

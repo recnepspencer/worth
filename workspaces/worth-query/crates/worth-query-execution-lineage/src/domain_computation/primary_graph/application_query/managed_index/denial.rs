@@ -52,14 +52,6 @@ impl std::fmt::Debug for WorthQueryManagedIndexDenial {
     }
 }
 
-impl std::fmt::Display for WorthQueryManagedIndexDenial {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "managed index refused: {:?}", self.cause())
-    }
-}
-
-impl std::error::Error for WorthQueryManagedIndexDenial {}
-
 impl PartialEq for WorthQueryManagedIndexDenial {
     fn eq(&self, other: &Self) -> bool {
         self.cause() == other.cause()
@@ -67,3 +59,45 @@ impl PartialEq for WorthQueryManagedIndexDenial {
 }
 
 impl Eq for WorthQueryManagedIndexDenial {}
+
+worth_query_admission::query_denial_report!(WorthQueryManagedIndexDenial, denial => {
+    use worth_query_admission::integration::denial_report::DenialDescription;
+    use WorthQueryManagedIndexDenialCause as Cause;
+    let cause: &dyn worth_execution::report::Reportable = match denial.cause() {
+        Cause::CurrentControl(cause) => cause,
+        Cause::Execution(cause) => cause,
+        Cause::Request(cause) => return DenialDescription::forward(&cause),
+        Cause::Interrupted(cause) => return DenialDescription::forward(&cause),
+        Cause::GraphWork(cause) => cause,
+        Cause::Product(cause) => cause,
+        Cause::Principal(cause) => cause,
+        Cause::Scope(cause) => cause,
+        Cause::QueryAdmission(cause) => cause,
+        Cause::QueryRead(cause) => cause,
+        Cause::LiveAdmission(cause) => cause,
+        Cause::Source(cause) => cause,
+        Cause::Work(cause) => cause,
+        Cause::Refused(cause) => return DenialDescription::forward(&cause),
+        Cause::SourceVerification { authorization: Some(cause), .. } => return DenialDescription::forward(&cause),
+        Cause::SourceVerification { execution: Some(cause), .. } => return DenialDescription::forward(&cause),
+        Cause::SourceVerification { .. } | Cause::Installation(_) | Cause::NativeSource(_) | Cause::NativeAdmission(_) =>
+            return worth_query_admission::query_denial_description!("query.managed_index.source", Unavailable, "The managed index source could not be admitted."),
+    };
+    DenialDescription::forward(cause)
+}; denial => {
+    use WorthQueryManagedIndexDenialCause as Cause;
+    match denial.cause() {
+        Cause::CurrentControl(cause) => Some(cause),
+        Cause::Execution(cause) => Some(cause),
+        Cause::GraphWork(cause) => Some(cause),
+        Cause::Product(cause) => Some(cause),
+        Cause::Principal(cause) => Some(cause),
+        Cause::Scope(cause) => Some(cause),
+        Cause::QueryAdmission(cause) => Some(cause),
+        Cause::QueryRead(cause) => Some(cause),
+        Cause::LiveAdmission(cause) => Some(cause),
+        Cause::Source(cause) => Some(cause),
+        Cause::Work(cause) => Some(cause),
+        _ => None,
+    }
+});

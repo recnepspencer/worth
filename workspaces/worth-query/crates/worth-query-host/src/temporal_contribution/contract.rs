@@ -168,7 +168,7 @@ impl WorthQueryDesktopTemporalNodeSpec {
             &self.intent_entity,
             &self.gate_aspect,
         )
-        .map_err(|denial| contract_denial(format!("gate aspect not declared: {denial:?}")))?
+        .map_err(|_denial| contract_denial("gate aspect not declared.".to_owned()))?
         .contract()
         .clone();
         let identity_contract = domain::declared_application_aspect(
@@ -176,7 +176,7 @@ impl WorthQueryDesktopTemporalNodeSpec {
             &self.intent_entity,
             &self.identity_aspect,
         )
-        .map_err(|denial| contract_denial(format!("identity aspect not declared: {denial:?}")))?
+        .map_err(|_denial| contract_denial("identity aspect not declared.".to_owned()))?
         .contract()
         .clone();
         let gate_mask = domain::AspectMask::new([domain::CanonicalFieldPath::single(
@@ -191,12 +191,12 @@ impl WorthQueryDesktopTemporalNodeSpec {
             gate_contract.clone(),
             gate_mask.clone(),
         )
-        .map_err(|error| contract_denial(format!("invalid gate projection: {error:?}")))?;
+        .map_err(|_error| contract_denial("invalid gate projection.".to_owned()))?;
         let native_projection = domain::WorthQueryOperationNativeProjectionContract::new(
             identity_contract,
             identity_mask,
         )
-        .map_err(|error| contract_denial(format!("invalid native projection: {error:?}")))?;
+        .map_err(|_error| contract_denial("invalid native projection.".to_owned()))?;
         let node = derivation::build_temporal_node(self, gate_contract, gate_mask)?;
         let canonical_query = derivation::build_canonical_query(self)?;
         let resources = derivation::build_resource_contract(self)?;
@@ -235,7 +235,9 @@ impl WorthQueryDesktopTemporalNodeSpec {
                 promotion: domain::WorthQueryOperationPromotionContract::NotRequired,
                 publication: domain::WorthQueryOperationPublicationContract::DerivedProjection {
                     projection_role: domain::WorthQueryOperationProjectionRole::new("intent")
-                        .map_err(|error| contract_denial(format!("{error:?}")))?,
+                        .map_err(|_error| {
+                            contract_denial("Temporal contract refused.".to_owned())
+                        })?,
                 },
                 projection_consumption:
                     domain::WorthQueryOperationProjectionConsumptionContract::QueryReadAuthority,

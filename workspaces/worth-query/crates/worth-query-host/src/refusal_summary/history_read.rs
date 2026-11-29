@@ -36,6 +36,7 @@ impl WorthQueryUserFacingRefusal for WorthQueryGovernedHistoryDenial {
             Self::Request(cause) => cause.user_summary(),
             Self::History(cause) => record_history(cause),
         }
+        .with_report(self)
     }
 }
 
@@ -86,6 +87,7 @@ impl WorthQueryUserFacingRefusal for WorthQueryCausalTimelineDenial {
             Self::Record(cause) => cause.user_summary(),
             Self::Workflow(cause) => cause.user_summary(),
         }
+        .with_report(self)
     }
 }
 
@@ -96,6 +98,7 @@ impl WorthQueryUserFacingRefusal for WorthQuerySessionHistoricalSnapshotDenial {
             Self::History(Selection::ProductSelection(_)) => BUSY,
             Self::History(Selection::CommitUnavailable) => COMMIT_NOT_IN_HISTORY,
         }
+        .with_report(self)
     }
 }
 

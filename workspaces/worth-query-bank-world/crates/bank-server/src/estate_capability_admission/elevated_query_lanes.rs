@@ -238,7 +238,7 @@ fn elevated_preview_rejects_a_foreign_session() {
     assert!(matches!(
         denial,
         BankApplicationQueryDenial::ProductSelection(
-            crate::BankProductSelectionDenialKind::ForeignOwner
+            worth_query_host::facade::primary_graph::WorthQueryProductBranchAdmissionDenial::Refused(worth_query_host::facade::product::WorthQueryProductBranchAdmissionRefusalKind::ForeignOwner)
         )
     ));
     assert!(session.discard().unwrap().discarded());
@@ -318,11 +318,11 @@ fn revoke_exact_support(
     });
 }
 
-fn assert_stale_authorization(kind: crate::BankApplicationOneShotDenialKind) {
+fn assert_stale_authorization(kind: crate::WorthQueryApplicationOneShotDenialKind) {
     assert_eq!(
         kind,
-        crate::BankApplicationOneShotDenialKind::Authorization(
-            crate::BankAuthorizationDenialKind::StaleAuthorization,
+        crate::WorthQueryApplicationOneShotDenialKind::Authorization(
+            worth_query_host::facade::primary_graph::WorthQueryOperationAuthorizationDenialKind::Refused(worth_query_host::facade::primary_graph::WorthQueryOperationAuthorizationRefusalKind::StaleAuthorization),
         )
     );
 }

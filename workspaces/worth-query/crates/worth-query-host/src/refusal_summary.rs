@@ -1,8 +1,8 @@
 //! End-user summaries for every primary facade refusal, denial and stop.
 //!
-//! Each refusal keeps its exact typed topology for code and `{:?}` logs;
-//! [`WorthQueryUserFacingRefusal`] adds a closed category, a retry hint and
-//! one jargon-free sentence suitable for a UI banner.
+//! The owning denial keeps the typed cause. [`WorthQueryUserFacingRefusal`]
+//! adds an end-user category, a retry hint and a disclosure-safe sentence
+//! for a UI banner.
 //!
 //! An application rule names itself with a [`WorthQueryDomainRefusal`]: a
 //! stable `code` to branch on and an operator `message` shown verbatim. A

@@ -35,12 +35,7 @@ fn producer_observation_preserves_nested_control_and_content() {
                 CompanionPreflightStop::Execution(cause),
             )),
         ));
-        let bank: BankApplicationOutputSettlementDenialKind =
-            WorthQueryOutputDemandDenialKind::ObservationRead(Box::new(original.clone())).into();
-        assert_eq!(
-            bank,
-            BankApplicationOutputSettlementDenialKind::ObservationRead(Box::new(original))
-        );
+        let bank = WorthQueryOutputDemandDenialKind::ObservationRead(Box::new(original.clone()));
         assert_eq!(
             query_denial(BankApplicationQueryDenial::OutputSettlement(bank)),
             expected

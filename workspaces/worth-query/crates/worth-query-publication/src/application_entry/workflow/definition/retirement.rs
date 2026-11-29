@@ -61,18 +61,6 @@ impl WorthQueryWorkflowDefinitionRetirementPreparationDenial {
     }
 }
 
-impl std::fmt::Display for WorthQueryWorkflowDefinitionRetirementPreparationDenial {
-    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(
-            formatter,
-            "workflow definition retirement preparation denied: {:?}",
-            self.kind()
-        )
-    }
-}
-
-impl std::error::Error for WorthQueryWorkflowDefinitionRetirementPreparationDenial {}
-
 impl<'application, 'principal, 'scope, 'key, Schema, Intent, SourcePreparation>
     WorthQueryApplicationMutationRequestWithIdempotency<
         'application,
@@ -206,3 +194,12 @@ where
 }
 
 mod ordinary;
+
+worth_query_admission::query_denial_report!(
+    WorthQueryWorkflowDefinitionRetirementPreparationDenial, "query.workflow.definition_retirement", "The workflow definition could not be prepared for retirement.",
+    match {
+        Self::RequestAdmission(cause) => (from cause),
+        Self::RuntimeMismatch => (Authorization),
+        Self::DefinitionPreparation(_) => (Conflict),
+    }
+);

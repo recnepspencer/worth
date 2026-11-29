@@ -61,21 +61,20 @@ impl From<String> for ExampleFailure {
         Self::Message(message)
     }
 }
-impl std::fmt::Debug for ExampleFailure {
+impl std::fmt::Display for ExampleFailure {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             Self::Message(message) => f.write_str(message),
             Self::Host(failure) => write!(f, "callback host close refused: {failure}"),
             Self::SourceAndHost { original, close } => match close {
-                Ok(close) => write!(
-                    f,
-                    "{original:?}; callback host assessment: {:?}",
-                    close.assessment()
-                ),
+                Ok(receipt) => {
+                    let _ = receipt;
+                    write!(f, "{original}. The callback host closed.")
+                }
                 Err(failure) => {
                     write!(
                         f,
-                        "{original:?}; callback host close also refused: {failure}"
+                        "{original}. The callback host also refused to close. {failure}"
                     )
                 }
             },
@@ -105,6 +104,12 @@ impl std::fmt::Debug for ExampleFailure {
                 write!(f, "notification retains {label}")
             }
         }
+    }
+}
+
+impl std::fmt::Debug for ExampleFailure {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        std::fmt::Display::fmt(self, f)
     }
 }
 

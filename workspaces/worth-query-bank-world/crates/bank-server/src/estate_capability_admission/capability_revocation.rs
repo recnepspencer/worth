@@ -18,8 +18,8 @@ use super::fixture::{
 };
 use crate::estate_progression::BankCapabilityRevocationProjectionDenial;
 use crate::{
-    queries, BankCommitDenialKind, BankCommitDenialStage, BankEstateProgressionDenial,
-    BankReadControls,
+    queries, BankEstateProgressionDenial, BankReadControls, WorthQueryApplicationCommitDenialKind,
+    WorthQueryApplicationCommitDenialStage,
 };
 
 type GovernanceResult =
@@ -146,8 +146,8 @@ fn equivalent_revocation_retry_recovers_commit_before_fresh_poststate_denial() {
     assert!(matches!(
         target_drift,
         CommandCourtOutcome::Denied {
-            kind: BankCommitDenialKind::IdempotencyIntentDrift,
-            stage: BankCommitDenialStage::Idempotency,
+            kind: WorthQueryApplicationCommitDenialKind::IdempotencyIntentDrift,
+            stage: WorthQueryApplicationCommitDenialStage::Idempotency,
         }
     ));
 
@@ -206,11 +206,8 @@ fn revocation_cannot_substitute_a_target_from_another_estate() {
         panic!("foreign-target denial must come from exact revocation materialization: {denial:?}")
     };
     assert_eq!(
-        *denial,
-        crate::BankCommitPreparationDenial::Application {
-            kind: crate::BankApplicationAttemptDenialKind::CapabilityRevocationProgramMismatch,
-            allocation: None,
-        }
+        denial.kind(),
+        crate::WorthQueryApplicationAttemptDenialKind::CapabilityRevocationProgramMismatch
     );
 
     assert_eq!(

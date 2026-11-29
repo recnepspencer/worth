@@ -225,3 +225,12 @@ where
         }
     }
 }
+
+worth_query_admission::query_denial_report!(
+    WorthQueryApplicationProgramInspectionDenial, "query.request.program_inspection", "The application program could not be inspected.",
+    match {
+        Self::ExecutionRequest(cause) => (from cause),
+        Self::ProductSelection(cause) => (from cause),
+        Self::Inspection(_) => (Unavailable),
+    }
+);

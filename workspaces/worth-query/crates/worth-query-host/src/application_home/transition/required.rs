@@ -314,3 +314,10 @@ pub(super) fn transition_denial_is_budget_stop(cause: &Denial) -> bool {
 #[cfg(test)]
 #[path = "required_tests.rs"]
 mod tests;
+
+worth_query_admission::query_denial_report!(
+    WorthQueryHomePredecessorRefusal, "query.host.transition.predecessor", "The installed program does not admit this predecessor.",
+    match {
+        Self::PredecessorNotRostered | Self::PredecessorMismatch => (Conflict),
+    }
+);

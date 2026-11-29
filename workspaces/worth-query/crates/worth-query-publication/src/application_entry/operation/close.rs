@@ -162,3 +162,22 @@ where
 #[cfg(test)]
 #[path = "close_inline_type_budget.rs"]
 pub(crate) mod inline_type_budget;
+
+worth_query_admission::query_denial_report!(
+    WorthQueryOperationCloseDenial, "query.operation.close", "The operation could not close.",
+    match {
+        Self::Original(cause) => (from cause),
+        Self::OutputRead(cause) => (from cause),
+        Self::Outputs(cause) => (from cause.as_ref()),
+        Self::Execution(cause) => (from cause),
+        Self::Owner(cause) => (from cause),
+        Self::ManagedCleanup(cause) => (from cause),
+        Self::Recovery(cause) => (from cause),
+        Self::FreshRequestMismatch => (Authorization),
+        Self::DeferredFixedCompletionUnsupported{..} => (InvalidInput),
+        Self::CleanupCapacity => (Exhausted),
+        Self::NativeObligationRetained => (Unavailable, Retry(RetryHint::AfterBackoff)),
+    }
+);
+
+use worth_execution::report::{Disposition::Retry, RetryHint};

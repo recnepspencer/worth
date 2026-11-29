@@ -279,3 +279,15 @@ mod entry;
 #[cfg(test)]
 #[path = "run_inline_type_budget.rs"]
 pub(crate) mod inline_type_budget;
+
+worth_query_admission::query_denial_report!(
+    WorthQueryOrdinaryWorkflowRunStop, "query.workflow.run", "The ordinary workflow could not continue.",
+    match {
+        Self::ProductSelection(cause) => (from cause),
+        Self::Interrupted(cause) => (from cause),
+        Self::PreparationDenied(cause) => (from cause),
+        Self::Terminal => (Conflict),
+        Self::CallerKeysExhausted | Self::InstalledStepLimit => (Exhausted),
+        Self::Outcome(_) => (Unavailable),
+    }
+);

@@ -167,11 +167,9 @@ impl std::fmt::Debug for WorthQueryMutationCleanupFailure {
     }
 }
 
-impl std::fmt::Display for WorthQueryMutationCleanupFailure {
-    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        formatter.write_str("Mutation cleanup failed.")
-    }
-}
+worth_query_admission::query_denial_report!(WorthQueryMutationCleanupFailure, denial => {
+    worth_query_admission::integration::denial_report::DenialDescription::forward(&denial.kind())
+});
 
 impl std::error::Error for WorthQueryMutationCleanupFailure {
     fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {

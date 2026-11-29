@@ -1,6 +1,6 @@
 use bank_server::{
-    BankCommittedDispatchOutboxReadDenial, BankEstateIdempotencyResolutionDenial,
-    BankEstateProgressionDenial, BankExternalDispatchAttemptDenial, BankRecoveryDenialKind,
+    BankEstateProgressionDenial, WorthQueryCommittedDispatchOutboxReadDenial,
+    WorthQueryExternalDispatchAttemptDenial, WorthQueryRecoveryHandleDenialKind,
 };
 use worth_query_host::facade::primary_graph::WorthQueryPrincipalResolutionDenialKind;
 use worth_query_host::facade::primary_graph::WorthQueryPrincipalResolutionRefusalKind as PrincipalRefusal;
@@ -35,29 +35,24 @@ pub(super) fn estate_denial(denial: BankEstateProgressionDenial) -> BankHttpDeni
         D::Projection(bank_server::BankEstateOperationProjectionDenial::InvariantAdmission(
             worth_query_host::facade::primary_graph::WorthQueryInvariantProjectionDenialKind::ExecutionRequest(cause),
         )) => super::relational_execution_denial::denial(cause),
-        D::Attempt(denial) => match *denial {
-            bank_server::BankCommitPreparationDenial::StorageUnavailable(failure) => super::relational_execution_denial::denial(worth_query_host::facade::primary_graph::RelationalExecutionDenialCause::StorageUnavailable(failure)),
-            bank_server::BankCommitPreparationDenial::Application { kind, .. } => attempt_kind(kind),
+        D::Attempt(cause) => match cause.storage_unavailable() {
+            Some(failure) => super::relational_execution_denial::denial(
+                worth_query_host::facade::primary_graph::RelationalExecutionDenialCause::StorageUnavailable(*failure)
+            ),
+            None => attempt_kind(cause.kind()),
         },
-        D::CommandInput(_)
-        | D::Projection(_)
-        | D::DecisionProjection(_)
-        | D::Proposal(_)
-        | D::CapabilityDelegationProjection(_)
-        | D::CapabilityRevocationProjection(_) => BankHttpDenial::new(
-            BankHttpDenialKind::MalformedRequest,
-            BankHttpNextAction::CorrectRequest,
-        ),
+        D::CapabilityDelegationProjection(cause) => super::operator_denial::denial(&cause),
+        D::CapabilityRevocationProjection(cause) => super::operator_denial::denial(&cause),
+        D::DecisionProjection(cause) => super::operator_denial::denial(&cause),
+        D::CommandInput(_) | D::Projection(_) | D::Proposal(_) => malformed(),
         D::IdempotencyIntentDrift => BankHttpDenial::new(
             BankHttpDenialKind::Stale,
             BankHttpNextAction::CorrectRequest,
         ),
         D::Recovery(denial) => recovery_denial(denial.kind()),
         D::RecoveryTransition(denial) => recovery_denial(denial.kind()),
-        D::Idempotency(denial) => idempotency_denial(denial),
-        D::LifecycleProjection(_) => {
-            BankHttpDenial::new(BankHttpDenialKind::Stale, BankHttpNextAction::Refresh)
-        }
+        D::Idempotency(denial) => super::query_denial::original_receipt(denial.kind()),
+        D::LifecycleProjection(cause) => super::operator_denial::denial(&cause),
         D::CapabilityInstallation(_)
         | D::OperationInstallation(_) => {
             BankHttpDenial::new(BankHttpDenialKind::Unavailable, BankHttpNextAction::Retry)
@@ -65,49 +60,24 @@ pub(super) fn estate_denial(denial: BankEstateProgressionDenial) -> BankHttpDeni
     }
 }
 
-/// Every idempotency cause chooses the one action that can succeed for it.
-fn idempotency_denial(denial: BankEstateIdempotencyResolutionDenial) -> BankHttpDenial {
-    use BankEstateIdempotencyResolutionDenial as Idempotency;
-    use BankHttpDenialKind as Denial;
-    use BankHttpNextAction as Next;
-    let (denial, next) = match denial {
-        Idempotency::OriginalEffectReleased => {
-            (Denial::OriginalEffectReleased, Next::ContactOperator)
-        }
-        Idempotency::PreparationBusy => (Denial::Unavailable, Next::Retry),
-        Idempotency::ExecutionDenied(kind) => {
-            return super::mutation_application::pending_execution_stop(kind)
-        }
-        Idempotency::Authorization(denial) => return authorization_denial(denial.kind()),
-        // The key's earlier commit took effect; reading current state shows it.
-        // Capacity in use frees as other reads settle.
-        Idempotency::ActiveSnapshotCapacityExhausted { .. }
-        | Idempotency::RetentionCapacityExhausted
-        | Idempotency::ProviderUnavailable => (Denial::Unavailable, Next::Retry),
-        // Identity space never frees without reconfiguration.
-        Idempotency::RetentionIdentityExhausted | Idempotency::SnapshotIdentityExhausted => {
-            (Denial::Unavailable, Next::ContactOperator)
-        }
-        // The server admitted the request itself, so a foreign admission is a
-        // server fault, and an unverifiable record never becomes checkable.
-        Idempotency::ForeignAdmission | Idempotency::RecordedIntentUnverifiable => {
-            (Denial::InternalDenied, Next::ContactOperator)
-        }
-    };
-    BankHttpDenial::new(denial, next)
+fn malformed() -> BankHttpDenial {
+    BankHttpDenial::new(
+        BankHttpDenialKind::MalformedRequest,
+        BankHttpNextAction::CorrectRequest,
+    )
 }
 
 /// Every recovery kind chooses its own next action; none falls through a
 /// wildcard, so a new kind cannot silently inherit a misleading prompt. Each
 /// instruction is the one action that can succeed for that cause.
-fn recovery_denial(kind: BankRecoveryDenialKind) -> BankHttpDenial {
+fn recovery_denial(kind: WorthQueryRecoveryHandleDenialKind) -> BankHttpDenial {
     use BankHttpDenialKind as Denial;
     use BankHttpNextAction as Next;
-    use BankRecoveryDenialKind as Kind;
+    use WorthQueryRecoveryHandleDenialKind as Kind;
     let (denial, next) = match kind {
         Kind::DurableClaimPublication => (Denial::Unavailable, Next::Retry),
         Kind::RetainedMaterialUnavailable => (Denial::Unavailable, Next::ContactOperator),
-        Kind::OriginalRead(cause) => return idempotency_denial(cause),
+        Kind::OriginalRead(cause) => return super::query_denial::original_receipt(cause),
         Kind::AdmissionAuthorization(cause) => return authorization_denial(cause),
         Kind::CompletionExecutionDenied { kind: worth_query_host::facade::primary_graph::WorthQueryProviderSessionDenialKind::Content(cause), .. } => return super::relational_execution_denial::denial(worth_query_host::facade::primary_graph::RelationalExecutionDenialCause::Content(cause)),
         Kind::CompletionExecutionDenied { kind: worth_query_host::facade::primary_graph::WorthQueryProviderSessionDenialKind::ContentInconsistency, .. } => (Denial::InternalDenied, Next::ContactOperator),
@@ -146,8 +116,7 @@ fn recovery_denial(kind: BankRecoveryDenialKind) -> BankHttpDenial {
         | Kind::CompatibilityGenerationMismatch => (Denial::Stale, Next::ContactOperator),
         // The admitted request lapsed before the recovery took effect. The
         // same request with fresh request authority can succeed.
-        Kind::AdmissionCancelled => (Denial::Cancelled, Next::Retry),
-        Kind::AdmissionDeadlineExceeded => (Denial::DeadlineExceeded, Next::Retry),
+        Kind::AdmissionCancelled | Kind::AdmissionDeadlineExceeded => return super::operator_denial::denial(&kind),
         Kind::AdmissionAuthenticationExpired => (Denial::Unauthenticated, Next::Authenticate),
         // The effect's completion or its evidence is still settling; the same
         // request succeeds or answers already-completed once it has.
@@ -187,77 +156,43 @@ fn recovery_denial(kind: BankRecoveryDenialKind) -> BankHttpDenial {
     BankHttpDenial::new(denial, next)
 }
 
-fn dispatch_owner_read_denial(read: BankCommittedDispatchOutboxReadDenial) -> BankHttpDenial {
-    use BankCommittedDispatchOutboxReadDenial as Read;
-    use BankHttpDenialKind as Denial;
+fn dispatch_owner_read_denial(read: WorthQueryCommittedDispatchOutboxReadDenial) -> BankHttpDenial {
+    use BankHttpDenialKind as Kind;
     use BankHttpNextAction as Next;
-    let (denial, next) = match read {
-        Read::ReadExecution(Ok(cause)) => return super::mutation_application::pending_execution_denial(cause),
-        Read::ReadExecution(Err(worth_query_host::facade::primary_graph::WorthQueryProviderSessionControlStopKind::Cancelled)) => (Denial::Cancelled, Next::Retry),
-        Read::ReadExecution(Err(worth_query_host::facade::primary_graph::WorthQueryProviderSessionControlStopKind::TimedOut)) => (Denial::DeadlineExceeded, Next::Retry),
-
-        // Publication, indexing or concurrent snapshot occupancy can settle
-        // before the same owner read is retried.
-        Read::PendingPublication
-        | Read::CommittedIndexUnavailable
-        | Read::ActiveSnapshotCapacityExhausted { .. } => (Denial::Unavailable, Next::Retry),
-        // The exact committed version or its retained basis is gone, so no
-        // later read recovers it. Spent snapshot identities also require
-        // operator repair, unlike capacity occupied by concurrent reads.
-        Read::ExactCommitUnavailable | Read::SnapshotIdentityExhausted => {
-            (Denial::Unavailable, Next::ContactOperator)
+    use WorthQueryCommittedDispatchOutboxReadDenial as Read;
+    match read {
+        Read::ReadExecution(Ok(cause)) => {
+            super::mutation_application::pending_execution_denial(cause)
         }
-        Read::ForeignPhase
-        | Read::ForeignRuntime
-        | Read::Missing
-        | Read::AmbiguousCorrelation
-        | Read::WrongRecordKind
-        | Read::NotAuthoritative
-        | Read::Malformed
-        | Read::CommitMismatch
-        | Read::RecordMismatch => (Denial::InternalDenied, Next::ContactOperator),
-    };
-    BankHttpDenial::new(denial, next)
+        Read::ExactCommitUnavailable | Read::SnapshotIdentityExhausted => {
+            BankHttpDenial::new(Kind::Unavailable, Next::ContactOperator)
+        }
+        Read::ForeignPhase | Read::ForeignRuntime | Read::Missing => {
+            BankHttpDenial::new(Kind::InternalDenied, Next::ContactOperator)
+        }
+        _ => super::operator_denial::denial(&read),
+    }
 }
 
-fn dispatch_attempt_denial(attempt: BankExternalDispatchAttemptDenial) -> BankHttpDenial {
-    use bank_server::BankDurableDispatchRecordDenial as Record;
-    use BankExternalDispatchAttemptDenial as Attempt;
-    use BankHttpDenialKind as Denial;
+fn dispatch_attempt_denial(attempt: WorthQueryExternalDispatchAttemptDenial) -> BankHttpDenial {
+    use bank_server::WorthQueryDurableDispatchRecordDenial as Record;
+    use BankHttpDenialKind as Kind;
     use BankHttpNextAction as Next;
-    let (denial, next) = match attempt {
-        // The original is still publishing, or every permitted send for this
-        // effect is on the wire. Both clear on their own; the same request
-        // then sends or answers already-completed.
-        Attempt::OriginalPublicationPending | Attempt::InFlightCapacityExhausted => {
-            (Denial::Unavailable, Next::Retry)
+    use WorthQueryExternalDispatchAttemptDenial as Attempt;
+    match attempt {
+        // The original record needs an operator to reconcile it or to reopen the Home.
+        Attempt::DurableAttemptRecordDenied(Record::PublicationUnresolved)
+        | Attempt::AttemptIdentityExhausted => {
+            BankHttpDenial::new(Kind::Unavailable, Next::ContactOperator)
         }
-        // Nothing was sent. An earlier send is still being observed, the
-        // request stopped, or the record was proven unwritten: the same
-        // request records and sends once that clears.
-        Attempt::DurableAttemptRecordDenied(
-            Record::AttemptAwaitingObservation
-            | Record::RequestStopped
-            | Record::PublicationNoEffect,
-        ) => (Denial::Unavailable, Next::Retry),
-        // The record's fate, or the journal itself, needs the Home reopened.
-        Attempt::DurableAttemptRecordDenied(
-            Record::PublicationUnresolved | Record::JournalRefused,
-        ) => (Denial::Unavailable, Next::ContactOperator),
-        // No physical attempt identity remains on this runtime.
-        Attempt::AttemptIdentityExhausted => (Denial::Unavailable, Next::ContactOperator),
-        // A restored legacy row lacks the slot its completion needs, so no
-        // physical send may start; an operator settles the effect.
-        Attempt::InboundOperationSlotMissing => (Denial::Stale, Next::ContactOperator),
-        // The server read the committed original itself, so a foreign or
-        // disagreeing original is a server fault.
-        Attempt::ForeignRelationalRuntime
-        | Attempt::ForeignProductWorld
-        | Attempt::PublicationCommitMismatch
-        | Attempt::OutstandingDispatchMissing
-        | Attempt::OutstandingDispatchMismatch => (Denial::InternalDenied, Next::ContactOperator),
-    };
-    BankHttpDenial::new(denial, next)
+        Attempt::InboundOperationSlotMissing => {
+            BankHttpDenial::new(Kind::Stale, Next::ContactOperator)
+        }
+        Attempt::DurableAttemptRecordDenied(_)
+        | Attempt::OriginalPublicationPending
+        | Attempt::InFlightCapacityExhausted => super::operator_denial::denial(&attempt),
+        _ => BankHttpDenial::new(Kind::InternalDenied, Next::ContactOperator),
+    }
 }
 
 fn principal_resolution_denial(kind: WorthQueryPrincipalResolutionDenialKind) -> BankHttpDenial {
@@ -312,17 +247,11 @@ fn principal_resolution_denial(kind: WorthQueryPrincipalResolutionDenialKind) ->
 mod recovery_instruction_tests;
 
 pub(in crate::http::server) fn attempt_kind(
-    kind: bank_server::BankApplicationAttemptDenialKind,
+    kind: bank_server::WorthQueryApplicationAttemptDenialKind,
 ) -> BankHttpDenial {
-    use bank_server::BankApplicationAttemptDenialKind as Attempt;
+    use bank_server::WorthQueryApplicationAttemptDenialKind as Attempt;
     match kind {
-        Attempt::Cancelled => {
-            BankHttpDenial::new(BankHttpDenialKind::Cancelled, BankHttpNextAction::Retry)
-        }
-        Attempt::DeadlineExceeded => BankHttpDenial::new(
-            BankHttpDenialKind::DeadlineExceeded,
-            BankHttpNextAction::Retry,
-        ),
+        Attempt::Cancelled | Attempt::DeadlineExceeded => super::operator_denial::denial(&kind),
         Attempt::ExecutionRequest(cause) => {
             super::mutation_application::pending_execution_denial(cause)
         }

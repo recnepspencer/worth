@@ -229,6 +229,7 @@ impl Drop for BankHttpServer {
 }
 
 mod advancement_denial;
+mod operator_denial;
 
 mod native_cleanup_custody;
 mod native_route;

@@ -95,36 +95,6 @@ pub enum WorthQueryWorkflowConditionAcceptanceDenial {
     Attempt(worth_query_execution::facade::primary_graph::WorthQueryApplicationAttemptDenial),
 }
 
-impl std::fmt::Display for WorthQueryWorkflowConditionAcceptanceDenial {
-    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        match self {
-            Self::NotAwaitingCondition => formatter.write_str("workflow is not awaiting condition"),
-            Self::RequirementMismatch => formatter
-                .write_str("condition result does not match the current workflow requirement"),
-            Self::Replay(denial) => denial.fmt(formatter),
-            Self::Attempt(denial) => denial.fmt(formatter),
-        }
-    }
-}
-
-impl std::error::Error for WorthQueryWorkflowConditionAcceptanceDenial {}
-
-impl std::fmt::Display for WorthQueryWorkflowAssessmentAcceptanceDenial {
-    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        match self {
-            Self::NotAwaitingAssessment => {
-                formatter.write_str("workflow is not awaiting assessment")
-            }
-            Self::RequirementMismatch => formatter
-                .write_str("assessment settlement does not match the current workflow requirement"),
-            Self::Replay(denial) => denial.fmt(formatter),
-            Self::Attempt(denial) => denial.fmt(formatter),
-        }
-    }
-}
-
-impl std::error::Error for WorthQueryWorkflowAssessmentAcceptanceDenial {}
-
 impl<'application, 'principal, 'scope, 'key, Schema, Intent, SourcePreparation>
     WorthQueryApplicationMutationRequestWithIdempotency<
         'application,
@@ -264,7 +234,6 @@ where
             idempotency: mutation.idempotency,
         })
 
-
     }
 }
 
@@ -341,3 +310,21 @@ where
 #[path = "progress_inline_type_budget.rs"]
 pub(crate) mod inline_type_budget;
 mod ordinary;
+
+worth_query_admission::query_denial_report!(
+    WorthQueryWorkflowAssessmentAcceptanceDenial, "query.workflow.assessment_acceptance", "The workflow assessment could not be accepted.",
+    match {
+        Self::Replay(cause) => (from cause),
+        Self::Attempt(cause) => (from cause),
+        Self::NotAwaitingAssessment | Self::RequirementMismatch => (Conflict),
+    }
+);
+
+worth_query_admission::query_denial_report!(
+    WorthQueryWorkflowConditionAcceptanceDenial, "query.workflow.condition_acceptance", "The workflow condition could not be accepted.",
+    match {
+        Self::Replay(cause) => (from cause),
+        Self::Attempt(cause) => (from cause),
+        Self::NotAwaitingCondition | Self::RequirementMismatch => (Conflict),
+    }
+);

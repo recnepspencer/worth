@@ -96,3 +96,13 @@ impl<Schema, Program> WorthQueryApplicationHome<Schema, Program> {
             .map_err(WorthQueryApplicationHomeCheckpointDenial::Directory)
     }
 }
+
+worth_query_admission::query_denial_report!(
+    WorthQueryApplicationHomeCheckpointDenial,
+    "query.host.checkpoint", "The Home could not create a checkpoint.",
+    match {
+        Self::MemoryLifecycleRequired => (InvalidInput),
+        Self::CoupledOutputRetention(cause) => (from cause),
+        Self::Directory(cause) => (from cause),
+    }
+);

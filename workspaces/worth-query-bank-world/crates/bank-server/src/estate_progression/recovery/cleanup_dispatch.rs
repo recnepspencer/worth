@@ -1,5 +1,5 @@
 //! First delivery and recovery consume actual native custody retained through cleanup.
-use crate::{BankCommitRecoveryHandle, BankIdentityRuntime, BankRecoveryDenial};
+use crate::{BankCommitRecoveryHandle, BankIdentityRuntime, WorthQueryRecoveryHandleDenial};
 use worth_query_host::facade::{
     admission::authenticated_principal::WorthQueryRequestScope,
     primary_graph::WorthQueryExternalEffectDispatch,
@@ -21,10 +21,10 @@ impl BankIdentityRuntime {
     pub fn open_cleanup_commit_recovery(
         &self,
         receipt: &WorthQueryApplicationManagedCleanupReceipt,
-    ) -> Result<BankCommitRecoveryHandle, BankRecoveryDenial> {
+    ) -> Result<BankCommitRecoveryHandle, WorthQueryRecoveryHandleDenial> {
         self.application_runtime().with_host_advancement(|phase| {
             self.application_runtime().mint_cleanup_recovery_handle(&phase, receipt)
-                .map(|query| BankCommitRecoveryHandle { query }).map_err(BankRecoveryDenial::from_query)
-        }).map_err(|cause| BankRecoveryDenial::from_query(worth_query_host::facade::primary_graph::WorthQueryRecoveryHandleDenial::new(worth_query_host::facade::primary_graph::WorthQueryRecoveryHandleDenialKind::CompletionExecutionRequest(cause))))?
+                .map(|query| BankCommitRecoveryHandle { query })
+        }).map_err(|cause| WorthQueryRecoveryHandleDenial::new(worth_query_host::facade::primary_graph::WorthQueryRecoveryHandleDenialKind::CompletionExecutionRequest(cause)))?
     }
 }

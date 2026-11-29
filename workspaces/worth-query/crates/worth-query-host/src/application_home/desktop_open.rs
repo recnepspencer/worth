@@ -105,20 +105,6 @@ impl<Schema: ApplicationSchemaComposition, Program> fmt::Debug
     }
 }
 
-impl<Schema: ApplicationSchemaComposition, Program> fmt::Display
-    for WorthQueryDirectoryOpenDenial<Schema, Program>
-{
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::SchemaDeclaration(cause) => write!(f, "schema declaration failed: {cause:?}"),
-            Self::ProgramValidation(cause) => write!(f, "program validation failed: {cause:?}"),
-            Self::Limits(cause) => write!(f, "application limits refused: {cause:?}"),
-            Self::Advancement(cause) => write!(f, "bootstrap advancement refused: {cause}"),
-            Self::Home(cause) => write!(f, "home open refused: {cause}"),
-        }
-    }
-}
-
 impl<Schema, Program> WorthQueryApplicationHome<Schema, Program>
 where
     Schema: ApplicationSchemaComposition,
@@ -218,3 +204,14 @@ impl<Schema: ApplicationSchema, Program: 'static> WorthQueryApplicationHome<Sche
         Ok(outcome)
     }
 }
+
+worth_query_admission::query_denial_report!(
+    impl [Schema: ApplicationSchemaComposition + 'static, Program: 'static]
+    WorthQueryDirectoryOpenDenial<Schema, Program>, "query.host.directory.open", "The directory Home could not open.",
+    match {
+        Self::SchemaDeclaration(_) | Self::ProgramValidation(_) => (InvalidInput),
+        Self::Limits(cause) => (from cause),
+        Self::Advancement(cause) => (from cause),
+        Self::Home(cause) => (from cause),
+    }
+);

@@ -61,7 +61,7 @@ fn already_completed_resolve_returns_inherited_taxonomy() {
     match resolution {
         Ok(BankRecoveryIdempotencyResolution::RecoveredCommitted(_)) => {}
         Err(BankEstateProgressionDenial::Recovery(d))
-            if d.kind() == BankRecoveryDenialKind::UnresolvedExternalPosture => {}
+            if d.kind() == WorthQueryRecoveryHandleDenialKind::UnresolvedExternalPosture => {}
         other => panic!("expected AlreadyCommitted or unresolved posture, got {other:?}"),
     }
 }

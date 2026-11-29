@@ -9,7 +9,8 @@ use worth_query_execution::facade::application_installation::{
     WorthQueryProgramApplicationRuntime, WorthQueryProgramOwner,
 };
 use worth_query_execution::facade::primary_graph::{
-    WorthQueryAdmittedApplicationOperation, WorthQueryApplicationInvariantProjectionAuthority, WorthQueryOperationBodyAssessmentDenial,
+    WorthQueryAdmittedApplicationOperation, WorthQueryApplicationInvariantProjectionAuthority,
+    WorthQueryOperationBodyAssessmentDenial,
 };
 use worth_query_installation::facade::ApplicationSchema;
 
@@ -107,7 +108,8 @@ where
                 .map_err(WorthQueryCurrentBodyRequirementAssessmentDenial::Request)?;
                 source::bind(&phase, &mut self, &mut admission)
                     .map_err(WorthQueryCurrentBodyRequirementAssessmentDenial::Request)?;
-                let execution = phase.checked_execution_request_for(application.product_runtime())
+                let execution = phase
+                    .checked_execution_request_for(application.product_runtime())
                     .map_err(|cause| {
                         WorthQueryCurrentBodyRequirementAssessmentDenial::Request(
                             WorthQueryApplicationRequestMutationDenial::ExecutionRequest(cause),
@@ -131,3 +133,11 @@ where
             })?
     }
 }
+
+worth_query_admission::query_denial_report!(
+    WorthQueryCurrentBodyRequirementAssessmentDenial, "query.request.body_assessment", "The operation body requirements could not be assessed.",
+    match {
+        Self::Request(cause) => (from cause),
+        Self::Native(_) => (Invariant),
+    }
+);

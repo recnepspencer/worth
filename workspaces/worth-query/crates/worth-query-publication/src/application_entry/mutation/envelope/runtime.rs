@@ -2,7 +2,6 @@
 use super::*;
 use entry::{CaptureEditStages, EditEntry};
 
-
 #[doc(hidden)]
 pub struct RuntimeEditStages<S: ApplicationSchema, P: ApplicationProgramDefinition<S>, K> {
     entries: Vec<Box<dyn CaptureEditStages<S, P, K>>>,
@@ -206,3 +205,10 @@ where
         (*self).capture(entries)
     }
 }
+
+worth_query_admission::query_denial_report!(
+    WorthQueryEditEnvelopeModeDenial, "query.edit.mode", "The edit mode could not be changed.",
+    match {
+        Self::StagesAlreadyCaptured => (Conflict),
+    }
+);

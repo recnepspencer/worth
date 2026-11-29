@@ -73,3 +73,19 @@ pub enum WorthQueryManagedIndexDenialCause<'a> {
     NativeSource(&'a worth_relational::facade::runtime::ManagedIndexSourcePreparationDenial),
     NativeAdmission(&'a worth_relational::facade::mvcc::CompanionPreflightStop),
 }
+
+worth_query_admission::query_denial_report!(
+    WorthQueryManagedIndexRefusal, "query.managed_index.refused", "The managed index operation was refused.",
+    match {
+        Self::ForeignPhase | Self::ForeignBinding | Self::ForeignAssociation | Self::SessionAuthorityMismatch | Self::ForeignSelection | Self::ForeignContext | Self::InvariantOwned | Self::PlanAffinityMismatch | Self::BasisBranchMismatch | Self::MutationSession | Self::ForeignBasis | Self::ForeignGraph | Self::ForeignReadProof | Self::ForeignReadIntent => (Authorization),
+        Self::UnsupportedMode | Self::NotIndexParent => (InvalidInput),
+        Self::BuildInProgress | Self::NotReady => (Unavailable, Retry(RetryHint::AfterBackoff)),
+        Self::StaleImage => (Conflict, Retry(RetryHint::AfterBasisAdvance)),
+        Self::IndexNotInstalled(_) | Self::Disposed => (NotFound),
+        Self::RootUnavailable | Self::SnapshotUnavailable | Self::MissingProvider | Self::MissingProbe => (Unavailable),
+        Self::EpochExhausted | Self::RegistrationCapacityExceeded | Self::RegistrationIdentityExhausted | Self::SessionIdentityExhausted | Self::ManagedRunIdentityExhausted => (Exhausted),
+        Self::TerminalReleaseMismatch | Self::InstallationAccountingOverflow | Self::CapacityAccountingOverflow => (Defect),
+    }
+);
+
+use worth_execution::report::{Disposition::Retry, RetryHint};

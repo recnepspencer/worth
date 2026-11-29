@@ -25,6 +25,7 @@ impl WorthQueryUserFacingRefusal for WorthQueryEligibilityDenial {
             Self::ExecutionRequest(cause) => cause.user_summary(),
             Self::Observation(cause) => cause.user_summary(),
         }
+        .with_report(self)
     }
 }
 
@@ -52,6 +53,7 @@ impl WorthQueryUserFacingRefusal for WorthQueryAbilityEligibilityDenial {
             | Self::CapabilityNotInstalled { .. }
             | Self::CapabilityRequiresElevation { .. } => INTERNAL,
         }
+        .with_report(self)
     }
 }
 

@@ -3,11 +3,6 @@ use worth_query_host::facade::primary_graph::{
     WorthQueryInvariantProjectionTraversalDenial,
 };
 
-use crate::{
-    BankEntityResolutionDenial, BankInvariantDecisionPlanDenial,
-    BankInvariantProjectionTraversalDenial,
-};
-
 #[derive(Debug)]
 pub enum BankEstateLifecycleProjectionDenial {
     ReceiptIdentity(&'static str),
@@ -19,9 +14,9 @@ pub enum BankEstateLifecycleProjectionDenial {
     RelationTargetMismatch {
         relation: &'static str,
     },
-    EntityResolution(BankEntityResolutionDenial),
-    DecisionPlan(BankInvariantDecisionPlanDenial),
-    Traversal(BankInvariantProjectionTraversalDenial),
+    EntityResolution(WorthQueryEntityResolutionDenial),
+    DecisionPlan(WorthQueryInvariantDecisionPlanDenial),
+    Traversal(WorthQueryInvariantProjectionTraversalDenial),
 }
 
 impl std::fmt::Display for BankEstateLifecycleProjectionDenial {
@@ -51,24 +46,17 @@ impl std::fmt::Display for BankEstateLifecycleProjectionDenial {
     }
 }
 
-impl std::error::Error for BankEstateLifecycleProjectionDenial {}
-
 impl From<WorthQueryEntityResolutionDenial> for BankEstateLifecycleProjectionDenial {
     fn from(denial: WorthQueryEntityResolutionDenial) -> Self {
-        Self::EntityResolution(BankEntityResolutionDenial::from_query(denial.kind()))
+        Self::EntityResolution(denial)
     }
 }
 
-impl From<WorthQueryInvariantDecisionPlanDenial> for BankEstateLifecycleProjectionDenial {
-    fn from(denial: WorthQueryInvariantDecisionPlanDenial) -> Self {
-        Self::DecisionPlan(BankInvariantDecisionPlanDenial::from_query(denial.kind()))
-    }
-}
-
-impl From<WorthQueryInvariantProjectionTraversalDenial> for BankEstateLifecycleProjectionDenial {
-    fn from(denial: WorthQueryInvariantProjectionTraversalDenial) -> Self {
-        Self::Traversal(BankInvariantProjectionTraversalDenial::from_query(
-            denial.kind(),
-        ))
-    }
-}
+crate::bank_projection::projection_sources!(
+    BankEstateLifecycleProjectionDenial,
+    Conflict,
+    worth_query_host::facade::Disposition::Retry(
+        worth_query_host::facade::RetryHint::AfterBasisAdvance
+    ),
+    EntityResolution
+);

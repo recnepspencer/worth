@@ -1,4 +1,4 @@
-use super::{execution, BankApplicationOneShotDenialKind as Execution, Kind, Next};
+use super::{execution, Kind, Next, WorthQueryApplicationOneShotDenialKind as Execution};
 use worth_query_host::facade::runtime::ExecutionPhysicalAllocationDenialKind as Physical;
 
 #[test]
@@ -11,7 +11,7 @@ fn projection_inspection_denials_keep_the_existing_unavailable_http_contract() {
         assert_eq!(projected.kind, Kind::Unavailable);
         assert_eq!(projected.next_action, Next::Retry);
         assert_eq!(
-            super::super::routes::response_status(projected.kind).as_u16(),
+            super::super::operator_denial::response_status(projected.kind).as_u16(),
             503
         );
         assert_eq!(
@@ -67,7 +67,7 @@ fn source_observation_allocation_keeps_physical_fault_recovery_in_http() {
         assert_eq!(projected.kind, expected_kind);
         assert_eq!(projected.next_action, expected_next);
         assert_eq!(
-            super::super::routes::response_status(projected.kind).as_u16(),
+            super::super::operator_denial::response_status(projected.kind).as_u16(),
             status
         );
         assert_eq!(serde_json::to_value(projected).unwrap(), expected_json);

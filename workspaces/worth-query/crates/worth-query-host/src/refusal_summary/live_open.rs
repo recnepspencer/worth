@@ -6,7 +6,7 @@ use worth_query_execution::facade::primary_graph::{
 use worth_query_publication::facade::application_entry::WorthQueryApplicationLiveOpenRequestDenial;
 
 use super::query_read::admission;
-use super::request::{BUSY, INTERNAL, PERMISSION, STORAGE, VERSION_MISMATCH};
+use super::request::{BUSY, INTERNAL, PERMISSION, VERSION_MISMATCH};
 use super::stops::{authorization, principal_resolution};
 use super::summary::{
     WorthQueryRefusalCategory as Category, WorthQueryRefusalSummary as Summary,
@@ -35,6 +35,7 @@ impl WorthQueryUserFacingRefusal for WorthQueryApplicationLiveOpenRequestDenial 
                 Controls::ZeroBufferCapacity | Controls::ZeroMaterializedRecordLimit,
             ) => INTERNAL,
         }
+        .with_report(self)
     }
 }
 
@@ -48,11 +49,12 @@ pub(super) fn live_open(denial: &WorthQueryApplicationLiveOpenDenial) -> Summary
     match denial.kind() {
         Open::Admission(kind) => admission(&kind),
         Open::AuthorizationDenied(kind) => authorization(&kind),
-        Open::Content(_) => STORAGE,
+        Open::Content(cause) => super::stops::content(&cause),
         Open::BasisReleaseFailed | Open::ProviderVersionUnavailable | Open::BridgeBasisRejected => {
             BUSY
         }
         Open::LiveContractMissing | Open::BindingMismatch => VERSION_MISMATCH,
         Open::ScopeIdentityUnavailable | Open::ForeignAdvancementPhase => INTERNAL,
     }
+    .with_report(denial)
 }

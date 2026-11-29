@@ -1,11 +1,15 @@
 //! Bank adaptation retains the request's typed cause.
 use super::*;
+use worth_query_host::facade::primary_graph::{
+    WorthQueryOperationAuthorizationDenialKind as QueryKind,
+    WorthQueryOperationAuthorizationRefusalKind as AuthorizationRefusal,
+    WorthQueryProviderSessionDenialKind as Session,
+};
 #[test]
 fn authorization_request_causes_survive_bank_adaptation() {
     use worth_query_host::facade::application_contribution::{
         WorthQueryManagedComputationResourceDenial as Resource, WorthQueryMemoryLimitLevel as Level,
     };
-    use WorthQueryProviderSessionDenialKind as Session;
     let resource = |denial| Session::ExecutionResource {
         denial,
         partition_identity: None,
@@ -36,7 +40,7 @@ fn authorization_request_causes_survive_bank_adaptation() {
         let denial = BankAuthorizationDenial::from_kind(QueryKind::Stopped(Ok(cause)), 1);
         assert_eq!(
             denial.kind(),
-            BankAuthorizationDenialKind::ExecutionRequest(cause)
+            WorthQueryOperationAuthorizationDenialKind::Stopped(Ok(cause))
         );
         assert_eq!(denial.code(), "execution-request");
         assert_eq!(denial.contributing_cause_count(), 1);
@@ -45,35 +49,30 @@ fn authorization_request_causes_survive_bank_adaptation() {
 
 #[test]
 fn workflow_actor_refusals_keep_their_exact_bank_cause_and_code() {
-    for (cause, expected, code) in [
+    for (cause, code) in [
         (
             AuthorizationRefusal::WorkflowActorContextRequired,
-            BankAuthorizationDenialKind::WorkflowActorContextRequired,
             "workflow-actor-context-required",
         ),
         (
             AuthorizationRefusal::WorkflowActorAbsent,
-            BankAuthorizationDenialKind::WorkflowActorAbsent,
             "workflow-actor-absent",
         ),
         (
             AuthorizationRefusal::WorkflowActorComparisonMismatch,
-            BankAuthorizationDenialKind::WorkflowActorComparisonMismatch,
             "workflow-actor-comparison-mismatch",
         ),
         (
             AuthorizationRefusal::WorkflowActorSourceInvalid,
-            BankAuthorizationDenialKind::WorkflowActorSourceInvalid,
             "workflow-actor-source-invalid",
         ),
         (
             AuthorizationRefusal::WorkflowActorEvidenceUnavailable,
-            BankAuthorizationDenialKind::WorkflowActorEvidenceUnavailable,
             "workflow-actor-evidence-unavailable",
         ),
     ] {
         let denial = BankAuthorizationDenial::from_kind(QueryKind::Refused(cause), 3);
-        assert_eq!(denial.kind(), expected);
+        assert_eq!(denial.kind(), QueryKind::Refused(cause));
         assert_eq!(denial.code(), code);
         assert_eq!(denial.contributing_cause_count(), 3);
     }
@@ -85,7 +84,10 @@ fn authorization_preserves_stale_incarnation_with_its_cause_count_and_code() {
         QueryKind::Refused(AuthorizationRefusal::StaleIncarnation),
         3,
     );
-    assert_eq!(denial.kind(), BankAuthorizationDenialKind::StaleIncarnation);
+    assert_eq!(
+        denial.kind(),
+        QueryKind::Refused(AuthorizationRefusal::StaleIncarnation)
+    );
     assert_eq!(denial.code(), "stale-incarnation");
     assert_eq!(denial.contributing_cause_count(), 3);
 }

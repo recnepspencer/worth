@@ -50,7 +50,7 @@ fn assert_initializer_panic_refuses_and_closes(
             ..
         }
     ));
-    assert!(refused.to_string().contains("Panicked"));
+    assert_eq!(refused.to_string(), "The Home initializer panicked.");
     refused
         .close_with_policy(worth_foundational::facade::ExecutionRequestPolicy::new(
             worth_foundational::facade::ExecutionPosture::Serial,
@@ -122,7 +122,17 @@ fn assert_competing_request_contended_and_close(
         competing.phase(),
         WorthQueryApplicationHomeOpenRefusedPhase::Physical { .. }
     ));
-    assert!(competing.detail().contains("MutationOwnerContended"));
+    let report = &competing as &dyn worth_query_host::facade::Reportable;
+    assert_eq!(
+        report.denial_class(),
+        worth_query_host::facade::DenialClass::Conflict
+    );
+    assert_eq!(
+        report.disposition(),
+        worth_query_host::facade::Disposition::Retry(
+            worth_query_host::facade::RetryHint::AfterBackoff
+        )
+    );
     competing
         .close(&execution)
         .unwrap_or_else(|refused| panic!("competing request disposal: {refused:?}"));

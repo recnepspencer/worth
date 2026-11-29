@@ -1,6 +1,6 @@
 use bank_server::{
-    BankCommitReceipt, BankIdentityRuntime, BankRecoveryClaimStatus, BankRecoveryDenial,
-    BankRecoveryPosture,
+    BankCommitReceipt, BankIdentityRuntime, BankRecoveryClaimStatus, BankRecoveryPosture,
+    WorthQueryRecoveryHandleDenial,
 };
 
 use super::super::super::protocol::{
@@ -13,7 +13,7 @@ use super::super::super::protocol::{
 pub(in crate::http::server) fn omitted_recovery_status(
     runtime: &BankIdentityRuntime,
     receipt: &BankCommitReceipt,
-) -> Result<BankHttpRecoveryStatus, BankRecoveryDenial> {
+) -> Result<BankHttpRecoveryStatus, WorthQueryRecoveryHandleDenial> {
     Ok(match runtime.commit_recovery_claim_status(receipt)? {
         BankRecoveryClaimStatus::Completed => BankHttpRecoveryStatus::Completed,
         BankRecoveryClaimStatus::Unclaimed

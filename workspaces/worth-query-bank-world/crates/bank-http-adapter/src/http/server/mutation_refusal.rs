@@ -31,16 +31,11 @@ pub(super) fn close_denial(cause: WorthQueryOperationCloseDenial) -> BankHttpDen
         WorthQueryOperationCloseDenial::Execution(cause) => {
             super::advancement_denial::advancement(cause)
         }
-        WorthQueryOperationCloseDenial::FreshRequestMismatch => denial(Kind::PermissionDenied),
         WorthQueryOperationCloseDenial::Original(cause) => original(&cause),
-        WorthQueryOperationCloseDenial::DeferredFixedCompletionUnsupported { .. }
-        | WorthQueryOperationCloseDenial::ManagedCleanup(_)
-        | WorthQueryOperationCloseDenial::CleanupCapacity
-        | WorthQueryOperationCloseDenial::NativeObligationRetained
-        | WorthQueryOperationCloseDenial::OutputRead(_)
-        | WorthQueryOperationCloseDenial::Outputs(_)
-        | WorthQueryOperationCloseDenial::Recovery(_)
-        | WorthQueryOperationCloseDenial::Owner(_) => denial(Kind::Unavailable),
+        WorthQueryOperationCloseDenial::DeferredFixedCompletionUnsupported { .. } => {
+            denial(Kind::Unavailable)
+        }
+        _ => super::operator_denial::denial(&cause),
     }
 }
 

@@ -26,7 +26,7 @@ pub(super) fn build_temporal_node(
 > {
     let dependency = domain::WorthQuerySemanticTruthDependency::new(
         domain::WorthQueryConditionalGraphReadRole::new("primary")
-            .map_err(|error| contract_denial(format!("{error:?}")))?,
+            .map_err(|_error| contract_denial("Temporal contract refused.".to_owned()))?,
         gate_contract,
         gate_mask,
         domain::AspectBinding::EntityField {
@@ -36,7 +36,7 @@ pub(super) fn build_temporal_node(
         domain::WorthQuerySemanticLocality::SourceRecord,
         [domain::AuthoritativeAspectChangeKind::FieldSet],
     )
-    .map_err(|error| contract_denial(format!("{error:?}")))?;
+    .map_err(|_error| contract_denial("Temporal contract refused.".to_owned()))?;
     domain::WorthQueryPortableConditionalNodeDeclaration::declare(
         &spec.node_identity,
         domain::WorthQueryConditionalNodeRole::OperationGate,
@@ -44,7 +44,7 @@ pub(super) fn build_temporal_node(
     .dependencies([dependency])
     .outputs([domain::WorthQueryConditionalNodeOutput::OperationOutput {
         projection_role: domain::WorthQueryOperationProjectionRole::new("intent")
-            .map_err(|error| contract_denial(format!("{error:?}")))?,
+            .map_err(|_error| contract_denial("Temporal contract refused.".to_owned()))?,
     }])
     .required_context([
         domain::WorthQueryConditionalNodeContext::Snapshot,
@@ -65,7 +65,7 @@ pub(super) fn build_temporal_node(
     )
     .output_relationship(domain::WorthQueryOutputRelationship::IsOperationOutput)
     .finish()
-    .map_err(|error| contract_denial(format!("{error:?}")))
+    .map_err(|_error| contract_denial("Temporal contract refused.".to_owned()))
 }
 
 pub(super) fn build_canonical_query(
@@ -73,28 +73,28 @@ pub(super) fn build_canonical_query(
 ) -> Result<CanonicalQueryBundle, WorthQueryOutputReadinessContractDenial> {
     let query = DetailQueryBuilder::new(
         RootEntityKey::new(&spec.intent_entity)
-            .map_err(|error| contract_denial(format!("{error:?}")))?,
+            .map_err(|_error| contract_denial("Temporal contract refused.".to_owned()))?,
     )
     .project(
         AspectFieldSelector::new(&spec.identity_aspect, &spec.identity_field)
-            .map_err(|error| contract_denial(format!("{error:?}")))?,
+            .map_err(|_error| contract_denial("Temporal contract refused.".to_owned()))?,
     )
     .build()
-    .map_err(|error| contract_denial(format!("{error:?}")))?
+    .map_err(|_error| contract_denial("Temporal contract refused.".to_owned()))?
     .into_raw();
     let shape = DetailResultShapeBuilder::new()
         .field(
             AuthoredResultShapeField::new(&spec.identity_aspect, &spec.identity_field, "identity")
-                .map_err(|error| contract_denial(format!("{error:?}")))?,
+                .map_err(|_error| contract_denial("Temporal contract refused.".to_owned()))?,
         )
         .build()
-        .map_err(|error| contract_denial(format!("{error:?}")))?
+        .map_err(|_error| contract_denial("Temporal contract refused.".to_owned()))?
         .into_raw();
     canonicalize_request(
         AuthoredQueryBundleRequest::for_ordinary_read(query, shape, QueryBindingDescriptor::new())
-            .map_err(|error| contract_denial(format!("{error:?}")))?,
+            .map_err(|_error| contract_denial("Temporal contract refused.".to_owned()))?,
     )
-    .map_err(|error| contract_denial(format!("{error:?}")))
+    .map_err(|_error| contract_denial("Temporal contract refused.".to_owned()))
 }
 
 pub(super) fn build_resource_contract(
@@ -110,30 +110,30 @@ pub(super) fn build_resource_contract(
         spec.max_memory_bytes,
         WorthQueryExecutionMode::Synchronous,
         WorthQueryCancellationSafePointFamily::new(domain::APPLICATION_EXECUTION_SAFE_POINT_FAMILY)
-            .map_err(|error| contract_denial(format!("{error:?}")))?,
+            .map_err(|_error| contract_denial("Temporal contract refused.".to_owned()))?,
     );
     domain::WorthQueryExecutionResourceContract::declared([
         domain::WorthQueryExecutionStrategyContract::new(
             domain::WorthQueryExecutionStrategyName::new("application-temporal")
-                .map_err(|error| contract_denial(format!("{error:?}")))?,
+                .map_err(|_error| contract_denial("Temporal contract refused.".to_owned()))?,
             envelope,
             domain::WorthQueryExecutionProviderRequirements::new(
                 domain::WorthQueryExecutionProviderFamily::new(
                     domain::APPLICATION_EXECUTION_PROVIDER_FAMILY,
                 )
-                .map_err(|error| contract_denial(format!("{error:?}")))?,
+                .map_err(|_error| contract_denial("Temporal contract refused.".to_owned()))?,
                 domain::WorthQueryExecutionAccessProductFamily::new(
                     domain::APPLICATION_EXECUTION_ACCESS_PRODUCT_FAMILY,
                 )
-                .map_err(|error| contract_denial(format!("{error:?}")))?,
+                .map_err(|_error| contract_denial("Temporal contract refused.".to_owned()))?,
                 domain::WorthQueryExecutionAllocatorFamily::new(
                     domain::APPLICATION_EXECUTION_ALLOCATOR_FAMILY,
                 )
-                .map_err(|error| contract_denial(format!("{error:?}")))?,
+                .map_err(|_error| contract_denial("Temporal contract refused.".to_owned()))?,
             ),
         ),
     ])
-    .map_err(|error| contract_denial(format!("{error:?}")))
+    .map_err(|_error| contract_denial("Temporal contract refused.".to_owned()))
 }
 
 pub(super) fn temporal_support_contract() -> domain::WorthQueryOperationSupportRequirements {

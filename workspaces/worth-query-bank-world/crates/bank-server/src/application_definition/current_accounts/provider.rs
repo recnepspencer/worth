@@ -21,7 +21,7 @@ pub enum Denial {
 }
 impl fmt::Display for Denial {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "{self:?}")
+        f.write_str("The current-accounts provider refused the request.")
     }
 }
 impl std::error::Error for Denial {}

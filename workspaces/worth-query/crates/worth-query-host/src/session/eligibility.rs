@@ -192,3 +192,11 @@ where
         .map_err(WorthQueryEligibilityDenial::Observation)?;
     Ok(WorthQueryEligibilityRoster::of(candidates, verdicts))
 }
+
+worth_query_admission::query_denial_report!(
+    WorthQueryEligibilityDenial, "query.host.eligibility", "Eligibility could not be evaluated.",
+    match {
+        Self::ExecutionRequest(cause) => (from cause),
+        Self::Observation(cause) => (from cause),
+    }
+);

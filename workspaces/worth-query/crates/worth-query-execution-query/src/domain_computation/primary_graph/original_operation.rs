@@ -118,3 +118,19 @@ impl<S: ApplicationSchema> super::WorthQueryPrimaryGraphApplicationRuntime<S> {
             .map_err(D::Obligation)
     }
 }
+
+worth_query_admission::query_denial_report!(
+    WorthQueryOriginalOperationDenial, "query.original_operation", "The original operation could not be accessed.",
+    match {
+        Self::Principal(cause) => (from cause),
+        Self::Scope(cause) => (from cause),
+        Self::QueryAdmission(cause) => (from cause),
+        Self::QueryExecution(cause) => (from cause),
+        Self::Execution(cause) => (from cause),
+        Self::OwnershipMaterialUnavailable | Self::Obligation(_) => (Unavailable),
+        Self::StaleIncarnation => (Conflict, Retry(RetryHint::AfterBasisAdvance)),
+        Self::ForeignHome => (Authorization),
+    }
+);
+
+use worth_execution::report::{Disposition::Retry, RetryHint};

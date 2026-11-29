@@ -173,3 +173,31 @@ mod tests {
         }
     }
 }
+
+use worth_execution::report::{Disposition::Retry, RetryHint};
+
+worth_query_admission::query_denial_report!(
+    WorthQueryConditionalExecutionCause, "query.conditional.execution", "The conditional execution was refused.",
+    match {
+        Self::ProductUnpublished(cause) => (from cause),
+        Self::ManagedCleanupRequired(cause) => (from cause),
+        Self::ApplicationCommitDenied(cause) => (from cause),
+        Self::ApplicationExecutionDenied { cause: Ok(cause), .. } => (from cause),
+        Self::ApplicationExecutionDenied { cause: Err(cause), .. } => (from cause),
+        Self::RequiredPrerequisitePending(cause) => (from cause),
+        Self::BridgeConditional(worth_runtime_bridge::facade::BridgeConditionalDenialKind::ExecutionDenied(cause)) => (from cause),
+        Self::Cancelled => (Cancelled),
+        Self::TimedOut => (DeadlineElapsed),
+        Self::AuthorizationRefused => (Authorization),
+        Self::InterruptedDuringReentry => (Unavailable, Retry(RetryHint::WithFreshAuthority)),
+        Self::ProductHeadChanged | Self::SourceCurrentnessRaced(_) => (Conflict, Retry(RetryHint::AfterBasisAdvance)),
+        Self::RelationalDeferred(cause) => (from cause),
+        Self::PatchPositionReservationContended =>
+            (Conflict, Retry(RetryHint::AfterBackoff)),
+        Self::ActiveSnapshotCapacityExhausted { .. } | Self::RetentionCapacityExhausted |
+        Self::RetentionIdentityExhausted | Self::SnapshotIdentityExhausted |
+        Self::CandidateCapacityExhausted { .. } | Self::PublishedSnapshotCapacityExhausted { .. } => (Exhausted),
+        Self::CustomInvariant(_) | Self::NoEffect(_) => (Invariant),
+        Self::Reentry(_) | Self::BridgeConditional(_) | Self::TerminalFailure => (Unavailable),
+    }
+);

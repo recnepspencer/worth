@@ -60,11 +60,11 @@ fn preview_activity_denies_exact_support_loss_after_admission() {
     assert_resources_released(&world);
 }
 
-fn assert_stale_authorization(kind: crate::BankApplicationOneShotDenialKind) {
+fn assert_stale_authorization(kind: crate::WorthQueryApplicationOneShotDenialKind) {
     assert_eq!(
         kind,
-        crate::BankApplicationOneShotDenialKind::Authorization(
-            crate::BankAuthorizationDenialKind::StaleAuthorization,
+        crate::WorthQueryApplicationOneShotDenialKind::Authorization(
+            worth_query_host::facade::primary_graph::WorthQueryOperationAuthorizationDenialKind::Refused(worth_query_host::facade::primary_graph::WorthQueryOperationAuthorizationRefusalKind::StaleAuthorization),
         )
     );
 }

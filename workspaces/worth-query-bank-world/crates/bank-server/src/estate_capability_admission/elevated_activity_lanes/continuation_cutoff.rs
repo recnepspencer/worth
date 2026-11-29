@@ -48,8 +48,8 @@ fn exact_support_loss_after_continuation_readmission_denies_before_payload() {
     };
     assert_eq!(
         denial.kind(),
-        crate::BankApplicationContinuationDenialKind::Authorization(
-            crate::BankAuthorizationDenialKind::StaleAuthorization,
+        crate::WorthQueryApplicationContinuationDenialKind::Authorization(
+            worth_query_host::facade::primary_graph::WorthQueryOperationAuthorizationDenialKind::Refused(worth_query_host::facade::primary_graph::WorthQueryOperationAuthorizationRefusalKind::StaleAuthorization),
         )
     );
     assert_exact_revoked_alternate_active(&world);
@@ -72,7 +72,7 @@ fn foreign_approval_cannot_open_or_resume_activity_pages() {
     };
     assert_eq!(
         denial.kind(),
-        crate::BankAuthorizationDenialKind::ElevationApprovalRejected
+        crate::WorthQueryOperationAuthorizationDenialKind::Refused(worth_query_host::facade::primary_graph::WorthQueryOperationAuthorizationRefusalKind::ElevationApprovalRejected)
     );
 
     let first = world
@@ -105,6 +105,6 @@ fn foreign_approval_cannot_open_or_resume_activity_pages() {
     };
     assert_eq!(
         denial.kind(),
-        crate::BankAuthorizationDenialKind::ElevationApprovalRejected
+        crate::WorthQueryOperationAuthorizationDenialKind::Refused(worth_query_host::facade::primary_graph::WorthQueryOperationAuthorizationRefusalKind::ElevationApprovalRejected)
     );
 }

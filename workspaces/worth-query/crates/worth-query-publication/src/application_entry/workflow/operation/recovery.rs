@@ -47,30 +47,6 @@ pub enum WorthQueryWorkflowOperationRecoveryPreparationDenial {
     Recovery(WorthQueryRecoveryHandleDenial),
 }
 
-impl std::fmt::Display for WorthQueryWorkflowOperationRecoveryPreparationDenial {
-    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        match self {
-            Self::NotWorkflowBound => {
-                formatter.write_str("operation recovery request is not workflow-bound")
-            }
-            Self::RequirementMismatch => formatter
-                .write_str("operation recovery request does not match the workflow requirement"),
-            Self::RecoveryNotRequired => {
-                formatter.write_str("operation receipt has no unresolved external custody")
-            }
-            Self::Request(denial) => denial.fmt(formatter),
-            Self::Opening(denial) => denial.fmt(formatter),
-            Self::Inspection(denial) => denial.fmt(formatter),
-            Self::Owner(posture) => {
-                write!(formatter, "workflow operation owner custody: {posture:?}")
-            }
-            Self::Recovery(denial) => write!(formatter, "{denial:?}"),
-        }
-    }
-}
-
-impl std::error::Error for WorthQueryWorkflowOperationRecoveryPreparationDenial {}
-
 /// A workflow operation recovery ready to run. `safe_retry` admits a safe retry of the
 /// effect under its recovery handle.
 pub struct WorthQueryPreparedWorkflowOperationRecovery<'application, Schema, Binding>
@@ -139,7 +115,7 @@ where
     Binding: ApplicationMutationBinding<Schema>,
 {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(formatter, "{:?}", self.denial)
+        std::fmt::Display::fmt(&self.denial, formatter)
     }
 }
 
@@ -149,6 +125,23 @@ where
     Schema: ApplicationSchema,
     Binding: ApplicationMutationBinding<Schema>,
 {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        Some(&self.denial)
+    }
+}
+
+impl<Schema, Binding> worth_execution::report::ReportProjection
+    for WorthQueryWorkflowOperationRecoveryDenial<'_, Schema, Binding>
+where
+    Schema: ApplicationSchema,
+    Binding: ApplicationMutationBinding<Schema>,
+{
+    fn to_operator_report(
+        &self,
+        detail: worth_execution::report::DiagnosticDetail,
+    ) -> worth_execution::report::OperatorReport {
+        self.denial.to_operator_report(detail)
+    }
 }
 
 impl<'application, 'principal, 'scope, 'key, Schema, Intent, SourcePreparation>
@@ -296,3 +289,15 @@ mod native;
 #[path = "recovery/retry.rs"]
 mod retry;
 pub(in crate::application_entry) use retry::retry_original_handle;
+
+worth_query_admission::query_denial_report!(
+    WorthQueryWorkflowOperationRecoveryPreparationDenial, "query.workflow.recovery_preparation", "Workflow operation recovery could not be prepared.",
+    match {
+        Self::Request(cause) => (from cause),
+        Self::Opening(cause) => (from cause),
+        Self::Inspection(cause) => (from cause),
+        Self::Recovery(cause) => (from cause),
+        Self::NotWorkflowBound | Self::RequirementMismatch | Self::RecoveryNotRequired => (Conflict),
+        Self::Owner(_) => (Unavailable),
+    }
+);

@@ -28,21 +28,6 @@ pub enum WorthQueryLocalCalendarDenial {
     SystemZoneUnreadable(std::io::ErrorKind),
 }
 
-impl std::fmt::Display for WorthQueryLocalCalendarDenial {
-    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        match self {
-            Self::OffsetOutOfRange => formatter.write_str("UTC offset is out of range"),
-            Self::InstantOutOfRange => formatter.write_str("local instant is out of range"),
-            Self::MalformedZone => formatter.write_str("time zone rules are malformed"),
-            Self::SystemZoneUnreadable(kind) => {
-                write!(formatter, "the system time zone could not be read: {kind}")
-            }
-        }
-    }
-}
-
-impl std::error::Error for WorthQueryLocalCalendarDenial {}
-
 /// A UTC offset in seconds east of Greenwich (UTC-7 is `-25_200`).
 #[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
 pub struct WorthQueryUtcOffset {
@@ -199,3 +184,11 @@ fn system_now() -> Result<CanonicalTimestamp, WorthQueryLocalCalendarDenial> {
         micros_since_unix_epoch: (wall.unix_nanos() / 1_000) as i64,
     })
 }
+
+worth_query_admission::query_denial_report!(
+    WorthQueryLocalCalendarDenial, "query.host.calendar", "The local time zone could not be used.",
+    match {
+        Self::OffsetOutOfRange | Self::InstantOutOfRange | Self::MalformedZone => (InvalidInput),
+        Self::SystemZoneUnreadable(_) => (Unavailable),
+    }
+);

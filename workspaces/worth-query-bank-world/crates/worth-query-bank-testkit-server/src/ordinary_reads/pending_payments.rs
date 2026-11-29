@@ -1,6 +1,6 @@
 pub use bank_domain::model::CustomerRole;
 pub use bank_server::{
-    queries, BankApplicationOneShotDenialKind, BankApplicationQueryDenial, BankReadControls,
+    queries, BankApplicationQueryDenial, BankReadControls, WorthQueryApplicationOneShotDenialKind,
 };
 
 pub use super::fixture::{

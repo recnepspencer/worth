@@ -7,10 +7,9 @@ use worth_query_host::facade::primary_graph::{
 };
 use worth_query_host::facade::product::WorthQueryApplicationNoEffectCause;
 
-use super::commit_denial::{denial_kind, denial_stage};
 use super::{
-    commit_receipt, BankCommitDenialKind, BankCommitDenialStage, BankCommitReceipt,
-    BankCommitRecoveryKind, BankUnresolvedCommitEvidence,
+    commit_receipt, BankCommitReceipt, BankCommitRecoveryKind, BankUnresolvedCommitEvidence,
+    WorthQueryApplicationCommitDenialKind, WorthQueryApplicationCommitDenialStage,
 };
 
 #[derive(Debug)]
@@ -38,12 +37,12 @@ pub enum BankMutationCommitOutcome {
     Cancelled,
     TimedOut,
     Denied {
-        kind: BankCommitDenialKind,
-        stage: BankCommitDenialStage,
+        kind: WorthQueryApplicationCommitDenialKind,
+        stage: WorthQueryApplicationCommitDenialStage,
     },
     CustomInvariantDenied {
         denial: InvariantViolationFields,
-        stage: BankCommitDenialStage,
+        stage: WorthQueryApplicationCommitDenialStage,
     },
     Aborted,
     Deferred(WorthQueryApplicationCommitDeferred),
@@ -122,11 +121,11 @@ impl From<WorthQueryApplicationCommitOutcome> for BankMutationCommitOutcome {
                 match denial.custom_invariant_denial() {
                     Some(custom) => Self::CustomInvariantDenied {
                         denial: custom.clone(),
-                        stage: denial_stage(denial.stage()),
+                        stage: denial.stage(),
                     },
                     None => Self::Denied {
-                        kind: denial_kind(denial.kind()),
-                        stage: denial_stage(denial.stage()),
+                        kind: denial.kind(),
+                        stage: denial.stage(),
                     },
                 }
             }

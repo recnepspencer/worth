@@ -8,8 +8,8 @@ pub use bank_domain::schema::{DisburseEstateOperation, NotifyDeathEstateOperatio
 pub use bank_external_rail::test_control::FaultScript;
 pub use bank_server::{
     BankCommitReceipt, BankEstateProgressionDenial, BankIdentityRuntime, BankRecoveryClaimStatus,
-    BankRecoveryDenialKind, BankRecoveryDurability, BankRecoveryIdempotencyResolution,
-    BankRecoveryInspection, BankRecoveryPosture, BankRecoverySupportTruth,
+    BankRecoveryDurability, BankRecoveryIdempotencyResolution, BankRecoveryInspection,
+    BankRecoveryPosture, BankRecoverySupportTruth, WorthQueryRecoveryHandleDenialKind,
 };
 pub use worth_query_host::facade::domain::{
     PublishedAftermathPosture, WorthQueryInstalledAftermathContract,
@@ -63,7 +63,10 @@ pub fn assert_unresolved_recovery(
         .expect_err("unresolved stays unresolved");
     match denied {
         BankEstateProgressionDenial::RecoveryTransition(d) => {
-            assert_eq!(d.kind(), BankRecoveryDenialKind::UnresolvedExternalPosture);
+            assert_eq!(
+                d.kind(),
+                WorthQueryRecoveryHandleDenialKind::UnresolvedExternalPosture
+            );
             let (_, retained) = d.into_parts();
             assert!(
                 retained.is_none(),

@@ -124,3 +124,14 @@ where
         })
     }
 }
+
+worth_query_admission::query_denial_report!(
+    WorthQueryPreviewBranchDivergenceDenial, "query.host.preview.divergence", "Preview branch history could not be compared.",
+    match {
+        Self::MainSnapshot(cause) => (from cause),
+        Self::PreviewSnapshot(cause) => (from cause),
+        Self::MainRead(cause) => (from cause),
+        Self::PreviewRead(cause) => (from cause),
+        Self::ForeignHome => (Authorization),
+    }
+);

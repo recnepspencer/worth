@@ -70,17 +70,6 @@ impl From<WorthQueryApplicationAttemptDenial> for WorthQueryRecurringFireDenial 
     }
 }
 
-impl std::fmt::Display for WorthQueryRecurringFireDenial {
-    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        match self {
-            Self::EntityKey(denial) => write!(formatter, "recurring fire key refused: {denial:?}"),
-            Self::Effect(denial) => write!(formatter, "recurring fire effect refused: {denial:?}"),
-        }
-    }
-}
-
-impl std::error::Error for WorthQueryRecurringFireDenial {}
-
 /// A domain action declared with `on_fire: Hook { creates: [..]; links: [..];
 /// writes: [..]; }` on explicit application registration. The access block grants
 /// the fire operation exactly those effects; `on_fire` authors them inside the
@@ -129,3 +118,11 @@ pub trait WorthQueryRecurringTargetedFireHook<Schema, Operation, RuleEntity, Tar
         >,
     ) -> Result<(), WorthQueryRecurringFireDenial>;
 }
+
+worth_query_admission::query_denial_report!(
+    WorthQueryRecurringFireDenial, "query.host.temporal.recurring_fire", "The recurring rule could not fire.",
+    match {
+        Self::Effect(cause) => (from cause),
+        Self::EntityKey(_) => (InvalidInput),
+    }
+);

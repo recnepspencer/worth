@@ -115,9 +115,9 @@ fn assert_denied(fixture: CapabilityFixture, action: EstateAction, seed: u8) {
     assert!(
         matches!(
             denial.kind(),
-            crate::BankAuthorizationDenialKind::CapabilityGrantMissing
-                | crate::BankAuthorizationDenialKind::CapabilityAuthorizationMissing
-                | crate::BankAuthorizationDenialKind::DelegationRejected
+            crate::WorthQueryOperationAuthorizationDenialKind::Refused(worth_query_host::facade::primary_graph::WorthQueryOperationAuthorizationRefusalKind::CapabilityGrantMissing)
+                | crate::WorthQueryOperationAuthorizationDenialKind::Refused(worth_query_host::facade::primary_graph::WorthQueryOperationAuthorizationRefusalKind::CapabilityAuthorizationMissing)
+                | crate::WorthQueryOperationAuthorizationDenialKind::Refused(worth_query_host::facade::primary_graph::WorthQueryOperationAuthorizationRefusalKind::DelegationRejected)
         ),
         "unexpected exact delegation denial: {:?}",
         denial.kind()

@@ -281,3 +281,13 @@ where
         self.call(|session| session.subscribe_owned(intent))
     }
 }
+
+worth_query_admission::query_denial_report!(
+    impl [Denial: worth_execution::report::Reportable]
+    WorthQueryOwnedSessionDenial<Denial>,
+    "query.host.session.owned", "The owned session could not complete the call.",
+    match {
+        Self::HomeClosed => (NotFound),
+        Self::Denied(cause) => (from cause),
+    }
+);

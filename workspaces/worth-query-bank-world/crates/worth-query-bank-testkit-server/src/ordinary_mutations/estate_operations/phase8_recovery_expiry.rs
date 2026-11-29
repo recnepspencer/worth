@@ -2,7 +2,7 @@
 
 pub use bank_external_rail::test_control::FaultScript;
 pub use bank_server::{
-    BankRecoveryClaimStatus, BankRecoveryDenialKind, BankRecoveryExpiryEvaluation,
+    BankRecoveryClaimStatus, BankRecoveryExpiryEvaluation, WorthQueryRecoveryHandleDenialKind,
 };
 
 pub use super::phase8_cross_gate::world::{

@@ -31,6 +31,7 @@ impl WorthQueryUserFacingRefusal for WorthQueryWorkflowObservationDenial {
             Self::ProductSelection(_) => BUSY,
             Self::Read(cause) => workflow_read(cause),
         }
+        .with_report(self)
     }
 }
 

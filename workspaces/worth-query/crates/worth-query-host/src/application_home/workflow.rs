@@ -103,3 +103,10 @@ where
             .finish_non_exhaustive()
     }
 }
+
+worth_query_admission::query_denial_report!(
+    impl [Schema: ApplicationSchema + 'static, Spec: ApplicationWorkflowSpec<Schema = Schema> + 'static, Program: 'static]
+    WorthQueryWorkflowHomeBindingRefused<Schema, Spec, Program>,
+    "query.host.workflow.binding", "The Home could not bind the workflow.",
+    match { Self { denial, .. } => (from denial) }
+);

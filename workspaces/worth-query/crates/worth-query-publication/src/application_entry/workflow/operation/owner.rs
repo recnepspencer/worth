@@ -55,31 +55,6 @@ pub enum WorthQueryWorkflowOperationOwnerAcceptanceDenial {
     Acceptance(WorthQueryWorkflowOperationAcceptanceDenial),
 }
 
-impl std::fmt::Display for WorthQueryWorkflowOperationOwnerAcceptanceDenial {
-    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        match self {
-            Self::LocalActionPreparation(denial) => {
-                write!(formatter, "local action completion: {denial}")
-            }
-            Self::Binding(denial) => {
-                write!(formatter, "workflow operation binding denied: {denial:?}")
-            }
-            Self::Request(denial) => denial.fmt(formatter),
-            Self::Opening(denial) => denial.fmt(formatter),
-            Self::Inspection(denial) => denial.fmt(formatter),
-            Self::Owner(posture) => {
-                write!(formatter, "workflow operation owner custody: {posture:?}")
-            }
-            Self::RecoveryNotRequired => {
-                formatter.write_str("workflow operation recovery is not required")
-            }
-            Self::Acceptance(denial) => denial.fmt(formatter),
-        }
-    }
-}
-
-impl std::error::Error for WorthQueryWorkflowOperationOwnerAcceptanceDenial {}
-
 impl<'application, 'principal, 'scope, Schema, Spec, Operation, Input, Scope>
     WorthQueryWorkflowAdvanceRequest<
         'application,
@@ -310,3 +285,16 @@ pub(in crate::application_entry) fn other_custody(
 pub(crate) mod inline_type_budget;
 #[path = "owner/owning.rs"]
 mod owning;
+
+worth_query_admission::query_denial_report!(
+    WorthQueryWorkflowOperationOwnerAcceptanceDenial, "query.workflow.owner_acceptance", "The workflow operation owner could not accept.",
+    match {
+        Self::Binding(cause) => (from cause),
+        Self::Request(cause) => (from cause),
+        Self::Opening(cause) => (from cause),
+        Self::Inspection(cause) => (from cause),
+        Self::Acceptance(cause) => (from cause),
+        Self::RecoveryNotRequired => (Conflict),
+        Self::Owner(_) | Self::LocalActionPreparation(_) => (Unavailable),
+    }
+);

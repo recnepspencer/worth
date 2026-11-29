@@ -17,20 +17,6 @@ pub enum WorthQueryDesktopClockAdvanceDenial {
     ClockClosed,
 }
 
-impl std::fmt::Display for WorthQueryDesktopClockAdvanceDenial {
-    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        match self {
-            Self::ClockRegression { current, requested } => write!(
-                formatter,
-                "desktop clock cannot regress from {current}ns to {requested}ns"
-            ),
-            Self::ClockClosed => formatter.write_str("desktop clock handle is closed"),
-        }
-    }
-}
-
-impl std::error::Error for WorthQueryDesktopClockAdvanceDenial {}
-
 struct DesktopClockState {
     current_nanoseconds: u64,
     sequence: u64,
@@ -204,3 +190,11 @@ impl<Clock: WorthQueryNamedClock> WorthQueryNamedClockSource<Clock>
         ))
     }
 }
+
+worth_query_admission::query_denial_report!(
+    WorthQueryDesktopClockAdvanceDenial, "query.host.clock.advance", "The desktop clock could not advance.",
+    match {
+        Self::ClockRegression{..} => (Conflict),
+        Self::ClockClosed => (NotFound),
+    }
+);

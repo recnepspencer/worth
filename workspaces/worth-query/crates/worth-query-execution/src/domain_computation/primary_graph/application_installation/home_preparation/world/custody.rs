@@ -364,3 +364,25 @@ impl<Schema: worth_query_installation::facade::ApplicationSchema + 'static, Prog
 
 mod conditional_indeterminate;
 mod originals;
+
+worth_query_admission::query_denial_report!(
+    QueryHomeCustodyReadmissionDenial, "query.home.custody_readmission", "The Home's original custody could not be readmitted.",
+    match {
+        Self::RecoveryClaim(cause) => (from cause),
+        Self::ProgramSupport(cause) => (from cause),
+        Self::ProgramHistorySource(cause) => (from cause),
+        Self::DispatchOutbox(cause) => (from cause),
+        Self::DispatchCapability(cause) => (from cause),
+        Self::Execution(cause) => (from cause),
+        Self::World(cause) => (from cause),
+        Self::Recovery(cause) => (from cause),
+        Self::ReleasedSource(cause) => (from cause),
+        Self::ForeignOriginalAffinity => (Authorization),
+        Self::OriginalMemoryAdmission => (Exhausted),
+        Self::OriginalBindingUnavailable => (NotFound),
+        Self::UnclassifiedWorldCustody | Self::UndecidedBranchCreation => (Indeterminate),
+        Self::ConditionalOriginalMismatch => (Conflict),
+        Self::CorrectionMaterial(_) | Self::Activation(_) | Self::Correction(_) |
+        Self::Dispatch(_) | Self::Inbound(_) | Self::InboundCustody(_) => (Unavailable),
+    }
+);

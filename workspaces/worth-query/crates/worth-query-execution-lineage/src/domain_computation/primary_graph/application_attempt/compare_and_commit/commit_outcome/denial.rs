@@ -388,3 +388,5 @@ mod court_doors_for_test;
 #[cfg(test)]
 #[path = "denial_inline_type_budget.rs"]
 pub mod inline_type_budget;
+
+mod report;

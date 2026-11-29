@@ -37,6 +37,6 @@ fn expired_grant_after_mint_denies_fresh_admission_not_foreign_principal() {
     };
     assert_eq!(
         denial.kind(),
-        BankAuthorizationDenialKind::CapabilityAuthorizationMissing
+        WorthQueryOperationAuthorizationDenialKind::Refused(worth_query_host::facade::primary_graph::WorthQueryOperationAuthorizationRefusalKind::CapabilityAuthorizationMissing)
     );
 }

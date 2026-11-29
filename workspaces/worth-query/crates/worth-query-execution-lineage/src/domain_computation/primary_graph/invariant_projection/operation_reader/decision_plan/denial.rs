@@ -39,17 +39,15 @@ impl WorthQueryInvariantDecisionPlanDenial {
     }
 }
 
-impl std::fmt::Display for WorthQueryInvariantDecisionPlanDenial {
-    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(
-            formatter,
-            "invariant decision plan denied: {:?} ({})",
-            self.kind, self.subject
-        )
+worth_query_admission::query_denial_report!(
+    WorthQueryInvariantDecisionPlanDenialKind, "query.invariant.decision_plan", "The invariant decision plan could not admit the read.",
+    match {
+        Self::UndeclaredDecisionTarget | Self::ForeignIdentity => (Authorization),
+        Self::FieldNotInstalled => (NotFound),
     }
-}
+);
 
-impl std::error::Error for WorthQueryInvariantDecisionPlanDenial {}
+worth_query_admission::query_denial_report!(WorthQueryInvariantDecisionPlanDenial, forwarding kind);
 
 impl worth_execution::ChargedBytes for WorthQueryInvariantDecisionPlanDenial {
     fn additional_charged_bytes(&self) -> u64 {

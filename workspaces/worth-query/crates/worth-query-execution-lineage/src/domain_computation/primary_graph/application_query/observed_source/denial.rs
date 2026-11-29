@@ -202,26 +202,6 @@ impl SourceExpectationDenialInternalPort for WorthQuerySourceExpectationDenial {
     }
 }
 
-impl std::fmt::Display for WorthQuerySourceExpectationDenial {
-    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(
-            formatter,
-            "source expectation denied: {:?} ({})",
-            self.kind, self.subject
-        )?;
-        if let Some(cause) = self.authorization_denial() {
-            write!(formatter, ": {cause}")?;
-        }
-        Ok(())
-    }
-}
-
-impl std::error::Error for WorthQuerySourceExpectationDenial {
-    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
-        self.authorization_denial().map(|cause| cause as _)
-    }
-}
-
 impl worth_execution::ChargedBytes for WorthQuerySourceExpectationDenial {
     fn additional_charged_bytes(&self) -> u64 {
         // A native retained-source storage refusal has no resident-error quote.
@@ -241,3 +221,34 @@ impl worth_execution::ChargedBytes for WorthQuerySourceExpectationDenial {
 }
 
 mod court_doors_for_test;
+
+worth_query_admission::query_denial_report!(WorthQuerySourceExpectationDenial, denial => {
+    use worth_query_admission::query_denial_description as describe;
+    use WorthQuerySourceExpectationDenialKind as Kind;
+    if let Some(cause) = &denial.authorization_denial {
+        return describe!("query.source_expectation", from cause.as_ref(), "Source expectation authorization was refused.");
+    }
+    if let Some(cause) = denial.execution_denial() {
+        return describe!("query.source_expectation", from cause, "Source expectation execution was refused.");
+    }
+    if let Some(cause) = denial.retention_interruption() {
+        return describe!("query.source_expectation", from &cause, "Source expectation retention was interrupted.");
+    }
+    match denial.kind {
+        Kind::MissingExpectation | Kind::SourceContractMismatch | Kind::SourceParametersMismatch
+        | Kind::ManagedSourceExpansionUnsupported => describe!("query.source_expectation", InvalidInput, "The requested source expectation is unsupported."),
+        Kind::WorkBudgetExceeded | Kind::PreparationMemoryExceeded => describe!("query.source_expectation", Exhausted, "Source expectation exceeded its resource limit."),
+        Kind::SourceChanged => describe!("query.source_expectation", Conflict, "The observed source has changed.")
+            .with_disposition(worth_execution::report::Disposition::Retry(worth_execution::report::RetryHint::AfterBasisAdvance)),
+        Kind::RetainedSourceStorageDenied => describe!("query.source_expectation", Unavailable, "The observed source could not be retained."),
+        Kind::AdmissionAuthorization | Kind::ForeignApplication | Kind::ForeignInstallation
+        | Kind::ForeignSchema | Kind::ForeignModel | Kind::ForeignBranch | Kind::ForeignOperation =>
+            describe!("query.source_expectation", Authorization, "The source expectation lacks matching authority."),
+        Kind::IncompleteFootprint => describe!("query.source_expectation", Defect, "The source observation is incomplete."),
+    }
+}; denial => {
+    if let Some(cause) = &denial.authorization_denial {
+        return Some(cause.as_ref());
+    }
+    denial.execution_denial().map(|cause| cause as &dyn std::error::Error)
+});
