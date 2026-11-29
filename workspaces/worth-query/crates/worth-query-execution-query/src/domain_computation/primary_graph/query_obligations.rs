@@ -11,6 +11,6 @@ pub mod history {
     pub use worth_query_execution_obligations::facade::query_obligations::QueryObligationDenial;
     use worth_query_installation::facade::WorthQueryProgramSupportRetirementDenial;
     pub mod durable_retirement;
-    pub mod journal_readmission;
-    pub mod original_expiry;
+    pub use worth_query_execution_attempt::facade::domain_computation::primary_graph::query_obligations::history::journal_readmission;
+    pub use worth_query_execution_attempt::facade::domain_computation::primary_graph::query_obligations::history::original_expiry;
 }

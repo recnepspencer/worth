@@ -17,8 +17,7 @@ pub use branch::{
 pub use commit::CompositeCommitIdentity;
 pub(crate) use owner::RuntimeWorldIdentityIssuer;
 pub use owner::{
-    EphemeralWorldOwnerIdentity, RuntimeWorldIdentityExhaustion, RuntimeWorldIdentityFamily,
-    RuntimeWorldOwnerIdentity,
+    RuntimeWorldIdentityExhaustion, RuntimeWorldIdentityFamily, RuntimeWorldOwnerIdentity,
 };
 pub use retained_partial::ProductUnpublishedOwnerEffectsIdentity;
 

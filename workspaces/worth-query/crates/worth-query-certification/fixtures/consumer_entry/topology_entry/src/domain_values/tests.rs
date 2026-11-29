@@ -117,7 +117,7 @@ fn binding_refusals_keep_the_true_subject_and_original_budget_at_its_bound() {
         (vec![0; 10], ValueCodecDenial::WireBytes),
     ] {
         let raw = ApplicationValue::InlineBytes(
-            worth_query_decl::facade::typed::InlineBytes::try_new(bytes).unwrap(),
+            worth_query_decl::facade::application_schema::InlineBytes::try_new(bytes).unwrap(),
         );
         assert_eq!(
             RatioBinding::decode(&raw),

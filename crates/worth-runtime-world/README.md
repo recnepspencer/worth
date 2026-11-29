@@ -137,7 +137,7 @@ Sibling publication and discarded prepared occurrences do not move this binding.
 
 An empty target returns `RuntimeWorldOwnedAsyncRequestAdmissionDenial::NoCommittedSource`
 before Signal request admission. Revalidation has the corresponding
-`RuntimeWorldOwnedAsyncRevalidationDenial::NoCommittedSource`; refusal keeps the
+`RuntimeWorldOwnedAsyncManagedRevalidationDenial::NoCommittedSource`; refusal keeps the
 original request available for completion or retirement. Bridge and Signal own
 the remaining lifecycle, including exact-request completion, timeout/retry and
 cleanup. The grouped

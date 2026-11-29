@@ -8,12 +8,10 @@ pub use crate::durability::{
     WorldCheckpointOriginRetirementDenial, WorldCheckpointPort, WorldCheckpointReadSource,
     WorldCheckpointReadView, WorldCheckpointSelection, WorldCheckpointSubject,
     WorldDurableArtifact, WorldDurableFrameDenial, WorldDurableHomeBinding,
-    WorldDurableMediumDenial, WorldHomeProgramLineage, WorldOpenComponentIntent,
-    WorldOriginalObservation, WorldOriginalObservationDenial, WorldOriginalStateObservation,
-    WorldProgramActivationHistory, WorldProgramActivationHistoryEntry, WorldPublicationCompletion,
-    WorldPublicationObservation, WorldPublicationTaskPosture, WorldReadmissionDenial,
-    WORLD_ARTIFACT_PROTOCOL, WORLD_ARTIFACT_VERSION, WORLD_CHECKPOINT_PROTOCOL,
-    WORLD_CHECKPOINT_VERSION,
+    WorldDurableMediumDenial, WorldHomeProgramLineage, WorldOriginalObservation,
+    WorldOriginalObservationDenial, WorldOriginalStateObservation, WorldProgramActivationHistory,
+    WorldPublicationCompletion, WorldPublicationObservation, WorldPublicationTaskPosture,
+    WorldReadmissionDenial,
 };
 
 // Public signatures below name the already-issued component owner bundles and
@@ -42,14 +40,12 @@ pub use worth_signal::facade::{SignalError, SignalTransaction};
 pub use crate::basis::AdmittedCompositeRuntimeWorldBasis;
 
 pub use crate::branch::{
-    ComponentBranchTarget, CurrentProductHead, CustodyComponent, InstalledProductBranchMetadata,
-    InstalledProductBranches, NoEffectRuntimeWorldBootstrap, ObservedProductBranches,
-    OwnerCreatedComponentCustodyRecord, OwnerRetirementWork, PerformedRuntimeWorldBootstrap,
-    PreparedProductExactHistoryPage, ProductBranchAncestorSelection,
-    ProductBranchAncestorSelectionDenial, ProductBranchCreationIntent, ProductBranchCreationPlans,
-    ProductBranchCurrentnessFailure, ProductBranchHistoryTraversal, ProductBranchInventoryDenial,
-    ProductBranchName, ProductBranchNameDenial, ProductBranchObservation,
-    ProductBranchObservationMismatch, ProductBranchObservationMismatchAxis,
+    CurrentProductHead, ObservedProductBranches, OwnerRetirementWork,
+    PerformedRuntimeWorldBootstrap, PreparedProductExactHistoryPage,
+    ProductBranchAncestorSelection, ProductBranchAncestorSelectionDenial,
+    ProductBranchCreationIntent, ProductBranchCreationPlans, ProductBranchCurrentnessFailure,
+    ProductBranchHistoryTraversal, ProductBranchInventoryDenial, ProductBranchName,
+    ProductBranchObservation, ProductBranchObservationMismatchAxis,
     ProductBranchReferenceDescription, ProductBranchReferenceReadmissionDenial,
     ProductBranchReferenceSnapshot, ProductBranchRetirementReport, ProductExactHistoryCursor,
     ProductExactHistoryDenial, ProductExactHistoryPage, RecoveredRuntimeWorldRootAuthority,
@@ -57,7 +53,6 @@ pub use crate::branch::{
     RuntimeWorldBootstrapNoEffectCause, RuntimeWorldBootstrapOutcome,
     RuntimeWorldBranchAdmissionDenial, RuntimeWorldBranchRetirementDenial,
     SignalBranchCreationPlan, WorldDurableBootstrapOutcome, WorldDurableBootstrapRefusal,
-    PRODUCT_BRANCH_REFERENCE_DESCRIPTION_VERSION,
 };
 
 pub use crate::budget::{
@@ -72,8 +67,7 @@ pub use crate::history::{
     CompositeAncestorSelectionDenial, CompositeCallerCorrelation, CompositeCommitParent,
     CompositeCommitProvenance, CompositeComponentChangePosture, CompositeHistoryCatalogDenial,
     CompositeHistoryTraversal, CompositeRuntimeWorldCommit, CompositeSignalPublicationIdentity,
-    HistoryCatalogCounters, HistoryMetadataLedger, HistoryReclamationDenial, OrdinaryParent,
-    RetiredBranchHistoryRelease, RuntimeWorldPerformedPublicationProtection,
+    HistoryReclamationDenial, RuntimeWorldPerformedPublicationProtection,
     RuntimeWorldPublicationCursor, RuntimeWorldPublicationFrontier, RuntimeWorldPublicationPage,
     RuntimeWorldPublicationRow, WorldObservedHomePublication, WorldObservedMemoryPublication,
     WorldReadmittedPublication, WorldReadmittedPublicationDenial,
@@ -81,15 +75,12 @@ pub use crate::history::{
 
 pub use crate::identity::{
     CompositeBasisKey, CompositeCommitIdentity, CompositePublicationAttemptIdentity,
-    EphemeralWorldOwnerIdentity, ProductBranchIdentity, ProductBranchIncarnation,
-    ProductBranchReferenceGeneration, ProductUnpublishedOwnerEffectsIdentity,
-    RuntimeWorldBootstrapAttemptIdentity, RuntimeWorldIdentityExhaustion,
-    RuntimeWorldIdentityFamily, RuntimeWorldOwnerIdentity,
+    ProductBranchIdentity, ProductBranchIncarnation, ProductBranchReferenceGeneration,
+    ProductUnpublishedOwnerEffectsIdentity, RuntimeWorldOwnerIdentity,
 };
 pub use crate::publication::{
     home_transition_caller_association_commitment, ReservedWorldHomeTransitionAssignments,
-    WorldDurablePublicationDenial, WorldDurablePublicationOutcome,
-    WorldHomeTransitionEffectControlForTest, WorldHomeTransitionEffectDenial,
+    WorldDurablePublicationDenial, WorldDurablePublicationOutcome, WorldHomeTransitionEffectDenial,
     WorldHomeTransitionEffectInterruption, WorldHomeTransitionEffectOutcome,
     WorldHomeTransitionEffectProgress, WorldHomeTransitionOpenResumeDenial,
     WorldHomeTransitionOpenResumeRefused, WorldHomeTransitionReservationRefusal,
@@ -102,62 +93,53 @@ pub use crate::publication::{
 };
 
 pub use crate::lifecycle::{
-    MissingRuntimeWorldInput, PreparedWorldHomeProgramBinding, PreparedWorldRelationalCutover,
-    RuntimeWorldBranchCreationCompletion, RuntimeWorldBranchCreationNoEffect,
-    RuntimeWorldBranchCreationOutcome, RuntimeWorldBranchCreationRelease, RuntimeWorldBranchPort,
-    RuntimeWorldBuildDenial, RuntimeWorldClock, RuntimeWorldClockSource, RuntimeWorldCloseDenial,
-    RuntimeWorldCloseReport, RuntimeWorldExecutionPlacement, RuntimeWorldHistoryCustodyPort,
+    MissingRuntimeWorldInput, RuntimeWorldBranchCreationCompletion,
+    RuntimeWorldBranchCreationNoEffect, RuntimeWorldBranchCreationOutcome,
+    RuntimeWorldBranchCreationRelease, RuntimeWorldBranchPort, RuntimeWorldClock,
+    RuntimeWorldClockSource, RuntimeWorldCloseDenial, RuntimeWorldCloseReport,
+    RuntimeWorldExecutionPlacement, RuntimeWorldHistoryCustodyPort,
     RuntimeWorldHomeBranchCreationRequest, RuntimeWorldInspectionPort, RuntimeWorldInstant,
     RuntimeWorldLifecyclePort, RuntimeWorldObservationPort,
     RuntimeWorldOwnedAsyncManagedRevalidationDenial, RuntimeWorldOwnedAsyncRequestAdmissionDenial,
-    RuntimeWorldOwnedAsyncRevalidationDenial, RuntimeWorldOwner, RuntimeWorldOwnerBuilder,
-    RuntimeWorldOwnerLifecycleObservation, RuntimeWorldOwnerUnavailable,
-    RuntimeWorldPreCloseAdmission, RuntimeWorldPublicationPort, RuntimeWorldRecoveredCustodyReport,
-    RuntimeWorldRecoveryPort, RuntimeWorldResultSnapshotCleanup,
-    RuntimeWorldResultSnapshotCleanupDenial, RuntimeWorldResultSnapshotCleanupProgress,
-    RuntimeWorldResultSnapshotCleanupReport, RuntimeWorldRetainedRecordReport,
-    RuntimeWorldServiceDenial, RuntimeWorldUnboundHomeBuilder, WorldHomeProgramBindingDenial,
-    WorldSignalForkPreparationDenial, WorldSignalLegDenial,
+    RuntimeWorldOwner, RuntimeWorldOwnerBuilder, RuntimeWorldOwnerLifecycleObservation,
+    RuntimeWorldOwnerUnavailable, RuntimeWorldPublicationPort, RuntimeWorldRecoveryPort,
+    RuntimeWorldResultSnapshotCleanup, RuntimeWorldResultSnapshotCleanupDenial,
+    RuntimeWorldResultSnapshotCleanupProgress, RuntimeWorldServiceDenial,
+    RuntimeWorldUnboundHomeBuilder, WorldHomeProgramBindingDenial, WorldSignalLegDenial,
 };
 
 pub use crate::publication::{
-    CompositeAttemptCancellationPosture, CompositeAttemptProgress, CompositeComponentIntent,
-    CompositeLateCancellationPosture, CompositeOwnerExecutionResults,
-    CompositePublicationCostCounters, CompositePublicationIntent, CompositePublicationOrder,
-    CompositeRelationalOwnerResult, CompositeSignalOwnerResult, ConsumedCompositePublication,
-    CurrentProductReadDependencyDenial, NoEffectCause, NoEffectCompositePublication,
-    PerformedCompositePublication, PlannedProductReferenceSuccessor,
+    CompositeAttemptProgress, CompositeComponentIntent, CompositeOwnerExecutionResults,
+    CompositePublicationCostCounters, CompositePublicationIntent, CompositeRelationalOwnerResult,
+    ConsumedCompositePublication, CurrentProductReadDependencyDenial, NoEffectCause,
+    NoEffectCompositePublication, PerformedCompositePublication, PlannedProductReferenceSuccessor,
     PreparedCompositePublicationWithSignal, PreparedCompositePublicationWithoutSignal,
-    PreparedConditionalDefinitionRecovery, RelationalAttemptProgress,
-    RelationalAttemptProgressPosture, RelationalComponentPlan, RelationalComponentPlanPosture,
-    RuntimeWorldCancellationSource, RuntimeWorldCancellationToken,
-    RuntimeWorldConditionalDefinitionPublicationOutcome, RuntimeWorldPublicationOutcome,
-    RuntimeWorldPublicationPhase, RuntimeWorldUnpublishedConditionalDefinition,
-    SignalAttemptProgress, SignalAttemptProgressPosture, SignalComponentPlan,
+    PreparedConditionalDefinitionRecovery, RuntimeWorldCancellationSource,
+    RuntimeWorldCancellationToken, RuntimeWorldConditionalDefinitionPublicationOutcome,
+    RuntimeWorldPublicationOutcome, RuntimeWorldPublicationPhase,
+    RuntimeWorldUnpublishedConditionalDefinition, SignalAttemptProgress,
     SignalComponentPlanPosture, WithSignal, WithoutSignal,
 };
 
 pub use crate::recovery::{
-    PerformedPublicationRecoveryDenial, ProductUnpublishedCause, ProductUnpublishedCleanup,
-    ProductUnpublishedNextAction, ProductUnpublishedOwnerEffects, ProductUnpublishedRecoveryHandle,
-    ProductUnpublishedRetentionPosture, RecoveryContinuationContract, RuntimeWorldRecoveryDenial,
-    RuntimeWorldSettledRelationalAdoptionDenial, WorldRecoveredContinuationDenial,
-    WorldRecoveredContinuationOutcome, WorldRecoveredReleaseOutcome,
-    WorldRecoveredUnpublishedEffects, WorldReleasedEffects, WorldReleasedOriginal,
-    WorldReleasedOriginalPage,
+    ProductUnpublishedCause, ProductUnpublishedCleanup, ProductUnpublishedNextAction,
+    ProductUnpublishedOwnerEffects, ProductUnpublishedRecoveryHandle, RecoveryContinuationContract,
+    RuntimeWorldRecoveryDenial, RuntimeWorldSettledRelationalAdoptionDenial,
+    WorldRecoveredContinuationDenial, WorldRecoveredContinuationOutcome,
+    WorldRecoveredReleaseOutcome, WorldRecoveredUnpublishedEffects, WorldReleasedEffects,
+    WorldReleasedOriginal,
 };
 
 pub use crate::inspection::{
-    RuntimeWorldHistorySnapshot, RuntimeWorldRecoveredOriginal, RuntimeWorldRecoveryCosts,
-    RuntimeWorldRecoveryCursor, RuntimeWorldRecoveryPage, RuntimeWorldRecoveryRecordState,
-    RuntimeWorldRecoveryRow, RuntimeWorldRecoverySnapshot, RuntimeWorldRetentionEntry,
-    RuntimeWorldRetentionInspectionDenial, RuntimeWorldRetentionKey, RuntimeWorldRetentionSnapshot,
+    RuntimeWorldHistorySnapshot, RuntimeWorldRecoveredOriginal, RuntimeWorldRecoveryCursor,
+    RuntimeWorldRecoveryPage, RuntimeWorldRecoveryRecordState, RuntimeWorldRetentionKey,
+    RuntimeWorldRetentionSnapshot,
 };
 
 pub use crate::retention::frontier_pin::{
     FrontierPinCustody, HomeFrontierComponents, HomeRootManifest, LeaseState, LeaseTransition,
     NestedDropPolicy, PhysicalRootPointer, PinId, PinScope, PinSpec, PinnedFrontierLease,
-    RetentionPortDenial, RuntimeWorldRetentionPort, HOME_ROOT_MANIFEST_VERSION,
+    RetentionPortDenial, RuntimeWorldRetentionPort,
 };
 pub use crate::retention::historical_cursor::{
     AdmittedHistoricalProjection, BranchOriginIdentity, CanonicalCursorKey, CanonicalKeyDomain,
@@ -168,14 +150,11 @@ pub use crate::retention::historical_cursor::{
     PROJECTION_CANONICAL_FULL, PROJECTION_CANONICAL_HEAD_ONLY, PROJECTION_CANONICAL_KEYS_ONLY,
     PROJECTION_QUERY_ROWS, RETAINED_BASIS_TOKEN_PREFIX, RETAINED_BASIS_TOKEN_VERSION,
 };
-pub use crate::retention::{RetentionObligationDenial, RetentionTransferDenial};
 
 pub use worth_relational::facade::transactions::CommitResult;
 
 pub use crate::lifecycle::{
-    RuntimeWorldOperationControlForTest, RuntimeWorldPerformedPublicationObservationForTest,
-    RuntimeWorldProductComparePauseForTest, RuntimeWorldProductCurrentnessPauseForTest,
-    RuntimeWorldRecoveredDispositionObservationForTest,
+    RuntimeWorldOperationControlForTest, RuntimeWorldProductCurrentnessPauseForTest,
 };
 
 pub use crate::lifecycle::{

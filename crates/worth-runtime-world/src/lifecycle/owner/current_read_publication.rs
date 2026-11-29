@@ -10,9 +10,6 @@ use worth_relational::facade::mvcc::{
 };
 
 use super::RuntimeWorldOwnerRoot;
-mod memory_cutover;
-pub use memory_cutover::PreparedWorldRelationalCutover;
-pub(crate) use memory_cutover::RelationalCutoverHandoff;
 
 impl<D, I, E, Ctx, T> RuntimeWorldOwnerRoot<D, I, E, Ctx, T>
 where
@@ -42,15 +39,9 @@ where
         attempt: &mut ReservedCompositePublicationAttempt,
         candidate: PreparedRelationalCommitCandidate,
         cancellation: &crate::publication::RuntimeWorldCancellationToken,
-        handoff: Option<&mut RelationalCutoverHandoff<'_>>,
     ) -> Result<RelationalPublicationOutcome, NoEffectCause> {
         let port = self.state.relational_services().publication_port();
         let Some(current) = attempt.plan().relational().current_read() else {
-            if handoff.is_some() {
-                return Err(NoEffectCause::CurrentReadDependency(
-                    Denial::CurrentReadRequired,
-                ));
-            }
             return Ok(port.compare_and_publish(execution, candidate));
         };
         let scope = self
@@ -74,69 +65,19 @@ where
             }
             Ok(())
         };
-        // The scope owns an operation, but holds no cell guard during Native
-        // companion preparation or owning cleanup. No Signal/World effect runs
-        // inside the purpose-specific cutover receiver; the final cutoff runs
-        // under the guarded scope immediately before Native publication.
+        // Native prepares its companion before World acquires the currentness
+        // guard. The final cutoff runs under that guard before Native moves.
         let scoped = match port.with_prepared_memory_cutover(execution, candidate, |cutover| {
-            let Some(handoff) = handoff else {
-                if let Err(cause) = pre_lock_stop() {
-                    return (None, Some(cause), None);
-                }
-                return (
-                    Some(scope.perform_memory_publication(cutover, None, &cutoff)),
-                    None,
-                    None,
-                );
-            };
-            let mut scope = Some(scope);
-            let mut guarded = None;
-            let mut cutoff_stop = None;
-            let mut perform = |native, narrowing_deadline| {
-                if let Err(cause) = pre_lock_stop() {
-                    cutoff_stop = Some(cause);
-                    return;
-                }
-                guarded = Some(
-                    scope
-                        .take()
-                        .expect("one World token consumes one scope")
-                        .perform_memory_publication(native, narrowing_deadline, &cutoff),
-                );
-            };
-            let unwind = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                handoff(PreparedWorldRelationalCutover::new(
-                    cutover,
-                    current,
-                    expected_head,
-                    &mut perform,
-                ));
-            }))
-            .err();
-            (guarded, cutoff_stop, unwind)
+            pre_lock_stop()?;
+            scope.perform_memory_publication(cutover, &cutoff)
         }) {
             Ok(scoped) => scoped,
             Err(outcome) => return Ok(outcome),
         };
-        let ((guarded, cutoff_stop, unwind), publication) = scoped.into_parts();
-        if let Some(payload) = unwind {
-            // Native returned the actual outcome after all callback/World
-            // guards and owning preflight cleanup. Preserve its occurrence
-            // before the original caller panic abandons the World attempt.
-            if let Some(RelationalPublicationOutcome::Performed(performed)) = &publication {
-                attempt.record_relational_performed(performed);
-            }
-            drop(publication);
-            std::panic::resume_unwind(payload);
-        }
+        let (guarded, publication) = scoped.into_parts();
         match publication {
-            // An actual Native fact wins over the caller's callback result.
             Some(outcome) => Ok(outcome),
-            None => Err(cutoff_stop
-                .or_else(|| guarded.and_then(Result::err))
-                .unwrap_or(NoEffectCause::CurrentReadDependency(
-                    Denial::CutoverNotPerformed,
-                ))),
+            None => Err(guarded.expect_err("guarded cutover returned no Native outcome")),
         }
     }
 

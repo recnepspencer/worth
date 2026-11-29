@@ -62,8 +62,7 @@ pub(crate) use cancellation::RuntimeWorldCancellationBoundary;
 pub use cancellation::{RuntimeWorldCancellationSource, RuntimeWorldCancellationToken};
 pub(crate) use component_plan::lower_component_plans;
 pub use component_plan::{
-    LoweredOwnerComponentPlan, RelationalComponentPlan, RelationalComponentPlanPosture,
-    SignalComponentPlan, SignalComponentPlanPosture,
+    LoweredOwnerComponentPlan, RelationalComponentPlanPosture, SignalComponentPlanPosture,
 };
 pub use conditional_definition::{
     RuntimeWorldConditionalDefinitionPublicationOutcome,
@@ -112,3 +111,6 @@ pub use performed::{
     ConsumedPublicationRetirementProgress, PreparedConsumedPublicationRetirement,
     RetiredConsumedPublication,
 };
+
+#[cfg(test)]
+pub(crate) use component_plan::{RelationalComponentPlan, SignalComponentPlan};

@@ -18,7 +18,9 @@ pub use worth_query_execution_lineage::facade::primary_graph::application_query:
 pub use fact_conversion::SourceFactExpansionControl;
 
 pub mod prepared_expectation;
-pub mod result_set;
+pub mod result_set {
+    pub use worth_query_execution_attempt::facade::domain_computation::primary_graph::application_query::observed_source::result_set::WorthQueryObservedResultSet;
+}
 pub mod retained_dependencies;
 mod workflow_capture;
 pub use prepared_expectation::WorthQueryPendingSourceExpectation;

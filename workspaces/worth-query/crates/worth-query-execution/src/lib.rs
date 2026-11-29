@@ -13,7 +13,13 @@
 // depth in both ownership courts and rustdoc.
 #![recursion_limit = "256"]
 
-mod basis;
+mod basis {
+    pub use worth_query_execution_runtime::facade::basis::*;
+
+    #[cfg(test)]
+    #[path = "mod_inline_type_budget.rs"]
+    pub(crate) mod inline_type_budget;
+}
 mod domain_computation;
 pub(crate) use worth_query_execution_foundation::facade::{
     equality_type_id, execution_digest, relational_snapshot_release,

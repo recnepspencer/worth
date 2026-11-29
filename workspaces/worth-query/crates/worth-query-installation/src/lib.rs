@@ -157,19 +157,15 @@ pub mod facade {
     };
     pub use crate::application_aftermath::{
         aftermath_owner_identity_digest, derive_published_posture,
-        AftermathLoweringCorrespondenceCatalog, CompensatableNextActionContract,
-        CompensateNextAction, InstalledAftermathNextActionContract,
-        InstalledAftermathPostcondition, InstalledAftermathRecoveryContract, InstalledCompensation,
-        InstalledCorrectionAuthority, InstalledCorrectionBinding, InstalledCorrectionMechanism,
-        InstalledExternalEffectContract, InstalledExternalEffectPosture,
-        InstalledLoweringCorrespondence, InstalledLoweringCorrespondenceRef,
-        InstalledPreImageDemand, InstalledPreImageLocus, InstalledPreImageRelationLocus,
-        InstalledRecordedInverse, IrreversibleNextActionContract, PublishedAftermathPosture,
-        ReconcilableNextActionContract, ReconcileNextAction, ReversibleNextActionContract,
-        UndoViaRecordedInverse, WorthQueryAftermathCanonicalArtifact,
-        WorthQueryAftermathInstallationDenial, WorthQueryAftermathInstallationDenialKind,
-        WorthQueryInstalledAftermathContract, WorthQueryInstalledAftermathIdentity,
-        WorthQueryInstalledReconciliationProcedure,
+        AftermathLoweringCorrespondenceCatalog, InstalledAftermathPostcondition,
+        InstalledAftermathRecoveryContract, InstalledCompensation, InstalledCorrectionAuthority,
+        InstalledCorrectionBinding, InstalledCorrectionMechanism, InstalledExternalEffectContract,
+        InstalledExternalEffectPosture, InstalledLoweringCorrespondence,
+        InstalledLoweringCorrespondenceRef, InstalledPreImageDemand, InstalledPreImageLocus,
+        InstalledPreImageRelationLocus, PublishedAftermathPosture,
+        WorthQueryAftermathCanonicalArtifact, WorthQueryAftermathInstallationDenial,
+        WorthQueryAftermathInstallationDenialKind, WorthQueryInstalledAftermathContract,
+        WorthQueryInstalledAftermathIdentity, WorthQueryInstalledReconciliationProcedure,
     };
     pub use crate::application_capability::{
         derive_capability_revocation_proposal_identity, derive_delegation_proposal_identity,

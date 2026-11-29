@@ -33,6 +33,7 @@ pub enum ComponentBranchTarget {
     },
 }
 
+#[cfg(test)]
 impl ComponentBranchTarget {
     pub const fn component(&self) -> CustodyComponent {
         match self {
@@ -71,6 +72,7 @@ impl OwnerCreatedComponentCustodyRecord {
         }
     }
 
+    #[cfg(test)]
     pub const fn component(&self) -> CustodyComponent {
         self.target.component()
     }
@@ -83,6 +85,7 @@ impl OwnerCreatedComponentCustodyRecord {
         self.incarnation
     }
 
+    #[cfg(test)]
     pub const fn target(&self) -> &ComponentBranchTarget {
         &self.target
     }

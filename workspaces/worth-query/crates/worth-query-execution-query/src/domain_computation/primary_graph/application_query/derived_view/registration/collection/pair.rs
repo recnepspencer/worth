@@ -19,7 +19,11 @@ mod reconcile;
 mod reconstruct_dependent;
 mod reconstruct_lazy;
 mod reconstruct_parallel;
-pub mod reconstruction;
+pub mod reconstruction {
+    //! Canonical membership staging and calling-thread custody for pair reconstruction.
+    pub mod membership;
+    pub mod owner_stage;
+}
 use super::super::super::reconstruction_denial;
 mod refresh_batch;
 

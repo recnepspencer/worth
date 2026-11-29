@@ -4,8 +4,11 @@ mod audit;
 mod definition;
 mod enumeration;
 mod history_page;
-mod history_view;
-pub(in crate::domain_computation::primary_graph) mod indexes;
+
+pub(in crate::domain_computation::primary_graph) mod indexes {
+    //! Native derived index identities used by bounded governed instance pages.
+    pub(in crate::domain_computation::primary_graph) use worth_query_execution_layout::facade::WorkflowReadIndexes;
+}
 mod original_intent;
 mod read;
 mod selection;

@@ -30,7 +30,10 @@ pub mod equality_index_residency;
 pub mod execution_memory;
 pub mod external_dispatch_attempt;
 pub mod graph_participation;
-pub mod home_retirement;
+pub mod home_retirement {
+    pub mod participation;
+    pub use participation::PrimaryGraphParticipationCustody;
+}
 pub mod home_retirement_denial;
 pub mod inbound_occurrence;
 pub mod inbound_publication;

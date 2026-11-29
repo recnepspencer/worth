@@ -21,13 +21,19 @@ pub use worth_query_execution_runtime::facade::{
 pub mod authorization;
 pub mod execution_runtime;
 pub mod lineage_ports;
-pub mod managed_run;
+pub mod managed_run {
+    pub use worth_query_execution_runtime::facade::managed_run::*;
+
+    #[cfg(test)]
+    #[path = "mod_inline_type_budget.rs"]
+    pub(crate) mod inline_type_budget;
+}
 pub mod primary_graph;
 pub use product_publication::{
     WorthQueryProductPreparationPending, WorthQueryProductPreparationRefusal,
     WorthQueryProductPreparationRefused, WorthQueryProductPreparationStage,
 };
-pub mod provider_session;
+pub use worth_query_execution_attempt::facade::domain_computation::provider_session;
 pub mod runtime_ports;
 
 pub use artifact_owner::{

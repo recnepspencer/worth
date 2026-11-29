@@ -4,7 +4,10 @@ pub mod execution_custody;
 pub mod historical_authority;
 mod product_admission;
 mod selected_indexes;
-mod truth_view_admission;
+mod truth_view_admission {
+    mod historical;
+    mod validation;
+}
 
 pub use admission::{
     admit_application_query_basis, admit_application_query_permission_basis,

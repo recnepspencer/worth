@@ -9,9 +9,7 @@ mod manifest;
 #[cfg(test)]
 mod tests;
 
-pub use manifest::{
-    HomeFrontierComponents, HomeRootManifest, PhysicalRootPointer, HOME_ROOT_MANIFEST_VERSION,
-};
+pub use manifest::{HomeFrontierComponents, HomeRootManifest, PhysicalRootPointer};
 
 /// Opaque pin identity, strictly monotone within one Home.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]

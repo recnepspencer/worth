@@ -125,13 +125,12 @@ impl<'selected> ProductBranchCurrentnessScope<'selected> {
     pub(crate) fn perform_memory_publication(
         self,
         cutover: worth_relational::facade::mvcc::PreparedMemoryRelationalCutover<'_, '_, '_>,
-        deadline: Option<crate::lifecycle::RuntimeWorldInstant>,
         cutoff: &crate::publication::ProductMovementCutoff,
     ) -> Result<(), crate::publication::NoEffectCause> {
         match self.while_locked(cutover, |cutover| {
-            cutoff.check_memory_cutover(deadline)?;
+            cutoff.check_memory_cutover()?;
             let mut native_cutoff_stop = None;
-            let mut allow_effect = || match cutoff.check_memory_cutover(deadline) {
+            let mut allow_effect = || match cutoff.check_memory_cutover() {
                 Ok(()) => true,
                 Err(denial) => {
                     native_cutoff_stop = Some(denial);

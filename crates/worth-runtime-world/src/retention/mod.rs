@@ -14,10 +14,10 @@ pub(crate) use component_obligation::{
     PublicationRetentionObligation, RetainedPartialRetentionObligation,
 };
 pub(crate) use obligation_transfer::{ProductHeadRetentionTransfer, RetentionTransferReceipt};
-#[allow(unused_imports)]
 pub(crate) use registry::{ReservedComponentPinPairCapacity, RuntimeWorldRetentionOwner};
-#[allow(unused_imports)]
-pub(crate) use unique_component_pin::{ExactComponentBasisKey, ExactComponentPinRequest};
+pub(crate) use unique_component_pin::ExactComponentBasisKey;
+#[cfg(test)]
+pub(crate) use unique_component_pin::ExactComponentPinRequest;
 
 pub use obligation_transfer::RetentionTransferDenial;
 pub use registry::RetentionObligationDenial;

@@ -10,7 +10,6 @@ use std::sync::{
 use std::time::Duration;
 #[path = "operation_control/recovered_disposition.rs"]
 mod recovered_disposition;
-pub use recovered_disposition::RuntimeWorldRecoveredDispositionObservationForTest;
 
 #[path = "operation_control/currentness_hold.rs"]
 mod currentness_hold;
@@ -18,7 +17,6 @@ pub(crate) use currentness_hold::ProductCurrentnessLatchForTest;
 pub use currentness_hold::RuntimeWorldProductCurrentnessPauseForTest;
 #[path = "operation_control/performed_publication.rs"]
 mod performed_publication;
-pub use performed_publication::RuntimeWorldPerformedPublicationObservationForTest;
 
 #[derive(Clone, Default)]
 pub struct RuntimeWorldOperationControlForTest {

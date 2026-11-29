@@ -8,7 +8,8 @@ use worth_relational::facade::mvcc::{RelationalPublicationDeferred, RelationalPu
 pub(super) struct RelationalExecutionFailure {
     pub(super) cause: ProductUnpublishedCause,
     pub(super) no_effect: NoEffectCause,
-    pub(super) native_unique_field_denial: Option<std::sync::Arc<worth_relational::facade::mvcc::RelationalPublicationDenial>>,
+    pub(super) native_unique_field_denial:
+        Option<std::sync::Arc<worth_relational::facade::mvcc::RelationalPublicationDenial>>,
     pub(super) partial: RelationalAttemptProgress,
 }
 
@@ -26,7 +27,6 @@ where
         execution: worth_execution::ExecutionRequest<'_, '_>,
         attempt: &mut crate::publication::ReservedCompositePublicationAttempt,
         cancellation: &crate::publication::RuntimeWorldCancellationToken,
-        handoff: Option<&mut super::super::RelationalCutoverHandoff<'_>>,
     ) -> Result<RelationalAttemptProgress, RelationalExecutionFailure> {
         match attempt.plan().relational().posture() {
             crate::publication::RelationalComponentPlanPosture::RetainExact => {
@@ -41,13 +41,7 @@ where
                     .take_relational_candidate()
                     .ok_or_else(|| pre_effect_failure(NoEffectCause::PreEffectFailure))?;
                 attempt.counters_mut().record_relational_owner_contact();
-                self.publish_relational_candidate(
-                    &execution,
-                    attempt,
-                    candidate,
-                    cancellation,
-                    handoff,
-                )
+                self.publish_relational_candidate(&execution, attempt, candidate, cancellation)
             }
             crate::publication::RelationalComponentPlanPosture::AdoptSettled => attempt
                 .take_settled_relational_adoption()
@@ -62,16 +56,9 @@ where
         attempt: &mut crate::publication::ReservedCompositePublicationAttempt,
         candidate: worth_relational::facade::mvcc::PreparedRelationalCommitCandidate,
         cancellation: &crate::publication::RuntimeWorldCancellationToken,
-        handoff: Option<&mut super::super::RelationalCutoverHandoff<'_>>,
     ) -> Result<RelationalAttemptProgress, RelationalExecutionFailure> {
         match self
-            .publish_relational_with_current_read(
-                execution,
-                attempt,
-                candidate,
-                cancellation,
-                handoff,
-            )
+            .publish_relational_with_current_read(execution, attempt, candidate, cancellation)
             .map_err(pre_effect_failure)?
         {
             RelationalPublicationOutcome::RequestStopped(stop) => {

@@ -19,7 +19,7 @@ use crate::domain_computation::primary_graph::{
     WorthQueryApplicationObservedFact, WorthQuerySelectedProductOperation,
 };
 use worth_query_execution_contracts::facade::WorthQueryProgramPublicationAccess;
-mod inventory;
+use worth_query_execution_attempt::facade::domain_computation::primary_graph::workflow::captured_input::inventory;
 pub use worth_query_execution_attempt::facade::domain_computation::primary_graph::workflow::captured_input::support;
 pub use inventory::inventory_identity;
 pub use inventory::WorkflowCapturedInputs;

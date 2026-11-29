@@ -63,7 +63,7 @@
 //! use worth_query_decl::facade::application_identity::ApplicationIdentityNamespace;
 //! use worth_query_decl::facade::application_query::*;
 //! use worth_query_decl::facade::application_schema::{fragment::*, *};
-//! use worth_query_decl::facade::typed::ScalarAspectType;
+//! use worth_query_decl::facade::application_schema::ScalarAspectType;
 //! use worth_query_decl::facade::{
 //!     authentication::*, worth_query_identity_namespace, worth_query_native_scalar_bindings,
 //!     worth_query_structured_value_binding, WorthQuery, WorthQueryRecord, WorthQuerySchema,
@@ -137,7 +137,7 @@
 //! use worth_query_decl::facade::application_identity::ApplicationIdentityNamespace;
 //! use worth_query_decl::facade::application_query::*;
 //! use worth_query_decl::facade::application_schema::{fragment::*, *};
-//! use worth_query_decl::facade::typed::ScalarAspectType;
+//! use worth_query_decl::facade::application_schema::ScalarAspectType;
 //! use worth_query_decl::facade::{
 //!     authentication::*, worth_query_identity_namespace, worth_query_native_scalar_bindings,
 //!     worth_query_structured_value_binding, WorthQuery, WorthQueryRecord, WorthQuerySchema,

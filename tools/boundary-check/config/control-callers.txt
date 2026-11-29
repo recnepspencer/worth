@@ -434,7 +434,6 @@ crates/worth-relational-durability/ crates/worth-court-relational-certification/
 crates/worth-relational-branch/ crates/worth-court-relational-certification/tests/worth_court_relational_certification/relational/relational_certification/owner_service_completion/current_read_publication/critical_section.rs
 crates/worth-relational/ crates/worth-court-relational-certification/tests/worth_court_relational_certification/relational/relational_certification/owner_service_completion/current_read_publication/scoped_cutover/deadline.rs
 crates/worth-relational/ crates/worth-court-relational-certification/tests/worth_court_relational_certification/relational/restoration_header/mod.rs
-crates/worth-relational/ crates/worth-court-runtime-world/tests/worth_court_runtime_world/runtime_world/court/current_read/memory_handoff/deadline.rs
 crates/worth-relational/ crates/worth-court-runtime-world/tests/worth_court_runtime_world/support/court/ordinary_context/operation_control/combined_race/declarations.rs
 crates/worth-relational/ crates/worth-runtime-bridge/src/relational_source/runtime_source/lock_observation.rs
 crates/worth-relational/ workspaces/worth-query/crates/worth-query-certification/fixtures/consumer_entry/topology_entry/src/checkpoint_recovery/parallel_history/matrix/applied_current_output.rs
@@ -470,8 +469,6 @@ crates/worth-runtime-bridge/ workspaces/worth-query/crates/worth-query-execution
 crates/worth-runtime-bridge/ workspaces/worth-query/crates/worth-query-execution-query/src/domain_computation/primary_graph/application_runtime/operation_control.rs
 crates/worth-runtime-bridge/ workspaces/worth-query/crates/worth-query-execution-runtime/src/domain_computation/execution_runtime/product_world/source_owner.rs
 crates/worth-runtime-world/ crates/worth-court-runtime-world/tests/worth_court_runtime_world/runtime_world/court/current_read/guarded_cutover.rs
-crates/worth-runtime-world/ crates/worth-court-runtime-world/tests/worth_court_runtime_world/runtime_world/court/current_read/memory_handoff.rs
-crates/worth-runtime-world/ crates/worth-court-runtime-world/tests/worth_court_runtime_world/runtime_world/court/current_read/memory_handoff/deadline.rs
 crates/worth-runtime-world/ crates/worth-court-runtime-world/tests/worth_court_runtime_world/runtime_world/court/current_read/mod.rs
 crates/worth-runtime-world/ crates/worth-court-runtime-world/tests/worth_court_runtime_world/runtime_world/court/operation_control/races/mod.rs
 crates/worth-runtime-world/ crates/worth-court-runtime-world/tests/worth_court_runtime_world/runtime_world/court/retention/owner_evidence/recovered_owners.rs

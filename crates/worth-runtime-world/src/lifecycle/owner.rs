@@ -24,8 +24,6 @@ pub(crate) use branch_service::WorldDurableCreationCustody;
 mod checkpoint_origin;
 mod construction;
 mod current_read_publication;
-pub use current_read_publication::PreparedWorldRelationalCutover;
-pub(crate) use current_read_publication::RelationalCutoverHandoff;
 mod execution_service;
 mod history_custody_service;
 mod inspection_service;
@@ -46,7 +44,6 @@ pub(crate) use operation::{
 };
 pub use owned_async_product::{
     RuntimeWorldOwnedAsyncManagedRevalidationDenial, RuntimeWorldOwnedAsyncRequestAdmissionDenial,
-    RuntimeWorldOwnedAsyncRevalidationDenial,
 };
 
 pub(crate) enum RuntimeWorldBootstrapState {

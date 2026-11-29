@@ -94,8 +94,8 @@ impl ApplicationScalarValueBinding for CountBinding {
     type Identity = ApplicationValueIsNotIdentity;
     type SignedAggregate = ApplicationValueSignedAggregateUnavailable;
     const IDENTITY_NAME: &'static str = "quote-count.count";
-    const SCALAR_FAMILY: worth_query_decl::facade::typed::ScalarAspectType =
-        worth_query_decl::facade::typed::ScalarAspectType::UInt64;
+    const SCALAR_FAMILY: worth_query_decl::facade::application_schema::ScalarAspectType =
+        worth_query_decl::facade::application_schema::ScalarAspectType::UInt64;
     const SUPPORTS_ADMITTED_DECODE: bool = U64ApplicationValueBinding::SUPPORTS_ADMITTED_DECODE;
     const NATIVE_INPUT_ADMISSION: Option<ApplicationNativeInputDecodeProfile> =
         U64ApplicationValueBinding::NATIVE_INPUT_ADMISSION;

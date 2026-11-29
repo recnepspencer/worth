@@ -1,8 +1,8 @@
 use super::*;
 use crate::facade::{
-    PerformedPublicationRecoveryDenial, RuntimeWorldPublicationOutcome, RuntimeWorldRetentionKey,
-    RuntimeWorldServiceDenial,
+    RuntimeWorldPublicationOutcome, RuntimeWorldRetentionKey, RuntimeWorldServiceDenial,
 };
+use crate::recovery::PerformedPublicationRecoveryDenial;
 #[test]
 fn public_performed_recovery_is_exclusive_and_history_has_real_pin_counts() {
     let (fixture, owner, expected) = super::public_ports::public_world();

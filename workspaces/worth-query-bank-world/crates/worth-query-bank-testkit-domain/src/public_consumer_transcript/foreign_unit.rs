@@ -71,7 +71,7 @@ impl ApplicationScalarValueBinding for UnitlessMoney {
     type Identity = <OriginalMoney as ApplicationScalarValueBinding>::Identity;
     type SignedAggregate = ApplicationValueSignedAggregateUnavailable;
     const IDENTITY_NAME: &'static str = OriginalMoney::IDENTITY_NAME;
-    const SCALAR_FAMILY: worth_query_decl::facade::typed::ScalarAspectType =
+    const SCALAR_FAMILY: worth_query_decl::facade::application_schema::ScalarAspectType =
         OriginalMoney::SCALAR_FAMILY;
     const FRAME: Option<ApplicationFrameIdentity> = OriginalMoney::FRAME;
     const SUPPORTS_ADMITTED_DECODE: bool = OriginalMoney::SUPPORTS_ADMITTED_DECODE;

@@ -24,11 +24,6 @@ pub(crate) trait RuntimeWorldInspectionService:
         maximum: NonZeroUsize,
     ) -> Result<crate::history::RuntimeWorldPublicationPage, CompositeHistoryCatalogDenial>;
 
-    fn publication_frontier_is_current(
-        &self,
-        frontier: &crate::history::RuntimeWorldPublicationFrontier,
-    ) -> Result<bool, CompositeHistoryCatalogDenial>;
-
     fn inspect_retention(
         &self,
         key: &crate::inspection::RuntimeWorldRetentionKey,

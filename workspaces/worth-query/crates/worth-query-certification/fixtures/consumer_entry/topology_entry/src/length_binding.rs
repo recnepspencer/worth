@@ -11,8 +11,8 @@ impl ApplicationScalarValueBinding for TopologyLengthBinding {
     type Identity = ApplicationValueIsNotIdentity;
     type SignedAggregate = ApplicationValueSignedAggregateUnavailable;
     const IDENTITY_NAME: &'static str = "worth.query.certification.positive-length.v1";
-    const SCALAR_FAMILY: worth_query_decl::facade::typed::ScalarAspectType =
-        worth_query_decl::facade::typed::ScalarAspectType::UInt64;
+    const SCALAR_FAMILY: worth_query_decl::facade::application_schema::ScalarAspectType =
+        worth_query_decl::facade::application_schema::ScalarAspectType::UInt64;
     const UNIT: Option<ApplicationUnitIdentity> = Some(ApplicationUnitIdentity::declared("Metre"));
     const FRAME: Option<ApplicationFrameIdentity> = Some(ApplicationFrameIdentity::declared(
         "worth.frames.model-local.v1",

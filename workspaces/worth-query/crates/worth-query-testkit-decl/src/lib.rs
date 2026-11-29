@@ -1,5 +1,4 @@
 //! Canonical Query fixture family.
-pub mod facade;
 pub mod fragment_auth_fixture;
 pub mod fragment_capacity_fixture;
 pub mod fragment_codec_fixture;
