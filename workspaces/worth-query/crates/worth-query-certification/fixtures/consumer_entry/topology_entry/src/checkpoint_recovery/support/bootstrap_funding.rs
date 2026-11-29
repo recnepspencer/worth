@@ -221,7 +221,7 @@ fn directory_reopen_refuses_the_original_cancelled_phase() {
         panic!("the original cancellation refuses reopen");
     };
     assert_eq!(
-        worth_execution::report::Reportable::denial_class(&refused),
+        worth_execution::report::Reportable::denial_class(refused.as_ref()),
         worth_execution::report::DenialClass::Cancelled,
         "reopen preserves the original request's cancellation"
     );
