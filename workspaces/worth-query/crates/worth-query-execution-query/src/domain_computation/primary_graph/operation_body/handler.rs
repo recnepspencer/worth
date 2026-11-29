@@ -1,6 +1,7 @@
 //! Lower installed literal guards/writes through the native handler phase owners.
 use super::super::{
-    CandidateWriter, DecisionReader, HandlerExecutionDenial, HandlerResult, OperationHandler,
+    CandidateWriter, DecisionReader, HandlerExecutionDenial, HandlerFailure, HandlerResult,
+    OperationHandler,
 };
 use super::{WorthQueryOperationBodyDecision, WorthQueryOperationBodyDenial};
 #[path = "handler/candidate.rs"]
@@ -78,22 +79,22 @@ where
         &self,
         input: &Binding::Input,
         reader: &mut DecisionReader<'_, '_, '_, Schema, Binding>,
-    ) -> HandlerResult<Binding::Decision, Binding::Denial> {
+    ) -> Result<Binding::Decision, HandlerFailure<Binding::Denial>> {
         match scope_expectations::evaluate(&self.body, reader) {
             HandlerResult::Completed(()) => {}
-            HandlerResult::DomainDenied(cause) => return HandlerResult::DomainDenied(cause),
-            HandlerResult::ExecutionDenied(cause) => return HandlerResult::ExecutionDenied(cause),
-            HandlerResult::Cancelled => return HandlerResult::Cancelled,
-            HandlerResult::DeadlineExceeded => return HandlerResult::DeadlineExceeded,
+            HandlerResult::DomainDenied(cause) => return Err(HandlerFailure::Domain(cause)),
+            HandlerResult::ExecutionDenied(cause) => return Err(HandlerFailure::Execution(cause)),
+            HandlerResult::Cancelled => return Err(HandlerFailure::cancelled()),
+            HandlerResult::DeadlineExceeded => return Err(HandlerFailure::deadline_exceeded()),
         }
         let findings = match reader.body_scope_requirements(&self.body) {
             Ok(findings) => findings,
-            Err(cause) => return HandlerResult::ExecutionDenied(cause),
+            Err(cause) => return Err(HandlerFailure::Execution(cause)),
         };
         if let Some(unmet) = findings.findings().iter().find(|finding| {
             finding.status() == super::WorthQueryOperationBodyRequirementStatus::Unmet
         }) {
-            return HandlerResult::DomainDenied(match unmet.identity() {
+            return Err(HandlerFailure::Domain(match unmet.identity() {
                 Some(identity) => WorthQueryOperationBodyDenial::DeclaredRequirementUnmet {
                     identity: identity.to_owned(),
                 },
@@ -105,79 +106,81 @@ where
                         field: field.field().to_owned(),
                     }
                 }
-            });
+            }));
         }
         drop(findings);
         let selections = match reader.body_selections(&self.selection_reads) {
             Ok(selections) => selections,
-            Err(cause) => return HandlerResult::ExecutionDenied(cause),
+            Err(cause) => return Err(HandlerFailure::Execution(cause)),
         };
         if let Err(cause) = super::output::require_related_outputs(&self.outputs, &selections) {
-            return HandlerResult::ExecutionDenied(HandlerExecutionDenial::new(cause));
+            return Err(HandlerFailure::Execution(HandlerExecutionDenial::new(
+                cause,
+            )));
         }
         let sources = match reader.body_created_sources(&self.body, &selections) {
             HandlerResult::Completed(sources) => sources,
-            HandlerResult::DomainDenied(cause) => return HandlerResult::DomainDenied(cause),
-            HandlerResult::ExecutionDenied(cause) => return HandlerResult::ExecutionDenied(cause),
-            HandlerResult::Cancelled => return HandlerResult::Cancelled,
-            HandlerResult::DeadlineExceeded => return HandlerResult::DeadlineExceeded,
+            HandlerResult::DomainDenied(cause) => return Err(HandlerFailure::Domain(cause)),
+            HandlerResult::ExecutionDenied(cause) => return Err(HandlerFailure::Execution(cause)),
+            HandlerResult::Cancelled => return Err(HandlerFailure::cancelled()),
+            HandlerResult::DeadlineExceeded => return Err(HandlerFailure::deadline_exceeded()),
         };
         let inputs = match reader.body_inputs(&self.body, &self.input_bindings) {
             HandlerResult::Completed(inputs) => inputs,
-            HandlerResult::DomainDenied(cause) => return HandlerResult::DomainDenied(cause),
-            HandlerResult::ExecutionDenied(cause) => return HandlerResult::ExecutionDenied(cause),
-            HandlerResult::Cancelled => return HandlerResult::Cancelled,
-            HandlerResult::DeadlineExceeded => return HandlerResult::DeadlineExceeded,
+            HandlerResult::DomainDenied(cause) => return Err(HandlerFailure::Domain(cause)),
+            HandlerResult::ExecutionDenied(cause) => return Err(HandlerFailure::Execution(cause)),
+            HandlerResult::Cancelled => return Err(HandlerFailure::cancelled()),
+            HandlerResult::DeadlineExceeded => return Err(HandlerFailure::deadline_exceeded()),
         };
         match super::input_expectation::evaluate(&self.body, inputs.as_ref(), reader) {
             HandlerResult::Completed(()) => {}
-            HandlerResult::DomainDenied(cause) => return HandlerResult::DomainDenied(cause),
-            HandlerResult::ExecutionDenied(cause) => return HandlerResult::ExecutionDenied(cause),
-            HandlerResult::Cancelled => return HandlerResult::Cancelled,
-            HandlerResult::DeadlineExceeded => return HandlerResult::DeadlineExceeded,
+            HandlerResult::DomainDenied(cause) => return Err(HandlerFailure::Domain(cause)),
+            HandlerResult::ExecutionDenied(cause) => return Err(HandlerFailure::Execution(cause)),
+            HandlerResult::Cancelled => return Err(HandlerFailure::cancelled()),
+            HandlerResult::DeadlineExceeded => return Err(HandlerFailure::deadline_exceeded()),
         }
         let creation_disposition =
             match reader.body_creation_disposition(&self.body, inputs.as_ref(), &selections) {
                 Ok(disposition) => disposition,
-                Err(cause) => return HandlerResult::ExecutionDenied(cause),
+                Err(cause) => return Err(HandlerFailure::Execution(cause)),
             };
         let retirements =
             match reader.body_retirements(&self.body, &self.retirement_inputs, inputs.as_ref()) {
                 HandlerResult::Completed(value) => value,
-                HandlerResult::DomainDenied(cause) => return HandlerResult::DomainDenied(cause),
+                HandlerResult::DomainDenied(cause) => return Err(HandlerFailure::Domain(cause)),
                 HandlerResult::ExecutionDenied(cause) => {
-                    return HandlerResult::ExecutionDenied(cause)
+                    return Err(HandlerFailure::Execution(cause))
                 }
-                HandlerResult::Cancelled => return HandlerResult::Cancelled,
-                HandlerResult::DeadlineExceeded => return HandlerResult::DeadlineExceeded,
+                HandlerResult::Cancelled => return Err(HandlerFailure::cancelled()),
+                HandlerResult::DeadlineExceeded => return Err(HandlerFailure::deadline_exceeded()),
             };
         let values = match reader.body_values(&self.values) {
             Ok(values) => values,
-            Err(cause) => return HandlerResult::ExecutionDenied(cause),
+            Err(cause) => return Err(HandlerFailure::Execution(cause)),
         };
         let path_writes = match reader.body_path_writes(&self.body) {
             Ok(targets) => targets,
-            Err(cause) => return HandlerResult::ExecutionDenied(cause),
+            Err(cause) => return Err(HandlerFailure::Execution(cause)),
         };
         let path_links = match reader.body_path_links(&self.body) {
             Ok(anchors) => anchors,
-            Err(cause) => return HandlerResult::ExecutionDenied(cause),
+            Err(cause) => return Err(HandlerFailure::Execution(cause)),
         };
         let principal_link = match reader.body_principal_link(&self.body) {
             Ok(target) => target,
-            Err(cause) => return HandlerResult::ExecutionDenied(cause),
+            Err(cause) => return Err(HandlerFailure::Execution(cause)),
         };
         let admitted_at = match reader.body_admitted_at(&self.body) {
             Ok(admitted_at) => admitted_at,
-            Err(cause) => return HandlerResult::ExecutionDenied(cause),
+            Err(cause) => return Err(HandlerFailure::Execution(cause)),
         };
         let children = match reader.body_child_custody(&self.body) {
             Ok(children) => children,
-            Err(cause) => return HandlerResult::ExecutionDenied(cause),
+            Err(cause) => return Err(HandlerFailure::Execution(cause)),
         };
         let references = match reader.body_references(&self.body, inputs.as_ref()) {
             Ok(references) => references,
-            Err(cause) => return HandlerResult::ExecutionDenied(cause),
+            Err(cause) => return Err(HandlerFailure::Execution(cause)),
         };
         let emission = match self
             .external_emission
@@ -188,10 +191,10 @@ where
             .transpose()
         {
             Ok(emission) => emission,
-            Err(cause) => return HandlerResult::ExecutionDenied(cause),
+            Err(cause) => return Err(HandlerFailure::Execution(cause)),
         };
         match reader.body_scope_target(&self.body) {
-            Ok(target) => HandlerResult::Completed(WorthQueryOperationBodyDecision::from_parts(
+            Ok(target) => Ok(WorthQueryOperationBodyDecision::from_parts(
                 OperationBodyDecisionParts {
                     target,
                     inputs,
@@ -209,7 +212,7 @@ where
                     admitted_at,
                 },
             )),
-            Err(cause) => HandlerResult::ExecutionDenied(cause),
+            Err(cause) => Err(HandlerFailure::Execution(cause)),
         }
     }
 
@@ -218,11 +221,9 @@ where
         input: &Binding::Input,
         decision: Binding::Decision,
         writer: &mut CandidateWriter<'_, Schema, Binding>,
-    ) -> HandlerResult<(), Binding::Denial> {
-        match self.build_body_candidate(decision, writer) {
-            HandlerResult::Completed(()) => self.emit_body_effect(input, writer),
-            stopped => stopped,
-        }
+    ) -> Result<(), HandlerFailure<Binding::Denial>> {
+        self.build_body_candidate(decision, writer).into_result()?;
+        self.emit_body_effect(input, writer).into_result()
     }
 }
 

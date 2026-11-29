@@ -1,6 +1,8 @@
 //! Original Native cohorts and their whole-slot query meaning, never a member cache.
 use super::*;
-use crate::domain_computation::primary_graph::component_selection::ComponentSelection;
+use crate::domain_computation::primary_graph::component_selection::{
+    ComponentAggregateBodies, ComponentSelection,
+};
 use std::sync::Arc;
 use worth_query_declaration::facade::application_query::ApplicationQueryComponentMeaning;
 use worth_query_installation::facade::ApplicationSchemaBindingIdentity;
@@ -20,12 +22,15 @@ impl DeclaredComponentSelection {
         digest.update(self.body.commitment());
     }
     pub fn matches_rows(&self, rows: impl IntoIterator<Item = EntityId>) -> bool {
-        let Some(aggregates) = self.body.physical_aggregates() else {
-            return false;
-        };
-        aggregates
-            .iter()
-            .flat_map(|aggregate| aggregate.native().members())
-            .eq(rows)
+        match self.body.aggregate_bodies() {
+            ComponentAggregateBodies::Physical(aggregates) => aggregates
+                .iter()
+                .flat_map(|aggregate| aggregate.native().members())
+                .eq(rows),
+            ComponentAggregateBodies::Derived(aggregates) => aggregates
+                .iter()
+                .flat_map(|aggregate| aggregate.native().members().map(|key| key.carrier()))
+                .eq(rows),
+        }
     }
 }

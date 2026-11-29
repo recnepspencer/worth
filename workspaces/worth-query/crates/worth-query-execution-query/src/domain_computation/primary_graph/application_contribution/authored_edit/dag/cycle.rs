@@ -3,7 +3,7 @@ use super::*;
 pub(super) fn find(
     count: usize,
     edges: &[(usize, usize, Option<DeclaredEditDependency>)],
-) -> Vec<usize> {
+) -> Option<Vec<usize>> {
     let mut outgoing = vec![Vec::new(); count];
     for (index, (writer, _, _)) in edges.iter().enumerate() {
         outgoing[*writer].push(index);
@@ -26,11 +26,8 @@ pub(super) fn find(
                 match color[target] {
                     0 => stack.push((target, 0)),
                     1 => {
-                        return path[path
-                            .iter()
-                            .position(|node| *node == target)
-                            .expect("active node is in the path")..]
-                            .to_vec()
+                        let first = path.iter().position(|node| *node == target)?;
+                        return Some(path[first..].to_vec());
                     }
                     _ => {}
                 }
@@ -41,5 +38,5 @@ pub(super) fn find(
             }
         }
     }
-    unreachable!("a finite graph rejected by topological ordering has a directed cycle")
+    None
 }

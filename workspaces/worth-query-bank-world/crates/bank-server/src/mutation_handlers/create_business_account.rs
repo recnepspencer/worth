@@ -9,8 +9,8 @@ use bank_domain::schema::{
 };
 
 use worth_query_host::facade::primary_graph::{
-    CandidateWriter, DecisionReader, HandlerExecutionDenial, HandlerInterruption, HandlerResult,
-    OperationHandler, WorthQueryApplicationEntityKey,
+    CandidateWriter, DecisionReader, HandlerExecutionDenial, HandlerFailure, OperationHandler,
+    WorthQueryApplicationEntityKey,
 };
 
 use crate::bank_projection::project_business_account_creation;
@@ -33,11 +33,11 @@ impl OperationHandler<BankSchema, CreateBusinessAccountMutationBinding>
         &self,
         input: &CreateBusinessAccount,
         reader: &mut DecisionReader<'_, '_, '_, BankSchema, CreateBusinessAccountMutationBinding>,
-    ) -> HandlerResult<bank_domain::proposals::BankInvariantApprovedProposal, BankProposalDenial>
-    {
-        if let Err(interruption) = reader.checkpoint() {
-            return interrupted(interruption);
-        }
+    ) -> Result<
+        bank_domain::proposals::BankInvariantApprovedProposal,
+        HandlerFailure<BankProposalDenial>,
+    > {
+        reader.checkpoint()?;
         let institution = reader.scope().clone();
         let snapshot = match project_business_account_creation(reader.reader(), &institution, input)
         {
@@ -50,8 +50,8 @@ impl OperationHandler<BankSchema, CreateBusinessAccountMutationBinding>
             reader.idempotency_key(),
             input,
         ) {
-            Ok(proposal) => HandlerResult::Completed(proposal),
-            Err(denial) => HandlerResult::DomainDenied(denial),
+            Ok(proposal) => Ok(proposal),
+            Err(denial) => Err(HandlerFailure::Domain(denial)),
         }
     }
 
@@ -60,15 +60,13 @@ impl OperationHandler<BankSchema, CreateBusinessAccountMutationBinding>
         _: &CreateBusinessAccount,
         decision: bank_domain::proposals::BankInvariantApprovedProposal,
         candidate: &mut CandidateWriter<'_, BankSchema, CreateBusinessAccountMutationBinding>,
-    ) -> HandlerResult<CreateBusinessAccountResult, BankProposalDenial> {
-        if let Err(interruption) = candidate.checkpoint() {
-            return interrupted(interruption);
-        }
+    ) -> Result<CreateBusinessAccountResult, HandlerFailure<BankProposalDenial>> {
+        candidate.checkpoint()?;
         match exact_account(decision.effects())
             .and_then(|account| author_account(account, candidate))
         {
-            Ok(result) => HandlerResult::Completed(result),
-            Err(error) => HandlerResult::ExecutionDenied(error),
+            Ok(result) => Ok(result),
+            Err(error) => Err(HandlerFailure::Execution(error)),
         }
     }
 }
@@ -163,15 +161,10 @@ fn author_account(
 
 fn execution_denied<Value, Denial>(
     error: impl std::error::Error + Send + Sync + 'static,
-) -> HandlerResult<Value, Denial> {
-    HandlerResult::ExecutionDenied(HandlerExecutionDenial::new(error))
-}
-
-fn interrupted<Value, Denial>(interruption: HandlerInterruption) -> HandlerResult<Value, Denial> {
-    match interruption {
-        HandlerInterruption::Cancelled => HandlerResult::Cancelled,
-        HandlerInterruption::DeadlineExceeded => HandlerResult::DeadlineExceeded,
-    }
+) -> Result<Value, HandlerFailure<Denial>> {
+    Err(HandlerFailure::Execution(HandlerExecutionDenial::new(
+        error,
+    )))
 }
 
 #[derive(Debug)]

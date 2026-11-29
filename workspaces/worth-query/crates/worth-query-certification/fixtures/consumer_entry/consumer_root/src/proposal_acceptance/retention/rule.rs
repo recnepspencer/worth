@@ -41,31 +41,13 @@ impl WorthQueryApplicationInvariantRule<Schema> for Rule {
     type Refusal = ();
     type RefusalBinding = WorthQueryEmptyInvariantRefusal;
     type Scope = Targets;
-    fn supports_checked_preparation(&self) -> bool {
-        true
-    }
-    fn prepare_scope_checked(
-        &self,
-        planner: &mut WorthQueryApplicationInvariantScopePlanner<'_, '_, Schema>,
-        budget: &dyn CustomInvariantLeaseBudget,
-    ) -> Option<Result<Targets, WorthQueryApplicationInvariantError>> {
-        Some(self.prepare(planner, Some(budget)))
-    }
-    fn evaluate_checked(
-        &self,
-        context: &WorthQueryApplicationInvariantContext<'_, '_, Schema>,
-        scope: &Targets,
-        budget: &dyn CustomInvariantLeaseBudget,
-    ) -> Option<
-        Result<WorthQueryApplicationInvariantVerdict<()>, WorthQueryApplicationInvariantError>,
-    > {
-        Some(self.evaluate_values(context, scope, Some(budget)))
-    }
+    const USES_LEASE_BUDGET: bool = true;
     fn prepare_scope(
         &self,
         planner: &mut WorthQueryApplicationInvariantScopePlanner<'_, '_, Schema>,
     ) -> Result<Targets, WorthQueryApplicationInvariantError> {
-        self.prepare(planner, None)
+        let budget = planner.lease_budget();
+        self.prepare(planner, Some(budget))
     }
     fn evaluate(
         &self,
@@ -73,7 +55,8 @@ impl WorthQueryApplicationInvariantRule<Schema> for Rule {
         scope: &Targets,
     ) -> Result<WorthQueryApplicationInvariantVerdict<()>, WorthQueryApplicationInvariantError>
     {
-        self.evaluate_values(context, scope, None)
+        let budget = context.lease_budget();
+        self.evaluate_values(context, scope, Some(budget))
     }
 }
 impl Rule {

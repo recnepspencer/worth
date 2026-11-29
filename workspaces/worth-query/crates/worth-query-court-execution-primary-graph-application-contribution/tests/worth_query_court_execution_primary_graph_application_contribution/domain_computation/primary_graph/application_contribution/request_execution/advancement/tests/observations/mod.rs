@@ -59,8 +59,8 @@ fn member_host_refusals_do_not_add_thread_dependent_observations() {
         worth_query_execution::facade::domain_computation::WorthQueryExecutionObservation::install_on_this_thread();
     let mut serial = None;
     for posture in [
-        Placement::Serial,
-        Placement::Leased(NonZeroUsize::new(2).unwrap()),
+        Placement::SERIAL,
+        Placement::parallel(NonZeroUsize::new(2).unwrap()),
     ] {
         let _restore = Restore(place(posture), bound(None));
         worth_query_execution::facade::domain_computation::advancement_observations_on_this_thread_for_test();

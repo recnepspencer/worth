@@ -4,7 +4,7 @@ use super::*;
 use worth_query_execution_runtime::facade::ports::AdvancementPhaseInternalPort as _;
 use worth_query_execution_runtime::facade::ports::ProductBranchLeaseInternalPort as _;
 
-impl<Schema: ApplicationSchema> WorthQueryApplicationInvariantProjectionAuthority<Schema> {
+impl<Schema: ApplicationSchema> WorthQueryApplicationProjectionAuthority<Schema> {
     pub fn project_admitted_operation<A, Output>(
         &self,
         phase: &crate::domain_computation::primary_graph::WorthQueryAdvancementPhase<'_>,
@@ -26,6 +26,31 @@ impl<Schema: ApplicationSchema> WorthQueryApplicationInvariantProjectionAuthorit
     where
         A: crate::ports::TypedAdmittedOperationPort<Schema>,
     {
+        self.project_admitted_operation_in_mode(phase, admission, projection, allocation_policy)
+    }
+
+    pub(crate) fn project_admitted_operation_in_mode<A, Output, const MUTABLE: bool>(
+        &self,
+        phase: &crate::domain_computation::primary_graph::WorthQueryAdvancementPhase<'_>,
+        admission: &A,
+        projection: impl FnOnce(
+            &mut WorthQueryApplicationOperationInvariantProjectionReader<
+                '_,
+                '_,
+                Schema,
+                A::Operation,
+                MUTABLE,
+            >,
+            &WorthQueryInvariantEntityIdentity<Schema, A::Scope>,
+        ) -> Output,
+        allocation_policy: worth_execution::ExecutionAllocationPolicy<'_, '_>,
+    ) -> Result<
+        WorthQueryCompletedOperationInvariantProjection<Schema, A::Operation, Output>,
+        WorthQueryOperationProjectionDenial,
+    >
+    where
+        A: crate::ports::TypedAdmittedOperationPort<Schema>,
+    {
         let execution = phase
             .request_for_source(self.graph.relational_runtime_instance_id())
             .map_err(|_| {
@@ -36,11 +61,13 @@ impl<Schema: ApplicationSchema> WorthQueryApplicationInvariantProjectionAuthorit
                     admission.operation(),
                 )
             })?;
-        self.project_admitted_operation_with_request(
+        self.project_admitted_operation_with_source_access_port(
             &execution,
             admission,
             projection,
             allocation_policy,
+            None,
+            None,
         )
     }
 
@@ -110,12 +137,23 @@ impl<Schema: ApplicationSchema> WorthQueryApplicationInvariantProjectionAuthorit
         )
     }
 
-    pub(crate) fn project_admitted_operation_with_source_access_port<Operation, Scope, Output>(
+    pub(crate) fn project_admitted_operation_with_source_access_port<
+        Operation,
+        Scope,
+        Output,
+        const MUTABLE: bool,
+    >(
         &self,
         execution: &worth_execution::ExecutionRequest<'_, '_>,
         admission: &dyn AdmittedOperationPort,
         projection: impl FnOnce(
-            &mut WorthQueryApplicationOperationInvariantProjectionReader<'_, '_, Schema, Operation>,
+            &mut WorthQueryApplicationOperationInvariantProjectionReader<
+                '_,
+                '_,
+                Schema,
+                Operation,
+                MUTABLE,
+            >,
             &WorthQueryInvariantEntityIdentity<Schema, Scope>,
         ) -> Output,
         allocation_policy: worth_execution::ExecutionAllocationPolicy<'_, '_>,

@@ -210,6 +210,10 @@ impl WorthQueryManagedGraphWorkSession {
         }
     }
 
+    pub fn operation_resource_binding_identity(&self) -> Option<&str> {
+        self.plan.operation_resources().map(|resources| resources.binding_identity())
+    }
+
     pub fn take_operation_capacity(
         &mut self,
     ) -> Option<worth_query_admission::integration::WorthQueryCapacityReservedExecutionResourcePlan>

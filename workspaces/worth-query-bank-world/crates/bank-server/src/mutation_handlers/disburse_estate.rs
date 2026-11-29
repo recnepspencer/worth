@@ -8,7 +8,7 @@ use bank_domain::{
     },
 };
 use worth_query_host::facade::primary_graph::{
-    CandidateWriter, DecisionReader, HandlerExecutionDenial, HandlerResult, OperationHandler,
+    CandidateWriter, DecisionReader, HandlerExecutionDenial, HandlerFailure, OperationHandler,
 };
 
 use super::journal::author_journal;
@@ -27,9 +27,9 @@ impl OperationHandler<BankSchema, DisburseEstateMutationBinding> for DisburseEst
         &self,
         input: &EstateAction,
         reader: &mut DecisionReader<'_, '_, '_, BankSchema, DisburseEstateMutationBinding>,
-    ) -> HandlerResult<BankInvariantApprovedProposal, EstateMutationDenial> {
+    ) -> Result<BankInvariantApprovedProposal, HandlerFailure<EstateMutationDenial>> {
         let EstateAction::DisburseEstate(disbursement) = input else {
-            return HandlerResult::DomainDenied(EstateMutationDenial::InputVariant);
+            return Err(HandlerFailure::Domain(EstateMutationDenial::InputVariant));
         };
         let estate = reader.scope().clone();
         let decision = match crate::bank_projection::project_estate_disbursement(
@@ -39,7 +39,7 @@ impl OperationHandler<BankSchema, DisburseEstateMutationBinding> for DisburseEst
         ) {
             Ok(decision) => decision,
             Err(denial) => {
-                return HandlerResult::ExecutionDenied(HandlerExecutionDenial::new(denial))
+                return Err(HandlerFailure::Execution(HandlerExecutionDenial::new(denial)))
             }
         };
         let (snapshot, _, _) = decision.into_parts();
@@ -52,8 +52,8 @@ impl OperationHandler<BankSchema, DisburseEstateMutationBinding> for DisburseEst
             idempotency,
             disbursement,
         ) {
-            Ok(proposal) => HandlerResult::Completed(proposal),
-            Err(denial) => HandlerResult::DomainDenied(EstateMutationDenial::Proposal(denial)),
+            Ok(proposal) => Ok(proposal),
+            Err(denial) => Err(HandlerFailure::Domain(EstateMutationDenial::Proposal(denial))),
         }
     }
 
@@ -62,19 +62,19 @@ impl OperationHandler<BankSchema, DisburseEstateMutationBinding> for DisburseEst
         input: &EstateAction,
         decision: BankInvariantApprovedProposal,
         candidate: &mut CandidateWriter<'_, BankSchema, DisburseEstateMutationBinding>,
-    ) -> HandlerResult<EstateMutationResult, EstateMutationDenial> {
+    ) -> Result<EstateMutationResult, HandlerFailure<EstateMutationDenial>> {
         let EstateAction::DisburseEstate(disbursement) = input else {
-            return HandlerResult::DomainDenied(EstateMutationDenial::InputVariant);
+            return Err(HandlerFailure::Domain(EstateMutationDenial::InputVariant));
         };
         let [BankProposedEffect::AppendJournal(journal)] = decision.effects() else {
-            return HandlerResult::ExecutionDenied(HandlerExecutionDenial::new(
+            return Err(HandlerFailure::Execution(HandlerExecutionDenial::new(
                 InvalidEstateDisbursementCandidate,
-            ));
+            )));
         };
         if let Err(denial) = author_journal(candidate, journal, decision.proposed_snapshot()) {
-            return HandlerResult::ExecutionDenied(denial);
+            return Err(HandlerFailure::Execution(denial));
         }
-        HandlerResult::Completed(EstateMutationResult {
+        Ok(EstateMutationResult {
             estate: disbursement.estate,
         })
     }

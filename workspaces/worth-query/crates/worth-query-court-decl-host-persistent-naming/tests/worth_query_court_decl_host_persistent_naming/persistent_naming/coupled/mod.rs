@@ -37,22 +37,25 @@ impl World {
     /// Runs `stages` in order as one edit envelope under `key`: every stage
     /// a genuine authored sculpt run, the whole one Native commit.
     pub fn envelope(&self, key: &str, stages: Vec<Stage>) -> Envelope {
+        let funding = worth_query_host::facade::historical_cursor::SerialRequest::from_memory(
+            worth_query_host::facade::historical_cursor::SerialMemoryBudget::new(Some(256 * 1024 * 1024)),
+            worth_query_host::facade::historical_cursor::CancellationSource::new().token(),
+            None,
+        );
         let mut envelope = self
             .request()
             .edit_envelope()
+            .ordered()
             .idempotency(key.to_owned())
-            .runtime_stages(&self.host)
-            .ordered_authored()
-            .unwrap();
+            .runtime_stages(&self.host);
         for Stage { token, plan } in stages {
             sculpt::author(&token, plan);
             envelope
-                .push_stage::<ApplicationNoOutputGraph, _>(sculpt::Intent { token })
-                .unwrap();
+                .push_stage::<ApplicationNoOutputGraph, _>(sculpt::Intent { token });
         }
         envelope
             .execute_performed(
-                worth_query_host::facade::runtime::ExecutionAllocationPolicy::SystemAllocation,
+                worth_query_host::facade::historical_cursor::ExecutionRequest::serial(&funding),
             )
             .unwrap()
     }

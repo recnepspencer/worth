@@ -1,6 +1,7 @@
 //! Which owner calls the sealed read set keeps for each fact, for an owner
 //! reading through the reader of a real admitted operation.
 
+use worth_query_declaration::facade::application_program::PartitionedComputation;
 use std::sync::Mutex;
 use serde::Serialize;
 use worth_execution::PartitionItemId;
@@ -8,7 +9,6 @@ use worth_foundational::facade::PartitionIdentity;
 use worth_query_declaration::facade::application_program::ApplicationArtifactDependency;
 use worth_query_declaration::facade::application_program::ApplicationArtifactRetention;
 use worth_query_declaration::facade::application_program::ApplicationArtifactSuccession;
-use worth_query_declaration::facade::application_program::ApplicationComputationExecution;
 use worth_query_declaration::facade::application_program::ApplicationComputationInput;
 use worth_query_declaration::facade::application_program::ApplicationComputationPartition;
 use worth_query_declaration::facade::application_program::ApplicationComputationReuse;
@@ -116,8 +116,7 @@ impl ApplicationManagedComputation<Schema, Feature> for Computation {
     type Reuse = Reuse;
     type Stopped = Stopped;
     const IDENTITY: &'static str = "worth.query.tests.attribution-computation.v1";
-    const EXECUTION: ApplicationComputationExecution =
-        ApplicationComputationExecution::DeterministicPartitioned;
+    type Execution = PartitionedComputation;
 }
 #[derive(Clone, Copy)]
 pub enum StatusReadBy {

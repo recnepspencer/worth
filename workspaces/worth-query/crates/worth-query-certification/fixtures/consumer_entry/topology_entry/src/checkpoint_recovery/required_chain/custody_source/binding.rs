@@ -7,7 +7,7 @@ use worth_query_decl::facade::{
     worth_query_operation_reads, worth_query_structured_value_binding,
 };
 use worth_query_host::facade::primary_graph::{
-    CandidateWriter, DecisionReader, HandlerExecutionDenial, HandlerResult, OperationHandler,
+    CandidateWriter, DecisionReader, HandlerExecutionDenial, HandlerFailure, OperationHandler,
     WorthQueryCurrentOutputSelection,
 };
 
@@ -92,7 +92,7 @@ impl<Schema: TopologySchemaBinding> OperationHandler<Schema, ValueSourceBinding<
         &self,
         input: &ValueSourceInput,
         reader: &mut DecisionReader<'_, '_, '_, Schema, ValueSourceBinding<Schema>>,
-    ) -> HandlerResult<(), PlanarMutationDenial> {
+    ) -> Result<(), HandlerFailure<PlanarMutationDenial>> {
         let read = (|| {
             let target = reader.resolve_entity(BodyKey::at("BodyKey"), input.scope_key.clone())?;
             if reader.field(&target, Length::at("Length"))? != Some(input.value) {
@@ -107,9 +107,9 @@ impl<Schema: TopologySchemaBinding> OperationHandler<Schema, ValueSourceBinding<
             Ok(reader.field(&output, Length::at("Length"))?.is_some())
         })();
         match read {
-            Ok(true) => HandlerResult::Completed(()),
-            Ok(false) => HandlerResult::DomainDenied(PlanarMutationDenial::CurrentOutputMissing),
-            Err(error) => HandlerResult::ExecutionDenied(error),
+            Ok(true) => Ok(()),
+            Ok(false) => Err(HandlerFailure::Domain(PlanarMutationDenial::CurrentOutputMissing)),
+            Err(error) => Err(HandlerFailure::Execution(error)),
         }
     }
 
@@ -118,7 +118,7 @@ impl<Schema: TopologySchemaBinding> OperationHandler<Schema, ValueSourceBinding<
         input: &ValueSourceInput,
         _: (),
         writer: &mut CandidateWriter<'_, Schema, ValueSourceBinding<Schema>>,
-    ) -> HandlerResult<PlanarAdjustmentResult, PlanarMutationDenial> {
+    ) -> Result<PlanarAdjustmentResult, HandlerFailure<PlanarMutationDenial>> {
         let written = (|| {
             let target = writer
                 .resolve_entity(BodyKey::at("BodyKey"), input.scope_key.clone())
@@ -134,8 +134,8 @@ impl<Schema: TopologySchemaBinding> OperationHandler<Schema, ValueSourceBinding<
             })
         })();
         match written {
-            Ok(result) => HandlerResult::Completed(result),
-            Err(error) => HandlerResult::ExecutionDenied(error),
+            Ok(result) => Ok(result),
+            Err(error) => Err(HandlerFailure::Execution(error)),
         }
     }
 }

@@ -37,7 +37,7 @@ mod serial {
     #[test]
     fn cancellation_in_recovery_authorization_uses_the_opening_spelling() {
         let _guard = checkpoint_recovery_test_guard();
-        for placement in [Placement::Serial, Placement::Leased(NonZeroUsize::MIN)] {
+        for placement in [Placement::SERIAL, Placement::parallel(NonZeroUsize::MIN)] {
             let _restore = Restore(place(placement), bound(None));
             let application = install(None);
             let (live_scope, principal) = authenticate(&application);

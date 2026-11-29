@@ -76,10 +76,7 @@ pub mod invariant_projection;
 pub mod lineage_ports;
 pub mod operation_body;
 pub mod ordinary_read {
-    pub use worth_query_execution_lineage::facade::primary_graph::ordinary_read::{
-        WorthQueryOrdinaryReadBatch, WorthQueryOrdinaryReadMetadata,
-        WorthQueryOrdinaryReadProjection, WorthQueryOrdinaryReadVersion,
-    };
+    pub use worth_query_execution_lineage::facade::primary_graph::ordinary_read::*;
 }
 pub mod original_operation;
 pub mod output_reuse;
@@ -362,7 +359,7 @@ pub use application_contribution::{
     query_test_execution_authority_for_test, test_execution_workers_for_test,
     WorthQueryAdvancementEventForTest, WorthQueryAdvancementEventKindForTest,
     WorthQueryAdvancementIdentityForTest, WorthQueryAdvancementObservationForTest,
-    WorthQueryExecutionPlacementForTest, WorthQueryPartitionedComputationRunForTest,
+    WorthQueryReductionCourtSchedule, WorthQueryPartitionedComputationRunForTest,
     WorthQueryPublishedComputationStateForTest,
 };
 pub use application_query::{

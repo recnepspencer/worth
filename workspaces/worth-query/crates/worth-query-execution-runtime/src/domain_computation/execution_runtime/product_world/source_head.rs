@@ -125,7 +125,23 @@ impl std::error::Error for WorthQuerySourceHeadDenial {
     fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
         match self {
             Self::ForeignPhase(cause) => Some(cause),
-            Self::Native(..) => None,
+            Self::Native(cause) => Some(cause),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::error::Error;
+
+    #[test]
+    fn native_source_head_retains_the_branch_basis_cause() {
+        let cause = RelationalBranchBasisDenial::TimedOut;
+        let denial = WorthQuerySourceHeadDenial::Native(cause.clone());
+        assert_eq!(
+            denial.source().and_then(|source| source.downcast_ref()),
+            Some(&cause)
+        );
     }
 }

@@ -55,7 +55,7 @@ pub struct WorthQueryCapabilityElevationTemporalBindings {
 }
 
 impl WorthQueryCapabilityElevationBindings {
-    pub fn new(
+    pub(in crate::domain_computation::authorization) fn new(
         elevation_kind: KindId,
         active_path_index: usize,
         expired_path_index: usize,
@@ -77,7 +77,7 @@ impl WorthQueryCapabilityElevationBindings {
 }
 
 impl WorthQueryCapabilityElevationTemporalBindings {
-    pub fn new(
+    pub(in crate::domain_computation::authorization) fn new(
         timeline: ApplicationCapabilityValidityTimeline,
         not_before_path_index: usize,
         not_after_path_index: usize,

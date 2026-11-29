@@ -40,23 +40,23 @@ impl OperationHandler<Catalog, Binding> for Handler {
         &self,
         input: &RequestEdge,
         reader: &mut DecisionReader<'_, '_, '_, Catalog, Binding>,
-    ) -> HandlerResult<WorthQueryInvariantMutationTarget<Catalog, Directory>, Denial> {
-        HandlerResult::from_result((|| {
+    ) -> Result<WorthQueryInvariantMutationTarget<Catalog, Directory>, HandlerFailure<Denial>> {
+        (|| {
             let directory = reader.resolve_entity(
                 DirectoryIdentity::at("DirectoryIdentity"),
                 input.directory.clone(),
             )?;
             reader.field(&directory, DirectoryNote::at("DirectoryNote"))?;
             Ok(reader.mutation_target(&directory)?)
-        })())
+        })()
     }
     fn build_candidate(
         &self,
         _input: &RequestEdge,
         target: WorthQueryInvariantMutationTarget<Catalog, Directory>,
         writer: &mut CandidateWriter<'_, Catalog, Binding>,
-    ) -> HandlerResult<Changed, Denial> {
-        HandlerResult::from_result((|| {
+    ) -> Result<Changed, HandlerFailure<Denial>> {
+        (|| {
             let directory = writer
                 .projected_entity(&target)
                 .map_err(HandlerExecutionDenial::new)?;
@@ -68,7 +68,7 @@ impl OperationHandler<Catalog, Binding> for Handler {
                 )
                 .map_err(HandlerExecutionDenial::new)?;
             Ok(Changed)
-        })())
+        })()
     }
 }
 pub(in super::super) fn declare(

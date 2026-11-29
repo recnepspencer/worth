@@ -105,33 +105,33 @@ impl OperationHandler<NumericSchema, Binding> for Handler {
         &self,
         input: &Calculate,
         reader: &mut DecisionReader<'_, '_, '_, NumericSchema, Binding>,
-    ) -> HandlerResult<WorthQueryInvariantMutationTarget<NumericSchema, Number>, ReciprocalDenial>
+    ) -> Result<WorthQueryInvariantMutationTarget<NumericSchema, Number>, HandlerFailure<ReciprocalDenial>>
     {
         let target = match reader.resolve_entity(Key::at("Key"), input.key.clone()) {
             Ok(target) => target,
-            Err(cause) => return HandlerResult::ExecutionDenied(cause),
+            Err(cause) => return Err(HandlerFailure::Execution(cause)),
         };
         match reader.field(&target, Primary::at("Primary")) {
             Ok(Some(value)) if value.0 == input.primary => {}
-            Ok(_) => return HandlerResult::DomainDenied(ReciprocalDenial::SourceChanged),
-            Err(cause) => return HandlerResult::ExecutionDenied(cause),
+            Ok(_) => return Err(HandlerFailure::Domain(ReciprocalDenial::SourceChanged)),
+            Err(cause) => return Err(HandlerFailure::Execution(cause)),
         }
         if input.primary == 0 {
-            return HandlerResult::DomainDenied(ReciprocalDenial::DivisionByZero);
+            return Err(HandlerFailure::Domain(ReciprocalDenial::DivisionByZero));
         }
         match reader.field(&target, Operand::at("Operand")) {
             Ok(value) if value == input.operand => {}
-            Ok(_) => return HandlerResult::DomainDenied(ReciprocalDenial::SourceChanged),
-            Err(cause) => return HandlerResult::ExecutionDenied(cause),
+            Ok(_) => return Err(HandlerFailure::Domain(ReciprocalDenial::SourceChanged)),
+            Err(cause) => return Err(HandlerFailure::Execution(cause)),
         }
         match reader.field(&target, Calculated::at("Calculated")) {
             Ok(Some(_)) => {}
-            Ok(None) => return HandlerResult::DomainDenied(ReciprocalDenial::SourceChanged),
-            Err(cause) => return HandlerResult::ExecutionDenied(cause),
+            Ok(None) => return Err(HandlerFailure::Domain(ReciprocalDenial::SourceChanged)),
+            Err(cause) => return Err(HandlerFailure::Execution(cause)),
         }
         match reader.mutation_target(&target) {
-            Ok(target) => HandlerResult::Completed(target),
-            Err(cause) => HandlerResult::ExecutionDenied(cause),
+            Ok(target) => Ok(target),
+            Err(cause) => Err(HandlerFailure::Execution(cause)),
         }
     }
     fn build_candidate(
@@ -139,15 +139,15 @@ impl OperationHandler<NumericSchema, Binding> for Handler {
         input: &Calculate,
         target: WorthQueryInvariantMutationTarget<NumericSchema, Number>,
         writer: &mut CandidateWriter<'_, NumericSchema, Binding>,
-    ) -> HandlerResult<Published, ReciprocalDenial> {
+    ) -> Result<Published, HandlerFailure<ReciprocalDenial>> {
         let build = |writer: &mut CandidateWriter<'_, NumericSchema, Binding>| {
             let target = writer.projected_entity(&target)?;
             writer.write_field(&target, Calculated::at("Calculated"), 120 / input.primary)?;
             writer.preserve_output::<ReciprocalNumber>(&target)
         };
         match build(writer) {
-            Ok(()) => HandlerResult::Completed(Published),
-            Err(cause) => HandlerResult::ExecutionDenied(HandlerExecutionDenial::new(cause)),
+            Ok(()) => Ok(Published),
+            Err(cause) => Err(HandlerFailure::Execution(HandlerExecutionDenial::new(cause))),
         }
     }
 }

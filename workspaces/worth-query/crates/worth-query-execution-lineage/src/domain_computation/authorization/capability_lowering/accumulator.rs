@@ -4,7 +4,7 @@ use worth_runtime_bridge::facade::{
 };
 
 use crate::domain_computation::authorization::capability_registry::{
-    WorthQueryCapabilityPathTemplate, WorthQueryCapabilityRequestGuard,
+    RuleId, WorthQueryCapabilityPathTemplate, WorthQueryCapabilityRequestGuard,
     WorthQueryCapabilityRuleBinding,
 };
 
@@ -19,7 +19,7 @@ pub struct WorthQueryCapabilityRuleLoweringAccumulator {
 }
 
 pub struct WorthQueryAddedCapabilityRule {
-    rule_index: usize,
+    rule_id: RuleId,
     path_indices: Vec<Vec<usize>>,
 }
 
@@ -39,7 +39,7 @@ pub struct WorthQueryCompletedCapabilityRulePrefix {
 }
 
 impl WorthQueryCapabilityRuleLoweringAccumulator {
-    pub fn new() -> Self {
+    pub(super) fn new() -> Self {
         Self {
             paths: Vec::new(),
             rules: Vec::new(),
@@ -64,13 +64,13 @@ impl WorthQueryCapabilityRuleLoweringAccumulator {
             }
             indices.push(requirement_indices);
         }
-        let rule_index = self.rules.len();
+        let rule_id = RuleId::from_ordinal(self.rules.len());
         self.rules.push(WorthQueryCapabilityRuleBinding::new(
             bridge_rule(effect, &indices, &self.paths),
             indices.clone(),
         ));
         WorthQueryAddedCapabilityRule {
-            rule_index,
+            rule_id,
             path_indices: indices,
         }
     }
@@ -79,14 +79,14 @@ impl WorthQueryCapabilityRuleLoweringAccumulator {
         &mut self,
         requirement: worth_query_declaration::facade::application_capability::ApplicationCapabilityRecordedActorRequirement,
         identity: [u8; 32],
-    ) -> usize {
-        let index = self.rules.len();
+    ) -> RuleId {
+        let id = RuleId::from_ordinal(self.rules.len());
         self.rules
             .push(WorthQueryCapabilityRuleBinding::required_recorded_actor(
                 requirement,
                 identity,
             ));
-        index
+        id
     }
     pub fn add_elevation(
         &mut self,
@@ -114,8 +114,8 @@ impl WorthQueryCapabilityRuleLoweringAccumulator {
 }
 
 impl WorthQueryAddedCapabilityRule {
-    pub fn rule_index(&self) -> usize {
-        self.rule_index
+    pub fn rule_id(&self) -> RuleId {
+        self.rule_id
     }
 
     pub fn into_path_indices(self) -> Vec<Vec<usize>> {

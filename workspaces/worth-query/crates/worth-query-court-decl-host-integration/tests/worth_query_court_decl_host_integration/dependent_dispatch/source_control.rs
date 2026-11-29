@@ -77,7 +77,7 @@ impl OperationHandler<Schema, Binding> for Handler {
         &self,
         input: &Control,
         reader: &mut DecisionReader<'_, '_, '_, Schema, Binding>,
-    ) -> HandlerResult<Decision, Denial> {
+    ) -> Result<Decision, HandlerFailure<Denial>> {
         let result = (|| {
             let source = reader.resolve_entity(Key::at("Key"), input.key.clone())?;
             match input.change {
@@ -135,8 +135,8 @@ impl OperationHandler<Schema, Binding> for Handler {
             }
         })();
         match result {
-            Ok(decision) => HandlerResult::Completed(decision),
-            Err(error) => HandlerResult::ExecutionDenied(error),
+            Ok(decision) => Ok(decision),
+            Err(error) => Err(HandlerFailure::Execution(error)),
         }
     }
     fn build_candidate(
@@ -144,7 +144,7 @@ impl OperationHandler<Schema, Binding> for Handler {
         input: &Control,
         decision: Decision,
         writer: &mut CandidateWriter<'_, Schema, Binding>,
-    ) -> HandlerResult<(), Denial> {
+    ) -> Result<(), HandlerFailure<Denial>> {
         let result = (|| {
             match (decision, &input.change) {
                 (Decision::Edit(target), Change::Edit { value, width }) => {
@@ -196,8 +196,8 @@ impl OperationHandler<Schema, Binding> for Handler {
             Ok::<_, WorthQueryApplicationAttemptDenial>(())
         })();
         match result {
-            Ok(()) => HandlerResult::Completed(()),
-            Err(error) => HandlerResult::ExecutionDenied(HandlerExecutionDenial::new(error)),
+            Ok(()) => Ok(()),
+            Err(error) => Err(HandlerFailure::Execution(HandlerExecutionDenial::new(error))),
         }
     }
 }

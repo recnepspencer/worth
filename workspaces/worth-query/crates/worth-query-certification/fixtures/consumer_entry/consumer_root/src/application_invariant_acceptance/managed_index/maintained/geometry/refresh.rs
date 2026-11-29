@@ -97,7 +97,7 @@ impl OperationHandler<Catalog, Binding> for Handler {
         &self,
         input: &Refresh,
         reader: &mut DecisionReader<'_, '_, '_, Catalog, Binding>,
-    ) -> HandlerResult<WorthQueryInvariantMutationTarget<Catalog, Directory>, Denial> {
+    ) -> Result<WorthQueryInvariantMutationTarget<Catalog, Directory>, HandlerFailure<Denial>> {
         let result = (|| {
             let directory = reader.resolve_entity(
                 DirectoryIdentity::at("DirectoryIdentity"),
@@ -111,8 +111,8 @@ impl OperationHandler<Catalog, Binding> for Handler {
             reader.mutation_target(&directory)
         })();
         match result {
-            Ok(value) => HandlerResult::Completed(value),
-            Err(cause) => HandlerResult::ExecutionDenied(cause),
+            Ok(value) => Ok(value),
+            Err(cause) => Err(HandlerFailure::Execution(cause)),
         }
     }
     fn build_candidate(
@@ -120,7 +120,7 @@ impl OperationHandler<Catalog, Binding> for Handler {
         input: &Refresh,
         target: WorthQueryInvariantMutationTarget<Catalog, Directory>,
         writer: &mut CandidateWriter<'_, Catalog, Binding>,
-    ) -> HandlerResult<Refreshed, Denial> {
+    ) -> Result<Refreshed, HandlerFailure<Denial>> {
         let result = (|| {
             let directory = writer
                 .projected_entity(&target)
@@ -134,8 +134,8 @@ impl OperationHandler<Catalog, Binding> for Handler {
                 .map_err(HandlerExecutionDenial::new)
         })();
         match result {
-            Ok(()) => HandlerResult::Completed(Refreshed),
-            Err(cause) => HandlerResult::ExecutionDenied(cause),
+            Ok(()) => Ok(Refreshed),
+            Err(cause) => Err(HandlerFailure::Execution(cause)),
         }
     }
 }

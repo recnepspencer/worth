@@ -96,13 +96,13 @@ impl OperationHandler<Schema, CreateBinding> for Handler {
         &self,
         input: &Create,
         reader: &mut DecisionReader<'_, '_, '_, Schema, CreateBinding>,
-    ) -> HandlerResult<AnchorTarget, edit::Denial> {
+    ) -> Result<AnchorTarget, HandlerFailure<edit::Denial>> {
         if !valid(&input.0) {
-            return HandlerResult::DomainDenied(edit::Denial::InvalidSourceGraph);
+            return Err(HandlerFailure::Domain(edit::Denial::InvalidSourceGraph));
         }
         match scope(reader) {
-            Ok(target) => HandlerResult::Completed(target),
-            Err(cause) => HandlerResult::ExecutionDenied(cause),
+            Ok(target) => Ok(target),
+            Err(cause) => Err(HandlerFailure::Execution(cause)),
         }
     }
     fn build_candidate(
@@ -110,10 +110,10 @@ impl OperationHandler<Schema, CreateBinding> for Handler {
         input: &Create,
         target: AnchorTarget,
         writer: &mut CandidateWriter<'_, Schema, CreateBinding>,
-    ) -> HandlerResult<edit::Edited, edit::Denial> {
+    ) -> Result<edit::Edited, HandlerFailure<edit::Denial>> {
         match graph::<_, Created, CreatedMembers>(writer, &target, &input.0) {
-            Ok(()) => HandlerResult::Completed(edit::Edited),
-            Err(cause) => HandlerResult::ExecutionDenied(HandlerExecutionDenial::new(cause)),
+            Ok(()) => Ok(edit::Edited),
+            Err(cause) => Err(HandlerFailure::Execution(HandlerExecutionDenial::new(cause))),
         }
     }
 }
@@ -122,9 +122,9 @@ impl OperationHandler<Schema, RestoreBinding> for RestorationHandler {
         &self,
         input: &Restore,
         reader: &mut DecisionReader<'_, '_, '_, Schema, RestoreBinding>,
-    ) -> HandlerResult<Restoration, edit::Denial> {
+    ) -> Result<Restoration, HandlerFailure<edit::Denial>> {
         if !valid(&input.image) {
-            return HandlerResult::DomainDenied(edit::Denial::InvalidSourceGraph);
+            return Err(HandlerFailure::Domain(edit::Denial::InvalidSourceGraph));
         }
         let result = (|| {
             Ok(Restoration {
@@ -137,8 +137,8 @@ impl OperationHandler<Schema, RestoreBinding> for RestorationHandler {
             })
         })();
         match result {
-            Ok(target) => HandlerResult::Completed(target),
-            Err(cause) => HandlerResult::ExecutionDenied(cause),
+            Ok(target) => Ok(target),
+            Err(cause) => Err(HandlerFailure::Execution(cause)),
         }
     }
     fn build_candidate(
@@ -146,7 +146,7 @@ impl OperationHandler<Schema, RestoreBinding> for RestorationHandler {
         input: &Restore,
         target: Restoration,
         writer: &mut CandidateWriter<'_, Schema, RestoreBinding>,
-    ) -> HandlerResult<edit::Edited, edit::Denial> {
+    ) -> Result<edit::Edited, HandlerFailure<edit::Denial>> {
         let result = (|| {
             if let Some(remove) = target.remove {
                 retirement::graph::<_, ReplacementRetired, RemovedMembers>(writer, remove, true)?;
@@ -173,8 +173,8 @@ impl OperationHandler<Schema, RestoreBinding> for RestorationHandler {
             }
         })();
         match result {
-            Ok(()) => HandlerResult::Completed(edit::Edited),
-            Err(cause) => HandlerResult::ExecutionDenied(HandlerExecutionDenial::new(cause)),
+            Ok(()) => Ok(edit::Edited),
+            Err(cause) => Err(HandlerFailure::Execution(HandlerExecutionDenial::new(cause))),
         }
     }
 }

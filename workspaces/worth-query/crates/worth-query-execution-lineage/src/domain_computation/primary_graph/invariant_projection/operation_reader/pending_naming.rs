@@ -80,8 +80,8 @@ impl PendingNameRead {
     }
 }
 
-impl<Schema: ApplicationSchema, Operation>
-    WorthQueryApplicationOperationInvariantProjectionReader<'_, '_, Schema, Operation>
+impl<Schema: ApplicationSchema, Operation, const MUTABLE: bool>
+    WorthQueryApplicationOperationInvariantProjectionReader<'_, '_, Schema, Operation, MUTABLE>
 {
     /// The name the envelope gives `record`, which the candidate created and
     /// has live as read. Refuses, vetoing sealing, when no member named it.

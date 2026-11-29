@@ -87,6 +87,12 @@ fn admission(cause: &InspectionAdmissionDenial) -> Option<Refusal<'_>> {
             | super::super::rich::source::SourceMaterializationDenial::MissingOriginalValue => None,
         }),
         Cause::Connection(stop) => capture(stop, |cause| match cause {
+            super::super::connection::ConnectionRefusal::StorageReservation(cause) => {
+                Some(Refusal::Request(cause))
+            }
+            super::super::connection::ConnectionRefusal::StorageAllocation(cause) => {
+                Some(Refusal::Allocation(cause))
+            }
             super::super::connection::ConnectionRefusal::General(_)
             | super::super::connection::ConnectionRefusal::Output(_)
             | super::super::connection::ConnectionRefusal::Capture(_) => None,

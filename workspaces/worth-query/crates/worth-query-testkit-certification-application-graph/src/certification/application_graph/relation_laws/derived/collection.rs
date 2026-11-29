@@ -1,6 +1,7 @@
 //! Existing collection traits bind the closed source count, not a custom value decoder.
 pub use super::super::operation::GraphDenial;
 pub use super::*;
+use worth_query_decl::facade::application_program::PartitionedComputation;
 pub struct CountCollection;
 pub struct CountComputation;
 pub struct Contract;
@@ -49,8 +50,7 @@ impl<L: LawPolicy> ApplicationManagedComputation<GraphSchema<L>, GraphFeature>
     type Reuse = Contract;
     type Stopped = Contract;
     const IDENTITY: &'static str = "derived.count.computation";
-    const EXECUTION: ApplicationComputationExecution =
-        ApplicationComputationExecution::DeterministicPartitioned;
+    type Execution = PartitionedComputation;
 }
 impl ApplicationCollectionContributor for Contract {
     const IDENTITY: &'static str = "derived.count.source";

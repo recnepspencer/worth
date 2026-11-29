@@ -22,6 +22,7 @@ where
     pub(super) cell: Weak<SignalConditionalTemporalCell>,
     pub(super) id: SignalConditionalTemporalPartitionId,
     pub(super) basis: AdmittedSignalBranchBasis,
+    pub(super) temporal_lineage: Arc<super::super::issuance::SignalConditionalServiceAuthority>,
     pub(super) owner_runtime_instance_id: u64,
     // Declared after `cell`: its weak allocation must drop before this custody.
     // Capacity stays conservatively reserved after owner close until the last
@@ -29,7 +30,7 @@ where
     pub(super) _custody: Arc<SignalConditionalRetentionReservation>,
 }
 
-#[derive(Debug)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum SignalConditionalTemporalPartitionDenial {
     OwnerUnavailable(SignalOwnerUnavailable),
     OwnerAdmission(SignalBranchBasisObservationDenial),

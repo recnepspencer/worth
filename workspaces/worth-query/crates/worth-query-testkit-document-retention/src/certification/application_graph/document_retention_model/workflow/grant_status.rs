@@ -13,7 +13,7 @@ pub use worth_query_host::facade::{
         },
     },
     primary_graph::{
-        CandidateWriter, DecisionReader, HandlerExecutionDenial, HandlerResult, OperationHandler,
+        CandidateWriter, DecisionReader, HandlerExecutionDenial, HandlerFailure, OperationHandler,
         WorthQueryInvariantMutationTarget,
     },
     worth_query_operation, worth_query_operation_reads, worth_query_operation_writes,
@@ -151,33 +151,33 @@ impl OperationHandler<DocumentRetentionSchema, WorkflowGrantStatusBinding>
             DocumentRetentionSchema,
             WorkflowGrantStatusBinding,
         >,
-    ) -> HandlerResult<
+    ) -> Result<
         WorthQueryInvariantMutationTarget<DocumentRetentionSchema, WorkflowAuthoringGrant>,
-        WorkflowGrantStatusDenial,
+        HandlerFailure<WorkflowGrantStatusDenial>,
     > {
         if input.status != "active" && input.status != "revoked" {
-            return HandlerResult::DomainDenied(WorkflowGrantStatusDenial::InvalidStatus);
+            return Err(HandlerFailure::Domain(WorkflowGrantStatusDenial::InvalidStatus));
         }
         let grant = match reader.resolve_entity(
             WorkflowGrantIdentityField::at("WorkflowGrantIdentityField"),
             input.grant_identity.clone().into(),
         ) {
             Ok(grant) => grant,
-            Err(error) => return HandlerResult::ExecutionDenied(error),
+            Err(error) => return Err(HandlerFailure::Execution(error)),
         };
         match reader.field(
             &grant,
             WorkflowGrantStatusField::at("WorkflowGrantStatusField"),
         ) {
             Ok(Some(current)) if current == input.status => {
-                return HandlerResult::DomainDenied(WorkflowGrantStatusDenial::Unchanged)
+                return Err(HandlerFailure::Domain(WorkflowGrantStatusDenial::Unchanged))
             }
             Ok(_) => {}
-            Err(error) => return HandlerResult::ExecutionDenied(error),
+            Err(error) => return Err(HandlerFailure::Execution(error)),
         }
         match reader.mutation_target(&grant) {
-            Ok(target) => HandlerResult::Completed(target),
-            Err(error) => HandlerResult::ExecutionDenied(error),
+            Ok(target) => Ok(target),
+            Err(error) => Err(HandlerFailure::Execution(error)),
         }
     }
 
@@ -186,11 +186,11 @@ impl OperationHandler<DocumentRetentionSchema, WorkflowGrantStatusBinding>
         input: &WorkflowGrantStatusInput,
         target: WorthQueryInvariantMutationTarget<DocumentRetentionSchema, WorkflowAuthoringGrant>,
         writer: &mut CandidateWriter<'_, DocumentRetentionSchema, WorkflowGrantStatusBinding>,
-    ) -> HandlerResult<WorkflowGrantStatusChanged, WorkflowGrantStatusDenial> {
+    ) -> Result<WorkflowGrantStatusChanged, HandlerFailure<WorkflowGrantStatusDenial>> {
         let grant = match writer.projected_entity(&target) {
             Ok(grant) => grant,
             Err(error) => {
-                return HandlerResult::ExecutionDenied(HandlerExecutionDenial::new(error))
+                return Err(HandlerFailure::Execution(HandlerExecutionDenial::new(error)))
             }
         };
         if let Err(error) = writer.write_field(
@@ -198,9 +198,9 @@ impl OperationHandler<DocumentRetentionSchema, WorkflowGrantStatusBinding>
             WorkflowGrantStatusField::at("WorkflowGrantStatusField"),
             input.status.clone(),
         ) {
-            return HandlerResult::ExecutionDenied(HandlerExecutionDenial::new(error));
+            return Err(HandlerFailure::Execution(HandlerExecutionDenial::new(error)));
         }
-        HandlerResult::Completed(WorkflowGrantStatusChanged)
+        Ok(WorkflowGrantStatusChanged)
     }
 }
 

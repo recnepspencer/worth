@@ -3,16 +3,17 @@ use super::*;
 impl<'borrow, 'runtime, Schema>
     WorthQueryApplicationInvariantScopePlanner<'borrow, 'runtime, Schema>
 {
-    pub(crate) fn refusal_budget(
+    pub fn lease_budget(
         &self,
-    ) -> &dyn worth_relational::facade::runtime::CustomInvariantLeaseBudget {
-        self.lower.refusal_budget()
+    ) -> &'borrow dyn worth_relational::facade::runtime::CustomInvariantLeaseBudget {
+        self.lease_budget
     }
 
     pub(crate) fn new(
         lower: &'borrow mut CustomInvariantScopePlanner<'runtime>,
         binding_identity: ApplicationSchemaBindingIdentity,
         content_fields: &'borrow super::super::content_fields::InvariantContentFields,
+        lease_budget: &'borrow dyn worth_relational::facade::runtime::CustomInvariantLeaseBudget,
     ) -> Result<Self, WorthQueryInvariantAccessDenial> {
         let admission = ApplicationInvariantAdmissionAccess::planning(lower.read_budget())?;
         Ok(Self {
@@ -21,6 +22,7 @@ impl<'borrow, 'runtime, Schema>
             admission,
             reads: InvariantReadObservation::default(),
             content_fields,
+            lease_budget,
             content_decode: super::super::super::value_decode::ValueDecodeState::admitted(
                 content_fields.bindings.clone(),
             ),
@@ -78,12 +80,19 @@ impl<'borrow, 'runtime, Schema>
 }
 
 impl<'borrow, 'runtime, Schema> WorthQueryApplicationInvariantContext<'borrow, 'runtime, Schema> {
+    pub fn lease_budget(
+        &self,
+    ) -> &'borrow dyn worth_relational::facade::runtime::CustomInvariantLeaseBudget {
+        self.lease_budget
+    }
+
     pub(crate) fn new(
         lower: &'borrow CustomInvariantExecutionContext<'runtime>,
         binding_identity: ApplicationSchemaBindingIdentity,
         admission: std::sync::Arc<ApplicationInvariantAdmission>,
         preparation_reads: WorthQueryInvariantProjectionWork,
         content_fields: &'borrow super::super::content_fields::InvariantContentFields,
+        lease_budget: &'borrow dyn worth_relational::facade::runtime::CustomInvariantLeaseBudget,
     ) -> Self {
         Self {
             lower,
@@ -91,6 +100,7 @@ impl<'borrow, 'runtime, Schema> WorthQueryApplicationInvariantContext<'borrow, '
             admission: ApplicationInvariantAdmissionAccess::Evaluation(admission),
             reads: InvariantReadObservation::from_preparation(preparation_reads),
             content_fields,
+            lease_budget,
             content_decode: super::super::super::value_decode::ValueDecodeState::admitted(
                 content_fields.bindings.clone(),
             ),

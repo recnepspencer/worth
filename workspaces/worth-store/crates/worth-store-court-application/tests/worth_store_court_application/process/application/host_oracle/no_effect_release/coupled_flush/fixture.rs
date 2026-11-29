@@ -219,14 +219,14 @@ impl OperationHandler<Catalog, EditBinding> for EditHandler {
         &self,
         _: &Edit,
         reader: &mut DecisionReader<'_, '_, '_, Catalog, EditBinding>,
-    ) -> HandlerResult<WorthQueryInvariantMutationTarget<Catalog, Model>, EditDenial> {
+    ) -> Result<WorthQueryInvariantMutationTarget<Catalog, Model>, HandlerFailure<EditDenial>> {
         match (|| {
             let root = reader.resolve_entity(ModelKey::at("Key"), 1u64)?;
             reader.field(&root, ModelData::at("Data"))?;
             reader.mutation_target(&root)
         })() {
-            Ok(target) => HandlerResult::Completed(target),
-            Err(cause) => HandlerResult::ExecutionDenied(cause),
+            Ok(target) => Ok(target),
+            Err(cause) => Err(HandlerFailure::Execution(cause)),
         }
     }
     fn build_candidate(
@@ -234,13 +234,13 @@ impl OperationHandler<Catalog, EditBinding> for EditHandler {
         input: &Edit,
         target: WorthQueryInvariantMutationTarget<Catalog, Model>,
         writer: &mut CandidateWriter<'_, Catalog, EditBinding>,
-    ) -> HandlerResult<Edited, EditDenial> {
+    ) -> Result<Edited, HandlerFailure<EditDenial>> {
         match writer
             .projected_entity(&target)
             .and_then(|entity| writer.write_field(&entity, ModelData::at("Data"), input.data))
         {
-            Ok(()) => HandlerResult::Completed(Edited),
-            Err(c) => HandlerResult::ExecutionDenied(HandlerExecutionDenial::new(c)),
+            Ok(()) => Ok(Edited),
+            Err(c) => Err(HandlerFailure::Execution(HandlerExecutionDenial::new(c))),
         }
     }
 }

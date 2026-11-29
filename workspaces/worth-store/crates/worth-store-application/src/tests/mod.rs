@@ -6,4 +6,5 @@ pub(crate) mod native_schema;
 mod physical_holders;
 mod program;
 mod source_format_predecessors;
+mod storage_maintenance;
 mod uncheckpointed_reopen;

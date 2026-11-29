@@ -7,7 +7,7 @@ use worth_query_admission::integration::denial_report::DenialDescription;
 use worth_query_admission::query_denial_description as describe;
 
 impl Denial {
-    fn report_cause(&self) -> Option<&dyn Reportable> {
+    pub(super) fn report_cause(&self) -> Option<&dyn Reportable> {
         if let Some(resource) = self.resource_refusal() {
             return match resource {
                 Resource::Request(cause)
@@ -38,6 +38,18 @@ impl Denial {
             _ => None,
         }
     }
+
+    fn original_error(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        if let Some(resource) = self.resource_refusal() {
+            match resource {
+                Resource::Memory(cause) => return Some(cause),
+                Resource::Allocation(cause) => return Some(cause),
+                _ => {}
+            }
+        }
+        self.report_cause()
+            .map(|cause| cause as &dyn std::error::Error)
+    }
 }
 
 worth_query_admission::query_denial_report!(Denial, denial => {
@@ -54,4 +66,4 @@ worth_query_admission::query_denial_report!(Denial, denial => {
             describe!("query.inspection.missing", NotFound, "The requested inspection is unavailable."),
         _ => describe!("query.inspection.unavailable", Unavailable, "The application inspection could not be completed."),
     }
-}; denial => denial.report_cause().map(|cause| cause as &dyn std::error::Error));
+}; denial => denial.original_error());

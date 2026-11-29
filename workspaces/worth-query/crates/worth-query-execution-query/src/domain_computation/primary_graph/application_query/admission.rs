@@ -4,6 +4,13 @@ use worth_query_declaration::facade::{
 };
 use worth_query_installation::facade::WorthQueryInstalledApplicationQuery;
 
+use worth_query_execution_attempt::facade::ports::AuthenticatedPrincipalInternalPort as _;
+use super::{
+    admission_preparation::validate_admission_request,
+    disclosure::{WorthQueryApplicationQueryGovernanceDenialKind, WorthQueryPendingApplicationQueryGovernance},
+    WorthQueryApplicationQueryAdmissionDenialKind,
+};
+
 pub use super::{
     WorthQueryAdmittedApplicationQueryPlan, WorthQueryApplicationQueryAccessContext,
     WorthQueryApplicationQueryAdmissionDenial, WorthQueryApplicationQueryControls,
@@ -18,13 +25,10 @@ mod finish;
 mod funded_parameters;
 pub use funded_parameters::capture_parameters;
 pub use funded_parameters::CapturedApplicationQueryParameters;
-mod governed_access;
 mod live_readmission;
 pub mod permission;
 mod source_readmission;
 mod work_limit;
-pub use governed_access::governance_denial;
-pub use governed_access::prepare_governed_access;
 pub use permission::SelectedIssuedAccessRoot;
 pub use permission::{FreshQueryPermissionStop, PreparedApplicationQueryPermission};
 
@@ -205,4 +209,80 @@ mod court_doors_for_test {
             >(self, execution, query, access, parameters, controls)
         }
     }
+}
+
+pub fn prepare_governed_access<
+    Schema,
+    Query,
+    Parameters,
+    QueryResult,
+    Principal,
+    PrincipalIdentity,
+    Scope,
+    Capability,
+    Operation,
+    Input,
+>(
+    runtime: &WorthQueryPrimaryGraphApplicationRuntime<Schema>,
+    query: &WorthQueryInstalledApplicationQuery<Schema, Query, Parameters, QueryResult, Scope>,
+    access: &WorthQueryApplicationQueryAccessContext<
+        '_,
+        Schema,
+        Principal,
+        PrincipalIdentity,
+        Scope,
+    >,
+    capability: crate::domain_computation::authorization::WorthQueryAdmittedApplicationCapabilityAccess<
+        Schema,
+        Capability,
+        Operation,
+        Input,
+    >,
+    request: &worth_query_admission::facade::authenticated_principal::WorthQueryRequestScope,
+) -> Result<WorthQueryPendingApplicationQueryGovernance, WorthQueryApplicationQueryAdmissionDenial>
+where
+    Schema: ApplicationSchema,
+    Input: ApplicationCapabilityRequest<Schema, Capability, Scope = Scope>,
+{
+    crate::domain_computation::authorization::application_disclosure::prepare_pending_disclosure(
+        runtime,
+        query.binding_identity(),
+        access.principal().principal_entity_id(),
+        access.scope().entity_id(),
+        capability,
+        |original| validate_admission_request(original, query.name()),
+        || validate_admission_request(request, query.name()),
+        || {
+            denial(
+                WorthQueryApplicationQueryAdmissionDenialKind::DisclosureAuthorizationMismatch,
+                query.name(),
+            )
+        },
+        WorthQueryApplicationQueryAdmissionDenial::from_authorization,
+    )
+}
+
+pub fn governance_denial(
+    kind: WorthQueryApplicationQueryGovernanceDenialKind,
+    subject: &str,
+) -> WorthQueryApplicationQueryAdmissionDenial {
+    let kind = match kind {
+        WorthQueryApplicationQueryGovernanceDenialKind::Required => {
+            WorthQueryApplicationQueryAdmissionDenialKind::DisclosureGovernanceRequired
+        }
+        WorthQueryApplicationQueryGovernanceDenialKind::CapabilityMismatch => {
+            WorthQueryApplicationQueryAdmissionDenialKind::DisclosureAuthorizationMismatch
+        }
+        WorthQueryApplicationQueryGovernanceDenialKind::InternalComputationDenied => {
+            WorthQueryApplicationQueryAdmissionDenialKind::InternalComputationDenied
+        }
+    };
+    denial(kind, subject)
+}
+
+fn denial(
+    kind: WorthQueryApplicationQueryAdmissionDenialKind,
+    subject: impl Into<String>,
+) -> WorthQueryApplicationQueryAdmissionDenial {
+    WorthQueryApplicationQueryAdmissionDenial::new(kind, subject)
 }

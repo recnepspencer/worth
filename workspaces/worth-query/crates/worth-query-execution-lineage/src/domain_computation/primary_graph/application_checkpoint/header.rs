@@ -122,4 +122,8 @@ impl std::fmt::Display for CheckpointDecodeDenial {
         writer.write_str(&self.message)
     }
 }
-impl std::error::Error for CheckpointDecodeDenial {}
+impl std::error::Error for CheckpointDecodeDenial {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        None
+    }
+}

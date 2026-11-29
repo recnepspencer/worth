@@ -75,6 +75,20 @@ impl WorthQueryApplicationOutputCorrespondence {
         })
     }
 
+    pub fn native_witness_role_at(
+        &self,
+        ordinal: usize,
+    ) -> Option<(&str, WorthQueryApplicationOutputPosture, &str, EntityId)> {
+        self.storage.roles.get(ordinal).map(|(role, binding)| {
+            (
+                role.as_str(),
+                binding.posture,
+                binding.entity_name.as_str(),
+                binding.entity,
+            )
+        })
+    }
+
     pub fn checkpoint_roles(&self) -> Vec<WorthQueryCheckpointOutputRole> {
         self.storage
             .roles

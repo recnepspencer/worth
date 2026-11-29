@@ -58,10 +58,27 @@ pub enum WorkflowTransitionPreparationDenial {
     ),
 }
 
+impl std::fmt::Display for WorkflowTransitionBindingDenial {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str(match self {
+            Self::ForeignSchema => "The workflow transition belongs to another schema.",
+            Self::SelectedProgramUnavailable => "The selected workflow program is unavailable.",
+            Self::ProgramRevisionChanged => "The workflow program revision changed.",
+            Self::SelectedOccurrenceChanged => "The selected workflow occurrence changed.",
+        })
+    }
+}
+
+impl std::error::Error for WorkflowTransitionBindingDenial {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        None
+    }
+}
+
 impl std::fmt::Display for WorkflowTransitionPreparationDenial {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            Self::Binding(denial) => write!(formatter, "workflow transition binding: {denial:?}"),
+            Self::Binding(denial) => denial.fmt(formatter),
             Self::Projection(denial) => denial.fmt(formatter),
             Self::Attempt(denial) => denial.fmt(formatter),
             Self::IdempotencyInspection(denial) => {
@@ -71,7 +88,16 @@ impl std::fmt::Display for WorkflowTransitionPreparationDenial {
     }
 }
 
-impl std::error::Error for WorkflowTransitionPreparationDenial {}
+impl std::error::Error for WorkflowTransitionPreparationDenial {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            Self::Binding(cause) => Some(cause),
+            Self::Projection(cause) => Some(cause),
+            Self::Attempt(cause) => Some(cause),
+            Self::IdempotencyInspection(cause) => Some(cause),
+        }
+    }
+}
 
 impl<Schema> WorthQuerySelectedProductOperation<'_, Schema>
 where

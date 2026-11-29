@@ -15,7 +15,7 @@ pub use crate::domain_computation::primary_graph::{
     readmitted_chains_on_this_thread_for_test, settlement_registrations_on_this_thread_for_test,
     test_execution_workers_for_test, WorthQueryAdvancementEventForTest,
     WorthQueryAdvancementEventKindForTest, WorthQueryAdvancementIdentityForTest,
-    WorthQueryAdvancementObservationForTest, WorthQueryExecutionPlacementForTest,
+    WorthQueryAdvancementObservationForTest, WorthQueryReductionCourtSchedule,
     WorthQueryFactVerificationForTest, WorthQueryInputCutoffCandidateForTest,
     WorthQueryInputCutoffForTest, WorthQueryInputCutoffGateForTest,
     WorthQueryInputCutoffNativeBasisForTest, WorthQueryInputCutoffNoRowReasonForTest,

@@ -106,6 +106,17 @@ fn update_len_bytes(hasher: &mut Sha256, bytes: &[u8]) {
 }
 
 impl RelationalSchemaRegistry {
+    pub fn persistent_name_scheme_id(
+        &self,
+        subject: PersistentNameSubjectKind,
+        name: &str,
+    ) -> Option<String> {
+        self.persistent_name_schemes()
+            .iter()
+            .find(|scheme| scheme.subject_kind() == subject && scheme.subject_name() == name)
+            .map(|scheme| scheme.scheme_id().to_owned())
+    }
+
     /// Installs validated persistent-name schemes and binds each schemed entity
     /// or relation `KindId` to its scheme identifier on this schema registry.
     ///

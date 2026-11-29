@@ -38,16 +38,15 @@ where
                 required,
                 actor_context,
             }) => {
-                native.workflow_actor_context = actor_context.clone();
-                native.workflow_captured_input = required
-                    .captured_input_contract(
+                native.bind_workflow_transition(
+                    *required.transition_identity_bytes(),
+                    None,
+                    execution.then(|| required.authority_slot()),
+                    actor_context.clone(),
+                    required.captured_input_contract(
                         &worth_query_execution::publication_boundary::program_publication_access(),
-                    )
-                    .cloned();
-                native.workflow_transition_identity = Some(*required.transition_identity_bytes());
-                if execution {
-                    native.workflow_authority = Some(required.authority_slot());
-                }
+                    ).cloned(),
+                );
             }
             Some(WorkflowAdmission::Birth(required)) => {
                 native.bind_retained_workflow_birth(
@@ -76,7 +75,7 @@ where
         &'a self,
         phase: &WorthQueryAdvancementPhase<'_>,
         request: &'a WorthQueryApplicationRequest<'_, '_, '_, S>,
-        native: &mut WorthQueryApplicationMutationRequestWithIdempotency<
+        mut native: WorthQueryApplicationMutationRequestWithIdempotency<
             'a,
             'a,
             'a,
@@ -90,16 +89,17 @@ where
         WorthQueryApplicationRecoveryRequestDenial,
     > {
         if self.workflow.is_none() {
-            return native.authorize_owning_recovery(phase, &self.runtime);
+            let (native, staged) = native.stage();
+            return native.authorize_owning_recovery(staged, phase, &self.runtime);
         }
-        self.bind_workflow_view(native, false);
+        self.bind_workflow_view(&mut native, false);
         let (selected, _) = self.select(phase, request)?;
-        let staged = native.stage()?;
+        let (native, staged) = native.stage();
         let identities = native.identities()?;
         let prepared =
             <I::Binding as ApplicationMutationAdmissionBinding<S>>::Admission::prepare_selected(
                 phase,
-                native,
+                &native,
                 &identities,
                 staged,
                 &selected,

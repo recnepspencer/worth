@@ -7,7 +7,7 @@ use bank_domain::schema::{
 };
 
 use worth_query_host::facade::primary_graph::{
-    CandidateWriter, DecisionReader, HandlerExecutionDenial, HandlerResult, OperationHandler,
+    CandidateWriter, DecisionReader, HandlerExecutionDenial, HandlerFailure, OperationHandler,
 };
 
 use super::journal::author_journal;
@@ -27,14 +27,14 @@ impl OperationHandler<BankSchema, ReverseJournalMutationBinding> for ReverseJour
         &self,
         input: &ReverseJournal,
         reader: &mut DecisionReader<'_, '_, '_, BankSchema, ReverseJournalMutationBinding>,
-    ) -> HandlerResult<BankInvariantApprovedProposal, BankProposalDenial> {
+    ) -> Result<BankInvariantApprovedProposal, HandlerFailure<BankProposalDenial>> {
         let institution = reader.scope().clone();
         let snapshot =
             match project_journal_reversal(reader.reader(), &institution, input.institution, input)
             {
                 Ok(snapshot) => snapshot,
                 Err(error) => {
-                    return HandlerResult::ExecutionDenied(HandlerExecutionDenial::new(error))
+                    return Err(HandlerFailure::Execution(HandlerExecutionDenial::new(error)))
                 }
             };
         if let Some(journal) = snapshot.journal_entry(input.journal) {
@@ -44,7 +44,7 @@ impl OperationHandler<BankSchema, ReverseJournalMutationBinding> for ReverseJour
                     .is_some_and(|account| account.institution() == input.institution)
             });
             if !matches_scope {
-                return HandlerResult::DomainDenied(BankProposalDenial::ScopeInputMismatch);
+                return Err(HandlerFailure::Domain(BankProposalDenial::ScopeInputMismatch));
             }
         }
         match BankProposalEngine::prepare_reverse_journal(
@@ -53,8 +53,8 @@ impl OperationHandler<BankSchema, ReverseJournalMutationBinding> for ReverseJour
             reader.idempotency_key(),
             input,
         ) {
-            Ok(proposal) => HandlerResult::Completed(proposal),
-            Err(denial) => HandlerResult::DomainDenied(denial),
+            Ok(proposal) => Ok(proposal),
+            Err(denial) => Err(HandlerFailure::Domain(denial)),
         }
     }
 
@@ -63,29 +63,29 @@ impl OperationHandler<BankSchema, ReverseJournalMutationBinding> for ReverseJour
         _: &ReverseJournal,
         decision: BankInvariantApprovedProposal,
         candidate: &mut CandidateWriter<'_, BankSchema, ReverseJournalMutationBinding>,
-    ) -> HandlerResult<MoneyMovementResult, BankProposalDenial> {
+    ) -> Result<MoneyMovementResult, HandlerFailure<BankProposalDenial>> {
         let [BankProposedEffect::ReverseJournal { original, reversal }] = decision.effects() else {
-            return HandlerResult::ExecutionDenied(HandlerExecutionDenial::new(
+            return Err(HandlerFailure::Execution(HandlerExecutionDenial::new(
                 InvalidReverseJournalCandidate,
-            ));
+            )));
         };
         if reversal.reversal_of() != Some(*original) {
-            return HandlerResult::ExecutionDenied(HandlerExecutionDenial::new(
+            return Err(HandlerFailure::Execution(HandlerExecutionDenial::new(
                 InvalidReverseJournalCandidate,
-            ));
+            )));
         }
         let original = match candidate
             .resolve_entity(JournalIdentityField::at("JournalIdentityField"), *original)
         {
             Ok(original) => original,
             Err(error) => {
-                return HandlerResult::ExecutionDenied(HandlerExecutionDenial::new(error))
+                return Err(HandlerFailure::Execution(HandlerExecutionDenial::new(error)))
             }
         };
         let reversal_entity =
             match author_journal(candidate, reversal, decision.proposed_snapshot()) {
                 Ok(reversal) => reversal,
-                Err(error) => return HandlerResult::ExecutionDenied(error),
+                Err(error) => return Err(HandlerFailure::Execution(error)),
             };
         if let Err(error) = candidate.link(
             JournalReversal::reference(),
@@ -93,9 +93,9 @@ impl OperationHandler<BankSchema, ReverseJournalMutationBinding> for ReverseJour
             &reversal_entity,
             &original,
         ) {
-            return HandlerResult::ExecutionDenied(HandlerExecutionDenial::new(error));
+            return Err(HandlerFailure::Execution(HandlerExecutionDenial::new(error)));
         }
-        HandlerResult::Completed(MoneyMovementResult {
+        Ok(MoneyMovementResult {
             journal: reversal.id(),
         })
     }

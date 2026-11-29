@@ -13,6 +13,7 @@ mod slots;
 use slots::{RecoveryEntry, RecoveryRecordSlots};
 mod close;
 mod creation_reactivation;
+mod expected;
 mod incarnation;
 mod initialization;
 mod page;

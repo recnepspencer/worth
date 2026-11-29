@@ -283,4 +283,11 @@ worth_query_admission::query_denial_report!(WorthQueryRelationalSourceInstallati
     }
 });
 
-impl std::error::Error for WorthQueryRelationalSourceInstallationDenial {}
+impl std::error::Error for WorthQueryRelationalSourceInstallationDenial {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            Self::BridgeConfiguration(_) => None,
+            Self::CompanionRegistration(cause) => Some(cause),
+        }
+    }
+}

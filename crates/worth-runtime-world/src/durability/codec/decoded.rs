@@ -29,7 +29,7 @@ pub(in crate::durability) fn admit(
     let tag = read.fixed::<1>()?[0];
     let strings = match tag {
         1 => 0,
-        2 | 5 | 6 | 9 | 10 | 11 => read.branch_name_bytes()?,
+        2 | 5 | 6 | 9 | 10 | BRANCH_RETIRED_TAG | BRANCH_ARCHIVED_TAG => read.branch_name_bytes()?,
         12 => {
             read.owner()?;
             read.number()?;

@@ -51,6 +51,7 @@ pub struct Rule<L: LawPolicy> {
         GraphNode<GraphSchema<L>>,
         GraphNode<GraphSchema<L>>,
     >,
+    pub uses: WorthQueryApplicationInvariantProjectedDomainBinding<GraphSchema<L>, Uses>,
     pub negative: WorthQueryApplicationInvariantProjectedCaseBinding<
         GraphSchema<L>,
         Uses,
@@ -69,7 +70,12 @@ pub struct Rule<L: LawPolicy> {
         Uses,
         Uses,
     >,
-    pub set: WorthQueryApplicationInvariantComponentSetBinding<GraphSchema<L>, UseComponents, Uses>,
+    pub set: WorthQueryApplicationInvariantComponentSetBinding<
+        GraphSchema<L>,
+        UseComponents,
+        Uses,
+        Projected<Uses>,
+    >,
 }
 pub fn resolve<L: LawPolicy>(
     resolver: &WorthQueryApplicationInvariantSchemaResolver<'_, GraphSchema<L>>,
@@ -82,6 +88,7 @@ pub fn resolve<L: LawPolicy>(
         physical: resolver
             .typed_relation(precedes::<GraphSchema<L>>())
             .ok_or("Precedes")?,
+        uses: resolver.typed_projected_domain::<Uses>().ok_or("Uses")?,
         negative: resolver
             .typed_projected_case(Uses::reference(), Negative::reference())
             .ok_or("Negative")?,
@@ -93,7 +100,7 @@ pub fn resolve<L: LawPolicy>(
             .ok_or("UseSuccessor")?,
         set: resolver
             .typed_component_set(UseComponents::reference())
-            .ok_or("UseComponents")?,
+            .map_err(|denial| format!("UseComponents: {denial}"))?,
     })
 }
 pub fn coordinate<L: LawPolicy>(member: &Member<L>) -> Coordinate {
@@ -106,6 +113,14 @@ impl<L: LawPolicy> Rule<L> {
         view: &WorthQueryApplicationInvariantReadView<'_, GraphSchema<L>>,
         root: &Entity<L>,
     ) -> Result<Answer, WorthQueryInvariantAccessDenial> {
+        let declared = view.cases_of::<Uses>(&self.uses, root)?;
+        assert_eq!(
+            declared
+                .iter()
+                .map(|member| member.case_of().unwrap())
+                .collect::<Vec<_>>(),
+            [UseCase::Negative, UseCase::Positive],
+        );
         let entity = view.entity_member(root)?;
         let cases = view.derived_member_relations_from(&self.roots, &entity)?;
         assert_eq!(
@@ -240,24 +255,16 @@ impl<L: LawPolicy> WorthQueryApplicationInvariantRule<GraphSchema<L>> for Rule<L
     type Scope = Vec<Root<L>>;
     type Refusal = ();
     type RefusalBinding = WorthQueryEmptyInvariantRefusal;
-    fn supports_checked_preparation(&self) -> bool {
-        true
-    }
+    const USES_LEASE_BUDGET: bool = true;
     fn prepare_scope(
         &self,
         planner: &mut WorthQueryApplicationInvariantScopePlanner<'_, '_, GraphSchema<L>>,
     ) -> Result<Self::Scope, WorthQueryApplicationInvariantError> {
-        self.prepare(planner)
-    }
-    fn prepare_scope_checked(
-        &self,
-        planner: &mut WorthQueryApplicationInvariantScopePlanner<'_, '_, GraphSchema<L>>,
-        budget: &dyn CustomInvariantLeaseBudget,
-    ) -> Option<Result<Self::Scope, WorthQueryApplicationInvariantError>> {
+        let budget = planner.lease_budget();
         if !budget.checkpoint(1) {
-            return Some(Err(WorthQueryApplicationInvariantError::Stopped));
+            return Err(WorthQueryApplicationInvariantError::Stopped);
         }
-        Some(self.prepare(planner))
+        self.prepare(planner)
     }
     fn evaluate(
         &self,
@@ -265,20 +272,11 @@ impl<L: LawPolicy> WorthQueryApplicationInvariantRule<GraphSchema<L>> for Rule<L
         scope: &Self::Scope,
     ) -> Result<WorthQueryApplicationInvariantVerdict<()>, WorthQueryApplicationInvariantError>
     {
-        self.judge(context, scope)
-    }
-    fn evaluate_checked(
-        &self,
-        context: &WorthQueryApplicationInvariantContext<'_, '_, GraphSchema<L>>,
-        scope: &Self::Scope,
-        budget: &dyn CustomInvariantLeaseBudget,
-    ) -> Option<
-        Result<WorthQueryApplicationInvariantVerdict<()>, WorthQueryApplicationInvariantError>,
-    > {
+        let budget = context.lease_budget();
         if !budget.checkpoint(1) {
-            return Some(Err(WorthQueryApplicationInvariantError::Stopped));
+            return Err(WorthQueryApplicationInvariantError::Stopped);
         }
-        Some(self.judge(context, scope))
+        self.judge(context, scope)
     }
 }
 pub fn preparation(

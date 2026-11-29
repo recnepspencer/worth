@@ -48,7 +48,13 @@ pub struct Principal;
 impl fragment::Entity for Principal {
     const NAME: &'static str = "Principal";
     type Aspects = (PrincipalFacts,);
-    type Relations = ();
+    type Relations = (MayEditRecord,);
+}
+
+pub struct MayEditRecord;
+impl fragment::Relation for MayEditRecord {
+    const NAME: &'static str = "MayEditRecord";
+    type To = Record;
 }
 
 pub struct Record;

@@ -203,10 +203,10 @@ where
         WorthQueryInstalledOutputReadinessRoute,
         WorthQueryConditionalRuntimeInstallationDenial,
     > {
-        let mut request = prepare_dependency_conditional_installation(&self.node, graph)?;
-        if let Some((_, _, providers)) = &self.definition {
-            request.providers = providers.clone();
-        }
+        let definition_providers = self.definition.as_ref().map(|(_, _, providers)| providers.clone());
+        let request = prepare_dependency_conditional_installation(
+            &self.node, graph, definition_providers,
+        )?;
         let lowering = bridge
             .install_owned_conditional(request)
             .map_err(|denial| {

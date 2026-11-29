@@ -1,26 +1,34 @@
 //! One edit envelope stamps one instant across a body birth, a handler and
 //! the commit invariant, even under a source that ticks on every read; a
 //! Directory Home reopens a birth with its original stamp.
-use worth_query_host::facade::WorthQueryHomeCloseOptions;
 use crate::time::TickingClock;
 use crate::time::{controlled_at, unix_nanos};
 use std::path::PathBuf;
 use std::sync::Arc;
+use worth_query_host::facade::WorthQueryHomeCloseOptions;
 
 use worth_query_decl::facade::application_program::ApplicationNoOutputGraph;
 use worth_query_host::facade::admission::authenticated_principal::{
     WorthQueryAdmissionClock, WorthQueryCancellationSource, WorthQueryRequestScope,
 };
-use worth_query_host::facade::application_entry::WorthQueryEditEnvelopeOutcome;
-
-use worth_query_host::facade::runtime::ExecutionAllocationPolicy;
+use worth_query_host::facade::application_entry::{
+    WorthQueryDerivedEditStageKey, WorthQueryEditEnvelopeOutcome, WorthQueryEditStageControls,
+    WorthQueryExplicitEditStageKey,
+};
 
 use super::program::{open, open_directory, owner};
-use super::schema::{NoteDesk, OpenTicket};
+use super::schema::{NoteDesk, OpenTicket, TicketKey};
 use super::{at, desk, entry, ticket};
 
 #[test]
 fn a_body_birth_a_handler_and_the_commit_invariant_observe_one_ticking_instant() {
+    let funding = worth_query_host::facade::historical_cursor::SerialRequest::from_memory(
+        worth_query_host::facade::historical_cursor::SerialMemoryBudget::new(Some(
+            256 * 1024 * 1024,
+        )),
+        worth_query_host::facade::historical_cursor::CancellationSource::new().token(),
+        None,
+    );
     let start = at(2026, 11, 27, 1, 30);
     let home = open(TickingClock::new(start));
     let session = home.session(owner(&home));
@@ -29,28 +37,70 @@ fn a_body_birth_a_handler_and_the_commit_invariant_observe_one_ticking_instant()
         WorthQueryCancellationSource::new().token(),
         WorthQueryAdmissionClock::system(),
     );
-    let mut envelope = session
-        .request(&scope)
-        .edit_envelope()
-        .idempotency(21_u64)
-        .runtime_stages(home.runtime())
-        .ordered_authored()
-        .expect("an ordered authored envelope");
-    envelope
-        .push_stage::<ApplicationNoOutputGraph, _>(OpenTicket { desk: 1, ticket: 5 })
-        .expect("the body birth stage");
-    envelope
-        .push_stage::<ApplicationNoOutputGraph, _>(NoteDesk { desk: 1 })
-        .expect("the handler stage");
-    // `StampedAtAdmission` refuses a ticket or desk stamped at any instant
-    // other than the commit's own, so a commit proves all three agree.
-    let outcome = envelope
-        .execute_performed(ExecutionAllocationPolicy::SystemAllocation)
-        .expect("the envelope executes");
-    assert!(
-        matches!(outcome, WorthQueryEditEnvelopeOutcome::Committed(_)),
-        "{outcome:?}"
+    let request = session.request(&scope);
+    let first = |ticket_key| {
+        request
+            .edit_envelope()
+            .ordered()
+            .stage_with_key::<ApplicationNoOutputGraph, _, _, _>(
+                OpenTicket { desk: 1, ticket: 5 },
+                (),
+                WorthQueryEditStageControls::default(),
+                WorthQueryExplicitEditStageKey::new(TicketKey(ticket_key)),
+            )
+    };
+    let opening = first(91);
+    let opened = opening.last_stage_token();
+    let noting = opening.stage_with_key::<ApplicationNoOutputGraph, _, _, _>(
+        NoteDesk { desk: 1 },
+        (),
+        WorthQueryEditStageControls::default(),
+        WorthQueryDerivedEditStageKey,
     );
+    let noted = noting.last_stage_token();
+    // The invariant requires the body, the handler and the commit to share one instant.
+    let outcome = noting
+        .idempotency("body-and-handler")
+        .execute_performed(
+            home.runtime(),
+            worth_query_host::facade::historical_cursor::ExecutionRequest::serial(&funding),
+        )
+        .unwrap();
+    let WorthQueryEditEnvelopeOutcome::Committed(receipt) = outcome else {
+        panic!("both typed stages must commit: {outcome:?}");
+    };
+    assert_eq!(receipt.stage_count(), 2);
+    let _: &() = receipt.result(&opened).unwrap();
+    let noted_at = receipt.result(&noted).unwrap();
+    assert!(*noted_at >= at(2026, 11, 27, 1, 30));
+    assert_ne!(
+        receipt.stage_identity(&opened).unwrap(),
+        receipt.stage_identity(&noted).unwrap()
+    );
+    let retry = |ticket_key| {
+        first(ticket_key)
+            .stage_with_key::<ApplicationNoOutputGraph, _, _, _>(
+                NoteDesk { desk: 1 },
+                (),
+                WorthQueryEditStageControls::default(),
+                WorthQueryDerivedEditStageKey,
+            )
+            .idempotency("body-and-handler")
+            .resolve_idempotency(
+                home.runtime(),
+                worth_query_host::facade::historical_cursor::ExecutionRequest::serial(&funding),
+            )
+            .unwrap()
+    };
+    assert!(matches!(
+        retry(91),
+        WorthQueryEditEnvelopeOutcome::RecoveredCommitted(_)
+            | WorthQueryEditEnvelopeOutcome::AlreadyCommitted(_)
+    ));
+    assert!(matches!(
+        retry(92),
+        WorthQueryEditEnvelopeOutcome::IdempotencyIntentDrift
+    ));
     let born = ticket(&home, 5).created_at;
     assert_eq!(
         born,

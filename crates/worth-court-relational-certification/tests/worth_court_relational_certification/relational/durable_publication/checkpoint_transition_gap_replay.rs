@@ -44,8 +44,9 @@ impl RelationalDurableMedium for CountedTransitionReads {
     fn publish_transition(
         &self,
         artifact: &RelationalBranchTransitionArtifact,
+        request: &worth_execution::ExecutionRequest<'_, '_>,
     ) -> DurablePublicationFate<String> {
-        self.medium.publish_transition(artifact)
+        self.medium.publish_transition(artifact, request)
     }
 }
 

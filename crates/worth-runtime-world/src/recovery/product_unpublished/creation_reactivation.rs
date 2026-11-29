@@ -31,7 +31,7 @@ impl ProductUnpublishedOwnerEffectsRecord {
             expected: self.expected_head,
             admitted_at: self.admitted_at,
             deadline: self.deadline,
-            progress: self.progress,
+            progress: self.component_results.restore_creation_progress(self.progress),
             successor: self.successor_basis,
             resources: self.retention,
             cause: self.cause,

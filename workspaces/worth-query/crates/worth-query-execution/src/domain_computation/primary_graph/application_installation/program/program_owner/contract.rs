@@ -104,6 +104,39 @@ pub trait WorthQueryProgramOwner<Schema>: sealed::WorthQueryProgramOwnership {
         )
     }
 
+    /// Validates and discards a program action before opening a publication.
+    #[doc(hidden)]
+    fn dry_run_program_action_in_advancement<Binding>(
+        &self,
+        phase: &WorthQueryAdvancementPhase<'_>,
+        program: WorthQueryApplicationEffectProgram<
+            Schema,
+            Binding::Operation,
+            Binding::Input,
+            <Binding::ScopeBinding as ApplicationMutationScopeBinding<Schema>>::Scope,
+        >,
+        identities: &ApplicationMutationIdentities<'_, Schema, Binding>,
+        extend: impl FnOnce(
+            WorthQueryApplicationIdempotencyBinding,
+        ) -> WorthQueryApplicationIdempotencyBinding,
+        allocation_policy: worth_execution::ExecutionAllocationPolicy<'_, '_>,
+    ) -> WorthQueryApplicationCommitOutcome
+    where
+        Self: Sized,
+        Schema: ApplicationSchema,
+        Binding: ApplicationMutationBinding<Schema>,
+        Binding::Input: Clone + Send + Sync + 'static,
+    {
+        commit_program_action::<Schema, Binding, Self>(
+            phase,
+            self,
+            program,
+            ApplicationCommitCausality::DryRun,
+            extend(WorthQueryApplicationIdempotencyBinding::for_mutation_identities(identities)),
+            allocation_policy,
+        )
+    }
+
     /// Publishes a freshly admitted recorded inverse through the ordinary action gate.
     fn commit_program_correction_in_advancement<Binding>(
         &self,

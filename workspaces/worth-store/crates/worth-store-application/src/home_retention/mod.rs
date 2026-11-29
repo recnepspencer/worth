@@ -6,6 +6,7 @@
 //! from the pinned root's own journal anchors, so Native, World, Signal and the
 //! product-map coordinates all name exactly the pinned frontier.
 mod payload;
+mod request;
 pub mod volatile;
 
 use std::sync::Arc;
@@ -22,6 +23,7 @@ use worth_store::physical_runtime::{
     OrderedJournalName, PhysicalMutationDeadline, ServingPhysicalRuntime,
 };
 use worth_store::pin_table::{RootPinDenial, RootPinDropPolicy, RootPinId, RootPinState};
+pub use request::ApplicationFrontierRetentionDenial;
 
 /// Upper bound for one pin entry's durable write.
 const PIN_WRITE_MILLISECONDS: u64 = 30_000;
@@ -143,7 +145,7 @@ impl RuntimeWorldRetentionPort for DurableHomeRetention {
             .pin_current(
                 spec.parent_pin.map(root_pin),
                 policy(spec.nested_drop_policy),
-                recorded,
+                recorded.into(),
                 Self::write()?,
             )
             .map_err(denial)?;

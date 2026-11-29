@@ -30,7 +30,7 @@ pub enum NativeReadAccess<'a> {
     ),
 }
 
-impl<Schema: ApplicationSchema> WorthQueryApplicationInvariantProjectionAuthority<Schema> {
+impl<Schema: ApplicationSchema> WorthQueryApplicationProjectionAuthority<Schema> {
     pub(crate) fn project_borrowed<Output>(
         &self,
         execution: &worth_execution::ExecutionRequest<'_, '_>,

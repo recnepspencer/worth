@@ -5,7 +5,7 @@ use crate::domain_computation::primary_graph::tests::application_attempt::advanc
 fn foreign_runtime_phase_refuses_query_and_commit_before_source_read() {
     let _observation =
         worth_query_execution::facade::domain_computation::WorthQueryExecutionObservation::install_on_this_thread();
-    for placement in [Placement::Serial, Placement::Leased(NonZeroUsize::MIN)] {
+    for placement in [Placement::SERIAL, Placement::parallel(NonZeroUsize::MIN)] {
         let _restore = Restore(place(placement), bound(None));
         let mut control_work = None;
         for foreign in [false, true] {

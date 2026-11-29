@@ -44,7 +44,6 @@ pub use crate::domain_computation::primary_graph::{
     WorthQueryExpectedProductBranchAdoptionDenial, WorthQueryExpectedProductBranchAdoptionFailure,
     WorthQueryExpectedProductBranchCloseFailure,
     WorthQueryExpectedProductBranchCreationContinuation, WorthQueryExpectedProductBranchFork,
-    WorthQueryOwnedProductHead, WorthQueryOwnedProductHeadCloseFailure,
     WorthQueryPrimaryGraphApplicationRuntime, WorthQueryPrincipalResolutionMode,
     WorthQueryProductBranchInventory, WorthQueryProductBranchInventoryDenial,
     WorthQueryProductEntry, WorthQueryProductHistory, WorthQueryProductHistoryEntry,

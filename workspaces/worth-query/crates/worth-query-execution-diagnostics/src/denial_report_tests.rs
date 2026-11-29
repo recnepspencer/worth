@@ -23,13 +23,14 @@ fn planning_report_keeps_the_failed_diagnostic_construction() {
         .downcast_ref::<WorthQueryEvidenceIdentityDerivationDenial>()
         .unwrap();
     assert_eq!(
-        digest.cause,
-        CanonicalDigestDerivationDenial::LengthOverflow
+        std::error::Error::source(digest)
+            .and_then(|cause| cause.downcast_ref::<CanonicalDigestDerivationDenial>()),
+        Some(&CanonicalDigestDerivationDenial::LengthOverflow)
     );
 
     let report = error.to_operator_report(DiagnosticDetail::Redacted);
     assert_eq!(report.summary(), "Operation denied.");
-    assert_eq!(report.chain().len(), 2);
+    assert_eq!(report.chain().len(), 3);
     assert!(report
         .chain()
         .iter()

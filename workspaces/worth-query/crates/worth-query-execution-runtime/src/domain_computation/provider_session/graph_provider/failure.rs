@@ -50,15 +50,22 @@ impl WorthQueryGraphReceiptAdmissionDenial {
     }
 }
 
-#[derive(Clone, Debug, Eq, PartialEq)]
+#[derive(Clone, Eq, PartialEq)]
 pub struct WorthQueryGraphProviderFailure {
-    detail: String,
+    detail: std::sync::Arc<str>,
+}
+
+impl std::fmt::Debug for WorthQueryGraphProviderFailure {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("WorthQueryGraphProviderFailure")
+            .finish_non_exhaustive()
+    }
 }
 
 impl WorthQueryGraphProviderFailure {
     pub fn new(detail: impl Into<String>) -> Self {
         Self {
-            detail: detail.into(),
+            detail: std::sync::Arc::from(detail.into()),
         }
     }
 
@@ -93,7 +100,11 @@ worth_query_admission::query_denial_report!(WorthQueryGraphCallBindingDenial, de
     }
 });
 
-impl std::error::Error for WorthQueryGraphCallBindingDenial {}
+impl std::error::Error for WorthQueryGraphCallBindingDenial {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        None
+    }
+}
 
 worth_query_admission::query_denial_report!(WorthQueryGraphReceiptAdmissionDenial, denial => {
     use worth_query_admission::query_denial_description as description;
@@ -121,8 +132,16 @@ worth_query_admission::query_denial_report!(WorthQueryGraphReceiptAdmissionDenia
     }
 });
 
-impl std::error::Error for WorthQueryGraphReceiptAdmissionDenial {}
+impl std::error::Error for WorthQueryGraphReceiptAdmissionDenial {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        None
+    }
+}
 
 worth_query_admission::query_denial_report!(WorthQueryGraphProviderFailure, _denial => worth_query_admission::query_denial_description!("query.runtime.graph_provider", InvalidInput, "The graph provider rejected the requested work."));
 
-impl std::error::Error for WorthQueryGraphProviderFailure {}
+impl std::error::Error for WorthQueryGraphProviderFailure {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        None
+    }
+}

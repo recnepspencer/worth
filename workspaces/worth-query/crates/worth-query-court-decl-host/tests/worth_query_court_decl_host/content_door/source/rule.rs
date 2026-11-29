@@ -50,69 +50,52 @@ impl WorthQueryApplicationInvariantRule<Schema> for Rule {
     type Scope = WorthQueryPreparedInvariantManagedIndex<Schema, Index>;
     type Refusal = ();
     type RefusalBinding = WorthQueryEmptyInvariantRefusal;
-    fn supports_checked_preparation(&self) -> bool {
-        true
-    }
+    const USES_LEASE_BUDGET: bool = true;
     fn prepare_scope(
         &self,
         planner: &mut WorthQueryApplicationInvariantScopePlanner<'_, '_, Schema>,
     ) -> Result<Self::Scope, WorthQueryApplicationInvariantError> {
-        planner
-            .retain_managed_index(&self.index)
-            .map_err(Into::into)
-    }
-    fn prepare_scope_checked(
-        &self,
-        planner: &mut WorthQueryApplicationInvariantScopePlanner<'_, '_, Schema>,
-        budget: &dyn CustomInvariantLeaseBudget,
-    ) -> Option<Result<Self::Scope, WorthQueryApplicationInvariantError>> {
-        Some(if budget.checkpoint(1) {
-            self.prepare_scope(planner)
+        let budget = planner.lease_budget();
+        if budget.checkpoint(1) {
+            (|| {
+                planner
+                    .retain_managed_index(&self.index)
+                    .map_err(Into::into)
+            })()
         } else {
             Err(WorthQueryApplicationInvariantError::Stopped)
-        })
+        }
     }
     fn evaluate(
         &self,
-        _: &WorthQueryApplicationInvariantContext<'_, '_, Schema>,
-        _: &Self::Scope,
-    ) -> Result<WorthQueryApplicationInvariantVerdict<()>, WorthQueryApplicationInvariantError>
-    {
-        Err(WorthQueryApplicationInvariantError::CheckedHookRequired)
-    }
-    fn evaluate_checked(
-        &self,
         context: &WorthQueryApplicationInvariantContext<'_, '_, Schema>,
         scope: &Self::Scope,
-        budget: &dyn CustomInvariantLeaseBudget,
-    ) -> Option<
-        Result<WorthQueryApplicationInvariantVerdict<()>, WorthQueryApplicationInvariantError>,
-    > {
-        Some((|| {
-            if !budget.checkpoint(1) {
-                return Err(WorthQueryApplicationInvariantError::Stopped);
-            }
-            let pair = context.refined_managed_index(scope).map_err(error)?;
-            let after = pair.proposed().query(&10u64).map_err(error)?;
-            let before = match pair.committed().query(&10u64) {
-                Ok(rows) => Some(rows.into_iter().map(|row| row.key).collect::<Vec<_>>()),
-                Err(cause) if cause.source_unavailable() => None,
-                Err(cause) => return Err(error(cause)),
-            };
-            let after = after.into_iter().map(|row| row.key).collect::<Vec<_>>();
-            let bytes = before
-                .iter()
-                .chain(std::iter::once(&after))
-                .flat_map(|rows| rows.iter())
-                .fold(
-                    size_of::<(Option<Vec<String>>, Vec<String>)>(),
-                    |sum, key| sum + size_of::<String>() + key.capacity(),
-                );
-            if !budget.claim_result(bytes as u64) {
-                return Err(WorthQueryApplicationInvariantError::Stopped);
-            }
-            self.calls.records.lock().unwrap().push((before, after));
-            Ok(WorthQueryApplicationInvariantVerdict::Pass)
-        })())
+    ) -> Result<WorthQueryApplicationInvariantVerdict<()>, WorthQueryApplicationInvariantError>
+    {
+        let budget = context.lease_budget();
+        if !budget.checkpoint(1) {
+            return Err(WorthQueryApplicationInvariantError::Stopped);
+        }
+        let pair = context.refined_managed_index(scope).map_err(error)?;
+        let after = pair.proposed().query(&10u64).map_err(error)?;
+        let before = match pair.committed().query(&10u64) {
+            Ok(rows) => Some(rows.into_iter().map(|row| row.key).collect::<Vec<_>>()),
+            Err(cause) if cause.source_unavailable() => None,
+            Err(cause) => return Err(error(cause)),
+        };
+        let after = after.into_iter().map(|row| row.key).collect::<Vec<_>>();
+        let bytes = before
+            .iter()
+            .chain(std::iter::once(&after))
+            .flat_map(|rows| rows.iter())
+            .fold(
+                size_of::<(Option<Vec<String>>, Vec<String>)>(),
+                |sum, key| sum + size_of::<String>() + key.capacity(),
+            );
+        if !budget.claim_result(bytes as u64) {
+            return Err(WorthQueryApplicationInvariantError::Stopped);
+        }
+        self.calls.records.lock().unwrap().push((before, after));
+        Ok(WorthQueryApplicationInvariantVerdict::Pass)
     }
 }

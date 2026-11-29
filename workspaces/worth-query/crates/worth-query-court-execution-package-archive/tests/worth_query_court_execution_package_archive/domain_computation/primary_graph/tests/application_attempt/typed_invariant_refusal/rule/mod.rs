@@ -125,39 +125,33 @@ impl WorthQueryApplicationInvariantRule<RefusalSchema> for InstalledRule {
     type Scope = Vec<WorthQueryApplicationInvariantEntity<RefusalSchema, Account>>;
     type Refusal = Refusal;
     type RefusalBinding = RefusalBinding;
-    fn supports_checked_preparation(&self) -> bool {
-        true
-    }
+    const USES_LEASE_BUDGET: bool = true;
     fn prepare_scope(
         &self,
         planner: &mut WorthQueryApplicationInvariantScopePlanner<'_, '_, RefusalSchema>,
     ) -> Result<Self::Scope, WorthQueryApplicationInvariantError<Refusal>> {
-        let proposed = planner.proposed();
-        let touched = proposed
-            .touched_entities(&self.status)
-            .map_err(WorthQueryApplicationInvariantError::from)?;
-        for entity in &touched {
-            proposed
-                .field(&self.status, entity)
-                .map_err(WorthQueryApplicationInvariantError::from)?;
-        }
-        for entity in &touched {
-            proposed
-                .relations_to(&self.owner, entity)
-                .map_err(WorthQueryApplicationInvariantError::from)?;
-        }
-        self.record_reads(ReadStage::Prepared, planner.reads());
-        Ok(touched)
-    }
-    fn prepare_scope_checked(
-        &self,
-        planner: &mut WorthQueryApplicationInvariantScopePlanner<'_, '_, RefusalSchema>,
-        budget: &dyn CustomInvariantLeaseBudget,
-    ) -> Option<Result<Self::Scope, WorthQueryApplicationInvariantError<Refusal>>> {
+        let budget = planner.lease_budget();
         if !budget.checkpoint(1) {
-            return Some(Err(WorthQueryApplicationInvariantError::Stopped));
+            return Err(WorthQueryApplicationInvariantError::Stopped);
         }
-        Some(self.prepare_scope(planner))
+        (|| {
+            let proposed = planner.proposed();
+            let touched = proposed
+                .touched_entities(&self.status)
+                .map_err(WorthQueryApplicationInvariantError::from)?;
+            for entity in &touched {
+                proposed
+                    .field(&self.status, entity)
+                    .map_err(WorthQueryApplicationInvariantError::from)?;
+            }
+            for entity in &touched {
+                proposed
+                    .relations_to(&self.owner, entity)
+                    .map_err(WorthQueryApplicationInvariantError::from)?;
+            }
+            self.record_reads(ReadStage::Prepared, planner.reads());
+            Ok(touched)
+        })()
     }
     fn evaluate(
         &self,
@@ -167,20 +161,8 @@ impl WorthQueryApplicationInvariantRule<RefusalSchema> for InstalledRule {
         WorthQueryApplicationInvariantVerdict<Refusal>,
         WorthQueryApplicationInvariantError<Refusal>,
     > {
-        self.evaluate_under(context, scope, None)
-    }
-    fn evaluate_checked(
-        &self,
-        context: &WorthQueryApplicationInvariantContext<'_, '_, RefusalSchema>,
-        scope: &Self::Scope,
-        budget: &dyn CustomInvariantLeaseBudget,
-    ) -> Option<
-        Result<
-            WorthQueryApplicationInvariantVerdict<Refusal>,
-            WorthQueryApplicationInvariantError<Refusal>,
-        >,
-    > {
-        Some(self.evaluate_under(context, scope, Some(budget)))
+        let budget = context.lease_budget();
+        self.evaluate_under(context, scope, Some(budget))
     }
 }
 impl InstalledRule {

@@ -67,11 +67,29 @@ def consumer_doctest_commands():
     configuration = tomllib.loads(
         (ROOT / "tools/boundary-check/config/consumer-docs.toml").read_text(encoding="utf-8")
     )
-    return [
-        ("doc-" + Path(selection["manifest"]).parent.name,
-         ["cargo", "test", "--doc", "--no-fail-fast",
-          "--manifest-path", selection["manifest"], *packages(*selection["packages"])])
+    by_workspace = {
+        selection["manifest"]: list(selection["packages"])
         for selection in configuration["doctests"]
+    }
+    fences = tomllib.loads(
+        (ROOT / "tools/boundary-check/config/compile-fail-fences.toml").read_text(encoding="utf-8")
+    )
+    for fence in fences["fences"]:
+        if fence.get("runner") != "rustdoc":
+            continue
+        fixture = (ROOT / fence["fixture"]).read_text(encoding="utf-8")
+        if not all(f"```compile_fail,{code}" in fixture for code in fence["expected_codes"]):
+            raise ValueError(f"Missing rustdoc fence {fence['id']} in {fence['fixture']}")
+        manifest = tomllib.loads((ROOT / fence["crate_manifest"]).read_text(encoding="utf-8"))
+        package = manifest["package"]["name"]
+        selection = by_workspace.setdefault(fence["workspace_manifest"], [])
+        if package not in selection:
+            selection.append(package)
+    return [
+        ("doc-" + Path(manifest).parent.name,
+         ["cargo", "test", "--doc", "--no-fail-fast",
+          "--manifest-path", manifest, *packages(*selection)])
+        for manifest, selection in by_workspace.items()
     ] + [
         ("doc-owning-fixtures", ["cargo", "test", "--manifest-path", FIXTURE,
          "-p", "worth-query-consumer-root", "-p", "worth-query-topology-entry",

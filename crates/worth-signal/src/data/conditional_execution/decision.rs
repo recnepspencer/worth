@@ -99,6 +99,22 @@ impl SignalConditionalDecisionEvidence {
     pub fn computed_evaluation(&self) -> Option<&crate::logic::evaluation::AppliedEffectReport> {
         self.computed_evaluation.as_ref()
     }
+    /// Applies the trigger to this settled evaluation transaction. A visit
+    /// includes successful reuse and deferral. Recompute and meaningful change
+    /// reflect the native compute and output-equivalence decisions.
+    pub fn matches_observation_policy(&self, policy: crate::facade::ObservationPolicy) -> bool {
+        use crate::facade::runtime::{ObservationDeliveryMode, ObservationTrigger};
+        match policy.delivery_mode() {
+            ObservationDeliveryMode::PerCommittedTransaction => match policy.trigger() {
+                ObservationTrigger::Visited => true,
+                ObservationTrigger::Recomputed => self.computed_evaluation.is_some(),
+                ObservationTrigger::MeaningfulChange => {
+                    self.class == SignalConditionalDecisionClass::ComputedChanged
+                }
+            },
+        }
+    }
+
     pub const fn output_aspect(&self) -> crate::data::aspect::Aspect {
         self.output_aspect
     }

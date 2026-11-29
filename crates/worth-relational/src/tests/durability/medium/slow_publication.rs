@@ -1,5 +1,3 @@
-use crate::durability::canonical_commit_artifact::RelationalCanonicalCommitArtifact;
-use crate::durability::medium::DurablePublicationFate;
 use crate::durability::published_medium::RelationalDurableMedium;
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant};
@@ -66,38 +64,5 @@ impl PublicationGate {
                 .expect("the publication gate stalled");
             state = self.changed.wait_timeout(state, remaining).unwrap().0;
         }
-    }
-}
-
-impl RelationalDurableMedium for SlowFirstPublication {
-    fn cold_source(
-        &self,
-    ) -> std::sync::Arc<dyn crate::durability::medium::RelationalDurableColdSource> {
-        self.contents.cold_source()
-    }
-    fn read_transition(
-        &self,
-        sequence: crate::branch::RelationalBranchTransitionSequence,
-    ) -> Result<
-        crate::durability::branch_transition_artifact::RelationalBranchTransitionArtifact,
-        crate::durability::medium::RelationalDurableTransitionReadFailure,
-    > {
-        self.contents.read_transition(sequence)
-    }
-
-    fn publish(
-        &self,
-        artifact: &RelationalCanonicalCommitArtifact,
-    ) -> DurablePublicationFate<String> {
-        self.gate.pass();
-        self.contents.publish(artifact)
-    }
-
-    fn publish_transition(
-        &self,
-        artifact: &crate::durability::branch_transition_artifact::RelationalBranchTransitionArtifact,
-    ) -> DurablePublicationFate<String> {
-        self.gate.pass();
-        self.contents.publish_transition(artifact)
     }
 }

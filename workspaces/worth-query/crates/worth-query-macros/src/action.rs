@@ -27,8 +27,7 @@
 //! defaults its result to `UnitApplicationValueBinding`, its decision to the
 //! body's scoped decision, and its access to a read of the selected scope
 //! field. Every named field also receives a compile-time-typed
-//! `<field>_input()` accessor (`ApplicationInputField` or
-//! `ApplicationOptionalInputField`) for authored body builders. It expands to
+//! `<field>_input()` accessor (`InputMember`) for authored body builders. It expands to
 //! `worth_query_structured_value_binding!`, `worth_query_operation!`, the
 //! contextual `worth_query_mutation_binding!` and, with `delivery`, an
 //! `ApplicationActionDelivery` impl. Each identity is the namespace's role

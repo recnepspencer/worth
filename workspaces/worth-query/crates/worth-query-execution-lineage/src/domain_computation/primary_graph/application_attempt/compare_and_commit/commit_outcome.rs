@@ -20,21 +20,27 @@ pub enum WorthQueryApplicationNoEffectCause {
     OwnerUnavailable,
     RelationalDeferred(worth_relational::facade::mvcc::RelationalPublicationDeferred),
     PreEffectFailure,
+    DryRun,
 }
 
-pub struct WorthQueryApplicationNoEffect {
-    terminal: worth_runtime_world::facade::NoEffectCompositePublication,
-    cause: WorthQueryApplicationNoEffectCause,
+pub struct WorthQueryApplicationNoEffect(NoEffectEvidence);
+
+enum NoEffectEvidence {
+    World {
+        terminal: worth_runtime_world::facade::NoEffectCompositePublication,
+        cause: WorthQueryApplicationNoEffectCause,
+    },
+    DryRun(worth_relational::facade::mvcc::DiscardedRelationalCommitCandidate),
 }
 
 impl std::fmt::Debug for WorthQueryApplicationNoEffect {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        // Terminal custody owns persistent graph roots. Diagnostic rendering
-        // describes the cause without recursively traversing that storage.
-        formatter
-            .debug_struct("WorthQueryApplicationNoEffect")
-            .field("cause", &self.terminal.cause())
-            .finish_non_exhaustive()
+        let mut report = formatter.debug_struct("WorthQueryApplicationNoEffect");
+        report.field("cause", &self.cause());
+        if let NoEffectEvidence::World { terminal, .. } = &self.0 {
+            report.field("world_cause", &terminal.cause());
+        }
+        report.finish_non_exhaustive()
     }
 }
 
@@ -43,11 +49,29 @@ impl WorthQueryApplicationNoEffect {
         terminal: worth_runtime_world::facade::NoEffectCompositePublication,
         cause: WorthQueryApplicationNoEffectCause,
     ) -> Self {
-        Self { terminal, cause }
+        Self(NoEffectEvidence::World { terminal, cause })
+    }
+
+    pub fn from_dry_run(
+        discarded: worth_relational::facade::mvcc::DiscardedRelationalCommitCandidate,
+    ) -> Self {
+        Self(NoEffectEvidence::DryRun(discarded))
     }
 
     pub fn cause(&self) -> WorthQueryApplicationNoEffectCause {
-        self.cause
+        match &self.0 {
+            NoEffectEvidence::World { cause, .. } => *cause,
+            NoEffectEvidence::DryRun(_) => WorthQueryApplicationNoEffectCause::DryRun,
+        }
+    }
+
+    pub fn into_dry_run(
+        self,
+    ) -> Result<worth_relational::facade::mvcc::DiscardedRelationalCommitCandidate, Self> {
+        match self.0 {
+            NoEffectEvidence::DryRun(discarded) => Ok(discarded),
+            world @ NoEffectEvidence::World { .. } => Err(Self(world)),
+        }
     }
 }
 

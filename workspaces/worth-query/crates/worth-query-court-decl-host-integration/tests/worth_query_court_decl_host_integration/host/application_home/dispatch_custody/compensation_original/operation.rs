@@ -11,7 +11,7 @@ use worth_query_decl::facade::{
     worth_query_effect, worth_query_operation, worth_query_operation_emits,
 };
 use worth_query_host::facade::primary_graph::{
-    CandidateWriter, DecisionReader, HandlerExecutionDenial, HandlerResult, OperationHandler,
+    CandidateWriter, DecisionReader, HandlerExecutionDenial, HandlerFailure, OperationHandler,
     WorthQueryOperationDurableCapability, WorthQuerySavepointDenial,
 };
 use worth_query_testkit_host::facade::host::dispatch_home::notify::{
@@ -149,23 +149,23 @@ impl OperationHandler<Schema, NoticeBinding> for NoticeHandler {
         &self,
         _: &u64,
         _: &mut DecisionReader<'_, '_, '_, Schema, NoticeBinding>,
-    ) -> HandlerResult<(), ()> {
+    ) -> Result<(), HandlerFailure<()>> {
         self.0.fetch_add(1, Ordering::SeqCst);
-        HandlerResult::Completed(())
+        Ok(())
     }
     fn build_candidate(
         &self,
         value: &u64,
         _: (),
         writer: &mut CandidateWriter<'_, Schema, NoticeBinding>,
-    ) -> HandlerResult<u64, ()> {
+    ) -> Result<u64, HandlerFailure<()>> {
         let refused = writer.with_savepoint::<(), WorthQuerySavepointDenial>(|_| {
             panic!("a declared external effect must refuse before running its savepoint body")
         });
         assert!(matches!(refused, Err(WorthQuerySavepointDenial::ExternalEffect)));
         match writer.emit_external(NoticeEffect::reference(), *value) {
-            Ok(()) => HandlerResult::Completed(*value),
-            Err(cause) => HandlerResult::ExecutionDenied(HandlerExecutionDenial::new(cause)),
+            Ok(()) => Ok(*value),
+            Err(cause) => Err(HandlerFailure::Execution(HandlerExecutionDenial::new(cause))),
         }
     }
 }
@@ -225,7 +225,7 @@ impl OperationHandler<Schema, NoticeBinding> for MissingDispatch {
         &self,
         input: &u64,
         reader: &mut DecisionReader<'_, '_, '_, Schema, NoticeBinding>,
-    ) -> HandlerResult<(), ()> {
+    ) -> Result<(), HandlerFailure<()>> {
         NoticeHandler(self.0.clone()).decide(input, reader)
     }
     fn build_candidate(
@@ -233,7 +233,7 @@ impl OperationHandler<Schema, NoticeBinding> for MissingDispatch {
         input: &u64,
         decision: (),
         writer: &mut CandidateWriter<'_, Schema, NoticeBinding>,
-    ) -> HandlerResult<u64, ()> {
+    ) -> Result<u64, HandlerFailure<()>> {
         NoticeHandler(self.0.clone()).build_candidate(input, decision, writer)
     }
 }

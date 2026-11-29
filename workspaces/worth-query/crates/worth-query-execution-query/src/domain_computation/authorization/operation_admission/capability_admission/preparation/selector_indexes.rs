@@ -80,6 +80,6 @@ pub fn prepare<Schema: ApplicationSchema, Scope, Context>(
         runtime.index_authority().refresh_field_indexes_for_basis(
             DerivedIndexBuildRequest { source_commit_id, branch_id: observation.identity().branch_id().clone(), index_ids: indexes },
             basis, None, crate::domain_computation::primary_graph::index_maintenance_budget::ordinary_index_maintenance_budget(), execution,
-        ).map(|_| ()).map_err(|cause| denied(format!("capability selector index preparation: {cause:?}")))
+        ).map(|_| ()).map_err(|cause| WorthQueryOperationAuthorizationDenial::selector_index_denied(operation, cause))
     })
 }

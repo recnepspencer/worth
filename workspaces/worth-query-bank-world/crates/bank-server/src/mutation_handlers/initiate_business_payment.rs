@@ -9,8 +9,8 @@ use bank_domain::schema::{
 };
 
 use worth_query_host::facade::primary_graph::{
-    CandidateWriter, DecisionReader, HandlerExecutionDenial, HandlerInterruption, HandlerResult,
-    OperationHandler, WorthQueryApplicationEntityKey,
+    CandidateWriter, DecisionReader, HandlerExecutionDenial, HandlerFailure, OperationHandler,
+    WorthQueryApplicationEntityKey,
 };
 
 use super::payment_approval_grant::author_approval_grant;
@@ -34,10 +34,8 @@ impl OperationHandler<BankSchema, InitiateBusinessPaymentMutationBinding>
         &self,
         input: &InitiateBusinessPayment,
         reader: &mut DecisionReader<'_, '_, '_, BankSchema, InitiateBusinessPaymentMutationBinding>,
-    ) -> HandlerResult<InitiateBusinessPaymentDecision, BankProposalDenial> {
-        if let Err(interruption) = reader.checkpoint() {
-            return interrupted(interruption);
-        }
+    ) -> Result<InitiateBusinessPaymentDecision, HandlerFailure<BankProposalDenial>> {
+        reader.checkpoint()?;
         let actor = *reader.principal_identity();
         let business = reader.scope().clone();
         let snapshot =
@@ -56,8 +54,8 @@ impl OperationHandler<BankSchema, InitiateBusinessPaymentMutationBinding>
             actor,
             input,
         ) {
-            Ok(decision) => HandlerResult::Completed(decision),
-            Err(denial) => HandlerResult::DomainDenied(denial),
+            Ok(decision) => Ok(decision),
+            Err(denial) => Err(HandlerFailure::Domain(denial)),
         }
     }
 
@@ -66,13 +64,11 @@ impl OperationHandler<BankSchema, InitiateBusinessPaymentMutationBinding>
         _: &InitiateBusinessPayment,
         decision: InitiateBusinessPaymentDecision,
         candidate: &mut CandidateWriter<'_, BankSchema, InitiateBusinessPaymentMutationBinding>,
-    ) -> HandlerResult<InitiateBusinessPaymentResult, BankProposalDenial> {
-        if let Err(interruption) = candidate.checkpoint() {
-            return interrupted(interruption);
-        }
+    ) -> Result<InitiateBusinessPaymentResult, HandlerFailure<BankProposalDenial>> {
+        candidate.checkpoint()?;
         match author_candidate(decision, candidate) {
-            Ok(result) => HandlerResult::Completed(result),
-            Err(error) => HandlerResult::ExecutionDenied(error),
+            Ok(result) => Ok(result),
+            Err(error) => Err(HandlerFailure::Execution(error)),
         }
     }
 }
@@ -178,13 +174,8 @@ fn author_candidate(
 
 fn execution_denied<Value, Denial>(
     error: impl std::error::Error + Send + Sync + 'static,
-) -> HandlerResult<Value, Denial> {
-    HandlerResult::ExecutionDenied(HandlerExecutionDenial::new(error))
-}
-
-fn interrupted<Value, Denial>(interruption: HandlerInterruption) -> HandlerResult<Value, Denial> {
-    match interruption {
-        HandlerInterruption::Cancelled => HandlerResult::Cancelled,
-        HandlerInterruption::DeadlineExceeded => HandlerResult::DeadlineExceeded,
-    }
+) -> Result<Value, HandlerFailure<Denial>> {
+    Err(HandlerFailure::Execution(HandlerExecutionDenial::new(
+        error,
+    )))
 }

@@ -48,6 +48,7 @@ pub use authorization_sources::{
 pub use clock_observation::{
     WorthQueryConditionalClockObservationDenial, WorthQueryConditionalClockObservationDenialKind,
     WorthQueryConditionalClockObservationFailure, WorthQueryConditionalClockObservationFailureKind,
+    WorthQueryConditionalSignalSubscriptionDenial,
     WorthQueryConditionalClockObservationOutcome, WorthQueryConditionalClockObservationPort,
     WorthQueryConditionalClockObservationReceipt, WorthQueryConditionalOriginalResolution,
     WorthQueryConditionalWritebackSource,

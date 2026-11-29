@@ -2,21 +2,18 @@
 
 use crate::domain_computation::authorization::WorthQueryOperationAuthorizationRefusalKind as AuthorizationRefusal;
 use std::sync::Arc;
-use worth_query_execution_attempt::facade::ports::AdmittedOperationExecutionPort as _;
 use worth_query_execution_attempt::facade::ports::AuthenticatedPrincipalInternalPort as _;
+use worth_query_execution_attempt::facade::ports::{
+    AdmittedOperationExecutionPort as _, OperationAdmission,
+};
 use worth_query_execution_runtime::facade::ports::ProductBranchLeaseInternalPort as _;
 use worth_query_execution_runtime::facade::ports::ProductRuntimeInternalPort as _;
 
 use worth_query_installation::facade::{
-    ApplicationSchema, WorthQueryCanonicalWorkEvidence, WorthQueryCanonicalWorkPhases,
-    WorthQueryInstalledApplicationOperation,
+    ApplicationSchema, WorthQueryInstalledApplicationOperation,
 };
 
-use super::brand_tag::BrandTag;
-use super::{
-    ErasedAuthorizationBasis, WorthQueryAdmittedApplicationOperation, WorthQueryAdmittedOperation,
-    WorthQueryAdmittedOperationData, WorthQueryOperationAdmissionIdentity,
-};
+use super::{WorthQueryAdmittedApplicationOperation, WorthQueryOperationAdmissionIdentity};
 use crate::domain_computation::authorization::{
     WorthQueryOperationAuthorizationDenial, WorthQueryOperationAuthorizationDenialKind,
     WorthQueryRetainedAuthorizationDecisionFacts,
@@ -259,78 +256,20 @@ fn construct_admitted_operation<
         preparation,
         authorization,
     } = observed;
-    let contracts = preparation
-        .operation
-        .retain_compiled_contracts_for_admission();
-    let canonical_work = WorthQueryCanonicalWorkPhases::new(
-        contracts.canonical_work(),
-        preparation.preconditions.canonical_work(),
-        WorthQueryCanonicalWorkEvidence::zero(),
-        WorthQueryCanonicalWorkEvidence::zero(),
-        WorthQueryCanonicalWorkEvidence::zero(),
-    );
-    let runtime_authority = preparation.runtime.runtime.authority_identity();
-    let tag = BrandTag::new(
-        runtime_authority,
-        preparation.operation.authority_identity_bytes(),
-        preparation.operation.definition_identity_bytes(),
-        preparation.operation.operation_type_id(),
-        preparation.operation.input_type_id(),
-    );
-    let core = WorthQueryAdmittedOperation::retain_original(
+    WorthQueryAdmittedApplicationOperation::retain_admission(
         execution,
-        preparation
-            .runtime
-            .runtime
-            .product_runtime
-            .owner_ref()
-            .owner_identity(),
-        WorthQueryAdmittedOperationData {
-            admitted_at: preparation
-                .runtime
-                .runtime
-                .authorization_clock
-                .admission_timestamp(),
-            runtime_authority,
-            binding_identity: preparation.operation.binding_identity().clone(),
-            operation: preparation.operation.operation().to_string(),
-            operation_authority_identity: preparation.operation.authority_identity().into(),
-            operation_authority_identity_bytes: preparation.operation.authority_identity_bytes(),
-            operation_definition_identity: preparation.operation.definition_identity_bytes(),
-            admission_identity: preparation.admission_identity,
-            resource_binding_identity: preparation.resource_binding_identity,
-            operation_scope_binding:
-                crate::domain_computation::authorization::admission::operation_scope_binding(
-                    preparation.runtime,
-                    preparation.principal,
-                    preparation.scope,
-                    preparation.operation,
-                ),
-            original_scope: super::original_input::retain_original_scope(
-                execution,
-                preparation.scope,
-                &contracts,
-            )?,
-            canonical_work,
-            scope_entity_id: preparation.scope.entity_id(),
-            scope_entity_kind: preparation.scope.entity_kind(),
-            scope_entity_name: preparation.scope.entity_name().to_string(),
-            authentication_valid_until: preparation.principal.valid_until(),
-            request_scope: preparation.request.clone(),
-            contracts,
-            mutation_preconditions: preparation.preconditions,
-            authorization: Some(authorization),
-            governed_input_identity: None,
-            original_input: None,
-            original_inspection_disclosure: None,
-            authorization_basis: ErasedAuthorizationBasis::Conventional,
+        preparation.operation,
+        OperationAdmission {
+            scope: preparation.scope,
             graph_work: preparation.graph_work,
-            source_partition_identity: None,
-            source_expectation_kind: None,
-            source_facts: Vec::new(),
-            query_context: None,
-            required_output_demand: None,
+            authorization,
+            registry: &preparation.runtime.runtime.authorization,
+            preconditions: preparation.preconditions,
+            request: preparation.request,
+            clock: &preparation.runtime.runtime.authorization_clock,
+            identity: preparation.admission_identity,
+            resource_label: preparation.resource_binding_identity,
+            capability_input: None,
         },
-    )?;
-    WorthQueryAdmittedApplicationOperation::mint(core, tag, None)
+    )
 }

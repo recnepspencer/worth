@@ -17,8 +17,8 @@ use worth_query_declaration::facade::application_schema::{
     ApplicationSigningEvidenceSource as Source,
 };
 
-impl<Schema: ApplicationSchema, Operation>
-    WorthQueryApplicationOperationInvariantProjectionReader<'_, '_, Schema, Operation>
+impl<Schema: ApplicationSchema, Operation, const MUTABLE: bool>
+    WorthQueryApplicationOperationInvariantProjectionReader<'_, '_, Schema, Operation, MUTABLE>
 {
     pub(crate) fn signed_evidence_operand<Entity>(
         &mut self,

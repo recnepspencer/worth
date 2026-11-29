@@ -52,7 +52,7 @@ impl RelationalAuthorizationPathPlan {
             .into_iter()
             .try_fold(1_usize, usize::checked_add)
             .ok_or(RelationalAuthorizationPathCloneStop::AccountingOverflow)?;
-        admit(to_u64(outer_items)?, 0).map_err(RelationalAuthorizationPathCloneStop::Admission)?;
+        admit(outer_items as u64, 0).map_err(RelationalAuthorizationPathCloneStop::Admission)?;
 
         let mut copy_work = outer_items;
         let mut backing = 0_usize;
@@ -97,11 +97,11 @@ impl RelationalAuthorizationPathPlan {
         }
         for exact in &self.exact_adjacencies {
             let count = exact.expected_entities().len();
-            admit(to_u64(count)?, 0).map_err(RelationalAuthorizationPathCloneStop::Admission)?;
+            admit(count as u64, 0).map_err(RelationalAuthorizationPathCloneStop::Admission)?;
             add(&mut copy_work, count)?;
             add_array::<EntityId, Stop>(&mut backing, count)?;
         }
-        admit(to_u64(copy_work)?, to_u64(backing)?)
+        admit(copy_work as u64, backing as u64)
             .map_err(RelationalAuthorizationPathCloneStop::Admission)?;
         Ok(self.clone())
     }
@@ -131,8 +131,8 @@ impl RelationalAuthorizationObservationPlan {
             .checked_add(branch_bytes)
             .ok_or(Denial::AccountingOverflow)?;
         admit(
-            u64::try_from(copy_work).map_err(|_| Denial::AccountingOverflow)?,
-            u64::try_from(copy_bytes).map_err(|_| Denial::AccountingOverflow)?,
+            copy_work as u64,
+            copy_bytes as u64,
         )
         .map_err(Denial::Admission)?;
         let snapshot = snapshot.clone();
@@ -173,7 +173,7 @@ impl RelationalAuthorizationObservationPlan {
     ) -> Result<Self, RelationalAuthorizationPlanAdmissionStop<Stop>> {
         use RelationalAuthorizationPlanAdmissionStop as Denial;
         admit(
-            u64::try_from(paths.len()).map_err(|_| Denial::AccountingOverflow)?,
+            paths.len() as u64,
             0,
         )
         .map_err(Denial::Admission)?;
@@ -194,7 +194,7 @@ impl RelationalAuthorizationObservationPlan {
             .ok_or(Denial::AccountingOverflow)?;
         admit(
             0,
-            u64::try_from(kind_backing).map_err(|_| Denial::AccountingOverflow)?,
+            kind_backing as u64,
         )
         .map_err(Denial::Admission)?;
         for path in &paths {
@@ -216,7 +216,7 @@ impl RelationalAuthorizationObservationPlan {
                 .and_then(|value| value.checked_add(path.exact_adjacencies().len()))
                 .ok_or(Denial::AccountingOverflow)?;
             admit(
-                u64::try_from(visits).map_err(|_| Denial::AccountingOverflow)?,
+                visits as u64,
                 0,
             )
             .map_err(Denial::Admission)?;
@@ -244,7 +244,7 @@ fn add_locator<Stop>(
         .len()
         .checked_add(1)
         .ok_or(RelationalAuthorizationPathCloneStop::AccountingOverflow)?;
-    admit(to_u64(visits)?, 0).map_err(RelationalAuthorizationPathCloneStop::Admission)?;
+    admit(visits as u64, 0).map_err(RelationalAuthorizationPathCloneStop::Admission)?;
     let text = fields
         .iter()
         .try_fold(
@@ -289,9 +289,6 @@ fn add<Stop>(target: &mut usize, amount: usize) -> CloneResult<(), Stop> {
     Ok(())
 }
 
-fn to_u64<Stop>(value: usize) -> CloneResult<u64, Stop> {
-    u64::try_from(value).map_err(|_| RelationalAuthorizationPathCloneStop::AccountingOverflow)
-}
 
 #[cfg(test)]
 pub mod tests {

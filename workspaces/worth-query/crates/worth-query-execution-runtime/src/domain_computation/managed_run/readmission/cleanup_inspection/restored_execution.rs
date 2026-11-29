@@ -1,5 +1,3 @@
-use std::sync::Arc;
-
 use crate::domain_computation::{
     WorthQueryProviderExecutionDestructorDisposition,
     WorthQueryProviderExecutionDisposalDisposition, WorthQueryProviderExecutionReleaseEvidence,
@@ -7,36 +5,29 @@ use crate::domain_computation::{
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct WorthQueryReadmissionRestoredExecutionCleanupInspection {
-    disposal: WorthQueryProviderExecutionDisposalDisposition,
-    disposal_failure_detail: Option<Arc<str>>,
-    destructor: WorthQueryProviderExecutionDestructorDisposition,
+    release: WorthQueryProviderExecutionReleaseEvidence,
 }
 
 impl WorthQueryReadmissionRestoredExecutionCleanupInspection {
     pub fn capture(release: &WorthQueryProviderExecutionReleaseEvidence) -> Self {
         Self {
-            disposal: release.disposal(),
-            disposal_failure_detail: release.disposal_failure_detail().map(Arc::from),
-            destructor: release.destructor(),
+            release: release.clone(),
         }
     }
 
     pub const fn disposal(&self) -> WorthQueryProviderExecutionDisposalDisposition {
-        self.disposal
+        self.release.disposal()
     }
+
     pub fn disposal_failure_detail(&self) -> Option<&str> {
-        self.disposal_failure_detail.as_deref()
+        self.release.disposal_failure_detail()
     }
+
     pub const fn destructor(&self) -> WorthQueryProviderExecutionDestructorDisposition {
-        self.destructor
+        self.release.destructor()
     }
+
     pub const fn recovery_required(&self) -> bool {
-        !matches!(
-            self.disposal,
-            WorthQueryProviderExecutionDisposalDisposition::Completed
-        ) || matches!(
-            self.destructor,
-            WorthQueryProviderExecutionDestructorDisposition::Panicked
-        )
+        self.release.recovery_required()
     }
 }

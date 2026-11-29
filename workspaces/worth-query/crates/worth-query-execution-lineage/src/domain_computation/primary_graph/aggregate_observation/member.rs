@@ -13,13 +13,17 @@ impl AggregateObservation<Key> {
         member: Key,
         maximum_work: Option<u64>,
         allocation: Option<&Arc<super::super::source_facts::SourceFactsAllocation>>,
+        control: Option<&dyn Fn() -> Result<(), Cause>>,
     ) -> Result<Arc<Self>, PinnedAggregateReadDenial> {
-        let scope = PinnedAggregateReadScope::for_member_definition(definition, member.clone())
+        let mut scope = PinnedAggregateReadScope::for_member_definition(definition, member.clone())
             .with_work_limit(maximum_work)
             .with_options(PinnedAggregateReadOptions {
                 include_successor_walk_edges: false,
                 include_touched_revision_witness: true,
             });
+        if let Some(control) = control {
+            scope = scope.with_control(control);
+        }
         let native = pin.read_projected_aggregate(execution, scope)?;
         Ok(Arc::new(Self {
             key: AggregateKey::for_member(subject, carrier_kind, definition, member),
@@ -96,9 +100,9 @@ impl AggregateObservation<Key> {
         if let Some(control) = control {
             scope = scope.with_control(control);
         }
-        let Some(current) = super::currentness::aggregate_answer(
-            pin.read_projected_aggregate(execution, scope),
-        )? else {
+        let Some(current) =
+            super::currentness::aggregate_answer(pin.read_projected_aggregate(execution, scope))?
+        else {
             return Ok(false);
         };
         poll()?;

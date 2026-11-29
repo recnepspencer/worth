@@ -14,8 +14,8 @@ use bank_domain::schema::{
 use worth_query_host::facade::declaration::application_operation::ApplicationMutationBinding;
 use worth_query_host::facade::domain::{OperationCreates, OperationLinks};
 use worth_query_host::facade::primary_graph::{
-    CandidateWriter, DecisionReader, HandlerExecutionDenial, HandlerInterruption, HandlerResult,
-    OperationHandler, WorthQueryApplicationEffectEntity, WorthQueryApplicationEntityKey,
+    CandidateWriter, DecisionReader, HandlerExecutionDenial, HandlerFailure, OperationHandler,
+    WorthQueryApplicationEffectEntity, WorthQueryApplicationEntityKey,
 };
 
 use super::journal::author_journal;
@@ -42,12 +42,12 @@ impl OperationHandler<BankSchema, ApprovePaymentMutationBinding> for ApprovePaym
         &self,
         input: &ApprovePayment,
         reader: &mut DecisionReader<'_, '_, '_, BankSchema, ApprovePaymentMutationBinding>,
-    ) -> HandlerResult<BankInvariantApprovedProposal, BankProposalDenial> {
-        if let Err(interruption) = reader.checkpoint() {
-            return interrupted(interruption);
-        }
+    ) -> Result<BankInvariantApprovedProposal, HandlerFailure<BankProposalDenial>> {
+        reader.checkpoint()?;
         if *reader.principal_identity() != input.approver {
-            return HandlerResult::DomainDenied(BankProposalDenial::AuthenticatedActorMismatch);
+            return Err(HandlerFailure::Domain(
+                BankProposalDenial::AuthenticatedActorMismatch,
+            ));
         }
         let payment = reader.scope().clone();
         let decision = match project_payment_approval(reader.reader(), &payment, input) {
@@ -60,8 +60,8 @@ impl OperationHandler<BankSchema, ApprovePaymentMutationBinding> for ApprovePaym
             reader.idempotency_key(),
             input,
         ) {
-            Ok(proposal) => HandlerResult::Completed(proposal),
-            Err(denial) => HandlerResult::DomainDenied(denial),
+            Ok(proposal) => Ok(proposal),
+            Err(denial) => Err(HandlerFailure::Domain(denial)),
         }
     }
 
@@ -70,13 +70,11 @@ impl OperationHandler<BankSchema, ApprovePaymentMutationBinding> for ApprovePaym
         input: &ApprovePayment,
         decision: BankInvariantApprovedProposal,
         candidate: &mut CandidateWriter<'_, BankSchema, ApprovePaymentMutationBinding>,
-    ) -> HandlerResult<PaymentDecisionResult, BankProposalDenial> {
-        if let Err(interruption) = candidate.checkpoint() {
-            return interrupted(interruption);
-        }
+    ) -> Result<PaymentDecisionResult, HandlerFailure<BankProposalDenial>> {
+        candidate.checkpoint()?;
         match author_approval_candidate(input, &decision, candidate) {
-            Ok(result) => HandlerResult::Completed(result),
-            Err(error) => HandlerResult::ExecutionDenied(error),
+            Ok(result) => Ok(result),
+            Err(error) => Err(HandlerFailure::Execution(error)),
         }
     }
 }
@@ -99,12 +97,12 @@ impl OperationHandler<BankSchema, RejectPaymentMutationBinding> for RejectPaymen
         &self,
         input: &RejectPayment,
         reader: &mut DecisionReader<'_, '_, '_, BankSchema, RejectPaymentMutationBinding>,
-    ) -> HandlerResult<RejectedPaymentDecision, BankProposalDenial> {
-        if let Err(interruption) = reader.checkpoint() {
-            return interrupted(interruption);
-        }
+    ) -> Result<RejectedPaymentDecision, HandlerFailure<BankProposalDenial>> {
+        reader.checkpoint()?;
         if *reader.principal_identity() != input.rejecting_principal {
-            return HandlerResult::DomainDenied(BankProposalDenial::AuthenticatedActorMismatch);
+            return Err(HandlerFailure::Domain(
+                BankProposalDenial::AuthenticatedActorMismatch,
+            ));
         }
         let payment = reader.scope().clone();
         let decision = match project_payment_rejection(reader.reader(), &payment, input) {
@@ -118,16 +116,16 @@ impl OperationHandler<BankSchema, RejectPaymentMutationBinding> for RejectPaymen
             input,
         ) {
             Ok(proposal) => proposal,
-            Err(denial) => return HandlerResult::DomainDenied(denial),
+            Err(denial) => return Err(HandlerFailure::Domain(denial)),
         };
         let definition = match reader.prepare_conditional_definition::<
             RejectedPaymentAssessmentReadiness, RejectedPaymentAssessmentReadyNode, (),
             RejectedPaymentAssessmentPredicate,
         >(std::sync::Arc::new(RejectedPaymentAssessmentPredicate::rejected())) {
             Ok(definition) => definition,
-            Err(cause) => return HandlerResult::ExecutionDenied(cause),
+            Err(cause) => return Err(HandlerFailure::Execution(cause)),
         };
-        HandlerResult::Completed(RejectedPaymentDecision {
+        Ok(RejectedPaymentDecision {
             proposal,
             definition,
         })
@@ -138,13 +136,11 @@ impl OperationHandler<BankSchema, RejectPaymentMutationBinding> for RejectPaymen
         _: &RejectPayment,
         decision: RejectedPaymentDecision,
         candidate: &mut CandidateWriter<'_, BankSchema, RejectPaymentMutationBinding>,
-    ) -> HandlerResult<PaymentDecisionResult, BankProposalDenial> {
-        if let Err(interruption) = candidate.checkpoint() {
-            return interrupted(interruption);
-        }
+    ) -> Result<PaymentDecisionResult, HandlerFailure<BankProposalDenial>> {
+        candidate.checkpoint()?;
         match author_rejection_candidate(decision, candidate) {
-            Ok(result) => HandlerResult::Completed(result),
-            Err(error) => HandlerResult::ExecutionDenied(error),
+            Ok(result) => Ok(result),
+            Err(error) => Err(HandlerFailure::Execution(error)),
         }
     }
 }
@@ -203,7 +199,9 @@ fn author_payment_decision<Binding>(
 ) -> Result<WorthQueryApplicationEffectEntity<BankSchema, PaymentIntent>, HandlerExecutionDenial>
 where
     Binding: ApplicationMutationBinding<BankSchema>,
-    PaymentStatusField: worth_query_host::facade::declaration::application_schema::OperationWrites<Binding::Operation>,
+    PaymentStatusField: worth_query_host::facade::declaration::application_schema::OperationWrites<
+        Binding::Operation,
+    >,
     Approval: OperationCreates<Binding::Operation>,
 
     PaymentApproval: OperationLinks<Binding::Operation>,
@@ -293,15 +291,10 @@ fn exact_updated_payment(
 
 fn execution_denied<Value, Denial>(
     error: impl std::error::Error + Send + Sync + 'static,
-) -> HandlerResult<Value, Denial> {
-    HandlerResult::ExecutionDenied(HandlerExecutionDenial::new(error))
-}
-
-fn interrupted<Value, Denial>(interruption: HandlerInterruption) -> HandlerResult<Value, Denial> {
-    match interruption {
-        HandlerInterruption::Cancelled => HandlerResult::Cancelled,
-        HandlerInterruption::DeadlineExceeded => HandlerResult::DeadlineExceeded,
-    }
+) -> Result<Value, HandlerFailure<Denial>> {
+    Err(HandlerFailure::Execution(HandlerExecutionDenial::new(
+        error,
+    )))
 }
 
 #[derive(Debug)]

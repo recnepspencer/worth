@@ -14,4 +14,8 @@ impl<Lane: ReadmissionLane + 'static> std::fmt::Debug for ConvergenceReadmission
     }
 }
 
-impl<Lane: ReadmissionLane + 'static> std::error::Error for ConvergenceReadmissionDenied<Lane> {}
+impl<Lane: ReadmissionLane + 'static> std::error::Error for ConvergenceReadmissionDenied<Lane> {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        Some(&self.association.managed)
+    }
+}

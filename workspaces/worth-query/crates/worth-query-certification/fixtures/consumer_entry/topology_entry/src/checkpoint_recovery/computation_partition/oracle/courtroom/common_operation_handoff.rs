@@ -157,7 +157,7 @@ mod serial {
             .unwrap_or_else(|(_, denial)| panic!("source completion constructor: {denial:?}"));
         use worth_query_host::facade::primary_graph::{
             place_managed_computations_on_this_thread_for_test as place,
-            WorthQueryExecutionPlacementForTest as Placement,
+            WorthQueryReductionCourtSchedule as Placement,
         };
         struct Restore(Placement);
         impl Drop for Restore {
@@ -165,7 +165,7 @@ mod serial {
                 place(self.0);
             }
         }
-        let _placement = Restore(place(Placement::Leased(std::num::NonZeroUsize::MIN)));
+        let _placement = Restore(place(Placement::parallel(std::num::NonZeroUsize::MIN)));
         use worth_query_host::facade::primary_graph::bound_advancement_requests_on_this_thread_for_test as bound;
         struct RestoreBudget(Option<worth_foundational::ExecutionBudget>);
         impl Drop for RestoreBudget {

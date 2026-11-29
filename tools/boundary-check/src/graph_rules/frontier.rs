@@ -140,7 +140,9 @@ pub(super) fn surface(stem: &str, frontier: &[String]) -> String {
         return "source".into();
     }
     let prefix = stem.strip_prefix("worth-query-").unwrap_or(stem);
-    frontier
+    // Audience qualifiers classify a package without changing the court's
+    // semantic surface name. Sort by that surface to keep its established order.
+    let mut labels: Vec<_> = frontier
         .iter()
         .map(|p| {
             p.strip_prefix(&format!("{prefix}-")).unwrap_or_else(|| {
@@ -151,8 +153,22 @@ pub(super) fn surface(stem: &str, frontier: &[String]) -> String {
                 }
             })
         })
-        .collect::<Vec<_>>()
-        .join("-")
+        .map(|label| {
+            if stem == "worth-query" {
+                label.strip_prefix("cert-").unwrap_or(label)
+            } else {
+                label
+            }
+        })
+        .collect();
+    if stem == "worth-query"
+        && frontier
+            .iter()
+            .any(|name| name.starts_with("worth-query-cert-"))
+    {
+        labels.sort_unstable();
+    }
+    labels.join("-")
 }
 
 #[cfg(test)]
@@ -213,6 +229,20 @@ mod tests {
         assert_eq!(frontiers(&graph)["a-court-host"], vec!["host"]);
         assert_eq!(surface("a", &["host".into()]), "host");
         assert_ne!(surface("a", &["engine".into()]), "host");
+    }
+    #[test]
+    fn query_certification_audience_keeps_the_existing_semantic_surface() {
+        let frontier = [
+            "worth-query-cert-replay",
+            "worth-query-decl",
+            "worth-query-host",
+            "worth-query-package-archive",
+        ]
+        .map(str::to_owned);
+        assert_eq!(
+            surface("worth-query", &frontier),
+            "decl-host-package-archive-replay"
+        );
     }
     #[test]
     fn infrastructure_and_incidental_clients_are_traversed_to_established_products() {

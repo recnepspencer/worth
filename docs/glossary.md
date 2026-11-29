@@ -99,7 +99,7 @@ explained). Rust names are given where a type embodies the term.
 : One of the public crates that a given kind of consumer may import.
   Application code imports `worth-query-decl` and `worth-query-host`; these
   two are also called the *Application API* or the *consumer facades*.
-  Certification code imports `worth-query-replay`. Everything else is
+  Certification code imports `worth-query-cert-replay`. Everything else is
   internal. **See** [API Map](api.md).
 
 **Authority**

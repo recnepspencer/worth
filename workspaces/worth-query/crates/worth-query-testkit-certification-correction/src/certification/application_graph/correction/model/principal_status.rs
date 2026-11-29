@@ -50,25 +50,25 @@ impl OperationHandler<NumericSchema, Binding> for Handler {
         &self,
         input: &DisablePrincipal,
         reader: &mut DecisionReader<'_, '_, '_, NumericSchema, Binding>,
-    ) -> HandlerResult<
+    ) -> Result<
         WorthQueryInvariantMutationTarget<NumericSchema, ExternalMapping>,
-        MissingValue,
+        HandlerFailure<MissingValue>,
     > {
         let mapping = match reader.resolve_entity(
             ExternalIdentityField::at("ExternalIdentityField"),
             identity(input),
         ) {
             Ok(mapping) => mapping,
-            Err(cause) => return HandlerResult::ExecutionDenied(cause),
+            Err(cause) => return Err(HandlerFailure::Execution(cause)),
         };
         match reader.field(&mapping, MappingStatusField::at("MappingStatusField")) {
             Ok(Some(WorthQueryPrincipalMappingStatus::Enabled)) => {}
-            Ok(_) => return HandlerResult::DomainDenied(MissingValue),
-            Err(cause) => return HandlerResult::ExecutionDenied(cause),
+            Ok(_) => return Err(HandlerFailure::Domain(MissingValue)),
+            Err(cause) => return Err(HandlerFailure::Execution(cause)),
         }
         match reader.mutation_target(&mapping) {
-            Ok(target) => HandlerResult::Completed(target),
-            Err(cause) => HandlerResult::ExecutionDenied(cause),
+            Ok(target) => Ok(target),
+            Err(cause) => Err(HandlerFailure::Execution(cause)),
         }
     }
     fn build_candidate(
@@ -76,11 +76,11 @@ impl OperationHandler<NumericSchema, Binding> for Handler {
         _: &DisablePrincipal,
         target: WorthQueryInvariantMutationTarget<NumericSchema, ExternalMapping>,
         writer: &mut CandidateWriter<'_, NumericSchema, Binding>,
-    ) -> HandlerResult<Edited, MissingValue> {
+    ) -> Result<Edited, HandlerFailure<MissingValue>> {
         let target = match writer.projected_entity(&target) {
             Ok(target) => target,
             Err(cause) => {
-                return HandlerResult::ExecutionDenied(HandlerExecutionDenial::new(cause))
+                return Err(HandlerFailure::Execution(HandlerExecutionDenial::new(cause)))
             }
         };
         match writer.write_field(
@@ -88,8 +88,8 @@ impl OperationHandler<NumericSchema, Binding> for Handler {
             MappingStatusField::at("MappingStatusField"),
             WorthQueryPrincipalMappingStatus::Disabled,
         ) {
-            Ok(()) => HandlerResult::Completed(Edited),
-            Err(cause) => HandlerResult::ExecutionDenied(HandlerExecutionDenial::new(cause)),
+            Ok(()) => Ok(Edited),
+            Err(cause) => Err(HandlerFailure::Execution(HandlerExecutionDenial::new(cause))),
         }
     }
 }

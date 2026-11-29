@@ -129,7 +129,7 @@ fn admit_work(
     let units = match work {
         super::admission::CompilationWork::Visit => 1,
         super::admission::CompilationWork::Copy(bytes) => {
-            u64::try_from(bytes).map_err(|_| overflow())?.max(1)
+            (bytes as u64).max(1)
         }
         super::admission::CompilationWork::Scan { entries, parts }
         | super::admission::CompilationWork::Lookup { entries, parts } => {

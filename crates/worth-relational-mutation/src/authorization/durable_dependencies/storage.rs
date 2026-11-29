@@ -65,7 +65,7 @@ impl StorageQuote {
         execution
             .check_live()
             .map_err(|stop| Denial::Execution(stop.into()))?;
-        let bytes = u64::try_from(self.bytes).map_err(|_| Denial::ByteBudgetExceeded)?;
+        let bytes = self.bytes as u64;
         let held = match execution.allocation_policy() {
             ExecutionAllocationPolicy::SystemAllocation => None,
             ExecutionAllocationPolicy::Execution(lease) => {

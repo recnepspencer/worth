@@ -1,7 +1,10 @@
 use std::sync::Arc;
 
 use crate::adapter::TruthWritebackReceipt;
-use crate::facade::{BridgeWritebackLoopDisposition, BridgeWritebackOutcomeClass, RuntimeBridge};
+use crate::facade::{
+    BridgeWritebackError, BridgeWritebackLoopDisposition, BridgeWritebackOutcomeClass,
+    RuntimeBridge,
+};
 use crate::identity::{
     AsyncWritebackCommittedIdentityTag, AsyncWritebackNoopIdentityTag,
     AsyncWritebackRejectedIdentityTag, BridgeIdentity,
@@ -52,17 +55,18 @@ pub struct BridgeAsyncNoopWriteback {
     counters: BridgeAsyncWritebackCounters,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug)]
 pub struct BridgeAsyncWritebackRejectedWriteback {
     rejected_identity: BridgeAsyncRejectedWritebackIdentity,
     staged: StagedBridgeAsyncWritebackEffect,
     rejected_class: BridgeAsyncWritebackRejectedClass,
     receipt_identity: BridgeAsyncWritebackRejectedReceipt,
     detail: Arc<str>,
+    authority_denial: Option<BridgeWritebackError>,
     counters: BridgeAsyncWritebackCounters,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug)]
 pub enum BridgeAsyncWritebackCommitReport {
     Committed(BridgeAsyncCommittedWriteback),
     Noop(BridgeAsyncNoopWriteback),
@@ -202,6 +206,7 @@ impl BridgeAsyncWritebackRejectedWriteback {
                 rejected_class,
             ),
             detail: detail.into(),
+            authority_denial: None,
             counters,
         }
     }
@@ -220,6 +225,10 @@ impl BridgeAsyncWritebackRejectedWriteback {
 
     pub fn receipt_identity(&self) -> &BridgeAsyncWritebackRejectedReceipt {
         &self.receipt_identity
+    }
+
+    pub fn authority_denial(&self) -> Option<&BridgeWritebackError> {
+        self.authority_denial.as_ref()
     }
 
     pub fn detail(&self) -> &str {
@@ -297,12 +306,17 @@ impl BridgeAsyncWritebackCommitReport {
                     "bridge writeback authority converts rejected receipts into typed errors before async writeback outcome lowering"
                 ),
             },
-            Err(error) => Self::Rejected(BridgeAsyncWritebackRejectedWriteback::new(
-                staged,
-                BridgeAsyncWritebackRejectedClass::AuthorityRejected,
-                error.to_string(),
-                BridgeAsyncWritebackCounters::authority_rejected(),
-            )),
+            Err(error) => {
+                let mut rejected = BridgeAsyncWritebackRejectedWriteback::new(
+                    staged,
+                    BridgeAsyncWritebackRejectedClass::AuthorityRejected,
+                    "The Bridge writeback authority rejected the request.",
+                    BridgeAsyncWritebackCounters::authority_rejected(),
+                );
+                rejected.authority_denial = Some(error);
+                Self::Rejected(rejected)
+            }
+
         }
     }
 

@@ -150,9 +150,11 @@ pub fn lower<const P: u8>() -> Result<(), WorthQueryPrimaryGraphInstallationDeni
     let mut factories = WorthQueryApplicationInvariantFactories::for_installed_schema(&schema);
     factories
         .bind(&invariant, |resolver| {
-            resolver
-                .typed_component_set(set())
-                .ok_or("actual component member/source read and scheduling grants missing")?;
+            resolver.typed_component_set(set()).map_err(|denial| {
+                format!(
+                    "actual component member/source read and scheduling grants missing: {denial}"
+                )
+            })?;
             Ok(Rule)
         })
         .unwrap();

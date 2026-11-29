@@ -24,7 +24,7 @@ where
 
     /// Meters preparation and idempotency checks within the caller's phase.
     pub fn prepare_capability_in_program_in_advancement<'request, Program>(
-        &'request mut self,
+        self,
         phase: &worth_query_execution::facade::application_contribution::WorthQueryAdvancementPhase<'_>,
         application: &'application WorthQueryProgramApplicationRuntime<Schema, Program>,
         allocation_policy: ExecutionAllocationPolicy<'_, '_>,
@@ -40,6 +40,8 @@ where
     >
     where
         Program: ApplicationProgramDefinition<Schema>,
+        'principal: 'request,
+        'key: 'request,
     {
         phase
             .checked_execution_request_for(self.request.application.product_runtime())

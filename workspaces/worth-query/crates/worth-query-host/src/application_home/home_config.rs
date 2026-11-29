@@ -48,6 +48,7 @@ where
         <Program::Contributions as WorthQueryApplicationContributionTuple<Schema>>::Configuration,
     pub(super) clock: WorthQueryAdmissionClock,
     pub(super) execution_policy: ExecutionRequestPolicy,
+    execution_placement: Option<worth_execution::workers::ExecutionPlacement>,
     execution_authority: Option<std::sync::Arc<worth_execution::ExecutionAuthority>>,
     runtime_posture: BridgeRuntimePosture,
     diagnostics_tier: BridgeDiagnosticsTier,
@@ -92,6 +93,7 @@ where
             configuration,
             clock: WorthQueryAdmissionClock::system(),
             execution_policy: DEFAULT_HOST_EXECUTION_POLICY,
+            execution_placement: None,
             execution_authority: None,
             runtime_posture: BridgeRuntimePosture::Operational,
             diagnostics_tier: BridgeDiagnosticsTier::Standard,
@@ -112,9 +114,20 @@ where
         self
     }
 
+    /// Selects the worker posture while keeping the Home's work and memory ceilings.
+    pub const fn with_execution_placement(
+        mut self,
+        placement: worth_execution::workers::ExecutionPlacement,
+    ) -> Self {
+        self.execution_policy = placement.apply_to(self.execution_policy);
+        self.execution_placement = Some(placement);
+        self
+    }
+
     /// Replaces the bounded execution policy used during bootstrap open.
     pub const fn with_execution_policy(mut self, policy: ExecutionRequestPolicy) -> Self {
         self.execution_policy = policy;
+        self.execution_placement = None;
         self
     }
 
@@ -221,7 +234,10 @@ where
         &mut self,
     ) -> Result<WorthQueryApplicationLimits, RuntimeWorldBudgetDenial> {
         let mut limits = match self.limits.take() {
-            Some(limits) => limits,
+            Some(limits) => match self.execution_placement {
+                Some(placement) => limits.with_execution_placement(placement),
+                None => limits,
+            },
             None => WorthQueryApplicationLimits::bounded_serial(self.clock.clone())
                 .with_execution_policy(self.execution_policy)
                 .install()?,

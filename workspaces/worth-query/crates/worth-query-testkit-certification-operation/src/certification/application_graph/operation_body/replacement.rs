@@ -1,7 +1,7 @@
 //! An attempted host replacement must be refused before any method can run.
 pub use super::{binding::BodyBinding, schema::*};
 pub use worth_query_host::facade::primary_graph::{
-    CandidateWriter, DecisionReader, HandlerResult, OperationHandler,
+    CandidateWriter, DecisionReader, HandlerFailure, OperationHandler,
     WorthQueryOperationBodyDecision, WorthQueryOperationBodyDenial,
 };
 
@@ -20,9 +20,9 @@ impl<const DESTINATION: u64>
             DocumentRetentionSchema<DESTINATION>,
             BodyBinding<DESTINATION>,
         >,
-    ) -> HandlerResult<
+    ) -> Result<
         WorthQueryOperationBodyDecision<DocumentRetentionSchema<DESTINATION>, Document>,
-        WorthQueryOperationBodyDenial,
+        HandlerFailure<WorthQueryOperationBodyDenial>,
     > {
         panic!("a host replacement must never execute")
     }
@@ -32,7 +32,7 @@ impl<const DESTINATION: u64>
         _: &SetRetentionInput,
         _: WorthQueryOperationBodyDecision<DocumentRetentionSchema<DESTINATION>, Document>,
         _: &mut CandidateWriter<'_, DocumentRetentionSchema<DESTINATION>, BodyBinding<DESTINATION>>,
-    ) -> HandlerResult<(), WorthQueryOperationBodyDenial> {
+    ) -> Result<(), HandlerFailure<WorthQueryOperationBodyDenial>> {
         panic!("a host replacement must never execute")
     }
 }

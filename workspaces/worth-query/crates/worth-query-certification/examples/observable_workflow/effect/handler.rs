@@ -25,9 +25,9 @@ impl OperationHandler<DocumentRetentionSchema, ArchiveBinding> for ArchiveHandle
         &self,
         input: &SetRetentionInput,
         reader: &mut DecisionReader<'_, '_, '_, DocumentRetentionSchema, ArchiveBinding>,
-    ) -> HandlerResult<
+    ) -> Result<
         <ArchiveBinding as ApplicationMutationBinding<DocumentRetentionSchema>>::Decision,
-        SetRetentionDenial,
+        HandlerFailure<SetRetentionDenial>,
     > {
         DECISIONS.fetch_add(1, Ordering::Relaxed);
         let target = (|| {
@@ -38,8 +38,8 @@ impl OperationHandler<DocumentRetentionSchema, ArchiveBinding> for ArchiveHandle
             reader.mutation_target(&document)
         })();
         match target {
-            Ok(target) => HandlerResult::Completed(target),
-            Err(cause) => HandlerResult::ExecutionDenied(cause),
+            Ok(target) => Ok(target),
+            Err(cause) => Err(HandlerFailure::Execution(cause)),
         }
     }
 
@@ -48,13 +48,13 @@ impl OperationHandler<DocumentRetentionSchema, ArchiveBinding> for ArchiveHandle
         input: &SetRetentionInput,
         _: <ArchiveBinding as ApplicationMutationBinding<DocumentRetentionSchema>>::Decision,
         writer: &mut CandidateWriter<'_, DocumentRetentionSchema, ArchiveBinding>,
-    ) -> HandlerResult<ArchiveRequested, SetRetentionDenial> {
+    ) -> Result<ArchiveRequested, HandlerFailure<SetRetentionDenial>> {
         CANDIDATES.fetch_add(1, Ordering::Relaxed);
         match writer.emit_external(ArchiveEffect::reference(), input.clone()) {
-            Ok(()) => HandlerResult::Completed(ArchiveRequested {
+            Ok(()) => Ok(ArchiveRequested {
                 retention_days: input.retention_days,
             }),
-            Err(cause) => HandlerResult::ExecutionDenied(HandlerExecutionDenial::new(cause)),
+            Err(cause) => Err(HandlerFailure::Execution(HandlerExecutionDenial::new(cause))),
         }
     }
 }

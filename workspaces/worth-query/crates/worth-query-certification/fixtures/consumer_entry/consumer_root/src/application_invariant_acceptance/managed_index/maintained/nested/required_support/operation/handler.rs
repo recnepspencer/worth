@@ -17,21 +17,21 @@ where
         &self,
         _input: &Generate,
         reader: &mut DecisionReader<'_, '_, '_, Catalog, B>,
-    ) -> HandlerResult<Decision, Denial> {
-        HandlerResult::from_result((|| {
+    ) -> Result<Decision, HandlerFailure<Denial>> {
+        (|| {
             let a = reader
                 .resolve_entity(DirectoryIdentity::at("DirectoryIdentity"), "D".to_owned())?;
             Ok(Decision {
                 a: reader.mutation_target(&a)?,
             })
-        })())
+        })()
     }
     fn build_candidate(
         &self,
         input: &Generate,
         decision: Decision,
         writer: &mut CandidateWriter<'_, Catalog, B>,
-    ) -> HandlerResult<Generated, Denial> {
+    ) -> Result<Generated, HandlerFailure<Denial>> {
         let result = (|| {
             let a = writer
                 .projected_entity(&decision.a)
@@ -70,8 +70,8 @@ where
             Ok(Generated)
         })();
         match result {
-            Ok(result) => HandlerResult::Completed(result),
-            Err(cause) => HandlerResult::ExecutionDenied(cause),
+            Ok(result) => Ok(result),
+            Err(cause) => Err(HandlerFailure::Execution(cause)),
         }
     }
 }

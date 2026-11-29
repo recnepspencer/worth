@@ -91,7 +91,7 @@ impl OperationHandler<Schema, Binding> for Handler {
         &self,
         input: &Input,
         reader: &mut DecisionReader<'_, '_, '_, Schema, Binding>,
-    ) -> HandlerResult<Decision, edit::Denial> {
+    ) -> Result<Decision, HandlerFailure<edit::Denial>> {
         let result = (|| {
             let source = reader.resolve_entity(SourceKey::at("SourceKey"), input.0.key.clone())?;
             let Some(value) = reader.field(&source, SourceValue::at("SourceValue"))? else {
@@ -144,9 +144,9 @@ impl OperationHandler<Schema, Binding> for Handler {
             }))
         })();
         match result {
-            Ok(Ok(value)) => HandlerResult::Completed(value),
-            Ok(Err(denial)) => HandlerResult::DomainDenied(denial),
-            Err(error) => HandlerResult::ExecutionDenied(error),
+            Ok(Ok(value)) => Ok(value),
+            Ok(Err(denial)) => Err(HandlerFailure::Domain(denial)),
+            Err(error) => Err(HandlerFailure::Execution(error)),
         }
     }
     fn build_candidate(
@@ -154,7 +154,7 @@ impl OperationHandler<Schema, Binding> for Handler {
         _: &Input,
         decision: Decision,
         writer: &mut CandidateWriter<'_, Schema, Binding>,
-    ) -> HandlerResult<edit::Edited, edit::Denial> {
+    ) -> Result<edit::Edited, HandlerFailure<edit::Denial>> {
         let result = (|| {
             let source = writer.projected_entity(&decision.source)?;
             let mut nodes = Vec::new();
@@ -196,8 +196,8 @@ impl OperationHandler<Schema, Binding> for Handler {
             Ok::<_, WorthQueryApplicationAttemptDenial>(())
         })();
         match result {
-            Ok(()) => HandlerResult::Completed(edit::Edited),
-            Err(error) => HandlerResult::ExecutionDenied(HandlerExecutionDenial::new(error)),
+            Ok(()) => Ok(edit::Edited),
+            Err(error) => Err(HandlerFailure::Execution(HandlerExecutionDenial::new(error))),
         }
     }
 }

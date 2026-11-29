@@ -51,7 +51,11 @@ impl std::fmt::Display for WorthQueryDomainRefusalDenial {
     }
 }
 
-impl std::error::Error for WorthQueryDomainRefusalDenial {}
+impl std::error::Error for WorthQueryDomainRefusalDenial {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        None
+    }
+}
 
 pub(super) fn admit_code(code: &str) -> Result<(), WorthQueryDomainRefusalDenial> {
     use WorthQueryDomainRefusalDenial as Denial;

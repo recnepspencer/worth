@@ -26,9 +26,7 @@ impl<Schema: ApplicationSchema, Scope> InspectionRead<'_, '_, Schema, Scope> {
             QueryResult,
             QueryScope,
         >,
-        source: Option<
-            &crate::domain_computation::primary_graph::WorthQueryApplicationCommitReceipt,
-        >,
+        source: Option<super::super::request::ComparisonSource<'_>>,
     ) -> Result<
         (
             CausalInspectionReason,
@@ -99,7 +97,7 @@ impl<Schema: ApplicationSchema, Scope> InspectionRead<'_, '_, Schema, Scope> {
                     self.runtime,
                     execution,
                     &self.target,
-                    source,
+                    super::super::connection::OriginalSourceCandidate::Comparison(source),
                     &admission,
                     None,
                     self.memory,

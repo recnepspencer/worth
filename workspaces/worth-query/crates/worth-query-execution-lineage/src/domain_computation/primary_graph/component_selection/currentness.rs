@@ -77,19 +77,11 @@ impl ComponentSelection {
     ) -> Result<bool, super::super::application_attempt::WorthQueryApplicationAttemptDenial> {
         use super::super::application_attempt::WorthQueryApplicationAttemptDenial as Denial;
         let stop = super::super::application_attempt::candidate_support_source_stop;
-        let poll = || execution.consult().map_err(Cause::from);
-        if !self
-            .layout()
-            .matches_native_definition(left, &poll)
-            .map_err(|cause| {
-                Denial::relational_read_stopped(cause, "coupled component definition")
-            })?
-            || !self
-                .layout()
-                .matches_native_definition(right, &poll)
-                .map_err(|cause| {
-                    Denial::relational_read_stopped(cause, "coupled component definition")
-                })?
+        execution.consult().map_err(|cause| {
+            Denial::relational_read_stopped(cause.into(), "coupled component definition")
+        })?;
+        if !self.layout().admits_schema(left.schema())
+            || !self.layout().admits_schema(right.schema())
         {
             return Ok(false);
         }

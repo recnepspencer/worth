@@ -42,6 +42,6 @@ worth_query_admission::query_denial_report!(
     match {
         Self::RequestAdmission(cause) => (from cause),
         Self::RuntimeMismatch => (Authorization),
-        Self::InstancePreparation(_) => (InvalidInput),
+        Self::InstancePreparation(cause) => (InvalidInput; cause),
     }
 );

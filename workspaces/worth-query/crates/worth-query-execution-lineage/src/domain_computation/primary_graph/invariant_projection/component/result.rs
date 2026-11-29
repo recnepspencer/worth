@@ -24,7 +24,7 @@ pub struct WorthQueryInvariantProjectionComponent<Schema, Set, Entity> {
 impl<Schema, Set, Entity> WorthQueryInvariantProjectionComponent<Schema, Set, Entity> {
     pub fn new(
         aggregate: Arc<AggregateObservation>,
-        layout: &ComponentSetLayout,
+        layout: &ComponentSetBinding,
         binding: ApplicationSchemaBindingIdentity,
         authority: u64,
         phase: Option<

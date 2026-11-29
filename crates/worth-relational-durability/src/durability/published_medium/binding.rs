@@ -202,7 +202,7 @@ impl RelationalDurableMediumBinding {
     pub(crate) fn publish_transition(
         &self,
         transition: PositionedBranchTransition,
-        policy: worth_execution::ExecutionAllocationPolicy<'_, '_>,
+        execution: &worth_execution::ExecutionRequest<'_, '_>,
     ) -> Result<DurablyCommitted<RelationalDurableTransitionPublication>, RelationalDurableStepStop>
     {
         self.admit_home_program_write(None, None).map_err(|cause| {
@@ -212,13 +212,13 @@ impl RelationalDurableMediumBinding {
         })?;
         let mut state = self.state();
         let medium = state.admitting_medium()?;
-        let artifact = RelationalBranchTransitionArtifact::from_positioned(&transition, policy)
+        let artifact = RelationalBranchTransitionArtifact::from_positioned_request(&transition, execution)
             .map_err(|denial| {
                 refused(RelationalDurablePublicationRefusal::TransitionEncoding(
                     denial,
                 ))
             })?;
-        let answer = medium.publish_transition(&artifact);
+        let answer = medium.publish_transition(&artifact, execution);
         state.settle(
             answer,
             RelationalDurabilityUnresolvedSubject::BranchTransition {

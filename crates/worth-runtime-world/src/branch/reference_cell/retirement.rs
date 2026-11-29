@@ -37,6 +37,16 @@ pub(crate) struct WorldProductRetirementPermit {
 }
 
 impl WorldProductRetirementPermit {
+    /// Seal the reference while preserving its head, component pins and history.
+    pub(crate) fn finalize_archive(mut self) -> Result<(), ProductBranchReferenceCellDenial> {
+        let mut current = self.cell.state.write();
+        if !matches!(current.movement, ProductMovementPhase::RetirementInFlight) {
+            return Err(ProductBranchReferenceCellDenial::RecoveryRequired);
+        }
+        current.movement = ProductMovementPhase::Archived;
+        self.armed = false;
+        Ok(())
+    }
     pub(crate) fn proven_no_effect(mut self) {
         let mut current = self.cell.state.write();
         if matches!(current.movement, ProductMovementPhase::RetirementInFlight) {
@@ -78,6 +88,21 @@ impl Drop for WorldProductRetirementPermit {
 }
 
 impl ProductBranchReferenceCell {
+    pub(crate) fn inventory_head(&self) -> Option<(ProductBranchReferenceSnapshot, bool)> {
+        let current = self.state.read();
+        let archived = matches!(current.movement, ProductMovementPhase::Archived);
+        (!current.is_retired_or_retiring() || archived)
+            .then(|| (current.snapshot.clone(), archived))
+    }
+
+    pub(crate) fn is_archived(&self) -> bool {
+        matches!(self.state.read().movement, ProductMovementPhase::Archived)
+    }
+
+    pub(crate) fn is_checked_out(&self) -> bool {
+        self.state.read().checkouts != 0
+    }
+
     pub(crate) fn is_retired_or_retiring(&self) -> bool {
         self.state.read().is_retired_or_retiring()
     }
@@ -89,6 +114,9 @@ impl ProductBranchReferenceCell {
         &self,
     ) -> Result<ProductBranchReferenceRetirement, ProductBranchReferenceCellDenial> {
         let mut current = self.state.write();
+        if current.checkouts != 0 {
+            return Err(ProductBranchReferenceCellDenial::MovementInFlight);
+        }
         if let Some(denial) = current.movement.denial() {
             return Err(denial);
         }
@@ -110,6 +138,9 @@ impl ProductBranchReferenceCell {
     ) -> Result<(WorldProductRetirementPermit, ProductBranchReferenceSnapshot), ProductBranchReferenceCellDenial>
     {
         let mut current = self.state.write();
+        if current.checkouts != 0 {
+            return Err(ProductBranchReferenceCellDenial::MovementInFlight);
+        }
         if current.protection.is_none() {
             return Err(ProductBranchReferenceCellDenial::Retired);
         }

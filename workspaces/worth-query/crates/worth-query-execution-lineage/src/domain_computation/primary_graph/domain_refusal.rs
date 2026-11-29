@@ -91,4 +91,8 @@ worth_query_admission::query_denial_report!(
     "An application rule refused the operation.",
 );
 
-impl std::error::Error for WorthQueryDomainRefusal {}
+impl std::error::Error for WorthQueryDomainRefusal {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        None
+    }
+}

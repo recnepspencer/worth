@@ -68,7 +68,29 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
         worth_execution::run_with_execution_stack(move || {
             self.runtime
                 .product_runtime
-                .with_scoped_execution_request_advancement(execution, policy, request, body)
+                .with_application_execution_request(execution, Some(policy), request, false, body)
+        })
+    }
+
+    /// Runs this application scope on the caller's original work and memory budget.
+    /// Effectful callers can retain completed custody across a late request stop.
+    pub fn with_application_execution_request<R>(
+        &self,
+        execution: worth_execution::ExecutionRequest<'_, '_>,
+        request: &WorthQueryRequestScope,
+        retain_returned_outcome: bool,
+        body: impl for<'scope> FnOnce(WorthQueryAdvancementPhase<'scope>) -> R,
+    ) -> Result<R, WorthQueryAdvancementDenial> {
+        worth_execution::run_with_execution_stack(move || {
+            self.runtime
+                .product_runtime
+                .with_application_execution_request(
+                    execution,
+                    None,
+                    request,
+                    retain_returned_outcome,
+                    body,
+                )
         })
     }
 

@@ -9,7 +9,7 @@ use worth_query_host::facade::admission::authenticated_principal::{
 };
 use worth_query_host::facade::primary_graph::{
     bound_advancement_requests_on_this_thread_for_test,
-    place_managed_computations_on_this_thread_for_test, WorthQueryExecutionPlacementForTest,
+    place_managed_computations_on_this_thread_for_test, WorthQueryReductionCourtSchedule,
 };
 #[tokio::test]
 async fn one_unit_short_at_currency_has_the_execution_http_status() {
@@ -25,7 +25,7 @@ async fn one_unit_short_at_currency_has_the_execution_http_status() {
         .runtime
         .release_primary_index_generations_for_test();
     assert!(indexes > 1);
-    struct Restore(WorthQueryExecutionPlacementForTest, Option<ExecutionBudget>);
+    struct Restore(WorthQueryReductionCourtSchedule, Option<ExecutionBudget>);
     impl Drop for Restore {
         fn drop(&mut self) {
             place_managed_computations_on_this_thread_for_test(self.0);
@@ -33,7 +33,7 @@ async fn one_unit_short_at_currency_has_the_execution_http_status() {
         }
     }
     let old_place = place_managed_computations_on_this_thread_for_test(
-        WorthQueryExecutionPlacementForTest::Serial,
+        WorthQueryReductionCourtSchedule::SERIAL,
     );
     let old_budget =
         bound_advancement_requests_on_this_thread_for_test(Some(ExecutionBudget::new(

@@ -34,7 +34,7 @@ Application code imports only the audience facades `worth-query-decl` and
 `worth-query-host`. Start with the [API Map](../../docs/api.md), then the
 [`worth-query-decl` README](./crates/worth-query-decl/README.md) and the
 [`worth-query-host` README](./crates/worth-query-host/README.md). Certification
-code also uses `worth-query-replay` and `worth-query-certification`.
+code also uses `worth-query-cert-replay` and `worth-query-certification`.
 
 For engine internals, start with:
 
@@ -167,7 +167,7 @@ removed rather than retained as an unsupported archive:
 
 ```text
 cargo test --manifest-path workspaces/worth-query/Cargo.toml -p worth-query-execution --lib -- --test-threads=4
-cargo test --manifest-path workspaces/worth-query/Cargo.toml -p worth-query-certification -p worth-query-replay
+cargo test --manifest-path workspaces/worth-query/Cargo.toml -p worth-query-certification -p worth-query-cert-replay
 ```
 
 `make query-declaration-test`, `make query-installation-test`, and `make

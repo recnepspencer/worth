@@ -8,8 +8,24 @@ use worth_query_declaration::facade::application_schema::fragment::{
     AspectDefinition, GroupDefinition, RecordFieldDefinition, RelationDefinition,
 };
 
-pub struct Reading<'a> {
-    pub(crate) port: &'a mut dyn ReadPort,
+pub struct Reading<'a, Port: ?Sized = dyn AdmittedReadPort + 'a> {
+    pub(crate) port: &'a mut Port,
+}
+pub type Inspecting<'a> = Reading<'a, dyn ReadPort + 'a>;
+
+#[doc(hidden)]
+pub trait ReadPortLoan: ReadPort {
+    fn inspect(&mut self) -> &mut dyn ReadPort;
+}
+impl ReadPortLoan for dyn ReadPort + '_ {
+    fn inspect(&mut self) -> &mut dyn ReadPort {
+        self
+    }
+}
+impl ReadPortLoan for dyn AdmittedReadPort + '_ {
+    fn inspect(&mut self) -> &mut dyn ReadPort {
+        self
+    }
 }
 pub struct Writing<'a> {
     pub(crate) port: &'a mut dyn WritePort,
@@ -38,6 +54,8 @@ pub trait ReadPort {
         from: &ErasedObserved,
         relation: &RelationDefinition,
     ) -> Result<Vec<ErasedObserved>, FragmentDenial>;
+}
+pub trait AdmittedReadPort: ReadPort {
     fn target(
         &self,
         target: &ErasedObserved,

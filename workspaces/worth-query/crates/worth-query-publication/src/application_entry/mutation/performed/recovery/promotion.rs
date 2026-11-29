@@ -1,8 +1,6 @@
 //! Fresh keyed publication read followed by one-use required-source promotion.
 
-use crate::application_entry::mutation::recovery::recorded_publication::{
-    confirm, mismatch as binding_mismatch,
-};
+use crate::application_entry::mutation::recovery::recorded_publication::mismatch as binding_mismatch;
 
 use worth_query_declaration::facade::application_operation::{
     ApplicationMutationBinding, ApplicationMutationIntent, ApplicationMutationScopeResolution,
@@ -55,63 +53,11 @@ where
     /// The raw performed recovery and all earlier cleanup failures accompany
     /// the handle. Promotion does not discharge those independent obligations.
     /// Every refusal returns the complete move-only recovery owner.
-    pub fn promote_recovered_required_outputs<Program, Root>(
-        self,
-        recovery: WorthQueryUnpublishedRequiredApplicationMutation<
-            Schema,
-            Intent::Binding,
-            Program,
-            Root,
-        >,
-        application: &'application WorthQueryProgramApplicationRuntime<Schema, Program>,
-    ) -> Result<
-        WorthQueryRecoveredRequiredOutputs<Schema, Program, Root, Intent::Binding>,
-        (
-            WorthQueryApplicationRecoveryRequestDenial,
-            WorthQueryUnpublishedRequiredApplicationMutation<
-                Schema,
-                Intent::Binding,
-                Program,
-                Root,
-            >,
-        ),
-    >
-    where
-        Program: ApplicationProgramDefinition<Schema>,
-        Program::Outputs: ApplicationProgramOutputsShape<Schema>,
-        Root: ApplicationOutputGraphShape<Schema> + ApplicationRequiredOutputRoot,
-        RootConnection<Schema, Root>: WorthQueryApplicationRequiredOutputConnection<Schema>,
-        Intent::Binding:
-            worth_query_execution::facade::primary_graph::WorthQueryApplicationRequiredOutputSource<
-                Schema,
-                RootConnection<Schema, Root>,
-            >,
-    {
-        let runtime = self.request.application;
-        let scope = self.request.scope.clone();
-        let mut retained = Some(recovery);
-        match runtime.with_application_advancement(&scope, |phase| {
-            self.promote_recovered_required_outputs_in_advancement(
-                &phase,
-                retained
-                    .take()
-                    .expect("opened request owns recovery custody"),
-                application,
-            )
-        }) {
-            Ok(outcome) => outcome,
-            Err(cause) => Err((
-                WorthQueryApplicationRecoveryRequestDenial::advancement(cause),
-                retained.take().expect("refused request retains custody"),
-            )),
-        }
-    }
-
-    pub(in crate::application_entry) fn promote_recovered_required_outputs_in_advancement<
+    pub fn promote_recovered_required_outputs_in_advancement<
         Program,
         Root,
     >(
-        mut self,
+        self,
         phase: &worth_query_execution::facade::application_contribution::WorthQueryAdvancementPhase<
             '_,
         >,
@@ -145,7 +91,8 @@ where
                 RootConnection<Schema, Root>,
             >,
     {
-        let receipt = match self.published_required_receipt(phase, application, &recovery) {
+        let (request, staged) = self.stage();
+        let receipt = match request.published_required_receipt(staged, phase, application, &recovery) {
             Ok(receipt) => receipt,
             Err(denial) => return Err((denial, recovery)),
         };
@@ -225,7 +172,8 @@ where
     }
 
     fn published_required_receipt<Program, Root>(
-        &mut self,
+        &self,
+        staged: crate::application_entry::mutation::staged::WorthQueryStagedMutation<Schema, Intent>,
         phase: &worth_query_execution::facade::application_contribution::WorthQueryAdvancementPhase<
             '_,
         >,
@@ -258,17 +206,7 @@ where
             return Err(binding_mismatch());
         };
         let prepared =
-            self.authorize_required_source::<Program, Root>(phase, application, &recovery.source)?;
-        let read = self.read_recovery_idempotency(phase, &prepared)?;
-        self.check_recovery_liveness()?;
-        confirm(read.into_resolution(), |recorded| {
-            application.confirm_performed_program_source(
-                &worth_query_execution::publication_boundary::program_publication_access(),
-                carrier,
-                outcome,
-                recorded,
-                prepared.admission.operation_scope_binding().scope(),
-            )
-        })
+            self.authorize_fixed_source::<Program, Root>(staged, phase, application, Some(&recovery.source))?;
+        self.confirm_output_recovery(phase, application, &prepared, carrier, outcome)
     }
 }

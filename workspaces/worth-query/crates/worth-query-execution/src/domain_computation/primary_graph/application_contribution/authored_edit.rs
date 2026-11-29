@@ -1,6 +1,5 @@
 //! Nominal admission callbacks for Publication's authored edit stages.
 
-use std::any::Any;
 use std::sync::Arc;
 use worth_query_admission::facade::authenticated_principal::WorthQueryAuthenticatedExternalPrincipal;
 use worth_query_declaration::facade::application_operation::{
@@ -17,8 +16,8 @@ use crate::domain_computation::primary_graph::{
 
 pub use inner::{
     order_authored_stages, stage_admission_refusal, with_resolved_edit_envelope,
-    AuthoredEditStageAdmission, AuthoredEnvelopeResolution, AuthoredEnvelopeResolutionPurpose,
-    AuthoredStageDomainDenial, AuthoredStageExecutionCause, AuthoredStageExecutionDenial,
+    AuthoredEditStageAdmission, AuthoredEnvelopeResolution, AuthoredEnvelopeResolutionDenial, AuthoredEnvelopeResolutionPurpose,
+    AuthoredStageRun, AuthoredStageRunSlot, AuthoredStageExecutionCause, AuthoredStageExecutionDenial,
     CapturedAuthoredEditStage, DeclaredEditDependency, DeclaredEditOrderRefusal,
     DeclaredEditParticipant, DeclaredEditReadScope, DeclaredEditScopeCycle, DeclaredEditStage,
     DeclaredQueryRead, RetainedAuthoredStageResult, UnseenAuthoredEnvelope,
@@ -92,7 +91,7 @@ pub trait AuthoredEditStageCapture<S: ApplicationSchema>: Sized {
             + Send
             + Sync
             + 'static,
-        result: Arc<std::sync::Mutex<Option<Box<dyn Any + Send>>>>,
+        result: AuthoredStageRunSlot<B::Result, B::Denial>,
     ) -> Result<Self, WorthQueryOutputDemandDenial>
     where
         B: ApplicationMutationBinding<S>,
@@ -117,7 +116,7 @@ pub trait AuthoredEditStageCapture<S: ApplicationSchema>: Sized {
             + Send
             + Sync
             + 'static,
-        result: Arc<std::sync::Mutex<Option<Box<dyn Any + Send>>>>,
+        result: AuthoredStageRunSlot<B::Result, B::Denial>,
     ) -> Result<Self, WorthQueryOutputDemandDenial>
     where
         B: ApplicationMutationBinding<S>,
@@ -144,7 +143,7 @@ impl<S: ApplicationSchema> AuthoredEditStageCapture<S> for CapturedAuthoredEditS
             + Send
             + Sync
             + 'static,
-        result: Arc<std::sync::Mutex<Option<Box<dyn Any + Send>>>>,
+        result: AuthoredStageRunSlot<B::Result, B::Denial>,
     ) -> Result<Self, WorthQueryOutputDemandDenial>
     where
         B: ApplicationMutationBinding<S>,
@@ -182,7 +181,7 @@ impl<S: ApplicationSchema> AuthoredEditStageCapture<S> for CapturedAuthoredEditS
             + Send
             + Sync
             + 'static,
-        result: Arc<std::sync::Mutex<Option<Box<dyn Any + Send>>>>,
+        result: AuthoredStageRunSlot<B::Result, B::Denial>,
     ) -> Result<Self, WorthQueryOutputDemandDenial>
     where
         B: ApplicationMutationBinding<S>,

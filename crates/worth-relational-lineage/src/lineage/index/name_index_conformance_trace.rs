@@ -310,3 +310,40 @@ fn name_index_ingestion_and_resolution_trace_against_the_proved_model() {
         std::fs::write(format!("{dir}/name_index.ndjson"), trace).unwrap();
     }
 }
+
+#[test]
+fn held_name_frontier_refuses_before_exceeding_work_or_storage() {
+    use super::super::{
+        access::name_observation_view::PersistentNameObservationView, tiered::NamingReadScope,
+    };
+
+    let mut index = PersistentNameBranchIndex::new(BranchId("main".into()), None);
+    for batch in batches() {
+        apply(&mut index, &batch, &mut String::new());
+    }
+    let scope = NamingReadScope::new();
+    let view = PersistentNameObservationView::new(Some(&index), &scope, CommitId(8));
+    let selection = PersistentNameSelection::AllDescendants;
+    let mut remaining = 1;
+    let stopped = view.resolve_admitted(key(1), &selection, &mut |work, _| {
+        if work > remaining {
+            return Err("work");
+        }
+        remaining -= work;
+        Ok(())
+    });
+    assert_eq!(stopped, Err("work"));
+    let stopped = view.resolve_admitted(key(1), &selection, &mut |_, retained| {
+        if retained > 0 {
+            Err("storage")
+        } else {
+            Ok(())
+        }
+    });
+    assert_eq!(stopped, Err("storage"));
+
+    let admitted = view
+        .resolve_admitted(key(1), &selection, &mut |_, _| Ok::<(), &str>(()))
+        .unwrap();
+    assert_eq!(admitted, view.resolve(key(1), &selection));
+}

@@ -4,7 +4,7 @@ use serde::{Deserialize, Serialize};
 use worth_query_decl::facade::application_schema::UnitApplicationValueBinding;
 use worth_query_decl::facade::WorthQueryAction;
 use worth_query_host::facade::primary_graph::{
-    CandidateWriter, DecisionReader, HandlerExecutionDenial, HandlerResult, OperationHandler,
+    CandidateWriter, DecisionReader, HandlerExecutionDenial, HandlerFailure, OperationHandler,
     WorthQueryApplicationEntityKey, WorthQueryInvariantMutationTarget,
     WorthQueryOperationBodyDenial,
 };
@@ -50,7 +50,7 @@ impl OperationHandler<QmsSchema, AssignDocumentRoleBinding> for AssignRoleHandle
         &self,
         input: &AssignDocumentRole,
         reader: &mut DecisionReader<'_, '_, '_, QmsSchema, AssignDocumentRoleBinding>,
-    ) -> HandlerResult<AssignDecision, Denial> {
+    ) -> Result<AssignDecision, HandlerFailure<Denial>> {
         (|| {
             let operator = reader.resolve_entity(OperatorFacts::operator_id(), input.operator)?;
             let document =
@@ -59,8 +59,7 @@ impl OperationHandler<QmsSchema, AssignDocumentRoleBinding> for AssignRoleHandle
                 operator: reader.mutation_target(&operator)?,
                 document: reader.mutation_target(&document)?,
             })
-        })()
-        .into()
+        })().map_err(|cause| HandlerFailure::Execution(cause.into()))
     }
 
     fn build_candidate(
@@ -68,7 +67,7 @@ impl OperationHandler<QmsSchema, AssignDocumentRoleBinding> for AssignRoleHandle
         input: &AssignDocumentRole,
         decision: AssignDecision,
         writer: &mut CandidateWriter<'_, QmsSchema, AssignDocumentRoleBinding>,
-    ) -> HandlerResult<(), Denial> {
+    ) -> Result<(), HandlerFailure<Denial>> {
         (|| {
             let operator = writer.projected_entity(&decision.operator)?;
             let document = writer.projected_entity(&decision.document)?;
@@ -92,8 +91,7 @@ impl OperationHandler<QmsSchema, AssignDocumentRoleBinding> for AssignRoleHandle
                 &document,
             )?;
             Ok::<_, HandlerExecutionDenial>(())
-        })()
-        .into()
+        })().map_err(|cause| HandlerFailure::Execution(cause.into()))
     }
 }
 
@@ -124,14 +122,13 @@ impl OperationHandler<QmsSchema, RevokeAssignmentBinding> for RevokeAssignmentHa
         &self,
         input: &RevokeAssignment,
         reader: &mut DecisionReader<'_, '_, '_, QmsSchema, RevokeAssignmentBinding>,
-    ) -> HandlerResult<WorthQueryInvariantMutationTarget<QmsSchema, Assignment>, Denial> {
+    ) -> Result<WorthQueryInvariantMutationTarget<QmsSchema, Assignment>, HandlerFailure<Denial>> {
         (|| {
             let assignment = reader
                 .resolve_entity(AssignmentFacts::assignment_id(), input.assignment.clone())?;
             reader.field(&assignment, AssignmentFacts::active())?;
             reader.mutation_target(&assignment)
-        })()
-        .into()
+        })().map_err(|cause| HandlerFailure::Execution(cause.into()))
     }
 
     fn build_candidate(
@@ -139,13 +136,12 @@ impl OperationHandler<QmsSchema, RevokeAssignmentBinding> for RevokeAssignmentHa
         _: &RevokeAssignment,
         assignment: WorthQueryInvariantMutationTarget<QmsSchema, Assignment>,
         writer: &mut CandidateWriter<'_, QmsSchema, RevokeAssignmentBinding>,
-    ) -> HandlerResult<(), Denial> {
+    ) -> Result<(), HandlerFailure<Denial>> {
         (|| {
             let assignment = writer.projected_entity(&assignment)?;
             writer.write_field(&assignment, AssignmentFacts::active(), false)?;
             Ok::<_, HandlerExecutionDenial>(())
-        })()
-        .into()
+        })().map_err(|cause| HandlerFailure::Execution(cause.into()))
     }
 }
 
@@ -177,12 +173,11 @@ impl OperationHandler<QmsSchema, PublishDocumentBinding> for PublishDocumentHand
         &self,
         input: &PublishDocument,
         reader: &mut DecisionReader<'_, '_, '_, QmsSchema, PublishDocumentBinding>,
-    ) -> HandlerResult<WorthQueryInvariantMutationTarget<QmsSchema, Site>, Denial> {
+    ) -> Result<WorthQueryInvariantMutationTarget<QmsSchema, Site>, HandlerFailure<Denial>> {
         (|| {
             let site = reader.resolve_entity(SiteFacts::site_id(), input.site.clone())?;
             reader.mutation_target(&site)
-        })()
-        .into()
+        })().map_err(|cause| HandlerFailure::Execution(cause.into()))
     }
 
     fn build_candidate(
@@ -190,7 +185,7 @@ impl OperationHandler<QmsSchema, PublishDocumentBinding> for PublishDocumentHand
         input: &PublishDocument,
         site: WorthQueryInvariantMutationTarget<QmsSchema, Site>,
         writer: &mut CandidateWriter<'_, QmsSchema, PublishDocumentBinding>,
-    ) -> HandlerResult<(), Denial> {
+    ) -> Result<(), HandlerFailure<Denial>> {
         (|| {
             let site = writer.projected_entity(&site)?;
             let key = WorthQueryApplicationEntityKey::new(input.document.clone())
@@ -206,8 +201,7 @@ impl OperationHandler<QmsSchema, PublishDocumentBinding> for PublishDocumentHand
                 &document,
             )?;
             Ok::<_, HandlerExecutionDenial>(())
-        })()
-        .into()
+        })().map_err(|cause| HandlerFailure::Execution(cause.into()))
     }
 }
 

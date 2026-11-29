@@ -1,8 +1,8 @@
 //! Native collection membership and scalar observations share one retained decision.
 use super::*;
 
-impl<Schema: ApplicationSchema, Operation>
-    WorthQueryApplicationOperationInvariantProjectionReader<'_, '_, Schema, Operation>
+impl<Schema: ApplicationSchema, Operation, const MUTABLE: bool>
+    WorthQueryApplicationOperationInvariantProjectionReader<'_, '_, Schema, Operation, MUTABLE>
 {
     pub(crate) fn collection_field_values<Entity>(
         &mut self,

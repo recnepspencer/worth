@@ -2,7 +2,7 @@
 
 use std::sync::{Arc, Mutex};
 
-use super::ColdPinSource;
+use super::{ColdPinSource, RetentionRequest};
 use crate::publication::patch::data::PatchStreamPosition;
 
 #[derive(Debug)]
@@ -33,6 +33,7 @@ impl crate::durability::published_medium::RelationalDurableMedium for OfferedSpy
     fn publish_transition(
         &self,
         _: &crate::facade::durability::RelationalBranchTransitionArtifact,
+        _request: &RetentionRequest<'_, '_>,
     ) -> crate::durability::medium::DurablePublicationFate<String> {
         crate::durability::medium::DurablePublicationFate::Committed
     }

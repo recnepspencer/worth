@@ -23,7 +23,7 @@ pub struct WorthQueryObservedDelegationSupport {
 }
 
 impl WorthQueryObservedDelegationSupport {
-    pub const fn new(
+    pub(in crate::domain_computation::authorization) const fn new(
         resolved: WorthQueryDelegationResolvedRequest,
         supporting: WorthQueryRetainedCapabilitySupport,
     ) -> Self {

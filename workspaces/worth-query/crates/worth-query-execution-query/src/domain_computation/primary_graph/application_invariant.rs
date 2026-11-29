@@ -35,6 +35,7 @@ pub use typed_binding::{
     WorthQueryApplicationInvariantDerivedRelationBinding,
     WorthQueryApplicationInvariantEntityBinding, WorthQueryApplicationInvariantFieldBinding,
     WorthQueryApplicationInvariantProjectedCaseBinding,
+    WorthQueryApplicationInvariantProjectedDomainBinding,
     WorthQueryApplicationInvariantRelationBinding,
 };
 pub use typed_view::{
@@ -65,36 +66,14 @@ where
     /// Cause-free rules explicitly use `()` and `WorthQueryEmptyInvariantRefusal`.
     type RefusalBinding: worth_query_declaration::facade::application_schema::ApplicationReadableScalarValueBinding<Value = Self::Refusal>;
 
+    /// Opt in to leased execution by checking work and admitting allocations
+    /// through the original lease in both hooks.
+    const USES_LEASE_BUDGET: bool = false;
+
     fn prepare_scope(
         &self,
         planner: &mut WorthQueryApplicationInvariantScopePlanner<'_, '_, Schema>,
     ) -> Result<Self::Scope, WorthQueryApplicationInvariantError<Self::Refusal>>;
-
-    fn supports_checked_preparation(&self) -> bool {
-        false
-    }
-
-    fn prepare_scope_checked(
-        &self,
-        _planner: &mut WorthQueryApplicationInvariantScopePlanner<'_, '_, Schema>,
-        _budget: &dyn worth_relational::facade::runtime::CustomInvariantLeaseBudget,
-    ) -> Option<Result<Self::Scope, WorthQueryApplicationInvariantError<Self::Refusal>>> {
-        None
-    }
-
-    fn evaluate_checked(
-        &self,
-        _context: &WorthQueryApplicationInvariantContext<'_, '_, Schema>,
-        _scope: &Self::Scope,
-        _budget: &dyn worth_relational::facade::runtime::CustomInvariantLeaseBudget,
-    ) -> Option<
-        Result<
-            WorthQueryApplicationInvariantVerdict<Self::Refusal>,
-            WorthQueryApplicationInvariantError<Self::Refusal>,
-        >,
-    > {
-        None
-    }
 
     fn evaluate(
         &self,
@@ -105,3 +84,5 @@ where
         WorthQueryApplicationInvariantError<Self::Refusal>,
     >;
 }
+
+pub use typed_view::WorthQueryInvariantFragment;

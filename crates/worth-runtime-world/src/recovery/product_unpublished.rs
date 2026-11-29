@@ -45,7 +45,7 @@ mod creation_reactivation;
 pub(crate) struct ProductUnpublishedOwnerEffectsRecord {
     identity: ProductUnpublishedOwnerEffectsIdentity,
     attempt_identity: CompositePublicationAttemptIdentity,
-    expected_head: ProductBranchObservation,
+    pub(super) expected_head: ProductBranchObservation,
     last_observed_head: Option<ProductBranchReferenceSnapshot>,
     progress: CompositeAttemptProgress,
     successor_basis: Option<AdmittedCompositeRuntimeWorldBasis>,

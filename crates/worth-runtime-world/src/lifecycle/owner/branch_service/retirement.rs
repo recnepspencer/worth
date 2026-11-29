@@ -136,9 +136,10 @@ where
             }
         };
         let subject = match WorldDurableArtifact::from_input(
-            WorldArtifactInput::BranchRetired {
+            WorldArtifactInput::BranchClosed {
                 head,
                 retiring_incarnation: binding.binding().incarnation(),
+                closure: crate::durability::WorldBranchClosure::Retired,
             },
             execution,
         ) {

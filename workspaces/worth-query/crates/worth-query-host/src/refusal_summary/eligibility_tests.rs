@@ -25,6 +25,7 @@ fn eligibility_refusals_name_disclosure_defects_and_interruptions_apart() {
         (
             Observation::CapabilityNotInstalled {
                 capability: "AuditCapability",
+                cause: worth_query_installation::facade::WorthQueryApplicationCapabilityInstallationDenial::not_installed("AuditCapability"),
             },
             Category::Internal,
         ),

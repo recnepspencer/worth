@@ -54,4 +54,7 @@ impl<Lane: GraphExecutionLane + 'static, Kind: std::fmt::Debug + Send + Sync + '
 impl<Lane: GraphExecutionLane + 'static, Kind: std::fmt::Debug + Send + Sync + 'static>
     std::error::Error for YieldDenied<Lane, Kind>
 {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        None
+    }
 }

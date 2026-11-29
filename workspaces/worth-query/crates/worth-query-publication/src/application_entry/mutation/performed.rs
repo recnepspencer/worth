@@ -306,6 +306,8 @@ where
 }
 
 mod denial;
+#[cfg(test)]
+pub(in crate::application_entry) use denial::inline_type_budget;
 mod denied;
 mod preparation;
 mod recovered;
@@ -318,6 +320,3 @@ pub use denied::WorthQueryRequiredOutputRetentionFailure;
 pub use preparation::WorthQueryRequiredOutputPreparation;
 pub use recovered::WorthQueryRecoveredRequiredOutputs;
 pub use unpublished::WorthQueryUnpublishedRequiredApplicationMutation;
-#[cfg(test)]
-#[path = "performed_inline_type_budget.rs"]
-pub(crate) mod inline_type_budget;

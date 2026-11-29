@@ -1,7 +1,7 @@
 //! The shipping handler: it refuses an expired lot with a domain reason
 //! instead of a generic rule refusal, so no caller precheck is needed.
 use worth_query_host::facade::primary_graph::{
-    CandidateWriter, DecisionReader, HandlerExecutionDenial, HandlerResult, OperationHandler,
+    CandidateWriter, DecisionReader, HandlerExecutionDenial, HandlerFailure, OperationHandler,
     WorthQueryOperationBodyDenial,
 };
 
@@ -26,7 +26,7 @@ impl OperationHandler<StockSchema, ShipLotBinding> for ShipLotHandler {
         &self,
         input: &ShipLot,
         reader: &mut DecisionReader<'_, '_, '_, StockSchema, ShipLotBinding>,
-    ) -> HandlerResult<ShipDecision, Denial> {
+    ) -> Result<ShipDecision, HandlerFailure<Denial>> {
         let observed = reader
             .resolve_entity(LotFacts::lot_id(), input.lot)
             .and_then(|lot| {
@@ -41,17 +41,17 @@ impl OperationHandler<StockSchema, ShipLotBinding> for ShipLotHandler {
             });
         let (target, state, on_hand) = match observed {
             Ok(observed) => observed,
-            Err(cause) => return HandlerResult::ExecutionDenied(cause),
+            Err(cause) => return Err(HandlerFailure::Execution(cause)),
         };
         match state.as_str() {
-            "EXPIRED" => HandlerResult::domain_refusal(LOT_EXPIRED, &expired_message(input.lot)),
-            "MISLABELED" => HandlerResult::domain_refusal("lot_mislabeled", &mislabeled_message()),
+            "EXPIRED" => Err(HandlerFailure::domain_refusal(LOT_EXPIRED, &expired_message(input.lot))),
+            "MISLABELED" => Err(HandlerFailure::domain_refusal("lot_mislabeled", &mislabeled_message())),
             _ => match on_hand.checked_sub(input.quantity) {
-                Some(remaining) => HandlerResult::Completed(ShipDecision { target, remaining }),
-                None => HandlerResult::domain_refusal(
+                Some(remaining) => Ok(ShipDecision { target, remaining }),
+                None => Err(HandlerFailure::domain_refusal(
                     "insufficient_stock",
                     &format!("Only {on_hand} units are on hand."),
-                ),
+                )),
             },
         }
     }
@@ -61,13 +61,13 @@ impl OperationHandler<StockSchema, ShipLotBinding> for ShipLotHandler {
         _input: &ShipLot,
         decision: ShipDecision,
         writer: &mut CandidateWriter<'_, StockSchema, ShipLotBinding>,
-    ) -> HandlerResult<(), Denial> {
+    ) -> Result<(), HandlerFailure<Denial>> {
         let written = writer
             .projected_entity(&decision.target)
             .and_then(|lot| writer.write_field(&lot, LotFacts::quantity(), decision.remaining));
         match written {
-            Ok(()) => HandlerResult::Completed(()),
-            Err(cause) => HandlerResult::ExecutionDenied(HandlerExecutionDenial::new(cause)),
+            Ok(()) => Ok(()),
+            Err(cause) => Err(HandlerFailure::Execution(HandlerExecutionDenial::new(cause))),
         }
     }
 }

@@ -1,6 +1,7 @@
 //! Whole-envelope inspection stays governed by every real nominal admission.
 use worth_query_execution_runtime::facade::ports::ProductBranchLeaseInternalPort as _;
 use super::*;
+use crate::domain_computation::primary_graph::WorthQueryAdvancementDenial;
 use crate::domain_computation::primary_graph::application_attempt::idempotency::envelope_candidates::EnvelopeCandidates;
 use crate::domain_computation::primary_graph::provider::WorthQueryApplicationBranchCommitCoordination;
 use worth_query_declaration::facade::application_operation::ApplicationEditIntentIdentity;
@@ -35,6 +36,33 @@ pub enum AuthoredEnvelopeResolution<'a> {
 /// Resolution-only admission must not resume another pending publication.
 pub(in crate::domain_computation::primary_graph) use worth_query_execution_attempt::facade::domain_computation::primary_graph::application_contribution::authored_edit::AuthoredEnvelopeResolutionPurpose;
 
+/// A resolution refusal retains the exact caller request or allocation cause.
+#[derive(Debug)]
+pub enum AuthoredEnvelopeResolutionDenial {
+    Idempotency(Denial),
+    Request(WorthQueryAdvancementDenial),
+    Allocation(worth_execution::ExecutionAllocationDenial),
+    Scratch(std::collections::TryReserveError),
+}
+
+impl From<Denial> for AuthoredEnvelopeResolutionDenial {
+    fn from(cause: Denial) -> Self {
+        Self::Idempotency(cause)
+    }
+}
+
+worth_query_admission::query_denial_report!(
+    AuthoredEnvelopeResolutionDenial,
+    "query.edit.resolve",
+    "The edit envelope could not resolve its original publication.",
+    match {
+        Self::Idempotency(cause) => (from cause),
+        Self::Request(cause) => (from cause),
+        Self::Allocation(cause) => (from cause),
+        Self::Scratch(cause) => (Exhausted; cause),
+    }
+);
+
 /// The callback cannot retain a coordination grant after the owning lane closes.
 pub fn with_resolved_edit_envelope<S: ApplicationSchema, R>(
     _access: &worth_query_execution_contracts::facade::WorthQueryProgramPublicationAccess,
@@ -44,7 +72,7 @@ pub fn with_resolved_edit_envelope<S: ApplicationSchema, R>(
     intent: ApplicationEditIntentIdentity,
     purpose: AuthoredEnvelopeResolutionPurpose,
     proceed: impl FnOnce(AuthoredEnvelopeResolution<'_>) -> R,
-) -> Result<R, Denial> {
+) -> Result<R, AuthoredEnvelopeResolutionDenial> {
     let outer_application = application.outer_application_any();
     let application = application.runtime_inner();
     let first = stages.first().ok_or_else(Denial::foreign_admission)?;
@@ -54,7 +82,7 @@ pub fn with_resolved_edit_envelope<S: ApplicationSchema, R>(
                 .iter()
                 .any(|earlier| earlier.identity == stage.identity)
     }) {
-        return Err(Denial::foreign_admission());
+        return Err(Denial::foreign_admission().into());
     }
     let context = AuthoredEditStageContext {
         phase,
@@ -63,11 +91,11 @@ pub fn with_resolved_edit_envelope<S: ApplicationSchema, R>(
     };
     let product = first.executor.product(&context)?;
     if product.observation() != &first.before {
-        return Err(Denial::foreign_admission());
+        return Err(Denial::foreign_admission().into());
     }
     let execution = phase
         .checked_execution_request_for(application.product_runtime())
-        .map_err(|_| Denial::foreign_admission())?;
+        .map_err(AuthoredEnvelopeResolutionDenial::Request)?;
     let lane = application
         .runtime
         .primary_provider
@@ -84,13 +112,13 @@ pub fn with_resolved_edit_envelope<S: ApplicationSchema, R>(
     let _memory = execution
         .allocation_policy()
         .reserve_memory(bytes)
-        .map_err(|_| capacity())?;
+        .map_err(AuthoredEnvelopeResolutionDenial::Allocation)?;
     let mut bindings = Vec::new();
     bindings
         .try_reserve_exact(stages.len())
-        .map_err(|_| capacity())?;
+        .map_err(AuthoredEnvelopeResolutionDenial::Scratch)?;
     if bindings.capacity() != stages.len() {
-        return Err(capacity());
+        return Err(capacity().into());
     }
     let resolution = govern(
         stages,

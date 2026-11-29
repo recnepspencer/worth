@@ -13,6 +13,7 @@ mod authored_section;
 mod causal_retention;
 mod exact_pair;
 mod history;
+mod signal_observation;
 
 #[test]
 fn computed_comparator_reason_survives_owner_release_without_relabeling_reuse() {

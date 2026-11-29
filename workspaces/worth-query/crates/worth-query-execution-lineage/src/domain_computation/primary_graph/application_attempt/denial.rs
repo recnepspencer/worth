@@ -40,6 +40,7 @@ enum AttemptDenialCause {
     PersistentName(Box<worth_query_execution_naming::facade::WorthQueryOutputNameDenial>),
     KeyedEntity(Box<crate::domain_computation::primary_graph::WorthQueryKeyedEntityRefusal>),
     None,
+    ApprovalEncoding(ApprovalEncodingDenial),
     NativeQueryRead(Box<worth_relational::facade::runtime::QueryReadExecutionStop>),
     RetainedSource(Box<super::retained_decision_facts::StoreDenial>),
     Expression(Box<worth_foundational::expression_api::ExpressionDenial>),
@@ -49,7 +50,26 @@ enum AttemptDenialCause {
     ),
 }
 
+struct ApprovalEncodingDenial(Box<dyn std::error::Error + Send + Sync>);
+
+impl std::fmt::Debug for ApprovalEncodingDenial {
+    fn fmt(&self, output: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        output.write_str("ApprovalEncodingDenial")
+    }
+}
+
 impl WorthQueryApplicationAttemptDenial {
+    pub fn approval_encoding_rejected(
+        subject: &str,
+        cause: impl std::error::Error + Send + Sync + 'static,
+    ) -> Self {
+        Self::from_cause(
+            WorthQueryApplicationAttemptDenialKind::InvalidAuthoritativeValue,
+            subject.to_owned(),
+            AttemptDenialCause::ApprovalEncoding(ApprovalEncodingDenial(Box::new(cause))),
+        )
+    }
+
     fn from_cause(
         kind: WorthQueryApplicationAttemptDenialKind,
         subject: String,
@@ -239,6 +259,7 @@ impl std::error::Error for WorthQueryApplicationAttemptDenial {
             Some(AttemptDenialCause::OutputObservation(stop)) => Some(stop.as_ref()),
             Some(AttemptDenialCause::NativeQueryRead(stop)) => Some(stop.as_ref()),
             Some(AttemptDenialCause::RetainedSource(denial)) => Some(denial.as_ref()),
+            Some(AttemptDenialCause::ApprovalEncoding(denial)) => Some(denial.0.as_ref()),
             Some(AttemptDenialCause::Allocation(denial)) => Some(denial.as_ref()),
             Some(AttemptDenialCause::RequestAuthority(denial)) => Some(denial.as_ref()),
             Some(AttemptDenialCause::PersistentName(denial)) => Some(denial.as_ref()),

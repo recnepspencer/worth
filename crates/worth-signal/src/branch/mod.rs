@@ -81,6 +81,7 @@ pub use owner_services::{
     SignalConditionalServiceExecutionDenial, SignalConditionalServiceExecutionRequest,
     SignalConditionalServiceIssuanceDenial, SignalConditionalSuccessorTransition,
     SignalConditionalTemporalPartition, SignalConditionalTemporalPartitionDenial,
+    SignalConditionalTemporalPreviousValueDenial,
     SignalConditionalTemporalPromotion, SignalConditionalTemporalPromotionView,
     SignalOwnedAsyncCompletionAdmission, SignalOwnedAsyncCompletionCommit,
     SignalOwnedAsyncManagedAdmission, SignalOwnedAsyncManagedProgress,

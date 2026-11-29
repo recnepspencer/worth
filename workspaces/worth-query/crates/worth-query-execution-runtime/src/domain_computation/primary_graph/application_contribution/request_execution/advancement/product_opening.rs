@@ -97,20 +97,21 @@ impl crate::domain_computation::execution_runtime::product_world::WorthQueryProd
     /// Runs a call carrying the caller's exact original `ExecutionRequest`,
     /// narrowed by BOTH the installed World placement and an explicit session
     /// policy + request scope (cancellation and deadline).
-    pub(crate) fn with_scoped_execution_request_advancement<R>(
+    pub(crate) fn with_application_execution_request<R>(
         &self,
         caller: worth_execution::ExecutionRequest<'_, '_>,
-        policy: worth_foundational::ExecutionRequestPolicy,
+        policy: Option<worth_foundational::ExecutionRequestPolicy>,
         request: &WorthQueryRequestScope,
+        retain_returned_outcome: bool,
         body: impl for<'scope> FnOnce(WorthQueryAdvancementPhase<'scope>) -> R,
     ) -> Result<R, WorthQueryAdvancementDenial> {
         let _custody = OpeningCustody::enter()?;
         self.run_caller_request_advancement(
             caller,
-            Some(policy),
+            policy,
             request.cancellation().execution_token(),
             request.deadline(),
-            false,
+            retain_returned_outcome,
             body,
         )
     }

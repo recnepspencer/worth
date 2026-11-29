@@ -74,7 +74,9 @@ pub(super) fn validate(
                 return ControlFlow::Break(D::CreationEvidenceMismatch);
             }
             match effect.transition() {
-                Transition::Fork { target: actual, .. } if actual == target => {}
+                Transition::Fork { target: actual, .. }
+                | Transition::RetainedFork { target: actual, .. }
+                    if actual == target => {}
                 Transition::Fork { .. }
                 | Transition::RetainedFork { .. }
                 | Transition::Archive { .. }

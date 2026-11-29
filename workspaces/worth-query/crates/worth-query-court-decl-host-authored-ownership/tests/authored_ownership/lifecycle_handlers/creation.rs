@@ -5,7 +5,7 @@ impl<S: Scenario> OperationHandler<S, CreateBinding<S>> for Handler {
         &self,
         input: &Create,
         reader: &mut DecisionReader<'_, '_, '_, S, CreateBinding<S>>,
-    ) -> HandlerResult<CreationTargets<S>, ()> {
+    ) -> Result<CreationTargets<S>, HandlerFailure<()>> {
         let result = (|| {
             let scope = reader.resolve_entity(schema::id::<S>(), input.scope)?;
             if S::MODE == 5 && input.scope != 1 {
@@ -31,9 +31,9 @@ impl<S: Scenario> OperationHandler<S, CreateBinding<S>> for Handler {
             }))
         })();
         match result {
-            Ok(Some(target)) => HandlerResult::Completed(target),
-            Ok(None) => HandlerResult::DomainDenied(()),
-            Err(cause) => HandlerResult::ExecutionDenied(cause),
+            Ok(Some(target)) => Ok(target),
+            Ok(None) => Err(HandlerFailure::Domain(())),
+            Err(cause) => Err(HandlerFailure::Execution(cause)),
         }
     }
     fn build_candidate(
@@ -41,7 +41,7 @@ impl<S: Scenario> OperationHandler<S, CreateBinding<S>> for Handler {
         input: &Create,
         target: CreationTargets<S>,
         writer: &mut CandidateWriter<'_, S, CreateBinding<S>>,
-    ) -> HandlerResult<(), ()> {
+    ) -> Result<(), HandlerFailure<()>> {
         let result: Result<(), WorthQueryApplicationAttemptDenial> = (|| {
             let scope = writer.projected_entity(&target.scope)?;
             let created = writer.create_entity_in_context(
@@ -179,8 +179,8 @@ impl<S: Scenario> OperationHandler<S, CreateBinding<S>> for Handler {
             Ok(())
         })();
         match result {
-            Ok(()) => HandlerResult::Completed(()),
-            Err(cause) => HandlerResult::ExecutionDenied(HandlerExecutionDenial::new(cause)),
+            Ok(()) => Ok(()),
+            Err(cause) => Err(HandlerFailure::Execution(HandlerExecutionDenial::new(cause))),
         }
     }
 }

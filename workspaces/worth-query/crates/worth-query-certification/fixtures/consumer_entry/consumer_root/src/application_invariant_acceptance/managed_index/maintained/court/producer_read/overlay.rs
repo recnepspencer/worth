@@ -36,41 +36,37 @@ fn producer_computation_reads_earlier_peer_edits_and_refusal_preserves_the_index
 
             let mut envelope = request
                 .edit_envelope()
+                .ordered()
                 .idempotency(0x3100_0012u64)
-                .runtime_stages(&world)
-                .ordered_authored()
-                .unwrap();
+                .runtime_stages(&world);
             envelope
                 .push_stage::<ApplicationNoOutputGraph, _>(Edit::Item {
                     directory: "peer".into(),
                     identity: "added".into(),
                     name: "added".into(),
-                })
-                .unwrap();
+                });
             envelope
                 .push_stage::<ApplicationNoOutputGraph, _>(Edit::SetEnabled {
                     directory: "peer".into(),
                     item: "disable".into(),
                     enabled: false,
-                })
-                .unwrap();
+                });
             envelope
                 .push_stage::<ApplicationNoOutputGraph, _>(Edit::RetireItem {
                     directory: "peer".into(),
                     item: "remove".into(),
-                })
-                .unwrap();
+                });
             envelope
                 .push_stage::<program::Root, _>(source::operation::RequestItem {
                     directory: "catalog".into(),
                     name: if refuses { "taken" } else { "producer-output" }.into(),
-                })
-                .unwrap();
+                });
             OBSERVED.with(|all| all.borrow_mut().clear());
             PRODUCER_PROBE.set(Some(ProducerProbe::Peer("peer")));
             THROUGH_COMPUTATION.set(true);
-            let outcome = envelope
-                .execute_performed(ExecutionAllocationPolicy::SystemAllocation)
+            let outcome = world.runtime().with_application_completion(&scope, |phase| {
+            envelope.execute_performed_in_advancement(&phase)
+        }).expect("the caller opens the envelope advancement")
                 .unwrap();
             PRODUCER_PROBE.set(None);
             THROUGH_COMPUTATION.set(false);

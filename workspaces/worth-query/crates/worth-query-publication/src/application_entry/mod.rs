@@ -1,10 +1,12 @@
 // Ordering refusals retain their installed subjects and scopes through the consumer entry.
 pub use mutation::{
-    AuthoredStageExecutionCause, WorthQueryEditEnvelope, WorthQueryEditEnvelopeExecutionDenial,
-    WorthQueryEditEnvelopeModeDenial, WorthQueryEditEnvelopeOutcome, WorthQueryEditEnvelopeReceipt,
-    WorthQueryEditEnvelopeSubject, WorthQueryEditStageDomainDenial,
-    WorthQueryEditStageExecutionDenial, WorthQueryEditStageResultDenial, WorthQueryEditStageToken,
-    WorthQueryKeyedEditEnvelope, WorthQueryRuntimeEditEnvelope,
+    AuthoredStageExecutionCause, WorthQueryDerivedEditStageKey, WorthQueryEditEnvelope,
+    WorthQueryEditEnvelopeExecutionDenial, WorthQueryEditEnvelopeOutcome,
+    WorthQueryEditEnvelopeReceipt, WorthQueryEditEnvelopeSubject,
+    WorthQueryEditStageAdmissionDenial, WorthQueryEditStageControls,
+    WorthQueryEditStageDomainDenial, WorthQueryEditStageExecutionDenial,
+    WorthQueryEditStageResultDenial, WorthQueryEditStageToken, WorthQueryExplicitEditStageKey,
+    WorthQueryKeyedEditEnvelope, WorthQueryRuntimeEditEnvelope, WorthQuerySharedEditStageKey,
 };
 pub use worth_query_execution::publication_boundary::authored_edit::{
     DeclaredEditDependency, DeclaredEditParticipant, DeclaredEditReadScope, DeclaredEditScopeCycle,
@@ -32,9 +34,9 @@ pub use worth_query_execution::facade::primary_graph::WorthQueryCompletedOrigina
 pub use worth_query_execution::facade::primary_graph::WorthQueryCompletedReadOutputs;
 mod denial;
 mod elevation_approval;
-mod governance_command;
 mod elevation_close;
 mod elevation_request;
+mod governance_command;
 mod lifecycle_idempotency;
 pub use lifecycle_idempotency::WorthQueryCapabilityLifecycleIdempotencyDenial;
 mod inbound_occurrence;
@@ -50,8 +52,8 @@ pub use operation::{
     WorthQueryClosedFixedDelivery, WorthQueryClosedFixedTerminal, WorthQueryClosedOperation,
     WorthQueryCompletedSourceOperation, WorthQueryCompletedWorkflowOperation,
     WorthQueryCompletedWorkflowSelection, WorthQueryDiscoveredOperation, WorthQueryFixedOperation,
-    WorthQueryOperationAdvance, WorthQueryOperationAdvanceDenial,
-    WorthQueryOperationCleanup, WorthQueryOperationCleanupReceipt, WorthQueryOperationCloseDenial,
+    WorthQueryOperationAdvance, WorthQueryOperationAdvanceDenial, WorthQueryOperationCleanup,
+    WorthQueryOperationCleanupReceipt, WorthQueryOperationCloseDenial,
     WorthQueryOperationConstructionDenial, WorthQueryOperationDeliveryDenial,
     WorthQueryOperationDeliveryPolicy, WorthQueryOperationDescription,
     WorthQueryOperationInputCaptureDenial, WorthQueryOperationInputCaptureRefusal,

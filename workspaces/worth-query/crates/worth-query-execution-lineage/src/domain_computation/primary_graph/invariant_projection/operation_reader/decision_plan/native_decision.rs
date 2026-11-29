@@ -15,8 +15,8 @@ pub struct NativeDecision<'a> {
     contracts: Option<&'a Contracts>,
     facts: &'a mut super::super::DecisionReads,
 }
-impl<'r, S: ApplicationSchema, O>
-    WorthQueryApplicationOperationInvariantProjectionReader<'_, 'r, S, O>
+impl<'r, S: ApplicationSchema, O, const MUTABLE: bool>
+    WorthQueryApplicationOperationInvariantProjectionReader<'_, 'r, S, O, MUTABLE>
 {
     #[inline(always)]
     pub(crate) fn native_decision(&mut self) -> NativeDecision<'_> {

@@ -72,4 +72,8 @@ pub enum WorthQueryConvergenceIndeterminateCause {
 
 worth_query_admission::query_denial_report!(WorthQueryConvergenceDomainInvocationFailure, _denial => worth_query_admission::query_denial_description!("query.runtime.convergence_domain_invocation", InvalidInput, "Convergence domain invocation failed."));
 
-impl std::error::Error for WorthQueryConvergenceDomainInvocationFailure {}
+impl std::error::Error for WorthQueryConvergenceDomainInvocationFailure {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        None
+    }
+}

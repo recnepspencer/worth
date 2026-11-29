@@ -16,8 +16,8 @@ impl std::fmt::Display for PriorPublicationSelectionStop {
 }
 impl std::error::Error for PriorPublicationSelectionStop {}
 
-impl<Schema: ApplicationSchema, Operation>
-    WorthQueryApplicationOperationInvariantProjectionReader<'_, '_, Schema, Operation>
+impl<Schema: ApplicationSchema, Operation, const MUTABLE: bool>
+    WorthQueryApplicationOperationInvariantProjectionReader<'_, '_, Schema, Operation, MUTABLE>
 {
     pub fn prior_output_preserved_or_created<Preserve, Preserved, Create, Created>(
         &mut self,

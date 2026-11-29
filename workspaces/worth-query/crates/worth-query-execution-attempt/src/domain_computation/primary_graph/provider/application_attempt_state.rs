@@ -40,7 +40,7 @@ pub use registered_reads::RegisteredPrimaryRead;
 pub mod owned_members;
 pub mod staged;
 use commit_completion::WorthQueryPreparedProviderApplicationAttempt;
-pub use commit_preparation::commit_prepared_application;
+pub use commit_preparation::{commit_prepared_application, dry_run_prepared_application};
 pub use commit_preparation::RebaseVerificationFailure;
 pub use commit_preparation::{FactlessCurrentness, OwnEffectOnReads, RebaseVerificationReason};
 pub use commit_preparation::{

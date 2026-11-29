@@ -63,7 +63,9 @@ fn an_unavailable_trusted_time_source_refuses_the_birth_and_writes_nothing() {
     };
     assert_eq!(
         cause.downcast::<WorthQueryRuntimeTimeDenial>().ok(),
-        Some(WorthQueryRuntimeTimeDenial::SourceUnavailable)
+        Some(WorthQueryRuntimeTimeDenial::ClockUnavailable(
+            worth_foundational::time::TimeUnavailable::WallUnavailable,
+        ))
     );
     assert!(!home.committed_basis_version().changed_since(before));
 }

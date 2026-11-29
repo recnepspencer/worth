@@ -10,7 +10,7 @@ use bank_domain::schema::{
 };
 
 use worth_query_host::facade::primary_graph::{
-    CandidateWriter, DecisionReader, HandlerExecutionDenial, HandlerResult, OperationHandler,
+    CandidateWriter, DecisionReader, HandlerExecutionDenial, HandlerFailure, OperationHandler,
     WorthQueryApplicationEntityKey,
 };
 
@@ -35,8 +35,10 @@ impl OperationHandler<BankSchema, GrantAccountAccessMutationBinding> for GrantAc
         &self,
         input: &GrantAccountAuthorization,
         reader: &mut DecisionReader<'_, '_, '_, BankSchema, GrantAccountAccessMutationBinding>,
-    ) -> HandlerResult<bank_domain::proposals::BankInvariantApprovedProposal, BankProposalDenial>
-    {
+    ) -> Result<
+        bank_domain::proposals::BankInvariantApprovedProposal,
+        HandlerFailure<BankProposalDenial>,
+    > {
         let account = reader.scope().clone();
         let snapshot = match project_account_authorization_grant(reader.reader(), &account, input) {
             Ok(snapshot) => snapshot,
@@ -48,8 +50,8 @@ impl OperationHandler<BankSchema, GrantAccountAccessMutationBinding> for GrantAc
             reader.idempotency_key(),
             input,
         ) {
-            Ok(proposal) => HandlerResult::Completed(proposal),
-            Err(denial) => HandlerResult::DomainDenied(denial),
+            Ok(proposal) => Ok(proposal),
+            Err(denial) => Err(HandlerFailure::Domain(denial)),
         }
     }
 
@@ -58,10 +60,10 @@ impl OperationHandler<BankSchema, GrantAccountAccessMutationBinding> for GrantAc
         _: &GrantAccountAuthorization,
         decision: bank_domain::proposals::BankInvariantApprovedProposal,
         candidate: &mut CandidateWriter<'_, BankSchema, GrantAccountAccessMutationBinding>,
-    ) -> HandlerResult<AccountAccessResult, BankProposalDenial> {
+    ) -> Result<AccountAccessResult, HandlerFailure<BankProposalDenial>> {
         match exact_grant(decision.effects()).and_then(|grant| author_grant(grant, candidate)) {
-            Ok(result) => HandlerResult::Completed(result),
-            Err(error) => HandlerResult::ExecutionDenied(error),
+            Ok(result) => Ok(result),
+            Err(error) => Err(HandlerFailure::Execution(error)),
         }
     }
 }
@@ -80,8 +82,10 @@ impl OperationHandler<BankSchema, RevokeAccountAccessMutationBinding>
         &self,
         input: &RevokeAccountAuthorization,
         reader: &mut DecisionReader<'_, '_, '_, BankSchema, RevokeAccountAccessMutationBinding>,
-    ) -> HandlerResult<bank_domain::proposals::BankInvariantApprovedProposal, BankProposalDenial>
-    {
+    ) -> Result<
+        bank_domain::proposals::BankInvariantApprovedProposal,
+        HandlerFailure<BankProposalDenial>,
+    > {
         let account = reader.scope().clone();
         let snapshot = match project_account_authorization_revoke(
             reader.reader(),
@@ -98,8 +102,8 @@ impl OperationHandler<BankSchema, RevokeAccountAccessMutationBinding>
             reader.idempotency_key(),
             input,
         ) {
-            Ok(proposal) => HandlerResult::Completed(proposal),
-            Err(denial) => HandlerResult::DomainDenied(denial),
+            Ok(proposal) => Ok(proposal),
+            Err(denial) => Err(HandlerFailure::Domain(denial)),
         }
     }
 
@@ -108,10 +112,10 @@ impl OperationHandler<BankSchema, RevokeAccountAccessMutationBinding>
         _: &RevokeAccountAuthorization,
         decision: bank_domain::proposals::BankInvariantApprovedProposal,
         candidate: &mut CandidateWriter<'_, BankSchema, RevokeAccountAccessMutationBinding>,
-    ) -> HandlerResult<AccountAccessResult, BankProposalDenial> {
+    ) -> Result<AccountAccessResult, HandlerFailure<BankProposalDenial>> {
         match exact_revoke(decision.effects()).and_then(|revoke| author_revoke(revoke, candidate)) {
-            Ok(result) => HandlerResult::Completed(result),
-            Err(error) => HandlerResult::ExecutionDenied(error),
+            Ok(result) => Ok(result),
+            Err(error) => Err(HandlerFailure::Execution(error)),
         }
     }
 }
@@ -248,8 +252,10 @@ fn exact_revoke(
 
 fn execution_denied<Value, Denial>(
     error: impl std::error::Error + Send + Sync + 'static,
-) -> HandlerResult<Value, Denial> {
-    HandlerResult::ExecutionDenied(HandlerExecutionDenial::new(error))
+) -> Result<Value, HandlerFailure<Denial>> {
+    Err(HandlerFailure::Execution(HandlerExecutionDenial::new(
+        error,
+    )))
 }
 
 #[derive(Debug)]

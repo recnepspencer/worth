@@ -28,8 +28,18 @@ fn runtime_supports(
                     .is_some_and(|relation| relation.orbit && relation.from == relation.to),
                 None => contract.component_selection().is_some_and(|meaning| {
                     layout.component_set(meaning.set()).is_some_and(|set| {
+                        use worth_query_declaration::facade::application_query::ApplicationQueryComponentSelection;
+                        use worth_relational::facade::schema::NativeMemberDomain;
                         set.member.as_ref() == meaning.member()
-                            && layout.entity_kind(meaning.member()) == Some(set.member_kind)
+                            && match &set.member_domain {
+                                NativeMemberDomain::Entity(kind) => {
+                                    layout.entity_kind(meaning.member()) == Some(*kind)
+                                }
+                                NativeMemberDomain::Projected { .. } => {
+                                    meaning.selection() == ApplicationQueryComponentSelection::Census
+                                        && layout.entity_kind(contract.root_entity()) == Some(set.member_kind)
+                                }
+                            }
                     })
                 }),
             }

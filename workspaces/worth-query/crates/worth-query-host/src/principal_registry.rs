@@ -55,13 +55,12 @@ impl WorthQueryPrincipalRegistryRefusal {
 
     /// The handler outcome reporting this refusal to the caller unchanged.
     #[doc(hidden)]
-    pub fn into_handler_result<T>(
+    pub fn into_handler_failure(
         self,
-    ) -> worth_query_execution::facade::primary_graph::HandlerResult<
-        T,
+    ) -> worth_query_execution::facade::primary_graph::HandlerFailure<
         worth_query_execution::facade::primary_graph::WorthQueryOperationBodyDenial,
     > {
-        worth_query_execution::facade::primary_graph::HandlerResult::domain_refusal(
+        worth_query_execution::facade::primary_graph::HandlerFailure::domain_refusal(
             self.code(),
             self.message(),
         )

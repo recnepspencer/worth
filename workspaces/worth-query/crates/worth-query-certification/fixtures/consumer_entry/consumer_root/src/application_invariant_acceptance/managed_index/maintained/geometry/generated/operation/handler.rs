@@ -6,8 +6,8 @@ impl OperationHandler<Catalog, Binding> for Handler {
         &self,
         input: &Generate,
         reader: &mut DecisionReader<'_, '_, '_, Catalog, Binding>,
-    ) -> HandlerResult<Decision, Denial> {
-        HandlerResult::from_result((|| {
+    ) -> Result<Decision, HandlerFailure<Denial>> {
+        (|| {
             let a = reader.resolve_entity(
                 DirectoryIdentity::at("DirectoryIdentity"),
                 input.directory.clone(),
@@ -18,14 +18,14 @@ impl OperationHandler<Catalog, Binding> for Handler {
                 a: reader.mutation_target(&a)?,
                 b: reader.mutation_target(&b)?,
             })
-        })())
+        })()
     }
     fn build_candidate(
         &self,
         _input: &Generate,
         decision: Decision,
         writer: &mut CandidateWriter<'_, Catalog, Binding>,
-    ) -> HandlerResult<Generated, Denial> {
+    ) -> Result<Generated, HandlerFailure<Denial>> {
         let result = (|| {
             let a = writer
                 .projected_entity(&decision.a)
@@ -108,8 +108,8 @@ impl OperationHandler<Catalog, Binding> for Handler {
             Ok(Generated)
         })();
         match result {
-            Ok(result) => HandlerResult::Completed(result),
-            Err(cause) => HandlerResult::ExecutionDenied(cause),
+            Ok(result) => Ok(result),
+            Err(cause) => Err(HandlerFailure::Execution(cause)),
         }
     }
 }

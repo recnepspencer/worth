@@ -19,6 +19,15 @@ impl WorldCheckpointImage {
             .get(&attempt)
             .ok_or(WorldReadmissionDenial::MissingOpenAttempt)?
             .clone();
+        if self
+            .retired_branches
+            .get(&open.expected.incarnation)
+            .is_some_and(|closed| {
+                closed.is_archived() && closed.head().generation <= open.expected.generation
+            })
+        {
+            return Err(WorldReadmissionDenial::BranchLineage);
+        }
         if owners.component_intent() != open.component_intent {
             return Err(WorldReadmissionDenial::OccurrenceEvidenceMismatch);
         }

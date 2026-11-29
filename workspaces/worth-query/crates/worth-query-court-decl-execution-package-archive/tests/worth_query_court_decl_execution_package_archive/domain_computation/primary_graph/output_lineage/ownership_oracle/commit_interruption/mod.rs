@@ -25,7 +25,6 @@ use worth_query_execution::facade::application_invariants::WorthQueryApplication
 use worth_query_execution::facade::application_invariants::WorthQueryApplicationInvariantRule;
 use worth_query_execution::facade::application_invariants::WorthQueryApplicationInvariantScopePlanner;
 use worth_query_execution::facade::application_invariants::WorthQueryApplicationInvariantVerdict;
-use worth_relational::facade::runtime::CustomInvariantLeaseBudget;
 pub fn source(
     runtime: &Application,
     phase: &WorthQueryAdvancementPhase<'_>,
@@ -96,40 +95,17 @@ impl WorthQueryApplicationInvariantRule<OwnerSchema> for InterruptingRule {
         <crate::domain_computation::primary_graph::output_lineage::ownership_oracle::planar_invariant::PositiveTurnRule<OwnerSchema> as WorthQueryApplicationInvariantRule<
             OwnerSchema,
         >>::Scope;
-    fn supports_checked_preparation(&self) -> bool {
-        true
-    }
-    fn prepare_scope_checked(
-        &self,
-        planner: &mut WorthQueryApplicationInvariantScopePlanner<'_, '_, OwnerSchema>,
-        budget: &dyn CustomInvariantLeaseBudget,
-    ) -> Option<Result<Self::Scope, WorthQueryApplicationInvariantError>> {
-        let scope = self.rule.prepare_scope_checked(planner, budget);
-        // Cancel the real admitted request, after the real rule prepared its scope.
-        // The next production safe point decides the native interruption.
-        if let Some(source) = self.interruption.lock().unwrap().take() {
-            source.cancel();
-        }
-        scope
-    }
+    const USES_LEASE_BUDGET: bool = true;
+
     fn prepare_scope(
         &self,
         planner: &mut WorthQueryApplicationInvariantScopePlanner<'_, '_, OwnerSchema>,
     ) -> Result<Self::Scope, WorthQueryApplicationInvariantError> {
-        self.rule.prepare_scope(planner)
-    }
-    fn evaluate_checked(
-        &self,
-        context: &WorthQueryApplicationInvariantContext<'_, '_, OwnerSchema>,
-        scope: &Self::Scope,
-        budget: &dyn CustomInvariantLeaseBudget,
-    ) -> Option<
-        Result<
-            WorthQueryApplicationInvariantVerdict<Self::Refusal>,
-            WorthQueryApplicationInvariantError,
-        >,
-    > {
-        self.rule.evaluate_checked(context, scope, budget)
+        let prepared = self.rule.prepare_scope(planner);
+        if let Some(source) = self.interruption.lock().unwrap().take() {
+            source.cancel();
+        }
+        prepared
     }
     fn evaluate(
         &self,

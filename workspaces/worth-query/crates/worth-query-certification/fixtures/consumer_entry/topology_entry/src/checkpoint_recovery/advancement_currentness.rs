@@ -10,7 +10,7 @@ use worth_query_host::facade::{
         bound_advancement_requests_on_this_thread_for_test as bound,
         installed_source_reads_on_this_thread_for_test as reads,
         place_managed_computations_on_this_thread_for_test as place,
-        WorthQueryExecutionPlacementForTest as Placement,
+        WorthQueryReductionCourtSchedule as Placement,
     },
 };
 struct Restore(Placement, Option<worth_foundational::ExecutionBudget>);
@@ -39,7 +39,7 @@ mod serial {
         let policy = support::observation::CHECKPOINT_EXECUTION_POLICY
             .accounting()
             .expect("this fixture declares accounting");
-        for placement in [Placement::Serial, Placement::Leased(NonZeroUsize::MIN)] {
+        for placement in [Placement::SERIAL, Placement::parallel(NonZeroUsize::MIN)] {
             let _restore = Restore(place(placement), bound(None));
             for zero_memory in [false, true] {
                 bound(None);
@@ -71,7 +71,7 @@ mod serial {
                 };
                 match (placement, zero_memory) {
                     (_, false) => assert_eq!(cause, Denial::Resource(Resource::WorkExhausted)),
-                    (Placement::Serial | Placement::Leased(_), true) => {
+                    (Placement::Physical(_), true) => {
                         let Denial::Resource(Resource::MemoryLimit {
                             level,
                             requested,
@@ -84,7 +84,7 @@ mod serial {
                         assert_eq!(admitted, 0);
                         assert!(requested > 0);
                     }
-                    (Placement::World | Placement::Certified { .. }, true) => {
+                    (Placement::Installed | Placement::Certified { .. }, true) => {
                         panic!("the custody matrix selects serial and leased placement explicitly")
                     }
                 }

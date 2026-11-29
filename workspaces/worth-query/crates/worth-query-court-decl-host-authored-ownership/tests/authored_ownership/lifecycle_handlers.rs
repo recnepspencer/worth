@@ -8,7 +8,7 @@ impl<S: Scenario> OperationHandler<S, RetireBinding<S>> for Handler {
         &self,
         input: &Retire,
         reader: &mut DecisionReader<'_, '_, '_, S, RetireBinding<S>>,
-    ) -> HandlerResult<RetirementTargets<S>, ()> {
+    ) -> Result<RetirementTargets<S>, HandlerFailure<()>> {
         let result = (|| {
             let mut targets = Vec::new();
             let mut edges = Vec::new();
@@ -99,8 +99,8 @@ impl<S: Scenario> OperationHandler<S, RetireBinding<S>> for Handler {
             })
         })();
         match result {
-            Ok(targets) => HandlerResult::Completed(targets),
-            Err(cause) => HandlerResult::ExecutionDenied(cause),
+            Ok(targets) => Ok(targets),
+            Err(cause) => Err(HandlerFailure::Execution(cause)),
         }
     }
     fn build_candidate(
@@ -108,7 +108,7 @@ impl<S: Scenario> OperationHandler<S, RetireBinding<S>> for Handler {
         input: &Retire,
         targets: RetirementTargets<S>,
         writer: &mut CandidateWriter<'_, S, RetireBinding<S>>,
-    ) -> HandlerResult<(), ()> {
+    ) -> Result<(), HandlerFailure<()>> {
         let result: Result<(), WorthQueryApplicationAttemptDenial> = (|| {
             <S::Heterogeneous as heterogeneous::Profile>::retire(targets.body, writer)?;
             <S::Boundary as sheet_boundary::Profile>::retire_created(writer, targets.wire)?;
@@ -157,8 +157,8 @@ impl<S: Scenario> OperationHandler<S, RetireBinding<S>> for Handler {
             Ok(())
         })();
         match result {
-            Ok(()) => HandlerResult::Completed(()),
-            Err(cause) => HandlerResult::ExecutionDenied(HandlerExecutionDenial::new(cause)),
+            Ok(()) => Ok(()),
+            Err(cause) => Err(HandlerFailure::Execution(HandlerExecutionDenial::new(cause))),
         }
     }
 }
@@ -167,7 +167,7 @@ impl<S: Scenario> OperationHandler<S, PlainBinding<S>> for Handler {
         &self,
         input: &Plain,
         reader: &mut DecisionReader<'_, '_, '_, S, PlainBinding<S>>,
-    ) -> HandlerResult<Vec<Target<S>>, ()> {
+    ) -> Result<Vec<Target<S>>, HandlerFailure<()>> {
         let result = (|| {
             let mut targets = Vec::new();
             for (index, id) in std::iter::once(&input.id)
@@ -187,8 +187,8 @@ impl<S: Scenario> OperationHandler<S, PlainBinding<S>> for Handler {
             Ok(targets)
         })();
         match result {
-            Ok(targets) => HandlerResult::Completed(targets),
-            Err(cause) => HandlerResult::ExecutionDenied(cause),
+            Ok(targets) => Ok(targets),
+            Err(cause) => Err(HandlerFailure::Execution(cause)),
         }
     }
     fn build_candidate(
@@ -196,7 +196,7 @@ impl<S: Scenario> OperationHandler<S, PlainBinding<S>> for Handler {
         input: &Plain,
         targets: Vec<Target<S>>,
         writer: &mut CandidateWriter<'_, S, PlainBinding<S>>,
-    ) -> HandlerResult<(), ()> {
+    ) -> Result<(), HandlerFailure<()>> {
         let result: Result<(), WorthQueryApplicationAttemptDenial> = (|| {
             for (index, target) in targets.into_iter().enumerate() {
                 let entity = writer.projected_entity(&target)?;
@@ -225,8 +225,8 @@ impl<S: Scenario> OperationHandler<S, PlainBinding<S>> for Handler {
             Ok(())
         })();
         match result {
-            Ok(()) => HandlerResult::Completed(()),
-            Err(cause) => HandlerResult::ExecutionDenied(HandlerExecutionDenial::new(cause)),
+            Ok(()) => Ok(()),
+            Err(cause) => Err(HandlerFailure::Execution(HandlerExecutionDenial::new(cause))),
         }
     }
 }

@@ -25,7 +25,7 @@ mod serial {
             place_managed_computations_on_this_thread_for_test as place,
             principal_target_reads_on_this_thread_for_test as native_reads,
             signal_request_charges_on_this_thread_for_test as signal_charges,
-            WorthQueryExecutionPlacementForTest as Placement,
+            WorthQueryReductionCourtSchedule as Placement,
         };
         struct Restore(Placement, Option<worth_foundational::ExecutionBudget>);
         impl Drop for Restore {
@@ -35,7 +35,7 @@ mod serial {
             }
         }
         let _restore = Restore(
-            place(Placement::Leased(NonZeroUsize::MIN)),
+            place(Placement::parallel(NonZeroUsize::MIN)),
             bound(Some(
                 super::super::support::observation::CHECKPOINT_EXECUTION_POLICY
                     .accounting()
@@ -107,7 +107,7 @@ mod serial {
             primary_graph::{
                 advancement_requests_on_this_thread_for_test as reports,
                 place_managed_computations_on_this_thread_for_test as place,
-                WorthQueryExecutionPlacementForTest as Placement,
+                WorthQueryReductionCourtSchedule as Placement,
             },
         };
         struct Restore(Placement);
@@ -116,7 +116,7 @@ mod serial {
                 place(self.0);
             }
         }
-        let _restore = Restore(place(Placement::Leased(NonZeroUsize::MIN)));
+        let _restore = Restore(place(Placement::parallel(NonZeroUsize::MIN)));
         let input = || {
             crate::PlanarEdit(crate::PlanarMutation {
                 scope_key: "anchor-a".into(),
@@ -266,7 +266,7 @@ mod serial {
             place_managed_computations_on_this_thread_for_test as place,
             signal_request_refusals_on_this_thread_for_test as signal_refusals,
             SignalCheckpointDenialForTest as SignalStop,
-            WorthQueryExecutionPlacementForTest as Placement,
+            WorthQueryReductionCourtSchedule as Placement,
         };
         struct Restore(Placement, Option<worth_foundational::ExecutionBudget>);
         impl Drop for Restore {
@@ -276,7 +276,7 @@ mod serial {
             }
         }
         let _restore = Restore(
-            place(Placement::Leased(NonZeroUsize::MIN)),
+            place(Placement::parallel(NonZeroUsize::MIN)),
             bound(Some(worth_foundational::ExecutionBudget::new(
                 NonZeroUsize::MIN,
                 super::super::support::observation::CHECKPOINT_EXECUTION_POLICY

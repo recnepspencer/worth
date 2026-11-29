@@ -5,7 +5,7 @@ use worth_query_declaration::facade::application_schema::*;
 use worth_query_execution::facade::domain_computation::CandidateWriter;
 use worth_query_execution::facade::domain_computation::DecisionReader;
 use worth_query_execution::facade::domain_computation::HandlerExecutionDenial;
-use worth_query_execution::facade::domain_computation::HandlerResult;
+use worth_query_execution::facade::domain_computation::HandlerFailure;
 use worth_query_execution::facade::domain_computation::OperationHandler;
 
 #[derive(Clone, Debug, Eq, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -69,16 +69,16 @@ impl OperationHandler<IdentityExecutionSchema, LabelBinding> for LabelHandler {
         &self,
         input: &LabelEdit,
         reader: &mut DecisionReader<'_, '_, '_, IdentityExecutionSchema, LabelBinding>,
-    ) -> HandlerResult<LabelEdit, LabelEdit> {
+    ) -> Result<LabelEdit, HandlerFailure<LabelEdit>> {
         let account =
             match reader.resolve_entity(AccountStatus::at("AccountStatus"), input.status.clone()) {
                 Ok(account) => account,
-                Err(denial) => return HandlerResult::ExecutionDenied(denial),
+                Err(denial) => return Err(HandlerFailure::Execution(denial)),
             };
         match reader.field(&account, AccountLabel::at("AccountLabel")) {
-            Ok(Some(_)) => HandlerResult::Completed(input.clone()),
-            Ok(None) => HandlerResult::DomainDenied(input.clone()),
-            Err(denial) => HandlerResult::ExecutionDenied(denial),
+            Ok(Some(_)) => Ok(input.clone()),
+            Ok(None) => Err(HandlerFailure::Domain(input.clone())),
+            Err(denial) => Err(HandlerFailure::Execution(denial)),
         }
     }
     fn build_candidate(
@@ -86,7 +86,7 @@ impl OperationHandler<IdentityExecutionSchema, LabelBinding> for LabelHandler {
         _: &LabelEdit,
         decision: LabelEdit,
         writer: &mut CandidateWriter<'_, IdentityExecutionSchema, LabelBinding>,
-    ) -> HandlerResult<LabelEdit, LabelEdit> {
+    ) -> Result<LabelEdit, HandlerFailure<LabelEdit>> {
         let written = writer
             .resolve_entity(AccountStatus::at("AccountStatus"), decision.status.clone())
             .and_then(|account| {
@@ -97,8 +97,8 @@ impl OperationHandler<IdentityExecutionSchema, LabelBinding> for LabelHandler {
                 )
             });
         match written {
-            Ok(()) => HandlerResult::Completed(decision),
-            Err(denial) => HandlerResult::ExecutionDenied(HandlerExecutionDenial::new(denial)),
+            Ok(()) => Ok(decision),
+            Err(denial) => Err(HandlerFailure::Execution(HandlerExecutionDenial::new(denial))),
         }
     }
 }

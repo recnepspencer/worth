@@ -97,4 +97,8 @@ impl std::error::Error for WorthQueryProductActivationDenial {
     }
 }
 
-impl std::error::Error for WorthQueryProductActivationRefusalKind {}
+impl std::error::Error for WorthQueryProductActivationRefusalKind {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        None
+    }
+}

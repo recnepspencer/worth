@@ -11,9 +11,13 @@ impl WorthQueryOutputDemandDenial {
 
 worth_query_admission::query_denial_report!(WorthQueryOutputDemandDenial, denial => {
     use worth_query_admission::integration::denial_report::DenialDescription;
+    if let Some(cause) = denial.authored_stage_cause() {
+        return DenialDescription::forward(cause);
+    }
     match denial.managed_index_denial() {
         Some(cause) => DenialDescription::forward(cause),
         None => DenialDescription::forward(denial.kind.as_ref()),
     }
-}; denial => denial.managed_index_denial().map(|cause| cause as &dyn std::error::Error)
+}; denial => denial.authored_stage_cause().map(|cause| cause as &dyn std::error::Error)
+    .or_else(|| denial.managed_index_denial().map(|cause| cause as &dyn std::error::Error))
     .or(Some(denial.kind.as_ref())));

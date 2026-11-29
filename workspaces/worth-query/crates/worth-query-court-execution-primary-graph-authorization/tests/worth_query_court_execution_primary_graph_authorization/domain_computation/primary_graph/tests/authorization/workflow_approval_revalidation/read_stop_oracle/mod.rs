@@ -2,7 +2,7 @@
 use crate::domain_computation::primary_graph::tests::authorization::workflow_approval_revalidation::*;
 use worth_query_execution::facade::domain_computation::bound_advancement_requests_on_this_thread_for_test as bound;
 use worth_query_execution::facade::domain_computation::place_managed_computations_on_this_thread_for_test as place;
-use worth_query_execution::facade::domain_computation::WorthQueryExecutionPlacementForTest as Placement;
+use worth_query_execution::facade::domain_computation::WorthQueryReductionCourtSchedule as Placement;
 use worth_query_admission::facade::authenticated_principal::WorthQueryCancellationSource;
 use worth_query_admission::facade::authenticated_principal::WorthQueryRequestScope;
 pub struct Policy(Placement, Option<worth_foundational::ExecutionBudget>);
@@ -77,7 +77,7 @@ pub fn run(
         })
         .expect("the fixture envelope owns its installed host call");
     let _policy = Policy(
-        place(Placement::Leased(std::num::NonZeroUsize::MIN)),
+        place(Placement::parallel(std::num::NonZeroUsize::MIN)),
         // Admission stays outside the observed read.
         bound(None),
     );

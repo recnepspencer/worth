@@ -68,7 +68,7 @@ impl OperationHandler<NumericSchema, Binding> for Handler {
         &self,
         input: &Withdraw,
         reader: &mut DecisionReader<'_, '_, '_, NumericSchema, Binding>,
-    ) -> HandlerResult<WorthQueryInvariantMutationTarget<NumericSchema, Grant>, MissingValue> {
+    ) -> Result<WorthQueryInvariantMutationTarget<NumericSchema, Grant>, HandlerFailure<MissingValue>> {
         let result = (|| {
             let grant =
                 reader.resolve_entity(GrantIdentity::at("GrantIdentity"), input.grant.clone())?;
@@ -82,9 +82,9 @@ impl OperationHandler<NumericSchema, Binding> for Handler {
             reader.mutation_target(&grant).map(Some)
         })();
         match result {
-            Ok(Some(target)) => HandlerResult::Completed(target),
-            Ok(None) => HandlerResult::DomainDenied(MissingValue),
-            Err(cause) => HandlerResult::ExecutionDenied(cause),
+            Ok(Some(target)) => Ok(target),
+            Ok(None) => Err(HandlerFailure::Domain(MissingValue)),
+            Err(cause) => Err(HandlerFailure::Execution(cause)),
         }
     }
     fn build_candidate(
@@ -92,7 +92,7 @@ impl OperationHandler<NumericSchema, Binding> for Handler {
         _: &Withdraw,
         target: WorthQueryInvariantMutationTarget<NumericSchema, Grant>,
         writer: &mut CandidateWriter<'_, NumericSchema, Binding>,
-    ) -> HandlerResult<Edited, MissingValue> {
+    ) -> Result<Edited, HandlerFailure<MissingValue>> {
         let result = writer.projected_entity(&target).and_then(|grant| {
             writer.write_field(
                 &grant,
@@ -101,8 +101,8 @@ impl OperationHandler<NumericSchema, Binding> for Handler {
             )
         });
         match result {
-            Ok(()) => HandlerResult::Completed(Edited),
-            Err(cause) => HandlerResult::ExecutionDenied(HandlerExecutionDenial::new(cause)),
+            Ok(()) => Ok(Edited),
+            Err(cause) => Err(HandlerFailure::Execution(HandlerExecutionDenial::new(cause))),
         }
     }
 }

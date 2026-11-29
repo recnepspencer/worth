@@ -51,9 +51,10 @@ pub use crate::domain_computation::primary_graph::{
     WorthQueryProducerInvariantRequirement, WorthQueryProducerLifecyclePosture,
     WorthQueryProducerObservationReadContract, WorthQueryProducerObservationReadDenial,
     WorthQueryProducerObservationReadOperation, WorthQueryProducerOutputEquivalence,
-    WorthQueryProducerOutputFamily, WorthQueryProjectedProducerDenial, WorthQueryReadinessFieldUse,
-    WorthQueryReductionInputDenial, WorthQueryUndeclaredProducerDenial,
-    WorthQueryWorkflowAssessmentOutputFamily, WorthQueryWorkflowAssessmentPosture,
+    WorthQueryProducerOutputFamily, WorthQueryProducerSpec, WorthQueryProjectedProducerDenial,
+    WorthQueryReadinessFieldUse, WorthQueryReductionInputDenial,
+    WorthQueryUndeclaredProducerDenial, WorthQueryWorkflowAssessmentOutputFamily,
+    WorthQueryWorkflowAssessmentPosture,
 };
 /// What a partitioned owner's results and denials declare to execution, the
 /// identity of a planned item, and execution's refusal before dispatch.

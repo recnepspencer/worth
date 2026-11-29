@@ -27,14 +27,11 @@ mod collection;
 pub use collection::WorthQueryCollectionShapingDenial;
 mod governance;
 mod governed;
-mod governed_connectivity;
-mod governed_continuation;
 mod governed_history;
 pub use governed_history::{
     WorthQueryGovernedHistoryCompleteness, WorthQueryGovernedHistoryDenial,
     WorthQueryGovernedHistoryLimits,
 };
-mod governed_retained;
 mod live_admission;
 mod live_open;
 mod live_whole_result;

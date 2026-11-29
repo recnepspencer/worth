@@ -169,15 +169,16 @@ impl ExecutionNameReader<'_> {
                 key,
                 requested,
             )?;
-            let (lowered, unrecorded_carrier) = match lower_selection(&view, selection) {
-                LoweredSelection::Relational(lowered) => (lowered, false),
-                LoweredSelection::UnrecordedCarriers(unborn) => {
-                    for carrier in unborn {
-                        dependencies.record_awaited_birth(&branch, carrier);
+            let (lowered, unrecorded_carrier) =
+                match lower_selection(selection, |kind, digest| view.recorded_name(kind, digest)) {
+                    LoweredSelection::Relational(lowered) => (lowered, false),
+                    LoweredSelection::UnrecordedCarriers(unborn) => {
+                        for carrier in unborn {
+                            dependencies.record_awaited_birth(&branch, carrier);
+                        }
+                        (PersistentNameSelection::AllDescendants, true)
                     }
-                    (PersistentNameSelection::AllDescendants, true)
-                }
-            };
+                };
             dependencies.record_resolution(&branch, key, &lowered);
             let outcome = view.resolve(key, &lowered);
             dependencies.record_footprint(&branch, &outcome.footprint);

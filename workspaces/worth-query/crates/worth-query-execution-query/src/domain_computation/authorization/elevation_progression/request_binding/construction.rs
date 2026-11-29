@@ -43,12 +43,10 @@ where
         .runtime
         .authorization_clock
         .sample_interval(elevation.temporal.timeline, proposed.duration())
-        .map_err(|_| {
-            denial(
-                WorthQueryOperationAuthorizationDenialKind::Refused(
-                    AuthorizationRefusal::TrustedTimeUnavailable,
-                ),
+        .map_err(|cause| {
+            WorthQueryOperationAuthorizationDenial::trusted_time_unavailable(
                 installed.contract().name(),
+                cause,
             )
         })?;
     let observed = access

@@ -16,7 +16,7 @@ pub use worth_query_host::facade::declaration::application_schema::{
     U64ApplicationValueBinding,
 };
 pub use worth_query_host::facade::primary_graph::{
-    CandidateWriter, DecisionReader, HandlerExecutionDenial, HandlerResult, OperationHandler,
+    CandidateWriter, DecisionReader, HandlerExecutionDenial, HandlerFailure, OperationHandler,
     WorthQueryInvariantMutationTarget,
 };
 pub use worth_query_host::facade::product::WorthQueryProductBranch;
@@ -166,30 +166,30 @@ impl OperationHandler<DocumentRetentionSchema, ReviewRequirementBinding>
         &self,
         input: &ReviewRequirementInput,
         reader: &mut DecisionReader<'_, '_, '_, DocumentRetentionSchema, ReviewRequirementBinding>,
-    ) -> HandlerResult<ReviewRequirementTargets, ReviewRequirementDenial> {
+    ) -> Result<ReviewRequirementTargets, HandlerFailure<ReviewRequirementDenial>> {
         let resource = match reader.resolve_entity(
             DocumentIdentityField::at("DocumentIdentityField"),
             input.resource.clone(),
         ) {
             Ok(value) => value,
-            Err(error) => return HandlerResult::ExecutionDenied(error),
+            Err(error) => return Err(HandlerFailure::Execution(error)),
         };
         let related = match reader.resolve_entity(
             DocumentIdentityField::at("DocumentIdentityField"),
             input.related.clone(),
         ) {
             Ok(value) => value,
-            Err(error) => return HandlerResult::ExecutionDenied(error),
+            Err(error) => return Err(HandlerFailure::Execution(error)),
         };
         let resource = match reader.mutation_target(&resource) {
             Ok(value) => value,
-            Err(error) => return HandlerResult::ExecutionDenied(error),
+            Err(error) => return Err(HandlerFailure::Execution(error)),
         };
         let related = match reader.mutation_target(&related) {
             Ok(value) => value,
-            Err(error) => return HandlerResult::ExecutionDenied(error),
+            Err(error) => return Err(HandlerFailure::Execution(error)),
         };
-        HandlerResult::Completed(ReviewRequirementTargets { resource, related })
+        Ok(ReviewRequirementTargets { resource, related })
     }
 
     fn build_candidate(
@@ -197,17 +197,17 @@ impl OperationHandler<DocumentRetentionSchema, ReviewRequirementBinding>
         _: &ReviewRequirementInput,
         decision: ReviewRequirementTargets,
         writer: &mut CandidateWriter<'_, DocumentRetentionSchema, ReviewRequirementBinding>,
-    ) -> HandlerResult<ReviewRequirementLinked, ReviewRequirementDenial> {
+    ) -> Result<ReviewRequirementLinked, HandlerFailure<ReviewRequirementDenial>> {
         let resource = match writer.projected_entity(&decision.resource) {
             Ok(value) => value,
             Err(error) => {
-                return HandlerResult::ExecutionDenied(HandlerExecutionDenial::new(error))
+                return Err(HandlerFailure::Execution(HandlerExecutionDenial::new(error)))
             }
         };
         let related = match writer.projected_entity(&decision.related) {
             Ok(value) => value,
             Err(error) => {
-                return HandlerResult::ExecutionDenied(HandlerExecutionDenial::new(error))
+                return Err(HandlerFailure::Execution(HandlerExecutionDenial::new(error)))
             }
         };
         match writer.link(
@@ -216,8 +216,8 @@ impl OperationHandler<DocumentRetentionSchema, ReviewRequirementBinding>
             &resource,
             &related,
         ) {
-            Ok(()) => HandlerResult::Completed(ReviewRequirementLinked),
-            Err(error) => HandlerResult::ExecutionDenied(HandlerExecutionDenial::new(error)),
+            Ok(()) => Ok(ReviewRequirementLinked),
+            Err(error) => Err(HandlerFailure::Execution(HandlerExecutionDenial::new(error))),
         }
     }
 }

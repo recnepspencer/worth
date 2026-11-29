@@ -8,8 +8,14 @@ pub mod orbit;
 #[path = "read_access/walk.rs"]
 pub mod walk;
 
-impl<'reader, 'runtime, Schema, Operation>
-    WorthQueryApplicationOperationInvariantProjectionReader<'reader, 'runtime, Schema, Operation>
+impl<'reader, 'runtime, Schema, Operation, const MUTABLE: bool>
+    WorthQueryApplicationOperationInvariantProjectionReader<
+        'reader,
+        'runtime,
+        Schema,
+        Operation,
+        MUTABLE,
+    >
 where
     Schema: ApplicationSchema,
 {
@@ -128,7 +134,11 @@ where
         let _execution = self.reader.execution;
         self.reader.field(identity, field)
     }
+}
 
+impl<Schema: ApplicationSchema, Operation>
+    WorthQueryApplicationOperationInvariantProjectionReader<'_, '_, Schema, Operation>
+{
     /// Issues an admitted operation target. Opaque decision reads carry no target authority.
     pub fn mutation_target<Entity>(
         &self,
@@ -138,9 +148,11 @@ where
         WorthQueryInvariantProjectionTraversalDenial,
     > {
         if self.opaque_read_only {
-            return Err(WorthQueryInvariantProjectionTraversalDenial::mutation_target_unavailable(
-                identity.entity_name(),
-            ));
+            return Err(
+                WorthQueryInvariantProjectionTraversalDenial::mutation_target_unavailable(
+                    identity.entity_name(),
+                ),
+            );
         }
         self.admitted_mutation_target(identity)
     }
@@ -165,7 +177,11 @@ where
         )?
         .into_typed())
     }
+}
 
+impl<Schema: ApplicationSchema, Operation, const MUTABLE: bool>
+    WorthQueryApplicationOperationInvariantProjectionReader<'_, '_, Schema, Operation, MUTABLE>
+{
     #[inline(always)]
     pub fn relations_from<Relation, From, To>(
         &mut self,

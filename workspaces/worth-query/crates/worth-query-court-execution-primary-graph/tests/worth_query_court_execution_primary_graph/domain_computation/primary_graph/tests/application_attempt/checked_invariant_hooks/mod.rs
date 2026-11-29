@@ -5,7 +5,7 @@ pub use worth_query_execution::facade::domain_computation::advancement_requests_
 pub use worth_query_execution::facade::domain_computation::bound_advancement_requests_on_this_thread_for_test as bound;
 pub use worth_query_execution::facade::domain_computation::place_managed_computations_on_this_thread_for_test as place;
 pub use worth_query_execution::facade::application_contribution::WorthQueryAdvancementDenial as Advancement;
-pub use worth_query_execution::facade::domain_computation::WorthQueryExecutionPlacementForTest as Placement;
+pub use worth_query_execution::facade::domain_computation::WorthQueryReductionCourtSchedule as Placement;
 pub use worth_query_execution::facade::application_contribution::WorthQueryManagedComputationResourceDenial as Resource;
 pub use worth_query_execution::facade::domain_computation::WorthQueryApplicationCommitDenialKind;
 pub use worth_query_execution::facade::domain_computation::WorthQueryApplicationCommitOutcome;
@@ -45,15 +45,26 @@ pub fn run_case(
 ) -> Case {
     let _observation =
         worth_query_execution::facade::domain_computation::WorthQueryExecutionObservation::install_on_this_thread();
-    let _restore = Restore(place(Placement::Serial), bound(None));
+    let _restore = Restore(place(Placement::SERIAL), bound(None));
     let source = WorthQueryCancellationSource::new();
     let contacts = Contacts::default();
-    let world = crate::domain_computation::primary_graph::tests::application_attempt::checked_invariant_hooks::world::install(AccountingRule {
-        checked,
-        work,
-        cancellation: cancel_in_preparation.then(|| source.clone()),
-        contacts: contacts.clone(),
-    });
+    fn install<const CHECKED: bool>(
+        contacts: Contacts,
+        work: bool,
+        cancellation: Option<WorthQueryCancellationSource>,
+    ) -> world::World {
+        world::install(AccountingRule::<CHECKED> {
+            contacts,
+            work,
+            cancellation,
+        })
+    }
+    let cancellation = cancel_in_preparation.then(|| source.clone());
+    let world = if checked {
+        install::<true>(contacts.clone(), work, cancellation)
+    } else {
+        install::<false>(contacts.clone(), work, cancellation)
+    };
     let scope = WorthQueryRequestScope::new(
         Some(std::time::Instant::now() + Duration::from_secs(60)),
         source.token(),
@@ -73,7 +84,7 @@ pub fn run_case(
         .store(true, std::sync::atomic::Ordering::SeqCst);
     let before = contacts.snapshot();
     reports();
-    place(Placement::Leased(
+    place(Placement::parallel(
         NonZeroUsize::new(if checked { 1 } else { 2 }).unwrap(),
     ));
     bound(

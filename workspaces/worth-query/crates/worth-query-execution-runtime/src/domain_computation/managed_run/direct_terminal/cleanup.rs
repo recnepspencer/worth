@@ -190,4 +190,8 @@ impl std::fmt::Display for WorthQueryDirectRunCleanupFailure {
     }
 }
 
-impl std::error::Error for WorthQueryDirectRunCleanupFailure {}
+impl std::error::Error for WorthQueryDirectRunCleanupFailure {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        None
+    }
+}

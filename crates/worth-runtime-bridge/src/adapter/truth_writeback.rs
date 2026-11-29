@@ -1,16 +1,12 @@
 use std::sync::Arc;
 
-use super::*;
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum TruthWritebackAuthorityErrorTag {}
-pub type TruthWritebackAuthorityError = BridgeMessageError<TruthWritebackAuthorityErrorTag>;
+use crate::error::BridgeWritebackError;
 
 pub trait TruthWritebackAuthority: Send + Sync {
     fn execute_writeback(
         &self,
         request: TruthWritebackRequest,
-    ) -> Result<TruthWritebackReceipt, TruthWritebackAuthorityError>;
+    ) -> Result<TruthWritebackReceipt, BridgeWritebackError>;
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

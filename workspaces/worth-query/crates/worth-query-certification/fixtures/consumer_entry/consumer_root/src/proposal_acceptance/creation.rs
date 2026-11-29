@@ -52,7 +52,7 @@ impl OperationHandler<Schema, Binding> for Handler {
         &self,
         _: &CreateModel,
         reader: &mut DecisionReader<'_, '_, '_, Schema, Binding>,
-    ) -> HandlerResult<CreationTargets, Denial> {
+    ) -> Result<CreationTargets, HandlerFailure<Denial>> {
         let observed = (|| -> Result<_, HandlerExecutionDenial> {
             let registry =
                 reader.resolve_entity(RegistryName::at("RegistryName"), "models".to_owned())?;
@@ -71,8 +71,8 @@ impl OperationHandler<Schema, Binding> for Handler {
             })
         })();
         match observed {
-            Ok(target) => HandlerResult::Completed(target),
-            Err(error) => HandlerResult::ExecutionDenied(error),
+            Ok(target) => Ok(target),
+            Err(error) => Err(HandlerFailure::Execution(error)),
         }
     }
     fn build_candidate(
@@ -80,7 +80,7 @@ impl OperationHandler<Schema, Binding> for Handler {
         input: &CreateModel,
         decision: CreationTargets,
         writer: &mut CandidateWriter<'_, Schema, Binding>,
-    ) -> HandlerResult<Created, Denial> {
+    ) -> Result<Created, HandlerFailure<Denial>> {
         let applied = (|| -> Result<(), HandlerExecutionDenial> {
             let registry = writer
                 .projected_entity(&decision.registry)
@@ -135,8 +135,8 @@ impl OperationHandler<Schema, Binding> for Handler {
             mutation_authorization::issue(input, &registry, &model, &decision.principals, writer)
         })();
         match applied {
-            Ok(()) => HandlerResult::Completed(Created),
-            Err(error) => HandlerResult::ExecutionDenied(error),
+            Ok(()) => Ok(Created),
+            Err(error) => Err(HandlerFailure::Execution(error)),
         }
     }
 }

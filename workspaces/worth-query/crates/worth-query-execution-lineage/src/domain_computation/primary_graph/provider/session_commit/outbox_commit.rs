@@ -43,7 +43,11 @@ impl std::fmt::Display for WorthQueryCommittedDispatchOutboxBindingDenial {
     }
 }
 
-impl std::error::Error for WorthQueryCommittedDispatchOutboxBindingDenial {}
+impl std::error::Error for WorthQueryCommittedDispatchOutboxBindingDenial {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        None
+    }
+}
 
 impl WorthQueryCommittedDispatchOutboxResolution {
     pub fn from_commit(

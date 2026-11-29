@@ -27,7 +27,14 @@ impl std::fmt::Display for WorthQueryManagedIndexContentReadDenial {
         write!(f, "managed Source content read denied: {self:?}")
     }
 }
-impl std::error::Error for WorthQueryManagedIndexContentReadDenial {}
+impl std::error::Error for WorthQueryManagedIndexContentReadDenial {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            Self::Projection(cause) => Some(cause),
+            Self::Controlled(cause) => Some(cause),
+        }
+    }
+}
 
 pub fn admitted<'a>(
     projected: &'a WorthQueryApplicationProjectedField,

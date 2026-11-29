@@ -14,6 +14,7 @@ where
         CheckpointSchema,
         PlanarFinalOutputFeature,
         Input = RegionEntries,
+        Execution = worth_query_decl::facade::application_program::PartitionedComputation,
     >,
     Owner: WorthQueryPartitionedComputationOwner<
         CheckpointSchema,

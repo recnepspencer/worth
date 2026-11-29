@@ -135,7 +135,7 @@ impl<Schema: ApplicationSchema, Disclosure: ApplicationSourceDisclosureBinding<S
                 let original = SourceOriginal::from_receipt::<Schema, Disclosure>(
                     self.runtime,
                     &installed,
-                    self.source,
+                    self.original,
                 )
                 .map_err(InspectionCause::Admission)?;
                 let selected = self

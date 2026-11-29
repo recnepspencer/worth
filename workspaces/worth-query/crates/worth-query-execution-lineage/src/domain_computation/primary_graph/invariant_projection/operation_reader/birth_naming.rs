@@ -61,8 +61,8 @@ enum BirthRead<T> {
     },
 }
 
-impl<Schema: ApplicationSchema, Operation>
-    WorthQueryApplicationOperationInvariantProjectionReader<'_, '_, Schema, Operation>
+impl<Schema: ApplicationSchema, Operation, const MUTABLE: bool>
+    WorthQueryApplicationOperationInvariantProjectionReader<'_, '_, Schema, Operation, MUTABLE>
 {
     /// The recorded birth of a held entity name at this reader's basis, as
     /// a tracked decision read: decode it with `RecordedNameBirth::decode`.

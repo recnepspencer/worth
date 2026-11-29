@@ -8,7 +8,7 @@
 
 use worth_relational_contracts::internal_port::storage::data::storage_unavailable::RelationalStorageUnavailableCause as Cause;
 
-use super::store::ColdNamingStore;
+use super::store::{admit_row, admit_staged_row, ColdNamingStore};
 use super::tables::{parse_value_envelope, table_domain, ValueEnvelope};
 use super::{BranchNamingRoot, NamingPageRef, MAX_DELTA_DEPTH};
 
@@ -26,6 +26,7 @@ impl<'a> LayerCursor<'a> {
         pages: &'a [NamingPageRef],
         is_delta: bool,
         prefix: &[u8],
+        admit: &impl Fn(u64, u64) -> Result<(), Cause>,
     ) -> Result<Self, Cause> {
         let start = pages.partition_point(|page| page.last.as_slice() < prefix);
         let mut cursor = Self {
@@ -35,11 +36,16 @@ impl<'a> LayerCursor<'a> {
             rows: Vec::new().into_iter(),
             current: None,
         };
-        cursor.advance(store, prefix)?;
+        cursor.advance(store, prefix, admit)?;
         Ok(cursor)
     }
 
-    fn advance(&mut self, store: &ColdNamingStore, prefix: &[u8]) -> Result<(), Cause> {
+    fn advance(
+        &mut self,
+        store: &ColdNamingStore,
+        prefix: &[u8],
+        admit: &impl Fn(u64, u64) -> Result<(), Cause>,
+    ) -> Result<(), Cause> {
         loop {
             if let Some(next) = self.rows.next() {
                 self.current = Some(next);
@@ -54,6 +60,7 @@ impl<'a> LayerCursor<'a> {
                 return Ok(());
             }
             self.next_page += 1;
+            admit(1, 0)?;
             let page = store.page(reference)?;
             let mut staged = Vec::new();
             for (key, raw) in &page.page.rows {
@@ -64,6 +71,7 @@ impl<'a> LayerCursor<'a> {
                     self.next_page = self.pages.len();
                     break;
                 }
+                admit_staged_row(key, raw, admit)?;
                 staged.push((key.clone(), raw.clone()));
             }
             // Drop the cached page pin before advancing to any other layer or chunk.
@@ -110,8 +118,19 @@ impl ColdNamingStore {
     ///
     /// Complexity: `O(depth * (log pages + log rows))` for inline values.
     pub fn get_root(&self, root: &BranchNamingRoot, key: &[u8]) -> Result<Option<Vec<u8>>, Cause> {
+        self.get_root_with(root, key, |_, _| Ok(()))
+    }
+
+    pub(crate) fn get_root_with(
+        &self,
+        root: &BranchNamingRoot,
+        key: &[u8],
+        admit: impl Fn(u64, u64) -> Result<(), Cause>,
+    ) -> Result<Option<Vec<u8>>, Cause> {
         if root.delta_base.is_none() {
-            return self.get(&root.pages, key);
+            return self
+                .read_row(&root.pages, key, false, &admit)
+                .map(|row| row.flatten());
         }
         let domain = key
             .first()
@@ -119,20 +138,10 @@ impl ColdNamingStore {
             .and_then(table_domain)
             .ok_or(Cause::Damaged)?;
         for layer in self.active_chain(root, domain)? {
-            if let Some(raw) = self.raw_get(&layer.pages, key)? {
-                return match parse_value_envelope(&raw)? {
-                    ValueEnvelope::Tombstone => {
-                        if layer.delta_base.is_none() {
-                            Err(Cause::Damaged)
-                        } else {
-                            Ok(None)
-                        }
-                    }
-                    ValueEnvelope::Inline => Ok(Some(raw[1..].to_vec())),
-                    ValueEnvelope::Chunked { .. } => {
-                        Ok(Some(self.reassemble(&layer.pages, key, &raw)?))
-                    }
-                };
+            if let Some(value) =
+                self.read_row(&layer.pages, key, layer.delta_base.is_some(), &admit)?
+            {
+                return Ok(value);
             }
         }
         Ok(None)
@@ -144,10 +153,20 @@ impl ColdNamingStore {
         &self,
         root: &BranchNamingRoot,
         prefix: &[u8],
+        visit: impl FnMut(&[u8], &[u8]) -> Result<bool, Cause>,
+    ) -> Result<(), Cause> {
+        self.scan_root_with(root, prefix, |_, _| Ok(()), visit)
+    }
+
+    pub(crate) fn scan_root_with(
+        &self,
+        root: &BranchNamingRoot,
+        prefix: &[u8],
+        admit: impl Fn(u64, u64) -> Result<(), Cause>,
         mut visit: impl FnMut(&[u8], &[u8]) -> Result<bool, Cause>,
     ) -> Result<(), Cause> {
         if root.delta_base.is_none() {
-            return self.scan(&root.pages, prefix, visit);
+            return self.scan_with(&root.pages, prefix, &admit, visit);
         }
         let domain = prefix
             .first()
@@ -163,7 +182,7 @@ impl ColdNamingStore {
             return Ok(());
         }
         if active.len() == 1 && active[0].delta_base.is_none() {
-            return self.scan(&active[0].pages, prefix, visit);
+            return self.scan_with(&active[0].pages, prefix, &admit, visit);
         }
         let mut cursors = Vec::with_capacity(active.len());
         for layer in active {
@@ -172,6 +191,7 @@ impl ColdNamingStore {
                 &layer.pages,
                 layer.delta_base.is_some(),
                 prefix,
+                &admit,
             )?);
         }
         loop {
@@ -201,8 +221,12 @@ impl ColdNamingStore {
                     }
                     true
                 }
-                ValueEnvelope::Inline => visit(&win_key, &win_raw[1..])?,
-                ValueEnvelope::Chunked { .. } => {
+                ValueEnvelope::Inline => {
+                    admit_row(win_key.len().saturating_add(win_raw.len() - 1), 0, &admit)?;
+                    visit(&win_key, &win_raw[1..])?
+                }
+                ValueEnvelope::Chunked { total, count } => {
+                    admit_row(win_key.len().saturating_add(total), count, &admit)?;
                     let full = self.reassemble(win_pages, &win_key, &win_raw)?;
                     visit(&win_key, &full)?
                 }
@@ -210,7 +234,7 @@ impl ColdNamingStore {
             if !keep {
                 return Ok(());
             }
-            cursors[win_idx].advance(self, prefix)?;
+            cursors[win_idx].advance(self, prefix, &admit)?;
             for cursor in &mut cursors[win_idx + 1..] {
                 if cursor
                     .current
@@ -218,7 +242,7 @@ impl ColdNamingStore {
                     .is_some_and(|(key, _)| key.as_slice() == win_key.as_slice())
                 {
                     cursor.current = None;
-                    cursor.advance(self, prefix)?;
+                    cursor.advance(self, prefix, &admit)?;
                 }
             }
         }

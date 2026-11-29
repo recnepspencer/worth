@@ -1,6 +1,7 @@
 //! One real typed envelope key and canonical identities of its authored stages.
 use super::*;
 use serde::Serialize;
+use std::sync::Arc;
 
 /// A framework stage identity describes custody and result position. It is not
 /// a domain-typed idempotency key or permission to perform a stage.
@@ -18,29 +19,98 @@ impl ApplicationEditStageIdentity {
     }
 }
 
-/// The envelope owns the only caller key. Every stage borrows that same value,
-/// with no conversion into an invented per-stage domain key (D1620).
+/// The aggregate key names the envelope. A stage can retain that typed key,
+/// carry its own typed key, or derive one from its canonical position.
 pub struct ApplicationEditEnvelopeKey<Key> {
-    key: Key,
+    key: Arc<Key>,
     namespace: String,
     canonical: super::super::ApplicationCanonicalIdentity,
+    stage_key: Option<super::super::ApplicationCanonicalIdentity>,
 }
 impl<Key: Serialize> ApplicationEditEnvelopeKey<Key> {
     pub fn encode(namespace: &str, key: Key) -> Result<Self, ApplicationValueEncodeDenial> {
         let canonical =
             super::super::canonical_identity("worth-query.edit-envelope-key.v1", namespace, &key)
-                .map_err(|_| {
-                super::super::rejected(
-                    crate::portable_identity::WorthQueryPortableTypeIdentity::declared(
-                        "worth-query.edit-envelope",
-                    ),
-                )
-            })?;
+                .map_err(envelope_encoding_denial)?;
         Ok(Self {
-            key,
+            key: Arc::new(key),
             namespace: namespace.to_owned(),
             canonical,
+            stage_key: None,
         })
+    }
+
+    /// Attaches a typed key to a stage. The aggregate key still owns the sole
+    /// durable idempotency record, and the stage key contributes to intent.
+    pub fn bind_stage_key<S, B>(
+        &self,
+        key: Arc<B::IdempotencyKey>,
+    ) -> Result<ApplicationEditEnvelopeKey<B::IdempotencyKey>, ApplicationMutationIdentityDenial>
+    where
+        S: ApplicationSchema,
+        B: ApplicationMutationBinding<S>,
+    {
+        let stage_key = super::super::application_mutation_key_identity::<S, B>(&key)
+            .map_err(ApplicationMutationIdentityDenial::Key)?;
+        Ok(ApplicationEditEnvelopeKey {
+            key,
+            namespace: self.namespace.clone(),
+            canonical: self.canonical,
+            stage_key: Some(stage_key),
+        })
+    }
+
+    pub fn derive_stage_key<S, B>(
+        &self,
+        ordinal: usize,
+    ) -> Result<ApplicationEditEnvelopeKey<B::IdempotencyKey>, ApplicationMutationIdentityDenial>
+    where
+        S: ApplicationSchema,
+        B: ApplicationMutationBinding<S>,
+        B::IdempotencyKey: From<ApplicationEditStageIdentity>,
+    {
+        let stage = self.stage_canonical(ordinal)?;
+        self.bind_stage_key::<S, B>(Arc::new(
+            ApplicationEditStageIdentity {
+                ordinal,
+                identity: stage.identity,
+            }
+            .into(),
+        ))
+    }
+
+    pub fn stage_key_identity(&self) -> Option<[u8; 32]> {
+        self.stage_key.map(|key| key.identity)
+    }
+
+    fn stage_canonical(
+        &self,
+        ordinal: usize,
+    ) -> Result<super::super::ApplicationCanonicalIdentity, ApplicationMutationIdentityDenial> {
+        let canonical = if let Some(stage_key) = self.stage_key {
+            super::super::canonical_identity(
+                "worth-query.edit-keyed-stage.v1",
+                &self.namespace,
+                &(self.canonical.identity, ordinal, stage_key.identity),
+            )
+        } else {
+            super::super::canonical_identity(
+                "worth-query.edit-stage.v1",
+                &self.namespace,
+                &(self.canonical.identity, ordinal),
+            )
+        };
+        canonical.map_err(|cause| {
+            ApplicationMutationIdentityDenial::Key(envelope_encoding_denial(cause))
+        })
+    }
+
+    fn stage_work(
+        &self,
+        stage: super::super::ApplicationCanonicalIdentity,
+    ) -> ApplicationCanonicalWork {
+        self.stage_key
+            .map_or(stage.work, |key| stage.work.combine(key.work))
     }
 
     pub fn key(&self) -> &Key {
@@ -66,18 +136,7 @@ impl<Key: Serialize> ApplicationEditEnvelopeKey<Key> {
     {
         let encoded = input_identity::<B::InputBinding>(input)
             .map_err(ApplicationMutationIdentityDenial::Input)?;
-        let stage = super::super::canonical_identity(
-            "worth-query.edit-stage.v1",
-            &self.namespace,
-            &(self.canonical.identity, ordinal),
-        )
-        .map_err(|_| {
-            ApplicationMutationIdentityDenial::Key(super::super::rejected(
-                crate::portable_identity::WorthQueryPortableTypeIdentity::declared(
-                    "worth-query.edit-envelope",
-                ),
-            ))
-        })?;
+        let stage = self.stage_canonical(ordinal)?;
         Ok(ApplicationMutationIdentities {
             key: &self.key,
             input: MutationInput::Borrowed(input),
@@ -87,10 +146,29 @@ impl<Key: Serialize> ApplicationEditEnvelopeKey<Key> {
                 identity: stage.identity,
             }),
             input_identity: encoded.canonical.identity,
-            work: encoded.canonical.work.combine(stage.work),
+            work: encoded.canonical.work.combine(self.stage_work(stage)),
             capture: encoded.capture,
             marker: PhantomData,
         })
+    }
+}
+
+fn envelope_encoding_denial(cause: CanonicalEncodeError) -> ApplicationValueEncodeDenial {
+    use worth_foundational::facade::ValueCodecDenial;
+
+    let binding_identity = crate::portable_identity::WorthQueryPortableTypeIdentity::declared(
+        "worth-query.edit-envelope",
+    );
+    let cause = match cause {
+        CanonicalEncodeError::Serialization => return super::super::rejected(binding_identity),
+        CanonicalEncodeError::CapacityOverflow => ValueCodecDenial::WireBytes,
+        CanonicalEncodeError::Allocation => ValueCodecDenial::Allocation,
+        CanonicalEncodeError::AdmissionDeferred => ValueCodecDenial::InternalInconsistency,
+        CanonicalEncodeError::Admission(never) => match never {},
+    };
+    ApplicationValueEncodeDenial::Canonical {
+        binding_identity,
+        cause,
     }
 }
 
@@ -123,6 +201,8 @@ pub struct ApplicationEditStageIntent {
     input: [u8; 32],
     discovered_root: bool,
     root: Vec<EditConnectionIntent>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    stage_key: Option<[u8; 32]>,
 }
 #[derive(Serialize)]
 struct EditConnectionIntent {
@@ -164,7 +244,12 @@ impl ApplicationEditStageIntent {
             input: *input.identity(),
             discovered_root: R::DISCOVERED_ROOT,
             root,
+            stage_key: None,
         }
+    }
+    pub fn with_stage_key<Key: Serialize>(mut self, key: &ApplicationEditEnvelopeKey<Key>) -> Self {
+        self.stage_key = key.stage_key_identity();
+        self
     }
 }
 impl<Key: Serialize> ApplicationEditEnvelopeKey<Key> {
@@ -183,13 +268,7 @@ impl<Key: Serialize> ApplicationEditEnvelopeKey<Key> {
             identity: canonical.identity,
             order,
         })
-        .map_err(|_| {
-            super::super::rejected(
-                crate::portable_identity::WorthQueryPortableTypeIdentity::declared(
-                    "worth-query.edit-envelope",
-                ),
-            )
-        })
+        .map_err(envelope_encoding_denial)
     }
 
     /// Retries borrow the original encoded input; they do not re-encode it.
@@ -202,18 +281,7 @@ impl<Key: Serialize> ApplicationEditEnvelopeKey<Key> {
         S: ApplicationSchema,
         B: ApplicationMutationBinding<S, IdempotencyKey = Key>,
     {
-        let stage = super::super::canonical_identity(
-            "worth-query.edit-stage.v1",
-            &self.namespace,
-            &(self.canonical.identity, ordinal),
-        )
-        .map_err(|_| {
-            ApplicationMutationIdentityDenial::Key(super::super::rejected(
-                crate::portable_identity::WorthQueryPortableTypeIdentity::declared(
-                    "worth-query.edit-envelope",
-                ),
-            ))
-        })?;
+        let stage = self.stage_canonical(ordinal)?;
         Ok(ApplicationMutationIdentities {
             key: &self.key,
             input: MutationInput::Shared(input.shared_input().clone()),
@@ -223,7 +291,7 @@ impl<Key: Serialize> ApplicationEditEnvelopeKey<Key> {
                 identity: stage.identity,
             }),
             input_identity: *input.identity(),
-            work: input.canonical_work().combine(stage.work),
+            work: input.canonical_work().combine(self.stage_work(stage)),
             capture: input.canonical_input().cloned(),
             marker: PhantomData,
         })

@@ -712,6 +712,7 @@
     "facade::lineage::HistoricalResolutionTrace",
     "facade::lineage::InstalledPersistentNameScheme",
     "facade::lineage::InstalledPersistentNameSchemeRegistry",
+    "facade::lineage::InvariantNameTarget",
     "facade::lineage::LineageArtifactCounters",
     "facade::lineage::LineageCheckpointArtifact",
     "facade::lineage::LineageCheckpointCounters",

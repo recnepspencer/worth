@@ -30,7 +30,7 @@ impl<L: LawPolicy> OperationHandler<GraphSchema<L>, EditBinding<L>> for PayloadH
         &self,
         input: &EdgeEdit,
         reader: &mut DecisionReader<'_, '_, '_, GraphSchema<L>, EditBinding<L>>,
-    ) -> HandlerResult<Targets<L>, GraphDenial> {
+    ) -> Result<Targets<L>, HandlerFailure<GraphDenial>> {
         Handler.decide(input, reader)
     }
     fn build_candidate(
@@ -38,11 +38,11 @@ impl<L: LawPolicy> OperationHandler<GraphSchema<L>, EditBinding<L>> for PayloadH
         input: &EdgeEdit,
         targets: Targets<L>,
         writer: &mut CandidateWriter<'_, GraphSchema<L>, EditBinding<L>>,
-    ) -> HandlerResult<Edited, GraphDenial> {
+    ) -> Result<Edited, HandlerFailure<GraphDenial>> {
         let result = self.initialize(input, targets, writer);
         match result {
-            Ok(()) => HandlerResult::Completed(Edited),
-            Err(cause) => HandlerResult::ExecutionDenied(HandlerExecutionDenial::new(cause)),
+            Ok(()) => Ok(Edited),
+            Err(cause) => Err(HandlerFailure::Execution(HandlerExecutionDenial::new(cause))),
         }
     }
 }

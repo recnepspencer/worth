@@ -1,4 +1,5 @@
 use super::super::WorthQueryInvariantProjectionWork;
+use worth_foundational::facade::CanonicalDigestId;
 
 /// The provider version an ordinary read observed.
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Ord, PartialOrd)]
@@ -50,6 +51,7 @@ impl<Output> WorthQueryOrdinaryReadBatch<Output> {
 /// result count, and whether the result was truncated.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct WorthQueryOrdinaryReadMetadata {
+    installation_contract: CanonicalDigestId,
     version: WorthQueryOrdinaryReadVersion,
     work: WorthQueryInvariantProjectionWork,
     result_count: usize,
@@ -57,6 +59,11 @@ pub struct WorthQueryOrdinaryReadMetadata {
 }
 
 impl WorthQueryOrdinaryReadMetadata {
+    /// Exact installed read contracts, including the non-retained reading inventory.
+    pub const fn installation_contract_digest(self) -> CanonicalDigestId {
+        self.installation_contract
+    }
+
     pub const fn version(self) -> WorthQueryOrdinaryReadVersion {
         self.version
     }
@@ -108,8 +115,10 @@ pub const fn metadata(
     work: WorthQueryInvariantProjectionWork,
     result_count: usize,
     truncated: bool,
+    installation_contract: CanonicalDigestId,
 ) -> WorthQueryOrdinaryReadMetadata {
     WorthQueryOrdinaryReadMetadata {
+        installation_contract,
         version,
         work,
         result_count,

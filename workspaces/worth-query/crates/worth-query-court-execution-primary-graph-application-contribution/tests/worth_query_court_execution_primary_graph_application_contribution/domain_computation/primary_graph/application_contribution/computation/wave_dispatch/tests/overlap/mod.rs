@@ -6,7 +6,7 @@ pub const HANG_GUARD: Duration = Duration::from_secs(60);
 #[test]
 fn certified_wave_really_overlaps_computing_members() {
     let _owned=worth_query_execution::facade::domain_computation::WorthQueryExecutionObservation::install_on_this_thread();
-    worth_query_execution::facade::domain_computation::place_managed_computations_on_this_thread_for_test(worth_query_execution::facade::domain_computation::WorthQueryExecutionPlacementForTest::Certified{workers:NonZeroUsize::new(2).unwrap(),seed:0});
+    worth_query_execution::facade::domain_computation::place_managed_computations_on_this_thread_for_test(worth_query_execution::facade::domain_computation::WorthQueryReductionCourtSchedule::Certified{workers:NonZeroUsize::new(2).unwrap(),seed:0});
     let state = Arc::new((Mutex::new((0usize, 0usize, 0usize, false)), Condvar::new()));
     let members = VALUES
         .into_iter()

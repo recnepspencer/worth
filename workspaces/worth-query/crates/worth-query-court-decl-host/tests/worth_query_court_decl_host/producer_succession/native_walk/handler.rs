@@ -15,7 +15,7 @@ impl OperationHandler<Schema, preserve::Binding> for Handler {
         &self,
         input: &preserve::Input,
         reader: &mut DecisionReader<'_, '_, '_, Schema, preserve::Binding>,
-    ) -> HandlerResult<realization::PublicationDecision, Denial> {
+    ) -> Result<realization::PublicationDecision, HandlerFailure<Denial>> {
         self.original.decide(input, reader)
     }
     fn prepare_decision(
@@ -35,7 +35,7 @@ impl OperationHandler<Schema, preserve::Binding> for Handler {
             Ok(prepared) => prepared.into_decision_plan(move |completed| match completed {
                 Ok(completed) => {
                     completed.complete().unwrap();
-                    decision
+                    HandlerResult::from_result(decision)
                 }
                 Err(cause) => HandlerResult::ExecutionDenied(HandlerExecutionDenial::new(cause)),
             }),
@@ -49,7 +49,7 @@ impl OperationHandler<Schema, preserve::Binding> for Handler {
         input: &preserve::Input,
         decision: realization::PublicationDecision,
         writer: &mut CandidateWriter<'_, Schema, preserve::Binding>,
-    ) -> HandlerResult<(), Denial> {
+    ) -> Result<(), HandlerFailure<Denial>> {
         self.original.build_candidate(input, decision, writer)
     }
 }

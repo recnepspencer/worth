@@ -12,7 +12,7 @@ use worth_query_decl::facade::{
     worth_query_structured_value_binding,
 };
 use worth_query_host::facade::primary_graph::{
-    CandidateWriter, DecisionReader, HandlerExecutionDenial, HandlerResult, OperationHandler,
+    CandidateWriter, DecisionReader, HandlerExecutionDenial, HandlerFailure, OperationHandler,
     WorthQueryInvariantMutationTarget,
 };
 
@@ -242,7 +242,7 @@ impl<Schema: TopologySchemaBinding> OperationHandler<Schema, EntryEditBinding<Sc
         &self,
         input: &EntryEdit,
         reader: &mut DecisionReader<'_, '_, '_, Schema, EntryEditBinding<Schema>>,
-    ) -> HandlerResult<EditTarget<Schema>, PlanarMutationDenial> {
+    ) -> Result<EditTarget<Schema>, HandlerFailure<PlanarMutationDenial>> {
         let decided = (|| {
             reader.resolve_entity(BodyKey::at("BodyKey"), input.scope_key.clone())?;
             // A write lowers to the replacement of a fact the attempt
@@ -276,8 +276,8 @@ impl<Schema: TopologySchemaBinding> OperationHandler<Schema, EntryEditBinding<Sc
             Ok(EditTarget::Entry(reader.mutation_target(&entry)?))
         })();
         match decided {
-            Ok(target) => HandlerResult::Completed(target),
-            Err(error) => HandlerResult::ExecutionDenied(error),
+            Ok(target) => Ok(target),
+            Err(error) => Err(HandlerFailure::Execution(error)),
         }
     }
 
@@ -290,7 +290,7 @@ impl<Schema: TopologySchemaBinding> OperationHandler<Schema, EntryEditBinding<Sc
         input: &EntryEdit,
         target: EditTarget<Schema>,
         writer: &mut CandidateWriter<'_, Schema, EntryEditBinding<Schema>>,
-    ) -> HandlerResult<PlanarAdjustmentResult, PlanarMutationDenial> {
+    ) -> Result<PlanarAdjustmentResult, HandlerFailure<PlanarMutationDenial>> {
         let written = match target {
             EditTarget::Set(set) => writer.projected_entity(&set).and_then(|set| {
                 writer.write_field(&set, EntrySetWeight::at("EntrySetWeight"), input.value)
@@ -314,10 +314,10 @@ impl<Schema: TopologySchemaBinding> OperationHandler<Schema, EntryEditBinding<Sc
             membership => return membership::build(input, membership, writer),
         };
         match written {
-            Ok(()) => HandlerResult::Completed(PlanarAdjustmentResult {
+            Ok(()) => Ok(PlanarAdjustmentResult {
                 changed_vertices: 1,
             }),
-            Err(error) => HandlerResult::ExecutionDenied(HandlerExecutionDenial::new(error)),
+            Err(error) => Err(HandlerFailure::Execution(HandlerExecutionDenial::new(error))),
         }
     }
 }

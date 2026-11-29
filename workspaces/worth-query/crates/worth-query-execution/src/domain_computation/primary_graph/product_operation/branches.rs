@@ -19,7 +19,6 @@ mod expected_basis;
 mod inventory;
 pub use inventory::{WorthQueryProductBranchInventory, WorthQueryProductBranchInventoryDenial};
 mod expected_source;
-mod owned_head;
 use super::{
     WorthQueryOrderedProgramAdoptionCoverage, WorthQueryProgramAdoptionCoverage,
     WorthQueryProgramAdoptionCoverageDenial,
@@ -35,7 +34,6 @@ pub use expected_source::{
     WorthQueryExpectedProductBranchAdoptionFailure, WorthQueryExpectedProductBranchCloseFailure,
     WorthQueryExpectedProductBranchCreationContinuation, WorthQueryExpectedProductBranchFork,
 };
-pub use owned_head::{WorthQueryOwnedProductHead, WorthQueryOwnedProductHeadCloseFailure};
 
 /// The product branch lifecycle of one application runtime: fork branches,
 /// issue program adoption coverage, page through recovery, and find pending

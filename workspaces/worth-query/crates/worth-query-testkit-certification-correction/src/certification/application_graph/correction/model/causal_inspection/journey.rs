@@ -27,6 +27,7 @@ use worth_query_host::facade::{
 };
 mod availability;
 mod availability_lifecycle;
+mod disclosure;
 pub mod paired;
 mod retained_query;
 pub use availability::original_evidence_availability_requires_fresh_metadata;
@@ -55,10 +56,18 @@ pub fn connected_source_and_output() {
     let expected_source = source.commit_reference().clone();
     let expected_producer = producer.commit_reference().clone();
     let fresh = application.runtime().request(&principal, &scope);
+    disclosure::requires_original_association(
+        &application,
+        &principal,
+        &scope,
+        &before,
+        &after,
+        &source,
+    );
     let report = fresh
         .inspect::<query::Binding>(&after)
         .why_changed(&before)
-        .caused_by(&source)
+        .caused_by(&source, &super::SourceDisclosure)
         .reference_only()
         .execute_governed(access(&application, &principal, &scope),access(&application, &principal, &scope))
         .unwrap_or_else(|denial| {
@@ -121,7 +130,7 @@ pub fn equal_values_and_head_reads_cannot_supply_a_cause() {
     let refused = request
         .inspect::<query::Binding>(&after)
         .why_changed(&before)
-        .caused_by(&earlier)
+        .caused_by(&earlier, &super::SourceDisclosure)
         .reference_only()
         .execute_governed(
             access(&application, &principal, &scope),
@@ -138,7 +147,7 @@ pub fn equal_values_and_head_reads_cannot_supply_a_cause() {
     let refused = request
         .inspect::<query::Binding>(&head)
         .why_changed(&before)
-        .caused_by(&source)
+        .caused_by(&source, &super::SourceDisclosure)
         .reference_only()
         .execute_governed(
             access(&application, &principal, &scope),
@@ -155,7 +164,7 @@ pub fn equal_values_and_head_reads_cannot_supply_a_cause() {
     let refused = request
         .inspect::<query::Binding>(&after)
         .why_changed(&before)
-        .caused_by(&foreign_source)
+        .caused_by(&foreign_source, &super::SourceDisclosure)
         .reference_only()
         .execute_governed(
             access(&application, &principal, &scope),
@@ -199,7 +208,7 @@ pub fn current_admission_precedes_source_lookup() {
     let refusal = request
         .inspect::<query::Binding>(&after)
         .why_changed(&before)
-        .caused_by(&source)
+        .caused_by(&source, &super::SourceDisclosure)
         .reference_only()
         .execute_governed(metadata, admitted)
         .err()

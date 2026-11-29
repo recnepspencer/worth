@@ -10,7 +10,7 @@ use worth_query_decl::facade::{
     worth_query_operation_reads, worth_query_structured_value_binding,
 };
 use worth_query_host::facade::primary_graph::{
-    CandidateWriter, DecisionReader, HandlerExecutionDenial, HandlerResult, OperationHandler,
+    CandidateWriter, DecisionReader, HandlerExecutionDenial, HandlerFailure, HandlerResult, OperationHandler,
     WorthQueryDecisionPlan, WorthQueryInvariantEntityIdentity, WorthQueryInvariantMutationTarget,
 };
 
@@ -150,7 +150,7 @@ impl<Schema: TopologySchemaBinding> OperationHandler<Schema, RegionTotalsDemandB
         &self,
         input: &RegionTotalsDemand,
         reader: &mut Decision<'_, '_, '_, Schema>,
-    ) -> HandlerResult<WorthQueryInvariantMutationTarget<Schema, Body>, PlanarMutationDenial> {
+    ) -> Result<WorthQueryInvariantMutationTarget<Schema, Body>, HandlerFailure<PlanarMutationDenial>> {
         let decided = (|| {
             let scope = reader.resolve_entity(BodyKey::at("BodyKey"), input.scope_key.clone())?;
             if reader.field(&scope, PositionY::at("PositionY"))?.is_none() {
@@ -159,9 +159,9 @@ impl<Schema: TopologySchemaBinding> OperationHandler<Schema, RegionTotalsDemandB
             reader.mutation_target(&scope).map(Some)
         })();
         match decided {
-            Ok(Some(target)) => HandlerResult::Completed(target),
-            Ok(None) => HandlerResult::DomainDenied(PlanarMutationDenial::MissingCoordinate),
-            Err(error) => HandlerResult::ExecutionDenied(error),
+            Ok(Some(target)) => Ok(target),
+            Ok(None) => Err(HandlerFailure::Domain(PlanarMutationDenial::MissingCoordinate)),
+            Err(error) => Err(HandlerFailure::Execution(error)),
         }
     }
 
@@ -184,7 +184,7 @@ impl<Schema: TopologySchemaBinding> OperationHandler<Schema, RegionTotalsDemandB
         } else {
             WorthQueryDecisionPlan::immediate(HandlerResult::Completed(()))
         };
-        let decided = self.decide(input, reader);
+        let decided = HandlerResult::from_result(self.decide(input, reader));
         plan.and_then(move |()| decided)
     }
 
@@ -197,15 +197,15 @@ impl<Schema: TopologySchemaBinding> OperationHandler<Schema, RegionTotalsDemandB
         input: &RegionTotalsDemand,
         target: WorthQueryInvariantMutationTarget<Schema, Body>,
         writer: &mut CandidateWriter<'_, Schema, RegionTotalsDemandBinding<Schema>>,
-    ) -> HandlerResult<PlanarAdjustmentResult, PlanarMutationDenial> {
+    ) -> Result<PlanarAdjustmentResult, HandlerFailure<PlanarMutationDenial>> {
         let written = writer.projected_entity(&target).and_then(|entity| {
             writer.write_field(&entity, PositionY::at("PositionY"), input.replacement_y)
         });
         match written {
-            Ok(()) => HandlerResult::Completed(PlanarAdjustmentResult {
+            Ok(()) => Ok(PlanarAdjustmentResult {
                 changed_vertices: 1,
             }),
-            Err(error) => HandlerResult::ExecutionDenied(HandlerExecutionDenial::new(error)),
+            Err(error) => Err(HandlerFailure::Execution(HandlerExecutionDenial::new(error))),
         }
     }
 }

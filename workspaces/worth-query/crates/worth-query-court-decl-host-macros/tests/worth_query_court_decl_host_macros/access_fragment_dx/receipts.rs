@@ -5,7 +5,7 @@ use serde::{Deserialize, Serialize};
 use worth_query_decl::facade::application_schema::UnitApplicationValueBinding;
 use worth_query_decl::facade::WorthQueryAction;
 use worth_query_host::facade::primary_graph::{
-    CandidateWriter, DecisionReader, HandlerExecutionDenial, HandlerResult, OperationHandler,
+    CandidateWriter, DecisionReader, HandlerExecutionDenial, HandlerFailure, OperationHandler,
     WorthQueryApplicationEntityKey, WorthQueryInvariantMutationTarget,
     WorthQueryOperationBodyDenial,
 };
@@ -46,7 +46,7 @@ impl OperationHandler<StockSchema, ReceiveBinding> for Receiver {
         &self,
         input: &Receive,
         reader: &mut DecisionReader<'_, '_, '_, StockSchema, ReceiveBinding>,
-    ) -> HandlerResult<ReceiveDecision, WorthQueryOperationBodyDenial> {
+    ) -> Result<ReceiveDecision, HandlerFailure<WorthQueryOperationBodyDenial>> {
         let observed = reader
             .resolve_entity(BinFacts::bin_id(), input.bin)
             .and_then(|bin| {
@@ -60,8 +60,8 @@ impl OperationHandler<StockSchema, ReceiveBinding> for Receiver {
                 })
             });
         match observed {
-            Ok(decision) => HandlerResult::Completed(decision),
-            Err(cause) => HandlerResult::ExecutionDenied(cause),
+            Ok(decision) => Ok(decision),
+            Err(cause) => Err(HandlerFailure::Execution(cause)),
         }
     }
 
@@ -70,7 +70,7 @@ impl OperationHandler<StockSchema, ReceiveBinding> for Receiver {
         input: &Receive,
         decision: ReceiveDecision,
         writer: &mut CandidateWriter<'_, StockSchema, ReceiveBinding>,
-    ) -> HandlerResult<(), WorthQueryOperationBodyDenial> {
+    ) -> Result<(), HandlerFailure<WorthQueryOperationBodyDenial>> {
         let key = format!("movement-{}", input.movement);
         let entity_key =
             WorthQueryApplicationEntityKey::new(key.clone()).expect("movement keys are valid");
@@ -84,8 +84,8 @@ impl OperationHandler<StockSchema, ReceiveBinding> for Receiver {
             writer.link(BinMovements::reference(), key, &bin, &movement)
         });
         match written {
-            Ok(()) => HandlerResult::Completed(()),
-            Err(cause) => HandlerResult::ExecutionDenied(HandlerExecutionDenial::new(cause)),
+            Ok(()) => Ok(()),
+            Err(cause) => Err(HandlerFailure::Execution(HandlerExecutionDenial::new(cause))),
         }
     }
 }

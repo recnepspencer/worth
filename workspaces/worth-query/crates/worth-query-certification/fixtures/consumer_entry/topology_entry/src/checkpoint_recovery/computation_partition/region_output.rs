@@ -7,7 +7,7 @@ use std::marker::PhantomData;
 
 use super::fixture_values::{PlanarAdjustmentResult, PlanarMutationDenial, PositiveLength};
 use super::runtime_api::primary_graph::{
-    CandidateWriter, DecisionReader, HandlerExecutionDenial, HandlerResult, OperationHandler,
+    CandidateWriter, DecisionReader, HandlerExecutionDenial, HandlerFailure, HandlerResult, OperationHandler,
     WorthQueryDecisionPlan, WorthQueryInvariantEntityIdentity, WorthQueryInvariantMutationTarget,
     WorthQueryOperationDurableCapability,
 };
@@ -176,7 +176,7 @@ impl<Schema: TopologyModelBinding> OperationHandler<Schema, RegionOutputBinding<
         &self,
         input: &RegionOutputInput,
         reader: &mut Decision<'_, '_, '_, Schema>,
-    ) -> HandlerResult<RegionOutputDecision<Schema>, PlanarMutationDenial> {
+    ) -> Result<RegionOutputDecision<Schema>, HandlerFailure<PlanarMutationDenial>> {
         let decided = (|| {
             let scope = reader.resolve_entity(BodyKey::at("BodyKey"), input.scope_key.clone())?;
             // A preserved artifact needs no prior-output input. Reading its
@@ -198,9 +198,9 @@ impl<Schema: TopologyModelBinding> OperationHandler<Schema, RegionOutputBinding<
             }))
         })();
         match decided {
-            Ok(Some(decision)) => HandlerResult::Completed(decision),
-            Ok(None) => HandlerResult::DomainDenied(PlanarMutationDenial::MissingCoordinate),
-            Err(error) => HandlerResult::ExecutionDenied(error),
+            Ok(Some(decision)) => Ok(decision),
+            Ok(None) => Err(HandlerFailure::Domain(PlanarMutationDenial::MissingCoordinate)),
+            Err(error) => Err(HandlerFailure::Execution(error)),
         }
     }
 
@@ -209,7 +209,7 @@ impl<Schema: TopologyModelBinding> OperationHandler<Schema, RegionOutputBinding<
         input: &RegionOutputInput,
         reader: &mut Decision<'_, '_, '_, Schema>,
     ) -> WorthQueryDecisionPlan<RegionOutputDecision<Schema>, PlanarMutationDenial> {
-        let decided = self.decide(input, reader);
+        let decided = HandlerResult::from_result(self.decide(input, reader));
         let plan = if let Some(run) = &self.run {
             let set = match reader
                 .resolve_entity(EntrySetKey::at("EntrySetKey"), input.entries.clone())
@@ -240,7 +240,7 @@ impl<Schema: TopologyModelBinding> OperationHandler<Schema, RegionOutputBinding<
         input: &RegionOutputInput,
         decision: RegionOutputDecision<Schema>,
         writer: &mut CandidateWriter<'_, Schema, RegionOutputBinding<Schema>>,
-    ) -> HandlerResult<PlanarAdjustmentResult, PlanarMutationDenial> {
+    ) -> Result<PlanarAdjustmentResult, HandlerFailure<PlanarMutationDenial>> {
         let written = (|| {
             let scope = writer
                 .resolve_entity(BodyKey::at("BodyKey"), input.scope_key.clone())
@@ -272,10 +272,10 @@ impl<Schema: TopologyModelBinding> OperationHandler<Schema, RegionOutputBinding<
             Ok::<_, HandlerExecutionDenial>(())
         })();
         match written {
-            Ok(()) => HandlerResult::Completed(PlanarAdjustmentResult {
+            Ok(()) => Ok(PlanarAdjustmentResult {
                 changed_vertices: 1,
             }),
-            Err(error) => HandlerResult::ExecutionDenied(error),
+            Err(error) => Err(HandlerFailure::Execution(error)),
         }
     }
 }

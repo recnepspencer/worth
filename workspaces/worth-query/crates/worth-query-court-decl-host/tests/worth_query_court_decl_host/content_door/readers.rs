@@ -3,6 +3,7 @@ use super::*;
 pub mod computation;
 pub mod invariant;
 use std::sync::{atomic::Ordering, Arc};
+use worth_query_host::facade::application_invariants::WorthQueryInvariantAccessDenialKind;
 
 #[test]
 fn content_readers_resolve_identical_bytes_and_follow_field_identity_changes() {
@@ -227,7 +228,7 @@ fn invariant_content_format_refusal_cannot_be_swallowed_into_a_pass() {
 }
 
 #[test]
-fn scalar_decode_veto_survives_a_pass_from_the_callback() {
+fn scalar_decode_veto_precedes_pass_and_domain_refusal() {
     let calls = Arc::new(source::Calls::default());
     let host = world::install_with_calls(None, calls.clone());
     assert!(matches!(
@@ -235,18 +236,32 @@ fn scalar_decode_veto_survives_a_pass_from_the_callback() {
         WorthQueryApplicationMutationOutcome::Committed { .. },
     ));
     let selected = world::pin(&host);
-    calls.scalar_decode_refusal.store(1, Ordering::SeqCst);
-    let WorthQueryApplicationMutationOutcome::Commit(WorthQueryApplicationUncommitted::Denied(
-        denial,
-    )) = world::edit(&host, 0, vec![23], vec![], "scalar-decode-refusal")
-    else {
-        panic!("swallowed scalar decode refusal published");
-    };
-    assert!(denial.custom_invariant_denial().is_some());
-    assert_eq!(
-        world::pin(&host).selected_commit(),
-        selected.selected_commit()
-    );
+    for (mode, command) in [
+        (1, "scalar-decode-before-pass"),
+        (2, "scalar-decode-before-domain-refusal"),
+    ] {
+        calls.scalar_decode_refusal.store(mode, Ordering::SeqCst);
+        let WorthQueryApplicationMutationOutcome::Commit(WorthQueryApplicationUncommitted::Denied(
+            denial,
+        )) = world::edit(&host, 0, vec![23], vec![], command)
+        else {
+            panic!("swallowed scalar decode refusal published");
+        };
+        assert!(matches!(
+            denial.custom_invariant_denial(),
+            Some(InvariantViolationFields::CustomInvariantFailure {
+                cause: Some(cause),
+                ..
+            }) if matches!(cause.as_ref(),
+                worth_relational::facade::runtime::CustomInvariantFailureCause::Access(access)
+                    if access.kind() == WorthQueryInvariantAccessDenialKind::InvalidValue
+            )
+        ));
+        assert_eq!(
+            world::pin(&host).selected_commit(),
+            selected.selected_commit()
+        );
+    }
     calls.scalar_decode_refusal.store(0, Ordering::SeqCst);
     assert!(matches!(
         world::edit(&host, 0, vec![23], vec![], "scalar-decode-twin"),

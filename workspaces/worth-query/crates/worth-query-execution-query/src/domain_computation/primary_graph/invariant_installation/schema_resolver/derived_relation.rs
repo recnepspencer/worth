@@ -3,7 +3,32 @@ use crate::domain_computation::primary_graph::application_invariant::WorthQueryA
 use std::marker::PhantomData;
 use worth_query_declaration::facade::application_schema::{
     ApplicationDerivedRelationRef, ApplicationInvariantScopeTarget as Target,
+    ApplicationProjectedDomain, ApplicationSchema, FiniteCase,
 };
+
+impl<S: ApplicationSchema> super::WorthQueryApplicationInvariantSchemaResolver<'_, S> {
+    pub fn typed_projected_domain<D: ApplicationProjectedDomain<S>>(
+        &self,
+    ) -> Option<crate::domain_computation::primary_graph::application_invariant::WorthQueryApplicationInvariantProjectedDomainBinding<S, D>>{
+        let domain = D::reference();
+        let layout = self.layout.projected_domain(domain.name())?;
+        let target = Target::Entity(domain.carrier().to_owned());
+        if layout.carrier.as_ref() != domain.carrier()
+            || !self.descriptor.read_closure().contains(&target)
+            || !self.descriptor.applicability().contains(&target)
+            || !layout.handle.parts().cases.iter().all(|case| {
+                D::Case::from_identifier(case).is_some_and(|typed| typed.identifier() == case)
+            })
+        {
+            return None;
+        }
+        Some(crate::domain_computation::primary_graph::application_invariant::WorthQueryApplicationInvariantProjectedDomainBinding {
+            binding_identity: self.binding_identity.clone(),
+            domain: layout.handle.clone(),
+            _marker: PhantomData,
+        })
+    }
+}
 
 impl<Schema> super::WorthQueryApplicationInvariantSchemaResolver<'_, Schema> {
     /// Resolve a genuine installed recipe only when reads AND applicability

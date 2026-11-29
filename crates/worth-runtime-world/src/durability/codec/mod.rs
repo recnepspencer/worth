@@ -23,6 +23,8 @@ use worth_foundational::facade::{HomeIdentity, HomeIncarnation};
 
 const MAGIC: &[u8; 8] = b"WWRLDART";
 const MAXIMUM: usize = 64 << 10;
+const BRANCH_RETIRED_TAG: u8 = 11;
+const BRANCH_ARCHIVED_TAG: u8 = 14;
 const fn spec(magic: &[u8; 8]) -> FramedEnvelopeSpec {
     FramedEnvelopeSpec {
         magic: *magic,
@@ -108,13 +110,18 @@ fn decode_record(
                 custody,
             }
         }
-        11 => {
+        closure @ (BRANCH_RETIRED_TAG | BRANCH_ARCHIVED_TAG) => {
             let head = read.head()?;
             let retiring_incarnation =
                 HomeIncarnation::from_recorded(read.number()?).ok_or(Denial::Malformed)?;
-            WorldRecord::BranchRetired {
+            WorldRecord::BranchClosed {
                 head,
                 retiring_incarnation,
+                closure: if closure == BRANCH_ARCHIVED_TAG {
+                    super::artifact::WorldBranchClosure::Archived
+                } else {
+                    super::artifact::WorldBranchClosure::Retired
+                },
             }
         }
         13 => WorldRecord::RootAdopted {
@@ -251,11 +258,15 @@ pub(in crate::durability) fn write_record(
             head(out, selected)?;
             number(out, publishing_incarnation.get())
         }
-        WorldRecord::BranchRetired {
+        WorldRecord::BranchClosed {
             head: value,
             retiring_incarnation,
+            closure,
         } => {
-            out(&[11])?;
+            out(&[match closure {
+                super::artifact::WorldBranchClosure::Retired => BRANCH_RETIRED_TAG,
+                super::artifact::WorldBranchClosure::Archived => BRANCH_ARCHIVED_TAG,
+            }])?;
             head(out, value)?;
             number(out, retiring_incarnation.get())
         }

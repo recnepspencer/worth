@@ -59,7 +59,6 @@ impl<RootQuery> WorthQueryApplicationProgramOutputSettlement<RootQuery> {
         )
     }
 
-
     /// Borrows the original root's immutable settlement, including typed output roles.
     ///
     /// A reused root can retain output correspondence without a producer receipt.
@@ -174,7 +173,6 @@ pub struct ProgramOutputRecord {
 }
 
 impl ProgramOutputRecord {
-
     pub(in crate::application_entry) fn retained_settlement(
         &self,
     ) -> &worth_query_execution::facade::primary_graph::WorthQueryOutputDemandSettlement {
@@ -261,6 +259,3 @@ impl ProgramOutputRecord {
         }
     }
 }
-#[cfg(test)]
-#[path = "program_output_settlement_inline_type_budget.rs"]
-pub(crate) mod inline_type_budget;

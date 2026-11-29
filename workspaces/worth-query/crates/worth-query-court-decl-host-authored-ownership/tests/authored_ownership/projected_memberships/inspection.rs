@@ -1,5 +1,6 @@
 //! A normal authenticated operation inspects the real Native component answer.
 use super::{super::*, schema::*};
+use worth_query_decl::facade::application_query::ApplicationQueryRootPath;
 #[derive(Clone, Debug, worth_foundational::facade::WorthValue)]
 pub struct Input {
     pub id: u64,
@@ -11,6 +12,7 @@ impl<const CONTENT: bool> OperationReads<Operation> for NativeNode<CONTENT> {}
 impl<const CONTENT: bool> OperationReads<Operation> for RawId<CONTENT> {}
 impl OperationReads<Operation> for CaseRoots {}
 impl OperationReads<Operation> for CaseAdjacency {}
+impl OperationReads<Operation> for CaseComponents {}
 worth_query_mutation_binding!(
     pub Binding for Input, schema generic S: Scenario,
     identity "ownership.case-inspection.v1", input InputBinding, operation Operation,
@@ -31,6 +33,12 @@ pub fn declare<S: Scenario>(
         .operation_read_field(op, schema::id::<S>())
         .operation_read_derived_relation(op, CaseRoots::reference())
         .operation_read_derived_relation(op, CaseAdjacency::reference())
+        .operation_component_read(ApplicationOperationComponentReadDefinition::projected(
+            op,
+            CaseComponents::reference(),
+            Uses::reference(),
+            ApplicationQueryRootPath::from(schema::node::<S>()),
+        ))
         .application_mutation_binding::<Binding<S>>()
 }
 pub struct Handler;
@@ -39,7 +47,7 @@ impl<S: Scenario> OperationHandler<S, Binding<S>> for Handler {
         &self,
         input: &Input,
         reader: &mut DecisionReader<'_, '_, '_, S, Binding<S>>,
-    ) -> HandlerResult<Vec<String>, ()> {
+    ) -> Result<Vec<String>, HandlerFailure<()>> {
         let result = (|| {
             let carrier = reader.resolve_entity(schema::id::<S>(), input.id)?;
             let root = reader
@@ -88,8 +96,8 @@ impl<S: Scenario> OperationHandler<S, Binding<S>> for Handler {
             Ok(names)
         })();
         match result {
-            Ok(value) => HandlerResult::Completed(value),
-            Err(cause) => HandlerResult::ExecutionDenied(cause),
+            Ok(value) => Ok(value),
+            Err(cause) => Err(HandlerFailure::Execution(cause)),
         }
     }
     fn build_candidate(
@@ -97,8 +105,8 @@ impl<S: Scenario> OperationHandler<S, Binding<S>> for Handler {
         _: &Input,
         decision: Vec<String>,
         _: &mut CandidateWriter<'_, S, Binding<S>>,
-    ) -> HandlerResult<Vec<String>, ()> {
-        HandlerResult::Completed(decision)
+    ) -> Result<Vec<String>, HandlerFailure<()>> {
+        Ok(decision)
     }
 }
 pub fn inspect<S: Scenario>(

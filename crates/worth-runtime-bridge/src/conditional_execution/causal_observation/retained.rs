@@ -15,6 +15,8 @@ pub(in crate::conditional_execution) struct BridgeRetainedConditionalObservation
     pub(in crate::conditional_execution) query_binding_identity: Arc<str>,
     pub(in crate::conditional_execution) signal_execution_projection: Arc<str>,
     pub(in crate::conditional_execution) attempt: u64,
+    pub(in crate::conditional_execution) previous_temporal_value:
+        Option<worth_signal::facade::TemporalPreviousValueReference>,
     pub(in crate::conditional_execution) signal:
         worth_signal::facade::SignalConditionalDecisionEvidence,
     pub(in crate::conditional_execution) performed_signal_invalidation:

@@ -83,6 +83,10 @@ impl BridgeConditionalCausalObservation {
         })
     }
 
+    pub fn previous_temporal_value(&self) -> Option<&worth_signal::facade::TemporalPreviousValueReference> {
+        self.observation.previous_temporal_value.as_ref()
+    }
+
     pub fn signal_output_versions(&self) -> (u64, u64) {
         (
             self.observation.signal.output_version_before(),

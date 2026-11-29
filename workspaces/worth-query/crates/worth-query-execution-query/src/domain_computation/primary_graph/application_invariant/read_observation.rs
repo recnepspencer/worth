@@ -1,10 +1,14 @@
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 
 use super::super::invariant_projection::WorthQueryInvariantProjectionWork;
+use super::{WorthQueryApplicationInvariantError, WorthQueryInvariantAccessDenial};
 
 /// One invocation's observations; views borrow it rather than resetting it.
 #[derive(Default)]
-pub struct InvariantReadObservation(Cell<WorthQueryInvariantProjectionWork>);
+pub struct InvariantReadObservation {
+    work: Cell<WorthQueryInvariantProjectionWork>,
+    access_veto: RefCell<Option<WorthQueryInvariantAccessDenial>>,
+}
 
 impl InvariantReadObservation {
     pub fn derived(&self, reads: worth_relational::facade::runtime::DerivedRelationReads) {
@@ -14,11 +18,27 @@ impl InvariantReadObservation {
         });
     }
     pub fn from_preparation(reads: WorthQueryInvariantProjectionWork) -> Self {
-        Self(Cell::new(reads))
+        Self {
+            work: Cell::new(reads),
+            access_veto: RefCell::new(None),
+        }
     }
 
     pub fn reads(&self) -> WorthQueryInvariantProjectionWork {
-        self.0.get()
+        self.work.get()
+    }
+
+    pub fn refuse_access(&self, veto: &WorthQueryInvariantAccessDenial) {
+        self.access_veto
+            .borrow_mut()
+            .get_or_insert_with(|| veto.clone());
+    }
+
+    pub fn check_access<Cause>(&self) -> Result<(), WorthQueryApplicationInvariantError<Cause>> {
+        match self.access_veto.borrow().as_ref() {
+            Some(veto) => Err(WorthQueryApplicationInvariantError::Access(veto.clone())),
+            None => Ok(()),
+        }
     }
 
     pub fn walk(&self, reads: worth_relational::facade::runtime::StructuralWalkReads) {
@@ -45,8 +65,8 @@ impl InvariantReadObservation {
     }
 
     fn record(&self, record: impl FnOnce(&mut WorthQueryInvariantProjectionWork)) {
-        let mut reads = self.0.get();
+        let mut reads = self.work.get();
         record(&mut reads);
-        self.0.set(reads);
+        self.work.set(reads);
     }
 }

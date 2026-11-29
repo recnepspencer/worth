@@ -4,7 +4,7 @@ use crate::domain_computation::primary_graph::tests::application_attempt::invari
 use worth_query_execution::facade::domain_computation::CandidateWriter;
 use worth_query_execution::facade::domain_computation::DecisionReader;
 use worth_query_execution::facade::domain_computation::HandlerExecutionDenial;
-use worth_query_execution::facade::domain_computation::HandlerResult;
+use worth_query_execution::facade::domain_computation::HandlerFailure;
 use worth_query_execution::facade::domain_computation::OperationHandler;
 pub struct CheckOrbitHandler;
 impl<S: OrbitModel + Clone> OperationHandler<S, CheckOrbitBinding<S>> for CheckOrbitHandler {
@@ -12,7 +12,7 @@ impl<S: OrbitModel + Clone> OperationHandler<S, CheckOrbitBinding<S>> for CheckO
         &self,
         input: &CheckOrbitInput,
         reader: &mut DecisionReader<'_, '_, '_, S, CheckOrbitBinding<S>>,
-    ) -> HandlerResult<CheckOrbitDecision, CheckOrbitOutcome> {
+    ) -> Result<CheckOrbitDecision, HandlerFailure<CheckOrbitOutcome>> {
         let result = (|| {
             let root = reader.scope().clone();
             reader.field(&root, NodeKey::at("NodeKey"))?;
@@ -41,8 +41,8 @@ impl<S: OrbitModel + Clone> OperationHandler<S, CheckOrbitBinding<S>> for CheckO
             })
         })();
         match result {
-            Ok(value) => HandlerResult::Completed(value),
-            Err(stop) => HandlerResult::ExecutionDenied(stop),
+            Ok(value) => Ok(value),
+            Err(stop) => Err(HandlerFailure::Execution(stop)),
         }
     }
     fn build_candidate(
@@ -50,7 +50,7 @@ impl<S: OrbitModel + Clone> OperationHandler<S, CheckOrbitBinding<S>> for CheckO
         _: &CheckOrbitInput,
         decision: CheckOrbitDecision,
         candidate: &mut CandidateWriter<'_, S, CheckOrbitBinding<S>>,
-    ) -> HandlerResult<CheckOrbitOutcome, CheckOrbitOutcome> {
+    ) -> Result<CheckOrbitOutcome, HandlerFailure<CheckOrbitOutcome>> {
         let result = (|| {
             let root = candidate
                 .resolve_entity(NodeKey::at("NodeKey"), decision.root)
@@ -61,8 +61,8 @@ impl<S: OrbitModel + Clone> OperationHandler<S, CheckOrbitBinding<S>> for CheckO
             Ok::<_, HandlerExecutionDenial>(CheckOrbitOutcome(decision.count))
         })();
         match result {
-            Ok(value) => HandlerResult::Completed(value),
-            Err(stop) => HandlerResult::ExecutionDenied(stop),
+            Ok(value) => Ok(value),
+            Err(stop) => Err(HandlerFailure::Execution(stop)),
         }
     }
 }

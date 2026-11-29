@@ -163,7 +163,7 @@ impl OperationHandler<TemporalHostSchema, SummaryBinding> for SummaryHandler {
         &self,
         input: &WriteSummary,
         reader: &mut DecisionReader<'_, '_, '_, TemporalHostSchema, SummaryBinding>,
-    ) -> HandlerResult<SummaryTarget, SummaryDenial> {
+    ) -> Result<SummaryTarget, HandlerFailure<SummaryDenial>> {
         let mut decide = || -> Result<_, HandlerExecutionDenial> {
             if input.revoke {
                 let grant =
@@ -204,9 +204,9 @@ impl OperationHandler<TemporalHostSchema, SummaryBinding> for SummaryHandler {
                 .map(Some)
         };
         match decide() {
-            Ok(Some(target)) => HandlerResult::Completed(target),
-            Ok(None) => HandlerResult::DomainDenied(SummaryDenial::Unchanged),
-            Err(denial) => HandlerResult::ExecutionDenied(denial),
+            Ok(Some(target)) => Ok(target),
+            Ok(None) => Err(HandlerFailure::Domain(SummaryDenial::Unchanged)),
+            Err(denial) => Err(HandlerFailure::Execution(denial)),
         }
     }
 
@@ -215,7 +215,7 @@ impl OperationHandler<TemporalHostSchema, SummaryBinding> for SummaryHandler {
         input: &WriteSummary,
         decision: SummaryTarget,
         writer: &mut CandidateWriter<'_, TemporalHostSchema, SummaryBinding>,
-    ) -> HandlerResult<SummaryWritten, SummaryDenial> {
+    ) -> Result<SummaryWritten, HandlerFailure<SummaryDenial>> {
         let result = match decision {
             SummaryTarget::Intent(target) => writer.projected_entity(&target).and_then(|entity| {
                 writer.write_field(
@@ -249,8 +249,8 @@ impl OperationHandler<TemporalHostSchema, SummaryBinding> for SummaryHandler {
             }),
         };
         match result {
-            Ok(()) => HandlerResult::Completed(SummaryWritten),
-            Err(denial) => HandlerResult::ExecutionDenied(HandlerExecutionDenial::new(denial)),
+            Ok(()) => Ok(SummaryWritten),
+            Err(denial) => Err(HandlerFailure::Execution(HandlerExecutionDenial::new(denial))),
         }
     }
 }

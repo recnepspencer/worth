@@ -3,7 +3,6 @@ use crate::application_entry::{
     WorthQueryApplicationRequest, WorthQueryApplicationRequestMutationDenial,
 };
 use std::{
-    any::Any,
     marker::PhantomData,
     sync::{Arc, Mutex},
 };
@@ -38,29 +37,37 @@ use worth_query_execution::facade::{
     runtime::ExecutionAllocationPolicy,
 };
 use worth_query_execution::publication_boundary::authored_edit::{
-    stage_admission_refusal, with_resolved_edit_envelope, AuthoredEditStageAdmission,
-    AuthoredEnvelopeResolution, AuthoredEnvelopeResolutionPurpose, AuthoredStageDomainDenial,
-    AuthoredStageExecutionDenial, CapturedAuthoredEditStage, DeclaredEditDependency,
+    with_resolved_edit_envelope, AuthoredEditStageAdmission, AuthoredEnvelopeResolution,
+    AuthoredEnvelopeResolutionPurpose, AuthoredStageExecutionDenial, AuthoredStageRun,
+    AuthoredStageRunSlot, CapturedAuthoredEditStage, DeclaredEditDependency,
     DeclaredEditOrderRefusal, DeclaredEditScopeCycle, DeclaredEditStage,
     RetainedAuthoredStageResult, UnseenAuthoredEnvelope,
 };
 use worth_query_installation::facade::ApplicationSchema;
 mod builder;
+mod controls;
+pub use controls::WorthQueryEditStageControls;
 mod source;
 pub use source::EditStageSource;
 pub(in crate::application_entry) mod runtime;
-pub use runtime::{WorthQueryEditEnvelopeModeDenial, WorthQueryRuntimeEditEnvelope};
+pub use runtime::WorthQueryRuntimeEditEnvelope;
 mod execution_denial;
 pub use execution_denial::{WorthQueryEditEnvelopeExecutionDenial, WorthQueryEditEnvelopeSubject};
 pub(in crate::application_entry) mod entry;
 mod outcome;
+mod stage_key;
+mod stage_values;
+pub use stage_key::{
+    WorthQueryDerivedEditStageKey, WorthQueryExplicitEditStageKey, WorthQuerySharedEditStageKey,
+};
 mod replay;
 pub use builder::{
     NoEditStages, WithEditStage, WorthQueryEditEnvelope, WorthQueryKeyedEditEnvelope,
 };
 pub use entry::EditStageList;
 pub use outcome::{
-    WorthQueryEditEnvelopeOutcome, WorthQueryEditEnvelopeReceipt, WorthQueryEditStageDomainDenial,
+    WorthQueryEditEnvelopeOutcome, WorthQueryEditEnvelopeReceipt,
+    WorthQueryEditStageAdmissionDenial, WorthQueryEditStageDomainDenial,
     WorthQueryEditStageExecutionDenial, WorthQueryEditStageResultDenial, WorthQueryEditStageToken,
 };
 pub use worth_query_execution::publication_boundary::authored_edit::AuthoredStageExecutionCause;
@@ -73,7 +80,6 @@ pub struct EnvelopeContext<'a, S> {
     pub(in crate::application_entry) branch: worth_query_execution::facade::product::WorthQueryProductBranch,
     pub(in crate::application_entry) order: ApplicationEditEnvelopeOrder,
 }
-pub(super) type StageValue = Arc<Mutex<Option<Box<dyn Any + Send>>>>;
 pub(in crate::application_entry) type Connection<S, R> = <<R as ApplicationOutputGraphShape<S>>::RootConnection as ApplicationConnectionShape<S>>::Binding;
 pub(in crate::application_entry) type Demand<S, R> =
     <Connection<S, R> as WorthQueryApplicationRequiredOutputConnection<S>>::Demand;

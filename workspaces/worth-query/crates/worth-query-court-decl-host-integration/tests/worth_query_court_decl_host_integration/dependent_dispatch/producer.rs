@@ -1,3 +1,4 @@
+use worth_query_host::facade::primary_graph::HandlerFailure;
 use super::*;
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Denial {
@@ -74,7 +75,7 @@ macro_rules! phase {
                 fn declared_durable_capabilities() -> Option<&'static [WorthQueryOperationDurableCapability]> {
                     Some(&[WorthQueryOperationDurableCapability::RelationalMutation])
                 }
-                fn decide(&self, input: &Input, reader: &mut DecisionReader<'_, '_, '_, Schema, Binding>) -> HandlerResult<Decision, Denial> {
+                fn decide(&self, input: &Input, reader: &mut DecisionReader<'_, '_, '_, Schema, Binding>) -> Result<Decision, HandlerFailure<Denial>> {
                     let result = (|| {
                         let source = reader.resolve_entity(Key::at("Key"), input.0.key.clone())?;
                         if TIER < 2 { let _previous_value = reader.field(&source, Produced::at("Produced"))?; }
@@ -107,9 +108,9 @@ macro_rules! phase {
                         }
                         Ok(Ok(Decision { source: reader.mutation_target(&source)?, children }))
                     })();
-                    match result { Ok(Ok(target)) => HandlerResult::Completed(target), Ok(Err(denial)) => HandlerResult::DomainDenied(denial), Err(error) => HandlerResult::ExecutionDenied(error) }
+                    match result { Ok(Ok(target)) => Ok(target), Ok(Err(denial)) => Err(HandlerFailure::Domain(denial)), Err(error) => Err(HandlerFailure::Execution(error)) }
                 }
-                fn build_candidate(&self, input: &Input, target: Decision, writer: &mut CandidateWriter<'_, Schema, Binding>) -> HandlerResult<(), Denial> {
+                fn build_candidate(&self, input: &Input, target: Decision, writer: &mut CandidateWriter<'_, Schema, Binding>) -> Result<(), HandlerFailure<Denial>> {
                     let result = (|| {
                         let source = writer.projected_entity(&target.source)?;
                         if TIER < 2 { writer.write_field(&source, Produced::at("Produced"), input.0.value + 10)?; }
@@ -131,7 +132,7 @@ macro_rules! phase {
                         }
                         Ok::<_, WorthQueryApplicationAttemptDenial>(())
                     })();
-                    match result { Ok(()) => HandlerResult::Completed(()), Err(error) => HandlerResult::ExecutionDenied(HandlerExecutionDenial::new(error)) }
+                    match result { Ok(()) => Ok(()), Err(error) => Err(HandlerFailure::Execution(HandlerExecutionDenial::new(error))) }
                 }
             }
             pub fn declare(schema: ApplicationSchemaDeclarationBuilder<Schema>) -> ApplicationSchemaDeclarationBuilder<Schema> {

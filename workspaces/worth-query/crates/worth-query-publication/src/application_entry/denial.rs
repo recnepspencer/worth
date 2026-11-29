@@ -167,8 +167,6 @@ pub enum WorthQueryApplicationRequestMutationDenialKind {
     RequiresWorkflowTransition,
     WorkflowAuthoritySpent,
     WorkflowCapturedInput,
-    /// This keyed request already consumed its one-shot preparation. Build a new request to retry.
-    PreparationSpent,
     WorkflowTransitionCurrentness,
     SignedCreation,
 }
@@ -210,8 +208,6 @@ pub enum WorthQueryApplicationRequestMutationDenial {
     WorkflowCapturedInput(
         worth_query_execution::publication_boundary::workflow_proposal::WorkflowCapturedInputDenial,
     ),
-    /// This keyed request already consumed its one-shot preparation. Build a new request to retry.
-    PreparationSpent,
     WorkflowTransitionCurrentness(
         worth_query_execution::facade::primary_graph::WorthQueryApplicationAttemptDenial,
     ),
@@ -295,9 +291,6 @@ impl WorthQueryApplicationRequestMutationDenial {
             }
             Self::WorkflowAuthoritySpent => {
                 WorthQueryApplicationRequestMutationDenialKind::WorkflowAuthoritySpent
-            }
-            Self::PreparationSpent => {
-                WorthQueryApplicationRequestMutationDenialKind::PreparationSpent
             }
             Self::WorkflowTransitionCurrentness(_) => {
                 WorthQueryApplicationRequestMutationDenialKind::WorkflowTransitionCurrentness

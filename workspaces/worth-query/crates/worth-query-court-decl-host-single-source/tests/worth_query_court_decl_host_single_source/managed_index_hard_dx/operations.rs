@@ -99,9 +99,9 @@ impl OperationHandler<ShopFloorSchema, CreateAssetBinding> for CreateAssetHandle
         &self,
         input: &CreateAsset,
         reader: &mut DecisionReader<'_, '_, '_, ShopFloorSchema, CreateAssetBinding>,
-    ) -> HandlerResult<
+    ) -> Result<
         WorthQueryInvariantMutationTarget<ShopFloorSchema, Floor>,
-        WorthQueryOperationBodyDenial,
+        HandlerFailure<WorthQueryOperationBodyDenial>,
     > {
         let result = reader
             .resolve_entity(FloorId::at("FloorId"), input.floor.clone())
@@ -110,8 +110,8 @@ impl OperationHandler<ShopFloorSchema, CreateAssetBinding> for CreateAssetHandle
                 reader.mutation_target(&fl)
             });
         match result {
-            Ok(target) => HandlerResult::Completed(target),
-            Err(cause) => HandlerResult::ExecutionDenied(cause),
+            Ok(target) => Ok(target),
+            Err(cause) => Err(HandlerFailure::Execution(cause)),
         }
     }
     fn build_candidate(
@@ -119,7 +119,7 @@ impl OperationHandler<ShopFloorSchema, CreateAssetBinding> for CreateAssetHandle
         input: &CreateAsset,
         fl_target: WorthQueryInvariantMutationTarget<ShopFloorSchema, Floor>,
         writer: &mut CandidateWriter<'_, ShopFloorSchema, CreateAssetBinding>,
-    ) -> HandlerResult<(), WorthQueryOperationBodyDenial> {
+    ) -> Result<(), HandlerFailure<WorthQueryOperationBodyDenial>> {
         let result = (|| {
             let fl = writer.projected_entity(&fl_target)?;
             let key =
@@ -148,8 +148,8 @@ impl OperationHandler<ShopFloorSchema, CreateAssetBinding> for CreateAssetHandle
             )
         })();
         match result {
-            Ok(()) => HandlerResult::Completed(()),
-            Err(cause) => HandlerResult::ExecutionDenied(HandlerExecutionDenial::new(cause)),
+            Ok(()) => Ok(()),
+            Err(cause) => Err(HandlerFailure::Execution(HandlerExecutionDenial::new(cause))),
         }
     }
 }
@@ -236,9 +236,9 @@ impl OperationHandler<ShopFloorSchema, UpdateAssetBinding> for UpdateAssetHandle
         &self,
         input: &UpdateAsset,
         reader: &mut DecisionReader<'_, '_, '_, ShopFloorSchema, UpdateAssetBinding>,
-    ) -> HandlerResult<
+    ) -> Result<
         WorthQueryInvariantMutationTarget<ShopFloorSchema, Asset>,
-        WorthQueryOperationBodyDenial,
+        HandlerFailure<WorthQueryOperationBodyDenial>,
     > {
         // No discarded reads: `write_target` observes the pre-image of every
         // field this operation declares both readable and writable.
@@ -250,8 +250,8 @@ impl OperationHandler<ShopFloorSchema, UpdateAssetBinding> for UpdateAssetHandle
             });
         run_update_race_hook();
         match result {
-            Ok(target) => HandlerResult::Completed(target),
-            Err(cause) => HandlerResult::ExecutionDenied(cause),
+            Ok(target) => Ok(target),
+            Err(cause) => Err(HandlerFailure::Execution(cause)),
         }
     }
     fn build_candidate(
@@ -259,7 +259,7 @@ impl OperationHandler<ShopFloorSchema, UpdateAssetBinding> for UpdateAssetHandle
         input: &UpdateAsset,
         target: WorthQueryInvariantMutationTarget<ShopFloorSchema, Asset>,
         writer: &mut CandidateWriter<'_, ShopFloorSchema, UpdateAssetBinding>,
-    ) -> HandlerResult<(), WorthQueryOperationBodyDenial> {
+    ) -> Result<(), HandlerFailure<WorthQueryOperationBodyDenial>> {
         let result = (|| {
             let asset = writer.projected_entity(&target)?;
             let s = &input.spec;
@@ -278,8 +278,8 @@ impl OperationHandler<ShopFloorSchema, UpdateAssetBinding> for UpdateAssetHandle
             writer.write_field(&asset, FmaxY::at("FmaxY"), CanonicalF64(s.fmax_bits[1]))
         })();
         match result {
-            Ok(()) => HandlerResult::Completed(()),
-            Err(cause) => HandlerResult::ExecutionDenied(HandlerExecutionDenial::new(cause)),
+            Ok(()) => Ok(()),
+            Err(cause) => Err(HandlerFailure::Execution(HandlerExecutionDenial::new(cause))),
         }
     }
 }
@@ -326,7 +326,7 @@ impl OperationHandler<ShopFloorSchema, DeleteAssetBinding> for DeleteAssetHandle
         &self,
         input: &DeleteAsset,
         reader: &mut DecisionReader<'_, '_, '_, ShopFloorSchema, DeleteAssetBinding>,
-    ) -> HandlerResult<DeleteDecision, WorthQueryOperationBodyDenial> {
+    ) -> Result<DeleteDecision, HandlerFailure<WorthQueryOperationBodyDenial>> {
         let result = (|| {
             let floor = reader.resolve_entity(FloorId::at("FloorId"), input.floor.clone())?;
             let asset = reader.resolve_entity(AssetKey::at("AssetKey"), input.key)?;
@@ -341,8 +341,8 @@ impl OperationHandler<ShopFloorSchema, DeleteAssetBinding> for DeleteAssetHandle
             })
         })();
         match result {
-            Ok(decision) => HandlerResult::Completed(decision),
-            Err(cause) => HandlerResult::ExecutionDenied(cause),
+            Ok(decision) => Ok(decision),
+            Err(cause) => Err(HandlerFailure::Execution(cause)),
         }
     }
     fn build_candidate(
@@ -350,7 +350,7 @@ impl OperationHandler<ShopFloorSchema, DeleteAssetBinding> for DeleteAssetHandle
         _: &DeleteAsset,
         decision: DeleteDecision,
         writer: &mut CandidateWriter<'_, ShopFloorSchema, DeleteAssetBinding>,
-    ) -> HandlerResult<(), WorthQueryOperationBodyDenial> {
+    ) -> Result<(), HandlerFailure<WorthQueryOperationBodyDenial>> {
         let result = (|| {
             let floor = writer.projected_entity(&decision.floor)?;
             let asset = writer.projected_entity(&decision.asset)?;
@@ -358,8 +358,8 @@ impl OperationHandler<ShopFloorSchema, DeleteAssetBinding> for DeleteAssetHandle
             writer.delete_entity(Asset::reference(), &asset)
         })();
         match result {
-            Ok(()) => HandlerResult::Completed(()),
-            Err(cause) => HandlerResult::ExecutionDenied(HandlerExecutionDenial::new(cause)),
+            Ok(()) => Ok(()),
+            Err(cause) => Err(HandlerFailure::Execution(HandlerExecutionDenial::new(cause))),
         }
     }
 }

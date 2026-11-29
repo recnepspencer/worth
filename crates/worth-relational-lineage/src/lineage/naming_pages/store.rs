@@ -24,9 +24,11 @@ use worth_relational_storage::internal_port::storage::residency::working_set::{
 
 use super::page::ResidentNamingPage;
 use super::tables::{
-    chunk_key, parse_value_envelope, ValueEnvelope, MAX_INLINE_VALUE_BYTES, VALUE_CHUNKED_TAG,
+    chunk_key, parse_value_envelope, ValueEnvelope, CHUNKED_HEADER_BYTES, MAX_INLINE_VALUE_BYTES,
 };
 use super::{page_for, CheckpointNamingState, NamingPageRef, NAMING_PAGE_BYTES};
+
+mod scan;
 
 pub struct ColdNamingStore {
     state: Arc<CheckpointNamingState>,
@@ -152,123 +154,42 @@ impl ColdNamingStore {
     ///
     /// Complexity: O(log pages + log rows) for inline values.
     pub fn get(&self, pages: &[NamingPageRef], key: &[u8]) -> Result<Option<Vec<u8>>, Cause> {
-        let Some(raw) = self.raw_get(pages, key)? else {
+        self.read_row(pages, key, false, &|_, _| Ok(()))
+            .map(|row| row.flatten())
+    }
+
+    /// A missing row leaves a delta layer open; a tombstone closes it.
+    pub(super) fn read_row(
+        &self,
+        pages: &[NamingPageRef],
+        key: &[u8],
+        allow_tombstone: bool,
+        admit: &impl Fn(u64, u64) -> Result<(), Cause>,
+    ) -> Result<Option<Option<Vec<u8>>>, Cause> {
+        let Some(slot) = page_for(pages, key) else {
             return Ok(None);
         };
-        Ok(Some(self.reassemble(pages, key, &raw)?))
-    }
-
-    /// Visits every row of `pages` starting with `prefix`, ascending, one
-    /// page resident at a time; `visit` returns `false` to stop.
-    ///
-    /// When a page contains any chunked row, its matching `(key, raw)` entries
-    /// are staged and the logical page borrow is released before faulting any
-    /// continuation chunk page, so chunked scans succeed under a 1-page budget.
-    ///
-    /// Complexity: O(log pages + rows visited), faulting only the pages the
-    /// prefix range spans.
-    pub fn scan(
-        &self,
-        pages: &[NamingPageRef],
-        prefix: &[u8],
-        visit: impl FnMut(&[u8], &[u8]) -> Result<bool, Cause>,
-    ) -> Result<(), Cause> {
-        let start = pages.partition_point(|page| page.last.as_slice() < prefix);
-        self.scan_filtered(pages, start, prefix, |_| Ok(true), visit)
-    }
-
-    /// Visits matching rows of `pages` starting at `start_page` with `prefix`,
-    /// applying `key_matches` BEFORE reassembling any continuation chunks so
-    /// filtered-out keys never fault `VALUE_CHUNK` pages.
-    pub fn scan_filtered(
-        &self,
-        pages: &[NamingPageRef],
-        start_page: usize,
-        prefix: &[u8],
-        mut key_matches: impl FnMut(&[u8]) -> Result<bool, Cause>,
-        mut visit: impl FnMut(&[u8], &[u8]) -> Result<bool, Cause>,
-    ) -> Result<(), Cause> {
-        for reference in pages.get(start_page..).unwrap_or(&[]) {
-            if !reference.first.starts_with(prefix) && reference.first.as_slice() > prefix {
-                break;
+        admit(1, 0)?;
+        let page = self.page(&pages[slot])?;
+        let Some(raw) = page.value(key) else {
+            return Ok(None);
+        };
+        let value = match parse_value_envelope(raw)? {
+            ValueEnvelope::Tombstone if allow_tombstone => None,
+            ValueEnvelope::Tombstone => return Err(Cause::Damaged),
+            ValueEnvelope::Inline => {
+                admit_row(raw.len() - 1, 0, admit)?;
+                Some(raw[1..].to_vec())
             }
-            if !self.scan_page_filtered(pages, reference, prefix, &mut key_matches, &mut visit)? {
-                return Ok(());
+            ValueEnvelope::Chunked { count, total } => {
+                admit_row(total, count, admit)?;
+                let header =
+                    <[u8; CHUNKED_HEADER_BYTES]>::try_from(raw).map_err(|_| Cause::Damaged)?;
+                drop(page);
+                Some(self.reassemble(pages, key, &header)?)
             }
-        }
-        Ok(())
-    }
-
-    /// Scans one primary page, applying `key_matches` before reassembling any
-    /// chunked row. Returns `Ok(true)` to continue scanning, `Ok(false)` when
-    /// `visit` stopped early or the `prefix` run ended.
-    pub(super) fn scan_page_filtered(
-        &self,
-        pages: &[NamingPageRef],
-        reference: &NamingPageRef,
-        prefix: &[u8],
-        mut key_matches: impl FnMut(&[u8]) -> Result<bool, Cause>,
-        mut visit: impl FnMut(&[u8], &[u8]) -> Result<bool, Cause>,
-    ) -> Result<bool, Cause> {
-        let page = self.page(reference)?;
-        let has_chunked = page
-            .page
-            .rows
-            .iter()
-            .any(|(k, r)| k.starts_with(prefix) && r.first() == Some(&VALUE_CHUNKED_TAG));
-        if !has_chunked {
-            for (key, raw) in &page.page.rows {
-                if key.as_slice() < prefix {
-                    continue;
-                }
-                if !key.starts_with(prefix) {
-                    return Ok(false);
-                }
-                match parse_value_envelope(raw)? {
-                    ValueEnvelope::Inline => {}
-                    ValueEnvelope::Chunked { .. } | ValueEnvelope::Tombstone => {
-                        return Err(Cause::Damaged);
-                    }
-                }
-                if !key_matches(key)? {
-                    continue;
-                }
-                if !visit(key, &raw[1..])? {
-                    return Ok(false);
-                }
-            }
-            return Ok(true);
-        }
-        let mut staged = Vec::new();
-        let mut hit_end = false;
-        for (key, raw) in &page.page.rows {
-            if key.as_slice() < prefix {
-                continue;
-            }
-            if !key.starts_with(prefix) {
-                hit_end = true;
-                break;
-            }
-            if key_matches(key)? {
-                staged.push((key.clone(), raw.clone()));
-            }
-        }
-        // Release the logical page borrow before faulting any chunk pages.
-        drop(page);
-        for (key, raw) in staged {
-            let keep = match parse_value_envelope(&raw)? {
-                ValueEnvelope::Inline => visit(&key, &raw[1..])?,
-                ValueEnvelope::Chunked { .. } => {
-                    let full = self.reassemble(pages, &key, &raw)?;
-                    visit(&key, &full)?
-                }
-                ValueEnvelope::Tombstone => return Err(Cause::Damaged),
-            };
-            if !keep {
-                return Ok(false);
-            }
-        }
-        Ok(!hit_end)
+        };
+        Ok(Some(value))
     }
 
     /// The exact bytes of page member `locator`, uncached, so a capture can
@@ -292,4 +213,28 @@ impl ColdNamingStore {
         }
         Ok(bytes)
     }
+}
+
+pub(super) fn admit_row(
+    encoded_bytes: usize,
+    chunks: u32,
+    admit: &impl Fn(u64, u64) -> Result<(), Cause>,
+) -> Result<(), Cause> {
+    // The naming codecs' variable-sized values consist of strings, vectors,
+    // and ascending maps/sets. Allow for decoded entries, tree nodes, spare
+    // vector capacity, the reassembly buffer, and the scope's arena slot.
+    let bytes = encoded_bytes as u64;
+    admit(
+        bytes.saturating_add(u64::from(chunks)),
+        bytes.saturating_mul(128).saturating_add(1024),
+    )
+}
+
+pub(super) fn admit_staged_row(
+    key: &[u8],
+    raw: &[u8],
+    admit: &impl Fn(u64, u64) -> Result<(), Cause>,
+) -> Result<(), Cause> {
+    let bytes = (key.len() as u64).saturating_add(raw.len() as u64);
+    admit(1 + bytes, bytes.saturating_add(96))
 }

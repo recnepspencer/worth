@@ -55,21 +55,21 @@ impl OperationHandler<NumericSchema, OtherBinding> for Handler {
         &self,
         input: &OtherEdit,
         reader: &mut DecisionReader<'_, '_, '_, NumericSchema, OtherBinding>,
-    ) -> HandlerResult<WorthQueryInvariantMutationTarget<NumericSchema, Number>, MissingValue> {
+    ) -> Result<WorthQueryInvariantMutationTarget<NumericSchema, Number>, HandlerFailure<MissingValue>> {
         DECISIONS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         let root = match reader.resolve_entity(Key::at("Key"), input.key.clone()) {
             Ok(root) => root,
-            Err(error) => return HandlerResult::ExecutionDenied(error),
+            Err(error) => return Err(HandlerFailure::Execution(error)),
         };
         let present = match input.value {
             Value::AdjacentPrimary(_) | Value::Calculated(_) => {
-                return HandlerResult::DomainDenied(MissingValue)
+                return Err(HandlerFailure::Domain(MissingValue))
             }
             Value::Primary(value) => {
                 match reader.field(&root, Ceiling::at("Ceiling")) {
                     Ok(Some(ceiling)) if value <= ceiling => {}
-                    Ok(_) => return HandlerResult::DomainDenied(MissingValue),
-                    Err(cause) => return HandlerResult::ExecutionDenied(cause),
+                    Ok(_) => return Err(HandlerFailure::Domain(MissingValue)),
+                    Err(cause) => return Err(HandlerFailure::Execution(cause)),
                 }
                 reader
                     .field(&root, Primary::at("Primary"))
@@ -87,12 +87,12 @@ impl OperationHandler<NumericSchema, OtherBinding> for Handler {
         };
         match present {
             Ok(true) => {}
-            Ok(false) => return HandlerResult::DomainDenied(MissingValue),
-            Err(error) => return HandlerResult::ExecutionDenied(error),
+            Ok(false) => return Err(HandlerFailure::Domain(MissingValue)),
+            Err(error) => return Err(HandlerFailure::Execution(error)),
         }
         match reader.mutation_target(&root) {
-            Ok(target) => HandlerResult::Completed(target),
-            Err(error) => HandlerResult::ExecutionDenied(error),
+            Ok(target) => Ok(target),
+            Err(error) => Err(HandlerFailure::Execution(error)),
         }
     }
     fn build_candidate(
@@ -100,17 +100,17 @@ impl OperationHandler<NumericSchema, OtherBinding> for Handler {
         input: &OtherEdit,
         target: WorthQueryInvariantMutationTarget<NumericSchema, Number>,
         writer: &mut CandidateWriter<'_, NumericSchema, OtherBinding>,
-    ) -> HandlerResult<Edited, MissingValue> {
+    ) -> Result<Edited, HandlerFailure<MissingValue>> {
         CANDIDATES.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         let target = match writer.projected_entity(&target) {
             Ok(target) => target,
             Err(error) => {
-                return HandlerResult::ExecutionDenied(HandlerExecutionDenial::new(error))
+                return Err(HandlerFailure::Execution(HandlerExecutionDenial::new(error)))
             }
         };
         let written = match input.value {
             Value::AdjacentPrimary(_) | Value::Calculated(_) => {
-                return HandlerResult::DomainDenied(MissingValue)
+                return Err(HandlerFailure::Domain(MissingValue))
             }
             Value::Primary(value) => {
                 writer.write_field(&target, Primary::at("Primary"), Counter(value))
@@ -124,8 +124,8 @@ impl OperationHandler<NumericSchema, OtherBinding> for Handler {
             }
         };
         match written {
-            Ok(()) => HandlerResult::Completed(Edited),
-            Err(error) => HandlerResult::ExecutionDenied(HandlerExecutionDenial::new(error)),
+            Ok(()) => Ok(Edited),
+            Err(error) => Err(HandlerFailure::Execution(HandlerExecutionDenial::new(error))),
         }
     }
 }

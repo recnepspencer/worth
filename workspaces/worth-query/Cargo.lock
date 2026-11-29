@@ -1455,6 +1455,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "worth-query-cert-replay"
+version = "0.1.0"
+dependencies = [
+ "worth-query-execution",
+]
+
+[[package]]
 name = "worth-query-certification"
 version = "0.1.0"
 dependencies = [
@@ -1465,12 +1472,12 @@ dependencies = [
  "worth-harness",
  "worth-proof",
  "worth-query-admission",
+ "worth-query-cert-replay",
  "worth-query-decl",
  "worth-query-execution",
  "worth-query-host",
  "worth-query-installation",
  "worth-query-package-archive",
- "worth-query-replay",
  "worth-query-testkit-certification",
  "worth-query-testkit-certification-operation",
  "worth-query-testkit-document-retention",
@@ -1615,12 +1622,12 @@ dependencies = [
  "tracking-allocator",
  "worth-execution",
  "worth-foundational",
+ "worth-query-cert-replay",
  "worth-query-declaration",
  "worth-query-execution",
  "worth-query-host",
  "worth-query-installation",
  "worth-query-package-archive",
- "worth-query-replay",
  "worth-query-testkit-certification-application-graph",
  "worth-query-testkit-certification-canonical",
  "worth-query-testkit-document-retention",
@@ -2282,13 +2289,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "worth-query-replay"
-version = "0.1.0"
-dependencies = [
- "worth-query-execution",
-]
-
-[[package]]
 name = "worth-query-testkit-certification"
 version = "0.1.0"
 dependencies = [
@@ -2314,12 +2314,12 @@ dependencies = [
  "worth-execution",
  "worth-foundational",
  "worth-query-admission",
+ "worth-query-cert-replay",
  "worth-query-decl",
  "worth-query-execution",
  "worth-query-host",
  "worth-query-installation",
  "worth-query-package-archive",
- "worth-query-replay",
  "worth-query-testkit-certification-canonical",
  "worth-query-testkit-document-retention",
  "worth-query-testkit-host",

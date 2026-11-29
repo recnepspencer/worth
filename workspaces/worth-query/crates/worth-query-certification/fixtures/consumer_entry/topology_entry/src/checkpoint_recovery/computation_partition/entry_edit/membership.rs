@@ -60,7 +60,7 @@ pub(super) fn build<Schema: TopologySchemaBinding>(
     input: &EntryEdit,
     target: EditTarget<Schema>,
     writer: &mut CandidateWriter<'_, Schema, EntryEditBinding<Schema>>,
-) -> HandlerResult<PlanarAdjustmentResult, PlanarMutationDenial> {
+) -> Result<PlanarAdjustmentResult, HandlerFailure<PlanarMutationDenial>> {
     let built = match target {
         EditTarget::Create(sets) => (0..input.count).try_for_each(|offset| {
             let input = EntryEdit {
@@ -85,12 +85,10 @@ pub(super) fn build<Schema: TopologySchemaBinding>(
             unreachable!("a fact's edit is built where it is decided")
         }
     };
-    match built {
-        Ok(()) => HandlerResult::Completed(PlanarAdjustmentResult {
-            changed_vertices: 1,
-        }),
-        Err(error) => HandlerResult::ExecutionDenied(error),
-    }
+    built?;
+    Ok(PlanarAdjustmentResult {
+        changed_vertices: 1,
+    })
 }
 
 /// A new entry, named by the command that makes it so an entry made again

@@ -2,6 +2,7 @@ use worth_query_declaration::facade::application_capability::{
     ApplicationCapabilityFieldBinding, ApplicationCapabilityGraphRule,
     ApplicationCapabilityScopeGuard, ErasedApplicationCapabilityContract,
 };
+use super::capability_registry::{RuleId, WorthQueryCapabilityDecisionRuleBindings};
 use worth_query_declaration::facade::application_schema::{
     ApplicationAuthorizationPath, ApplicationAuthorizationTraversalDirection,
 };
@@ -15,7 +16,6 @@ use super::capability_binding_lowering::{
     capability_principal, clause_identity, kind, lower_context_anchors, operand, predicate,
     relation, request_bindings,
 };
-use super::capability_registry::WorthQueryCapabilityDecisionRuleBindings;
 use super::capability_registry::{
     field_binding, WorthQueryCapabilityContextAnchor, WorthQueryCapabilityPathTemplate,
     WorthQueryCapabilityRequestGuard, WorthQueryCapabilityRequestValueAxis,
@@ -153,7 +153,7 @@ fn compile_composition_rules(
         })
         .transpose()?;
     Ok(WorthQueryCapabilityDecisionRuleBindings {
-        grant: 0,
+        grant: RuleId::from_ordinal(0),
         allow,
         deny,
         conflict,
@@ -170,7 +170,7 @@ fn compile_graph_rule(
     effect: BridgeAuthorizationRuleEffect,
     graph: &ApplicationCapabilityGraphRule,
     lowering: &mut WorthQueryCapabilityRuleLoweringAccumulator,
-) -> Result<usize, WorthQueryOperationAuthorizationDenial> {
+) -> Result<RuleId, WorthQueryOperationAuthorizationDenial> {
     let mut requirements = Vec::with_capacity(graph.requirements().len());
     let mut next_path_index = lowering.path_count();
     for requirement in graph.requirements() {
@@ -194,7 +194,7 @@ fn compile_graph_rule(
         }
         requirements.push(paths);
     }
-    Ok(lowering.add_rule(effect, requirements).rule_index())
+    Ok(lowering.add_rule(effect, requirements).rule_id())
 }
 
 fn grant_ordinal(

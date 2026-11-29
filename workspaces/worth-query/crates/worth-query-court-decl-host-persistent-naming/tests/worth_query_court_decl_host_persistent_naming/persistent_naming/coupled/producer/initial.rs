@@ -55,7 +55,7 @@ impl OperationHandler<Schema, Binding> for Handler {
         &self,
         input: &Input,
         reader: &mut DecisionReader<'_, '_, '_, Schema, Binding>,
-    ) -> HandlerResult<Decision, edit::Denial> {
+    ) -> Result<Decision, HandlerFailure<edit::Denial>> {
         let result = (|| {
             let source = reader.resolve_entity(model_key(), input.key.clone())?;
             reader.field(&source, ModelValue::at("ModelValue"))?;
@@ -76,9 +76,9 @@ impl OperationHandler<Schema, Binding> for Handler {
             }))
         })();
         match result {
-            Ok(Ok(decision)) => HandlerResult::Completed(decision),
-            Ok(Err(denial)) => HandlerResult::DomainDenied(denial),
-            Err(cause) => HandlerResult::ExecutionDenied(cause),
+            Ok(Ok(decision)) => Ok(decision),
+            Ok(Err(denial)) => Err(HandlerFailure::Domain(denial)),
+            Err(cause) => Err(HandlerFailure::Execution(cause)),
         }
     }
 
@@ -87,7 +87,7 @@ impl OperationHandler<Schema, Binding> for Handler {
         input: &Input,
         decision: Decision,
         writer: &mut CandidateWriter<'_, Schema, Binding>,
-    ) -> HandlerResult<edit::Edited, edit::Denial> {
+    ) -> Result<edit::Edited, HandlerFailure<edit::Denial>> {
         super::group_reads::built(input.value, decision.grouped);
         let result = (|| {
             let source = writer.projected_entity(&decision.source)?;
@@ -151,8 +151,8 @@ impl OperationHandler<Schema, Binding> for Handler {
             Ok::<_, WorthQueryApplicationAttemptDenial>(())
         })();
         match result {
-            Ok(()) => HandlerResult::Completed(edit::Edited),
-            Err(cause) => HandlerResult::ExecutionDenied(HandlerExecutionDenial::new(cause)),
+            Ok(()) => Ok(edit::Edited),
+            Err(cause) => Err(HandlerFailure::Execution(HandlerExecutionDenial::new(cause))),
         }
     }
 }

@@ -1,4 +1,3 @@
-use std::marker::PhantomData;
 use std::sync::Arc;
 
 use super::context::BridgeErrorContext;
@@ -50,26 +49,3 @@ impl<K: BridgeErrorKind> std::error::Error for BridgeTypedError<K> {
         self.kind.source()
     }
 }
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct BridgeMessageError<Tag> {
-    message: Arc<str>,
-    _tag: PhantomData<Tag>,
-}
-
-impl<Tag> BridgeMessageError<Tag> {
-    pub fn new(message: impl Into<Arc<str>>) -> Self {
-        Self {
-            message: message.into(),
-            _tag: PhantomData,
-        }
-    }
-}
-
-impl<Tag> std::fmt::Display for BridgeMessageError<Tag> {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "{}", self.message)
-    }
-}
-
-impl<Tag: std::fmt::Debug> std::error::Error for BridgeMessageError<Tag> {}

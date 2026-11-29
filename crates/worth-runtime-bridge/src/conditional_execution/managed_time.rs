@@ -18,6 +18,12 @@ mod quarantine;
 pub(super) mod quarantine_tests;
 mod retention;
 mod sampled_clock;
+mod subscriptions;
+pub use subscriptions::{
+    BridgeManagedSignalSubscription, BridgeManagedSignalSubscriptionDenial,
+    BridgeManagedSignalSubscriptionOptions,
+};
+pub(in crate::conditional_execution) use contract::BridgeManagedClockLease;
 mod wake_delivery;
 mod wake_maintenance;
 

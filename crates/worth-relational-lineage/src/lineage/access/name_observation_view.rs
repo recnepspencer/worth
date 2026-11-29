@@ -24,15 +24,15 @@ use crate::lineage::tiered::NamingReadScope;
 /// boundary refuses the whole read when any fault failed.
 #[derive(Clone, Copy, Debug)]
 pub struct PersistentNameObservationView<'index> {
-    index: Option<&'index PersistentNameBranchIndex>,
-    scope: &'index NamingReadScope,
+    pub(super) index: Option<&'index PersistentNameBranchIndex>,
+    pub(super) scope: &'index NamingReadScope<'index>,
     basis: CommitId,
 }
 
 impl<'index> PersistentNameObservationView<'index> {
     pub(crate) const fn new(
         index: Option<&'index PersistentNameBranchIndex>,
-        scope: &'index NamingReadScope,
+        scope: &'index NamingReadScope<'index>,
         basis: CommitId,
     ) -> Self {
         Self {
@@ -112,6 +112,22 @@ impl<'index> PersistentNameObservationView<'index> {
                 metrics: Default::default(),
                 footprint: Default::default(),
             },
+        }
+    }
+
+    /// The same selected-basis resolution with caller-funded traversal.
+    pub fn resolve_admitted<E>(
+        &self,
+        held: PersistentNameKey,
+        selection: &PersistentNameSelection,
+        admit: &mut dyn FnMut(u64, u64) -> Result<(), E>,
+    ) -> Result<PersistentNameResolutionOutcome, E> {
+        match self.index {
+            Some(index) => index.resolve_in_with(held, self.basis, selection, self.scope, admit),
+            None => {
+                admit(1, 0)?;
+                Ok(self.resolve(held, selection))
+            }
         }
     }
 
@@ -205,7 +221,7 @@ impl<'index> PersistentNameObservationView<'index> {
 pub trait PersistentNameObservationViewOwnerPort<'index>: Sized {
     fn new(
         index: Option<&'index PersistentNameBranchIndex>,
-        scope: &'index NamingReadScope,
+        scope: &'index NamingReadScope<'index>,
         basis: CommitId,
     ) -> Self;
 }
@@ -215,7 +231,7 @@ impl<'index> PersistentNameObservationViewOwnerPort<'index>
 {
     fn new(
         index: Option<&'index PersistentNameBranchIndex>,
-        scope: &'index NamingReadScope,
+        scope: &'index NamingReadScope<'index>,
         basis: CommitId,
     ) -> Self {
         Self::new(index, scope, basis)

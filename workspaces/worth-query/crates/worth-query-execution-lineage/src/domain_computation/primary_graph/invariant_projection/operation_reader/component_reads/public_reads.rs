@@ -1,8 +1,11 @@
 //! Public operation reads retain the exact issued selection before releasing values.
 use super::super::decision_reads::structural_walks::WalkRecordDenial;
 use super::*;
-impl<Schema: ApplicationSchema, Operation: ApplicationOperationMarkerIdentity<Schema>>
-    WorthQueryApplicationOperationInvariantProjectionReader<'_, '_, Schema, Operation>
+impl<
+        Schema: ApplicationSchema,
+        Operation: ApplicationOperationMarkerIdentity<Schema>,
+        const MUTABLE: bool,
+    > WorthQueryApplicationOperationInvariantProjectionReader<'_, '_, Schema, Operation, MUTABLE>
 {
     /// Read one complete Native component after proving every member visible
     /// through an installed path to this operation's exact admitted root.

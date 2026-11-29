@@ -5,7 +5,7 @@ use serde::{Deserialize, Serialize};
 use worth_query_decl::facade::application_schema::UnitApplicationValueBinding;
 use worth_query_decl::facade::WorthQueryAction;
 use worth_query_host::facade::primary_graph::{
-    CandidateWriter, DecisionReader, HandlerExecutionDenial, HandlerResult, OperationHandler,
+    CandidateWriter, DecisionReader, HandlerExecutionDenial, HandlerFailure, OperationHandler,
     WorthQueryInvariantMutationTarget, WorthQueryOperationBodyDenial,
 };
 
@@ -49,7 +49,7 @@ macro_rules! adder_actions {
                 &self,
                 input: &$Action,
                 reader: &mut DecisionReader<'_, '_, '_, BoardSchema, $Binding>,
-            ) -> HandlerResult<AddDecision, Denial> {
+            ) -> Result<AddDecision, HandlerFailure<Denial>> {
                 let observed = reader
                     .resolve_entity(CounterFacts::counter_id(), input.counter)
                     .and_then(|counter| {
@@ -58,11 +58,11 @@ macro_rules! adder_actions {
                         Ok((target, value.unwrap_or_default()))
                     });
                 match observed {
-                    Ok((target, value)) => HandlerResult::Completed(AddDecision {
+                    Ok((target, value)) => Ok(AddDecision {
                         target,
                         next: value + self.by,
                     }),
-                    Err(cause) => HandlerResult::ExecutionDenied(cause),
+                    Err(cause) => Err(HandlerFailure::Execution(cause)),
                 }
             }
 
@@ -71,13 +71,13 @@ macro_rules! adder_actions {
                 _input: &$Action,
                 decision: AddDecision,
                 writer: &mut CandidateWriter<'_, BoardSchema, $Binding>,
-            ) -> HandlerResult<(), Denial> {
+            ) -> Result<(), HandlerFailure<Denial>> {
                 let written = writer.projected_entity(&decision.target).and_then(|counter| {
                     writer.write_field(&counter, CounterFacts::value(), decision.next)
                 });
                 match written {
-                    Ok(()) => HandlerResult::Completed(()),
-                    Err(cause) => HandlerResult::ExecutionDenied(HandlerExecutionDenial::new(cause)),
+                    Ok(()) => Ok(()),
+                    Err(cause) => Err(HandlerFailure::Execution(HandlerExecutionDenial::new(cause))),
                 }
             }
         }

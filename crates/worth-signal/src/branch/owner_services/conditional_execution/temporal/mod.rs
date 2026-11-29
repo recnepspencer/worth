@@ -2,6 +2,8 @@ mod issuance;
 mod lifecycle;
 mod operations;
 mod partition;
+mod previous_value;
+pub use previous_value::SignalConditionalTemporalPreviousValueDenial;
 mod promotion;
 #[cfg(test)]
 mod promotion_failure_tests;

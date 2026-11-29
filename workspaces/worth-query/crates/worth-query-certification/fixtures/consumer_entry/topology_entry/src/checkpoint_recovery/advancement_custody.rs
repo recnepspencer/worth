@@ -11,7 +11,7 @@ use worth_query_host::facade::{
         bound_advancement_requests_on_this_thread_for_test as bound,
         installed_source_reads_on_this_thread_for_test as reads,
         place_managed_computations_on_this_thread_for_test as place,
-        WorthQueryExecutionPlacementForTest as Placement,
+        WorthQueryReductionCourtSchedule as Placement,
     },
 };
 
@@ -125,7 +125,7 @@ mod serial {
             .accounting()
             .expect("this fixture declares accounting");
         let mut memory_causes = Vec::new();
-        for placement in [Placement::Serial, Placement::Leased(NonZeroUsize::MIN)] {
+        for placement in [Placement::SERIAL, Placement::parallel(NonZeroUsize::MIN)] {
             let _restore = Restore(place(placement), bound(None));
             let before = reads();
             request
@@ -204,7 +204,7 @@ mod serial {
             },
         };
         let _guard = checkpoint_recovery_test_guard();
-        for placement in [Placement::Serial, Placement::Leased(NonZeroUsize::MIN)] {
+        for placement in [Placement::SERIAL, Placement::parallel(NonZeroUsize::MIN)] {
             let _placement = Restore(place(placement), bound(None));
             for zero_memory in [false, true] {
                 let application = install(None);
@@ -343,15 +343,15 @@ mod serial {
 
     #[test]
     fn a_mutation_handler_and_commit_share_one_charged_request() {
-        mutation_commit_report(Placement::Leased(NonZeroUsize::MIN));
+        mutation_commit_report(Placement::parallel(NonZeroUsize::MIN));
     }
 
     #[test]
     fn serial_and_one_worker_native_commit_have_equal_work_and_span() {
         if let Ok(posture) = std::env::var("WORTH_NATIVE_COMMIT_POSTURE") {
             let placement = match posture.as_str() {
-                "serial" => Placement::Serial,
-                "one" => Placement::Leased(NonZeroUsize::MIN),
+                "serial" => Placement::SERIAL,
+                "one" => Placement::parallel(NonZeroUsize::MIN),
                 other => panic!("unknown declared posture {other}"),
             };
             let report = mutation_commit_report(placement);

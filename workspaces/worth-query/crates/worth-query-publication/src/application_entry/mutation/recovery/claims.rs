@@ -28,7 +28,7 @@ where
     /// The callback receives current admission and this owner's funded phase;
     /// opaque wire identities cannot replace either input.
     pub fn with_recovery_in_program<Program, R>(
-        mut self,
+        self,
         application: &'application WorthQueryProgramApplicationRuntime<Schema, Program>,
         body: impl for<'step> FnOnce(
             &WorthQueryAdvancementPhase<'step>,
@@ -46,8 +46,9 @@ where
         let scope = self.request.scope.clone();
         runtime
             .with_application_advancement(&scope, |phase| {
-                let (prepared, input) = self.authorize_recovery(&phase, application)?;
-                self.check_recovery_liveness()?;
+                let (request, staged) = self.stage();
+                let (prepared, input) = request.authorize_recovery(staged, &phase, application)?;
+                request.check_recovery_liveness()?;
                 Ok(body(
                     &phase,
                     &prepared.admission,

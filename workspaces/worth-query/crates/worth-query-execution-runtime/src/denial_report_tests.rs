@@ -139,10 +139,14 @@ fn bridge_basis_refusal_retains_the_exact_relational_branch() {
         .and_then(|source| source.downcast_ref::<WorthQueryBridgeBasisRefusal>())
         .unwrap();
     assert_eq!(cause.relational_denial(), &original);
+    assert_eq!(
+        std::error::Error::source(cause).and_then(|source| source.downcast_ref()),
+        Some(&original),
+    );
     assert!(!error.to_string().contains("private-branch"));
     let report = error.to_operator_report(DiagnosticDetail::Redacted);
-    assert_eq!(report.chain().len(), 1);
-    assert_eq!(report.chain()[0].detail(), &ReportDetail::Withheld);
+    assert_eq!(report.chain().len(), 2);
+    assert!(report.chain().iter().all(|frame| frame.detail() == &ReportDetail::Withheld));
 }
 
 #[test]

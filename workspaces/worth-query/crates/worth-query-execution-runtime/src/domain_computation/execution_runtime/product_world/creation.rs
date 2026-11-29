@@ -118,31 +118,52 @@ impl WorthQueryProductRuntime {
         program: Option<&ApplicationProgramRevision>,
         intent: ProductBranchCreationIntent,
         cancellation: &RuntimeWorldCancellationToken,
-        output_lineage: &dyn crate::ports::ForkLineagePort,
+        output_lineage: std::sync::Arc<dyn crate::ports::ForkLineagePort>,
     ) -> Result<WorthQueryProductBranchCreationOutcome, WorthQueryProductBranchCreationDenial> {
-        use worth_runtime_world::facade::RuntimeWorldRetainedBranchAdmissionDenial as RetainedDenial;
         use WorthQueryProductBranchCreationDenial as Denial;
         let world = &self.fields().owner;
         let branch = world.branch_port();
         let admitted = branch
             .admit_retained_branch_source_with_request(execution, source)
             .map_err(Denial::RetainedSource)?;
-        if !world.owns_memory_world() {
-            return Err(Denial::RetainedSource(RetainedDenial::Branch(
-                RuntimeWorldServiceDenial::Denied(
-                    RuntimeWorldBranchAdmissionDenial::HomeCreationRequestRequired,
-                ),
-            )));
-        }
         let reservation = self
             .fields()
             .activations
             .reserve_for_source_program(program)
             .map_err(Denial::Activation)?;
+        if let Some(owner) = &self.fields().branch_program_source_owner {
+            let revision = *program.ok_or(Denial::ProgramSupportUnavailable)?.as_bytes();
+            let commitment = worth_runtime_world::facade::world_branch_program_source_commitment(
+                source, revision,
+            )
+            .map_err(Denial::ProgramSource)?;
+            let request =
+                worth_runtime_world::facade::RuntimeWorldHomeBranchCreationRequest::from_retained_source(
+                    admitted, owner.admit_source(revision, commitment), intent,
+                );
+            let completion = completion::QueryBranchCreationCompletion::new(
+                execution,
+                reservation,
+                Some(output_lineage.clone()),
+            )?;
+            let outcome = branch
+                .create_home_product_branch(
+                    execution,
+                    request.with_completion(Box::new(completion)),
+                    cancellation,
+                )
+                .map_err(Denial::World)?;
+            return Ok(self.complete_branch_creation(source, outcome, None, None));
+        }
         let outcome = branch
             .create_product_branch_from_retained_source(execution, admitted, intent, cancellation)
             .map_err(Denial::World)?;
-        Ok(self.complete_branch_creation(source, outcome, Some(reservation), Some(output_lineage)))
+        Ok(self.complete_branch_creation(
+            source,
+            outcome,
+            Some(reservation),
+            Some(output_lineage.as_ref()),
+        ))
     }
 
     fn complete_branch_creation(

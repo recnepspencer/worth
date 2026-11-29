@@ -48,7 +48,7 @@ impl OperationHandler<Schema, Binding> for Handler {
         &self,
         input: &Input,
         reader: &mut DecisionReader<'_, '_, '_, Schema, Binding>,
-    ) -> HandlerResult<Decision, edit::Denial> {
+    ) -> Result<Decision, HandlerFailure<edit::Denial>> {
         let result = (|| {
             let source = reader.resolve_entity(model_key(), input.key.clone())?;
             reader.field(&source, ModelValue::at("ModelValue"))?;
@@ -72,8 +72,8 @@ impl OperationHandler<Schema, Binding> for Handler {
             })
         })();
         match result {
-            Ok(decision) => HandlerResult::Completed(decision),
-            Err(cause) => HandlerResult::ExecutionDenied(cause),
+            Ok(decision) => Ok(decision),
+            Err(cause) => Err(HandlerFailure::Execution(cause)),
         }
     }
 
@@ -82,7 +82,7 @@ impl OperationHandler<Schema, Binding> for Handler {
         input: &Input,
         decision: Decision,
         writer: &mut CandidateWriter<'_, Schema, Binding>,
-    ) -> HandlerResult<edit::Edited, edit::Denial> {
+    ) -> Result<edit::Edited, HandlerFailure<edit::Denial>> {
         let result = (|| {
             let primary = writer.projected_entity(&decision.primary)?;
             let secondary = writer.projected_entity(&decision.secondary)?;
@@ -93,8 +93,8 @@ impl OperationHandler<Schema, Binding> for Handler {
             Ok::<_, WorthQueryApplicationAttemptDenial>(())
         })();
         match result {
-            Ok(()) => HandlerResult::Completed(edit::Edited),
-            Err(cause) => HandlerResult::ExecutionDenied(HandlerExecutionDenial::new(cause)),
+            Ok(()) => Ok(edit::Edited),
+            Err(cause) => Err(HandlerFailure::Execution(HandlerExecutionDenial::new(cause))),
         }
     }
 }

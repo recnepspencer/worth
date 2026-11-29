@@ -10,6 +10,8 @@ struct Killed {
     attempt: u64,
     custody: u64,
     incarnation: u64,
+    expected_commit: u64,
+    expected_revision: u64,
 }
 
 fn kill(
@@ -31,6 +33,8 @@ fn kill(
         attempt: effects.attempt_identity().ordinal(),
         custody: effects.identity().ordinal(),
         incarnation: incarnation.ordinal(),
+        expected_commit: parent.selected_commit().ordinal(),
+        expected_revision: parent.reference_generation().get(),
     }
 }
 
@@ -186,6 +190,19 @@ fn reopen_undecided(
     let f = f.reopen(request);
     let row = recovered(&f, killed);
     assert_stale(&f, request, &first);
+    let recovery = f.world.recovery_port();
+    let expected = recovery.reclaim_expected(request, &row).unwrap();
+    assert_eq!(expected.selected_commit().ordinal(), killed.expected_commit);
+    assert_eq!(
+        expected.reference_generation().get(),
+        killed.expected_revision
+    );
+    assert!(matches!(
+        recovery.reclaim_expected(request, &first),
+        Err(RuntimeWorldRecoveryRequestDenial::Recovery(
+            RuntimeWorldRecoveryDenial::StaleIncarnation
+        ))
+    ));
     assert_fenced(&f, request, name);
     assert_eq!(descriptions(&f, request).len(), 1, "no replacement branch");
     (f, row)

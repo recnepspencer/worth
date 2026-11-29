@@ -1,8 +1,7 @@
 //! Installed-requirement observation and exact decision-fact minting.
 
-use super::policy_decision::WorthQueryInstalledPolicySubject;
+use super::policy_decision::{WorthQueryInstalledPolicyDecision, WorthQueryInstalledPolicySubject};
 use super::validation::denial;
-use super::WorthQueryConventionalAuthorizationDecisionPermit;
 use super::WorthQueryConventionalAuthorizationObservation;
 use crate::domain_computation::authorization::WorthQueryAuthorizationDecisionFact;
 use crate::domain_computation::authorization::WorthQueryOperationAuthorizationDenial;
@@ -75,7 +74,7 @@ where
         >,
     ) -> Result<Vec<WorthQueryAuthorizationDecisionFact>, WorthQueryOperationAuthorizationDenial>
     {
-        observation.validate_all(execution, self)
+        scan_requirements(execution, self, &observation, AuthorizationMode::exact_scope())
     }
 
     pub(super) fn observe_operation_authorization_requirements<
@@ -95,81 +94,72 @@ where
         principal_kind: KindId,
     ) -> Result<Vec<WorthQueryAuthorizationDecisionFact>, WorthQueryOperationAuthorizationDenial>
     {
-        observation
-            .requirements
-            .iter()
-            .map(|requirement| {
-                observe_requirement(
-                    execution,
-                    self,
-                    &observation,
-                    requirement,
-                    Some(principal_kind),
-                )
-            })
-            .collect()
+        scan_requirements(
+            execution,
+            self,
+            &observation,
+            AuthorizationMode(OperationScope(principal_kind)),
+        )
     }
 }
 
-pub trait ConventionalAuthorizationObservationRuntimeExt<
-    Schema,
-    Principal,
-    PrincipalIdentity,
-    Scope,
->: Sized where
-    Schema: ApplicationSchema,
-{
-    fn validate_all(
-        self,
-        execution: &worth_execution::ExecutionRequest<'_, '_>,
-        runtime: &WorthQueryPrimaryGraphApplicationRuntime<Schema>,
-    ) -> Result<Vec<WorthQueryAuthorizationDecisionFact>, WorthQueryOperationAuthorizationDenial>;
-    fn observe_one(
+/// Scope selection is fixed by the admission entry point. Only operation
+/// admission can supply a separately verified principal kind.
+pub(in crate::domain_computation::authorization) struct AuthorizationMode<S>(S);
+
+pub(in crate::domain_computation::authorization) struct ExactScope;
+
+impl AuthorizationMode<ExactScope> {
+    pub(in crate::domain_computation::authorization) fn exact_scope() -> Self {
+        Self(ExactScope)
+    }
+}
+struct OperationScope(KindId);
+
+pub(in crate::domain_computation::authorization) trait AbilityScope {
+    fn decide<Schema: ApplicationSchema, Scope>(
         &self,
+        subject: &WorthQueryInstalledPolicySubject<'_, Schema, Scope>,
         execution: &worth_execution::ExecutionRequest<'_, '_>,
         runtime: &WorthQueryPrimaryGraphApplicationRuntime<Schema>,
-        requirement: &worth_query_installation::facade::WorthQueryInstalledAbilityRequirement,
-    ) -> Result<WorthQueryAuthorizationDecisionFact, WorthQueryOperationAuthorizationDenial>;
+        requirement: &WorthQueryInstalledAbilityRequirement,
+    ) -> Result<
+        WorthQueryInstalledPolicyDecision,
+        WorthQueryOperationAuthorizationDenial,
+    >;
 }
 
-impl<Schema, Principal, PrincipalIdentity, Scope>
-    ConventionalAuthorizationObservationRuntimeExt<Schema, Principal, PrincipalIdentity, Scope>
-    for WorthQueryConventionalAuthorizationObservation<
-        '_,
-        Schema,
-        Principal,
-        PrincipalIdentity,
-        Scope,
-    >
-where
-    Schema: ApplicationSchema,
-{
-    fn validate_all(
-        self,
-        execution: &worth_execution::ExecutionRequest<'_, '_>,
-        runtime: &WorthQueryPrimaryGraphApplicationRuntime<Schema>,
-    ) -> Result<Vec<WorthQueryAuthorizationDecisionFact>, WorthQueryOperationAuthorizationDenial>
-    {
-        let mut admitted = Vec::with_capacity(self.requirements.len());
-        for requirement in self.requirements {
-            admitted.push(self.observe_one(execution, runtime, requirement)?);
-        }
-        Ok(admitted)
-    }
-
-    /// Admission is the installed policy decision plus the one step
-    /// eligibility observation never takes: minting the decision fact.
-    fn observe_one(
+impl AbilityScope for ExactScope {
+    fn decide<Schema: ApplicationSchema, Scope>(
         &self,
+        subject: &WorthQueryInstalledPolicySubject<'_, Schema, Scope>,
         execution: &worth_execution::ExecutionRequest<'_, '_>,
         runtime: &WorthQueryPrimaryGraphApplicationRuntime<Schema>,
-        requirement: &worth_query_installation::facade::WorthQueryInstalledAbilityRequirement,
-    ) -> Result<WorthQueryAuthorizationDecisionFact, WorthQueryOperationAuthorizationDenial> {
-        observe_requirement(execution, runtime, self, requirement, None)
+        requirement: &WorthQueryInstalledAbilityRequirement,
+    ) -> Result<
+        WorthQueryInstalledPolicyDecision,
+        WorthQueryOperationAuthorizationDenial,
+    > {
+        subject.decide(execution, runtime, requirement)
     }
 }
 
-fn observe_requirement<Schema, Principal, PrincipalIdentity, Scope>(
+impl AbilityScope for OperationScope {
+    fn decide<Schema: ApplicationSchema, Scope>(
+        &self,
+        subject: &WorthQueryInstalledPolicySubject<'_, Schema, Scope>,
+        execution: &worth_execution::ExecutionRequest<'_, '_>,
+        runtime: &WorthQueryPrimaryGraphApplicationRuntime<Schema>,
+        requirement: &WorthQueryInstalledAbilityRequirement,
+    ) -> Result<
+        WorthQueryInstalledPolicyDecision,
+        WorthQueryOperationAuthorizationDenial,
+    > {
+        subject.decide_for_operation(execution, runtime, requirement, self.0)
+    }
+}
+
+fn scan_requirements<Schema, Principal, PrincipalIdentity, Scope>(
     execution: &worth_execution::ExecutionRequest<'_, '_>,
     runtime: &WorthQueryPrimaryGraphApplicationRuntime<Schema>,
     observation: &WorthQueryConventionalAuthorizationObservation<
@@ -179,9 +169,8 @@ fn observe_requirement<Schema, Principal, PrincipalIdentity, Scope>(
         PrincipalIdentity,
         Scope,
     >,
-    requirement: &WorthQueryInstalledAbilityRequirement,
-    operation_principal_kind: Option<KindId>,
-) -> Result<WorthQueryAuthorizationDecisionFact, WorthQueryOperationAuthorizationDenial>
+    mode: AuthorizationMode<impl AbilityScope>,
+) -> Result<Vec<WorthQueryAuthorizationDecisionFact>, WorthQueryOperationAuthorizationDenial>
 where
     Schema: ApplicationSchema,
 {
@@ -192,25 +181,46 @@ where
         scope_identity: observation.scope_identity,
         binding_identity: observation.binding_identity,
     };
-    let decision = match operation_principal_kind {
-        Some(kind) => subject.decide_for_operation(execution, runtime, requirement, kind)?,
-        None => subject.decide(execution, runtime, requirement)?,
-    };
-    if !decision.is_allowed() {
-        return Err(denial(
-            WorthQueryOperationAuthorizationDenialKind::Refused(
-                AuthorizationRefusal::PermissionDenied,
-            ),
-            requirement.policy(),
-        ));
-    }
+    scan_installed_abilities(
+        execution,
+        runtime,
+        &subject,
+        observation.requirements,
+        mode,
+        |requirement, decision| mint_decision_fact(observation.session_identity, requirement, decision),
+    )
+}
+
+/// Walk the selected ability roster in its installed order. Callers choose
+/// the scope posture and how to consume a decision, including fact-free reports.
+pub(in crate::domain_computation::authorization) fn scan_installed_abilities<'r, Schema, Scope, T>(
+    execution: &worth_execution::ExecutionRequest<'_, '_>,
+    runtime: &WorthQueryPrimaryGraphApplicationRuntime<Schema>,
+    subject: &WorthQueryInstalledPolicySubject<'_, Schema, Scope>,
+    requirements: impl IntoIterator<Item = &'r WorthQueryInstalledAbilityRequirement>,
+    mode: AuthorizationMode<impl AbilityScope>,
+    mut consume: impl FnMut(&'r WorthQueryInstalledAbilityRequirement, WorthQueryInstalledPolicyDecision)
+        -> Result<T, WorthQueryOperationAuthorizationDenial>,
+) -> Result<Vec<T>, WorthQueryOperationAuthorizationDenial>
+where
+    Schema: ApplicationSchema,
+{
+    requirements.into_iter().map(|requirement| {
+        let decision = mode.0.decide(subject, execution, runtime, requirement)?;
+        consume(requirement, decision)
+    }).collect()
+}
+
+fn mint_decision_fact(
+    session_identity: crate::domain_computation::provider_session::WorthQueryGraphWorkSessionIdentity,
+    requirement: &WorthQueryInstalledAbilityRequirement,
+    decision: WorthQueryInstalledPolicyDecision,
+) -> Result<WorthQueryAuthorizationDecisionFact, WorthQueryOperationAuthorizationDenial> {
     let (evidence, bridge) = decision.into_evidence();
-    Ok(
-        WorthQueryAuthorizationDecisionFact::from_conventional_observation(
-            WorthQueryConventionalAuthorizationDecisionPermit::new(),
-            observation.session_identity,
-            evidence,
-            bridge,
-        ),
+    WorthQueryAuthorizationDecisionFact::from_conventional_observation(
+        session_identity,
+        requirement,
+        evidence,
+        bridge,
     )
 }

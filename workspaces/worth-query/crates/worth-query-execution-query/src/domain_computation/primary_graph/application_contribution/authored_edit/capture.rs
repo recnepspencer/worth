@@ -1,4 +1,5 @@
 //! Nominal typed stage factories remain typed behind request-local erasure.
+use super::admission::RetainedAuthoredAdmission;
 use super::*;
 use crate::domain_computation::primary_graph::application_attempt::{
     CommitPreparedCoupledWriter, InspectedAuthoredApplication, InspectedCoupledWriter,
@@ -13,61 +14,9 @@ use worth_relational::facade::runtime::{
     RelationalAppliedCandidateReadIdentity, RelationalPinnedRead,
 };
 
-pub struct AuthoredEditStageAdmission<S: ApplicationSchema, B: ApplicationMutationBinding<S>> {
-    pub(super) operation: AuthoredEditStageOperation<S, B>,
-    pub(super) principal: B::PrincipalIdentity,
-    pub(super) pending_source: Option<crate::domain_computation::primary_graph::WorthQueryPendingSourceExpectation<<B::SourceExpectation as worth_query_declaration::facade::application_operation::ApplicationMutationSourceExpectation<S>>::Query>>,
-}
-impl<S: ApplicationSchema, B: ApplicationMutationBinding<S>> AuthoredEditStageAdmission<S, B> {
-    pub fn new(
-        operation: AuthoredEditStageOperation<S, B>,
-        principal: B::PrincipalIdentity,
-    ) -> Self {
-        Self {
-            operation,
-            principal,
-            pending_source: None,
-        }
-    }
-    pub fn with_source_expectation(
-        mut self,
-        source: Option<crate::domain_computation::primary_graph::WorthQueryPendingSourceExpectation<<B::SourceExpectation as worth_query_declaration::facade::application_operation::ApplicationMutationSourceExpectation<S>>::Query>>,
-    ) -> Self {
-        self.pending_source = source;
-        self
-    }
-    pub(super) fn bind_source(
-        &self,
-        binding: WorthQueryApplicationIdempotencyBinding,
-    ) -> WorthQueryApplicationIdempotencyBinding {
-        self.pending_source.as_ref().map_or(binding, |source| {
-            source.bound_source().bind_idempotency(binding)
-        })
-    }
-    pub(super) fn consume_source(
-        &mut self,
-        context: &AuthoredEditStageContext<'_, '_, '_, S>,
-    ) -> Result<(), WorthQueryOutputDemandDenial> {
-        if let Some(source) = self.pending_source.take() {
-            source
-                .consume_into(context.application, context.phase, &mut self.operation)
-                .map_err(|cause| {
-                    WorthQueryOutputDemandDenial::new(
-                        WorthQueryOutputDemandDenialKind::ForeignSource,
-                        format!("authored stage source expectation: {cause:?}"),
-                    )
-                })?;
-        }
-        Ok(())
-    }
-}
-
-pub(super) struct RetainedAuthoredAdmission<S: ApplicationSchema, B: ApplicationMutationBinding<S>> {
-    pub(super) operation: AuthoredEditStageOperation<S, B>,
-    pub(super) pending_source: Option<crate::domain_computation::primary_graph::WorthQueryPendingSourceExpectation<<B::SourceExpectation as worth_query_declaration::facade::application_operation::ApplicationMutationSourceExpectation<S>>::Query>>,
-}
-
 pub struct CapturedAuthoredEditStage<S> {
+    pub(in crate::domain_computation::primary_graph::application_contribution) producer_round_limits:
+        (std::num::NonZeroUsize, std::num::NonZeroUsize),
     pub(in crate::domain_computation::primary_graph) executor:
         Arc<dyn AuthoredEditStageExecutor<S>>,
     pub(in crate::domain_computation::primary_graph) identity: ApplicationEditStageIdentity,
@@ -112,6 +61,7 @@ impl<S> Clone for CapturedAuthoredEditStage<S> {
     fn clone(&self) -> Self {
         Self {
             executor: self.executor.clone(),
+            producer_round_limits: self.producer_round_limits,
             before: self.before.clone(),
             identity: self.identity,
             source: self.source,
@@ -201,6 +151,7 @@ type Admit<S, B> = dyn Fn(
     + Send
     + Sync;
 pub(super) struct TypedStage<S: ApplicationSchema, B: ApplicationMutationBinding<S>> {
+    pub(super) identity: ApplicationEditStageIdentity,
     pub(super) original_admission: std::sync::Mutex<Option<RetainedAuthoredAdmission<S, B>>>,
     pub(super) principal_value: worth_foundational::facade::AspectValue,
     pub(super) ordered: std::sync::atomic::AtomicBool,
@@ -215,7 +166,7 @@ pub(super) struct TypedStage<S: ApplicationSchema, B: ApplicationMutationBinding
     pub(super) source: worth_relational::facade::identity::EntityId,
     pub(super) principal: WorthQueryAuthenticatedExternalPrincipal<S>,
     pub(super) admit: Box<Admit<S, B>>,
-    pub(super) result: Arc<std::sync::Mutex<Option<Box<dyn Any + Send>>>>,
+    pub(super) result: AuthoredStageRunSlot<B::Result, B::Denial>,
 }
 impl<S: ApplicationSchema> CapturedAuthoredEditStage<S> {
     pub fn capture_with<B>(
@@ -233,7 +184,7 @@ impl<S: ApplicationSchema> CapturedAuthoredEditStage<S> {
             + Send
             + Sync
             + 'static,
-        result: Arc<std::sync::Mutex<Option<Box<dyn Any + Send>>>>,
+        result: AuthoredStageRunSlot<B::Result, B::Denial>,
     ) -> Result<Self, WorthQueryOutputDemandDenial>
     where
         B: ApplicationMutationBinding<S>,
@@ -277,7 +228,7 @@ impl<S: ApplicationSchema> CapturedAuthoredEditStage<S> {
             + Send
             + Sync
             + 'static,
-        result: Arc<std::sync::Mutex<Option<Box<dyn Any + Send>>>>,
+        result: AuthoredStageRunSlot<B::Result, B::Denial>,
     ) -> Result<Self, WorthQueryOutputDemandDenial>
     where
         B: ApplicationMutationBinding<S>,
@@ -288,13 +239,18 @@ impl<S: ApplicationSchema> CapturedAuthoredEditStage<S> {
     {
         let application = application.runtime_inner();
         let principal_value = <B::PrincipalIdentityBinding as worth_query_declaration::facade::application_schema::ApplicationScalarValueBinding>::encode(&admitted.principal)
-            .map_err(|cause| stage_admission_refusal::<S, B>(_access, ordinal, format!("principal identity: {cause:?}")))?;
+            .map_err(|cause| stage_admission_refusal::<S, B>(_access, ordinal, super::stage_encoding_denial::StageEncodingDenial::Principal(cause)))?;
         let source = admitted.operation.scope_entity_id();
         let before = admitted
             .operation
             .graph_work()
             .mutation_product()
-            .expect("genuine mutation admission holds its C product")
+            .ok_or_else(|| {
+                WorthQueryOutputDemandDenial::new(
+                    WorthQueryOutputDemandDenialKind::ForeignSource,
+                    "authored stage admission held no product",
+                )
+            })?
             .observation()
             .clone();
         let queries = managed_reads(
@@ -310,17 +266,23 @@ impl<S: ApplicationSchema> CapturedAuthoredEditStage<S> {
             .allowed_graph_contract()
             .read_touch_overlap()
             .clone();
-        let identity = *key
+        let identities = key
             .stage_with_encoded_input::<S, B>(&input, ordinal)
             .map_err(|cause| {
-                WorthQueryOutputDemandDenial::new(
-                    WorthQueryOutputDemandDenialKind::ForeignSource,
-                    format!("stage {ordinal} {} identity: {cause:?}", B::IDENTITY),
+                stage_admission_refusal::<S, B>(
+                    _access,
+                    ordinal,
+                    super::stage_encoding_denial::StageEncodingDenial::Identity(cause),
                 )
-            })?
-            .edit_stage_identity()
-            .expect("canonical stage");
+            })?;
+        let identity = *identities.edit_stage_identity().ok_or_else(|| {
+            WorthQueryOutputDemandDenial::new(
+                WorthQueryOutputDemandDenialKind::ForeignSource,
+                "authored stage has no canonical position",
+            )
+        })?;
         Ok(Self {
+            producer_round_limits: admitted.producer_round_limits,
             source,
             before: before.clone(),
             contracts,
@@ -334,7 +296,9 @@ impl<S: ApplicationSchema> CapturedAuthoredEditStage<S> {
             identity,
             binding: B::IDENTITY,
             executor: Arc::new(TypedStage::<S, B> {
+                identity,
                 original_admission: std::sync::Mutex::new(Some(RetainedAuthoredAdmission {
+                    producer_round_limits: admitted.producer_round_limits,
                     operation: admitted.operation,
                     pending_source: admitted.pending_source,
                 })),

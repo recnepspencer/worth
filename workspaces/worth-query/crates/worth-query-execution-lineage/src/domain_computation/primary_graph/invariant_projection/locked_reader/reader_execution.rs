@@ -15,7 +15,7 @@ pub struct ProjectionExecution<Output> {
     pub exhausted: bool,
     pub stopped: Option<worth_relational::facade::transactions::RelationalExecutionDenialCause>,
 }
-impl<Schema: ApplicationSchema> WorthQueryApplicationInvariantProjectionAuthority<Schema> {
+impl<Schema: ApplicationSchema> WorthQueryApplicationProjectionAuthority<Schema> {
     pub(crate) fn execute_reader<Output>(
         &self,
         execution: &worth_execution::ExecutionRequest<'_, '_>,

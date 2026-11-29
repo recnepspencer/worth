@@ -26,18 +26,28 @@ impl ComponentSelection {
         let AggregateIdentitySource::Components { relations } = &identity.source else {
             return Ok(None);
         };
-        let layout = ComponentSetLayout {
-            member: Arc::from("component-member"),
+        let Ok(member) = pin.schema().entity_registration(identity.member_kind) else {
+            return Ok(None);
+        };
+        let mut sources = Vec::with_capacity(relations.len());
+        for &kind in relations {
+            let Ok(source) = pin.schema().relation_registration(kind) else {
+                return Ok(None);
+            };
+            sources.push((Arc::from(source.kind_name.as_str()), kind));
+        }
+        let description = super::super::schema_layout::ComponentSetDescription {
+            member: Arc::from(member.kind_name.as_str()),
             member_domain: NativeMemberDomain::Entity(identity.member_kind),
             member_kind: identity.member_kind,
             membership_kind,
             definition: identity.definition,
-            sources: relations
-                .iter()
-                .map(|&kind| (Arc::from("component-source"), kind))
-                .collect(),
+            sources: sources.into(),
             source: None,
             carriers: Arc::from([]),
+        };
+        let Some(layout) = ComponentSetBinding::bind(pin.schema(), description) else {
+            return Ok(None);
         };
         let member = body.key().member();
         let graph = CanonicalDigestId::new([1; 32]);

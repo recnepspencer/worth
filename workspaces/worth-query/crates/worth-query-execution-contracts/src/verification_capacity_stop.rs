@@ -60,4 +60,11 @@ worth_query_admission::query_denial_report!(VerificationCapacityStop, denial => 
     }
 });
 
-impl std::error::Error for VerificationCapacityStop {}
+impl std::error::Error for VerificationCapacityStop {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            Self::Meter(cause) => Some(cause),
+            _ => None,
+        }
+    }
+}

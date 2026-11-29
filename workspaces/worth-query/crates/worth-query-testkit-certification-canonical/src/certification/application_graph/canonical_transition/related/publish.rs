@@ -78,18 +78,18 @@ impl OperationHandler<CanonicalSchema, PublishBinding> for Handler {
         &self,
         _: &Changed,
         _: &mut DecisionReader<'_, '_, '_, CanonicalSchema, PublishBinding>,
-    ) -> HandlerResult<(), Denied> {
-        HandlerResult::Completed(())
+    ) -> Result<(), HandlerFailure<Denied>> {
+        Ok(())
     }
     fn build_candidate(
         &self,
         input: &Changed,
         _: (),
         writer: &mut CandidateWriter<'_, CanonicalSchema, PublishBinding>,
-    ) -> HandlerResult<Published, Denied> {
+    ) -> Result<Published, HandlerFailure<Denied>> {
         match writer.emit(ValueChanged::reference(), input.clone()) {
-            Ok(()) => HandlerResult::Completed(Published),
-            Err(cause) => HandlerResult::ExecutionDenied(HandlerExecutionDenial::new(cause)),
+            Ok(()) => Ok(Published),
+            Err(cause) => Err(HandlerFailure::Execution(HandlerExecutionDenial::new(cause))),
         }
     }
 }

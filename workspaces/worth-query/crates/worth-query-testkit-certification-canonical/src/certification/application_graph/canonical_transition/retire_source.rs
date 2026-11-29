@@ -82,20 +82,20 @@ impl OperationHandler<CanonicalSchema, RetireBinding> for Handler {
         &self,
         input: &Input,
         reader: &mut DecisionReader<'_, '_, '_, CanonicalSchema, RetireBinding>,
-    ) -> HandlerResult<WorthQueryInvariantMutationTarget<CanonicalSchema, Document>, Denied> {
+    ) -> Result<WorthQueryInvariantMutationTarget<CanonicalSchema, Document>, HandlerFailure<Denied>> {
         let root = match reader.resolve_entity(
             DocumentIdentityField::at("DocumentIdentityField"),
             input.identity.clone(),
         ) {
             Ok(root) => root,
-            Err(error) => return HandlerResult::ExecutionDenied(error),
+            Err(error) => return Err(HandlerFailure::Execution(error)),
         };
         if let Err(error) = reader.entity(&root, Document::reference()) {
-            return HandlerResult::ExecutionDenied(HandlerExecutionDenial::new(error));
+            return Err(HandlerFailure::Execution(HandlerExecutionDenial::new(error)));
         }
         match reader.mutation_target(&root) {
-            Ok(target) => HandlerResult::Completed(target),
-            Err(error) => HandlerResult::ExecutionDenied(error),
+            Ok(target) => Ok(target),
+            Err(error) => Err(HandlerFailure::Execution(error)),
         }
     }
     fn build_candidate(
@@ -103,16 +103,16 @@ impl OperationHandler<CanonicalSchema, RetireBinding> for Handler {
         _input: &Input,
         target: WorthQueryInvariantMutationTarget<CanonicalSchema, Document>,
         writer: &mut CandidateWriter<'_, CanonicalSchema, RetireBinding>,
-    ) -> HandlerResult<Retired, Denied> {
+    ) -> Result<Retired, HandlerFailure<Denied>> {
         let target = match writer.projected_entity(&target) {
             Ok(target) => target,
             Err(error) => {
-                return HandlerResult::ExecutionDenied(HandlerExecutionDenial::new(error))
+                return Err(HandlerFailure::Execution(HandlerExecutionDenial::new(error)))
             }
         };
         match writer.delete_entity(Document::reference(), &target) {
-            Ok(()) => HandlerResult::Completed(Retired),
-            Err(error) => HandlerResult::ExecutionDenied(HandlerExecutionDenial::new(error)),
+            Ok(()) => Ok(Retired),
+            Err(error) => Err(HandlerFailure::Execution(HandlerExecutionDenial::new(error))),
         }
     }
 }

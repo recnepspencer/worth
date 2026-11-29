@@ -3,8 +3,11 @@ use super::*;
 use worth_relational::facade::{
     runtime::DerivedRelationReadShape as Shape, schema::NativeMemberKey,
 };
-impl<Schema: ApplicationSchema, Operation: ApplicationOperationMarkerIdentity<Schema>>
-    WorthQueryApplicationOperationInvariantProjectionReader<'_, '_, Schema, Operation>
+impl<
+        Schema: ApplicationSchema,
+        Operation: ApplicationOperationMarkerIdentity<Schema>,
+        const MUTABLE: bool,
+    > WorthQueryApplicationOperationInvariantProjectionReader<'_, '_, Schema, Operation, MUTABLE>
 {
     pub fn read_derived<Relation: OperationReads<Operation>, From, To>(
         &mut self,

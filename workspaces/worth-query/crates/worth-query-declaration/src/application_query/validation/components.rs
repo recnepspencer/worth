@@ -10,9 +10,9 @@ pub(super) fn validate(definition: &WorthQueryPortableApplicationQueryParts) -> 
         || selection.query_type() != definition.query_type()
         || selection.set().trim().is_empty()
         || selection.output_name().trim().is_empty()
-        || selection.member() != definition.root_entity()
         || (selection.selection() == ApplicationQueryComponentSelection::OfScopeMember
-            && selection.member() != definition.scope_entity())
+            && (selection.member() != definition.scope_entity()
+                || selection.member() != definition.root_entity()))
         || definition.orbit().is_some()
         || definition.root_paths().is_empty()
         || !definition.predicates().is_empty()

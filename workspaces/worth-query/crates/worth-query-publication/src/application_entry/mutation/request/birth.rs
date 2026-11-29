@@ -1,4 +1,5 @@
 //! Exact birth requirement binding, separate from an existing occurrence.
+use super::workflow::WorkflowBinding;
 use super::{
     ApplicationEncodedInput, ApplicationMutationBinding, ApplicationMutationIdentities,
     ApplicationMutationIdentityDenial, ApplicationMutationIntent, ApplicationSchema,
@@ -28,14 +29,12 @@ where
             worth_query_execution::publication_boundary::workflow_birth::WorkflowBirthAuthoritySlot,
         >,
     ) -> Self {
-        self.workflow_birth_identity = Some(identity);
-        self.workflow_input = Some(input);
-        self.workflow_birth_authority = Some(authority);
+        self.workflow = Some(WorkflowBinding::Birth {
+            identity,
+            input: Some(input),
+            authority: Some(authority),
+        });
         self
-    }
-
-    pub(in crate::application_entry) const fn workflow_birth_identity(&self) -> Option<[u8; 32]> {
-        self.workflow_birth_identity
     }
 
     // The owning request view already borrows its frozen input. Recovery binds
@@ -45,8 +44,11 @@ where
         identity: [u8; 32],
         authority: Option<std::sync::Arc<worth_query_execution::publication_boundary::workflow_birth::WorkflowBirthAuthoritySlot>>,
     ) {
-        self.workflow_birth_identity = Some(identity);
-        self.workflow_birth_authority = authority;
+        self.workflow = Some(WorkflowBinding::Birth {
+            identity,
+            input: None,
+            authority,
+        });
     }
 
     pub(in crate::application_entry) fn identities_with_input<'identity>(

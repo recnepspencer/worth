@@ -7,6 +7,7 @@ use super::super::super::host::Feature;
 use super::super::super::peer_scope::{self, ProbeRefusal, OBSERVED, PRODUCER_PROBE};
 use super::super::super::{query, schema::*};
 use super::{GenerateItem, ResultBinding};
+use worth_query_decl::facade::application_program::PartitionedComputation;
 use worth_query_decl::facade::application_program::*;
 use worth_query_host::facade::application_contribution::*;
 
@@ -70,8 +71,7 @@ impl ApplicationManagedComputation<Catalog, Feature> for Computation {
     type Reuse = Reuse;
     type Stopped = Stopped;
     const IDENTITY: &'static str = "maintained-generated.peer-probe.computation.v1";
-    const EXECUTION: ApplicationComputationExecution =
-        ApplicationComputationExecution::DeterministicPartitioned;
+    type Execution = PartitionedComputation;
 }
 /// The owner never refuses on its own; every stop is a read denial.
 #[derive(Debug)]

@@ -3,14 +3,12 @@ use worth_query_admission::facade::authenticated_principal::{
     WorthQueryRequestInterruption, WorthQueryRequestScope,
 };
 use worth_query_execution_attempt::facade::ports::AuthenticatedPrincipalInternalPort as _;
-use worth_query_execution_lineage::facade::ports::OperationScopeBindingInternalPort as _;
 use worth_query_installation::facade::{
     ApplicationSchema, WorthQueryInstalledApplicationOperation,
 };
 
 use super::super::{
     WorthQueryOperationAuthorizationDenial, WorthQueryOperationAuthorizationDenialKind,
-    WorthQueryOperationScopeBinding,
 };
 use crate::domain_computation::primary_graph::{
     WorthQueryApplicationEntityIdentity, WorthQueryAuthenticatedPrincipal,
@@ -24,21 +22,6 @@ pub use retained_mutation::{
     validate_static_authority_retained, WorthQueryRetainedMutationStaticStop,
 };
 
-pub fn operation_scope_binding<Schema, Principal, PrincipalIdentity, Operation, Input, Scope>(
-    runtime: &WorthQueryPrimaryGraphApplicationRuntime<Schema>,
-    principal: &WorthQueryAuthenticatedPrincipal<Schema, Principal, PrincipalIdentity>,
-    scope: &WorthQueryApplicationEntityIdentity<Schema, Scope>,
-    operation: &WorthQueryInstalledApplicationOperation<Schema, Operation, Input>,
-) -> WorthQueryOperationScopeBinding {
-    WorthQueryOperationScopeBinding::mint(
-        runtime.runtime.authority_identity(),
-        operation.binding_identity(),
-        operation.authority_identity(),
-        principal.principal_entity_id(),
-        scope.entity_id(),
-    )
-}
-
 pub fn validate_installed_operation<S: ApplicationSchema, O, I>(
     runtime: &WorthQueryPrimaryGraphApplicationRuntime<S>,
     operation: &WorthQueryInstalledApplicationOperation<S, O, I>,
@@ -47,14 +30,7 @@ pub fn validate_installed_operation<S: ApplicationSchema, O, I>(
         .runtime
         .installed_packages()
         .validate_application_operation(operation)
-        .map_err(|_| {
-            denial(
-                WorthQueryOperationAuthorizationDenialKind::Refused(
-                    AuthorizationRefusal::StaleInstalledOperation,
-                ),
-                operation.operation(),
-            )
-        })
+        .map_err(|cause| WorthQueryOperationAuthorizationDenial::installed_operation_rejected(operation.operation(), cause))
 }
 
 pub fn validate_static_authority_prefix<Schema, Principal, PrincipalIdentity, Scope>(

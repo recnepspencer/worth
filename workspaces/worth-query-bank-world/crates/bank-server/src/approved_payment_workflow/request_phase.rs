@@ -41,7 +41,7 @@ use worth_query_host::facade::{
         installed_source_reads_on_this_thread_for_test as reads,
         place_managed_computations_on_this_thread_for_test as place,
         WorthQueryApplicationAttemptDenialKind as AttemptKind,
-        WorthQueryExecutionPlacementForTest as Placement,
+        WorthQueryReductionCourtSchedule as Placement,
         WorthQueryManagedApplicationRecoveryDenial as NativeRecovery,
     },
 };
@@ -82,7 +82,7 @@ fn admitted(before: u64) {
 #[test]
 fn owner_acceptance_and_recovery_doors_open_before_their_first_reader() {
     let _observation = worth_query_host::facade::primary_graph::WorthQueryExecutionObservation::install_on_this_thread();
-    for placement in [Placement::Serial, Placement::Leased(NonZeroUsize::MIN)] {
+    for placement in [Placement::SERIAL, Placement::parallel(NonZeroUsize::MIN)] {
         let _restore = Restore(place(placement), bound(None));
         let ready = ReadyPaymentWorld::new(
             "workflow-request-opening",
@@ -221,7 +221,7 @@ fn owner_acceptance_and_recovery_doors_open_before_their_first_reader() {
 #[test]
 fn committed_owner_custody_is_accepted_in_one_request() {
     let _observation = worth_query_host::facade::primary_graph::WorthQueryExecutionObservation::install_on_this_thread();
-    for placement in [Placement::Serial, Placement::Leased(NonZeroUsize::MIN)] {
+    for placement in [Placement::SERIAL, Placement::parallel(NonZeroUsize::MIN)] {
         let _restore = Restore(place(placement), bound(None));
         let ready = ReadyPaymentWorld::from_fixture(
             fixture::ordinary_read_world_with_two_approvers(

@@ -13,9 +13,9 @@ impl<S: ApplicationSchema> Reader<'_, S> {
     /// Read a complete logical component under this installation-owned projection.
     /// The answer retains genuine source and aggregate custody, without issuing
     /// operation decision facts or admitting a different projection's selectors.
-    pub fn graph_component_of<Set, R, M>(
+    pub fn graph_component_of<Set, R, M, Space>(
         &mut self,
-        set: ApplicationComponentSetRef<S, Set, M>,
+        set: ApplicationComponentSetRef<S, Set, M, Space>,
         relation: ApplicationDerivedRelationRef<S, R, M, M>,
         member: &Member<S, M>,
     ) -> Result<Component<S, Set, M>, Denial> {
@@ -54,10 +54,9 @@ impl<S: ApplicationSchema> Reader<'_, S> {
             })?;
         let execution = *self.execution;
         let captured = execution.run_native_with_checkpoint(|context| {
-            if !layout
-                .matches_native_definition(&pin, || AggregateObservation::checkpoint(context))
-                .map_err(|cause| self.walk_stop(cause, set.name()))?
-            {
+            AggregateObservation::checkpoint(context)
+                .map_err(|cause| self.walk_stop(cause, set.name()))?;
+            if !layout.admits_schema(pin.schema()) {
                 return Err(denied());
             }
             storage::aggregate::<NativeMemberKey>(&execution, &allocation, set.name())
@@ -71,19 +70,17 @@ impl<S: ApplicationSchema> Reader<'_, S> {
                 &allocation,
             )?;
             self.admit_aggregate_entities(&aggregate, context, set.name())?;
-            let mut members = storage::vector(&execution, &allocation, aggregate.native().len())
+            let result = storage::vector(&execution, &allocation, aggregate.native().len())
                 .map_err(|cause| self.walk_stop(cause, set.name()))?;
-            for key in aggregate.native().members() {
-                AggregateObservation::checkpoint(context)
-                    .map_err(|cause| self.walk_stop(cause, set.name()))?;
-                members.push(Member::from_aggregate(
-                    self,
-                    key,
-                    &from,
-                    &aggregate,
-                    &allocation,
-                )?);
-            }
+            let members = super::super::graph_member::materialize_cohort(
+                result,
+                aggregate.native().members(),
+                |key| {
+                    AggregateObservation::checkpoint(context)
+                        .map_err(|cause| self.walk_stop(cause, set.name()))?;
+                    Member::from_aggregate(self, key, &from, &aggregate, &allocation)
+                },
+            )?;
             AggregateObservation::checkpoint(context)
                 .map_err(|cause| self.walk_stop(cause, set.name()))?;
             Ok(Component::from_projection(

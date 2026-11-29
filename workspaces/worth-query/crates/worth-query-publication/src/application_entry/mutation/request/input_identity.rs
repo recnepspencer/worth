@@ -33,11 +33,47 @@ where
             return ApplicationMutationIdentities::with_encoded_input(self.key, input)
                 .map_err(WorthQueryApplicationRequestMutationDenial::Identity);
         }
-        match &self.workflow_input {
+        match self.workflow_input() {
             Some(input) => ApplicationMutationIdentities::with_encoded_input(self.key, input),
             None => ApplicationMutationIdentities::encode(self.key, self.request.intent.input()),
         }
         .map_err(WorthQueryApplicationRequestMutationDenial::Identity)
+    }
+
+    /// A prepared candidate outlives its request. Share the encoded input
+    /// while lending the original caller key.
+    pub(in crate::application_entry::mutation) fn candidate_identities(
+        &self,
+        captured: Option<
+            &ApplicationEncodedInput<
+                <Intent::Binding as ApplicationMutationBinding<Schema>>::InputBinding,
+            >,
+        >,
+    ) -> Result<
+        ApplicationMutationIdentities<'key, Schema, Intent::Binding>,
+        WorthQueryApplicationRequestMutationDenial,
+    >
+    where
+        <Intent::Binding as ApplicationMutationBinding<Schema>>::Input: Clone,
+    {
+        use worth_query_declaration::facade::application_operation::ApplicationMutationIdentityDenial;
+        let encode = |input| ApplicationMutationIdentities::with_encoded_input(self.key, input);
+        if let Some(input) = captured.or_else(|| self.workflow_input()) {
+            return encode(input).map_err(WorthQueryApplicationRequestMutationDenial::Identity);
+        }
+        if let Some(input) = self.operation_input {
+            let input = input.as_ref().map_err(|cause| {
+                WorthQueryApplicationRequestMutationDenial::Identity(
+                    ApplicationMutationIdentityDenial::Input(cause.clone()),
+                )
+            })?;
+            return encode(input).map_err(WorthQueryApplicationRequestMutationDenial::Identity);
+        }
+        let input = self
+            .encode_input()
+            .map_err(WorthQueryApplicationRequestMutationDenial::Identity)?;
+        ApplicationMutationIdentities::with_encoded_input(self.key, &input)
+            .map_err(WorthQueryApplicationRequestMutationDenial::Identity)
     }
 
     /// Encodes the request's input once, for binding it to a workflow

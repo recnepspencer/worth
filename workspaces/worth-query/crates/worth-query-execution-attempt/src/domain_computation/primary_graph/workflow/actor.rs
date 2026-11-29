@@ -61,6 +61,7 @@ pub fn decoded_denial(
     use crate::domain_computation::authorization::WorkflowApprovalRequestDecodingDenial as Cause;
     match cause {
         Cause::Actor(cause) => *cause,
+        Cause::Json(cause) => crate::domain_computation::primary_graph::WorthQueryApplicationAttemptDenial::approval_encoding_rejected(subject, cause),
         Cause::InvalidRequest => crate::domain_computation::primary_graph::WorthQueryApplicationAttemptDenial::new(
             crate::domain_computation::primary_graph::WorthQueryApplicationAttemptDenialKind::InvalidAuthoritativeValue, subject),
     }

@@ -41,6 +41,30 @@ pub struct ManagedPhysicalIntegrityScrubHandle {
 }
 
 impl ManagedPhysicalIntegrityScrubHandle {
+    /// Admit one bounded window through the original execution request.
+    pub fn next_window_in(
+        &mut self,
+        request: &worth_execution::ExecutionRequest<'_, '_>,
+    ) -> Result<ManagedPhysicalIntegrityScrubProgress, worth_execution::WorkCeilingDenial> {
+        use worth_execution::WorkCeilingDenial;
+        let bytes = self
+            .request
+            .targets
+            .get(self.next_target)
+            .map_or(0, |target| u64::from(target.declared_bytes()));
+        let (memory, _) = request.run_native_with_checkpoint(|context| {
+            if context.has_accounting() {
+                context.checkpoint(bytes.max(1)).map_err(WorkCeilingDenial::Stopped)?;
+            } else {
+                context.poll().map_err(WorkCeilingDenial::Stopped)?;
+            }
+            request.reserve_retained_memory_in_stage(context, bytes)
+        })?;
+        let _memory = memory?;
+        request.consult()?;
+        Ok(self.next_window())
+    }
+
     pub(in crate::physical_runtime) fn start(
         request: ManagedPhysicalIntegrityScrubRequest,
         owner: &PhysicalIntegrityScrubOwner,

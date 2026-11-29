@@ -154,18 +154,18 @@ impl OperationHandler<IndexedSelectionSchema, InitialBinding> for Handler {
         &self,
         _: &InitialInput,
         reader: &mut DecisionReader<'_, '_, '_, IndexedSelectionSchema, InitialBinding>,
-    ) -> HandlerResult<(), Done> {
+    ) -> Result<(), HandlerFailure<Done>> {
         // Observe ONLY the indexed equality absence — no direct field read on the
         // member we are about to create — so post-reopen invalidation proves the
         // rebased IndexedEntitySelection fact against the cold-rebuilt index.
         let prepared = match reader.prepare_entity_selection(AccountStatus::at("AccountStatus")) {
             Ok(p) => p,
-            Err(e) => return HandlerResult::ExecutionDenied(e),
+            Err(e) => return Err(HandlerFailure::Execution(e)),
         };
         match reader.select_entities_prepared(&prepared, "pending-membership".to_owned(), 2) {
-            Ok(matches) if matches.is_empty() => HandlerResult::Completed(()),
-            Ok(_) => HandlerResult::DomainDenied(Done),
-            Err(e) => HandlerResult::ExecutionDenied(e),
+            Ok(matches) if matches.is_empty() => Ok(()),
+            Ok(_) => Err(HandlerFailure::Domain(Done)),
+            Err(e) => Err(HandlerFailure::Execution(e)),
         }
     }
     fn build_candidate(
@@ -173,7 +173,7 @@ impl OperationHandler<IndexedSelectionSchema, InitialBinding> for Handler {
         input: &InitialInput,
         (): (),
         writer: &mut CandidateWriter<'_, IndexedSelectionSchema, InitialBinding>,
-    ) -> HandlerResult<Done, Done> {
+    ) -> Result<Done, HandlerFailure<Done>> {
         let res = (|| {
             // Rebase the precommit indexed absence of "pending-membership" onto this
             // newly created member in the same candidate.
@@ -204,8 +204,8 @@ impl OperationHandler<IndexedSelectionSchema, InitialBinding> for Handler {
             writer.create_output::<BornDerived>(&derived)
         })();
         match res {
-            Ok(()) => HandlerResult::Completed(Done),
-            Err(e) => HandlerResult::ExecutionDenied(HandlerExecutionDenial::new(e)),
+            Ok(()) => Ok(Done),
+            Err(e) => Err(HandlerFailure::Execution(HandlerExecutionDenial::new(e))),
         }
     }
 }
@@ -217,36 +217,36 @@ impl OperationHandler<IndexedSelectionSchema, PreserveBinding> for Handler {
         &self,
         _: &PreserveInput,
         reader: &mut DecisionReader<'_, '_, '_, IndexedSelectionSchema, PreserveBinding>,
-    ) -> HandlerResult<
+    ) -> Result<
         (
             usize,
             WorthQueryInvariantMutationTarget<IndexedSelectionSchema, Derived>,
         ),
-        Done,
+        HandlerFailure<Done>,
     > {
         let prepared = match reader.prepare_entity_selection(AccountStatus::at("AccountStatus")) {
             Ok(p) => p,
-            Err(e) => return HandlerResult::ExecutionDenied(e),
+            Err(e) => return Err(HandlerFailure::Execution(e)),
         };
         let count =
             match reader.select_entities_prepared(&prepared, "pending-membership".to_owned(), 2) {
                 Ok(matches) => matches.len(),
-                Err(e) => return HandlerResult::ExecutionDenied(e),
+                Err(e) => return Err(HandlerFailure::Execution(e)),
             };
         let prior = match reader
             .prior_output_preserved_or_created::<PreserveBinding, KeptDerived, InitialBinding, BornDerived>()
         {
             Ok(p) => p,
-            Err(e) => return HandlerResult::ExecutionDenied(e),
+            Err(e) => return Err(HandlerFailure::Execution(e)),
         };
         if let Err(e) = reader.field(&prior, DerivedMarker::at("DerivedMarker")) {
-            return HandlerResult::ExecutionDenied(e);
+            return Err(HandlerFailure::Execution(e));
         }
         let target = match reader.mutation_target(&prior) {
             Ok(t) => t,
-            Err(e) => return HandlerResult::ExecutionDenied(e),
+            Err(e) => return Err(HandlerFailure::Execution(e)),
         };
-        HandlerResult::Completed((count, target))
+        Ok((count, target))
     }
     fn build_candidate(
         &self,
@@ -256,7 +256,7 @@ impl OperationHandler<IndexedSelectionSchema, PreserveBinding> for Handler {
             WorthQueryInvariantMutationTarget<IndexedSelectionSchema, Derived>,
         ),
         writer: &mut CandidateWriter<'_, IndexedSelectionSchema, PreserveBinding>,
-    ) -> HandlerResult<Done, Done> {
+    ) -> Result<Done, HandlerFailure<Done>> {
         let res = (|| {
             let derived = writer.projected_entity(&target)?;
             writer.write_field(
@@ -267,8 +267,8 @@ impl OperationHandler<IndexedSelectionSchema, PreserveBinding> for Handler {
             writer.preserve_output::<KeptDerived>(&derived)
         })();
         match res {
-            Ok(()) => HandlerResult::Completed(Done),
-            Err(e) => HandlerResult::ExecutionDenied(HandlerExecutionDenial::new(e)),
+            Ok(()) => Ok(Done),
+            Err(e) => Err(HandlerFailure::Execution(HandlerExecutionDenial::new(e))),
         }
     }
 }
@@ -280,18 +280,18 @@ impl OperationHandler<IndexedSelectionSchema, UpdateStatusBinding> for Handler {
         &self,
         input: &UpdateStatusInput,
         reader: &mut DecisionReader<'_, '_, '_, IndexedSelectionSchema, UpdateStatusBinding>,
-    ) -> HandlerResult<WorthQueryInvariantMutationTarget<IndexedSelectionSchema, Account>, Done>
+    ) -> Result<WorthQueryInvariantMutationTarget<IndexedSelectionSchema, Account>, HandlerFailure<Done>>
     {
         let account = match reader.resolve_entity(AccountKey::at("AccountKey"), input.key.clone()) {
             Ok(a) => a,
-            Err(e) => return HandlerResult::ExecutionDenied(e),
+            Err(e) => return Err(HandlerFailure::Execution(e)),
         };
         if let Err(e) = reader.field(&account, AccountStatus::at("AccountStatus")) {
-            return HandlerResult::ExecutionDenied(e);
+            return Err(HandlerFailure::Execution(e));
         }
         match reader.mutation_target(&account) {
-            Ok(t) => HandlerResult::Completed(t),
-            Err(e) => HandlerResult::ExecutionDenied(e),
+            Ok(t) => Ok(t),
+            Err(e) => Err(HandlerFailure::Execution(e)),
         }
     }
     fn build_candidate(
@@ -299,7 +299,7 @@ impl OperationHandler<IndexedSelectionSchema, UpdateStatusBinding> for Handler {
         input: &UpdateStatusInput,
         target: WorthQueryInvariantMutationTarget<IndexedSelectionSchema, Account>,
         writer: &mut CandidateWriter<'_, IndexedSelectionSchema, UpdateStatusBinding>,
-    ) -> HandlerResult<Done, Done> {
+    ) -> Result<Done, HandlerFailure<Done>> {
         let res = (|| {
             let account = writer.projected_entity(&target)?;
             writer.write_field(
@@ -309,8 +309,8 @@ impl OperationHandler<IndexedSelectionSchema, UpdateStatusBinding> for Handler {
             )
         })();
         match res {
-            Ok(()) => HandlerResult::Completed(Done),
-            Err(e) => HandlerResult::ExecutionDenied(HandlerExecutionDenial::new(e)),
+            Ok(()) => Ok(Done),
+            Err(e) => Err(HandlerFailure::Execution(HandlerExecutionDenial::new(e))),
         }
     }
 }

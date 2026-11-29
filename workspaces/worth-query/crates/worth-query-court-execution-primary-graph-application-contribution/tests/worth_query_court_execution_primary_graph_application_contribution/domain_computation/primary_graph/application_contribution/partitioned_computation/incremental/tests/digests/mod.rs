@@ -1,4 +1,5 @@
 //! Real serialization entries distinguish unretained execution from reuse-off.
+use worth_query_declaration::facade::application_program::PartitionedComputation;
 use worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::application_contribution::partitioned_computation::attribution_tests::Artifact;
 use worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::application_contribution::partitioned_computation::attribution_tests::Reuse;
 use worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::application_contribution::partitioned_computation::attribution_tests::Stopped;
@@ -7,7 +8,6 @@ use serde::Serialize;
 use serde::Serializer;
 use std::sync::atomic::AtomicUsize;
 use std::sync::atomic::Ordering;
-use worth_query_declaration::facade::application_program::ApplicationComputationExecution;
 use worth_query_declaration::facade::application_program::ApplicationComputationInput;
 use worth_query_declaration::facade::application_program::ApplicationComputationPartition;
 
@@ -43,8 +43,7 @@ impl ApplicationManagedComputation<Schema, Feature> for Digests {
     type Reuse = Reuse;
     type Stopped = Stopped;
     const IDENTITY: &'static str = "courtroom-digest-computation";
-    const EXECUTION: ApplicationComputationExecution =
-        ApplicationComputationExecution::DeterministicPartitioned;
+    type Execution = PartitionedComputation;
 }
 pub struct DigestOwner;
 impl WorthQueryPartitionedComputationOwner<Schema, Feature, Digests> for DigestOwner {

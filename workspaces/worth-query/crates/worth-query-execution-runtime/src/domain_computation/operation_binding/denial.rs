@@ -52,4 +52,8 @@ worth_query_admission::query_denial_report!(WorthQueryExecutionOperationBindingD
     }
 });
 
-impl std::error::Error for WorthQueryExecutionOperationBindingDenial {}
+impl std::error::Error for WorthQueryExecutionOperationBindingDenial {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        None
+    }
+}

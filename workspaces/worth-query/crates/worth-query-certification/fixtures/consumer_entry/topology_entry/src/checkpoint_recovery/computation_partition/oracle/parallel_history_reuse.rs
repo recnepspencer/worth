@@ -73,9 +73,9 @@ fn case_at(change: Change, prior: usize, current: usize, reuse: bool) {
     use worth_query_host::facade::primary_graph::{
         advancement_observations_on_this_thread_for_test as observations,
         place_managed_computations_on_this_thread_for_test as place,
-        WorthQueryExecutionPlacementForTest as Placement,
+        WorthQueryReductionCourtSchedule as Placement,
     };
-    let previous = place(Placement::Leased(
+    let previous = place(Placement::parallel(
         std::num::NonZeroUsize::new(prior).unwrap(),
     ));
     struct Restore(Placement);
@@ -199,7 +199,7 @@ fn case_at(change: Change, prior: usize, current: usize, reuse: bool) {
             "membership and item-digest edits change modeled compute work"
         );
     }
-    place(Placement::Leased(
+    place(Placement::parallel(
         std::num::NonZeroUsize::new(current).unwrap(),
     ));
     observations();

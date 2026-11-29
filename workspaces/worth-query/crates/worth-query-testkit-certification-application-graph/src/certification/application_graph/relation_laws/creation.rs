@@ -101,17 +101,17 @@ impl<L: LawPolicy> OperationHandler<GraphSchema<L>, CreateBinding<L>> for Create
         &self,
         input: &CreateNodeInput,
         reader: &mut DecisionReader<'_, '_, '_, GraphSchema<L>, CreateBinding<L>>,
-    ) -> HandlerResult<
+    ) -> Result<
         WorthQueryInvariantMutationTarget<GraphSchema<L>, GraphNode<GraphSchema<L>>>,
-        GraphDenial,
+        HandlerFailure<GraphDenial>,
     > {
         let source = match reader.resolve_entity(node_key::<GraphSchema<L>>(), input.context) {
             Ok(value) => value,
-            Err(error) => return HandlerResult::ExecutionDenied(error),
+            Err(error) => return Err(HandlerFailure::Execution(error)),
         };
         match reader.mutation_target(&source) {
-            Ok(value) => HandlerResult::Completed(value),
-            Err(error) => HandlerResult::ExecutionDenied(error),
+            Ok(value) => Ok(value),
+            Err(error) => Err(HandlerFailure::Execution(error)),
         }
     }
     fn build_candidate(
@@ -119,7 +119,7 @@ impl<L: LawPolicy> OperationHandler<GraphSchema<L>, CreateBinding<L>> for Create
         input: &CreateNodeInput,
         source: WorthQueryInvariantMutationTarget<GraphSchema<L>, GraphNode<GraphSchema<L>>>,
         writer: &mut CandidateWriter<'_, GraphSchema<L>, CreateBinding<L>>,
-    ) -> HandlerResult<Edited, GraphDenial> {
+    ) -> Result<Edited, HandlerFailure<GraphDenial>> {
         let build = |writer: &mut CandidateWriter<'_, GraphSchema<L>, CreateBinding<L>>| {
             let source = writer.projected_entity(&source)?;
             let key = WorthQueryApplicationEntityKey::new(format!("node-{}", input.key)).unwrap();
@@ -156,8 +156,8 @@ impl<L: LawPolicy> OperationHandler<GraphSchema<L>, CreateBinding<L>> for Create
             Ok::<(), WorthQueryApplicationAttemptDenial>(())
         };
         match build(writer) {
-            Ok(()) => HandlerResult::Completed(Edited),
-            Err(error) => HandlerResult::ExecutionDenied(HandlerExecutionDenial::new(error)),
+            Ok(()) => Ok(Edited),
+            Err(error) => Err(HandlerFailure::Execution(HandlerExecutionDenial::new(error))),
         }
     }
 }

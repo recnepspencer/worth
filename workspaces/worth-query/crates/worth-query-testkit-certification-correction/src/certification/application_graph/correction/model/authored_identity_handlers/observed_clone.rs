@@ -12,23 +12,23 @@ impl OperationHandler<NumericSchema, Binding> for Handler {
         &self,
         input: &CloneNumber,
         reader: &mut DecisionReader<'_, '_, '_, NumericSchema, Binding>,
-    ) -> HandlerResult<Snapshot, MissingValue> {
+    ) -> Result<Snapshot, HandlerFailure<MissingValue>> {
         let parent = match reader.resolve_entity(Key::at("Key"), input.key.clone()) {
             Ok(parent) => parent,
-            Err(cause) => return HandlerResult::ExecutionDenied(cause),
+            Err(cause) => return Err(HandlerFailure::Execution(cause)),
         };
         macro_rules! read {
             ($Field:ty) => {
                 match reader.field(&parent, <$Field>::at(stringify!($Field))) {
                     Ok(Some(value)) => value,
-                    Ok(None) => return HandlerResult::DomainDenied(MissingValue),
-                    Err(cause) => return HandlerResult::ExecutionDenied(cause),
+                    Ok(None) => return Err(HandlerFailure::Domain(MissingValue)),
+                    Err(cause) => return Err(HandlerFailure::Execution(cause)),
                 }
             };
         }
         let key = read!(Key);
         if key != input.key || input.name == key {
-            return HandlerResult::DomainDenied(MissingValue);
+            return Err(HandlerFailure::Domain(MissingValue));
         }
         let image = Restore {
             key,
@@ -41,11 +41,11 @@ impl OperationHandler<NumericSchema, Binding> for Handler {
             collateral: None,
         };
         if let Err(cause) = reader.entity(&parent, Number::reference()) {
-            return HandlerResult::ExecutionDenied(cause);
+            return Err(HandlerFailure::Execution(cause));
         }
         match reader.mutation_target(&parent) {
-            Ok(parent) => HandlerResult::Completed(Snapshot { parent, image }),
-            Err(cause) => HandlerResult::ExecutionDenied(cause),
+            Ok(parent) => Ok(Snapshot { parent, image }),
+            Err(cause) => Err(HandlerFailure::Execution(cause)),
         }
     }
     fn build_candidate(
@@ -53,14 +53,14 @@ impl OperationHandler<NumericSchema, Binding> for Handler {
         _: &CloneNumber,
         Snapshot { parent, image }: Snapshot,
         writer: &mut CandidateWriter<'_, NumericSchema, Binding>,
-    ) -> HandlerResult<Edited, MissingValue> {
+    ) -> Result<Edited, HandlerFailure<MissingValue>> {
         let result = (|| {
             creation!(@image writer, parent, image);
             Ok::<(), HandlerExecutionDenial>(())
         })();
         match result {
-            Ok(()) => HandlerResult::Completed(Edited),
-            Err(cause) => HandlerResult::ExecutionDenied(cause),
+            Ok(()) => Ok(Edited),
+            Err(cause) => Err(HandlerFailure::Execution(cause)),
         }
     }
 }

@@ -1,3 +1,4 @@
+mod authored_stage_cause;
 pub mod settlement_provenance;
 pub use settlement_provenance::WorthQueryOutputSettlementProvenanceDenial;
 pub mod cleanup_custody;
@@ -32,6 +33,7 @@ pub struct WorthQueryOutputDemandDenial {
 
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
 struct DemandDenialEvidence {
+    authored_stage: Option<authored_stage_cause::AuthoredStageCause>,
     recovered_publication: Option<crate::domain_computation::primary_graph::provider::WorthQueryRecoveredApplicationCommitReceipt>,
     managed_source_query: Option<std::sync::Arc<crate::domain_computation::primary_graph::application_query::managed_index::WorthQueryManagedIndexDenial>>,
     managed_index: Option<crate::domain_computation::primary_graph::application_query::managed_index::WorthQueryManagedIndexWorkDenial>,

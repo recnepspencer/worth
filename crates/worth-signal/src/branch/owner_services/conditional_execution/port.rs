@@ -22,6 +22,7 @@ where
     pub(super) definition: SignalInstalledDefinitionBinding,
     pub(super) incarnation: SignalBranchCellIncarnation,
     pub(super) authority: Arc<SignalConditionalServiceAuthority>,
+    pub(super) temporal_lineage: Arc<SignalConditionalServiceAuthority>,
     pub(super) source_authority: worth_proof::ConditionalSourceObservationAuthority,
     pub(super) claimant: crate::data::aspect::SignalAspectLoweringOwner,
     pub(super) _issuance_basis_custody: Arc<super::SignalRetainedExecutionBasis>,

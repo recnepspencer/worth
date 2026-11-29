@@ -103,7 +103,7 @@ impl WorthQueryUserFacingRefusal for WorthQueryApplicationRequestMutationDenial 
             Self::WorkflowCapturedInput(_) => BAD_INPUT,
             Self::Handler(cause) => cause.user_summary(),
             Self::SourceExpectation(_) | Self::WorkflowTransitionCurrentness(_) => STALE,
-            Self::Idempotency(_) | Self::PreparationSpent => ALREADY_DONE,
+            Self::Idempotency(_) => ALREADY_DONE,
             Self::ProductSelection(_) => BUSY,
             Self::ApplicationProgramRequired
             | Self::ApplicationProgramMismatch

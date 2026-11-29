@@ -1,4 +1,5 @@
 //! Producer families with one whole-entity realization owner each.
+use worth_query_host::facade::primary_graph::HandlerFailure;
 use super::realization::*;
 use super::*;
 macro_rules! split_phase {
@@ -87,7 +88,7 @@ macro_rules! split_phase {
                 fn declared_durable_capabilities() -> Option<&'static [worth_query_host::facade::primary_graph::WorthQueryOperationDurableCapability]> {
                     Some(&[worth_query_host::facade::primary_graph::WorthQueryOperationDurableCapability::RelationalMutation])
                 }
-                fn decide(&self, input: &Input, reader: &mut DecisionReader<'_, '_, '_, Schema, Binding>) -> HandlerResult<PublicationDecision, Denial> {
+                fn decide(&self, input: &Input, reader: &mut DecisionReader<'_, '_, '_, Schema, Binding>) -> Result<PublicationDecision, HandlerFailure<Denial>> {
                     let result = (|| {
                         let source = reader.resolve_entity(Key::at("Key"), input.0.key.clone())?;
                         let prior = if $preserve { Some(reader.prior_output_preserved_or_created::<preserve::Binding, preserve::Output, initial::Binding, initial::Output>()?) }
@@ -145,9 +146,9 @@ macro_rules! split_phase {
                             } else { None },
                         }))
                     })();
-                    match result { Ok(Ok(decision)) => HandlerResult::Completed(decision), Ok(Err(denial)) => HandlerResult::DomainDenied(denial), Err(error) => HandlerResult::ExecutionDenied(error) }
+                    match result { Ok(Ok(decision)) => Ok(decision), Ok(Err(denial)) => Err(HandlerFailure::Domain(denial)), Err(error) => Err(HandlerFailure::Execution(error)) }
                 }
-                fn build_candidate(&self, input: &Input, decision: PublicationDecision, writer: &mut CandidateWriter<'_, Schema, Binding>) -> HandlerResult<(), Denial> {
+                fn build_candidate(&self, input: &Input, decision: PublicationDecision, writer: &mut CandidateWriter<'_, Schema, Binding>) -> Result<(), HandlerFailure<Denial>> {
                     let result = (|| {
                         let source = writer.projected_entity(&decision.source)?;
                         let output = match &decision.realization {
@@ -193,7 +194,7 @@ macro_rules! split_phase {
                         }
                         Ok::<_, WorthQueryApplicationAttemptDenial>(())
                     })();
-                    match result { Ok(()) => HandlerResult::Completed(()), Err(error) => HandlerResult::ExecutionDenied(HandlerExecutionDenial::new(error)) }
+                    match result { Ok(()) => Ok(()), Err(error) => Err(HandlerFailure::Execution(HandlerExecutionDenial::new(error))) }
                 }
             }
             pub fn declare(schema: ApplicationSchemaDeclarationBuilder<Schema>) -> ApplicationSchemaDeclarationBuilder<Schema> {

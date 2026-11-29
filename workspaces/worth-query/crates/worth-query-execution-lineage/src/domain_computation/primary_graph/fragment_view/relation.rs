@@ -1,10 +1,10 @@
 //! Fragment traversal delegates to the original tracked adjacency read.
-use super::{FragmentDenial, ObservedEntity, Reading, View};
+use super::{FragmentDenial, ObservedEntity, ReadPort, Reading, View};
 use std::marker::PhantomData;
 use worth_query_declaration::facade::application_schema::fragment::{
     Entity, Fragment, In, Relation,
 };
-impl<F: Fragment> View<'_, F, Reading<'_>> {
+impl<F: Fragment, Port: ReadPort + ?Sized> View<'_, F, Reading<'_, Port>> {
     #[inline(always)]
     pub fn relations_from<E, R, EP, RP>(
         &mut self,

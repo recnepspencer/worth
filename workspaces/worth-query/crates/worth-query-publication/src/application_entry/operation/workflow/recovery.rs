@@ -51,7 +51,7 @@ where
             .description
             .request_view(request, &source.installed_action);
         let prepared = source
-            .authorize_recovery_view(phase, request, &mut native)
+            .authorize_recovery_view(phase, request, native)
             .map_err(WorthQueryWorkflowEffectRecoveryDenial::Admission)?;
         let custody = WorthQueryWorkflowAdvanceAdapter::resolve_guarded_operation_custody(
             phase,

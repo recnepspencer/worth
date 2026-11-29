@@ -40,13 +40,13 @@ impl<S: Scenario> OperationHandler<S, BirthBinding<S>> for Handler {
         &self,
         input: &Birth,
         reader: &mut DecisionReader<'_, '_, '_, S, BirthBinding<S>>,
-    ) -> HandlerResult<WorthQueryInvariantMutationTarget<S, Node<S>>, ()> {
+    ) -> Result<WorthQueryInvariantMutationTarget<S, Node<S>>, HandlerFailure<()>> {
         let result = reader
             .resolve_entity(schema::id::<S>(), input.id)
             .and_then(|source| reader.mutation_target(&source));
         match result {
-            Ok(source) => HandlerResult::Completed(source),
-            Err(cause) => HandlerResult::ExecutionDenied(cause),
+            Ok(source) => Ok(source),
+            Err(cause) => Err(HandlerFailure::Execution(cause)),
         }
     }
     fn build_candidate(
@@ -54,7 +54,7 @@ impl<S: Scenario> OperationHandler<S, BirthBinding<S>> for Handler {
         _: &Birth,
         source: WorthQueryInvariantMutationTarget<S, Node<S>>,
         writer: &mut CandidateWriter<'_, S, BirthBinding<S>>,
-    ) -> HandlerResult<(), ()> {
+    ) -> Result<(), HandlerFailure<()>> {
         let result = (|| {
             let source = writer.projected_entity(&source)?;
             let foreign = writer.create_entity_in_context(
@@ -72,8 +72,8 @@ impl<S: Scenario> OperationHandler<S, BirthBinding<S>> for Handler {
             writer.create_output::<Created<S>>(&foreign)
         })();
         match result {
-            Ok(()) => HandlerResult::Completed(()),
-            Err(cause) => HandlerResult::ExecutionDenied(HandlerExecutionDenial::new(cause)),
+            Ok(()) => Ok(()),
+            Err(cause) => Err(HandlerFailure::Execution(HandlerExecutionDenial::new(cause))),
         }
     }
 }

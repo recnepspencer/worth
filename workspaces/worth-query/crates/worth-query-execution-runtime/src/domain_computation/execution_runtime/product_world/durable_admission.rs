@@ -79,4 +79,8 @@ worth_query_admission::query_denial_report!(WorthQueryDurableStateAdmissionDenia
     }
 });
 
-impl std::error::Error for WorthQueryDurableStateAdmissionDenial {}
+impl std::error::Error for WorthQueryDurableStateAdmissionDenial {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        None
+    }
+}

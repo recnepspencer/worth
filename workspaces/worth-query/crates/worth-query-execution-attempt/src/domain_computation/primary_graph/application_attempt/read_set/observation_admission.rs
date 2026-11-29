@@ -109,10 +109,6 @@ pub(super) fn graph_read_scope_matches_key(
 ) -> bool {
     match (scope, key) {
         (
-            WorthQueryOperationGraphReadScope::DerivedSource(scope),
-            WorthQueryApplicationFactKey::ComponentSelection(key),
-        ) => key.matches_derived_scope(scope),
-        (
             WorthQueryOperationGraphReadScope::Components(scope),
             WorthQueryApplicationFactKey::ComponentSelection(key),
         ) => key.matches_scope(scope),

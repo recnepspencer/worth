@@ -26,7 +26,7 @@ where
     /// no operation idempotency or outbox record is registered here.
     /// The caller lends the installed advancement that owns this preparation.
     pub fn prepare_program_migration(
-        mut self,
+        self,
         phase: &AdvancementPhase<'_>,
         target: &worth_query_declaration::facade::application_program::ApplicationProgramRevision,
         allocation_policy: ExecutionAllocationPolicy<'_, '_>,
@@ -50,24 +50,27 @@ where
             .application
             .admit_program_migration::<Intent::Binding>(target)
             .map_err(WorthQueryApplicationProgramMigrationPreparationDenial::Migration)?;
-        let staged = self
-            .stage()
-            .map_err(WorthQueryApplicationProgramMigrationPreparationDenial::Request)?;
-        let identities = self
+        let (admitted_request, staged) = self.stage();
+        let identities = admitted_request
             .identities()
             .map_err(WorthQueryApplicationProgramMigrationPreparationDenial::Request)?;
-        let mut prepared = super::super::authorization::prepare(phase, &self, &identities, staged)
-            .map_err(WorthQueryApplicationProgramMigrationPreparationDenial::Request)?;
+        let mut prepared =
+            super::super::authorization::prepare(phase, &admitted_request, &identities, staged)
+                .map_err(WorthQueryApplicationProgramMigrationPreparationDenial::Request)?;
         if let Some(pending) = prepared.pending_source.take() {
             pending
-                .consume_into(self.request.application, phase, &mut prepared.admission)
+                .consume_into(
+                    admitted_request.request.application,
+                    phase,
+                    &mut prepared.admission,
+                )
                 .map_err(|denial| {
                     WorthQueryApplicationProgramMigrationPreparationDenial::Request(
                         WorthQueryApplicationRequestMutationDenial::SourceExpectation(denial),
                     )
                 })?;
         }
-        let completed = match self
+        let completed = match admitted_request
             .request
             .application
             .execute_mutation_handler::<Intent::Binding>(
@@ -106,7 +109,8 @@ where
                 );
             }
         };
-        self.request
+        admitted_request
+            .request
             .application
             .seal_program_migration(admitted, completed)
             .map(WorthQueryApplicationProgramMigrationPreparationOutcome::Prepared)

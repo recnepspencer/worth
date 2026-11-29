@@ -103,4 +103,11 @@ impl WorthQueryPerformedRelationalProductChangeDeliveryDenial {
 
 worth_query_admission::query_denial_report!(WorthQueryPerformedRelationalProductChangeDeliveryDenial, _denial => worth_query_admission::query_denial_description!("query.runtime.performed_relational_product_change_delivery", InvalidInput, "Performed relational product change delivery denied."));
 
-impl std::error::Error for WorthQueryPerformedRelationalProductChangeDeliveryDenial {}
+impl std::error::Error for WorthQueryPerformedRelationalProductChangeDeliveryDenial {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match &self.kind {
+            WorthQueryPerformedRelationalProductChangeDeliveryDenialKind::ExecutionRequest(cause) => Some(cause),
+            _ => None,
+        }
+    }
+}

@@ -25,6 +25,8 @@ pub use worth_query_execution_contracts::facade::{
 pub use worth_query_execution_lineage::facade::primary_graph::application_attempt::compare_and_commit::commit_outcome::denial::advancement::WorthQueryAdvancementDenialCommitExt;
 pub use crate::domain_computation::primary_graph::application_contribution::producer::synchronous_outputs::capture::EffectProgramSynchronousOutputsExt;
 
+pub use crate::domain_computation::primary_graph::application_installation::WorthQueryBoundProgramRecoverySource;
+
 pub mod original_read_outputs {
     pub use crate::domain_computation::primary_graph::application_query::observed_source::capture_original_operation_source;
     pub use crate::domain_computation::primary_graph::WorthQueryOriginalReadOutputDenial;
@@ -144,7 +146,7 @@ pub mod authored_edit {
     pub use crate::domain_computation::primary_graph::application_contribution::authored_edit::{
         order_authored_stages, stage_admission_refusal, with_resolved_edit_envelope,
         AuthoredEditStageAdmission, AuthoredEditStageCapture, AuthoredEditStageContext,
-        AuthoredEnvelopeResolution, AuthoredEnvelopeResolutionPurpose, AuthoredStageDomainDenial,
+        AuthoredEnvelopeResolution, AuthoredEnvelopeResolutionDenial, AuthoredEnvelopeResolutionPurpose, AuthoredStageRun, AuthoredStageRunSlot,
         AuthoredStageExecutionCause, AuthoredStageExecutionDenial, CapturedAuthoredEditStage,
         DeclaredEditDependency, DeclaredEditOrderRefusal, DeclaredEditParticipant,
         DeclaredEditReadScope, DeclaredEditScopeCycle, DeclaredEditStage, DeclaredQueryRead,

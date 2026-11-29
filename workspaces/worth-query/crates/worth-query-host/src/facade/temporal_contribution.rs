@@ -24,10 +24,11 @@ pub use crate::temporal_contribution::{
     WorthQueryRecurringClock, WorthQueryRecurringConfig, WorthQueryRecurringFire,
     WorthQueryRecurringFireDenial, WorthQueryRecurringFireHook, WorthQueryRecurringGate,
     WorthQueryRecurringGateBinding, WorthQueryRecurringInvoker, WorthQueryRecurringLifecycle,
-    WorthQueryRecurringLifecycleBinding, WorthQueryRecurringNode, WorthQueryRecurringOccurrence,
-    WorthQueryRecurringOccurrenceBinding, WorthQueryRecurringOwner, WorthQueryRecurringProjector,
-    WorthQueryRecurringRow, WorthQueryRecurringRuleIdentity, WorthQueryRecurringRuleRefusal,
-    WorthQueryRecurringScheduleDecision, WorthQueryRecurringTargetedFireHook,
+    WorthQueryRecurringLifecycleBinding, WorthQueryRecurringNode, WorthQueryRecurringNodeDenial,
+    WorthQueryRecurringOccurrence, WorthQueryRecurringOccurrenceBinding, WorthQueryRecurringOwner,
+    WorthQueryRecurringProjector, WorthQueryRecurringRow, WorthQueryRecurringRuleIdentity,
+    WorthQueryRecurringRuleRefusal, WorthQueryRecurringScheduleDecision,
+    WorthQueryRecurringTargetedFireHook,
 };
 
 pub use worth_query_declaration::facade::conditional::*;

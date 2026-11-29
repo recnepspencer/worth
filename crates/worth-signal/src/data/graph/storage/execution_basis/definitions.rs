@@ -32,8 +32,7 @@ pub(in crate::data::graph) struct SignalExecutionDefinitions {
 }
 
 impl SignalExecutionDefinitions {
-    #[cfg(test)]
-    pub(super) fn contains_node(&self, node: crate::data::handle::NodeId) -> bool {
+    pub(in crate::data::graph) fn contains_node(&self, node: crate::data::handle::NodeId) -> bool {
         self.nodes
             .get(node.index() as usize)
             .is_some_and(|slot| slot.is_occupied() && slot.generation == node.generation())

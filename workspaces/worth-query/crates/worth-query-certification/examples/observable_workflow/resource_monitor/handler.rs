@@ -23,9 +23,9 @@ impl OperationHandler<DocumentRetentionSchema, MonitorBinding> for Handler {
         &self,
         input: &MonitorInput,
         reader: &mut DecisionReader<'_, '_, '_, DocumentRetentionSchema, MonitorBinding>,
-    ) -> HandlerResult<
+    ) -> Result<
         WorthQueryInvariantMutationTarget<DocumentRetentionSchema, Document>,
-        SetRetentionDenial,
+        HandlerFailure<SetRetentionDenial>,
     > {
         let mut observe = || {
             let document = reader.resolve_entity(
@@ -39,8 +39,8 @@ impl OperationHandler<DocumentRetentionSchema, MonitorBinding> for Handler {
             reader.mutation_target(&document)
         };
         match observe() {
-            Ok(target) => HandlerResult::Completed(target),
-            Err(cause) => HandlerResult::ExecutionDenied(cause),
+            Ok(target) => Ok(target),
+            Err(cause) => Err(HandlerFailure::Execution(cause)),
         }
     }
     fn build_candidate(
@@ -48,7 +48,7 @@ impl OperationHandler<DocumentRetentionSchema, MonitorBinding> for Handler {
         input: &MonitorInput,
         target: WorthQueryInvariantMutationTarget<DocumentRetentionSchema, Document>,
         writer: &mut CandidateWriter<'_, DocumentRetentionSchema, MonitorBinding>,
-    ) -> HandlerResult<DocumentRetentionWritten, SetRetentionDenial> {
+    ) -> Result<DocumentRetentionWritten, HandlerFailure<SetRetentionDenial>> {
         let mut apply = || -> Result<(), HandlerExecutionDenial> {
             let document = writer
                 .projected_entity(&target)
@@ -71,10 +71,10 @@ impl OperationHandler<DocumentRetentionSchema, MonitorBinding> for Handler {
                 .map_err(HandlerExecutionDenial::new)
         };
         match apply() {
-            Ok(()) => HandlerResult::Completed(DocumentRetentionWritten {
+            Ok(()) => Ok(DocumentRetentionWritten {
                 retention_days: input.retention_days,
             }),
-            Err(cause) => HandlerResult::ExecutionDenied(cause),
+            Err(cause) => Err(HandlerFailure::Execution(cause)),
         }
     }
 }

@@ -13,7 +13,7 @@ use worth_query_host::facade::{
         bound_advancement_requests_on_this_thread_for_test as bound,
         installed_source_reads_on_this_thread_for_test as reads,
         place_managed_computations_on_this_thread_for_test as place,
-        WorthQueryExecutionPlacementForTest as Placement,
+        WorthQueryReductionCourtSchedule as Placement,
     },
 };
 struct Restore(Placement, Option<worth_foundational::ExecutionBudget>);
@@ -32,7 +32,7 @@ fn assert_refused(denial: BankEstateProgressionDenial, placement: Placement, mem
     };
     match (placement, memory) {
         (_, false) => assert_eq!(cause, Denial::Resource(Resource::WorkExhausted)),
-        (Placement::Serial | Placement::Leased(_), true) => {
+        (Placement::Physical(_), true) => {
             let Denial::Resource(Resource::MemoryLimit {
                 level,
                 requested,
@@ -45,7 +45,7 @@ fn assert_refused(denial: BankEstateProgressionDenial, placement: Placement, mem
             assert_eq!(admitted, 0);
             assert!(requested > 0);
         }
-        (Placement::World | Placement::Certified { .. }, true) => {
+        (Placement::Installed | Placement::Certified { .. }, true) => {
             panic!("the custody matrix selects serial and leased placement explicitly")
         }
     }
@@ -54,7 +54,7 @@ fn assert_refused(denial: BankEstateProgressionDenial, placement: Placement, mem
 #[test]
 fn delegation_refuses_before_its_admitted_principal_reader() {
     let _observation = worth_query_host::facade::primary_graph::WorthQueryExecutionObservation::install_on_this_thread();
-    for placement in [Placement::Serial, Placement::Leased(NonZeroUsize::MIN)] {
+    for placement in [Placement::SERIAL, Placement::parallel(NonZeroUsize::MIN)] {
         let _restore = Restore(place(placement), bound(None));
         for refusal in [None, Some(false), Some(true)] {
             bound(None);

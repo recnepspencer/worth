@@ -136,7 +136,7 @@ pub fn capture(resource_request: worth_execution::ExecutionRequest<'_, '_>, plac
             IntentEffectField::at("IntentEffectField"),
             "payload".to_string(),
         );
-        if matches!(placement, Placement::Leased(_)) {
+        if matches!(placement, Placement::Physical(placement) if placement != worth_execution::workers::ExecutionPlacement::Serial) {
             println!(
                 "{LEASED_DIGEST}{:?}",
                 (

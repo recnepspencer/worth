@@ -1,7 +1,7 @@
 use super::*;
 
 use worth_query_host::facade::primary_graph::{
-    CandidateWriter, DecisionReader, HandlerResult, OperationHandler,
+    CandidateWriter, DecisionReader, HandlerFailure, OperationHandler,
 };
 
 mod candidate;
@@ -17,8 +17,8 @@ impl<Schema: TopologySchemaBinding> OperationHandler<Schema, PriorCycleAdjustmen
         &self,
         input: &PriorCycleAdjustment,
         reader: &mut DecisionReader<'_, '_, '_, Schema, PriorCycleAdjustmentBinding<Schema>>,
-    ) -> HandlerResult<decision::PriorCycleDecision<Schema>, PriorCycleAdjustmentDenial> {
-        decision::observe_prior_cycle(input, reader)
+    ) -> Result<decision::PriorCycleDecision<Schema>, HandlerFailure<PriorCycleAdjustmentDenial>> {
+        decision::observe_prior_cycle(input, reader).into_result()
     }
 
     fn build_candidate(
@@ -26,10 +26,10 @@ impl<Schema: TopologySchemaBinding> OperationHandler<Schema, PriorCycleAdjustmen
         input: &PriorCycleAdjustment,
         decision: decision::PriorCycleDecision<Schema>,
         writer: &mut CandidateWriter<'_, Schema, PriorCycleAdjustmentBinding<Schema>>,
-    ) -> HandlerResult<PriorCycleAdjustmentResult, PriorCycleAdjustmentDenial> {
+    ) -> Result<PriorCycleAdjustmentResult, HandlerFailure<PriorCycleAdjustmentDenial>> {
         match candidate::adjust_prior_cycle(input, decision, writer) {
-            Ok(result) => HandlerResult::Completed(result),
-            Err(error) => HandlerResult::ExecutionDenied(error),
+            Ok(result) => Ok(result),
+            Err(error) => Err(HandlerFailure::Execution(error)),
         }
     }
 }

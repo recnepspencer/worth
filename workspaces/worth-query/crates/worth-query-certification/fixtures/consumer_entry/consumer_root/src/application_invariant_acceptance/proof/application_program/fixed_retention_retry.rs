@@ -93,12 +93,12 @@ fn fixed_retention_retry_requires_the_original_recorded_commit() {
             .expect_source(observation.clone())
             .idempotency(key)
     };
-    let (_, failure) = retry(&wrong_key)
-        .retry_required_output_retention(failure, application)
+    let (_, failure) = application.runtime().with_application_completion(&scope, |phase| retry(&wrong_key)
+        .retry_required_output_retention_in_advancement(&phase, failure, application)).unwrap()
         .err()
         .expect("a different key cannot claim the committed source");
-    let original = retry(&original_key)
-        .retry_required_output_retention(failure, application)
+    let original = application.runtime().with_application_completion(&scope, |phase| retry(&original_key)
+        .retry_required_output_retention_in_advancement(&phase, failure, application)).unwrap()
         .unwrap_or_else(|(cause, _)| panic!("exact original retention retry: {cause:?}"));
     assert_eq!(
         original

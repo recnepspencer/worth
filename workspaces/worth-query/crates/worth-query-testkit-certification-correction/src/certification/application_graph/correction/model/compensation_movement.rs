@@ -1,4 +1,5 @@
 //! Separate ordinary credit and debit actions with an explicit compensation binding.
+use worth_query_host::facade::primary_graph::HandlerFailure;
 use super::{
     edit::{DenialBinding, Edited, MissingValue, ResultBinding},
     query,
@@ -62,30 +63,30 @@ macro_rules! worlds_certification_application_graph_correction_model_compensatio
         Some(&[worth_query_host::facade::primary_graph::WorthQueryOperationDurableCapability::RelationalMutation])
     }
 
-            fn decide(&self, input: &$Input, reader: &mut DecisionReader<'_, '_, '_, NumericSchema, $Binding>) -> HandlerResult<BalanceDecision, MissingValue> {
+            fn decide(&self, input: &$Input, reader: &mut DecisionReader<'_, '_, '_, NumericSchema, $Binding>) -> Result<BalanceDecision, HandlerFailure<MissingValue>> {
                 $Counter.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
                 let root = match reader.resolve_entity(Key::at("Key"), input.key.clone()) {
-                    Ok(root) => root, Err(error) => return HandlerResult::ExecutionDenied(error),
+                    Ok(root) => root, Err(error) => return Err(HandlerFailure::Execution(error)),
                 };
                 let balance = match reader.field(&root, Primary::at("Primary")) {
                     Ok(Some(balance)) => balance,
-                    Ok(None) => return HandlerResult::DomainDenied(MissingValue),
-                    Err(error) => return HandlerResult::ExecutionDenied(error),
+                    Ok(None) => return Err(HandlerFailure::Domain(MissingValue)),
+                    Err(error) => return Err(HandlerFailure::Execution(error)),
                 };
-                let Some(next) = balance.0.$arithmetic(input.amount) else { return HandlerResult::DomainDenied(MissingValue) };
+                let Some(next) = balance.0.$arithmetic(input.amount) else { return Err(HandlerFailure::Domain(MissingValue)) };
                 match reader.mutation_target(&root) {
-                    Ok(target) => HandlerResult::Completed(BalanceDecision { target, next }),
-                    Err(error) => HandlerResult::ExecutionDenied(error),
+                    Ok(target) => Ok(BalanceDecision { target, next }),
+                    Err(error) => Err(HandlerFailure::Execution(error)),
                 }
             }
-            fn build_candidate(&self, _: &$Input, decision: BalanceDecision, writer: &mut CandidateWriter<'_, NumericSchema, $Binding>) -> HandlerResult<Edited, MissingValue> {
+            fn build_candidate(&self, _: &$Input, decision: BalanceDecision, writer: &mut CandidateWriter<'_, NumericSchema, $Binding>) -> Result<Edited, HandlerFailure<MissingValue>> {
                 let target = match writer.projected_entity(&decision.target) {
                     Ok(target) => target,
-                    Err(error) => return HandlerResult::ExecutionDenied(HandlerExecutionDenial::new(error)),
+                    Err(error) => return Err(HandlerFailure::Execution(HandlerExecutionDenial::new(error))),
                 };
                 match writer.write_field(&target, Primary::at("Primary"), Counter(decision.next)) {
-                    Ok(()) => HandlerResult::Completed(Edited),
-                    Err(error) => HandlerResult::ExecutionDenied(HandlerExecutionDenial::new(error)),
+                    Ok(()) => Ok(Edited),
+                    Err(error) => Err(HandlerFailure::Execution(HandlerExecutionDenial::new(error))),
                 }
             }
         }

@@ -1,7 +1,7 @@
 //! Authenticated issuer revocation through the ordinary production candidate owner.
 use bank_domain::schema::*;
 use worth_query_host::facade::primary_graph::{
-    CandidateWriter, DecisionReader, HandlerExecutionDenial, HandlerResult, OperationHandler,
+    CandidateWriter, DecisionReader, HandlerExecutionDenial, HandlerFailure, OperationHandler,
     WorthQueryInvariantMutationTarget,
 };
 pub struct ProgramDeploymentRevocationHandler;
@@ -20,30 +20,30 @@ impl OperationHandler<BankSchema, ProgramDeploymentRevocationBinding>
         &self,
         input: &ProgramDeploymentRevocationInput,
         reader: &mut DecisionReader<'_, '_, '_, BankSchema, ProgramDeploymentRevocationBinding>,
-    ) -> HandlerResult<
+    ) -> Result<
         WorthQueryInvariantMutationTarget<BankSchema, ProgramDeploymentGrant>,
-        ProgramDeploymentRevocationDenial,
+        HandlerFailure<ProgramDeploymentRevocationDenial>,
     > {
         let grant = match reader.resolve_entity(
             ProgramDeploymentGrantIdentity::at("ProgramDeploymentGrantIdentity"),
             input.grant_identity.clone(),
         ) {
             Ok(grant) => grant,
-            Err(error) => return HandlerResult::ExecutionDenied(error),
+            Err(error) => return Err(HandlerFailure::Execution(error)),
         };
         match reader.field(
             &grant,
             ProgramDeploymentGrantStatus::at("ProgramDeploymentGrantStatus"),
         ) {
             Ok(Some(current)) if current == "revoked" => {
-                return HandlerResult::DomainDenied(ProgramDeploymentRevocationDenial::Unchanged)
+                return Err(HandlerFailure::Domain(ProgramDeploymentRevocationDenial::Unchanged))
             }
             Ok(_) => {}
-            Err(error) => return HandlerResult::ExecutionDenied(error),
+            Err(error) => return Err(HandlerFailure::Execution(error)),
         }
         match reader.mutation_target(&grant) {
-            Ok(target) => HandlerResult::Completed(target),
-            Err(error) => HandlerResult::ExecutionDenied(error),
+            Ok(target) => Ok(target),
+            Err(error) => Err(HandlerFailure::Execution(error)),
         }
     }
 
@@ -52,11 +52,11 @@ impl OperationHandler<BankSchema, ProgramDeploymentRevocationBinding>
         _input: &ProgramDeploymentRevocationInput,
         target: WorthQueryInvariantMutationTarget<BankSchema, ProgramDeploymentGrant>,
         writer: &mut CandidateWriter<'_, BankSchema, ProgramDeploymentRevocationBinding>,
-    ) -> HandlerResult<ProgramDeploymentRevocationChanged, ProgramDeploymentRevocationDenial> {
+    ) -> Result<ProgramDeploymentRevocationChanged, HandlerFailure<ProgramDeploymentRevocationDenial>> {
         let grant = match writer.projected_entity(&target) {
             Ok(grant) => grant,
             Err(error) => {
-                return HandlerResult::ExecutionDenied(HandlerExecutionDenial::new(error))
+                return Err(HandlerFailure::Execution(HandlerExecutionDenial::new(error)))
             }
         };
         if let Err(error) = writer.write_field(
@@ -64,8 +64,8 @@ impl OperationHandler<BankSchema, ProgramDeploymentRevocationBinding>
             ProgramDeploymentGrantStatus::at("ProgramDeploymentGrantStatus"),
             "revoked".to_owned(),
         ) {
-            return HandlerResult::ExecutionDenied(HandlerExecutionDenial::new(error));
+            return Err(HandlerFailure::Execution(HandlerExecutionDenial::new(error)));
         }
-        HandlerResult::Completed(ProgramDeploymentRevocationChanged)
+        Ok(ProgramDeploymentRevocationChanged)
     }
 }

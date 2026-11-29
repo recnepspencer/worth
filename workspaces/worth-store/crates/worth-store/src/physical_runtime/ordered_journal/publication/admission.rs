@@ -86,18 +86,24 @@ impl OrderedJournal<'_> {
     pub(super) fn start_owned_after_writer(
         &self,
         publication: OrderedJournalPublication,
+        interruption: Option<worth_execution::ExecutionInterruptionView>,
     ) -> OrderedJournalPublicationStart {
         let patience =
             std::time::Duration::from_millis(publication.deadline.signal_deadline().get());
         let deadline = std::time::Instant::now() + patience;
-        let (mut publication, mut interruption) = (Some(publication), None);
+        let (mut publication, mut interruption) = (Some(publication), interruption.map(Arc::new));
         loop {
             match self.admit_owned(&mut publication, &mut interruption) {
                 Ok(start) => return start,
                 Err(OrderedJournalOperationFailure::Busy)
                     if std::time::Instant::now() < deadline =>
                 {
-                    self.await_active_writer(deadline);
+                    let until = if interruption.is_some() {
+                        deadline.min(std::time::Instant::now() + std::time::Duration::from_millis(20))
+                    } else {
+                        deadline
+                    };
+                    self.await_active_writer(until);
                 }
                 Err(cause) => return OrderedJournalPublicationStart::Refused(cause),
             }
@@ -151,7 +157,7 @@ impl OrderedJournal<'_> {
         let _reservation = AdmissionReservation {
             owner: owner.clone(),
         };
-        let mut publication = publication.take().expect("one original admission input");
+        let mut publication = publication.take().ok_or(OrderedJournalOperationFailure::Stopped)?;
         let interruption = interruption.take();
         if publication.payload.is_empty() {
             return Err(Failure::EmptyPayload.into());

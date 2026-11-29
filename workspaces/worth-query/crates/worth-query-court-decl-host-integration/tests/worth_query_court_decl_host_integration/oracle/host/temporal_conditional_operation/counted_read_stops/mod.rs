@@ -3,7 +3,7 @@ pub(crate) use worth_query_testkit_host::facade::host::temporal_conditional_oper
 #[test]
 fn conditional_operation_keeps_index_stops_at_every_consult() {
     let _query = worth_query_execution::facade::primary_graph::WorthQueryExecutionObservation::install_on_this_thread();
-    worth_query_execution::facade::primary_graph::place_managed_computations_on_this_thread_for_test(worth_query_execution::facade::primary_graph::WorthQueryExecutionPlacementForTest::Serial);
+    worth_query_execution::facade::primary_graph::place_managed_computations_on_this_thread_for_test(worth_query_execution::facade::primary_graph::WorthQueryReductionCourtSchedule::SERIAL);
     super::test_read_stops::selected_consult_answers(
         64_000_000,
         worth_query_execution::facade::primary_graph::conditional_intent_read_is_active_for_test,

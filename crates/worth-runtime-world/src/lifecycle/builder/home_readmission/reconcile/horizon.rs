@@ -172,6 +172,7 @@ impl HorizonContext {
         // retained for a surviving child) while its retired head was disposed,
         // retire the branch cell here so it does not stay live or block name reuse.
         if let Some(retired) = recovered.retired_branches.get(&key.0)
+            && !retired.is_archived()
             && retired.head().generation == key.1
             && let Some(lifecycle) =
                 crate::identity::readmission::readmit_incarnation(root.owner_identity(), key.0)

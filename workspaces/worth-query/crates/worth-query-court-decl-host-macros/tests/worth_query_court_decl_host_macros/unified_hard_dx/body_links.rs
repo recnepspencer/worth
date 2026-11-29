@@ -85,7 +85,7 @@ pub fn set_dependency_definition(
             TaskFacts::task_key(),
             SetDependency::blocker_input(),
             SetDependency::linked_input(),
-            "blocked-by",
+            worth_query_host::facade::declaration::application_schema::ApplicationBodyRelationKey::new("blocked-by"),
         )
         .finish_pure_definition()
         .expect("set_dependency body admits")

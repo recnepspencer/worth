@@ -42,6 +42,9 @@ pub(super) fn validate_definition(
     if parts.cases.windows(2).any(|cases| cases[0] == cases[1]) {
         return Err(Cause::DuplicateCase);
     }
+    if parts.cases.windows(2).any(|cases| cases[0] > cases[1]) {
+        return Err(Cause::NonCanonicalCaseOrder);
+    }
     Ok(())
 }
 

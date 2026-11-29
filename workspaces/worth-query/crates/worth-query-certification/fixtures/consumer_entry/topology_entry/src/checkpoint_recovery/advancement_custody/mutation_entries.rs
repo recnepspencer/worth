@@ -33,7 +33,7 @@ mod serial {
             .accounting()
             .expect("this fixture declares accounting");
         let mut key = 97_600_u64;
-        for placement in [Placement::Serial, Placement::Leased(NonZeroUsize::MIN)] {
+        for placement in [Placement::SERIAL, Placement::parallel(NonZeroUsize::MIN)] {
             let _restore = Restore(place(placement), bound(None));
             for entry in 0..3 {
                 for zero_memory in [false, true] {

@@ -88,6 +88,7 @@ impl RelationalDurableMedium for Attachment {
     fn publish_transition(
         &self,
         artifact: &RelationalBranchTransitionArtifact,
+        _request: &worth_execution::ExecutionRequest<'_, '_>,
     ) -> DurablePublicationFate<String> {
         let mut contents = self.0.lock();
         contents.offered_transitions.push(artifact.clone());

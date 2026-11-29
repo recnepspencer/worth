@@ -84,8 +84,6 @@ pub enum BridgeWritebackErrorKind {
     PreviewWritebackRejected,
 }
 
-pub type BridgeWritebackError = BridgeTypedError<BridgeWritebackErrorKind>;
-
 #[cfg(test)]
 #[path = "kinds_inline_type_budget.rs"]
 pub(crate) mod inline_type_budget;

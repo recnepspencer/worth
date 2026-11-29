@@ -42,18 +42,19 @@ impl WorthQueryPrimaryGraphProvider {
         control: StorageControl<'_, '_>,
     ) -> Result<WorthQueryCompleteDecisionReadSetReceipt, WorthQueryDecisionReadSetFailure> {
         check_control(control)?;
+        let contract = self.graph.installation_contract_digest();
         let read = self
             .attempts
             .lock()
             .unwrap_or_else(|p| p.into_inner())
-            .registered_read(authority.session())
+            .registered_read(authority.session(), contract)
             .ok_or_else(provider_rejected)?;
         let receipt = authority.capture_primary_read_set(read.clone(), control)?;
         let registered = self
             .attempts
             .lock()
             .unwrap_or_else(|p| p.into_inner())
-            .retains_registered_read(authority.session(), &read);
+            .retains_registered_read(authority.session(), &read, contract);
         if !registered {
             return Err(provider_rejected());
         }
@@ -186,8 +187,10 @@ impl<'provider> PrimaryDecisionReadSetComparison<'provider> {
             .attempts
             .lock()
             .unwrap_or_else(|p| p.into_inner());
-        let own = store.retains_registered_read(session, &self.registration);
-        let captured = captured.is_none_or(|read| store.retains_registered_read(session, read));
+        let contract = self.provider.graph.installation_contract_digest();
+        let own = store.retains_registered_read(session, &self.registration, contract);
+        let captured =
+            captured.is_none_or(|read| store.retains_registered_read(session, read, contract));
         drop(store);
         if !own || !captured {
             return Err(provider_rejected());
@@ -255,7 +258,7 @@ impl<'provider> PrimaryDecisionReadSetComparison<'provider> {
         let (registration, product) = {
             let store = provider.attempts.lock().unwrap_or_else(|p| p.into_inner());
             let read = store
-                .registered_read(session)
+                .registered_read(session, provider.graph.installation_contract_digest())
                 .ok_or_else(provider_rejected)?;
             let (_, product) = store
                 .shared_observed_facts(session)

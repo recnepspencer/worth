@@ -97,4 +97,11 @@ worth_query_admission::query_denial_report!(WorthQueryApplicationOutputProjectio
     }
 });
 
-impl std::error::Error for WorthQueryApplicationOutputProjectionDenial {}
+impl std::error::Error for WorthQueryApplicationOutputProjectionDenial {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            Self::InvalidMemberSuffix(cause) => Some(cause),
+            _ => None,
+        }
+    }
+}

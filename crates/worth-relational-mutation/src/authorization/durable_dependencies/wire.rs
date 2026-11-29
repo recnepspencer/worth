@@ -89,13 +89,13 @@ impl RelationalAuthorizationDurableDependencies {
         }
         // SAME serde vocabulary, first as allocation inventory with borrowed strings.
         let inventory: inventory::Inventory =
-            rmp_serde::from_slice(bytes.bytes()).map_err(|_| Denial::MalformedWire)?;
+            rmp_serde::from_slice(bytes.bytes()).map_err(RelationalAuthorizationWireCodecDenial::reading)?;
         if inventory.version != DURABLE_DEPENDENCY_VERSION {
             return Err(Denial::UnsupportedVersion);
         }
         let storage = inventory.quote()?.admit(execution)?;
         let data: DependencyData =
-            rmp_serde::from_slice(bytes.bytes()).map_err(|_| Denial::MalformedWire)?;
+            rmp_serde::from_slice(bytes.bytes()).map_err(RelationalAuthorizationWireCodecDenial::reading)?;
         let decoded = Self {
             owned: Arc::new(OwnedDependencies {
                 data,
@@ -178,7 +178,7 @@ impl WireWriter<'_, '_, '_> {
         if let Some(denial) = self.denial.take() {
             return Err(denial);
         }
-        result.map(|_| ()).map_err(|_| Denial::MalformedWire)
+        result.map(drop).map_err(RelationalAuthorizationWireCodecDenial::writing)
     }
     fn append(&mut self, bytes: &[u8]) -> Result<(), Denial> {
         check_live(self.execution)?;

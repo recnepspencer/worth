@@ -14,7 +14,9 @@ pub(crate) use protection::{
     ProductBranchHeadProtection, ProductBranchHeadProtectionAdmissionFailure,
 };
 
+mod checkout;
 mod close;
+pub use checkout::{ProductBranchCheckout, ProductBranchCheckoutDenial};
 mod durable_creation;
 mod durable_movement;
 pub(crate) use durable_creation::{
@@ -38,6 +40,7 @@ struct ProductBranchReferenceImage {
     movement: ProductMovementPhase,
     snapshot: ProductBranchReferenceSnapshot,
     protection: Option<ProductBranchHeadProtection>,
+    checkouts: usize,
 }
 
 #[derive(Debug, Clone)]
@@ -198,6 +201,7 @@ impl ProductBranchReferenceCell {
                     movement: ProductMovementPhase::Idle,
                     snapshot: initial,
                     protection: Some(protection),
+                    checkouts: 0,
                 }),
             }),
             Err(denial) => Err(protection.into_admission_failure(denial)),

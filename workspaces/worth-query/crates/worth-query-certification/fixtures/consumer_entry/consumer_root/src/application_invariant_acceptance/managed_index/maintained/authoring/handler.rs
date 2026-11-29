@@ -7,11 +7,11 @@ impl OperationHandler<Catalog, Binding> for Handler {
         &self,
         edit: &Edit,
         reader: &mut DecisionReader<'_, '_, '_, Catalog, Binding>,
-    ) -> HandlerResult<Decision, Denial> {
+    ) -> Result<Decision, HandlerFailure<Denial>> {
         if let Edit::Items { items, .. } = edit
             && (items.is_empty() || items.len() > MAX_ITEMS_PER_BATCH)
         {
-            return HandlerResult::DomainDenied(Denial::InvalidBatch);
+            return Err(HandlerFailure::Domain(Denial::InvalidBatch));
         }
         let result = (|| {
             super::super::peer_scope::stage_probe(reader)?;
@@ -80,8 +80,8 @@ impl OperationHandler<Catalog, Binding> for Handler {
             })
         })();
         match result {
-            Ok(value) => HandlerResult::Completed(value),
-            Err(cause) => HandlerResult::ExecutionDenied(cause),
+            Ok(value) => Ok(value),
+            Err(cause) => Err(HandlerFailure::Execution(cause)),
         }
     }
     fn build_candidate(
@@ -89,7 +89,7 @@ impl OperationHandler<Catalog, Binding> for Handler {
         edit: &Edit,
         decision: Decision,
         writer: &mut CandidateWriter<'_, Catalog, Binding>,
-    ) -> HandlerResult<Changed, Denial> {
+    ) -> Result<Changed, HandlerFailure<Denial>> {
         let result = (|| {
             let directory = writer
                 .projected_entity(&decision.directory)
@@ -276,8 +276,8 @@ impl OperationHandler<Catalog, Binding> for Handler {
             Ok(Changed)
         })();
         match result {
-            Ok(value) => HandlerResult::Completed(value),
-            Err(cause) => HandlerResult::ExecutionDenied(cause),
+            Ok(value) => Ok(value),
+            Err(cause) => Err(HandlerFailure::Execution(cause)),
         }
     }
 }

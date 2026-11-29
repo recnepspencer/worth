@@ -22,7 +22,7 @@ pub use worth_query_host::facade::{
         place_managed_computations_on_this_thread_for_test as place,
         WorthQueryApplicationCommitDenialKind as CommitKind,
         WorthQueryApplicationUncommitted as Uncommitted,
-        WorthQueryExecutionPlacementForTest as Placement,
+        WorthQueryReductionCourtSchedule as Placement,
     },
 };
 pub struct Restore(
@@ -43,7 +43,7 @@ pub struct Case {
 }
 pub fn run(leased: bool, ceiling: Option<u64>, cancel: bool) -> Case {
     let _observation = worth_query_execution::facade::primary_graph::WorthQueryExecutionObservation::install_on_this_thread();
-    let _restore = Restore(place(Placement::Serial), bound(None));
+    let _restore = Restore(place(Placement::SERIAL), bound(None));
     let mut app = ExampleApplication::publish("blocked");
     let cancellation = WorthQueryCancellationSource::new();
     let scope = WorthQueryRequestScope::new(
@@ -59,9 +59,9 @@ pub fn run(leased: bool, ceiling: Option<u64>, cancel: bool) -> Case {
         .0;
     reports();
     place(if leased {
-        Placement::Leased(NonZeroUsize::MIN)
+        Placement::parallel(NonZeroUsize::MIN)
     } else {
-        Placement::Serial
+        Placement::SERIAL
     });
     bound(ceiling.map(|units| {
         worth_foundational::ExecutionBudget::new(NonZeroUsize::MIN, None, Some(units))
@@ -85,7 +85,7 @@ pub fn run(leased: bool, ceiling: Option<u64>, cancel: bool) -> Case {
         .filter_map(|report| report.ok().map(|report| report.charged_work()))
         .collect();
     bound(None);
-    place(Placement::Serial);
+    place(Placement::SERIAL);
     let after_native = core
         .product_runtime_for_test()
         .source_for_test()

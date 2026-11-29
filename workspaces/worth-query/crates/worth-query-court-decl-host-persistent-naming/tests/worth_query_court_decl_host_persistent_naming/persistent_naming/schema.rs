@@ -38,11 +38,7 @@ pub struct Contribution;
 impl ApplicationSchemaContribution<Schema> for Contribution {
     const IDENTITY: ApplicationSchemaContributionIdentity =
         ApplicationSchemaContributionIdentity::new("owned-model.contribution.v1");
-    type Members = (
-        Storage,
-        Actor,
-        Registrations,
-    );
+    type Members = (Storage, Actor, Registrations);
 }
 impl Contribution {
     pub fn reference() -> ApplicationSchemaContributionRef<Schema, Self> {
@@ -78,7 +74,7 @@ impl Registration<Schema> for Registrations {
         .require_authored_occurrence()
         .build()
         .expect("the seam scheme is well-formed");
-        declare(schema)
+        authorization::declare(declare(schema))
             .application_name_scheme::<Member>(scheme)?
             .application_name_scheme::<Seam>(seam)
             .and_then(declare_groups)

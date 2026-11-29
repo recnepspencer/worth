@@ -179,16 +179,14 @@ fn journey() {
     let output_observation = super::operation::Observation::open();
     let mut envelope = current
         .edit_envelope()
+        .ordered()
         .idempotency(0x919d_0120u64)
-        .runtime_stages(&world)
-        .ordered_authored()
-        .unwrap();
+        .runtime_stages(&world);
     envelope
         .push_stage::<program::Root, _>(request::Request(source::operation::RequestItem {
             directory: "A".into(),
             name: "nested-base".into(),
-        }))
-        .unwrap();
+        }));
     envelope
         .push_stage::<catalog::generated::program::Root, _>(super::motion::Input {
             directory: "A".into(),
@@ -196,10 +194,10 @@ fn journey() {
             replacement: Coordinates::new(51, 0, 51, 0),
             output: "managed-selected-edge-nested-selected-edge".into(),
             expected_name: "produced:nested-selected-edge".into(),
-        })
-        .unwrap();
-    let outcome = envelope
-        .execute_performed(ExecutionAllocationPolicy::SystemAllocation)
+        });
+    let outcome = world.runtime().with_application_completion(&scope, |phase| {
+            envelope.execute_performed_in_advancement(&phase)
+        }).expect("the caller opens the envelope advancement")
         .unwrap();
     let denial = match outcome {
         WorthQueryEditEnvelopeOutcome::Uncommitted(WorthQueryApplicationUncommitted::Denied(

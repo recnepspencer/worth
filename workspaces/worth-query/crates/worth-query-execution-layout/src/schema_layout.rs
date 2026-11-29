@@ -15,7 +15,7 @@ mod aspect_contract;
 mod content;
 mod current_publication_ownership;
 mod incoming_sum_indexes;
-pub use aggregate_identity::ComponentSetLayout;
+pub use aggregate_identity::{ComponentSetBinding, ComponentSetDescription};
 pub use current_publication_ownership::install_current_publication_ownership;
 mod application_layout_lowering;
 mod authorization_selectors;
@@ -95,7 +95,7 @@ pub struct WorthQueryPrimaryGraphLayout {
     authorization_selectors: authorization_selectors::WorthQueryAuthorizationSelectors,
     pub physical_roles: physical_identity::PhysicalIdentityBindings,
     relation_kinds: BTreeMap<String, WorthQueryPrimaryRelationLayout>,
-    component_sets: BTreeMap<String, ComponentSetLayout>,
+    component_sets: BTreeMap<String, ComponentSetBinding>,
     derived_relations: BTreeMap<String, derived_relation::DerivedRelationLayout>,
     managed_sources: BTreeMap<String, managed_source::ManagedSource>,
     projected_domains: BTreeMap<String, projected_member_domain::ProjectedMemberDomainLayout>,

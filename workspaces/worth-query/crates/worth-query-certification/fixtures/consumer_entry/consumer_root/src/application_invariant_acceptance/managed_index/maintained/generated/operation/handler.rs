@@ -17,14 +17,14 @@ where
         &self,
         input: &Generate,
         reader: &mut DecisionReader<'_, '_, '_, Catalog, B>,
-    ) -> HandlerResult<Decision, Denial> {
+    ) -> Result<Decision, HandlerFailure<Denial>> {
         if let Err(cause) = super::super::super::peer_scope::trigger(reader) {
-            return HandlerResult::ExecutionDenied(cause);
+            return Err(HandlerFailure::Execution(cause));
         }
         if let Err(cause) = super::super::super::peer_scope::probe(reader, &input.directory) {
-            return HandlerResult::ExecutionDenied(cause);
+            return Err(HandlerFailure::Execution(cause));
         }
-        HandlerResult::from_result((|| {
+        (|| {
             let a = reader.resolve_entity(
                 DirectoryIdentity::at("DirectoryIdentity"),
                 input.directory.clone(),
@@ -35,14 +35,14 @@ where
                 a: reader.mutation_target(&a)?,
                 b: reader.mutation_target(&b)?,
             })
-        })())
+        })()
     }
     fn build_candidate(
         &self,
         input: &Generate,
         decision: Decision,
         writer: &mut CandidateWriter<'_, Catalog, B>,
-    ) -> HandlerResult<Generated, Denial> {
+    ) -> Result<Generated, HandlerFailure<Denial>> {
         let result = (|| {
             let a = writer
                 .projected_entity(&decision.a)
@@ -99,8 +99,8 @@ where
             Ok(Generated)
         })();
         match result {
-            Ok(result) => HandlerResult::Completed(result),
-            Err(cause) => HandlerResult::ExecutionDenied(cause),
+            Ok(result) => Ok(result),
+            Err(cause) => Err(HandlerFailure::Execution(cause)),
         }
     }
 }

@@ -78,18 +78,18 @@ impl OperationHandler<AdmissionSchema, PublishBinding> for Handler {
         &self,
         _: &Changed,
         _: &mut DecisionReader<'_, '_, '_, AdmissionSchema, PublishBinding>,
-    ) -> HandlerResult<(), Denied> {
-        HandlerResult::Completed(())
+    ) -> Result<(), HandlerFailure<Denied>> {
+        Ok(())
     }
     fn build_candidate(
         &self,
         input: &Changed,
         _: (),
         writer: &mut CandidateWriter<'_, AdmissionSchema, PublishBinding>,
-    ) -> HandlerResult<Written, Denied> {
+    ) -> Result<Written, HandlerFailure<Denied>> {
         match writer.emit(ValueChanged::reference(), input.clone()) {
-            Ok(()) => HandlerResult::Completed(Written { counter: 0 }),
-            Err(cause) => HandlerResult::ExecutionDenied(HandlerExecutionDenial::new(cause)),
+            Ok(()) => Ok(Written { counter: 0 }),
+            Err(cause) => Err(HandlerFailure::Execution(HandlerExecutionDenial::new(cause))),
         }
     }
 }

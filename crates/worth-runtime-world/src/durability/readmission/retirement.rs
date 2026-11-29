@@ -36,13 +36,22 @@ impl AdmittedWorldBranchRetirement {
     }
     pub(crate) fn head(&self) -> &crate::durability::DurableWorldHead {
         match &self.record.record {
-            WorldRecord::BranchRetired { head, .. } => head,
+            WorldRecord::BranchClosed { head, .. } => head,
             _ => unreachable!("branch retirement record"),
         }
     }
+    pub(crate) fn is_archived(&self) -> bool {
+        matches!(
+            &self.record.record,
+            WorldRecord::BranchClosed {
+                closure: crate::durability::artifact::WorldBranchClosure::Archived,
+                ..
+            }
+        )
+    }
     pub(crate) fn retiring_incarnation(&self) -> HomeIncarnation {
         match &self.record.record {
-            WorldRecord::BranchRetired {
+            WorldRecord::BranchClosed {
                 retiring_incarnation,
                 ..
             } => *retiring_incarnation,
@@ -103,9 +112,10 @@ impl WorldCheckpointImage {
         digest: [u8; 32],
         request: &ExecutionRequest<'_, '_>,
     ) -> Result<(), WorldReadmissionDenial> {
-        let WorldRecord::BranchRetired {
+        let WorldRecord::BranchClosed {
             head,
             retiring_incarnation,
+            ..
         } = &record.record
         else {
             unreachable!("branch retirement class")
@@ -177,9 +187,19 @@ impl WorldCheckpointImage {
         if !current.matches(head) || retired.position() <= current.origin_position() {
             return Err(WorldReadmissionDenial::BranchLineage);
         }
-        self.heads.remove_for_request(&key, *request).map_err(|cause| {
-            WorldReadmissionDenial::Medium(WorldDurableMediumDenial::Ordered(cause))
-        })?;
+        if !retired.is_archived() {
+            self.heads
+                .remove_for_request(&key, *request)
+                .map_err(|cause| {
+                    WorldReadmissionDenial::Medium(WorldDurableMediumDenial::Ordered(cause))
+                })?;
+        } else if self
+            .branches
+            .get(&incarnation)
+            .is_some_and(|origin| matches!(&origin.record().record, WorldRecord::Branch { .. }))
+        {
+            return Err(WorldReadmissionDenial::BranchLineage);
+        }
         Ok(())
     }
 

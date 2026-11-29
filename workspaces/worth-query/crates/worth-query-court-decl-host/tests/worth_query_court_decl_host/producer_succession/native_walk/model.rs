@@ -2,6 +2,7 @@
 use super::*;
 use worth_execution::PartitionItemId;
 use worth_query_decl::facade::application_program::*;
+use worth_query_declaration::facade::application_program::PartitionedComputation;
 pub type Root = WorthQueryInvariantEntityIdentity<Schema, Node>;
 pub struct Input;
 impl ApplicationComputationInput for Input {
@@ -55,8 +56,7 @@ impl ApplicationManagedComputation<Schema, program::SplitParent> for Computation
     type Reuse = Reuse;
     type Stopped = Stopped;
     const IDENTITY: &'static str = "succession.walk.computation";
-    const EXECUTION: ApplicationComputationExecution =
-        ApplicationComputationExecution::DeterministicPartitioned;
+    type Execution = PartitionedComputation;
 }
 pub struct Owner(pub Arc<Calls>);
 pub type Installed =

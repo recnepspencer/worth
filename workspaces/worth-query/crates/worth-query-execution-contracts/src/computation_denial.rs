@@ -212,7 +212,11 @@ worth_query_admission::query_denial_report!(WorthQueryManagedComputationResource
     }
 });
 
-impl std::error::Error for WorthQueryManagedComputationResourceDenial {}
+impl std::error::Error for WorthQueryManagedComputationResourceDenial {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        None
+    }
+}
 
 worth_query_admission::query_denial_report!(WorthQueryManagedComputationInterruption, denial => {
     use worth_query_admission::query_denial_description as description;
@@ -230,7 +234,11 @@ worth_query_admission::query_denial_report!(WorthQueryManagedComputationInterrup
     }
 });
 
-impl std::error::Error for WorthQueryManagedComputationInterruption {}
+impl std::error::Error for WorthQueryManagedComputationInterruption {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        None
+    }
+}
 
 worth_query_admission::query_denial_report!(WorthQueryManagedComputationCheckpointDenial, denial => {
     use worth_query_admission::query_denial_description as description;

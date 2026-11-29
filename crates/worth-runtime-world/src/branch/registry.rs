@@ -229,6 +229,15 @@ impl ProductBranchRegistry {
         state.entries.get(branch).map(|entry| entry.cell.clone())
     }
 
+    pub(crate) fn is_primary(&self, lifecycle: ProductBranchIncarnation) -> bool {
+        let state = self.state.lock().unwrap_or_else(|error| error.into_inner());
+        state
+            .lifecycles
+            .get(&lifecycle)
+            .and_then(|branch| state.entries.get(branch))
+            .is_some_and(|entry| entry.retirement_boundary.is_none())
+    }
+
     #[cfg(test)]
     pub(crate) fn branch_count(&self) -> usize {
         self.state

@@ -68,7 +68,8 @@ macro_rules! flag {
         }
         worth_query_structured_value_binding!(pub $InputBinding for $Input {
             identity: worth_query_identity!($NAMESPACE, input),
-            capture_input: true
+            capture_input: true,
+            fields: [required("value", value: bool)]
         });
         worth_query_operation!(pub $Operation for Schema, input $InputBinding;
             access { read_fields: [TaskKey::at("TaskKey")]; };
@@ -96,7 +97,10 @@ macro_rules! flag {
             fn definition() -> ApplicationOperationDefinition<Schema, $Operation, $Input> {
                 let body = $Operation::reference()
                     .body()
-                    .assign_input($Field::at(stringify!($Field)), "value")
+                    .assign_input(
+                        $Field::at(stringify!($Field)),
+                        InputMember::required("value", |input: &$Input| &input.value),
+                    )
                     .expect("the flag is writable")
                     .finish()
                     .expect("the flag body is complete");

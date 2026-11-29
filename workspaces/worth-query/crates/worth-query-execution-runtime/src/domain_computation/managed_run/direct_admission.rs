@@ -44,6 +44,30 @@ impl WorthQueryManagedRunAdmission<'_> {
         request: WorthQueryManagedTruthReadRequest,
         execution: worth_execution::ExecutionRequest<'_, '_>,
     ) -> Result<WorthQueryAdmittedDirectRun, WorthQueryManagedDirectRunAdmissionFailure> {
+        self.admit_direct_with_identity(operation, resource_attempt, request, execution, false)
+    }
+
+    /// Admit the normal direct-run protocol with local cleanup custody for an
+    /// application preparation that will be discarded before publication.
+    #[doc(hidden)]
+    pub fn admit_application_dry_run(
+        &self,
+        operation: &WorthQueryExecutionBoundOperationAuthority,
+        resource_attempt: WorthQueryDirectExecutionResourceAttempt,
+        request: WorthQueryManagedTruthReadRequest,
+        execution: worth_execution::ExecutionRequest<'_, '_>,
+    ) -> Result<WorthQueryAdmittedDirectRun, WorthQueryManagedDirectRunAdmissionFailure> {
+        self.admit_direct_with_identity(operation, resource_attempt, request, execution, true)
+    }
+
+    fn admit_direct_with_identity(
+        &self,
+        operation: &WorthQueryExecutionBoundOperationAuthority,
+        resource_attempt: WorthQueryDirectExecutionResourceAttempt,
+        request: WorthQueryManagedTruthReadRequest,
+        execution: worth_execution::ExecutionRequest<'_, '_>,
+        dry_run: bool,
+    ) -> Result<WorthQueryAdmittedDirectRun, WorthQueryManagedDirectRunAdmissionFailure> {
         let counters = match validate_direct_run_head(self.query, operation, &resource_attempt) {
             Ok(counters) => counters,
             Err(denial) => {
@@ -61,30 +85,35 @@ impl WorthQueryManagedRunAdmission<'_> {
                 resource_attempt,
             ));
         }
-        let (identity, pending) = match self
-            .query
-            .managed_run_custody
-            .issue(resource_attempt.attempt_identity().as_str(), &execution)
-        {
-            Ok(issued) => issued,
-            Err(cause) => {
+        let identity = if dry_run {
+            super::durable_custody::ManagedRunIdentity::local()
+        } else {
+            let (identity, pending) = match self
+                .query
+                .managed_run_custody
+                .issue(resource_attempt.attempt_identity().as_str(), &execution)
+            {
+                Ok(issued) => issued,
+                Err(cause) => {
+                    return Err(WorthQueryManagedDirectRunAdmissionFailure::new(
+                        WorthQueryManagedDirectRunAdmissionFailureKind::DurableCustody,
+                        format!("managed work retention: {cause:?}"),
+                        resource_attempt,
+                    )
+                    .with_custody_denial(cause))
+                }
+            };
+            if let Some(cause) = pending {
                 return Err(WorthQueryManagedDirectRunAdmissionFailure::new(
                     WorthQueryManagedDirectRunAdmissionFailureKind::DurableCustody,
-                    format!("managed work retention: {cause:?}"),
+                    format!("managed work retention pending: {cause:?}"),
                     resource_attempt,
                 )
-                .with_custody_denial(cause))
+                .with_custody(identity.custody)
+                .with_custody_denial(cause));
             }
+            identity
         };
-        if let Some(cause) = pending {
-            return Err(WorthQueryManagedDirectRunAdmissionFailure::new(
-                WorthQueryManagedDirectRunAdmissionFailureKind::DurableCustody,
-                format!("managed work retention pending: {cause:?}"),
-                resource_attempt,
-            )
-            .with_custody(identity.custody)
-            .with_custody_denial(cause));
-        }
         let admit_lower = match resource_attempt.resources().envelope().boundary() {
             WorthQueryExecutionBoundary::Atomic => admit_atomic_lower_execution_basis,
             WorthQueryExecutionBoundary::BoundedStep => admit_managed_lower_execution_basis,

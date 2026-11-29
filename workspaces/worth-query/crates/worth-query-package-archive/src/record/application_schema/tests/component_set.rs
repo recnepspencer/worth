@@ -1,5 +1,5 @@
 //! Component meaning uses the sole record grammar and fresh schema readmission.
-use super::{decode_member, encode_member, encode_payload, frame_payload};
+use super::{decode_member, encode_member, encode_payload, frame_payload, try_decode_member};
 use crate::facade::WorthQueryPackageArchiveDenialKind as Kind;
 use crate::facade::{
     WorthQueryPackageArchiveLimits as Limits, WorthQueryPackageArchiveRecordDecoder,
@@ -63,8 +63,7 @@ fn schema(
 
 #[test]
 fn component_roster_has_one_additive_member_tag_and_exact_fresh_schema_meaning() {
-    let meaning = component(&["B", "A", "B"]);
-    assert_eq!(meaning, component(&["A", "B"]));
+    let meaning = component(&["A", "B"]);
     let bytes = encode_member(&meaning);
     assert_eq!(&bytes[..2], &38_u16.to_be_bytes());
     assert_eq!(decode_member(&bytes), meaning);
@@ -87,6 +86,23 @@ fn component_roster_has_one_additive_member_tag_and_exact_fresh_schema_meaning()
             .unwrap()
             .identity()
     );
+}
+
+#[test]
+fn archive_decode_refuses_out_of_order_and_duplicate_component_sources() {
+    for sources in [["B", "A"], ["A", "A"]] {
+        let member = component(&sources);
+        assert_eq!(
+            try_decode_member(&encode_member(&member))
+                .unwrap_err()
+                .kind(),
+            Kind::InvalidRecordShape
+        );
+        assert_eq!(
+            validate_portable_application_schema_freshly(schema(member, false)).unwrap_err(),
+            ApplicationSchemaDeclarationDenial::InvalidComponentSet
+        );
+    }
 }
 
 #[test]

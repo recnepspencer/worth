@@ -2,6 +2,7 @@
 use super::*;
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::Duration;
+use worth_query_decl::facade::application_program::SerialComputation;
 use worth_query_decl::facade::application_program::*;
 use worth_query_host::facade::application_contribution::*;
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -99,8 +100,7 @@ impl ApplicationManagedComputation<CheckpointSchema, PlanarOutputFeature> for Co
     type Reuse = Reuse;
     type Stopped = Stop;
     const IDENTITY: &'static str = "wave-computation";
-    const EXECUTION: ApplicationComputationExecution =
-        ApplicationComputationExecution::Deterministic;
+    type Execution = SerialComputation;
 }
 pub(super) struct Prepared {
     rank: usize,

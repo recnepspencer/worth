@@ -88,16 +88,16 @@ impl OperationHandler<Schema, Binding> for Handler {
         &self,
         _: &Observe,
         _: &mut DecisionReader<'_, '_, '_, Schema, Binding>,
-    ) -> HandlerResult<(), Denied> {
-        HandlerResult::Completed(())
+    ) -> Result<(), HandlerFailure<Denied>> {
+        Ok(())
     }
     fn build_candidate(
         &self,
         _: &Observe,
         _: (),
         _: &mut CandidateWriter<'_, Schema, Binding>,
-    ) -> HandlerResult<Observed, Denied> {
-        HandlerResult::Completed(Observed)
+    ) -> Result<Observed, HandlerFailure<Denied>> {
+        Ok(Observed)
     }
 }
 impl worth_query_decl::facade::application_schema::fragment::Registration<Schema>

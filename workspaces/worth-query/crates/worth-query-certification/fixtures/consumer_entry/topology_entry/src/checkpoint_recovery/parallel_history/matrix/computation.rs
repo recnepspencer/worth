@@ -5,6 +5,7 @@ use super::{
     operation::Apply,
 };
 use std::sync::Arc;
+use worth_query_decl::facade::application_program::PartitionedComputation;
 use worth_query_decl::facade::application_program::*;
 use worth_query_host::facade::application_contribution::*;
 #[derive(serde::Serialize)]
@@ -52,8 +53,7 @@ impl ApplicationManagedComputation<Schema, Feature> for Computation {
     type Reuse = Reuse;
     type Stopped = Stop;
     const IDENTITY: &'static str = "matrix-computation";
-    const EXECUTION: ApplicationComputationExecution =
-        ApplicationComputationExecution::DeterministicPartitioned;
+    type Execution = PartitionedComputation;
 }
 pub struct Owner(pub Arc<Control>);
 type Reader<'a, 'b, 'c> = WorthQueryComputationReader<'a, 'b, 'c, Schema, Apply>;

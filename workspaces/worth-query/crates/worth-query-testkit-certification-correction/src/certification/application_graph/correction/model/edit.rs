@@ -119,10 +119,10 @@ impl OperationHandler<NumericSchema, EditBinding> for Handler {
         &self,
         input: &Edit,
         reader: &mut DecisionReader<'_, '_, '_, NumericSchema, EditBinding>,
-    ) -> HandlerResult<WorthQueryInvariantMutationTarget<NumericSchema, Number>, MissingValue> {
+    ) -> Result<WorthQueryInvariantMutationTarget<NumericSchema, Number>, HandlerFailure<MissingValue>> {
         let root = match reader.resolve_entity(Key::at("Key"), input.key.clone()) {
             Ok(root) => root,
-            Err(error) => return HandlerResult::ExecutionDenied(error),
+            Err(error) => return Err(HandlerFailure::Execution(error)),
         };
         // This branch consumes the complete incoming list, including empty.
         // The adjacent model's ceiling remains an independent field fact.
@@ -133,7 +133,7 @@ impl OperationHandler<NumericSchema, EditBinding> for Handler {
             {
                 Ok(related) => Some(related),
                 Err(cause) => {
-                    return HandlerResult::ExecutionDenied(HandlerExecutionDenial::new(cause))
+                    return Err(HandlerFailure::Execution(HandlerExecutionDenial::new(cause)))
                 }
             }
         } else {
@@ -142,16 +142,16 @@ impl OperationHandler<NumericSchema, EditBinding> for Handler {
         let ceiling_root = match related.as_deref() {
             Some([relation]) => relation.from(),
             None | Some([]) => &root,
-            Some(_) => return HandlerResult::DomainDenied(MissingValue),
+            Some(_) => return Err(HandlerFailure::Domain(MissingValue)),
         };
         let ceiling = match reader.field(ceiling_root, Ceiling::at("Ceiling")) {
             Ok(Some(value)) => value,
-            Ok(None) => return HandlerResult::DomainDenied(MissingValue),
-            Err(error) => return HandlerResult::ExecutionDenied(error),
+            Ok(None) => return Err(HandlerFailure::Domain(MissingValue)),
+            Err(error) => return Err(HandlerFailure::Execution(error)),
         };
         let present = match input.value {
             Value::Primary(value) | Value::AdjacentPrimary(value) if value > ceiling => {
-                return HandlerResult::DomainDenied(MissingValue)
+                return Err(HandlerFailure::Domain(MissingValue))
             }
             Value::Calculated(_) => reader
                 .field(&root, Calculated::at("Calculated"))
@@ -159,16 +159,16 @@ impl OperationHandler<NumericSchema, EditBinding> for Handler {
             Value::Primary(_) | Value::AdjacentPrimary(_) => reader
                 .field(&root, Primary::at("Primary"))
                 .map(|value| value.is_some()),
-            _ => return HandlerResult::DomainDenied(MissingValue),
+            _ => return Err(HandlerFailure::Domain(MissingValue)),
         };
         match present {
             Ok(true) => {}
-            Ok(false) => return HandlerResult::DomainDenied(MissingValue),
-            Err(error) => return HandlerResult::ExecutionDenied(error),
+            Ok(false) => return Err(HandlerFailure::Domain(MissingValue)),
+            Err(error) => return Err(HandlerFailure::Execution(error)),
         }
         match reader.mutation_target(&root) {
-            Ok(target) => HandlerResult::Completed(target),
-            Err(error) => HandlerResult::ExecutionDenied(error),
+            Ok(target) => Ok(target),
+            Err(error) => Err(HandlerFailure::Execution(error)),
         }
     }
     fn build_candidate(
@@ -176,11 +176,11 @@ impl OperationHandler<NumericSchema, EditBinding> for Handler {
         input: &Edit,
         target: WorthQueryInvariantMutationTarget<NumericSchema, Number>,
         writer: &mut CandidateWriter<'_, NumericSchema, EditBinding>,
-    ) -> HandlerResult<Edited, MissingValue> {
+    ) -> Result<Edited, HandlerFailure<MissingValue>> {
         let target = match writer.projected_entity(&target) {
             Ok(target) => target,
             Err(error) => {
-                return HandlerResult::ExecutionDenied(HandlerExecutionDenial::new(error))
+                return Err(HandlerFailure::Execution(HandlerExecutionDenial::new(error)))
             }
         };
         let written = match input.value {
@@ -190,11 +190,11 @@ impl OperationHandler<NumericSchema, EditBinding> for Handler {
             Value::Primary(value) | Value::AdjacentPrimary(value) => {
                 writer.write_field(&target, Primary::at("Primary"), Counter(value))
             }
-            _ => return HandlerResult::DomainDenied(MissingValue),
+            _ => return Err(HandlerFailure::Domain(MissingValue)),
         };
         match written {
-            Ok(()) => HandlerResult::Completed(Edited),
-            Err(error) => HandlerResult::ExecutionDenied(HandlerExecutionDenial::new(error)),
+            Ok(()) => Ok(Edited),
+            Err(error) => Err(HandlerFailure::Execution(HandlerExecutionDenial::new(error))),
         }
     }
 }

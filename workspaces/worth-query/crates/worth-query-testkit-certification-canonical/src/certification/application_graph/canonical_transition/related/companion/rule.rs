@@ -119,31 +119,13 @@ impl WorthQueryApplicationInvariantRule<CanonicalSchema> for Rule {
     type RefusalBinding =
         worth_query_host::facade::application_invariants::WorthQueryEmptyInvariantRefusal;
     type Scope = Vec<Entity>;
-    fn supports_checked_preparation(&self) -> bool {
-        true
-    }
-    fn prepare_scope_checked(
-        &self,
-        planner: &mut WorthQueryApplicationInvariantScopePlanner<'_, '_, CanonicalSchema>,
-        budget: &dyn CustomInvariantLeaseBudget,
-    ) -> Option<Result<Self::Scope, WorthQueryApplicationInvariantError>> {
-        Some(self.prepare(planner, Some(budget)))
-    }
-    fn evaluate_checked(
-        &self,
-        context: &WorthQueryApplicationInvariantContext<'_, '_, CanonicalSchema>,
-        scope: &Self::Scope,
-        budget: &dyn CustomInvariantLeaseBudget,
-    ) -> Option<
-        Result<WorthQueryApplicationInvariantVerdict<()>, WorthQueryApplicationInvariantError>,
-    > {
-        Some(self.judge(context, scope, Some(budget)))
-    }
+    const USES_LEASE_BUDGET: bool = true;
     fn prepare_scope(
         &self,
         planner: &mut WorthQueryApplicationInvariantScopePlanner<'_, '_, CanonicalSchema>,
     ) -> Result<Self::Scope, WorthQueryApplicationInvariantError> {
-        self.prepare(planner, None)
+        let budget = planner.lease_budget();
+        self.prepare(planner, Some(budget))
     }
     fn evaluate(
         &self,
@@ -151,6 +133,7 @@ impl WorthQueryApplicationInvariantRule<CanonicalSchema> for Rule {
         scope: &Self::Scope,
     ) -> Result<WorthQueryApplicationInvariantVerdict<()>, WorthQueryApplicationInvariantError>
     {
-        self.judge(context, scope, None)
+        let budget = context.lease_budget();
+        self.judge(context, scope, Some(budget))
     }
 }

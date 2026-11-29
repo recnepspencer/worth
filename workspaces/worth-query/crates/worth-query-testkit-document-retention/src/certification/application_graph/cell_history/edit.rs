@@ -70,7 +70,7 @@ impl OperationHandler<Schema, Binding> for Handler {
         &self,
         input: &EditCell,
         reader: &mut DecisionReader<'_, '_, '_, Schema, Binding>,
-    ) -> HandlerResult<WorthQueryInvariantMutationTarget<Schema, Cell>, Denied> {
+    ) -> Result<WorthQueryInvariantMutationTarget<Schema, Cell>, HandlerFailure<Denied>> {
         let feature = reader.scope().clone();
         let target = (|| -> Result<_, HandlerExecutionDenial> {
             reader.field(&feature, FeatureKey::at("FeatureKey"))?;
@@ -90,9 +90,9 @@ impl OperationHandler<Schema, Binding> for Handler {
             Ok(None)
         })();
         match target {
-            Ok(Some(target)) => HandlerResult::Completed(target),
-            Ok(None) => HandlerResult::DomainDenied(Denied::CellNotOwned),
-            Err(cause) => HandlerResult::ExecutionDenied(cause),
+            Ok(Some(target)) => Ok(target),
+            Ok(None) => Err(HandlerFailure::Domain(Denied::CellNotOwned)),
+            Err(cause) => Err(HandlerFailure::Execution(cause)),
         }
     }
 
@@ -101,7 +101,7 @@ impl OperationHandler<Schema, Binding> for Handler {
         input: &EditCell,
         target: WorthQueryInvariantMutationTarget<Schema, Cell>,
         writer: &mut CandidateWriter<'_, Schema, Binding>,
-    ) -> HandlerResult<Edited, Denied> {
+    ) -> Result<Edited, HandlerFailure<Denied>> {
         let effect = writer
             .projected_entity(&target)
             .map_err(HandlerExecutionDenial::new)
@@ -111,8 +111,8 @@ impl OperationHandler<Schema, Binding> for Handler {
                     .map_err(HandlerExecutionDenial::new)
             });
         match effect {
-            Ok(()) => HandlerResult::Completed(Edited),
-            Err(cause) => HandlerResult::ExecutionDenied(cause),
+            Ok(()) => Ok(Edited),
+            Err(cause) => Err(HandlerFailure::Execution(cause)),
         }
     }
 }

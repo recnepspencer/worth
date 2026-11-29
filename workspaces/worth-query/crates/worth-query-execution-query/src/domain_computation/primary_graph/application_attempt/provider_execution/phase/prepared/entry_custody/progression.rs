@@ -30,6 +30,7 @@ impl<Schema: ApplicationSchema, Operation, Input, Scope>
             allocation_policy,
             None,
             None,
+            false,
         )
     }
     #[allow(clippy::too_many_arguments)]
@@ -43,6 +44,7 @@ impl<Schema: ApplicationSchema, Operation, Input, Scope>
         allocation_policy: worth_execution::ExecutionAllocationPolicy<'_, '_>,
         coordination: Option<&crate::domain_computation::primary_graph::provider::WorthQueryApplicationBranchCommitCoordination<'_>>,
         outer_application: Option<&(dyn std::any::Any + Send + Sync)>,
+        dry_run: bool,
     ) -> WorthQueryApplicationCommitOutcome
     where
         Input: Clone + Send + Sync + 'static,
@@ -55,6 +57,7 @@ impl<Schema: ApplicationSchema, Operation, Input, Scope>
             elevation_currentness,
             aftermath_causality,
             coordination,
+            dry_run,
         ) {
             Ok(running) => running,
             Err(outcome) => return outcome,

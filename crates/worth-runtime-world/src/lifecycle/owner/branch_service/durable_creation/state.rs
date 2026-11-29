@@ -4,8 +4,8 @@ use crate::publication::durable_signal::{WorldDurableSignalAdvance, WorldDurable
 use crate::{branch::*, durability::*, identity::*};
 use std::sync::Arc;
 use worth_relational::facade::branch::{
-    AdmittedRelationalForkSourceBasis, RelationalCommittedTransitionEvidence,
-    RelationalForkTargetReservation,
+    AdmittedRelationalForkSourceBasis, AdmittedRelationalRetainedForkSource,
+    RelationalCommittedTransitionEvidence, RelationalForkTargetReservation,
 };
 #[derive(Debug, Copy, Clone, Eq, PartialEq)]
 pub(super) enum CreationPhase {
@@ -18,6 +18,12 @@ pub(super) enum CreationPhase {
     ReopenRequired,
     Performed,
     NoEffect,
+}
+
+#[derive(Debug)]
+pub(super) enum DurableCreationNativeSource {
+    Current(AdmittedRelationalForkSourceBasis),
+    Retained(AdmittedRelationalRetainedForkSource),
 }
 #[derive(Debug)]
 pub(crate) struct WorldDurableCreationCustody {
@@ -33,7 +39,7 @@ pub(crate) struct WorldDurableCreationCustody {
     pub(super) incarnation: ProductBranchIncarnation,
     pub(super) reservation: ProductBranchRegistryReservation,
     pub(super) witness: Arc<ProductBranchInstallationWitness>,
-    pub(super) native_source: Option<AdmittedRelationalForkSourceBasis>,
+    pub(super) native_source: Option<DurableCreationNativeSource>,
     pub(super) native_target: Option<RelationalForkTargetReservation>,
     pub(super) native_original: Option<RelationalCommittedTransitionEvidence>,
     pub(super) native_caller: Option<worth_relational::facade::mvcc::RelationalCallerAssociation>,

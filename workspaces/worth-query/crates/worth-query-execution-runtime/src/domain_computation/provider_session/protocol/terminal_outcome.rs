@@ -59,5 +59,6 @@ impl WorthQueryClosedProviderSessionDisposition {
 #[derive(Debug)]
 pub enum WorthQueryProviderCommitCompletion {
     Committed(WorthQueryProviderTerminalDescription),
+    DryRun(worth_relational::facade::mvcc::DiscardedRelationalCommitCandidate),
     OutputAdoptionPrepared(crate::ports::PreparedOutputAdoptionPayload),
 }

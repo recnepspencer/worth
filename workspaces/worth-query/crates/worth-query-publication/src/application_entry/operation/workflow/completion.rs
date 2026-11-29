@@ -190,7 +190,13 @@ where
         let mut native = admission
             .description
             .request_view(request, &admission.installed_action);
-        native.workflow_transition_identity = Some(*self.required.transition_identity_bytes());
+        native.bind_workflow_transition(
+            *self.required.transition_identity_bytes(),
+            None,
+            None,
+            None,
+            None,
+        );
         crate::application_entry::WorthQueryBoundWorkflowOperation::from_owned_view(native)
     }
 }

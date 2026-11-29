@@ -6,7 +6,7 @@ use worth_query_decl::facade::{
     worth_query_operation_links, worth_query_operation_reads, worth_query_structured_value_binding,
 };
 use worth_query_host::facade::primary_graph::{
-    CandidateWriter, DecisionReader, HandlerExecutionDenial, HandlerResult, OperationHandler,
+    CandidateWriter, DecisionReader, HandlerExecutionDenial, HandlerFailure, OperationHandler,
     WorthQueryInvariantMutationTarget,
 };
 
@@ -109,7 +109,7 @@ impl<Schema: MembershipSchemaBinding> OperationHandler<Schema, PlanarDiscoveryLi
         &self,
         input: &PlanarDiscoveryLink,
         reader: &mut DecisionReader<'_, '_, '_, Schema, PlanarDiscoveryLinkBinding<Schema>>,
-    ) -> HandlerResult<[WorthQueryInvariantMutationTarget<Schema, Body>; 2], PlanarMutationDenial>
+    ) -> Result<[WorthQueryInvariantMutationTarget<Schema, Body>; 2], HandlerFailure<PlanarMutationDenial>>
     {
         let result = (|| {
             let from = reader.resolve_entity(BodyKey::at("BodyKey"), input.scope_key.clone())?;
@@ -120,8 +120,8 @@ impl<Schema: MembershipSchemaBinding> OperationHandler<Schema, PlanarDiscoveryLi
             Ok([reader.mutation_target(&from)?, reader.mutation_target(&to)?])
         })();
         match result {
-            Ok(targets) => HandlerResult::Completed(targets),
-            Err(cause) => HandlerResult::ExecutionDenied(cause),
+            Ok(targets) => Ok(targets),
+            Err(cause) => Err(HandlerFailure::Execution(cause)),
         }
     }
 
@@ -130,7 +130,7 @@ impl<Schema: MembershipSchemaBinding> OperationHandler<Schema, PlanarDiscoveryLi
         input: &PlanarDiscoveryLink,
         targets: [WorthQueryInvariantMutationTarget<Schema, Body>; 2],
         writer: &mut CandidateWriter<'_, Schema, PlanarDiscoveryLinkBinding<Schema>>,
-    ) -> HandlerResult<PlanarAdjustmentResult, PlanarMutationDenial> {
+    ) -> Result<PlanarAdjustmentResult, HandlerFailure<PlanarMutationDenial>> {
         let result = (|| {
             let from = writer
                 .projected_entity(&targets[0])
@@ -151,8 +151,8 @@ impl<Schema: MembershipSchemaBinding> OperationHandler<Schema, PlanarDiscoveryLi
             })
         })();
         match result {
-            Ok(value) => HandlerResult::Completed(value),
-            Err(cause) => HandlerResult::ExecutionDenied(cause),
+            Ok(value) => Ok(value),
+            Err(cause) => Err(HandlerFailure::Execution(cause)),
         }
     }
 }

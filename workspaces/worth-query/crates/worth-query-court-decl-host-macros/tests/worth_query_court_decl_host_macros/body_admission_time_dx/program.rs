@@ -150,7 +150,11 @@ fn config(
     let build = ApplicationBuildIdentity::parse("de5c0000-0000-4000-8000-de5c00000001").unwrap();
     WorthQueryHomeConfig::new(build, (DeskRuntime::new(NoteDeskHandler),))
         .with_initial_state(|_, graph, installed| seed(graph, installed))
-        .with_authorization_time_source(trusted_time)
+        .with_authorization_time_source(
+            trusted_time
+                .into()
+                .with_admission_clock(WorthQueryAdmissionClock::system()),
+        )
 }
 
 /// Opens an in-memory Home over any trusted runtime time source.

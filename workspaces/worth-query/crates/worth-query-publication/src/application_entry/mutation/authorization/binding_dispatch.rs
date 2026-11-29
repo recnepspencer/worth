@@ -103,7 +103,7 @@ where
                 .borrowed_preconditions
                 .unwrap_or(&request.request.preconditions),
             selected,
-            request.workflow_actor_context.as_ref(),
+            request.workflow_actor_context(),
         )
         .map(|authorized| authorized.admission)
     }

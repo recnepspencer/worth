@@ -298,4 +298,13 @@ mod atomic_tests;
 
 worth_query_admission::query_denial_report!(WorthQueryManagedLowerAdmissionFailure, _denial => worth_query_admission::query_denial_description!("query.runtime.managed_lower_admission", InvalidInput, "Managed lower admission failed."));
 
-impl std::error::Error for WorthQueryManagedLowerAdmissionFailure {}
+impl std::error::Error for WorthQueryManagedLowerAdmissionFailure {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        use WorthQueryManagedLowerAdmissionFailureKind::ReadExecution;
+        match &self.kind {
+            ReadExecution(Ok(cause)) => Some(cause),
+            ReadExecution(Err(cause)) => Some(cause),
+            _ => None,
+        }
+    }
+}

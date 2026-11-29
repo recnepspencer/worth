@@ -159,9 +159,6 @@ where
             .map_err(WorthQueryOperationCloseDenial::Execution)?
     }
 }
-#[cfg(test)]
-#[path = "close_inline_type_budget.rs"]
-pub(crate) mod inline_type_budget;
 
 worth_query_admission::query_denial_report!(
     WorthQueryOperationCloseDenial, "query.operation.close", "The operation could not close.",

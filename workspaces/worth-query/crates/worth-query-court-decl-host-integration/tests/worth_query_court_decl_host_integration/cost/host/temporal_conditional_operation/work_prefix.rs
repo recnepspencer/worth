@@ -29,7 +29,7 @@ struct ObserveAnswer {
 fn install_thread_observation() -> worth_query_execution::facade::primary_graph::WorthQueryExecutionObservation {
     let guard = worth_query_execution::facade::primary_graph::WorthQueryExecutionObservation::install_on_this_thread();
     worth_query_execution::facade::primary_graph::place_managed_computations_on_this_thread_for_test(
-        worth_query_execution::facade::primary_graph::WorthQueryExecutionPlacementForTest::Serial,
+        worth_query_execution::facade::primary_graph::WorthQueryReductionCourtSchedule::SERIAL,
     );
     guard
 }

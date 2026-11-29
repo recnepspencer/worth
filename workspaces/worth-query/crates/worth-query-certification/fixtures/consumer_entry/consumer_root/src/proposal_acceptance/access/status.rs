@@ -43,7 +43,7 @@ impl OperationHandler<Schema, Binding> for Handler {
         &self,
         input: &SetStatus,
         reader: &mut DecisionReader<'_, '_, '_, Schema, Binding>,
-    ) -> HandlerResult<WorthQueryInvariantMutationTarget<Schema, Grant>, Denial> {
+    ) -> Result<WorthQueryInvariantMutationTarget<Schema, Grant>, HandlerFailure<Denial>> {
         let mut read = || -> Result<_, HandlerExecutionDenial> {
             let grant = reader
                 .resolve_entity(GrantIdentity::at("GrantIdentity"), input.identity.clone())?;
@@ -57,9 +57,9 @@ impl OperationHandler<Schema, Binding> for Handler {
             reader.mutation_target(&grant).map(Some)
         };
         match read() {
-            Ok(Some(target)) => HandlerResult::Completed(target),
-            Ok(None) => HandlerResult::DomainDenied(Denial::Unchanged),
-            Err(cause) => HandlerResult::ExecutionDenied(cause),
+            Ok(Some(target)) => Ok(target),
+            Ok(None) => Err(HandlerFailure::Domain(Denial::Unchanged)),
+            Err(cause) => Err(HandlerFailure::Execution(cause)),
         }
     }
     fn build_candidate(
@@ -67,7 +67,7 @@ impl OperationHandler<Schema, Binding> for Handler {
         input: &SetStatus,
         target: WorthQueryInvariantMutationTarget<Schema, Grant>,
         writer: &mut CandidateWriter<'_, Schema, Binding>,
-    ) -> HandlerResult<Changed, Denial> {
+    ) -> Result<Changed, HandlerFailure<Denial>> {
         let mut apply = || -> Result<(), HandlerExecutionDenial> {
             let grant = writer
                 .projected_entity(&target)
@@ -88,8 +88,8 @@ impl OperationHandler<Schema, Binding> for Handler {
                 .map_err(HandlerExecutionDenial::new)
         };
         match apply() {
-            Ok(()) => HandlerResult::Completed(Changed),
-            Err(cause) => HandlerResult::ExecutionDenied(cause),
+            Ok(()) => Ok(Changed),
+            Err(cause) => Err(HandlerFailure::Execution(cause)),
         }
     }
 }

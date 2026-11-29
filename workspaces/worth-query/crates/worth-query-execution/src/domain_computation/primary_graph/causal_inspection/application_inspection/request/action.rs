@@ -70,9 +70,7 @@ impl<'o, Schema: ApplicationSchema, Binding: ApplicationQueryBinding<Schema>>
     pub(super) fn execute_comparison_with(
         self,
         before: &'o WorthQueryApplicationQueryObservation,
-        source: Option<
-            &crate::domain_computation::primary_graph::WorthQueryApplicationCommitReceipt,
-        >,
+        source: Option<changed::ComparisonSource<'_>>,
         pending: impl FnOnce(
             &ExecutionRequest<'_, '_>,
             &WorthQueryInstalledApplicationQueryBinding<Schema, Binding>,
@@ -146,9 +144,7 @@ impl<'o, Schema: ApplicationSchema, Binding: ApplicationQueryBinding<Schema>>
     fn execute_inner(
         self,
         before: Option<&'o WorthQueryApplicationQueryObservation>,
-        source: Option<
-            &crate::domain_computation::primary_graph::WorthQueryApplicationCommitReceipt,
-        >,
+        source: Option<changed::ComparisonSource<'_>>,
         rich: Option<super::super::rich::WorthQueryApplicationMaterializationRequest>,
         pending: impl FnOnce(
             &ExecutionRequest<'_, '_>,
@@ -173,9 +169,10 @@ impl<'o, Schema: ApplicationSchema, Binding: ApplicationQueryBinding<Schema>>
             source,
             rich,
             &mut |execution, query, principal, scope, memory| {
-                pending.take().expect("one private policy preparation")(
-                    execution, query, principal, scope, memory,
-                )
+                let pending = pending.take().ok_or(InspectionCause::Admission(
+                    super::super::admission::InspectionAdmissionDenial::ForeignIssuedAccess,
+                ))?;
+                pending(execution, query, principal, scope, memory)
             },
         )
     }
@@ -187,9 +184,7 @@ impl<'o, Schema: ApplicationSchema, Binding: ApplicationQueryBinding<Schema>>
     fn execute_inner_core(
         self,
         before: Option<&'o WorthQueryApplicationQueryObservation>,
-        source: Option<
-            &crate::domain_computation::primary_graph::WorthQueryApplicationCommitReceipt,
-        >,
+        source: Option<changed::ComparisonSource<'_>>,
         rich: Option<super::super::rich::WorthQueryApplicationMaterializationRequest>,
         pending: &mut PendingInspectionPolicy<'_, Schema, Binding>,
     ) -> Result<

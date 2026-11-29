@@ -200,3 +200,113 @@ crate_manifest = "docs/dx-reference/store_m4_spike/Cargo.toml"
 fixture = "docs/dx-reference/store_m4_spike/tests/real_ui/fail_f4_unauthenticated_summary_in_scan_chunks.rs"
 expected_codes = ["E0308"]
 law = "Family 4 (real crate): scan_chunks directly refuses unauthenticated ChunkKindAdjacencySummary."
+
+[[fences]]
+id = "query.diagnostic_required"
+milestone = "query-pass-2"
+phase = "P2-1E-3"
+runner = "rustdoc"
+workspace_manifest = "workspaces/worth-query/Cargo.toml"
+crate_manifest = "workspaces/worth-query/crates/worth-query-host/Cargo.toml"
+fixture = "workspaces/worth-query/crates/worth-query-host/src/causal_inspection_contract.rs"
+expected_codes = ["E0599"]
+law = "Rich inspection requires current diagnostic admission."
+
+[[fences]]
+id = "query.materialized_source_private"
+milestone = "query-pass-2"
+phase = "P2-1E-3"
+runner = "rustdoc"
+workspace_manifest = "workspaces/worth-query/Cargo.toml"
+crate_manifest = "workspaces/worth-query/crates/worth-query-host/Cargo.toml"
+fixture = "workspaces/worth-query/crates/worth-query-host/src/causal_inspection_contract.rs"
+expected_codes = ["E0451"]
+law = "Consumers cannot fabricate a successful source inspection."
+
+[[fences]]
+id = "query.engine_inspection_hidden"
+milestone = "query-pass-2"
+phase = "P2-1E-3"
+runner = "rustdoc"
+workspace_manifest = "workspaces/worth-query/Cargo.toml"
+crate_manifest = "workspaces/worth-query/crates/worth-query-host/Cargo.toml"
+fixture = "workspaces/worth-query/crates/worth-query-host/src/causal_inspection_contract.rs"
+expected_codes = ["E0432"]
+law = "The ordinary facade hides retained inspection construction."
+
+[[fences]]
+id = "query.engine_basis_hidden"
+milestone = "query-pass-2"
+phase = "P2-1E-3"
+runner = "rustdoc"
+workspace_manifest = "workspaces/worth-query/Cargo.toml"
+crate_manifest = "workspaces/worth-query/crates/worth-query-host/Cargo.toml"
+fixture = "workspaces/worth-query/crates/worth-query-host/src/causal_inspection_contract.rs"
+expected_codes = ["E0432"]
+law = "The ordinary facade hides retained inspection basis."
+
+[[fences]]
+id = "query.conditional_history_private"
+milestone = "query-pass-2"
+phase = "P2-1E-3"
+runner = "rustdoc"
+workspace_manifest = "workspaces/worth-query/Cargo.toml"
+crate_manifest = "workspaces/worth-query/crates/worth-query-host/Cargo.toml"
+fixture = "workspaces/worth-query/crates/worth-query-host/src/causal_inspection_contract.rs"
+expected_codes = ["E0451"]
+law = "Consumers cannot construct admitted conditional history."
+
+[[fences]]
+id = "query.comparison_source_loan"
+milestone = "query-pass-2"
+phase = "P2-1E-3"
+runner = "rustdoc"
+workspace_manifest = "workspaces/worth-query/Cargo.toml"
+crate_manifest = "workspaces/worth-query/crates/worth-query-execution/Cargo.toml"
+fixture = "workspaces/worth-query/crates/worth-query-execution/src/domain_computation/primary_graph/causal_inspection/application_inspection/request/changed.rs"
+expected_codes = ["E0061", "E0597"]
+law = "A comparison needs a disclosure binding loan and cannot outlive that loan."
+
+[[fences]]
+id = "query.brand_tag_constructor_private"
+milestone = "query-pass-2"
+phase = "P2-1E-3"
+runner = "rustdoc"
+workspace_manifest = "workspaces/worth-query/Cargo.toml"
+crate_manifest = "workspaces/worth-query/crates/worth-query-execution-attempt/Cargo.toml"
+fixture = "workspaces/worth-query/crates/worth-query-execution-attempt/src/domain_computation/authorization/operation_admission/brand_tag.rs"
+expected_codes = ["E0624"]
+law = "A brand tag can only be formed from installed operation custody."
+
+[[fences]]
+id = "query.admitted_operation_retention_is_private"
+milestone = "query-pass-2"
+phase = "P2-1E-3"
+runner = "rustdoc"
+workspace_manifest = "workspaces/worth-query/Cargo.toml"
+crate_manifest = "workspaces/worth-query/crates/worth-query-execution-attempt/Cargo.toml"
+fixture = "workspaces/worth-query/crates/worth-query-execution-attempt/src/domain_computation/authorization/admitted_operation_core.rs"
+expected_codes = ["E0624", "E0432", "E0616"]
+law = "The erased core's raw retention constructor remains within the admission owner."
+
+[[fences]]
+id = "query.retained_capability_constructor_private"
+milestone = "query-pass-2"
+phase = "P2-1E-3"
+runner = "rustdoc"
+workspace_manifest = "workspaces/worth-query/Cargo.toml"
+crate_manifest = "workspaces/worth-query/crates/worth-query-execution-attempt/Cargo.toml"
+fixture = "workspaces/worth-query/crates/worth-query-execution-attempt/src/domain_computation/authorization/capability_decision_fact.rs"
+expected_codes = ["E0624"]
+law = "Only authorization observation can retain a capability decision as authority."
+
+[[fences]]
+id = "query.delegation_activation_decision_constructor_private"
+milestone = "query-pass-2"
+phase = "P2-1E-3"
+runner = "rustdoc"
+workspace_manifest = "workspaces/worth-query/Cargo.toml"
+crate_manifest = "workspaces/worth-query/crates/worth-query-execution-attempt/Cargo.toml"
+fixture = "workspaces/worth-query/crates/worth-query-execution-attempt/src/domain_computation/authorization/decision_facts/authorization/delegation_activation.rs"
+expected_codes = ["E0624"]
+law = "Delegation activation facts are issued by the installed narrowing observation."

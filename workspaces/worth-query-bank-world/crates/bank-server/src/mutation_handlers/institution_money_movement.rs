@@ -7,7 +7,7 @@ use bank_domain::schema::{
 };
 use worth_query_host::facade::declaration::application_operation::ApplicationMutationBinding;
 use worth_query_host::facade::primary_graph::{
-    CandidateWriter, DecisionReader, HandlerExecutionDenial, HandlerResult, OperationHandler,
+    CandidateWriter, DecisionReader, HandlerExecutionDenial, HandlerFailure, OperationHandler,
 };
 
 use super::journal::author_journal;
@@ -32,7 +32,7 @@ macro_rules! institution_movement_handler {
                 &self,
                 input: &$Input,
                 reader: &mut DecisionReader<'_, '_, '_, BankSchema, $Binding>,
-            ) -> HandlerResult<BankInvariantApprovedProposal, BankProposalDenial> {
+            ) -> Result<BankInvariantApprovedProposal, HandlerFailure<BankProposalDenial>> {
                 let institution = reader.scope().clone();
                 let decision = match project_institution_money_movement(
                     reader.reader(),
@@ -50,8 +50,8 @@ macro_rules! institution_movement_handler {
                     reader.idempotency_key(),
                     input,
                 ) {
-                    Ok(proposal) => HandlerResult::Completed(proposal),
-                    Err(denial) => HandlerResult::DomainDenied(denial),
+                    Ok(proposal) => Ok(proposal),
+                    Err(denial) => Err(HandlerFailure::Domain(denial)),
                 }
             }
 
@@ -60,10 +60,10 @@ macro_rules! institution_movement_handler {
                 _: &$Input,
                 decision: BankInvariantApprovedProposal,
                 candidate: &mut CandidateWriter<'_, BankSchema, $Binding>,
-            ) -> HandlerResult<MoneyMovementResult, BankProposalDenial> {
+            ) -> Result<MoneyMovementResult, HandlerFailure<BankProposalDenial>> {
                 match author_movement(&decision, candidate) {
-                    Ok(result) => HandlerResult::Completed(result),
-                    Err(error) => HandlerResult::ExecutionDenied(error),
+                    Ok(result) => Ok(result),
+                    Err(error) => Err(HandlerFailure::Execution(error)),
                 }
             }
         }
@@ -131,8 +131,10 @@ where
 
 fn execution_denied<Value, Denial>(
     error: impl std::error::Error + Send + Sync + 'static,
-) -> HandlerResult<Value, Denial> {
-    HandlerResult::ExecutionDenied(HandlerExecutionDenial::new(error))
+) -> Result<Value, HandlerFailure<Denial>> {
+    Err(HandlerFailure::Execution(HandlerExecutionDenial::new(
+        error,
+    )))
 }
 
 #[derive(Debug)]

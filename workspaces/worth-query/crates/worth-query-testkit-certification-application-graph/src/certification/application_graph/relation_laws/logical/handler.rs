@@ -13,10 +13,10 @@ impl<L: LawPolicy> OperationHandler<GraphSchema<L>, CheckBinding<L>> for Handler
         &self,
         input: &Input,
         reader: &mut DecisionReader<'_, '_, '_, GraphSchema<L>, CheckBinding<L>>,
-    ) -> HandlerResult<Checked, GraphDenial> {
+    ) -> Result<Checked, HandlerFailure<GraphDenial>> {
         match gather(input, reader) {
-            Ok(result) => HandlerResult::Completed(result),
-            Err(cause) => HandlerResult::ExecutionDenied(cause),
+            Ok(result) => Ok(result),
+            Err(cause) => Err(HandlerFailure::Execution(cause)),
         }
     }
     fn build_candidate(
@@ -24,8 +24,8 @@ impl<L: LawPolicy> OperationHandler<GraphSchema<L>, CheckBinding<L>> for Handler
         _: &Input,
         result: Checked,
         _: &mut CandidateWriter<'_, GraphSchema<L>, CheckBinding<L>>,
-    ) -> HandlerResult<Checked, GraphDenial> {
-        HandlerResult::Completed(result)
+    ) -> Result<Checked, HandlerFailure<GraphDenial>> {
+        Ok(result)
     }
 }
 pub fn gather<L: LawPolicy>(

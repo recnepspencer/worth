@@ -5,7 +5,7 @@ use serde::{Deserialize, Serialize};
 use worth_query_decl::facade::application_schema::UnitApplicationValueBinding;
 use worth_query_decl::facade::WorthQueryAction;
 use worth_query_host::facade::primary_graph::{
-    CandidateWriter, DecisionReader, HandlerExecutionDenial, HandlerResult, OperationHandler,
+    CandidateWriter, DecisionReader, HandlerExecutionDenial, HandlerFailure, OperationHandler,
     WorthQueryInvariantMutationTarget, WorthQueryOperationBodyDenial,
 };
 
@@ -42,7 +42,7 @@ impl OperationHandler<StockSchema, AdjustBinding> for Adjuster {
         &self,
         input: &Adjust,
         reader: &mut DecisionReader<'_, '_, '_, StockSchema, AdjustBinding>,
-    ) -> HandlerResult<AdjustDecision, WorthQueryOperationBodyDenial> {
+    ) -> Result<AdjustDecision, HandlerFailure<WorthQueryOperationBodyDenial>> {
         let observed = reader
             .resolve_entity(BinFacts::bin_id(), input.bin)
             .and_then(|bin| {
@@ -53,11 +53,11 @@ impl OperationHandler<StockSchema, AdjustBinding> for Adjuster {
                 Ok((reader.write_target(&bin)?, on_hand.unwrap_or_default()))
             });
         match observed {
-            Ok((target, on_hand)) => HandlerResult::Completed(AdjustDecision {
+            Ok((target, on_hand)) => Ok(AdjustDecision {
                 target,
                 next: on_hand + input.add,
             }),
-            Err(cause) => HandlerResult::ExecutionDenied(cause),
+            Err(cause) => Err(HandlerFailure::Execution(cause)),
         }
     }
 
@@ -66,7 +66,7 @@ impl OperationHandler<StockSchema, AdjustBinding> for Adjuster {
         input: &Adjust,
         decision: AdjustDecision,
         writer: &mut CandidateWriter<'_, StockSchema, AdjustBinding>,
-    ) -> HandlerResult<(), WorthQueryOperationBodyDenial> {
+    ) -> Result<(), HandlerFailure<WorthQueryOperationBodyDenial>> {
         let written = writer.projected_entity(&decision.target).and_then(|bin| {
             writer.write_field(&bin, BinFacts::on_hand(), decision.next)?;
             if input.probe == WRITE_LABEL {
@@ -75,8 +75,8 @@ impl OperationHandler<StockSchema, AdjustBinding> for Adjuster {
             Ok(())
         });
         match written {
-            Ok(()) => HandlerResult::Completed(()),
-            Err(cause) => HandlerResult::ExecutionDenied(HandlerExecutionDenial::new(cause)),
+            Ok(()) => Ok(()),
+            Err(cause) => Err(HandlerFailure::Execution(HandlerExecutionDenial::new(cause))),
         }
     }
 }

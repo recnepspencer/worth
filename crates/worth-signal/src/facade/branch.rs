@@ -43,6 +43,7 @@ pub use crate::branch::{
     SignalConditionalServiceExecutionDenial, SignalConditionalServiceExecutionRequest,
     SignalConditionalServiceIssuanceDenial, SignalConditionalSuccessorTransition,
     SignalConditionalTemporalPartition, SignalConditionalTemporalPartitionDenial,
+    SignalConditionalTemporalPreviousValueDenial,
     SignalConditionalTemporalPromotion, SignalConditionalTemporalPromotionView,
     SignalInitialEmptyRootRefusal, SignalOwnedAsyncCompletionAdmission,
     SignalOwnedAsyncCompletionCommit, SignalOwnedAsyncManagedAdmission,

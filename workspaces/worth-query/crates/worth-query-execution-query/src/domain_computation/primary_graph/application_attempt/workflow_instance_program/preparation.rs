@@ -52,17 +52,42 @@ pub enum WorkflowInstancePreparationDenial {
     Attempt(WorthQueryApplicationAttemptDenial),
 }
 
+impl std::fmt::Display for WorkflowInstanceBindingDenial {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str(match self {
+            Self::ForeignSchema => "The workflow instance belongs to another schema.",
+            Self::SelectedProgramUnavailable => "The selected workflow program is unavailable.",
+            Self::ProgramRevisionChanged => "The workflow program revision changed.",
+            Self::SelectedOccurrenceChanged => "The selected workflow occurrence changed.",
+        })
+    }
+}
+
+impl std::error::Error for WorkflowInstanceBindingDenial {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        None
+    }
+}
+
 impl std::fmt::Display for WorkflowInstancePreparationDenial {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            Self::Binding(denial) => write!(formatter, "workflow instance binding: {denial:?}"),
+            Self::Binding(denial) => denial.fmt(formatter),
             Self::Projection(denial) => denial.fmt(formatter),
             Self::Attempt(denial) => denial.fmt(formatter),
         }
     }
 }
 
-impl std::error::Error for WorkflowInstancePreparationDenial {}
+impl std::error::Error for WorkflowInstancePreparationDenial {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            Self::Binding(cause) => Some(cause),
+            Self::Projection(cause) => Some(cause),
+            Self::Attempt(cause) => Some(cause),
+        }
+    }
+}
 
 impl<Schema> WorthQuerySelectedProductOperation<'_, Schema>
 where

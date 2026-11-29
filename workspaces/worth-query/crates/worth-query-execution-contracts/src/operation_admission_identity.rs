@@ -26,7 +26,7 @@ impl WorthQueryOperationAdmissionIdentity {
         Arc::from(format!("{RESOURCE_LABEL}{}", self.0))
     }
 
-    pub fn mint_from(counter: &AtomicU64) -> Option<Self> {
+    fn mint_from(counter: &AtomicU64) -> Option<Self> {
         let mut current = counter.load(Ordering::Relaxed);
         loop {
             let Some(updated_value) = current.checked_add(1) else {
@@ -44,5 +44,19 @@ impl WorthQueryOperationAdmissionIdentity {
         }
         .ok()
         .map(Self)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::atomic::{AtomicU64, Ordering};
+
+    use super::WorthQueryOperationAdmissionIdentity;
+
+    #[test]
+    fn operation_admission_identity_exhaustion_cannot_wrap() {
+        let counter = AtomicU64::new(u64::MAX);
+        assert!(WorthQueryOperationAdmissionIdentity::mint_from(&counter).is_none());
+        assert_eq!(counter.load(Ordering::Relaxed), u64::MAX);
     }
 }

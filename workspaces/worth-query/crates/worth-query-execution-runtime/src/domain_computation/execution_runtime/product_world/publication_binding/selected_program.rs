@@ -195,4 +195,11 @@ worth_query_admission::query_denial_report!(SelectedProgramSourceRetentionDenial
     }
 });
 
-impl std::error::Error for SelectedProgramSourceRetentionDenial {}
+impl std::error::Error for SelectedProgramSourceRetentionDenial {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            Self::Head(cause) => Some(cause),
+            _ => None,
+        }
+    }
+}

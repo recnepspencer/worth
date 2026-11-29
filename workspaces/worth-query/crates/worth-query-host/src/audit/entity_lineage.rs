@@ -10,11 +10,13 @@ use worth_query_declaration::facade::{
     },
 };
 use worth_query_execution::facade::{
+    application_contribution::WorthQueryAdvancementPhase,
     graph_inspection::WorthQueryEntityLineagePurpose,
     primary_graph::WorthQueryApplicationProjection,
 };
 use worth_query_publication::facade::application_entry::{
-    WorthQueryApplicationReadObservation, WorthQueryApplicationRequestQueryDenial,
+    WorthQueryApplicationReadObservation, WorthQueryApplicationRequest,
+    WorthQueryApplicationRequestQueryDenial,
     WorthQueryGovernedHistoryDenial, WorthQueryGovernedReadAccess,
 };
 
@@ -104,24 +106,37 @@ where
         let scope = session.fresh_scope();
         let principal = session.call_principal();
         let base = session.request_as(&principal, &scope);
-        let query = match at {
-            Some(observation) => base.at(observation).query(self.subject.clone()),
-            None => base.query(self.subject.clone()),
-        };
         session
             .with_funded_advancement(&scope, |phase| {
-                query.resolve_entity_lineage_in_advancement::<History, _, _, _, _, _, _>(
-                    &phase,
-                    &self.read,
-                    &self.metadata,
-                    self.limits,
-                    purpose,
-                )
+                self.resolve_in_advancement::<History>(&phase, &base, at, purpose)
             })
             .map_err(|cause| {
                 Denial::Request(WorthQueryApplicationRequestQueryDenial::ExecutionRequest(
                     cause,
                 ))
             })?
+    }
+
+    pub(crate) fn resolve_in_advancement<History>(
+        &self,
+        phase: &WorthQueryAdvancementPhase<'_>,
+        request: &WorthQueryApplicationRequest<'_, '_, '_, Schema>,
+        at: Option<&WorthQueryApplicationReadObservation>,
+        purpose: WorthQueryEntityLineagePurpose,
+    ) -> Result<WorthQueryEntityLineageRead<Row<Schema, Intent>>, Denial>
+    where
+        History: ApplicationHistoryQueryBinding<Schema, SubjectRead = Intent::Binding>,
+    {
+        let query = match at {
+            Some(observation) => request.at(observation).query(self.subject.clone()),
+            None => request.query(self.subject.clone()),
+        };
+        query.resolve_entity_lineage_in_advancement::<History, _, _, _, _, _, _>(
+            phase,
+            &self.read,
+            &self.metadata,
+            self.limits,
+            purpose,
+        )
     }
 }

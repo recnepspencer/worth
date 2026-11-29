@@ -153,23 +153,23 @@ impl OperationHandler<OptionalAspectSchema, InitialBinding> for Handler {
         &self,
         input: &InitialInput,
         reader: &mut DecisionReader<'_, '_, '_, OptionalAspectSchema, InitialBinding>,
-    ) -> HandlerResult<String, Done> {
+    ) -> Result<String, HandlerFailure<Done>> {
         let anchor = match reader.resolve_entity(AnchorKey::at("AnchorKey"), input.key.clone()) {
             Ok(anchor) => anchor,
-            Err(e) => return HandlerResult::ExecutionDenied(e),
+            Err(e) => return Err(HandlerFailure::Execution(e)),
         };
         let selection = match reader.field(&anchor, SourceSelection::at("SourceSelection")) {
             Ok(value) => value,
-            Err(e) => return HandlerResult::ExecutionDenied(e),
+            Err(e) => return Err(HandlerFailure::Execution(e)),
         };
-        HandlerResult::Completed(selection.unwrap_or_else(|| "absent".to_owned()))
+        Ok(selection.unwrap_or_else(|| "absent".to_owned()))
     }
     fn build_candidate(
         &self,
         input: &InitialInput,
         tag: String,
         writer: &mut CandidateWriter<'_, OptionalAspectSchema, InitialBinding>,
-    ) -> HandlerResult<Done, Done> {
+    ) -> Result<Done, HandlerFailure<Done>> {
         let res = (|| {
             let derived = writer.create_entity(
                 Derived::reference(),
@@ -180,8 +180,8 @@ impl OperationHandler<OptionalAspectSchema, InitialBinding> for Handler {
             writer.create_output::<BornDerived>(&derived)
         })();
         match res {
-            Ok(()) => HandlerResult::Completed(Done),
-            Err(e) => HandlerResult::ExecutionDenied(HandlerExecutionDenial::new(e)),
+            Ok(()) => Ok(Done),
+            Err(e) => Err(HandlerFailure::Execution(HandlerExecutionDenial::new(e))),
         }
     }
 }
@@ -193,35 +193,35 @@ impl OperationHandler<OptionalAspectSchema, PreserveBinding> for Handler {
         &self,
         input: &PreserveInput,
         reader: &mut DecisionReader<'_, '_, '_, OptionalAspectSchema, PreserveBinding>,
-    ) -> HandlerResult<
+    ) -> Result<
         (
             String,
             WorthQueryInvariantMutationTarget<OptionalAspectSchema, Derived>,
         ),
-        Done,
+        HandlerFailure<Done>,
     > {
         let anchor = match reader.resolve_entity(AnchorKey::at("AnchorKey"), input.key.clone()) {
             Ok(anchor) => anchor,
-            Err(e) => return HandlerResult::ExecutionDenied(e),
+            Err(e) => return Err(HandlerFailure::Execution(e)),
         };
         let selection = match reader.field(&anchor, SourceSelection::at("SourceSelection")) {
             Ok(value) => value,
-            Err(e) => return HandlerResult::ExecutionDenied(e),
+            Err(e) => return Err(HandlerFailure::Execution(e)),
         };
         let prior = match reader
             .prior_output_preserved_or_created::<PreserveBinding, KeptDerived, InitialBinding, BornDerived>()
         {
             Ok(prior) => prior,
-            Err(e) => return HandlerResult::ExecutionDenied(e),
+            Err(e) => return Err(HandlerFailure::Execution(e)),
         };
         if let Err(e) = reader.field(&prior, DerivedTag::at("DerivedTag")) {
-            return HandlerResult::ExecutionDenied(e);
+            return Err(HandlerFailure::Execution(e));
         }
         let target = match reader.mutation_target(&prior) {
             Ok(t) => t,
-            Err(e) => return HandlerResult::ExecutionDenied(e),
+            Err(e) => return Err(HandlerFailure::Execution(e)),
         };
-        HandlerResult::Completed((selection.unwrap_or_else(|| "absent".to_owned()), target))
+        Ok((selection.unwrap_or_else(|| "absent".to_owned()), target))
     }
     fn build_candidate(
         &self,
@@ -231,15 +231,15 @@ impl OperationHandler<OptionalAspectSchema, PreserveBinding> for Handler {
             WorthQueryInvariantMutationTarget<OptionalAspectSchema, Derived>,
         ),
         writer: &mut CandidateWriter<'_, OptionalAspectSchema, PreserveBinding>,
-    ) -> HandlerResult<Done, Done> {
+    ) -> Result<Done, HandlerFailure<Done>> {
         let res = (|| {
             let derived = writer.projected_entity(&target)?;
             writer.write_field(&derived, DerivedTag::at("DerivedTag"), tag)?;
             writer.preserve_output::<KeptDerived>(&derived)
         })();
         match res {
-            Ok(()) => HandlerResult::Completed(Done),
-            Err(e) => HandlerResult::ExecutionDenied(HandlerExecutionDenial::new(e)),
+            Ok(()) => Ok(Done),
+            Err(e) => Err(HandlerFailure::Execution(HandlerExecutionDenial::new(e))),
         }
     }
 }
@@ -251,17 +251,17 @@ impl OperationHandler<OptionalAspectSchema, MaterializeBinding> for Handler {
         &self,
         input: &MaterializeInput,
         reader: &mut DecisionReader<'_, '_, '_, OptionalAspectSchema, MaterializeBinding>,
-    ) -> HandlerResult<WorthQueryInvariantMutationTarget<OptionalAspectSchema, Anchor>, Done> {
+    ) -> Result<WorthQueryInvariantMutationTarget<OptionalAspectSchema, Anchor>, HandlerFailure<Done>> {
         let anchor = match reader.resolve_entity(AnchorKey::at("AnchorKey"), input.key.clone()) {
             Ok(anchor) => anchor,
-            Err(e) => return HandlerResult::ExecutionDenied(e),
+            Err(e) => return Err(HandlerFailure::Execution(e)),
         };
         if let Err(e) = reader.field(&anchor, SourceContent::at("SourceContent")) {
-            return HandlerResult::ExecutionDenied(e);
+            return Err(HandlerFailure::Execution(e));
         }
         match reader.mutation_target(&anchor) {
-            Ok(target) => HandlerResult::Completed(target),
-            Err(e) => HandlerResult::ExecutionDenied(e),
+            Ok(target) => Ok(target),
+            Err(e) => Err(HandlerFailure::Execution(e)),
         }
     }
     fn build_candidate(
@@ -269,7 +269,7 @@ impl OperationHandler<OptionalAspectSchema, MaterializeBinding> for Handler {
         _: &MaterializeInput,
         target: WorthQueryInvariantMutationTarget<OptionalAspectSchema, Anchor>,
         writer: &mut CandidateWriter<'_, OptionalAspectSchema, MaterializeBinding>,
-    ) -> HandlerResult<Done, Done> {
+    ) -> Result<Done, HandlerFailure<Done>> {
         let res = (|| {
             let anchor = writer.projected_entity(&target)?;
             // Write ONLY SourceContent (the OTHER field of OptionalSource), leaving
@@ -281,8 +281,8 @@ impl OperationHandler<OptionalAspectSchema, MaterializeBinding> for Handler {
             )
         })();
         match res {
-            Ok(()) => HandlerResult::Completed(Done),
-            Err(e) => HandlerResult::ExecutionDenied(HandlerExecutionDenial::new(e)),
+            Ok(()) => Ok(Done),
+            Err(e) => Err(HandlerFailure::Execution(HandlerExecutionDenial::new(e))),
         }
     }
 }

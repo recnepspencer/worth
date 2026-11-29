@@ -76,7 +76,7 @@ impl OperationHandler<Schema, Binding> for Handler {
         &self,
         input: &Retire,
         reader: &mut DecisionReader<'_, '_, '_, Schema, Binding>,
-    ) -> HandlerResult<WorthQueryInvariantMutationTarget<Schema, Record>, authoring::Denial> {
+    ) -> Result<WorthQueryInvariantMutationTarget<Schema, Record>, HandlerFailure<authoring::Denial>> {
         let result = (|| {
             let root = reader.resolve_entity(Key::at("Key"), input.key.clone())?;
             reader.entity(&root, Record::reference())?;
@@ -88,8 +88,8 @@ impl OperationHandler<Schema, Binding> for Handler {
             reader.mutation_target(&root)
         })();
         match result {
-            Ok(value) => HandlerResult::Completed(value),
-            Err(error) => HandlerResult::ExecutionDenied(error),
+            Ok(value) => Ok(value),
+            Err(error) => Err(HandlerFailure::Execution(error)),
         }
     }
     fn build_candidate(
@@ -97,15 +97,15 @@ impl OperationHandler<Schema, Binding> for Handler {
         _: &Retire,
         target: WorthQueryInvariantMutationTarget<Schema, Record>,
         writer: &mut CandidateWriter<'_, Schema, Binding>,
-    ) -> HandlerResult<authoring::Edited, authoring::Denial> {
+    ) -> Result<authoring::Edited, HandlerFailure<authoring::Denial>> {
         let effect = (|| {
             let root = writer.projected_entity(&target)?;
             writer.delete_entity(Record::reference(), &root)?;
             writer.retire_output::<Retired>(&root)
         })();
         match effect {
-            Ok(()) => HandlerResult::Completed(authoring::Edited),
-            Err(error) => HandlerResult::ExecutionDenied(HandlerExecutionDenial::new(error)),
+            Ok(()) => Ok(authoring::Edited),
+            Err(error) => Err(HandlerFailure::Execution(HandlerExecutionDenial::new(error))),
         }
     }
 }

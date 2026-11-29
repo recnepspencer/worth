@@ -27,7 +27,7 @@ use worth_query_host::facade::{
     },
     application_installation::{ApplicationBuildIdentity, WorthQueryApplicationProgramRoster},
     primary_graph::{
-        CandidateWriter, DecisionReader, HandlerExecutionDenial, HandlerResult, OperationHandler,
+        CandidateWriter, DecisionReader, HandlerExecutionDenial, HandlerFailure, OperationHandler,
         WorthQueryInvariantMutationTarget, WorthQueryPrimaryGraphInstallationDenial,
     },
     WorthQueryApplicationHome, WorthQueryApplicationHomeLocation, WorthQueryApplicationHomeRequest,
@@ -45,7 +45,7 @@ impl OperationHandler<NumericSchema, EditBinding> for RacingEditHandler {
         &self,
         input: &Edit,
         reader: &mut DecisionReader<'_, '_, '_, NumericSchema, EditBinding>,
-    ) -> HandlerResult<WorthQueryInvariantMutationTarget<NumericSchema, Number>, MissingValue> {
+    ) -> Result<WorthQueryInvariantMutationTarget<NumericSchema, Number>, HandlerFailure<MissingValue>> {
         self.contacts.fetch_add(1, Ordering::SeqCst);
         let result: Result<_, HandlerExecutionDenial> = (|| {
             let entity = reader.resolve_entity(Key::at("Key"), input.key.clone())?;
@@ -56,7 +56,7 @@ impl OperationHandler<NumericSchema, EditBinding> for RacingEditHandler {
             self.entered_decide.wait();
             self.release_decide.wait();
         }
-        result.into()
+        result.map_err(|cause| HandlerFailure::Execution(cause.into()))
     }
 
     fn build_candidate(
@@ -64,9 +64,9 @@ impl OperationHandler<NumericSchema, EditBinding> for RacingEditHandler {
         input: &Edit,
         target: WorthQueryInvariantMutationTarget<NumericSchema, Number>,
         writer: &mut CandidateWriter<'_, NumericSchema, EditBinding>,
-    ) -> HandlerResult<Edited, MissingValue> {
+    ) -> Result<Edited, HandlerFailure<MissingValue>> {
         let Value::Primary(next) = input.value else {
-            return Ok::<_, HandlerExecutionDenial>(Edited).into();
+            return Ok(Edited);
         };
         let result: Result<Edited, HandlerExecutionDenial> = (|| {
             let entity = writer.projected_entity(&target)?;
@@ -77,7 +77,7 @@ impl OperationHandler<NumericSchema, EditBinding> for RacingEditHandler {
             )?;
             Ok(Edited)
         })();
-        result.into()
+        result.map_err(|cause| HandlerFailure::Execution(cause.into()))
     }
 }
 

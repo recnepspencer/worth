@@ -26,6 +26,13 @@ pub fn validate(
             source_generation,
             source_truth_version,
             source_head,
+        }
+        | RelationalBranchTransition::RetainedFork {
+            target: actual_target,
+            source: actual_source,
+            source_generation,
+            source_truth_version,
+            source_head,
         } => {
             let before = source.descriptor();
             if actual_source != before.branch_id()
@@ -44,8 +51,7 @@ pub fn validate(
                 return Err(Cause::TargetMismatch);
             }
         }
-        RelationalBranchTransition::RetainedFork { .. }
-        | RelationalBranchTransition::Archive { .. }
+        RelationalBranchTransition::Archive { .. }
         | RelationalBranchTransition::DeletionRequested { .. }
         | RelationalBranchTransition::Delete { .. } => return Err(Cause::NotFork),
     }

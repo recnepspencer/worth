@@ -16,6 +16,7 @@ pub struct WorthQueryOutputReadinessContractBuilder {
     semantic_reads: Vec<domain::WorthQueryOperationNativeProjectionContract>,
     dependencies: Vec<domain::WorthQuerySemanticTruthDependency>,
     readiness_dependencies: Vec<domain::WorthQuerySemanticTruthDependency>,
+    output_equivalence: domain::WorthQueryOutputEquivalenceRequirement,
     projection_role: domain::WorthQueryOperationProjectionRole,
     strategy: domain::WorthQueryExecutionStrategyName,
 
@@ -88,6 +89,7 @@ impl WorthQueryOutputReadinessContractBuilder {
             semantic_reads: Vec::new(),
             dependencies: Vec::new(),
             readiness_dependencies: Vec::new(),
+            output_equivalence: domain::WorthQueryOutputEquivalenceRequirement::ExactCanonicalValue,
             projection_role,
             strategy,
 
@@ -121,6 +123,16 @@ impl WorthQueryOutputReadinessContractBuilder {
         self
     }
 
+    /// Declare the output equivalence used by Signal when the derived value
+    /// settles. A registered family requires a matching installed comparator.
+    pub fn with_output_equivalence(
+        mut self,
+        requirement: domain::WorthQueryOutputEquivalenceRequirement,
+    ) -> Self {
+        self.output_equivalence = requirement;
+        self
+    }
+
     pub fn build<D, O, F>(
         self,
     ) -> Result<
@@ -141,6 +153,7 @@ impl WorthQueryOutputReadinessContractBuilder {
             &self.node_identity,
             self.dependencies,
             self.readiness_dependencies,
+            self.output_equivalence,
             self.projection_role.clone(),
         )?;
         let resources = resource_contract(self.strategy)?;
@@ -203,6 +216,7 @@ fn readiness_node(
     node_identity: &str,
     dependencies: Vec<domain::WorthQuerySemanticTruthDependency>,
     readiness_dependencies: Vec<domain::WorthQuerySemanticTruthDependency>,
+    output_equivalence: domain::WorthQueryOutputEquivalenceRequirement,
     projection_role: domain::WorthQueryOperationProjectionRole,
 ) -> Result<
     domain::WorthQueryPortableConditionalNodeDeclaration,
@@ -222,7 +236,7 @@ fn readiness_node(
     )
     .comparison(
         domain::WorthQueryComparatorRequirement::FoundationalContractEquivalence,
-        domain::WorthQueryOutputEquivalenceRequirement::ExactCanonicalValue,
+        output_equivalence,
     )
     .artifact_policy(
         domain::WorthQueryArtifactReuseEquivalence::DependencyAndOutputEquivalent,

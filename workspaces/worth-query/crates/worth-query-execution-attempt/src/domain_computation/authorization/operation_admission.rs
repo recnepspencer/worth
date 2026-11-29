@@ -9,7 +9,11 @@ use worth_query_declaration::facade::application_operation::{
 };
 use worth_query_installation::facade::WorthQueryCanonicalWorkEvidence;
 
-pub use admitted_operation_core::{WorthQueryAdmittedOperation, WorthQueryAdmittedOperationData};
+pub use admitted_operation_core::WorthQueryAdmittedOperation;
+use admitted_operation_core::WorthQueryAdmittedOperationData;
+#[path = "operation_admission/issuance.rs"]
+mod issuance;
+pub use issuance::OperationAdmission;
 pub use brand_tag::BrandTag;
 
 #[path = "operation_admission/access.rs"]
@@ -126,20 +130,6 @@ impl WorthQueryAdmittedOperation {
             .data
             .canonical_work
             .with_admission_work(WorthQueryCanonicalWorkEvidence::streamed_identities(work));
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use std::sync::atomic::AtomicU64;
-
-    use super::WorthQueryOperationAdmissionIdentity;
-
-    #[test]
-    fn operation_admission_identity_exhaustion_cannot_wrap() {
-        let counter = AtomicU64::new(u64::MAX);
-        assert!(WorthQueryOperationAdmissionIdentity::mint_from(&counter).is_none());
-        assert_eq!(counter.load(std::sync::atomic::Ordering::Relaxed), u64::MAX);
     }
 }
 

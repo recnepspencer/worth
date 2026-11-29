@@ -13,7 +13,7 @@ mod original_outputs;
 mod output_roots;
 mod output_source;
 pub use output_source::{
-    WorthQueryRecoveredProgramOutputSource, WorthQueryUnpublishedProgramOutputSource,
+    WorthQueryBoundProgramRecoverySource, WorthQueryRecoveredProgramOutputSource, WorthQueryUnpublishedProgramOutputSource,
 };
 mod correction_retention;
 mod home_retirement;

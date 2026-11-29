@@ -6,7 +6,7 @@ use worth_query_host::facade::primary_graph::{
     bound_advancement_requests_on_this_thread_for_test as bound,
     caller_pass_reports_on_this_thread_for_test as passes,
     place_managed_computations_on_this_thread_for_test as place,
-    WorthQueryExecutionPlacementForTest as Placement, WorthQueryOutputDemandRecoveryPosture,
+    WorthQueryReductionCourtSchedule as Placement, WorthQueryOutputDemandRecoveryPosture,
 };
 struct Restore(Placement, Option<worth_foundational::ExecutionBudget>);
 impl Drop for Restore {
@@ -137,8 +137,8 @@ mod serial {
     #[test]
     fn caller_refresh_retry_spends_what_the_first_attempt_left() {
         let _guard = checkpoint_recovery_test_guard();
-        let _restore = Restore(place(Placement::Serial), bound(None));
-        for placement in [Placement::Serial, Placement::Leased(NonZeroUsize::MIN)] {
+        let _restore = Restore(place(Placement::SERIAL), bound(None));
+        for placement in [Placement::SERIAL, Placement::parallel(NonZeroUsize::MIN)] {
             place(placement);
             run();
         }
@@ -177,7 +177,7 @@ mod serial {
             .demand(RegionOutputDemand(SCOPE.to_owned()))
             .start_dependent_in_program::<OracleProgram, RegionConnection>(&application)
             .unwrap();
-        for placement in [Placement::Serial, Placement::Leased(NonZeroUsize::MIN)] {
+        for placement in [Placement::SERIAL, Placement::parallel(NonZeroUsize::MIN)] {
             for zero_memory in [false, true] {
                 let policy = support::observation::CHECKPOINT_EXECUTION_POLICY
                     .accounting()
@@ -212,7 +212,7 @@ mod serial {
                     assert_eq!(cause, Denial::Resource(Resource::WorkExhausted));
                 } else {
                     match placement {
-                        Placement::Serial | Placement::Leased(_) => {
+                        Placement::Physical(_) => {
                             let Denial::Resource(Resource::MemoryLimit {
                                 level,
                                 requested,
@@ -225,7 +225,7 @@ mod serial {
                             assert!(requested > 0);
                             assert_eq!(admitted, 0);
                         }
-                        Placement::World | Placement::Certified { .. } => {
+                        Placement::Installed | Placement::Certified { .. } => {
                             unreachable!("this probe names its placements")
                         }
                     }

@@ -75,7 +75,6 @@ pub(in crate::application_entry::mutation) fn request_stop(denial: &Request) -> 
         | Request::RequiresWorkflowTransition
         | Request::WorkflowAuthoritySpent
         | Request::WorkflowCapturedInput(..)
-        | Request::PreparationSpent
         | Request::WorkflowTransitionCurrentness(..)
         | Request::SignedCreation(..) => None,
     }
@@ -87,7 +86,6 @@ pub(super) fn authorization_interruption(cause: Authorization) -> Option<Denial>
         Authorization::Refused(_) => None,
     }
 }
-
 
 fn execution_stop(cause: Result<Execution, Control>) -> Option<Denial> {
     match cause {

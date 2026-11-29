@@ -18,8 +18,8 @@ pub struct ApplicationDerivedComponentSetDefinition<Schema, Set, Member> {
     marker: std::marker::PhantomData<fn() -> (Schema, Set, Member)>,
 }
 impl<S, Set, M> ApplicationDerivedComponentSetDefinition<S, Set, M> {
-    pub fn new<R>(
-        reference: ApplicationComponentSetRef<S, Set, M>,
+    pub fn new<R, Space>(
+        reference: ApplicationComponentSetRef<S, Set, M, Space>,
         source: ApplicationDerivedRelationRef<S, R, M, M>,
     ) -> Self {
         Self {

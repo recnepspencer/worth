@@ -73,8 +73,9 @@ impl RelationalDurableMedium for HomeBound {
     fn publish_transition(
         &self,
         artifact: &RelationalBranchTransitionArtifact,
+        request: &worth_execution::ExecutionRequest<'_, '_>,
     ) -> DurablePublicationFate<String> {
-        self.inner.publish_transition(artifact)
+        self.inner.publish_transition(artifact, request)
     }
 }
 

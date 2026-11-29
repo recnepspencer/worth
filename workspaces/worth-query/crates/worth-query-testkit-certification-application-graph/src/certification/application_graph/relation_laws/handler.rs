@@ -14,7 +14,7 @@ impl<L: LawPolicy> OperationHandler<GraphSchema<L>, EditBinding<L>> for Handler 
         &self,
         input: &EdgeEdit,
         reader: &mut DecisionReader<'_, '_, '_, GraphSchema<L>, EditBinding<L>>,
-    ) -> HandlerResult<Targets<L>, GraphDenial> {
+    ) -> Result<Targets<L>, HandlerFailure<GraphDenial>> {
         let mut targets = Targets {
             added: Vec::new(),
             removed: Vec::new(),
@@ -27,30 +27,30 @@ impl<L: LawPolicy> OperationHandler<GraphSchema<L>, EditBinding<L>> for Handler 
                 }
                 let source = match reader.resolve_entity(node_key::<GraphSchema<L>>(), source) {
                     Ok(value) => value,
-                    Err(error) => return HandlerResult::ExecutionDenied(error),
+                    Err(error) => return Err(HandlerFailure::Execution(error)),
                 };
                 let target = match reader.resolve_entity(node_key::<GraphSchema<L>>(), target) {
                     Ok(value) => value,
-                    Err(error) => return HandlerResult::ExecutionDenied(error),
+                    Err(error) => return Err(HandlerFailure::Execution(error)),
                 };
                 if remove {
                     match reader.relations_from(precedes::<GraphSchema<L>>(), &source) {
                         Ok(edges) if edges.iter().any(|edge| edge.to() == &target) => {}
                         Ok(_) => continue,
                         Err(error) => {
-                            return HandlerResult::ExecutionDenied(HandlerExecutionDenial::new(
+                            return Err(HandlerFailure::Execution(HandlerExecutionDenial::new(
                                 error,
-                            ))
+                            )))
                         }
                     }
                 }
                 let source = match reader.mutation_target(&source) {
                     Ok(value) => value,
-                    Err(error) => return HandlerResult::ExecutionDenied(error),
+                    Err(error) => return Err(HandlerFailure::Execution(error)),
                 };
                 let target = match reader.mutation_target(&target) {
                     Ok(value) => value,
-                    Err(error) => return HandlerResult::ExecutionDenied(error),
+                    Err(error) => return Err(HandlerFailure::Execution(error)),
                 };
                 if remove {
                     targets.removed.push((source, target));
@@ -59,17 +59,17 @@ impl<L: LawPolicy> OperationHandler<GraphSchema<L>, EditBinding<L>> for Handler 
                 }
             }
         }
-        HandlerResult::Completed(targets)
+        Ok(targets)
     }
     fn build_candidate(
         &self,
         input: &EdgeEdit,
         targets: Targets<L>,
         writer: &mut CandidateWriter<'_, GraphSchema<L>, EditBinding<L>>,
-    ) -> HandlerResult<Edited, GraphDenial> {
+    ) -> Result<Edited, HandlerFailure<GraphDenial>> {
         match write_edges(input, targets, writer) {
-            Ok(()) => HandlerResult::Completed(Edited),
-            Err(error) => HandlerResult::ExecutionDenied(HandlerExecutionDenial::new(error)),
+            Ok(()) => Ok(Edited),
+            Err(error) => Err(HandlerFailure::Execution(HandlerExecutionDenial::new(error))),
         }
     }
 }

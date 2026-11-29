@@ -85,7 +85,7 @@ pub use super::application_contribution::{
     WorthQueryComputationReadDenial, WorthQueryComputationReader, WorthQueryConditionalFeature,
     WorthQueryConfiguredApplicationContributions, WorthQueryDecisionContextDependencies,
     WorthQueryDerivedRelationCountOwner, WorthQueryDeterministicReducer,
-    WorthQueryExecutionPlacementForTest, WorthQueryFeatureConfiguration,
+    WorthQueryReductionCourtSchedule, WorthQueryFeatureConfiguration,
     WorthQueryFeatureDefinition, WorthQueryFeaturePairConfiguration, WorthQueryFeatureRoleRuntime,
     WorthQueryFeatureRuntime, WorthQueryForeignAdvancementPhase,
     WorthQueryInstalledApplicationConditionalRegistry,
@@ -113,7 +113,7 @@ pub use super::application_contribution::{
     WorthQueryProducerInputReuseContract, WorthQueryProducerInvariantRequirement,
     WorthQueryProducerLifecyclePosture, WorthQueryProducerObservationReadContract,
     WorthQueryProducerObservationReadDenial, WorthQueryProducerObservationReadOperation,
-    WorthQueryProducerOutputEquivalence, WorthQueryProducerOutputFamily,
+    WorthQueryProducerOutputEquivalence, WorthQueryProducerOutputFamily, WorthQueryProducerSpec,
     WorthQueryProjectedProducerDenial, WorthQueryPublishedComputationStateForTest,
     WorthQueryReadinessFieldUse, WorthQueryRecordedProducerDenialEncodingRefusal,
     WorthQueryRecordedProducerDenialValue, WorthQueryReductionInputDenial,
@@ -122,12 +122,13 @@ pub use super::application_contribution::{
     WorthQueryWorkflowAssessmentOutputFamily, WorthQueryWorkflowAssessmentPosture,
 };
 pub use super::application_entry::mutation::{
-    CandidateWriter, DecisionReader, HandlerExecutionDenial, HandlerFailure, HandlerInterruption, WorthQuerySavepointDenial,
+    CandidateWriter, DecisionReader, HandlerExecutionDenial, HandlerFailure, HandlerInterruption,
     HandlerResult, MutationHandlerExecutionDenial, NamingScope, OperationHandler,
     WorthQueryCompletedMutationCandidate, WorthQueryDecisionPlan,
     WorthQueryMutationHandlerExecutionReport, WorthQueryMutationHandlerProjectionWork,
     WorthQueryMutationHandlerWork, WorthQueryOperationDurableCapability,
     WorthQueryOperationHomeRetirementDenial, WorthQueryOperationHomeRetirementProgress,
+    WorthQuerySavepointDenial,
 };
 pub use super::application_output_demand::{
     WorthQueryDiscoveredRetentionControlDenial, WorthQueryDiscoveredRetentionReservationForTest,
@@ -240,24 +241,25 @@ pub use super::conditional_operation::{
     WorthQueryConditionalAuthoritativeDeliveryFailure, WorthQueryConditionalClockHandle,
     WorthQueryConditionalClockObservationDenial, WorthQueryConditionalClockObservationDenialKind,
     WorthQueryConditionalClockObservationFailure, WorthQueryConditionalClockObservationFailureKind,
+    WorthQueryConditionalSignalSubscriptionDenial,
     WorthQueryConditionalClockObservationOutcome, WorthQueryConditionalClockObservationPort,
     WorthQueryConditionalClockObservationReceipt, WorthQueryConditionalExecutionCause,
-    WorthQueryConditionalWritebackSource,
     WorthQueryConditionalExecutionProvenance, WorthQueryConditionalExecutionTerminal,
     WorthQueryConditionalOriginalResolution, WorthQueryConditionalReentryFailure,
     WorthQueryConditionalRuntimeInspection, WorthQueryConditionalRuntimeInstallationDenial,
     WorthQueryConditionalRuntimeInstallationDenialKind, WorthQueryConditionalRuntimeLifecycleProbe,
     WorthQueryConditionalRuntimeReinstallationReceipt, WorthQueryConditionalSignalDecision,
-    WorthQueryGovernedTemporalOperationAuthorization, WorthQueryGovernedTemporalQueryAuthorization,
-    WorthQueryNoTemporalDueField, WorthQueryPublicTemporalOperationAuthorization,
-    WorthQueryPublicTemporalQueryAuthorization, WorthQueryTemporalDueField,
-    WorthQueryTemporalDueFieldWriter, WorthQueryTemporalInvocationFailure,
-    WorthQueryTemporalInvocationFailureKind, WorthQueryTemporalOccurrenceOutcome,
-    WorthQueryTemporalOperationAuthorization, WorthQueryTemporalOperationExecution,
-    WorthQueryTemporalOperationInvoker, WorthQueryTemporalPrincipalAdmission,
-    WorthQueryTemporalPrincipalFailure, WorthQueryTemporalPrincipalFailureKind,
-    WorthQueryTemporalPrincipalSource, WorthQueryTemporalQueryAuthorization,
-    WorthQueryTemporalQueryAuthorizationDenial, WorthQueryTemporalReconstructionAccess,
+    WorthQueryConditionalWritebackSource, WorthQueryGovernedTemporalOperationAuthorization,
+    WorthQueryGovernedTemporalQueryAuthorization, WorthQueryNoTemporalDueField,
+    WorthQueryPublicTemporalOperationAuthorization, WorthQueryPublicTemporalQueryAuthorization,
+    WorthQueryTemporalDueField, WorthQueryTemporalDueFieldWriter,
+    WorthQueryTemporalInvocationFailure, WorthQueryTemporalInvocationFailureKind,
+    WorthQueryTemporalOccurrenceOutcome, WorthQueryTemporalOperationAuthorization,
+    WorthQueryTemporalOperationExecution, WorthQueryTemporalOperationInvoker,
+    WorthQueryTemporalPrincipalAdmission, WorthQueryTemporalPrincipalFailure,
+    WorthQueryTemporalPrincipalFailureKind, WorthQueryTemporalPrincipalSource,
+    WorthQueryTemporalQueryAuthorization, WorthQueryTemporalQueryAuthorizationDenial,
+    WorthQueryTemporalReconstructionAccess,
 };
 pub use super::denial::{
     WorthQueryPrimaryGraphInstallationDenial, WorthQueryPrimaryGraphInstallationDenialKind,
@@ -289,6 +291,7 @@ pub use super::index_refresh::{
 };
 pub use super::invariant_installation::{
     WorthQueryApplicationInvariantFactories, WorthQueryApplicationInvariantSchemaResolver,
+    WorthQueryInvariantComponentSetBindingDenial,
 };
 pub use super::provider::{
     WorthQueryRecoveredAftermathCausality, WorthQueryRecoveredApplicationCommitReceipt,
@@ -296,8 +299,10 @@ pub use super::provider::{
 };
 mod decision_read;
 pub use super::ordinary_read::{
-    WorthQueryOrdinaryReadBatch, WorthQueryOrdinaryReadMetadata, WorthQueryOrdinaryReadProjection,
-    WorthQueryOrdinaryReadVersion,
+    InspectProjectionReader, WorthQueryApplicationProjectionAuthority, WorthQueryOrdinaryReadBatch,
+    WorthQueryOrdinaryReadMetadata, WorthQueryOrdinaryReadProjection,
+    WorthQueryOrdinaryReadVersion, WorthQueryReading, WorthQueryReadingMeta,
+    WorthQueryReadingRegistrationDenial, WorthQueryReadingTable, WorthQuerySimpleReading,
 };
 pub use super::output_lineage::invalidation::{
     inexact_native_deliveries_on_this_thread_for_test, native_marking_on_this_thread_for_test,
@@ -352,8 +357,8 @@ pub use crate::domain_computation::{
     InvariantViolationFields, WorthQueryProductStaleApplication,
     WorthQueryProductUnpublishedApplication, WorthQueryProductUnpublishedRecovery,
 };
-pub use decision_read::*;
-pub use product_operation::*;
+include!("facade/decision_read_exports.rs");
+include!("facade/product_operation_exports.rs");
 
 /// Exhaustive translation of a Relational execution refusal.
 pub use super::provider::relational_execution_denial::relational_execution_kind;
@@ -370,7 +375,18 @@ pub use worth_execution::ExecutionRequest;
 mod authorization;
 mod operation_body;
 
-pub use authorization::*;
-pub use operation_body::*;
+pub use authorization::{
+    WorthQueryAdmittedApplicationCapabilityAccess, WorthQueryAdmittedApplicationOperation,
+    WorthQueryApplicationAuthorizationExplanationCause, WorthQueryElevationApprovalAuthorizationDenial,
+    WorthQueryElevationCloseAuthorizationDenial, WorthQueryMandatoryReviewAuthorizationDenial,
+    WorthQueryOperationAuthorizationDenial, WorthQueryOperationAuthorizationDenialIdentity,
+    WorthQueryOperationAuthorizationDenialKind, WorthQueryOperationAuthorizationRefusalKind,
+    WorthQueryOperationScopeBinding, WorthQueryOperationScopeEntityBinding,
+};
+pub use operation_body::{
+    WorthQueryCurrentBodyRequirementAssessment, WorthQueryOperationBodyAssessmentDenial,
+    WorthQueryOperationBodyDecision, WorthQueryOperationBodyDenial, WorthQueryOperationBodyRequirementFinding,
+    WorthQueryOperationBodyRequirementStatus, WorthQueryOperationBodyRequirementTarget,
+};
 
 pub use super::application_attempt::WorthQueryManagedPhaseStorageForTest;

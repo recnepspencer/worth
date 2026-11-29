@@ -7,7 +7,7 @@ use bank_domain::{
     },
 };
 use worth_query_host::facade::primary_graph::{
-    CandidateWriter, DecisionReader, HandlerExecutionDenial, HandlerResult, OperationHandler,
+    CandidateWriter, DecisionReader, HandlerExecutionDenial, HandlerFailure, OperationHandler,
 };
 
 pub(crate) struct NotifyEstateDeathHandler;
@@ -29,10 +29,10 @@ impl OperationHandler<BankSchema, NotifyEstateDeathMutationBinding> for NotifyEs
         &self,
         input: &EstateAction,
         reader: &mut DecisionReader<'_, '_, '_, BankSchema, NotifyEstateDeathMutationBinding>,
-    ) -> HandlerResult<EstateAction, EstateMutationDenial> {
+    ) -> Result<EstateAction, HandlerFailure<EstateMutationDenial>> {
         let command = match crate::estate_progression::notify_death::notification_command(*input) {
             Ok(command) => command,
-            Err(_) => return HandlerResult::DomainDenied(EstateMutationDenial::InputVariant),
+            Err(_) => return Err(HandlerFailure::Domain(EstateMutationDenial::InputVariant)),
         };
         let estate = reader.scope().clone();
         match crate::estate_progression::notify_death::project_notification(
@@ -40,8 +40,8 @@ impl OperationHandler<BankSchema, NotifyEstateDeathMutationBinding> for NotifyEs
             &estate,
             command,
         ) {
-            Ok(()) => HandlerResult::Completed(*input),
-            Err(denial) => HandlerResult::ExecutionDenied(HandlerExecutionDenial::new(denial)),
+            Ok(()) => Ok(*input),
+            Err(denial) => Err(HandlerFailure::Execution(HandlerExecutionDenial::new(denial))),
         }
     }
 
@@ -50,11 +50,11 @@ impl OperationHandler<BankSchema, NotifyEstateDeathMutationBinding> for NotifyEs
         _: &EstateAction,
         decision: EstateAction,
         candidate: &mut CandidateWriter<'_, BankSchema, NotifyEstateDeathMutationBinding>,
-    ) -> HandlerResult<EstateMutationResult, EstateMutationDenial> {
+    ) -> Result<EstateMutationResult, HandlerFailure<EstateMutationDenial>> {
         let command = match crate::estate_progression::notify_death::notification_command(decision)
         {
             Ok(command) => command,
-            Err(_) => return HandlerResult::DomainDenied(EstateMutationDenial::InputVariant),
+            Err(_) => return Err(HandlerFailure::Domain(EstateMutationDenial::InputVariant)),
         };
         let notice = match candidate.resolve_entity(
             DeathNoticeIdentityField::at("DeathNoticeIdentityField"),
@@ -62,7 +62,7 @@ impl OperationHandler<BankSchema, NotifyEstateDeathMutationBinding> for NotifyEs
         ) {
             Ok(notice) => notice,
             Err(denial) => {
-                return HandlerResult::ExecutionDenied(HandlerExecutionDenial::new(denial))
+                return Err(HandlerFailure::Execution(HandlerExecutionDenial::new(denial)))
             }
         };
         if let Err(denial) = candidate.write_field(
@@ -70,7 +70,7 @@ impl OperationHandler<BankSchema, NotifyEstateDeathMutationBinding> for NotifyEs
             DeathNoticeStatusField::at("DeathNoticeStatusField"),
             DeathNoticeStatus::NotificationRequested,
         ) {
-            return HandlerResult::ExecutionDenied(HandlerExecutionDenial::new(denial));
+            return Err(HandlerFailure::Execution(HandlerExecutionDenial::new(denial)));
         }
         if let Err(denial) = candidate.emit_external(
             EstateDeathNotificationEffect::reference(),
@@ -80,9 +80,9 @@ impl OperationHandler<BankSchema, NotifyEstateDeathMutationBinding> for NotifyEs
                 command.subject,
             ),
         ) {
-            return HandlerResult::ExecutionDenied(HandlerExecutionDenial::new(denial));
+            return Err(HandlerFailure::Execution(HandlerExecutionDenial::new(denial)));
         }
-        HandlerResult::Completed(EstateMutationResult {
+        Ok(EstateMutationResult {
             estate: command.estate,
         })
     }

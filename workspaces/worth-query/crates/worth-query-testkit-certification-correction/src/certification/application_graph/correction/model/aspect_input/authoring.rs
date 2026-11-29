@@ -99,28 +99,28 @@ impl OperationHandler<NumericSchema, Binding> for Handler {
         &self,
         input: &AspectEdit,
         reader: &mut DecisionReader<'_, '_, '_, NumericSchema, Binding>,
-    ) -> HandlerResult<WorthQueryInvariantMutationTarget<NumericSchema, Number>, MissingValue> {
+    ) -> Result<WorthQueryInvariantMutationTarget<NumericSchema, Number>, HandlerFailure<MissingValue>> {
         let root = match reader.resolve_entity(Key::at("Key"), input.key.clone()) {
             Ok(root) => root,
-            Err(error) => return HandlerResult::ExecutionDenied(error),
+            Err(error) => return Err(HandlerFailure::Execution(error)),
         };
         match reader.field(&root, Ceiling::at("Ceiling")) {
             Ok(Some(_)) => {}
-            Ok(None) => return HandlerResult::DomainDenied(MissingValue),
-            Err(error) => return HandlerResult::ExecutionDenied(error),
+            Ok(None) => return Err(HandlerFailure::Domain(MissingValue)),
+            Err(error) => return Err(HandlerFailure::Execution(error)),
         }
         // Complete the actual optional read before writing; propagate unavailable reads.
         if let Err(error) = reader.field(&root, Bias::at("Bias")) {
-            return HandlerResult::ExecutionDenied(error);
+            return Err(HandlerFailure::Execution(error));
         }
         if !matches!(input.action, Action::IncompleteRemoval)
             && let Err(error) = reader.field(&root, Sibling::at("Sibling"))
         {
-            return HandlerResult::ExecutionDenied(error);
+            return Err(HandlerFailure::Execution(error));
         }
         match reader.mutation_target(&root) {
-            Ok(target) => HandlerResult::Completed(target),
-            Err(error) => HandlerResult::ExecutionDenied(error),
+            Ok(target) => Ok(target),
+            Err(error) => Err(HandlerFailure::Execution(error)),
         }
     }
     fn build_candidate(
@@ -128,11 +128,11 @@ impl OperationHandler<NumericSchema, Binding> for Handler {
         input: &AspectEdit,
         target: WorthQueryInvariantMutationTarget<NumericSchema, Number>,
         writer: &mut CandidateWriter<'_, NumericSchema, Binding>,
-    ) -> HandlerResult<Edited, MissingValue> {
+    ) -> Result<Edited, HandlerFailure<MissingValue>> {
         let target = match writer.projected_entity(&target) {
             Ok(target) => target,
             Err(error) => {
-                return HandlerResult::ExecutionDenied(HandlerExecutionDenial::new(error))
+                return Err(HandlerFailure::Execution(HandlerExecutionDenial::new(error)))
             }
         };
         let effect = match input.action {
@@ -151,8 +151,8 @@ impl OperationHandler<NumericSchema, Binding> for Handler {
                 .and_then(|()| writer.remove_aspect(&target, InputFacts::reference())),
         };
         match effect {
-            Ok(()) => HandlerResult::Completed(Edited),
-            Err(error) => HandlerResult::ExecutionDenied(HandlerExecutionDenial::new(error)),
+            Ok(()) => Ok(Edited),
+            Err(error) => Err(HandlerFailure::Execution(HandlerExecutionDenial::new(error))),
         }
     }
 }

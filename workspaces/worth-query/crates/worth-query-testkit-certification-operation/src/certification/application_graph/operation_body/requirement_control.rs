@@ -7,7 +7,7 @@ pub use super::{
 pub use worth_query_host::facade::{
     declaration::{application_operation::*, application_schema::*},
     primary_graph::{
-        CandidateWriter, DecisionReader, HandlerExecutionDenial, HandlerResult, OperationHandler,
+        CandidateWriter, DecisionReader, HandlerExecutionDenial, HandlerFailure, OperationHandler,
         WorthQueryInvariantMutationTarget, WorthQueryOperationBodyDenial,
     },
 };
@@ -72,34 +72,34 @@ impl<const MODE: u64> OperationHandler<DocumentRetentionSchema<MODE>, UnlinkBind
         &self,
         input: &DraftInput,
         reader: &mut DecisionReader<'_, '_, '_, DocumentRetentionSchema<MODE>, UnlinkBinding<MODE>>,
-    ) -> HandlerResult<Targets<MODE>, WorthQueryOperationBodyDenial> {
+    ) -> Result<Targets<MODE>, HandlerFailure<WorthQueryOperationBodyDenial>> {
         let document = match reader.resolve_entity(
             DocumentIdentityField::at("DocumentIdentityField"),
             input.identity.clone(),
         ) {
             Ok(value) => value,
-            Err(cause) => return HandlerResult::ExecutionDenied(cause),
+            Err(cause) => return Err(HandlerFailure::Execution(cause)),
         };
         let members = match reader.relations_from(DocumentMembers::reference(), &document) {
             Ok(value) => value,
             Err(cause) => {
-                return HandlerResult::ExecutionDenied(HandlerExecutionDenial::new(cause))
+                return Err(HandlerFailure::Execution(HandlerExecutionDenial::new(cause)))
             }
         };
         if members.len() != 1 {
-            return HandlerResult::DomainDenied(WorthQueryOperationBodyDenial::InputMismatch {
+            return Err(HandlerFailure::Domain(WorthQueryOperationBodyDenial::InputMismatch {
                 member: "single fixture member".to_owned(),
-            });
+            }));
         }
         let document = match reader.mutation_target(&document) {
             Ok(value) => value,
-            Err(cause) => return HandlerResult::ExecutionDenied(cause),
+            Err(cause) => return Err(HandlerFailure::Execution(cause)),
         };
         let member = match reader.mutation_target(members[0].to()) {
             Ok(value) => value,
-            Err(cause) => return HandlerResult::ExecutionDenied(cause),
+            Err(cause) => return Err(HandlerFailure::Execution(cause)),
         };
-        HandlerResult::Completed(Targets { document, member })
+        Ok(Targets { document, member })
     }
 
     fn build_candidate(
@@ -107,22 +107,22 @@ impl<const MODE: u64> OperationHandler<DocumentRetentionSchema<MODE>, UnlinkBind
         _: &DraftInput,
         targets: Targets<MODE>,
         writer: &mut CandidateWriter<'_, DocumentRetentionSchema<MODE>, UnlinkBinding<MODE>>,
-    ) -> HandlerResult<(), WorthQueryOperationBodyDenial> {
+    ) -> Result<(), HandlerFailure<WorthQueryOperationBodyDenial>> {
         let document = match writer.projected_entity(&targets.document) {
             Ok(value) => value,
             Err(cause) => {
-                return HandlerResult::ExecutionDenied(HandlerExecutionDenial::new(cause))
+                return Err(HandlerFailure::Execution(HandlerExecutionDenial::new(cause)))
             }
         };
         let member = match writer.projected_entity(&targets.member) {
             Ok(value) => value,
             Err(cause) => {
-                return HandlerResult::ExecutionDenied(HandlerExecutionDenial::new(cause))
+                return Err(HandlerFailure::Execution(HandlerExecutionDenial::new(cause)))
             }
         };
         match writer.unlink(DocumentMembers::reference(), &document, &member) {
-            Ok(()) => HandlerResult::Completed(()),
-            Err(cause) => HandlerResult::ExecutionDenied(HandlerExecutionDenial::new(cause)),
+            Ok(()) => Ok(()),
+            Err(cause) => Err(HandlerFailure::Execution(HandlerExecutionDenial::new(cause))),
         }
     }
 }

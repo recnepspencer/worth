@@ -510,13 +510,13 @@ Fixed required roots use `execute_performed`, which now owns its original
 preparation independently of the starting request and runtime borrow. Start and
 advance it with an explicit program runtime and fresh request. A genuine
 `ProductUnpublished` fixed source retains its typed demand and native partial;
-`recover_unpublished_required_in_program` and `promote_recovered_required_outputs`
-perform the same checked native transition and original-carrier handoff as the
-discovered lane. The promoted starter is result-free: it does not recreate the
+`recover_unpublished_required_in_advancement` and
+`promote_recovered_required_outputs_in_advancement` use a caller-funded phase
+for the checked native transition and original-carrier handoff. The promoted starter is result-free: it does not recreate the
 original handler result. All independent read, publication and cleanup results
 remain owned by the returned recovery result. A committed retention refusal
 keeps its original result, preparation and carrier for a fresh exact-key
-`retry_required_output_retention`; it is not an unpublished outcome.
+`retry_required_output_retention_in_advancement`; it is not an unpublished outcome.
 The `RequiredOutputDenied` variant carries an opaque
 `WorthQueryRequiredOutputRetentionFailure`. Its borrowed receipt, result and
 denial accessors leave the original demand and native custody paired; pass the
@@ -930,7 +930,7 @@ and work budgets. Invalid values, missing required fields, and truncated travers
 are typed denials rather than empty successful observations.
 
 Certification cost observations are intentionally exposed by
-`worth-query-replay`, not this host facade. Ordinary host code cannot turn those
+`worth-query-cert-replay`, not this host facade. Ordinary host code cannot turn those
 diagnostics into execution authority.
 
 ## Ordinary Typed Query Entry

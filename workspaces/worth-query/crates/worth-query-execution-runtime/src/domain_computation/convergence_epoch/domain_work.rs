@@ -101,4 +101,8 @@ impl WorthQueryConvergenceDomainFailure {
 
 worth_query_admission::query_denial_report!(WorthQueryConvergenceDomainFailure, _denial => worth_query_admission::query_denial_description!("query.runtime.convergence_domain", InvalidInput, "Convergence domain failed."));
 
-impl std::error::Error for WorthQueryConvergenceDomainFailure {}
+impl std::error::Error for WorthQueryConvergenceDomainFailure {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        None
+    }
+}

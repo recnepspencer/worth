@@ -37,12 +37,12 @@ fn full_compiler_preserves_every_named_composition_rule_and_path() {
     assert_eq!(plan.rules().len(), expected.len());
 
     let decision_indices = [
-        (*plan.decision_rules().grant_field_for_test()),
-        (*plan.decision_rules().allow_for_test()),
-        (*plan.decision_rules().deny_for_test()).expect("deny rule"),
-        (*plan.decision_rules().conflict_for_test()).expect("conflict rule"),
-        (*plan.decision_rules().separation_of_duty_for_test()).expect("separation-of-duty rule"),
-        (*plan.decision_rules().distinct_actor_for_test()).expect("distinct-actor rule"),
+        (plan.decision_rules().grant_field_for_test()),
+        (plan.decision_rules().allow_for_test()),
+        (plan.decision_rules().deny_for_test()).expect("deny rule"),
+        (plan.decision_rules().conflict_for_test()).expect("conflict rule"),
+        (plan.decision_rules().separation_of_duty_for_test()).expect("separation-of-duty rule"),
+        (plan.decision_rules().distinct_actor_for_test()).expect("distinct-actor rule"),
     ];
     for ((name, effect, expected_index, expected_paths), actual_index) in
         expected.iter().zip(decision_indices)

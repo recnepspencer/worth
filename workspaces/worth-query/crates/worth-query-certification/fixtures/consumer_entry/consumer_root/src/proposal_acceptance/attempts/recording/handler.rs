@@ -7,7 +7,7 @@ impl OperationHandler<Schema, Binding> for Handler {
         &self,
         input: &RecordResult,
         reader: &mut DecisionReader<'_, '_, '_, Schema, Binding>,
-    ) -> HandlerResult<WorthQueryInvariantMutationTarget<Schema, Model>, Denial> {
+    ) -> Result<WorthQueryInvariantMutationTarget<Schema, Model>, HandlerFailure<Denial>> {
         let model = reader.scope().clone();
         let id = model.entity_id();
         let model_ref = &input.data.claim.data.input.proposal.model;
@@ -19,7 +19,7 @@ impl OperationHandler<Schema, Binding> for Handler {
                     generation: id.generation_value(),
                 })
         {
-            return HandlerResult::DomainDenied(Denial::ModelMismatch);
+            return Err(HandlerFailure::Domain(Denial::ModelMismatch));
         }
         let principal = reader.operation_scope_binding().principal();
         if input.data.claim.data.principal
@@ -29,7 +29,7 @@ impl OperationHandler<Schema, Binding> for Handler {
                 generation: principal.generation(),
             })
         {
-            return HandlerResult::DomainDenied(Denial::PrincipalMismatch);
+            return Err(HandlerFailure::Domain(Denial::PrincipalMismatch));
         }
         let observed = (|| -> Result<_, HandlerExecutionDenial> {
             if reader.field(&model, ModelName::at("ModelName"))? != Some(model_ref.label.clone()) {
@@ -75,9 +75,9 @@ impl OperationHandler<Schema, Binding> for Handler {
             reader.mutation_target(&model).map(Ok)
         })();
         match observed {
-            Ok(Ok(target)) => HandlerResult::Completed(target),
-            Ok(Err(cause)) => HandlerResult::DomainDenied(cause),
-            Err(cause) => HandlerResult::ExecutionDenied(cause),
+            Ok(Ok(target)) => Ok(target),
+            Ok(Err(cause)) => Err(HandlerFailure::Domain(cause)),
+            Err(cause) => Err(HandlerFailure::Execution(cause)),
         }
     }
     fn build_candidate(
@@ -85,7 +85,7 @@ impl OperationHandler<Schema, Binding> for Handler {
         input: &RecordResult,
         decision: WorthQueryInvariantMutationTarget<Schema, Model>,
         writer: &mut CandidateWriter<'_, Schema, Binding>,
-    ) -> HandlerResult<Recorded, Denial> {
+    ) -> Result<Recorded, HandlerFailure<Denial>> {
         let applied = (|| -> Result<(), HandlerExecutionDenial> {
             let model = writer
                 .projected_entity(&decision)
@@ -111,8 +111,8 @@ impl OperationHandler<Schema, Binding> for Handler {
             Ok(())
         })();
         match applied {
-            Ok(()) => HandlerResult::Completed(Recorded),
-            Err(cause) => HandlerResult::ExecutionDenied(cause),
+            Ok(()) => Ok(Recorded),
+            Err(cause) => Err(HandlerFailure::Execution(cause)),
         }
     }
 }

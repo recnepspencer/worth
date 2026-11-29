@@ -10,9 +10,8 @@ impl ApplicationManagedComputation<CheckpointSchema, PlanarFinalOutputFeature>
     type Reuse = NoWarmStart;
     type Stopped = RegionStopped;
     const IDENTITY: &'static str = "checkpoint-region-output-totals-edited-code";
-    const EXECUTION: ApplicationComputationExecution =
-        <OracleTotals as ApplicationManagedComputation<
-            CheckpointSchema,
-            PlanarFinalOutputFeature,
-        >>::EXECUTION;
+    type Execution = <OracleTotals as ApplicationManagedComputation<
+        CheckpointSchema,
+        PlanarFinalOutputFeature,
+    >>::Execution;
 }

@@ -17,9 +17,9 @@ worth_execution::needs_os_threads! {
 #[test]
 fn a_wider_lease_funds_delivery_from_the_same_request() {
     let _guard = checkpoint_recovery_test_guard();
-    let _restore = Restore(place(Placement::Serial), bound(None));
-    refused_delivery(Placement::Leased(NonZeroUsize::new(4).unwrap()));
-    funded_delivery(Placement::Leased(NonZeroUsize::new(4).unwrap()));
+    let _restore = Restore(place(Placement::SERIAL), bound(None));
+    refused_delivery(Placement::parallel(NonZeroUsize::new(4).unwrap()));
+    funded_delivery(Placement::parallel(NonZeroUsize::new(4).unwrap()));
 }
 }
 
@@ -145,8 +145,8 @@ mod serial {
     #[test]
     fn producer_completes_but_delivery_cannot_reset_its_remaining_budget() {
         let _guard = checkpoint_recovery_test_guard();
-        let _restore = Restore(place(Placement::Serial), bound(None));
-        for placement in [Placement::Serial, Placement::Leased(NonZeroUsize::MIN)] {
+        let _restore = Restore(place(Placement::SERIAL), bound(None));
+        for placement in [Placement::SERIAL, Placement::parallel(NonZeroUsize::MIN)] {
             refused_delivery(placement);
         }
     }

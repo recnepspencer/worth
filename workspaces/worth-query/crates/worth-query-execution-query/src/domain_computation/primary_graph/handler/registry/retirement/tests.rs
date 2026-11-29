@@ -2,7 +2,7 @@
 use super::*;
 mod retirement_binding;
 use crate::domain_computation::primary_graph::application_entry::mutation::{
-    CandidateWriter, DecisionReader, HandlerResult,
+    CandidateWriter, DecisionReader, HandlerFailure,
 };
 use retirement_binding::{Binding, Schema};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
@@ -56,7 +56,7 @@ impl OperationHandler<Schema, Binding> for Probe {
         &self,
         _: &Input,
         _: &mut DecisionReader<'_, '_, '_, Schema, Binding>,
-    ) -> HandlerResult<Decision, DomainDenial> {
+    ) -> Result<Decision, HandlerFailure<DomainDenial>> {
         panic!("retirement does not execute business")
     }
     fn build_candidate(
@@ -64,7 +64,7 @@ impl OperationHandler<Schema, Binding> for Probe {
         _: &Input,
         _: Decision,
         _: &mut CandidateWriter<'_, Schema, Binding>,
-    ) -> HandlerResult<Output, DomainDenial> {
+    ) -> Result<Output, HandlerFailure<DomainDenial>> {
         panic!("retirement does not build a candidate")
     }
 }
@@ -223,7 +223,7 @@ impl OperationHandler<Schema, Binding> for Ordinary {
         &self,
         _: &Input,
         _: &mut DecisionReader<'_, '_, '_, Schema, Binding>,
-    ) -> HandlerResult<Decision, DomainDenial> {
+    ) -> Result<Decision, HandlerFailure<DomainDenial>> {
         panic!("retirement cannot invoke the handler")
     }
     fn build_candidate(
@@ -231,7 +231,7 @@ impl OperationHandler<Schema, Binding> for Ordinary {
         _: &Input,
         _: Decision,
         _: &mut CandidateWriter<'_, Schema, Binding>,
-    ) -> HandlerResult<Output, DomainDenial> {
+    ) -> Result<Output, HandlerFailure<DomainDenial>> {
         panic!("retirement cannot invoke the handler")
     }
 }

@@ -368,7 +368,7 @@ mod recovery_handle_binding_port;
 pub mod runtime_ports;
 mod specialized_program_port;
 pub use {
-    admitted_operation_port::AdmittedOperationExecutionPort,
+    admitted_operation_port::{AdmittedOperationExecutionPort, OperationAdmission},
     authenticated_and_recovery_port::*,
     commit_and_retirement::{CommitAuthorizationRuntimePort, WorkflowDefinitionRetirementPort},
     complete_read_set_methods_port::*,

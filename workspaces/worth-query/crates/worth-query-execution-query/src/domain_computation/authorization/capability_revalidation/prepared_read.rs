@@ -11,7 +11,7 @@ impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
     ) -> Result<(), WorthQueryOperationAuthorizationDenial> {
         self.refresh_capability_authorization(
             execution,
-            authorization,
+            &mut authorization.refresh(),
             reserved.identity(),
             product,
         )

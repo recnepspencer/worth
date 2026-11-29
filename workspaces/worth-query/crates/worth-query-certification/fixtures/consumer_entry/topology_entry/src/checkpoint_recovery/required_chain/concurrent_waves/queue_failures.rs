@@ -7,7 +7,7 @@ use worth_query_host::facade::primary_graph::{
     place_managed_computations_on_this_thread_for_test as place,
     WorthQueryAdvancementEventKindForTest as Kind,
     WorthQueryAdvancementIdentityForTest as Identity,
-    WorthQueryExecutionPlacementForTest as Placement,
+    WorthQueryReductionCourtSchedule as Placement,
 };
 struct Restore(Placement);
 impl Drop for Restore {
@@ -25,7 +25,7 @@ struct History {
 }
 fn run(workers: usize, failure: Failure, caught: bool) -> History {
     let _restore = Restore(place(
-        NonZeroUsize::new(workers).map_or(Placement::Serial, Placement::Leased),
+        NonZeroUsize::new(workers).map_or(Placement::SERIAL, Placement::parallel),
     ));
     let profile =
         worth_query_host::facade::runtime::WorthQueryOutputDemandResourceProfile::standard();

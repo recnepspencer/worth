@@ -18,7 +18,7 @@ fn program_entries_refuse_before_the_reader_used_by_their_admitted_control() {
             .programs()
     };
     let requirements = programs().compare(&target).unwrap();
-    for placement in [Placement::Serial, Placement::Leased(NonZeroUsize::MIN)] {
+    for placement in [Placement::SERIAL, Placement::parallel(NonZeroUsize::MIN)] {
         let _restore = Restore(place(placement), bound(None));
         for zero_memory in [false, true] {
             for entry in 0..3 {

@@ -88,10 +88,10 @@ fn zero_memory_cancellation_and_expired_deadline_refuse_before_any_read() {
     let cancelled = CancellationSource::new();
     cancelled.cancel();
     use worth_query_execution::facade::domain_computation::place_managed_computations_on_this_thread_for_test as place;
-    use worth_query_execution::facade::domain_computation::WorthQueryExecutionPlacementForTest as Placement;
+    use worth_query_execution::facade::domain_computation::WorthQueryReductionCourtSchedule as Placement;
     for workers in [None, Some(1), Some(2), Some(4)] {
-        place(workers.map_or(Placement::Serial, |width| {
-            Placement::Leased(std::num::NonZeroUsize::new(width).unwrap())
+        place(workers.map_or(Placement::SERIAL, |width| {
+            Placement::parallel(std::num::NonZeroUsize::new(width).unwrap())
         }));
         world
             .application

@@ -102,4 +102,8 @@ worth_query_admission::query_denial_report!(WorthQueryKeyedEntityRefusal, denial
     }
 });
 
-impl std::error::Error for WorthQueryKeyedEntityRefusal {}
+impl std::error::Error for WorthQueryKeyedEntityRefusal {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        None
+    }
+}

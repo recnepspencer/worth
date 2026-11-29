@@ -1,13 +1,13 @@
 //! A read-only operation envelope never receives an admission or a mutation root.
 use super::*;
-impl<S: ApplicationSchema> WorthQueryApplicationInvariantProjectionAuthority<S> {
+impl<S: ApplicationSchema> WorthQueryApplicationProjectionAuthority<S> {
     pub(crate) fn inspect_reader<O, T>(
         &self,
         reader: &mut WorthQueryApplicationInvariantProjectionReader<'_, S>,
         contracts: Option<Arc<WorthQueryCompiledApplicationOperationContracts>>,
         product: Option<&crate::basis::WorthQueryProductBranchLease>,
         projection: impl FnOnce(
-            &mut WorthQueryApplicationOperationInvariantProjectionReader<'_, '_, S, O>,
+            &mut WorthQueryApplicationOperationInvariantProjectionReader<'_, '_, S, O, false>,
         ) -> T,
     ) -> (T, DecisionReads) {
         let mut decision_facts = DecisionReads::default();

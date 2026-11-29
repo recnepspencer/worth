@@ -20,7 +20,7 @@ pub struct WorthQueryProviderDecisionFactBinding {
 }
 
 impl WorthQueryProviderAuthorizationDecisionFacts {
-    pub fn new(
+    pub(in crate::domain_computation::authorization) fn new(
         principal: WorthQueryPrincipalCurrentnessDependency,
         decisions: Vec<WorthQueryAuthorizationDecisionFact>,
     ) -> Self {

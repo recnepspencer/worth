@@ -131,9 +131,9 @@ fn admit_categories<E>(
     }
     contract
         .admits_projection_mask(&projection)
-        .map_err(|_| denial(field.1))?;
+        .map_err(|cause| denial(field.1).caused_by(super::DisclosureContractCause::ProjectionMask(cause)))?;
     contract
         .admits_diagnostic_mask(&diagnostic)
-        .map_err(|_| denial(field.1))?;
+        .map_err(|cause| denial(field.1).caused_by(super::DisclosureContractCause::DiagnosticMask(cause)))?;
     Ok((projection, diagnostic, bound_scalar))
 }

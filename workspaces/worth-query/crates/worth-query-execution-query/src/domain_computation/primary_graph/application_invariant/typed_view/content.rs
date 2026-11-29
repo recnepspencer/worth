@@ -135,6 +135,7 @@ impl<S> WorthQueryApplicationInvariantScopePlanner<'_, '_, S> {
     pub(crate) fn check_content<Cause>(
         &self,
     ) -> Result<(), super::super::WorthQueryApplicationInvariantError<Cause>> {
+        self.reads.check_access()?;
         self.content_decode.denial().map_or(Ok(()), |cause| {
             Err(super::super::WorthQueryApplicationInvariantError::Content(
                 cause,
@@ -146,6 +147,7 @@ impl<S> WorthQueryApplicationInvariantContext<'_, '_, S> {
     pub(crate) fn check_content<Cause>(
         &self,
     ) -> Result<(), super::super::WorthQueryApplicationInvariantError<Cause>> {
+        self.reads.check_access()?;
         self.content_decode.denial().map_or(Ok(()), |cause| {
             Err(super::super::WorthQueryApplicationInvariantError::Content(
                 cause,

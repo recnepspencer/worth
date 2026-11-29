@@ -1802,8 +1802,7 @@ also names `::worth_query_host`.
   `OneShot` lanes, and `Public` authorization (overridable via `cardinality`,
   `disclosure`, `basis_support`, `lanes`, and `ability`).
 - `WorthQueryAction` on an input declares its input binding, compile-time-typed
-  `<field>_input()` accessors (`ApplicationInputField` /
-  `ApplicationOptionalInputField`) for `OperationRef::typed_body()`, operation
+  `<field>_input()` accessors (`InputMember`) for `OperationRef::typed_body()`, operation
   (with forwarded `access(..)` and inline capabilities such as `reads(Task)`),
   contextual mutation binding and optional source-completion `delivery`, with
   identities from `namespace`. Exactly one scope is declared: a field marked
@@ -2364,6 +2363,7 @@ host mutation.
 use serde::Serialize;
 use std::convert::Infallible;
 use std::marker::PhantomData;
+use worth_query_decl::facade::application_program::PartitionedComputation;
 use worth_query_host::facade::{
     application_contribution::*,
     declaration::{
@@ -2418,8 +2418,7 @@ where
     type Reuse = InventoryReuse;
     type Stopped = InventoryStopped;
     const IDENTITY: &'static str = "inventory.total.v1";
-    const EXECUTION: ApplicationComputationExecution =
-        ApplicationComputationExecution::DeterministicPartitioned;
+    type Execution = PartitionedComputation;
     // DETERMINISM defaults to canonical bitwise equality.
 }
 
@@ -2698,6 +2697,7 @@ so the reducer needs no floating-point care.
 use serde::Serialize;
 use std::convert::Infallible;
 use std::marker::PhantomData;
+use worth_query_decl::facade::application_program::PartitionedComputation;
 use worth_query_host::facade::{
     application_contribution::*,
     declaration::{
@@ -2752,8 +2752,7 @@ where
     type Reuse = TelemetryReuse;
     type Stopped = TelemetryStopped;
     const IDENTITY: &'static str = "telemetry.peak.v1";
-    const EXECUTION: ApplicationComputationExecution =
-        ApplicationComputationExecution::DeterministicPartitioned;
+    type Execution = PartitionedComputation;
 }
 
 pub struct PeakOwner<Op>(PhantomData<fn() -> Op>);
@@ -2965,7 +2964,7 @@ impl<Schema: TopologySchemaBinding> OperationHandler<Schema, RegionTotalsDemandB
         &self,
         input: &RegionTotalsDemand,
         reader: &mut Decision<'_, '_, '_, Schema>,
-    ) -> HandlerResult<WorthQueryInvariantMutationTarget<Schema, Body>, PlanarMutationDenial> {
+    ) -> Result<WorthQueryInvariantMutationTarget<Schema, Body>, HandlerFailure<PlanarMutationDenial>> {
         let decided = (|| {
             let scope = reader.resolve_entity(BodyKey::at("BodyKey"), input.scope_key.clone())?;
             if reader.field(&scope, PositionY::at("PositionY"))?.is_none() {
@@ -2974,9 +2973,9 @@ impl<Schema: TopologySchemaBinding> OperationHandler<Schema, RegionTotalsDemandB
             reader.mutation_target(&scope).map(Some)
         })();
         match decided {
-            Ok(Some(target)) => HandlerResult::Completed(target),
-            Ok(None) => HandlerResult::DomainDenied(PlanarMutationDenial::MissingCoordinate),
-            Err(error) => HandlerResult::ExecutionDenied(error),
+            Ok(Some(target)) => Ok(target),
+            Ok(None) => Err(HandlerFailure::Domain(PlanarMutationDenial::MissingCoordinate)),
+            Err(error) => Err(HandlerFailure::Execution(error)),
         }
     }
 
@@ -2999,7 +2998,7 @@ impl<Schema: TopologySchemaBinding> OperationHandler<Schema, RegionTotalsDemandB
         } else {
             WorthQueryDecisionPlan::immediate(HandlerResult::Completed(()))
         };
-        let decided = self.decide(input, reader);
+        let decided = HandlerResult::from_result(self.decide(input, reader));
         plan.and_then(move |()| decided)
     }
 
@@ -3012,15 +3011,15 @@ impl<Schema: TopologySchemaBinding> OperationHandler<Schema, RegionTotalsDemandB
         input: &RegionTotalsDemand,
         target: WorthQueryInvariantMutationTarget<Schema, Body>,
         writer: &mut CandidateWriter<'_, Schema, RegionTotalsDemandBinding<Schema>>,
-    ) -> HandlerResult<PlanarAdjustmentResult, PlanarMutationDenial> {
+    ) -> Result<PlanarAdjustmentResult, HandlerFailure<PlanarMutationDenial>> {
         let written = writer.projected_entity(&target).and_then(|entity| {
             writer.write_field(&entity, PositionY::at("PositionY"), input.replacement_y)
         });
         match written {
-            Ok(()) => HandlerResult::Completed(PlanarAdjustmentResult {
+            Ok(()) => Ok(PlanarAdjustmentResult {
                 changed_vertices: 1,
             }),
-            Err(error) => HandlerResult::ExecutionDenied(HandlerExecutionDenial::new(error)),
+            Err(error) => Err(HandlerFailure::Execution(HandlerExecutionDenial::new(error))),
         }
     }
 }
@@ -3355,14 +3354,6 @@ denial; a later refused close of the previous branch does not undo adoption.
 Source movement also refuses creation, and a refused candidate close retains
 the candidate with its original denial. See
 [fork from an admitted selection](../workspaces/worth-query/docs/foundations/branches-and-previews.md#fork-from-an-admitted-selection).
-
-For a move-only application head, consume the initial candidate with
-`into_owned_head()`. Store the returned owner, target requests with
-`head.branch()`, and adopt subsequent candidates with `head.adopt(candidate,
-&phase)`. Success returns an owned previous head for explicit close. A close
-refusal returns either the live head (`Retained`) or its actual retired cleanup
-obligation (`Retired`). See
-[own an application branch head](../workspaces/worth-query/docs/foundations/branches-and-previews.md#own-an-application-branch-head).
 
 Personal tree undo, redo, checkout and grouped gestures are held for
 branch-native workspace history.
@@ -5333,7 +5324,7 @@ source witness does not add undeclared producer prerequisites.
 
 The default mode retains declared dependency ordering and the bounded pure
 candidate-planning contract below. An application that promises an authored
-sequence explicitly selects `ordered_authored()` **before appending**. This
+sequence explicitly selects `ordered()` **before appending**. This
 binds that mode and the complete original sequence into the whole intent under
 the same key. Mode changes and reordered requests therefore drift before
 handlers. Each position consumes its original nominal C admission once and

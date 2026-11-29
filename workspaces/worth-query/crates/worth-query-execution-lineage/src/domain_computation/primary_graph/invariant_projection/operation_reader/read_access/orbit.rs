@@ -6,8 +6,8 @@ use crate::domain_computation::primary_graph::{
 };
 use worth_query_installation::facade::{ApplicationRelationRef, ApplicationSchema, OperationReads};
 
-impl<Schema: ApplicationSchema, Operation>
-    WorthQueryApplicationOperationInvariantProjectionReader<'_, '_, Schema, Operation>
+impl<Schema: ApplicationSchema, Operation, const MUTABLE: bool>
+    WorthQueryApplicationOperationInvariantProjectionReader<'_, '_, Schema, Operation, MUTABLE>
 {
     /// Inspect a complete orbit without recording publication decision dependencies.
     pub fn orbit<Relation: OperationReads<Operation>, Entity>(

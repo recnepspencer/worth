@@ -74,26 +74,24 @@ fn journey() {
     records.records.lock().unwrap().clear();
     let mut envelope = current
         .edit_envelope()
+        .ordered()
         .idempotency(0x919e_1000u64)
-        .runtime_stages(&world)
-        .ordered_authored()
-        .unwrap();
+        .runtime_stages(&world);
     // The first authored write creates Directory stage-B; the output is generated-x,
     // and the later edit creates only the genuine x->a relation record.
     envelope
         .push_stage::<program::Root, _>(directory::Create {
             directory: "stage-B".into(),
-        })
-        .unwrap();
+        });
     envelope
         .push_stage::<program::Root, _>(source::Request(Edit::Link {
             from: "x".into(),
             to: "a".into(),
             edition: 1,
-        }))
-        .unwrap();
-    let outcome = envelope
-        .execute_performed(ExecutionAllocationPolicy::SystemAllocation)
+        }));
+    let outcome = world.runtime().with_application_completion(&scope, |phase| {
+            envelope.execute_performed_in_advancement(&phase)
+        }).expect("the caller opens the envelope advancement")
         .unwrap();
     let denial = match outcome {
         WorthQueryEditEnvelopeOutcome::Uncommitted(WorthQueryApplicationUncommitted::Denied(

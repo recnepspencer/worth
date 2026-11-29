@@ -28,6 +28,18 @@ impl ApplicationValueValidationDenial {
     }
 }
 
+impl std::fmt::Display for ApplicationValueValidationDenial {
+    fn fmt(&self, output: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        output.write_str("application value validation refused")
+    }
+}
+
+impl std::error::Error for ApplicationValueValidationDenial {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        None
+    }
+}
+
 /// Encoding failed before a value could enter Foundational scalar meaning.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum ApplicationValueEncodeDenial {
@@ -69,6 +81,22 @@ impl ApplicationValueEncodeDenial {
             | Self::CodecRejected {
                 binding_identity, ..
             } => binding_identity,
+        }
+    }
+}
+
+impl std::fmt::Display for ApplicationValueEncodeDenial {
+    fn fmt(&self, output: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        output.write_str("application value encoding refused")
+    }
+}
+
+impl std::error::Error for ApplicationValueEncodeDenial {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            Self::Canonical { cause, .. } => Some(cause),
+            Self::Validation(cause) => Some(cause),
+            Self::CodecRejected { .. } => None,
         }
     }
 }
@@ -115,5 +143,39 @@ impl ApplicationValueDecodeDenial {
 impl From<ApplicationValueValidationDenial> for ApplicationValueDecodeDenial {
     fn from(denial: ApplicationValueValidationDenial) -> Self {
         Self::Validation(denial)
+    }
+}
+
+impl std::fmt::Display for ApplicationValueEncodeDenial {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str(match self {
+            Self::Canonical { .. } => "The canonical value encoder refused the value.",
+            Self::Validation(_) => "The value failed validation.",
+            Self::CodecRejected { .. } => "The declared value codec refused the value.",
+        })
+    }
+}
+
+impl std::error::Error for ApplicationValueEncodeDenial {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            Self::Canonical { cause, .. } => Some(cause),
+            _ => None,
+        }
+    }
+}
+
+impl std::fmt::Display for ApplicationValueDecodeDenial {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str("The application value could not be decoded.")
+    }
+}
+
+impl std::error::Error for ApplicationValueDecodeDenial {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            Self::Canonical { cause, .. } => Some(cause),
+            _ => None,
+        }
     }
 }

@@ -21,7 +21,6 @@ use crate::application_entry::{
     WorthQueryApplicationReadObservation, WorthQueryApplicationRequest,
     WorthQueryOutputDemandControls, WorthQueryRequiredOutputPreparationDenial,
 };
-mod admission;
 mod advance;
 mod advanced;
 mod promotion;

@@ -39,8 +39,8 @@ where
         &self,
         _: &Input,
         _: &mut DecisionReader<'_, '_, '_, GraphSchema<L>, CountBinding<L>>,
-    ) -> HandlerResult<u64, GraphDenial> {
-        HandlerResult::DomainDenied(GraphDenial)
+    ) -> Result<u64, HandlerFailure<GraphDenial>> {
+        Err(HandlerFailure::Domain(GraphDenial))
     }
     fn prepare_decision(
         &self,
@@ -83,7 +83,7 @@ where
         _: &Input,
         count: u64,
         _: &mut CandidateWriter<'_, GraphSchema<L>, CountBinding<L>>,
-    ) -> HandlerResult<Counted, GraphDenial> {
-        HandlerResult::Completed(Counted { count })
+    ) -> Result<Counted, HandlerFailure<GraphDenial>> {
+        Ok(Counted { count })
     }
 }

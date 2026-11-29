@@ -25,7 +25,7 @@ Everything else falls into one of four groups:
 | Group | Crates | Import it when |
 |---|---|---|
 | **Application API** | `worth-query-decl`, `worth-query-host` | You are building an application on WORTH. This is the default. |
-| **Certification API** | `worth-query-replay`, `worth-query-certification` | You are writing certification tests or evidence, such as cost observations or hostile scenarios. Never from ordinary code. |
+| **Certification API** | `worth-query-cert-replay`, `worth-query-certification` | You are writing certification tests or evidence, such as cost observations or hostile scenarios. Never from ordinary code. |
 | **Schema contracts** | `worth-schema-core`, `worth-schema-graph` | You are writing pure, reusable meaning that must not know about Query. |
 | **Standalone runtimes** | `worth-signal`, `worth-signal-wasm` (npm package `worth-signals-wasm`), `worth-relational`, `worth-store`; `worth-ui` is parked ([#262](https://github.com/recnepspencer/worth/issues/262)) | You want one runtime on its own. |
 
@@ -47,7 +47,7 @@ facades expose on its behalf. See [§7](#7-internal-crates-do-not-import).
 
 | Level | Meaning | Crates |
 |---|---|---|
-| **Stable** | The exported names are snapshotted in `tools/boundary-check/snapshots/facades.toml`. Adding, removing, or renaming an export fails boundary-check until the snapshot is updated deliberately. | `worth-query-decl`, `worth-query-host` (including `facade::application_entry` and `facade::primary_graph`), `worth-query-replay`, `worth-query-certification`, `worth-schema-core`, `worth-schema-graph` |
+| **Stable** | The exported names are snapshotted in `tools/boundary-check/snapshots/facades.toml`. Adding, removing, or renaming an export fails boundary-check until the snapshot is updated deliberately. | `worth-query-decl`, `worth-query-host` (including `facade::application_entry` and `facade::primary_graph`), `worth-query-cert-replay`, `worth-query-certification`, `worth-schema-core`, `worth-schema-graph` |
 | **Active** | Maintained and used, with a documented entry point, but not snapshotted. Expect change. | `worth-signal`, `worth-signal-wasm`, `worth-relational`, `worth-store` |
 | **Dormant** | Present, but nothing active depends on it. | Nine Store crates for semantic durable programs; `worth-ui` and `worth-ui-native-platform` are parked and do not build ([#262](https://github.com/recnepspencer/worth/issues/262)) |
 
@@ -227,12 +227,12 @@ facades.
 
 | Crate | Entry point | Use |
 |---|---|---|
-| `worth-query-replay` | `worth_query_replay::facade` (`WorthQueryCertificationCostRuntimeExt`, `WorthQueryCertificationCostScope`, `WorthQueryCertificationCostObservation`) | Measure the storage, application-attempt, output-producer and World retention/history work an installed application operation performs, as read-only evidence for cost courts. It grants nothing. |
+| `worth-query-cert-replay` | `worth_query_cert_replay::facade` (`WorthQueryCertificationCostRuntimeExt`, `WorthQueryCertificationCostScope`, `WorthQueryCertificationCostObservation`) | Measure the storage, application-attempt, output-producer and World retention/history work an installed application operation performs, as read-only evidence for cost courts. It grants nothing. |
 | `worth-query-certification` | `worth_query_certification::facade` | Reusable certification support: compare admitted providers, run Query-owned hostile scenarios. It has no construction authority. |
 
-`worth-query-replay` is certification-only by law. Ordinary lanes must not
+`worth-query-cert-replay` is certification-only by law. Ordinary lanes must not
 import it. Guide:
-[`worth-query-replay` README](../workspaces/worth-query/crates/worth-query-replay/README.md).
+[`worth-query-cert-replay` README](../workspaces/worth-query/crates/worth-query-cert-replay/README.md).
 
 `worth-harness` (`worth_harness::facade`) is the lower-level scenario, capture,
 replay, and comparison infrastructure that the runtimes use to certify
@@ -334,7 +334,7 @@ rule set) and fails on:
   dependency denials below still apply to them. The band rules:
   - `worth-query-decl` and `worth-query-host` may be used only by `entry`-band
     and `cert`-band crates;
-  - `worth-query-replay` may be used only by `cert`-band crates;
+  - `worth-query-cert-replay` may be used only by `cert`-band crates;
   - so an application crate inside this repository is an `entry`-band crate
     (for example `worth-entry-<domain>`);
   - `schema` crates may depend on nothing, and `entry` crates only on `schema`,
@@ -383,7 +383,7 @@ read the Host facade from its
 Certification API:
 
 ```bash
-cargo doc --manifest-path workspaces/worth-query/Cargo.toml --no-deps -p worth-query-replay -p worth-query-certification
+cargo doc --manifest-path workspaces/worth-query/Cargo.toml --no-deps -p worth-query-cert-replay -p worth-query-certification
 ```
 
 Schema contracts:
@@ -429,7 +429,7 @@ Use `--document-private-items` only when you are maintaining the platform.
 | Add a multi-step process with human decisions | the same two | [Build an Application §6](build-an-application.md#6-author-publish-and-run-workflows), [Workflows guide](../workspaces/worth-query/docs/foundations/workflows.md), [authored_workflow](../workspaces/worth-query/crates/worth-query-certification/examples/authored_workflow/main.rs) |
 | Evolve your application's program on a branch, then adopt it | the same two | [Build an Application §7](build-an-application.md#7-adopt-a-new-program-on-a-branch), [Programs and Adoption](../workspaces/worth-query/docs/foundations/programs-and-adoption.md), [How WORTH Works §12](how-it-works.md#12-branches-programs-and-adoption) |
 | Write pure, reusable schema meaning | `worth-schema-core` / `worth-schema-graph` | [§5](#5-schema-contracts) |
-| Measure the work an operation performs in a cost court | `worth-query-replay` (cert crates only) | [§4](#4-certification-api) |
+| Measure the work an operation performs in a cost court | `worth-query-cert-replay` (cert crates only) | [§4](#4-certification-api) |
 | Put a UI on an application | `worth-ui` (parked, [#262](https://github.com/recnepspencer/worth/issues/262)) | [UI AI discovery](https://github.com/recnepspencer/worth-ui/blob/main/AI_README.md) |
 | Use incremental computation alone, native or in a browser | `worth-signal` / npm `worth-signals-wasm` | [Signal README](../crates/worth-signal/README.md) |
 

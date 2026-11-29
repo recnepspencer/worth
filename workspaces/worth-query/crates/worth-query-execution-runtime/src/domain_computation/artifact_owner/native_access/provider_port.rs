@@ -151,4 +151,8 @@ worth_query_admission::query_denial_report!(WorthQueryArtifactProviderAccessDeni
     }
 });
 
-impl std::error::Error for WorthQueryArtifactProviderAccessDenial {}
+impl std::error::Error for WorthQueryArtifactProviderAccessDenial {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        None
+    }
+}

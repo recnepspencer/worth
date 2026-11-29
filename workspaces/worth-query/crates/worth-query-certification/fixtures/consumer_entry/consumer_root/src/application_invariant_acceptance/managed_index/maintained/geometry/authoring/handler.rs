@@ -13,7 +13,7 @@ impl OperationHandler<Catalog, Binding> for Handler {
         &self,
         edit: &Edit,
         reader: &mut Reader<'_, '_, '_>,
-    ) -> HandlerResult<Decision, Denial> {
+    ) -> Result<Decision, HandlerFailure<Denial>> {
         let result = (|| {
             if matches!(
                 edit,
@@ -85,8 +85,8 @@ impl OperationHandler<Catalog, Binding> for Handler {
             }
         })();
         match result {
-            Ok(decision) => HandlerResult::Completed(decision),
-            Err(cause) => HandlerResult::ExecutionDenied(cause),
+            Ok(decision) => Ok(decision),
+            Err(cause) => Err(HandlerFailure::Execution(cause)),
         }
     }
     fn build_candidate(
@@ -94,10 +94,10 @@ impl OperationHandler<Catalog, Binding> for Handler {
         edit: &Edit,
         decision: Decision,
         writer: &mut CandidateWriter<'_, Catalog, Binding>,
-    ) -> HandlerResult<Changed, Denial> {
+    ) -> Result<Changed, HandlerFailure<Denial>> {
         match candidate::apply(edit, decision, writer) {
-            Ok(()) => HandlerResult::Completed(Changed),
-            Err(cause) => HandlerResult::ExecutionDenied(cause),
+            Ok(()) => Ok(Changed),
+            Err(cause) => Err(HandlerFailure::Execution(cause)),
         }
     }
 }

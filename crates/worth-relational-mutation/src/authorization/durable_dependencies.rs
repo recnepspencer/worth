@@ -35,7 +35,83 @@ pub enum RelationalAuthorizationDependencyDenial {
     DependencyBudgetExceeded,
     ByteBudgetExceeded,
     MalformedWire,
+    WireCodec(RelationalAuthorizationWireCodecDenial),
     UnsupportedVersion,
+}
+
+impl std::fmt::Display for RelationalAuthorizationDependencyDenial {
+    fn fmt(&self, output: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        output.write_str("Relational authorization dependencies were refused.")
+    }
+}
+
+impl std::error::Error for RelationalAuthorizationDependencyDenial {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            Self::Execution(cause) => Some(cause),
+            Self::Allocation(cause) => Some(cause),
+            Self::WireCodec(cause) => Some(cause),
+            _ => None,
+        }
+    }
+}
+
+#[derive(Clone)]
+pub struct RelationalAuthorizationWireCodecDenial(Arc<WireCodecSource>);
+
+enum WireCodecSource {
+    Read(rmp_serde::decode::Error),
+    Write(rmp_serde::encode::Error),
+}
+
+impl RelationalAuthorizationWireCodecDenial {
+    fn reading(cause: rmp_serde::decode::Error) -> RelationalAuthorizationDependencyDenial {
+        RelationalAuthorizationDependencyDenial::WireCodec(Self(Arc::new(WireCodecSource::Read(cause))))
+    }
+
+    fn writing(cause: rmp_serde::encode::Error) -> RelationalAuthorizationDependencyDenial {
+        RelationalAuthorizationDependencyDenial::WireCodec(Self(Arc::new(WireCodecSource::Write(cause))))
+    }
+}
+
+impl PartialEq for RelationalAuthorizationWireCodecDenial {
+    fn eq(&self, other: &Self) -> bool {
+        match (self.0.as_ref(), other.0.as_ref()) {
+            (WireCodecSource::Read(left), WireCodecSource::Read(right)) => {
+                std::mem::discriminant(left) == std::mem::discriminant(right)
+            }
+            (WireCodecSource::Write(left), WireCodecSource::Write(right)) => {
+                std::mem::discriminant(left) == std::mem::discriminant(right)
+            }
+            _ => false,
+        }
+    }
+}
+
+impl Eq for RelationalAuthorizationWireCodecDenial {}
+
+impl std::fmt::Debug for RelationalAuthorizationWireCodecDenial {
+    fn fmt(&self, output: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        output.write_str(match self.0.as_ref() {
+            WireCodecSource::Read(_) => "RelationalAuthorizationWireReadDenied",
+            WireCodecSource::Write(_) => "RelationalAuthorizationWireWriteDenied",
+        })
+    }
+}
+
+impl std::fmt::Display for RelationalAuthorizationWireCodecDenial {
+    fn fmt(&self, output: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        output.write_str("Relational authorization wire codec rejected.")
+    }
+}
+
+impl std::error::Error for RelationalAuthorizationWireCodecDenial {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self.0.as_ref() {
+            WireCodecSource::Read(cause) => Some(cause),
+            WireCodecSource::Write(cause) => Some(cause),
+        }
+    }
 }
 
 #[cfg_attr(not(doctest), doc = include_str!("../../docs/facade_examples/authorization_durable_dependencies.md"))]

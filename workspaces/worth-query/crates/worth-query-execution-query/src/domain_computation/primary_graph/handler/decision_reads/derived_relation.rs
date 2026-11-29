@@ -74,12 +74,18 @@ impl<Schema: ApplicationSchema, Binding: ApplicationMutationBinding<Schema>>
         self.reader.decision_derived_walk(relation, direction, root)
     }
     /// Actual logical cohort and Native identity through this operation's Member43 declaration.
-    pub fn graph_component_of<Set, Relation: OperationReads<Binding::Operation>, Member>(
+    pub fn graph_component_of<
+        Set: OperationReads<Binding::Operation>,
+        Relation: OperationReads<Binding::Operation>,
+        Member,
+        Space,
+    >(
         &mut self,
         set: worth_query_declaration::facade::application_schema::ApplicationComponentSetRef<
             Schema,
             Set,
             Member,
+            Space,
         >,
         relation: ApplicationDerivedRelationRef<Schema, Relation, Member, Member>,
         member: &crate::domain_computation::primary_graph::WorthQueryInvariantGraphMember<

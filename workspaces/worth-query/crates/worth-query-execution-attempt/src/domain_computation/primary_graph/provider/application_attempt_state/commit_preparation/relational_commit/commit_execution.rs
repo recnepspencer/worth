@@ -7,6 +7,7 @@ pub mod durable;
 pub mod durable_custody;
 pub mod memory;
 pub mod native_work;
+pub(in crate::domain_computation::primary_graph::provider::application_attempt_state) mod dry_run;
 pub mod preparation_reservation_control;
 pub use durable_custody::QueryPreparingApplicationCommit;
 pub use durable_custody::RetainedQueryDurablePreparation;

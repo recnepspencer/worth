@@ -52,7 +52,7 @@ impl OperationHandler<Schema, Binding> for Handler {
         &self,
         mode: &Mode,
         reader: &mut DecisionReader<'_, '_, '_, Schema, Binding>,
-    ) -> HandlerResult<Decision, Denial> {
+    ) -> Result<Decision, HandlerFailure<Denial>> {
         let result = (|| {
             let root = reader.resolve_entity(Key::at("Key"), "record".to_owned())?;
             let value = match mode {
@@ -78,9 +78,9 @@ impl OperationHandler<Schema, Binding> for Handler {
             }))
         })();
         match result {
-            Ok(Ok(decision)) => HandlerResult::Completed(decision),
-            Ok(Err(denial)) => HandlerResult::DomainDenied(denial),
-            Err(denial) => HandlerResult::ExecutionDenied(denial),
+            Ok(Ok(decision)) => Ok(decision),
+            Ok(Err(denial)) => Err(HandlerFailure::Domain(denial)),
+            Err(denial) => Err(HandlerFailure::Execution(denial)),
         }
     }
     fn build_candidate(
@@ -88,13 +88,13 @@ impl OperationHandler<Schema, Binding> for Handler {
         _: &Mode,
         decision: Decision,
         writer: &mut CandidateWriter<'_, Schema, Binding>,
-    ) -> HandlerResult<Copied, Denial> {
+    ) -> Result<Copied, HandlerFailure<Denial>> {
         let result = writer
             .projected_entity(&decision.target)
             .and_then(|root| writer.write_field(&root, Sink::at("Sink"), decision.value));
         match result {
-            Ok(()) => HandlerResult::Completed(Copied(decision.value)),
-            Err(error) => HandlerResult::ExecutionDenied(HandlerExecutionDenial::new(error)),
+            Ok(()) => Ok(Copied(decision.value)),
+            Err(error) => Err(HandlerFailure::Execution(HandlerExecutionDenial::new(error))),
         }
     }
 }

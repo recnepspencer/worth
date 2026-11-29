@@ -29,7 +29,7 @@ pub(super) struct BridgeManagedTemporalIntentRecord {
 pub(in crate::conditional_execution) struct BridgeManagedClockLane {
     pub(in crate::conditional_execution) lifecycle_token: Arc<()>,
     pub(super) lowering: Arc<super::super::BridgeInstalledConditionalLowering>,
-    pub(super) lease: Arc<BridgeManagedClockLease>,
+    pub(in crate::conditional_execution) lease: Arc<BridgeManagedClockLease>,
     pub(super) maximum_active_intents: usize,
     pub(super) maximum_due_wakes_per_observation: NonZeroUsize,
     last_observation: Option<(u64, u64)>,
@@ -37,7 +37,7 @@ pub(in crate::conditional_execution) struct BridgeManagedClockLane {
     #[cfg(test)]
     pub(super) fault: Option<super::quarantine::Fault>,
     pub(super) retention: Arc<super::super::retention::BridgeRetentionLedger>,
-    pub(super) signal: worth_signal::facade::branch::SignalConditionalTemporalPartition<(), (), ()>,
+    pub(in crate::conditional_execution) signal: worth_signal::facade::branch::SignalConditionalTemporalPartition<(), (), ()>,
     pub(super) intents:
         BTreeMap<BridgeManagedTemporalIntentIdentity, BridgeManagedTemporalIntentRecord>,
     pub(super) wake_to_intent: BTreeMap<TemporalWakeId, BridgeManagedTemporalIntentIdentity>,

@@ -9,7 +9,7 @@ pub use super::super::{
 };
 pub use super::{binding::ActorLifecycleBinding, declaration::*};
 pub use worth_query_host::facade::primary_graph::{
-    CandidateWriter, DecisionReader, HandlerExecutionDenial, HandlerResult, OperationHandler,
+    CandidateWriter, DecisionReader, HandlerExecutionDenial, HandlerFailure, OperationHandler,
     WorthQueryInvariantMutationTarget,
 };
 #[path = "handler/candidate.rs"]
@@ -28,11 +28,11 @@ impl OperationHandler<DocumentRetentionSchema, ActorLifecycleBinding> for ActorL
         &self,
         input: &ActorLifecycleInput,
         reader: &mut DecisionReader<'_, '_, '_, DocumentRetentionSchema, ActorLifecycleBinding>,
-    ) -> HandlerResult<Targets, ActorLifecycleDenial> {
+    ) -> Result<Targets, HandlerFailure<ActorLifecycleDenial>> {
         match observe(input, reader) {
-            Ok(Some(targets)) => HandlerResult::Completed(targets),
-            Ok(None) => HandlerResult::DomainDenied(ActorLifecycleDenial::WrongState),
-            Err(cause) => HandlerResult::ExecutionDenied(cause),
+            Ok(Some(targets)) => Ok(targets),
+            Ok(None) => Err(HandlerFailure::Domain(ActorLifecycleDenial::WrongState)),
+            Err(cause) => Err(HandlerFailure::Execution(cause)),
         }
     }
 
@@ -41,10 +41,10 @@ impl OperationHandler<DocumentRetentionSchema, ActorLifecycleBinding> for ActorL
         input: &ActorLifecycleInput,
         targets: Targets,
         writer: &mut CandidateWriter<'_, DocumentRetentionSchema, ActorLifecycleBinding>,
-    ) -> HandlerResult<ActorLifecycleChanged, ActorLifecycleDenial> {
+    ) -> Result<ActorLifecycleChanged, HandlerFailure<ActorLifecycleDenial>> {
         match candidate::apply(input, targets, writer) {
-            Ok(()) => HandlerResult::Completed(ActorLifecycleChanged),
-            Err(cause) => HandlerResult::ExecutionDenied(cause),
+            Ok(()) => Ok(ActorLifecycleChanged),
+            Err(cause) => Err(HandlerFailure::Execution(cause)),
         }
     }
 }

@@ -9,8 +9,8 @@ use worth_relational::facade::runtime::{
     RelationalPinnedReadAdmissionDenial,
 };
 
-impl<Schema, Operation>
-    WorthQueryApplicationOperationInvariantProjectionReader<'_, '_, Schema, Operation>
+impl<Schema, Operation, const MUTABLE: bool>
+    WorthQueryApplicationOperationInvariantProjectionReader<'_, '_, Schema, Operation, MUTABLE>
 {
     /// O(body size) fresh Native observation and issuance for structural facts;
     /// other facts retain the ordinary comparator observation path.

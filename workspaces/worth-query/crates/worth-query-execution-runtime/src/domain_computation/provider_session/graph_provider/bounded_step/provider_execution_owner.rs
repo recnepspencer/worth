@@ -1,8 +1,8 @@
+use super::provider_execution_release::ProviderExecutionDisposal;
 use super::{
     WorthQueryGraphProviderCheckpoint, WorthQueryGraphProviderExecution,
     WorthQueryGraphProviderStep, WorthQueryGraphProviderStepDisposition,
-    WorthQueryProviderExecutionDestructorDisposition,
-    WorthQueryProviderExecutionDisposalDisposition, WorthQueryProviderExecutionReleaseEvidence,
+    WorthQueryProviderExecutionDestructorDisposition, WorthQueryProviderExecutionReleaseEvidence,
 };
 use crate::domain_computation::WorthQueryGraphProviderFailure;
 
@@ -77,20 +77,11 @@ fn release_provider_execution(
     let mut execution = execution
         .take()
         .expect("owned provider execution can be physically released once");
-    let (disposal, disposal_failure_detail) =
+    let disposal =
         match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| execution.dispose())) {
-            Ok(Ok(())) => (
-                WorthQueryProviderExecutionDisposalDisposition::Completed,
-                None,
-            ),
-            Ok(Err(failure)) => (
-                WorthQueryProviderExecutionDisposalDisposition::Rejected,
-                Some(std::sync::Arc::from(failure.detail())),
-            ),
-            Err(_) => (
-                WorthQueryProviderExecutionDisposalDisposition::Panicked,
-                None,
-            ),
+            Ok(Ok(())) => ProviderExecutionDisposal::Completed,
+            Ok(Err(failure)) => ProviderExecutionDisposal::Rejected(failure),
+            Err(_) => ProviderExecutionDisposal::Panicked,
         };
     let destructor =
         if std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| drop(execution))).is_ok() {
@@ -98,5 +89,5 @@ fn release_provider_execution(
         } else {
             WorthQueryProviderExecutionDestructorDisposition::Panicked
         };
-    WorthQueryProviderExecutionReleaseEvidence::new(disposal, disposal_failure_detail, destructor)
+    WorthQueryProviderExecutionReleaseEvidence::new(disposal, destructor)
 }

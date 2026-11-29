@@ -5,7 +5,7 @@ pub use crate::domain_computation::primary_graph::tests::application_query::deri
 pub use crate::domain_computation::primary_graph::tests::application_query::derived_view::leased_reconstruction::ScopeInterruption;
 
 pub use worth_query_execution::facade::domain_computation::place_managed_computations_on_this_thread_for_test as place;
-pub use worth_query_execution::facade::domain_computation::WorthQueryExecutionPlacementForTest as Placement;
+pub use worth_query_execution::facade::domain_computation::WorthQueryReductionCourtSchedule as Placement;
 pub use worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::NestedAccountQuery;
 pub use worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::PublicAccountMembershipQuery;
 pub use worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::PublicScopedAccountSummaryQuery;
@@ -26,8 +26,8 @@ pub fn observe_case(
     let _run = worth_query_testkit_execution_primary_graph_application_attempt::domain_computation::primary_graph::tests::fixture::reconstruction_execution::isolated_request_owner();
     let _observation =
         worth_query_execution::facade::domain_computation::WorthQueryExecutionObservation::install_on_this_thread();
-    place(workers.map_or(Placement::Serial, |width| {
-        Placement::Leased(NonZeroUsize::new(width).unwrap())
+    place(workers.map_or(Placement::SERIAL, |width| {
+        Placement::parallel(NonZeroUsize::new(width).unwrap())
     }));
     let time = worth_execution::MonotonicTimeController::new().unwrap();
     time.hold();

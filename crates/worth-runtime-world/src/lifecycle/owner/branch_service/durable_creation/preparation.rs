@@ -25,6 +25,7 @@ where
             .clone();
         let RuntimeWorldHomeBranchCreationRequest {
             source,
+            retained_native,
             program_source,
             intent,
             completion,
@@ -41,13 +42,30 @@ where
             .map_err(|_| Denial::ForeignProgramSource)?;
         let generation = fork_generation(&source)?;
         let name = intent.name().clone();
-        let mut attempt = RuntimeWorldPreparationService::prepare_creation(
-            self,
-            source.clone(),
-            intent,
-            cancellation,
-            None,
-        )?;
+        let mut attempt = match retained_native {
+            Some(retained) => self.prepare_retained_creation(
+                source.clone(),
+                intent,
+                retained,
+                cancellation,
+                None,
+            )?,
+            None => RuntimeWorldPreparationService::prepare_creation(
+                self,
+                source.clone(),
+                intent,
+                cancellation,
+                None,
+            )?,
+        };
+        let source_kind = attempt.plan().source_kind();
+        if source_kind == crate::branch::BranchCreationSourceKind::Retained
+            && !(attempt.plan().relational().requires_owner_effect()
+                && attempt.plan().signal().requires_owner_effect())
+        {
+            return Err(Denial::UnsupportedRetainedSourcePlan);
+        }
+        let retained_native = attempt.take_retained_native();
         let mut reservation = self
             .state
             .branches
@@ -84,7 +102,12 @@ where
         let (native_source, native_target, relational) = match attempt.plan().relational() {
             Native::ReuseExact => (None, None, WorldRelationalCreationInput::ReuseExact),
             Native::ForkExact { target } => {
-                let observed = self.observe_creation_native_source(&source)?;
+                let observed = match retained_native {
+                    Some(retained) => DurableCreationNativeSource::Retained(retained),
+                    None => DurableCreationNativeSource::Current(
+                        self.observe_creation_native_source(&source)?,
+                    ),
+                };
                 let reserved = native_port
                     .reserve_fork_target(target.clone())
                     .map_err(|cause| super::super::native_fork_denial::admission_denial(&cause))?;
@@ -183,7 +206,7 @@ where
             .branch_cell(source.branch_identity())
             .ok_or(Denial::RetiredBranch)?;
         let permit = cell
-            .begin_durable_creation(&source, subject.clone(), execution)
+            .begin_durable_creation(&source, subject.clone(), execution, source_kind)
             .map_err(|cause| match cause {
                 crate::branch::WorldCreationPermitDenial::Medium(cause) => {
                     drop(cause);

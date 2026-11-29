@@ -18,7 +18,7 @@ use worth_query_decl::facade::{
     worth_query_effect, worth_query_operation, worth_query_operation_emits,
 };
 use worth_query_host::facade::primary_graph::{
-    CandidateWriter, DecisionReader, HandlerExecutionDenial, HandlerResult, OperationHandler,
+    CandidateWriter, DecisionReader, HandlerExecutionDenial, HandlerFailure, OperationHandler,
     WorthQueryOperationDurableCapability,
 };
 use worth_query_testkit_host::facade::host::dispatch_home::notify::{
@@ -159,28 +159,28 @@ impl OperationHandler<RailHomeSchema, NotifyRailBinding> for NotifyRailHandler {
         &self,
         _: &EstateAction,
         _: &mut DecisionReader<'_, '_, '_, RailHomeSchema, NotifyRailBinding>,
-    ) -> HandlerResult<(), ()> {
+    ) -> Result<(), HandlerFailure<()>> {
         self.0.fetch_add(1, Ordering::SeqCst);
-        HandlerResult::Completed(())
+        Ok(())
     }
     fn build_candidate(
         &self,
         value: &EstateAction,
         _: (),
         writer: &mut CandidateWriter<'_, RailHomeSchema, NotifyRailBinding>,
-    ) -> HandlerResult<u64, ()> {
+    ) -> Result<u64, HandlerFailure<()>> {
         let EstateAction::NotifyDeath {
             estate,
             notice,
             subject,
         } = *value
         else {
-            return HandlerResult::DomainDenied(());
+            return Err(HandlerFailure::Domain(()));
         };
         let payload = EstateDeathNotificationRequest::new(estate, notice, subject);
         match writer.emit_external(EstateDeathNotificationEffect::reference(), payload) {
-            Ok(()) => HandlerResult::Completed(notice.get()),
-            Err(cause) => HandlerResult::ExecutionDenied(HandlerExecutionDenial::new(cause)),
+            Ok(()) => Ok(notice.get()),
+            Err(cause) => Err(HandlerFailure::Execution(HandlerExecutionDenial::new(cause))),
         }
     }
 }
