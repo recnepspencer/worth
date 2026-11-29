@@ -37,7 +37,7 @@ fn a_no_effect_terminal_ack_remains_maintainable_after_the_callback_caller_leave
     );
     assert_eq!(report.performed(), 1);
     assert_eq!(report.remaining(), 0);
-    let wake = home
+    let wake: worth_query_host::MonotonicDeadline = home
         .inbound()
         .next_wake(&route.handle)
         .expect("settled inbound custody schedules expiry");

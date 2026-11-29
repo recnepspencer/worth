@@ -19,6 +19,7 @@ use worth_runtime_world::facade::{
 
 use super::WorthQueryApplicationHome;
 
+mod history;
 mod previews;
 mod programs;
 

@@ -105,10 +105,18 @@ where
     > {
         let original = match self.admission.description.original_lookup() {
             Ok(original) => original,
-            Err(cause) => return Err((self, WorthQueryOperationCloseDenial::Original(cause))),
+            Err(cause) => {
+                return Err((
+                    self,
+                    WorthQueryOperationCloseDenial::Original(Box::new(cause)),
+                ))
+            }
         };
         if let Err(cause) = original.admit(request) {
-            return Err((self, WorthQueryOperationCloseDenial::Original(cause)));
+            return Err((
+                self,
+                WorthQueryOperationCloseDenial::Original(Box::new(cause)),
+            ));
         }
         if !matches!(
             &*self.state,

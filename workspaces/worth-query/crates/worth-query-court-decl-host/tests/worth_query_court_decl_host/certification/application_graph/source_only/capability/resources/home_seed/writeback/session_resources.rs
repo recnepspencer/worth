@@ -117,10 +117,48 @@ fn session_resource_result_can_be_retained_and_written_back() {
         .iter()
         .any(|row| row.commit().identity() == &selected));
     drop(publications);
-    session
-        .resources().with_request(|resources| resources.close(&mut handle))
-        .unwrap()
+    session.resources().close_occurrence(&mut handle).unwrap();
+
+    let (mut pending, mut sibling) = session
+        .resources()
+        .with_request(|resources| {
+            let pending = resources.start::<Resource>(42).unwrap_or_else(|stop| {
+                panic!(
+                    "first pending occurrence refused: {:?}",
+                    stop.into_parts().1.kind()
+                )
+            });
+            let sibling = resources.start::<Resource>(43).unwrap_or_else(|stop| {
+                panic!(
+                    "second pending occurrence refused: {:?}",
+                    stop.into_parts().1.kind()
+                )
+            });
+            (pending, sibling)
+        })
         .unwrap();
+    assert_eq!(contacts.resource.input(1), 42);
+    assert_eq!(contacts.resource.input(2), 43);
+    session.resources().close_occurrence(&mut pending).unwrap();
+    assert!(
+        contacts.resource.send(1, 99).is_err(),
+        "the closed occurrence fences its sender"
+    );
+    contacts
+        .resource
+        .send(2, 24)
+        .expect("the sibling still accepts its own completion");
+    session
+        .resources()
+        .with_request(|resources| {
+            resources.advance(&mut sibling).unwrap();
+            let value = resources
+                .with_result_governed(&sibling.receipt(), metadata(), |value| *value)
+                .unwrap();
+            assert_eq!(value, Some(24));
+        })
+        .unwrap();
+    session.resources().close_occurrence(&mut sibling).unwrap();
     home.close(&execution).unwrap().reclaim();
     std::fs::remove_dir_all(directory).unwrap();
 }

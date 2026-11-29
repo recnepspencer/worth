@@ -103,7 +103,7 @@ fn denial(cause: NativeDenial) -> WorthQueryOperationDeliveryDenial {
             Denial::Currentness(WorthQueryOutputCurrentnessDenial::Output(cause))
         }
         NativeDenial::Currentness(WorthQueryRequiredSetCurrentnessDenial::Source(cause)) => {
-            Denial::Currentness(WorthQueryOutputCurrentnessDenial::Source(cause))
+            Denial::Currentness(WorthQueryOutputCurrentnessDenial::Source(Box::new(cause)))
         }
         NativeDenial::Currentness(WorthQueryRequiredSetCurrentnessDenial::Output(cause)) => {
             Denial::Currentness(WorthQueryOutputCurrentnessDenial::Output(cause))

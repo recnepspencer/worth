@@ -3,6 +3,7 @@ use super::WorthQueryHostSession;
 use worth_query_declaration::facade::{
     application_capability::ApplicationCapabilityRequest,
     application_query::ApplicationQueryBinding,
+    application_resource::ApplicationResourceBinding,
     application_schema::{
         ApplicationOperationMarkerIdentity, ApplicationSchema, ApplicationStructuredValueBinding,
     },
@@ -10,7 +11,9 @@ use worth_query_declaration::facade::{
 use worth_query_execution::facade::{
     application_contribution::WorthQueryAdvancementDenial,
     primary_graph::{
-        WorthQueryAdmittedApplicationCapabilityAccess, WorthQueryApplicationResourcesRequest,
+        WorthQueryAdmittedApplicationCapabilityAccess, WorthQueryApplicationResource,
+        WorthQueryApplicationResourcesRequest, WorthQueryClosedResource,
+        WorthQueryResourceActionDenial,
     },
 };
 use worth_query_publication::facade::application_entry::{
@@ -54,7 +57,27 @@ impl<'home, Schema: ApplicationSchema, Program> WorthQueryHostSession<'home, Sch
     }
 }
 
+#[derive(Debug)]
+pub enum SessionResourceCloseDenial {
+    Funding(WorthQueryAdvancementDenial),
+    Close(Box<WorthQueryResourceActionDenial>),
+}
+
 impl<Schema: ApplicationSchema, Program> SessionResources<'_, '_, Schema, Program> {
+    /// Close one retained occurrence. A pending occurrence follows its
+    /// installed cancellation policy; other occurrences keep their custody.
+    pub fn close_occurrence<B: ApplicationResourceBinding<Schema>>(
+        &self,
+        occurrence: &mut WorthQueryApplicationResource<Schema, B>,
+    ) -> Result<WorthQueryClosedResource, SessionResourceCloseDenial> {
+        self.with_request(|resources| {
+            resources
+                .close(occurrence)
+                .map_err(|cause| SessionResourceCloseDenial::Close(Box::new(cause)))
+        })
+        .map_err(SessionResourceCloseDenial::Funding)?
+    }
+
     /// Open the installed resource family with the session's branch, principal,
     /// cancellation, deadline and lease. Actions in one callback share its budget.
     /// Return owned custody or a staged writeback from the callback before

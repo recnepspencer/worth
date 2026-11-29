@@ -10,8 +10,8 @@ use worth_query_host::facade::{
     domain::WorthQueryInstalledApplicationSchema,
     primary_graph::{
         WorthQueryApplicationEntityKey, WorthQueryApplicationEntitySeed,
-        WorthQueryApplicationPrincipalKey, WorthQueryPrimaryGraphBootstrap,
-        WorthQueryPrimaryGraphInstallationDenial,
+        WorthQueryApplicationPrincipalKey, WorthQueryApplicationRelationSeed,
+        WorthQueryPrimaryGraphBootstrap, WorthQueryPrimaryGraphInstallationDenial,
     },
     shared_access::SharedAccessDenial,
     worth_query_application_program, worth_query_shared_access, WorthQueryApplicationHome,
@@ -19,6 +19,10 @@ use worth_query_host::facade::{
 };
 
 use super::change_stream::{BoardProjectChangesBinding, BoardProjectChangesQuery};
+use super::managed_watch::{
+    FindSharedProjectBinding, FindSharedProjectQuery, ProjectIndexSourceBinding,
+    ProjectIndexSourceQuery, ProjectKeyIndex,
+};
 use super::schema::{project_access, *};
 use super::shared::*;
 
@@ -37,8 +41,11 @@ worth_query_application_program! {
             identity: "scope.access.dx.contribution.v1",
             members: [Records, OwnerBinding, FixtureOwnerAuthorization, project_access::ScopeAccessMembers, ProjectRenamedEffect],
         },
+        managed_indexes: [ProjectKeyIndex],
         feature: BoardFeature => BoardDefinition / BoardRuntime {
             identity: "scope.access.dx.feature.v1",
+            query(ProjectIndexSourceBinding) { definition: ProjectIndexSourceQuery::definition(); };
+            query(FindSharedProjectBinding) { definition: FindSharedProjectQuery::definition(); };
             query(SharedProjectReadBinding) { definition: SharedProjectReadQuery::definition(); };
             query(BoardProjectChangesBinding) { definition: BoardProjectChangesQuery::definition(); };
             action grant(
@@ -83,7 +90,7 @@ pub fn identity(subject: &str) -> WorthQueryExternalPrincipalIdentity {
     WorthQueryExternalPrincipalIdentity::new(BoardIssuer, subject).unwrap()
 }
 
-fn local(subject: &str) -> WorthQueryLocalProcessPrincipal {
+pub(super) fn local(subject: &str) -> WorthQueryLocalProcessPrincipal {
     WorthQueryLocalProcessPrincipal::new(
         identity(subject),
         BoardAudience,
@@ -117,6 +124,13 @@ fn seed(
         .field(ProjectFacts::project_id(), PROJECT.to_owned())
         .field(ProjectFacts::name(), "Launch".to_owned()),
     )?;
+    let project = || WorthQueryApplicationEntityKey::new(PROJECT).unwrap();
+    graph.bind_relation(WorthQueryApplicationRelationSeed::new(
+        ProjectDirectory::reference(),
+        "directory-entry",
+        project(),
+        project(),
+    ))?;
     Ok(())
 }
 
@@ -126,7 +140,15 @@ pub fn open(path: &std::path::Path) -> BoardHome {
 }
 
 pub fn open_memory() -> BoardHome {
-    WorthQueryApplicationHome::open_memory(config()).expect("Memory board Home opens")
+    WorthQueryApplicationHome::open_memory(config()).unwrap_or_else(|denial| {
+        if let worth_query_host::facade::WorthQueryDirectoryOpenDenial::Home(refused) = &denial {
+            panic!(
+                "memory board prepare: {:?}",
+                refused.phase().preparation_denial()
+            );
+        }
+        panic!("board Home opens: {denial:?}");
+    })
 }
 
 fn config() -> WorthQueryHomeConfig<'static, BoardSchema, BoardProgram> {

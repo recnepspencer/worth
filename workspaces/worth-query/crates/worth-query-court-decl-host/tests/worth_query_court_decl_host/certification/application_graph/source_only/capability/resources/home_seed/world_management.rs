@@ -87,6 +87,39 @@ fn memory_home_forks_a_retained_source_and_inspects_its_world() {
         .branches()
         .iter()
         .any(|branch| branch.lifecycle_incarnation() == child.lifecycle_incarnation()));
+    let child_bases = home
+        .branches()
+        .observe_installed_product_branches(&execution)
+        .unwrap();
+    let child_basis = child_bases
+        .branches()
+        .iter()
+        .find(|branch| branch.lifecycle_incarnation() == child.lifecycle_incarnation())
+        .unwrap();
+    let cursor = home
+        .branches()
+        .open_exact_history(execution, child_basis)
+        .unwrap();
+    let prepared = home
+        .branches()
+        .prepare_exact_history_page(execution, &cursor)
+        .unwrap();
+    let (first, next) = cursor.accept_page(prepared).unwrap();
+    assert_eq!(
+        first.commit().unwrap().identity(),
+        child_basis.selected_commit()
+    );
+    assert!(!first.is_complete(), "the child has its actual fork parent");
+    let parent = home
+        .branches()
+        .prepare_exact_history_page(execution, &next)
+        .unwrap();
+    assert_eq!(
+        parent.commit().unwrap().identity(),
+        source.selected_commit()
+    );
+    drop((parent, next, first, cursor, child_bases));
+
     let stopping = CancellationSource::new();
     let stopped = SerialRequest::from_memory(
         SerialMemoryBudget::new(Some(256 << 20)),

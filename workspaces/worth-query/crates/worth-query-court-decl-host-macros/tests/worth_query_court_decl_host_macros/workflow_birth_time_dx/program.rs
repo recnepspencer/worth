@@ -218,15 +218,25 @@ pub fn open(
     trusted_time: std::sync::Arc<ControlledTime>,
     directory: Option<&std::path::Path>,
 ) -> BirthHome {
-    let build = ApplicationBuildIdentity::parse("b1e70000-0000-4000-8000-b1e700000001").unwrap();
-    let config = WorthQueryHomeConfig::new(build, (BirthRuntime::new(),))
-        .with_initial_state(|_, graph, installed| seed(graph, installed))
-        .with_authorization_time_source(trusted_time);
+    let config = config(trusted_time);
     match directory {
         None => WorthQueryApplicationHome::open_memory(config),
         Some(path) => WorthQueryApplicationHome::open_directory(path, config),
     }
     .unwrap_or_else(|denial| panic!("birth Home opens: {denial}"))
+}
+
+impl worth_query_host::InstallableProgram for BirthProgram {
+    type Schema = BirthSchema;
+}
+
+pub(super) fn config(
+    trusted_time: std::sync::Arc<ControlledTime>,
+) -> WorthQueryHomeConfig<'static, BirthSchema, BirthProgram> {
+    let build = ApplicationBuildIdentity::parse("b1e70000-0000-4000-8000-b1e700000001").unwrap();
+    WorthQueryHomeConfig::new(build, (BirthRuntime::new(),))
+        .with_initial_state(|_, graph, installed| seed(graph, installed))
+        .with_authorization_time_source(trusted_time)
 }
 
 /// The owner authenticated as a local process, with the request scope it acts in.

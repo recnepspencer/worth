@@ -200,3 +200,58 @@ fn a_history_capture_projects_each_rows_own_persistent_name() {
         );
     }
 }
+
+#[test]
+fn session_naming_reads_installed_names_and_collection_shapes_disclosed_rows() {
+    let home = worth_query_host::facade::WorthQueryApplicationHome::<Schema, Program>::open_memory(
+        worth_query_host::HomeConfig::new(
+            ApplicationBuildIdentity::parse(world::home::BUILD).unwrap(),
+            ((),),
+        )
+        .with_initial_state(|_, graph, installed| world::seed(graph, installed, true)),
+    )
+    .unwrap();
+    let scope = request_scope();
+    let principal = authenticate_operator(home.runtime().installed_schema(), &scope);
+    let session = home.session(&principal);
+    let intent = || named_read::member::Read("direct".to_owned());
+    let named = session.naming().read(intent()).unwrap();
+    assert_eq!(named[0].key, "direct");
+    let other = session
+        .naming()
+        .read(named_read::member::Read("nested".to_owned()))
+        .unwrap();
+    assert_ne!(named[0].name, other[0].name);
+    let absent = session
+        .naming()
+        .read(named_read::model::Read("a".to_owned()))
+        .unwrap();
+    assert_eq!(absent[0].name, None);
+    let missing = session
+        .naming()
+        .read(named_read::strict_model::Read("a".to_owned()))
+        .unwrap_err();
+    assert!(format!("{missing:?}").contains("PersistentNameMissing"));
+
+    let shaped = session.collection();
+    assert_eq!(
+        shaped
+            .derived(intent(), |row| row.key.len())
+            .unwrap()
+            .elements(),
+        [6]
+    );
+    assert_eq!(
+        shaped
+            .summary(intent(), 0, |total, row| *total += row.key.len())
+            .unwrap(),
+        6
+    );
+    assert_eq!(
+        shaped
+            .rollup(intent(), 0, |row| row.key.len(), |total, _| *total += 1)
+            .unwrap()
+            .elements(),
+        [(6, 1)]
+    );
+}
