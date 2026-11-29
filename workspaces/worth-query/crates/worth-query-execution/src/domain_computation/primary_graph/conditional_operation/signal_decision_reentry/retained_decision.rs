@@ -1,14 +1,12 @@
 use worth_runtime_bridge::facade::BridgeConditionalDecisionEvidence;
 
-pub(in crate::domain_computation::primary_graph::conditional_operation) enum WorthQueryRetainedConditionalDecision
-{
+pub enum WorthQueryRetainedConditionalDecision {
     Evaluated(BridgeConditionalDecisionEvidence, ConditionalWakeProgress),
     Failed(worth_runtime_bridge::facade::BridgeConditionalDenial),
     InterruptedDuringReentry,
 }
 
-pub(in crate::domain_computation::primary_graph::conditional_operation) enum ConditionalWakeProgress
-{
+pub enum ConditionalWakeProgress {
     PreparationPending(crate::domain_computation::WorthQueryProductPreparationPending),
     PreparationRefused(crate::domain_computation::WorthQueryProductPreparationRefused),
     CleanupRequired(Box<super::super::retained_managed_cleanup::RetainedManagedCleanup>),
@@ -56,8 +54,7 @@ impl WorthQueryRetainedConditionalDecision {
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
-pub(in crate::domain_computation::primary_graph::conditional_operation) enum WorthQueryOperationBackpressureCause
-{
+pub enum WorthQueryOperationBackpressureCause {
     ActiveSnapshotCapacityExhausted {
         maximum_active_snapshots: usize,
     },

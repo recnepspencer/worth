@@ -42,7 +42,11 @@ pub mod lifecycle_inventory {
     pub use crate::domain_computation::primary_graph::conditional_operation::lifecycle_inventory::WorthQueryConditionalOperationLiveness;
 }
 pub mod signal_decision_reentry {
-    pub use crate::domain_computation::primary_graph::conditional_operation::signal_decision_reentry::WorthQueryConditionalTruthBasis;
+    pub use crate::domain_computation::primary_graph::conditional_operation::signal_decision_reentry::{
+        ConditionalWakeProgress, WorthQueryConditionalContinuationIdentity,
+        WorthQueryConditionalTruthBasis, WorthQueryRetainedConditionalDecision,
+        WorthQueryRetainedConditionalWake,
+    };
 }
 pub mod temporal_reconstruction {
     pub use crate::domain_computation::primary_graph::conditional_operation::temporal_reconstruction::WorthQueryTemporalReconstructionWork;
