@@ -47,8 +47,8 @@ fn operation_dependency_denial_identifies_the_missing_write_field() {
         .unwrap_err();
     assert!(matches!(&denial,
         ApplicationSchemaDeclarationDenial::MissingOperationProgramDependency {
-            operation, dependency: Locus::ProgramTarget(Program::Write { entity, aspect, field })
-        } if operation == "SchemaOperation" && entity == "Entity" && aspect == application_schema_marker_identity_tests::selected_field().aspect() && field == "Field"));
+            operation, dependency: Locus::ProgramTarget(target)
+        } if matches!(target.as_ref(), Program::Write { entity, aspect, field } if operation == "SchemaOperation" && entity == "Entity" && aspect == application_schema_marker_identity_tests::selected_field().aspect() && field == "Field")));
     let diagnostic = denial.to_string();
     for locus in [
         "SchemaOperation",
@@ -72,8 +72,8 @@ fn operation_dependency_denial_identifies_the_missing_operation() {
         .unwrap_err();
     assert!(matches!(denial,
         ApplicationSchemaDeclarationDenial::MissingOperationProgramDependency {
-            operation, dependency: Locus::ProgramTarget(Program::Write { field, .. })
-        } if operation == "SchemaOperation" && field == "Field"));
+            operation, dependency: Locus::ProgramTarget(target)
+        } if matches!(target.as_ref(), Program::Write { field, .. } if operation == "SchemaOperation" && field == "Field")));
 }
 
 fn read_members(target: Read) -> Vec<Member> {
@@ -104,8 +104,8 @@ fn decision_read_denial_identifies_the_missing_field() {
         .unwrap_err();
     assert!(matches!(denial,
         ApplicationSchemaDeclarationDenial::MissingOperationDecisionReadDependency {
-            operation, dependency: Locus::DecisionReadTarget(Read::Field { entity, aspect, field })
-        } if operation == "SchemaOperation" && entity == "Entity" && aspect == application_schema_marker_identity_tests::selected_field().aspect() && field == "Field"));
+            operation, dependency: Locus::DecisionReadTarget(target)
+        } if matches!(target.as_ref(), Read::Field { entity, aspect, field } if operation == "SchemaOperation" && entity == "Entity" && aspect == application_schema_marker_identity_tests::selected_field().aspect() && field == "Field")));
 }
 
 #[test]
@@ -130,8 +130,8 @@ fn decision_read_denial_identifies_the_missing_relation_and_endpoints() {
         .unwrap_err();
     assert!(matches!(denial,
         ApplicationSchemaDeclarationDenial::MissingOperationDecisionReadDependency {
-            operation, dependency: Locus::DecisionReadTarget(Read::Relation { relation, from, to })
-        } if operation == "SchemaOperation" && relation == "Owns" && from == "Entity" && to == "Entity"));
+            operation, dependency: Locus::DecisionReadTarget(target)
+        } if matches!(target.as_ref(), Read::Relation { relation, from, to } if operation == "SchemaOperation" && relation == "Owns" && from == "Entity" && to == "Entity")));
 }
 
 #[test]

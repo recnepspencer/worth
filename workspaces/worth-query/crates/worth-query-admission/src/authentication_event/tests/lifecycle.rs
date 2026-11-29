@@ -1,6 +1,7 @@
 use std::num::NonZeroU32;
 
 use super::*;
+use worth_harness::tooling::future_driver::poll_once;
 
 #[test]
 fn named_clock_expiry_reuse_revocation_and_capacity_are_owner_decisions() {
@@ -202,12 +203,7 @@ fn unfinished_verification_reserves_capacity_and_drop_releases_it() {
         intended.clone(),
         &first_scope,
     ));
-    let waker = Waker::noop();
-    let mut context = Context::from_waker(waker);
-    assert!(matches!(
-        unfinished.as_mut().poll(&mut context),
-        Poll::Pending
-    ));
+    assert!(matches!(poll_once(unfinished.as_mut()), Poll::Pending));
     assert_eq!(
         block_on(owner.authenticate(
             EventCredential::Valid,
@@ -254,19 +250,14 @@ fn revocation_during_external_verification_cannot_later_issue_event() {
         intended,
         &request,
     ));
-    let waker = Waker::noop();
-    let mut context = Context::from_waker(waker);
-    assert!(matches!(
-        unfinished.as_mut().poll(&mut context),
-        Poll::Pending
-    ));
+    assert!(matches!(poll_once(unfinished.as_mut()), Poll::Pending));
     assert_eq!(
         owner.revoke_outstanding_for_principal(principal.identity()),
         1
     );
     release.store(true, Ordering::SeqCst);
     assert!(matches!(
-        unfinished.as_mut().poll(&mut context),
+        poll_once(unfinished.as_mut()),
         Poll::Ready(Err(WorthQueryAuthenticationEventDenial::EventRevoked))
     ));
 }

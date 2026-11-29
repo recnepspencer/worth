@@ -39,7 +39,7 @@ fn cancelled_directory_key_without_effect_executes_once_on_retry() {
     );
     let (cancel, stopped) = scope();
     let principal = identity::inspection_authentication::authenticate(
-        home.runtime().runtime().installed_schema(),
+        home.primary_graph().installed_schema(),
         &stopped,
     );
     cancel.cancel();
@@ -105,14 +105,13 @@ fn original_directory_receipt_preserves_cancellation_at_every_consult() {
             .execute_in_program_in_advancement(phase, runtime)
     }
     let principal = identity::inspection_authentication::authenticate(
-        home.runtime().runtime().installed_schema(),
+        home.primary_graph().installed_schema(),
         &live,
     );
     // Count only the admitted business callback. Directory upkeep and the
     // completion poll preserve an already-produced result by contract.
     let (healthy, consults) = home
-        .runtime()
-        .runtime()
+        .primary_graph()
         .with_application_advancement(&live, |phase| {
             worth_execution::with_request_consult_observer_for_test(
                 |_| {},
@@ -125,12 +124,11 @@ fn original_directory_receipt_preserves_cancellation_at_every_consult() {
     for stop_at in 1..=consults {
         let (cancel, stopped) = scope();
         let principal = identity::inspection_authentication::authenticate(
-            home.runtime().runtime().installed_schema(),
+            home.primary_graph().installed_schema(),
             &stopped,
         );
         let (answer, reached) = home
-            .runtime()
-            .runtime()
+            .primary_graph()
             .with_application_advancement(&stopped, |phase| {
                 worth_execution::with_request_consult_observer_for_test(
                     move |at| {
@@ -154,12 +152,11 @@ fn original_directory_receipt_preserves_cancellation_at_every_consult() {
     }
     let (cancel, late) = scope();
     let principal = identity::inspection_authentication::authenticate(
-        home.runtime().runtime().installed_schema(),
+        home.primary_graph().installed_schema(),
         &late,
     );
     let completed = home
-        .runtime()
-        .runtime()
+        .primary_graph()
         .with_application_advancement(&late, |phase| {
             let answer = call(home.runtime(), &phase, &late, &principal);
             cancel.cancel(); // The business result already exists; upkeep cannot replace it.

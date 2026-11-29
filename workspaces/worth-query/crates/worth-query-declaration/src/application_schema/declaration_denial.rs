@@ -61,7 +61,7 @@ pub enum ApplicationSchemaDeclarationDenial {
     RootScopedQueryRequiresKeyField {
         binding: String,
         query: String,
-        field: super::ApplicationFieldBindingLocus,
+        field: Box<super::ApplicationFieldBindingLocus>,
     },
     ExtensionRelationMinimum {
         path: String,

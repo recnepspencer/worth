@@ -86,7 +86,7 @@ impl fragment::Record<ResourceRow> for CapabilityBindings {
 pub(super) fn field(
     name: &'static str,
 ) -> fragment::FieldSelection<CapabilityModel, Grant, Facts, u64> {
-    fragment::FieldSelection::at(name)
+    fragment::select_field(CapabilityModel, Grant, Facts, name)
 }
 pub(super) fn binding(name: &'static str) -> ApplicationCapabilityFieldBinding {
     ApplicationCapabilityFieldBinding::from_reference(field(name)).unwrap()

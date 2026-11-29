@@ -36,7 +36,7 @@ pub enum WorthQueryPortablePackageReconstructionDenial {
     },
     CanonicalQueryReadmissionDenied {
         operation_slot: String,
-        denial: worth_query_declaration::facade::canonicalization::QueryCanonicalizationError,
+        denial: Box<worth_query_declaration::facade::canonicalization::QueryCanonicalizationError>,
     },
     DomainOperationIdentityMismatch {
         operation_slot: String,

@@ -21,8 +21,7 @@ pub(super) fn kill_at_world_compare_on_branch(
     applies_at_compare: usize,
 ) {
     let pause = home
-        .runtime()
-        .runtime()
+        .primary_graph()
         .world_operation_control_for_test()
         .pause_before_product_compare_for_test(std::num::NonZeroUsize::MIN);
     std::thread::scope(|threads| {
@@ -49,7 +48,7 @@ pub(super) fn fork_branch(home: &Home) -> WorthQueryProductBranch {
         WorthQueryProductBranchCreateError as Create,
         WorthQueryProductBranchCreationContinuation as Continued,
     };
-    let application = home.runtime().runtime();
+    let application = home.primary_graph();
     let scope = temporal::request_scope();
     let created = application
         .with_application_advancement(&scope, |phase| {
@@ -85,7 +84,7 @@ pub(super) fn fork_branch(home: &Home) -> WorthQueryProductBranch {
 
 /// Find the unique non-root branch in the reopened Home's branch inventory.
 pub(super) fn find_fork_branch(home: &Home) -> WorthQueryProductBranch {
-    let application = home.runtime().runtime();
+    let application = home.primary_graph();
     let root = application.current_world();
     let scope = temporal::request_scope();
     let inventory = application
@@ -109,8 +108,7 @@ pub(super) fn applies(home: &Home) -> usize {
 }
 
 pub(super) fn installed_commits(home: &Home) -> usize {
-    home.runtime()
-        .runtime()
+    home.primary_graph()
         .world_history_snapshot_for_test()
         .installed_commits()
 }
@@ -136,7 +134,7 @@ pub(super) fn revision_on_branch(home: &Home, branch: WorthQueryProductBranch) -
 /// Format the currently published World head commit on `branch` without
 /// touching conditional operation locks or `query.obligations`.
 pub(super) fn head_commit_projection(home: &Home, branch: WorthQueryProductBranch) -> String {
-    let application = home.runtime().runtime();
+    let application = home.primary_graph();
     let selected = application
         .with_host_advancement(|phase| application.on_branch(branch).select(&phase).unwrap())
         .unwrap();

@@ -168,7 +168,7 @@ impl PersistentNameMintingAuthority {
             if let Some(first) = commit_holders.get(&identity) {
                 return Err(LineageNameDenial::DuplicateBirth {
                     identity,
-                    first: first.clone(),
+                    first: Box::new(first.clone()),
                     second: request.holder.clone(),
                 });
             }
@@ -179,7 +179,7 @@ impl PersistentNameMintingAuthority {
             {
                 return Err(LineageNameDenial::DuplicateBirth {
                     identity,
-                    first: first.clone(),
+                    first: Box::new(first.clone()),
                     second: request.holder.clone(),
                 });
             }
@@ -347,7 +347,7 @@ pub(super) fn mint_target_births(
                 scheme_id: request.scheme_id.clone(),
                 occurrence_key: request.occurrence_key.clone(),
                 role_path: request.role_path.clone(),
-                holder: request.holder.clone(),
+                holder: Box::new(request.holder.clone()),
             });
         }
     }

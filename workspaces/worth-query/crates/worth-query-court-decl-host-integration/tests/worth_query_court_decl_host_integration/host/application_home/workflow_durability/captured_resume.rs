@@ -85,8 +85,8 @@ fn directory_captured_workflow_resumes_the_original_target_and_key_after_close()
     }
     assert_eq!(
         document::readback::read_retention(
-            home.runtime().runtime(),
-            home.runtime().runtime().current_world()
+            home.primary_graph(),
+            home.primary_graph().current_world()
         ),
         8
     );

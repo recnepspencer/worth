@@ -25,11 +25,11 @@ fn resolve_pending_target(
                 scheme_id: scheme_id.to_owned(),
                 occurrence_key: occurrence_key.to_owned(),
                 role_path: role_path.to_owned(),
-                holder: PersistentNameHolder::PendingBirth {
+                holder: Box::new(PersistentNameHolder::PendingBirth {
                     occurrence_key: occurrence_key.to_owned(),
                     role_path: role_path.to_owned(),
                     ordinal,
-                },
+                }),
             }),
         PendingBirthTarget::CreatedRelation(created_ref) => created_relations
             .resolve(created_ref)
@@ -38,11 +38,11 @@ fn resolve_pending_target(
                 scheme_id: scheme_id.to_owned(),
                 occurrence_key: occurrence_key.to_owned(),
                 role_path: role_path.to_owned(),
-                holder: PersistentNameHolder::PendingBirth {
+                holder: Box::new(PersistentNameHolder::PendingBirth {
                     occurrence_key: occurrence_key.to_owned(),
                     role_path: role_path.to_owned(),
                     ordinal,
-                },
+                }),
             }),
     }
 }

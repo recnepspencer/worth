@@ -192,13 +192,13 @@ where
     )
     .unwrap_or_else(|refused| panic!("workflow directory Home open refused: {refused:?}"));
     let workflow = super::super::workflow::runtime::install_workflow_spec_for::<Initial, Spec>(
-        home.runtime().runtime().installed_schema(),
+        home.primary_graph().installed_schema(),
         home.runtime().installed_program(),
         resources,
     );
     let (authentication, authentication_clock) =
         super::super::workflow::install_certification_authentication_with_clock(
-            home.runtime().runtime().installed_schema(),
+            home.primary_graph().installed_schema(),
         );
     let workflow = home
         .retain_workflow_spec(workflow, authentication.signing_owner())

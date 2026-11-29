@@ -39,7 +39,12 @@ worth_query_declaration::worth_query_operation!(
     pub ProgramRequiredOperation for IdentityExecutionSchema,
     input ProgramRequiredInputBinding
 );
-worth_query_declaration::worth_query_operation_requires!(ProgramRequiredOperation => [ViewAccount]);
+impl
+    worth_query_declaration::facade::application_schema::OperationRequiresAbility<
+        ProgramRequiredOperation,
+    > for ViewAccount
+{
+}
 worth_query_declaration::worth_query_operation_reads!(ProgramRequiredOperation => [AccountStatus]);
 worth_query_declaration::worth_query_operation_writes!(ProgramRequiredOperation => [AccountStatus]);
 // Moved from the predecode admission court: the orphan rule keeps the marker with its operation.

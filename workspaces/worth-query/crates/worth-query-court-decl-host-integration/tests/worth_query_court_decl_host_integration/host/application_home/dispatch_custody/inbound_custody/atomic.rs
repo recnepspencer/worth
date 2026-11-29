@@ -52,7 +52,7 @@ fn atomic_inbound_domain_edit_and_marker_land_together_before_duplicates_are_com
     let execution = worth_execution::ExecutionRequest::leased(&lease);
     let (home, rail) = owners.open(execution, true, &[Outcome::Acknowledged]);
     let (_, scope) = pending_support::scope();
-    let application = home.runtime().runtime();
+    let application = home.primary_graph();
     let outbox = application
         .installed_schema()
         .installed_operation(AtomicNotice::reference())

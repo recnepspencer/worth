@@ -18,10 +18,6 @@ use program::{DemandProgram, DemandRoot, UngovernedProgram};
 mod serial {
     use super::*;
     #[test]
-    #[allow(
-        clippy::result_large_err,
-        reason = "The checkpoint boundary preserves its native capture refusal without allocation"
-    )]
     fn demand_only_source_saves_and_reopens_before_explicit_assessment() {
         let _guard = checkpoint_recovery_test_guard();
         let provider_observation = crate::producer::ProviderContacts::default();

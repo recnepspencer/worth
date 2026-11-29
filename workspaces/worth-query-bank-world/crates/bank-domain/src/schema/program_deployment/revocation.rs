@@ -20,9 +20,9 @@ worth_query_structured_value_binding!(pub ProgramDeploymentRevocationInputBindin
     identity: "worth.bank.program-deployment-revocation-input.v1"
 });
 worth_query_operation!(pub ProgramDeploymentRevocationOperation for BankSchema, input ProgramDeploymentRevocationInputBinding;
+    access { requires_abilities: [RevokeProgramDeploymentGrant]; };
     writes [ProgramDeploymentGrantStatus]
 );
-worth_query_decl::facade::worth_query_operation_requires!(ProgramDeploymentRevocationOperation => [RevokeProgramDeploymentGrant]);
 
 #[derive(Clone, Debug)]
 pub struct ProgramDeploymentRevocationIntent {
@@ -110,7 +110,7 @@ pub(super) fn install(
     schema: ApplicationSchemaDeclarationBuilder<BankSchema>,
 ) -> ApplicationSchemaDeclarationBuilder<BankSchema> {
     schema
-        .operation(
+        .declared_operation(
             ProgramDeploymentRevocationOperation::reference()
                 .definition()
                 .no_external_effect()
@@ -141,10 +141,6 @@ pub(super) fn install(
                     .forward(ProgramDeploymentGrantGrantor::reference())
                     .allow(ProgramDeploymentGrant::reference()),
             ],
-        )
-        .operation_requires_ability(
-            ProgramDeploymentRevocationOperation::reference(),
-            RevokeProgramDeploymentGrant::reference(),
         )
 }
 

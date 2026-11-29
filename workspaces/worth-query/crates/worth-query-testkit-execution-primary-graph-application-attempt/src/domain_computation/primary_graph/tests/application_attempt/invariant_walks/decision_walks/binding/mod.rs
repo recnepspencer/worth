@@ -20,7 +20,10 @@ worth_query_structured_value_binding!(pub CheckWalkOutcomeBinding for CheckWalkO
 worth_query_operation!(pub CheckWalk for WalkSchema, input CheckWalkInputBinding;
     writes [Active]
 );
-worth_query_operation_requires!(CheckWalk => [EditNode]);
+impl worth_query_declaration::facade::application_schema::OperationRequiresAbility<CheckWalk>
+    for EditNode
+{
+}
 worth_query_operation_reads!(CheckWalk => [Node, Next]);
 
 worth_query_mutation_binding!(pub CheckWalkBinding for CheckWalkInput,

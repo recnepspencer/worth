@@ -12,7 +12,7 @@ use super::COMPANY;
 
 /// Births request `request` and returns the instance its own commit started.
 pub fn birth(world: &World, request: u64) -> PublishedWorkflowInstanceRef {
-    let runtime = world.home.runtime().runtime();
+    let runtime = world.home.primary_graph();
     let caller = owner(runtime.installed_schema());
     let open = OpenRequest {
         company: COMPANY.to_owned(),
@@ -77,7 +77,7 @@ pub fn birth_in(
         company: company.to_owned(),
         request,
     };
-    let runtime = home.runtime().runtime();
+    let runtime = home.primary_graph();
     let fresh = || runtime.request(&caller.principal, &caller.scope).advanced();
     let required = fresh()
         .mutate(open.clone())
@@ -109,7 +109,7 @@ pub fn birth_in(
 
 /// A request as committed, read back by the owner.
 pub fn read(world: &World, request: u64) -> RequestView {
-    let runtime = world.home.runtime().runtime();
+    let runtime = world.home.primary_graph();
     let caller = owner(runtime.installed_schema());
     let mut rows = runtime
         .request(&caller.principal, &caller.scope)

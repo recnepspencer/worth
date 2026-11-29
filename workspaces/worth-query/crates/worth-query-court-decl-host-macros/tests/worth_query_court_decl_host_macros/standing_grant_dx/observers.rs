@@ -83,7 +83,7 @@ where
         name: &str,
         site: &str,
     ) -> Result<(), WorthQueryOperationAuthorizationDenial> {
-        let app = home.runtime().runtime();
+        let app = home.primary_graph();
         let who = caller(home, name);
         let schema = app.installed_schema();
         let capability = schema.capability(self.capability, self.operation).unwrap();

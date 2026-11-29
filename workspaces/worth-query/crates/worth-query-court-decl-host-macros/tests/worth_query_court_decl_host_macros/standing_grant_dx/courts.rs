@@ -34,7 +34,7 @@ enum Role {
 
 /// `name`'s admission of `role` over `site`: `None` admits, else the denial.
 fn admit(home: &QmsHome, name: &str, role: Role, site: &str) -> Option<Denial> {
-    let app = home.runtime().runtime();
+    let app = home.primary_graph();
     let who = caller(home, name);
     let request = SiteRequest {
         site: site.to_owned(),

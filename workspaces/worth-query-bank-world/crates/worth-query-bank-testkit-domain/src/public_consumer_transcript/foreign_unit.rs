@@ -61,7 +61,7 @@ impl Record<PostingRow> for ForeignBindings {
     }
 }
 pub(super) fn field() -> FieldSelection<ForeignFields, Posting, PostingValue, SignedMoney<USD>> {
-    FieldSelection::at("PostingAmount")
+    select_field(ForeignFields, Posting, PostingValue, "PostingAmount")
 }
 pub struct UnitlessMoney;
 impl ApplicationScalarValueBinding for UnitlessMoney {

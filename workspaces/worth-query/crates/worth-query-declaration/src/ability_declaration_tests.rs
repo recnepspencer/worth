@@ -17,7 +17,7 @@ worth_query_operation!(
     input TransferInputBinding
 );
 worth_query_ability!(pub SendMoney scoped_to Account, in AbilitySchema);
-worth_query_operation_requires!(TransferOperation => [SendMoney]);
+impl crate::facade::application_schema::OperationRequiresAbility<TransferOperation> for SendMoney {}
 
 use crate::facade::application_schema::{
     fragment::{self, *},

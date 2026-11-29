@@ -89,7 +89,7 @@ fn writer(cut: Cut) {
         }
     };
     let commits = installed_commits(&home);
-    let runtime = home.runtime().runtime();
+    let runtime = home.primary_graph();
     let rejection = match cut {
         Cut::Published => None,
         Cut::RecoveredUnpublished | Cut::ForkRecoveredUnpublished | Cut::NoEffect => Some(
@@ -194,16 +194,14 @@ fn reader(cut: Cut) {
             };
             // Verify World's actual recovered original matches the joined attempt.
             let page = home
-                .runtime()
-                .runtime()
+                .primary_graph()
                 .product_publication_recovery_page(None, std::num::NonZeroUsize::new(32).unwrap())
                 .unwrap();
             let [world_row] = page.rows() else {
                 panic!("one recovered World original: {}", page.rows().len());
             };
             let claim = home
-                .runtime()
-                .runtime()
+                .primary_graph()
                 .readmit_product_publication_recovery(world_row.handle())
                 .unwrap();
             let effects = claim.inspect().unwrap();

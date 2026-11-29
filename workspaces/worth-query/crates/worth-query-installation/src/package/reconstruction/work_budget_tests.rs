@@ -191,12 +191,11 @@ fn forged_small_canonical_claim_cannot_widen_materialization_work() {
     assert!(matches!(
         candidate.materialize(),
         Err(WorthQueryPortablePackageReconstructionDenial::CanonicalQueryReadmissionDenied {
-            denial: worth_query_declaration::facade::canonicalization::QueryCanonicalizationError::PortableRecordLogicalBytesBudgetExceeded {
+            denial, ..
+        }) if matches!(denial.as_ref(), worth_query_declaration::facade::canonicalization::QueryCanonicalizationError::PortableRecordLogicalBytesBudgetExceeded {
                 maximum: 1,
                 ..
-            },
-            ..
-        })
+            })
     ));
 }
 

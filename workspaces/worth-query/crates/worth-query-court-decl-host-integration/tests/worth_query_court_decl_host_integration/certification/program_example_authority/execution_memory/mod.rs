@@ -59,8 +59,7 @@ fn execution_memory_is_shared_by_installed_worlds_and_reselected_on_checkpoint_r
     assert_source_runtime(&second.runtime);
     {
         let lease = first
-            .runtime()
-            .runtime()
+            .primary_graph()
             .request_execution_lease(request())
             .unwrap();
         assert_eq!(
@@ -75,8 +74,7 @@ fn execution_memory_is_shared_by_installed_worlds_and_reselected_on_checkpoint_r
     let allocations = Cell::new(0);
     let retained = {
         let lease = first
-            .runtime()
-            .runtime()
+            .primary_graph()
             .request_execution_lease(request())
             .unwrap();
         payload(&lease, RETAINED_BYTES, &allocations).unwrap()
@@ -126,8 +124,7 @@ fn execution_memory_is_shared_by_installed_worlds_and_reselected_on_checkpoint_r
     );
     {
         let lease = reopened
-            .runtime()
-            .runtime()
+            .primary_graph()
             .request_execution_lease(request())
             .unwrap();
         assert_eq!(
@@ -149,8 +146,7 @@ fn execution_memory_is_shared_by_installed_worlds_and_reselected_on_checkpoint_r
     assert_source_runtime(reopened.runtime());
     let replacement = {
         let lease = reopened
-            .runtime()
-            .runtime()
+            .primary_graph()
             .request_execution_lease(request())
             .unwrap();
         let remaining = match payload(&lease, AUTHORITY_BYTES - RETAINED_BYTES + 1, &allocations).err() {

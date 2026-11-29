@@ -82,14 +82,4 @@ impl WorthQueryAuthenticationAdapter for CausalIdentityAdapter {
     }
 }
 
-pub fn block_on<FutureType: Future>(future: FutureType) -> FutureType::Output {
-    let mut future = pin!(future);
-    let waker = Waker::noop();
-    let mut context = Context::from_waker(waker);
-    loop {
-        match future.as_mut().poll(&mut context) {
-            Poll::Ready(output) => return output,
-            Poll::Pending => std::thread::yield_now(),
-        }
-    }
-}
+pub use worth_harness::tooling::future_driver::block_on;

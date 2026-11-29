@@ -46,7 +46,7 @@ pub enum LineageNameDenial {
     /// Two live or same-commit births minted the exact same identity.
     DuplicateBirth {
         identity: PersistentNameIdentity,
-        first: PersistentNameHolder,
+        first: Box<PersistentNameHolder>,
         second: PersistentNameHolder,
     },
     /// A discriminator referenced an absent, retired, unborn, undeclared, or
@@ -68,7 +68,7 @@ pub enum LineageNameDenial {
         scheme_id: String,
         occurrence_key: String,
         role_path: String,
-        holder: PersistentNameHolder,
+        holder: Box<PersistentNameHolder>,
     },
     /// Referenced scheme is not installed in Relational's naming registry.
     UnknownScheme { scheme_id: String },
@@ -116,7 +116,7 @@ pub enum LineageNameDenial {
     /// A declared or derived group transition of `scheme_id` was refused.
     GroupNaming {
         scheme_id: String,
-        denial: AggregateGroupNamingDenial,
+        denial: Box<AggregateGroupNamingDenial>,
     },
 }
 
@@ -219,7 +219,7 @@ impl fmt::Display for LineageNameDenial {
 impl std::error::Error for LineageNameDenial {
     fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
         match self {
-            Self::GroupNaming { denial, .. } => Some(denial),
+            Self::GroupNaming { denial, .. } => Some(denial.as_ref()),
             _ => None,
         }
     }

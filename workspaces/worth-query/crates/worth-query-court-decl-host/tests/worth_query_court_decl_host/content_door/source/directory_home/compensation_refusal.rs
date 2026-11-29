@@ -18,7 +18,7 @@ fn directory_compensation_refuses_before_original_publication_and_survives_reope
     let execution = ExecutionRequest::leased(&lease);
     let calls = Arc::new(Calls::default());
     let home = open(&location, &execution, calls.clone(), true);
-    let before = home.runtime().runtime().current_world();
+    let before = home.primary_graph().current_world();
     let updates_before = calls.updates.load(Ordering::SeqCst);
     {
         let scope = request_scope();
@@ -49,7 +49,7 @@ fn directory_compensation_refuses_before_original_publication_and_survives_reope
             "{:?}",
             denied.kind()
         );
-        assert_eq!(home.runtime().runtime().current_world(), before);
+        assert_eq!(home.primary_graph().current_world(), before);
         assert_eq!(calls.updates.load(Ordering::SeqCst), updates_before);
     }
     home.close(&execution)

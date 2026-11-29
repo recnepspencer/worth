@@ -7,7 +7,12 @@ use worth_query_execution::facade::application_contribution::WorthQueryProducerO
 // installed operation and native marking owner, independently of retained bytes.
 worth_query_operation!(pub ReadRetainedAccount for IdentityExecutionSchema, input TouchAccountInputBinding);
 worth_query_operation_reads!(ReadRetainedAccount => [Account]);
-worth_query_operation_requires!(ReadRetainedAccount => [ViewAccount]);
+impl
+    worth_query_declaration::facade::application_schema::OperationRequiresAbility<
+        ReadRetainedAccount,
+    > for ViewAccount
+{
+}
 
 pub fn declare(
     schema: worth_query_declaration::facade::application_schema::ApplicationSchemaDeclarationBuilder<IdentityExecutionSchema>,

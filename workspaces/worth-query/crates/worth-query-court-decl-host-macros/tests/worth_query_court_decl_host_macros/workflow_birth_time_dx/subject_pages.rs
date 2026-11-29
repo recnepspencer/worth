@@ -17,13 +17,12 @@ use super::{at, COMPANY};
 fn a_migrated_birth_follows_its_successor_onto_the_next_subject_page() {
     let clock = controlled_at(at(2026, 11, 26, 15, 30));
     let (home, _signing) = open_home(clock, None);
-    let caller = owner(home.runtime().runtime().installed_schema());
+    let caller = owner(home.primary_graph().installed_schema());
     let v1 = publish(&home, &caller, 1, None);
     let born = birth_in(&home, &v1, &caller, COMPANY, 303);
     let v2 = publish(&home, &caller, 2, Some(v1));
     let migration = home
-        .runtime()
-        .runtime()
+        .primary_graph()
         .request(&caller.principal, &caller.scope)
         .mutate(StartRequest(subject(COMPANY, 303)))
         .without_source()

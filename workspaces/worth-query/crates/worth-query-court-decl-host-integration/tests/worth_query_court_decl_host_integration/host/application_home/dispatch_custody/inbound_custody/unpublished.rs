@@ -23,8 +23,7 @@ fn authenticated_completion(check_new_effect_fence: bool) {
     let body = route.message(&owners, &effect, 71);
     let (cancel, stopped) = pending_support::scope();
     let pause = home
-        .runtime()
-        .runtime()
+        .primary_graph()
         .world_operation_control_for_test()
         .pause_before_product_compare_for_test(NonZeroUsize::new(1).unwrap());
     let receipt = std::thread::scope(|threads| {
@@ -37,8 +36,7 @@ fn authenticated_completion(check_new_effect_fence: bool) {
             pause.release();
         });
         let receipt = home
-            .runtime()
-            .runtime()
+            .primary_graph()
             .receive_inbound_occurrence(&route.handle, &body, &stopped)
             .unwrap();
         controller.join().unwrap();
@@ -50,8 +48,7 @@ fn authenticated_completion(check_new_effect_fence: bool) {
         Some(WorthQueryInboundPendingReason::RetainedUnpublished)
     );
     assert!(home
-        .runtime()
-        .runtime()
+        .primary_graph()
         .observe_inbound_terminal(&route.handle, effect.token)
         .is_none());
     assert_eq!(rail.contacts().len(), 1);
@@ -113,8 +110,7 @@ fn transport_completion(check_new_effect_fence: bool) {
     let correlation = effect.correlation;
     let (cancel, stopped) = pending_support::scope();
     let pause = home
-        .runtime()
-        .runtime()
+        .primary_graph()
         .world_operation_control_for_test()
         .pause_before_product_compare_for_test(NonZeroUsize::new(1).unwrap());
     std::thread::scope(|threads| {
@@ -126,16 +122,13 @@ fn transport_completion(check_new_effect_fence: bool) {
             cancel.cancel();
             pause.release();
         });
-        home.runtime()
-            .runtime()
+        home.primary_graph()
             .with_application_advancement(&stopped, |phase| {
                 let owner = home
-                    .runtime()
-                    .runtime()
+                    .primary_graph()
                     .observe_committed_dispatch_outbox_by_correlation(&phase, &correlation)
                     .unwrap();
-                home.runtime()
-                    .runtime()
+                home.primary_graph()
                     .perform_committed_external_dispatch_for_test(
                         &phase.borrowed_request_for_test(),
                         &phase,
@@ -149,8 +142,7 @@ fn transport_completion(check_new_effect_fence: bool) {
         controller.join().unwrap();
     });
     assert!(home
-        .runtime()
-        .runtime()
+        .primary_graph()
         .observe_inbound_terminal(&route.handle, effect.token)
         .is_none());
     assert_eq!(
@@ -209,8 +201,7 @@ fn complete_original(home: &Home, route: &Route, token: [u8; 32]) {
     }
     panic!(
         "the finite original disposition and occurrence did not complete: {:?}",
-        home.runtime()
-            .runtime()
+        home.primary_graph()
             .observe_inbound_recovery_denial(&route.handle, token)
     );
 }

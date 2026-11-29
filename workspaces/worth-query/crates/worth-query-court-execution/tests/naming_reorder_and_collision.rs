@@ -172,10 +172,10 @@ fn duplicate_birth_and_invalid_discriminator_refuse_with_zero_effects_using_self
     assert!(matches!(
         sib_err,
         ExecutionNamingDenial::RelationalNaming(LineageNameDenial::DuplicateBirth {
-            first: PersistentNameHolder::Entity(e1),
+            ref first,
             second: PersistentNameHolder::Entity(e2),
             ..
-        }) if e1 != e2
+        }) if matches!(first.as_ref(), PersistentNameHolder::Entity(e1) if *e1 != e2)
     ));
     assert_eq!(head_commit(&runtime), head_before);
     assert_eq!(runtime.branch_live_persistent_names(&main).unwrap(), basis_before);
@@ -269,7 +269,7 @@ fn duplicate_birth_and_invalid_discriminator_refuse_with_zero_effects_using_self
             ref first,
             second: PersistentNameHolder::Entity(other),
         }) if *identity.as_bytes() == *f1_name.as_bytes()
-            && *first == PersistentNameHolder::Entity(f1_id)
+            && **first == PersistentNameHolder::Entity(f1_id)
             && other != f1_id
     ));
     assert_eq!(head_commit(&runtime), head_after_seed);
@@ -312,7 +312,7 @@ fn duplicate_birth_and_invalid_discriminator_refuse_with_zero_effects_using_self
             ref first,
             second: PersistentNameHolder::Relation(other),
         }) if *identity.as_bytes() == *s1_name.as_bytes()
-            && *first == PersistentNameHolder::Relation(s1_id)
+            && **first == PersistentNameHolder::Relation(s1_id)
             && other != s1_id
     ));
     assert_eq!(head_commit(&runtime), head_after_seed);

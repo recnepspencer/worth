@@ -55,8 +55,7 @@ pub(super) fn apply(
     );
     if close_prepared {
         let observation = home
-            .runtime()
-            .runtime()
+            .primary_graph()
             .world_operation_control_for_test()
             .observe_recovered_continued_for_test(|| {
                 std::panic::panic_any(ContinuedBoundaryReached)
@@ -113,7 +112,7 @@ pub(super) fn apply(
     } else {
         let mut retained = recovery.clone();
         loop {
-            match home.runtime().runtime().release_product_publication_recovery(retained, 0) {
+            match home.primary_graph().release_product_publication_recovery(retained, 0) {
                 Ok(_) => break,
                 Err(worth_query_host::facade::primary_graph::WorthQueryProductUnpublishedRecoveryReleaseFailure::Recovery(failure))
                     if failure.denial() == worth_query_host::facade::primary_graph::WorthQueryProductUnpublishedRecoveryReleaseDenial::RecoveredPending => {

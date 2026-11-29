@@ -24,7 +24,7 @@ fn explicit_close_disposes_original_after_home_ingress_publication_refuses() {
     let (mut handle, identity) = {
         let scope = request_scope();
         let actor = authenticate(&home, 1, &scope);
-        let application = home.runtime().runtime();
+        let application = home.primary_graph();
         let handle = application
             .application_resources(&actor, &scope, application.current_world())
             .start::<Resource>(7)
@@ -64,7 +64,7 @@ fn explicit_close_disposes_original_after_home_ingress_publication_refuses() {
     {
         let scope = request_scope();
         let actor = authenticate(&home, 1, &scope);
-        let application = home.runtime().runtime();
+        let application = home.primary_graph();
         let resources =
             application.application_resources(&actor, &scope, application.current_world());
         let state = resources

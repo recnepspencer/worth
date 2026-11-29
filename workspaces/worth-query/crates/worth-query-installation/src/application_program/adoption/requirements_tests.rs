@@ -260,7 +260,7 @@ fn a_roster_admitted_against_another_installation_resolves_no_rules_here() {
     assert_eq!(
         denial,
         WorthQueryProgramAdoptionRequirementsDenial::ForeignSchemaBinding {
-            roster: fixture.installed_schema.binding_identity(),
+            roster: Box::new(fixture.installed_schema.binding_identity()),
             installed: other_installation.binding_identity(),
         }
     );

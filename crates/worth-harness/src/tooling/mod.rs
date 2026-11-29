@@ -2,6 +2,7 @@ mod adapter_double;
 mod certification_matrix;
 mod event_projection;
 pub mod fixture_path;
+pub mod future_driver;
 mod parity_suite;
 pub mod process_deadline;
 mod run_matrix;

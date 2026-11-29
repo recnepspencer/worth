@@ -281,7 +281,7 @@ pub fn observe_durable_home_state(
         cancel.token(),
         WorthQueryAdmissionClock::system(),
     );
-    let app = home.runtime().runtime();
+    let app = home.primary_graph();
     let owner = authenticate_local_owner(app.installed_schema(), &scope)
         .map_err(|e| format!("owner observation auth failed: {e:?}"))?;
     let mut values = [0_u64; 2];

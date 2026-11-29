@@ -32,7 +32,7 @@ impl fragment::Aspect for Aspect {
     type Row = FixtureRow;
 }
 pub(super) fn selected_field() -> fragment::FieldSelection<Fixture, Entity, Aspect, u64> {
-    fragment::FieldSelection::at("Field")
+    fragment::select_field(Fixture, Entity, Aspect, "Field")
 }
 
 impl fragment::Entity for ProgramEntity {

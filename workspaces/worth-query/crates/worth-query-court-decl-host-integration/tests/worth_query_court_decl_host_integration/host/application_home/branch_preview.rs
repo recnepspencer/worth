@@ -84,7 +84,7 @@ fn discard_directory_preview_retires_its_component() {
     let lease = checkpoint_capture::lease(128 << 20);
     let execution = worth_execution::ExecutionRequest::leased(&lease);
     let home = open_home(&execution);
-    let graph = home.runtime().runtime();
+    let graph = home.primary_graph();
     let root = graph.current_world();
     let preview = fork(home.runtime(), root);
     let candidate = preview.branch();

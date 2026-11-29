@@ -39,8 +39,7 @@ pub fn pages(
     width: usize,
 ) -> Result<Vec<Entries>, String> {
     let read = home
-        .runtime()
-        .runtime()
+        .primary_graph()
         .request(&caller.principal, &caller.scope);
     let basis = read
         .retain_current_read()
@@ -121,8 +120,7 @@ pub fn subject(company: &str, request: u64) -> RequestSubject {
 fn complete(home: &WorkflowHome, caller: &Caller, instance: PublishedWorkflowInstanceRef) {
     let acme = || subject(COMPANY, 301);
     let request = || {
-        home.runtime()
-            .runtime()
+        home.primary_graph()
             .request(&caller.principal, &caller.scope)
     };
     let proposal = request()
@@ -166,7 +164,7 @@ fn a_born_request_is_reacquired_by_subject_after_supersession_and_reopen() {
     let directory = scratch_directory();
     let clock = controlled_at(at(2026, 11, 26, 15, 30));
     let (home, signing) = open_home(clock.clone(), Some(&directory));
-    let caller = owner(home.runtime().runtime().installed_schema());
+    let caller = owner(home.primary_graph().installed_schema());
     let v1 = publish(&home, &caller, 1, None);
 
     // The birth session discovers the instance once its commit is observed,
@@ -196,7 +194,7 @@ fn a_born_request_is_reacquired_by_subject_after_supersession_and_reopen() {
     drop(signing);
 
     let (home, _signing) = open_home(clock, Some(&directory));
-    let schema = home.runtime().runtime().installed_schema();
+    let schema = home.primary_graph().installed_schema();
     let caller = owner(schema);
     let pinned = live(&lookup(&home, &caller, COMPANY, 301).unwrap());
     assert_eq!(pinned.entity_id(), born.entity_id());

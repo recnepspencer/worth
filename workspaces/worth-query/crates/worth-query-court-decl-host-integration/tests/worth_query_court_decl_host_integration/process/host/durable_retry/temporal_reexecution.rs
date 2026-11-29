@@ -50,8 +50,7 @@ fn writer(cut: Cut) {
         Cut::BeforeProductMovement => kill_at_world_compare(&home, 1),
         Cut::AfterPublication => {
             let pause = home
-                .runtime()
-                .runtime()
+                .primary_graph()
                 .pause_after_commit_before_answer_for_test();
             std::thread::scope(|threads| {
                 threads.spawn(|| {
@@ -92,16 +91,14 @@ fn reader(cut: Cut) {
     // identity before re-execution continues it.
     let recovered_attempt = if !moved {
         let page = home
-            .runtime()
-            .runtime()
+            .primary_graph()
             .product_publication_recovery_page(None, std::num::NonZeroUsize::new(32).unwrap())
             .unwrap();
         let [row] = page.rows() else {
             panic!("expected one recovered World original");
         };
         let claim = home
-            .runtime()
-            .runtime()
+            .primary_graph()
             .readmit_product_publication_recovery(row.handle())
             .unwrap();
         let effects = claim.inspect().unwrap();

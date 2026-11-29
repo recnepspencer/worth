@@ -92,7 +92,7 @@ fn admit_binding(
     if roster != installed {
         return Err(
             WorthQueryProgramAdoptionRequirementsDenial::ForeignSchemaBinding {
-                roster: roster.clone(),
+                roster: Box::new(roster.clone()),
                 installed: installed.clone(),
             },
         );

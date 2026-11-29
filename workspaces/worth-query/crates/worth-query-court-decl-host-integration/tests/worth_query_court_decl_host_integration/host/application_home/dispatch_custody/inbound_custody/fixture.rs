@@ -65,8 +65,7 @@ impl Owners {
         });
         let home = Arc::new(home);
         let rail = ScriptedRail::answering(outcomes);
-        home.runtime()
-            .runtime()
+        home.primary_graph()
             .install_external_effect_transport(rail.clone())
             .unwrap();
         rail.home
@@ -154,14 +153,12 @@ impl Route {
     pub fn install(home: &Home, audience: &str) -> Self {
         let verifier = Arc::new(PinnedVerifier::new(audience));
         let operation = home
-            .runtime()
-            .runtime()
+            .primary_graph()
             .installed_schema()
             .installed_operation(sources::InboundNotice::reference())
             .unwrap();
         let handle = home
-            .runtime()
-            .runtime()
+            .primary_graph()
             .install_inbound_occurrence_verifier(&operation, verifier.clone())
             .unwrap();
         Self { handle, verifier }
@@ -263,8 +260,7 @@ impl WorthQueryInboundOccurrenceVerifier for PinnedVerifier {
 }
 pub(super) fn receive(home: &Home, route: &Route, body: &[u8]) -> Result<Posture, Denial> {
     let (_, scope) = pending_support::scope();
-    home.runtime()
-        .runtime()
+    home.primary_graph()
         .receive_inbound_occurrence(&route.handle, body, &scope)
         .map(|receipt| {
             assert_ne!(
@@ -305,8 +301,7 @@ pub(super) fn maintain(
     route: &Route,
 ) -> worth_query_host::facade::primary_graph::WorthQueryInboundMaintenanceReport {
     let (_, scope) = pending_support::scope();
-    home.runtime()
-        .runtime()
+    home.primary_graph()
         .maintain_inbound_occurrences(&route.handle, NonZeroUsize::new(16).unwrap(), &scope)
         .unwrap()
 }
@@ -343,6 +338,6 @@ pub(super) fn close_recovered_home(
     home: Arc<Home>,
     execution: &worth_execution::ExecutionRequest<'_, '_>,
 ) {
-    pending_support::assert_recovered_runs_cold_released(home.runtime().runtime());
+    pending_support::assert_recovered_runs_cold_released(home.primary_graph());
     close(home, execution);
 }

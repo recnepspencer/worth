@@ -83,9 +83,9 @@ impl WorthQueryInstalledGraphParticipationAuthority {
     /// A foreign erased anchor returns the same installed authority unchanged.
     pub fn into_provider_retirement<P: Any + Send + Sync>(
         self,
-    ) -> Result<(Arc<P>, RetiredQueryGraphParticipation), Self> {
+    ) -> Result<(Arc<P>, RetiredQueryGraphParticipation), Box<Self>> {
         if !self.provider_anchor.is::<P>() {
-            return Err(self);
+            return Err(Box::new(self));
         }
         let Self {
             recipe,

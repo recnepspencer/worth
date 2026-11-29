@@ -41,7 +41,7 @@ impl RootScopeKeyExpectations {
                     ApplicationSchemaDeclarationDenial::RootScopedQueryRequiresKeyField {
                         binding: binding.identity().to_owned(),
                         query: query.name().to_owned(),
-                        field: locus.clone(),
+                        field: Box::new(locus.clone()),
                     },
                 );
             }

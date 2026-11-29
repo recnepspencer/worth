@@ -113,7 +113,7 @@ impl<'runtime, Schema: ApplicationSchema> WorthQuerySelectedProductOperation<'ru
     }
 
     /// Resolves untrusted wire coordinates without constructing an owner-issued World identity.
-    pub fn select_correction_source_coordinates(
+    fn select_correction_source_coordinates(
         &self,
         phase: &WorthQueryAdvancementPhase<'_>,
         principal: &WorthQueryAuthenticatedExternalPrincipal<Schema>,

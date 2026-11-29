@@ -110,7 +110,10 @@ worth_query_structured_value_binding!(pub ChangeStatusInputBinding for ChangeSta
 worth_query_operation!(pub ChangeStatus for HookSchema, input ChangeStatusInputBinding;
     writes [AccountStatus]
 );
-worth_query_operation_requires!(ChangeStatus => [EditAccount]);
+impl worth_query_declaration::facade::application_schema::OperationRequiresAbility<ChangeStatus>
+    for EditAccount
+{
+}
 worth_query_operation_reads!(ChangeStatus => [Account]);
 
 pub use storage_model::*;

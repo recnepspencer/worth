@@ -9,11 +9,11 @@ use crate::portable_identity::WorthQueryPortableTypeIdentity;
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum ApplicationOperationDependencyLocus {
     /// A declared operation program edge and its exact target.
-    ProgramTarget(ApplicationOperationProgramTarget),
+    ProgramTarget(Box<ApplicationOperationProgramTarget>),
     /// A declared decision-read edge and its exact target.
-    DecisionReadTarget(ApplicationOperationDecisionReadTarget),
+    DecisionReadTarget(Box<ApplicationOperationDecisionReadTarget>),
     /// A mutation precondition requiring the corresponding declared read.
-    MutationPrecondition(ApplicationMutationPreconditionTarget),
+    MutationPrecondition(Box<ApplicationMutationPreconditionTarget>),
     /// Whole-body closure; no single field is asserted to be the cause.
     Body,
     /// A projection contract whose operation must be declared.

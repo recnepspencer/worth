@@ -4,7 +4,7 @@ pub(super) fn read<P>(
     home: &Home<P>,
     original: &WorthQueryWorkflowInstanceDiscoveryIntent<document::schema::DocumentRetentionSchema>,
 ) -> WorthQueryWorkflowInstanceRead {
-    let runtime = home.runtime().runtime();
+    let runtime = home.primary_graph();
     let scope = request_scope();
     let principal = authenticate_reviewer(runtime.installed_schema(), &scope);
     let request = runtime.request(&principal, &scope);
@@ -47,7 +47,7 @@ pub(super) fn proposal(
     original: &WorthQueryWorkflowInstanceDiscoveryIntent<document::schema::DocumentRetentionSchema>,
 ) -> PublishedWorkflowProposalRef {
     let read = read(home, original);
-    let runtime = home.runtime().runtime();
+    let runtime = home.primary_graph();
     let scope = request_scope();
     let principal = authenticate_reviewer(runtime.installed_schema(), &scope);
     let request = runtime.request(&principal, &scope);

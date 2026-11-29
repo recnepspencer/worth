@@ -47,7 +47,12 @@ worth_query_declaration::worth_query_operation!(
     pub OptionalOutputOperation for IdentityExecutionSchema,
     input OptionalOutputInputBinding
 );
-worth_query_declaration::worth_query_operation_requires!(OptionalOutputOperation => [ViewAccount]);
+impl
+    worth_query_declaration::facade::application_schema::OperationRequiresAbility<
+        OptionalOutputOperation,
+    > for ViewAccount
+{
+}
 
 /// The role every completed mutation binds exactly once.
 pub struct OptionalSubject;

@@ -21,7 +21,7 @@ fn installed_signing_owner_survives_close_refusal_and_retires_only_at_explicit_r
     let home = pending_support::open(execution, contacts.clone());
     let drops = Arc::new(AtomicUsize::new(0));
     let authentication =
-        installation::install(home.runtime().runtime().installed_schema(), drops.clone());
+        installation::install(home.primary_graph().installed_schema(), drops.clone());
     let original_owner = Arc::downgrade(&authentication);
     let mut retained_runtime = home.runtime().clone();
     let revision = *retained_runtime.installed_program().revision();
@@ -42,9 +42,8 @@ fn installed_signing_owner_survives_close_refusal_and_retires_only_at_explicit_r
     let home = refused.resume().unwrap();
     let (_, scope) = pending_support::scope();
     assert_eq!(pending_support::balance(home.runtime(), &scope), 7);
-    let (other_owner, _) = install_certification_authentication_with_clock(
-        home.runtime().runtime().installed_schema(),
-    );
+    let (other_owner, _) =
+        install_certification_authentication_with_clock(home.primary_graph().installed_schema());
     assert_eq!(
         retained_runtime.install_signing_owner(revision, other_owner.signing_owner()),
         Err(WorthQuerySigningOwnerInstallationDenial::AlreadyInstalled),
@@ -77,9 +76,8 @@ fn home_close_does_not_revoke_a_shared_external_authentication_service() {
     let lease = checkpoint_capture::lease(128 << 20);
     let execution = worth_execution::ExecutionRequest::leased(&lease);
     let home = pending_support::open(execution, Arc::new(AtomicUsize::new(0)));
-    let (authentication, _) = install_certification_authentication_with_clock(
-        home.runtime().runtime().installed_schema(),
-    );
+    let (authentication, _) =
+        install_certification_authentication_with_clock(home.primary_graph().installed_schema());
     let mut configuration = home.runtime().clone();
     let revision = *configuration.installed_program().revision();
     configuration
@@ -87,7 +85,7 @@ fn home_close_does_not_revoke_a_shared_external_authentication_service() {
         .unwrap();
     drop(configuration);
     let scope = request_scope();
-    let principal = authenticate_operator(home.runtime().runtime().installed_schema(), &scope);
+    let principal = authenticate_operator(home.primary_graph().installed_schema(), &scope);
     let intent = WorthQueryAuthenticationEventIntent::new(
         "certification-account-login",
         worth_foundational::facade::CanonicalDigestId::new([0x11; 32]),

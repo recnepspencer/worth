@@ -69,7 +69,7 @@ impl PrimaryGraphParticipationCustody {
                     self._retired_proof = Some(retired);
                 }
                 Err(original) => {
-                    self.original = Some(original);
+                    self.original = Some(*original);
                     return Err(Denial::Unsupported(Owner::GraphProvider));
                 }
             }

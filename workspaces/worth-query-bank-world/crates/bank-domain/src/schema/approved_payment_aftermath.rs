@@ -40,12 +40,21 @@ pub(super) fn approved_payment_definition(
         .finish()
 }
 
+impl worth_query_decl::facade::application_schema::OperationRequiresAbility<ApprovePaymentOperation>
+    for crate::authorization::ApproveBusinessFunds
+{
+}
+
 impl ApplicationDeclaredOperation<BankSchema> for ApprovePaymentOperation {
     fn declare_access(
         schema: ApplicationSchemaDeclarationBuilder<BankSchema>,
     ) -> ApplicationSchemaDeclarationBuilder<BankSchema> {
         super::decision_read_manifest::install_approved_payment_reads(
             super::program_manifest::install_approved_payment_program(schema),
+        )
+        .operation_requires_ability(
+            Self::reference(),
+            crate::authorization::ApproveBusinessFunds::reference(),
         )
     }
 }

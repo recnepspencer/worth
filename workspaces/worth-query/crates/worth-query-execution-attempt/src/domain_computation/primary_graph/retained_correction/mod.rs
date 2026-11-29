@@ -1,7 +1,7 @@
 //! The Query receiver owns semantic material, publication and mandatory uses.
 pub mod catalog;
 pub mod expiry;
-pub mod history_candidates;
+
 pub mod journal;
 pub mod mutation;
 pub mod observation;

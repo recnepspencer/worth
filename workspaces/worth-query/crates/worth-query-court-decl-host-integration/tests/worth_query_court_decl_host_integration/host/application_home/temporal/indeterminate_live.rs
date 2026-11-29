@@ -11,7 +11,7 @@ fn indeterminate_decision_survives_live_retryable_failure_until_world_resolves()
     let lease = checkpoint_capture::lease(128 << 20);
     let execution = worth_execution::ExecutionRequest::leased(&lease);
     let home = open(&location, &execution);
-    let runtime = home.runtime().runtime();
+    let runtime = home.primary_graph();
     let rejection = runtime
         .reject_next_commit_before_transaction_for_test()
         .unwrap();
@@ -95,7 +95,7 @@ fn indeterminate_decision_resolves_through_world_on_unpublished_and_candidate_re
     // reopen, and continues the original occurrence once.
     let location_unpub = fixture::location();
     let home = open(&location_unpub, &execution);
-    let runtime = home.runtime().runtime();
+    let runtime = home.primary_graph();
     runtime
         .world_operation_control_for_test()
         .panic_before_product_compare_once_for_test();
@@ -300,8 +300,17 @@ pub(super) fn try_cancel_intent_independently(
     use primary_graph::WorthQueryPrincipalResolutionMode::Ordinary;
     use temporal::*;
     use worth_query_host::facade::runtime::ExecutionAllocationPolicy::SystemAllocation;
-    let app = home.runtime().runtime();
-    let invariant = Arc::clone(&home.runtime().conditional::<TemporalConditional>().unwrap().as_ref().as_ref().unwrap().invariant);
+    let app = home.primary_graph();
+    let invariant = Arc::clone(
+        &home
+            .runtime()
+            .conditional::<TemporalConditional>()
+            .unwrap()
+            .as_ref()
+            .as_ref()
+            .unwrap()
+            .invariant,
+    );
     let schema = app.installed_schema();
     let request = request_scope();
     let external = block_on(admit_identity_adapter(schema).authenticate((), &request)).unwrap();

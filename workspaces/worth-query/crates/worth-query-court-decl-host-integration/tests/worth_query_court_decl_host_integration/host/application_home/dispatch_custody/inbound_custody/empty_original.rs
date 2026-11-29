@@ -16,8 +16,7 @@ fn an_empty_completion_original_is_released_on_reopen_before_the_callback_retrie
     let effect = emit(&home, 0x8451, &scope);
     let body = route.message(&owners, &effect, 81);
     let admitted = home
-        .runtime()
-        .runtime()
+        .primary_graph()
         .authenticate_inbound_occurrence(&route.handle, &body)
         .unwrap()
         .correlate()
@@ -26,8 +25,7 @@ fn an_empty_completion_original_is_released_on_reopen_before_the_callback_retrie
         .unwrap();
     let (cancel, stopped) = pending_support::scope();
     let pause = home
-        .runtime()
-        .runtime()
+        .primary_graph()
         .pause_after_source_publication_validation_for_test(NonZeroUsize::MIN);
     let receipt = std::thread::scope(|threads| {
         let controller = threads.spawn(move || {
@@ -39,8 +37,7 @@ fn an_empty_completion_original_is_released_on_reopen_before_the_callback_retrie
             pause.release();
         });
         let receipt = home
-            .runtime()
-            .runtime()
+            .primary_graph()
             .with_application_advancement(&stopped, |phase| {
                 admitted.execute_in_advancement(&phase, &stopped)
             })
@@ -65,8 +62,7 @@ fn an_empty_completion_original_is_released_on_reopen_before_the_callback_retrie
         CommitExecutionDenialKind::Cause(RelationalExecutionDenialCause::Cancelled)
     );
     assert!(home
-        .runtime()
-        .runtime()
+        .primary_graph()
         .observe_inbound_terminal(&route.handle, effect.token)
         .is_none());
     assert_eq!(rail.contacts().len(), 1);

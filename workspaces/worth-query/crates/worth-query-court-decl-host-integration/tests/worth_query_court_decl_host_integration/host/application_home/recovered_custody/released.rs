@@ -12,7 +12,7 @@ pub(super) fn observe(
     let (_, live) = scope();
     let resolve = |value| {
         let principal = identity::inspection_authentication::authenticate(
-            home.runtime().runtime().installed_schema(),
+            home.primary_graph().installed_schema(),
             &live,
         );
         home.runtime()

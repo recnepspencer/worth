@@ -1338,6 +1338,7 @@ dependencies = [
  "stats_alloc",
  "worth-execution",
  "worth-foundational",
+ "worth-harness",
  "worth-query-consumer-values",
  "worth-query-decl",
  "worth-query-host",
@@ -1673,6 +1674,7 @@ version = "0.0.0"
 dependencies = [
  "worth-execution",
  "worth-foundational",
+ "worth-harness",
  "worth-query-consumer-values",
  "worth-query-decl",
  "worth-query-host",
@@ -1722,6 +1724,7 @@ dependencies = [
  "toml",
  "worth-execution",
  "worth-foundational",
+ "worth-harness",
  "worth-query-consumer-values",
  "worth-query-decl",
  "worth-query-host",

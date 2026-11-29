@@ -10,7 +10,7 @@ fn memory_home_workflow_configuration_survives_close_refusal_and_resumes_the_ori
     use worth_query_host::facade::application_entry::WorkflowDefinitionPublicationOutcome as Outcome;
     let home = memory_home::bind(memory_home::open());
     assert!(!home.is_directory());
-    let branch = home.runtime().runtime().current_world();
+    let branch = home.primary_graph().current_world();
     assert!(matches!(
         publication::publish(&home, 0x716801),
         Outcome::Published(_)
@@ -26,7 +26,7 @@ fn memory_home_workflow_configuration_survives_close_refusal_and_resumes_the_ori
         panic!("retry must preserve the same Memory close refusal");
     };
     let home = refused.resume().unwrap();
-    assert_eq!(home.runtime().runtime().current_world(), branch);
+    assert_eq!(home.primary_graph().current_world(), branch);
     assert!(
         matches!(
             publication::publish(&home, 0x716801),
@@ -40,7 +40,7 @@ fn memory_home_workflow_configuration_survives_close_refusal_and_resumes_the_ori
 fn foreign_workflow_binding_returns_the_original_home_spec_and_signing_owner() {
     let home = memory_home::open();
     let other = memory_home::open();
-    let original = home.runtime().runtime().current_world();
+    let original = home.primary_graph().current_world();
     let schema = home.runtime().installed_schema().binding_identity();
     let other_schema = other.runtime().installed_schema().binding_identity();
     assert_ne!(schema, other_schema);
@@ -60,7 +60,7 @@ fn foreign_workflow_binding_returns_the_original_home_spec_and_signing_owner() {
     assert_eq!(refused.denial(), &Denial::ForeignSchema);
     let (home, workflow, signing, cause) = refused.into_parts();
     assert_eq!(cause, Denial::ForeignSchema);
-    assert_eq!(home.runtime().runtime().current_world(), original);
+    assert_eq!(home.primary_graph().current_world(), original);
     assert_eq!(*workflow.schema_binding(), other_schema);
     assert_eq!(*signing.binding_identity(), schema);
     let (other_authentication, _) =

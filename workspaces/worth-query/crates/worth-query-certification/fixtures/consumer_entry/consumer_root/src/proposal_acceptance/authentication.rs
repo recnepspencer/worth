@@ -1,4 +1,5 @@
 //! The host admits two distinct credentials against actual installed principals.
+use worth_harness::tooling::future_driver::poll_once;
 use super::schema::Schema;
 use std::time::{Duration, SystemTime};
 use worth_query_host::facade::{
@@ -9,7 +10,7 @@ use worth_query_host::facade::{
 
 use std::future::Future;
 use std::pin::pin;
-use std::task::{Context, Poll, Waker};
+use std::task::Poll;
 
 worth_query_decl::facade::worth_query_authentication_method!(LocalCredentialMethod);
 worth_query_decl::facade::worth_query_authentication_audience!(ProposalsAudience);
@@ -24,10 +25,7 @@ pub fn request_scope() -> WorthQueryRequestScope {
 
 fn block_on<T>(future: impl Future<Output = T>) -> T {
     let mut future = pin!(future);
-    match future
-        .as_mut()
-        .poll(&mut Context::from_waker(Waker::noop()))
-    {
+    match poll_once(future.as_mut()) {
         Poll::Ready(value) => value,
         Poll::Pending => panic!("the local credential adapter completes synchronously"),
     }

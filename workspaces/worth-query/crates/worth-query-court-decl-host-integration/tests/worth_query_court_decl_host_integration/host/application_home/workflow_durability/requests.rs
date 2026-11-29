@@ -10,7 +10,7 @@ pub(super) fn advance(
     instance: PublishedWorkflowInstanceRef,
     idempotency: u64,
 ) -> WorkflowProgressOutcome {
-    let runtime = application.runtime().runtime();
+    let runtime = application.primary_graph();
     let scope = request_scope();
     let principal = authenticate_operator(runtime.installed_schema(), &scope);
     runtime
@@ -44,7 +44,7 @@ pub(super) fn approve(
     proposal: &PublishedWorkflowProposalRef,
     idempotency: u64,
 ) -> WorkflowProgressOutcome {
-    let runtime = application.runtime().runtime();
+    let runtime = application.primary_graph();
     let scope = request_scope();
     let principal = authenticate_reviewer(runtime.installed_schema(), &scope);
     let signing = runtime

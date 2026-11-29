@@ -6,9 +6,9 @@ use worth_query_decl::facade::{
     application_schema::{fragment::*, *},
     authentication::*,
     worth_query_identity, worth_query_identity_namespace, worth_query_native_scalar_bindings,
-    worth_query_operation_requires, worth_query_policy, worth_query_principal_binding,
-    worth_query_structured_value_binding, WorthQuery, WorthQueryAbilities, WorthQueryAction,
-    WorthQueryRecord, WorthQueryRelation, WorthQueryRow, WorthQuerySchema, WorthQueryVocabulary,
+    worth_query_policy, worth_query_principal_binding, worth_query_structured_value_binding,
+    WorthQuery, WorthQueryAbilities, WorthQueryAction, WorthQueryRecord, WorthQueryRelation,
+    WorthQueryRow, WorthQuerySchema, WorthQueryVocabulary,
 };
 use worth_query_host::facade::primary_graph::WorthQueryOperationBodyDenial;
 
@@ -251,7 +251,10 @@ pub struct CloseCase {
     pub note: u64,
 }
 
-worth_query_operation_requires!(AnnotateCaseOp => [case_ability::Annotate]);
+impl worth_query_decl::facade::application_schema::OperationRequiresAbility<AnnotateCaseOp>
+    for case_ability::Annotate
+{
+}
 
 pub fn annotate_operation(
 ) -> ApplicationOperationDefinition<RebacSchema, AnnotateCaseOp, AnnotateCase> {

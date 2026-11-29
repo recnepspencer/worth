@@ -1,10 +1,10 @@
 //! The local principal reaches a Directory Home with no executor and refuses
 //! unmapped, disabled and expired identities as an asynchronous adapter does.
 use super::*;
-use std::future::Future;
 use std::pin::pin;
-use std::task::{Context, Poll, Waker};
+use std::task::Poll;
 use std::time::SystemTime;
+use worth_harness::tooling::future_driver::poll_once;
 
 worth_query_decl::facade::worth_query_authentication_audience!(HostAudience);
 worth_query_decl::facade::worth_query_authentication_method!(TestMethod);
@@ -54,16 +54,13 @@ fn remote_principal(
     lifetime: Duration,
 ) -> WorthQueryAuthenticatedExternalPrincipal<Schema> {
     let adapter = admit_authentication_adapter(
-        home.runtime().runtime().installed_schema(),
+        home.primary_graph().installed_schema(),
         admission(clock),
         RemoteDirectory { subject, lifetime },
     )
     .unwrap();
     let mut future = pin!(adapter.authenticate((), scope));
-    match future
-        .as_mut()
-        .poll(&mut Context::from_waker(Waker::noop()))
-    {
+    match poll_once(future.as_mut()) {
         Poll::Ready(principal) => principal.unwrap(),
         Poll::Pending => panic!("the remote stand-in resolves on first poll"),
     }

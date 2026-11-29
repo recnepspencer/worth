@@ -360,7 +360,7 @@ fn commit_finalization_with_births_attaches_birth_and_refuses_with_zero_effects(
     assert!(matches!(
         dup_err.lineage_name_denial_ref(),
         Some(LineageNameDenial::DuplicateBirth { first, second, .. })
-            if first == &PersistentNameHolder::Entity(d0)
+            if first.as_ref() == &PersistentNameHolder::Entity(d0)
                 && second == &PersistentNameHolder::Entity(d1)
     ));
     assert_eq!(prep.lineage_identity.frontiers(), before);

@@ -145,8 +145,7 @@ fn owner_set_alias(
         cancel.token(),
         WorthQueryAdmissionClock::system(),
     );
-    let owner =
-        authenticate_local_owner(home.runtime().runtime().installed_schema(), &scope).unwrap();
+    let owner = authenticate_local_owner(home.primary_graph().installed_schema(), &scope).unwrap();
     let key = NEXT_SHIFT_KEY.fetch_add(1, Ordering::Relaxed);
     let outcome = home
         .runtime()
@@ -177,8 +176,7 @@ fn owner_write_version(
         cancel.token(),
         WorthQueryAdmissionClock::system(),
     );
-    let owner =
-        authenticate_local_owner(home.runtime().runtime().installed_schema(), &scope).unwrap();
+    let owner = authenticate_local_owner(home.primary_graph().installed_schema(), &scope).unwrap();
     let key = NEXT_SHIFT_KEY.fetch_add(1, Ordering::Relaxed);
     let outcome = home
         .runtime()

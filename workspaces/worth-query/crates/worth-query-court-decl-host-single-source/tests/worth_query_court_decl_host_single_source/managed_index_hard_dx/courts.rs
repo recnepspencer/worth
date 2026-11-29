@@ -108,7 +108,7 @@ fn directory_home_four_stock_families_lifecycle_reopen_ensure_ready_watches_and_
     let home = open_directory_home_with_limits(&dir, &exec, true, &seed, limits(None, None));
     let scope = request_scope();
     let principal = authenticate_operator(home.runtime().installed_schema(), &scope);
-    let req = home.runtime().runtime().request(&principal, &scope);
+    let req = home.primary_graph().request(&principal, &scope);
 
     // Cold startup: ensure_index_ready opens + rebuilds from Created -> Ready in one call!
     let idx_prefix = req
@@ -264,7 +264,7 @@ fn directory_home_four_stock_families_lifecycle_reopen_ensure_ready_watches_and_
         open_directory_home_with_limits(&dir, &exec, false, &[], limits(Some(16 * 1024), None));
     let scope = request_scope();
     let principal = authenticate_operator(tight.runtime().installed_schema(), &scope);
-    let req = tight.runtime().runtime().request(&principal, &scope);
+    let req = tight.primary_graph().request(&principal, &scope);
     match req
         .query(q_box2d(0, 0, 15, 15))
         .ensure_index_ready::<EquipmentBox2DIndex>()
@@ -295,7 +295,7 @@ fn directory_home_four_stock_families_lifecycle_reopen_ensure_ready_watches_and_
     let reopened = open_directory_home_with_limits(&dir, &exec, false, &[], limits(None, None));
     let scope = request_scope();
     let principal = authenticate_operator(reopened.runtime().installed_schema(), &scope);
-    let req = reopened.runtime().runtime().request(&principal, &scope);
+    let req = reopened.primary_graph().request(&principal, &scope);
     assert_exact_root_unavailable(req.query(q_box2d(0, 0, 15, 15)).execute());
     assert_exact_root_unavailable(req.query(q_box3d([0, 0, 0], [15, 15, 5])).execute());
     let cold_b2 = req

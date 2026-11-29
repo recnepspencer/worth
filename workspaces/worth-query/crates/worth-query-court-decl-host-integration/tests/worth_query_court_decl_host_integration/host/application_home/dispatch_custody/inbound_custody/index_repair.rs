@@ -17,21 +17,18 @@ fn a_reopened_terminal_index_rebuilds_from_actual_sources_and_preserves_duplicat
     let (home, rail) = owners.open(execution, false, &[]);
     let route = Route::install(&home, "repair-audience");
     assert_eq!(route.message(&owners, &effect, 61), body);
-    home.runtime()
-        .runtime()
+    home.primary_graph()
         .runtime_for_test()
         .primary_provider_for_test()
         .destroy_completed_inbound_index_for_test();
     assert!(home
-        .runtime()
-        .runtime()
+        .primary_graph()
         .observe_inbound_terminal(&route.handle, effect.token)
         .is_none());
     let repaired = home
-        .runtime()
-        .runtime()
+        .primary_graph()
         .with_application_advancement(&scope, |phase| {
-            home.runtime().runtime().repair_completed_inbound_index(
+            home.primary_graph().repair_completed_inbound_index(
                 &phase,
                 &route.handle,
                 NonZeroUsize::new(1).unwrap(),
@@ -69,28 +66,24 @@ fn a_callback_completed_after_reopen_and_dispatch_retirement_rebuilds_the_termin
     let original = terminal(&home, &route, &effect);
     owners.expire_messages();
     assert_eq!(
-        home.runtime()
-            .runtime()
+        home.primary_graph()
             .cleanup_completed_inbound_occurrences(&route.handle, NonZeroUsize::new(1).unwrap())
             .unwrap()
             .reclaimed(),
         1
     );
-    home.runtime()
-        .runtime()
+    home.primary_graph()
         .runtime_for_test()
         .primary_provider_for_test()
         .destroy_completed_inbound_index_for_test();
     assert!(home
-        .runtime()
-        .runtime()
+        .primary_graph()
         .observe_inbound_terminal(&route.handle, effect.token)
         .is_none());
     let repaired = home
-        .runtime()
-        .runtime()
+        .primary_graph()
         .with_application_advancement(&scope, |phase| {
-            home.runtime().runtime().repair_completed_inbound_index(
+            home.primary_graph().repair_completed_inbound_index(
                 &phase,
                 &route.handle,
                 NonZeroUsize::new(1).unwrap(),

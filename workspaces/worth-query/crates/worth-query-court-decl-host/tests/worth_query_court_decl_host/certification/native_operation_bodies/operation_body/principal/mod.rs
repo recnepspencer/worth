@@ -21,7 +21,7 @@ fn admitted_actor_survives_reconstruction_and_cannot_be_chosen_by_input() {
         &recorded, &original,
     );
     let scope = request_scope();
-    let principal = authenticate_operator(restored.runtime().runtime().installed_schema(), &scope);
+    let principal = authenticate_operator(restored.primary_graph().installed_schema(), &scope);
     let result = restored
         .runtime()
         .request(&principal, &scope)

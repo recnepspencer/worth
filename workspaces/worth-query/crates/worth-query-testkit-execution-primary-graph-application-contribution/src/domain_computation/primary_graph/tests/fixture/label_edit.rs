@@ -23,7 +23,10 @@ worth_query_declaration::worth_query_operation!(
     pub EditLabel for IdentityExecutionSchema,
     input LabelInput
 );
-worth_query_declaration::worth_query_operation_requires!(EditLabel => [ViewAccount]);
+impl worth_query_declaration::facade::application_schema::OperationRequiresAbility<EditLabel>
+    for ViewAccount
+{
+}
 
 worth_query_declaration::worth_query_mutation_binding!(
     pub LabelBinding for LabelEdit,

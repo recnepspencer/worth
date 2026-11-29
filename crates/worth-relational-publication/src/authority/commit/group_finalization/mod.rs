@@ -64,7 +64,7 @@ impl GroupRefusal {
             Self::Naming { scheme_id, denial } => {
                 TransactionCommitError::lineage_name_denial(LineageNameDenial::GroupNaming {
                     scheme_id,
-                    denial,
+                    denial: Box::new(denial),
                 })
             }
             Self::Unavailable(GroupStateDenial::StorageUnavailable(cause)) => {

@@ -25,8 +25,7 @@ fn reopened_home_refuses_the_authentic_prior_provider_session_before_any_provide
     .unwrap();
     let (_, live) = scope();
     let capture = home
-        .runtime()
-        .runtime()
+        .primary_graph()
         .capture_next_provider_session_grant_for_test()
         .unwrap();
     assert!(matches!(
@@ -55,7 +54,7 @@ fn reopened_home_refuses_the_authentic_prior_provider_session_before_any_provide
     .unwrap();
     assert_eq!(initialized.load(Ordering::SeqCst), 1);
     let (_, live) = scope();
-    let app = home.runtime().runtime();
+    let app = home.primary_graph();
     // The cost census compares resident storage; this read loads the reopened region.
     assert_eq!(balance(home.runtime(), &live), 7);
     let before = app
@@ -103,8 +102,7 @@ fn foreign_home_session_grant_is_refused_before_provider_preparation() {
     let foreign = pending_support::open(execution, contacts.clone());
     let (_, live) = scope();
     let capture = foreign
-        .runtime()
-        .runtime()
+        .primary_graph()
         .capture_next_provider_session_grant_for_test()
         .unwrap();
     assert!(matches!(
@@ -114,7 +112,7 @@ fn foreign_home_session_grant_is_refused_before_provider_preparation() {
     let grant = capture.take_captured().unwrap();
     drop(foreign);
     let home = pending_support::open(execution, contacts.clone());
-    let app = home.runtime().runtime();
+    let app = home.primary_graph();
     let before = app
         .with_application_advancement(&live, |phase| {
             app.capture_certification_cost_scope(&phase, app.current_world())

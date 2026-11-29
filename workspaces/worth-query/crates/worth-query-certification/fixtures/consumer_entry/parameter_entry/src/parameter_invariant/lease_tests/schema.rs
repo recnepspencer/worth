@@ -126,7 +126,10 @@ worth_query_structured_value_binding!(pub SetCountInputBinding for SetCountInput
 worth_query_operation!(pub SetCount for LeaseSchema, input SetCountInputBinding;
     writes [Count]
 );
-worth_query_operation_requires!(SetCount => [EditParameter]);
+impl worth_query_decl::facade::application_schema::OperationRequiresAbility<SetCount>
+    for EditParameter
+{
+}
 worth_query_operation_reads!(SetCount => [Parameter]);
 
 impl

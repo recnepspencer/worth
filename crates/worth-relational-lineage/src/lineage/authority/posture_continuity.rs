@@ -53,7 +53,7 @@ pub(super) fn validate_explicit_restores(
         if let Some(first) = restored_names.get(&name) {
             return Err(LineageNameDenial::DuplicateBirth {
                 identity: name,
-                first: first.clone(),
+                first: Box::new(first.clone()),
                 second: target.to_holder(),
             });
         }
@@ -61,7 +61,7 @@ pub(super) fn validate_explicit_restores(
             if !retired_names_in_commit.contains(&name) {
                 return Err(LineageNameDenial::DuplicateBirth {
                     identity: name,
-                    first: live_holder.clone(),
+                    first: Box::new(live_holder.clone()),
                     second: target.to_holder(),
                 });
             }
@@ -127,7 +127,7 @@ pub(super) fn classify_minted_births(
         if let Some(first) = restored_names_in_commit.get(&id) {
             return Err(LineageNameDenial::DuplicateBirth {
                 identity: id,
-                first: first.clone(),
+                first: Box::new(first.clone()),
                 second: target.to_holder(),
             });
         }

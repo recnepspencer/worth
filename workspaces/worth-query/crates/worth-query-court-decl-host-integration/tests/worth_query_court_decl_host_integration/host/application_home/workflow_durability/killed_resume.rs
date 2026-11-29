@@ -84,8 +84,7 @@ fn writer(cut: Cut) {
         Cut::MidStep => {
             let required = awaiting_approved_operation(&home, &original);
             let pause = home
-                .runtime()
-                .runtime()
+                .primary_graph()
                 .pause_after_application_candidate_preparation_for_test(
                     std::num::NonZeroUsize::MIN,
                 );
@@ -99,8 +98,7 @@ fn writer(cut: Cut) {
                     "the guarded operation's managed computation is running"
                 );
                 let active: Vec<_> = home
-                    .runtime()
-                    .runtime()
+                    .primary_graph()
                     .managed_run_obligations()
                     .into_iter()
                     .filter(|run| run.posture == QueryManagedRunPosture::Active)
@@ -128,8 +126,7 @@ fn reader(cut: Cut) {
     let (home, auth) = open(&Location::Directory(location()));
     if let Cut::MidStep = cut {
         assert!(
-            home.runtime()
-                .runtime()
+            home.primary_graph()
                 .product_publication_recovery_page(None, std::num::NonZeroUsize::MIN)
                 .unwrap()
                 .rows()
@@ -140,7 +137,7 @@ fn reader(cut: Cut) {
         let mut lines = recorded.lines();
         let expected_position: u64 = lines.next().unwrap().parse().unwrap();
         let expected_logical_run = lines.next().unwrap();
-        let runs = home.runtime().runtime().managed_run_obligations();
+        let runs = home.primary_graph().managed_run_obligations();
         let matched = runs
             .iter()
             .find(|run| run.identity.acquire_position().get() == expected_position)
@@ -180,8 +177,8 @@ fn reader(cut: Cut) {
     assert_eq!(actual, reference, "the reference terminal state");
     assert_eq!(
         document::readback::read_retention(
-            home.runtime().runtime(),
-            home.runtime().runtime().current_world()
+            home.primary_graph(),
+            home.primary_graph().current_world()
         ),
         8
     );
@@ -213,7 +210,7 @@ fn awaiting_approved_operation(
 fn original_start(
     home: &Home,
 ) -> WorthQueryWorkflowInstanceDiscoveryIntent<document::schema::DocumentRetentionSchema> {
-    let runtime = home.runtime().runtime();
+    let runtime = home.primary_graph();
     let scope = request_scope();
     let principal = authenticate_operator(runtime.installed_schema(), &scope);
     let request = runtime.request(&principal, &scope);

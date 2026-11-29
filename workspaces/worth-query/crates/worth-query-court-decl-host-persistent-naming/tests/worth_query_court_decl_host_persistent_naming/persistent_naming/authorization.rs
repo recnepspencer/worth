@@ -18,23 +18,95 @@ struct NamingPolicy;
 struct EditModel;
 struct EditMember;
 
-worth_query_operation_requires!(edit::model::PatchModel => [EditModel]);
-worth_query_operation_requires!(delete::DeleteMember => [EditModel]);
-worth_query_operation_requires!(probe::ProbeNames => [EditModel]);
-worth_query_operation_requires!(refusals::CreateMember => [EditModel]);
-worth_query_operation_requires!(outputs::sculpt::Sculpt => [EditModel]);
-worth_query_operation_requires!(stored::HoldName => [EditModel]);
-worth_query_operation_requires!(retarget::RetargetMember => [EditModel]);
-worth_query_operation_requires!(coupled::producer::shape::Shape => [EditModel]);
-worth_query_operation_requires!(coupled::producer::initial::Operation => [EditModel]);
-worth_query_operation_requires!(coupled::producer::preserve::Operation => [EditModel]);
-worth_query_operation_requires!(coupled::producer::successor::Stir => [EditModel]);
-worth_query_operation_requires!(coupled::producer::successor::root::initial::Operation => [EditModel]);
-worth_query_operation_requires!(coupled::producer::successor::root::preserve::Operation => [EditModel]);
-worth_query_operation_requires!(coupled::producer::successor::child::initial::Operation => [EditModel]);
-worth_query_operation_requires!(coupled::producer::successor::child::preserve::Operation => [EditModel]);
-worth_query_operation_requires!(edit::member::PatchMember => [EditMember]);
-worth_query_operation_requires!(groups::source_currentness::ObserveGroupedOp => [EditMember]);
+impl worth_query_decl::facade::application_schema::OperationRequiresAbility<edit::model::PatchModel>
+    for EditModel
+{
+}
+impl worth_query_decl::facade::application_schema::OperationRequiresAbility<delete::DeleteMember>
+    for EditModel
+{
+}
+impl worth_query_decl::facade::application_schema::OperationRequiresAbility<probe::ProbeNames>
+    for EditModel
+{
+}
+impl worth_query_decl::facade::application_schema::OperationRequiresAbility<refusals::CreateMember>
+    for EditModel
+{
+}
+impl worth_query_decl::facade::application_schema::OperationRequiresAbility<outputs::sculpt::Sculpt>
+    for EditModel
+{
+}
+impl worth_query_decl::facade::application_schema::OperationRequiresAbility<stored::HoldName>
+    for EditModel
+{
+}
+impl
+    worth_query_decl::facade::application_schema::OperationRequiresAbility<retarget::RetargetMember>
+    for EditModel
+{
+}
+impl
+    worth_query_decl::facade::application_schema::OperationRequiresAbility<
+        coupled::producer::shape::Shape,
+    > for EditModel
+{
+}
+impl
+    worth_query_decl::facade::application_schema::OperationRequiresAbility<
+        coupled::producer::initial::Operation,
+    > for EditModel
+{
+}
+impl
+    worth_query_decl::facade::application_schema::OperationRequiresAbility<
+        coupled::producer::preserve::Operation,
+    > for EditModel
+{
+}
+impl
+    worth_query_decl::facade::application_schema::OperationRequiresAbility<
+        coupled::producer::successor::Stir,
+    > for EditModel
+{
+}
+impl
+    worth_query_decl::facade::application_schema::OperationRequiresAbility<
+        coupled::producer::successor::root::initial::Operation,
+    > for EditModel
+{
+}
+impl
+    worth_query_decl::facade::application_schema::OperationRequiresAbility<
+        coupled::producer::successor::root::preserve::Operation,
+    > for EditModel
+{
+}
+impl
+    worth_query_decl::facade::application_schema::OperationRequiresAbility<
+        coupled::producer::successor::child::initial::Operation,
+    > for EditModel
+{
+}
+impl
+    worth_query_decl::facade::application_schema::OperationRequiresAbility<
+        coupled::producer::successor::child::preserve::Operation,
+    > for EditModel
+{
+}
+impl
+    worth_query_decl::facade::application_schema::OperationRequiresAbility<
+        edit::member::PatchMember,
+    > for EditMember
+{
+}
+impl
+    worth_query_decl::facade::application_schema::OperationRequiresAbility<
+        groups::source_currentness::ObserveGroupedOp,
+    > for EditMember
+{
+}
 
 pub(super) fn declare(
     schema: ApplicationSchemaDeclarationBuilder<Schema>,

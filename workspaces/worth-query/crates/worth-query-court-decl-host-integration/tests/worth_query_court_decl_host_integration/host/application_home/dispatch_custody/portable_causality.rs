@@ -46,17 +46,14 @@ fn repeat(
     rail: &dyn WorthQueryExternalEffectTransport,
 ) -> WorthQueryExternalEffectDispatch {
     let (_, scope) = pending_support::scope();
-    home.runtime()
-        .runtime()
+    home.primary_graph()
         .with_application_advancement(&scope, |phase| {
             let observed = home
-                .runtime()
-                .runtime()
+                .primary_graph()
                 .observe_committed_dispatch_outbox_by_correlation(&phase, correlation)
                 .unwrap();
-            assert!(matches!(home.runtime().runtime().admit_external_dispatch_attempt_for_test(observed.clone()), Err(worth_query_execution::court_doors_for_test::domain_computation::primary_graph::application_runtime::external_dispatch_attempt::WorthQueryExternalDispatchAdmissionDenial::DurableAttemptRecordRequired)), "a Home never enters the memory-only dispatch door");
-            home.runtime()
-                .runtime()
+            assert!(matches!(home.primary_graph().admit_external_dispatch_attempt_for_test(observed.clone()), Err(worth_query_execution::court_doors_for_test::domain_computation::primary_graph::application_runtime::external_dispatch_attempt::WorthQueryExternalDispatchAdmissionDenial::DurableAttemptRecordRequired)), "a Home never enters the memory-only dispatch door");
+            home.primary_graph()
                 .perform_committed_external_dispatch_for_test(
                     &phase.borrowed_request_for_test(), &phase, rail, observed, &scope,
                 )
@@ -172,17 +169,14 @@ fn matches_current_owner(
     dispatch: &WorthQueryExternalEffectDispatch,
 ) -> bool {
     let (_, scope) = pending_support::scope();
-    home.runtime()
-        .runtime()
+    home.primary_graph()
         .with_application_advancement(&scope, |phase| {
             let owner = home
-                .runtime()
-                .runtime()
+                .primary_graph()
                 .observe_committed_dispatch_outbox_by_correlation(&phase, correlation)
                 .unwrap();
             dispatch.matches_committed_owner_for_test(
-                home.runtime()
-                    .runtime()
+                home.primary_graph()
                     .runtime_for_test()
                     .authority_identity_for_test(),
                 &owner,
@@ -289,8 +283,7 @@ impl WorthQueryExternalEffectTransport for UnwindingRail {
             .upgrade()
             .expect("actual contact holds the live Home");
         *self.observed.lock().unwrap() = home
-            .runtime()
-            .runtime()
+            .primary_graph()
             .durable_dispatch_custody(request.correlation_token());
         panic!("the external owner loses its response by unwinding after contact")
     }

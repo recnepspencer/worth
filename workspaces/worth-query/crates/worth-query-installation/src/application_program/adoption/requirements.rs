@@ -195,7 +195,7 @@ pub enum WorthQueryProgramAdoptionRequirementsDenial {
         revision: ApplicationProgramRevision,
     },
     ForeignSchemaBinding {
-        roster: ApplicationSchemaBindingIdentity,
+        roster: Box<ApplicationSchemaBindingIdentity>,
         installed: ApplicationSchemaBindingIdentity,
     },
     UnresolvedRuleScope {

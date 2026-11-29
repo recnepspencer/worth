@@ -29,8 +29,7 @@ fn authored_fresh_home_postbootstrap_complete_and_automatic_maintenance_preserve
     assert_eq!(initialized.load(Ordering::SeqCst), 1);
     assert_eq!(contacts.load(Ordering::SeqCst), 0);
     let installed = home
-        .runtime()
-        .runtime()
+        .primary_graph()
         .installed_schema()
         .installed_declaration();
     assert!(installed.members().iter().any(|member| matches!(member,

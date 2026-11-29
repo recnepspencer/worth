@@ -1,9 +1,9 @@
+use worth_harness::tooling::future_driver::poll_once;
 use super::*;
 use std::{
-    future::Future,
     path::PathBuf,
     pin::pin,
-    task::{Context, Poll, Waker},
+    task::Poll,
     time::{Duration, SystemTime},
 };
 use worth_query_host::facade::{
@@ -364,10 +364,7 @@ pub fn authenticate_cancellable<P: ApplicationProgramDefinition<Schema>>(
     .unwrap();
     let principal = {
         let mut future = pin!(adapter.authenticate((), &scope));
-        match future
-            .as_mut()
-            .poll(&mut Context::from_waker(Waker::noop()))
-        {
+        match poll_once(future.as_mut()) {
             Poll::Ready(result) => result.unwrap(),
             Poll::Pending => panic!("local authentication is synchronous"),
         }

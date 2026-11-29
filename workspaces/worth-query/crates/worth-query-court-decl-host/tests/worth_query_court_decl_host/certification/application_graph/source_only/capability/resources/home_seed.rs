@@ -116,7 +116,7 @@ fn metadata_access(
     actor: &WorthQueryAuthenticatedExternalPrincipal<CapabilitySchema>,
     scope: &WorthQueryRequestScope,
 ) -> metadata::Admitted {
-    let application = home.runtime().runtime();
+    let application = home.primary_graph();
     application
         .with_application_advancement(scope, |phase| {
             let selected = application
@@ -179,7 +179,7 @@ fn directory_resource_handoff_preserves_original_custody_and_actual_release() {
     let original = {
         let scope = request_scope();
         let actor = authenticate(&home, 1, &scope);
-        let application = home.runtime().runtime();
+        let application = home.primary_graph();
         let resources =
             application.application_resources(&actor, &scope, application.current_world());
         let handle = resources.start::<Resource>(41).unwrap_or_else(|stop| {

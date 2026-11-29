@@ -8,7 +8,7 @@ use super::{
 };
 use worth_query_decl::facade::{
     application_schema::{fragment, *},
-    worth_query_ability, worth_query_operation_requires, worth_query_policy,
+    worth_query_ability, worth_query_policy,
 };
 
 pub struct RegistryCreator;
@@ -36,11 +36,26 @@ impl ModelParticipant {
 worth_query_policy!(ProposalParticipation in Schema);
 worth_query_ability!(CreateModel scoped_to Registry, in Schema);
 worth_query_ability!(MaintainProposal scoped_to Model, in Schema);
-worth_query_operation_requires!(Create => [CreateModel]);
-worth_query_operation_requires!(Record => [MaintainProposal]);
-worth_query_operation_requires!(Revise => [MaintainProposal]);
-worth_query_operation_requires!(RegisterAttempt => [MaintainProposal]);
-worth_query_operation_requires!(SaveResult => [MaintainProposal]);
+impl worth_query_decl::facade::application_schema::OperationRequiresAbility<Create>
+    for CreateModel
+{
+}
+impl worth_query_decl::facade::application_schema::OperationRequiresAbility<Record>
+    for MaintainProposal
+{
+}
+impl worth_query_decl::facade::application_schema::OperationRequiresAbility<Revise>
+    for MaintainProposal
+{
+}
+impl worth_query_decl::facade::application_schema::OperationRequiresAbility<RegisterAttempt>
+    for MaintainProposal
+{
+}
+impl worth_query_decl::facade::application_schema::OperationRequiresAbility<SaveResult>
+    for MaintainProposal
+{
+}
 
 pub(super) fn declare(
     schema: ApplicationSchemaDeclarationBuilder<Schema>,

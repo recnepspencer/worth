@@ -147,7 +147,7 @@ fn shared_contents_still_require_their_real_declared_dependencies() {
     ];
     assert!(
         matches!(super::super::member_closure::validate_member_closure(&members),
-        Err(ApplicationSchemaDeclarationDenial::MissingOperationDecisionReadDependency { dependency: ApplicationOperationDependencyLocus::DecisionReadTarget(ApplicationOperationDecisionReadTarget::Entity { entity }), .. }) if entity == "Missing")
+        Err(ApplicationSchemaDeclarationDenial::MissingOperationDecisionReadDependency { dependency: ApplicationOperationDependencyLocus::DecisionReadTarget(target), .. }) if matches!(target.as_ref(), ApplicationOperationDecisionReadTarget::Entity { entity } if entity == "Missing"))
     );
 }
 

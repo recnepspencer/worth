@@ -12,8 +12,7 @@ pub(crate) mod context;
 pub(crate) mod correction_source;
 pub use correction_source::{
     WorthQueryCorrectionActionInputSelection, WorthQueryCorrectionCommandKey,
-    WorthQueryCorrectionDerivationDenial, WorthQueryCorrectionHistoryDenial,
-    WorthQueryCorrectionHistoryRecord, WorthQueryCorrectionHistoryState,
+    WorthQueryCorrectionDerivationDenial,
     WorthQueryCorrectionInputSelection, WorthQueryCorrectionIntent,
     WorthQueryCorrectionOutputProjectionDenial, WorthQueryCorrectionRestoredSupportDenial,
     WorthQueryCorrectionSelectionDenial, WorthQueryPreparedCorrectionSource,

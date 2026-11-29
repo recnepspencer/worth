@@ -174,7 +174,7 @@ pub(super) fn perform(
     instance: &PublishedWorkflowInstanceRef,
     required: &RequiredWorkflowOperation,
 ) -> GuardedOperation {
-    let runtime = home.runtime().runtime();
+    let runtime = home.primary_graph();
     let scope = request_scope();
     let principal = authenticate_operator(runtime.installed_schema(), &scope);
     let result = runtime

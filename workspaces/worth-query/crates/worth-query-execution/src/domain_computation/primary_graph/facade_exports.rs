@@ -119,7 +119,6 @@ pub use facade::{
     WorthQueryConditionalRuntimeLifecycleProbe, WorthQueryConditionalRuntimeReinstallationReceipt,
     WorthQueryConditionalSignalDecision, WorthQueryConditionalWritebackSource, WorthQueryConfiguredApplicationContributions,
     WorthQueryCorrectionActionInputSelection, WorthQueryCorrectionCommandKey, WorthQueryCorrectionDerivationDenial,
-    WorthQueryCorrectionHistoryDenial, WorthQueryCorrectionHistoryRecord, WorthQueryCorrectionHistoryState,
     WorthQueryCorrectionInputSelection, WorthQueryCorrectionIntent, WorthQueryCorrectionOutputProjectionDenial,
     WorthQueryCorrectionRestoredSupportDenial, WorthQueryCorrectionSelectionDenial, WorthQueryCorrelatedInboundOccurrence,
     WorthQueryCurrentBodyRequirementAssessment, WorthQueryDecisionContextDependencies, WorthQueryDecisionPlan,

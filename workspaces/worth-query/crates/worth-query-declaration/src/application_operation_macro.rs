@@ -191,23 +191,6 @@ macro_rules! worth_query_ability {
     };
 }
 
-/// Declares, at compile time, that an operation may require the listed
-/// abilities.
-///
-/// Input: `Operation => [Ability, ..]`. It implements
-/// `OperationRequiresAbility<Operation>` for each listed marker. The schema
-/// builder accepts `operation_requires_ability` only for these pairs.
-#[macro_export]
-macro_rules! worth_query_operation_requires {
-    ($Operation:ty => [$($Ability:ty),+ $(,)?]) => {
-        $(
-            impl $crate::facade::application_schema::OperationRequiresAbility<$Operation>
-                for $Ability
-            {}
-        )+
-    };
-}
-
 /// Declares a typed external effect marker in an application schema, with the
 /// structured value binding of its payload.
 ///

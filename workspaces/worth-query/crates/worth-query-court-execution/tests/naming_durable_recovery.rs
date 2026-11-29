@@ -57,9 +57,9 @@ fn assert_dup_relation_refuses(
             err,
             ExecutionNamingDenial::RelationalNaming(LineageNameDenial::DuplicateBirth {
                 identity,
-                first: PersistentNameHolder::Relation(first_id),
+                ref first,
                 ..
-            }) if identity == expected_id && first_id == expected_rel
+            }) if identity == expected_id && first.as_ref() == &PersistentNameHolder::Relation(expected_rel)
         ),
         "unexpected post-recovery refusal: {err:?}"
     );
@@ -133,9 +133,9 @@ fn durable_checkpoint_restore_preserves_entity_and_relation_naming_basis() {
         err_f,
         ExecutionNamingDenial::RelationalNaming(LineageNameDenial::DuplicateBirth {
             identity,
-            first: PersistentNameHolder::Entity(first_id),
+            ref first,
             ..
-        }) if identity == f1_rel && first_id == f1_id
+        }) if identity == f1_rel && first.as_ref() == &PersistentNameHolder::Entity(f1_id)
     ));
     assert_dup_relation_refuses(
         &reopened,

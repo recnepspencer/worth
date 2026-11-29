@@ -1,7 +1,7 @@
-use std::future::Future;
 use std::pin::pin;
-use std::task::{Context, Poll, Waker};
+use std::task::Poll;
 use std::time::Duration;
+use worth_harness::tooling::future_driver::poll_once;
 
 use worth_execution::time::system_time_sampler;
 use worth_query_declaration::facade::application_schema::{
@@ -207,11 +207,9 @@ fn cancellation_future_is_woken_by_its_source() {
     let source = WorthQueryCancellationSource::new();
     let token = source.token();
     let mut future = pin!(token.cancelled());
-    let waker = Waker::noop();
-    let mut context = Context::from_waker(waker);
-    assert_eq!(future.as_mut().poll(&mut context), Poll::Pending);
+    assert_eq!(poll_once(future.as_mut()), Poll::Pending);
     source.cancel();
-    assert_eq!(future.as_mut().poll(&mut context), Poll::Ready(()));
+    assert_eq!(poll_once(future.as_mut()), Poll::Ready(()));
 }
 
 #[test]
@@ -310,17 +308,7 @@ fn live_scope() -> WorthQueryRequestScope {
     )
 }
 
-fn block_on<F: Future>(future: F) -> F::Output {
-    let mut future = pin!(future);
-    let waker = Waker::noop();
-    let mut context = Context::from_waker(waker);
-    loop {
-        match future.as_mut().poll(&mut context) {
-            Poll::Ready(output) => return output,
-            Poll::Pending => std::thread::yield_now(),
-        }
-    }
-}
+use worth_harness::tooling::future_driver::block_on;
 
 #[test]
 fn owned_monotonic_clock_holds_and_advances_authentication_and_deadlines() {

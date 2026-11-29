@@ -12,7 +12,7 @@ pub(super) fn validate(index: &ClosureIndex<'_>) -> Result<(), Denial> {
                     if !index.decision_read_target_exists(target) {
                         return Err(Denial::MissingOperationDecisionReadDependency {
                             operation: definition.identity().to_owned(),
-                            dependency: Locus::DecisionReadTarget(target.clone()),
+                            dependency: Locus::DecisionReadTarget(Box::new(target.clone())),
                         });
                     }
                 }

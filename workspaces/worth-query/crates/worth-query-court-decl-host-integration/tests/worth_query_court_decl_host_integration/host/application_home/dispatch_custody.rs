@@ -66,7 +66,7 @@ impl WorthQueryExternalEffectTransport for ScriptedRail {
             .home
             .get()
             .and_then(Weak::upgrade)
-            .and_then(|home| home.runtime().runtime().durable_dispatch_custody(&effect));
+            .and_then(|home| home.primary_graph().durable_dispatch_custody(&effect));
         self.contacts.lock().unwrap().push(Contact {
             effect,
             recorded_before_contact,
@@ -101,8 +101,7 @@ fn open(
     .expect("the real bootstrap execution opens")
     .unwrap_or_else(|refused| reopening::opening_failed("dispatch Home", &refused));
     let home = Arc::new(home);
-    home.runtime()
-        .runtime()
+    home.primary_graph()
         .install_external_effect_transport(rail.clone())
         .expect("one transport installs on the opened Home");
     rail.home
@@ -194,8 +193,7 @@ fn notify_in(
 }
 
 fn custody(home: &Home, effect: &[u8; 32]) -> QueryDispatchCustody {
-    home.runtime()
-        .runtime()
+    home.primary_graph()
         .durable_dispatch_custody(effect)
         .expect("the Home records custody for a dispatched effect")
 }

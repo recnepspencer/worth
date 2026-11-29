@@ -134,7 +134,7 @@ pub fn publish(
     revision: u8,
     predecessor: Option<PublishedWorkflowDefinitionRef>,
 ) -> PublishedWorkflowDefinitionRef {
-    let runtime = home.runtime().runtime();
+    let runtime = home.primary_graph();
     let installed = home
         .runtime()
         .with_host_advancement(|phase| {
@@ -170,7 +170,7 @@ pub fn publish(
 /// publishes the first definition.
 pub fn open(clock: std::sync::Arc<ControlledTime>) -> World {
     let (home, signing) = open_home(clock, None);
-    let caller = owner(home.runtime().runtime().installed_schema());
+    let caller = owner(home.primary_graph().installed_schema());
     let definition = publish(&home, &caller, 1, None);
     World {
         home,

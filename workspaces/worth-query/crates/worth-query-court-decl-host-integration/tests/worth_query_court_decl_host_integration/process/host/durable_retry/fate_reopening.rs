@@ -51,7 +51,7 @@ fn no_effect_writer() {
     let home = open(true, contacts.clone());
     let (cancel, stopped) = scope();
     let principal = identity::inspection_authentication::authenticate(
-        home.runtime().runtime().installed_schema(),
+        home.primary_graph().installed_schema(),
         &stopped,
     );
     cancel.cancel();
@@ -124,8 +124,7 @@ fn retained_writer() {
     let home = open(true, contacts.clone());
     let (cancel, stopped) = scope();
     let pause = home
-        .runtime()
-        .runtime()
+        .primary_graph()
         .world_operation_control_for_test()
         .pause_before_product_compare_for_test(std::num::NonZeroUsize::MIN);
     let original = std::thread::scope(|threads| {
@@ -185,7 +184,7 @@ fn retained_reader() {
     };
     assert_eq!(contacts.load(Ordering::SeqCst), 0);
     assert_eq!(balance(home.runtime(), &live), 8);
-    pending_support::assert_recovered_runs_cold_released(home.runtime().runtime());
+    pending_support::assert_recovered_runs_cold_released(home.primary_graph());
     home.close(&execution)
         .unwrap_or_else(|refused| panic!("cold-released custody closes: {refused:?}"))
         .reclaim();

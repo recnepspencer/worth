@@ -1,8 +1,6 @@
 //! Installed principal, ability and operation contracts for the fragment court.
 use super::*;
-use worth_query_decl::facade::{
-    worth_query_operation, worth_query_operation_requires, worth_query_policy,
-};
+use worth_query_decl::facade::{worth_query_operation, worth_query_policy};
 
 pub type IdentityValueBinding = <Bindings as Scalar<u64>>::Binding;
 pub struct IdentityBinding;
@@ -92,7 +90,7 @@ impl Registration<Fixture> for Access {
     }
 }
 worth_query_operation!(pub ChangeForm for Fixture, input UnitInput);
-worth_query_operation_requires!(ChangeForm => [Edit]);
+impl worth_query_decl::facade::application_schema::OperationRequiresAbility<ChangeForm> for Edit {}
 impl OperationReads<ChangeForm> for Item {}
 impl OperationCreates<ChangeForm> for Item {}
 impl OperationRemovesAspects<ChangeForm> for Named {}
@@ -130,7 +128,7 @@ impl Registration<Fixture> for ChangeForm {
 }
 
 worth_query_operation!(pub FieldsOnly for Fixture, input UnitInput);
-worth_query_operation_requires!(FieldsOnly => [Edit]);
+impl worth_query_decl::facade::application_schema::OperationRequiresAbility<FieldsOnly> for Edit {}
 impl OperationReads<FieldsOnly> for Item {}
 impl Registration<Fixture> for FieldsOnly {
     fn register(
@@ -155,7 +153,10 @@ impl Registration<Fixture> for FieldsOnly {
     }
 }
 worth_query_operation!(pub InspectOptional for Fixture, input UnitInput);
-worth_query_operation_requires!(InspectOptional => [Inspect]);
+impl worth_query_decl::facade::application_schema::OperationRequiresAbility<InspectOptional>
+    for Inspect
+{
+}
 impl OperationReads<InspectOptional> for OptionalItem {}
 impl Registration<Fixture> for InspectOptional {
     fn register(

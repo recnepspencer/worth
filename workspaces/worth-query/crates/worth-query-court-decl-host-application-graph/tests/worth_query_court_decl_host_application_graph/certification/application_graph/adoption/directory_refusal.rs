@@ -134,12 +134,11 @@ fn native_only_cancelled_adoption_refuses_close_and_continues_after_unclean_reop
         .resume()
         .unwrap_or_else(|_| panic!("pre-seal close refusal retains usable Home"));
     assert_eq!(
-        read_retention(home.runtime().runtime(), home.runtime().current_world()),
+        read_retention(home.primary_graph(), home.runtime().current_world()),
         7
     );
     assert!(!home
-        .runtime()
-        .runtime()
+        .primary_graph()
         .product_publication_recovery_page(None, std::num::NonZeroUsize::MIN)
         .unwrap()
         .rows()

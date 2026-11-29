@@ -187,7 +187,7 @@ impl<'a> ClosureIndex<'a> {
                     || !self.program_target_exists(operation, target) =>
             {
                 Err(ApplicationSchemaDeclarationDenial::MissingOperationProgramDependency {
-                    operation: operation.clone(), dependency: Locus::ProgramTarget(target.clone()),
+                    operation: operation.clone(), dependency: Locus::ProgramTarget(Box::new(target.clone())),
                 })
             }
             ApplicationSchemaMember::OperationDecisionRead { operation, target }
@@ -195,7 +195,7 @@ impl<'a> ClosureIndex<'a> {
                     || !self.decision_read_target_exists(target) =>
             {
                 Err(ApplicationSchemaDeclarationDenial::MissingOperationDecisionReadDependency {
-                    operation: operation.clone(), dependency: Locus::DecisionReadTarget(target.clone()),
+                    operation: operation.clone(), dependency: Locus::DecisionReadTarget(Box::new(target.clone())),
                 })
             }
             ApplicationSchemaMember::OperationMutationPrecondition { operation, target }
@@ -204,7 +204,7 @@ impl<'a> ClosureIndex<'a> {
             {
                 Err(
                     ApplicationSchemaDeclarationDenial::MissingOperationMutationPreconditionDependency {
-                        operation: operation.clone(), dependency: Locus::MutationPrecondition(target.clone()),
+                        operation: operation.clone(), dependency: Locus::MutationPrecondition(Box::new(target.clone())),
                     },
                 )
             }

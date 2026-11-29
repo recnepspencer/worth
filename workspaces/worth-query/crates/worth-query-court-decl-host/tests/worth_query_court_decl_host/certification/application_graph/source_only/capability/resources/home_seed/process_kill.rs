@@ -106,7 +106,7 @@ fn writer() {
     let home = open(contacts.clone(), Arc::new(AtomicUsize::new(0)), execution);
     let scope = request_scope();
     let actor = authenticate(&home, 1, &scope);
-    let application = home.runtime().runtime();
+    let application = home.primary_graph();
     let resources = application.application_resources(&actor, &scope, application.current_world());
     let handle = resources.start::<Resource>(41).unwrap_or_else(|stop| {
         let (_, cause) = stop.into_parts();
@@ -142,7 +142,7 @@ fn reader() {
     {
         let scope = request_scope();
         let actor = authenticate(&home, 1, &scope);
-        let application = home.runtime().runtime();
+        let application = home.primary_graph();
         let resources =
             application.application_resources(&actor, &scope, application.current_world());
         let state = resources

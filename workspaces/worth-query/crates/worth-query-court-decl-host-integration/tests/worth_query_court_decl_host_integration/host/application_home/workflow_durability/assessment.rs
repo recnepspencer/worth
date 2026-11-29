@@ -6,7 +6,7 @@ pub(super) fn settle(
     instance: PublishedWorkflowInstanceRef,
     idempotency: u64,
 ) -> WorthQueryWorkflowAssessmentDemandSettlement<DocumentRetentionQuery> {
-    let runtime = application.runtime().runtime();
+    let runtime = application.primary_graph();
     let scope = request_scope();
     let principal = authenticate_operator(runtime.installed_schema(), &scope);
     let branch = instance.branch();
@@ -62,7 +62,7 @@ pub(super) fn accept(
     settlement: &WorthQueryWorkflowAssessmentDemandSettlement<DocumentRetentionQuery>,
     idempotency: u64,
 ) -> WorkflowProgressOutcome {
-    let runtime = application.runtime().runtime();
+    let runtime = application.primary_graph();
     let scope = request_scope();
     let principal = authenticate_operator(runtime.installed_schema(), &scope);
     runtime
