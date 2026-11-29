@@ -65,7 +65,7 @@ impl super::super::WorthQueryPrimaryGraphProvider {
             if let ReadFact::ManagedIndexSource { observation } = fact.as_ref()
                 && let Some(alignment) = observation.applied_alignment()
             {
-                if !alignment.bind_authored_prefix(pin.candidate_identity()) {
+                if !alignment.replace_authored_prefix(pin.candidate_identity()) {
                     return Err(Denial::new(Kind::ForeignPhase, "authored prefix alignment"));
                 }
                 retain_alignment(std::sync::Arc::clone(alignment), &pin);

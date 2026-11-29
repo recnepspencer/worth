@@ -36,13 +36,6 @@ pub(super) fn admits(path: &Path, source: &str) -> bool {
         assert!(source.contains("length.checked_add(8).ok_or(Cause::WorkCounterOverflow)?"));
         return true;
     }
-    if path.ends_with(Path::new("application_query/history/reference.rs")) {
-        // Opaque disclosure references are emitted by explicit history reads.
-        assert!(source.contains("worth-query:history-reference:v1:durable-occurrence"));
-        assert!(source.contains("worth-query:history-reference:v1"));
-        assert!(source.contains("HistoryRefValue::from_opaque_bytes"));
-        return true;
-    }
     for (owner, domain) in [
         (
             "application_query/root_window/request_binding.rs",

@@ -1,5 +1,6 @@
 #[path = "advancement_custody/mod.rs"]
 pub mod advancement_custody;
+mod authored_source_alignment;
 #[path = "authority_lifecycle/mod.rs"]
 pub mod authority_lifecycle;
 #[path = "authority_precedence/mod.rs"]
