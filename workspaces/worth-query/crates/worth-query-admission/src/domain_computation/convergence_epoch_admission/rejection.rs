@@ -4,7 +4,7 @@ use super::WorthQueryConvergenceAdmissionDenial;
 
 pub struct WorthQueryConvergenceAdmissionRejection {
     denial: WorthQueryConvergenceAdmissionDenial,
-    artifact: WorthQueryInstalledArtifactContractAuthority,
+    artifact: Box<WorthQueryInstalledArtifactContractAuthority>,
 }
 
 impl WorthQueryConvergenceAdmissionRejection {
@@ -12,7 +12,10 @@ impl WorthQueryConvergenceAdmissionRejection {
         denial: WorthQueryConvergenceAdmissionDenial,
         artifact: WorthQueryInstalledArtifactContractAuthority,
     ) -> Self {
-        Self { denial, artifact }
+        Self {
+            denial,
+            artifact: Box::new(artifact),
+        }
     }
 
     pub fn denial(&self) -> &WorthQueryConvergenceAdmissionDenial {
@@ -20,7 +23,7 @@ impl WorthQueryConvergenceAdmissionRejection {
     }
 
     pub fn into_artifact(self) -> WorthQueryInstalledArtifactContractAuthority {
-        self.artifact
+        *self.artifact
     }
 }
 

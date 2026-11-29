@@ -146,18 +146,21 @@ worth_query_structured_value_binding!(pub RevokeAccountAuthorizationInputBinding
 worth_query_structured_value_binding!(pub ReverseJournalInputBinding for ReverseJournal { identity: "bank.operation.reverse-journal.input.v1" });
 
 worth_query_operation!(pub CreatePersonalAccountOperation for BankSchema, input CreatePersonalAccountInputBinding;
+    access { requires_abilities: [crate::authorization::OpenAccount]; };
     reads [PersonalOwner, InstitutionAccount, BusinessAccount];
     creates [Account];
     links [PersonalOwner, InstitutionAccount];
 );
 
 worth_query_operation!(pub CreateBusinessAccountOperation for BankSchema, input CreateBusinessAccountInputBinding;
+    access { requires_abilities: [crate::authorization::OpenAccount]; };
     reads [BusinessAccount, InstitutionAccount, PersonalOwner];
     creates [Account];
     links [BusinessAccount, InstitutionAccount];
 );
 
 worth_query_operation!(pub ApplyOpeningFundingOperation for BankSchema, input ApplyOpeningFundingInputBinding;
+    access { requires_abilities: [crate::authorization::ServiceInstitutionAccount]; };
     writes [AccountingRevision];
     reads [InstitutionAccount, InstitutionCashAccount, PersonalOwner, BusinessAccount, PostingAccount, JournalPosting, JournalReversal];
     creates [JournalEntry, Posting];
@@ -166,6 +169,7 @@ worth_query_operation!(pub ApplyOpeningFundingOperation for BankSchema, input Ap
 );
 
 worth_query_operation!(pub DepositOperation for BankSchema, input DepositInputBinding;
+    access { requires_abilities: [crate::authorization::ServiceInstitutionAccount]; };
     writes [AccountingRevision];
     reads [InstitutionAccount, InstitutionCashAccount, PersonalOwner, BusinessAccount, PostingAccount, JournalPosting, JournalReversal];
     creates [JournalEntry, Posting];
@@ -174,6 +178,7 @@ worth_query_operation!(pub DepositOperation for BankSchema, input DepositInputBi
 );
 
 worth_query_operation!(pub WithdrawOperation for BankSchema, input WithdrawInputBinding;
+    access { requires_abilities: [crate::authorization::ServiceInstitutionAccount]; };
     writes [AccountingRevision];
     reads [InstitutionAccount, InstitutionCashAccount, PersonalOwner, BusinessAccount, PostingAccount, JournalPosting, JournalReversal];
     creates [JournalEntry, Posting];
@@ -192,6 +197,7 @@ worth_query_operation!(pub SendMoneyOperation for BankSchema, input SendMoneyInp
 );
 
 worth_query_operation!(pub InitiateBusinessPaymentOperation for BankSchema, input InitiateBusinessPaymentInputBinding;
+    access { requires_abilities: [crate::authorization::InitiateBusinessFunds]; };
     reads [BusinessAccount, PersonalOwner, InstitutionAccount];
     creates [PaymentIntent];
     links [PaymentSource, PaymentDestination, PaymentBusiness, PaymentInitiator];
@@ -206,6 +212,7 @@ worth_query_operation!(pub ApprovePaymentOperation for BankSchema, input Approve
 );
 
 worth_query_operation!(pub RejectPaymentOperation for BankSchema, input RejectPaymentInputBinding;
+    access { requires_abilities: [crate::authorization::ApproveBusinessFunds]; };
     writes [crate::schema::PaymentStatusField];
     reads [PaymentSource, PaymentDestination, PaymentBusiness, PaymentInitiator, PaymentApproval, ApprovalPrincipal, InstitutionAccount, PersonalOwner, BusinessAccount];
     creates [Approval];
@@ -213,18 +220,21 @@ worth_query_operation!(pub RejectPaymentOperation for BankSchema, input RejectPa
 );
 
 worth_query_operation!(pub GrantAccountAuthorizationOperation for BankSchema, input GrantAccountAuthorizationInputBinding;
+    access { requires_abilities: [crate::authorization::ManageAccountAccess]; };
     reads [AccountAuthorizedUser, AuthorizationAccount, InstitutionAccount, PersonalOwner, BusinessAccount];
     creates [AccountAuthorization];
     links [AccountAuthorizedUser, AuthorizationAccount];
 );
 
 worth_query_operation!(pub RevokeAccountAuthorizationOperation for BankSchema, input RevokeAccountAuthorizationInputBinding;
+    access { requires_abilities: [crate::authorization::ManageAccountAccess]; };
     reads [AccountAuthorization, AccountAuthorizedUser, AuthorizationAccount, InstitutionAccount, PersonalOwner, BusinessAccount];
     deletes [AccountAuthorization];
     unlinks [AccountAuthorizedUser, AuthorizationAccount];
 );
 
 worth_query_operation!(pub ReverseJournalOperation for BankSchema, input ReverseJournalInputBinding;
+    access { requires_abilities: [crate::authorization::ServiceInstitutionAccount]; };
     writes [AccountingRevision];
     reads [InstitutionAccount, PersonalOwner, BusinessAccount, JournalPosting, PostingAccount, JournalReversal];
     creates [JournalEntry, Posting];

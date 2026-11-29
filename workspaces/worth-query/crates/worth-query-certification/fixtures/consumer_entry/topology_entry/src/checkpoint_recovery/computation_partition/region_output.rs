@@ -281,7 +281,7 @@ pub(super) fn declare<Schema: TopologyModelBinding>(
     schema: ApplicationSchemaDeclarationBuilder<Schema>,
 ) -> ApplicationSchemaDeclarationBuilder<Schema> {
     let operation = TotalRegionOutput::reference::<Schema>();
-    crate::operation_authorization::require_body_editor(schema, operation)
+    schema
         .operation(
             operation
                 .definition()

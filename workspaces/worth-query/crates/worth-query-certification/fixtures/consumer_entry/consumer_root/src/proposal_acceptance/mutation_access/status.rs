@@ -20,7 +20,10 @@ worth_query_operation!(pub ChangeStatus for Schema,input InputBinding;
     writes [GrantStatus]
 );
 
-worth_query_operation_requires!(ChangeStatus=>[ManageMutationGrants]);
+impl worth_query_decl::facade::application_schema::OperationRequiresAbility<ChangeStatus>
+    for ManageMutationGrants
+{
+}
 fn identity(input: &SetStatus) -> String {
     input.identity.clone()
 }

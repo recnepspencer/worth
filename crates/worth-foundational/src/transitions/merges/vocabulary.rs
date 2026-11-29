@@ -182,7 +182,7 @@ pub enum FoundationalMergeAdmissionDenial {
     ScopedEvidenceSourceBranchMismatch,
     ScopedEvidenceTargetBranchMismatch,
     ScopedEvidenceConflictWidthMismatch,
-    ScopedSelectionDenied(FoundationalScopedMergeDenialEvidence),
+    ScopedSelectionDenied(Box<FoundationalScopedMergeDenialEvidence>),
     PolicyDenied { reason: &'static str },
 }
 

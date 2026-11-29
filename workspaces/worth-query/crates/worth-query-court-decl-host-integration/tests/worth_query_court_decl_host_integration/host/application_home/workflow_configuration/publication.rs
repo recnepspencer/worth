@@ -8,7 +8,7 @@ pub(super) fn publish(
     home: &memory_home::MemoryHome,
     key: u64,
 ) -> WorkflowDefinitionPublicationOutcome {
-    let runtime = home.runtime().runtime();
+    let runtime = home.primary_graph();
     let scope = document::operator_identity::request_scope();
     let principal =
         document::operator_identity::authenticate_operator(runtime.installed_schema(), &scope);

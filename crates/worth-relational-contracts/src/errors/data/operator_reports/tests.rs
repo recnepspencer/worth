@@ -13,7 +13,7 @@ fn report_preserves_typed_causes_without_disclosing_authored_values() {
         TransactionCommitError::publication(PublicationError::from_lineage_name_denial(
             LineageNameDenial::GroupNaming {
                 scheme_id: scheme.into(),
-                denial: crate::aggregate_identity::transition::group::denial::AggregateGroupNamingDenial::EmptyGroup,
+                denial: Box::new(crate::aggregate_identity::transition::group::denial::AggregateGroupNamingDenial::EmptyGroup),
             },
         )).into()
     }

@@ -139,9 +139,9 @@ fn forked_branch_inherits_entity_and_relation_naming_basis_and_retires_independe
         dup_f_err,
         ExecutionNamingDenial::RelationalNaming(LineageNameDenial::DuplicateBirth {
             identity,
-            first: PersistentNameHolder::Entity(first_id),
+            ref first,
             ..
-        }) if identity == f1_rel && first_id == f1_id
+        }) if identity == f1_rel && first.as_ref() == &PersistentNameHolder::Entity(f1_id)
     ));
     assert_eq!(fork_head(), head0);
     assert_eq!(runtime.branch_live_persistent_names(&fork_branch).unwrap(), basis0);
@@ -180,9 +180,9 @@ fn forked_branch_inherits_entity_and_relation_naming_basis_and_retires_independe
         dup_s_err,
         ExecutionNamingDenial::RelationalNaming(LineageNameDenial::DuplicateBirth {
             identity,
-            first: PersistentNameHolder::Relation(first_id),
+            ref first,
             ..
-        }) if identity == s1_rel && first_id == s1_id
+        }) if identity == s1_rel && first.as_ref() == &PersistentNameHolder::Relation(s1_id)
     ));
     assert_eq!(fork_head(), head0);
     assert_eq!(runtime.branch_live_persistent_names(&fork_branch).unwrap(), basis0);

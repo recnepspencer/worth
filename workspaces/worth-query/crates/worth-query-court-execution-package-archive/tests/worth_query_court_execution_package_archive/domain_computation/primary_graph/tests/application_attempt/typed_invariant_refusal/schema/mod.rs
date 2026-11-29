@@ -130,7 +130,10 @@ worth_query_structured_value_binding!(pub ChangeStatusInputBinding for ChangeSta
 worth_query_operation!(pub ChangeStatus for RefusalSchema, input ChangeStatusInputBinding;
     writes [AccountStatus]
 );
-worth_query_operation_requires!(ChangeStatus => [EditAccount]);
+impl worth_query_declaration::facade::application_schema::OperationRequiresAbility<ChangeStatus>
+    for EditAccount
+{
+}
 worth_query_operation_reads!(ChangeStatus => [Account]);
 
 #[derive(Clone, Debug)]
@@ -138,7 +141,10 @@ pub struct CloseAccountInput;
 worth_query_portable_type!(CloseAccountInput => "worth.query.test.typed-refusal-close.v1");
 worth_query_structured_value_binding!(pub CloseAccountInputBinding for CloseAccountInput { identity: "worth.query.test.typed-refusal-close.v1" });
 worth_query_operation!(pub CloseAccount for RefusalSchema, input CloseAccountInputBinding);
-worth_query_operation_requires!(CloseAccount => [EditAccount]);
+impl worth_query_declaration::facade::application_schema::OperationRequiresAbility<CloseAccount>
+    for EditAccount
+{
+}
 worth_query_operation_reads!(CloseAccount => [Account]);
 worth_query_operation_deletes!(CloseAccount => [Account]);
 

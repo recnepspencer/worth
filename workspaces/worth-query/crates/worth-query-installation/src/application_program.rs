@@ -328,7 +328,7 @@ where
     let schema_binding = installed_schema.binding_identity();
     if roster.schema_binding() != &schema_binding {
         return Err(WorthQueryProgramSupportDenial::ForeignSchemaBinding {
-            rostered: roster.schema_binding().clone(),
+            rostered: Box::new(roster.schema_binding().clone()),
             presented: schema_binding,
         });
     }

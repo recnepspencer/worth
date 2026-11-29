@@ -8,7 +8,9 @@ use worth_query_declaration::facade::application_schema::fragment::{
 pub struct WorthQueryUndeclaredRecordSelection {
     subject: String,
     cause: Option<
-        worth_query_declaration::facade::application_schema::ApplicationSchemaDeclarationDenial,
+        Box<
+            worth_query_declaration::facade::application_schema::ApplicationSchemaDeclarationDenial,
+        >,
     >,
 }
 
@@ -51,7 +53,7 @@ impl WorthQueryPrimaryGraphLayout {
             .installed(self.value_bindings.fragments())
             .map_err(|cause| WorthQueryUndeclaredRecordSelection {
                 subject: field.field().to_owned(),
-                cause: Some(cause),
+                cause: Some(Box::new(cause)),
             })
     }
 }
@@ -94,7 +96,7 @@ impl std::fmt::Display for WorthQueryUndeclaredRecordSelection {
 impl std::error::Error for WorthQueryUndeclaredRecordSelection {
     fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
         self.cause
-            .as_ref()
+            .as_deref()
             .map(|cause| cause as &dyn std::error::Error)
     }
 }

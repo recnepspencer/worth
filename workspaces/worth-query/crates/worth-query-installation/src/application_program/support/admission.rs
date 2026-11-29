@@ -64,7 +64,7 @@ pub enum WorthQueryProgramSupportDenial {
     },
     /// The roster was admitted against a different installed schema.
     ForeignSchemaBinding {
-        rostered: ApplicationSchemaBindingIdentity,
+        rostered: Box<ApplicationSchemaBindingIdentity>,
         presented: ApplicationSchemaBindingIdentity,
     },
 }

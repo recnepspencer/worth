@@ -23,7 +23,7 @@ use super::v3_indexed_program::FindTasksByValuePrefix;
 fn mill_keys(home: &IndexedHome, branch: Option<WorthQueryProductBranch>) -> Vec<String> {
     let scope = request_scope();
     let principal = identity::inspection_authentication::authenticate(
-        home.runtime().runtime().installed_schema(),
+        home.primary_graph().installed_schema(),
         &scope,
     );
     let session = home.session(&principal);

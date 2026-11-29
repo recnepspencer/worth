@@ -12,6 +12,7 @@ test = false
 doctest = false
 
 [dependencies]
+worth-harness = { path = "../../../../crates/worth-harness" }
 serde = { version = "1", features = ["derive", "rc"] }
 worth-foundational = { path = "../../../../crates/worth-foundational" }
 worth-query-admission = { path = "../worth-query-admission" }

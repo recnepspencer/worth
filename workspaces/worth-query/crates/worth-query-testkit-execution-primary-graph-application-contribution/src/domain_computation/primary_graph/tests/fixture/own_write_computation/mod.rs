@@ -11,7 +11,12 @@ worth_query_operation!(pub OwnWriteComputation for IdentityExecutionSchema, inpu
 worth_query_operation_reads!(OwnWriteComputation => [AccountStatus]);
 worth_query_operation_writes!(OwnWriteComputation => [AccountStatus, AccountMembershipTag]);
 worth_query_operation_creates!(OwnWriteComputation => [Account]);
-worth_query_operation_requires!(OwnWriteComputation => [ViewAccount]);
+impl
+    worth_query_declaration::facade::application_schema::OperationRequiresAbility<
+        OwnWriteComputation,
+    > for ViewAccount
+{
+}
 
 pub fn declare(
     schema: worth_query_declaration::facade::application_schema::ApplicationSchemaDeclarationBuilder<IdentityExecutionSchema>,

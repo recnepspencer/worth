@@ -60,8 +60,7 @@ impl WorthQueryExternalEffectTransport for ConcurrentParkRail {
             .and_then(Weak::upgrade)
             .expect("Home stays alive while dispatch is in flight");
         let recorded = home
-            .runtime()
-            .runtime()
+            .primary_graph()
             .durable_dispatch_custody(&effect)
             .expect("attempt must be durable before external contact");
         assert_eq!(recorded.observation(), None, "attempt has no observation yet");
@@ -159,8 +158,7 @@ fn writer() {
         .unwrap_or_else(|refused| reopening::opening_failed("unobserved writer", &refused)),
     );
     let rail = ConcurrentParkRail::new();
-    home.runtime()
-        .runtime()
+    home.primary_graph()
         .install_external_effect_transport(rail.clone())
         .unwrap();
     rail.home.set(Arc::downgrade(&home)).ok().unwrap();
@@ -187,8 +185,7 @@ fn writer() {
         "later completed attempt follows both unobserved attempts"
     );
     let (source_route, _, _) = super::source_controls::install(&home, "before-kill");
-    home.runtime()
-        .runtime()
+    home.primary_graph()
         .retire_inbound_occurrence_source(&source_route.handle)
         .unwrap();
     let expectation = ConcurrentKillExpectation { parked, completed };
@@ -259,8 +256,7 @@ fn reader() {
     // Unresolved recovery handle refuses completion settlement before reconciliation.
     let handle1 = admitted(&home2, 0x9101, |phase, admission, binding, input| {
         home2
-            .runtime()
-            .runtime()
+            .primary_graph()
             .mint_admitted_recovery_handle(phase, admission, binding, input)
     })
     .unwrap();
@@ -272,16 +268,14 @@ fn reader() {
         .expect("0x9101 correlation matches one of the parked attempts");
     admitted(&home2, 0x9101, |phase, admission, _, _| {
         let err = home2
-            .runtime()
-            .runtime()
+            .primary_graph()
             .settle_recorded_recovery_completion(phase, handle1, admission)
             .unwrap_err();
         assert_eq!(err.kind(), WorthQueryRecoveryHandleDenialKind::UnresolvedExternalPosture);
         let (_, retained) = err.into_parts();
         let handle1 = retained.expect("live claim preserved");
         let auth = home2
-            .runtime()
-            .runtime()
+            .primary_graph()
             .admit_recovery_effect_authority(&handle1, admission)
             .unwrap();
         reconcile_recovery_handle(phase, handle1, &auth).unwrap();
@@ -291,8 +285,7 @@ fn reader() {
     // Safe retry on the second recovered attempt dispatches a fresh attempt and completes.
     let handle2 = admitted(&home2, 0x9102, |phase, admission, binding, input| {
         home2
-            .runtime()
-            .runtime()
+            .primary_graph()
             .mint_admitted_recovery_handle(phase, admission, binding, input)
     })
     .unwrap();
@@ -304,8 +297,10 @@ fn reader() {
         .find_map(|(eff, pos)| (*eff == corr2).then_some(*pos))
         .expect("0x9102 correlation matches the other parked attempt");
     admitted(&home2, 0x9102, |phase, admission, _, _| {
-        let rt = home2.runtime().runtime();
-        let auth = rt.admit_recovery_effect_authority(&handle2, admission).unwrap();
+        let rt = home2.primary_graph();
+        let auth = rt
+            .admit_recovery_effect_authority(&handle2, admission)
+            .unwrap();
         let performed = rt
             .redispatch_admitted_external_effect(phase, &handle2, &auth, admission)
             .unwrap();
@@ -328,8 +323,7 @@ fn reader() {
     assert_eq!(
         admitted(&home2, 0x9101, |phase, admission, binding, _| {
             home2
-                .runtime()
-                .runtime()
+                .primary_graph()
                 .resolve_admitted_recovery_claim_status(phase, admission, binding)
                 .unwrap()
                 .unwrap()
@@ -339,8 +333,7 @@ fn reader() {
     assert_eq!(
         admitted(&home2, 0x9102, |phase, admission, binding, _| {
             home2
-                .runtime()
-                .runtime()
+                .primary_graph()
                 .resolve_admitted_recovery_claim_status(phase, admission, binding)
                 .unwrap()
                 .unwrap()

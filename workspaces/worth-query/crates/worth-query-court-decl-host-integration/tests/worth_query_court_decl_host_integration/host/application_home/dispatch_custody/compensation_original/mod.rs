@@ -33,10 +33,7 @@ fn declared_external_original_refuses_savepoints_and_recovers_after_reopen() {
         .composite_commit()
         .clone();
     let old = admitted(&first, 901, |phase, _, _, _| {
-        first
-            .runtime()
-            .runtime()
-            .mint_recovery_handle(phase, &receipt)
+        first.primary_graph().mint_recovery_handle(phase, &receipt)
     })
     .unwrap();
     assert!(matches!(
@@ -74,8 +71,7 @@ fn declared_external_original_refuses_savepoints_and_recovers_after_reopen() {
     let identity = recovered.opaque_wire_identity();
     let refused = admitted(&second, 901, |phase, admission, _, _| {
         second
-            .runtime()
-            .runtime()
+            .primary_graph()
             .settle_recorded_recovery_completion(phase, recovered, admission)
     })
     .unwrap_err();
@@ -89,8 +85,7 @@ fn declared_external_original_refuses_savepoints_and_recovers_after_reopen() {
     callback.complete(&second);
     admitted(&second, 901, |phase, admission, _, _| {
         second
-            .runtime()
-            .runtime()
+            .primary_graph()
             .settle_recorded_recovery_completion(phase, retained, admission)
     })
     .unwrap();
@@ -110,7 +105,7 @@ fn missing_original_dispatch_custody_requirement_refuses_before_handler() {
         true,
         Supplier::MissingDispatch(owners.handlers.clone()),
     );
-    let before = first.runtime().runtime().current_world();
+    let before = first.primary_graph().current_world();
     let (_, scope) = super::super::pending_support::scope();
     let runtime = first.runtime();
     let principal = identity::inspection_authentication::authenticate(
@@ -147,8 +142,7 @@ fn missing_original_dispatch_custody_requirement_refuses_before_handler() {
     admitted(&second, 902, |phase, admission, binding, _| {
         assert_eq!(
             second
-                .runtime()
-                .runtime()
+                .primary_graph()
                 .resolve_admitted_recovery_claim_status(phase, admission, binding)
                 .unwrap(),
             None
@@ -179,7 +173,7 @@ fn recovery_requires_its_retained_original_input() {
         false,
         Supplier::Complete(owners.handlers.clone()),
     );
-    let before = second.runtime().runtime().current_world();
+    let before = second.primary_graph().current_world();
     let denied = recover(&second, 903).unwrap_err();
     assert_eq!(
         denied.kind(),
@@ -191,7 +185,7 @@ fn recovery_requires_its_retained_original_input() {
             QueryCorrectionMaterialDenial::RetainedMaterialExpired
         ))
     ));
-    assert_eq!(second.runtime().runtime().current_world(), before);
+    assert_eq!(second.primary_graph().current_world(), before);
     assert_eq!(owners.handlers.load(Ordering::SeqCst), 1);
     assert_eq!(owners.contacts.load(Ordering::SeqCst), 1);
     close(second, &execution);

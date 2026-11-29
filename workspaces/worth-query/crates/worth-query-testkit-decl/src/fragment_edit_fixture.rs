@@ -1,5 +1,6 @@
 //! An optional row with independently protected and editable columns.
 use super::fragment_fixture::*;
+use worth_query_decl::facade::application_schema::fragment::select_field;
 
 pub struct MixedNote;
 impl Aspect for MixedNote {
@@ -31,4 +32,12 @@ impl ColumnKey for ContentKey {
     const PATH: &'static str = "content";
 }
 pub const CONTENT: Column<ContentKey> = Column::new();
-pub const KEY: FieldSelection<Fixture, Item, MixedNote, u64> = FieldSelection::at("key");
+pub struct MixedNoteKey;
+impl ColumnKey for MixedNoteKey {
+    type Fragment = Fixture;
+    type Entity = Item;
+    type Aspect = MixedNote;
+    type Value = u64;
+    const PATH: &'static str = "key";
+}
+pub const KEY: Column<MixedNoteKey> = Column::new();

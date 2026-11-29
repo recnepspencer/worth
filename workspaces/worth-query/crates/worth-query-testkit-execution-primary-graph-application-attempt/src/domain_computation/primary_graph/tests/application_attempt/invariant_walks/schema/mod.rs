@@ -137,14 +137,20 @@ pub struct ReplaceNextInput;
 worth_query_portable_type!(ReplaceNextInput => "worth.query.test.replace-walk-edge.v1");
 worth_query_structured_value_binding!(pub ReplaceNextInputBinding for ReplaceNextInput { identity: "worth.query.test.replace-walk-edge.v1" });
 worth_query_operation!(pub ReplaceNext for WalkSchema, input ReplaceNextInputBinding);
-worth_query_operation_requires!(ReplaceNext => [EditNode]);
+impl worth_query_declaration::facade::application_schema::OperationRequiresAbility<ReplaceNext>
+    for EditNode
+{
+}
 worth_query_operation_reads!(ReplaceNext => [Node, Next]);
 
 worth_query_operation_links!(ReplaceNext => [Next]);
 worth_query_operation_unlinks!(ReplaceNext => [Next]);
 
 worth_query_operation!(pub InspectWalk for WalkSchema, input ReplaceNextInputBinding);
-worth_query_operation_requires!(InspectWalk => [EditNode]);
+impl worth_query_declaration::facade::application_schema::OperationRequiresAbility<InspectWalk>
+    for EditNode
+{
+}
 worth_query_operation_reads!(InspectWalk => [Node, Next]);
 
 #[derive(Clone, Debug)]
@@ -154,7 +160,10 @@ worth_query_structured_value_binding!(pub SetActiveInputBinding for SetActiveInp
 worth_query_operation!(pub SetActive for WalkSchema, input SetActiveInputBinding;
     writes [Active]
 );
-worth_query_operation_requires!(SetActive => [EditNode]);
+impl worth_query_declaration::facade::application_schema::OperationRequiresAbility<SetActive>
+    for EditNode
+{
+}
 worth_query_operation_reads!(SetActive => [Node]);
 
 pub use storage_model::*;

@@ -88,9 +88,8 @@ fn materialization_rejects_forged_operation_identity_and_carried_query_budget_ex
     assert!(matches!(
         limited.materialize(),
         Err(WorthQueryPortablePackageReconstructionDenial::CanonicalQueryReadmissionDenied {
-            denial: worth_query_declaration::facade::canonicalization::QueryCanonicalizationError::PortableRecordEntryBudgetExceeded { maximum: 1, .. },
-            ..
-        })
+            denial, ..
+        }) if matches!(denial.as_ref(), worth_query_declaration::facade::canonicalization::QueryCanonicalizationError::PortableRecordEntryBudgetExceeded { maximum: 1, .. })
     ));
 }
 

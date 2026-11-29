@@ -1147,7 +1147,7 @@ fresh advancement phase on the owning thread. A successful native release is
 recorded against the original Home-scoped obligation before close. Cleanup does
 not report that the business mutation succeeded.
 
-Inspect `home.runtime().runtime().managed_cleanup_obligations()` after reopening
+Inspect `home.primary_graph().managed_cleanup_obligations()` after reopening
 through the ordinary Directory Home opener. Each row retains the original run,
 exact failure kind, original World association when present, and recorded live
 release. Use `discharge_managed_cleanup(&phase, identity)` to discharge the

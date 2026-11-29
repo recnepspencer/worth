@@ -34,7 +34,7 @@ fn creation_only_body_survives_checkpoint_and_fresh_readmission() {
         Outcome::Committed { .. }
     ));
     let scope = request_scope();
-    let principal = authenticate_operator(restored.runtime().runtime().installed_schema(), &scope);
+    let principal = authenticate_operator(restored.primary_graph().installed_schema(), &scope);
     let read = restored
         .runtime()
         .request(&principal, &scope)

@@ -44,19 +44,19 @@ impl Registration<BankSchema> for Contracts {
                 .ability(ManageAccountAccess::reference())
                 .ability(ServiceInstitutionAccount::reference())
                 .ability(AuditInstitution::reference())
-                .operation(without_external_effect_or_aftermath(
+                .declared_operation(without_external_effect_or_aftermath(
                     CreatePersonalAccountOperation::reference(),
                 ))
                 .application_mutation_binding::<CreatePersonalAccountMutationBinding>()
-                .operation(without_external_effect_or_aftermath(
+                .declared_operation(without_external_effect_or_aftermath(
                     CreateBusinessAccountOperation::reference(),
                 ))
                 .application_mutation_binding::<CreateBusinessAccountMutationBinding>()
-                .operation(without_external_effect_or_aftermath(
+                .declared_operation(without_external_effect_or_aftermath(
                     GrantAccountAuthorizationOperation::reference(),
                 ))
                 .application_mutation_binding::<GrantAccountAccessMutationBinding>()
-                .operation(without_external_effect_or_aftermath(
+                .declared_operation(without_external_effect_or_aftermath(
                     RevokeAccountAuthorizationOperation::reference(),
                 ))
                 .application_mutation_binding::<RevokeAccountAccessMutationBinding>();
@@ -83,9 +83,7 @@ impl Registration<BankSchema> for Contracts {
                 .application_query_binding::<crate::queries::AccountActivityQueryBinding>()
                 .application_query(crate::queries::institution_audit_definition())
                 .application_query_binding::<crate::queries::InstitutionAuditQueryBinding>();
-            super::super::program_deployment::install(install_account_operation_abilities(
-                install_account_ability_policies(schema),
-            ))
+            super::super::program_deployment::install(install_account_ability_policies(schema))
         })
     }
 }
@@ -94,28 +92,6 @@ fn install_account_members(
     schema: ApplicationSchemaDeclarationBuilder<BankSchema>,
 ) -> ApplicationSchemaDeclarationBuilder<BankSchema> {
     schema
-}
-
-fn install_account_operation_abilities(
-    schema: ApplicationSchemaDeclarationBuilder<BankSchema>,
-) -> ApplicationSchemaDeclarationBuilder<BankSchema> {
-    schema
-        .operation_requires_ability(
-            CreatePersonalAccountOperation::reference(),
-            OpenAccount::reference(),
-        )
-        .operation_requires_ability(
-            CreateBusinessAccountOperation::reference(),
-            OpenAccount::reference(),
-        )
-        .operation_requires_ability(
-            GrantAccountAuthorizationOperation::reference(),
-            ManageAccountAccess::reference(),
-        )
-        .operation_requires_ability(
-            RevokeAccountAuthorizationOperation::reference(),
-            ManageAccountAccess::reference(),
-        )
 }
 
 fn without_external_effect_or_aftermath<Operation, Input>(

@@ -221,7 +221,7 @@ fn conditional_width(
 pub(super) enum MismatchEvidence {
     Foundational {
         dimension: WorthQueryPortableOperationDimension,
-        basis: CanonicalMismatchBasis,
+        basis: Box<CanonicalMismatchBasis>,
         unsupported: bool,
     },
     ExportManifest {
@@ -241,7 +241,7 @@ impl MismatchEvidence {
     ) -> Self {
         Self::Foundational {
             dimension,
-            basis,
+            basis: Box::new(basis),
             unsupported: false,
         }
     }
@@ -252,7 +252,7 @@ impl MismatchEvidence {
     ) -> Self {
         Self::Foundational {
             dimension,
-            basis,
+            basis: Box::new(basis),
             unsupported: true,
         }
     }
@@ -293,7 +293,7 @@ impl MismatchEvidence {
             } => WorthQueryPortableOperationComparisonOutcome::Unsupported(
                 WorthQueryPortableOperationComparisonUnsupported {
                     dimension,
-                    foundational: basis,
+                    foundational: *basis,
                     work,
                 },
             ),
@@ -305,7 +305,7 @@ impl MismatchEvidence {
                 WorthQueryPortableOperationComparisonMismatch {
                     dimension,
                     category: WorthQueryPortableOperationComparisonMismatchCategory::Foundational,
-                    foundational: Some(basis),
+                    foundational: Some(*basis),
                     export_manifest: None,
                     work,
                 },

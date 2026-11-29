@@ -158,7 +158,7 @@ pub fn publish_with<Program: ApplicationProgramDefinition<Schema>>(
     application: &WorkflowHome<Program>,
     definition: ValidatedWorkflowDefinition<GovernedDocumentWorkflow>,
 ) -> PublishedWorkflowDefinitionRef {
-    let runtime = application.runtime().runtime();
+    let runtime = application.primary_graph();
     let scope = super::super::operator_identity::request_scope();
     let principal =
         super::super::operator_identity::authenticate_operator(runtime.installed_schema(), &scope);
@@ -194,7 +194,7 @@ pub fn start<Program: ApplicationProgramDefinition<Schema>>(
     PublishedWorkflowInstanceRef,
     WorthQueryWorkflowInstanceDiscoveryIntent<Schema>,
 ) {
-    let runtime = application.runtime().runtime();
+    let runtime = application.primary_graph();
     let scope = super::super::operator_identity::request_scope();
     let principal =
         super::super::operator_identity::authenticate_operator(runtime.installed_schema(), &scope);
@@ -223,7 +223,7 @@ pub fn propose<Program: ApplicationProgramDefinition<Schema>>(
     idempotency: u64,
     target: &TargetNode,
 ) -> WorkflowProposalOutcome {
-    let runtime = application.runtime().runtime();
+    let runtime = application.primary_graph();
     let scope = super::super::operator_identity::request_scope();
     let principal =
         super::super::operator_identity::authenticate_operator(runtime.installed_schema(), &scope);

@@ -4,8 +4,6 @@ pub mod cost_bound;
 pub mod decision_read_set_admission;
 #[path = "direct_lifecycle/mod.rs"]
 pub mod direct_lifecycle;
-#[path = "invariant_budget/mod.rs"]
-pub mod invariant_budget;
 #[path = "provider_contract_violation/mod.rs"]
 pub mod provider_contract_violation;
 #[path = "provider_session_abandonment/mod.rs"]

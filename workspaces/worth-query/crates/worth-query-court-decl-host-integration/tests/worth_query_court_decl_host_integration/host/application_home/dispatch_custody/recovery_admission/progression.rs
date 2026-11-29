@@ -17,8 +17,7 @@ fn a_recovered_uncertain_dispatch_safe_retries_once_and_records_completed_claim_
     admitted(&home, 0x8511, |phase, admission, _, _| {
         let identity = handle.opaque_wire_identity();
         let denied = home
-            .runtime()
-            .runtime()
+            .primary_graph()
             .settle_recorded_recovery_completion(phase, handle, admission)
             .unwrap_err();
         assert_eq!(
@@ -30,13 +29,11 @@ fn a_recovered_uncertain_dispatch_safe_retries_once_and_records_completed_claim_
         assert_eq!(handle.opaque_wire_identity(), identity);
         assert!(rail.contacts().is_empty());
         let authority = home
-            .runtime()
-            .runtime()
+            .primary_graph()
             .admit_recovery_effect_authority(&handle, admission)
             .unwrap();
         let redispatch = home
-            .runtime()
-            .runtime()
+            .primary_graph()
             .redispatch_admitted_external_effect(phase, &handle, &authority, admission)
             .unwrap();
         let completed = safe_retry_recovery_handle(phase, handle, &authority, redispatch).unwrap();
@@ -77,21 +74,18 @@ fn recovered_compensation_and_original_resolution_consume_only_their_own_claims(
     drop((left_handle, right_handle));
     admitted(&home, 0x8512, |phase, admission, _, _| {
         let authority = home
-            .runtime()
-            .runtime()
+            .primary_graph()
             .admit_recovery_effect_authority(&left, admission)
             .unwrap();
         compensate_recovery_handle(phase, left, &authority).unwrap();
     });
     admitted(&home, 0x8513, |phase, admission, binding, _| {
         let authority = home
-            .runtime()
-            .runtime()
+            .primary_graph()
             .admit_recovery_effect_authority(&right, admission)
             .unwrap();
         let read = home
-            .runtime()
-            .runtime()
+            .primary_graph()
             .resolve_admitted_application_idempotency(phase, admission, binding)
             .unwrap();
         assert!(matches!(
@@ -134,8 +128,7 @@ fn a_recorded_completion_settles_a_recovered_live_claim_without_contacting_the_r
         .clone();
     admitted(&home, 0x8514, |phase, admission, _, _| {
         let settled = home
-            .runtime()
-            .runtime()
+            .primary_graph()
             .settle_recorded_recovery_completion(phase, handle, admission)
             .unwrap();
         assert_eq!(

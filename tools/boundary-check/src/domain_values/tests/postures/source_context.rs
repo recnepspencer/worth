@@ -31,6 +31,18 @@ fn every_actual_mount_of_a_registered_binding_must_be_reference_free() {
         .unwrap_err()
         .join("\n");
     assert!(error.contains("EntityRef"), "{error}");
+    let outside = files.remove("app/shared.rs").unwrap();
+    files.insert("reference/shared.rs".into(), outside);
+    for source in ["app/first.rs", "app/second.rs"] {
+        let text = files.get_mut(source).unwrap();
+        *text = text.replace("shared.rs", "../reference/shared.rs");
+    }
+    let policy = files.get_mut("bindings.toml").unwrap();
+    *policy = policy.replace("app/shared.rs", "reference/shared.rs");
+    let error = check_sources(&files, roots(), "bindings.toml")
+        .unwrap_err()
+        .join("\n");
+    assert!(error.contains("EntityRef"), "{error}");
 }
 
 #[test]

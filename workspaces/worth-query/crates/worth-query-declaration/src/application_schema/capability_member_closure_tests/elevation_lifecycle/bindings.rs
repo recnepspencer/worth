@@ -57,7 +57,7 @@ pub(super) fn review_value(value: u64) -> ApplicationCapabilityValueBinding {
 pub(super) fn elevation_field(
     name: &'static str,
 ) -> fragment::FieldSelection<ElevationModel, Elevation, ElevationFacts, u64> {
-    fragment::FieldSelection::at(name)
+    fragment::select_field(ElevationModel, Elevation, ElevationFacts, name)
 }
 pub(super) fn elevation_binding(name: &'static str) -> ApplicationCapabilityFieldBinding {
     ApplicationCapabilityFieldBinding::from_reference(elevation_field(name)).unwrap()
@@ -65,7 +65,7 @@ pub(super) fn elevation_binding(name: &'static str) -> ApplicationCapabilityFiel
 pub(super) fn review_field(
     name: &'static str,
 ) -> fragment::FieldSelection<ElevationModel, Review, ReviewFacts, u64> {
-    fragment::FieldSelection::at(name)
+    fragment::select_field(ElevationModel, Review, ReviewFacts, name)
 }
 pub(super) fn review_binding(name: &'static str) -> ApplicationCapabilityFieldBinding {
     ApplicationCapabilityFieldBinding::from_reference(review_field(name)).unwrap()

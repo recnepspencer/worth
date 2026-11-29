@@ -22,8 +22,7 @@ pub(super) fn capture(
         set(home.runtime(), &live, 0x9920, 8).unwrap(),
         WorthQueryApplicationMutationOutcome::Committed { result: 8, .. }
     ));
-    home.runtime()
-        .runtime()
+    home.primary_graph()
         .world_operation_control_for_test()
         .panic_before_product_compare_once_for_test();
     let pending = pending(set(home.runtime(), &live, 0x9921, 9));

@@ -60,12 +60,10 @@ pub fn only_complete_optional_parent_declarations_admit_removal() {
             declaration(optional, sibling),
             Err(
                 ApplicationSchemaDeclarationDenial::MissingOperationProgramDependency {
-                    dependency: ApplicationOperationDependencyLocus::ProgramTarget(
-                        ApplicationOperationProgramTarget::RemoveAspect { .. }
-                    ),
+                    dependency: ApplicationOperationDependencyLocus::ProgramTarget(target),
                     ..
                 }
-            )
+            ) if matches!(target.as_ref(), ApplicationOperationProgramTarget::RemoveAspect { .. })
         ));
     }
 }

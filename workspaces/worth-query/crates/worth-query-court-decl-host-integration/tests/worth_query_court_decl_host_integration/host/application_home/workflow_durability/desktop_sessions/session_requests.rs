@@ -27,7 +27,7 @@ pub(super) fn publish_definition(
         .with_host_advancement(|phase| {
             home.workflow_vocabulary::<GovernedDocumentWorkflow>()
                 .unwrap()
-                .workflow_spec_on(&phase, home.runtime().runtime().current_world())
+                .workflow_spec_on(&phase, home.primary_graph().current_world())
                 .unwrap()
         })
         .unwrap();

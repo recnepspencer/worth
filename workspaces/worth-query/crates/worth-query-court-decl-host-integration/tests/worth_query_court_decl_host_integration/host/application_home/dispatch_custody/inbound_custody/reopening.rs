@@ -13,8 +13,7 @@ fn authentic_callback_completes_the_original_after_reopen_and_deduplicates_anoth
     let body = route.message(&owners, &effect, 11);
     assert_eq!(rail.contacts().len(), 1);
     assert!(home
-        .runtime()
-        .runtime()
+        .primary_graph()
         .observe_inbound_terminal(&route.handle, effect.token)
         .is_none());
     close(home, &execution);
@@ -64,8 +63,7 @@ fn accepted_pending_message_keeps_its_original_audience_under_fresh_verifier_con
     let effect = emit(&home, 0x8402, &scope);
     let body = route.message(&owners, &effect, 21);
     let accepted = home
-        .runtime()
-        .runtime()
+        .primary_graph()
         .authenticate_inbound_occurrence(&route.handle, &body)
         .unwrap()
         .correlate()
@@ -74,8 +72,7 @@ fn accepted_pending_message_keeps_its_original_audience_under_fresh_verifier_con
         .unwrap();
     drop(accepted);
     assert!(home
-        .runtime()
-        .runtime()
+        .primary_graph()
         .observe_inbound_terminal(&route.handle, effect.token)
         .is_none());
     close(home, &execution);
@@ -128,8 +125,7 @@ fn exact_message_expiry_reclaims_two_acknowledged_messages_without_erasing_compl
     owners.expire_messages();
     for _message in 0..2 {
         assert_eq!(
-            home.runtime()
-                .runtime()
+            home.primary_graph()
                 .cleanup_completed_inbound_occurrences(&route.handle, NonZeroUsize::new(1).unwrap())
                 .unwrap()
                 .reclaimed(),
@@ -137,8 +133,7 @@ fn exact_message_expiry_reclaims_two_acknowledged_messages_without_erasing_compl
         );
     }
     assert_eq!(
-        home.runtime()
-            .runtime()
+        home.primary_graph()
             .cleanup_completed_inbound_occurrences(&route.handle, NonZeroUsize::new(1).unwrap())
             .unwrap()
             .reclaimed(),

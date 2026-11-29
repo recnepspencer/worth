@@ -14,8 +14,7 @@ fn a_no_effect_terminal_publication_returns_the_same_live_recovery_handle() {
     home.stop_next_prepared_dispatch_publication_for_test();
     let failed = admitted(&home, 0x8521, |phase, admission, _, _| {
         let authority = home
-            .runtime()
-            .runtime()
+            .primary_graph()
             .admit_recovery_effect_authority(&handle, admission)
             .unwrap();
         dispose_recovery_handle(phase, handle, &authority)
@@ -31,23 +30,20 @@ fn a_no_effect_terminal_publication_returns_the_same_live_recovery_handle() {
     let handle = handle.expect("an actual no-effect returns its original live capability");
     assert_eq!(handle.opaque_wire_identity(), identity);
     assert_eq!(
-        home.runtime()
-            .runtime()
+        home.primary_graph()
             .recovery_claim_status(&receipt)
             .unwrap(),
         Status::Live
     );
     admitted(&home, 0x8521, |phase, admission, _, _| {
         let authority = home
-            .runtime()
-            .runtime()
+            .primary_graph()
             .admit_recovery_effect_authority(&handle, admission)
             .unwrap();
         dispose_recovery_handle(phase, handle, &authority).unwrap();
     });
     assert_eq!(
-        home.runtime()
-            .runtime()
+        home.primary_graph()
             .recovery_claim_status(&receipt)
             .unwrap(),
         Status::Disposed
@@ -73,8 +69,7 @@ fn recovered_claim_admission_refuses_changed_original_input_without_repeating_th
     close(home, &execution);
     let (home, rail) = owners.open(execution, false, &[]);
     let denial = admitted_input(&home, 0x8522, 0x8523, |phase, admission, binding, input| {
-        home.runtime()
-            .runtime()
+        home.primary_graph()
             .mint_admitted_recovery_handle(phase, admission, binding, input)
     })
     .unwrap_err();
@@ -89,12 +84,8 @@ fn recovered_claim_admission_refuses_changed_original_input_without_repeating_th
                 worth_query_testkit_host::facade::host::dispatch_home::notify::BalanceValueBinding,
             >::encode(0x8523)
             .unwrap();
-        home.runtime().runtime().mint_admitted_recovery_handle(
-            phase,
-            admission,
-            binding,
-            &substituted,
-        )
+        home.primary_graph()
+            .mint_admitted_recovery_handle(phase, admission, binding, &substituted)
     })
     .unwrap_err();
     assert_eq!(

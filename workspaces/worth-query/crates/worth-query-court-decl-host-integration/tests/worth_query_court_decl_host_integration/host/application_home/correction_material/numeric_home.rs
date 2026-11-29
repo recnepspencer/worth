@@ -292,7 +292,7 @@ pub(super) fn fork_branch(home: &NumericHome) -> WorthQueryProductBranch {
         WorthQueryProductBranchCreateError as Create,
         WorthQueryProductBranchCreationContinuation as Continued,
     };
-    let app = home.runtime().runtime();
+    let app = home.primary_graph();
     let scope = request_scope();
     let created = app
         .with_application_advancement(&scope, |phase| {
@@ -326,7 +326,7 @@ pub(super) fn fork_branch(home: &NumericHome) -> WorthQueryProductBranch {
 }
 
 pub(super) fn find_fork_branch(home: &NumericHome) -> WorthQueryProductBranch {
-    let app = home.runtime().runtime();
+    let app = home.primary_graph();
     let root = app.current_world();
     let scope = request_scope();
     let inventory = app

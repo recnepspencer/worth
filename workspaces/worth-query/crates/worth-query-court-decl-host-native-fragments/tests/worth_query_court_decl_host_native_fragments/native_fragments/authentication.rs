@@ -1,6 +1,3 @@
-use std::future::Future;
-use std::pin::pin;
-use std::task::{Context, Poll, Waker};
 use std::time::{Duration, SystemTime};
 use worth_query_decl::facade::authentication::WorthQueryExternalPrincipalIdentity;
 
@@ -39,17 +36,7 @@ pub(super) fn authenticate_external<Schema: ApplicationSchema>(
     .unwrap()
 }
 
-pub(super) fn block_on<F: Future>(future: F) -> F::Output {
-    let mut future = pin!(future);
-    let waker = Waker::noop();
-    let mut context = Context::from_waker(waker);
-    loop {
-        match future.as_mut().poll(&mut context) {
-            Poll::Ready(output) => return output,
-            Poll::Pending => std::thread::yield_now(),
-        }
-    }
-}
+pub(super) use worth_harness::tooling::future_driver::block_on;
 
 struct TestCredential {
     subject: String,

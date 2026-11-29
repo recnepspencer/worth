@@ -15,7 +15,7 @@ fn group_refusal(
     match super::super::outputs::naming_refusal(&outcome) {
         Some(LineageNameDenial::GroupNaming { scheme_id, denial }) => {
             assert_eq!(scheme_id, scheme);
-            denial
+            *denial
         }
         other => panic!("{token}: expected a group refusal, got {other:?} from {outcome:?}"),
     }

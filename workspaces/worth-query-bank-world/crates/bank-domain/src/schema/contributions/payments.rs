@@ -48,15 +48,15 @@ impl Registration<BankSchema> for Contracts {
                 .ability(SendPersonalFunds::reference())
                 .ability(InitiateBusinessFunds::reference())
                 .ability(ApproveBusinessFunds::reference())
-                .operation(without_external_effect_or_aftermath(
+                .declared_operation(without_external_effect_or_aftermath(
                     ApplyOpeningFundingOperation::reference(),
                 ))
                 .application_mutation_binding::<ApplyOpeningFundingMutationBinding>()
-                .operation(without_external_effect_or_aftermath(
+                .declared_operation(without_external_effect_or_aftermath(
                     DepositOperation::reference(),
                 ))
                 .application_mutation_binding::<DepositMutationBinding>()
-                .operation(without_external_effect_or_aftermath(
+                .declared_operation(without_external_effect_or_aftermath(
                     WithdrawOperation::reference(),
                 ))
                 .application_mutation_binding::<WithdrawMutationBinding>()
@@ -70,7 +70,7 @@ impl Registration<BankSchema> for Contracts {
                 .application_mutation_binding::<SendMoneyMutationBinding>()
                 .declared_operation(approved_payment_definition())
                 .application_mutation_binding::<ApprovePaymentMutationBinding>()
-                .operation(without_external_effect_or_aftermath(
+                .declared_operation(without_external_effect_or_aftermath(
                     InitiateBusinessPaymentOperation::reference(),
                 ))
                 .operation(without_external_effect_or_aftermath(
@@ -89,10 +89,10 @@ impl Registration<BankSchema> for Contracts {
                     ApprovedBusinessPaymentAdvanceOperation::reference(),
                 ))
                 .application_mutation_binding::<ApprovedBusinessPaymentAdvanceBinding>()
-                .operation(without_external_effect_or_aftermath(
+                .declared_operation(without_external_effect_or_aftermath(
                     RejectPaymentOperation::reference(),
                 ))
-                .operation(without_external_effect_or_aftermath(
+                .declared_operation(without_external_effect_or_aftermath(
                     ReverseJournalOperation::reference(),
                 ))
                 .application_mutation_binding::<ReverseJournalMutationBinding>();
@@ -116,7 +116,7 @@ impl Registration<BankSchema> for Contracts {
                 .application_query_binding::<crate::queries::PaymentAmountQueryBinding>()
                 .application_query(crate::queries::pending_payments_definition())
                 .application_query_binding::<crate::queries::PendingPaymentsQueryBinding>();
-            install_payment_operation_abilities(install_payment_ability_policies(schema))
+            install_payment_ability_policies(schema)
         })
     }
 }
@@ -125,46 +125,6 @@ fn install_payment_members(
     schema: ApplicationSchemaDeclarationBuilder<BankSchema>,
 ) -> ApplicationSchemaDeclarationBuilder<BankSchema> {
     schema
-}
-
-fn install_payment_operation_abilities(
-    schema: ApplicationSchemaDeclarationBuilder<BankSchema>,
-) -> ApplicationSchemaDeclarationBuilder<BankSchema> {
-    use crate::authorization::ServiceInstitutionAccount;
-
-    schema
-        .operation_requires_ability(
-            ApplyOpeningFundingOperation::reference(),
-            ServiceInstitutionAccount::reference(),
-        )
-        .operation_requires_ability(
-            DepositOperation::reference(),
-            ServiceInstitutionAccount::reference(),
-        )
-        .operation_requires_ability(
-            WithdrawOperation::reference(),
-            ServiceInstitutionAccount::reference(),
-        )
-        .operation_requires_ability(
-            SendMoneyOperation::reference(),
-            SendPersonalFunds::reference(),
-        )
-        .operation_requires_ability(
-            InitiateBusinessPaymentOperation::reference(),
-            InitiateBusinessFunds::reference(),
-        )
-        .operation_requires_ability(
-            ApprovePaymentOperation::reference(),
-            ApproveBusinessFunds::reference(),
-        )
-        .operation_requires_ability(
-            RejectPaymentOperation::reference(),
-            ApproveBusinessFunds::reference(),
-        )
-        .operation_requires_ability(
-            ReverseJournalOperation::reference(),
-            ServiceInstitutionAccount::reference(),
-        )
 }
 
 fn without_external_effect_or_aftermath<Operation, Input>(

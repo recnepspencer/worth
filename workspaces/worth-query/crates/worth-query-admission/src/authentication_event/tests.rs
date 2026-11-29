@@ -1,9 +1,7 @@
-use std::future::Future;
 use std::num::NonZeroUsize;
-use std::pin::pin;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
-use std::task::{Context, Poll, Waker};
+use std::task::Poll;
 use std::time::Duration;
 
 use worth_execution::time::{ControlledTime, TimeSampler};
@@ -208,17 +206,7 @@ fn principal(
     principal_named(schema, "alice")
 }
 
-fn block_on<F: Future>(future: F) -> F::Output {
-    let mut future = pin!(future);
-    let waker = Waker::noop();
-    let mut context = Context::from_waker(waker);
-    loop {
-        match future.as_mut().poll(&mut context) {
-            Poll::Ready(output) => return output,
-            Poll::Pending => std::thread::yield_now(),
-        }
-    }
-}
+use worth_harness::tooling::future_driver::block_on;
 
 #[test]
 fn admitted_event_binds_exact_intent_principal_and_single_use() {

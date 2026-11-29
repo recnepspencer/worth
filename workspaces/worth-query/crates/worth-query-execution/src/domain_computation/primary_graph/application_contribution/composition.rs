@@ -97,6 +97,38 @@ impl<Schema> WorthQueryConfiguredApplicationContributions<Schema>
 where
     Schema: ApplicationSchema,
 {
+    fn prepare(
+        installed_schema: &WorthQueryInstalledApplicationSchema<Schema>,
+        contracts: WorthQueryApplicationContractCatalog<Schema>,
+    ) -> Result<Self, WorthQueryPrimaryGraphInstallationDenial> {
+        contracts.seal_readiness(installed_schema)?;
+        let (producers, conditionals) = contracts.into_pending();
+        Ok(Self {
+            factories: WorthQueryApplicationInvariantFactories::for_installed_schema(
+                installed_schema,
+            ),
+            handlers: PendingMutationHandlerRegistry::default(),
+            producers,
+            conditionals,
+            resources: Default::default(),
+            managed_indexes: Default::default(),
+            readings: super::super::ordinary_read::WorthQueryReadingTable::new(installed_schema),
+        })
+    }
+
+    fn finish(
+        mut self,
+        installed_schema: &WorthQueryInstalledApplicationSchema<Schema>,
+    ) -> Result<Self, WorthQueryPrimaryGraphInstallationDenial> {
+        self.handlers
+            .seal(installed_schema, &installed_schema.binding_identity())?;
+        self.producers.validate_complete()?;
+        self.conditionals.validate_complete()?;
+        self.resources.validate_complete(installed_schema)?;
+        self.managed_indexes.validate_complete(installed_schema)?;
+        Ok(self)
+    }
+
     pub(crate) fn into_parts(
         self,
     ) -> Result<
@@ -151,6 +183,37 @@ fn validate_inventory<Schema: ApplicationSchema>(
     Ok(())
 }
 
+// Schema-only programs have no runtime contributions to configure.
+impl tuple_seal::Sealed for () {}
+
+impl<Schema: ApplicationSchema> WorthQueryApplicationContributionTuple<Schema> for () {
+    type Configuration = ();
+
+    fn configure(
+        installed_schema: &WorthQueryInstalledApplicationSchema<Schema>,
+        (): Self::Configuration,
+        contracts: WorthQueryApplicationContractCatalog<Schema>,
+    ) -> Result<
+        WorthQueryConfiguredApplicationContributions<Schema>,
+        WorthQueryPrimaryGraphInstallationDenial,
+    > {
+        validate_inventory(installed_schema, Vec::new())?;
+        WorthQueryConfiguredApplicationContributions::prepare(installed_schema, contracts)?
+            .finish(installed_schema)
+    }
+
+    fn contracts(
+        _: &worth_query_declaration::facade::application_schema::ErasedApplicationSchemaDeclaration,
+    ) -> Result<
+        WorthQueryApplicationContractCatalog<Schema>,
+        WorthQueryPrimaryGraphInstallationDenial,
+    > {
+        let catalog = WorthQueryApplicationContractCatalog::default();
+        catalog.validate()?;
+        Ok(catalog)
+    }
+}
+
 macro_rules! contribution_tuple {
     ($($Contribution:ident: $configuration:ident),+) => {
         impl<$($Contribution),+> tuple_seal::Sealed for ($($Contribution,)+) {}
@@ -169,17 +232,10 @@ macro_rules! contribution_tuple {
                 contracts: WorthQueryApplicationContractCatalog<Schema>,
             ) -> Result<WorthQueryConfiguredApplicationContributions<Schema>, WorthQueryPrimaryGraphInstallationDenial> {
                 validate_inventory(installed_schema, vec![$($Contribution::IDENTITY,)+])?;
-                contracts.seal_readiness(installed_schema)?;
-                let (producers, conditionals) = contracts.into_pending();
-                let mut configured = WorthQueryConfiguredApplicationContributions {
-                    factories: WorthQueryApplicationInvariantFactories::for_installed_schema(installed_schema),
-                    handlers: PendingMutationHandlerRegistry::default(),
-                    producers,
-                    conditionals,
-                    resources: Default::default(),
-                    managed_indexes: Default::default(),
-                    readings: super::super::ordinary_read::WorthQueryReadingTable::new(installed_schema),
-                };
+                let mut configured = WorthQueryConfiguredApplicationContributions::prepare(
+                    installed_schema,
+                    contracts,
+                )?;
                 let ($($configuration,)+) = configuration;
                 $(
                     let contribution = installed_schema.contributions().get($Contribution::IDENTITY.as_str())
@@ -194,12 +250,7 @@ macro_rules! contribution_tuple {
                     );
                     $Contribution::configure($configuration, &mut setup)?;
                 )+
-                configured.handlers.seal(installed_schema, &installed_schema.binding_identity())?;
-                configured.producers.validate_complete()?;
-                configured.conditionals.validate_complete()?;
-                configured.resources.validate_complete(installed_schema)?;
-                configured.managed_indexes.validate_complete(installed_schema)?;
-                Ok(configured)
+                configured.finish(installed_schema)
             }
 
             fn contracts(declaration: &worth_query_declaration::facade::application_schema::ErasedApplicationSchemaDeclaration) -> Result<WorthQueryApplicationContractCatalog<Schema>, WorthQueryPrimaryGraphInstallationDenial> {

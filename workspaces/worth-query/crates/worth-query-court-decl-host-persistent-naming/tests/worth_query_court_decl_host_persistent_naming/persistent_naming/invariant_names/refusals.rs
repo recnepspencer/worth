@@ -178,7 +178,9 @@ fn a_duplicate_birth_refuses_the_commit_with_its_exact_naming_denial() {
         },
     );
     match naming_refusal(&outcome) {
-        Some(LineageNameDenial::DuplicateBirth { first, second, .. }) => assert_ne!(first, second),
+        Some(LineageNameDenial::DuplicateBirth { first, second, .. }) => {
+            assert_ne!(*first, second)
+        }
         other => panic!("colliding siblings refuse DuplicateBirth: {other:?} / {outcome:?}"),
     }
     assert!(world.live("s") && !world.live("s1") && !world.live("s2"));

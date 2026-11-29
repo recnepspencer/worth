@@ -1,7 +1,8 @@
 use std::future::Future;
 use std::pin::pin;
-use std::task::{Context, Poll, Waker};
+use std::task::Poll;
 use std::time::{Duration, SystemTime};
+use worth_harness::tooling::future_driver::poll_once;
 
 use worth_query_host::facade::{
     admission::authenticated_principal as authentication,
@@ -109,8 +110,7 @@ pub(super) fn request_scope_with_clock(
 
 pub(super) fn block_on<Output>(future: impl Future<Output = Output>) -> Output {
     let mut future = pin!(future);
-    let mut context = Context::from_waker(Waker::noop());
-    match future.as_mut().poll(&mut context) {
+    match poll_once(future.as_mut()) {
         Poll::Ready(output) => output,
         Poll::Pending => panic!("the local authentication provider completes synchronously"),
     }

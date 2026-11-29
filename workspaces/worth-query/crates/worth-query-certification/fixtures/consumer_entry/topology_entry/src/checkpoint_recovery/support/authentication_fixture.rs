@@ -2,8 +2,9 @@
 use super::*;
 use std::future::Future;
 use std::pin::pin;
-use std::task::{Context, Poll, Waker};
+use std::task::Poll;
 use std::time::Duration;
+use worth_harness::tooling::future_driver::poll_once;
 use worth_query_host::facade::declaration::authentication::WorthQueryExternalPrincipalIdentity;
 
 worth_query_decl::facade::worth_query_authentication_method!(LocalMethod);
@@ -136,8 +137,7 @@ pub(in super::super) fn authenticate_in_realm<Schema: ApplicationSchema + 'stati
 
 fn block_on<Output>(future: impl Future<Output = Output>) -> Output {
     let mut future = pin!(future);
-    let mut context = Context::from_waker(Waker::noop());
-    match future.as_mut().poll(&mut context) {
+    match poll_once(future.as_mut()) {
         Poll::Ready(output) => output,
         Poll::Pending => panic!("the local authentication completes synchronously"),
     }

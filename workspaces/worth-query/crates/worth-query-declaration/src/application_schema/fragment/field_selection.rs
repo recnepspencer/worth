@@ -74,6 +74,7 @@ where
         }
     }
     /// Selects a named column from this record, proving both memberships.
+    #[doc(hidden)]
     pub const fn at<EP, AP>(path: &'static str) -> Self
     where
         A: In<F::Members, (EP, AP), (F, E)>,

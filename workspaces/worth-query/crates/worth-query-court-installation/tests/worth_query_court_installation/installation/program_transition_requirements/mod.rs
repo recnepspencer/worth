@@ -105,7 +105,7 @@ fn installed_pair_comparison_refuses_either_foreign_binding_and_either_unrostere
     assert_eq!(
         source_denial,
         Denial::ForeignSchemaBinding {
-            roster: p.before.binding_identity(),
+            roster: Box::new(p.before.binding_identity()),
             installed: foreign_before.binding_identity(),
         }
     );
@@ -123,7 +123,7 @@ fn installed_pair_comparison_refuses_either_foreign_binding_and_either_unrostere
     assert_eq!(
         target_denial,
         Denial::ForeignSchemaBinding {
-            roster: p.after.binding_identity(),
+            roster: Box::new(p.after.binding_identity()),
             installed: foreign_after.binding_identity(),
         }
     );

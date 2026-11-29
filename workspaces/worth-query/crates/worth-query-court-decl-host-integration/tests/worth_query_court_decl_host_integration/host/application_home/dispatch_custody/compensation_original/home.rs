@@ -87,8 +87,7 @@ impl Owners {
         .unwrap()
         .unwrap_or_else(|refused| panic!("real original Home: {refused:?}"));
         let operation = home
-            .runtime()
-            .runtime()
+            .primary_graph()
             .installed_schema()
             .installed_operation(NoticeOperation::reference())
             .unwrap();
@@ -103,8 +102,7 @@ impl Owners {
             .iter()
             .any(|emission| emission.effect()
                 == operation.contracts().external_effect().effect().unwrap()));
-        home.runtime()
-            .runtime()
+        home.primary_graph()
             .install_external_effect_transport(Arc::new(Rail(
                 self.contacts.clone(),
                 self.payloads.clone(),
@@ -185,8 +183,7 @@ pub fn recover(
     key: u64,
 ) -> Result<WorthQueryRecoveryHandle, WorthQueryRecoveryHandleDenial> {
     admitted(home, key, |phase, admission, binding, input| {
-        home.runtime()
-            .runtime()
+        home.primary_graph()
             .mint_admitted_recovery_handle(phase, admission, binding, input)
     })
 }
@@ -226,20 +223,17 @@ impl Callback {
     pub fn complete(self, home: &Home) {
         let body = self.body.clone();
         let operation = home
-            .runtime()
-            .runtime()
+            .primary_graph()
             .installed_schema()
             .installed_operation(NoticeOperation::reference())
             .unwrap();
         let handle = home
-            .runtime()
-            .runtime()
+            .primary_graph()
             .install_inbound_occurrence_verifier(&operation, Arc::new(self))
             .unwrap();
         let (_, scope) = super::super::super::pending_support::scope();
         let received = home
-            .runtime()
-            .runtime()
+            .primary_graph()
             .receive_inbound_occurrence(&handle, &body, &scope)
             .unwrap();
         assert_eq!(
@@ -250,8 +244,7 @@ impl Callback {
             received.preparation_denial()
         );
         drop(received);
-        home.runtime()
-            .runtime()
+        home.primary_graph()
             .maintain_inbound_occurrences(&handle, std::num::NonZeroUsize::new(16).unwrap(), &scope)
             .unwrap();
     }

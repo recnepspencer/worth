@@ -74,7 +74,7 @@ fn a_parent_scoped_creation_refuses_field_detail_by_shape_and_keeps_its_receipt(
     assert!(!refused.retryable());
 
     // The documented alternative: the governed receipt, reference only.
-    let runtime = home.runtime().runtime();
+    let runtime = home.primary_graph();
     let request = runtime
         .request(&alice.principal, &alice.scope)
         .on_branch(session.branch());

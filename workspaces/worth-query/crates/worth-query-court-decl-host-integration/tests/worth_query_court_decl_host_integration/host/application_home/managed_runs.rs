@@ -33,7 +33,7 @@ fn abandoned_managed_direct_work_preserves_failed_terminal_after_directory_reope
     let running = start_running_managed_work(&home, &scope);
     let attempt = running.identity().to_owned();
     let logical = running.logical_run_identity().to_owned();
-    let retained = home.runtime().runtime().managed_run_obligations();
+    let retained = home.primary_graph().managed_run_obligations();
     let [issued] = retained.as_slice() else {
         panic!("one original managed work");
     };
@@ -70,7 +70,7 @@ fn abandoned_managed_direct_work_preserves_failed_terminal_after_directory_reope
     })
     .unwrap()
     .unwrap_or_else(|cause| panic!("fresh managed owner: {cause:?}"));
-    let rows = home.runtime().runtime().managed_run_obligations();
+    let rows = home.primary_graph().managed_run_obligations();
     let [cold] = rows.as_slice() else {
         panic!("same original managed work");
     };
@@ -87,20 +87,11 @@ fn abandoned_managed_direct_work_preserves_failed_terminal_after_directory_reope
     assert_eq!(pending_support::balance(home.runtime(), &scope), 7);
     assert_eq!(initialized.load(Ordering::SeqCst), 1);
     assert_eq!(contacts.load(Ordering::SeqCst), 0);
-    home.runtime()
-        .runtime()
-        .with_host_advancement(|phase| {
-            home.runtime()
-                .runtime()
-                .discharge_managed_run(&phase, identity)
-        })
+    home.primary_graph()
+        .with_host_advancement(|phase| home.primary_graph().discharge_managed_run(&phase, identity))
         .unwrap()
         .unwrap();
-    assert!(home
-        .runtime()
-        .runtime()
-        .managed_run_obligations()
-        .is_empty());
+    assert!(home.primary_graph().managed_run_obligations().is_empty());
     home.close(&execution)
         .unwrap_or_else(|cause| panic!("discharged managed work: {cause:?}"))
         .reclaim();
@@ -117,7 +108,7 @@ pub(crate) fn start_running_managed_work(
     // Use this Home's actual installed operation, principal, selected product,
     // invariant projection, resource admission and lower managed owners. Stop
     // before World admits an attempt: no future original may be fabricated.
-    let app = home.runtime().runtime();
+    let app = home.primary_graph();
     let external = identity::inspection_authentication::authenticate(app.installed_schema(), scope);
     app.with_host_advancement(|phase| {
         let selected = app.on_branch(app.current_world()).select(&phase).unwrap();

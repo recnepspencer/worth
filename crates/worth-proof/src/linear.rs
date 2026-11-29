@@ -95,14 +95,13 @@ where
     /// between consuming the resource before knowing the outcome and keeping a
     /// second reachable copy. Returning it inside `Err` keeps exactly one
     /// live resource on every path — the retry-safe shape.
-    #[allow(clippy::result_large_err)]
     pub fn try_terminate<E>(
         self,
         decide: impl FnOnce(&Id) -> Result<Terminal, E>,
-    ) -> Result<TerminalReceipt<Id, Terminal, Authority>, (Self, E)> {
+    ) -> Result<TerminalReceipt<Id, Terminal, Authority>, Box<(Self, E)>> {
         match decide(&self.id) {
             Ok(terminal) => Ok(self.terminate(terminal)),
-            Err(error) => Err((self, error)),
+            Err(error) => Err(Box::new((self, error))),
         }
     }
 }
@@ -245,13 +244,14 @@ mod tests {
     fn a_refused_termination_returns_the_resource_rather_than_losing_it() {
         let resource = mint(11);
 
-        let Err((returned, reason)) = resource.try_terminate(|id| {
+        let Err(refusal) = resource.try_terminate(|id| {
             assert_eq!(id, &11);
             Err::<RecoveryEnd, &str>("not yet quiesced")
         }) else {
             panic!("termination should have been refused");
         };
 
+        let (returned, reason) = *refusal;
         assert_eq!(reason, "not yet quiesced");
         // Exactly one resource is live on this path, and it is still usable.
         let receipt = returned.terminate(RecoveryEnd::Completed);

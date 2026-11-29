@@ -339,11 +339,9 @@ fn desktop_temporal_catch_up_enforces_tighter_installed_placement_and_in_flight_
     let cancellable_exec = ExecutionRequest::serial(&cancellable_serial);
     let binding = installed(&home);
     let selected = home
-        .runtime()
-        .runtime()
+        .primary_graph()
         .with_execution_request_advancement(healthy_exec, |phase| {
-            home.runtime()
-                .runtime()
+            home.primary_graph()
                 .on_branch(home.runtime().current_world())
                 .select(&phase)
         })

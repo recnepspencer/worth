@@ -15,9 +15,18 @@ impl OrbitEditor {
 
 struct OrbitPolicy;
 struct EditOrbit;
-worth_query_operation_requires!(CheckOrbit => [EditOrbit]);
-worth_query_operation_requires!(CheckComponents => [EditOrbit]);
-worth_query_operation_requires!(ReplaceNext => [EditOrbit]);
+impl worth_query_declaration::facade::application_schema::OperationRequiresAbility<CheckOrbit>
+    for EditOrbit
+{
+}
+impl worth_query_declaration::facade::application_schema::OperationRequiresAbility<CheckComponents>
+    for EditOrbit
+{
+}
+impl worth_query_declaration::facade::application_schema::OperationRequiresAbility<ReplaceNext>
+    for EditOrbit
+{
+}
 
 pub(super) fn declare<S: OrbitModel>(
     schema: ApplicationSchemaDeclarationBuilder<S>,

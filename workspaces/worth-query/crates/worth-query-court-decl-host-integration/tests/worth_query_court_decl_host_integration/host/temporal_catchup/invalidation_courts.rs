@@ -200,8 +200,7 @@ fn desktop_temporal_catch_up_preserves_earlier_batches_when_later_step_stops() {
 }
 
 fn direct_count(home: &super::program::ReminderHome) -> usize {
-    home.runtime()
-        .runtime()
+    home.primary_graph()
         .inspect_conditional_runtime()
         .retained_direct_delivery_count()
 }
@@ -213,11 +212,9 @@ fn select_branch<'a>(
     'a,
     super::schema::DesktopReminderSchema,
 > {
-    home.runtime()
-        .runtime()
+    home.primary_graph()
         .with_execution_request_advancement(*execution, |phase| {
-            home.runtime()
-                .runtime()
+            home.primary_graph()
                 .on_branch(home.runtime().current_world())
                 .select(&phase)
         })
@@ -240,8 +237,7 @@ fn deliver_direct_gate_change(
     let binding = installed(home);
     let selected = select_branch(home, execution);
     let delivered = home
-        .runtime()
-        .runtime()
+        .primary_graph()
         .with_execution_request_advancement(*execution, |phase| {
             selected.deliver_relational_change_to_conditional(
                 &phase,

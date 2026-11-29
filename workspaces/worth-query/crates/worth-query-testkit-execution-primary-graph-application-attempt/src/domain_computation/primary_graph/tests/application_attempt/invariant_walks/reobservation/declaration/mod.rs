@@ -4,7 +4,10 @@ use worth_query_declaration::facade::application_schema::*;
 use worth_query_declaration::*;
 
 worth_query_operation!(pub ChangeNode for WalkSchema, input ReplaceNextInputBinding);
-worth_query_operation_requires!(ChangeNode => [EditNode]);
+impl worth_query_declaration::facade::application_schema::OperationRequiresAbility<ChangeNode>
+    for EditNode
+{
+}
 worth_query_operation_reads!(ChangeNode => [Node, GroupRoot]);
 
 worth_query_operation_creates!(ChangeNode => [Node]);

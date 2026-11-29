@@ -1,6 +1,6 @@
 -- Production Rust this model mirrors (`python3 specs/proof_mirror_check.py`):
 -- proof-mirror: crates/worth-relational-lineage/src/lineage/authority/posture_validation.rs:34-287 sha256:e2ead63a5134a298529f834ebf9ebf216d4164fb3722dda428455a07e594f993
--- proof-mirror: crates/worth-relational-lineage/src/lineage/authority/name_minting.rs:87-208 sha256:4459ab2ab45f28c435da02fbc021c8a53e65cb5c809f5d7e250effb781796dfb
+-- proof-mirror: crates/worth-relational-lineage/src/lineage/authority/name_minting.rs:87-208 sha256:5f0ae7fa2b88a0ed69d68f5607320990af15e2ea9ceb551487f56711f015ddf4
 
 /-!
 # Commit naming step bound independent of history (Phase 7B-2, RULES §4)

@@ -56,7 +56,7 @@ pub(crate) fn readmit_portable_domain_operation(
         validate_portable_query_bundle_freshly_with_work(canonical_query, limits).map_err(
             |denial| Denial::CanonicalQueryReadmissionDenied {
                 operation_slot: operation_slot.clone(),
-                denial,
+                denial: Box::new(denial),
             },
         )?;
     let query_work_bytes = canonical_query_readmission.logical_work_bytes();

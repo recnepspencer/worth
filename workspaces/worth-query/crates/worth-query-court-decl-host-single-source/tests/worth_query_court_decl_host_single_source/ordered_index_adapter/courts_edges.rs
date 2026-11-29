@@ -130,7 +130,7 @@ fn bounded_memory_ceiling_refuses_and_recovers_on_reopen() {
     );
     let scope = request_scope();
     let principal = authenticate_operator(tight_mem.runtime().installed_schema(), &scope);
-    let request = tight_mem.runtime().runtime().request(&principal, &scope);
+    let request = tight_mem.primary_graph().request(&principal, &scope);
     let mem_title = request
         .query(prefix_q("al"))
         .open_index::<TitlePrefixIndex>();
@@ -157,7 +157,7 @@ fn bounded_memory_ceiling_refuses_and_recovers_on_reopen() {
     let recovered = open_directory_home(&location, &execution, false, &[]);
     let scope = request_scope();
     let principal = authenticate_operator(recovered.runtime().installed_schema(), &scope);
-    let request = recovered.runtime().runtime().request(&principal, &scope);
+    let request = recovered.primary_graph().request(&principal, &scope);
     let ok_title = request
         .query(prefix_q("al"))
         .open_index::<TitlePrefixIndex>()

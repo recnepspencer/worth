@@ -140,7 +140,6 @@ pub use super::primary_graph::{
     WorthQueryConditionalRuntimeInstallationDenial, WorthQueryConditionalRuntimeInstallationDenialKind,
     WorthQueryConditionalRuntimeLifecycleProbe, WorthQueryConditionalRuntimeReinstallationReceipt,
     WorthQueryConditionalSignalDecision, WorthQueryConditionalWritebackSource, WorthQueryCorrectionDerivationDenial,
-    WorthQueryCorrectionHistoryDenial, WorthQueryCorrectionHistoryRecord, WorthQueryCorrectionHistoryState,
     WorthQueryCorrectionLineageBinding, WorthQueryCorrectionOutputProjectionDenial,
     WorthQueryCorrectionRestoredSupportDenial, WorthQueryCorrectionRetentionDenial, WorthQueryCorrectionSelectionDenial,
     WorthQueryCorrectionSourceCoordinates, WorthQueryCorrectionSourceMember, WorthQueryCorrelatedInboundOccurrence,

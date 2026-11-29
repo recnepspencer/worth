@@ -196,8 +196,9 @@ fn a_cross_commit_continuity_rule_change_refuses_typed() {
                 denial.lineage_name_denial(),
                 Some(LineageNameDenial::GroupNaming {
                     scheme_id,
-                    denial: AggregateGroupNamingDenial::ContinuityRuleChanged,
+                    denial,
                 }) if scheme_id == ROOM_GROUP_SCHEME_ID
+                    && matches!(denial.as_ref(), AggregateGroupNamingDenial::ContinuityRuleChanged)
             ),
             "{denial:?}"
         );

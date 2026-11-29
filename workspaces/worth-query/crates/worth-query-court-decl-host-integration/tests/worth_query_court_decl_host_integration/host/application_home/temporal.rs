@@ -261,8 +261,7 @@ fn conditional_temporal_custody_releases_live_cleanup_and_discharges_cold_associ
     let execution = worth_execution::ExecutionRequest::leased(&lease);
     let home = open(&location, &execution);
     let guard = home
-        .runtime()
-        .runtime()
+        .primary_graph()
         .schedule_next_managed_cleanup_on_worker_for_test()
         .unwrap();
     let response = observe(&home, &execution);
@@ -362,8 +361,7 @@ fn conditional_temporal_custody_live_logical_discharge_does_not_republish_cleanu
     let execution = worth_execution::ExecutionRequest::leased(&lease);
     let home = open(&location, &execution);
     let guard = home
-        .runtime()
-        .runtime()
+        .primary_graph()
         .schedule_next_managed_cleanup_on_worker_for_test()
         .unwrap();
     drop(observe(&home, &execution));

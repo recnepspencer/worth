@@ -39,8 +39,7 @@ fn active_reminder(identity: &str, revision: u64, due: u64) -> MutateReminderInp
 }
 
 fn managed_clock_count(home: &ReminderHome) -> usize {
-    home.runtime()
-        .runtime()
+    home.primary_graph()
         .inspect_conditional_runtime()
         .managed_clock_count()
 }
@@ -62,11 +61,9 @@ fn select_current_branch<'a>(
     'a,
     super::schema::DesktopReminderSchema,
 > {
-    home.runtime()
-        .runtime()
+    home.primary_graph()
         .with_execution_request_advancement(*execution, |phase| {
-            home.runtime()
-                .runtime()
+            home.primary_graph()
                 .on_branch(home.runtime().current_world())
                 .select(&phase)
         })
@@ -118,11 +115,10 @@ fn desktop_temporal_live_continuation_survives_fresh_branch_selection() {
         let home = open_directory_home(dir.clone(), fire_log.clone(), auth.clone(), execution);
         mutate_reminder(&home, active_reminder("i1", 1, 10), 1);
         let rejection = home
-            .runtime()
-            .runtime()
+            .primary_graph()
             .reject_next_commit_before_transaction_for_test()
             .unwrap();
-        home.runtime().runtime().lose_next_commit_answer_for_test();
+        home.primary_graph().lose_next_commit_answer_for_test();
         let report = catch_up(&home, 15, execution, 2);
         drop(rejection);
         assert_eq!(
@@ -170,7 +166,7 @@ fn desktop_temporal_retry_original_key_settles_predecessor_custody_before_next_p
     with_leased_request(512 * 1024 * 1024, None, |execution| {
         let home = open_directory_home(dir.clone(), fire_log.clone(), auth.clone(), execution);
         mutate_reminder(&home, active_reminder("i1", 1, 10), 1);
-        home.runtime().runtime().lose_next_commit_answer_for_test();
+        home.primary_graph().lose_next_commit_answer_for_test();
         let report = catch_up(&home, 15, execution, 2);
         assert_eq!(
             report.status(),
@@ -186,8 +182,7 @@ fn desktop_temporal_retry_original_key_settles_predecessor_custody_before_next_p
             .unwrap();
         assert_eq!(managed_clock_count(&home), 2);
 
-        home.runtime()
-            .runtime()
+        home.primary_graph()
             .refuse_next_conditional_decision_publication_for_test();
         assert_retry_published(&mut port, execution, &original);
         assert_eq!(obligations(&home).len(), 1);
@@ -237,9 +232,8 @@ fn desktop_temporal_restored_invalidations_carry_across_same_branch_successor() 
         mutate_reminder(&home, active_reminder("i2", 1, 50), 2);
         controls.set_next_gate_write(None);
 
-        home.runtime().runtime().lose_next_commit_answer_for_test();
-        home.runtime()
-            .runtime()
+        home.primary_graph().lose_next_commit_answer_for_test();
+        home.primary_graph()
             .refuse_next_conditional_decision_publication_for_test();
         let failed = catch_up(&home, 15, execution, 2);
         assert!(matches!(
@@ -299,7 +293,7 @@ fn trigger_active_indeterminate<'a>(
     let mut port = select_current_branch(home, execution)
         .conditional_clock(execution, binding.clock_handle())
         .unwrap();
-    home.runtime().runtime().lose_next_commit_answer_for_test();
+    home.primary_graph().lose_next_commit_answer_for_test();
     let WorthQueryConditionalClockObservationOutcome::Accepted(obs) = port.observe(execution)
     else {
         panic!("active observation must accept");
@@ -325,13 +319,11 @@ fn desktop_temporal_active_wake_reobserve_honors_refused_and_confirmed_finish() 
         let binding = installed(&home);
 
         let (mut port, ob1) = trigger_active_indeterminate(&home, &binding, execution, 15, 1);
-        home.runtime()
-            .runtime()
+        home.primary_graph()
             .refuse_next_conditional_decision_publication_for_test();
         assert_retry_published(&mut port, execution, &ob1);
         assert_eq!(obligations(&home).len(), 1);
-        home.runtime()
-            .runtime()
+        home.primary_graph()
             .refuse_next_conditional_decision_publication_for_test();
         assert!(matches!(
             port.observe(execution),
@@ -379,8 +371,7 @@ fn desktop_temporal_graceful_close_after_active_wake_finish_without_reobserve() 
             let binding = installed(&home);
             let (mut port, ob) = trigger_active_indeterminate(&home, &binding, execution, 15, 1);
             if refuse_first_finish {
-                home.runtime()
-                    .runtime()
+                home.primary_graph()
                     .refuse_next_conditional_decision_publication_for_test();
             }
             assert_retry_published(&mut port, execution, &ob);

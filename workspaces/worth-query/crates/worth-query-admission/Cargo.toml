@@ -16,6 +16,7 @@ worth-query-declaration = { path = "../worth-query-declaration" }
 worth-query-installation = { path = "../worth-query-installation" }
 
 [dev-dependencies]
+worth-harness = { path = "../../../../crates/worth-harness" }
 serde_json = "1"
 worth-query-installation = { path = "../worth-query-installation" }
 

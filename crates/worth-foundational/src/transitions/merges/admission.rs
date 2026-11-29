@@ -155,7 +155,7 @@ impl<T> FoundationalMergeCandidate<T> {
             );
         }
         TransitionOutcome::denied(FoundationalMergeAdmissionDenial::ScopedSelectionDenied(
-            evidence,
+            Box::new(evidence),
         ))
     }
 

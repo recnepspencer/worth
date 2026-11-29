@@ -3002,10 +3002,6 @@ impl<Schema: TopologySchemaBinding> OperationHandler<Schema, RegionTotalsDemandB
         plan.and_then(move |()| decided)
     }
 
-    #[expect(
-        clippy::result_large_err,
-        reason = "The fixture preserves the original typed owner denial."
-    )]
     fn build_candidate(
         &self,
         input: &RegionTotalsDemand,
@@ -3023,7 +3019,6 @@ impl<Schema: TopologySchemaBinding> OperationHandler<Schema, RegionTotalsDemandB
         }
     }
 }
-
 ```
 
 ---
@@ -3762,8 +3757,8 @@ Authorization is relationship-based. An ability is scoped to one entity
 installed policy is a set of paths from the principal entity through ordinary
 relations and field predicates to that scope. Allow paths grant; a matching
 deny path refuses even when an allow path holds. Operations require abilities
-with `worth_query_operation_requires!` and `operation_requires_ability`; there
-are no role tables to keep in step. The compiled
+with `authorize(...)` on a derived action or `requires_abilities` in a declared
+access set. The compiled
 [QMS court](../workspaces/worth-query/crates/worth-query-court-decl-host-macros/tests/worth_query_court_decl_host_macros/rebac_eligibility_dx/access.rs) declares approvers, a separation-of-duties deny
 path for authors, a roster ability and a site-administration ability. To
 declare those paths as typed rules and a role matrix, see
@@ -4685,10 +4680,6 @@ survive process loss.
 
 <!-- compiled: owning_entry.rs -->
 ```rust
-#[allow(
-    clippy::result_large_err,
-    reason = "The example returns the complete original builder and key without allocation"
-)]
 pub fn capture_original<'a, 'p, 's, S, I>(
     request: &WorthQueryApplicationRequest<'a, 'p, 's, S>,
     intent: I,
@@ -4698,11 +4689,11 @@ pub fn capture_original<'a, 'p, 's, S, I>(
     key: <I::Binding as ApplicationMutationBinding<S>>::IdempotencyKey,
 ) -> Result<
     WorthQueryOperationDescription<S, I>,
-    (
+    Box<(
         WorthQueryOperationBuilder<'a, 'p, 's, S, I, WorthQueryMutationSourcePrepared>,
         <I::Binding as ApplicationMutationBinding<S>>::IdempotencyKey,
         WorthQueryOperationInputCaptureDenial,
-    ),
+    )>,
 >
 where
     S: ApplicationSchema,
@@ -4714,6 +4705,7 @@ where
         .preconditions(preconditions)
         .expect_result_set(source)
         .idempotency_owned(key)
+        .map_err(Box::new)
 }
 ```
 

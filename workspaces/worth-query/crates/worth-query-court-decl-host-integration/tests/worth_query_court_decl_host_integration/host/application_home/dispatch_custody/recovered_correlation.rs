@@ -35,11 +35,9 @@ fn observe(
     correlation: &ExternalEffectCorrelationIdentity,
 ) -> WorthQueryCommittedDispatchOutboxObservation {
     let (_, scope) = pending_support::scope();
-    home.runtime()
-        .runtime()
+    home.primary_graph()
         .with_application_advancement(&scope, |phase| {
-            home.runtime()
-                .runtime()
+            home.primary_graph()
                 .observe_committed_dispatch_outbox_by_correlation(&phase, correlation)
         })
         .unwrap()

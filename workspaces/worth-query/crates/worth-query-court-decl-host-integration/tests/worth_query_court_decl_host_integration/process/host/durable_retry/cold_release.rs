@@ -53,7 +53,7 @@ fn writer(outstanding: Outstanding) {
     match outstanding {
         Outstanding::Cleanup => {
             let required = require_cleanup(&home);
-            let [row] = &home.runtime().runtime().managed_cleanup_obligations()[..] else {
+            let [row] = &home.primary_graph().managed_cleanup_obligations()[..] else {
                 panic!("one retained cleanup obligation");
             };
             assert!(row.release.is_none() && row.original.is_some());
@@ -68,7 +68,7 @@ fn writer(outstanding: Outstanding) {
         }
         Outstanding::ActiveRun => {
             let running = start_running_managed_work(&home, &scope);
-            let [row] = &home.runtime().runtime().managed_run_obligations()[..] else {
+            let [row] = &home.primary_graph().managed_run_obligations()[..] else {
                 panic!("one retained managed run");
             };
             assert_eq!(row.posture, QueryManagedRunPosture::Active);
@@ -87,7 +87,7 @@ fn reader(outstanding: Outstanding) {
     let contacts = Arc::new(AtomicUsize::new(0));
     let home = open(false, contacts.clone());
     let expected = recorded();
-    let runtime = home.runtime().runtime();
+    let runtime = home.primary_graph();
     let (_, live) = scope();
     match outstanding {
         Outstanding::Cleanup => {
@@ -152,13 +152,11 @@ fn reader(outstanding: Outstanding) {
         .reclaim();
     let home: Home = open(false, contacts.clone());
     assert!(home
-        .runtime()
-        .runtime()
+        .primary_graph()
         .managed_cleanup_obligations()
         .is_empty());
     assert!(home
-        .runtime()
-        .runtime()
+        .primary_graph()
         .managed_run_obligations()
         .iter()
         .all(|run| run.released()));

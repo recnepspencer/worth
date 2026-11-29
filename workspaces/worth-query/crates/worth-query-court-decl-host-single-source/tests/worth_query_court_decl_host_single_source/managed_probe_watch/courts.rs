@@ -81,7 +81,7 @@ fn cold_reopened_home_opens_created_and_rebuilds_native_and_binary_probes() {
     let recovered = open_directory_home(&location, &execution, false);
     let scope = request_scope();
     let principal = authenticate_operator(recovered.runtime().installed_schema(), &scope);
-    let request = recovered.runtime().runtime().request(&principal, &scope);
+    let request = recovered.primary_graph().request(&principal, &scope);
     let native_q = || FindNative {
         directory: "catalog".into(),
         prefix: "al".into(),

@@ -74,7 +74,6 @@ unsafe_code = "forbid"
 
 [workspace.lints.clippy]
 all = { level = "deny", priority = -1 }
-result_large_err = "allow"
 # Query's counters are phase-carried proof objects whose fields are incremented
 # where work occurs; forcing one initializer would hide that phase ownership.
 field_reassign_with_default = "allow"

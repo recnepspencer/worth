@@ -164,7 +164,7 @@ fn same_commit_and_live_holder_collisions_refuse_duplicate_birth() {
     .expect_err("colliding same-commit siblings must refuse");
     match denial {
         LineageNameDenial::DuplicateBirth { first, second, .. } => {
-            assert_eq!(first, first_holder);
+            assert_eq!(*first, first_holder);
             assert_eq!(second, second_holder);
         }
         other => panic!("expected DuplicateBirth, got {other:?}"),
@@ -196,7 +196,7 @@ fn same_commit_and_live_holder_collisions_refuse_duplicate_birth() {
         live_denial,
         LineageNameDenial::DuplicateBirth {
             identity: committed_id,
-            first: first_holder,
+            first: Box::new(first_holder),
             second: challenger_holder,
         }
     );

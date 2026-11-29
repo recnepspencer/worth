@@ -16,8 +16,7 @@ pub(super) fn verify(
         if continue_original { 9 } else { 8 }
     );
     assert!(home
-        .runtime()
-        .runtime()
+        .primary_graph()
         .product_publication_recovery_page(None, std::num::NonZeroUsize::new(32).unwrap())
         .unwrap()
         .rows()

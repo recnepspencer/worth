@@ -124,8 +124,11 @@ pub(super) struct SourceRoute {
     pub(super) handle: WorthQueryInboundVerifierHandle,
     envelope: Vec<u8>,
 }
-pub(super) fn install(home: &Home, audience: &'static str) -> (SourceRoute, SourceRoute, SourceRoute) {
-    let runtime = home.runtime().runtime();
+pub(super) fn install(
+    home: &Home,
+    audience: &'static str,
+) -> (SourceRoute, SourceRoute, SourceRoute) {
+    let runtime = home.primary_graph();
     let schema = runtime.installed_schema();
     let verifier = Verifier::message(sources::SOURCE, audience);
     let envelope = verifier.envelope.clone();
@@ -163,8 +166,7 @@ pub(super) fn install(home: &Home, audience: &'static str) -> (SourceRoute, Sour
 }
 pub(super) fn probe(home: &Home, route: &SourceRoute) -> Denial {
     let (_, scope) = pending_support::scope();
-    home.runtime()
-        .runtime()
+    home.primary_graph()
         .receive_inbound_occurrence(&route.handle, &route.envelope, &scope)
         .err()
         .expect("these probes have no original dispatch")
@@ -179,7 +181,7 @@ fn source_control_survives(revoke: bool) {
     let home = open(&location, execution, &handlers, true, &rail);
     let (first, sibling, other) = install(&home, "before-close");
     assert_eq!(probe(&home, &first), Denial::UnknownCorrelation);
-    let runtime = home.runtime().runtime();
+    let runtime = home.primary_graph();
     if revoke {
         runtime
             .revoke_inbound_occurrence_source(&first.handle)
@@ -213,8 +215,7 @@ fn source_control_survives(revoke: bool) {
     assert_eq!(probe(&reopened, &fresh_sibling), expected);
     assert_eq!(probe(&reopened, &fresh_other), Denial::UnknownCorrelation);
     reopened
-        .runtime()
-        .runtime()
+        .primary_graph()
         .retire_inbound_occurrence_source(&fresh.handle)
         .unwrap();
     assert_eq!(

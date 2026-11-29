@@ -185,14 +185,55 @@ worth_query_declaration::worth_query_structured_value_binding!(pub PatchAccountD
 worth_query_operation!(pub PatchAccountDraftOperation for IdentityExecutionSchema, input PatchAccountDraftInputBinding;
     writes [AccountNote, AccountScore]
 );
-worth_query_operation_requires!(TouchAccountOperation => [ViewAccount]);
-worth_query_operation_requires!(WrongFieldRetentionOperation => [ViewAccount]);
-worth_query_operation_requires!(ExactStatusRetentionOperation => [ViewAccount]);
-worth_query_operation_requires!(MultiFieldRetentionOperation => [ViewAccount]);
+impl
+    worth_query_declaration::facade::application_schema::OperationRequiresAbility<
+        TouchAccountOperation,
+    > for ViewAccount
+{
+}
+impl
+    worth_query_declaration::facade::application_schema::OperationRequiresAbility<
+        WrongFieldRetentionOperation,
+    > for ViewAccount
+{
+}
+impl
+    worth_query_declaration::facade::application_schema::OperationRequiresAbility<
+        ExactStatusRetentionOperation,
+    > for ViewAccount
+{
+}
+impl
+    worth_query_declaration::facade::application_schema::OperationRequiresAbility<
+        MultiFieldRetentionOperation,
+    > for ViewAccount
+{
+}
 
-worth_query_operation_requires!(MultiTouchOperation => [ViewAccount, EditAccount]);
-worth_query_operation_requires!(ChangeOwnershipOperation => [ManageOwnership]);
-worth_query_operation_requires!(PatchAccountDraftOperation => [ViewAccount]);
+impl
+    worth_query_declaration::facade::application_schema::OperationRequiresAbility<
+        MultiTouchOperation,
+    > for ViewAccount
+{
+}
+impl
+    worth_query_declaration::facade::application_schema::OperationRequiresAbility<
+        MultiTouchOperation,
+    > for EditAccount
+{
+}
+impl
+    worth_query_declaration::facade::application_schema::OperationRequiresAbility<
+        ChangeOwnershipOperation,
+    > for ManageOwnership
+{
+}
+impl
+    worth_query_declaration::facade::application_schema::OperationRequiresAbility<
+        PatchAccountDraftOperation,
+    > for ViewAccount
+{
+}
 
 worth_query_declaration::worth_query_operation_deletes!(TouchAccountOperation => [Account]);
 

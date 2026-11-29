@@ -1,15 +1,29 @@
 use super::super::{creation::CreateNode, feeding::EditFeeds, operation::EditEdges};
 use super::*;
-use worth_query_decl::facade::worth_query_operation_requires;
 
 struct GraphAccess;
 struct EditGraph;
 
-worth_query_operation_requires!(EditEdges => [EditGraph]);
-worth_query_operation_requires!(CreateNode => [EditGraph]);
-worth_query_operation_requires!(EditFeeds => [EditGraph]);
-worth_query_operation_requires!(derived::CountTwoSteps => [EditGraph]);
-worth_query_operation_requires!(operation::CheckUses => [EditGraph]);
+impl worth_query_decl::facade::application_schema::OperationRequiresAbility<EditEdges>
+    for EditGraph
+{
+}
+impl worth_query_decl::facade::application_schema::OperationRequiresAbility<CreateNode>
+    for EditGraph
+{
+}
+impl worth_query_decl::facade::application_schema::OperationRequiresAbility<EditFeeds>
+    for EditGraph
+{
+}
+impl worth_query_decl::facade::application_schema::OperationRequiresAbility<derived::CountTwoSteps>
+    for EditGraph
+{
+}
+impl worth_query_decl::facade::application_schema::OperationRequiresAbility<operation::CheckUses>
+    for EditGraph
+{
+}
 
 pub(super) fn declare<L: LawPolicy>(
     schema: ApplicationSchemaDeclarationBuilder<GraphSchema<L>>,

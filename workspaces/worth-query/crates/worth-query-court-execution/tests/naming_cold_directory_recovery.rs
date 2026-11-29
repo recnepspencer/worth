@@ -58,9 +58,9 @@ fn assert_dup_entity_refuses(
             err,
             ExecutionNamingDenial::RelationalNaming(LineageNameDenial::DuplicateBirth {
                 identity,
-                first: PersistentNameHolder::Entity(first_id),
+                ref first,
                 ..
-            }) if identity == expected_id && first_id == expected_entity
+            }) if identity == expected_id && first.as_ref() == &PersistentNameHolder::Entity(expected_entity)
         ),
         "unexpected duplicate entity refusal: {err:?}"
     );
@@ -95,9 +95,9 @@ fn assert_dup_seam_refuses(
             err,
             ExecutionNamingDenial::RelationalNaming(LineageNameDenial::DuplicateBirth {
                 identity,
-                first: PersistentNameHolder::Relation(first_id),
+                ref first,
                 ..
-            }) if identity == expected_id && first_id == expected_rel
+            }) if identity == expected_id && first.as_ref() == &PersistentNameHolder::Relation(expected_rel)
         ),
         "unexpected duplicate relation refusal: {err:?}"
     );

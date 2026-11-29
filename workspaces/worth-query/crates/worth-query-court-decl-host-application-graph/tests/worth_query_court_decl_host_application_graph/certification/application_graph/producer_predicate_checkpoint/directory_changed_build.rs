@@ -82,8 +82,7 @@ fn directory_changed_build_reuses_original_output_until_new_implementation_is_de
 
     let home = open(build_a, false);
     assert_eq!(
-        home.runtime()
-            .runtime()
+        home.primary_graph()
             .producer_contacts_on_this_thread_for_test(),
         0,
         "same-build open cannot contact the producer"
@@ -123,8 +122,7 @@ fn directory_changed_build_reuses_original_output_until_new_implementation_is_de
 
     let home = open(build_b, false);
     assert_eq!(
-        home.runtime()
-            .runtime()
+        home.primary_graph()
             .producer_contacts_on_this_thread_for_test(),
         0,
         "changed-build open cannot eagerly regenerate output"

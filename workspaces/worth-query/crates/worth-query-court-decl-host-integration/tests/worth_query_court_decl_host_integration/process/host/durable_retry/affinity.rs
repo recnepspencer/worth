@@ -18,7 +18,7 @@ fn inherited_directory_key_refuses_a_sibling_product_affinity() {
     let original = set(home.runtime(), &live, 0x7375626c696e67, 8).unwrap();
     assert!(matches!(original, Outcome::Committed { result: 8, .. }));
     let (_, live) = scope();
-    let application = home.runtime().runtime();
+    let application = home.primary_graph();
     let sibling = application
         .with_application_advancement(&live, |phase| {
             application
@@ -76,7 +76,7 @@ fn finish_sibling_creation(
     >,
     mut original: WorthQueryProductBranchCreationRecovery,
 ) -> WorthQueryProductBranch {
-    let application = home.runtime().runtime();
+    let application = home.primary_graph();
     let deadline = std::time::Instant::now() + Duration::from_secs(120);
     loop {
         assert!(
@@ -133,7 +133,7 @@ fn reopened_home_refuses_the_prior_open_branch_selector_before_effect() {
         )
     })
     .unwrap();
-    let stale = home.runtime().runtime().current_world();
+    let stale = home.primary_graph().current_world();
     let (_, live) = scope();
     assert!(matches!(
         set(home.runtime(), &live, 0x7374616c65, 8).unwrap(),
@@ -155,7 +155,7 @@ fn reopened_home_refuses_the_prior_open_branch_selector_before_effect() {
     })
     .unwrap();
     let principal = identity::inspection_authentication::authenticate(
-        home.runtime().runtime().installed_schema(),
+        home.primary_graph().installed_schema(),
         &live,
     );
     let answer = home

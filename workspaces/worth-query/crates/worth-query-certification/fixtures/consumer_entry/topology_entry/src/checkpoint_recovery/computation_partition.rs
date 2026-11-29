@@ -129,8 +129,12 @@ trait RegionTotalsBinding: 'static {
 pub(crate) fn declare<Schema: TopologySchemaBinding>(
     schema: ApplicationSchemaDeclarationBuilder<Schema>,
 ) -> ApplicationSchemaDeclarationBuilder<Schema> {
+    let schema = crate::operation_authorization::require_body_editor(
+        demand::declare(schema),
+        region_output::TotalRegionOutput::reference::<Schema>(),
+    );
     oracle::collection::lifecycle::declare(entry_correction::declare(entry_edit::declare(
-        region_output::declare(demand::declare(schema)),
+        region_output::declare(schema),
     )))
 }
 

@@ -49,8 +49,7 @@ fn concurrent_identical_directory_keys_publish_one_original_receipt() {
     let execution = worth_execution::ExecutionRequest::leased(&lease);
     let home = pending_support::open(execution, contacts.clone());
     let before = home
-        .runtime()
-        .runtime()
+        .primary_graph()
         .world_history_snapshot_for_test()
         .installed_commits();
     let fresh = AtomicUsize::new(0);
@@ -95,8 +94,7 @@ fn concurrent_identical_directory_keys_publish_one_original_receipt() {
     }
     assert_eq!(fresh.load(Ordering::SeqCst), 1);
     assert_eq!(
-        home.runtime()
-            .runtime()
+        home.primary_graph()
             .world_history_snapshot_for_test()
             .installed_commits(),
         before + 1

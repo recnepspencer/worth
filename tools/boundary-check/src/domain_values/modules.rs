@@ -245,25 +245,27 @@ impl Sources<'_> {
         Ok(expanded)
     }
     pub fn find_sources(&self, source: &str) -> Result<Vec<Vec<String>>, String> {
-        // Longest real crate-root directory owns a source, not a caller mapping.
-        let mut roots: Vec<_> = self
-            .roots
-            .iter()
-            .filter(|(_, root)| {
-                root.rsplit_once('/')
-                    .is_some_and(|(directory, _)| source.starts_with(&format!("{directory}/")))
-            })
-            .collect();
-        roots.sort_by_key(|(_, path)| std::cmp::Reverse(path.rsplit_once('/').unwrap().0.len()));
-        let Some((_, nearest)) = roots.first() else {
+        let mut roots = self.containing_roots(source);
+        if roots.is_empty() {
+            // A literal path or include can place a module outside its crate
+            // directory. Source text narrows the candidate roots; only the
+            // actual module traversal below can establish a mount.
+            let filename = source.rsplit('/').next().unwrap_or(source);
+            roots = self
+                .files
+                .iter()
+                .filter(|(path, text)| path.ends_with(".rs") && text.contains(filename))
+                .flat_map(|(path, _)| self.containing_roots(path))
+                .collect();
+            roots.sort_unstable();
+            roots.dedup();
+        }
+        if roots.is_empty() {
             return Err(format!("no Cargo crate owns {source}"));
-        };
-        let directory = nearest.rsplit_once('/').unwrap().0;
+        }
         let mut found = Vec::new();
-        for (root, path) in roots {
-            if path.rsplit_once('/').unwrap().0 == directory {
-                self.find(&self.root(root)?, source, &mut found, 0)?;
-            }
+        for root in roots {
+            self.find(&self.root(root)?, source, &mut found, 0)?;
         }
         if found.is_empty() {
             return Err(format!(
@@ -272,6 +274,28 @@ impl Sources<'_> {
             ));
         }
         Ok(found)
+    }
+
+    fn containing_roots(&self, source: &str) -> Vec<&str> {
+        // The longest enclosing root directory selects the owning crate.
+        let roots = self
+            .roots
+            .iter()
+            .filter_map(|(name, path)| {
+                let (directory, _) = path.rsplit_once('/')?;
+                source
+                    .strip_prefix(directory)?
+                    .starts_with('/')
+                    .then_some((name, directory.len()))
+            })
+            .collect::<Vec<_>>();
+        let Some(nearest) = roots.iter().map(|(_, depth)| *depth).max() else {
+            return Vec::new();
+        };
+        roots
+            .into_iter()
+            .filter_map(|(name, depth)| (depth == nearest).then_some(name.as_str()))
+            .collect()
     }
     fn find(
         &self,

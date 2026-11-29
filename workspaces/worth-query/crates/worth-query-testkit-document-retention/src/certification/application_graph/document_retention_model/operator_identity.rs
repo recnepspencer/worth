@@ -113,13 +113,20 @@ pub fn method() -> WorthQueryAuthenticationMethod {
 }
 
 pub fn block_on<F: Future>(future: F) -> F::Output {
+    struct WakeDriver(std::thread::Thread);
+    impl std::task::Wake for WakeDriver {
+        fn wake(self: std::sync::Arc<Self>) {
+            self.0.unpark();
+        }
+    }
+
     let mut future = pin!(future);
-    let waker = Waker::noop();
-    let mut context = Context::from_waker(waker);
+    let waker = Waker::from(std::sync::Arc::new(WakeDriver(std::thread::current())));
+    let mut context = Context::from_waker(&waker);
     loop {
         match future.as_mut().poll(&mut context) {
             Poll::Ready(output) => return output,
-            Poll::Pending => std::thread::yield_now(),
+            Poll::Pending => std::thread::park(),
         }
     }
 }

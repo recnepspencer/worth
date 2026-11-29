@@ -3,11 +3,35 @@ use super::*;
 
 worth_query_policy!(ContentEdits in Schema);
 worth_query_ability!(EditContent scoped_to Record, in Schema);
-worth_query_operation_requires!(operation::Change => [EditContent]);
-worth_query_operation_requires!(revision::ReviseSamples => [EditContent]);
-worth_query_operation_requires!(created_content::Create => [EditContent]);
-worth_query_operation_requires!(source::expectation::ReadSource => [EditContent]);
-worth_query_operation_requires!(source::optional_aspect::operation::EditOptionalSamples => [EditContent]);
+impl
+    worth_query_declaration::facade::application_schema::OperationRequiresAbility<operation::Change>
+    for EditContent
+{
+}
+impl
+    worth_query_declaration::facade::application_schema::OperationRequiresAbility<
+        revision::ReviseSamples,
+    > for EditContent
+{
+}
+impl
+    worth_query_declaration::facade::application_schema::OperationRequiresAbility<
+        created_content::Create,
+    > for EditContent
+{
+}
+impl
+    worth_query_declaration::facade::application_schema::OperationRequiresAbility<
+        source::expectation::ReadSource,
+    > for EditContent
+{
+}
+impl
+    worth_query_declaration::facade::application_schema::OperationRequiresAbility<
+        source::optional_aspect::operation::EditOptionalSamples,
+    > for EditContent
+{
+}
 
 pub(super) fn declare(
     schema: ApplicationSchemaDeclarationBuilder<Schema>,

@@ -46,8 +46,7 @@ impl Owners {
             }),
         );
         let rail = ScriptedRail::answering(outcomes);
-        home.runtime()
-            .runtime()
+        home.primary_graph()
             .install_external_effect_transport(rail.clone())
             .unwrap();
         rail.home
@@ -124,8 +123,7 @@ pub(super) fn admitted<R>(
 }
 pub(super) fn status(home: &Home, key: u64) -> WorthQueryRecoveryClaimStatus {
     admitted(home, key, |phase, admission, binding, _| {
-        home.runtime()
-            .runtime()
+        home.primary_graph()
             .resolve_admitted_recovery_claim_status(phase, admission, binding)
             .unwrap()
             .expect("actual keyed original")
@@ -133,8 +131,7 @@ pub(super) fn status(home: &Home, key: u64) -> WorthQueryRecoveryClaimStatus {
 }
 pub(super) fn recover(home: &Home, key: u64) -> WorthQueryRecoveryHandle {
     admitted(home, key, |phase, admission, binding, input| {
-        home.runtime()
-            .runtime()
+        home.primary_graph()
             .mint_admitted_recovery_handle(phase, admission, binding, input)
     })
     .unwrap()
@@ -143,13 +140,8 @@ pub(super) fn mint(
     home: &Home,
     receipt: &WorthQueryApplicationCommitReceipt,
 ) -> WorthQueryRecoveryHandle {
-    home.runtime()
-        .runtime()
-        .with_host_advancement(|phase| {
-            home.runtime()
-                .runtime()
-                .mint_recovery_handle(&phase, receipt)
-        })
+    home.primary_graph()
+        .with_host_advancement(|phase| home.primary_graph().mint_recovery_handle(&phase, receipt))
         .unwrap()
         .unwrap()
 }

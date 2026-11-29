@@ -69,7 +69,7 @@ fn reopened_home_refuses_prior_open_capability_before_disclosing_new_observation
     })
     .unwrap()
     .unwrap_or_else(|refused| opening_failed("capability writer", &refused));
-    let app = home.runtime().runtime();
+    let app = home.primary_graph();
     let external = identity::inspection_authentication::authenticate(app.installed_schema(), &live);
     let access = app
         .with_application_advancement(&live, |phase| {
@@ -110,7 +110,7 @@ fn reopened_home_refuses_prior_open_capability_before_disclosing_new_observation
     })
     .unwrap()
     .unwrap_or_else(|refused| opening_failed("capability reader", &refused));
-    let app = home.runtime().runtime();
+    let app = home.primary_graph();
     let external = identity::inspection_authentication::authenticate(app.installed_schema(), &live);
     let request = home.runtime().request(&external, &live);
     let read = || {

@@ -18,14 +18,13 @@ fn atomic_dispatch_completed_on_retry_waits_for_signed_publication_across_reopen
     let (_, scope) = pending_support::scope();
     let effect = emit_notice(&home, AtomicNoticeIntent(0x8423), 0x8423, &scope);
     assert!(matches!(
-        home.runtime()
-            .runtime()
+        home.primary_graph()
             .durable_dispatch_custody(&effect.token)
             .and_then(|custody| custody.observation()),
         Some(Observation::Unresolved(_))
     ));
     let dispatch = |home: &Home, rail: &ScriptedRail| {
-        let runtime = home.runtime().runtime();
+        let runtime = home.primary_graph();
         runtime
             .with_application_advancement(&scope, |phase| {
                 let owner = runtime
@@ -43,8 +42,7 @@ fn atomic_dispatch_completed_on_retry_waits_for_signed_publication_across_reopen
     };
     assert!(dispatch(&home, &rail).unwrap().is_external_completion());
     assert_eq!(
-        home.runtime()
-            .runtime()
+        home.primary_graph()
             .durable_dispatch_custody(&effect.token)
             .and_then(|custody| custody.observation()),
         Some(Observation::Completed)
@@ -161,16 +159,13 @@ fn a_transport_winning_an_accepted_callback_retries_its_no_effect_ack_before_exp
     // Lower-owner race court: a second actual physical observation wins World
     // while the admitted callback still holds its publication claim.
     let correlation = effect.correlation;
-    home.runtime()
-        .runtime()
+    home.primary_graph()
         .with_application_advancement(&scope, |phase| {
             let owner = home
-                .runtime()
-                .runtime()
+                .primary_graph()
                 .observe_committed_dispatch_outbox_by_correlation(&phase, &correlation)
                 .unwrap();
-            home.runtime()
-                .runtime()
+            home.primary_graph()
                 .perform_committed_external_dispatch_for_test(
                     &phase.borrowed_request_for_test(),
                     &phase,

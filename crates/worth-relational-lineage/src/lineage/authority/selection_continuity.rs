@@ -215,7 +215,7 @@ pub(super) fn plan(
         if let Some(first) = restored_names.insert(name, holder.clone()) {
             return Err(LineageNameDenial::DuplicateBirth {
                 identity: name,
-                first,
+                first: Box::new(first),
                 second: holder,
             });
         }
@@ -231,7 +231,7 @@ pub(super) fn plan(
                 let Some((retired_target, source_lineage)) = retiring.remove(&name) else {
                     return Err(LineageNameDenial::DuplicateBirth {
                         identity: name,
-                        first: live.clone(),
+                        first: Box::new(live.clone()),
                         second: holder,
                     });
                 };

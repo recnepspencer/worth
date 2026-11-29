@@ -32,7 +32,10 @@ worth_query_structured_value_binding!(pub InputBinding for ReplaceTarget {identi
 worth_query_structured_value_binding!(pub ResultBinding for Replaced {identity:"proposal-application.replace-target.result.v1"});
 worth_query_structured_value_binding!(pub DenialBinding for Denial {identity:"proposal-application.replace-target.denial.v1"});
 worth_query_operation!(pub Replace for Schema,input InputBinding);
-worth_query_operation_requires!(Replace=>[ManageTargets]);
+impl worth_query_decl::facade::application_schema::OperationRequiresAbility<Replace>
+    for ManageTargets
+{
+}
 worth_query_operation_reads!(Replace => [Model, Target, ModelTarget]);
 
 worth_query_operation_creates!(Replace=>[Target]);

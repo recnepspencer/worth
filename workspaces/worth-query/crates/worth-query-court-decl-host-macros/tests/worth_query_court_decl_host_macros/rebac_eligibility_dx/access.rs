@@ -4,9 +4,7 @@
 //! operators and site readers page the site's documents.
 use worth_query_decl::facade::application_schema::fragment::Registration;
 use worth_query_decl::facade::application_schema::*;
-use worth_query_decl::facade::{
-    worth_query_ability, worth_query_operation_requires, worth_query_policy,
-};
+use worth_query_decl::facade::{worth_query_ability, worth_query_policy};
 
 use super::roles::{AssignDocumentRoleOp, PublishDocumentOp, RevokeAssignmentOp};
 use super::schema::*;
@@ -20,10 +18,22 @@ worth_query_policy!(pub RosterPolicy in QmsSchema);
 worth_query_policy!(pub AdministrationPolicy in QmsSchema);
 worth_query_policy!(pub ReadingPolicy in QmsSchema);
 
-worth_query_operation_requires!(ApproveDocumentOp => [Approve]);
-worth_query_operation_requires!(AssignDocumentRoleOp => [ManageOperators]);
-worth_query_operation_requires!(RevokeAssignmentOp => [ManageOperators]);
-worth_query_operation_requires!(PublishDocumentOp => [ManageOperators]);
+impl worth_query_decl::facade::application_schema::OperationRequiresAbility<ApproveDocumentOp>
+    for Approve
+{
+}
+impl worth_query_decl::facade::application_schema::OperationRequiresAbility<AssignDocumentRoleOp>
+    for ManageOperators
+{
+}
+impl worth_query_decl::facade::application_schema::OperationRequiresAbility<RevokeAssignmentOp>
+    for ManageOperators
+{
+}
+impl worth_query_decl::facade::application_schema::OperationRequiresAbility<PublishDocumentOp>
+    for ManageOperators
+{
+}
 
 /// Operator → Holds → an active `role` assignment.
 fn holding(role: &str) -> ApplicationAuthorizationPathBuilder<QmsSchema, Assignment, Operator> {

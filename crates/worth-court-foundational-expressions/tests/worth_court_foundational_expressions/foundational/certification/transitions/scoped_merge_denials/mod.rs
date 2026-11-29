@@ -288,7 +288,9 @@ fn selected_scope_denials_preserve_every_scope_specific_denial_family() {
             .deny_selected_scope(expected.clone());
         assert_admission_denial(
             actual,
-            worth_foundational::FoundationalMergeAdmissionDenial::ScopedSelectionDenied(expected),
+            worth_foundational::FoundationalMergeAdmissionDenial::ScopedSelectionDenied(
+                Box::new(expected),
+            ),
         );
     }
 }

@@ -87,6 +87,12 @@ impl WorthQueryInstalledConditionalOperation<TestSchema> for InstalledClock {
     ) -> Option<Arc<worth_runtime_bridge::facade::BridgeInstalledConditionalLowering>> {
         None
     }
+    fn selected_clock(
+        &self,
+        _: &worth_query_execution::facade::product::WorthQueryProductBranchReadIdentity,
+    ) -> Option<&worth_runtime_bridge::facade::BridgeManagedClockBinding> {
+        None
+    }
 
     fn select_product_binding(
         &mut self,

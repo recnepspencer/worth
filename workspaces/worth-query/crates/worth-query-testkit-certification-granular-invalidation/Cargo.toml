@@ -12,6 +12,7 @@ test = false
 doctest = false
 
 [dependencies]
+worth-harness = { path = "../../../../crates/worth-harness" }
 worth-execution = { path = "../../../../crates/worth-execution" }
 worth-foundational = { path = "../../../../crates/worth-foundational" }
 worth-query-execution = { path = "../worth-query-execution" }

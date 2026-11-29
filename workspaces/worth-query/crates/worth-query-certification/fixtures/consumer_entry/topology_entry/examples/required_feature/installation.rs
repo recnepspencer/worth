@@ -1,12 +1,8 @@
-#![allow(
-    clippy::result_large_err,
-    reason = "The fixture drives the real installation and Home owners, whose refusals hand back the original owner"
-)]
+use worth_harness::tooling::future_driver::poll_once;
 use super::*;
 use std::{
-    future::Future,
     pin::pin,
-    task::{Context, Poll, Waker},
+    task::Poll,
     time::{Duration, SystemTime},
 };
 use worth_query_host::facade::declaration::authentication::{
@@ -261,10 +257,7 @@ pub fn authenticate(
     .unwrap();
     let principal = {
         let mut future = pin!(adapter.authenticate((), &scope));
-        match future
-            .as_mut()
-            .poll(&mut Context::from_waker(Waker::noop()))
-        {
+        match poll_once(future.as_mut()) {
             Poll::Ready(result) => result.unwrap(),
             Poll::Pending => panic!("local authentication completes immediately"),
         }

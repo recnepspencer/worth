@@ -192,7 +192,7 @@ fn directory_home_cold_reopen_rebuilds_both_ordered_indexes() {
     let reopened = open_directory_home(&location, &execution, false, &[]);
     let scope = request_scope();
     let principal = authenticate_operator(reopened.runtime().installed_schema(), &scope);
-    let request = reopened.runtime().runtime().request(&principal, &scope);
+    let request = reopened.primary_graph().request(&principal, &scope);
 
     let title_idx = request
         .query(prefix_q("al"))

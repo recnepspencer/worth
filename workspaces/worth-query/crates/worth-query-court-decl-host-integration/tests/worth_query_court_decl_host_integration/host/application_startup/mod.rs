@@ -91,7 +91,7 @@ pub(super) fn local_principal(
     lifetime: Duration,
 ) -> WorthQueryAdmittedAuthenticationAdapter<Schema, WorthQueryLocalProcessPrincipal> {
     admit_authentication_adapter(
-        home.runtime().runtime().installed_schema(),
+        home.primary_graph().installed_schema(),
         admission(clock),
         WorthQueryLocalProcessPrincipal::new(issuer(subject), HostAudience, TestMethod, lifetime)
             .unwrap(),
