@@ -271,12 +271,6 @@ impl<Schema, Operation, Input, Scope>
     fn original_mutation_binding(&self) -> Option<std::any::TypeId> {
         Self::original_mutation_binding(self)
     }
-    fn retain_original_inspection_disclosure(
-        &mut self,
-        disclosure: Option<Arc<OriginalSourceInspectionDisclosure>>,
-    ) {
-        Self::retain_original_inspection_disclosure(self, disclosure)
-    }
     fn original_program(&self) -> Option<&Arc<OriginalProgramMeaning>> {
         Self::original_program(self)
     }

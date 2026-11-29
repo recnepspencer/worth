@@ -39,7 +39,6 @@ use crate::domain_computation::authorization::{
 };
 use crate::domain_computation::execution_runtime::WorthQueryRuntimeAuthorityIdentity;
 use crate::domain_computation::primary_graph::application_query::ObservedQueryExpressionContext;
-use crate::domain_computation::primary_graph::source_disclosure::OriginalSourceInspectionDisclosure;
 use crate::domain_computation::primary_graph::{
     ComputationPrior, DecisionContextUse, MutationHandlerExecutionDenial, OriginalProgramMeaning,
     RequiredOutputDemandContext, WorthQueryApplicationObservedFact,
@@ -182,10 +181,6 @@ pub trait AdmittedOperationExecutionPort<Schema, Operation, Input, Scope>: Sized
     fn take_mandatory_review_binding(&mut self) -> Option<WorthQueryMandatoryReviewBinding>;
     fn original_scope(&self) -> Option<&Arc<WorthQueryObservedScopeSelector>>;
     fn original_mutation_binding(&self) -> Option<std::any::TypeId>;
-    fn retain_original_inspection_disclosure(
-        &mut self,
-        disclosure: Option<Arc<OriginalSourceInspectionDisclosure>>,
-    );
     fn original_program(&self) -> Option<&Arc<OriginalProgramMeaning>>;
     fn record_request_identity_work_inner(&mut self, work: ApplicationCanonicalWork);
     fn retain_execution_canonical_work(&mut self, work: WorthQueryCanonicalWorkEvidence);

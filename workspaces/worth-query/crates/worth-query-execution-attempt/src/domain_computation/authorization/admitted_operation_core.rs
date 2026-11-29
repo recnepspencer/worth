@@ -26,6 +26,13 @@ use crate::domain_computation::primary_graph::WorthQueryBoundMutationPreconditio
 /// let _ = WorthQueryAdmittedOperation::retain_original;
 /// ```
 ///
+/// ```compile_fail,E0624
+/// use worth_query_execution_attempt::facade::authorization::WorthQueryAdmittedOperation;
+/// fn replace_source_disclosure(admitted: &mut WorthQueryAdmittedOperation) {
+///     admitted.retain_original_inspection_disclosure(None);
+/// }
+/// ```
+///
 /// ```compile_fail,E0616
 /// use worth_query_execution_attempt::facade::authorization::WorthQueryAdmittedOperation;
 /// fn replace_record(admitted: &mut WorthQueryAdmittedOperation) {

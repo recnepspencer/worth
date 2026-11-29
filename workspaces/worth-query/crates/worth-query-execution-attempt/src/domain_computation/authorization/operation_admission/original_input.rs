@@ -76,7 +76,7 @@ impl WorthQueryAdmittedOperation {
             })
     }
 
-    pub fn retain_original_inspection_disclosure(
+    pub(crate) fn retain_original_inspection_disclosure(
         &mut self,
         disclosure: Option<std::sync::Arc<crate::domain_computation::primary_graph::source_disclosure::OriginalSourceInspectionDisclosure>>,
     ) {
