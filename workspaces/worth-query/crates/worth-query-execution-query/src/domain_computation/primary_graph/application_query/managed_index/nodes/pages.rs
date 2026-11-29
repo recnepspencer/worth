@@ -4,3 +4,8 @@ pub use worth_relational::facade::indexes::{NodePages, PageEdit};
 pub mod inspection {
     pub use worth_relational::facade::indexes::PageInspection;
 }
+
+#[cfg(test)]
+mod edit;
+#[cfg(test)]
+mod tests;

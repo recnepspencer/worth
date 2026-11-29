@@ -34,9 +34,9 @@ mod execution;
 pub use execution::{RuntimeWorldBuildDenial, RuntimeWorldExecutionPlacement};
 mod public_owner;
 mod service_ports;
-#[cfg(test)]
-pub(crate) use builder::RuntimeWorldOwnerBuilder;
-pub use builder::RuntimeWorldUnboundHomeBuilder;
+pub use builder::{
+    MissingRuntimeWorldInput, RuntimeWorldOwnerBuilder, RuntimeWorldUnboundHomeBuilder,
+};
 pub use public_owner::RuntimeWorldOwner;
 pub use service_ports::*;
 
