@@ -9,9 +9,7 @@ use crate::physical_runtime::{
 };
 use crate::pin_table::{RootPinDenial, RootPinDropPolicy, RootPinId, RootPinState};
 use std::{error::Error, fmt};
-use worth_execution::{
-    ExecutionInterruptionViewDenial, ExecutionRequest, WorkCeilingDenial,
-};
+use worth_execution::{ExecutionInterruptionViewDenial, ExecutionRequest, WorkCeilingDenial};
 
 #[derive(Debug)]
 pub enum PhysicalRootPinRequestDenial {
@@ -203,16 +201,13 @@ fn deadline(
 }
 
 fn classify_request(cause: OrderedJournalPublicationFailure) -> WriteStop {
-    if let OrderedJournalPublicationFailure::OwnedStart(cause) = &cause {
-        match cause.as_ref() {
-            OrderedJournalOperationFailure::OriginalRequestStopped(stop) => {
-                return WriteStop::Admission(Denial::Request(WorkCeilingDenial::Stopped(*stop)));
-            }
-            OrderedJournalOperationFailure::Busy => {
-                return WriteStop::Publication(AppendFate::NoEffect)
-            }
-            _ => {}
-        }
+    if let Some(stop) = cause.request_stop_before_submission() {
+        return WriteStop::Admission(Denial::Request(WorkCeilingDenial::Stopped(stop)));
+    }
+    if matches!(&cause, OrderedJournalPublicationFailure::OwnedStart(start)
+        if matches!(start.as_ref(), OrderedJournalOperationFailure::Busy))
+    {
+        return WriteStop::Publication(AppendFate::NoEffect);
     }
     WriteStop::Publication(classify(cause))
 }

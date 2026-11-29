@@ -211,6 +211,29 @@ pub enum OrderedJournalPublicationFailure {
     Read(OrderedJournalReadFailure),
 }
 
+impl OrderedJournalPublicationFailure {
+    /// Returns the original request stop when the journal can prove this call
+    /// never submitted a mutation.
+    pub fn request_stop_before_submission(&self) -> Option<worth_execution::MapKernelStop> {
+        let cause = match self {
+            Self::OwnedStart(cause) => cause.as_ref(),
+            Self::OwnedPublication(custody)
+                if matches!(
+                    custody.cause(),
+                    OrderedJournalOperationFailure::OriginalRequestStopped(_)
+                ) && custody.observe().mutation_identity().is_none() =>
+            {
+                custody.cause()
+            }
+            _ => return None,
+        };
+        match cause {
+            OrderedJournalOperationFailure::OriginalRequestStopped(stop) => Some(*stop),
+            _ => None,
+        }
+    }
+}
+
 impl std::fmt::Debug for OrderedJournalPublicationFailure {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {

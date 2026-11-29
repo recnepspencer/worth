@@ -1,6 +1,8 @@
 //! Archive a product reference while retaining its exact head and provenance.
 use super::*;
-use crate::branch::RuntimeWorldBranchArchiveDenial as Denial;
+use crate::branch::{
+    ProductBranchReferenceCellDenial as CellDenial, RuntimeWorldBranchArchiveDenial as Denial,
+};
 use crate::durability::{
     WorldArtifactInput, WorldBranchClosure, WorldDurableArtifact,
     WorldDurablePublicationStop as Stop, WorldDurableSettlementStop as Settlement, WorldHeadInput,
@@ -40,9 +42,11 @@ where
             .map_err(|_| Denial::Busy)?
             .active
             != 0
-            || self.state.recovery.snapshot().installed != 0
         {
             return Err(Denial::Busy);
+        }
+        if self.state.recovery.snapshot().installed != 0 {
+            return Err(Denial::RecoveryPending);
         }
         if !self.branch_service_is_available() {
             return Err(Denial::OwnerUnavailable);
@@ -71,7 +75,13 @@ where
             return Err(Denial::ActiveBranch);
         }
         super::port::admit_branch_gesture(execution).map_err(Denial::Request)?;
-        let (permit, snapshot) = cell.begin_durable_retirement().map_err(|_| Denial::Busy)?;
+        let (permit, snapshot) =
+            cell.begin_durable_retirement()
+                .map_err(|denial| match denial {
+                    CellDenial::RecoveryRequired => Denial::ReopenRequired,
+                    CellDenial::MovementInFlight => Denial::Busy,
+                    _ => Denial::BranchUnavailable,
+                })?;
         if let Some(binding) = self.state.durable.as_ref() {
             let subject = WorldHeadInput::from_snapshot(&snapshot).and_then(|head| {
                 WorldDurableArtifact::from_input(
@@ -96,9 +106,13 @@ where
                     permit.proven_no_effect();
                     return Err(Denial::Durable(refusal.into_cause()));
                 }
-                Err(Settlement::Publication(Stop::Busy | Stop::BlockedByPriorBarrier { .. })) => {
+                Err(Settlement::Publication(Stop::Busy)) => {
                     permit.proven_no_effect();
                     return Err(Denial::Busy);
+                }
+                Err(Settlement::Publication(Stop::BlockedByPriorBarrier { .. })) => {
+                    permit.proven_no_effect();
+                    return Err(Denial::ReopenRequired);
                 }
                 Err(Settlement::PendingRequest(cause)) => {
                     return Err(Denial::PendingRequest(cause))

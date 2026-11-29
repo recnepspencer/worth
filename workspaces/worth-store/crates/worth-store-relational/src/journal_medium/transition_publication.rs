@@ -94,16 +94,13 @@ fn no_effect(detail: impl Into<String>) -> Fate<String> {
 }
 
 fn classify(cause: Failure) -> Fate<String> {
+    if let Some(stop) = cause.request_stop_before_submission() {
+        return no_effect(WorkCeilingDenial::Stopped(stop).to_string());
+    }
     match cause {
-        Failure::OwnedStart(cause) => match *cause {
-            OrderedJournalOperationFailure::OriginalRequestStopped(stop) => {
-                no_effect(WorkCeilingDenial::Stopped(stop).to_string())
-            }
-            OrderedJournalOperationFailure::Busy => {
-                no_effect("Native branch transition journal is busy")
-            }
-            _ => unresolved(),
-        },
+        Failure::OwnedStart(cause) if matches!(*cause, OrderedJournalOperationFailure::Busy) => {
+            no_effect("Native branch transition journal is busy")
+        }
         Failure::EmptyPayload => no_effect("Native branch transition payload is empty"),
         Failure::PositionGap { .. } => no_effect("Native branch transition sequence has a gap"),
         Failure::PositionConflict(_) => {
