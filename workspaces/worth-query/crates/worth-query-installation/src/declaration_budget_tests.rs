@@ -119,7 +119,11 @@ pub(crate) fn assert_declaration_allowance(
         })
         .collect();
     let mut families = BTreeMap::<String, BTreeSet<String>>::new();
-    for (index, member) in declaration.members().iter().enumerate() {
+    let retained_families = declaration
+        .members()
+        .iter()
+        .filter_map(families::canonical_family);
+    for (index, family) in retained_families.enumerate() {
         let prefix = format!("member[{index}]");
         let kind = kind_terms
             .get(prefix.as_str())
@@ -127,7 +131,6 @@ pub(crate) fn assert_declaration_allowance(
         let CanonicalBasisValue::ExactText(kind) = kind.value() else {
             panic!("the canonical family tag is text")
         };
-        let family = families::canonical_family(member);
         assert_eq!(
             kind.raw_text().unwrap(),
             family,
@@ -135,6 +138,11 @@ pub(crate) fn assert_declaration_allowance(
         );
         families.entry(family.into()).or_default().insert(prefix);
     }
+    assert_eq!(
+        kind_terms.len(),
+        families.values().map(BTreeSet::len).sum::<usize>(),
+        "schema basis contains only retained declaration families",
+    );
     for (family, prefixes) in &families {
         let belongs = |name: &str| prefixes.contains(name.split('.').next().unwrap());
         let remaining = subset(source, |name| !belongs(name));

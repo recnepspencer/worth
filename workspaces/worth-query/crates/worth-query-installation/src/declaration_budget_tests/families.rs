@@ -4,8 +4,11 @@ use worth_query_declaration::facade::application_schema::ApplicationSchemaMember
 
 macro_rules! declaration_families {
     ($($variant:ident => $tag:literal),+ $(,)?) => {
-        pub(super) fn canonical_family(member: &ApplicationSchemaMember) -> &'static str {
-            match member { $(ApplicationSchemaMember::$variant { .. } => $tag,)+ }
+        pub(super) fn canonical_family(member: &ApplicationSchemaMember) -> Option<&'static str> {
+            match member {
+                ApplicationSchemaMember::ApplicationQuery { .. } => None,
+                $(ApplicationSchemaMember::$variant { .. } => Some($tag),)+
+            }
         }
         pub(crate) fn required() -> BTreeSet<String> {
             let tags = [$($tag.to_owned()),+];
@@ -37,7 +40,6 @@ declaration_families! {
     DerivedComponentSet => "derived-component-set",
     OperationComponentRead => "operation-component-read",
     PrincipalBinding => "principal-binding",
-    ApplicationQuery => "application-query",
     ApplicationHistoryQuery => "application-history-query",
     ApplicationQueryInspection => "application-query-inspection",
     ApplicationCapability => "application-capability",
