@@ -152,7 +152,8 @@ fn inspect_projection(
     budget: ConnectivityInspectionBudget,
 ) -> Result<SelectedConnectivity, ReadDenial> {
     if let SelectedConnectivityRequest::Neighbors(root)
-    | SelectedConnectivityRequest::BreadthFirst(root) = selection
+    | SelectedConnectivityRequest::BreadthFirst(root)
+    | SelectedConnectivityRequest::BoundedRelationWalk { root, .. } = selection
         && !rows.iter().any(|row| row.entity_id() == root)
     {
         return Err(read_execution_denial(

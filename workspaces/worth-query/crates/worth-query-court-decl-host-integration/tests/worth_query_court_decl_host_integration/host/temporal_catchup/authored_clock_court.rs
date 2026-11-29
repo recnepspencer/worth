@@ -1,26 +1,28 @@
 use worth_query_decl::facade::{
     application_schema::{ApplicationSchema, ErasedApplicationSchemaDeclaration},
     conditional::{
-        IntervalAnchor, MissedTickPolicy, TemporalConditionSpec, WorthQueryArtifactPosture,
-        WorthQueryArtifactReuseEquivalence, WorthQueryComparatorRequirement,
-        WorthQueryConditionalNodeRole, WorthQueryConditionalTrigger, WorthQueryMaintenancePosture,
+        WorthQueryArtifactPosture, WorthQueryArtifactReuseEquivalence,
+        WorthQueryComparatorRequirement, WorthQueryConditionalNodeRole,
+        WorthQueryConditionalTrigger, WorthQueryMaintenancePosture,
         WorthQueryOutputEquivalenceRequirement, WorthQueryOutputRelationship,
         WorthQueryPortableConditionalNodeDeclaration, WorthQueryTemporalWake,
     },
 };
 use worth_query_host::facade::{
     application_contribution::WorthQueryOutputReadinessContractDenial,
+    application_installation::WorthQueryApplicationPreparationDenial as PreparationDenial,
     domain::{
         WorthQueryClockCoordinate, WorthQueryClockSourceIdentity, WorthQueryClockTimelineIdentity,
         WorthQueryDomainOperationDefinition, WorthQueryNamedClock,
     },
     historical_cursor::{CancellationSource, ExecutionRequest, SerialMemoryBudget, SerialRequest},
+    primary_graph::WorthQueryConditionalRuntimeInstallationDenialKind as RuntimeDenialKind,
     temporal_contribution::{
-        pump_temporal_catch_up, pump_temporal_catch_up_until, WorthQueryDesktopClockSource,
-        WorthQueryDesktopTemporalHomeBinding, WorthQueryTemporalCatchUpPolicy,
-        WorthQueryTemporalCatchUpStatus,
+        pump_temporal_catch_up, pump_temporal_catch_up_until, IntervalAnchor, MissedTickPolicy,
+        TemporalConditionSpec, WorthQueryDesktopClockSource, WorthQueryDesktopTemporalHomeBinding,
+        WorthQueryTemporalCatchUpPolicy, WorthQueryTemporalCatchUpStatus,
     },
-    WorthQueryApplicationHomeLocation,
+    WorthQueryApplicationHomeLocation, WorthQueryApplicationHomeOpenRefusedPhase as Phase,
 };
 
 use super::{
@@ -94,6 +96,18 @@ macro_rules! schedule {
     };
 }
 
+schedule!(
+    After,
+    DesktopReminderClock,
+    TemporalConditionSpec::after(8),
+    MonotonicClock
+);
+schedule!(
+    Stale,
+    DesktopReminderClock,
+    TemporalConditionSpec::stale_after(11),
+    MonotonicClock
+);
 schedule!(
     Debounce,
     DesktopReminderClock,
@@ -254,6 +268,14 @@ fn execution_request() -> SerialRequest {
 }
 
 #[test]
+fn relative_conditions_wake_on_their_bound_monotonic_clock() {
+    let serial = execution_request();
+    let execution = ExecutionRequest::serial(&serial);
+    first_occurrence::<After, WallClock>(8, &execution);
+    first_occurrence::<Stale, WallClock>(11, &execution);
+}
+
+#[test]
 fn debounce_and_throttle_wake_on_their_bound_monotonic_clock() {
     let serial = execution_request();
     let execution = ExecutionRequest::serial(&serial);
@@ -280,11 +302,26 @@ fn home_refuses_a_mismatched_named_clock_and_a_zero_interval() {
     let clock_denial = open::<WrongClock>(ReminderFireLog::default(), &execution)
         .err()
         .unwrap();
-    assert!(format!("{clock_denial:?}").contains("ClockWakeMismatch"));
+    let Phase::Preparation(PreparationDenial::ConditionalPublication(clock_denial)) =
+        clock_denial.phase()
+    else {
+        panic!("clock mismatch must refuse conditional installation")
+    };
+    assert!(
+        matches!(clock_denial.kind(), RuntimeDenialKind::Readiness(cause) if cause.detail() == "clock-wake-mismatch")
+    );
     let duration_denial = open::<ZeroInterval>(ReminderFireLog::default(), &execution)
         .err()
         .unwrap();
-    assert!(format!("{duration_denial:?}").contains("invalid-temporal-condition-duration"));
+    let Phase::Preparation(PreparationDenial::Contributions(duration_denial)) =
+        duration_denial.phase()
+    else {
+        panic!("zero interval must refuse contribution preparation")
+    };
+    assert_eq!(
+        duration_denial.readiness_denial().unwrap().detail(),
+        "invalid-temporal-condition-duration"
+    );
 }
 
 #[test]

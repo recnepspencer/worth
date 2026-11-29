@@ -7,7 +7,7 @@ pub use worth_query_decl::facade::{
 pub use worth_query_host::facade::{admission::authenticated_principal::*, primary_graph::*};
 
 worth_query_capability!(pub ResourceDisclosure in CapabilitySchema);
-#[derive(serde::Serialize)]
+#[derive(Clone, serde::Serialize)]
 pub struct MetadataInput {
     pub identity: String,
 }

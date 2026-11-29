@@ -49,6 +49,7 @@ pub(crate) mod invariant_projection {
 }
 mod original_operation;
 pub(crate) mod product_activation;
+pub(crate) mod home_world_management;
 pub(crate) mod product_operation;
 mod record_reservations;
 pub use record_reservations::*;

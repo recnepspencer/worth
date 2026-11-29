@@ -1,12 +1,18 @@
 //! Connectivity of the induced graph over a caller's already disclosed projection.
 use super::*;
 use crate::execution::RelationalExecutionDenialCause as Cause;
+use crate::facade::read::PinnedStructuralWalkBudget;
 use crate::inspection::data::ConnectivityInspectionBudget;
 
 #[derive(Clone, Copy, Debug)]
 pub enum SelectedConnectivityRequest {
     Neighbors(EntityId),
     BreadthFirst(EntityId),
+    /// Follow projected edge direction and require a complete walk within the bounds.
+    BoundedRelationWalk {
+        root: EntityId,
+        limits: PinnedStructuralWalkBudget,
+    },
     Components,
 }
 
@@ -39,8 +45,16 @@ impl crate::runtime::RelationalRuntime {
         crate::visibility::materialization::read_records::read_work::metered(
             execution,
             |context| {
-                let (adjacency, mut work) =
-                    selected_adjacency(entities.clone(), edges.clone(), &budget, context)?;
+                let (adjacency, mut work) = selected_adjacency(
+                    entities.clone(),
+                    edges.clone(),
+                    &budget,
+                    context,
+                    matches!(
+                        selection,
+                        SelectedConnectivityRequest::BoundedRelationWalk { .. }
+                    ),
+                )?;
                 match selection {
                     SelectedConnectivityRequest::Components => {
                         let entities = adjacency.keys().copied().collect::<Vec<_>>();
@@ -64,7 +78,14 @@ impl crate::runtime::RelationalRuntime {
                             SelectedConnectivity::Neighbors(neighbors.iter().copied().collect())
                         })
                         .ok_or(Denial::RootUnavailable),
-                    SelectedConnectivityRequest::BreadthFirst(root) => {
+                    SelectedConnectivityRequest::BreadthFirst(root)
+                    | SelectedConnectivityRequest::BoundedRelationWalk { root, .. } => {
+                        let limits = match selection {
+                            SelectedConnectivityRequest::BoundedRelationWalk { limits, .. } => {
+                                Some(limits)
+                            }
+                            _ => None,
+                        };
                         if !adjacency.contains_key(&root) {
                             return Err(Denial::RootUnavailable);
                         }
@@ -75,6 +96,7 @@ impl crate::runtime::RelationalRuntime {
                             &mut work,
                             &budget,
                             context,
+                            limits,
                         )
                         .map_err(Denial::Execution)?
                         .map_err(Denial::Budget)?;
@@ -93,6 +115,7 @@ fn selected_adjacency(
     edges: impl IntoIterator<Item = (EntityId, EntityId)>,
     budget: &ConnectivityInspectionBudget,
     context: &mut worth_execution::MapKernelContext<'_, '_>,
+    directed: bool,
 ) -> Result<(BTreeMap<EntityId, BTreeSet<EntityId>>, ConnectivityWork), SelectedConnectivityDenial>
 {
     use SelectedConnectivityDenial as Denial;
@@ -126,7 +149,9 @@ fn selected_adjacency(
         }
         if adjacency.contains_key(&source) && adjacency.contains_key(&target) {
             adjacency.get_mut(&source).unwrap().insert(target);
-            adjacency.get_mut(&target).unwrap().insert(source);
+            if !directed {
+                adjacency.get_mut(&target).unwrap().insert(source);
+            }
         }
     }
     Ok((adjacency, work))
