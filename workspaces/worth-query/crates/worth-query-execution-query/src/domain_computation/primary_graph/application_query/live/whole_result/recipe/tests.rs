@@ -28,23 +28,15 @@ fn group_read(byte: u8) -> Fact {
 }
 
 fn retain(facts: Vec<Fact>) -> Vec<Fact> {
-    use worth_execution::{CancellationToken, ExecutionRequest, SerialRequest};
-    use worth_query_admission::facade::authenticated_principal::{
-        WorthQueryAdmissionClock, WorthQueryCancellationSource,
-    };
-    let request = WorthQueryRequestScope::new(
-        None,
-        WorthQueryCancellationSource::new().token(),
-        WorthQueryAdmissionClock::system(),
-    );
-    let serial = SerialRequest::from_memory(
-        worth_execution::SerialMemoryBudget::new(None),
-        CancellationToken::new(),
-        None,
-    );
-    retain_unique_observations(&ExecutionRequest::serial(&serial), &request, facts)
+    let keys = facts
+        .iter()
+        .enumerate()
+        .map(|(ordinal, fact)| (fact.dependency_key(), ordinal))
+        .collect();
+    let keep = vec![true; facts.len()];
+    super::observations::retain_first_observations(facts, keys, keep, || Ok(()))
         .ok()
-        .expect("ordinary fixture admission")
+        .expect("fixture checkpoint completes")
 }
 
 #[test]

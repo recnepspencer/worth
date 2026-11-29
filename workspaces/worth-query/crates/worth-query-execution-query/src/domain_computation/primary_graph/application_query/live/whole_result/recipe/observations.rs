@@ -1,12 +1,13 @@
 //! Retain exact evidence under its canonical dependency identity.
 use super::*;
+use crate::domain_computation::primary_graph::application_attempt::fact::dependency_key::WorthQueryApplicationFactStorageKey;
 
 // The retained fact owner already defines the complete storage identity. Match
 // duplicate observations by full equality within those identity groups.
 pub(super) fn retain_unique_observations(
     execution: &ExecutionRequest<'_, '_>,
     request: &WorthQueryRequestScope,
-    mut facts: Vec<Fact>,
+    facts: Vec<Fact>,
 ) -> Result<Vec<Fact>, FootprintStop> {
     if facts.len() < 2 {
         return Ok(facts);
@@ -28,13 +29,22 @@ pub(super) fn retain_unique_observations(
         .checked_mul(u64::from(usize::BITS - keys.len().leading_zeros()))
         .ok_or(FootprintStop::Execution(Cause::WorkCounterOverflow))?;
     SourceFactsAllocation::work(execution, sorting).map_err(map_cause)?;
+    retain_first_observations(facts, keys, keep, || check_interruption(request))
+}
+
+pub(super) fn retain_first_observations(
+    mut facts: Vec<Fact>,
+    mut keys: Vec<(WorthQueryApplicationFactStorageKey, usize)>,
+    mut keep: Vec<bool>,
+    checkpoint: impl FnOnce() -> Result<(), FootprintStop>,
+) -> Result<Vec<Fact>, FootprintStop> {
     keys.sort_unstable();
     keys.dedup_by(|(right_key, right), (left_key, left)| {
         let duplicate = right_key == left_key && facts[*right] == facts[*left];
         keep[*right] = !duplicate;
         duplicate
     });
-    check_interruption(request)?;
+    checkpoint()?;
     let mut retained = keep.into_iter();
     facts.retain(|_| {
         retained
