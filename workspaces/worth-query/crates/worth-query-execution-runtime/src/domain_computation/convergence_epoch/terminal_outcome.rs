@@ -1,13 +1,11 @@
 use super::core::WorthQueryConvergenceEpochCore;
+use super::iteration_owner::outcomes::WorthQueryConvergenceIterationOutcome;
+use super::terminal::WorthQueryConvergenceTerminal;
 use super::{
-    WorthQueryCancelled, WorthQueryConverged, WorthQueryConvergenceDisposition,
-    WorthQueryConvergenceIndeterminateCause, WorthQueryConvergenceTerminalKind,
-    WorthQueryDirectConvergenceIterationOutcome, WorthQueryDirectConvergenceTerminal,
-    WorthQueryExhausted, WorthQueryFeasibleIncumbent, WorthQueryIndeterminate,
-    WorthQueryOscillating, WorthQueryStableWithoutProof,
-    WorthQueryWorkflowConvergenceIterationOutcome, WorthQueryWorkflowConvergenceTerminal,
+    WorthQueryConvergenceDisposition, WorthQueryConvergenceIndeterminateCause,
+    WorthQueryConvergenceTerminalKind,
 };
-use crate::domain_computation::{WorthQueryDirectRunTerminal, WorthQueryWorkflowRunTerminal};
+use crate::domain_computation::managed_run::execution_lane::ExecutionLane;
 
 pub(super) const fn semantic_terminal_kind(
     disposition: WorthQueryConvergenceDisposition,
@@ -30,147 +28,54 @@ pub(super) const fn semantic_terminal_kind(
     }
 }
 
-pub(super) fn direct_terminal_outcome(
+pub(super) fn terminal_outcome<Epoch, Lane: ExecutionLane>(
     core: WorthQueryConvergenceEpochCore,
-    run_terminal: WorthQueryDirectRunTerminal,
+    run_terminal: Lane::Terminal,
     kind: WorthQueryConvergenceTerminalKind,
     indeterminate_cause: Option<WorthQueryConvergenceIndeterminateCause>,
-) -> WorthQueryDirectConvergenceIterationOutcome {
+) -> WorthQueryConvergenceIterationOutcome<Epoch, Lane> {
     match kind {
         WorthQueryConvergenceTerminalKind::Converged => {
-            WorthQueryDirectConvergenceIterationOutcome::Converged(
-                WorthQueryDirectConvergenceTerminal::<WorthQueryConverged>::new(
-                    core,
-                    run_terminal,
-                    indeterminate_cause,
-                ),
-            )
+            WorthQueryConvergenceIterationOutcome::Converged(WorthQueryConvergenceTerminal::new(
+                core,
+                run_terminal,
+                indeterminate_cause,
+            ))
         }
         WorthQueryConvergenceTerminalKind::StableWithoutProof => {
-            WorthQueryDirectConvergenceIterationOutcome::StableWithoutProof(
-                WorthQueryDirectConvergenceTerminal::<WorthQueryStableWithoutProof>::new(
-                    core,
-                    run_terminal,
-                    indeterminate_cause,
-                ),
+            WorthQueryConvergenceIterationOutcome::StableWithoutProof(
+                WorthQueryConvergenceTerminal::new(core, run_terminal, indeterminate_cause),
             )
         }
         WorthQueryConvergenceTerminalKind::FeasibleIncumbent => {
-            WorthQueryDirectConvergenceIterationOutcome::FeasibleIncumbent(
-                WorthQueryDirectConvergenceTerminal::<WorthQueryFeasibleIncumbent>::new(
-                    core,
-                    run_terminal,
-                    indeterminate_cause,
-                ),
+            WorthQueryConvergenceIterationOutcome::FeasibleIncumbent(
+                WorthQueryConvergenceTerminal::new(core, run_terminal, indeterminate_cause),
             )
         }
         WorthQueryConvergenceTerminalKind::Oscillating => {
-            WorthQueryDirectConvergenceIterationOutcome::Oscillating(
-                WorthQueryDirectConvergenceTerminal::<WorthQueryOscillating>::new(
-                    core,
-                    run_terminal,
-                    indeterminate_cause,
-                ),
-            )
+            WorthQueryConvergenceIterationOutcome::Oscillating(WorthQueryConvergenceTerminal::new(
+                core,
+                run_terminal,
+                indeterminate_cause,
+            ))
         }
         WorthQueryConvergenceTerminalKind::Exhausted => {
-            WorthQueryDirectConvergenceIterationOutcome::Exhausted(
-                WorthQueryDirectConvergenceTerminal::<WorthQueryExhausted>::new(
-                    core,
-                    run_terminal,
-                    indeterminate_cause,
-                ),
-            )
+            WorthQueryConvergenceIterationOutcome::Exhausted(WorthQueryConvergenceTerminal::new(
+                core,
+                run_terminal,
+                indeterminate_cause,
+            ))
         }
         WorthQueryConvergenceTerminalKind::Cancelled => {
-            WorthQueryDirectConvergenceIterationOutcome::Cancelled(
-                WorthQueryDirectConvergenceTerminal::<WorthQueryCancelled>::new(
-                    core,
-                    run_terminal,
-                    indeterminate_cause,
-                ),
-            )
+            WorthQueryConvergenceIterationOutcome::Cancelled(WorthQueryConvergenceTerminal::new(
+                core,
+                run_terminal,
+                indeterminate_cause,
+            ))
         }
         WorthQueryConvergenceTerminalKind::Indeterminate => {
-            WorthQueryDirectConvergenceIterationOutcome::Indeterminate(
-                WorthQueryDirectConvergenceTerminal::<WorthQueryIndeterminate>::new(
-                    core,
-                    run_terminal,
-                    indeterminate_cause,
-                ),
-            )
-        }
-    }
-}
-
-pub(super) fn workflow_terminal_outcome(
-    core: WorthQueryConvergenceEpochCore,
-    run_terminal: WorthQueryWorkflowRunTerminal,
-    kind: WorthQueryConvergenceTerminalKind,
-    indeterminate_cause: Option<WorthQueryConvergenceIndeterminateCause>,
-) -> WorthQueryWorkflowConvergenceIterationOutcome {
-    match kind {
-        WorthQueryConvergenceTerminalKind::Converged => {
-            WorthQueryWorkflowConvergenceIterationOutcome::Converged(
-                WorthQueryWorkflowConvergenceTerminal::<WorthQueryConverged>::new(
-                    core,
-                    run_terminal,
-                    indeterminate_cause,
-                ),
-            )
-        }
-        WorthQueryConvergenceTerminalKind::StableWithoutProof => {
-            WorthQueryWorkflowConvergenceIterationOutcome::StableWithoutProof(
-                WorthQueryWorkflowConvergenceTerminal::<WorthQueryStableWithoutProof>::new(
-                    core,
-                    run_terminal,
-                    indeterminate_cause,
-                ),
-            )
-        }
-        WorthQueryConvergenceTerminalKind::FeasibleIncumbent => {
-            WorthQueryWorkflowConvergenceIterationOutcome::FeasibleIncumbent(
-                WorthQueryWorkflowConvergenceTerminal::<WorthQueryFeasibleIncumbent>::new(
-                    core,
-                    run_terminal,
-                    indeterminate_cause,
-                ),
-            )
-        }
-        WorthQueryConvergenceTerminalKind::Oscillating => {
-            WorthQueryWorkflowConvergenceIterationOutcome::Oscillating(
-                WorthQueryWorkflowConvergenceTerminal::<WorthQueryOscillating>::new(
-                    core,
-                    run_terminal,
-                    indeterminate_cause,
-                ),
-            )
-        }
-        WorthQueryConvergenceTerminalKind::Exhausted => {
-            WorthQueryWorkflowConvergenceIterationOutcome::Exhausted(
-                WorthQueryWorkflowConvergenceTerminal::<WorthQueryExhausted>::new(
-                    core,
-                    run_terminal,
-                    indeterminate_cause,
-                ),
-            )
-        }
-        WorthQueryConvergenceTerminalKind::Cancelled => {
-            WorthQueryWorkflowConvergenceIterationOutcome::Cancelled(
-                WorthQueryWorkflowConvergenceTerminal::<WorthQueryCancelled>::new(
-                    core,
-                    run_terminal,
-                    indeterminate_cause,
-                ),
-            )
-        }
-        WorthQueryConvergenceTerminalKind::Indeterminate => {
-            WorthQueryWorkflowConvergenceIterationOutcome::Indeterminate(
-                WorthQueryWorkflowConvergenceTerminal::<WorthQueryIndeterminate>::new(
-                    core,
-                    run_terminal,
-                    indeterminate_cause,
-                ),
+            WorthQueryConvergenceIterationOutcome::Indeterminate(
+                WorthQueryConvergenceTerminal::new(core, run_terminal, indeterminate_cause),
             )
         }
     }

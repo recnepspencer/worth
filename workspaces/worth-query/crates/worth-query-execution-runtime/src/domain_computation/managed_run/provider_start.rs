@@ -11,7 +11,7 @@ use crate::domain_computation::{
 };
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub(super) enum WorthQueryManagedProviderStartFailureKind {
+pub enum WorthQueryManagedProviderStartFailureKind {
     Rejected,
     Panicked,
     ContractDenied,

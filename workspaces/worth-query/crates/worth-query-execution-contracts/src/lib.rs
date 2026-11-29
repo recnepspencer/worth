@@ -16,6 +16,7 @@ mod conditional_owner;
 mod dispatch_journal_denial;
 mod entity_key;
 mod entity_resolution_denial;
+mod execution_denial;
 mod execution_observation;
 mod generated_output_invariant_denial;
 mod home_retirement_owner;

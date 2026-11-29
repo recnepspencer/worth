@@ -1,96 +1,11 @@
-//! The one door from execution's stops and refusals to Query's denials.
-//!
-//! Every match here is exhaustive and names each cause, so a cause execution
-//! adds is a compile error here, never a cause folded into a neighbor. No
-//! public Query denial carries an execution type.
+//! Project canonical Query execution stops onto advancement outcomes.
 
-use worth_execution::{
-    LeaseDenial, MapKernelStop, MemoryLimitDenial, MemoryLimitLevel, WorkCeilingDenial,
+use super::WorthQueryManagedComputationCheckpointDenial;
+use worth_execution::{MapKernelStop, WorkCeilingDenial};
+
+pub use worth_query_execution_contracts::facade::{
+    checkpoint_denial, interruption_stop, lease_denial, memory_denial,
 };
-
-use super::{
-    WorthQueryManagedComputationCheckpointDenial, WorthQueryManagedComputationInterruption,
-    WorthQueryManagedComputationResourceDenial, WorthQueryMemoryLimitLevel,
-};
-
-type Resource = WorthQueryManagedComputationResourceDenial;
-
-/// What a lease refusal is to the computation that asked for the lease.
-pub const fn lease_denial(denial: LeaseDenial) -> Resource {
-    match denial {
-        LeaseDenial::WorkerLimitExceedsParent => Resource::WorkerLimit,
-        LeaseDenial::MemoryLimitExceedsParent => Resource::PolicyMemoryLimit,
-        LeaseDenial::WorkLimitExceedsParent => Resource::WorkLimit,
-        LeaseDenial::MemoryExhausted(denial) => memory_denial(denial),
-        LeaseDenial::ChargedBytesOverflow => Resource::ChargedBytesOverflow,
-        LeaseDenial::UnrelatedNestedLease => Resource::NestedLeaseMisuse,
-        LeaseDenial::NoActiveExecutionScope => Resource::NoActiveExecutionScope,
-        LeaseDenial::EquivalenceContractUnavailable => Resource::EquivalenceContractUnavailable,
-    }
-}
-
-/// A refused reservation, with the bytes it asked for, the limit that
-/// refused and the room it left. A run's refusal and a reservation's have
-/// this one spelling.
-pub const fn memory_denial(denial: MemoryLimitDenial) -> Resource {
-    match denial {
-        MemoryLimitDenial::CounterOverflow { .. } => Resource::ChargedBytesOverflow,
-        MemoryLimitDenial::Capacity {
-            requested,
-            admitted,
-            level,
-        } => Resource::MemoryLimit {
-            requested,
-            admitted,
-            level: match level {
-                MemoryLimitLevel::Policy { .. } => WorthQueryMemoryLimitLevel::Policy,
-                MemoryLimitLevel::Process => WorthQueryMemoryLimitLevel::Process,
-                MemoryLimitLevel::Declared => WorthQueryMemoryLimitLevel::Declared,
-            },
-        },
-    }
-}
-
-/// What an owner learns at a checkpoint from the kernel stop it met. Each
-/// stop is its own cause.
-pub const fn checkpoint_denial(
-    stop: MapKernelStop,
-) -> WorthQueryManagedComputationCheckpointDenial {
-    match stop {
-        MapKernelStop::Cancelled => WorthQueryManagedComputationCheckpointDenial::Interrupted(
-            WorthQueryManagedComputationInterruption::Cancelled,
-        ),
-        MapKernelStop::DeadlineElapsed => {
-            WorthQueryManagedComputationCheckpointDenial::Interrupted(
-                WorthQueryManagedComputationInterruption::DeadlineExceeded,
-            )
-        }
-        MapKernelStop::WorkCeiling => {
-            WorthQueryManagedComputationCheckpointDenial::Resource(Resource::WorkExhausted)
-        }
-        MapKernelStop::WorkCounterOverflow => {
-            WorthQueryManagedComputationCheckpointDenial::Resource(Resource::WorkCounterOverflow)
-        }
-        MapKernelStop::AccountingUnavailable => {
-            WorthQueryManagedComputationCheckpointDenial::Resource(Resource::AccountingUnavailable)
-        }
-        MapKernelStop::NestedStopped => {
-            WorthQueryManagedComputationCheckpointDenial::NestedPatternStopped
-        }
-    }
-}
-
-/// The kernel stop an interruption is, for a safe point outside any kernel.
-pub const fn interruption_stop(
-    interruption: WorthQueryManagedComputationInterruption,
-) -> MapKernelStop {
-    match interruption {
-        WorthQueryManagedComputationInterruption::Cancelled => MapKernelStop::Cancelled,
-        WorthQueryManagedComputationInterruption::DeadlineExceeded => {
-            MapKernelStop::DeadlineElapsed
-        }
-    }
-}
 
 /// Native lifecycle owners keep the original admitted request's exact stop cause.
 pub fn advancement_scope_stop(denial: WorkCeilingDenial) -> super::WorthQueryAdvancementDenial {
@@ -114,5 +29,66 @@ pub fn advancement_checkpoint_stop(stop: MapKernelStop) -> super::WorthQueryAdva
         WorthQueryManagedComputationCheckpointDenial::NestedPatternStopped => {
             super::WorthQueryAdvancementDenial::NestedStopped
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::advancement_scope_stop;
+    use crate::domain_computation::managed_run::lower_admission::bridge_read_stop;
+    use crate::domain_computation::primary_graph::WorthQueryAdvancementDenial;
+    use worth_execution::{LeaseDenial, MemoryLimitDenial, MemoryLimitLevel, WorkCeilingDenial};
+    use worth_query_execution_contracts::facade::{
+        relational_execution_kind, WorthQueryManagedComputationResourceDenial,
+        WorthQueryMemoryLimitLevel, WorthQueryProviderSessionDenialKind,
+    };
+    use worth_relational::facade::transactions::RelationalExecutionDenialCause;
+    use worth_runtime_bridge::facade::BridgeExecutionDenial;
+
+    #[test]
+    fn policy_memory_ancestor_survives_all_query_denial_paths() {
+        let memory = MemoryLimitDenial::Capacity {
+            requested: 64,
+            admitted: 16,
+            level: MemoryLimitLevel::Policy { ancestor: 2 },
+        };
+        let expected = Ok(WorthQueryProviderSessionDenialKind::ExecutionResource {
+            denial: WorthQueryManagedComputationResourceDenial::MemoryLimit {
+                requested: 64,
+                admitted: 16,
+                level: WorthQueryMemoryLimitLevel::Policy,
+            },
+            partition_identity: None,
+            policy_ancestor: Some(2),
+        });
+        let contribution = advancement_scope_stop(WorkCeilingDenial::Admission(
+            LeaseDenial::MemoryExhausted(memory),
+        ));
+        assert_eq!(
+            contribution,
+            WorthQueryAdvancementDenial::Resource(
+                WorthQueryManagedComputationResourceDenial::MemoryLimit {
+                    requested: 64,
+                    admitted: 16,
+                    level: WorthQueryMemoryLimitLevel::PolicyAncestor(2),
+                },
+            ),
+        );
+        assert_eq!(contribution.provider_denial_cause(), expected);
+        assert_eq!(
+            bridge_read_stop(BridgeExecutionDenial::MemoryExhausted(memory)),
+            expected
+        );
+        assert_eq!(
+            relational_execution_kind(
+                RelationalExecutionDenialCause::PolicyMemoryExhausted {
+                    requested: 64,
+                    admitted: 16,
+                    ancestor: 2
+                },
+                None,
+            ),
+            expected,
+        );
     }
 }

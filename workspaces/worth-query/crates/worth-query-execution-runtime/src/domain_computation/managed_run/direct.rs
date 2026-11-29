@@ -4,8 +4,8 @@ use worth_runtime_bridge::facade::BridgeBoundExecutionBasis;
 use super::run_affinity::WorthQueryDirectRunAffinity;
 use super::{
     WorthQueryDirectRunTerminal, WorthQueryManagedGraphCallRequest, WorthQueryManagedRunCounters,
-    WorthQueryManagedRunDenial, WorthQueryManagedRunDenialKind, WorthQueryManagedRunTerminalKind,
-    WorthQueryManagedSafePointFailure, WorthQueryManagedSafePointObservation,
+    WorthQueryManagedRunTerminalKind, WorthQueryManagedSafePointFailure,
+    WorthQueryManagedSafePointObservation,
 };
 use crate::domain_computation::{
     WorthQueryDirectExecutionResourceAttempt, WorthQueryExecutionBoundOperationAuthority,
@@ -13,12 +13,14 @@ use crate::domain_computation::{
     WorthQueryGraphProviderCallRequest,
 };
 
-pub struct WorthQueryAdmittedDirectRun {
-    affinity: WorthQueryDirectRunAffinity,
-    bridge_basis: BridgeBoundExecutionBasis,
-    relational_basis: WorthQueryManagedRelationalObservation,
-    counters: WorthQueryManagedRunCounters,
-}
+use super::execution_lane::Direct;
+use super::run::{
+    run_affinity_operations, AdmittedRun, ManagedRunLane, RunCompletionRejection, RunningRun,
+};
+
+pub type WorthQueryAdmittedDirectRun = AdmittedRun<Direct>;
+pub type WorthQueryRunningDirectRun = RunningRun<Direct>;
+pub type WorthQueryDirectRunCompletionRejection = RunCompletionRejection<Direct>;
 
 impl WorthQueryAdmittedDirectRun {
     pub(super) fn new(
@@ -37,40 +39,9 @@ impl WorthQueryAdmittedDirectRun {
         }
     }
 
-    pub fn identity(&self) -> &str {
-        self.affinity.attempt_identity()
-    }
-
-    pub fn logical_run_identity(&self) -> &str {
-        self.affinity.logical_identity()
-    }
-
-    pub fn counters(&self) -> &WorthQueryManagedRunCounters {
-        &self.counters
-    }
-
-    pub(crate) fn belongs_to_operation(
-        &self,
-        operation: &WorthQueryExecutionBoundOperationAuthority,
-    ) -> bool {
-        self.affinity.belongs_to_operation(operation)
-    }
-
     pub fn start(self) -> WorthQueryRunningDirectRun {
-        WorthQueryRunningDirectRun {
-            affinity: self.affinity,
-            bridge_basis: self.bridge_basis,
-            relational_basis: self.relational_basis,
-            counters: self.counters,
-        }
+        self.into_running((), ())
     }
-}
-
-pub struct WorthQueryRunningDirectRun {
-    pub(super) affinity: WorthQueryDirectRunAffinity,
-    pub(super) bridge_basis: BridgeBoundExecutionBasis,
-    pub(super) relational_basis: WorthQueryManagedRelationalObservation,
-    pub(super) counters: WorthQueryManagedRunCounters,
 }
 
 impl WorthQueryRunningDirectRun {
@@ -80,36 +51,11 @@ impl WorthQueryRunningDirectRun {
         self.affinity.custody()
     }
 
-    /// Borrows the request for this run only after checking its installed owner.
-    /// This view carries custody into the host executor; it starts no work itself.
-    pub fn request_in_advancement<'a>(
-        &self,
-        phase: &'a crate::domain_computation::primary_graph::WorthQueryAdvancementPhase<'_>,
-    ) -> Result<
-        worth_execution::ExecutionRequest<'a, 'a>,
-        crate::domain_computation::primary_graph::WorthQueryForeignAdvancementPhase,
-    > {
-        phase.request_for_managed(&self.relational_basis)
-    }
-
-    pub(crate) fn execution_owner_identity(
-        &self,
-    ) -> Option<worth_runtime_world::facade::RuntimeWorldOwnerIdentity> {
-        self.relational_basis.owner_identity()
-    }
-    pub(crate) fn execution_source_instance_id(&self) -> u64 {
-        self.relational_basis.identity().runtime_instance_id()
-    }
-
     pub fn resources(
         &self,
     ) -> &worth_query_admission::facade::resource_admission::WorthQueryAdmittedExecutionResourcePlan
     {
         self.affinity.provider_plan_resources().0
-    }
-
-    pub fn provider_session_identity(&self) -> &str {
-        self.affinity.provider_session_description()
     }
 
     pub fn bind_commit_call(
@@ -131,10 +77,6 @@ impl WorthQueryRunningDirectRun {
             )
     }
 
-    pub fn abandon(self) -> WorthQueryDirectRunTerminal {
-        self.terminal(WorthQueryManagedRunTerminalKind::Failed)
-    }
-
     pub(crate) fn graph_work_affinity(
         &self,
     ) -> Option<crate::domain_computation::operation_binding::WorthQueryApplicationGraphWorkAffinity>
@@ -149,24 +91,6 @@ impl WorthQueryRunningDirectRun {
             resource_plan,
             reservation_count,
         )
-    }
-
-    pub fn identity(&self) -> &str {
-        self.affinity.attempt_identity()
-    }
-
-    pub fn logical_run_identity(&self) -> &str {
-        self.affinity.logical_identity()
-    }
-
-    pub fn evidence(&self) -> &WorthQueryExecutionResourceAttemptEvidence {
-        self.affinity.evidence()
-    }
-
-    pub fn observe_safe_point(
-        &self,
-    ) -> Result<WorthQueryManagedSafePointObservation, WorthQueryManagedSafePointFailure> {
-        self.affinity.observe_safe_point(&self.bridge_basis)
     }
 
     pub fn begin_graph_execution(
@@ -197,43 +121,6 @@ impl WorthQueryRunningDirectRun {
             .bind_graph_provider_call(graph_authority, request)
     }
 
-    pub(crate) fn execution_snapshot_reference(&self) -> String {
-        let parts = self
-            .bridge_basis
-            .observation()
-            .snapshot_identity()
-            .relational_snapshot_parts()
-            .expect("managed Relational run admission validates typed snapshot identity");
-        format!(
-            "worth-query-managed-snapshot|runtime={}|snapshot={}|version={}",
-            self.relational_basis.identity().runtime_instance_id(),
-            parts.snapshot_id(),
-            parts.version_id(),
-        )
-    }
-
-    pub fn completed(
-        self,
-    ) -> Result<WorthQueryDirectRunTerminal, WorthQueryDirectRunCompletionRejection> {
-        if self.affinity.provider_work_has_uncertainty() {
-            return Err(WorthQueryDirectRunCompletionRejection {
-                denial: WorthQueryManagedRunDenial::new(
-                    WorthQueryManagedRunDenialKind::UnverifiedProviderWork,
-                    "provider work must be receipt-bound before a managed run can claim completion",
-                    self.counters.clone(),
-                ),
-                running: self,
-            });
-        }
-        Ok(self.terminal(WorthQueryManagedRunTerminalKind::Completed))
-    }
-
-    pub(super) fn provider_work_mut(
-        &mut self,
-    ) -> &mut super::provider_work::WorthQueryManagedProviderWorkLedger {
-        self.affinity.provider_work_mut()
-    }
-
     pub(super) fn graph_resource_support(
         &self,
         role: &str,
@@ -243,18 +130,6 @@ impl WorthQueryRunningDirectRun {
         self.affinity.graph_resource_support(role)
     }
 
-    pub(super) fn bridge_basis(&self) -> &BridgeBoundExecutionBasis {
-        &self.bridge_basis
-    }
-
-    pub(super) fn bridge_basis_mut(&mut self) -> &mut BridgeBoundExecutionBasis {
-        &mut self.bridge_basis
-    }
-
-    pub(super) fn retained_capacity_reservation_count(&self) -> usize {
-        self.affinity.retained_capacity_reservation_count()
-    }
-
     pub(super) fn installation_is_current(&self) -> bool {
         self.affinity.installation_is_current()
     }
@@ -262,51 +137,43 @@ impl WorthQueryRunningDirectRun {
     pub(super) fn yield_is_installed(&self) -> bool {
         self.affinity.yield_is_installed()
     }
+}
 
-    pub fn terminal(self, kind: WorthQueryManagedRunTerminalKind) -> WorthQueryDirectRunTerminal {
-        let (affinity, provider_work, provider_cleanup) = self.affinity.into_terminal_parts();
+mod court_doors_for_test;
+
+impl ManagedRunLane for Direct {
+    type Affinity = WorthQueryDirectRunAffinity;
+    type Artifacts = ();
+    type ArtifactOccurrences = ();
+
+    const UNCERTAIN_COMPLETION: &'static str =
+        "provider work must be receipt-bound before a managed run can claim completion";
+    const REJECTION_NAME: &'static str = "WorthQueryDirectRunCompletionRejection";
+    const INVALID_SNAPSHOT_IDENTITY: &'static str =
+        "managed Relational run admission validates typed snapshot identity";
+
+    run_affinity_operations!();
+
+    fn observe_safe_point(
+        affinity: &Self::Affinity,
+        bridge: &BridgeBoundExecutionBasis,
+    ) -> Result<WorthQueryManagedSafePointObservation, WorthQueryManagedSafePointFailure> {
+        affinity.observe_safe_point(bridge)
+    }
+
+    fn terminal(
+        running: RunningRun<Self>,
+        kind: WorthQueryManagedRunTerminalKind,
+    ) -> Self::Terminal {
+        let (affinity, provider_work, provider_cleanup) = running.affinity.into_terminal_parts();
         WorthQueryDirectRunTerminal {
             affinity,
             kind,
-            bridge_basis: self.bridge_basis,
-            relational_basis: self.relational_basis,
-            counters: self.counters,
+            bridge_basis: running.bridge_basis,
+            relational_basis: running.relational_basis,
+            counters: running.counters,
             provider_work,
             provider_cleanup,
         }
     }
-
-    pub(crate) fn terminate_for_convergence(
-        self,
-        kind: WorthQueryManagedRunTerminalKind,
-    ) -> WorthQueryDirectRunTerminal {
-        self.terminal(kind)
-    }
 }
-
-pub struct WorthQueryDirectRunCompletionRejection {
-    denial: WorthQueryManagedRunDenial,
-    running: WorthQueryRunningDirectRun,
-}
-
-impl WorthQueryDirectRunCompletionRejection {
-    pub fn denial(&self) -> &WorthQueryManagedRunDenial {
-        &self.denial
-    }
-
-    pub fn into_running(self) -> WorthQueryRunningDirectRun {
-        self.running
-    }
-}
-
-impl std::fmt::Debug for WorthQueryDirectRunCompletionRejection {
-    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        formatter
-            .debug_struct("WorthQueryDirectRunCompletionRejection")
-            .field("denial", &self.denial)
-            .field("run_identity", &self.running.identity())
-            .finish()
-    }
-}
-
-mod court_doors_for_test;

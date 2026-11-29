@@ -13,9 +13,7 @@ use super::reference::{
     CausalEvidenceReferenceResolutionCounters, CausalEvidenceReferenceResolutionDenial,
     CausalEvidenceReferenceSet,
 };
-use super::reference_index::{
-    causal_evidence_reference_index, owner_for_family, CausalEvidenceReferenceIndex,
-};
+use super::reference_index::{causal_evidence_reference_index, CausalEvidenceReferenceIndex};
 
 pub fn resolve_causal_evidence_references(
     anchor: CausalObservationAnchor,
@@ -150,7 +148,7 @@ fn anchor_derived_reference_index(
         .iter()
         .map(|identity| {
             super::reference_index::CausalEvidenceReferenceIndexRecord::new(
-                owner_for_family(identity.family()),
+                CausalEvidenceFamily::owner(identity.family()),
                 identity.family(),
                 identity.reference_digest().clone(),
             )

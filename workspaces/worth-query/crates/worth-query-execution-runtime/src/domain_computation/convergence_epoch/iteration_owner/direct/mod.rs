@@ -1,26 +1,15 @@
 mod association;
 mod completion;
 mod epoch;
-mod start;
 mod yield_transition;
 
-pub use association::{
-    admit_epoch, DirectAdmissionLifecycleEvent, DirectAdmissionLifecycleEventKind,
-    DirectIterationBeganEvent, DirectReadmissionCleanupLifecycleEvent,
-    DirectReadmissionCleanupLifecycleEventKind, DirectReadmittedLifecycleEvent,
-    DirectTerminalProviderWorkEvent, DirectYieldCleanupLifecycleEvent,
-    DirectYieldCleanupLifecycleEventKind, DirectYieldRecoveryCleanupLifecycleEvent,
-    DirectYieldRecoveryCleanupLifecycleEventKind, DirectYieldedLifecycleEvent,
-};
+pub use association::admit_epoch;
 pub use completion::WorthQueryDirectConvergenceIterationOutcome;
 pub use epoch::{
-    WorthQueryAdmittedDirectConvergenceEpoch, WorthQueryDirectConvergenceStepOutcome,
+    WorthQueryAdmittedDirectConvergenceEpoch, WorthQueryDirectConvergenceIterationStartRejection,
+    WorthQueryDirectConvergenceIterationStartTermination, WorthQueryDirectConvergenceStepOutcome,
     WorthQueryIteratingDirectConvergenceEpoch, WorthQueryPausedDirectConvergenceIteration,
     WorthQueryPendingDirectConvergenceChunk, WorthQueryStartedDirectConvergenceIteration,
-};
-pub use start::{
-    WorthQueryDirectConvergenceIterationStartRejection,
-    WorthQueryDirectConvergenceIterationStartTermination,
 };
 pub use yield_transition::{
     WorthQueryDeniedDirectConvergenceYield, WorthQueryDirectConvergenceReadmissionCleanupOutcome,

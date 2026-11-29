@@ -59,10 +59,10 @@ pub enum WorthQueryManagedComputationResourceDenial {
 /// they release.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum WorthQueryMemoryLimitLevel {
-    /// The request's policy. Every run of a request runs under that one
-    /// policy, leased or serial, so which lease of the request refused is
-    /// not a cause.
+    /// The requested lease or the serial request reached its own policy limit.
     Policy,
+    /// A policy above the request refused the reservation.
+    PolicyAncestor(u32),
     /// The process's memory, which every request shares.
     Process,
     /// The bytes the pattern itself declared for what it holds.

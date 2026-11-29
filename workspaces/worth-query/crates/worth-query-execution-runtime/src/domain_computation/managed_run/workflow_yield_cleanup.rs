@@ -27,12 +27,11 @@ impl WorthQueryWorkflowYieldCleanupPermit {
     }
 }
 
-#[must_use = "workflow yielded-run cleanup outcomes must be resolved"]
-pub enum WorthQueryWorkflowYieldCleanupOutcome {
-    Complete(WorthQueryWorkflowYieldCleanupReceipt),
-    Pending(WorthQueryWorkflowYieldCleanupPending),
-    RecoveryRequired(WorthQueryWorkflowYieldCleanupReceipt),
-}
+pub type WorthQueryWorkflowYieldCleanupOutcome =
+    crate::domain_computation::managed_run::outcomes::WorthQueryCleanupOutcome<
+        WorthQueryWorkflowYieldCleanupReceipt,
+        WorthQueryWorkflowYieldCleanupPending,
+    >;
 
 #[must_use = "pending workflow yielded-run cleanup retains artifact and release authority"]
 pub struct WorthQueryWorkflowYieldCleanupPending {

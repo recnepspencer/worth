@@ -32,12 +32,11 @@ pub use inspection::{
     WorthQueryDirectReadmissionCleanupPendingInspection,
 };
 
-#[must_use = "direct readmission cleanup retains its receipt or unfinished cleanup authority"]
-pub enum WorthQueryDirectReadmissionCleanupOutcome {
-    Complete(WorthQueryDirectReadmissionCleanupReceipt),
-    Pending(WorthQueryDirectReadmissionCleanupPending),
-    RecoveryRequired(WorthQueryDirectReadmissionCleanupReceipt),
-}
+pub type WorthQueryDirectReadmissionCleanupOutcome =
+    crate::domain_computation::managed_run::outcomes::WorthQueryCleanupOutcome<
+        WorthQueryDirectReadmissionCleanupReceipt,
+        WorthQueryDirectReadmissionCleanupPending,
+    >;
 
 #[must_use = "direct readmission cleanup must be finished"]
 pub struct WorthQueryDirectReadmissionCleanupRequired {

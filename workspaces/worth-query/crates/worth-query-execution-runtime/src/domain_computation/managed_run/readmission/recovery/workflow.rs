@@ -39,11 +39,11 @@ pub enum WorthQueryWorkflowReadmissionRecoveryPosture {
     ArtifactGenerationCleanupRequired,
 }
 
-#[must_use = "workflow readmission recovery must be explicitly resolved"]
-pub enum WorthQueryWorkflowReadmissionRecoveryRequired {
-    YieldReassembly(WorthQueryWorkflowReadmissionYieldReassemblyRecovery),
-    TerminalCleanup(WorthQueryWorkflowReadmissionTerminalRecovery),
-}
+pub type WorthQueryWorkflowReadmissionRecoveryRequired =
+    crate::domain_computation::managed_run::outcomes::WorthQueryReadmissionRecoveryRequired<
+        WorthQueryWorkflowReadmissionYieldReassemblyRecovery,
+        WorthQueryWorkflowReadmissionTerminalRecovery,
+    >;
 
 #[must_use = "yield reassembly recovery must retry Bridge cleanup or become terminal cleanup"]
 pub struct WorthQueryWorkflowReadmissionYieldReassemblyRecovery {
@@ -61,11 +61,11 @@ pub struct WorthQueryWorkflowReadmissionTerminalRecovery {
     resource: WorthQueryWorkflowReadmissionRecoveryResource,
 }
 
-#[must_use = "yield reassembly retains yielded or exact Bridge cleanup recovery authority"]
-pub enum WorthQueryWorkflowReadmissionYieldReassemblyOutcome {
-    Yielded(WorthQueryWorkflowReadmissionYieldReassembled),
-    RecoveryRequired(WorthQueryWorkflowReadmissionYieldReassemblyRecovery),
-}
+pub type WorthQueryWorkflowReadmissionYieldReassemblyOutcome =
+    crate::domain_computation::managed_run::outcomes::WorthQueryReadmissionYieldReassemblyOutcome<
+        WorthQueryWorkflowReadmissionYieldReassembled,
+        WorthQueryWorkflowReadmissionYieldReassemblyRecovery,
+    >;
 
 pub struct WorthQueryWorkflowReadmissionYieldReassembled {
     yielded: WorthQueryYieldedWorkflowRun,

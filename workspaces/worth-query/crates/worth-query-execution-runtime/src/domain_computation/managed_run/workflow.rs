@@ -4,10 +4,9 @@ use super::WorthQueryManagedRelationalObservation;
 use worth_runtime_bridge::facade::BridgeBoundExecutionBasis;
 
 use super::{
-    WorthQueryManagedGraphCallRequest, WorthQueryManagedRunCounters, WorthQueryManagedRunDenial,
-    WorthQueryManagedRunDenialKind, WorthQueryManagedRunTerminalKind,
-    WorthQueryManagedSafePointFailure, WorthQueryManagedSafePointObservation,
-    WorthQueryManagedWorkflowArtifactAuthority,
+    WorthQueryManagedGraphCallRequest, WorthQueryManagedRunCounters,
+    WorthQueryManagedRunTerminalKind, WorthQueryManagedSafePointFailure,
+    WorthQueryManagedSafePointObservation, WorthQueryManagedWorkflowArtifactAuthority,
 };
 use crate::domain_computation::artifact_owner::{
     WorthQueryArtifactOccurrenceLedger, WorthQueryWorkflowArtifactAuthority,
@@ -40,12 +39,14 @@ pub use terminal::{
     WorthQueryWorkflowRunCleanupReceipt, WorthQueryWorkflowRunTerminal,
 };
 
-pub struct WorthQueryAdmittedWorkflowRun {
-    affinity: WorthQueryWorkflowRunAffinity,
-    bridge_basis: BridgeBoundExecutionBasis,
-    relational_basis: WorthQueryManagedRelationalObservation,
-    counters: WorthQueryManagedRunCounters,
-}
+use super::execution_lane::Workflow;
+use super::run::{
+    run_affinity_operations, AdmittedRun, ManagedRunLane, RunCompletionRejection, RunningRun,
+};
+
+pub type WorthQueryAdmittedWorkflowRun = AdmittedRun<Workflow>;
+pub type WorthQueryRunningWorkflowRun = RunningRun<Workflow>;
+pub type WorthQueryWorkflowRunCompletionRejection = RunCompletionRejection<Workflow>;
 
 impl WorthQueryAdmittedWorkflowRun {
     pub(crate) fn new(
@@ -61,25 +62,6 @@ impl WorthQueryAdmittedWorkflowRun {
             relational_basis,
             counters,
         }
-    }
-
-    pub fn identity(&self) -> &str {
-        self.affinity.attempt_identity()
-    }
-
-    pub fn logical_run_identity(&self) -> &str {
-        self.affinity.logical_identity()
-    }
-
-    pub fn counters(&self) -> &WorthQueryManagedRunCounters {
-        &self.counters
-    }
-
-    pub(crate) fn belongs_to_operation(
-        &self,
-        operation: &WorthQueryExecutionBoundOperationAuthority,
-    ) -> bool {
-        self.affinity.belongs_to_operation(operation)
     }
 
     pub fn start(
@@ -122,14 +104,7 @@ impl WorthQueryAdmittedWorkflowRun {
         artifacts: WorthQueryWorkflowArtifactAuthority,
     ) -> Result<WorthQueryRunningWorkflowRun, WorthQueryWorkflowRunStartRejection> {
         let provider_artifact_occurrences = Arc::new(WorthQueryArtifactOccurrenceLedger::default());
-        Ok(WorthQueryRunningWorkflowRun {
-            affinity: self.affinity,
-            bridge_basis: self.bridge_basis,
-            relational_basis: self.relational_basis,
-            counters: self.counters,
-            artifacts,
-            provider_artifact_occurrences,
-        })
+        Ok(self.into_running(artifacts, provider_artifact_occurrences))
     }
 
     pub fn release(
@@ -177,43 +152,9 @@ impl std::fmt::Debug for WorthQueryWorkflowRunStartRejection {
     }
 }
 
-pub struct WorthQueryRunningWorkflowRun {
-    affinity: WorthQueryWorkflowRunAffinity,
-    bridge_basis: BridgeBoundExecutionBasis,
-    relational_basis: WorthQueryManagedRelationalObservation,
-    counters: WorthQueryManagedRunCounters,
-    artifacts: WorthQueryWorkflowArtifactAuthority,
-    provider_artifact_occurrences: Arc<WorthQueryArtifactOccurrenceLedger>,
-}
-
 impl WorthQueryRunningWorkflowRun {
-    /// Borrows the request for this run only after checking its installed owner.
-    /// This view carries custody into the host executor; it starts no work itself.
-    pub fn request_in_advancement<'a>(
-        &self,
-        phase: &'a crate::domain_computation::primary_graph::WorthQueryAdvancementPhase<'_>,
-    ) -> Result<
-        worth_execution::ExecutionRequest<'a, 'a>,
-        crate::domain_computation::primary_graph::WorthQueryForeignAdvancementPhase,
-    > {
-        phase.request_for_managed(&self.relational_basis)
-    }
-
     pub(super) fn relational_basis(&self) -> &WorthQueryManagedRelationalObservation {
         &self.relational_basis
-    }
-
-    pub(crate) fn execution_owner_identity(
-        &self,
-    ) -> Option<worth_runtime_world::facade::RuntimeWorldOwnerIdentity> {
-        self.relational_basis.owner_identity()
-    }
-    pub(crate) fn execution_source_instance_id(&self) -> u64 {
-        self.relational_basis.identity().runtime_instance_id()
-    }
-
-    pub fn abandon(self) -> WorthQueryWorkflowRunTerminal {
-        self.terminal(WorthQueryManagedRunTerminalKind::Failed)
     }
 
     pub(crate) fn owner_restore_readmission(
@@ -234,58 +175,37 @@ impl WorthQueryRunningWorkflowRun {
             provider_artifact_occurrences,
         }
     }
-
-    pub fn completed(
-        self,
-    ) -> Result<WorthQueryWorkflowRunTerminal, WorthQueryWorkflowRunCompletionRejection> {
-        if self.affinity.provider_work_has_uncertainty() {
-            return Err(WorthQueryWorkflowRunCompletionRejection {
-                denial: WorthQueryManagedRunDenial::new(
-                    WorthQueryManagedRunDenialKind::UnverifiedProviderWork,
-                    "workflow provider work must be receipt-bound before completion",
-                    self.counters.clone(),
-                ),
-                running: self,
-            });
-        }
-        Ok(self.terminal(WorthQueryManagedRunTerminalKind::Completed))
-    }
-
-    pub fn terminal(self, kind: WorthQueryManagedRunTerminalKind) -> WorthQueryWorkflowRunTerminal {
-        WorthQueryWorkflowRunTerminal::from_running(self, kind)
-    }
-
-    pub(crate) fn terminate_for_convergence(
-        self,
-        kind: WorthQueryManagedRunTerminalKind,
-    ) -> WorthQueryWorkflowRunTerminal {
-        self.terminal(kind)
-    }
-}
-
-pub struct WorthQueryWorkflowRunCompletionRejection {
-    denial: WorthQueryManagedRunDenial,
-    running: WorthQueryRunningWorkflowRun,
-}
-
-impl WorthQueryWorkflowRunCompletionRejection {
-    pub fn denial(&self) -> &WorthQueryManagedRunDenial {
-        &self.denial
-    }
-
-    pub fn into_running(self) -> WorthQueryRunningWorkflowRun {
-        self.running
-    }
-}
-
-impl std::fmt::Debug for WorthQueryWorkflowRunCompletionRejection {
-    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        formatter
-            .debug_struct("WorthQueryWorkflowRunCompletionRejection")
-            .field("denial", &self.denial)
-            .field("run_identity", &self.running.identity())
-            .finish()
-    }
 }
 
 mod court_doors_for_test;
+
+impl ManagedRunLane for Workflow {
+    type Affinity = WorthQueryWorkflowRunAffinity;
+    type Artifacts = WorthQueryWorkflowArtifactAuthority;
+    type ArtifactOccurrences = Arc<WorthQueryArtifactOccurrenceLedger>;
+
+    const UNCERTAIN_COMPLETION: &'static str =
+        "workflow provider work must be receipt-bound before completion";
+    const REJECTION_NAME: &'static str = "WorthQueryWorkflowRunCompletionRejection";
+    const INVALID_SNAPSHOT_IDENTITY: &'static str =
+        "managed Relational workflow validates typed snapshot identity";
+
+    run_affinity_operations!();
+
+    fn observe_safe_point(
+        affinity: &Self::Affinity,
+        bridge: &BridgeBoundExecutionBasis,
+    ) -> Result<WorthQueryManagedSafePointObservation, WorthQueryManagedSafePointFailure> {
+        super::safe_point_observation::observe_managed_run_safe_point(
+            affinity.attempt_description_arc(),
+            bridge,
+        )
+    }
+
+    fn terminal(
+        running: RunningRun<Self>,
+        kind: WorthQueryManagedRunTerminalKind,
+    ) -> Self::Terminal {
+        WorthQueryWorkflowRunTerminal::from_running(running, kind)
+    }
+}

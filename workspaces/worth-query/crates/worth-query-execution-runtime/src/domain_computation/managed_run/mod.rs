@@ -1,14 +1,11 @@
 pub mod admission;
-mod bridge_read_stop;
 mod counters;
 mod denial;
 mod direct;
 mod direct_admission;
 mod direct_admission_failure;
-mod direct_graph_chunk;
 mod direct_graph_execution;
 mod direct_graph_execution_start;
-mod direct_graph_terminalization;
 mod direct_terminal;
 mod direct_yield;
 mod direct_yield_cleanup;
@@ -16,10 +13,17 @@ mod direct_yield_eligibility;
 mod direct_yield_recovery;
 mod direct_yield_transition;
 pub mod durable_custody;
+pub(super) mod execution_lane;
+pub(super) mod graph_chunk;
+pub(super) mod graph_execution;
+pub(super) mod graph_execution_lane;
+pub(super) mod graph_execution_start;
 mod interruption_classification;
 pub mod lower_admission;
 mod managed_graph_execution;
 mod managed_graph_suspension;
+pub(super) mod outcomes;
+pub(super) mod paused_graph_execution;
 mod provider_execution_release;
 pub(crate) mod provider_plan_admission;
 mod provider_restore;
@@ -30,12 +34,13 @@ pub mod readmission;
 pub mod recovery_registry;
 pub mod relational_observation;
 mod retained_graph_execution;
+pub(super) mod run;
 mod run_affinity;
-pub use run_affinity::prime_managed_logical_run_plateau_for_test;
 pub use direct_graph_execution::WorthQueryCompletedDirectEvidenceOwner;
 pub use readmission::WorthQueryDirectReadmissionTransitionPermit;
 pub use relational_observation::WorthQueryManagedRelationalObservation;
 pub use relational_observation::WorthQueryManagedRelationalObservationReleaseReceipt;
+pub use run_affinity::prime_managed_logical_run_plateau_for_test;
 
 mod safe_point_observation;
 mod semantic_basis;
@@ -49,7 +54,6 @@ pub use workflow_graph_execution::WorthQueryCompletedWorkflowEvidenceOwner;
 mod workflow_admission;
 mod workflow_admission_failure;
 mod workflow_artifacts;
-mod workflow_graph_chunk;
 mod workflow_graph_execution;
 mod workflow_graph_execution_start;
 mod workflow_yield;
@@ -59,6 +63,7 @@ use workflow::yield_freeze as workflow_yield_freeze;
 mod workflow_yield_recovery;
 mod workflow_yield_transition;
 mod yield_cleanup;
+mod yield_denial;
 mod yield_eligibility;
 mod yield_recovery_evidence;
 mod yield_transition_counters;
@@ -73,7 +78,7 @@ pub use direct_admission::WorthQueryManagedRunAdmission;
 pub use direct_admission_failure::{
     WorthQueryManagedDirectRunAdmissionFailure, WorthQueryManagedDirectRunAdmissionFailureKind,
 };
-pub use direct_graph_chunk::WorthQueryPendingDirectGraphChunk;
+pub type WorthQueryPendingDirectGraphChunk = graph_chunk::PendingGraphChunk<execution_lane::Direct>;
 pub use direct_graph_execution::{
     WorthQueryActiveDirectGraphExecution, WorthQueryCompletedDirectGraphExecution,
     WorthQueryDirectGraphStepOutcome, WorthQueryPausedDirectGraphExecution,
@@ -158,7 +163,8 @@ pub use workflow_admission_failure::{
     WorthQueryManagedWorkflowRunAdmissionFailure, WorthQueryManagedWorkflowRunAdmissionFailureKind,
 };
 pub use workflow_artifacts::WorthQueryManagedWorkflowArtifactAuthority;
-pub use workflow_graph_chunk::WorthQueryPendingWorkflowGraphChunk;
+pub type WorthQueryPendingWorkflowGraphChunk =
+    graph_chunk::PendingGraphChunk<execution_lane::Workflow>;
 pub use workflow_graph_execution::{
     WorthQueryActiveWorkflowGraphExecution, WorthQueryCompletedWorkflowGraphExecution,
     WorthQueryPausedWorkflowGraphExecution, WorthQueryWorkflowGraphStepOutcome,

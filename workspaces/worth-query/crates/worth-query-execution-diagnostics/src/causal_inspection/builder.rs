@@ -61,47 +61,38 @@ impl CausalInspectionSupportPosture {
     }
 }
 
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub enum CausalInspectionPlanError {
-    Construction(super::CausalInspectionConstructionStop),
-    BasisMismatch(CausalInspectionBasisMismatch),
-    Anchor(CausalObservationAnchorError),
-    MissingEvidence(CausalEvidenceReferenceResolutionDenial),
-    Request(CausalInspectionRequestError),
-}
+// Derive the report classification from the payload variants declared here.
+macro_rules! plan_error {
+    ($($variant:ident($payload:ty) => $label:literal),+ $(,)?) => {
+        #[derive(Clone, Debug, Eq, PartialEq)]
+        pub enum CausalInspectionPlanError { $($variant($payload)),+ }
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum CausalInspectionPlanErrorKind {
-    Construction,
-    BasisMismatch,
-    Anchor,
-    MissingEvidence,
-    Request,
-}
+        #[derive(Clone, Copy, Debug, Eq, PartialEq)]
+        pub enum CausalInspectionPlanErrorKind { $($variant),+ }
 
-impl CausalInspectionPlanErrorKind {
-    pub fn as_str(&self) -> &'static str {
-        match self {
-            Self::Construction => "construction",
-            Self::BasisMismatch => "basis_mismatch",
-            Self::Anchor => "anchor",
-            Self::MissingEvidence => "missing_evidence",
-            Self::Request => "request",
+        impl CausalInspectionPlanErrorKind {
+            pub fn as_str(&self) -> &'static str {
+                match self { $(Self::$variant => $label),+ }
+            }
         }
-    }
+
+        impl CausalInspectionPlanError {
+            pub fn kind(&self) -> CausalInspectionPlanErrorKind {
+                match self { $(Self::$variant(_) => CausalInspectionPlanErrorKind::$variant),+ }
+            }
+        }
+    };
+}
+
+plan_error! {
+    Construction(super::CausalInspectionConstructionStop) => "construction",
+    BasisMismatch(CausalInspectionBasisMismatch) => "basis_mismatch",
+    Anchor(CausalObservationAnchorError) => "anchor",
+    MissingEvidence(CausalEvidenceReferenceResolutionDenial) => "missing_evidence",
+    Request(CausalInspectionRequestError) => "request",
 }
 
 impl CausalInspectionPlanError {
-    pub fn kind(&self) -> CausalInspectionPlanErrorKind {
-        match self {
-            Self::Construction(_) => CausalInspectionPlanErrorKind::Construction,
-            Self::BasisMismatch(_) => CausalInspectionPlanErrorKind::BasisMismatch,
-            Self::Anchor(_) => CausalInspectionPlanErrorKind::Anchor,
-            Self::MissingEvidence(_) => CausalInspectionPlanErrorKind::MissingEvidence,
-            Self::Request(_) => CausalInspectionPlanErrorKind::Request,
-        }
-    }
-
     pub fn failure_digest(&self) -> Option<&str> {
         match self {
             Self::Construction(_) => None,

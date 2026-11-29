@@ -1,37 +1,7 @@
-use super::super::workflow_graph_chunk::WorthQueryPendingWorkflowGraphChunk;
-use super::super::{
-    WorthQueryManagedRunTerminalKind, WorthQueryRunningWorkflowRun, WorthQueryWorkflowRunTerminal,
-};
-use super::WorthQueryActiveWorkflowGraphExecution;
+use super::super::WorthQueryRunningWorkflowRun;
+use super::{WorthQueryActiveWorkflowGraphExecution, WorthQueryPausedWorkflowGraphExecution};
 use crate::domain_computation::domain_evidence_binding::WorthQueryBoundExecutionSnapshotIdentity;
 use crate::domain_computation::WorthQueryBoundGraphExecutionReceipt;
-
-#[must_use = "paused graph execution must be advanced, yielded, or explicitly abandoned"]
-pub struct WorthQueryPausedWorkflowGraphExecution {
-    pub(crate) active: WorthQueryActiveWorkflowGraphExecution,
-    pub(crate) safe_point: super::super::yield_eligibility::WorthQueryManagedYieldSafePoint,
-}
-
-impl WorthQueryPausedWorkflowGraphExecution {
-    pub fn run_identity(&self) -> &str {
-        self.active.run_identity()
-    }
-
-    pub fn advance(
-        self,
-        execution: &crate::domain_computation::primary_graph::WorthQueryAdvancementPhase<'_>,
-    ) -> WorthQueryWorkflowGraphStepOutcome {
-        self.active.advance(execution)
-    }
-
-    pub fn yield_run(self) -> super::super::WorthQueryWorkflowYieldOutcome {
-        super::super::workflow_yield_transition::yield_workflow_run(self)
-    }
-
-    pub fn abandon(self) -> WorthQueryWorkflowGraphStepOutcome {
-        self.active.abandon()
-    }
-}
 
 pub struct WorthQueryCompletedWorkflowGraphExecution {
     running: WorthQueryRunningWorkflowRun,
@@ -116,45 +86,6 @@ impl WorthQueryCompletedWorkflowEvidenceOwner<'_> {
 
     pub fn receipt(&self) -> &WorthQueryBoundGraphExecutionReceipt {
         self.receipt
-    }
-}
-
-pub enum WorthQueryWorkflowGraphStepOutcome {
-    /// Refused before observation or provider work; retains the active execution.
-    ForeignAdvancementPhase(WorthQueryActiveWorkflowGraphExecution),
-    Continue(WorthQueryPausedWorkflowGraphExecution),
-    ChunkReady(WorthQueryPendingWorkflowGraphChunk),
-    Completed(WorthQueryCompletedWorkflowGraphExecution),
-    Cancelled(WorthQueryWorkflowRunTerminal),
-    TimedOut(WorthQueryWorkflowRunTerminal),
-    Exhausted(WorthQueryWorkflowRunTerminal),
-    Degraded(WorthQueryWorkflowRunTerminal),
-    Failed(WorthQueryWorkflowRunTerminal),
-}
-
-pub(super) fn terminal_outcome(
-    terminal: WorthQueryWorkflowRunTerminal,
-    kind: WorthQueryManagedRunTerminalKind,
-) -> WorthQueryWorkflowGraphStepOutcome {
-    match kind {
-        WorthQueryManagedRunTerminalKind::Cancelled => {
-            WorthQueryWorkflowGraphStepOutcome::Cancelled(terminal)
-        }
-        WorthQueryManagedRunTerminalKind::TimedOut => {
-            WorthQueryWorkflowGraphStepOutcome::TimedOut(terminal)
-        }
-        WorthQueryManagedRunTerminalKind::Exhausted => {
-            WorthQueryWorkflowGraphStepOutcome::Exhausted(terminal)
-        }
-        WorthQueryManagedRunTerminalKind::Degraded => {
-            WorthQueryWorkflowGraphStepOutcome::Degraded(terminal)
-        }
-        WorthQueryManagedRunTerminalKind::Failed => {
-            WorthQueryWorkflowGraphStepOutcome::Failed(terminal)
-        }
-        WorthQueryManagedRunTerminalKind::Completed => {
-            unreachable!("provider completion returns a completion authority")
-        }
     }
 }
 
