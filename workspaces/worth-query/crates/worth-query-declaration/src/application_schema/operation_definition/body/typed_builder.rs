@@ -10,7 +10,7 @@ use crate::application_schema::{
     OperationReads, OperationUnlinks,
 };
 
-use super::typed_input::{ApplicationInputField, ApplicationOptionalInputField};
+use super::typed_input::{ApplicationBodyRelationKey, InputMember};
 use super::{
     ApplicationOperationBody, ApplicationOperationBodyAuthoringDenial as Denial,
     ApplicationOperationBodyBuilder, ApplicationOperationBodyCreationBuilder,
@@ -76,13 +76,13 @@ impl<Schema, Operation, Input> TypedApplicationOperationBodyBuilder<Schema, Oper
     pub fn expect_input<Field: RecordSelection>(
         self,
         field: Field,
-        input: ApplicationInputField<Input, Field::Value>,
+        input: InputMember<Operation::InputBinding, Field::Value>,
     ) -> Self
     where
         Operation: ApplicationOperationMarkerIdentity<Schema>,
         Operation::InputBinding: ApplicationStructuredValueBinding<Value = Input>,
     {
-        self.step(|builder| builder.expect_typed_input(field, input))
+        self.step(|builder| builder.expect_input(field, input))
     }
 
     pub fn assign<Field: RecordSelection>(self, field: Field, value: Field::Value) -> Self {
@@ -92,19 +92,19 @@ impl<Schema, Operation, Input> TypedApplicationOperationBodyBuilder<Schema, Oper
     pub fn assign_input<Field: RecordSelection>(
         self,
         field: Field,
-        input: ApplicationInputField<Input, Field::Value>,
+        input: InputMember<Operation::InputBinding, Field::Value>,
     ) -> Self
     where
         Operation: ApplicationOperationMarkerIdentity<Schema>,
         Operation::InputBinding: ApplicationStructuredValueBinding<Value = Input>,
     {
-        self.step(|builder| builder.assign_typed_input(field, input))
+        self.step(|builder| builder.assign_input(field, input))
     }
 
     pub fn set_optional_input<Field: RecordSelection>(
         self,
         field: Field,
-        input: ApplicationInputField<Input, Field::Value>,
+        input: InputMember<Operation::InputBinding, Field::Value>,
     ) -> Self
     where
         Operation: ApplicationOperationMarkerIdentity<Schema>,
@@ -116,7 +116,7 @@ impl<Schema, Operation, Input> TypedApplicationOperationBodyBuilder<Schema, Oper
     pub fn assign_optional_input<Field: RecordSelection>(
         self,
         field: Field,
-        input: ApplicationOptionalInputField<Input, Field::Value>,
+        input: InputMember<Operation::InputBinding, Field::Value, true>,
     ) -> Self
     where
         Operation: ApplicationOperationMarkerIdentity<Schema>,
@@ -130,7 +130,7 @@ impl<Schema, Operation, Input> TypedApplicationOperationBodyBuilder<Schema, Oper
     pub fn expect_optional_input<Field: RecordSelection>(
         self,
         field: Field,
-        input: ApplicationOptionalInputField<Input, Field::Value>,
+        input: InputMember<Operation::InputBinding, Field::Value, true>,
     ) -> Self
     where
         Operation: ApplicationOperationMarkerIdentity<Schema>,
@@ -175,7 +175,7 @@ impl<Schema, Operation, Input> TypedApplicationOperationBodyBuilder<Schema, Oper
         self,
         path: ApplicationQueryRootPath<Schema, Root, Selected>,
         field: F,
-        input: ApplicationInputField<Input, F::Value>,
+        input: InputMember<Operation::InputBinding, F::Value>,
     ) -> Self
     where
         Operation: ApplicationOperationMarkerIdentity<Schema>,
@@ -191,8 +191,8 @@ impl<Schema, Operation, Input> TypedApplicationOperationBodyBuilder<Schema, Oper
         self,
         relation: ApplicationRelationRef<Schema, R, Root, Selected>,
         identity: F,
-        input: ApplicationOptionalInputField<Input, F::Value>,
-        key: &str,
+        input: InputMember<Operation::InputBinding, F::Value, true>,
+        key: ApplicationBodyRelationKey,
     ) -> Self
     where
         Operation: ApplicationOperationMarkerIdentity<Schema>,
@@ -215,9 +215,9 @@ impl<Schema, Operation, Input> TypedApplicationOperationBodyBuilder<Schema, Oper
         self,
         relation: ApplicationRelationRef<Schema, R, Root, Selected>,
         identity: F,
-        target: ApplicationInputField<Input, F::Value>,
-        linked: ApplicationInputField<Input, bool>,
-        key: &str,
+        target: InputMember<Operation::InputBinding, F::Value>,
+        linked: InputMember<Operation::InputBinding, bool>,
+        key: ApplicationBodyRelationKey,
     ) -> Self
     where
         Operation: ApplicationOperationMarkerIdentity<Schema>,
@@ -304,7 +304,7 @@ impl<Schema, Operation, Input, Entity>
     pub fn initialize_input<Selection: RecordSelection<Entity = Entity>>(
         self,
         field: Selection,
-        input: ApplicationInputField<Input, Selection::Value>,
+        input: InputMember<Operation::InputBinding, Selection::Value>,
     ) -> Self
     where
         Operation: ApplicationOperationMarkerIdentity<Schema>,
@@ -316,7 +316,7 @@ impl<Schema, Operation, Input, Entity>
     pub fn initialize_optional_input<Selection: RecordSelection<Entity = Entity>>(
         self,
         field: Selection,
-        input: ApplicationOptionalInputField<Input, Selection::Value>,
+        input: InputMember<Operation::InputBinding, Selection::Value, true>,
     ) -> Self
     where
         Operation: ApplicationOperationMarkerIdentity<Schema>,

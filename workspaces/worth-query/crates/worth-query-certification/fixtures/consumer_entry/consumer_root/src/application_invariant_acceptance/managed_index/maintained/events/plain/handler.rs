@@ -16,7 +16,7 @@ where
         &self,
         input: &Rename,
         reader: &mut DecisionReader<'_, '_, '_, Catalog, B>,
-    ) -> HandlerResult<WorthQueryInvariantMutationTarget<Catalog, Item>, Denial> {
+    ) -> Result<WorthQueryInvariantMutationTarget<Catalog, Item>, HandlerFailure<Denial>> {
         let mut observe = || -> Result<_, HandlerExecutionDenial> {
             let item =
                 reader.resolve_entity(ItemIdentity::at("ItemIdentity"), input.item.clone())?;
@@ -26,9 +26,9 @@ where
             reader.mutation_target(&item).map(Some)
         };
         match observe() {
-            Ok(Some(target)) => HandlerResult::Completed(target),
-            Ok(None) => HandlerResult::DomainDenied(Denial::MissingName),
-            Err(cause) => HandlerResult::ExecutionDenied(cause),
+            Ok(Some(target)) => Ok(target),
+            Ok(None) => Err(HandlerFailure::Domain(Denial::MissingName)),
+            Err(cause) => Err(HandlerFailure::Execution(cause)),
         }
     }
     fn build_candidate(
@@ -36,7 +36,7 @@ where
         input: &Rename,
         target: WorthQueryInvariantMutationTarget<Catalog, Item>,
         writer: &mut CandidateWriter<'_, Catalog, B>,
-    ) -> HandlerResult<Renamed, Denial> {
+    ) -> Result<Renamed, HandlerFailure<Denial>> {
         let mut apply = || -> Result<(), HandlerExecutionDenial> {
             let item = writer
                 .projected_entity(&target)
@@ -50,8 +50,8 @@ where
                 .map_err(HandlerExecutionDenial::new)
         };
         match apply() {
-            Ok(()) => HandlerResult::Completed(Renamed),
-            Err(cause) => HandlerResult::ExecutionDenied(cause),
+            Ok(()) => Ok(Renamed),
+            Err(cause) => Err(HandlerFailure::Execution(cause)),
         }
     }
 }

@@ -155,15 +155,15 @@ fn discovered_committed_retention_refuses_twice_then_promotes_original_carrier()
     let cancelled_request = world
         .application
         .request(&cancelled_principal, &cancelled_scope);
-    let (cancelled_denial, returned) = cancelled_request
+    let (cancelled_denial, returned) = world.application.runtime().with_application_completion(&scope, |phase| {
+        cancelled_request
         .advanced()
         .mutate(input.clone())
         .expect_source(source.clone())
-        .idempotency(&109_202)
-        .retry_discovered_output_retention::<ConsumerProgram, ConsumerDiscoveredProgramRoot>(
-            failure,
-            &world.application,
+        .idempotency(&109_202).retry_discovered_output_retention_in_advancement::<ConsumerProgram, ConsumerDiscoveredProgramRoot>(
+            &phase, failure, &world.application,
         )
+    }).unwrap()
         .err()
         .expect("cancelled issuer returns the actual original owner");
     assert!(matches!(cancelled_denial, worth_query_host::facade::application_entry::WorthQueryApplicationRecoveryRequestDenial::Recovery(worth_query_host::facade::primary_graph::WorthQueryManagedApplicationRecoveryDenial::ExecutionDenied(worth_query_host::facade::application_contribution::WorthQueryAdvancementDenial::Interrupted(worth_query_host::facade::application_contribution::WorthQueryManagedComputationInterruption::Cancelled)))));
@@ -178,29 +178,29 @@ fn discovered_committed_retention_refuses_twice_then_promotes_original_carrier()
     ))
     .unwrap();
     let other_request = other.application.request(&other_principal, &scope);
-    let (foreign_denial, returned) = other_request
+    let (foreign_denial, returned) = other.application.runtime().with_application_completion(&scope, |phase| {
+        other_request
         .advanced()
         .mutate(input.clone())
         .expect_source(source.clone())
-        .idempotency(&109_202)
-        .retry_discovered_output_retention::<ConsumerProgram, ConsumerDiscoveredProgramRoot>(
-            failure,
-            &world.application,
+        .idempotency(&109_202).retry_discovered_output_retention_in_advancement::<ConsumerProgram, ConsumerDiscoveredProgramRoot>(
+            &phase, failure, &world.application,
         )
+    }).unwrap()
         .err()
         .expect("foreign runtime returns original native custody");
     assert!(matches!(foreign_denial, worth_query_host::facade::application_entry::WorthQueryApplicationRecoveryRequestDenial::Request(worth_query_host::facade::application_entry::WorthQueryApplicationRequestMutationDenial::ApplicationProgramMismatch)));
     failure = returned;
     // A fresh wrong key cannot substitute a second source. The same failure returns.
-    let (_, returned) = request
+    let (_, returned) = world.application.runtime().with_application_completion(&scope, |phase| {
+        request
         .advanced()
         .mutate(input.clone())
         .expect_source(source.clone())
-        .idempotency(&109_203)
-        .retry_discovered_output_retention::<ConsumerProgram, ConsumerDiscoveredProgramRoot>(
-            failure,
-            &world.application,
+        .idempotency(&109_203).retry_discovered_output_retention_in_advancement::<ConsumerProgram, ConsumerDiscoveredProgramRoot>(
+            &phase, failure, &world.application,
         )
+    }).unwrap()
         .err()
         .expect("fresh wrong-key admission returns original custody");
     failure = returned;
@@ -211,15 +211,15 @@ fn discovered_committed_retention_refuses_twice_then_promotes_original_carrier()
             .composite_commit(),
         receipt.committed_product_publication().composite_commit()
     );
-    let (denial, returned) = request
+    let (denial, returned) = world.application.runtime().with_application_completion(&scope, |phase| {
+        request
         .advanced()
         .mutate(input.clone())
         .expect_source(source.clone())
-        .idempotency(&109_202)
-        .retry_discovered_output_retention::<ConsumerProgram, ConsumerDiscoveredProgramRoot>(
-            failure,
-            &world.application,
+        .idempotency(&109_202).retry_discovered_output_retention_in_advancement::<ConsumerProgram, ConsumerDiscoveredProgramRoot>(
+            &phase, failure, &world.application,
         )
+    }).unwrap()
         .err()
         .expect("a second real reservation refusal returns the same carrier");
     assert!(
@@ -243,15 +243,15 @@ fn discovered_committed_retention_refuses_twice_then_promotes_original_carrier()
         )
         .unwrap_or_else(|d| panic!("second refusal retired prior source: {d:?}"));
     drop(prior_registered);
-    let promoted = request
+    let promoted = world.application.runtime().with_application_completion(&scope, |phase| {
+        request
         .advanced()
         .mutate(input.clone())
         .expect_source(source)
-        .idempotency(&109_202)
-        .retry_discovered_output_retention::<ConsumerProgram, ConsumerDiscoveredProgramRoot>(
-            failure,
-            &world.application,
+        .idempotency(&109_202).retry_discovered_output_retention_in_advancement::<ConsumerProgram, ConsumerDiscoveredProgramRoot>(
+            &phase, failure, &world.application,
         )
+    }).unwrap()
         .unwrap_or_else(|(d, _)| panic!("unarmed original carrier promotion: {d:?}"));
     assert_eq!(planar_source_adjustment_contacts(&input), contacts);
     assert_eq!(

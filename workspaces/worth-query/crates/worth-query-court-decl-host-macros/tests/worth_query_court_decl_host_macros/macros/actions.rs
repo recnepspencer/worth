@@ -136,7 +136,7 @@ pub fn complete_definition() -> ApplicationOperationDefinition<Schema, CompleteT
     let operation = CompleteTask::reference();
     let body = operation
         .body()
-        .assign_input(Done::at("Done"), "done")
+        .assign_input(Done::at("Done"), worth_query_host::facade::declaration::application_schema::InputMember::required("done", |input: &Complete| &input.done))
         .expect("the column is writable")
         .finish()
         .expect("the complete body is complete");

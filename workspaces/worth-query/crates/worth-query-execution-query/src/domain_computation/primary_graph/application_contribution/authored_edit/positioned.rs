@@ -27,8 +27,12 @@ impl<S: ApplicationSchema, B: ApplicationMutationBinding<S>> TypedStage<S, B> {
             )
         };
         // This scalar is data retained beside the genuine original admission.
-        let principal = B::PrincipalIdentityBinding::decode(&self.principal_value)
-            .map_err(|cause| refuse(format!("retained principal identity: {cause:?}")))?;
+        let principal =
+            B::PrincipalIdentityBinding::decode(&self.principal_value).map_err(|cause| {
+                refuse("retained principal identity".into()).with_authored_stage_cause(
+                    super::stage_encoding_denial::StageEncodingDenial::RetainedPrincipal(cause),
+                )
+            })?;
         let retained = self
             .original_admission
             .lock()
@@ -36,6 +40,7 @@ impl<S: ApplicationSchema, B: ApplicationMutationBinding<S>> TypedStage<S, B> {
             .take()
             .ok_or_else(|| refuse("the positioned candidate was already consumed".into()))?;
         Ok(AuthoredEditStageAdmission {
+            producer_round_limits: retained.producer_round_limits,
             operation: retained.operation,
             principal,
             pending_source: retained.pending_source,

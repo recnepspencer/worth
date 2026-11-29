@@ -1,4 +1,5 @@
 //! Both lifecycle handlers borrow the same installed checked computation.
+use worth_query_host::facade::primary_graph::HandlerFailure;
 use super::binding::{CreatedSupport, CreatedTotal, PreservedSupport, PreservedTotal};
 use super::*;
 use worth_query_consumer_values::{PlanarAdjustmentResult, PlanarMutationDenial, PositiveLength};
@@ -42,8 +43,8 @@ macro_rules! handler {
                 &self,
                 _: &RegionOutputInput,
                 _: &mut DecisionReader<'_, '_, '_, Schema, $binding<Schema>>,
-            ) -> HandlerResult<(u64, bool, u64), PlanarMutationDenial> {
-                HandlerResult::DomainDenied(PlanarMutationDenial::MissingCoordinate)
+            ) -> Result<(u64, bool, u64), HandlerFailure<PlanarMutationDenial>> {
+                Err(HandlerFailure::Domain(PlanarMutationDenial::MissingCoordinate))
             }
             fn prepare_decision(
                 &self,
@@ -85,14 +86,14 @@ macro_rules! handler {
                 input: &RegionOutputInput,
                 (bits, present, command): (u64, bool, u64),
                 writer: &mut CandidateWriter<'_, Schema, $binding<Schema>>,
-            ) -> HandlerResult<PlanarAdjustmentResult, PlanarMutationDenial> {
+            ) -> Result<PlanarAdjustmentResult, HandlerFailure<PlanarMutationDenial>> {
                 let value = f64::from_bits(bits);
                 // This fixture stores integer totals in the existing PositiveLength field.
                 if !value.is_finite()
                     || value.fract() != 0.0
                     || !(1.0..=(1_u64 << 53) as f64).contains(&value)
                 {
-                    return HandlerResult::DomainDenied(PlanarMutationDenial::MissingCoordinate);
+                    return Err(HandlerFailure::Domain(PlanarMutationDenial::MissingCoordinate));
                 }
                 let value =
                     PositiveLength::new(value as u64).expect("checked positive integer total");
@@ -103,10 +104,10 @@ macro_rules! handler {
                     present,
                     command,
                 ) {
-                    Ok(()) => HandlerResult::Completed(PlanarAdjustmentResult {
+                    Ok(()) => Ok(PlanarAdjustmentResult {
                         changed_vertices: 1,
                     }),
-                    Err(error) => HandlerResult::ExecutionDenied(error),
+                    Err(error) => Err(HandlerFailure::Execution(error)),
                 }
             }
         }

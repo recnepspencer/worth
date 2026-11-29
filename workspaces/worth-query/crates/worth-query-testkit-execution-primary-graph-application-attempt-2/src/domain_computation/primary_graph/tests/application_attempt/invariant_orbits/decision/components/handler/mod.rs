@@ -6,7 +6,7 @@ use crate::domain_computation::primary_graph::tests::application_attempt::invari
 use worth_query_execution::facade::domain_computation::CandidateWriter;
 use worth_query_execution::facade::domain_computation::DecisionReader;
 use worth_query_execution::facade::domain_computation::HandlerExecutionDenial;
-use worth_query_execution::facade::domain_computation::HandlerResult;
+use worth_query_execution::facade::domain_computation::HandlerFailure;
 use worth_query_execution::facade::domain_computation::OperationHandler;
 use worth_query_execution::facade::domain_computation::WorthQueryPrimaryGraphBootstrap;
 pub struct CheckComponentsHandler;
@@ -17,7 +17,7 @@ impl<S: OrbitModel + Clone> OperationHandler<S, CheckComponentsBinding<S>>
         &self,
         input: &CheckComponentsInput,
         reader: &mut DecisionReader<'_, '_, '_, S, CheckComponentsBinding<S>>,
-    ) -> HandlerResult<CheckOrbitDecision, CheckOrbitOutcome> {
+    ) -> Result<CheckOrbitDecision, HandlerFailure<CheckOrbitOutcome>> {
         let result = (|| {
             let root = reader.scope().clone();
             let component = reader
@@ -42,8 +42,8 @@ impl<S: OrbitModel + Clone> OperationHandler<S, CheckComponentsBinding<S>>
             })
         })();
         match result {
-            Ok(decision) => HandlerResult::Completed(decision),
-            Err(stop) => HandlerResult::ExecutionDenied(stop),
+            Ok(decision) => Ok(decision),
+            Err(stop) => Err(HandlerFailure::Execution(stop)),
         }
     }
     fn build_candidate(
@@ -51,8 +51,8 @@ impl<S: OrbitModel + Clone> OperationHandler<S, CheckComponentsBinding<S>>
         _: &CheckComponentsInput,
         decision: CheckOrbitDecision,
         _: &mut CandidateWriter<'_, S, CheckComponentsBinding<S>>,
-    ) -> HandlerResult<CheckOrbitOutcome, CheckOrbitOutcome> {
-        HandlerResult::Completed(CheckOrbitOutcome(decision.count))
+    ) -> Result<CheckOrbitOutcome, HandlerFailure<CheckOrbitOutcome>> {
+        Ok(CheckOrbitOutcome(decision.count))
     }
 }
 pub fn install<S: OrbitModel + Clone>(

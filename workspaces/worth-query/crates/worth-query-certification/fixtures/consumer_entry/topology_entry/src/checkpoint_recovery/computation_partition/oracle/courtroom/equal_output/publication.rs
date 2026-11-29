@@ -87,7 +87,7 @@ impl OperationHandler<Schema, Binding> for Handler {
         &self,
         input: &Input,
         reader: &mut DecisionReader<'_, '_, '_, Schema, Binding>,
-    ) -> HandlerResult<PositiveLength, PlanarMutationDenial> {
+    ) -> Result<PositiveLength, HandlerFailure<PlanarMutationDenial>> {
         CALLS.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
         let value = (|| {
             let entity = reader.resolve_entity(BodyKey::at("BodyKey"), input.scope_key.clone())?;
@@ -100,9 +100,9 @@ impl OperationHandler<Schema, Binding> for Handler {
             Ok::<_, HandlerExecutionDenial>(Some(length(value.div_ceil(2))))
         })();
         match value {
-            Ok(Some(value)) => HandlerResult::Completed(value),
-            Ok(None) => HandlerResult::DomainDenied(PlanarMutationDenial::MissingCoordinate),
-            Err(error) => HandlerResult::ExecutionDenied(error),
+            Ok(Some(value)) => Ok(value),
+            Ok(None) => Err(HandlerFailure::Domain(PlanarMutationDenial::MissingCoordinate)),
+            Err(error) => Err(HandlerFailure::Execution(error)),
         }
     }
 
@@ -111,7 +111,7 @@ impl OperationHandler<Schema, Binding> for Handler {
         input: &Input,
         value: PositiveLength,
         writer: &mut CandidateWriter<'_, Schema, Binding>,
-    ) -> HandlerResult<PlanarAdjustmentResult, PlanarMutationDenial> {
+    ) -> Result<PlanarAdjustmentResult, HandlerFailure<PlanarMutationDenial>> {
         let result = (|| {
             let entity = writer
                 .resolve_entity(BodyKey::at("BodyKey"), input.scope_key.clone())
@@ -127,8 +127,8 @@ impl OperationHandler<Schema, Binding> for Handler {
             })
         })();
         match result {
-            Ok(value) => HandlerResult::Completed(value),
-            Err(error) => HandlerResult::ExecutionDenied(error),
+            Ok(value) => Ok(value),
+            Err(error) => Err(HandlerFailure::Execution(error)),
         }
     }
 }

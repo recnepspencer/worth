@@ -92,8 +92,23 @@ macro_rules! promotion_court {
                     .expect_source(source.clone())
                     .idempotency(&key)
             };
+            let wrong = application.runtime().with_application_completion(&scope, |phase| {
+                request
+                    .advanced()
+                    .mutate(input.clone())
+                    .expect_source(source.clone())
+                    .idempotency(&wrong_key)
+                    .$recover(&phase, &mut partial, application)
+            }).unwrap();
+            assert!(wrong.is_err(), "a different key cannot advance the original Native source");
             assert_eq!(
-                original().$recover(&mut partial, application).unwrap(),
+                request.retain_current_read().unwrap().selected_commit(),
+                &original_head
+            );
+            assert_eq!(
+                application.runtime().with_application_completion(&scope, |phase|
+                    original().$recover(&phase, &mut partial, application)
+                ).unwrap().unwrap(),
                 WorthQueryProgramSourceRecoveryProgress::Performed
             );
             let adopted = request
@@ -102,12 +117,13 @@ macro_rules! promotion_court {
                 .selected_commit()
                 .clone();
             assert_ne!(adopted, original_head);
-            let (_, mut partial) = request
+            let (_, mut partial) = application.runtime().with_application_completion(&scope, |phase| request
                 .advanced()
                 .mutate(input.clone())
                 .expect_source(source.clone())
                 .idempotency(&wrong_key)
-                .$promote(partial, application $(, $controls)?)
+                .$promote(&phase, partial, application $(, $controls)?)
+                ).unwrap()
                 .err()
                 .expect("a different key must refuse and return the original source");
             // Each original writer can report its own retained cancellation once.
@@ -115,7 +131,9 @@ macro_rules! promotion_court {
             // the source writer itself.
             let mut retained_stops = 0;
             let _promoted = loop {
-                match original().$promote(partial, application $(, $controls)?) {
+                match application.runtime().with_application_completion(&scope, |phase|
+                    original().$promote(&phase, partial, application $(, $controls)?)
+                ).unwrap() {
                     Ok(promoted) => break promoted,
                     Err((
                         worth_query_host::facade::application_entry::WorthQueryApplicationRecoveryRequestDenial::Idempotency(cause),
@@ -143,15 +161,15 @@ promotion_court!(
     WorthQueryApplicationPerformedMutationOutcome,
     crate::application_program::ConsumerRequiredSharedRoot,
     execute_performed,
-    recover_unpublished_required_in_program,
-    promote_recovered_required_outputs
+    recover_unpublished_required_in_advancement,
+    promote_recovered_required_outputs_in_advancement
 );
 promotion_court!(
     discovered_original_publication_promotes_only_for_its_key,
     WorthQueryApplicationDiscoveredMutationOutcome,
     crate::ConsumerDiscoveredProgramRoot,
     execute_performed_discovered,
-    recover_unpublished_discovered_in_program,
-    promote_recovered_discovered_outputs,
+    recover_unpublished_discovered_in_program_in_advancement,
+    promote_recovered_discovered_outputs_in_advancement,
     WorthQueryOutputDemandControls::default()
 );

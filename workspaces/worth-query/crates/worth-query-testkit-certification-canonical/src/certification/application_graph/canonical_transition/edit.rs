@@ -86,22 +86,22 @@ impl OperationHandler<CanonicalSchema, EditBinding> for Handler {
         &self,
         input: &Input,
         reader: &mut DecisionReader<'_, '_, '_, CanonicalSchema, EditBinding>,
-    ) -> HandlerResult<WorthQueryInvariantMutationTarget<CanonicalSchema, Document>, Denied> {
+    ) -> Result<WorthQueryInvariantMutationTarget<CanonicalSchema, Document>, HandlerFailure<Denied>> {
         let root = match reader.resolve_entity(
             DocumentIdentityField::at("DocumentIdentityField"),
             input.identity.clone(),
         ) {
             Ok(root) => root,
-            Err(error) => return HandlerResult::ExecutionDenied(error),
+            Err(error) => return Err(HandlerFailure::Execution(error)),
         };
         match reader.field(&root, DocumentValueField::at("DocumentValueField")) {
             Ok(Some(_)) => {}
-            Ok(None) => return HandlerResult::DomainDenied(Denied),
-            Err(error) => return HandlerResult::ExecutionDenied(error),
+            Ok(None) => return Err(HandlerFailure::Domain(Denied)),
+            Err(error) => return Err(HandlerFailure::Execution(error)),
         }
         match reader.mutation_target(&root) {
-            Ok(target) => HandlerResult::Completed(target),
-            Err(error) => HandlerResult::ExecutionDenied(error),
+            Ok(target) => Ok(target),
+            Err(error) => Err(HandlerFailure::Execution(error)),
         }
     }
     fn build_candidate(
@@ -109,11 +109,11 @@ impl OperationHandler<CanonicalSchema, EditBinding> for Handler {
         input: &Input,
         target: WorthQueryInvariantMutationTarget<CanonicalSchema, Document>,
         writer: &mut CandidateWriter<'_, CanonicalSchema, EditBinding>,
-    ) -> HandlerResult<Edited, Denied> {
+    ) -> Result<Edited, HandlerFailure<Denied>> {
         let target = match writer.projected_entity(&target) {
             Ok(target) => target,
             Err(error) => {
-                return HandlerResult::ExecutionDenied(HandlerExecutionDenial::new(error))
+                return Err(HandlerFailure::Execution(HandlerExecutionDenial::new(error)))
             }
         };
         match writer.write_field(
@@ -121,8 +121,8 @@ impl OperationHandler<CanonicalSchema, EditBinding> for Handler {
             DocumentValueField::at("DocumentValueField"),
             input.value.clone(),
         ) {
-            Ok(()) => HandlerResult::Completed(Edited),
-            Err(error) => HandlerResult::ExecutionDenied(HandlerExecutionDenial::new(error)),
+            Ok(()) => Ok(Edited),
+            Err(error) => Err(HandlerFailure::Execution(HandlerExecutionDenial::new(error))),
         }
     }
 }

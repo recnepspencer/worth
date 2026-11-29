@@ -6,7 +6,7 @@ impl OperationHandler<Schema, DeleteBinding> for Handler {
         &self,
         input: &Delete,
         reader: &mut DecisionReader<'_, '_, '_, Schema, DeleteBinding>,
-    ) -> HandlerResult<Selection, edit::Denial> {
+    ) -> Result<Selection, HandlerFailure<edit::Denial>> {
         let result = (|| {
             let owner = reader.resolve_entity(SourceKey::at("SourceKey"), input.owner.clone())?;
             if input.owner_value.is_some() {
@@ -69,8 +69,8 @@ impl OperationHandler<Schema, DeleteBinding> for Handler {
             })
         })();
         match result {
-            Ok(value) => HandlerResult::Completed(value),
-            Err(cause) => HandlerResult::ExecutionDenied(cause),
+            Ok(value) => Ok(value),
+            Err(cause) => Err(HandlerFailure::Execution(cause)),
         }
     }
     fn build_candidate(
@@ -78,7 +78,7 @@ impl OperationHandler<Schema, DeleteBinding> for Handler {
         input: &Delete,
         target: Selection,
         writer: &mut CandidateWriter<'_, Schema, DeleteBinding>,
-    ) -> HandlerResult<edit::Edited, edit::Denial> {
+    ) -> Result<edit::Edited, HandlerFailure<edit::Denial>> {
         let result = (|| {
             let owner = writer.projected_entity(&target.owner)?;
             if let Some(value) = input.owner_value {
@@ -109,8 +109,8 @@ impl OperationHandler<Schema, DeleteBinding> for Handler {
             Ok::<_, WorthQueryApplicationAttemptDenial>(())
         })();
         match result {
-            Ok(()) => HandlerResult::Completed(edit::Edited),
-            Err(cause) => HandlerResult::ExecutionDenied(HandlerExecutionDenial::new(cause)),
+            Ok(()) => Ok(edit::Edited),
+            Err(cause) => Err(HandlerFailure::Execution(HandlerExecutionDenial::new(cause))),
         }
     }
 }
@@ -119,7 +119,7 @@ impl OperationHandler<Schema, RestoreBinding> for Handler {
         &self,
         input: &Restore,
         reader: &mut DecisionReader<'_, '_, '_, Schema, RestoreBinding>,
-    ) -> HandlerResult<Restoration, edit::Denial> {
+    ) -> Result<Restoration, HandlerFailure<edit::Denial>> {
         let result = (|| {
             let owner_key = if self.0 == world::Fault::ForeignRestoredMember {
                 "source"
@@ -153,8 +153,8 @@ impl OperationHandler<Schema, RestoreBinding> for Handler {
             })
         })();
         match result {
-            Ok(value) => HandlerResult::Completed(value),
-            Err(cause) => HandlerResult::ExecutionDenied(cause),
+            Ok(value) => Ok(value),
+            Err(cause) => Err(HandlerFailure::Execution(cause)),
         }
     }
     fn build_candidate(
@@ -162,7 +162,7 @@ impl OperationHandler<Schema, RestoreBinding> for Handler {
         input: &Restore,
         target: Restoration,
         writer: &mut CandidateWriter<'_, Schema, RestoreBinding>,
-    ) -> HandlerResult<edit::Edited, edit::Denial> {
+    ) -> Result<edit::Edited, HandlerFailure<edit::Denial>> {
         use world::Fault::*;
         let result = (|| {
             let owner = writer.projected_entity(&target.owner)?;
@@ -239,8 +239,8 @@ impl OperationHandler<Schema, RestoreBinding> for Handler {
             Ok::<_, WorthQueryApplicationAttemptDenial>(())
         })();
         match result {
-            Ok(()) => HandlerResult::Completed(edit::Edited),
-            Err(cause) => HandlerResult::ExecutionDenied(HandlerExecutionDenial::new(cause)),
+            Ok(()) => Ok(edit::Edited),
+            Err(cause) => Err(HandlerFailure::Execution(HandlerExecutionDenial::new(cause))),
         }
     }
 }

@@ -127,12 +127,12 @@ impl OperationHandler<Schema, Binding<Schema>> for Handler {
         &self,
         input: &Input,
         reader: &mut DecisionReader<'_, '_, '_, Schema, Binding<Schema>>,
-    ) -> HandlerResult<Decision<Schema>, Denied> {
+    ) -> Result<Decision<Schema>, HandlerFailure<Denied>> {
         let node = reader
             .resolve_entity(NodeKey::at("NodeKey"), format!("member-{:03}", input.key))
             .unwrap();
         let _current = reader.field(&node, Value::at("Value")).unwrap();
-        HandlerResult::Completed(Decision {
+        Ok(Decision {
             target: reader.mutation_target(&node).unwrap(),
             value: 0,
             computation_work: 0,
@@ -281,13 +281,13 @@ impl OperationHandler<Schema, Binding<Schema>> for Handler {
         _: &Input,
         decision: Decision<Schema>,
         writer: &mut CandidateWriter<'_, Schema, Binding<Schema>>,
-    ) -> HandlerResult<Outcome, Denied> {
+    ) -> Result<Outcome, HandlerFailure<Denied>> {
         let node = writer.projected_entity(&decision.target).unwrap();
         writer.preserve_output::<NodeOutput<Schema>>(&node).unwrap();
         writer
             .write_field(&node, Value::at("Value"), decision.value)
             .unwrap();
-        HandlerResult::Completed(Outcome {
+        Ok(Outcome {
             value: decision.value,
             computation_work: decision.computation_work,
         })

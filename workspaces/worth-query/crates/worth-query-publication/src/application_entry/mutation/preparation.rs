@@ -67,7 +67,7 @@ where
         >,
 {
     pub(super) fn prepare_candidate<'request>(
-        &'request mut self,
+        self,
         phase: &AdvancementPhase<'_>,
         prepare: impl FnOnce(
             &Self,
@@ -82,16 +82,16 @@ where
     ) -> Result<
         CandidatePreparation<'request, Schema, Intent::Binding>,
         WorthQueryApplicationRequestMutationDenial,
-    > {
+    >
+    where
+        'key: 'request,
+        'principal: 'request,
+    {
         self.require_workflow_transition()?;
-        let staged = self.stage()?;
-        let captured_input = self.capture_original_input(phase)?;
-        let identities = match captured_input.as_ref() {
-            Some(input) => ApplicationMutationIdentities::with_encoded_input(self.key, input)
-                .map_err(WorthQueryApplicationRequestMutationDenial::Identity)?,
-            None => self.identities()?,
-        };
-        self.prepare_staged_candidate(
+        let (request, staged) = self.stage();
+        let captured = request.capture_original_input(phase)?;
+        let identities = request.candidate_identities(captured.as_ref())?;
+        request.prepare_staged_candidate(
             phase,
             identities,
             staged,
@@ -102,7 +102,7 @@ where
     }
 
     fn prepare_staged_candidate<'request>(
-        &'request self,
+        &self,
         phase: &AdvancementPhase<'_>,
         identities: ApplicationMutationIdentities<'request, Schema, Intent::Binding>,
         staged: WorthQueryStagedMutation<Schema, Intent>,
@@ -119,7 +119,10 @@ where
     ) -> Result<
         CandidatePreparation<'request, Schema, Intent::Binding>,
         WorthQueryApplicationRequestMutationDenial,
-    > {
+    >
+    where
+        'principal: 'request,
+    {
         let prepared = prepare(self, &identities, staged)?;
         match self.execute_staged_handler(
             phase,

@@ -7,7 +7,7 @@ use worth_query_decl::facade::{
     worth_query_operation_reads, worth_query_structured_value_binding,
 };
 use worth_query_host::facade::primary_graph::{
-    CandidateWriter, DecisionReader, HandlerExecutionDenial, HandlerResult, OperationHandler,
+    CandidateWriter, DecisionReader, HandlerExecutionDenial, HandlerFailure, HandlerResult, OperationHandler,
     WorthQueryCurrentOutputSelection,
 };
 
@@ -149,17 +149,17 @@ impl<Schema: TopologySchemaBinding> OperationHandler<Schema, ChainBinding<Schema
         &self,
         input: &ChainInput,
         reader: &mut DecisionReader<'_, '_, '_, Schema, ChainBinding<Schema>>,
-    ) -> HandlerResult<(), PlanarMutationDenial> {
+    ) -> Result<(), HandlerFailure<PlanarMutationDenial>> {
         // The target's actual decision read establishes effect selection for
         // the candidate; each upstream read below establishes a consumed edge.
         let target = match reader.resolve_entity(BodyKey::at("BodyKey"), input.scope_key.clone()) {
             Ok(entity) => entity,
-            Err(error) => return HandlerResult::ExecutionDenied(error),
+            Err(error) => return Err(HandlerFailure::Execution(error)),
         };
         match reader.field(&target, Length::at("Length")) {
             Ok(Some(value)) if value == input.value => {}
-            Ok(_) => return HandlerResult::DomainDenied(PlanarMutationDenial::MissingCoordinate),
-            Err(error) => return HandlerResult::ExecutionDenied(error),
+            Ok(_) => return Err(HandlerFailure::Domain(PlanarMutationDenial::MissingCoordinate)),
+            Err(error) => return Err(HandlerFailure::Execution(error)),
         }
         // A real decision fact, absent from the source projection and prepared
         // input key, can remove the previously consumed diamond edges.
@@ -167,9 +167,9 @@ impl<Schema: TopologySchemaBinding> OperationHandler<Schema, ChainBinding<Schema
             match reader.field(&target, PositionY::at("PositionY")) {
                 Ok(Some(value)) => value == length(105),
                 Ok(None) => {
-                    return HandlerResult::DomainDenied(PlanarMutationDenial::MissingCoordinate)
+                    return Err(HandlerFailure::Domain(PlanarMutationDenial::MissingCoordinate))
                 }
-                Err(error) => return HandlerResult::ExecutionDenied(error),
+                Err(error) => return Err(HandlerFailure::Execution(error)),
             }
         } else {
             false
@@ -178,12 +178,12 @@ impl<Schema: TopologySchemaBinding> OperationHandler<Schema, ChainBinding<Schema
         for upstream in input.upstreams.iter().filter(|_| !drop_upstreams) {
             match consumed_length(upstream, reader) {
                 HandlerResult::Completed(value) => consumed.push(PositiveLength::get(&value)),
-                HandlerResult::DomainDenied(denial) => return HandlerResult::DomainDenied(denial),
+                HandlerResult::DomainDenied(denial) => return Err(HandlerFailure::Domain(denial)),
                 HandlerResult::ExecutionDenied(error) => {
-                    return HandlerResult::ExecutionDenied(error)
+                    return Err(HandlerFailure::Execution(error))
                 }
-                HandlerResult::Cancelled => return HandlerResult::Cancelled,
-                HandlerResult::DeadlineExceeded => return HandlerResult::DeadlineExceeded,
+                HandlerResult::Cancelled => return Err(HandlerFailure::cancelled()),
+                HandlerResult::DeadlineExceeded => return Err(HandlerFailure::deadline_exceeded()),
             }
         }
         let mut cancel = CANCEL_DURING_DECISION
@@ -200,7 +200,7 @@ impl<Schema: TopologySchemaBinding> OperationHandler<Schema, ChainBinding<Schema
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .push((input.scope_key.clone(), consumed));
-        HandlerResult::Completed(())
+        Ok(())
     }
 
     fn build_candidate(
@@ -208,7 +208,7 @@ impl<Schema: TopologySchemaBinding> OperationHandler<Schema, ChainBinding<Schema
         input: &ChainInput,
         _: (),
         writer: &mut CandidateWriter<'_, Schema, ChainBinding<Schema>>,
-    ) -> HandlerResult<PlanarAdjustmentResult, PlanarMutationDenial> {
+    ) -> Result<PlanarAdjustmentResult, HandlerFailure<PlanarMutationDenial>> {
         let result = (|| {
             let entity = writer
                 .resolve_entity(BodyKey::at("BodyKey"), input.scope_key.clone())
@@ -224,8 +224,8 @@ impl<Schema: TopologySchemaBinding> OperationHandler<Schema, ChainBinding<Schema
             })
         })();
         match result {
-            Ok(result) => HandlerResult::Completed(result),
-            Err(error) => HandlerResult::ExecutionDenied(error),
+            Ok(result) => Ok(result),
+            Err(error) => Err(HandlerFailure::Execution(error)),
         }
     }
 }

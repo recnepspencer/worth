@@ -47,7 +47,7 @@ where
 {
     #[inline(never)]
     pub(super) fn execute_staged_handler<'request>(
-        &'request self,
+        &self,
         phase: &AdvancementPhase<'_>,
         identities: ApplicationMutationIdentities<'request, Schema, Intent::Binding>,
         prepared: super::super::authorization::PreparedMutation<Schema, Intent::Binding>,
@@ -61,7 +61,7 @@ where
         let mut admission = prepared.admission;
         let commit_binding = WorthQueryMutationCommitBinding::new(&identities, prepared.extension);
         if let Some(outcome) =
-            self.resolve_idempotency(phase, &admission, commit_binding.idempotency())?
+            self.resolve_existing_mutation(phase, &admission, commit_binding.idempotency())?
         {
             return Ok(HandlerPreparation::Settled(outcome));
         }
@@ -70,10 +70,7 @@ where
                 .consume_into(self.request.application, phase, &mut admission)
                 .map_err(WorthQueryApplicationRequestMutationDenial::SourceExpectation)?;
         }
-        let workflow_authority = self
-            .workflow_authority
-            .as_ref()
-            .and_then(|slot| slot.take());
+        let workflow_authority = self.workflow_authority().and_then(|slot| slot.take());
         if <Intent::Binding as ApplicationMutationBinding<Schema>>::REQUIRES_WORKFLOW_AUTHORITY {
             workflow_authority
                 .as_ref()

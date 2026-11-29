@@ -98,15 +98,15 @@ pub mod initial {
             &self,
             input: &Input,
             reader: &mut DecisionReader<'_, '_, '_, Schema, Binding>,
-        ) -> HandlerResult<Decision, edit::Denial> {
+        ) -> Result<Decision, HandlerFailure<edit::Denial>> {
             let result = (|| {
                 let source = reader.resolve_entity(model_key(), input.key.clone())?;
                 reader.field(&source, ModelValue::at("ModelValue"))?;
                 Ok::<_, HandlerExecutionDenial>(Decision(reader.mutation_target(&source)?))
             })();
             match result {
-                Ok(decision) => HandlerResult::Completed(decision),
-                Err(cause) => HandlerResult::ExecutionDenied(cause),
+                Ok(decision) => Ok(decision),
+                Err(cause) => Err(HandlerFailure::Execution(cause)),
             }
         }
 
@@ -115,7 +115,7 @@ pub mod initial {
             input: &Input,
             decision: Decision,
             writer: &mut CandidateWriter<'_, Schema, Binding>,
-        ) -> HandlerResult<edit::Edited, edit::Denial> {
+        ) -> Result<edit::Edited, HandlerFailure<edit::Denial>> {
             let result = (|| {
                 let source = writer.projected_entity(&decision.0)?;
                 let key = output_key(&input.key);
@@ -138,8 +138,8 @@ pub mod initial {
                 Ok::<_, WorthQueryApplicationAttemptDenial>(())
             })();
             match result {
-                Ok(()) => HandlerResult::Completed(edit::Edited),
-                Err(cause) => HandlerResult::ExecutionDenied(HandlerExecutionDenial::new(cause)),
+                Ok(()) => Ok(edit::Edited),
+                Err(cause) => Err(HandlerFailure::Execution(HandlerExecutionDenial::new(cause))),
             }
         }
     }
@@ -190,7 +190,7 @@ pub mod preserve {
             &self,
             input: &Input,
             reader: &mut DecisionReader<'_, '_, '_, Schema, Binding>,
-        ) -> HandlerResult<Decision, edit::Denial> {
+        ) -> Result<Decision, HandlerFailure<edit::Denial>> {
             let result = (|| {
                 let source = reader.resolve_entity(model_key(), input.key.clone())?;
                 reader.field(&source, ModelValue::at("ModelValue"))?;
@@ -219,8 +219,8 @@ pub mod preserve {
                 })
             })();
             match result {
-                Ok(decision) => HandlerResult::Completed(decision),
-                Err(cause) => HandlerResult::ExecutionDenied(cause),
+                Ok(decision) => Ok(decision),
+                Err(cause) => Err(HandlerFailure::Execution(cause)),
             }
         }
 
@@ -229,7 +229,7 @@ pub mod preserve {
             input: &Input,
             decision: Decision,
             writer: &mut CandidateWriter<'_, Schema, Binding>,
-        ) -> HandlerResult<edit::Edited, edit::Denial> {
+        ) -> Result<edit::Edited, HandlerFailure<edit::Denial>> {
             let result = (|| {
                 let primary = writer.projected_entity(&decision.primary)?;
                 writer.write_field(&primary, MemberValue::at("MemberValue"), input.value)?;
@@ -243,8 +243,8 @@ pub mod preserve {
                 Ok::<_, WorthQueryApplicationAttemptDenial>(())
             })();
             match result {
-                Ok(()) => HandlerResult::Completed(edit::Edited),
-                Err(cause) => HandlerResult::ExecutionDenied(HandlerExecutionDenial::new(cause)),
+                Ok(()) => Ok(edit::Edited),
+                Err(cause) => Err(HandlerFailure::Execution(HandlerExecutionDenial::new(cause))),
             }
         }
     }

@@ -34,9 +34,9 @@ impl OperationHandler<Catalog, Binding> for Handler {
         &self,
         _: &Create,
         reader: &mut DecisionReader<'_, '_, '_, Catalog, Binding>,
-    ) -> HandlerResult<WorthQueryInvariantMutationTarget<Catalog, Directory>, authoring::Denial>
+    ) -> Result<WorthQueryInvariantMutationTarget<Catalog, Directory>, HandlerFailure<authoring::Denial>>
     {
-        HandlerResult::from_result((|| {
+        (|| {
             let entity = reader.resolve_entity(
                 DirectoryIdentity::at("DirectoryIdentity"),
                 "catalog".to_owned(),
@@ -46,15 +46,15 @@ impl OperationHandler<Catalog, Binding> for Handler {
                 .require_decision_entity(&entity, Directory::reference())
                 .map_err(HandlerExecutionDenial::new)?;
             Ok(reader.mutation_target(&entity)?)
-        })())
+        })()
     }
     fn build_candidate(
         &self,
         input: &Create,
         target: WorthQueryInvariantMutationTarget<Catalog, Directory>,
         writer: &mut CandidateWriter<'_, Catalog, Binding>,
-    ) -> HandlerResult<authoring::Changed, authoring::Denial> {
-        HandlerResult::from_result((|| {
+    ) -> Result<authoring::Changed, HandlerFailure<authoring::Denial>> {
+        (|| {
             let target = writer
                 .projected_entity(&target)
                 .map_err(HandlerExecutionDenial::new)?;
@@ -82,7 +82,7 @@ impl OperationHandler<Catalog, Binding> for Handler {
                 )
                 .map_err(HandlerExecutionDenial::new)?;
             Ok(authoring::Changed)
-        })())
+        })()
     }
 }
 pub(super) fn declare(

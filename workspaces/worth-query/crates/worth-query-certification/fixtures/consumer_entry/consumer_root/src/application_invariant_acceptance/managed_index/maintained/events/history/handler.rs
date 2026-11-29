@@ -7,10 +7,10 @@ impl OperationHandler<Catalog, Binding> for Handler {
         &self,
         input: &Edit,
         reader: &mut Reader<'_, '_, '_>,
-    ) -> HandlerResult<Decision, Denial> {
+    ) -> Result<Decision, HandlerFailure<Denial>> {
         match decide(input, reader) {
-            Ok(value) => HandlerResult::Completed(value),
-            Err(cause) => HandlerResult::ExecutionDenied(cause),
+            Ok(value) => Ok(value),
+            Err(cause) => Err(HandlerFailure::Execution(cause)),
         }
     }
     fn build_candidate(
@@ -18,10 +18,10 @@ impl OperationHandler<Catalog, Binding> for Handler {
         input: &Edit,
         decision: Decision,
         writer: &mut CandidateWriter<'_, Catalog, Binding>,
-    ) -> HandlerResult<Changed, Denial> {
+    ) -> Result<Changed, HandlerFailure<Denial>> {
         match apply(input, decision, writer) {
-            Ok(()) => HandlerResult::Completed(Changed),
-            Err(cause) => HandlerResult::ExecutionDenied(cause),
+            Ok(()) => Ok(Changed),
+            Err(cause) => Err(HandlerFailure::Execution(cause)),
         }
     }
 }

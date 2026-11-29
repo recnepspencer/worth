@@ -58,17 +58,17 @@ impl OperationHandler<NumericSchema, Binding> for Handler {
         &self,
         input: &Edit,
         reader: &mut DecisionReader<'_, '_, '_, NumericSchema, Binding>,
-    ) -> HandlerResult<WorthQueryInvariantMutationTarget<NumericSchema, Number>, MissingValue> {
+    ) -> Result<WorthQueryInvariantMutationTarget<NumericSchema, Number>, HandlerFailure<MissingValue>> {
         let target = match reader.resolve_entity(Key::at("Key"), input.key.clone()) {
             Ok(target) => target,
-            Err(cause) => return HandlerResult::ExecutionDenied(cause),
+            Err(cause) => return Err(HandlerFailure::Execution(cause)),
         };
         if let Err(cause) = reader.field(&target, Value::at("Value")) {
-            return HandlerResult::ExecutionDenied(cause);
+            return Err(HandlerFailure::Execution(cause));
         }
         match reader.mutation_target(&target) {
-            Ok(target) => HandlerResult::Completed(target),
-            Err(cause) => HandlerResult::ExecutionDenied(cause),
+            Ok(target) => Ok(target),
+            Err(cause) => Err(HandlerFailure::Execution(cause)),
         }
     }
     fn build_candidate(
@@ -76,13 +76,13 @@ impl OperationHandler<NumericSchema, Binding> for Handler {
         input: &Edit,
         target: WorthQueryInvariantMutationTarget<NumericSchema, Number>,
         writer: &mut CandidateWriter<'_, NumericSchema, Binding>,
-    ) -> HandlerResult<Edited, MissingValue> {
+    ) -> Result<Edited, HandlerFailure<MissingValue>> {
         let result = writer
             .projected_entity(&target)
             .and_then(|target| writer.write_field(&target, Value::at("Value"), input.value));
         match result {
-            Ok(()) => HandlerResult::Completed(Edited),
-            Err(cause) => HandlerResult::ExecutionDenied(HandlerExecutionDenial::new(cause)),
+            Ok(()) => Ok(Edited),
+            Err(cause) => Err(HandlerFailure::Execution(HandlerExecutionDenial::new(cause))),
         }
     }
 }

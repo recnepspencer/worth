@@ -60,7 +60,7 @@ pub fn rename_definition() -> ApplicationOperationDefinition<Schema, RenameTask,
     }
     let body = RenameTask::reference()
         .body()
-        .assign_input(Title::at("Title"), "title")
+        .assign_input(Title::at("Title"), worth_query_host::facade::declaration::application_schema::InputMember::required("title", |input| &input.title))
         .expect("the title is writable")
         .finish()
         .expect("the rename body is complete");

@@ -76,18 +76,18 @@ impl OperationHandler<CanonicalSchema, Binding> for Handler {
         &self,
         input: &Input,
         reader: &mut DecisionReader<'_, '_, '_, CanonicalSchema, Binding>,
-    ) -> HandlerResult<Decision, Denied> {
+    ) -> Result<Decision, HandlerFailure<Denied>> {
         let source = match reader.resolve_entity(
             DocumentIdentityField::at("DocumentIdentityField"),
             input.identity.clone(),
         ) {
             Ok(source) => source,
-            Err(error) => return HandlerResult::ExecutionDenied(error),
+            Err(error) => return Err(HandlerFailure::Execution(error)),
         };
         let source = match reader.field(&source, DocumentValueField::at("DocumentValueField")) {
             Ok(Some(source)) => source,
-            Ok(None) => return HandlerResult::DomainDenied(Denied),
-            Err(error) => return HandlerResult::ExecutionDenied(error),
+            Ok(None) => return Err(HandlerFailure::Domain(Denied)),
+            Err(error) => return Err(HandlerFailure::Execution(error)),
         };
         let root = reader.prior_output_preserved_or_created::<Binding, PreservedOutput, ProduceBinding, CreatedOutput>();
         let left = reader.prior_output_preserved_or_created::<Binding, PreservedLeft, ProduceBinding, CreatedLeft>();
@@ -96,26 +96,26 @@ impl OperationHandler<CanonicalSchema, Binding> for Handler {
         for target in [root, left, right] {
             let target = match target {
                 Ok(target) => target,
-                Err(error) => return HandlerResult::ExecutionDenied(error),
+                Err(error) => return Err(HandlerFailure::Execution(error)),
             };
             match reader.field(&target, DerivedValueField::at("DerivedValueField")) {
                 Ok(Some(_)) => {}
-                Ok(None) => return HandlerResult::DomainDenied(Denied),
-                Err(error) => return HandlerResult::ExecutionDenied(error),
+                Ok(None) => return Err(HandlerFailure::Domain(Denied)),
+                Err(error) => return Err(HandlerFailure::Execution(error)),
             }
             match reader.mutation_target(&target) {
                 Ok(target) => targets.push(target),
-                Err(error) => return HandlerResult::ExecutionDenied(error),
+                Err(error) => return Err(HandlerFailure::Execution(error)),
             }
         }
-        HandlerResult::Completed(Decision { source, targets })
+        Ok(Decision { source, targets })
     }
     fn build_candidate(
         &self,
         _: &Input,
         decision: Decision,
         writer: &mut CandidateWriter<'_, CanonicalSchema, Binding>,
-    ) -> HandlerResult<Published, Denied> {
+    ) -> Result<Published, HandlerFailure<Denied>> {
         let build = |writer: &mut CandidateWriter<'_, CanonicalSchema, Binding>| {
             let mut targets = decision.targets.iter();
             let root = writer.projected_entity(targets.next().unwrap())?;
@@ -133,8 +133,8 @@ impl OperationHandler<CanonicalSchema, Binding> for Handler {
             writer.preserve_output::<PreservedRight>(&right)
         };
         match build(writer) {
-            Ok(()) => HandlerResult::Completed(Published),
-            Err(error) => HandlerResult::ExecutionDenied(HandlerExecutionDenial::new(error)),
+            Ok(()) => Ok(Published),
+            Err(error) => Err(HandlerFailure::Execution(HandlerExecutionDenial::new(error))),
         }
     }
 }

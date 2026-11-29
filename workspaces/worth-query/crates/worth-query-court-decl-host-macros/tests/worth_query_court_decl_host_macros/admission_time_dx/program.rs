@@ -153,7 +153,11 @@ pub(super) fn config(
     let config = WorthQueryHomeConfig::new(build, (DatedRuntime::new(StampLotHandler),))
         .with_initial_state(|_, graph, installed| seed(graph, installed));
     match trusted_time {
-        Some(source) => config.with_authorization_time_source(source),
+        Some(source) => config.with_authorization_time_source(
+            source
+                .into()
+                .with_admission_clock(WorthQueryAdmissionClock::system()),
+        ),
         None => config,
     }
 }

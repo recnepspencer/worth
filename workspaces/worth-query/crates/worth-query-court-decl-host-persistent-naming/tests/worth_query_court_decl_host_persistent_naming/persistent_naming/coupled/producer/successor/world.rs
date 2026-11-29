@@ -133,19 +133,22 @@ impl SuccessorWorld {
 
     /// Edits model `key` to `value` as one envelope; both producers follow.
     pub fn stir(&self, idempotency: &str, key: &str, value: u64) -> Envelope {
+        let funding = worth_query_host::facade::historical_cursor::SerialRequest::from_memory(
+            worth_query_host::facade::historical_cursor::SerialMemoryBudget::new(Some(256 * 1024 * 1024)),
+            worth_query_host::facade::historical_cursor::CancellationSource::new().token(),
+            None,
+        );
         let mut envelope = self
             .request()
             .edit_envelope()
+            .ordered()
             .idempotency(idempotency.to_owned())
-            .runtime_stages(&self.host)
-            .ordered_authored()
-            .unwrap();
+            .runtime_stages(&self.host);
         envelope
             .push_stage::<Tree, _>(Intent {
                 key: key.to_owned(),
                 value,
-            })
-            .unwrap();
-        envelope.execute_performed(policy()).unwrap()
+            });
+        envelope.execute_performed(worth_query_host::facade::historical_cursor::ExecutionRequest::serial(&funding)).unwrap()
     }
 }

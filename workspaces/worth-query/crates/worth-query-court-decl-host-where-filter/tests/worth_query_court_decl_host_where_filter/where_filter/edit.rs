@@ -45,7 +45,7 @@ impl OperationHandler<Schema, Binding> for Handler {
         &self,
         input: &EditNotes,
         reader: &mut DecisionReader<'_, '_, '_, Schema, Binding>,
-    ) -> HandlerResult<WorthQueryInvariantMutationTarget<Schema, Task>, Denied> {
+    ) -> Result<WorthQueryInvariantMutationTarget<Schema, Task>, HandlerFailure<Denied>> {
         let project = reader.scope().clone();
         let target = (|| -> Result<_, HandlerExecutionDenial> {
             reader.field(&project, ProjectKey::at("ProjectKey"))?;
@@ -65,9 +65,9 @@ impl OperationHandler<Schema, Binding> for Handler {
             Ok(None)
         })();
         match target {
-            Ok(Some(target)) => HandlerResult::Completed(target),
-            Ok(None) => HandlerResult::DomainDenied(Denied::TaskNotOwned),
-            Err(cause) => HandlerResult::ExecutionDenied(cause),
+            Ok(Some(target)) => Ok(target),
+            Ok(None) => Err(HandlerFailure::Domain(Denied::TaskNotOwned)),
+            Err(cause) => Err(HandlerFailure::Execution(cause)),
         }
     }
 
@@ -76,7 +76,7 @@ impl OperationHandler<Schema, Binding> for Handler {
         input: &EditNotes,
         target: WorthQueryInvariantMutationTarget<Schema, Task>,
         writer: &mut CandidateWriter<'_, Schema, Binding>,
-    ) -> HandlerResult<Edited, Denied> {
+    ) -> Result<Edited, HandlerFailure<Denied>> {
         let effect = writer
             .projected_entity(&target)
             .map_err(HandlerExecutionDenial::new)
@@ -86,8 +86,8 @@ impl OperationHandler<Schema, Binding> for Handler {
                     .map_err(HandlerExecutionDenial::new)
             });
         match effect {
-            Ok(()) => HandlerResult::Completed(Edited),
-            Err(cause) => HandlerResult::ExecutionDenied(cause),
+            Ok(()) => Ok(Edited),
+            Err(cause) => Err(HandlerFailure::Execution(cause)),
         }
     }
 }

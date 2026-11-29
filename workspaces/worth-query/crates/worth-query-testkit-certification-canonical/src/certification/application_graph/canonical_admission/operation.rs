@@ -138,27 +138,27 @@ impl OperationHandler<AdmissionSchema, AdvanceBinding> for Handler {
         &self,
         input: &Input,
         reader: &mut DecisionReader<'_, '_, '_, AdmissionSchema, AdvanceBinding>,
-    ) -> HandlerResult<Decision, Denied> {
+    ) -> Result<Decision, HandlerFailure<Denied>> {
         let root = match reader.resolve_entity(
             DocumentIdentityField::at("DocumentIdentityField"),
             "root".to_owned(),
         ) {
             Ok(root) => root,
-            Err(error) => return HandlerResult::ExecutionDenied(error),
+            Err(error) => return Err(HandlerFailure::Execution(error)),
         };
         let counter = match reader.field(&root, CounterField::at("CounterField")) {
             Ok(Some(counter)) => counter,
-            Ok(None) => return HandlerResult::DomainDenied(Denied),
-            Err(error) => return HandlerResult::ExecutionDenied(error),
+            Ok(None) => return Err(HandlerFailure::Domain(Denied)),
+            Err(error) => return Err(HandlerFailure::Execution(error)),
         };
         let target = match reader.mutation_target(&root) {
             Ok(target) => target,
-            Err(error) => return HandlerResult::ExecutionDenied(error),
+            Err(error) => return Err(HandlerFailure::Execution(error)),
         };
         let mut links = match reader.relations_from(ChildLink::reference(), &root) {
             Ok(links) => links,
             Err(error) => {
-                return HandlerResult::ExecutionDenied(HandlerExecutionDenial::new(error))
+                return Err(HandlerFailure::Execution(HandlerExecutionDenial::new(error)))
             }
         };
         assert_eq!(links.len(), 1);
@@ -176,7 +176,7 @@ impl OperationHandler<AdmissionSchema, AdvanceBinding> for Handler {
             );
         }
         // Deliberately ignore any field failure: the native completion gate must veto this plan.
-        HandlerResult::Completed(Decision {
+        Ok(Decision {
             target,
             counter: counter + 1,
         })
@@ -186,21 +186,21 @@ impl OperationHandler<AdmissionSchema, AdvanceBinding> for Handler {
         _: &Input,
         decision: Decision,
         writer: &mut CandidateWriter<'_, AdmissionSchema, AdvanceBinding>,
-    ) -> HandlerResult<Written, Denied> {
+    ) -> Result<Written, HandlerFailure<Denied>> {
         let mut observation = OBSERVED.get();
         observation.candidates += 1;
         OBSERVED.set(observation);
         let target = match writer.projected_entity(&decision.target) {
             Ok(target) => target,
             Err(error) => {
-                return HandlerResult::ExecutionDenied(HandlerExecutionDenial::new(error))
+                return Err(HandlerFailure::Execution(HandlerExecutionDenial::new(error)))
             }
         };
         match writer.write_field(&target, CounterField::at("CounterField"), decision.counter) {
-            Ok(()) => HandlerResult::Completed(Written {
+            Ok(()) => Ok(Written {
                 counter: decision.counter,
             }),
-            Err(error) => HandlerResult::ExecutionDenied(HandlerExecutionDenial::new(error)),
+            Err(error) => Err(HandlerFailure::Execution(HandlerExecutionDenial::new(error))),
         }
     }
 }

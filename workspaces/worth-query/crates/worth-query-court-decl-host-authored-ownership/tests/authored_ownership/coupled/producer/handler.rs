@@ -13,7 +13,7 @@ impl<S: Scenario> OperationHandler<S, Binding<S>> for Provider {
         &self,
         input: &Input,
         reader: &mut DecisionReader<'_, '_, '_, S, Binding<S>>,
-    ) -> HandlerResult<Decision<S>, ()> {
+    ) -> Result<Decision<S>, HandlerFailure<()>> {
         CONTACTS.with(|count| count.set(count.get() + 1));
         let result = (|| {
             let source = reader.resolve_entity(schema::id::<S>(), input.id)?;
@@ -276,8 +276,8 @@ impl<S: Scenario> OperationHandler<S, Binding<S>> for Provider {
             })
         })();
         match result {
-            Ok(value) => HandlerResult::Completed(value),
-            Err(cause) => HandlerResult::ExecutionDenied(cause),
+            Ok(value) => Ok(value),
+            Err(cause) => Err(HandlerFailure::Execution(cause)),
         }
     }
     fn build_candidate(
@@ -285,7 +285,7 @@ impl<S: Scenario> OperationHandler<S, Binding<S>> for Provider {
         _input: &Input,
         decision: Decision<S>,
         writer: &mut CandidateWriter<'_, S, Binding<S>>,
-    ) -> HandlerResult<(), ()> {
+    ) -> Result<(), HandlerFailure<()>> {
         let result = (|| {
             if let Some(foreign) = decision.foreign_member {
                 let foreign = writer.projected_entity(&foreign)?;
@@ -390,8 +390,8 @@ impl<S: Scenario> OperationHandler<S, Binding<S>> for Provider {
             Ok::<_, WorthQueryApplicationAttemptDenial>(())
         })();
         match result {
-            Ok(()) => HandlerResult::Completed(()),
-            Err(cause) => HandlerResult::ExecutionDenied(HandlerExecutionDenial::new(cause)),
+            Ok(()) => Ok(()),
+            Err(cause) => Err(HandlerFailure::Execution(HandlerExecutionDenial::new(cause))),
         }
     }
 }

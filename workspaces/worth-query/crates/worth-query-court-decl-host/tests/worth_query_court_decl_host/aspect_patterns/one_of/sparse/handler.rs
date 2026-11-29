@@ -6,7 +6,7 @@ impl OperationHandler<Schema, Binding> for Handler {
         &self,
         input: &Input,
         reader: &mut DecisionReader<'_, '_, '_, Schema, Binding>,
-    ) -> HandlerResult<Decision, authoring::Denial> {
+    ) -> Result<Decision, HandlerFailure<authoring::Denial>> {
         let result = (|| {
             let (selected, class) = {
                 let mut view = reader
@@ -109,9 +109,9 @@ impl OperationHandler<Schema, Binding> for Handler {
             ))
         })();
         match result {
-            Ok((target, 1 | 2)) => HandlerResult::Completed(target),
-            Ok(_) => HandlerResult::DomainDenied(authoring::Denial::WrongSourceClass),
-            Err(cause) => HandlerResult::ExecutionDenied(cause),
+            Ok((target, 1 | 2)) => Ok(target),
+            Ok(_) => Err(HandlerFailure::Domain(authoring::Denial::WrongSourceClass)),
+            Err(cause) => Err(HandlerFailure::Execution(cause)),
         }
     }
     fn build_candidate(
@@ -119,7 +119,7 @@ impl OperationHandler<Schema, Binding> for Handler {
         input: &Input,
         target: Decision,
         writer: &mut CandidateWriter<'_, Schema, Binding>,
-    ) -> HandlerResult<authoring::Edited, authoring::Denial> {
+    ) -> Result<authoring::Edited, HandlerFailure<authoring::Denial>> {
         let result = (|| {
             if matches!(input.case, Case::First { .. } | Case::Second { .. }) {
                 let mut view = writer
@@ -185,8 +185,8 @@ impl OperationHandler<Schema, Binding> for Handler {
             Ok::<_, HandlerExecutionDenial>(())
         })();
         match result {
-            Ok(()) => HandlerResult::Completed(authoring::Edited),
-            Err(cause) => HandlerResult::ExecutionDenied(cause),
+            Ok(()) => Ok(authoring::Edited),
+            Err(cause) => Err(HandlerFailure::Execution(cause)),
         }
     }
 }

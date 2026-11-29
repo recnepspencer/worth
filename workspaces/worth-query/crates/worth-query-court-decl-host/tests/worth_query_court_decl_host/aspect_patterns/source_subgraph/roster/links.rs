@@ -39,7 +39,7 @@ impl OperationHandler<Schema, Binding> for Handler {
         &self,
         input: &Connect,
         reader: &mut DecisionReader<'_, '_, '_, Schema, Binding>,
-    ) -> HandlerResult<(MemberTarget, MemberTarget), edit::Denial> {
+    ) -> Result<(MemberTarget, MemberTarget), HandlerFailure<edit::Denial>> {
         let result = (|| {
             let from = reader.resolve_entity(MemberKey::at("MemberKey"), input.from.clone())?;
             let to = reader.resolve_entity(MemberKey::at("MemberKey"), input.to.clone())?;
@@ -49,8 +49,8 @@ impl OperationHandler<Schema, Binding> for Handler {
             Ok((reader.mutation_target(&from)?, reader.mutation_target(&to)?))
         })();
         match result {
-            Ok(target) => HandlerResult::Completed(target),
-            Err(cause) => HandlerResult::ExecutionDenied(cause),
+            Ok(target) => Ok(target),
+            Err(cause) => Err(HandlerFailure::Execution(cause)),
         }
     }
     fn build_candidate(
@@ -58,15 +58,15 @@ impl OperationHandler<Schema, Binding> for Handler {
         _: &Connect,
         target: (MemberTarget, MemberTarget),
         writer: &mut CandidateWriter<'_, Schema, Binding>,
-    ) -> HandlerResult<edit::Edited, edit::Denial> {
+    ) -> Result<edit::Edited, HandlerFailure<edit::Denial>> {
         let result = (|| {
             let from = writer.projected_entity(&target.0)?;
             let to = writer.projected_entity(&target.1)?;
             writer.link(Next::reference(), "outside-incoming", &from, &to)
         })();
         match result {
-            Ok(()) => HandlerResult::Completed(edit::Edited),
-            Err(cause) => HandlerResult::ExecutionDenied(HandlerExecutionDenial::new(cause)),
+            Ok(()) => Ok(edit::Edited),
+            Err(cause) => Err(HandlerFailure::Execution(HandlerExecutionDenial::new(cause))),
         }
     }
 }

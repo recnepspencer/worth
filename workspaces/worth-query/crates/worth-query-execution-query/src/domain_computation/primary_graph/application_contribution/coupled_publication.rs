@@ -23,8 +23,8 @@ mod source_selection;
 mod succession;
 mod verified_parents;
 pub use input_preparation::{PlannedOutput, PreparedCoupledInputs};
-pub use source_selection::SelectedCoupledSource;
 pub(in crate::domain_computation::primary_graph::application_contribution) use qualification::AppendedMember;
+pub use source_selection::SelectedCoupledSource;
 mod validation;
 use crate::domain_computation::primary_graph::{
     application_attempt::coupled_outputs::DeclaredCoupledOutputDemands, WorthQueryAdvancementPhase,
@@ -105,6 +105,7 @@ impl OwedDemand {
     }
 }
 struct AuthoredWriter<'run, S> {
+    rounds: synchronous_outputs::rounds::limits::ProducerRoundBudget,
     capture: crate::domain_computation::primary_graph::application_contribution::authored_edit::CapturedAuthoredEditStage<S>,
     physical: usize,
     position: usize,

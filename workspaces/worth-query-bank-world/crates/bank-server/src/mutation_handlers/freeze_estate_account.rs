@@ -6,7 +6,7 @@ use bank_domain::{
     },
 };
 use worth_query_host::facade::primary_graph::{
-    CandidateWriter, DecisionReader, HandlerExecutionDenial, HandlerResult, OperationHandler,
+    CandidateWriter, DecisionReader, HandlerExecutionDenial, HandlerFailure, OperationHandler,
 };
 
 pub(crate) struct FreezeEstateAccountHandler;
@@ -25,11 +25,11 @@ impl OperationHandler<BankSchema, FreezeEstateAccountMutationBinding>
         &self,
         input: &EstateAction,
         reader: &mut DecisionReader<'_, '_, '_, BankSchema, FreezeEstateAccountMutationBinding>,
-    ) -> HandlerResult<EstateAction, EstateMutationDenial> {
+    ) -> Result<EstateAction, HandlerFailure<EstateMutationDenial>> {
         let account =
             match crate::estate_progression::freeze_account::freeze_command_account(*input) {
                 Ok(account) => account,
-                Err(_) => return HandlerResult::DomainDenied(EstateMutationDenial::InputVariant),
+                Err(_) => return Err(HandlerFailure::Domain(EstateMutationDenial::InputVariant)),
             };
         let estate = reader.scope().clone();
         match crate::estate_progression::freeze_account::project_freeze_account(
@@ -37,8 +37,8 @@ impl OperationHandler<BankSchema, FreezeEstateAccountMutationBinding>
             &estate,
             account,
         ) {
-            Ok(()) => HandlerResult::Completed(*input),
-            Err(denial) => HandlerResult::ExecutionDenied(HandlerExecutionDenial::new(denial)),
+            Ok(()) => Ok(*input),
+            Err(denial) => Err(HandlerFailure::Execution(HandlerExecutionDenial::new(denial))),
         }
     }
 
@@ -47,22 +47,22 @@ impl OperationHandler<BankSchema, FreezeEstateAccountMutationBinding>
         _: &EstateAction,
         decision: EstateAction,
         candidate: &mut CandidateWriter<'_, BankSchema, FreezeEstateAccountMutationBinding>,
-    ) -> HandlerResult<EstateMutationResult, EstateMutationDenial> {
+    ) -> Result<EstateMutationResult, HandlerFailure<EstateMutationDenial>> {
         let EstateAction::FreezeAccount { estate, account } = decision else {
-            return HandlerResult::DomainDenied(EstateMutationDenial::InputVariant);
+            return Err(HandlerFailure::Domain(EstateMutationDenial::InputVariant));
         };
         let account =
             match candidate.resolve_entity(AccountIdentity::at("AccountIdentity"), account) {
                 Ok(account) => account,
                 Err(denial) => {
-                    return HandlerResult::ExecutionDenied(HandlerExecutionDenial::new(denial))
+                    return Err(HandlerFailure::Execution(HandlerExecutionDenial::new(denial)))
                 }
             };
         if let Err(denial) =
             candidate.write_field(&account, Status::at("Status"), AccountStatus::Frozen)
         {
-            return HandlerResult::ExecutionDenied(HandlerExecutionDenial::new(denial));
+            return Err(HandlerFailure::Execution(HandlerExecutionDenial::new(denial)));
         }
-        HandlerResult::Completed(EstateMutationResult { estate })
+        Ok(EstateMutationResult { estate })
     }
 }

@@ -75,7 +75,7 @@ impl<Schema, Operation, Input> ApplicationOperationBodyBuilder<Schema, Operation
     /// Requires a present scope field equal to one original canonical input member.
     /// Both required and optional fields are supported; absence never satisfies equality.
     /// The installed scalar binding validates the captured member before comparison.
-    pub fn expect_input<Field: crate::application_schema::fragment::RecordSelection>(
+    pub(super) fn expect_member<Field: crate::application_schema::fragment::RecordSelection>(
         mut self,
         field: Field,
         member: &str,
@@ -241,7 +241,7 @@ impl<Schema, Operation, Input> ApplicationOperationBodyBuilder<Schema, Operation
 
     /// Assigns a scalar from the original canonical input's serialized member.
     /// Selection and destination validation are native; no getter is installed.
-    pub fn assign_input<Field: crate::application_schema::fragment::RecordSelection>(
+    pub(super) fn assign_member<Field: crate::application_schema::fragment::RecordSelection>(
         mut self,
         field: Field,
         member: &str,

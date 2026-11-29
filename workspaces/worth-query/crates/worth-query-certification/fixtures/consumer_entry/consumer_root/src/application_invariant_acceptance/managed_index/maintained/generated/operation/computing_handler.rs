@@ -12,7 +12,7 @@ impl OperationHandler<Catalog, Binding> for ComputingHandler {
         reader: &mut DecisionReader<'_, '_, '_, Catalog, Binding>,
     ) -> WorthQueryDecisionPlan<Decision, Denial> {
         if !THROUGH_COMPUTATION.get() {
-            return WorthQueryDecisionPlan::immediate(self.decide(input, reader));
+            return WorthQueryDecisionPlan::immediate(HandlerResult::from_result(self.decide(input, reader)));
         }
         let request = computation::Request {
             directory: input.directory.clone(),
@@ -25,7 +25,7 @@ impl OperationHandler<Catalog, Binding> for ComputingHandler {
                 ))
             }
         };
-        let decided = Handler.decide(input, reader);
+        let decided = HandlerResult::from_result(Handler.decide(input, reader));
         prepared.into_decision_plan(move |completed| match (completed, decided) {
             (Ok(completed), HandlerResult::Completed(decision)) => match completed.complete() {
                 Ok(_) => HandlerResult::Completed(decision),
@@ -39,7 +39,7 @@ impl OperationHandler<Catalog, Binding> for ComputingHandler {
         &self,
         input: &Generate,
         reader: &mut DecisionReader<'_, '_, '_, Catalog, Binding>,
-    ) -> HandlerResult<Decision, Denial> {
+    ) -> Result<Decision, HandlerFailure<Denial>> {
         Handler.decide(input, reader)
     }
     fn build_candidate(
@@ -47,7 +47,7 @@ impl OperationHandler<Catalog, Binding> for ComputingHandler {
         input: &Generate,
         decision: Decision,
         writer: &mut CandidateWriter<'_, Catalog, Binding>,
-    ) -> HandlerResult<Generated, Denial> {
+    ) -> Result<Generated, HandlerFailure<Denial>> {
         Handler.build_candidate(input, decision, writer)
     }
 }

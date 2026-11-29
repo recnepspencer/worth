@@ -59,7 +59,7 @@ impl OperationHandler<Catalog, Binding> for Handler {
         &self,
         input: &Input,
         reader: &mut DecisionReader<'_, '_, '_, Catalog, Binding>,
-    ) -> HandlerResult<WorthQueryInvariantMutationTarget<Catalog, Item>, Denial> {
+    ) -> Result<WorthQueryInvariantMutationTarget<Catalog, Item>, HandlerFailure<Denial>> {
         let result = (|| {
             let item =
                 reader.resolve_entity(ItemIdentity::at("ItemIdentity"), input.item.clone())?;
@@ -69,9 +69,9 @@ impl OperationHandler<Catalog, Binding> for Handler {
             reader.mutation_target(&item).map(Some)
         })();
         match result {
-            Ok(Some(target)) => HandlerResult::Completed(target),
-            Ok(None) => HandlerResult::DomainDenied(Denial::MissingName),
-            Err(cause) => HandlerResult::ExecutionDenied(cause),
+            Ok(Some(target)) => Ok(target),
+            Ok(None) => Err(HandlerFailure::Domain(Denial::MissingName)),
+            Err(cause) => Err(HandlerFailure::Execution(cause)),
         }
     }
     fn build_candidate(
@@ -79,7 +79,7 @@ impl OperationHandler<Catalog, Binding> for Handler {
         input: &Input,
         target: WorthQueryInvariantMutationTarget<Catalog, Item>,
         writer: &mut CandidateWriter<'_, Catalog, Binding>,
-    ) -> HandlerResult<Changed, Denial> {
+    ) -> Result<Changed, HandlerFailure<Denial>> {
         let result = writer
             .projected_entity(&target)
             .map_err(HandlerExecutionDenial::new)
@@ -93,8 +93,8 @@ impl OperationHandler<Catalog, Binding> for Handler {
                     .map_err(HandlerExecutionDenial::new)
             });
         match result {
-            Ok(()) => HandlerResult::Completed(Changed),
-            Err(cause) => HandlerResult::ExecutionDenied(cause),
+            Ok(()) => Ok(Changed),
+            Err(cause) => Err(HandlerFailure::Execution(cause)),
         }
     }
 }

@@ -214,7 +214,7 @@ impl OperationHandler<Schema, SplitBinding> for SplitHandler {
         &self,
         input: &SplitIntent,
         reader: &mut DecisionReader<'_, '_, '_, Schema, SplitBinding>,
-    ) -> HandlerResult<Option<(WorthQueryInvariantMutationTarget<Schema, Badge>, WorthQueryName<Badge>)>, Denied> {
+    ) -> Result<Option<(WorthQueryInvariantMutationTarget<Schema, Badge>, WorthQueryName<Badge>)>, HandlerFailure<Denied>> {
         let result = (|| {
             if input.phase == 0 {
                 let base = reader.resolve_entity(BadgeKey::at("BadgeKey"), "base".to_owned())?;
@@ -249,9 +249,9 @@ impl OperationHandler<Schema, SplitBinding> for SplitHandler {
             }
         })();
         match result {
-            Ok(Some(decision)) => HandlerResult::Completed(Some(decision)),
-            Ok(None) => HandlerResult::DomainDenied(Denied("ambiguous".into())),
-            Err(cause) => HandlerResult::ExecutionDenied(cause),
+            Ok(Some(decision)) => Ok(Some(decision)),
+            Ok(None) => Err(HandlerFailure::Domain(Denied("ambiguous".into()))),
+            Err(cause) => Err(HandlerFailure::Execution(cause)),
         }
     }
 
@@ -260,9 +260,9 @@ impl OperationHandler<Schema, SplitBinding> for SplitHandler {
         _: &SplitIntent,
         decision: Option<(WorthQueryInvariantMutationTarget<Schema, Badge>, WorthQueryName<Badge>)>,
         writer: &mut CandidateWriter<'_, Schema, SplitBinding>,
-    ) -> HandlerResult<Done, Denied> {
+    ) -> Result<Done, HandlerFailure<Denied>> {
         let Some((base, base_name)) = decision else {
-            return HandlerResult::Completed(Done);
+            return Ok(Done);
         };
         let result = (|| -> Result<(), WorthQueryApplicationAttemptDenial> {
             let base_ref = writer.projected_entity(&base)?;
@@ -288,8 +288,8 @@ impl OperationHandler<Schema, SplitBinding> for SplitHandler {
             )
         })();
         match result {
-            Ok(()) => HandlerResult::Completed(Done),
-            Err(cause) => HandlerResult::ExecutionDenied(HandlerExecutionDenial::new(cause)),
+            Ok(()) => Ok(Done),
+            Err(cause) => Err(HandlerFailure::Execution(HandlerExecutionDenial::new(cause))),
         }
     }
 }

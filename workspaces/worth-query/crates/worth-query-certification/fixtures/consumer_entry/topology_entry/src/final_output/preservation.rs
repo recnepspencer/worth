@@ -1,7 +1,7 @@
 use super::*;
 
 use worth_query_host::facade::primary_graph::{
-    CandidateWriter, DecisionReader, HandlerExecutionDenial, HandlerResult, OperationHandler,
+    CandidateWriter, DecisionReader, HandlerExecutionDenial, HandlerFailure, OperationHandler,
     WorthQueryInvariantMutationTarget, WorthQueryOperationDurableCapability,
 };
 
@@ -139,9 +139,9 @@ impl<Schema: TopologySchemaBinding> OperationHandler<Schema, FinalPlanarPreserve
         &self,
         input: &FinalPlanarPreserve,
         reader: &mut DecisionReader<'_, '_, '_, Schema, FinalPlanarPreserveBinding<Schema>>,
-    ) -> HandlerResult<
+    ) -> Result<
         [WorthQueryInvariantMutationTarget<Schema, Body>; 3],
-        worth_query_consumer_values::PlanarMutationDenial,
+        HandlerFailure<worth_query_consumer_values::PlanarMutationDenial>,
     > {
         let preserve_family = reader.prior_output_family_if_present::<
             FinalPlanarPreserveBinding<Schema>,
@@ -173,12 +173,12 @@ impl<Schema: TopologySchemaBinding> OperationHandler<Schema, FinalPlanarPreserve
                         ) {
                             (Ok(Some(closing)), Ok(None)) => initial_closing = Some(closing),
                             (Err(error), _) | (_, Err(error)) => {
-                                return HandlerResult::ExecutionDenied(error)
+                                return Err(HandlerFailure::Execution(error))
                             }
                             _ => {
-                                return HandlerResult::DomainDenied(
+                                return Err(HandlerFailure::Domain(
                                     worth_query_consumer_values::PlanarMutationDenial::UnexpectedCurrentOutput,
-                                )
+                                ))
                             }
                         }
                         reader.prior_output::<
@@ -187,46 +187,46 @@ impl<Schema: TopologySchemaBinding> OperationHandler<Schema, FinalPlanarPreserve
                         >()
                     }
                     Ok(None) => {
-                        return HandlerResult::DomainDenied(
+                        return Err(HandlerFailure::Domain(
                             worth_query_consumer_values::PlanarMutationDenial::CurrentOutputMissing,
-                        )
+                        ))
                     }
-                    Err(error) => return HandlerResult::ExecutionDenied(error),
+                    Err(error) => return Err(HandlerFailure::Execution(error)),
                 }
             }
-            Err(error) => return HandlerResult::ExecutionDenied(error),
+            Err(error) => return Err(HandlerFailure::Execution(error)),
         };
         let anchor = match anchor {
             Ok(anchor) => anchor,
-            Err(error) => return HandlerResult::ExecutionDenied(error),
+            Err(error) => return Err(HandlerFailure::Execution(error)),
         };
         let second = match reader.related_one(PlanarSuccessor::reference(), &anchor) {
             Ok(second) => second,
             Err(error) => {
-                return HandlerResult::ExecutionDenied(HandlerExecutionDenial::new(error))
+                return Err(HandlerFailure::Execution(HandlerExecutionDenial::new(error)))
             }
         };
         let third = match reader.related_one(PlanarSuccessor::reference(), &second) {
             Ok(third) => third,
             Err(error) => {
-                return HandlerResult::ExecutionDenied(HandlerExecutionDenial::new(error))
+                return Err(HandlerFailure::Execution(HandlerExecutionDenial::new(error)))
             }
         };
         let closure = match reader.related_one(PlanarSuccessor::reference(), &third) {
             Ok(closure) => closure,
             Err(error) => {
-                return HandlerResult::ExecutionDenied(HandlerExecutionDenial::new(error))
+                return Err(HandlerFailure::Execution(HandlerExecutionDenial::new(error)))
             }
         };
         if closure != anchor {
-            return HandlerResult::DomainDenied(
+            return Err(HandlerFailure::Domain(
                 worth_query_consumer_values::PlanarMutationDenial::UnexpectedSuccessor,
-            );
+            ));
         }
         if initial_closing.is_some_and(|closing| closing != third) {
-            return HandlerResult::DomainDenied(
+            return Err(HandlerFailure::Domain(
                 worth_query_consumer_values::PlanarMutationDenial::UnexpectedCurrentOutput,
-            );
+            ));
         }
         let entities = [anchor, second, third];
         let keys = [
@@ -238,26 +238,26 @@ impl<Schema: TopologySchemaBinding> OperationHandler<Schema, FinalPlanarPreserve
             match reader.field(entity, BodyKey::at("BodyKey")) {
                 Ok(Some(actual)) if actual == *key => {}
                 Ok(_) => {
-                    return HandlerResult::DomainDenied(
+                    return Err(HandlerFailure::Domain(
                         worth_query_consumer_values::PlanarMutationDenial::UnexpectedCurrentOutput,
-                    )
+                    ))
                 }
-                Err(error) => return HandlerResult::ExecutionDenied(error),
+                Err(error) => return Err(HandlerFailure::Execution(error)),
             }
             for result in [
                 reader.field(entity, PositionY::at("PositionY")).map(|_| ()),
                 reader.field(entity, Length::at("Length")).map(|_| ()),
             ] {
                 if let Err(error) = result {
-                    return HandlerResult::ExecutionDenied(error);
+                    return Err(HandlerFailure::Execution(error));
                 }
             }
         }
         let targets = entities.map(|entity| reader.mutation_target(&entity));
         match targets {
-            [Ok(first), Ok(second), Ok(third)] => HandlerResult::Completed([first, second, third]),
+            [Ok(first), Ok(second), Ok(third)] => Ok([first, second, third]),
             [Err(error), _, _] | [_, Err(error), _] | [_, _, Err(error)] => {
-                HandlerResult::ExecutionDenied(error)
+                Err(HandlerFailure::Execution(error))
             }
         }
     }
@@ -267,15 +267,15 @@ impl<Schema: TopologySchemaBinding> OperationHandler<Schema, FinalPlanarPreserve
         input: &FinalPlanarPreserve,
         decision: [WorthQueryInvariantMutationTarget<Schema, Body>; 3],
         writer: &mut CandidateWriter<'_, Schema, FinalPlanarPreserveBinding<Schema>>,
-    ) -> HandlerResult<
+    ) -> Result<
         worth_query_consumer_values::PlanarAdjustmentResult,
-        worth_query_consumer_values::PlanarMutationDenial,
+        HandlerFailure<worth_query_consumer_values::PlanarMutationDenial>,
     > {
         let base_y = worth_query_consumer_values::PositiveLength::get(&input.value);
         let Some(next_y) = base_y.checked_add(1) else {
-            return HandlerResult::ExecutionDenied(HandlerExecutionDenial::new(
+            return Err(HandlerFailure::Execution(HandlerExecutionDenial::new(
                 std::io::Error::other("final output ordinate exceeds its value binding"),
-            ));
+            )));
         };
         let keys = [
             input.output_key.clone(),
@@ -286,7 +286,7 @@ impl<Schema: TopologySchemaBinding> OperationHandler<Schema, FinalPlanarPreserve
             let entity = match writer.projected_entity(target) {
                 Ok(entity) => entity,
                 Err(error) => {
-                    return HandlerResult::ExecutionDenied(HandlerExecutionDenial::new(error))
+                    return Err(HandlerFailure::Execution(HandlerExecutionDenial::new(error)))
                 }
             };
             let y = if index == 2 { next_y } else { base_y };
@@ -299,7 +299,7 @@ impl<Schema: TopologySchemaBinding> OperationHandler<Schema, FinalPlanarPreserve
                 writer.write_field(&entity, Length::at("Length"), input.value),
             ] {
                 if let Err(error) = result {
-                    return HandlerResult::ExecutionDenied(HandlerExecutionDenial::new(error));
+                    return Err(HandlerFailure::Execution(HandlerExecutionDenial::new(error)));
                 }
             }
             let preserved = if index == 0 {
@@ -308,10 +308,10 @@ impl<Schema: TopologySchemaBinding> OperationHandler<Schema, FinalPlanarPreserve
                 writer.preserve_member::<FinalPreservedOutputs<Schema>>(&keys[index], &entity)
             };
             if let Err(error) = preserved {
-                return HandlerResult::ExecutionDenied(HandlerExecutionDenial::new(error));
+                return Err(HandlerFailure::Execution(HandlerExecutionDenial::new(error)));
             }
         }
-        HandlerResult::Completed(worth_query_consumer_values::PlanarAdjustmentResult {
+        Ok(worth_query_consumer_values::PlanarAdjustmentResult {
             changed_vertices: 1,
         })
     }

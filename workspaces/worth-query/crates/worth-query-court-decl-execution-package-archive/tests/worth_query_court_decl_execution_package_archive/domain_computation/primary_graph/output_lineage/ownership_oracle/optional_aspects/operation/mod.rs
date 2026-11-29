@@ -1,3 +1,4 @@
+use worth_query_execution::facade::primary_graph::HandlerFailure;
 use crate::domain_computation::primary_graph::output_lineage::ownership_oracle::optional_aspects::*;
 use crate::domain_computation::primary_graph::output_lineage::ownership_oracle::fixture_values::outcome::PlanarAdjustmentResult;
 use crate::domain_computation::primary_graph::output_lineage::ownership_oracle::fixture_values::PlanarMutationDenial;
@@ -112,7 +113,7 @@ impl<Schema: BirthSchema> OperationHandler<Schema, Binding<Schema, true>> for Ha
         &self,
         input: &KeepInput,
         reader: &mut DecisionReader<'_, '_, '_, Schema, Binding<Schema, true>>,
-    ) -> HandlerResult<Decision<Schema>, PlanarMutationDenial> {
+    ) -> Result<Decision<Schema>, HandlerFailure<PlanarMutationDenial>> {
         let result = (|| {
             crate::domain_computation::primary_graph::output_lineage::ownership_oracle::optional_aspects::tracked_reads::preserve(reader, &input.scope_key)?;
             let node = reader.prior_output::<Binding<Schema, false>, BornNode<Schema>>()?;
@@ -159,8 +160,8 @@ impl<Schema: BirthSchema> OperationHandler<Schema, Binding<Schema, true>> for Ha
             })
         })();
         match result {
-            Ok(value) => HandlerResult::Completed(value),
-            Err(stop) => HandlerResult::ExecutionDenied(stop),
+            Ok(value) => Ok(value),
+            Err(stop) => Err(HandlerFailure::Execution(stop)),
         }
     }
 
@@ -169,7 +170,7 @@ impl<Schema: BirthSchema> OperationHandler<Schema, Binding<Schema, true>> for Ha
         _: &KeepInput,
         decision: Decision<Schema>,
         writer: &mut CandidateWriter<'_, Schema, Binding<Schema, true>>,
-    ) -> HandlerResult<PlanarAdjustmentResult, PlanarMutationDenial> {
+    ) -> Result<PlanarAdjustmentResult, HandlerFailure<PlanarMutationDenial>> {
         let result = (|| {
             if Schema::RENEW_OUTPUT {
                 let target = writer
@@ -223,10 +224,10 @@ impl<Schema: BirthSchema> OperationHandler<Schema, Binding<Schema, true>> for Ha
             Ok::<_, HandlerExecutionDenial>(())
         })();
         match result {
-            Ok(()) => HandlerResult::Completed(PlanarAdjustmentResult {
+            Ok(()) => Ok(PlanarAdjustmentResult {
                 changed_vertices: 0,
             }),
-            Err(stop) => HandlerResult::ExecutionDenied(stop),
+            Err(stop) => Err(HandlerFailure::Execution(stop)),
         }
     }
 }

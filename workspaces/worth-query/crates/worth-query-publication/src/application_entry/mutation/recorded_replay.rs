@@ -111,8 +111,7 @@ where
         if matches!(
             allocation_policy,
             ExecutionAllocationPolicy::SystemAllocation
-        ) || self.unstaged.is_none()
-        {
+        ) {
             return RecordedReplay::Miss;
         }
         let step = self
@@ -127,7 +126,11 @@ where
                 };
                 let prepared = prepare(&phase, self, &identities, staged)?;
                 let binding = WorthQueryMutationCommitBinding::new(&identities, prepared.extension);
-                Ok(self.resolve_idempotency(&phase, &prepared.admission, binding.idempotency())?)
+                Ok(self.resolve_existing_mutation(
+                    &phase,
+                    &prepared.admission,
+                    binding.idempotency(),
+                )?)
             })
             .map_err(|cause| Refusal::from(RequestDenial::ExecutionRequest(cause)))
             .and_then(|step| step);
@@ -157,7 +160,6 @@ mod tests {
         for refusal in [
             RequestDenial::ApplicationProgramRequired,
             RequestDenial::RequiresWorkflowTransition,
-            RequestDenial::PreparationSpent,
         ] {
             assert!(!refusal.execution_stop(), "{refusal:?}");
             let performed = PerformedDenial::from(refusal);

@@ -65,7 +65,7 @@ impl OperationHandler<Schema, Binding> for Handler {
         &self,
         input: &Edit,
         reader: &mut DecisionReader<'_, '_, '_, Schema, Binding>,
-    ) -> HandlerResult<Decision, super::super::super::operation::Denial> {
+    ) -> Result<Decision, HandlerFailure<super::super::super::operation::Denial>> {
         let result = (|| {
             let root = reader.resolve_entity(Key::at("Key"), "record".to_owned())?;
             let target = if input.create {
@@ -85,8 +85,8 @@ impl OperationHandler<Schema, Binding> for Handler {
             })
         })();
         match result {
-            Ok(value) => HandlerResult::Completed(value),
-            Err(cause) => HandlerResult::ExecutionDenied(cause),
+            Ok(value) => Ok(value),
+            Err(cause) => Err(HandlerFailure::Execution(cause)),
         }
     }
     fn build_candidate(
@@ -94,7 +94,7 @@ impl OperationHandler<Schema, Binding> for Handler {
         input: &Edit,
         decision: Decision,
         writer: &mut CandidateWriter<'_, Schema, Binding>,
-    ) -> HandlerResult<Edited, super::super::super::operation::Denial> {
+    ) -> Result<Edited, HandlerFailure<super::super::super::operation::Denial>> {
         let result = (|| {
             let root = writer
                 .projected_entity(&decision.root)
@@ -143,8 +143,8 @@ impl OperationHandler<Schema, Binding> for Handler {
             Ok(Edited)
         })();
         match result {
-            Ok(value) => HandlerResult::Completed(value),
-            Err(cause) => HandlerResult::ExecutionDenied(cause),
+            Ok(value) => Ok(value),
+            Err(cause) => Err(HandlerFailure::Execution(cause)),
         }
     }
 }

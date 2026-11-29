@@ -43,7 +43,7 @@ impl OperationHandler<Schema, Binding> for Handler {
         &self,
         input: &ExternalWrite,
         reader: &mut DecisionReader<'_, '_, '_, Schema, Binding>,
-    ) -> HandlerResult<(Target, RealizationTarget), Denial> {
+    ) -> Result<(Target, RealizationTarget), HandlerFailure<Denial>> {
         let result = (|| {
             let node = reader.resolve_entity(Key::at("Key"), input.key.clone())?;
             reader.entity(&node, Node::reference())?;
@@ -65,8 +65,8 @@ impl OperationHandler<Schema, Binding> for Handler {
             ))
         })();
         match result {
-            Ok(target) => HandlerResult::Completed(target),
-            Err(error) => HandlerResult::ExecutionDenied(error),
+            Ok(target) => Ok(target),
+            Err(error) => Err(HandlerFailure::Execution(error)),
         }
     }
     fn build_candidate(
@@ -74,7 +74,7 @@ impl OperationHandler<Schema, Binding> for Handler {
         input: &ExternalWrite,
         target: (Target, RealizationTarget),
         writer: &mut CandidateWriter<'_, Schema, Binding>,
-    ) -> HandlerResult<(), Denial> {
+    ) -> Result<(), HandlerFailure<Denial>> {
         let result = (|| {
             let node = writer.projected_entity(&target.0)?;
             let output = writer.projected_entity(&target.1)?;
@@ -87,8 +87,8 @@ impl OperationHandler<Schema, Binding> for Handler {
             }
         })();
         match result {
-            Ok(()) => HandlerResult::Completed(()),
-            Err(error) => HandlerResult::ExecutionDenied(HandlerExecutionDenial::new(error)),
+            Ok(()) => Ok(()),
+            Err(error) => Err(HandlerFailure::Execution(HandlerExecutionDenial::new(error))),
         }
     }
 }

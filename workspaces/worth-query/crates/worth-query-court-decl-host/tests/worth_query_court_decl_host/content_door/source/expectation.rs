@@ -71,16 +71,16 @@ impl OperationHandler<Schema, Binding> for Handler {
         &self,
         _: &Observe,
         _: &mut DecisionReader<'_, '_, '_, Schema, Binding>,
-    ) -> HandlerResult<(), operation::Denial> {
-        HandlerResult::Completed(())
+    ) -> Result<(), HandlerFailure<operation::Denial>> {
+        Ok(())
     }
     fn build_candidate(
         &self,
         _: &Observe,
         _: (),
         _: &mut CandidateWriter<'_, Schema, Binding>,
-    ) -> HandlerResult<revision::Revised, operation::Denial> {
-        HandlerResult::Completed(revision::Revised)
+    ) -> Result<revision::Revised, HandlerFailure<operation::Denial>> {
+        Ok(revision::Revised)
     }
 }
 pub fn declare(

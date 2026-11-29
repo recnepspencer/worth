@@ -1,7 +1,7 @@
 use super::super::{schema::*, workflow::WorkflowDocumentOwner};
 use super::declaration::*;
 use worth_query_host::facade::primary_graph::{
-    CandidateWriter, DecisionReader, HandlerExecutionDenial, HandlerResult, OperationHandler,
+    CandidateWriter, DecisionReader, HandlerExecutionDenial, HandlerFailure, OperationHandler,
     WorthQueryApplicationEntityKey, WorthQueryInvariantMutationTarget,
 };
 
@@ -16,11 +16,11 @@ impl OperationHandler<DocumentRetentionSchema, ModelLifecycleBinding> for ModelL
         &self,
         input: &ModelLifecycleInput,
         reader: &mut DecisionReader<'_, '_, '_, DocumentRetentionSchema, ModelLifecycleBinding>,
-    ) -> HandlerResult<Targets, ModelLifecycleDenial> {
+    ) -> Result<Targets, HandlerFailure<ModelLifecycleDenial>> {
         match observe(input, reader) {
-            Ok(Some(targets)) => HandlerResult::Completed(targets),
-            Ok(None) => HandlerResult::DomainDenied(ModelLifecycleDenial::WrongState),
-            Err(cause) => HandlerResult::ExecutionDenied(cause),
+            Ok(Some(targets)) => Ok(targets),
+            Ok(None) => Err(HandlerFailure::Domain(ModelLifecycleDenial::WrongState)),
+            Err(cause) => Err(HandlerFailure::Execution(cause)),
         }
     }
     fn build_candidate(
@@ -28,10 +28,10 @@ impl OperationHandler<DocumentRetentionSchema, ModelLifecycleBinding> for ModelL
         input: &ModelLifecycleInput,
         targets: Targets,
         writer: &mut CandidateWriter<'_, DocumentRetentionSchema, ModelLifecycleBinding>,
-    ) -> HandlerResult<ModelLifecycleChanged, ModelLifecycleDenial> {
+    ) -> Result<ModelLifecycleChanged, HandlerFailure<ModelLifecycleDenial>> {
         match apply(input, targets, writer) {
-            Ok(()) => HandlerResult::Completed(ModelLifecycleChanged),
-            Err(cause) => HandlerResult::ExecutionDenied(cause),
+            Ok(()) => Ok(ModelLifecycleChanged),
+            Err(cause) => Err(HandlerFailure::Execution(cause)),
         }
     }
 }

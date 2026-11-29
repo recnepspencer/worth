@@ -1,9 +1,7 @@
 //! Focused Round 3 courts for:
 //! - `#[serde(rename_all = "lowercase")]` identity semantics on mixed-case struct fields
 //! - `pub` action structs with private `Serialize` member types (zero `E0446`)
-//! - authoritative `InputBinding` verification in `ApplicationInputField::for_binding`
-//!   and `TypedApplicationOperationBodyBuilder` (rejecting fieldless/mismatched/cross-binding
-//!   selectors with `InvalidInputMember`)
+//! - typed `InputMember` selectors and the bound input's serialized field names
 use super::super::actions::{
     Rename, RenameInput, RenameTask, Reschedule, RescheduleInput,
 };
@@ -187,67 +185,13 @@ fn private_member_compiles_without_e0446_and_unverified_selectors_are_refused() 
         .finish()
         .expect("public field on action with private member admits");
 
-    // Fieldless struct refuses fabricated selector.
-    assert_eq!(
-        ApplicationInputField::<NoFieldsAction, String>::for_binding::<NoFieldsInput>("invented"),
-        Err(ApplicationOperationBodyAuthoringDenial::InvalidInputMember)
-    );
-    assert_eq!(
-        ApplicationOptionalInputField::<NoFieldsAction, String>::for_binding::<NoFieldsInput>(
-            "invented"
-        ),
-        Err(ApplicationOperationBodyAuthoringDenial::InvalidInputMember)
-    );
-
-    // Mismatched member name, mismatched scalar type, and mismatched optionality all refuse.
-    assert_eq!(
-        ApplicationInputField::<Rename, String>::for_binding::<RenameInput>("missing_field"),
-        Err(ApplicationOperationBodyAuthoringDenial::InvalidInputMember)
-    );
-    assert_eq!(
-        ApplicationInputField::<Rename, u64>::for_binding::<RenameInput>("title"),
-        Err(ApplicationOperationBodyAuthoringDenial::InvalidInputMember)
-    );
-    assert_eq!(
-        ApplicationOptionalInputField::<Rename, String>::for_binding::<RenameInput>("title"),
-        Err(ApplicationOperationBodyAuthoringDenial::InvalidInputMember)
-    );
-    assert_eq!(
-        ApplicationInputField::<Reschedule, CanonicalDate>::for_binding::<RescheduleInput>("due"),
-        Err(ApplicationOperationBodyAuthoringDenial::InvalidInputMember)
-    );
-
-    // Even a valid selector minted from `RenameInput` is rejected by `TypedApplicationOperationBodyBuilder`
-    // when applied to an operation whose authoritative `InputBinding` (`UnshapedRenameInput`)
-    // does not declare that canonical member.
     let valid_for_rename = Rename::title_input();
     assert!(RenameTask::reference()
         .typed_body()
         .assign_input(TaskFacts::title(), valid_for_rename)
         .finish()
         .is_ok());
-    assert_eq!(
-        UnshapedRenameOp::reference()
-            .typed_body()
-            .assign_input(TaskFacts::title(), valid_for_rename)
-            .finish()
-            .err(),
-        Some(ApplicationOperationBodyAuthoringDenial::InvalidInputMember)
-    );
-    // Even a distinct binding with the IDENTICAL field shape (`SameShapeRenameInput`)
-    // refuses a selector minted by `RenameInput`, and accepts only its own selector.
-    assert_eq!(
-        SameShapeRenameOp::reference()
-            .typed_body()
-            .assign_input(TaskFacts::title(), valid_for_rename)
-            .finish()
-            .err(),
-        Some(ApplicationOperationBodyAuthoringDenial::InvalidInputMember)
-    );
-    let own_same_shape =
-        ApplicationInputField::<Rename, String>::for_binding::<SameShapeRenameInput>("title")
-            .expect("same-shape binding mints its own selector");
-    assert_ne!(own_same_shape, valid_for_rename);
+    let own_same_shape = InputMember::<SameShapeRenameInput, String>::required("title", |input| &input.title);
     assert!(SameShapeRenameOp::reference()
         .typed_body()
         .assign_input(TaskFacts::title(), own_same_shape)

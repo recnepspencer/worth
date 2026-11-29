@@ -18,7 +18,8 @@ mod promotion;
 mod recovery;
 mod selected;
 pub use recovery::{
-    WorthQueryRecoveredProgramOutputSource, WorthQueryUnpublishedProgramOutputSource,
+    WorthQueryBoundProgramRecoverySource, WorthQueryRecoveredProgramOutputSource,
+    WorthQueryUnpublishedProgramOutputSource,
 };
 
 type RootConnectionRef<Schema, Root> =
@@ -68,23 +69,13 @@ where
                 owner,
                 receipt.source_commit().ordinal(),
             );
-            self.runtime()
-                .installed_program_support()
-                .ok_or_else(|| {
-                    WorthQueryOutputDemandDenial::new(
-                        Kind::ForeignSource,
-                        "source support unavailable",
-                    )
-                })?
-                .lifecycle()
+            let support = self.runtime().installed_program_support().ok_or_else(|| {
+                WorthQueryOutputDemandDenial::new(Kind::ForeignSource, "source support unavailable")
+            })?;
+            let lifecycle = support.lifecycle();
+            lifecycle
                 .flush_output_discharges(&execution)
-                .and_then(|()| {
-                    self.runtime()
-                        .installed_program_support()
-                        .expect("same support")
-                        .lifecycle()
-                        .discharge_output_source(&execution, commit)
-                })
+                .and_then(|()| lifecycle.discharge_output_source(&execution, commit))
                 .map_err(|cause| {
                     WorthQueryOutputDemandDenial::new(
                         Kind::ObligationPublication(cause),
@@ -198,15 +189,29 @@ where
             .as_ref()
             .map_or(idempotency, |command| command.bind(idempotency));
         use worth_query_execution_attempt::facade::ports::EffectProgramInternalPort as _;
-        let discovery_recipe = match program.synchronous_outputs().iter().find_map(|root| {
-            root.downcast_ref::<crate::domain_computation::primary_graph::application_contribution::producer::synchronous_outputs::CapturedSynchronousOutputs>()
-                .expect("synchronous outputs slot always holds CapturedSynchronousOutputs")
-                .source_recipe()
-        }) {
-            Some(Ok(value)) => Some(value.clone()),
-            None => None,
-            Some(Err(_)) => return Ok((crate::domain_computation::primary_graph::WorthQueryApplicationCommitOutcome::Denied(crate::domain_computation::primary_graph::WorthQueryApplicationCommitDenial::required_output_preparation_missing(Source::IDENTITY)),None,None)),
+        let refuse_preparation = || {
+            Ok((
+                crate::domain_computation::primary_graph::WorthQueryApplicationCommitOutcome::Denied(
+                    crate::domain_computation::primary_graph::WorthQueryApplicationCommitDenial::required_output_preparation_missing(Source::IDENTITY),
+                ),
+                None,
+                None,
+            ))
         };
+        use crate::domain_computation::primary_graph::application_contribution::producer::synchronous_outputs::CapturedSynchronousOutputs;
+        let mut discovery_recipe = None;
+        for output in program.synchronous_outputs() {
+            let Some(output) = output.downcast_ref::<CapturedSynchronousOutputs>() else {
+                return refuse_preparation();
+            };
+            if let Some(recipe) = output.source_recipe() {
+                let Ok(recipe) = recipe else {
+                    return refuse_preparation();
+                };
+                discovery_recipe = Some(recipe.clone());
+                break;
+            }
+        }
         let pending = WorthQueryUnpublishedProgramOutputSource {
             correction,
             runtime_authority: self

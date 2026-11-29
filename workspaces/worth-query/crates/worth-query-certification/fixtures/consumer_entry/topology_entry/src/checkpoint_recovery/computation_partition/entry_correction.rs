@@ -14,7 +14,7 @@ use worth_query_decl::facade::{
     worth_query_operation_reads, worth_query_structured_value_binding,
 };
 use worth_query_host::facade::primary_graph::{
-    CandidateWriter, DecisionReader, HandlerExecutionDenial, HandlerResult, OperationHandler,
+    CandidateWriter, DecisionReader, HandlerExecutionDenial, HandlerFailure, OperationHandler,
     WorthQueryInvariantMutationTarget,
 };
 
@@ -108,9 +108,9 @@ impl<Schema: TopologySchemaBinding> OperationHandler<Schema, EntryCorrectionBind
         &self,
         input: &EntryCorrection,
         reader: &mut DecisionReader<'_, '_, '_, Schema, EntryCorrectionBinding<Schema>>,
-    ) -> HandlerResult<
+    ) -> Result<
         <EntryCorrectionBinding<Schema> as ApplicationMutationBinding<Schema>>::Decision,
-        EntryCorrectionDenial,
+        HandlerFailure<EntryCorrectionDenial>,
     > {
         let decision = (|| {
             let scope = reader.resolve_entity(BodyKey::at("BodyKey"), input.scope_key.clone())?;
@@ -139,12 +139,12 @@ impl<Schema: TopologySchemaBinding> OperationHandler<Schema, EntryCorrectionBind
             Ok(Some((_, Some(value))))
                 if input.expected.is_some_and(|expected| expected != value) =>
             {
-                HandlerResult::DomainDenied(EntryCorrectionDenial::CurrentValueChanged)
+                Err(HandlerFailure::Domain(EntryCorrectionDenial::CurrentValueChanged))
             }
-            Ok(Some((target, Some(value)))) => HandlerResult::Completed((target, value)),
-            Ok(Some((_, None))) => HandlerResult::DomainDenied(EntryCorrectionDenial::MissingValue),
-            Ok(None) => HandlerResult::DomainDenied(EntryCorrectionDenial::OutsideScope),
-            Err(e) => HandlerResult::ExecutionDenied(e),
+            Ok(Some((target, Some(value)))) => Ok((target, value)),
+            Ok(Some((_, None))) => Err(HandlerFailure::Domain(EntryCorrectionDenial::MissingValue)),
+            Ok(None) => Err(HandlerFailure::Domain(EntryCorrectionDenial::OutsideScope)),
+            Err(e) => Err(HandlerFailure::Execution(e)),
         }
     }
 
@@ -153,7 +153,7 @@ impl<Schema: TopologySchemaBinding> OperationHandler<Schema, EntryCorrectionBind
         input: &EntryCorrection,
         decision: <EntryCorrectionBinding<Schema> as ApplicationMutationBinding<Schema>>::Decision,
         writer: &mut CandidateWriter<'_, Schema, EntryCorrectionBinding<Schema>>,
-    ) -> HandlerResult<PlanarAdjustmentResult, EntryCorrectionDenial> {
+    ) -> Result<PlanarAdjustmentResult, HandlerFailure<EntryCorrectionDenial>> {
         let result = writer
             .projected_entity(&decision.0)
             .map_err(HandlerExecutionDenial::new)
@@ -167,10 +167,10 @@ impl<Schema: TopologySchemaBinding> OperationHandler<Schema, EntryCorrectionBind
                     .map_err(HandlerExecutionDenial::new)
             });
         match result {
-            Ok(()) => HandlerResult::Completed(PlanarAdjustmentResult {
+            Ok(()) => Ok(PlanarAdjustmentResult {
                 changed_vertices: 1,
             }),
-            Err(e) => HandlerResult::ExecutionDenied(e),
+            Err(e) => Err(HandlerFailure::Execution(e)),
         }
     }
 }

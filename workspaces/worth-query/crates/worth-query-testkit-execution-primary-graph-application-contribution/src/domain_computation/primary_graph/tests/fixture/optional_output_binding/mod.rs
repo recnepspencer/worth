@@ -16,7 +16,7 @@ use worth_query_declaration::facade::application_schema::U64ApplicationValueBind
 use worth_query_execution::facade::domain_computation::CandidateWriter;
 use worth_query_execution::facade::domain_computation::DecisionReader;
 use worth_query_execution::facade::domain_computation::HandlerExecutionDenial;
-use worth_query_execution::facade::domain_computation::HandlerResult;
+use worth_query_execution::facade::domain_computation::HandlerFailure;
 use worth_query_execution::facade::domain_computation::OperationHandler;
 
 /// Which output roles the handler binds.
@@ -144,26 +144,26 @@ impl OperationHandler<IdentityExecutionSchema, OptionalOutputMutationBinding>
             IdentityExecutionSchema,
             OptionalOutputMutationBinding,
         >,
-    ) -> HandlerResult<OptionalOutputInput, OptionalOutputInput> {
+    ) -> Result<OptionalOutputInput, HandlerFailure<OptionalOutputInput>> {
         // The decision observes the scoped account, so the candidate may target it.
         if let Err(denial) =
             reader.resolve_entity(AccountStatus::at("AccountStatus"), input.status.clone())
         {
-            return HandlerResult::ExecutionDenied(denial);
+            return Err(HandlerFailure::Execution(denial));
         }
         if input.plan == OptionalOutputPlan::RequiredAfterIndexedAbsence {
             let prepared = match reader.prepare_entity_selection(AccountStatus::at("AccountStatus"))
             {
                 Ok(prepared) => prepared,
-                Err(denial) => return HandlerResult::ExecutionDenied(denial),
+                Err(denial) => return Err(HandlerFailure::Execution(denial)),
             };
             match reader.select_entities_prepared(&prepared, "pending-membership".to_owned(), 2) {
                 Ok(matches) if matches.is_empty() => {}
-                Ok(_) => return HandlerResult::DomainDenied(input.clone()),
-                Err(denial) => return HandlerResult::ExecutionDenied(denial),
+                Ok(_) => return Err(HandlerFailure::Domain(input.clone())),
+                Err(denial) => return Err(HandlerFailure::Execution(denial)),
             }
         }
-        HandlerResult::Completed(input.clone())
+        Ok(input.clone())
     }
 
     fn build_candidate(
@@ -171,7 +171,7 @@ impl OperationHandler<IdentityExecutionSchema, OptionalOutputMutationBinding>
         _: &OptionalOutputInput,
         decision: OptionalOutputInput,
         writer: &mut CandidateWriter<'_, IdentityExecutionSchema, OptionalOutputMutationBinding>,
-    ) -> HandlerResult<OptionalOutputInput, OptionalOutputInput> {
+    ) -> Result<OptionalOutputInput, HandlerFailure<OptionalOutputInput>> {
         let (required, optional) = match decision.plan {
             OptionalOutputPlan::RequiredOnly => (true, 0),
             OptionalOutputPlan::RequiredAndOptional => (true, 1),
@@ -201,8 +201,8 @@ impl OperationHandler<IdentityExecutionSchema, OptionalOutputMutationBinding>
                 Ok(())
             });
         match bound {
-            Ok(()) => HandlerResult::Completed(decision),
-            Err(denial) => HandlerResult::ExecutionDenied(HandlerExecutionDenial::new(denial)),
+            Ok(()) => Ok(decision),
+            Err(denial) => Err(HandlerFailure::Execution(HandlerExecutionDenial::new(denial))),
         }
     }
 }

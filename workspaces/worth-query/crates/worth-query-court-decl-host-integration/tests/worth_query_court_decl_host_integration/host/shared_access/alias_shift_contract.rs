@@ -9,7 +9,7 @@ use worth_query_decl::facade::{
     worth_query_operation_writes, worth_query_portable_type, worth_query_structured_value_binding,
 };
 use worth_query_host::facade::primary_graph::{
-    CandidateWriter, DecisionReader, HandlerExecutionDenial, HandlerResult, OperationHandler,
+    CandidateWriter, DecisionReader, HandlerExecutionDenial, HandlerFailure, OperationHandler,
     WorthQueryInvariantMutationTarget, WorthQueryOperationDurableCapability,
 };
 use worth_query_host::facade::shared_access::{ScopeAccess, ScopeGrantAction, ScopeGrantPurpose};
@@ -218,19 +218,19 @@ impl OperationHandler<SharedProjectSchema, SetProjectAliasBinding> for SetProjec
         &self,
         input: &SetProjectAliasInput,
         reader: &mut DecisionReader<'_, '_, '_, SharedProjectSchema, SetProjectAliasBinding>,
-    ) -> HandlerResult<WorthQueryInvariantMutationTarget<SharedProjectSchema, Project>, ()> {
+    ) -> Result<WorthQueryInvariantMutationTarget<SharedProjectSchema, Project>, HandlerFailure<()>> {
         let project = match reader
             .resolve_entity(ProjectKeyField::at("ProjectKey"), input.project_key.clone())
         {
             Ok(p) => p,
-            Err(cause) => return HandlerResult::ExecutionDenied(cause),
+            Err(cause) => return Err(HandlerFailure::Execution(cause)),
         };
         if let Err(cause) = reader.field(&project, ProjectAliasField::at("ProjectAlias")) {
-            return HandlerResult::ExecutionDenied(cause);
+            return Err(HandlerFailure::Execution(cause));
         }
         match reader.mutation_target(&project) {
-            Ok(target) => HandlerResult::Completed(target),
-            Err(cause) => HandlerResult::ExecutionDenied(cause),
+            Ok(target) => Ok(target),
+            Err(cause) => Err(HandlerFailure::Execution(cause)),
         }
     }
     fn build_candidate(
@@ -238,18 +238,18 @@ impl OperationHandler<SharedProjectSchema, SetProjectAliasBinding> for SetProjec
         input: &SetProjectAliasInput,
         target: WorthQueryInvariantMutationTarget<SharedProjectSchema, Project>,
         writer: &mut CandidateWriter<'_, SharedProjectSchema, SetProjectAliasBinding>,
-    ) -> HandlerResult<u64, ()> {
+    ) -> Result<u64, HandlerFailure<()>> {
         let entity = match writer.projected_entity(&target) {
             Ok(e) => e,
-            Err(c) => return HandlerResult::ExecutionDenied(HandlerExecutionDenial::new(c)),
+            Err(c) => return Err(HandlerFailure::Execution(HandlerExecutionDenial::new(c))),
         };
         match writer.write_field(
             &entity,
             ProjectAliasField::at("ProjectAlias"),
             input.next_alias.clone(),
         ) {
-            Ok(()) => HandlerResult::Completed(1),
-            Err(c) => HandlerResult::ExecutionDenied(HandlerExecutionDenial::new(c)),
+            Ok(()) => Ok(1),
+            Err(c) => Err(HandlerFailure::Execution(HandlerExecutionDenial::new(c))),
         }
     }
 }

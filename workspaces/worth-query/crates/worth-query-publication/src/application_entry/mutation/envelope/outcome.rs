@@ -3,7 +3,7 @@ use super::*;
 pub struct WorthQueryEditStageToken<Result, Denial = ()> {
     pub(super) brand: Arc<()>,
     pub(super) ordinal: usize,
-    pub(super) marker: PhantomData<fn() -> (Result, Denial)>,
+    pub(super) values: Arc<super::stage_values::SettledStage<Result, Denial>>,
 }
 impl<R, D> WorthQueryEditStageToken<R, D> {
     pub const fn ordinal(&self) -> usize {
@@ -13,54 +13,53 @@ impl<R, D> WorthQueryEditStageToken<R, D> {
 #[derive(Debug, Clone, Copy, Eq, PartialEq)]
 pub enum WorthQueryEditStageResultDenial {
     ForeignEnvelope,
-    WrongStageResult,
+    StageValueUnavailable,
 }
 pub struct WorthQueryEditEnvelopeReceipt {
     pub(super) receipt: WorthQueryApplicationCommitReceipt,
-    pub(super) results: Vec<Box<dyn Any + Send>>,
+    pub(super) stages: Vec<super::stage_values::StageCustody>,
     pub(super) brand: Arc<()>,
 }
 impl WorthQueryEditEnvelopeReceipt {
     pub fn receipt(&self) -> &WorthQueryApplicationCommitReceipt {
         &self.receipt
     }
-    pub fn result<R: 'static, D>(
-        &self,
-        token: &WorthQueryEditStageToken<R, D>,
-    ) -> Result<&R, WorthQueryEditStageResultDenial> {
+    fn stage<'stage, R, D>(
+        &'stage self,
+        token: &'stage WorthQueryEditStageToken<R, D>,
+    ) -> Result<&'stage RetainedAuthoredStageResult<R>, WorthQueryEditStageResultDenial> {
         if !Arc::ptr_eq(&self.brand, &token.brand) {
             return Err(WorthQueryEditStageResultDenial::ForeignEnvelope);
         }
-        self.results
-            .get(token.ordinal)
-            .and_then(|value| value.downcast_ref::<RetainedAuthoredStageResult<R>>())
-            .map(|stage| &stage.result)
-            .ok_or(WorthQueryEditStageResultDenial::WrongStageResult)
+        token
+            .values
+            .result
+            .get()
+            .ok_or(WorthQueryEditStageResultDenial::StageValueUnavailable)
     }
-    pub fn stage_identity<R: 'static, D>(
-        &self,
-        token: &WorthQueryEditStageToken<R, D>,
-    ) -> Result<&ApplicationEditStageIdentity, WorthQueryEditStageResultDenial> {
-        self.result(token)?;
-        Ok(&self.results[token.ordinal]
-            .downcast_ref::<RetainedAuthoredStageResult<R>>()
-            .expect("checked stage type")
-            .identity)
+    pub fn result<'stage, R, D>(
+        &'stage self,
+        token: &'stage WorthQueryEditStageToken<R, D>,
+    ) -> Result<&'stage R, WorthQueryEditStageResultDenial> {
+        self.stage(token).map(|stage| &stage.result)
     }
-    pub fn stage_receipt<R: 'static, D>(
-        &self,
-        token: &WorthQueryEditStageToken<R, D>,
-    ) -> Result<&WorthQueryApplicationCommitReceipt, WorthQueryEditStageResultDenial> {
-        self.result(token)?;
-        self.results[token.ordinal]
-            .downcast_ref::<RetainedAuthoredStageResult<R>>()
-            .expect("checked stage type")
+    pub fn stage_identity<'stage, R, D>(
+        &'stage self,
+        token: &'stage WorthQueryEditStageToken<R, D>,
+    ) -> Result<&'stage ApplicationEditStageIdentity, WorthQueryEditStageResultDenial> {
+        self.stage(token).map(|stage| &stage.identity)
+    }
+    pub fn stage_receipt<'stage, R, D>(
+        &'stage self,
+        token: &'stage WorthQueryEditStageToken<R, D>,
+    ) -> Result<&'stage WorthQueryApplicationCommitReceipt, WorthQueryEditStageResultDenial> {
+        self.stage(token)?
             .receipt
             .as_ref()
-            .ok_or(WorthQueryEditStageResultDenial::WrongStageResult)
+            .ok_or(WorthQueryEditStageResultDenial::StageValueUnavailable)
     }
     pub fn stage_count(&self) -> usize {
-        self.results.len()
+        self.stages.len()
     }
 }
 /// Committed carries live stage results. Canonically readmitted replay carries
@@ -76,6 +75,7 @@ pub enum WorthQueryEditEnvelopeOutcome {
     Uncommitted(WorthQueryApplicationUncommitted),
     DomainDenied(WorthQueryEditStageDomainDenial),
     StageExecutionDenied(WorthQueryEditStageExecutionDenial),
+    StageAdmissionDenied(WorthQueryEditStageAdmissionDenial),
     Cancelled {
         stage: usize,
     },
@@ -91,7 +91,9 @@ pub enum WorthQueryEditEnvelopeOutcome {
 /// A domain denial belongs to the request and its exact authored stage; the
 /// original Native cleanup/recovery outcome remains owned alongside it.
 pub struct WorthQueryEditStageDomainDenial {
-    pub(super) failure: AuthoredStageDomainDenial,
+    pub(super) identity: ApplicationEditStageIdentity,
+    pub(super) binding: &'static str,
+    pub(super) _custody: super::stage_values::StageCustody,
     pub(super) brand: Arc<()>,
     pub(super) outcome: Option<WorthQueryApplicationUncommitted>,
 }
@@ -112,26 +114,44 @@ impl WorthQueryEditStageDomainDenial {
         self.outcome
     }
     pub fn identity(&self) -> &ApplicationEditStageIdentity {
-        &self.failure.identity
+        &self.identity
     }
     pub fn binding(&self) -> &'static str {
-        self.failure.binding
+        self.binding
     }
-    pub fn denial<R, D: 'static>(
-        &self,
-        token: &WorthQueryEditStageToken<R, D>,
-    ) -> Result<&D, WorthQueryEditStageResultDenial> {
-        if !Arc::ptr_eq(&self.brand, &token.brand)
-            || token.ordinal != self.failure.identity.ordinal()
-        {
+    pub fn denial<'stage, R, D>(
+        &'stage self,
+        token: &'stage WorthQueryEditStageToken<R, D>,
+    ) -> Result<&'stage D, WorthQueryEditStageResultDenial> {
+        if !Arc::ptr_eq(&self.brand, &token.brand) || token.ordinal != self.identity.ordinal() {
             return Err(WorthQueryEditStageResultDenial::ForeignEnvelope);
         }
-        self.failure
+        token
+            .values
             .denial
-            .downcast_ref()
-            .ok_or(WorthQueryEditStageResultDenial::WrongStageResult)
+            .get()
+            .ok_or(WorthQueryEditStageResultDenial::StageValueUnavailable)
     }
 }
+
+/// A stage readmission refused after the envelope began assembling its candidate.
+#[derive(Debug)]
+pub struct WorthQueryEditStageAdmissionDenial {
+    pub(super) cause: WorthQueryEditEnvelopeExecutionDenial,
+    pub(super) outcome: WorthQueryApplicationUncommitted,
+}
+impl WorthQueryEditStageAdmissionDenial {
+    pub fn cause(&self) -> &WorthQueryEditEnvelopeExecutionDenial {
+        &self.cause
+    }
+    pub fn commit_outcome(&self) -> &WorthQueryApplicationUncommitted {
+        &self.outcome
+    }
+    pub fn into_commit_outcome(self) -> WorthQueryApplicationUncommitted {
+        self.outcome
+    }
+}
+worth_query_admission::query_denial_report!(WorthQueryEditStageAdmissionDenial, forwarding cause);
 
 /// The exact execution or interruption cause, beside its original abort outcome.
 #[derive(Debug)]
@@ -165,7 +185,7 @@ impl std::fmt::Debug for WorthQueryEditEnvelopeOutcome {
             Self::Committed(value) => f
                 .debug_struct("Committed")
                 .field("receipt", &value.receipt)
-                .field("stage_count", &value.results.len())
+                .field("stage_count", &value.stage_count())
                 .finish_non_exhaustive(),
             Self::AlreadyCommitted(value) => {
                 f.debug_tuple("AlreadyCommitted").field(value).finish()
@@ -177,8 +197,8 @@ impl std::fmt::Debug for WorthQueryEditEnvelopeOutcome {
             Self::Uncommitted(value) => f.debug_tuple("Uncommitted").field(value).finish(),
             Self::DomainDenied(value) => f
                 .debug_struct("DomainDenied")
-                .field("stage", &value.failure.identity)
-                .field("binding", &value.failure.binding)
+                .field("stage", &value.identity)
+                .field("binding", &value.binding)
                 .field("abort", &value.outcome)
                 .finish_non_exhaustive(),
             Self::StageExecutionDenied(value) => f
@@ -186,6 +206,9 @@ impl std::fmt::Debug for WorthQueryEditEnvelopeOutcome {
                 .field("failure", &value.failure)
                 .field("abort", &value.outcome)
                 .finish(),
+            Self::StageAdmissionDenied(value) => {
+                f.debug_tuple("StageAdmissionDenied").field(value).finish()
+            }
             Self::Cancelled { stage } => f.debug_struct("Cancelled").field("stage", stage).finish(),
             Self::DeadlineExceeded { stage } => f
                 .debug_struct("DeadlineExceeded")
@@ -203,11 +226,12 @@ impl std::fmt::Debug for WorthQueryEditEnvelopeOutcome {
     }
 }
 
-pub(super) fn settled<D: Send + 'static, R: 'static>(
+pub(super) fn settled<D: Send + Sync + 'static, R: Send + Sync + 'static>(
     stage: usize,
     identity: ApplicationEditStageIdentity,
     binding: &'static str,
     brand: Arc<()>,
+    values: &super::stage_values::StageValues<R, D>,
     outcome: crate::application_entry::mutation::WorthQueryApplicationMutationOutcome<D, R>,
 ) -> WorthQueryEditEnvelopeOutcome {
     use crate::application_entry::mutation::WorthQueryApplicationMutationOutcome as Outcome;
@@ -224,11 +248,9 @@ pub(super) fn settled<D: Send + 'static, R: 'static>(
         Outcome::DeadlineExceeded => WorthQueryEditEnvelopeOutcome::DeadlineExceeded { stage },
         Outcome::DomainDenied(denial) => {
             WorthQueryEditEnvelopeOutcome::DomainDenied(WorthQueryEditStageDomainDenial {
-                failure: AuthoredStageDomainDenial {
-                    identity,
-                    binding,
-                    denial: Box::new(denial),
-                },
+                identity,
+                binding,
+                _custody: values.retain_denial(denial),
                 brand,
                 outcome: None,
             })
@@ -241,7 +263,7 @@ worth_query_admission::query_denial_report!(
     WorthQueryEditStageResultDenial, "query.edit.stage_result", "The edit stage result could not be read.",
     match {
         Self::ForeignEnvelope => (Authorization),
-        Self::WrongStageResult => (InvalidInput),
+        Self::StageValueUnavailable => (Unavailable),
     }
 );
 
@@ -260,5 +282,5 @@ impl std::error::Error for WorthQueryEditStageDomainDenial {
 }
 
 worth_query_admission::query_denial_report!(
-    WorthQueryEditStageExecutionDenial, forwarding outcome
+    WorthQueryEditStageExecutionDenial, forwarding failure
 );

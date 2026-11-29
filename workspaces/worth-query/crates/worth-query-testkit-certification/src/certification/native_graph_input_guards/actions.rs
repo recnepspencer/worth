@@ -144,7 +144,7 @@ pub fn save_body() -> ApplicationOperationBody<Schema, Save, SaveRow> {
             "row",
         )
         .unwrap()
-        .assign_input(RowValue::at("RowValue"), "value")
+        .assign_input(RowValue::at("RowValue"), worth_query_host::facade::declaration::application_schema::InputMember::required("value", |input: &SaveRow| &input.value))
         .unwrap()
         .create_in_scope(Audit::reference(), "audit")
         .unwrap()

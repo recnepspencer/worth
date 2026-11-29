@@ -6,6 +6,35 @@ use crate::domain_computation::primary_graph::application_contribution::authored
 use worth_query_execution_lineage::facade::ports::CleanupRequiredInternalPort as _;
 use worth_query_execution_runtime::facade::ports::ProductBranchLeaseInternalPort as _;
 impl<'a, 'run, 'phase, S: ApplicationSchema> CoupledApplicationAssembly<'a, 'run, 'phase, S> {
+    pub(super) fn start_producer_round(
+        &self,
+        execution: &worth_execution::ExecutionRequest<'_, '_>,
+        source: worth_relational::facade::identity::EntityId,
+        family: &'static str,
+        partition: [u8; 32],
+        producer: &str,
+    ) -> Result<(), CoupledSourceReadStop> {
+        let owed = self.owing().position();
+        if owed == 0 {
+            return self
+                .rounds
+                .borrow_mut()
+                .start(execution, source, family, partition, producer);
+        }
+        let mut authored = self.authored.borrow_mut();
+        let index = authored
+            .binary_search_by_key(&owed, |writer| writer.position)
+            .map_err(|insertion| {
+                WorthQueryOutputDemandDenial::new(
+                    WorthQueryOutputDemandDenialKind::ForeignSettlement,
+                    format!("unowned authored producer position {owed} (insertion {insertion})"),
+                )
+            })?;
+        authored[index]
+            .rounds
+            .start(execution, source, family, partition, producer)
+    }
+
     pub fn stage_captures(&self) -> &[CapturedAuthoredEditStage<S>] {
         self.all_stage_captures().get(1..).unwrap_or_default()
     }
@@ -71,6 +100,9 @@ impl<'a, 'run, 'phase, S: ApplicationSchema> CoupledApplicationAssembly<'a, 'run
         let position = self.applied_position() + 1;
         self.adopt_pending_reads(super::candidate_reads::ReadOwner::Stage(position), reads);
         self.authored.borrow_mut().push(AuthoredWriter {
+            rounds: synchronous_outputs::rounds::limits::ProducerRoundBudget::new(
+                capture.producer_round_limits,
+            ),
             capture: capture.clone(),
             physical,
             position,
@@ -107,11 +139,7 @@ impl<'a, 'run, 'phase, S: ApplicationSchema> CoupledApplicationAssembly<'a, 'run
                         earlier: ordinal(earlier),
                         later: ordinal(later),
                     },
-                    format!(
-                        "authored stages {} and {} write {target:?}",
-                        ordinal(earlier),
-                        ordinal(later)
-                    ),
+                    "authored stages write the same target",
                 )
                 .into());
             }
@@ -127,7 +155,11 @@ impl<'a, 'run, 'phase, S: ApplicationSchema> CoupledApplicationAssembly<'a, 'run
         let Some(CoupledWriterStage::Inspected(writer)) =
             writers.last().and_then(|writer| writer.stage.as_ref())
         else {
-            unreachable!("retained authored session")
+            return Err(WorthQueryOutputDemandDenial::new(
+                WorthQueryOutputDemandDenialKind::ForeignSettlement,
+                "retained authored session",
+            )
+            .into());
         };
         self.application
             .runtime
@@ -153,7 +185,9 @@ impl<'a, 'run, 'phase, S: ApplicationSchema> CoupledApplicationAssembly<'a, 'run
         };
         for writer in self.authored.borrow_mut().iter_mut() {
             let Some(CoupledWriterStage::Inspected(inspected)) = writer.stage.as_ref() else {
-                unreachable!("Native inspected the authored stage")
+                return Err(crate::domain_computation::WorthQueryInvariantExecutionFailure::missing_coupled_settlement(
+                    writer.capture.source,
+                ));
             };
             provider.admit_authored_stage_candidate(
                 execution,

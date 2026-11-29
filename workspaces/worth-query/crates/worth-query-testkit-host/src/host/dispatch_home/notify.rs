@@ -22,7 +22,7 @@ use worth_query_decl::facade::{
     worth_query_structured_value_binding,
 };
 use worth_query_host::facade::primary_graph::{
-    CandidateWriter, DecisionReader, HandlerExecutionDenial, HandlerResult, OperationHandler,
+    CandidateWriter, DecisionReader, HandlerExecutionDenial, HandlerFailure, OperationHandler,
     WorthQueryInvariantMutationTarget, WorthQueryOperationDurableCapability,
 };
 
@@ -163,19 +163,19 @@ impl OperationHandler<DispatchHomeSchema, NotifyBalanceBinding> for NotifyHandle
         &self,
         _: &u64,
         reader: &mut DecisionReader<'_, '_, '_, DispatchHomeSchema, NotifyBalanceBinding>,
-    ) -> HandlerResult<WorthQueryInvariantMutationTarget<DispatchHomeSchema, Account>, ()> {
+    ) -> Result<WorthQueryInvariantMutationTarget<DispatchHomeSchema, Account>, HandlerFailure<()>> {
         self.0.fetch_add(1, Ordering::SeqCst);
         let entity =
             match reader.resolve_entity(Number::at("AccountNumber"), "account-001".to_owned()) {
                 Ok(entity) => entity,
-                Err(cause) => return HandlerResult::ExecutionDenied(cause),
+                Err(cause) => return Err(HandlerFailure::Execution(cause)),
             };
         if let Err(cause) = reader.field(&entity, Balance::at("Balance")) {
-            return HandlerResult::ExecutionDenied(cause);
+            return Err(HandlerFailure::Execution(cause));
         }
         match reader.mutation_target(&entity) {
-            Ok(target) => HandlerResult::Completed(target),
-            Err(cause) => HandlerResult::ExecutionDenied(cause),
+            Ok(target) => Ok(target),
+            Err(cause) => Err(HandlerFailure::Execution(cause)),
         }
     }
     fn build_candidate(
@@ -183,19 +183,19 @@ impl OperationHandler<DispatchHomeSchema, NotifyBalanceBinding> for NotifyHandle
         value: &u64,
         target: WorthQueryInvariantMutationTarget<DispatchHomeSchema, Account>,
         writer: &mut CandidateWriter<'_, DispatchHomeSchema, NotifyBalanceBinding>,
-    ) -> HandlerResult<u64, ()> {
+    ) -> Result<u64, HandlerFailure<()>> {
         let entity = match writer.projected_entity(&target) {
             Ok(entity) => entity,
             Err(cause) => {
-                return HandlerResult::ExecutionDenied(HandlerExecutionDenial::new(cause))
+                return Err(HandlerFailure::Execution(HandlerExecutionDenial::new(cause)))
             }
         };
         if let Err(cause) = writer.write_field(&entity, Balance::at("Balance"), *value) {
-            return HandlerResult::ExecutionDenied(HandlerExecutionDenial::new(cause));
+            return Err(HandlerFailure::Execution(HandlerExecutionDenial::new(cause)));
         }
         match writer.emit_external(BalanceNoticeEffect::reference(), *value) {
-            Ok(()) => HandlerResult::Completed(*value),
-            Err(cause) => HandlerResult::ExecutionDenied(HandlerExecutionDenial::new(cause)),
+            Ok(()) => Ok(*value),
+            Err(cause) => Err(HandlerFailure::Execution(HandlerExecutionDenial::new(cause))),
         }
     }
 }

@@ -215,7 +215,7 @@ pub fn rename_entry_definition(
 ) -> ApplicationOperationDefinition<CatalogSchema, RenameEntryOp, RenameEntry> {
     let body = RenameEntryOp::reference()
         .body()
-        .assign_input(EntryNameField::at("EntryName"), "name")
+        .assign_input(EntryNameField::at("EntryName"), worth_query_host::facade::declaration::application_schema::InputMember::required("name", |input| &input.name))
         .unwrap()
         .finish()
         .unwrap();

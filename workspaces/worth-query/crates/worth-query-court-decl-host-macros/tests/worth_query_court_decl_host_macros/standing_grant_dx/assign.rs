@@ -3,7 +3,7 @@
 //! asking; the platform refuses the link when the member is the caller.
 use worth_query_decl::facade::application_schema::{CanonicalDate, CanonicalTimestamp};
 use worth_query_host::facade::primary_graph::{
-    CandidateWriter, DecisionReader, HandlerExecutionDenial, HandlerResult, OperationHandler,
+    CandidateWriter, DecisionReader, HandlerExecutionDenial, HandlerFailure, OperationHandler,
     WorthQueryApplicationEntityKey, WorthQueryOperationBodyDenial,
 };
 
@@ -19,7 +19,7 @@ impl OperationHandler<QmsSchema, AssignRoleBinding> for AssignRoleHandler {
         &self,
         input: &AssignRole,
         reader: &mut DecisionReader<'_, '_, '_, QmsSchema, AssignRoleBinding>,
-    ) -> HandlerResult<AssignDecision, Denial> {
+    ) -> Result<AssignDecision, HandlerFailure<Denial>> {
         let observed = reader
             .resolve_entity(SiteFacts::site_id(), input.site.clone())
             .and_then(|site| {
@@ -30,8 +30,8 @@ impl OperationHandler<QmsSchema, AssignRoleBinding> for AssignRoleHandler {
                 })
             });
         match observed {
-            Ok(decision) => HandlerResult::Completed(decision),
-            Err(cause) => HandlerResult::ExecutionDenied(cause),
+            Ok(decision) => Ok(decision),
+            Err(cause) => Err(HandlerFailure::Execution(cause)),
         }
     }
 
@@ -40,7 +40,7 @@ impl OperationHandler<QmsSchema, AssignRoleBinding> for AssignRoleHandler {
         input: &AssignRole,
         decision: AssignDecision,
         writer: &mut CandidateWriter<'_, QmsSchema, AssignRoleBinding>,
-    ) -> HandlerResult<(), Denial> {
+    ) -> Result<(), HandlerFailure<Denial>> {
         let key = WorthQueryApplicationEntityKey::new(input.grant.clone()).expect("grant key");
         let written = writer.projected_entity(&decision.site).and_then(|site| {
             let member = writer.projected_entity(&decision.member)?;
@@ -68,8 +68,8 @@ impl OperationHandler<QmsSchema, AssignRoleBinding> for AssignRoleHandler {
             )
         });
         match written {
-            Ok(()) => HandlerResult::Completed(()),
-            Err(cause) => HandlerResult::ExecutionDenied(HandlerExecutionDenial::new(cause)),
+            Ok(()) => Ok(()),
+            Err(cause) => Err(HandlerFailure::Execution(HandlerExecutionDenial::new(cause))),
         }
     }
 }

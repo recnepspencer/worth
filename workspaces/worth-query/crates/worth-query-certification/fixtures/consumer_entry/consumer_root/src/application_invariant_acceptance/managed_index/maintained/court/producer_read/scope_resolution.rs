@@ -22,25 +22,24 @@ fn probe_after(
         .on_branch(world.current_world());
     let mut envelope = request
         .edit_envelope()
+        .ordered()
         .idempotency(key + 1)
-        .runtime_stages(&world)
-        .ordered_authored()
-        .unwrap();
+        .runtime_stages(&world);
     for stage in stages {
         envelope
-            .push_stage::<ApplicationNoOutputGraph, _>(stage)
-            .unwrap();
+            .push_stage::<ApplicationNoOutputGraph, _>(stage);
     }
     envelope
         .push_stage::<program::Root, _>(source::operation::RequestItem {
             directory: "catalog".into(),
             name: "producer-output".into(),
-        })
-        .unwrap();
+        });
     OBSERVED.with(|all| all.borrow_mut().clear());
     PRODUCER_PROBE.set(Some(ProducerProbe::Peer(probed)));
     THROUGH_COMPUTATION.set(computation);
-    let outcome = envelope.execute_performed(ExecutionAllocationPolicy::SystemAllocation);
+    let outcome = world.runtime().with_application_completion(&scope, |phase| {
+            envelope.execute_performed_in_advancement(&phase)
+        }).expect("the caller opens the envelope advancement");
     PRODUCER_PROBE.set(None);
     THROUGH_COMPUTATION.set(false);
     let (committed, detail) = match outcome {

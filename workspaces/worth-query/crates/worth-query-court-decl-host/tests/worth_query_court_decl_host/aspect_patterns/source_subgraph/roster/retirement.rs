@@ -144,17 +144,17 @@ impl OperationHandler<Schema, RetireBinding> for Handler {
         &self,
         input: &Retire,
         reader: &mut DecisionReader<'_, '_, '_, Schema, RetireBinding>,
-    ) -> HandlerResult<Retirement, edit::Denial> {
+    ) -> Result<Retirement, HandlerFailure<edit::Denial>> {
         if input
             .replacement
             .as_ref()
             .is_some_and(|image| !creation::valid(image))
         {
-            return HandlerResult::DomainDenied(edit::Denial::InvalidSourceGraph);
+            return Err(HandlerFailure::Domain(edit::Denial::InvalidSourceGraph));
         }
         match observe(reader, input) {
-            Ok(target) => HandlerResult::Completed(target),
-            Err(cause) => HandlerResult::ExecutionDenied(cause),
+            Ok(target) => Ok(target),
+            Err(cause) => Err(HandlerFailure::Execution(cause)),
         }
     }
     fn build_candidate(
@@ -162,7 +162,7 @@ impl OperationHandler<Schema, RetireBinding> for Handler {
         input: &Retire,
         target: Retirement,
         writer: &mut CandidateWriter<'_, Schema, RetireBinding>,
-    ) -> HandlerResult<edit::Edited, edit::Denial> {
+    ) -> Result<edit::Edited, HandlerFailure<edit::Denial>> {
         let result = (|| {
             let scope = graph::<_, Retired, RetiredMembers>(writer, target, !self.retain_anchor)?;
             if let Some(image) = &input.replacement {
@@ -173,8 +173,8 @@ impl OperationHandler<Schema, RetireBinding> for Handler {
             Ok::<_, WorthQueryApplicationAttemptDenial>(())
         })();
         match result {
-            Ok(()) => HandlerResult::Completed(edit::Edited),
-            Err(cause) => HandlerResult::ExecutionDenied(HandlerExecutionDenial::new(cause)),
+            Ok(()) => Ok(edit::Edited),
+            Err(cause) => Err(HandlerFailure::Execution(HandlerExecutionDenial::new(cause))),
         }
     }
 }

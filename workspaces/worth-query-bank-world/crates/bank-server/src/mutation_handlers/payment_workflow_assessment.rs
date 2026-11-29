@@ -5,7 +5,7 @@ use bank_domain::schema::{
     PaymentStatusField,
 };
 use worth_query_host::facade::primary_graph::{
-    CandidateWriter, DecisionReader, HandlerExecutionDenial, HandlerResult, OperationHandler,
+    CandidateWriter, DecisionReader, HandlerExecutionDenial, HandlerFailure, OperationHandler,
     WorthQueryInvariantMutationTarget,
 };
 
@@ -25,27 +25,27 @@ impl OperationHandler<BankSchema, ApprovedPaymentAssessmentBinding>
         &self,
         input: &ApprovedPaymentAssessmentInput,
         reader: &mut DecisionReader<'_, '_, '_, BankSchema, ApprovedPaymentAssessmentBinding>,
-    ) -> HandlerResult<
+    ) -> Result<
         WorthQueryInvariantMutationTarget<BankSchema, PaymentIntent>,
-        ApprovedPaymentAssessmentDenial,
+        HandlerFailure<ApprovedPaymentAssessmentDenial>,
     > {
         let payment = match reader.resolve_entity(
             PaymentIdentityField::at("PaymentIdentityField"),
             input.payment,
         ) {
             Ok(payment) => payment,
-            Err(error) => return HandlerResult::ExecutionDenied(error),
+            Err(error) => return Err(HandlerFailure::Execution(error)),
         };
         match reader.field(&payment, PaymentStatusField::at("PaymentStatusField")) {
             Ok(Some(status)) if status == input.status => {}
             Ok(_) => {
-                return HandlerResult::DomainDenied(ApprovedPaymentAssessmentDenial::SourceChanged)
+                return Err(HandlerFailure::Domain(ApprovedPaymentAssessmentDenial::SourceChanged))
             }
-            Err(error) => return HandlerResult::ExecutionDenied(error),
+            Err(error) => return Err(HandlerFailure::Execution(error)),
         }
         match reader.mutation_target(&payment) {
-            Ok(target) => HandlerResult::Completed(target),
-            Err(error) => HandlerResult::ExecutionDenied(error),
+            Ok(target) => Ok(target),
+            Err(error) => Err(HandlerFailure::Execution(error)),
         }
     }
 
@@ -54,17 +54,17 @@ impl OperationHandler<BankSchema, ApprovedPaymentAssessmentBinding>
         input: &ApprovedPaymentAssessmentInput,
         target: WorthQueryInvariantMutationTarget<BankSchema, PaymentIntent>,
         writer: &mut CandidateWriter<'_, BankSchema, ApprovedPaymentAssessmentBinding>,
-    ) -> HandlerResult<ApprovedPaymentAssessmentPublished, ApprovedPaymentAssessmentDenial> {
+    ) -> Result<ApprovedPaymentAssessmentPublished, HandlerFailure<ApprovedPaymentAssessmentDenial>> {
         let payment = match writer.projected_entity(&target) {
             Ok(payment) => payment,
             Err(error) => {
-                return HandlerResult::ExecutionDenied(HandlerExecutionDenial::new(error))
+                return Err(HandlerFailure::Execution(HandlerExecutionDenial::new(error)))
             }
         };
         if let Err(error) = writer.preserve_output::<ApprovedPaymentAssessmentOutput>(&payment) {
-            return HandlerResult::ExecutionDenied(HandlerExecutionDenial::new(error));
+            return Err(HandlerFailure::Execution(HandlerExecutionDenial::new(error)));
         }
-        HandlerResult::Completed(ApprovedPaymentAssessmentPublished {
+        Ok(ApprovedPaymentAssessmentPublished {
             status: input.status,
         })
     }

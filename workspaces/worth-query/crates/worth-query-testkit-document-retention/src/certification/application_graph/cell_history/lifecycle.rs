@@ -89,7 +89,7 @@ impl OperationHandler<Schema, Binding> for Handler {
         &self,
         input: &ChangeCell,
         reader: &mut DecisionReader<'_, '_, '_, Schema, Binding>,
-    ) -> HandlerResult<Decision, Denied> {
+    ) -> Result<Decision, HandlerFailure<Denied>> {
         let feature = reader.scope().clone();
         let observe = (|| -> Result<_, HandlerExecutionDenial> {
             reader.entity(&feature, Feature::reference())?;
@@ -115,17 +115,17 @@ impl OperationHandler<Schema, Binding> for Handler {
         })();
         let decision = match observe {
             Ok(Some(decision)) => decision,
-            Ok(None) => return HandlerResult::DomainDenied(Denied::CellNotOwned),
-            Err(error) => return HandlerResult::ExecutionDenied(error),
+            Ok(None) => return Err(HandlerFailure::Domain(Denied::CellNotOwned)),
+            Err(error) => return Err(HandlerFailure::Execution(error)),
         };
         if let Some(replacement) = &input.replacement {
             match reader.resolve_optional_entity(CellKey::at("CellKey"), replacement.key) {
                 Ok(None) => {}
-                Ok(Some(_)) => return HandlerResult::DomainDenied(Denied::ReplacementExists),
-                Err(error) => return HandlerResult::ExecutionDenied(error),
+                Ok(Some(_)) => return Err(HandlerFailure::Domain(Denied::ReplacementExists)),
+                Err(error) => return Err(HandlerFailure::Execution(error)),
             }
         }
-        HandlerResult::Completed(decision)
+        Ok(decision)
     }
 
     fn build_candidate(
@@ -133,7 +133,7 @@ impl OperationHandler<Schema, Binding> for Handler {
         input: &ChangeCell,
         decision: Decision,
         writer: &mut CandidateWriter<'_, Schema, Binding>,
-    ) -> HandlerResult<Changed, Denied> {
+    ) -> Result<Changed, HandlerFailure<Denied>> {
         let build = |writer: &mut CandidateWriter<'_, Schema, Binding>| {
             let feature = writer.projected_entity(&decision.feature)?;
             let cell = writer.projected_entity(&decision.cell)?;
@@ -155,8 +155,8 @@ impl OperationHandler<Schema, Binding> for Handler {
             Ok::<(), WorthQueryApplicationAttemptDenial>(())
         };
         match build(writer) {
-            Ok(()) => HandlerResult::Completed(Changed),
-            Err(error) => HandlerResult::ExecutionDenied(HandlerExecutionDenial::new(error)),
+            Ok(()) => Ok(Changed),
+            Err(error) => Err(HandlerFailure::Execution(HandlerExecutionDenial::new(error))),
         }
     }
 }

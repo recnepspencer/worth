@@ -252,7 +252,7 @@ pub use operation_component_read::{
     WorthQueryPortableOperationComponentReadParts,
 };
 pub use operation_definition::{
-    ApplicationInputField, ApplicationOperationBody, ApplicationOperationBodyAuthoringDenial,
+    ApplicationBodyRelationKey, InputMember, ApplicationOperationBody, ApplicationOperationBodyAuthoringDenial,
     ApplicationOperationBodyBuilder, ApplicationOperationBodyCaptureRole,
     ApplicationOperationBodyChildCreation, ApplicationOperationBodyChildCreationBuilder,
     ApplicationOperationBodyCreatedField, ApplicationOperationBodyCreation,
@@ -277,7 +277,7 @@ pub use operation_definition::{
     ApplicationOperationBodySuccession, ApplicationOperationBodySuccessionOutputMatch,
     ApplicationOperationBodyValue, ApplicationOperationBodyValueProgram,
     ApplicationOperationBodyValueSnapshot, ApplicationOperationDefinition,
-    ApplicationOperationDefinitionBuilder, ApplicationOptionalInputField,
+    ApplicationOperationDefinitionBuilder,
     ApplicationSigningEvidenceRef, ApplicationSigningEvidenceSource,
     TypedApplicationOperationBodyBuilder, TypedApplicationOperationBodyCreationBuilder,
 };

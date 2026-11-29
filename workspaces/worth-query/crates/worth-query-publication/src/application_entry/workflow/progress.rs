@@ -149,7 +149,7 @@ where
     }
 
     pub(super) fn prepare_workflow_request_in_advancement<Spec>(
-        mut self, phase: &AdvancementPhase<'_>,
+        self, phase: &AdvancementPhase<'_>,
         workflow: WorthQueryWorkflowVocabulary<'application, Schema, Spec>,
         instance: PublishedWorkflowInstanceRef,
         action: WorkflowRequestedAction,
@@ -167,12 +167,12 @@ where
             .select(phase, )
             .map_err(WorthQueryApplicationRequestMutationDenial::ProductSelection)
             .map_err(WorthQueryWorkflowAdvancePreparationDenial::RequestAdmission)?;
-        let staged = self.stage().map_err(WorthQueryWorkflowAdvancePreparationDenial::RequestAdmission)?;
-        let identities = self
+        let (admitted_request, staged) = self.stage();
+        let identities = admitted_request
             .identities()
             .map_err(WorthQueryWorkflowAdvancePreparationDenial::RequestAdmission)?;
         let mutation = match authorization::prepare_capability_selected(phase,
-            &self,
+            &admitted_request,
             &identities,
             staged,
             &selected,
@@ -182,7 +182,7 @@ where
                 if matches!(action, WorkflowRequestedAction::Advance)
                     && <<IntentBinding<Schema, Intent> as ApplicationMutationBinding<Schema>>::SourceExpectation as ApplicationMutationSourceExpectation<Schema>>::QUERY_IDENTIFIER.is_none()
                     && let WorthQueryApplicationRequestMutationDenial::Authorization(actor_denial) = &denial
-                        && instance.branch() == self.product_branch() {
+                        && instance.branch() == admitted_request.product_branch() {
                             let actor = WorthQueryWorkflowAdvanceAdapter::redacted_awaiting_actor::<
                                     <IntentBinding<Schema, Intent> as ApplicationCapabilityMutationBinding<Schema>>::Capability,
                                     MutationOperation<Schema, Intent>,
@@ -226,9 +226,9 @@ where
         .map_err(WorthQueryWorkflowAdvancePreparationDenial::TransitionPreparation)?;
         Ok(WorthQueryWorkflowAdvanceRequest {
             application,
-            principal: self.authenticated_principal(),
-            scope: self.request_scope(),
-            branch: self.product_branch(),
+            principal: admitted_request.authenticated_principal(),
+            scope: admitted_request.request_scope(),
+            branch: admitted_request.product_branch(),
             workflow,
             prepared,
             idempotency: mutation.idempotency,

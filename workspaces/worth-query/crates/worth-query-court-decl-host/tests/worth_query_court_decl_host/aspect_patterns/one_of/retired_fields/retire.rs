@@ -67,7 +67,7 @@ impl OperationHandler<Schema, Binding> for Handler {
         &self,
         input: &Input,
         reader: &mut DecisionReader<'_, '_, '_, Schema, Binding>,
-    ) -> HandlerResult<Decision, authoring::Denial> {
+    ) -> Result<Decision, HandlerFailure<authoring::Denial>> {
         let decision = (|| {
             let root = reader.resolve_entity(Key::at("Key"), input.key.clone())?;
             let collateral = reader.resolve_entity(Key::at("Key"), "neighbour".to_owned())?;
@@ -90,8 +90,8 @@ impl OperationHandler<Schema, Binding> for Handler {
             })
         })();
         match decision {
-            Ok(value) => HandlerResult::Completed(value),
-            Err(error) => HandlerResult::ExecutionDenied(error),
+            Ok(value) => Ok(value),
+            Err(error) => Err(HandlerFailure::Execution(error)),
         }
     }
     fn build_candidate(
@@ -99,7 +99,7 @@ impl OperationHandler<Schema, Binding> for Handler {
         _: &Input,
         decision: Decision,
         writer: &mut CandidateWriter<'_, Schema, Binding>,
-    ) -> HandlerResult<authoring::Edited, authoring::Denial> {
+    ) -> Result<authoring::Edited, HandlerFailure<authoring::Denial>> {
         let result = (|| {
             let root = writer.projected_entity(&decision.root)?;
             let collateral = writer.projected_entity(&decision.collateral)?;
@@ -108,8 +108,8 @@ impl OperationHandler<Schema, Binding> for Handler {
             writer.retire_output::<Retired>(&root)
         })();
         match result {
-            Ok(()) => HandlerResult::Completed(authoring::Edited),
-            Err(error) => HandlerResult::ExecutionDenied(HandlerExecutionDenial::new(error)),
+            Ok(()) => Ok(authoring::Edited),
+            Err(error) => Err(HandlerFailure::Execution(HandlerExecutionDenial::new(error))),
         }
     }
 }

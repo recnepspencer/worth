@@ -94,9 +94,8 @@ impl WorthQueryApplicationOutputRole for CreatedRequest {
     const NAME: &'static str = "created-request";
 }
 
-fn request_input() -> ApplicationInputField<OpenRequest, u64> {
-    ApplicationInputField::for_binding::<OpenRequestInput>("request")
-        .expect("the request member is declared")
+fn request_input() -> InputMember<OpenRequestInput, u64> {
+    InputMember::required("request", |input: &OpenRequest| &input.request)
 }
 
 /// Creates the request, stamps its birth instant and enrolls it.

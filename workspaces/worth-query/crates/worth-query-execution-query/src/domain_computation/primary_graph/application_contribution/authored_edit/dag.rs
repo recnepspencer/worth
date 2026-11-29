@@ -199,19 +199,15 @@ where
         }
     }
     if order.len() != nodes.len() {
-        let cycle = cycle::find(nodes.len(), &edges);
-        let overlaps = cycle
-            .iter()
-            .zip(cycle.iter().cycle().skip(1))
-            .filter_map(|(writer, reader)| {
-                edges
-                    .iter()
-                    .find(|(from, to, _)| from == writer && to == reader)
-                    .expect("cycle follows actual declared edges")
-                    .2
-                    .clone()
-            })
-            .collect();
+        let cycle = cycle::find(nodes.len(), &edges).ok_or_else(inconsistent_schedule)?;
+        let mut overlaps = Vec::new();
+        for (writer, reader) in cycle.iter().zip(cycle.iter().cycle().skip(1)) {
+            let edge = edges
+                .iter()
+                .find(|(from, to, _)| from == writer && to == reader)
+                .ok_or_else(inconsistent_schedule)?;
+            overlaps.extend(edge.2.clone());
+        }
         return Err(DeclaredEditOrderRefusal::Cycle(DeclaredEditScopeCycle {
             stages: cycle
                 .iter()
@@ -231,9 +227,7 @@ where
                     .then(|| dependency.clone())
                     .flatten()
             })
-            .expect(
-                "a producer precedes every authored stage only through a declared read dependency",
-            );
+            .ok_or_else(inconsistent_schedule)?;
         return Err(DeclaredEditOrderRefusal::StageAfterProducer(dependency));
     }
     let mut families = Vec::new();
@@ -249,6 +243,13 @@ where
         stages[*ordinal].producer_barrier = barrier.clone();
     }
     Ok(authored.into_iter().map(|(ordinal, _)| ordinal).collect())
+}
+
+fn inconsistent_schedule() -> DeclaredEditOrderRefusal {
+    DeclaredEditOrderRefusal::Planning(WorthQueryOutputDemandDenial::new(
+        WorthQueryOutputDemandDenialKind::ForeignSettlement,
+        "the authored dependency graph could not certify its order",
+    ))
 }
 
 fn checkpoint(

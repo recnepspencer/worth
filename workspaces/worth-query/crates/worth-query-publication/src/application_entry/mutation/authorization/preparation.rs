@@ -22,7 +22,7 @@ where
 {
     let principal_identity = authorized.principal_identity;
     let mut admission = authorized.admission;
-    if let Some(expected) = &request.workflow_captured_input {
+    if let Some(expected) = request.workflow_captured_input() {
         use worth_query_execution::publication_boundary::workflow_proposal::WorkflowCapturedInputSource;
         let original_source = match source.as_ref() {
             None => WorkflowCapturedInputSource::None,
@@ -91,8 +91,8 @@ where
         source: pending_source
             .as_ref()
             .map(|pending| pending.bound_source()),
-        workflow_transition: request.workflow_transition_identity,
-        workflow_birth: request.workflow_birth_identity,
+        workflow_transition: request.workflow_transition_identity(),
+        workflow_birth: request.workflow_birth_identity(),
     };
     let idempotency = extension
         .apply(WorthQueryApplicationIdempotencyBinding::for_mutation_identities(identities));

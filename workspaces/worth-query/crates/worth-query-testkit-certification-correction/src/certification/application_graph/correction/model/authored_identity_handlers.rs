@@ -66,19 +66,19 @@ macro_rules! worlds_certification_application_graph_correction_model_authored_id
                 &self,
                 input: &$Input,
                 reader: &mut DecisionReader<'_, '_, '_, NumericSchema, $Binding>,
-            ) -> HandlerResult<Target, MissingValue> {
+            ) -> Result<Target, HandlerFailure<MissingValue>> {
                 let parent = match reader.resolve_entity(Key::at("Key"), input.key.clone()) {
                     Ok(entity) => entity,
-                    Err(cause) => return HandlerResult::ExecutionDenied(cause),
+                    Err(cause) => return Err(HandlerFailure::Execution(cause)),
                 };
                 match reader.field(&parent, Primary::at("Primary")) {
                     Ok(Some(_)) => (),
-                    Ok(None) => return HandlerResult::DomainDenied(MissingValue),
-                    Err(cause) => return HandlerResult::ExecutionDenied(cause),
+                    Ok(None) => return Err(HandlerFailure::Domain(MissingValue)),
+                    Err(cause) => return Err(HandlerFailure::Execution(cause)),
                 }
                 match reader.mutation_target(&parent) {
-                    Ok(target) => HandlerResult::Completed(target),
-                    Err(cause) => HandlerResult::ExecutionDenied(cause),
+                    Ok(target) => Ok(target),
+                    Err(cause) => Err(HandlerFailure::Execution(cause)),
                 }
             }
             fn build_candidate(
@@ -86,7 +86,7 @@ macro_rules! worlds_certification_application_graph_correction_model_authored_id
                 input: &$Input,
                 target: Target,
                 writer: &mut CandidateWriter<'_, NumericSchema, $Binding>,
-            ) -> HandlerResult<Edited, MissingValue> {
+            ) -> Result<Edited, HandlerFailure<MissingValue>> {
                 let image: Restore = ($image)(input);
                 let result = (|| {
                     let (_parent, _entity) = creation!(@image writer, target, image);
@@ -94,8 +94,8 @@ macro_rules! worlds_certification_application_graph_correction_model_authored_id
                         .map_err(HandlerExecutionDenial::new)
                 })();
                 match result {
-                    Ok(()) => HandlerResult::Completed(Edited),
-                    Err(cause) => HandlerResult::ExecutionDenied(cause),
+                    Ok(()) => Ok(Edited),
+                    Err(cause) => Err(HandlerFailure::Execution(cause)),
                 }
             }
         }
@@ -125,17 +125,17 @@ impl OperationHandler<NumericSchema, RetireBinding> for Handler {
         &self,
         input: &Retire,
         reader: &mut DecisionReader<'_, '_, '_, NumericSchema, RetireBinding>,
-    ) -> HandlerResult<Retirement, MissingValue> {
+    ) -> Result<Retirement, HandlerFailure<MissingValue>> {
         let entity = match reader.resolve_entity(Key::at("Key"), input.target.clone()) {
             Ok(entity) => entity,
-            Err(cause) => return HandlerResult::ExecutionDenied(cause),
+            Err(cause) => return Err(HandlerFailure::Execution(cause)),
         };
         macro_rules! observe {
             ($Field:ty) => {
                 match reader.field(&entity, <$Field>::at(stringify!($Field))) {
                     Ok(Some(_)) => (),
-                    Ok(None) => return HandlerResult::DomainDenied(MissingValue),
-                    Err(cause) => return HandlerResult::ExecutionDenied(cause),
+                    Ok(None) => return Err(HandlerFailure::Domain(MissingValue)),
+                    Err(cause) => return Err(HandlerFailure::Execution(cause)),
                 }
             };
         }
@@ -146,15 +146,15 @@ impl OperationHandler<NumericSchema, RetireBinding> for Handler {
         observe!(Ceiling);
         observe!(Calculated);
         if let Err(cause) = reader.entity(&entity, Number::reference()) {
-            return HandlerResult::ExecutionDenied(cause);
+            return Err(HandlerFailure::Execution(cause));
         }
         let collateral = match collateral::observe(reader, input.collateral.as_deref()) {
             Ok(target) => target,
-            Err(cause) => return HandlerResult::ExecutionDenied(cause),
+            Err(cause) => return Err(HandlerFailure::Execution(cause)),
         };
         match reader.mutation_target(&entity) {
-            Ok(root) => HandlerResult::Completed(Retirement { root, collateral }),
-            Err(cause) => HandlerResult::ExecutionDenied(cause),
+            Ok(root) => Ok(Retirement { root, collateral }),
+            Err(cause) => Err(HandlerFailure::Execution(cause)),
         }
     }
     fn build_candidate(
@@ -162,22 +162,22 @@ impl OperationHandler<NumericSchema, RetireBinding> for Handler {
         _: &Retire,
         target: Retirement,
         writer: &mut CandidateWriter<'_, NumericSchema, RetireBinding>,
-    ) -> HandlerResult<Edited, MissingValue> {
+    ) -> Result<Edited, HandlerFailure<MissingValue>> {
         let entity = match writer.projected_entity(&target.root) {
             Ok(entity) => entity,
             Err(cause) => {
-                return HandlerResult::ExecutionDenied(HandlerExecutionDenial::new(cause))
+                return Err(HandlerFailure::Execution(HandlerExecutionDenial::new(cause)))
             }
         };
         if let Err(cause) = collateral::delete(writer, target.collateral) {
-            return HandlerResult::ExecutionDenied(cause);
+            return Err(HandlerFailure::Execution(cause));
         }
         match writer
             .delete_entity(Number::reference(), &entity)
             .and_then(|()| writer.retire_output::<Retired>(&entity))
         {
-            Ok(()) => HandlerResult::Completed(Edited),
-            Err(cause) => HandlerResult::ExecutionDenied(HandlerExecutionDenial::new(cause)),
+            Ok(()) => Ok(Edited),
+            Err(cause) => Err(HandlerFailure::Execution(HandlerExecutionDenial::new(cause))),
         }
     }
 }

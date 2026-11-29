@@ -113,7 +113,7 @@ pub fn body<const M: u64>(
     };
     body.assign_input(
         DocumentRetentionField::at("DocumentRetentionField"),
-        "retention_days",
+        worth_query_host::facade::declaration::application_schema::InputMember::required("retention_days", |input: &SetRetentionInput| &input.retention_days),
     )
     .unwrap()
     .create_in_scope(Audit::reference(), "audit")

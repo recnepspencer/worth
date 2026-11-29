@@ -11,6 +11,7 @@ pub use worth_query_host::facade::declaration::application_schema::{
 #[derive(Clone, Default)]
 pub struct SetRetentionInput {
     pub identity: String,
+    pub draft_note: super::schema::DraftNote,
     pub retention_days: u64,
     pub serialization_calls: Option<Arc<AtomicU64>>,
 }
@@ -20,8 +21,9 @@ impl Serialize for SetRetentionInput {
             .serialization_calls
             .as_ref()
             .map_or(0, |calls| calls.fetch_add(1, Ordering::SeqCst));
-        let mut record = serializer.serialize_struct("SetRetentionInput", 2)?;
+        let mut record = serializer.serialize_struct("SetRetentionInput", 3)?;
         record.serialize_field("identity", &self.identity)?;
+        record.serialize_field("draft_note", self.draft_note.as_str())?;
         record.serialize_field("retention_days", &(self.retention_days + later * 1000))?;
         record.end()
     }

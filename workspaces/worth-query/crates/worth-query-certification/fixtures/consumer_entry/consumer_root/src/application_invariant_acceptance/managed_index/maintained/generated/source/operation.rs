@@ -56,23 +56,23 @@ where
         &self,
         input: &RequestItem,
         reader: &mut DecisionReader<'_, '_, '_, Catalog, B>,
-    ) -> HandlerResult<WorthQueryInvariantMutationTarget<Catalog, Directory>, Denial> {
-        HandlerResult::from_result((|| {
+    ) -> Result<WorthQueryInvariantMutationTarget<Catalog, Directory>, HandlerFailure<Denial>> {
+        (|| {
             let directory = reader.resolve_entity(
                 DirectoryIdentity::at("DirectoryIdentity"),
                 input.directory.clone(),
             )?;
             reader.field(&directory, DirectoryNote::at("DirectoryNote"))?;
             Ok(reader.mutation_target(&directory)?)
-        })())
+        })()
     }
     fn build_candidate(
         &self,
         input: &RequestItem,
         target: WorthQueryInvariantMutationTarget<Catalog, Directory>,
         writer: &mut CandidateWriter<'_, Catalog, B>,
-    ) -> HandlerResult<Changed, Denial> {
-        HandlerResult::from_result((|| {
+    ) -> Result<Changed, HandlerFailure<Denial>> {
+        (|| {
             let directory = writer
                 .projected_entity(&target)
                 .map_err(HandlerExecutionDenial::new)?;
@@ -112,7 +112,7 @@ where
                     .map_err(HandlerExecutionDenial::new)?;
             }
             Ok(Changed)
-        })())
+        })()
     }
 }
 pub(in super::super) fn declare(

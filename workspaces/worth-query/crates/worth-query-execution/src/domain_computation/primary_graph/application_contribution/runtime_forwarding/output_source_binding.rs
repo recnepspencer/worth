@@ -99,6 +99,15 @@ mod domain_computation_primary_graph_application_contribution_request_execution_
             self.inner
                 .with_scoped_execution_request_advancement::<R>(execution, policy, request, body)
         }
+        pub fn with_application_execution_request<R>(
+            &self,
+            execution: worth_execution::ExecutionRequest<'_, '_>,
+            request: &WorthQueryRequestScope,
+            retain_returned_outcome: bool,
+            body: impl for<'scope> FnOnce(WorthQueryAdvancementPhase<'scope>) -> R,
+        ) -> Result<R, WorthQueryAdvancementDenial> {
+            self.inner.with_application_execution_request(execution, request, retain_returned_outcome, body)
+        }
         pub fn with_bootstrap_handed_off_advancement<R>(
             &self,
             bootstrap: &WorthQueryBootstrapAdvancementPhase<'_>,

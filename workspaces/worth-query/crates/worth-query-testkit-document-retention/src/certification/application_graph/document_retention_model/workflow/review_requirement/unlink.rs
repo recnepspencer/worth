@@ -99,37 +99,37 @@ impl OperationHandler<DocumentRetentionSchema, UnlinkReviewRequirementBinding>
             DocumentRetentionSchema,
             UnlinkReviewRequirementBinding,
         >,
-    ) -> HandlerResult<ReviewRequirementTargets, ReviewRequirementDenial> {
+    ) -> Result<ReviewRequirementTargets, HandlerFailure<ReviewRequirementDenial>> {
         let resource = match reader.resolve_entity(
             DocumentIdentityField::at("DocumentIdentityField"),
             input.resource.clone(),
         ) {
             Ok(value) => value,
-            Err(error) => return HandlerResult::ExecutionDenied(error),
+            Err(error) => return Err(HandlerFailure::Execution(error)),
         };
         let related = match reader.resolve_entity(
             DocumentIdentityField::at("DocumentIdentityField"),
             input.related.clone(),
         ) {
             Ok(value) => value,
-            Err(error) => return HandlerResult::ExecutionDenied(error),
+            Err(error) => return Err(HandlerFailure::Execution(error)),
         };
         match reader.relations_from(ReviewRequired::reference(), &resource) {
             Ok(relations) if relations.len() == 1 && relations[0].to() == &related => {}
-            Ok(_) => return HandlerResult::DomainDenied(ReviewRequirementDenial::RelationMismatch),
+            Ok(_) => return Err(HandlerFailure::Domain(ReviewRequirementDenial::RelationMismatch)),
             Err(error) => {
-                return HandlerResult::ExecutionDenied(HandlerExecutionDenial::new(error))
+                return Err(HandlerFailure::Execution(HandlerExecutionDenial::new(error)))
             }
         }
         let resource = match reader.mutation_target(&resource) {
             Ok(value) => value,
-            Err(error) => return HandlerResult::ExecutionDenied(error),
+            Err(error) => return Err(HandlerFailure::Execution(error)),
         };
         let related = match reader.mutation_target(&related) {
             Ok(value) => value,
-            Err(error) => return HandlerResult::ExecutionDenied(error),
+            Err(error) => return Err(HandlerFailure::Execution(error)),
         };
-        HandlerResult::Completed(ReviewRequirementTargets { resource, related })
+        Ok(ReviewRequirementTargets { resource, related })
     }
 
     fn build_candidate(
@@ -137,22 +137,22 @@ impl OperationHandler<DocumentRetentionSchema, UnlinkReviewRequirementBinding>
         _: &ReviewRequirementInput,
         decision: ReviewRequirementTargets,
         writer: &mut CandidateWriter<'_, DocumentRetentionSchema, UnlinkReviewRequirementBinding>,
-    ) -> HandlerResult<ReviewRequirementUnlinked, ReviewRequirementDenial> {
+    ) -> Result<ReviewRequirementUnlinked, HandlerFailure<ReviewRequirementDenial>> {
         let resource = match writer.projected_entity(&decision.resource) {
             Ok(value) => value,
             Err(error) => {
-                return HandlerResult::ExecutionDenied(HandlerExecutionDenial::new(error))
+                return Err(HandlerFailure::Execution(HandlerExecutionDenial::new(error)))
             }
         };
         let related = match writer.projected_entity(&decision.related) {
             Ok(value) => value,
             Err(error) => {
-                return HandlerResult::ExecutionDenied(HandlerExecutionDenial::new(error))
+                return Err(HandlerFailure::Execution(HandlerExecutionDenial::new(error)))
             }
         };
         match writer.unlink(ReviewRequired::reference(), &resource, &related) {
-            Ok(()) => HandlerResult::Completed(ReviewRequirementUnlinked),
-            Err(error) => HandlerResult::ExecutionDenied(HandlerExecutionDenial::new(error)),
+            Ok(()) => Ok(ReviewRequirementUnlinked),
+            Err(error) => Err(HandlerFailure::Execution(HandlerExecutionDenial::new(error))),
         }
     }
 }

@@ -1,5 +1,5 @@
 //! One candidate construction tail for ordinary decisions and native body continuations.
-use super::super::{CandidateWriter, OperationHandler};
+use super::super::{CandidateWriter, HandlerFailure, OperationHandler};
 use super::*;
 use crate::domain_computation::primary_graph::{
     application_attempt::WorthQueryProjectedApplicationMutation,
@@ -20,7 +20,9 @@ pub fn build_handler_candidate<Schema, Binding>(
     identities: &ApplicationMutationIdentities<'_, Schema, Binding>,
     decision: Binding::Decision,
     execution: &worth_execution::ExecutionRequest<'_, '_>,
-    issue_savepoint_partition: Option<&dyn Fn() -> Option<worth_relational::facade::identity::PartitionId>>,
+    issue_savepoint_partition: Option<
+        &dyn Fn() -> Option<worth_relational::facade::identity::PartitionId>,
+    >,
     value_bindings: &worth_query_installation::facade::WorthQueryInstalledApplicationValueBindingCatalog,
 ) -> Result<
     HandlerResult<WorthQueryCompletedMutationCandidate<Schema, Binding>, Binding::Denial>,
@@ -35,29 +37,35 @@ where
         .prepare_output_contract::<Binding>()
         .map_err(MutationHandlerExecutionDenial::Attempt)?;
     let built = {
-        let mut writer =
-            CandidateWriter::<Schema, Binding>::new(&mut candidate, *execution, issue_savepoint_partition, value_bindings);
+        let mut writer = CandidateWriter::<Schema, Binding>::new(
+            &mut candidate,
+            *execution,
+            issue_savepoint_partition,
+            value_bindings,
+        );
         handler.build_candidate(identities.mutation_input(), decision, &mut writer)
     };
     match built {
-        HandlerResult::Completed(result) => {
-            candidate
-                .finish()
-                .and_then(|program| {
-                    Ok(HandlerResult::Completed(
-                        WorthQueryCompletedMutationCandidate::new(
-                            program.bind_mutation_handler_input(identities, execution)?,
-                            result,
-                        ),
-                    ))
-                })
-                .map_err(MutationHandlerExecutionDenial::Attempt)
-        }
-        HandlerResult::DomainDenied(denial) => Ok(HandlerResult::DomainDenied(denial)),
-        HandlerResult::ExecutionDenied(denial) => {
+        Ok(result) => candidate
+            .finish()
+            .and_then(|program| {
+                Ok(HandlerResult::Completed(
+                    WorthQueryCompletedMutationCandidate::new(
+                        program.bind_mutation_handler_input(identities, execution)?,
+                        result,
+                    ),
+                ))
+            })
+            .map_err(MutationHandlerExecutionDenial::Attempt),
+        Err(HandlerFailure::Domain(denial)) => Ok(HandlerResult::DomainDenied(denial)),
+        Err(HandlerFailure::Execution(denial)) => {
             Err(MutationHandlerExecutionDenial::Handler(denial))
         }
-        HandlerResult::Cancelled => Ok(HandlerResult::Cancelled),
-        HandlerResult::DeadlineExceeded => Ok(HandlerResult::DeadlineExceeded),
+        Err(HandlerFailure::Interrupted(super::super::HandlerInterruption::Cancelled)) => {
+            Ok(HandlerResult::Cancelled)
+        }
+        Err(HandlerFailure::Interrupted(super::super::HandlerInterruption::DeadlineExceeded)) => {
+            Ok(HandlerResult::DeadlineExceeded)
+        }
     }
 }

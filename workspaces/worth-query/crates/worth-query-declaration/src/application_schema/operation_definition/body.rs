@@ -80,7 +80,7 @@ mod typed_input;
 pub use typed_builder::{
     TypedApplicationOperationBodyBuilder, TypedApplicationOperationBodyCreationBuilder,
 };
-pub use typed_input::{ApplicationInputField, ApplicationOptionalInputField};
+pub use typed_input::{ApplicationBodyRelationKey, InputMember};
 mod validation;
 
 pub use builder::ApplicationOperationBodyBuilder;

@@ -1,15 +1,5 @@
-//! Compile-time-typed input-field references for authored operation bodies.
-//!
-//! Each reference carries its issuing [`ApplicationStructuredValueBinding`]
-//! identity alongside its canonical member name, verified both at selector
-//! construction ([`ApplicationInputField::for_binding`],
-//! [`ApplicationOptionalInputField::for_binding`]) and when applied to an
-//! operation body via [`ApplicationOperationBodyBuilder`] /
-//! [`super::TypedApplicationOperationBodyBuilder`] against
-//! `Operation::InputBinding`. No free-string constructor exists.
+//! Nominal input member selectors used by authored operation bodies.
 
-use std::any::TypeId;
-use std::fmt;
 use std::marker::PhantomData;
 
 use crate::application_query::ApplicationQueryRootPath;
@@ -24,191 +14,61 @@ use super::{
     ApplicationOperationBodyCreationBuilder,
 };
 
-/// Verifies that `Binding` declares exactly one canonical input member matching
-/// `(member, Value, optional)`.
-pub(super) fn verify_declared_input_member<Binding, Value>(
-    member: &str,
-    optional: bool,
-) -> Result<(), Denial>
-where
-    Binding: ApplicationStructuredValueBinding,
-    Value: 'static,
-{
-    if member.is_empty() || member.trim() != member {
-        return Err(Denial::InvalidInputMember);
-    }
-    let expected_type = TypeId::of::<Value>();
-    let mut matched = false;
-    for declared in Binding::DECLARED_INPUT_FIELDS {
-        if declared.member() != member {
-            continue;
-        }
-        if matched
-            || declared.is_optional() != optional
-            || declared.value_type_id() != expected_type
-        {
-            return Err(Denial::InvalidInputMember);
-        }
-        matched = true;
-    }
-    if matched {
-        Ok(())
-    } else {
-        Err(Denial::InvalidInputMember)
-    }
-}
-
-/// Verifies that a typed selector was issued by `OperationBinding` itself and
-/// matches its authoritative declared field inventory.
-fn verify_typed_input_selector<OperationBinding, Value>(
-    member: &str,
-    issuing_binding: fn() -> TypeId,
-    optional: bool,
-) -> Result<(), Denial>
-where
-    OperationBinding: ApplicationStructuredValueBinding,
-    Value: 'static,
-{
-    if issuing_binding() != TypeId::of::<OperationBinding>() {
-        return Err(Denial::InvalidInputMember);
-    }
-    verify_declared_input_member::<OperationBinding, Value>(member, optional)
-}
-
-/// A compile-time-typed reference to one required scalar field on `Input`.
+/// A canonical input member typed by its issuing binding, scalar and presence.
 ///
-/// Carries no runtime authority: only the canonical input member name and
-/// issuing `InputBinding` identity verified against the bound input's
-/// authoritative declared field inventory and checked against the target
-/// operation's `InputBinding` and record column.
-///
-/// No free-string constructor exists:
-/// ```compile_fail
-/// use worth_query_declaration::facade::application_schema::ApplicationInputField;
-/// let _ = ApplicationInputField::<(), String>::new("fabricated");
+/// An otherwise identical binding cannot supply this selector.
+/// ```compile_fail,E0308
+/// use worth_query_declaration::facade::application_schema::InputMember;
+/// enum Original {}
+/// enum Other {}
+/// fn original(_: InputMember<Original, u64>) {}
+/// fn substitute(member: InputMember<Other, u64>) { original(member); }
 /// ```
-///
-/// A non-binding type cannot construct a typed input field:
-/// ```compile_fail
-/// use worth_query_declaration::facade::application_schema::ApplicationInputField;
-/// let _ = ApplicationInputField::<(), String>::for_binding::<()>("fabricated");
-/// ```
-pub struct ApplicationInputField<Input, Value> {
+#[derive(Debug)]
+pub struct InputMember<Binding, Value, const OPTIONAL: bool = false> {
     member: &'static str,
-    binding_type_id: fn() -> TypeId,
-    marker: PhantomData<fn(&Input) -> Value>,
+    marker: PhantomData<fn(Binding) -> Value>,
 }
-
-impl<Input, Value> Copy for ApplicationInputField<Input, Value> {}
-
-impl<Input, Value> Clone for ApplicationInputField<Input, Value> {
+impl<B, V, const OPTIONAL: bool> Copy for InputMember<B, V, OPTIONAL> {}
+impl<B, V, const OPTIONAL: bool> Clone for InputMember<B, V, OPTIONAL> {
     fn clone(&self) -> Self {
         *self
     }
 }
-
-impl<Input, Value> fmt::Debug for ApplicationInputField<Input, Value> {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        formatter
-            .debug_struct("ApplicationInputField")
-            .field("member", &self.member)
-            .finish()
-    }
-}
-
-impl<Input, Value> PartialEq for ApplicationInputField<Input, Value> {
-    fn eq(&self, other: &Self) -> bool {
-        self.member == other.member && (self.binding_type_id)() == (other.binding_type_id)()
-    }
-}
-
-impl<Input, Value> Eq for ApplicationInputField<Input, Value> {}
-
-impl<Input, Value> ApplicationInputField<Input, Value> {
-    /// The canonical serialized member name on `Input`.
+impl<B, V, const OPTIONAL: bool> InputMember<B, V, OPTIONAL> {
     pub const fn member(self) -> &'static str {
         self.member
     }
 }
-
-impl<Input: 'static, Value: 'static> ApplicationInputField<Input, Value> {
-    /// Resolves a required typed input field verified against `Binding`'s
-    /// authoritative declared canonical member shape.
-    pub fn for_binding<Binding>(member: &'static str) -> Result<Self, Denial>
-    where
-        Binding: ApplicationStructuredValueBinding<Value = Input>,
-    {
-        verify_declared_input_member::<Binding, Value>(member, false)?;
-        Ok(Self {
+impl<B: ApplicationStructuredValueBinding, V> InputMember<B, V> {
+    /// Declares the wire name of a required member. The field selection is
+    /// checked by the compiler and is never invoked when an operation runs.
+    pub const fn required(member: &'static str, _: fn(&B::Value) -> &V) -> Self {
+        Self {
             member,
-            binding_type_id: TypeId::of::<Binding>,
             marker: PhantomData,
-        })
+        }
     }
 }
-
-/// A compile-time-typed reference to one `Option<Value>` field on `Input`.
-///
-/// Carries no runtime authority: only the canonical input member name and
-/// issuing `InputBinding` identity verified against the bound input's
-/// authoritative declared field inventory and checked against the target
-/// operation's `InputBinding` and optional record column.
-///
-/// ```compile_fail
-/// use worth_query_declaration::facade::application_schema::ApplicationOptionalInputField;
-/// let _ = ApplicationOptionalInputField::<(), String>::new("fabricated");
-/// ```
-pub struct ApplicationOptionalInputField<Input, Value> {
-    member: &'static str,
-    binding_type_id: fn() -> TypeId,
-    marker: PhantomData<fn(&Input) -> Option<Value>>,
-}
-
-impl<Input, Value> Copy for ApplicationOptionalInputField<Input, Value> {}
-
-impl<Input, Value> Clone for ApplicationOptionalInputField<Input, Value> {
-    fn clone(&self) -> Self {
-        *self
-    }
-}
-
-impl<Input, Value> fmt::Debug for ApplicationOptionalInputField<Input, Value> {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        formatter
-            .debug_struct("ApplicationOptionalInputField")
-            .field("member", &self.member)
-            .finish()
-    }
-}
-
-impl<Input, Value> PartialEq for ApplicationOptionalInputField<Input, Value> {
-    fn eq(&self, other: &Self) -> bool {
-        self.member == other.member && (self.binding_type_id)() == (other.binding_type_id)()
-    }
-}
-
-impl<Input, Value> Eq for ApplicationOptionalInputField<Input, Value> {}
-
-impl<Input, Value> ApplicationOptionalInputField<Input, Value> {
-    /// The canonical serialized member name on `Input`.
-    pub const fn member(self) -> &'static str {
-        self.member
-    }
-}
-
-impl<Input: 'static, Value: 'static> ApplicationOptionalInputField<Input, Value> {
-    /// Resolves an optional typed input field verified against `Binding`'s
-    /// authoritative declared canonical member shape.
-    pub fn for_binding<Binding>(member: &'static str) -> Result<Self, Denial>
-    where
-        Binding: ApplicationStructuredValueBinding<Value = Input>,
-    {
-        verify_declared_input_member::<Binding, Value>(member, true)?;
-        Ok(Self {
+impl<B: ApplicationStructuredValueBinding, V> InputMember<B, V, true> {
+    /// Declares the wire name of an optional member with scalar type `V`.
+    pub const fn optional(member: &'static str, _: fn(&B::Value) -> &Option<V>) -> Self {
+        Self {
             member,
-            binding_type_id: TypeId::of::<Binding>,
             marker: PhantomData,
-        })
+        }
+    }
+}
+
+/// Stable logical key of a relationship authored by an operation body.
+#[derive(Clone, Copy)]
+pub struct ApplicationBodyRelationKey(&'static str);
+impl ApplicationBodyRelationKey {
+    pub const fn new(key: &'static str) -> Self {
+        Self(key)
+    }
+    pub(super) const fn as_str(self) -> &'static str {
+        self.0
     }
 }
 
@@ -218,44 +78,29 @@ where
     Operation::InputBinding: ApplicationStructuredValueBinding<Value = Input>,
 {
     /// Requires a present scope field equal to one typed required input field.
-    pub fn expect_typed_input<Field: RecordSelection>(
+    pub fn expect_input<Field: RecordSelection>(
         self,
         field: Field,
-        input: ApplicationInputField<Input, Field::Value>,
+        input: InputMember<Operation::InputBinding, Field::Value>,
     ) -> Result<Self, Denial> {
-        verify_typed_input_selector::<Operation::InputBinding, Field::Value>(
-            input.member(),
-            input.binding_type_id,
-            false,
-        )?;
-        self.expect_input(field, input.member())
+        self.expect_member(field, input.member())
     }
 
     /// Assigns a scope scalar from one typed required input field.
-    pub fn assign_typed_input<Field: RecordSelection>(
+    pub fn assign_input<Field: RecordSelection>(
         self,
         field: Field,
-        input: ApplicationInputField<Input, Field::Value>,
+        input: InputMember<Operation::InputBinding, Field::Value>,
     ) -> Result<Self, Denial> {
-        verify_typed_input_selector::<Operation::InputBinding, Field::Value>(
-            input.member(),
-            input.binding_type_id,
-            false,
-        )?;
-        self.assign_input(field, input.member())
+        self.assign_member(field, input.member())
     }
 
     /// Sets an optional scope scalar from one typed required input field.
     pub fn set_typed_optional_input<Field: RecordSelection>(
         self,
         field: Field,
-        input: ApplicationInputField<Input, Field::Value>,
+        input: InputMember<Operation::InputBinding, Field::Value>,
     ) -> Result<Self, Denial> {
-        verify_typed_input_selector::<Operation::InputBinding, Field::Value>(
-            input.member(),
-            input.binding_type_id,
-            false,
-        )?;
         self.set_optional_input(field, input.member())
     }
 
@@ -263,26 +108,16 @@ where
     pub fn assign_typed_optional_input<Field: RecordSelection>(
         self,
         field: Field,
-        input: ApplicationOptionalInputField<Input, Field::Value>,
+        input: InputMember<Operation::InputBinding, Field::Value, true>,
     ) -> Result<Self, Denial> {
-        verify_typed_input_selector::<Operation::InputBinding, Field::Value>(
-            input.member(),
-            input.binding_type_id,
-            true,
-        )?;
         self.assign_optional_input(field, input.member())
     }
 
     pub fn expect_typed_optional_input<Field: RecordSelection>(
         self,
         field: Field,
-        input: ApplicationOptionalInputField<Input, Field::Value>,
+        input: InputMember<Operation::InputBinding, Field::Value, true>,
     ) -> Result<Self, Denial> {
-        verify_typed_input_selector::<Operation::InputBinding, Field::Value>(
-            input.member(),
-            input.binding_type_id,
-            true,
-        )?;
         self.expect_optional_input(field, input.member())
     }
 
@@ -291,18 +126,13 @@ where
         self,
         path: ApplicationQueryRootPath<Schema, Root, Selected>,
         field: F,
-        input: ApplicationInputField<Input, F::Value>,
+        input: InputMember<Operation::InputBinding, F::Value>,
     ) -> Result<Self, Denial>
     where
         Root: OperationReads<Operation>,
         Selected: OperationReads<Operation>,
         F: RecordSelection<Entity = Selected>,
     {
-        verify_typed_input_selector::<Operation::InputBinding, F::Value>(
-            input.member(),
-            input.binding_type_id,
-            false,
-        )?;
         self.expect_input_from_path(path, field, input.member())
     }
 
@@ -311,8 +141,8 @@ where
         self,
         relation: ApplicationRelationRef<Schema, R, Root, Selected>,
         identity: F,
-        input: ApplicationOptionalInputField<Input, F::Value>,
-        key: &str,
+        input: InputMember<Operation::InputBinding, F::Value, true>,
+        key: ApplicationBodyRelationKey,
     ) -> Result<Self, Denial>
     where
         Root: OperationReads<Operation>,
@@ -321,12 +151,7 @@ where
         F: RecordSelection<Entity = Selected>,
         F::Binding: ApplicationIdentityScalarValueBinding,
     {
-        verify_typed_input_selector::<Operation::InputBinding, F::Value>(
-            input.member(),
-            input.binding_type_id,
-            true,
-        )?;
-        self.replace_relation_from_input(relation, identity, input.member(), key)
+        self.replace_relation_from_input(relation, identity, input.member(), key.as_str())
     }
 
     /// Links or unlinks one exact edge from a typed required identity and a typed bool input.
@@ -334,9 +159,9 @@ where
         self,
         relation: ApplicationRelationRef<Schema, R, Root, Selected>,
         identity: F,
-        target: ApplicationInputField<Input, F::Value>,
-        linked: ApplicationInputField<Input, bool>,
-        key: &str,
+        target: InputMember<Operation::InputBinding, F::Value>,
+        linked: InputMember<Operation::InputBinding, bool>,
+        key: ApplicationBodyRelationKey,
     ) -> Result<Self, Denial>
     where
         Root: OperationReads<Operation>,
@@ -345,17 +170,13 @@ where
         F: RecordSelection<Entity = Selected>,
         F::Binding: ApplicationIdentityScalarValueBinding,
     {
-        verify_typed_input_selector::<Operation::InputBinding, F::Value>(
+        self.toggle_relation_from_input(
+            relation,
+            identity,
             target.member(),
-            target.binding_type_id,
-            false,
-        )?;
-        verify_typed_input_selector::<Operation::InputBinding, bool>(
             linked.member(),
-            linked.binding_type_id,
-            false,
-        )?;
-        self.toggle_relation_from_input(relation, identity, target.member(), linked.member(), key)
+            key.as_str(),
+        )
     }
 }
 
@@ -369,13 +190,8 @@ where
     pub fn initialize_typed_input<Selection: RecordSelection<Entity = Entity>>(
         self,
         field: Selection,
-        input: ApplicationInputField<Input, Selection::Value>,
+        input: InputMember<Operation::InputBinding, Selection::Value>,
     ) -> Result<Self, Denial> {
-        verify_typed_input_selector::<Operation::InputBinding, Selection::Value>(
-            input.member(),
-            input.binding_type_id,
-            false,
-        )?;
         self.initialize_input(field, input.member())
     }
 
@@ -383,13 +199,8 @@ where
     pub fn initialize_typed_optional_input<Selection: RecordSelection<Entity = Entity>>(
         self,
         field: Selection,
-        input: ApplicationOptionalInputField<Input, Selection::Value>,
+        input: InputMember<Operation::InputBinding, Selection::Value, true>,
     ) -> Result<Self, Denial> {
-        verify_typed_input_selector::<Operation::InputBinding, Selection::Value>(
-            input.member(),
-            input.binding_type_id,
-            true,
-        )?;
         self.initialize_optional_input(field, input.member())
     }
 }

@@ -96,7 +96,7 @@ macro_rules! flag {
             fn definition() -> ApplicationOperationDefinition<Schema, $Operation, $Input> {
                 let body = $Operation::reference()
                     .body()
-                    .assign_input($Field::at(stringify!($Field)), "value")
+                    .assign_input($Field::at(stringify!($Field)), worth_query_host::facade::declaration::application_schema::InputMember::required("value", |input| &input.value))
                     .expect("the flag is writable")
                     .finish()
                     .expect("the flag body is complete");

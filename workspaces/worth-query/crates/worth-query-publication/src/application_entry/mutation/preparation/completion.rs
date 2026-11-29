@@ -22,14 +22,17 @@ where
 {
     #[inline(never)]
     pub(super) fn finish_executed_candidate<'request>(
-        &'request self,
+        &self,
         phase: &AdvancementPhase<'_>,
         executed: handler_execution::ExecutedCandidate<'request, Schema, Intent::Binding>,
         allocation_policy: ExecutionAllocationPolicy<'_, '_>,
     ) -> Result<
         CandidatePreparation<'request, Schema, Intent::Binding>,
         WorthQueryApplicationRequestMutationDenial,
-    > {
+    >
+    where
+        'principal: 'request,
+    {
         let handler_execution::ExecutedCandidate {
             completed,
             identities,
@@ -84,7 +87,7 @@ where
             <<Intent::Binding as ApplicationMutationBinding<Schema>>::ScopeBinding as ApplicationMutationScopeBinding<Schema>>::Scope,
         >,
         WorthQueryApplicationRequestMutationDenial,
-    > {
+    >{
         let publication_access =
             worth_query_execution::publication_boundary::program_publication_access();
         program = program.with_producer_round_limits(
@@ -106,10 +109,9 @@ where
                     )
                 })?;
         }
-        if self.workflow_birth_identity.is_some() {
+        if self.workflow_birth_identity().is_some() {
             let authority = self
-                .workflow_birth_authority
-                .as_ref()
+                .workflow_birth_authority()
                 .and_then(|slot| slot.take())
                 .ok_or(WorthQueryApplicationRequestMutationDenial::WorkflowAuthoritySpent)?;
             program = program
@@ -147,7 +149,7 @@ where
             <<Intent::Binding as ApplicationMutationBinding<Schema>>::ScopeBinding as ApplicationMutationScopeBinding<Schema>>::Scope,
         >,
         WorthQueryApplicationRequestMutationDenial,
-    > {
+    >{
         worth_query_execution::publication_boundary::signed_creation::WorthQuerySignedCreationAdapter::prepare::<Schema, Intent::Binding>(
             &worth_query_execution::publication_boundary::program_publication_access(),
             phase,

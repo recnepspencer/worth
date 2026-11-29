@@ -12,9 +12,9 @@ macro_rules! __worth_query_principal_registry_actions {
             $crate::facade::worth_query_identity_namespace!("worth.principal_registry.status.v1");
 
         type RegistryError = $crate::facade::primary_graph::HandlerExecutionDenial;
-        type RegistryResult<T> = $crate::facade::primary_graph::HandlerResult<
+        type RegistryResult<T> = ::core::result::Result<
             T,
-            $crate::facade::primary_graph::WorthQueryOperationBodyDenial,
+            $crate::facade::primary_graph::HandlerFailure<$crate::facade::primary_graph::WorthQueryOperationBodyDenial>,
         >;
 
         /// Onboards `identity` as a new principal `principal` in `directory`.
@@ -93,13 +93,13 @@ macro_rules! __worth_query_principal_registry_actions {
                 })();
                 match decided {
                     ::core::result::Result::Ok(::core::result::Result::Ok(decision)) => {
-                        $crate::facade::primary_graph::HandlerResult::Completed(decision)
+                        ::core::result::Result::Ok(decision)
                     }
                     ::core::result::Result::Ok(::core::result::Result::Err(refusal)) => {
-                        refusal.into_handler_result()
+                        ::core::result::Result::Err(refusal.into_handler_failure())
                     }
                     ::core::result::Result::Err(cause) => {
-                        $crate::facade::primary_graph::HandlerResult::ExecutionDenied(cause)
+                        ::core::result::Result::Err($crate::facade::primary_graph::HandlerFailure::Execution(cause))
                     }
                 }
             }
@@ -115,7 +115,7 @@ macro_rules! __worth_query_principal_registry_actions {
                 let (::core::result::Result::Ok(account_key), ::core::result::Result::Ok(principal_key)) =
                     (Key::new(decision.key.clone()), Key::new(decision.key.clone()))
                 else {
-                    return Refusal::InvalidAccountKey.into_handler_result();
+                    return ::core::result::Result::Err(Refusal::InvalidAccountKey.into_handler_failure());
                 };
                 (|| -> ::core::result::Result<(), RegistryError> {
                     let principal = writer.create_entity($Principal::reference(), principal_key)?;
@@ -141,7 +141,7 @@ macro_rules! __worth_query_principal_registry_actions {
                     writer.link(PrincipalDirectory::reference(), decision.key, &principal, &directory)?;
                     ::core::result::Result::Ok(())
                 })()
-                .into()
+                .map_err($crate::facade::primary_graph::HandlerFailure::Execution)
             }
         }
 
@@ -190,10 +190,10 @@ macro_rules! __worth_query_principal_registry_actions {
                 ) {
                     ::core::result::Result::Ok(::core::option::Option::Some(account)) => account,
                     ::core::result::Result::Ok(::core::option::Option::None) => {
-                        return Refusal::IdentityNotOnboarded.into_handler_result();
+                        return ::core::result::Result::Err(Refusal::IdentityNotOnboarded.into_handler_failure());
                     }
                     ::core::result::Result::Err(cause) => {
-                        return $crate::facade::primary_graph::HandlerResult::ExecutionDenied(cause);
+                        return ::core::result::Result::Err($crate::facade::primary_graph::HandlerFailure::Execution(cause));
                     }
                 };
                 let member = (|| -> ::core::result::Result<bool, RegistryError> {
@@ -212,17 +212,17 @@ macro_rules! __worth_query_principal_registry_actions {
                 match member {
                     ::core::result::Result::Ok(true) => {}
                     ::core::result::Result::Ok(false) => {
-                        return Refusal::IdentityNotOnboarded.into_handler_result();
+                        return ::core::result::Result::Err(Refusal::IdentityNotOnboarded.into_handler_failure());
                     }
                     ::core::result::Result::Err(cause) => {
-                        return $crate::facade::primary_graph::HandlerResult::ExecutionDenied(cause);
+                        return ::core::result::Result::Err($crate::facade::primary_graph::HandlerFailure::Execution(cause));
                     }
                 }
                 (|| {
                     reader.field(&account, PrincipalAccountFacts::status())?;
                     reader.mutation_target(&account)
                 })()
-                .into()
+                .map_err($crate::facade::primary_graph::HandlerFailure::Execution)
             }
 
             fn build_candidate(
@@ -241,7 +241,7 @@ macro_rules! __worth_query_principal_registry_actions {
                     writer.write_field(&account, PrincipalAccountFacts::status(), status)?;
                     ::core::result::Result::Ok(())
                 })()
-                .into()
+                .map_err($crate::facade::primary_graph::HandlerFailure::Execution)
             }
         }
     };

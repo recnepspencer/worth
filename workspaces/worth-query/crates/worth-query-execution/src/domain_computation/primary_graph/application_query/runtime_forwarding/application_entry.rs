@@ -18,6 +18,11 @@ mod domain_computation_primary_graph_application_entry_mutation_execution {
     where
         Schema: ApplicationSchema,
     {
+        /// Whether the installed handler for this binding supports candidate planning.
+        pub fn supports_candidate_planning<Binding: ApplicationMutationBinding<Schema>>(&self) -> bool {
+            self.inner.supports_candidate_planning::<Binding>()
+        }
+
         pub fn execute_mutation_handler<Binding>(
             &self,
             phase: &WorthQueryAdvancementPhase<'_>,

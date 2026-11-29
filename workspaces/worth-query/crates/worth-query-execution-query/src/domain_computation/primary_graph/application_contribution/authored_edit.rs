@@ -14,6 +14,7 @@ use worth_query_declaration::facade::application_operation::{
 };
 use worth_query_declaration::facade::application_program::WorthQueryApplicationOutputDemand;
 use worth_query_installation::facade::ApplicationSchema;
+mod admission;
 mod capture;
 mod dag;
 mod dependencies;
@@ -27,18 +28,20 @@ pub(in crate::domain_computation::primary_graph::application_contribution) use d
     managed_reads, ProducerDependencyScopes,
 };
 pub use envelope::{
-    with_resolved_edit_envelope, AuthoredEnvelopeResolution, UnseenAuthoredEnvelope,
+    with_resolved_edit_envelope, AuthoredEnvelopeResolution, AuthoredEnvelopeResolutionDenial, UnseenAuthoredEnvelope,
 };
 mod results;
+mod stage_encoding_denial;
+pub use admission::AuthoredEditStageAdmission;
 pub(in crate::domain_computation::primary_graph) use capture::AuthoredEditStageExecutor;
-pub use capture::{AuthoredEditStageAdmission, CapturedAuthoredEditStage};
+pub use capture::CapturedAuthoredEditStage;
 pub use dag::{
     order_authored_stages, DeclaredEditDependency, DeclaredEditOrderRefusal,
     DeclaredEditParticipant, DeclaredEditReadScope, DeclaredEditScopeCycle, DeclaredEditStage,
 };
 pub use results::{
-    AuthoredStageDomainDenial, AuthoredStageExecutionCause, AuthoredStageExecutionDenial,
-    RetainedAuthoredStageResult,
+    AuthoredStageExecutionCause, AuthoredStageExecutionDenial, AuthoredStageRun,
+    AuthoredStageRunSlot, RetainedAuthoredStageResult,
 };
 
 pub type AuthoredEditStageOperation<S, B> =
@@ -76,15 +79,16 @@ impl<'a, S> AuthoredEditStageContext<'a, '_, '_, S> {
 pub fn stage_admission_refusal<S: ApplicationSchema, B: ApplicationMutationBinding<S>>(
     _access: &worth_query_execution_contracts::facade::WorthQueryProgramPublicationAccess,
     ordinal: usize,
-    detail: String,
+    cause: impl worth_execution::report::Reportable + Send + Sync,
 ) -> WorthQueryOutputDemandDenial {
     WorthQueryOutputDemandDenial::new(
         WorthQueryOutputDemandDenialKind::AuthoredStageRefused {
             ordinal,
             binding: B::IDENTITY,
         },
-        detail,
+        "authored stage admission",
     )
+    .with_authored_stage_cause(cause)
 }
 
 pub use worth_query_execution_attempt::facade::domain_computation::primary_graph::application_contribution::authored_edit::AuthoredEnvelopeResolutionPurpose;

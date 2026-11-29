@@ -98,7 +98,7 @@ where
 
     #[allow(clippy::too_many_arguments)]
     fn prepare_approval_using<Spec, Output>(
-        mut self,
+        self,
         workflow: impl Into<WorthQueryWorkflowVocabulary<'application, Schema, Spec>>,
         instance: PublishedWorkflowInstanceRef,
         required: &RequiredWorkflowApproval,
@@ -128,16 +128,17 @@ where
             .select(&phase, )
             .map_err(WorthQueryApplicationRequestMutationDenial::ProductSelection)
             .map_err(WorthQueryWorkflowAdvancePreparationDenial::RequestAdmission)?;
-        let staged = self.stage().map_err(WorthQueryWorkflowAdvancePreparationDenial::RequestAdmission)?;
-        self.workflow_actor_context = WorthQueryWorkflowAdvanceAdapter::bind_approval_actor_context::<Schema,Spec,IntentBinding<Schema,Intent>>(
+        let (mut admitted_request, staged) = self.stage();
+        let actor = WorthQueryWorkflowAdvanceAdapter::bind_approval_actor_context::<Schema,Spec,IntentBinding<Schema,Intent>>(
             &worth_query_execution::publication_boundary::program_publication_access(),
             &selected, workflow, &instance, required, proposal,
         ).map_err(|cause| WorthQueryWorkflowAdvancePreparationDenial::TransitionPreparation(
             worth_query_execution::publication_boundary::workflow_advance::WorkflowTransitionPreparationDenial::Attempt(cause)))?;
-        let identities = self
+        admitted_request.bind_workflow_approval_actor(actor);
+        let identities = admitted_request
             .identities()
             .map_err(WorthQueryWorkflowAdvancePreparationDenial::RequestAdmission)?;
-        let mutation = authorization::prepare_capability_selected(&phase, &self, &identities, staged, &selected)
+        let mutation = authorization::prepare_capability_selected(&phase, &admitted_request, &identities, staged, &selected)
             .map_err(WorthQueryWorkflowAdvancePreparationDenial::RequestAdmission)?;
         let body = mutation.admission.allowed_graph_contract().body();
         match posture {
@@ -166,9 +167,9 @@ where
         complete(&phase, &identities, mutation.principal_identity, WorthQueryWorkflowApprovalSigningRequest {
             request: WorthQueryWorkflowAdvanceRequest {
                 application,
-                principal: self.authenticated_principal(),
-                scope: self.request_scope(),
-                branch: self.product_branch(),
+                principal: admitted_request.authenticated_principal(),
+                scope: admitted_request.request_scope(),
+                branch: admitted_request.product_branch(),
                 workflow,
                 prepared,
                 idempotency: mutation.idempotency,

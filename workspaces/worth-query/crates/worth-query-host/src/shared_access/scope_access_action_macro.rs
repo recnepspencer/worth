@@ -56,10 +56,7 @@ macro_rules! __worth_query_scope_access_actions {
                 &self,
                 input: &GrantScopeAccess,
                 reader: &mut $crate::facade::primary_graph::DecisionReader<'_, '_, '_, $Schema, GrantScopeAccessBinding>,
-            ) -> $crate::facade::primary_graph::HandlerResult<
-                ScopeGrantDecision,
-                $crate::facade::primary_graph::WorthQueryOperationBodyDenial,
-            > {
+            ) -> ::core::result::Result<ScopeGrantDecision, $crate::facade::primary_graph::HandlerFailure<$crate::facade::primary_graph::WorthQueryOperationBodyDenial>> {
                 use $crate::facade::{
                     declaration::authentication::WorthQueryPrincipalMappingStatus,
                     primary_graph::HandlerExecutionDenial,
@@ -89,7 +86,7 @@ macro_rules! __worth_query_scope_access_actions {
                         scope: reader.mutation_target(&scope)?,
                     })
                 })()
-                .into()
+                .map_err($crate::facade::primary_graph::HandlerFailure::Execution)
             }
 
             fn build_candidate(
@@ -97,7 +94,7 @@ macro_rules! __worth_query_scope_access_actions {
                 input: &GrantScopeAccess,
                 decision: ScopeGrantDecision,
                 writer: &mut $crate::facade::primary_graph::CandidateWriter<'_, $Schema, GrantScopeAccessBinding>,
-            ) -> $crate::facade::primary_graph::HandlerResult<(), $crate::facade::primary_graph::WorthQueryOperationBodyDenial> {
+            ) -> ::core::result::Result<(), $crate::facade::primary_graph::HandlerFailure<$crate::facade::primary_graph::WorthQueryOperationBodyDenial>> {
                 use $crate::facade::{
                     primary_graph::{HandlerExecutionDenial, WorthQueryApplicationEntityKey},
                     shared_access::WorthQueryScopeGrantRefusal as Refusal,
@@ -125,7 +122,7 @@ macro_rules! __worth_query_scope_access_actions {
                     writer.link(ScopeGrantResource::reference(), ::std::format!("resource-{id}"), &grant, &scope)?;
                     ::core::result::Result::Ok(())
                 })()
-                .into()
+                .map_err($crate::facade::primary_graph::HandlerFailure::Execution)
             }
         }
 
@@ -159,16 +156,13 @@ macro_rules! __worth_query_scope_access_actions {
                 &self,
                 input: &RevokeScopeAccess,
                 reader: &mut $crate::facade::primary_graph::DecisionReader<'_, '_, '_, $Schema, RevokeScopeAccessBinding>,
-            ) -> $crate::facade::primary_graph::HandlerResult<
-                $crate::facade::primary_graph::WorthQueryInvariantMutationTarget<$Schema, ScopeGrant>,
-                $crate::facade::primary_graph::WorthQueryOperationBodyDenial,
-            > {
+            ) -> ::core::result::Result<$crate::facade::primary_graph::WorthQueryInvariantMutationTarget<$Schema, ScopeGrant>, $crate::facade::primary_graph::HandlerFailure<$crate::facade::primary_graph::WorthQueryOperationBodyDenial>> {
                 (|| {
                     let grant = reader.resolve_entity(ScopeGrantFacts::grant_id(), input.grant_id.clone())?;
                     reader.field(&grant, ScopeGrantFacts::active())?;
                     reader.mutation_target(&grant)
                 })()
-                .into()
+                .map_err($crate::facade::primary_graph::HandlerFailure::Execution)
             }
 
             fn build_candidate(
@@ -176,13 +170,13 @@ macro_rules! __worth_query_scope_access_actions {
                 _: &RevokeScopeAccess,
                 grant: $crate::facade::primary_graph::WorthQueryInvariantMutationTarget<$Schema, ScopeGrant>,
                 writer: &mut $crate::facade::primary_graph::CandidateWriter<'_, $Schema, RevokeScopeAccessBinding>,
-            ) -> $crate::facade::primary_graph::HandlerResult<(), $crate::facade::primary_graph::WorthQueryOperationBodyDenial> {
+            ) -> ::core::result::Result<(), $crate::facade::primary_graph::HandlerFailure<$crate::facade::primary_graph::WorthQueryOperationBodyDenial>> {
                 (|| -> ::core::result::Result<(), $crate::facade::primary_graph::HandlerExecutionDenial> {
                     let grant = writer.projected_entity(&grant)?;
                     writer.write_field(&grant, ScopeGrantFacts::active(), false)?;
                     ::core::result::Result::Ok(())
                 })()
-                .into()
+                .map_err($crate::facade::primary_graph::HandlerFailure::Execution)
             }
         }
     };

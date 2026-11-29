@@ -54,14 +54,14 @@ impl OperationHandler<DaymarkSchema, CreateTaskBinding> for CreateTaskHandler {
         &self,
         input: &CreateTask,
         reader: &mut DecisionReader<'_, '_, '_, DaymarkSchema, CreateTaskBinding>,
-    ) -> HandlerResult<
+    ) -> Result<
         WorthQueryInvariantMutationTarget<DaymarkSchema, Workspace>,
-        WorthQueryOperationBodyDenial,
+        HandlerFailure<WorthQueryOperationBodyDenial>,
     > {
         if input.start_min >= input.end_min {
-            return HandlerResult::DomainDenied(WorthQueryOperationBodyDenial::InputMismatch {
+            return Err(HandlerFailure::Domain(WorthQueryOperationBodyDenial::InputMismatch {
                 member: "end_min".to_owned(),
-            });
+            }));
         }
         let result = reader
             .resolve_entity(
@@ -73,8 +73,8 @@ impl OperationHandler<DaymarkSchema, CreateTaskBinding> for CreateTaskHandler {
                 reader.mutation_target(&ws)
             });
         match result {
-            Ok(target) => HandlerResult::Completed(target),
-            Err(cause) => HandlerResult::ExecutionDenied(cause),
+            Ok(target) => Ok(target),
+            Err(cause) => Err(HandlerFailure::Execution(cause)),
         }
     }
     fn build_candidate(
@@ -82,7 +82,7 @@ impl OperationHandler<DaymarkSchema, CreateTaskBinding> for CreateTaskHandler {
         input: &CreateTask,
         ws_target: WorthQueryInvariantMutationTarget<DaymarkSchema, Workspace>,
         writer: &mut CandidateWriter<'_, DaymarkSchema, CreateTaskBinding>,
-    ) -> HandlerResult<(), WorthQueryOperationBodyDenial> {
+    ) -> Result<(), HandlerFailure<WorthQueryOperationBodyDenial>> {
         let result = (|| {
             let ws = writer.projected_entity(&ws_target)?;
             let key = WorthQueryApplicationEntityKey::new(format!("task-{}", input.key)).unwrap();
@@ -99,8 +99,8 @@ impl OperationHandler<DaymarkSchema, CreateTaskBinding> for CreateTaskHandler {
             )
         })();
         match result {
-            Ok(()) => HandlerResult::Completed(()),
-            Err(cause) => HandlerResult::ExecutionDenied(HandlerExecutionDenial::new(cause)),
+            Ok(()) => Ok(()),
+            Err(cause) => Err(HandlerFailure::Execution(HandlerExecutionDenial::new(cause))),
         }
     }
 }
@@ -133,7 +133,7 @@ pub fn rename_task_definition(
 ) -> ApplicationOperationDefinition<DaymarkSchema, RenameTaskOp, RenameTask> {
     let body = RenameTaskOp::reference()
         .body()
-        .assign_input(TaskTitleField::at("TaskTitle"), "title")
+        .assign_input(TaskTitleField::at("TaskTitle"), worth_query_host::facade::declaration::application_schema::InputMember::required("title", |input| &input.title))
         .unwrap()
         .finish()
         .unwrap();
@@ -187,14 +187,14 @@ impl OperationHandler<DaymarkSchema, RescheduleTaskBinding> for RescheduleTaskHa
         &self,
         input: &RescheduleTask,
         reader: &mut DecisionReader<'_, '_, '_, DaymarkSchema, RescheduleTaskBinding>,
-    ) -> HandlerResult<
+    ) -> Result<
         WorthQueryInvariantMutationTarget<DaymarkSchema, TaskItem>,
-        WorthQueryOperationBodyDenial,
+        HandlerFailure<WorthQueryOperationBodyDenial>,
     > {
         if input.start_min >= input.end_min {
-            return HandlerResult::DomainDenied(WorthQueryOperationBodyDenial::InputMismatch {
+            return Err(HandlerFailure::Domain(WorthQueryOperationBodyDenial::InputMismatch {
                 member: "end_min".to_owned(),
-            });
+            }));
         }
         let result = reader
             .resolve_entity(TaskKeyField::at("TaskKey"), input.key)
@@ -205,8 +205,8 @@ impl OperationHandler<DaymarkSchema, RescheduleTaskBinding> for RescheduleTaskHa
                 reader.mutation_target(&task)
             });
         match result {
-            Ok(target) => HandlerResult::Completed(target),
-            Err(cause) => HandlerResult::ExecutionDenied(cause),
+            Ok(target) => Ok(target),
+            Err(cause) => Err(HandlerFailure::Execution(cause)),
         }
     }
     fn build_candidate(
@@ -214,15 +214,15 @@ impl OperationHandler<DaymarkSchema, RescheduleTaskBinding> for RescheduleTaskHa
         input: &RescheduleTask,
         target: WorthQueryInvariantMutationTarget<DaymarkSchema, TaskItem>,
         writer: &mut CandidateWriter<'_, DaymarkSchema, RescheduleTaskBinding>,
-    ) -> HandlerResult<(), WorthQueryOperationBodyDenial> {
+    ) -> Result<(), HandlerFailure<WorthQueryOperationBodyDenial>> {
         let result = (|| {
             let task = writer.projected_entity(&target)?;
             writer.write_field(&task, StartMinField::at("StartMin"), input.start_min)?;
             writer.write_field(&task, EndMinField::at("EndMin"), input.end_min)
         })();
         match result {
-            Ok(()) => HandlerResult::Completed(()),
-            Err(cause) => HandlerResult::ExecutionDenied(HandlerExecutionDenial::new(cause)),
+            Ok(()) => Ok(()),
+            Err(cause) => Err(HandlerFailure::Execution(HandlerExecutionDenial::new(cause))),
         }
     }
 }
@@ -269,7 +269,7 @@ impl OperationHandler<DaymarkSchema, DeleteTaskBinding> for DeleteTaskHandler {
         &self,
         input: &DeleteTask,
         reader: &mut DecisionReader<'_, '_, '_, DaymarkSchema, DeleteTaskBinding>,
-    ) -> HandlerResult<DeleteDecision, WorthQueryOperationBodyDenial> {
+    ) -> Result<DeleteDecision, HandlerFailure<WorthQueryOperationBodyDenial>> {
         let result = (|| {
             let ws = reader.resolve_entity(
                 WorkspaceKeyField::at("WorkspaceKey"),
@@ -287,8 +287,8 @@ impl OperationHandler<DaymarkSchema, DeleteTaskBinding> for DeleteTaskHandler {
             })
         })();
         match result {
-            Ok(decision) => HandlerResult::Completed(decision),
-            Err(cause) => HandlerResult::ExecutionDenied(cause),
+            Ok(decision) => Ok(decision),
+            Err(cause) => Err(HandlerFailure::Execution(cause)),
         }
     }
     fn build_candidate(
@@ -296,7 +296,7 @@ impl OperationHandler<DaymarkSchema, DeleteTaskBinding> for DeleteTaskHandler {
         _: &DeleteTask,
         decision: DeleteDecision,
         writer: &mut CandidateWriter<'_, DaymarkSchema, DeleteTaskBinding>,
-    ) -> HandlerResult<(), WorthQueryOperationBodyDenial> {
+    ) -> Result<(), HandlerFailure<WorthQueryOperationBodyDenial>> {
         let result = (|| {
             let ws = writer.projected_entity(&decision.ws)?;
             let task = writer.projected_entity(&decision.task)?;
@@ -304,8 +304,8 @@ impl OperationHandler<DaymarkSchema, DeleteTaskBinding> for DeleteTaskHandler {
             writer.delete_entity(TaskItem::reference(), &task)
         })();
         match result {
-            Ok(()) => HandlerResult::Completed(()),
-            Err(cause) => HandlerResult::ExecutionDenied(HandlerExecutionDenial::new(cause)),
+            Ok(()) => Ok(()),
+            Err(cause) => Err(HandlerFailure::Execution(HandlerExecutionDenial::new(cause))),
         }
     }
 }

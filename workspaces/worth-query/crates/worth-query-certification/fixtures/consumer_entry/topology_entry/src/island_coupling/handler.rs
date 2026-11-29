@@ -1,7 +1,7 @@
 //! Retain whole adjacency before applying the exact declared endpoint change.
 use super::*;
 use worth_query_host::facade::primary_graph::{
-    CandidateWriter, DecisionReader, HandlerExecutionDenial, HandlerResult, OperationHandler,
+    CandidateWriter, DecisionReader, HandlerExecutionDenial, HandlerFailure, OperationHandler,
     WorthQueryApplicationAttemptDenial,
 };
 pub struct PlanarIslandCouplingHandler;
@@ -14,10 +14,10 @@ impl<S: TopologySchemaBinding> OperationHandler<S, PlanarIslandCouplingBinding<S
         &self,
         input: &PlanarIslandCoupling,
         reader: &mut DecisionReader<'_, '_, '_, S, PlanarIslandCouplingBinding<S>>,
-    ) -> HandlerResult<[WorthQueryInvariantMutationTarget<S, Body>; 2], PlanarIslandCouplingDenial>
+    ) -> Result<[WorthQueryInvariantMutationTarget<S, Body>; 2], HandlerFailure<PlanarIslandCouplingDenial>>
     {
         if input.scope_key == input.target_key {
-            return HandlerResult::DomainDenied(PlanarIslandCouplingDenial::SameVertex);
+            return Err(HandlerFailure::Domain(PlanarIslandCouplingDenial::SameVertex));
         }
         let observed = (|| {
             let from = reader.resolve_entity(BodyKey::at("BodyKey"), input.scope_key.clone())?;
@@ -33,10 +33,10 @@ impl<S: TopologySchemaBinding> OperationHandler<S, PlanarIslandCouplingBinding<S
         })();
         match observed {
             Ok((linked, _)) if linked == input.linked => {
-                HandlerResult::DomainDenied(PlanarIslandCouplingDenial::AlreadyInRequestedState)
+                Err(HandlerFailure::Domain(PlanarIslandCouplingDenial::AlreadyInRequestedState))
             }
-            Ok((_, targets)) => HandlerResult::Completed(targets),
-            Err(cause) => HandlerResult::ExecutionDenied(cause),
+            Ok((_, targets)) => Ok(targets),
+            Err(cause) => Err(HandlerFailure::Execution(cause)),
         }
     }
 
@@ -49,7 +49,7 @@ impl<S: TopologySchemaBinding> OperationHandler<S, PlanarIslandCouplingBinding<S
         input: &PlanarIslandCoupling,
         targets: [WorthQueryInvariantMutationTarget<S, Body>; 2],
         writer: &mut CandidateWriter<'_, S, PlanarIslandCouplingBinding<S>>,
-    ) -> HandlerResult<PlanarIslandCouplingResult, PlanarIslandCouplingDenial> {
+    ) -> Result<PlanarIslandCouplingResult, HandlerFailure<PlanarIslandCouplingDenial>> {
         let written: Result<_, WorthQueryApplicationAttemptDenial> = (|| {
             let from = writer.projected_entity(&targets[0])?;
             let to = writer.projected_entity(&targets[1])?;
@@ -67,8 +67,8 @@ impl<S: TopologySchemaBinding> OperationHandler<S, PlanarIslandCouplingBinding<S
             Ok(PlanarIslandCouplingResult)
         })();
         match written {
-            Ok(result) => HandlerResult::Completed(result),
-            Err(cause) => HandlerResult::ExecutionDenied(HandlerExecutionDenial::new(cause)),
+            Ok(result) => Ok(result),
+            Err(cause) => Err(HandlerFailure::Execution(HandlerExecutionDenial::new(cause))),
         }
     }
 }

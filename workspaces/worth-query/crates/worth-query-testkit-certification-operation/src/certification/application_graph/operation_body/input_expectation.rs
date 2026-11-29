@@ -22,6 +22,7 @@ pub use worth_query_host::facade::{
 pub fn input(value: u64) -> SetRetentionInput {
     SetRetentionInput {
         identity: DOCUMENT_IDENTITY.to_owned(),
+        draft_note: DOCUMENT_IDENTITY.into(),
         retention_days: value,
         ..Default::default()
     }
@@ -41,12 +42,12 @@ pub fn body<const DESTINATION: u64>(
             .body()
             .expect_input(
                 DocumentDraftNoteField::at("DocumentDraftNoteField"),
-                "identity",
+                worth_query_host::facade::declaration::application_schema::InputMember::required("draft_note", |input: &SetRetentionInput| &input.draft_note),
             )
             .unwrap()
             .assign_input(
                 DocumentRetentionField::at("DocumentRetentionField"),
-                "retention_days",
+                worth_query_host::facade::declaration::application_schema::InputMember::required("retention_days", |input: &SetRetentionInput| &input.retention_days),
             )
             .unwrap()
             .finish()
@@ -58,21 +59,20 @@ pub fn body<const DESTINATION: u64>(
         let body = if matches!(DESTINATION, 113 | 114) {
             body.expect_input(
                 DocumentDraftNoteField::at("DocumentDraftNoteField"),
-                "identity",
+                worth_query_host::facade::declaration::application_schema::InputMember::required("draft_note", |input: &SetRetentionInput| &input.draft_note),
             )
         } else if DESTINATION == 115 {
             body.expect_input(
                 DocumentAuditSourceField::at("DocumentAuditSourceField"),
-                "retention_days",
+                worth_query_host::facade::declaration::application_schema::InputMember::required("retention_days", |input: &SetRetentionInput| &input.retention_days),
             )
         } else {
             body.expect_input(
                 DocumentRetentionField::at("DocumentRetentionField"),
-                match DESTINATION {
-                    111 => "identity",
-                    112 => "missing",
-                    _ => "retention_days",
-                },
+                worth_query_host::facade::declaration::application_schema::InputMember::required(
+                    match DESTINATION { 111 => "identity", 112 => "missing", _ => "retention_days" },
+                    |input: &SetRetentionInput| &input.retention_days,
+                ),
             )
         }
         .unwrap();

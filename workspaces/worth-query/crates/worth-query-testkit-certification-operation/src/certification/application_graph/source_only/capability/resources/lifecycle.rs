@@ -48,7 +48,7 @@ impl OperationHandler<CapabilitySchema, Binding> for Handler {
         &self,
         input: &Change,
         reader: &mut DecisionReader<'_, '_, '_, CapabilitySchema, Binding>,
-    ) -> HandlerResult<Targets, Denial> {
+    ) -> Result<Targets, HandlerFailure<Denial>> {
         let mut observe = || -> Result<Option<Targets>, HandlerExecutionDenial> {
             let principal =
                 reader.resolve_entity(PrincipalIdentityField::at("PrincipalIdentityField"), 1)?;
@@ -77,9 +77,9 @@ impl OperationHandler<CapabilitySchema, Binding> for Handler {
             }))
         };
         match observe() {
-            Ok(Some(targets)) => HandlerResult::Completed(targets),
-            Ok(None) => HandlerResult::DomainDenied(Denial::WrongState),
-            Err(cause) => HandlerResult::ExecutionDenied(cause),
+            Ok(Some(targets)) => Ok(targets),
+            Ok(None) => Err(HandlerFailure::Domain(Denial::WrongState)),
+            Err(cause) => Err(HandlerFailure::Execution(cause)),
         }
     }
     fn build_candidate(
@@ -87,7 +87,7 @@ impl OperationHandler<CapabilitySchema, Binding> for Handler {
         _: &Change,
         targets: Targets,
         writer: &mut CandidateWriter<'_, CapabilitySchema, Binding>,
-    ) -> HandlerResult<Changed, Denial> {
+    ) -> Result<Changed, HandlerFailure<Denial>> {
         let apply = || -> Result<(), HandlerExecutionDenial> {
             if let Some(document) = targets.document {
                 let document = writer
@@ -126,8 +126,8 @@ impl OperationHandler<CapabilitySchema, Binding> for Handler {
             Ok(())
         };
         match apply() {
-            Ok(()) => HandlerResult::Completed(Changed),
-            Err(cause) => HandlerResult::ExecutionDenied(cause),
+            Ok(()) => Ok(Changed),
+            Err(cause) => Err(HandlerFailure::Execution(cause)),
         }
     }
 }

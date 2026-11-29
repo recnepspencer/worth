@@ -200,11 +200,11 @@ fn a_scope_value_function_and_body_defaults_and_typed_inputs_expand_cleanly() {
         "{expanded}"
     );
     assert!(
-        expanded.contains("fn due_input () -> :: worth_query_decl :: facade :: application_schema :: ApplicationOptionalInputField < Self , CanonicalDate >"),
+        expanded.contains("fn due_input () -> :: worth_query_decl :: facade :: application_schema :: InputMember < Self , CanonicalDate >"),
         "{expanded}"
     );
     assert!(
-        expanded.contains("fn title_input () -> :: worth_query_decl :: facade :: application_schema :: ApplicationInputField < Self , String >"),
+        expanded.contains("fn title_input () -> :: worth_query_decl :: facade :: application_schema :: InputMember < Self , String >"),
         "{expanded}"
     );
     assert!(
@@ -216,7 +216,7 @@ fn a_scope_value_function_and_body_defaults_and_typed_inputs_expand_cleanly() {
         "{expanded}"
     );
     assert!(
-        expanded.contains("ApplicationInputField :: for_binding :: < In > (\"title\")"),
+        expanded.contains("InputMember :: for_binding :: < In > (\"title\")"),
         "{expanded}"
     );
     assert!(

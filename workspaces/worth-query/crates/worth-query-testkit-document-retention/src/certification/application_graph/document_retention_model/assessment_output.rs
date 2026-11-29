@@ -23,7 +23,7 @@ pub use worth_query_host::facade::{
         },
     },
     primary_graph::{
-        CandidateWriter, DecisionReader, HandlerExecutionDenial, HandlerResult, OperationHandler,
+        CandidateWriter, DecisionReader, HandlerExecutionDenial, HandlerFailure, OperationHandler,
         WorthQueryInvariantMutationTarget,
     },
     worth_query_operation, worth_query_operation_reads, worth_query_structured_value_binding,
@@ -204,9 +204,9 @@ impl OperationHandler<DocumentRetentionSchema, RetentionAssessmentBinding>
             DocumentRetentionSchema,
             RetentionAssessmentBinding,
         >,
-    ) -> HandlerResult<
+    ) -> Result<
         WorthQueryInvariantMutationTarget<DocumentRetentionSchema, Document>,
-        RetentionAssessmentDenial,
+        HandlerFailure<RetentionAssessmentDenial>,
     > {
         super::retention_entry::record_assessment_decision(input.retention_days);
         let document = match reader.resolve_entity(
@@ -214,7 +214,7 @@ impl OperationHandler<DocumentRetentionSchema, RetentionAssessmentBinding>
             input.identity.clone(),
         ) {
             Ok(document) => document,
-            Err(error) => return HandlerResult::ExecutionDenied(error),
+            Err(error) => return Err(HandlerFailure::Execution(error)),
         };
         match reader.field(
             &document,
@@ -223,15 +223,15 @@ impl OperationHandler<DocumentRetentionSchema, RetentionAssessmentBinding>
             // Zero is valid source data for deferred correction, but synchronous
             // required edits must refuse atomically when it cannot be assessed.
             Ok(Some(0)) if input.retention_days == 0 => {
-                return HandlerResult::DomainDenied(RetentionAssessmentDenial::NoRetentionPeriod);
+                return Err(HandlerFailure::Domain(RetentionAssessmentDenial::NoRetentionPeriod));
             }
             Ok(Some(retention_days)) if retention_days == input.retention_days => {}
-            Ok(_) => return HandlerResult::DomainDenied(RetentionAssessmentDenial::SourceChanged),
-            Err(error) => return HandlerResult::ExecutionDenied(error),
+            Ok(_) => return Err(HandlerFailure::Domain(RetentionAssessmentDenial::SourceChanged)),
+            Err(error) => return Err(HandlerFailure::Execution(error)),
         }
         match reader.mutation_target(&document) {
-            Ok(target) => HandlerResult::Completed(target),
-            Err(error) => HandlerResult::ExecutionDenied(error),
+            Ok(target) => Ok(target),
+            Err(error) => Err(HandlerFailure::Execution(error)),
         }
     }
 
@@ -240,18 +240,18 @@ impl OperationHandler<DocumentRetentionSchema, RetentionAssessmentBinding>
         input: &RetentionAssessmentInput,
         target: WorthQueryInvariantMutationTarget<DocumentRetentionSchema, Document>,
         writer: &mut CandidateWriter<'_, DocumentRetentionSchema, RetentionAssessmentBinding>,
-    ) -> HandlerResult<RetentionAssessmentPublished, RetentionAssessmentDenial> {
+    ) -> Result<RetentionAssessmentPublished, HandlerFailure<RetentionAssessmentDenial>> {
         super::retention_entry::record_assessment_candidate(input.retention_days);
         let document = match writer.projected_entity(&target) {
             Ok(document) => document,
             Err(error) => {
-                return HandlerResult::ExecutionDenied(HandlerExecutionDenial::new(error))
+                return Err(HandlerFailure::Execution(HandlerExecutionDenial::new(error)))
             }
         };
         if let Err(error) = writer.preserve_output::<AssessmentOutput>(&document) {
-            return HandlerResult::ExecutionDenied(HandlerExecutionDenial::new(error));
+            return Err(HandlerFailure::Execution(HandlerExecutionDenial::new(error)));
         }
-        HandlerResult::Completed(RetentionAssessmentPublished {
+        Ok(RetentionAssessmentPublished {
             retention_days: input.retention_days,
         })
     }

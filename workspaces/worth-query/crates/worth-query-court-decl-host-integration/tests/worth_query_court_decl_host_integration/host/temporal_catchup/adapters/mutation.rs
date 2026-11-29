@@ -9,7 +9,7 @@ use worth_query_decl::facade::{
     },
 };
 use worth_query_host::facade::primary_graph::{
-    CandidateWriter, DecisionReader, HandlerExecutionDenial, HandlerResult, OperationHandler,
+    CandidateWriter, DecisionReader, HandlerExecutionDenial, HandlerFailure, OperationHandler,
     WorthQueryInvariantMutationTarget, WorthQueryOperationDurableCapability,
 };
 
@@ -92,11 +92,11 @@ impl OperationHandler<DesktopReminderSchema, MutateReminderBinding> for MutateRe
         &self,
         input: &MutateReminderInput,
         reader: &mut DecisionReader<'_, '_, '_, DesktopReminderSchema, MutateReminderBinding>,
-    ) -> HandlerResult<WorthQueryInvariantMutationTarget<DesktopReminderSchema, ReminderIntent>, ()>
+    ) -> Result<WorthQueryInvariantMutationTarget<DesktopReminderSchema, ReminderIntent>, HandlerFailure<()>>
     {
         let entity = match reader.resolve_entity(identity_field(), input.identity.clone()) {
             Ok(entity) => entity,
-            Err(cause) => return HandlerResult::ExecutionDenied(cause),
+            Err(cause) => return Err(HandlerFailure::Execution(cause)),
         };
         for field in [
             revision_field(),
@@ -106,20 +106,20 @@ impl OperationHandler<DesktopReminderSchema, MutateReminderBinding> for MutateRe
             fired_count_field(),
         ] {
             if let Err(cause) = reader.field(&entity, field) {
-                return HandlerResult::ExecutionDenied(cause);
+                return Err(HandlerFailure::Execution(cause));
             }
         }
         if let Err(cause) = reader.field(&entity, lifecycle_field()) {
-            return HandlerResult::ExecutionDenied(cause);
+            return Err(HandlerFailure::Execution(cause));
         }
         if self.controls.next_gate_write().is_some()
             && let Err(cause) = reader.field(&entity, gate_field())
         {
-            return HandlerResult::ExecutionDenied(cause);
+            return Err(HandlerFailure::Execution(cause));
         }
         match reader.mutation_target(&entity) {
-            Ok(target) => HandlerResult::Completed(target),
-            Err(cause) => HandlerResult::ExecutionDenied(cause),
+            Ok(target) => Ok(target),
+            Err(cause) => Err(HandlerFailure::Execution(cause)),
         }
     }
     fn build_candidate(
@@ -127,37 +127,37 @@ impl OperationHandler<DesktopReminderSchema, MutateReminderBinding> for MutateRe
         input: &MutateReminderInput,
         target: WorthQueryInvariantMutationTarget<DesktopReminderSchema, ReminderIntent>,
         writer: &mut CandidateWriter<'_, DesktopReminderSchema, MutateReminderBinding>,
-    ) -> HandlerResult<u64, ()> {
+    ) -> Result<u64, HandlerFailure<()>> {
         let entity = match writer.projected_entity(&target) {
             Ok(entity) => entity,
             Err(cause) => {
-                return HandlerResult::ExecutionDenied(HandlerExecutionDenial::new(cause))
+                return Err(HandlerFailure::Execution(HandlerExecutionDenial::new(cause)))
             }
         };
         if let Err(cause) = writer.write_field(&entity, revision_field(), input.revision) {
-            return HandlerResult::ExecutionDenied(HandlerExecutionDenial::new(cause));
+            return Err(HandlerFailure::Execution(HandlerExecutionDenial::new(cause)));
         }
         if let Err(cause) = writer.write_field(&entity, due_field(), input.due) {
-            return HandlerResult::ExecutionDenied(HandlerExecutionDenial::new(cause));
+            return Err(HandlerFailure::Execution(HandlerExecutionDenial::new(cause)));
         }
         if let Err(cause) = writer.write_field(&entity, interval_field(), input.interval) {
-            return HandlerResult::ExecutionDenied(HandlerExecutionDenial::new(cause));
+            return Err(HandlerFailure::Execution(HandlerExecutionDenial::new(cause)));
         }
         if let Err(cause) = writer.write_field(&entity, max_fires_field(), input.max_fires) {
-            return HandlerResult::ExecutionDenied(HandlerExecutionDenial::new(cause));
+            return Err(HandlerFailure::Execution(HandlerExecutionDenial::new(cause)));
         }
         if let Err(cause) = writer.write_field(&entity, fired_count_field(), input.fired_count) {
-            return HandlerResult::ExecutionDenied(HandlerExecutionDenial::new(cause));
+            return Err(HandlerFailure::Execution(HandlerExecutionDenial::new(cause)));
         }
         if let Err(cause) = writer.write_field(&entity, lifecycle_field(), input.lifecycle.clone())
         {
-            return HandlerResult::ExecutionDenied(HandlerExecutionDenial::new(cause));
+            return Err(HandlerFailure::Execution(HandlerExecutionDenial::new(cause)));
         }
         if let Some(gate) = self.controls.next_gate_write()
             && let Err(cause) = writer.write_field(&entity, gate_field(), gate)
         {
-            return HandlerResult::ExecutionDenied(HandlerExecutionDenial::new(cause));
+            return Err(HandlerFailure::Execution(HandlerExecutionDenial::new(cause)));
         }
-        HandlerResult::Completed(input.revision)
+        Ok(input.revision)
     }
 }

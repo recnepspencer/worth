@@ -27,13 +27,13 @@ impl OperationHandler<Schema, Binding> for Handler {
         &self,
         _: &Intent,
         reader: &mut DecisionReader<'_, '_, '_, Schema, Binding>,
-    ) -> HandlerResult<WorthQueryInvariantMutationTarget<Schema, Model>, edit::Denial> {
+    ) -> Result<WorthQueryInvariantMutationTarget<Schema, Model>, HandlerFailure<edit::Denial>> {
         let result = reader
             .resolve_entity(ModelKey::at("ModelKey"), "a".to_owned())
             .and_then(|model| reader.mutation_target(&model));
         match result {
-            Ok(model) => HandlerResult::Completed(model),
-            Err(cause) => HandlerResult::ExecutionDenied(cause),
+            Ok(model) => Ok(model),
+            Err(cause) => Err(HandlerFailure::Execution(cause)),
         }
     }
     fn build_candidate(
@@ -41,7 +41,7 @@ impl OperationHandler<Schema, Binding> for Handler {
         input: &Intent,
         model: WorthQueryInvariantMutationTarget<Schema, Model>,
         writer: &mut CandidateWriter<'_, Schema, Binding>,
-    ) -> HandlerResult<edit::Edited, edit::Denial> {
+    ) -> Result<edit::Edited, HandlerFailure<edit::Denial>> {
         let result = (|| {
             let context = writer.projected_entity(&model)?;
             let created = writer.create_entity_in_context(
@@ -54,8 +54,8 @@ impl OperationHandler<Schema, Binding> for Handler {
             Ok::<_, WorthQueryApplicationAttemptDenial>(())
         })();
         match result {
-            Ok(()) => HandlerResult::Completed(edit::Edited),
-            Err(cause) => HandlerResult::ExecutionDenied(HandlerExecutionDenial::new(cause)),
+            Ok(()) => Ok(edit::Edited),
+            Err(cause) => Err(HandlerFailure::Execution(HandlerExecutionDenial::new(cause))),
         }
     }
 }

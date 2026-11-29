@@ -28,7 +28,7 @@ impl<S: Scenario> OperationHandler<S, Binding<S>> for Handler {
         &self,
         input: &Edit,
         reader: &mut DecisionReader<'_, '_, '_, S, Binding<S>>,
-    ) -> HandlerResult<Target<S>, ()> {
+    ) -> Result<Target<S>, HandlerFailure<()>> {
         let result = (|| {
             let target = reader.resolve_entity(schema::id::<S>(), input.id)?;
             reader.field(&target, schema::value::<S>())?;
@@ -38,8 +38,8 @@ impl<S: Scenario> OperationHandler<S, Binding<S>> for Handler {
             reader.mutation_target(&target)
         })();
         match result {
-            Ok(target) => HandlerResult::Completed(target),
-            Err(e) => HandlerResult::ExecutionDenied(e),
+            Ok(target) => Ok(target),
+            Err(e) => Err(HandlerFailure::Execution(e)),
         }
     }
     fn build_candidate(
@@ -47,14 +47,14 @@ impl<S: Scenario> OperationHandler<S, Binding<S>> for Handler {
         input: &Edit,
         target: Target<S>,
         writer: &mut CandidateWriter<'_, S, Binding<S>>,
-    ) -> HandlerResult<(), ()> {
+    ) -> Result<(), HandlerFailure<()>> {
         let result = (|| {
             let target = writer.projected_entity(&target)?;
             writer.write_field(&target, schema::value::<S>(), input.value)
         })();
         match result {
-            Ok(()) => HandlerResult::Completed(()),
-            Err(e) => HandlerResult::ExecutionDenied(HandlerExecutionDenial::new(e)),
+            Ok(()) => Ok(()),
+            Err(e) => Err(HandlerFailure::Execution(HandlerExecutionDenial::new(e))),
         }
     }
 }

@@ -15,22 +15,22 @@ fn a_later_authored_stage_probes_an_item_an_earlier_stage_created() {
             .on_branch(world.current_world());
         let mut envelope = request
             .edit_envelope()
+            .ordered()
             .idempotency(0x3103_0010u64)
-            .runtime_stages(&world)
-            .ordered_authored()
-            .unwrap();
+            .runtime_stages(&world);
         for identity in ["newcomer", "second"] {
             envelope
                 .push_stage::<ApplicationNoOutputGraph, _>(Edit::Item {
                     directory: "catalog".into(),
                     identity: identity.into(),
                     name: identity.into(),
-                })
-                .unwrap();
+                });
         }
         OBSERVED.with(|all| all.borrow_mut().clear());
         super::super::super::peer_scope::STAGE_PROBE.set(Some("catalog"));
-        let outcome = envelope.execute_performed(ExecutionAllocationPolicy::SystemAllocation);
+        let outcome = world.runtime().with_application_completion(&scope, |phase| {
+            envelope.execute_performed_in_advancement(&phase)
+        }).expect("the caller opens the envelope advancement");
         super::super::super::peer_scope::STAGE_PROBE.set(None);
         match outcome.unwrap() {
             WorthQueryEditEnvelopeOutcome::Committed(_) => {}

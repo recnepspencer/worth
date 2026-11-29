@@ -85,7 +85,7 @@ impl OperationHandler<Catalog, Binding> for Handler {
         &self,
         input: &Input,
         reader: &mut DecisionReader<'_, '_, '_, Catalog, Binding>,
-    ) -> HandlerResult<WorthQueryInvariantMutationTarget<Catalog, Directory>, Denial> {
+    ) -> Result<WorthQueryInvariantMutationTarget<Catalog, Directory>, HandlerFailure<Denial>> {
         let result = (|| {
             let empty = match input.parent {
                 Parent::AuthorizedSource => reader
@@ -143,9 +143,9 @@ impl OperationHandler<Catalog, Binding> for Handler {
             reader.mutation_target(&directory).map(Some)
         })();
         match result {
-            Ok(Some(target)) => HandlerResult::Completed(target),
-            Ok(None) => HandlerResult::DomainDenied(Denial::UnexpectedMembership),
-            Err(cause) => HandlerResult::ExecutionDenied(cause),
+            Ok(Some(target)) => Ok(target),
+            Ok(None) => Err(HandlerFailure::Domain(Denial::UnexpectedMembership)),
+            Err(cause) => Err(HandlerFailure::Execution(cause)),
         }
     }
     fn build_candidate(
@@ -153,7 +153,7 @@ impl OperationHandler<Catalog, Binding> for Handler {
         input: &Input,
         target: WorthQueryInvariantMutationTarget<Catalog, Directory>,
         writer: &mut CandidateWriter<'_, Catalog, Binding>,
-    ) -> HandlerResult<Changed, Denial> {
+    ) -> Result<Changed, HandlerFailure<Denial>> {
         let result = writer
             .projected_entity(&target)
             .map_err(HandlerExecutionDenial::new)
@@ -167,8 +167,8 @@ impl OperationHandler<Catalog, Binding> for Handler {
                     .map_err(HandlerExecutionDenial::new)
             });
         match result {
-            Ok(()) => HandlerResult::Completed(Changed),
-            Err(cause) => HandlerResult::ExecutionDenied(cause),
+            Ok(()) => Ok(Changed),
+            Err(cause) => Err(HandlerFailure::Execution(cause)),
         }
     }
 }

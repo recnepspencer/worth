@@ -15,13 +15,13 @@ use worth_query_installation::facade::ApplicationSchema;
 
 use super::super::{WorthQueryProgramApplicationRuntime, WorthQuerySelectedProgramOwner};
 use super::{
-    PreparedProgramSource, RootConnection, WorthQueryRecoveredProgramOutputSource,
-    WorthQueryUnpublishedProgramOutputSource,
+    PreparedProgramSource, RootConnection, WorthQueryBoundProgramRecoverySource,
+    WorthQueryRecoveredProgramOutputSource, WorthQueryUnpublishedProgramOutputSource,
 };
 use crate::domain_computation::primary_graph::application_output_demand::PreparedOutputRootKind;
 use crate::domain_computation::primary_graph::{
-    WorthQueryApplicationDiscoveredOutputConnection, WorthQueryApplicationIdempotencyBinding,
-    WorthQueryOutputDemandDenial, WorthQueryOutputDemandDenialKind, WorthQueryOutputSourceEvidence,
+    WorthQueryApplicationDiscoveredOutputConnection, WorthQueryOutputDemandDenial,
+    WorthQueryOutputDemandDenialKind, WorthQueryOutputSourceEvidence,
 };
 use crate::publication_boundary::WorthQueryProgramPublicationAccess;
 
@@ -37,8 +37,7 @@ where
         &self,
         _: &WorthQueryProgramPublicationAccess,
         owner: &WorthQuerySelectedProgramOwner<'_, Schema>,
-        source: &WorthQueryUnpublishedProgramOutputSource,
-        idempotency: WorthQueryApplicationIdempotencyBinding,
+        bound: &WorthQueryBoundProgramRecoverySource<'_>,
         branch: crate::basis::WorthQueryProductBranch,
     ) -> Result<(), WorthQueryOutputDemandDenial>
     where
@@ -47,20 +46,22 @@ where
         RootConnection<Schema, Root>:
             WorthQueryApplicationDiscoveredOutputConnection<Schema, Source = Source>,
     {
+        let source = bound.source;
         let presented = self
             .selected_source_owner::<Source>(owner, TypeId::of::<Root>())
-            .map_err(|_| {
+            .map_err(|cause| {
                 denied(
                     WorthQueryOutputDemandDenialKind::ForeignSource,
                     "selected program does not own the original discovered source",
                 )
+                .with_commit_denial_kind(cause.kind())
             })?;
         if source.runtime_authority != self.backing.runtime().inner.runtime.authority_identity().as_u64()
             || source.program != *presented.rendering()
             || source.binding != TypeId::of::<Source>()
             || source.payload.root_kind() != PreparedOutputRootKind::Discovered(TypeId::of::<Root>())
             || source.branch != branch
-            || source.idempotency != idempotency
+            || source.idempotency != bound.binding
             || !source.payload.has_discovery::<<RootConnection<Schema, Root> as WorthQueryApplicationDiscoveredOutputConnection<Schema>>::Discovery>()
         {
             return Err(denied(WorthQueryOutputDemandDenialKind::ForeignSource,
@@ -75,8 +76,7 @@ where
         &self,
         _: &WorthQueryProgramPublicationAccess,
         owner: &WorthQuerySelectedProgramOwner<'_, Schema>,
-        source: &WorthQueryUnpublishedProgramOutputSource,
-        idempotency: WorthQueryApplicationIdempotencyBinding,
+        bound: &WorthQueryBoundProgramRecoverySource<'_>,
         branch: crate::basis::WorthQueryProductBranch,
     ) -> Result<(), WorthQueryOutputDemandDenial>
     where
@@ -91,13 +91,15 @@ where
             RootConnection<Schema, Root>,
         >,
     {
+        let source = bound.source;
         let presented = self
             .selected_source_owner::<Source>(owner, TypeId::of::<Root>())
-            .map_err(|_| {
+            .map_err(|cause| {
                 denied(
                     WorthQueryOutputDemandDenialKind::ForeignSource,
                     "selected program does not own the original required source",
                 )
+                .with_commit_denial_kind(cause.kind())
             })?;
         if source.runtime_authority
             != self
@@ -111,7 +113,7 @@ where
             || source.binding != TypeId::of::<Source>()
             || source.payload.root_kind() != PreparedOutputRootKind::Required(TypeId::of::<Root>())
             || source.branch != branch
-            || source.idempotency != idempotency
+            || source.idempotency != bound.binding
         {
             return Err(denied(
                 WorthQueryOutputDemandDenialKind::ForeignSource,
@@ -172,8 +174,12 @@ where
                 })?;
             execution.check_live().map_err(|stop| {
                 let kind = match stop {
-                    worth_execution::MapKernelStop::Cancelled => WorthQueryOutputDemandDenialKind::Cancelled,
-                    worth_execution::MapKernelStop::DeadlineElapsed => WorthQueryOutputDemandDenialKind::TimedOut,
+                    worth_execution::MapKernelStop::Cancelled => {
+                        WorthQueryOutputDemandDenialKind::Cancelled
+                    }
+                    worth_execution::MapKernelStop::DeadlineElapsed => {
+                        WorthQueryOutputDemandDenialKind::TimedOut
+                    }
                     _ => WorthQueryOutputDemandDenialKind::WorkBudgetExceeded,
                 };
                 denied(kind, "source promotion")

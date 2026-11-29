@@ -11,7 +11,7 @@ use worth_query_host::facade::{
         WorthQueryApplicationContribution, WorthQueryApplicationContributionSetup,
     },
     primary_graph::{
-        CandidateWriter, DecisionReader, HandlerExecutionDenial, HandlerResult, OperationHandler,
+        CandidateWriter, DecisionReader, HandlerExecutionDenial, HandlerFailure, OperationHandler,
         WorthQueryApplicationEntityKey, WorthQueryInvariantMutationTarget,
         WorthQueryOperationDurableCapability, WorthQueryPrimaryGraphInstallationDenial,
     },
@@ -45,19 +45,19 @@ impl OperationHandler<SharedProjectSchema, WriteProjectVersionBinding> for Write
         &self,
         input: &WriteProjectInput,
         reader: &mut DecisionReader<'_, '_, '_, SharedProjectSchema, WriteProjectVersionBinding>,
-    ) -> HandlerResult<WorthQueryInvariantMutationTarget<SharedProjectSchema, Project>, ()> {
+    ) -> Result<WorthQueryInvariantMutationTarget<SharedProjectSchema, Project>, HandlerFailure<()>> {
         let project = match reader
             .resolve_entity(ProjectKeyField::at("ProjectKey"), input.project_key.clone())
         {
             Ok(p) => p,
-            Err(cause) => return HandlerResult::ExecutionDenied(cause),
+            Err(cause) => return Err(HandlerFailure::Execution(cause)),
         };
         if let Err(cause) = reader.field(&project, ProjectVersionField::at("ProjectVersion")) {
-            return HandlerResult::ExecutionDenied(cause);
+            return Err(HandlerFailure::Execution(cause));
         }
         match reader.mutation_target(&project) {
-            Ok(target) => HandlerResult::Completed(target),
-            Err(cause) => HandlerResult::ExecutionDenied(cause),
+            Ok(target) => Ok(target),
+            Err(cause) => Err(HandlerFailure::Execution(cause)),
         }
     }
     fn build_candidate(
@@ -65,11 +65,11 @@ impl OperationHandler<SharedProjectSchema, WriteProjectVersionBinding> for Write
         input: &WriteProjectInput,
         target: WorthQueryInvariantMutationTarget<SharedProjectSchema, Project>,
         writer: &mut CandidateWriter<'_, SharedProjectSchema, WriteProjectVersionBinding>,
-    ) -> HandlerResult<u64, ()> {
+    ) -> Result<u64, HandlerFailure<()>> {
         let entity = match writer.projected_entity(&target) {
             Ok(e) => e,
             Err(cause) => {
-                return HandlerResult::ExecutionDenied(HandlerExecutionDenial::new(cause))
+                return Err(HandlerFailure::Execution(HandlerExecutionDenial::new(cause)))
             }
         };
         if let Err(cause) = writer.write_field(
@@ -77,7 +77,7 @@ impl OperationHandler<SharedProjectSchema, WriteProjectVersionBinding> for Write
             ProjectVersionField::at("ProjectVersion"),
             input.next_version,
         ) {
-            return HandlerResult::ExecutionDenied(HandlerExecutionDenial::new(cause));
+            return Err(HandlerFailure::Execution(HandlerExecutionDenial::new(cause)));
         }
         if let Err(cause) = writer.emit(
             ProjectUpdatedEffect::reference(),
@@ -85,9 +85,9 @@ impl OperationHandler<SharedProjectSchema, WriteProjectVersionBinding> for Write
                 project_key: input.project_key.clone(),
             },
         ) {
-            return HandlerResult::ExecutionDenied(HandlerExecutionDenial::new(cause));
+            return Err(HandlerFailure::Execution(HandlerExecutionDenial::new(cause)));
         }
-        HandlerResult::Completed(input.next_version)
+        Ok(input.next_version)
     }
 }
 
@@ -100,22 +100,19 @@ impl OperationHandler<SharedProjectSchema, GrantProjectAccessBinding> for GrantP
         &self,
         input: &GrantProjectInput,
         reader: &mut DecisionReader<'_, '_, '_, SharedProjectSchema, GrantProjectAccessBinding>,
-    ) -> HandlerResult<GrantProjectDecision, ()> {
+    ) -> Result<GrantProjectDecision, HandlerFailure<()>> {
         let owner = match reader
             .resolve_entity(PrincipalIdField::at("PrincipalIdField"), OWNER_PRINCIPAL_ID)
         {
             Ok(p) => p,
-            Err(cause) => return HandlerResult::ExecutionDenied(cause),
+            Err(cause) => return Err(HandlerFailure::Execution(cause)),
         };
-        let grantee = match resolve_enabled_grantee(reader, input) {
-            Ok(p) => p,
-            Err(res) => return res,
-        };
+        let grantee = resolve_enabled_grantee(reader, input)?;
         let project = match reader
             .resolve_entity(ProjectKeyField::at("ProjectKey"), input.project_key.clone())
         {
             Ok(p) => p,
-            Err(cause) => return HandlerResult::ExecutionDenied(cause),
+            Err(cause) => return Err(HandlerFailure::Execution(cause)),
         };
         let (owner, grantee, project) = match (
             reader.mutation_target(&owner),
@@ -124,10 +121,10 @@ impl OperationHandler<SharedProjectSchema, GrantProjectAccessBinding> for GrantP
         ) {
             (Ok(o), Ok(g), Ok(p)) => (o, g, p),
             (Err(c), _, _) | (_, Err(c), _) | (_, _, Err(c)) => {
-                return HandlerResult::ExecutionDenied(c)
+                return Err(HandlerFailure::Execution(c))
             }
         };
-        HandlerResult::Completed(GrantProjectDecision {
+        Ok(GrantProjectDecision {
             owner,
             grantee,
             project,
@@ -138,23 +135,23 @@ impl OperationHandler<SharedProjectSchema, GrantProjectAccessBinding> for GrantP
         input: &GrantProjectInput,
         decision: GrantProjectDecision,
         writer: &mut CandidateWriter<'_, SharedProjectSchema, GrantProjectAccessBinding>,
-    ) -> HandlerResult<u64, ()> {
+    ) -> Result<u64, HandlerFailure<()>> {
         let owner = match writer.projected_entity(&decision.owner) {
             Ok(e) => e,
-            Err(c) => return HandlerResult::ExecutionDenied(HandlerExecutionDenial::new(c)),
+            Err(c) => return Err(HandlerFailure::Execution(HandlerExecutionDenial::new(c))),
         };
         let grantee = match writer.projected_entity(&decision.grantee) {
             Ok(e) => e,
-            Err(c) => return HandlerResult::ExecutionDenied(HandlerExecutionDenial::new(c)),
+            Err(c) => return Err(HandlerFailure::Execution(HandlerExecutionDenial::new(c))),
         };
         let project = match writer.projected_entity(&decision.project) {
             Ok(e) => e,
-            Err(c) => return HandlerResult::ExecutionDenied(HandlerExecutionDenial::new(c)),
+            Err(c) => return Err(HandlerFailure::Execution(HandlerExecutionDenial::new(c))),
         };
         let key = WorthQueryApplicationEntityKey::new(input.grant_id.clone()).unwrap();
         let grant = match writer.create_entity(ProjectGrant::reference(), key) {
             Ok(e) => e,
-            Err(c) => return HandlerResult::ExecutionDenied(HandlerExecutionDenial::new(c)),
+            Err(c) => return Err(HandlerFailure::Execution(HandlerExecutionDenial::new(c))),
         };
         let res = init_grant_fields(writer, &grant, input).and_then(|()| {
             writer
@@ -182,8 +179,8 @@ impl OperationHandler<SharedProjectSchema, GrantProjectAccessBinding> for GrantP
                 })
         });
         match res {
-            Ok(()) => HandlerResult::Completed(1),
-            Err(c) => HandlerResult::ExecutionDenied(HandlerExecutionDenial::new(c)),
+            Ok(()) => Ok(1),
+            Err(c) => Err(HandlerFailure::Execution(HandlerExecutionDenial::new(c))),
         }
     }
 }
@@ -196,23 +193,23 @@ fn resolve_enabled_grantee(
         SharedProjectSchema,
         super::schema::Principal,
     >,
-    HandlerResult<GrantProjectDecision, ()>,
+    HandlerFailure<()>,
 > {
     let ext = input.grantee.clone();
     let mapping = reader
         .resolve_entity(ExternalIdentityField::at("ExternalIdentityField"), ext)
-        .map_err(|_| HandlerResult::DomainDenied(()))?;
+        .map_err(|_| HandlerFailure::Domain(()))?;
     let status = reader
         .field(&mapping, MappingStatusField::at("MappingStatusField"))
-        .map_err(HandlerResult::ExecutionDenied)?;
+        .map_err(HandlerFailure::Execution)?;
     if status != Some(WorthQueryPrincipalMappingStatus::Enabled) {
-        return Err(HandlerResult::DomainDenied(()));
+        return Err(HandlerFailure::Domain(()));
     }
     let mut targets = reader
         .relations_from(MappingTarget::reference(), &mapping)
-        .map_err(|_| HandlerResult::DomainDenied(()))?;
+        .map_err(|_| HandlerFailure::Domain(()))?;
     if targets.len() != 1 {
-        return Err(HandlerResult::DomainDenied(()));
+        return Err(HandlerFailure::Domain(()));
     }
     Ok(targets.pop().unwrap().into_to())
 }
@@ -266,19 +263,19 @@ impl OperationHandler<SharedProjectSchema, RevokeProjectAccessBinding> for Revok
         &self,
         input: &RevokeProjectInput,
         reader: &mut DecisionReader<'_, '_, '_, SharedProjectSchema, RevokeProjectAccessBinding>,
-    ) -> HandlerResult<WorthQueryInvariantMutationTarget<SharedProjectSchema, ProjectGrant>, ()>
+    ) -> Result<WorthQueryInvariantMutationTarget<SharedProjectSchema, ProjectGrant>, HandlerFailure<()>>
     {
         let grant = match reader.resolve_entity(GrantIdField::at("GrantId"), input.grant_id.clone())
         {
             Ok(g) => g,
-            Err(cause) => return HandlerResult::ExecutionDenied(cause),
+            Err(cause) => return Err(HandlerFailure::Execution(cause)),
         };
         if let Err(cause) = reader.field(&grant, GrantActiveField::at("GrantActive")) {
-            return HandlerResult::ExecutionDenied(cause);
+            return Err(HandlerFailure::Execution(cause));
         }
         match reader.mutation_target(&grant) {
-            Ok(target) => HandlerResult::Completed(target),
-            Err(cause) => HandlerResult::ExecutionDenied(cause),
+            Ok(target) => Ok(target),
+            Err(cause) => Err(HandlerFailure::Execution(cause)),
         }
     }
     fn build_candidate(
@@ -286,14 +283,14 @@ impl OperationHandler<SharedProjectSchema, RevokeProjectAccessBinding> for Revok
         _: &RevokeProjectInput,
         target: WorthQueryInvariantMutationTarget<SharedProjectSchema, ProjectGrant>,
         writer: &mut CandidateWriter<'_, SharedProjectSchema, RevokeProjectAccessBinding>,
-    ) -> HandlerResult<u64, ()> {
+    ) -> Result<u64, HandlerFailure<()>> {
         let entity = match writer.projected_entity(&target) {
             Ok(e) => e,
-            Err(c) => return HandlerResult::ExecutionDenied(HandlerExecutionDenial::new(c)),
+            Err(c) => return Err(HandlerFailure::Execution(HandlerExecutionDenial::new(c))),
         };
         match writer.write_field(&entity, GrantActiveField::at("GrantActive"), false) {
-            Ok(()) => HandlerResult::Completed(1),
-            Err(c) => HandlerResult::ExecutionDenied(HandlerExecutionDenial::new(c)),
+            Ok(()) => Ok(1),
+            Err(c) => Err(HandlerFailure::Execution(HandlerExecutionDenial::new(c))),
         }
     }
 }

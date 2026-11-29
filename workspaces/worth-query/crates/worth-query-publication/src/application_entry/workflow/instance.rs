@@ -270,7 +270,7 @@ phase: &worth_query_execution::facade::application_contribution::WorthQueryAdvan
     /// lifecycle action with its key.
     #[allow(clippy::type_complexity)]
     fn prepare_instance<'workflow, Spec, Prepared>(
-        mut self,
+        self,
 phase: &worth_query_execution::facade::application_contribution::WorthQueryAdvancementPhase<'_>,
         workflow: impl Into<WorthQueryWorkflowVocabulary<'workflow, Schema, Spec>>,
         prepare: impl FnOnce(
@@ -310,11 +310,11 @@ phase: &worth_query_execution::facade::application_contribution::WorthQueryAdvan
             .select(phase, )
             .map_err(WorthQueryApplicationRequestMutationDenial::ProductSelection)
             .map_err(WorthQueryWorkflowInstancePreparationDenial::RequestAdmission)?;
-        let staged = self.stage().map_err(WorthQueryWorkflowInstancePreparationDenial::RequestAdmission)?;
-        let identities = self
+        let (admitted_request, staged) = self.stage();
+        let identities = admitted_request
             .identities()
             .map_err(WorthQueryWorkflowInstancePreparationDenial::RequestAdmission)?;
-        let mutation = authorization::prepare_capability_selected(phase, &self, &identities, staged, &selected)
+        let mutation = authorization::prepare_capability_selected(phase, &admitted_request, &identities, staged, &selected)
             .map_err(WorthQueryWorkflowInstancePreparationDenial::RequestAdmission)?;
         let prepared = prepare(
             &selected,

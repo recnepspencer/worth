@@ -7,15 +7,15 @@ impl OperationHandler<Schema, Binding> for Handler {
         &self,
         input: &AttemptInput,
         reader: &mut DecisionReader<'_, '_, '_, Schema, Binding>,
-    ) -> HandlerResult<Decision, Denial> {
+    ) -> Result<Decision, HandlerFailure<Denial>> {
         if *reader.idempotency_key() != input.attempt {
-            return HandlerResult::DomainDenied(Denial::AttemptKeyMismatch);
+            return Err(HandlerFailure::Domain(Denial::AttemptKeyMismatch));
         }
         if input.proposal.format_version != 1 {
-            return HandlerResult::DomainDenied(Denial::UnsupportedVersion);
+            return Err(HandlerFailure::Domain(Denial::UnsupportedVersion));
         }
         if input.proposal.intents.is_empty() {
-            return HandlerResult::DomainDenied(Denial::EmptyProposal);
+            return Err(HandlerFailure::Domain(Denial::EmptyProposal));
         }
         let model = reader.scope().clone();
         let id = model.entity_id();
@@ -28,7 +28,7 @@ impl OperationHandler<Schema, Binding> for Handler {
             || occurrence != input.proposal.model.occurrence
             || input.reference.model != input.proposal.model
         {
-            return HandlerResult::DomainDenied(Denial::ModelMismatch);
+            return Err(HandlerFailure::Domain(Denial::ModelMismatch));
         }
         let observed = (|| -> Result<_, HandlerExecutionDenial> {
             if reader.field(&model, ModelName::at("ModelName"))?
@@ -92,9 +92,9 @@ impl OperationHandler<Schema, Binding> for Handler {
             }))
         })();
         match observed {
-            Ok(Ok(decision)) => HandlerResult::Completed(decision),
-            Ok(Err(cause)) => HandlerResult::DomainDenied(cause),
-            Err(cause) => HandlerResult::ExecutionDenied(cause),
+            Ok(Ok(decision)) => Ok(decision),
+            Ok(Err(cause)) => Err(HandlerFailure::Domain(cause)),
+            Err(cause) => Err(HandlerFailure::Execution(cause)),
         }
     }
     fn build_candidate(
@@ -102,7 +102,7 @@ impl OperationHandler<Schema, Binding> for Handler {
         input: &AttemptInput,
         decision: Decision,
         writer: &mut CandidateWriter<'_, Schema, Binding>,
-    ) -> HandlerResult<Registered, Denial> {
+    ) -> Result<Registered, HandlerFailure<Denial>> {
         let applied = (|| -> Result<(), HandlerExecutionDenial> {
             let model = writer
                 .projected_entity(&decision.model)
@@ -135,8 +135,8 @@ impl OperationHandler<Schema, Binding> for Handler {
             Ok(())
         })();
         match applied {
-            Ok(()) => HandlerResult::Completed(Registered),
-            Err(cause) => HandlerResult::ExecutionDenied(cause),
+            Ok(()) => Ok(Registered),
+            Err(cause) => Err(HandlerFailure::Execution(cause)),
         }
     }
 }

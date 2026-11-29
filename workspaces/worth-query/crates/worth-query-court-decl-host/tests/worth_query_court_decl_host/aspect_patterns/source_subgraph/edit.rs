@@ -1,3 +1,4 @@
+use worth_query_host::facade::primary_graph::HandlerFailure;
 use super::*;
 #[derive(Clone, Debug, WorthValue)]
 #[worth_value(crate = "worth_query_decl::facade::application_schema")]
@@ -36,13 +37,13 @@ macro_rules! edit_binding {
             );
             pub struct Handler;
             impl OperationHandler<Schema, Binding> for Handler {
-                fn decide(&self, input: &Intent, reader: &mut DecisionReader<'_, '_, '_, Schema, Binding>) -> HandlerResult<WorthQueryInvariantMutationTarget<Schema, $entity>, Denial> {
+                fn decide(&self, input: &Intent, reader: &mut DecisionReader<'_, '_, '_, Schema, Binding>) -> Result<WorthQueryInvariantMutationTarget<Schema, $entity>, HandlerFailure<Denial>> {
                     let result = (|| { let entity = reader.resolve_entity($key::at(stringify!($key)), input.0.key.clone())?; reader.field(&entity, $value::at(stringify!($value)))?; reader.mutation_target(&entity) })();
-                    match result { Ok(target) => HandlerResult::Completed(target), Err(error) => HandlerResult::ExecutionDenied(error) }
+                    match result { Ok(target) => Ok(target), Err(error) => Err(HandlerFailure::Execution(error)) }
                 }
-                fn build_candidate(&self, input: &Intent, target: WorthQueryInvariantMutationTarget<Schema, $entity>, writer: &mut CandidateWriter<'_, Schema, Binding>) -> HandlerResult<Edited, Denial> {
+                fn build_candidate(&self, input: &Intent, target: WorthQueryInvariantMutationTarget<Schema, $entity>, writer: &mut CandidateWriter<'_, Schema, Binding>) -> Result<Edited, HandlerFailure<Denial>> {
                     let result = writer.projected_entity(&target).and_then(|entity| writer.write_field(&entity, $value::at(stringify!($value)), input.0.value));
-                    match result { Ok(()) => HandlerResult::Completed(Edited), Err(error) => HandlerResult::ExecutionDenied(HandlerExecutionDenial::new(error)) }
+                    match result { Ok(()) => Ok(Edited), Err(error) => Err(HandlerFailure::Execution(HandlerExecutionDenial::new(error))) }
                 }
             }
         }

@@ -96,12 +96,12 @@ where
                 .unwrap_or_else(std::sync::PoisonError::into_inner);
             if retained
                 .as_ref()
-                .is_some_and(|value| value.is::<RetainedAuthoredStageResult<B::Result>>())
+                .is_some_and(|value| matches!(value, AuthoredStageRun::Candidate(_)))
             {
                 *retained = None;
             }
         }
-        let refuse = |detail: String| {
+        let refuse = |detail: &'static str| {
             WorthQueryOutputDemandDenial::new(
                 WorthQueryOutputDemandDenialKind::AuthoredStageRefused {
                     ordinal: self.ordinal,
@@ -111,8 +111,12 @@ where
             )
         };
         let stopped = |cause: WorthQueryApplicationCommitOutcome| {
-            let denial = refuse(format!("stage protocol: {cause:?}"));
+            use crate::domain_computation::primary_graph::WorthQueryApplicationUncommitted;
+            let denial = refuse("authored stage protocol");
             match cause.landed() {
+                Err(WorthQueryApplicationUncommitted::Denied(cause)) => {
+                    denial.with_authored_stage_cause(cause)
+                }
                 Err(cause) => denial.with_uncommitted(cause),
                 Ok(_) => denial,
             }
@@ -120,16 +124,20 @@ where
         let mut admission = self.execution_admission(context)?;
         if admission.operation.scope_entity_id() != self.source {
             return Err(refuse(
-                "the admitted stage source changed before candidate execution".into(),
+                "the admitted stage source changed before candidate execution",
             ));
         }
         let identities = self
             .key
             .stage_with_encoded_input::<S, B>(&self.input, self.ordinal)
-            .map_err(|cause| refuse(format!("stage identity: {cause:?}")))?;
+            .map_err(|cause| {
+                refuse("authored stage identity").with_authored_stage_cause(
+                    super::stage_encoding_denial::StageEncodingDenial::Identity(cause),
+                )
+            })?;
         let source_binding = admission.bind_source(
             WorthQueryApplicationIdempotencyBinding::for_authored_stage_identities(&identities)
-                .expect("canonical stage identities"),
+                .ok_or_else(|| refuse("authored stage has no canonical position"))?,
         );
         admission.consume_source(context)?;
         let planned = self
@@ -161,13 +169,13 @@ where
                 .lock()
                 .unwrap_or_else(std::sync::PoisonError::into_inner)
                 .get_or_insert_with(|| {
-                    Box::new(AuthoredStageExecutionDenial {
-                        identity: *identities.edit_stage_identity().expect("canonical stage"),
+                    AuthoredStageRun::ExecutionDenied(AuthoredStageExecutionDenial {
+                        identity: self.identity,
                         binding: B::IDENTITY,
                         cause,
                     })
                 });
-            refuse("stage execution refused".into())
+            refuse("stage execution refused")
         };
         let mut completed = match outcome
             .map_err(|cause| stopped_stage(AuthoredStageExecutionCause::Request(cause)))?
@@ -177,14 +185,11 @@ where
                 self.result
                     .lock()
                     .unwrap_or_else(std::sync::PoisonError::into_inner)
-                    .get_or_insert_with(|| {
-                        Box::new(AuthoredStageDomainDenial {
-                            identity: *identities.edit_stage_identity().expect("canonical stage"),
-                            binding: B::IDENTITY,
-                            denial: Box::new(denial),
-                        })
+                    .get_or_insert_with(|| AuthoredStageRun::DomainDenied {
+                        identity: self.identity,
+                        denial,
                     });
-                return Err(refuse("domain denial".into()));
+                return Err(refuse("domain denial"));
             }
             HandlerResult::Cancelled => {
                 return Err(stopped_stage(AuthoredStageExecutionCause::Cancelled))
@@ -199,17 +204,17 @@ where
         if let Some(expected) = self.footprint() {
             if completed
                 .candidate_footprint(execution)
-                .map_err(|cause| refuse(format!("candidate footprint: {cause:?}")))?
+                .map_err(|cause| refuse("candidate footprint").with_authored_stage_cause(cause))?
                 .as_ref()
                 != Some(&expected)
             {
-                return Err(refuse(
-                    "the cold candidate changed its admitted footprint".into(),
-                ));
+                return Err(refuse("the cold candidate changed its admitted footprint"));
             }
             completed
                 .require_planned_support(context.application, execution, Some(candidate))
-                .map_err(|cause| refuse(format!("planned authored support: {cause:?}")))?;
+                .map_err(|cause| {
+                    refuse("planned authored support").with_authored_stage_cause(cause)
+                })?;
         }
         let (program, result) = completed.into_parts();
         let program = program
@@ -268,9 +273,9 @@ where
             .result
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner) =
-            Some(Box::new(RetainedAuthoredStageResult {
+            Some(AuthoredStageRun::Candidate(RetainedAuthoredStageResult {
                 result,
-                identity: *identities.edit_stage_identity().expect("canonical stage"),
+                identity: self.identity,
                 receipt: None,
             }));
         Ok(inspected)
@@ -310,7 +315,10 @@ where
                 .lock()
                 .unwrap_or_else(std::sync::PoisonError::into_inner)
                 .as_mut()
-                .and_then(|value| value.downcast_mut::<RetainedAuthoredStageResult<B::Result>>())
+                .and_then(|value| match value {
+                    AuthoredStageRun::Candidate(value) => Some(value),
+                    _ => None,
+                })
         {
             value.receipt = Some(receipt.clone());
         }

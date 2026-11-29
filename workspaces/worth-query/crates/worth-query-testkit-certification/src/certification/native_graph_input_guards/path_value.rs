@@ -46,7 +46,7 @@ pub fn body() -> ApplicationOperationBody<Schema, Bump, BumpRow> {
             &next,
         )
         .unwrap()
-        .assign_input(RowValue::at("RowValue"), "value")
+        .assign_input(RowValue::at("RowValue"), worth_query_host::facade::declaration::application_schema::InputMember::required("value", |input: &BumpRow| &input.value))
         .unwrap()
         .create_in_scope(Audit::reference(), "revision-audit")
         .unwrap()

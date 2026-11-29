@@ -7,12 +7,12 @@ impl<Schema: BirthSchema> OperationHandler<Schema, $binding> for Handler {
         &self,
          $input: &Input,
          $reader: &mut DecisionReader<'_, '_, '_, Schema, $binding>,
-    ) -> HandlerResult<Decision<Schema>, PlanarMutationDenial> {
+    ) -> Result<Decision<Schema>, HandlerFailure<PlanarMutationDenial>> {
         let source = match (|| -> Result<_, HandlerExecutionDenial> { $prepare })() {
             Ok(source) => source,
-            Err(stop) => return HandlerResult::ExecutionDenied(stop),
+            Err(stop) => return Err(stop.into()),
         };
-        HandlerResult::Completed(Decision {
+        Ok(Decision {
             source,
             node: None,
             present: None,
@@ -27,7 +27,7 @@ impl<Schema: BirthSchema> OperationHandler<Schema, $binding> for Handler {
          $input: &Input,
          $decision: Decision<Schema>,
          $writer: &mut CandidateWriter<'_, Schema, $binding>,
-    ) -> HandlerResult<PlanarAdjustmentResult, PlanarMutationDenial> {
+    ) -> Result<PlanarAdjustmentResult, HandlerFailure<PlanarMutationDenial>> {
         let result = (|| {
             $apply
             let key = |suffix| format!("{}:{suffix}", $input.scope_key);
@@ -94,10 +94,10 @@ impl<Schema: BirthSchema> OperationHandler<Schema, $binding> for Handler {
             Ok::<_, HandlerExecutionDenial>(())
         })();
         match result {
-            Ok(()) => HandlerResult::Completed(PlanarAdjustmentResult {
+            Ok(()) => Ok(PlanarAdjustmentResult {
                 changed_vertices: 4,
             }),
-            Err(stop) => HandlerResult::ExecutionDenied(stop),
+            Err(stop) => Err(stop.into()),
         }
     }
 }

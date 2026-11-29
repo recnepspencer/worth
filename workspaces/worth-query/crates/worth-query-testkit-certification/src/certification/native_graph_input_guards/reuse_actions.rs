@@ -70,7 +70,7 @@ pub fn body() -> ApplicationOperationBody<Schema, Reuse, Select> {
             &next,
         )
         .unwrap()
-        .assign_input(RowValue::at("RowValue"), "row_value")
+        .assign_input(RowValue::at("RowValue"), worth_query_host::facade::declaration::application_schema::InputMember::required("row_value", |input: &Select| &input.row_value))
         .unwrap()
         .create_in_scope(Snapshot::reference(), "snapshot")
         .unwrap()

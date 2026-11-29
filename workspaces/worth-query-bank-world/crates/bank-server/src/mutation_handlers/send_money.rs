@@ -4,7 +4,7 @@ use bank_domain::proposals::{
 use bank_domain::schema::{BankSchema, MoneyMovementResult, SendMoney, SendMoneyMutationBinding};
 
 use worth_query_host::facade::primary_graph::{
-    CandidateWriter, DecisionReader, HandlerExecutionDenial, HandlerResult, OperationHandler,
+    CandidateWriter, DecisionReader, HandlerExecutionDenial, HandlerFailure, OperationHandler,
 };
 
 use super::journal::author_journal;
@@ -24,12 +24,12 @@ impl OperationHandler<BankSchema, SendMoneyMutationBinding> for SendMoneyHandler
         &self,
         input: &SendMoney,
         reader: &mut DecisionReader<'_, '_, '_, BankSchema, SendMoneyMutationBinding>,
-    ) -> HandlerResult<BankInvariantApprovedProposal, BankProposalDenial> {
+    ) -> Result<BankInvariantApprovedProposal, HandlerFailure<BankProposalDenial>> {
         let source = reader.scope().clone();
         let decision = match project_send_money_decision(reader.reader(), &source, input) {
             Ok(decision) => decision,
             Err(error) => {
-                return HandlerResult::ExecutionDenied(HandlerExecutionDenial::new(error))
+                return Err(HandlerFailure::Execution(HandlerExecutionDenial::new(error)))
             }
         };
         match BankProposalEngine::prepare_send_money_from_decision(
@@ -38,8 +38,8 @@ impl OperationHandler<BankSchema, SendMoneyMutationBinding> for SendMoneyHandler
             reader.idempotency_key(),
             input,
         ) {
-            Ok(proposal) => HandlerResult::Completed(proposal),
-            Err(denial) => HandlerResult::DomainDenied(denial),
+            Ok(proposal) => Ok(proposal),
+            Err(denial) => Err(HandlerFailure::Domain(denial)),
         }
     }
 
@@ -48,22 +48,22 @@ impl OperationHandler<BankSchema, SendMoneyMutationBinding> for SendMoneyHandler
         _: &SendMoney,
         decision: BankInvariantApprovedProposal,
         candidate: &mut CandidateWriter<'_, BankSchema, SendMoneyMutationBinding>,
-    ) -> HandlerResult<MoneyMovementResult, BankProposalDenial> {
+    ) -> Result<MoneyMovementResult, HandlerFailure<BankProposalDenial>> {
         let [BankProposedEffect::AppendJournal(journal)] = decision.effects() else {
-            return HandlerResult::ExecutionDenied(HandlerExecutionDenial::new(
+            return Err(HandlerFailure::Execution(HandlerExecutionDenial::new(
                 InvalidSendMoneyCandidate,
-            ));
+            )));
         };
         let entity = match author_journal(candidate, journal, decision.proposed_snapshot()) {
             Ok(entity) => entity,
-            Err(error) => return HandlerResult::ExecutionDenied(error),
+            Err(error) => return Err(HandlerFailure::Execution(error)),
         };
         if let Err(error) =
             candidate.create_output::<bank_domain::schema::SendMoneyJournal>(&entity)
         {
-            return HandlerResult::ExecutionDenied(HandlerExecutionDenial::new(error));
+            return Err(HandlerFailure::Execution(HandlerExecutionDenial::new(error)));
         }
-        HandlerResult::Completed(MoneyMovementResult {
+        Ok(MoneyMovementResult {
             journal: journal.id(),
         })
     }

@@ -31,15 +31,15 @@ impl OperationHandler<Schema, Binding> for Handler {
         &self,
         input: &Control,
         reader: &mut DecisionReader<'_, '_, '_, Schema, Binding>,
-    ) -> HandlerResult<Target, Denial> {
+    ) -> Result<Target, HandlerFailure<Denial>> {
         let result = (|| {
             let node = reader.resolve_entity(Key::at("Key"), input.key.clone())?;
             reader.field(&node, Width::at("Width"))?;
             reader.mutation_target(&node)
         })();
         match result {
-            Ok(target) => HandlerResult::Completed(target),
-            Err(error) => HandlerResult::ExecutionDenied(error),
+            Ok(target) => Ok(target),
+            Err(error) => Err(HandlerFailure::Execution(error)),
         }
     }
     fn build_candidate(
@@ -47,14 +47,14 @@ impl OperationHandler<Schema, Binding> for Handler {
         input: &Control,
         target: Target,
         writer: &mut CandidateWriter<'_, Schema, Binding>,
-    ) -> HandlerResult<(), Denial> {
+    ) -> Result<(), HandlerFailure<Denial>> {
         let result = (|| {
             let node = writer.projected_entity(&target)?;
             writer.write_field(&node, Width::at("Width"), input.width)
         })();
         match result {
-            Ok(()) => HandlerResult::Completed(()),
-            Err(error) => HandlerResult::ExecutionDenied(HandlerExecutionDenial::new(error)),
+            Ok(()) => Ok(()),
+            Err(error) => Err(HandlerFailure::Execution(HandlerExecutionDenial::new(error))),
         }
     }
 }
