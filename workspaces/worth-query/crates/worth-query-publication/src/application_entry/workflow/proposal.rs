@@ -76,18 +76,6 @@ impl WorthQueryWorkflowProposalPreparationDenial {
     }
 }
 
-impl std::fmt::Display for WorthQueryWorkflowProposalPreparationDenial {
-    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(
-            formatter,
-            "workflow proposal preparation denied: {:?}",
-            self.kind()
-        )
-    }
-}
-
-impl std::error::Error for WorthQueryWorkflowProposalPreparationDenial {}
-
 impl<'application, 'principal, 'scope, 'key, Schema, Intent, SourcePreparation>
     WorthQueryApplicationMutationRequestWithIdempotency<'application, 'principal, 'scope, 'key, Schema, Intent, SourcePreparation>
 where
@@ -270,3 +258,14 @@ where
 }
 
 mod ordinary;
+
+worth_query_admission::query_denial_report!(
+    WorthQueryWorkflowProposalPreparationDenial, "query.workflow.proposal", "The workflow proposal could not be prepared.",
+    match {
+        Self::RequestAdmission(cause) => (from cause),
+        Self::Inputs(cause) => (from cause),
+        Self::IdempotencyResolution(cause) => (from cause),
+        Self::RuntimeMismatch | Self::InstanceBranchMismatch => (Authorization),
+        Self::ProposalPreparation(_) => (InvalidInput),
+    }
+);

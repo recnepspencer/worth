@@ -145,3 +145,36 @@ pub enum WorthQueryOutputDemandRecoveryPosture {
 #[cfg(test)]
 #[path = "kind_inline_type_budget.rs"]
 pub mod inline_type_budget;
+
+worth_query_admission::query_denial_report!(
+    WorthQueryOutputDemandDenialKind, "query.output_demand", "The output demand was refused.",
+    match {
+        Self::DurableStateAdmission(cause) => (from cause),
+        Self::WorldRecovery(cause) => (from cause),
+        Self::RecoveryPublication(cause) => (from cause),
+        Self::PublicationReceipt(cause) => (from cause),
+        Self::ExecutionRequest(cause) => (from cause),
+        Self::SourcePrincipal(cause) => (from cause),
+        Self::SourceQueryAdmission(cause) => (from cause),
+        Self::SourceQueryExecution(cause) => (from cause),
+        Self::RequestAuthorization(cause) => (from cause),
+        Self::ProductSelection(cause) => (from cause),
+        Self::CurrentPublication(cause) => (from cause.as_ref()),
+        Self::Cancelled => (Cancelled),
+        Self::TimedOut => (DeadlineElapsed),
+        Self::PublicationStale | Self::Superseded => (Conflict, Retry(RetryHint::AfterBasisAdvance)),
+        Self::WorkBudgetExceeded | Self::ProducerRouteRoundBudgetExceeded{..} | Self::ProducerAttemptRoundBudgetExceeded{..} | Self::RetentionBudgetExceeded | Self::PublicationCapacityExceeded => (Exhausted),
+        Self::CurrentControlBusy | Self::ManagedIndexSourceDenied | Self::SchedulingDeferred => (Unavailable, Retry(RetryHint::AfterBackoff)),
+        Self::ManagedCleanupRequired(_) => (Indeterminate),
+        Self::ForeignSource | Self::ForeignDemand | Self::ForeignSettlement => (Authorization),
+        Self::ObligationPublication(cause) => (from cause),
+        Self::ObservationRead(_) | Self::ProductDelivery(_) | Self::CorrespondenceDelivery(_) | Self::BridgeConditional(_) | Self::SourceQueryInstallation(_) | Self::ProducerUnavailable | Self::SchedulingRejected | Self::RetainedBasisUnavailable => (Unavailable),
+        Self::DiscoveryConnection(_) => (InvalidInput),
+        Self::ProducerDomainDenied => (Invariant),
+        Self::SourceScope(_) | Self::MissingApplicableProducer | Self::Closed => (NotFound),
+        Self::AuthoredStageRefused{..} | Self::AmbiguousApplicableProducer | Self::CyclicRequiredOutputOccurrences{..} | Self::RequiredOutputParentUnavailable{..} | Self::RequiredSuccessorStateUnavailable | Self::RetainedVerificationFactUnavailable(_) | Self::SettlementProvenance(_) | Self::IncompleteDependencyCoverage | Self::ManagedSourceExpansionUnsupported | Self::UnobservedWrite(_) => (Defect),
+        Self::ConflictingIntent{..} | Self::SupersededSelectionDropped{..} | Self::DuplicatePerformedSource | Self::NoEffect => (Conflict),
+    }
+);
+
+use worth_execution::report::{Disposition::Retry, RetryHint};

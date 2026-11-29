@@ -1,4 +1,5 @@
 //! Descriptive diagnostics derive solely from the actual native physical receipt.
+use worth_query_host::facade::{DiagnosticDetail, ReportProjection};
 pub(super) fn describe(
     receipt: &worth_query_host::facade::primary_graph::WorthQueryApplicationManagedCleanupReceipt,
 ) -> super::super::protocol::BankHttpNativeCleanupDescription {
@@ -14,9 +15,10 @@ pub(super) fn describe(
 pub(super) fn failure(
     cause: &worth_query_host::facade::primary_graph::WorthQueryMutationCleanupFailure,
 ) -> super::super::protocol::BankHttpNativeCleanupFailureDescription {
+    let report = cause.to_operator_report(DiagnosticDetail::Redacted);
     super::super::protocol::BankHttpNativeCleanupFailureDescription {
         run_identity: cause.run_identity().into(),
-        graph_session_identity: format!("{:?}", cause.session_identity()),
-        failure: format!("{:?}", cause.kind()),
+        graph_session_identity: cause.session_identity().as_u64().to_string(),
+        failure: report.summary().to_owned(),
     }
 }

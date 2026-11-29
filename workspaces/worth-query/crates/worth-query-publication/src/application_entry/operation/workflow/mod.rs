@@ -94,3 +94,11 @@ pub enum WorthQueryWorkflowOperationDenial {
 #[cfg(test)]
 #[path = "mod_inline_type_budget.rs"]
 pub(crate) mod inline_type_budget;
+
+worth_query_admission::query_denial_report!(
+    WorthQueryWorkflowOperationDenial, "query.workflow.operation", "The workflow operation was refused.",
+    match {
+        Self::Source(cause) => (from cause),
+        Self::Recovery(cause) => (from cause),
+    }
+);

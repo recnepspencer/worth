@@ -316,7 +316,7 @@ projection_conversion!(WorthQueryInvariantProjectionTraversalDenial);
 
 impl std::fmt::Display for BankEstateDisbursementProjectionDenial {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(formatter, "{self:?}")
+        formatter.write_str("The estate disbursement projection was refused.")
     }
 }
 

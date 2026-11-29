@@ -121,3 +121,18 @@ impl<S: ApplicationSchema, I: ApplicationMutationIntent<S>> std::fmt::Debug
             .finish_non_exhaustive()
     }
 }
+
+worth_query_admission::query_denial_report!(
+    WorthQueryOperationInputCaptureRetryDenial, "query.operation.capture_retry", "The operation input could not be captured again.",
+    match {
+        Self::FreshRequestMismatch => (Authorization),
+        Self::Capture => (Unavailable),
+    }
+);
+
+worth_query_admission::query_denial_report!(
+    impl [S: ApplicationSchema + 'static, I: ApplicationMutationIntent<S> + 'static]
+    WorthQueryOperationInputCaptureRefusal<S, I>,
+    "query.operation.input_capture_refused", "The operation input could not be captured.",
+    match { Self { denial, .. } => (from denial) }
+);

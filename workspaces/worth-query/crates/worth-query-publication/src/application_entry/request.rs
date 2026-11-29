@@ -321,3 +321,11 @@ fn collect_owned_inline_type_sizes(census: &mut crate::inline_type_sizes::Census
     }
     program_outputs::inline_type_budget::collect(census);
 }
+
+worth_query_admission::query_denial_report!(
+    WorthQueryApplicationHistorySelectionDenial, "query.request.history_selection", "The application history could not be selected.",
+    match {
+        Self::ProductSelection(cause) => (from cause),
+        Self::CommitUnavailable => (NotFound),
+    }
+);

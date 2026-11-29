@@ -237,11 +237,7 @@ fn resolve_aspect_groups(
     let registration = target
         .schema_registry()
         .entity_registration(kind_id)
-        .map_err(|cause| {
-            schema_denial(format!(
-                "target entity `{entity_name}` registration missing: {cause:?}"
-            ))
-        })?;
+        .map_err(|_| schema_denial("The target entity is missing its registration.".to_owned()))?;
 
     let aspect_count = count_distinct_runs(defaults, |d| d.aspect());
     reserve_retained(

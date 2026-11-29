@@ -226,3 +226,12 @@ impl<Schema: ApplicationSchema, Program> WorthQueryHostSession<'_, Schema, Progr
         request.inspect_in_session(self, source)
     }
 }
+
+worth_query_admission::query_denial_report!(
+    WorthQuerySourceProvenanceDenial, "query.host.provenance", "Source provenance could not be read.",
+    match {
+        Self::Admission(cause) => (from cause),
+        Self::ForeignBranch => (Authorization),
+        Self::Inspection(cause) => (from cause),
+    }
+);

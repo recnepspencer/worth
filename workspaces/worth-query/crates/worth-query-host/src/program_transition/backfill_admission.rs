@@ -104,7 +104,7 @@ pub(super) fn work_ceiling_denial(
     };
     WorthQueryPrimaryGraphInstallationDenial::new(
         kind,
-        format!("transition backfill stopped by execution budget: {cause:?}"),
+        "transition backfill stopped by execution budget.".to_owned(),
     )
 }
 

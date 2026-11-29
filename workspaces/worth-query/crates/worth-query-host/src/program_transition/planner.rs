@@ -190,7 +190,7 @@ fn read_schema_basis(
 ) -> Result<(SchemaId, SchemaVersionId), WorthQueryPrimaryGraphInstallationDenial> {
     registry
         .authoritative_schema_basis()
-        .map_err(|cause| schema_denial(format!("{role} schema basis refused: {cause:?}")))?
+        .map_err(|_| schema_denial(format!("{role} schema basis refused")))?
         .ok_or_else(|| schema_denial(format!("{role} schema basis is absent")))
 }
 

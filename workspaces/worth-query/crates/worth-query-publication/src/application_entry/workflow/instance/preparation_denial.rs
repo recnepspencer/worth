@@ -33,33 +33,15 @@ impl WorthQueryWorkflowInstancePreparationDenial {
     }
 }
 
-impl std::fmt::Display for WorthQueryWorkflowInstancePreparationDenial {
-    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        match self {
-            Self::RuntimeMismatch => {
-                formatter.write_str("workflow runtime belongs to another application")
-            }
-            Self::RequestAdmission(denial) => write!(
-                formatter,
-                "workflow instance request was not admitted: {denial}"
-            ),
-            Self::InstancePreparation(denial) => write!(
-                formatter,
-                "workflow instance request did not prepare: {denial}"
-            ),
-        }
-    }
-}
-
-impl std::error::Error for WorthQueryWorkflowInstancePreparationDenial {
-    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
-        match self {
-            Self::RuntimeMismatch => None,
-            Self::RequestAdmission(denial) => Some(denial),
-            Self::InstancePreparation(denial) => Some(denial),
-        }
-    }
-}
 #[cfg(test)]
 #[path = "preparation_denial_inline_type_budget.rs"]
 pub(crate) mod inline_type_budget;
+
+worth_query_admission::query_denial_report!(
+    WorthQueryWorkflowInstancePreparationDenial, "query.workflow.instance", "The workflow instance could not be prepared.",
+    match {
+        Self::RequestAdmission(cause) => (from cause),
+        Self::RuntimeMismatch => (Authorization),
+        Self::InstancePreparation(_) => (InvalidInput),
+    }
+);

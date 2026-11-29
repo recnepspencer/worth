@@ -21,8 +21,9 @@ use super::fixture::{
     BRANCH, ESTATE, GRANT, INSTITUTION, REVIEWER, UNRELATED_GOVERNANCE_GRANT,
 };
 use crate::{
-    BankApplicationQueryDenial, BankAuthenticatedPrincipal, BankCommitDenialKind,
-    BankCommitDenialStage, BankEstateProgressionDenial, BankReadControls,
+    BankApplicationQueryDenial, BankAuthenticatedPrincipal, BankEstateProgressionDenial,
+    BankReadControls, WorthQueryApplicationCommitDenialKind,
+    WorthQueryApplicationCommitDenialStage,
 };
 
 mod delegation_request;
@@ -98,8 +99,8 @@ fn public_delegation_creates_the_exact_narrowed_child_and_retries_idempotently()
     assert!(matches!(
         drift,
         CommandCourtOutcome::Denied {
-            kind: BankCommitDenialKind::IdempotencyIntentDrift,
-            stage: BankCommitDenialStage::Idempotency,
+            kind: WorthQueryApplicationCommitDenialKind::IdempotencyIntentDrift,
+            stage: WorthQueryApplicationCommitDenialStage::Idempotency,
         }
     ));
 
@@ -333,8 +334,8 @@ fn assert_governance_denied(fixture: &CapabilityFixture, principal: &BankAuthent
     };
     assert!(matches!(
         denial.kind(),
-        crate::BankAuthorizationDenialKind::CapabilityAuthorizationMissing
-            | crate::BankAuthorizationDenialKind::DelegationRejected
+        crate::WorthQueryOperationAuthorizationDenialKind::Refused(worth_query_host::facade::primary_graph::WorthQueryOperationAuthorizationRefusalKind::CapabilityAuthorizationMissing)
+            | crate::WorthQueryOperationAuthorizationDenialKind::Refused(worth_query_host::facade::primary_graph::WorthQueryOperationAuthorizationRefusalKind::DelegationRejected)
     ));
 }
 

@@ -168,3 +168,41 @@ impl WorthQueryRecoveryHandleDenial {
         }
     }
 }
+
+worth_query_admission::query_denial_report!(
+    WorthQueryRecoveryHandleDenialKind, "query.recovery.handle", "The recovery handle did not admit the operation.",
+    match {
+        Self::OriginalRead(cause) => (from cause),
+        Self::CompletionExecutionRequest(cause) => (from cause),
+        Self::AdmissionAuthorization(cause) => (from cause),
+        Self::DurableStateAdmission(cause) => (from cause),
+        Self::CompletionExecutionDenied{kind:cause,..} => (from cause),
+        Self::CompletionExecutionControlStopped{kind:cause,..} => (from cause),
+        Self::AdmissionCancelled => (Cancelled),
+        Self::AdmissionDeadlineExceeded => (DeadlineElapsed),
+        Self::AdmissionAuthenticationExpired => (Authorization, Retry(RetryHint::WithFreshAuthority)),
+        Self::StaleIncarnation => (Conflict, Retry(RetryHint::AfterBasisAdvance)),
+        Self::UnresolvedExternalPosture => (Indeterminate),
+        Self::ProvenNoEffect(_) => (ExternalEffect),
+        Self::RecoveryNotAdmitted | Self::SchemaMismatch | Self::BranchMismatch | Self::ApplicationBindingGenerationMismatch | Self::OperationMismatch | Self::GovernedInputMismatch | Self::ForeignIdempotencyRead | Self::CorrelationMismatch | Self::CompatibilityGenerationMismatch | Self::ForeignPrincipal | Self::ForeignRuntime | Self::ForeignBranchEqualOrdinal | Self::CompensationNotAdmitted | Self::ReconciliationNotAdmitted | Self::FreshAuthorityDenied | Self::DisclosureAdmissionRequired => (Authorization),
+        Self::RecoveryAlreadyMinted | Self::AlreadyTerminal | Self::AlreadyCompleted => (Conflict),
+        Self::CompletionPublicationPending | Self::TerminalIndexUnavailable => (Unavailable, Retry(RetryHint::AfterBackoff)),
+        Self::DurableClaimPublication | Self::RetainedMaterialUnavailable | Self::DispatchOutboxMissing | Self::TransportNotInstalled | Self::DispatchOwnerReadDenied(_) | Self::TimeObservationDenied => (Unavailable),
+        Self::CompletionStagingCardinalityOverflow | Self::CanonicalDerivationDenied | Self::AttemptAdmissionDenied(_) => (Defect),
+        Self::CompletionAllocationDenied{..} | Self::CompletionInputDirectoryAllocationDenied{..} => (Exhausted),
+        Self::Expired => (NotFound),
+    }
+);
+
+use worth_execution::report::{Disposition::Retry, RetryHint};
+
+worth_query_admission::query_denial_report!(WorthQueryRecoveryHandleDenial, denial => {
+    use worth_query_admission::integration::denial_report::DenialDescription;
+    match denial.source() {
+        Some(WorthQueryRecoverySourceDenial::Original(cause)) => DenialDescription::forward(cause),
+        _ => DenialDescription::forward(&denial.kind),
+    }
+}; denial => match denial.source() {
+    Some(WorthQueryRecoverySourceDenial::Original(cause)) => Some(cause),
+    _ => Some(&denial.kind),
+});

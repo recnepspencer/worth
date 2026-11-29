@@ -68,14 +68,6 @@ impl WorthQueryPrincipalRegistryRefusal {
     }
 }
 
-impl std::fmt::Display for WorthQueryPrincipalRegistryRefusal {
-    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        formatter.write_str(self.message())
-    }
-}
-
-impl std::error::Error for WorthQueryPrincipalRegistryRefusal {}
-
 /// Declares a schema's runtime principal registry in module `module`.
 ///
 /// ```text
@@ -165,3 +157,12 @@ macro_rules! worth_query_principal_registry {
         }
     };
 }
+
+worth_query_admission::query_denial_report!(
+    WorthQueryPrincipalRegistryRefusal, "query.host.principal_registry", "The principal registry refused the request.",
+    match {
+        Self::IdentityAlreadyOnboarded | Self::PrincipalIdentityTaken => (Conflict),
+        Self::IdentityNotOnboarded => (NotFound),
+        Self::InvalidAccountKey => (InvalidInput),
+    }
+);

@@ -71,13 +71,11 @@ fn mapping_contract_pending_execution_preserves_the_actor_that_can_act() {
             "request path: {kind:?}"
         );
         assert_eq!(
-            crate::http::server::estate_denial::estate_denial(
-                bank_server::BankEstateProgressionDenial::Idempotency(
-                    bank_server::BankEstateIdempotencyResolutionDenial::ExecutionDenied(Ok(kind))
-                )
+            crate::http::server::query_denial::original_receipt(
+                worth_query_host::facade::primary_graph::WorthQueryApplicationIdempotencyResolutionDenialKind::ExecutionDenied(Ok(kind))
             ),
             expected,
-            "estate path: {kind:?}"
+            "original receipt path: {kind:?}"
         );
     }
 }

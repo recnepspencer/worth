@@ -203,7 +203,7 @@ pub enum AuthentikOidcConfigurationError {
 
 impl std::fmt::Display for AuthentikOidcConfigurationError {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(formatter, "invalid Authentik OIDC configuration: {self:?}")
+        formatter.write_str("Authentik OIDC configuration is invalid.")
     }
 }
 

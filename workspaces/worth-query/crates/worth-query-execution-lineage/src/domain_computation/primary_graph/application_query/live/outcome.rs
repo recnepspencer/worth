@@ -112,3 +112,33 @@ impl WorthQueryApplicationLiveOverflow {
         self.missed_commit_count
     }
 }
+
+worth_query_admission::query_denial_report!(WorthQueryApplicationLiveOpenDenialKind, denial => {
+    use worth_query_admission::query_denial_description as describe;
+    use worth_execution::report::{Disposition, RetryHint};
+    let (class, disposition) = match denial {
+        Self::Content(cause) => return describe!("query.live_open", from cause, "Application live read could not open."),
+        Self::Admission(cause) => return describe!("query.live_open", from cause, "Application live read could not open."),
+        Self::AuthorizationDenied(cause) => return describe!("query.live_open", from cause, "Application live read could not open."),
+        Self::LiveContractMissing | Self::BindingMismatch => (worth_execution::report::DenialClass::Defect, Disposition::Escalate),
+        Self::ForeignAdvancementPhase | Self::BridgeBasisRejected => (worth_execution::report::DenialClass::Authorization, Disposition::Reauthorize),
+        Self::ScopeIdentityUnavailable | Self::BasisReleaseFailed | Self::ProviderVersionUnavailable => (worth_execution::report::DenialClass::Unavailable, Disposition::Retry(RetryHint::AfterBackoff)),
+    };
+    worth_query_admission::integration::denial_report::DenialDescription::new(
+        describe!(@code "query.live_open"), class, "Application live read could not open.",
+    ).with_disposition(disposition)
+}; denial => match denial {
+    Self::Content(cause) => Some(cause),
+    Self::Admission(cause) => Some(cause),
+    Self::AuthorizationDenied(cause) => Some(cause),
+    _ => None,
+});
+
+worth_query_admission::query_denial_report!(WorthQueryApplicationLiveOpenDenial, denial => {
+    use worth_query_admission::integration::denial_report::DenialDescription;
+    denial.authorization_denial().map_or_else(
+        || DenialDescription::forward(&denial.kind),
+        |cause| DenialDescription::forward(cause),
+    )
+}; denial => denial.authorization_denial().map(|cause| cause as &dyn std::error::Error)
+    .or(Some(&denial.kind)));

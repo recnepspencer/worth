@@ -269,14 +269,14 @@ fn assert_mismatched_watch_scope_denied(
         )
         .unwrap();
     assert!(server.serve_once(Duration::from_secs(2)).unwrap());
-    assert_eq!(
+    assert!(matches!(
         alice
             .recv_watch_open::<SharedProjectSchema, MismatchedWatchScopeProgram>()
             .err(),
         Some(SharedAccessDenial::AuthorizationRefused(
             AuthorizationRefusalReason::CapabilityDenied
-        )),
-    );
+        ))
+    ));
     assert_eq!(server.active_watch_count(), 0);
     server.close();
     home.close(&execution).unwrap().reclaim();

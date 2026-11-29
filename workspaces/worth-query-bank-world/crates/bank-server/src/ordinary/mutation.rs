@@ -8,9 +8,8 @@ pub use continuation::{
 };
 pub use controls::BankMutationControls;
 pub use outcome::{
-    BankAuthorizationDenial, BankAuthorizationDenialKind, BankEntityResolutionDenial,
-    BankEntityResolutionDenialKind, BankOperationInstallationDenial,
-    BankOperationInstallationDenialKind,
+    BankAuthorizationDenial, WorthQueryApplicationOperationInstallationDenialKind,
+    WorthQueryOperationAuthorizationDenialKind,
 };
 pub use query::{
     mutations, BankMutation, BankMutationForPrincipal, BankMutationPreconditionDenial,

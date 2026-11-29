@@ -326,3 +326,12 @@ where
         close_in_advancement(self.core, None, None, Some(self.denial), phase)
     }
 }
+
+worth_query_admission::query_denial_report!(
+    WorthQueryProgramOutputCloseDenial, "query.program.output.close", "The program output could not close.",
+    match {
+        Self::Execution(cause) => (from cause),
+        Self::Native(cause) => (from cause),
+        Self::FreshRequestMismatch => (Authorization),
+    }
+);

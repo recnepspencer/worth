@@ -5,7 +5,7 @@
 //! specialist principal on recovery re-admission.
 
 pub use bank_external_rail::test_control::FaultScript;
-pub use bank_server::{BankAuthorizationDenialKind, BankEstateProgressionDenial};
+pub use bank_server::{BankEstateProgressionDenial, WorthQueryOperationAuthorizationDenialKind};
 
 pub use super::phase8_cross_gate::world::{
     cross_gate_world_with_clock_and_grant_validity, PATIENT,

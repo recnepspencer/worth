@@ -29,7 +29,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
         let configuration: RailCompletionDeliveryConfiguration = serde_json::from_str(&line)?;
         server
             .install_completion_delivery(configuration)
-            .map_err(|denial| format!("completion installation denied: {denial:?}"))?;
+            .map_err(|_| "Completion installation was refused.")?;
         println!("COMPLETION_DELIVERY_READY");
         std::io::stdout().flush()?;
     }

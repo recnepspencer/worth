@@ -11,12 +11,14 @@ pub enum WorthQuerySigningOwnerInstallationDenial {
     ProgramUnavailable,
     AlreadyInstalled,
 }
-impl std::fmt::Display for WorthQuerySigningOwnerInstallationDenial {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "signing owner installation denied: {self:?}")
+worth_query_admission::query_denial_report!(
+    WorthQuerySigningOwnerInstallationDenial, "query.signing.installation", "The signing owner could not be installed.",
+    match {
+        Self::ForeignSchema => (Authorization),
+        Self::ProgramUnavailable => (NotFound),
+        Self::AlreadyInstalled => (Conflict),
     }
-}
-impl std::error::Error for WorthQuerySigningOwnerInstallationDenial {}
+);
 
 impl<Schema: ApplicationSchema, Program> WorthQueryProgramApplicationRuntime<Schema, Program> {
     /// Installs once for an exact rostered revision; replacement is never allowed.

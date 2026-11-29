@@ -162,14 +162,27 @@ impl WorthQueryApplicationIdempotencyResolutionDenial {
     }
 }
 
-impl std::fmt::Display for WorthQueryApplicationIdempotencyResolutionDenial {
-    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(
-            formatter,
-            "application idempotency resolution denied: {:?}",
-            self.kind
-        )
+worth_query_admission::query_denial_report!(
+    WorthQueryApplicationIdempotencyResolutionDenialKind, "query.idempotency", "Idempotency resolution was refused.",
+    match {
+        Self::Authorization(cause) => (from cause),
+        Self::ExecutionDenied(Ok(cause)) => (from cause),
+        Self::ExecutionDenied(Err(cause)) => (from cause),
+        Self::OriginalEffectReleased => (Conflict),
+        Self::PreparationBusy | Self::ActiveSnapshotCapacityExhausted{..} | Self::RetentionCapacityExhausted | Self::ProviderUnavailable => (Unavailable, Retry(RetryHint::AfterBackoff)),
+        Self::RetentionIdentityExhausted | Self::SnapshotIdentityExhausted => (Exhausted),
+        Self::ForeignAdmission => (Authorization),
+        Self::RecordedIntentUnverifiable => (Indeterminate),
     }
-}
+);
 
-impl std::error::Error for WorthQueryApplicationIdempotencyResolutionDenial {}
+use worth_execution::report::{Disposition::Retry, RetryHint};
+
+worth_query_admission::query_denial_report!(WorthQueryApplicationIdempotencyResolutionDenial, denial => {
+    use worth_query_admission::integration::denial_report::DenialDescription;
+    denial.authorization().map_or_else(
+        || DenialDescription::forward(&denial.kind),
+        |cause| DenialDescription::forward(cause),
+    )
+}; denial => denial.authorization().map(|cause| cause as &dyn std::error::Error)
+    .or(Some(&denial.kind)));

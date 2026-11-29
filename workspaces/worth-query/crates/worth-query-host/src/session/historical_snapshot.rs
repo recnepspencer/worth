@@ -110,3 +110,11 @@ impl<'home, Schema: ApplicationSchema, Program> WorthQueryHostSession<'home, Sch
         })
     }
 }
+
+worth_query_admission::query_denial_report!(
+    WorthQuerySessionHistoricalSnapshotDenial, "query.host.session.historical_snapshot", "The historical snapshot could not be selected.",
+    match {
+        Self::ExecutionRequest(cause) => (from cause),
+        Self::History(cause) => (from cause),
+    }
+);

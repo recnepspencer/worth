@@ -131,7 +131,11 @@ fn estate_preview_rejects_a_foreign_product_occurrence() {
     };
     assert!(matches!(
         denial,
-        BankApplicationQueryDenial::ProductSelection(BankProductSelectionDenialKind::ForeignOwner)
+        BankApplicationQueryDenial::ProductSelection(
+            WorthQueryProductBranchAdmissionDenial::Refused(
+                WorthQueryProductBranchAdmissionRefusalKind::ForeignOwner
+            )
+        )
     ));
     assert!(session.discard().unwrap().discarded());
 }
@@ -155,7 +159,7 @@ fn missing_capability_fails_the_public_governance_query_at_capability_admission(
         BankApplicationQueryDenial::CapabilityAdmission(denial) => {
             assert_eq!(
                 denial.kind(),
-                BankAuthorizationDenialKind::CapabilityGrantMissing,
+                WorthQueryOperationAuthorizationDenialKind::Refused(worth_query_host::facade::primary_graph::WorthQueryOperationAuthorizationRefusalKind::CapabilityGrantMissing),
                 "{denial:#?}"
             );
             assert_eq!(denial.contributing_cause_count(), 1);

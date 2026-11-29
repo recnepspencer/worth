@@ -32,12 +32,6 @@ pub enum WorthQueryWorkflowBirthBindingDenial {
     /// The input or logical key could not be canonically encoded.
     Identity(ApplicationMutationIdentityDenial),
 }
-impl std::fmt::Display for WorthQueryWorkflowBirthBindingDenial {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "workflow birth binding denied: {self:?}")
-    }
-}
-impl std::error::Error for WorthQueryWorkflowBirthBindingDenial {}
 
 impl<'application, 'principal, 'scope, 'key, Schema, Intent, SourcePreparation>
     WorthQueryApplicationMutationRequestWithIdempotency<'application, 'principal, 'scope, 'key, Schema, Intent, SourcePreparation>
@@ -93,3 +87,11 @@ where Schema: ApplicationSchema, Intent: ApplicationMutationIntent<Schema> + Clo
         Ok(self.bind_workflow_birth(*required.identity_bytes(), input, required.authority_slot()))
     }
 }
+
+worth_query_admission::query_denial_report!(
+    WorthQueryWorkflowBirthBindingDenial, "query.workflow.birth_binding", "The initial workflow operation could not be bound.",
+    match {
+        Self::RuntimeMismatch | Self::RequirementMismatch => (Authorization),
+        Self::Identity(_) => (InvalidInput),
+    }
+);

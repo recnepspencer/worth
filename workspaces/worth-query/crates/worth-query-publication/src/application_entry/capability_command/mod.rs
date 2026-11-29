@@ -141,3 +141,14 @@ pub enum WorthQueryCapabilityCommandAdvance<Command, Completed, Terminal, D> {
     Completed(Completed),
     Terminal(Terminal),
 }
+
+worth_query_admission::query_denial_report!(
+    impl [D: worth_execution::report::Reportable] WorthQueryCapabilityCommandDenial<D>,
+    "query.capability.command", "The capability command could not proceed.",
+    match {
+        Self::FreshRequestMismatch => (Authorization),
+        Self::Native(cause) => (from cause),
+        Self::Execution(cause) => (from cause),
+        Self::Cleanup(cause) => (from cause),
+    }
+);

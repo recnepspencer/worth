@@ -73,17 +73,17 @@ impl WorthQueryWorkflowAdvancePreparationDenial {
     }
 }
 
-impl std::fmt::Display for WorthQueryWorkflowAdvancePreparationDenial {
-    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(
-            formatter,
-            "workflow advance preparation denied: {:?}",
-            self.kind()
-        )
-    }
-}
-
-impl std::error::Error for WorthQueryWorkflowAdvancePreparationDenial {}
 #[cfg(test)]
 #[path = "preparation_denial_inline_type_budget.rs"]
 pub(crate) mod inline_type_budget;
+
+worth_query_admission::query_denial_report!(
+    WorthQueryWorkflowAdvancePreparationDenial, "query.workflow.advance", "The workflow advance could not be prepared.",
+    match {
+        Self::RequestAdmission(cause) => (from cause),
+        Self::Authentication(cause) => (from cause),
+        Self::RuntimeMismatch | Self::AwaitingActor(_) => (Authorization),
+        Self::ApprovalBodyRequired | Self::ApprovalBodyUnavailable | Self::BackActionUnavailable | Self::TerminationActionUnavailable => (NotFound),
+        Self::ApprovalBody(_) | Self::TransitionPreparation(_) => (InvalidInput),
+    }
+);

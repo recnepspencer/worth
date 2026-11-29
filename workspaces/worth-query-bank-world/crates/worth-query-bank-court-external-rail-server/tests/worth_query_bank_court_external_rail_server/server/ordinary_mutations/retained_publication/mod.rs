@@ -198,8 +198,8 @@ fn owning_deposit_and_replay_deliver_the_original_retained_commit() {
         denied,
         Err(BankApplicationQueryDenial::Admission(error))
             if error.kind()
-                == BankApplicationQueryAdmissionDenialKind::Authorization(
-                    BankAuthorizationDenialKind::PermissionDenied
+                == WorthQueryApplicationQueryAdmissionDenialKind::Authorization(
+                    WorthQueryOperationAuthorizationDenialKind::Refused(worth_query_host::facade::primary_graph::WorthQueryOperationAuthorizationRefusalKind::PermissionDenied)
                 )
     ));
     assert!(performed.close(&deposit_request).is_ok());

@@ -94,7 +94,7 @@ impl std::fmt::Display for BankHttpProcessCloseRefused {
             }
             Self::IdentityInUse(_) => f.write_str("Bank Home still has an HTTP identity borrower"),
             Self::Memory(_) => f.write_str("Bank process requires an owned Directory Home"),
-            Self::Home(refusal) => write!(f, "Bank Home close refused: {refusal:?}"),
+            Self::Home(refusal) => write!(f, "Bank Home close refused. {refusal}"),
         }
     }
 }

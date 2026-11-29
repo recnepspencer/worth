@@ -104,18 +104,6 @@ impl WorthQueryApplicationRequestQueryDenial {
     }
 }
 
-impl std::fmt::Display for WorthQueryApplicationRequestQueryDenial {
-    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(
-            formatter,
-            "application request query denied: {:?}",
-            self.kind()
-        )
-    }
-}
-
-impl std::error::Error for WorthQueryApplicationRequestQueryDenial {}
-
 /// The kind of a `WorthQueryApplicationRequestMutationDenial`, without its detail.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum WorthQueryApplicationRequestMutationDenialKind {
@@ -340,18 +328,6 @@ const fn idempotency_kind(
     }
 }
 
-impl std::fmt::Display for WorthQueryApplicationRequestMutationDenial {
-    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(
-            formatter,
-            "application mutation request denied: {:?}",
-            self.kind()
-        )
-    }
-}
-
-impl std::error::Error for WorthQueryApplicationRequestMutationDenial {}
-
 #[cfg(test)]
 #[path = "denial/idempotency_kind_tests.rs"]
 mod idempotency_kind_tests;
@@ -378,3 +354,5 @@ mod advancement_tests {
 #[cfg(test)]
 #[path = "denial_inline_type_budget.rs"]
 pub(crate) mod inline_type_budget;
+
+mod report;

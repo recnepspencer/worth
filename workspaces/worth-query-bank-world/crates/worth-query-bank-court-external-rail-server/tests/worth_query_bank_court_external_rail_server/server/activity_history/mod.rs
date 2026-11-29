@@ -99,7 +99,7 @@ fn activity_continuation_cannot_cross_account_scope() {
         crossed,
         Err(BankApplicationQueryDenial::Admission(denial))
             if denial.kind()
-                == BankApplicationQueryAdmissionDenialKind::ContinuationScopeMismatch
+                == WorthQueryApplicationQueryAdmissionDenialKind::ContinuationScopeMismatch
     ));
 }
 
@@ -131,7 +131,7 @@ fn activity_continuation_cannot_cross_runtime_authority() {
         crossed,
         Err(BankApplicationQueryDenial::Admission(denial))
             if denial.kind()
-                == BankApplicationQueryAdmissionDenialKind::ForeignContinuation
+                == WorthQueryApplicationQueryAdmissionDenialKind::ForeignContinuation
     ));
 }
 
@@ -150,7 +150,7 @@ fn oversized_page_denies_before_continuation_plan_authority() {
         denied,
         Err(BankApplicationQueryDenial::Admission(denial))
             if denial.kind()
-                == BankApplicationQueryAdmissionDenialKind::ContinuationPageWidthUnsupported
+                == WorthQueryApplicationQueryAdmissionDenialKind::ContinuationPageWidthUnsupported
     ));
 }
 
@@ -215,7 +215,7 @@ fn revocation_before_resume_denies_fresh_page_admission() {
         Err(BankApplicationQueryDenial::Admission(denial))
             if matches!(
                 denial.kind(),
-                BankApplicationQueryAdmissionDenialKind::Authorization(_)
+                WorthQueryApplicationQueryAdmissionDenialKind::Authorization(_)
             )
     ));
 }

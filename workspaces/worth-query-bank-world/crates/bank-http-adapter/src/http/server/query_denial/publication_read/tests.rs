@@ -45,16 +45,11 @@ fn current_publication_carrier_keeps_original_control_and_content_instructions()
             context: ErrorContext::new(RelationalSubsystem::Transaction, ErrorOperation::Commit),
             commit_log: Default::default(),
         };
-        let bank: BankApplicationOutputSettlementDenialKind =
-            WorthQueryOutputDemandDenialKind::CurrentPublication(Box::new(original.clone())).into();
-        assert_eq!(
-            bank,
-            BankApplicationOutputSettlementDenialKind::CurrentPublication(Box::new(original))
-        );
+        let bank = WorthQueryOutputDemandDenialKind::CurrentPublication(Box::new(original.clone()));
         let answer = query_denial(BankApplicationQueryDenial::OutputSettlement(bank));
         assert_eq!(answer, expected);
         assert_eq!(
-            crate::http::server::routes::response_status(answer.kind).as_u16(),
+            crate::http::server::operator_denial::response_status(answer.kind).as_u16(),
             status
         );
     }

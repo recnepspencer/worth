@@ -289,7 +289,7 @@ fn assert_governance_denied(scenario: &str, grant: GrantSpec) {
     };
     assert_eq!(
         denial.kind(),
-        crate::BankAuthorizationDenialKind::CapabilityAuthorizationMissing
+        crate::WorthQueryOperationAuthorizationDenialKind::Refused(worth_query_host::facade::primary_graph::WorthQueryOperationAuthorizationRefusalKind::CapabilityAuthorizationMissing)
     );
 }
 

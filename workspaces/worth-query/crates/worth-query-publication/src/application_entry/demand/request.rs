@@ -60,14 +60,6 @@ pub enum WorthQueryApplicationOutputDemandDenial {
     Closed,
 }
 
-impl std::fmt::Display for WorthQueryApplicationOutputDemandDenial {
-    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(formatter, "application output demand denied: {self:?}")
-    }
-}
-
-impl std::error::Error for WorthQueryApplicationOutputDemandDenial {}
-
 /// A request to demand a declared output. Omitted controls use installed host policy;
 /// explicit controls can only restrict that policy.
 pub struct WorthQueryApplicationOutputDemandRequest<
@@ -161,3 +153,16 @@ mod tests {
 #[cfg(test)]
 #[path = "request_inline_type_budget.rs"]
 pub(crate) mod inline_type_budget;
+
+worth_query_admission::query_denial_report!(
+    WorthQueryApplicationOutputDemandDenial, "query.request.output_demand", "The application output demand was refused.",
+    match {
+        Self::Source(cause) => (from cause),
+        Self::Demand(cause) => (from cause),
+        Self::MissingSource | Self::ProgramOutputUndeclared | Self::Closed => (NotFound),
+        Self::FreshRequestMismatch => (Authorization),
+        Self::Superseded => (Conflict, Retry(RetryHint::AfterBasisAdvance)),
+    }
+);
+
+use worth_execution::report::{Disposition::Retry, RetryHint};

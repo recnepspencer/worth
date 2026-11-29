@@ -357,3 +357,30 @@ where
             .map(WorthQueryTypedLiveSubscription::from_opened)
     }
 }
+
+worth_query_admission::query_denial_report!(
+    WorthQueryTypedLiveRefreshDenial, "query.host.live.refresh", "The live view could not refresh.",
+    match {
+        Self::Next(cause) => (from cause),
+        Self::AuthorizationDenied(cause) => (from cause.as_ref()),
+        Self::ProjectionDenied(cause) => (from cause),
+        Self::ExecutionRequest(cause) => (from cause),
+        Self::StalePrincipal => (Authorization),
+        Self::SessionExpired => (Authorization, Retry(RetryHint::WithFreshAuthority)),
+        Self::StaleScope | Self::Closed | Self::PreviewClosed => (NotFound),
+        Self::Overflow(_) => (Conflict),
+        Self::ResultLimitExceeded => (Exhausted),
+        Self::Cancelled => (Cancelled),
+        Self::DeadlineExceeded => (DeadlineElapsed),
+        Self::Unavailable => (Unavailable, Retry(RetryHint::AfterBackoff)),
+    }
+);
+
+use worth_execution::report::{Disposition::Retry, RetryHint};
+
+worth_query_admission::query_denial_report!(
+    WorthQueryTypedLiveCloseDenial, "query.host.live.close", "The live view could not close.",
+    match {
+        Self::Unavailable => (Unavailable, Retry(RetryHint::AfterBackoff)),
+    }
+);

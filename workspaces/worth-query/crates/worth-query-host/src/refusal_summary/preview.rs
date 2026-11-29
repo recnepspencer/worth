@@ -32,6 +32,7 @@ impl WorthQueryUserFacingRefusal for WorthQueryPreviewForkDenial {
             | Self::NoEffect(_)
             | Self::ReleasedOriginal(_) => PREVIEW_UNSETTLED,
         }
+        .with_report(self)
     }
 }
 
@@ -41,7 +42,8 @@ impl WorthQueryUserFacingRefusal for WorthQueryPreviewAdoptDenial {
             return Summary::with_message(
                 Category::Conflict,
                 "Your data changed after this preview was made. Make a new preview to apply it.",
-            );
+            )
+            .with_report(self);
         }
         match self {
             Self::Advancement(cause) => cause.user_summary(),
@@ -50,6 +52,7 @@ impl WorthQueryUserFacingRefusal for WorthQueryPreviewAdoptDenial {
                 Summary::with_message(Category::Validation, "A read overlay cannot be adopted.")
             }
         }
+        .with_report(self)
     }
 }
 
@@ -64,5 +67,6 @@ impl WorthQueryUserFacingRefusal for WorthQueryPreviewDiscardDenial {
             Self::Close(_) => BUSY,
             Self::ForeignHome => PREVIEW_UNSETTLED,
         }
+        .with_report(self)
     }
 }

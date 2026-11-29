@@ -61,3 +61,17 @@ impl From<worth_query_execution_attempt::facade::domain_computation::primary_gra
         }
     }
 }
+
+worth_query_admission::query_denial_report!(
+    WorthQueryHomeRetirementDenial, "query.home_retirement", "Query could not retire the Home.",
+    match {
+        Self::Execution(cause) => (from cause),
+        Self::Publication(cause) => (from cause),
+        Self::Busy(_) | Self::NativeAlias(_) | Self::NativeObservation(_) | Self::CanonicalSubscription(_) | Self::BridgeBasis(_) | Self::Bridge(_) => (Unavailable, Retry(RetryHint::AfterBackoff)),
+        Self::Unsupported(_) => (InvalidInput),
+        Self::ManagedCleanup(_) | Self::RecoveryCustody(_) | Self::CorrectionRetention(_) | Self::Resource(_) | Self::ConditionalClock(_) | Self::ConditionalBinding(_) | Self::CorrectionMaterial(_) | Self::DispatchCustody(_) => (Unavailable),
+        Self::Handler{..} => (Defect),
+    }
+);
+
+use worth_execution::report::{Disposition::Retry, RetryHint};

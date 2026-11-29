@@ -1,11 +1,10 @@
 use sha2::{Digest, Sha256};
 use worth_foundational::facade::{
-    boundary_evidence, BoundaryArtifactField, BoundaryArtifactId,
-    BoundaryArtifactLocator,
+    boundary_evidence, BoundaryArtifactField, BoundaryArtifactId, BoundaryArtifactLocator,
     FoundationalBoundaryEvidenceFreshnessPosture, FoundationalBoundaryEvidenceProvenanceArtifact,
     FoundationalBoundaryEvidenceProvenanceConstructionDenial,
-    FoundationalBoundaryEvidenceSourceBasis,
-    FoundationalDiagnosticMaterializationDenial, FoundationalProfileProgressionDenial,
+    FoundationalBoundaryEvidenceSourceBasis, FoundationalDiagnosticMaterializationDenial,
+    FoundationalProfileProgressionDenial,
 };
 use worth_proof::TransitionOutcome;
 pub(super) mod profile;
@@ -142,3 +141,11 @@ pub(super) fn current_provenance(
         _ => unreachable!("Foundational provenance construction has no nonterminal outcome"),
     }
 }
+
+worth_query_admission::query_denial_report!(
+    WorthQueryApplicationAuthorizationPublicationDenial, "query.authorization.publication", "Authorization evidence could not be published.",
+    match {
+        Self::OutcomeNotPublishable => (InvalidInput),
+        Self::ProfileAdmission(_) | Self::ProfileMaterialization(_) | Self::Diagnostic(_) | Self::Provenance(_) => (Defect),
+    }
+);

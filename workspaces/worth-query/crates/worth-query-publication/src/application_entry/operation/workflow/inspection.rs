@@ -123,3 +123,12 @@ where
         })
     }
 }
+
+worth_query_admission::query_denial_report!(
+    WorthQueryWorkflowSourceInspectionDenial, "query.workflow.source_inspection", "The workflow source could not be inspected.",
+    match {
+        Self::Opening(cause) => (from cause),
+        Self::Inspection(cause) => (from cause),
+        Self::SourceEvidenceUnavailable | Self::Owner(_) => (Unavailable),
+    }
+);

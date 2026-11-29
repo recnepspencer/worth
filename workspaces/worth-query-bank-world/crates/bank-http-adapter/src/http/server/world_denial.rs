@@ -4,88 +4,52 @@ use super::super::protocol::{
 };
 use worth_query_host::facade::primary_graph::{
     CompanionPreflightStop, CurrentProductReadDependencyDenial, NoEffectCause,
-    RelationalOperationInterruption, RelationalPublicationDeferred, RelationalPublicationDenial,
+    RelationalPublicationDeferred, RelationalPublicationDenial,
     RelationalPublicationReadDependencyDenial, RuntimeWorldBranchAdmissionDenial,
     RuntimeWorldCorrespondenceAdmissionDenial, RuntimeWorldRecoveryDenial,
-    RuntimeWorldServiceDenial,
 };
+
+use super::operator_denial;
 
 pub(super) fn recovery(cause: RuntimeWorldRecoveryDenial) -> BankHttpDenial {
     use RuntimeWorldRecoveryDenial as D;
     match cause {
-        D::StaleIncarnation => stale(),
         D::HomeProgramTransitionRequired => {
             BankHttpDenial::new(Kind::Unavailable, Next::ContactOperator)
         }
-        D::Busy | D::TooYoung | D::OutputCapacityExhausted | D::CallerCapabilityLive => {
-            unavailable()
-        }
-        D::RecoveredCustodyRequired
-        | D::ContinuationAlreadyCommitted
-        | D::ContinuationAlreadyStarted
-        | D::ReleaseAlreadyStarted
-        | D::OriginalSourceUnavailable
-        | D::OriginalSourceMismatch
-        | D::ReopenRequired
-        | D::OwnerUnavailable(_)
-        | D::ForeignHandle
-        | D::MissingRecord
-        | D::ClockRegressed
-        | D::SettlementRequired
-        | D::SettlementEvidenceUnavailable => operator(),
+        D::TooYoung | D::OutputCapacityExhausted | D::CallerCapabilityLive => unavailable(),
+        D::Busy | D::StaleIncarnation => operator_denial::denial(&cause),
+        _ => operator(),
     }
 }
 
 pub(super) fn native_admission(cause: CompanionPreflightStop) -> BankHttpDenial {
-    use CompanionPreflightStop as D;
-    match cause {
-        D::Execution(cause) => super::relational_execution_denial::denial(cause),
-        D::Interrupted(cause) => match cause.interruption() {
-            RelationalOperationInterruption::Cancelled => cancelled(),
-            RelationalOperationInterruption::TimedOut => deadline(),
-        },
-        D::TopologyPending | D::ManagedSourceNotPrepared => unavailable(),
-        D::ManagedSourceChanged
-        | D::SelectedSourceMismatch
-        | D::SelectedPositionUnavailable { .. }
-        | D::RegistrationChanged => stale(),
-        D::ForeignCell | D::WorkCounterOverflow | D::PreparationMemoryCounterOverflow => operator(),
-    }
+    super::relational_execution_denial::companion(cause)
 }
 
 pub(super) fn publication(cause: NoEffectCause) -> BankHttpDenial {
     match cause {
         NoEffectCause::ExecutionRequest(cause) => super::advancement_denial::request(cause),
-        NoEffectCause::CancelledBeforeEffect => cancelled(),
-        NoEffectCause::DeadlineBeforeEffect => deadline(),
-        NoEffectCause::StaleExpectedProductHead | NoEffectCause::StaleIncarnation => stale(),
-        NoEffectCause::CapacityExhausted => unavailable(),
         NoEffectCause::CurrentReadDependency(cause) => current_read(cause),
         NoEffectCause::RelationalDenied(cause) => match cause.as_ref() {
             RelationalPublicationDenial::CurrentReadDependency(denial) => {
                 current_read(CurrentProductReadDependencyDenial::Native(*denial))
             }
-            RelationalPublicationDenial::CutoverDeadlineElapsed => deadline(),
+            RelationalPublicationDenial::CutoverDeadlineElapsed => {
+                operator_denial::denial(&NoEffectCause::DeadlineBeforeEffect)
+            }
             _ => operator(),
         },
         NoEffectCause::CorrespondenceAdmissionDenied(cause) => correspondence(cause),
-        NoEffectCause::RelationalDeferred(cause) => match cause {
-            RelationalPublicationDeferred::CompanionPreflight(cause) => native_admission(cause),
-            RelationalPublicationDeferred::CompanionRegistrationPending
-            | RelationalPublicationDeferred::CompanionRebindRequired
-            | RelationalPublicationDeferred::PatchPositionReservationContended
-            | RelationalPublicationDeferred::RetentionBackpressure
-            | RelationalPublicationDeferred::CandidateCapacityExhausted { .. }
-            | RelationalPublicationDeferred::PublishedSnapshotCapacityExhausted { .. } => {
-                unavailable()
-            }
-        },
-        NoEffectCause::DurableOpenRequired
-        | NoEffectCause::OwnerDeniedBeforeEffect
-        | NoEffectCause::CorrespondenceRebindRequired
-        | NoEffectCause::ReferenceGenerationExhausted
-        | NoEffectCause::OwnerUnavailable
-        | NoEffectCause::PreEffectFailure => operator(),
+        NoEffectCause::RelationalDeferred(RelationalPublicationDeferred::CompanionPreflight(
+            cause,
+        )) => native_admission(cause),
+        NoEffectCause::RelationalDeferred(_) | NoEffectCause::CapacityExhausted => unavailable(),
+        NoEffectCause::CancelledBeforeEffect
+        | NoEffectCause::DeadlineBeforeEffect
+        | NoEffectCause::StaleExpectedProductHead
+        | NoEffectCause::StaleIncarnation => operator_denial::denial(&cause),
+        _ => operator(),
     }
 }
 
@@ -104,74 +68,37 @@ fn correspondence(cause: RuntimeWorldCorrespondenceAdmissionDenial) -> BankHttpD
 
 pub(super) fn current_read(cause: CurrentProductReadDependencyDenial) -> BankHttpDenial {
     use CurrentProductReadDependencyDenial as D;
+    use RelationalPublicationReadDependencyDenial as Read;
     match cause {
-        D::CutoverDeadlineElapsed => deadline(),
         D::Branch(cause) => branch(cause),
-        D::WorldHeadUnavailable => unavailable(),
-        D::Native(cause) => match cause {
-            RelationalPublicationReadDependencyDenial::NotCurrent => stale(),
-            RelationalPublicationReadDependencyDenial::CandidateUnavailable => unavailable(),
-            RelationalPublicationReadDependencyDenial::EmptySourceUnsupported
-            | RelationalPublicationReadDependencyDenial::ForeignOwner
-            | RelationalPublicationReadDependencyDenial::AlreadyRequired
-            | RelationalPublicationReadDependencyDenial::ConflictingSource => operator(),
-        },
-        D::AlreadyRequired
-        | D::UnsupportedComponentPlan
-        | D::CurrentReadRequired
-        | D::CutoverNotPerformed
-        | D::DurabilityUnsupported => operator(),
-    }
-}
-
-pub(super) fn service(
-    cause: RuntimeWorldServiceDenial<RuntimeWorldBranchAdmissionDenial>,
-) -> BankHttpDenial {
-    match cause {
-        RuntimeWorldServiceDenial::OwnerUnavailable(_) => unavailable(),
-        RuntimeWorldServiceDenial::Denied(cause) => branch(cause),
+        D::WorldHeadUnavailable | D::Native(Read::CandidateUnavailable) => unavailable(),
+        D::CutoverDeadlineElapsed | D::Native(Read::NotCurrent) => operator_denial::denial(&cause),
+        _ => operator(),
     }
 }
 
 fn branch(cause: RuntimeWorldBranchAdmissionDenial) -> BankHttpDenial {
     use RuntimeWorldBranchAdmissionDenial as D;
     match cause {
-        D::CancelledBeforeEffect => cancelled(),
-        D::DeadlineBeforeEffect => deadline(),
         D::OwnerUnavailable | D::CapacityExhausted | D::CustodyCapacityExhausted => unavailable(),
-        D::StaleIncarnation
+        D::RetiredBranch | D::HistoryEntryUnavailable => {
+            BankHttpDenial::new(Kind::Stale, Next::Refresh)
+        }
+        D::CancelledBeforeEffect
+        | D::DeadlineBeforeEffect
+        | D::StaleIncarnation
         | D::StaleSourceHead
-        | D::ForkSourceChanged
-        | D::RetiredBranch
-        | D::HistoryEntryUnavailable => stale(),
-        D::HomeCreationRequestRequired
-        | D::MemoryCreationRequestRequired
-        | D::ProgramSourceRequired
-        | D::ForeignProgramSource
-        | D::ProgramSourceMismatch
-        | D::EmptyNativeForkSource
-        | D::ForeignOwner
-        | D::DuplicateName
-        | D::IdentityExhausted
-        | D::PlansOmitted
-        | D::UnsupportedRetainedSourcePlan => operator(),
+        | D::ForkSourceChanged => operator_denial::denial(&cause),
+        _ => operator(),
     }
 }
 
 fn unavailable() -> BankHttpDenial {
     BankHttpDenial::new(Kind::Unavailable, Next::Retry)
 }
+
 fn operator() -> BankHttpDenial {
     BankHttpDenial::new(Kind::InternalDenied, Next::ContactOperator)
-}
-fn cancelled() -> BankHttpDenial {
-    BankHttpDenial::new(Kind::Cancelled, Next::Retry)
-}
-fn deadline() -> BankHttpDenial {
-    BankHttpDenial::new(Kind::DeadlineExceeded, Next::Retry)
-}
-fn stale() -> BankHttpDenial {
-    BankHttpDenial::new(Kind::Stale, Next::Refresh)
 }
 
 #[cfg(test)]

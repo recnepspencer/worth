@@ -4,8 +4,8 @@ pub use bank_domain::model::{CustomerRole, Money};
 pub use bank_domain::proposals::BankIdempotencyKey;
 pub use bank_domain::schema::{Deposit, GrantAccountAuthorization, RevokeAccountAuthorization};
 pub use bank_server::{
-    mutations, BankApplicationQueryAdmissionDenialKind, BankApplicationQueryDenial,
-    BankMutationControls,
+    mutations, BankApplicationQueryDenial, BankMutationControls,
+    WorthQueryApplicationQueryAdmissionDenialKind,
 };
 
 pub use super::fixture::{

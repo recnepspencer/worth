@@ -229,3 +229,37 @@ impl<Schema: ApplicationSchemaComposition, Program: 'static>
         }
     }
 }
+
+impl<Schema: ApplicationSchemaComposition, Program> OpeningCloseCustody<Schema, Program>
+where
+    Schema: 'static,
+    Program: 'static,
+{
+    fn report_cause(&self) -> &dyn worth_execution::report::Reportable {
+        match self {
+            Self::Unrecovered(home) => home.reason(),
+            Self::Unshared(home) => home.reason(),
+            Self::World { home, .. } => home.reason(),
+            Self::ReleasedQuery(cause) => cause,
+        }
+    }
+}
+
+worth_query_admission::query_denial_report!(
+    impl [Schema: ApplicationSchemaComposition + 'static, Program: 'static]
+    WorthQueryApplicationHomeOpeningCloseRefused<Schema, Program>, denial => {
+        worth_query_admission::query_denial_description!(
+            "query.host.opening.close",
+            from denial.custody.report_cause(),
+            "The refused Home opening could not close."
+        )
+    }
+);
+
+impl<Schema: ApplicationSchemaComposition + 'static, Program: 'static> std::error::Error
+    for WorthQueryApplicationHomeOpeningCloseRefused<Schema, Program>
+{
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        Some(self.custody.report_cause())
+    }
+}

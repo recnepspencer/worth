@@ -1,12 +1,12 @@
 //! Each recovery refusal tells the caller the one action that can succeed.
 
 use super::*;
-use bank_server::BankDurableDispatchRecordDenial as Record;
-use BankCommittedDispatchOutboxReadDenial as Read;
-use BankExternalDispatchAttemptDenial as Attempt;
+use bank_server::WorthQueryDurableDispatchRecordDenial as Record;
 use BankHttpDenialKind as Denial;
 use BankHttpNextAction as Next;
-use BankRecoveryDenialKind as Kind;
+use WorthQueryCommittedDispatchOutboxReadDenial as Read;
+use WorthQueryExternalDispatchAttemptDenial as Attempt;
+use WorthQueryRecoveryHandleDenialKind as Kind;
 
 const OWNER_READS: [(Read, Denial, Next); 13] = [
     (Read::PendingPublication, Denial::Unavailable, Next::Retry),

@@ -7,13 +7,13 @@ use worth_foundational::facade::CanonicalDate;
 use worth_query_host::facade::{
     admission::authenticated_principal::WorthQueryAdmissionClock,
     historical_cursor::{
-        CancellationSource, Disposition, ExecutionRequest, HistoricalBasisRetentionKind,
-        HistoricalCursor, HistoricalReadDenial, Reportable, ResidencyBudget,
-        RetainedBasisTokenDecodeError, SchemaId, SchemaVersionId, SchemaVersionIdentity,
-        SerialMemoryBudget, SerialRequest, RETAINED_BASIS_TOKEN_PREFIX,
+        CancellationSource, ExecutionRequest, HistoricalBasisRetentionKind, HistoricalCursor,
+        HistoricalReadDenial, ResidencyBudget, RetainedBasisTokenDecodeError, SchemaId,
+        SchemaVersionId, SchemaVersionIdentity, SerialMemoryBudget, SerialRequest,
+        RETAINED_BASIS_TOKEN_PREFIX,
     },
     primary_graph::*,
-    WorthQueryApplicationHome, WorthQueryHomeConfig,
+    Disposition, Reportable, WorthQueryApplicationHome, WorthQueryHomeConfig,
 };
 
 use super::actions::SetTaskState;
@@ -103,7 +103,6 @@ fn query_home_retained_basis_cursor_resumes_exact_projected_rows_across_mutation
         None,
     );
     let exec = ExecutionRequest::serial(&serial);
-
     let (receipt, asc_p1_rows, asc_wire, desc_p1_rows, desc_wire, ready_wire) = {
         let home = open_daymark_backlog(&path, &clock);
         let me = owner(&home, &clock);

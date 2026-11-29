@@ -8,8 +8,8 @@ use worth_query_host::facade::primary_graph::{
     WorthQueryApplicationIdempotencyResolutionDenialKind,
     WorthQueryOutputSettlementProvenanceDenial,
 };
-pub(super) fn output_settlement(kind: BankApplicationOutputSettlementDenialKind) -> BankHttpDenial {
-    use BankApplicationOutputSettlementDenialKind as Settlement;
+pub(super) fn output_settlement(kind: WorthQueryOutputDemandDenialKind) -> BankHttpDenial {
+    use WorthQueryOutputDemandDenialKind as Settlement;
     match kind {
         Settlement::ObligationPublication(cause) => obligation_publication(cause),
         Settlement::WorldRecovery(cause) => world_denial::recovery(cause),
@@ -21,7 +21,7 @@ pub(super) fn output_settlement(kind: BankApplicationOutputSettlementDenialKind)
         Settlement::CurrentControlBusy => unavailable(),
         Settlement::ObservationRead(cause) => observation_read::denial(*cause),
         Settlement::CurrentPublication(cause) => publication_read::denial(*cause),
-        Settlement::RetainedVerificationFactUnavailable(cause) => verification(*cause),
+        Settlement::RetainedVerificationFactUnavailable(cause) => verification(cause),
         Settlement::SettlementProvenance(cause) => match cause {
             WorthQueryOutputSettlementProvenanceDenial::OriginalSettlementMissing
             | WorthQueryOutputSettlementProvenanceDenial::ReceiptSettlementMissing
@@ -43,19 +43,27 @@ pub(super) fn output_settlement(kind: BankApplicationOutputSettlementDenialKind)
         Settlement::ExecutionRequest(cause) => {
             crate::http::server::advancement_denial::advancement(cause)
         }
-        Settlement::RelationalExecution(cause) => {
-            crate::http::server::relational_execution_denial::denial(cause)
-        }
         Settlement::ManagedIndexSourceDenied | Settlement::SourceQueryInstallation(_) => {
             unavailable()
         }
         Settlement::SourcePrincipal(_) => stale(),
-        Settlement::SourceScope(kind) => entity(kind),
+        Settlement::SourceScope(kind) => {
+            use worth_query_host::facade::primary_graph::WorthQueryEntityResolutionRefusalKind as Scope;
+            match kind {
+                Scope::UnknownEntity => BankHttpDenial::new(Kind::NotFound, Next::CorrectRequest),
+                Scope::ValueEncodingRejected => malformed(),
+                Scope::ForeignResolutionTruth => stale(),
+                Scope::PrimaryGraphNotInstalled | Scope::FieldNotInstalled | Scope::EqualityIndexUnavailable => unavailable(),
+                Scope::ActiveSnapshotCapacityExhausted { .. } | Scope::SnapshotIdentityExhausted
+                | Scope::RetentionCapacityExhausted | Scope::RetentionIdentityExhausted => exhausted(),
+                _ => internal_denied(),
+            }
+        },
         Settlement::SourceQueryAdmission(kind) => admission(kind),
         Settlement::SourceQueryExecution(kind) => execution(kind),
-        Settlement::RequestAuthorization(kind) => authorization_denial(kind),
-        Settlement::Cancelled => cancelled(),
-        Settlement::TimedOut => deadline(),
+        Settlement::RequestAuthorization(kind) => authorization_denial(
+            worth_query_host::facade::primary_graph::WorthQueryOperationAuthorizationDenialKind::Refused(kind),
+        ),
         Settlement::ProducerDomainDenied | Settlement::DiscoveryConnection(_) => malformed(),
         Settlement::ConflictingIntent { .. } | Settlement::AuthoredStageRefused { .. } => operator(),
         Settlement::Superseded
@@ -65,18 +73,15 @@ pub(super) fn output_settlement(kind: BankApplicationOutputSettlementDenialKind)
         | Settlement::ForeignSettlement
         | Settlement::RetainedBasisUnavailable
         | Settlement::Closed => stale(),
-        Settlement::ProducerRouteRoundBudgetExceeded { .. }
-        | Settlement::ProducerAttemptRoundBudgetExceeded { .. }
-        | Settlement::WorkBudgetExceeded
-        | Settlement::RetentionBudgetExceeded
-        | Settlement::PublicationCapacityExceeded => exhausted(),
         Settlement::MissingApplicableProducer
         | Settlement::AmbiguousApplicableProducer
         | Settlement::ProducerUnavailable
         | Settlement::SchedulingRejected
         | Settlement::SchedulingDeferred
         | Settlement::NoEffect => unavailable(),
-        Settlement::ProductSelection(kind) => product_selection(kind),
+        Settlement::ProductSelection(kind) => product_selection(
+            worth_query_host::facade::primary_graph::WorthQueryProductBranchAdmissionDenial::Refused(kind),
+        ),
         Settlement::CyclicRequiredOutputOccurrences { .. }
         | Settlement::SupersededSelectionDropped { .. }
         | Settlement::RequiredOutputParentUnavailable { .. }
@@ -85,6 +90,7 @@ pub(super) fn output_settlement(kind: BankApplicationOutputSettlementDenialKind)
         | Settlement::IncompleteDependencyCoverage
         | Settlement::ManagedSourceExpansionUnsupported
         | Settlement::UnobservedWrite(_) => internal_denied(),
+        _ => super::super::operator_denial::denial(&kind),
     }
 }
 
@@ -130,7 +136,9 @@ fn obligation_publication(
     }
 }
 
-fn original_receipt(cause: WorthQueryApplicationIdempotencyResolutionDenialKind) -> BankHttpDenial {
+pub(in crate::http::server) fn original_receipt(
+    cause: WorthQueryApplicationIdempotencyResolutionDenialKind,
+) -> BankHttpDenial {
     use WorthQueryApplicationIdempotencyResolutionDenialKind as D;
     match cause {
         D::OriginalEffectReleased => {

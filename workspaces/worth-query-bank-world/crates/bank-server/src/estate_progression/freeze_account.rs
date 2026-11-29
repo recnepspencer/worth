@@ -20,8 +20,8 @@ pub enum BankEstateFreezeProjectionDenial {
     RelatedAccountMismatch,
     MissingAccountStatus,
     AccountNotOpen,
-    DecisionPlan(crate::BankInvariantDecisionPlanDenial),
-    Traversal(crate::BankInvariantProjectionTraversalDenial),
+    DecisionPlan(WorthQueryInvariantDecisionPlanDenial),
+    Traversal(WorthQueryInvariantProjectionTraversalDenial),
 }
 
 pub(crate) fn freeze_command_account(
@@ -66,21 +66,11 @@ pub(crate) fn project_freeze_account(
     Ok(())
 }
 
-impl From<WorthQueryInvariantDecisionPlanDenial> for BankEstateFreezeProjectionDenial {
-    fn from(denial: WorthQueryInvariantDecisionPlanDenial) -> Self {
-        Self::DecisionPlan(crate::BankInvariantDecisionPlanDenial::from_query(
-            denial.kind(),
-        ))
-    }
-}
-
-impl From<WorthQueryInvariantProjectionTraversalDenial> for BankEstateFreezeProjectionDenial {
-    fn from(denial: WorthQueryInvariantProjectionTraversalDenial) -> Self {
-        Self::Traversal(crate::BankInvariantProjectionTraversalDenial::from_query(
-            denial.kind(),
-        ))
-    }
-}
+crate::bank_projection::projection_sources!(
+    BankEstateFreezeProjectionDenial,
+    InvalidInput,
+    worth_query_host::facade::Disposition::CorrectInput
+);
 
 impl std::fmt::Display for BankEstateFreezeProjectionDenial {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -104,5 +94,3 @@ impl std::fmt::Display for BankEstateFreezeProjectionDenial {
         }
     }
 }
-
-impl std::error::Error for BankEstateFreezeProjectionDenial {}

@@ -106,14 +106,6 @@ pub enum WorthQueryTemporalCatchUpDenial {
     ClockPort(WorthQueryConditionalClockObservationDenial),
 }
 
-impl std::fmt::Display for WorthQueryTemporalCatchUpDenial {
-    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(formatter, "temporal catch-up refused: {self:?}")
-    }
-}
-
-impl std::error::Error for WorthQueryTemporalCatchUpDenial {}
-
 /// Descriptive summary of one bounded caller-pumped catch-up run, carrying any
 /// owed granular invalidation delivery batches produced by accepted/duplicate
 /// clock observations when not consumed through a streaming callback.
@@ -254,3 +246,23 @@ impl<Clock> WorthQueryTemporalCatchUpReport<Clock> {
         std::mem::take(&mut self.granular_invalidation_batches)
     }
 }
+
+worth_query_admission::query_denial_report!(
+    WorthQueryTemporalCatchUpClockStop, "query.host.clock.stop", "The catch-up clock stopped.",
+    match {
+        Self::Stale | Self::Reordered => (Conflict),
+        Self::Closed => (NotFound),
+    }
+);
+
+worth_query_admission::query_denial_report!(
+    WorthQueryTemporalCatchUpDenial, "query.host.temporal.catch_up", "Temporal catch-up was refused.",
+    match {
+        Self::ClockAdvance(cause) => (from cause),
+        Self::Advancement(cause) => (from cause),
+        Self::BranchSelection(cause) => (from cause),
+        Self::InvalidMaxSteps{..} => (InvalidInput),
+        Self::ForeignClockHandle => (Authorization),
+        Self::ClockPort(_) => (Unavailable),
+    }
+);

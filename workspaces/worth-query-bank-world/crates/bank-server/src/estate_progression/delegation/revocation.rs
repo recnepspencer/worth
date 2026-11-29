@@ -40,13 +40,13 @@ mod tests;
 
 #[derive(Debug)]
 pub enum BankCapabilityRevocationProjectionDenial {
-    EntityResolution(crate::BankEntityResolutionDenial),
+    EntityResolution(WorthQueryEntityResolutionDenial),
     MissingGrantIdentity,
     GrantIdentityMismatch,
     MissingGrantStatus,
     GrantNotActive,
-    DecisionPlan(crate::BankInvariantDecisionPlanDenial),
-    Traversal(crate::BankInvariantProjectionTraversalDenial),
+    DecisionPlan(WorthQueryInvariantDecisionPlanDenial),
+    Traversal(WorthQueryInvariantProjectionTraversalDenial),
 }
 
 impl std::fmt::Display for BankCapabilityRevocationProjectionDenial {
@@ -64,8 +64,6 @@ impl std::fmt::Display for BankCapabilityRevocationProjectionDenial {
         }
     }
 }
-
-impl std::error::Error for BankCapabilityRevocationProjectionDenial {}
 
 impl BankIdentityRuntime {
     /// Retains one exact revocation command, including its original key and principal.
@@ -239,24 +237,13 @@ fn project_active_estate_grant(
 
 impl From<WorthQueryEntityResolutionDenial> for BankCapabilityRevocationProjectionDenial {
     fn from(denial: WorthQueryEntityResolutionDenial) -> Self {
-        Self::EntityResolution(crate::BankEntityResolutionDenial::from_query(denial.kind()))
+        Self::EntityResolution(denial)
     }
 }
 
-impl From<WorthQueryInvariantDecisionPlanDenial> for BankCapabilityRevocationProjectionDenial {
-    fn from(denial: WorthQueryInvariantDecisionPlanDenial) -> Self {
-        Self::DecisionPlan(crate::BankInvariantDecisionPlanDenial::from_query(
-            denial.kind(),
-        ))
-    }
-}
-
-impl From<WorthQueryInvariantProjectionTraversalDenial>
-    for BankCapabilityRevocationProjectionDenial
-{
-    fn from(denial: WorthQueryInvariantProjectionTraversalDenial) -> Self {
-        Self::Traversal(crate::BankInvariantProjectionTraversalDenial::from_query(
-            denial.kind(),
-        ))
-    }
-}
+crate::bank_projection::projection_sources!(
+    BankCapabilityRevocationProjectionDenial,
+    InvalidInput,
+    worth_query_host::facade::Disposition::CorrectInput,
+    EntityResolution
+);

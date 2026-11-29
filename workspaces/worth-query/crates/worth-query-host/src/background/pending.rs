@@ -190,3 +190,17 @@ impl<T, D> Slot<T, D> {
 fn wake(waker: &Waker) {
     drop(catch_unwind(AssertUnwindSafe(|| waker())));
 }
+
+worth_query_admission::query_denial_report!(
+    impl [Denial: worth_execution::report::Reportable]
+    WorthQueryBackgroundDenial<Denial>,
+    "query.host.background", "The background call could not complete.",
+    match {
+        Self::HomeClosed => (NotFound),
+        Self::Busy => (Unavailable, worth_execution::report::Disposition::Retry(worth_execution::report::RetryHint::AfterBackoff)),
+        Self::Panicked => (Defect),
+        Self::Stopped => (Unavailable),
+        Self::AlreadyTaken => (Conflict),
+        Self::Denied(cause) => (from cause),
+    }
+);

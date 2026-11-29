@@ -35,7 +35,7 @@ fn queued_real_lifecycle_cause_is_cut_off_before_live_payload_and_closes() {
     };
     assert_eq!(
         denial.kind(),
-        crate::BankAuthorizationDenialKind::StaleAuthorization
+        crate::WorthQueryOperationAuthorizationDenialKind::Refused(worth_query_host::facade::primary_graph::WorthQueryOperationAuthorizationRefusalKind::StaleAuthorization)
     );
     assert!(denial.contributing_cause_count() > 0);
     assert!(matches!(
@@ -111,7 +111,7 @@ fn revoked_support_refuses_live_subscription_before_open() {
     };
     assert_eq!(
         denial.kind(),
-        crate::BankAuthorizationDenialKind::StaleAuthorization
+        crate::WorthQueryOperationAuthorizationDenialKind::Refused(worth_query_host::facade::primary_graph::WorthQueryOperationAuthorizationRefusalKind::StaleAuthorization)
     );
     assert_eq!(
         world

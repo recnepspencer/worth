@@ -52,18 +52,6 @@ impl WorthQueryWorkflowDefinitionPublicationPreparationDenial {
     }
 }
 
-impl std::fmt::Display for WorthQueryWorkflowDefinitionPublicationPreparationDenial {
-    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(
-            formatter,
-            "workflow definition publication preparation denied: {:?}",
-            self.kind()
-        )
-    }
-}
-
-impl std::error::Error for WorthQueryWorkflowDefinitionPublicationPreparationDenial {}
-
 impl<'application, 'principal, 'scope, 'key, Schema, Intent, SourcePreparation>
     WorthQueryApplicationMutationRequestWithIdempotency<
         'application,
@@ -171,7 +159,6 @@ where
             idempotency: mutation.idempotency,
         })
 
-
     }
 }
 
@@ -230,3 +217,11 @@ where
 #[path = "publication_inline_type_budget.rs"]
 pub(crate) mod inline_type_budget;
 mod ordinary;
+
+worth_query_admission::query_denial_report!(
+    WorthQueryWorkflowDefinitionPublicationPreparationDenial, "query.workflow.definition_publication", "The workflow definition could not be prepared for publication.",
+    match {
+        Self::RequestAdmission(cause) => (from cause),
+        Self::DefinitionPreparation(_) => (InvalidInput),
+    }
+);

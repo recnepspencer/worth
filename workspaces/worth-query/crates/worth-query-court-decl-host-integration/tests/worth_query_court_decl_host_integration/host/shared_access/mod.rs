@@ -200,23 +200,23 @@ fn run_collaborator_assertions(
         std::thread::yield_now();
     }
     assert_eq!(
-        watch.poll(),
-        Ok(RemoteWatchPollOutcome::Delivered(vec![ProjectStateRow {
+        (watch.poll()).unwrap(),
+        RemoteWatchPollOutcome::Delivered(vec![ProjectStateRow {
             project_key: "Project1".to_owned(),
             version: 11,
-        }]))
+        }])
     );
     barrier.phase2_done.store(true, Ordering::SeqCst);
     while !barrier.phase3_ready.load(Ordering::SeqCst) {
         std::thread::yield_now();
     }
-    assert_eq!(
+    assert!(matches!(
         watch.poll(),
         Err(SharedAccessDenial::AuthorizationRefused(
             AuthorizationRefusalReason::WatchCapabilityRevoked
         ))
-    );
-    assert_eq!(
+    ));
+    assert!(matches!(
         alice.query::<SharedProjectSchema, SharedProjectProgram>(
             &ProjectId::project1(),
             &ProjectQueryParams
@@ -224,7 +224,7 @@ fn run_collaborator_assertions(
         Err(SharedAccessDenial::AuthorizationRefused(
             AuthorizationRefusalReason::CapabilityDenied
         ))
-    );
+    ));
     barrier.client_done.store(true, Ordering::SeqCst);
 }
 
@@ -252,7 +252,7 @@ fn assert_alice_initial_access(
             version: 10
         }]
     );
-    assert_eq!(
+    assert!(matches!(
         alice.query::<SharedProjectSchema, SharedProjectProgram>(
             &ProjectId::project2(),
             &ProjectQueryParams
@@ -260,7 +260,7 @@ fn assert_alice_initial_access(
         Err(SharedAccessDenial::AuthorizationRefused(
             AuthorizationRefusalReason::CapabilityDenied
         ))
-    );
+    ));
     let mut watch = alice
         .watch::<SharedProjectSchema, SharedProjectProgram>(
             &ProjectId::project1(),
@@ -268,7 +268,7 @@ fn assert_alice_initial_access(
         )
         .expect("Alice opens watch on Project1");
     assert_eq!(watch.initial_rows()[0].version, 10);
-    assert_eq!(watch.poll(), Ok(RemoteWatchPollOutcome::Pending));
+    assert_eq!((watch.poll()).unwrap(), RemoteWatchPollOutcome::Pending);
     (alice, watch)
 }
 
@@ -283,7 +283,7 @@ fn assert_bob_read_only(addr: std::net::SocketAddr, bob_token: RemoteAuthToken) 
             .version,
         10
     );
-    assert_eq!(
+    assert!(matches!(
         bob.watch::<SharedProjectSchema, SharedProjectProgram>(
             &ProjectId::project1(),
             &ProjectQueryParams,
@@ -292,7 +292,7 @@ fn assert_bob_read_only(addr: std::net::SocketAddr, bob_token: RemoteAuthToken) 
         Some(SharedAccessDenial::AuthorizationRefused(
             AuthorizationRefusalReason::CapabilityDenied
         ))
-    );
+    ));
 }
 
 fn assert_post_reopen_state(
@@ -310,12 +310,12 @@ fn assert_post_reopen_state(
         )
         .unwrap();
     assert!(server.serve_once(Duration::from_secs(5)).unwrap());
-    assert_eq!(
+    assert!(matches!(
         alice.recv_query::<SharedProjectSchema, SharedProjectProgram>(),
         Err(SharedAccessDenial::AuthorizationRefused(
             AuthorizationRefusalReason::CapabilityDenied
         ))
-    );
+    ));
 
     let mut bob = WorthQueryRemoteClient::connect(addr, bob_token).unwrap();
     bob.send_query::<SharedProjectSchema, SharedProjectProgram>(
@@ -339,10 +339,10 @@ fn assert_post_reopen_state(
         )
         .unwrap();
     assert!(server.serve_once(Duration::from_secs(5)).unwrap());
-    assert_eq!(
+    assert!(matches!(
         stale_bob.recv_query::<SharedProjectSchema, SharedProjectProgram>(),
         Err(SharedAccessDenial::AuthenticationRefused(
             AuthenticationRefusalReason::StaleIncarnation
         ))
-    );
+    ));
 }

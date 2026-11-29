@@ -52,26 +52,6 @@ pub enum WorthQueryWorkflowOperationBindingDenial {
     Identity(ApplicationMutationIdentityDenial),
 }
 
-impl std::fmt::Display for WorthQueryWorkflowOperationBindingDenial {
-    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(formatter, "workflow operation binding denied: {self:?}")
-    }
-}
-
-impl std::error::Error for WorthQueryWorkflowOperationBindingDenial {
-    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
-        match self {
-            Self::ExecutionRequest(cause) => Some(cause),
-            Self::ProductSelection(cause) => Some(cause),
-            Self::ActorContext(cause) => Some(cause.as_ref()),
-            Self::RuntimeMismatch
-            | Self::RequirementMismatch
-            | Self::AuthorityUnavailable
-            | Self::Identity(_) => None,
-        }
-    }
-}
-
 /// Why a performed operation was not accepted as the effect the instance awaits.
 #[derive(Debug)]
 pub enum WorthQueryWorkflowOperationAcceptanceDenial {
@@ -82,21 +62,6 @@ pub enum WorthQueryWorkflowOperationAcceptanceDenial {
     ),
     Attempt(worth_query_execution::facade::primary_graph::WorthQueryApplicationAttemptDenial),
 }
-
-impl std::fmt::Display for WorthQueryWorkflowOperationAcceptanceDenial {
-    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        match self {
-            Self::NotAwaitingOperation => formatter.write_str("workflow is not awaiting operation"),
-            Self::RequirementMismatch => {
-                formatter.write_str("operation receipt does not match the workflow requirement")
-            }
-            Self::Replay(denial) => denial.fmt(formatter),
-            Self::Attempt(denial) => denial.fmt(formatter),
-        }
-    }
-}
-
-impl std::error::Error for WorthQueryWorkflowOperationAcceptanceDenial {}
 
 impl<'application, 'principal, 'scope, 'key, Schema, Intent, SourcePreparation>
     WorthQueryApplicationMutationRequestWithIdempotency<
@@ -365,3 +330,23 @@ mod binding_denial_tests;
 #[cfg(test)]
 #[path = "operation_inline_type_budget.rs"]
 pub(crate) mod inline_type_budget;
+
+worth_query_admission::query_denial_report!(
+    WorthQueryWorkflowOperationBindingDenial, "query.workflow.operation_binding", "The workflow operation could not be bound.",
+    match {
+        Self::ExecutionRequest(cause) => (from cause),
+        Self::ProductSelection(cause) => (from cause),
+        Self::ActorContext(cause) => (from cause.as_ref()),
+        Self::RuntimeMismatch | Self::RequirementMismatch | Self::AuthorityUnavailable => (Authorization),
+        Self::Identity(_) => (InvalidInput),
+    }
+);
+
+worth_query_admission::query_denial_report!(
+    WorthQueryWorkflowOperationAcceptanceDenial, "query.workflow.operation_acceptance", "The workflow operation could not be accepted.",
+    match {
+        Self::Replay(cause) => (from cause),
+        Self::Attempt(cause) => (from cause),
+        Self::NotAwaitingOperation | Self::RequirementMismatch => (Conflict),
+    }
+);

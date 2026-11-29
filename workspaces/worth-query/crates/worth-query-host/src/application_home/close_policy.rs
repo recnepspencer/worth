@@ -266,3 +266,14 @@ fn serial_close_lease(
     let policy = constrain_against_installed_serial(request.policy, installed)?;
     ExecutionResourceLease::serial(LeaseRequest { policy, ..request })
 }
+
+worth_query_admission::query_denial_report!(
+    impl [Owner: 'static, CloseRefused: worth_execution::report::Reportable]
+    WorthQueryHomeClosePolicyRefused<Owner, CloseRefused>,
+    "query.host.close_policy", "The Home could not close with the request policy.",
+    match {
+        Self::Admission { cause, .. } => (from cause),
+        Self::Interrupted { cause, .. } => (from cause),
+        Self::Close(cause) => (from cause),
+    }
+);

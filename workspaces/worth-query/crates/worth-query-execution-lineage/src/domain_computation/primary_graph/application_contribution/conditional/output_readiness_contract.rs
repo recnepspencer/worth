@@ -63,13 +63,10 @@ impl WorthQueryOutputReadinessContractDenial {
     }
 }
 
-impl std::fmt::Display for WorthQueryOutputReadinessContractDenial {
-    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        formatter.write_str(&self.detail)
-    }
-}
-
-impl std::error::Error for WorthQueryOutputReadinessContractDenial {}
+worth_query_admission::query_denial_report!(
+    WorthQueryOutputReadinessContractDenial, "query.output.readiness_contract", "The output readiness contract was refused.",
+    match { Self { .. } => (InvalidInput) }
+);
 
 impl WorthQueryOutputReadinessContractBuilder {
     #[allow(clippy::too_many_arguments)]

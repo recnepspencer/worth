@@ -101,10 +101,10 @@ where
             WorthQueryCancellationSource::new().token(),
             self.clock.clone(),
         );
-        let external = self.adapter.authenticate_local(&scope).map_err(|denial| {
+        let external = self.adapter.authenticate_local(&scope).map_err(|_| {
             WorthQueryTemporalPrincipalFailure::new(
                 WorthQueryTemporalPrincipalFailureKind::AdmissionRejected,
-                format!("{denial:?}"),
+                "Recurring operation refused.".to_owned(),
             )
         })?;
         Ok(WorthQueryTemporalPrincipalAdmission::new(external, scope))

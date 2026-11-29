@@ -177,3 +177,12 @@ where
     let relations = incoming_relations_read(&referenced, first_steps).ok_or_else(not_incoming)?;
     Ok((referenced, relations))
 }
+
+worth_query_admission::query_denial_report!(
+    WorthQueryReferencedByDenial, "query.host.referenced_by", "Incoming references could not be read.",
+    match {
+        Self::Query(cause) => (from cause),
+        Self::NotAnIncomingReference{..} => (InvalidInput),
+        Self::Installation(_) => (Defect),
+    }
+);

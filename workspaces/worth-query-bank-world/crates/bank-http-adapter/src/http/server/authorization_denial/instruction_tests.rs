@@ -1,6 +1,6 @@
 //! A lapse is cleared by the request, a refusal by nothing it can change.
 
-use bank_server::BankAuthorizationDenialKind;
+use bank_server::WorthQueryOperationAuthorizationDenialKind;
 
 use super::super::super::protocol::{BankHttpDenialKind as Kind, BankHttpNextAction as Next};
 use super::authorization_denial;
@@ -9,17 +9,17 @@ use super::authorization_denial;
 fn a_lapse_names_the_action_that_clears_it() {
     for (lapse, kind, next) in [
         (
-            BankAuthorizationDenialKind::Cancelled,
+            WorthQueryOperationAuthorizationDenialKind::Stopped(Err(worth_query_host::facade::primary_graph::WorthQueryProviderSessionControlStopKind::Cancelled)),
             Kind::Cancelled,
             Next::Retry,
         ),
         (
-            BankAuthorizationDenialKind::DeadlineExceeded,
+            WorthQueryOperationAuthorizationDenialKind::Stopped(Err(worth_query_host::facade::primary_graph::WorthQueryProviderSessionControlStopKind::TimedOut)),
             Kind::DeadlineExceeded,
             Next::Retry,
         ),
         (
-            BankAuthorizationDenialKind::ExpiredAuthentication,
+            WorthQueryOperationAuthorizationDenialKind::Refused(worth_query_host::facade::primary_graph::WorthQueryOperationAuthorizationRefusalKind::ExpiredAuthentication),
             Kind::Unauthenticated,
             Next::Authenticate,
         ),
@@ -28,7 +28,7 @@ fn a_lapse_names_the_action_that_clears_it() {
         assert_eq!((denial.kind, denial.next_action), (kind, next), "{lapse:?}");
     }
     assert_eq!(
-        authorization_denial(BankAuthorizationDenialKind::PermissionDenied).next_action,
+        authorization_denial(WorthQueryOperationAuthorizationDenialKind::Refused(worth_query_host::facade::primary_graph::WorthQueryOperationAuthorizationRefusalKind::PermissionDenied)).next_action,
         Next::None
     );
 }
@@ -36,10 +36,10 @@ fn a_lapse_names_the_action_that_clears_it() {
 #[test]
 fn capacity_is_retried_but_spent_identity_asks_for_the_operator() {
     for capacity in [
-        BankAuthorizationDenialKind::ActiveSnapshotCapacityExhausted {
+        WorthQueryOperationAuthorizationDenialKind::Refused(worth_query_host::facade::primary_graph::WorthQueryOperationAuthorizationRefusalKind::ActiveSnapshotCapacityExhausted {
             maximum_active_snapshots: 4,
-        },
-        BankAuthorizationDenialKind::RetentionCapacityExhausted,
+        }),
+        WorthQueryOperationAuthorizationDenialKind::Refused(worth_query_host::facade::primary_graph::WorthQueryOperationAuthorizationRefusalKind::RetentionCapacityExhausted),
     ] {
         let denial = authorization_denial(capacity);
         assert_eq!(
@@ -49,9 +49,9 @@ fn capacity_is_retried_but_spent_identity_asks_for_the_operator() {
         );
     }
     for identity in [
-        BankAuthorizationDenialKind::SnapshotIdentityExhausted,
-        BankAuthorizationDenialKind::RetentionIdentityExhausted,
-        BankAuthorizationDenialKind::AdmissionIdentityExhausted,
+        WorthQueryOperationAuthorizationDenialKind::Refused(worth_query_host::facade::primary_graph::WorthQueryOperationAuthorizationRefusalKind::SnapshotIdentityExhausted),
+        WorthQueryOperationAuthorizationDenialKind::Refused(worth_query_host::facade::primary_graph::WorthQueryOperationAuthorizationRefusalKind::RetentionIdentityExhausted),
+        WorthQueryOperationAuthorizationDenialKind::Refused(worth_query_host::facade::primary_graph::WorthQueryOperationAuthorizationRefusalKind::AdmissionIdentityExhausted),
     ] {
         let denial = authorization_denial(identity);
         assert_eq!(
@@ -64,7 +64,7 @@ fn capacity_is_retried_but_spent_identity_asks_for_the_operator() {
 
 #[test]
 fn an_uninstalled_policy_requires_operator_repair() {
-    let denial = authorization_denial(BankAuthorizationDenialKind::PolicyNotInstalled);
+    let denial = authorization_denial(WorthQueryOperationAuthorizationDenialKind::Refused(worth_query_host::facade::primary_graph::WorthQueryOperationAuthorizationRefusalKind::PolicyNotInstalled));
     assert_eq!(
         (denial.kind, denial.next_action),
         (Kind::Unavailable, Next::ContactOperator)
@@ -123,7 +123,7 @@ fn an_authorization_read_stop_keeps_its_http_disposition() {
         ),
     ] {
         assert_eq!(
-            authorization_denial(BankAuthorizationDenialKind::RelationalExecution(cause)),
+            super::super::relational_execution_denial::denial(cause),
             super::BankHttpDenial::new(kind, next)
         );
     }
@@ -133,27 +133,27 @@ fn an_authorization_read_stop_keeps_its_http_disposition() {
 fn recorded_actor_refusals_distinguish_permission_source_and_capacity() {
     for (cause, kind, next) in [
         (
-            BankAuthorizationDenialKind::WorkflowActorContextRequired,
+            WorthQueryOperationAuthorizationDenialKind::Refused(worth_query_host::facade::primary_graph::WorthQueryOperationAuthorizationRefusalKind::WorkflowActorContextRequired),
             Kind::PermissionDenied,
             Next::None,
         ),
         (
-            BankAuthorizationDenialKind::WorkflowActorAbsent,
+            WorthQueryOperationAuthorizationDenialKind::Refused(worth_query_host::facade::primary_graph::WorthQueryOperationAuthorizationRefusalKind::WorkflowActorAbsent),
             Kind::PermissionDenied,
             Next::None,
         ),
         (
-            BankAuthorizationDenialKind::WorkflowActorComparisonMismatch,
+            WorthQueryOperationAuthorizationDenialKind::Refused(worth_query_host::facade::primary_graph::WorthQueryOperationAuthorizationRefusalKind::WorkflowActorComparisonMismatch),
             Kind::PermissionDenied,
             Next::None,
         ),
         (
-            BankAuthorizationDenialKind::WorkflowActorSourceInvalid,
+            WorthQueryOperationAuthorizationDenialKind::Refused(worth_query_host::facade::primary_graph::WorthQueryOperationAuthorizationRefusalKind::WorkflowActorSourceInvalid),
             Kind::InternalDenied,
             Next::ContactOperator,
         ),
         (
-            BankAuthorizationDenialKind::WorkflowActorEvidenceUnavailable,
+            WorthQueryOperationAuthorizationDenialKind::Refused(worth_query_host::facade::primary_graph::WorthQueryOperationAuthorizationRefusalKind::WorkflowActorEvidenceUnavailable),
             Kind::Unavailable,
             Next::Retry,
         ),
@@ -167,8 +167,8 @@ fn recorded_actor_refusals_distinguish_permission_source_and_capacity() {
 fn stale_incarnation_requires_fresh_authorization_and_provider_capabilities() {
     use worth_query_host::facade::primary_graph::WorthQueryProviderSessionDenialKind as Session;
     for cause in [
-        BankAuthorizationDenialKind::StaleIncarnation,
-        BankAuthorizationDenialKind::ExecutionRequest(Session::StaleIncarnation),
+        WorthQueryOperationAuthorizationDenialKind::Refused(worth_query_host::facade::primary_graph::WorthQueryOperationAuthorizationRefusalKind::StaleIncarnation),
+        WorthQueryOperationAuthorizationDenialKind::Stopped(Ok(Session::StaleIncarnation)),
     ] {
         let denial = authorization_denial(cause);
         assert_eq!(

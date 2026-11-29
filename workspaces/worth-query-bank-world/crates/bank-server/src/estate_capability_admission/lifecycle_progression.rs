@@ -95,7 +95,7 @@ fn governed_view_grant_cannot_substitute_for_request_command_authority() {
     };
     assert_eq!(
         denial.kind(),
-        crate::BankAuthorizationDenialKind::CapabilityAuthorizationMissing
+        crate::WorthQueryOperationAuthorizationDenialKind::Refused(worth_query_host::facade::primary_graph::WorthQueryOperationAuthorizationRefusalKind::CapabilityAuthorizationMissing)
     );
 }
 
@@ -131,7 +131,7 @@ fn request_command_grant_cannot_substitute_for_governed_upper_bound_authority() 
     };
     assert_eq!(
         denial.kind(),
-        crate::BankAuthorizationDenialKind::CapabilityGrantMissing
+        crate::WorthQueryOperationAuthorizationDenialKind::Refused(worth_query_host::facade::primary_graph::WorthQueryOperationAuthorizationRefusalKind::CapabilityGrantMissing)
     );
 }
 
@@ -245,7 +245,7 @@ fn requester_cannot_approve_their_own_elevation() {
     };
     assert_eq!(
         denial.kind(),
-        crate::BankAuthorizationDenialKind::DistinctActorRuleMatched
+        crate::WorthQueryOperationAuthorizationDenialKind::Refused(worth_query_host::facade::primary_graph::WorthQueryOperationAuthorizationRefusalKind::DistinctActorRuleMatched)
     );
 }
 

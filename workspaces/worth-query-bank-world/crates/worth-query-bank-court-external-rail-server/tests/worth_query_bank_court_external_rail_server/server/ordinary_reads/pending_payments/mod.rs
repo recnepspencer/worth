@@ -64,7 +64,7 @@ fn pending_roots_are_identity_ordered_and_result_limited_before_projection() {
     assert!(matches!(
         denial,
         Err(BankApplicationQueryDenial::Execution(denial))
-            if denial.kind() == BankApplicationOneShotDenialKind::ResultLimitExceeded
+            if denial.kind() == WorthQueryApplicationOneShotDenialKind::ResultLimitExceeded
     ));
 }
 

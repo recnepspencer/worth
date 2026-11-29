@@ -41,6 +41,7 @@ impl WorthQueryUserFacingRefusal for WorthQuerySourceProvenanceDenial {
             Self::Inspection(_) if self.is_unsupported_field_shape() => FIELD_DETAIL_UNSUPPORTED,
             Self::Inspection(cause) => inspection(cause),
         }
+        .with_report(self)
     }
 }
 
@@ -87,6 +88,7 @@ impl WorthQueryUserFacingRefusal for WorthQueryReferencedByDenial {
             // An uninstalled or non-reverse query is a declaration defect.
             Self::Installation(_) | Self::NotAnIncomingReference { .. } => INTERNAL,
         }
+        .with_report(self)
     }
 }
 

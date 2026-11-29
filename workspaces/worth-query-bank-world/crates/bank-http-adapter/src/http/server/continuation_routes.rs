@@ -9,8 +9,9 @@ use super::super::protocol::{
     BankHttpAccountActivityResumeRequest, BankHttpDenial, BankHttpDenialKind, BankHttpNextAction,
 };
 use super::continuation_executor::{AdmittedPageRequest, AdmittedResumeRequest};
+use super::operator_denial::response_status;
 use super::request_admission::{RejectedBankHttpRequest, UnadmittedBankHttpRequestBasis};
-use super::routes::{response_status, BankHttpRouteState};
+use super::routes::BankHttpRouteState;
 
 pub(super) async fn page(
     State(state): State<BankHttpRouteState>,

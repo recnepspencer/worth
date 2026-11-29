@@ -54,10 +54,8 @@ async fn main() {
             });
         server
             .install_completion_delivery(configuration)
-            .unwrap_or_else(|denial| {
-                eprintln!(
-                    "bank-external-rail: completion delivery installation denied: {denial:?}"
-                );
+            .unwrap_or_else(|_| {
+                eprintln!("bank-external-rail: completion delivery installation denied");
                 std::process::exit(2);
             });
         println!("COMPLETION_DELIVERY_READY");

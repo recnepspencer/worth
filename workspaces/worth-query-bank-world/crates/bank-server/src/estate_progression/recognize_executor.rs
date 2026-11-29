@@ -28,9 +28,9 @@ pub enum BankExecutorRecognitionProjectionDenial {
     MissingHolderIdentity,
     AuthorityHolderMismatch,
     AlreadyRecognizedExecutor,
-    EntityResolution(crate::BankEntityResolutionDenial),
-    DecisionPlan(crate::BankInvariantDecisionPlanDenial),
-    Traversal(crate::BankInvariantProjectionTraversalDenial),
+    EntityResolution(WorthQueryEntityResolutionDenial),
+    DecisionPlan(WorthQueryInvariantDecisionPlanDenial),
+    Traversal(WorthQueryInvariantProjectionTraversalDenial),
 }
 
 #[derive(Clone, Copy)]
@@ -155,27 +155,16 @@ fn require_authority_holder(
 
 impl From<WorthQueryEntityResolutionDenial> for BankExecutorRecognitionProjectionDenial {
     fn from(denial: WorthQueryEntityResolutionDenial) -> Self {
-        Self::EntityResolution(crate::BankEntityResolutionDenial::from_query(denial.kind()))
+        Self::EntityResolution(denial)
     }
 }
 
-impl From<WorthQueryInvariantDecisionPlanDenial> for BankExecutorRecognitionProjectionDenial {
-    fn from(denial: WorthQueryInvariantDecisionPlanDenial) -> Self {
-        Self::DecisionPlan(crate::BankInvariantDecisionPlanDenial::from_query(
-            denial.kind(),
-        ))
-    }
-}
-
-impl From<WorthQueryInvariantProjectionTraversalDenial>
-    for BankExecutorRecognitionProjectionDenial
-{
-    fn from(denial: WorthQueryInvariantProjectionTraversalDenial) -> Self {
-        Self::Traversal(crate::BankInvariantProjectionTraversalDenial::from_query(
-            denial.kind(),
-        ))
-    }
-}
+crate::bank_projection::projection_sources!(
+    BankExecutorRecognitionProjectionDenial,
+    InvalidInput,
+    worth_query_host::facade::Disposition::CorrectInput,
+    EntityResolution
+);
 
 impl std::fmt::Display for BankExecutorRecognitionProjectionDenial {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -204,5 +193,3 @@ impl std::fmt::Display for BankExecutorRecognitionProjectionDenial {
         }
     }
 }
-
-impl std::error::Error for BankExecutorRecognitionProjectionDenial {}

@@ -18,7 +18,10 @@ fn cloned_receipt_cannot_mint_a_second_recovery_handle() {
         .runtime
         .open_commit_recovery(&copied_receipt)
         .expect_err("one authoritative commit can open only one handle");
-    assert_eq!(denied.kind(), BankRecoveryDenialKind::RecoveryAlreadyMinted);
+    assert_eq!(
+        denied.kind(),
+        WorthQueryRecoveryHandleDenialKind::RecoveryAlreadyMinted
+    );
     drop(handle);
 }
 
@@ -39,7 +42,10 @@ fn a_receipt_committed_by_another_runtime_cannot_mint_a_handle_here() {
         .runtime
         .open_commit_recovery(receipt)
         .expect_err("a runtime cannot open recovery for a foreign commit");
-    assert_eq!(denied.kind(), BankRecoveryDenialKind::ForeignRuntime);
+    assert_eq!(
+        denied.kind(),
+        WorthQueryRecoveryHandleDenialKind::ForeignRuntime
+    );
     drop(committing.open_recovery(receipt));
 }
 
@@ -72,7 +78,10 @@ fn a_completed_bank_transition_spends_the_recovery_permanently() {
         .runtime
         .open_commit_recovery(receipt)
         .expect_err("an exercised recovery cannot be reopened");
-    assert_eq!(denied.kind(), BankRecoveryDenialKind::RecoveryAlreadyMinted);
+    assert_eq!(
+        denied.kind(),
+        WorthQueryRecoveryHandleDenialKind::RecoveryAlreadyMinted
+    );
 }
 
 #[test]

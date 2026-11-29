@@ -152,19 +152,6 @@ impl WorthQueryApplicationQueryAdmissionDenial {
     }
 }
 
-impl std::fmt::Display for WorthQueryApplicationQueryAdmissionDenial {
-    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(
-            formatter,
-            "application query admission denied: {:?} ({})",
-            self.kind,
-            self.subject()
-        )
-    }
-}
-
-impl std::error::Error for WorthQueryApplicationQueryAdmissionDenial {}
-
 impl worth_execution::ChargedBytes for WorthQueryApplicationQueryAdmissionDenial {
     fn additional_charged_bytes(&self) -> u64 {
         (self.subject.capacity() as u64).saturating_add(self.authorization_denial.as_ref().map_or(
@@ -178,3 +165,39 @@ impl worth_execution::ChargedBytes for WorthQueryApplicationQueryAdmissionDenial
 }
 
 mod court_doors_for_test;
+
+worth_query_admission::query_denial_report!(WorthQueryApplicationQueryAdmissionDenialKind, denial => {
+    use worth_query_admission::query_denial_description as describe;
+    use worth_execution::report::{Disposition, RetryHint};
+    let (class, disposition) = match denial {
+        Self::GraphReadPlan(cause) => return describe!("query.query_admission", from cause, "Application query admission was refused."),
+        Self::ExecutionRequest(cause) => return describe!("query.query_admission", from cause, "Application query admission was refused."),
+        Self::Authorization(cause) => return describe!("query.query_admission", from cause, "Application query admission was refused."),
+        Self::Parameter(cause) => return describe!("query.query_admission", from cause, "Application query admission was refused."),
+        Self::Cancelled => (worth_execution::report::DenialClass::Cancelled, Disposition::Final),
+        Self::DeadlineExceeded => (worth_execution::report::DenialClass::DeadlineElapsed, Disposition::Final),
+        Self::StalePrincipal | Self::StaleScope | Self::StaleBasis | Self::ExpiredBasis | Self::StaleContinuation => (worth_execution::report::DenialClass::Conflict, Disposition::Retry(RetryHint::AfterBasisAdvance)),
+        Self::ForeignPrincipal | Self::ForeignScope | Self::ScopeTypeMismatch | Self::ForeignBasis | Self::WrongProviderBasis | Self::ForeignHistoricalReceipt | Self::ForeignContinuation | Self::ContinuationParameterMismatch | Self::ContinuationScopeMismatch | Self::ContinuationProviderMismatch | Self::DisclosureAuthorizationMismatch | Self::InternalComputationDenied => (worth_execution::report::DenialClass::Authorization, Disposition::Reauthorize),
+        Self::WorkLimitExceeded | Self::ReadmissionPreparationMemoryExhausted | Self::CanonicalWorkDenied | Self::ActiveSnapshotCapacityExhausted{..} | Self::SnapshotIdentityExhausted | Self::RetentionCapacityExhausted | Self::RetentionIdentityExhausted => (worth_execution::report::DenialClass::Exhausted, Disposition::Final),
+        Self::DisclosureGovernanceRequired | Self::DisclosureContractInvalid | Self::InstalledQuery(_) => (worth_execution::report::DenialClass::Defect, Disposition::Escalate),
+        Self::BasisUnsupported | Self::BasisUnavailable | Self::BranchMaterializationSuspended | Self::RuntimeSupportUnavailable | Self::ContinuationPageWidthUnsupported | Self::LaneUnsupported | Self::GraphWorkAdmissionUnavailable | Self::ExecutionShapeUnsupported => (worth_execution::report::DenialClass::Unavailable, Disposition::Retry(RetryHint::AfterBackoff)),
+    };
+    worth_query_admission::integration::denial_report::DenialDescription::new(
+        describe!(@code "query.query_admission"), class, "Application query admission was refused.",
+    ).with_disposition(disposition)
+}; denial => match denial {
+    Self::ExecutionRequest(cause) => Some(cause),
+    Self::Authorization(cause) => Some(cause),
+    Self::Parameter(cause) => Some(cause),
+    Self::GraphReadPlan(cause) => Some(cause),
+    _ => None,
+});
+
+worth_query_admission::query_denial_report!(WorthQueryApplicationQueryAdmissionDenial, denial => {
+    use worth_query_admission::integration::denial_report::DenialDescription;
+    denial.authorization_denial().map_or_else(
+        || DenialDescription::forward(&denial.kind),
+        |cause| DenialDescription::forward(cause),
+    )
+}; denial => denial.authorization_denial().map(|cause| cause as &dyn std::error::Error)
+    .or(Some(&denial.kind)));

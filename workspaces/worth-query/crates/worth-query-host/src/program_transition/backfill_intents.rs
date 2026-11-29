@@ -79,30 +79,24 @@ fn build_set_whole_operation(
                 .map_err(|_| retained_bytes_overflow())?;
             for (locator, field_value) in &group.locators {
                 let [field_key] = locator.field_path().fields() else {
-                    return Err(schema_denial(format!(
-                        "nested struct default path `{:?}` is not supported for aspect attachment",
-                        locator.field_path()
-                    )));
+                    return Err(schema_denial(
+                        "Nested struct defaults are unsupported for aspect attachment.".to_owned(),
+                    ));
                 };
                 entries.push((field_key.clone(), field_value.clone()));
             }
             entries.sort_unstable_by(|left, right| left.0.cmp(&right.0));
             let struct_value = StructAspectValue::from_sorted_fields(entries.into_boxed_slice())
-                .map_err(|cause| {
-                    schema_denial(format!(
-                        "failed to construct struct aspect default for `{:?}`: {cause:?}",
-                        group.aspect_key
-                    ))
+                .map_err(|_| {
+                    schema_denial("The struct aspect default could not be constructed.".to_owned())
                 })?;
             ContractValidationInput::Struct(struct_value)
         }
         AspectShape::Scalar(_) | AspectShape::Opaque(_) | AspectShape::Reference(_) => {
             if group.locators.len() != 1 {
-                return Err(schema_denial(format!(
-                    "scalar aspect `{:?}` received {} defaults",
-                    group.aspect_key,
-                    group.locators.len()
-                )));
+                return Err(schema_denial(
+                    "The scalar aspect requires exactly one default.".to_owned(),
+                ));
             }
             let (_, scalar) = &group.locators[0];
             ContractValidationInput::Scalar(scalar.clone())

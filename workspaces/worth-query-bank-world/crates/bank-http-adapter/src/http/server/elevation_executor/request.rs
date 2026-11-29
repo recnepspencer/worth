@@ -1,4 +1,4 @@
-use bank_server::{BankCommitDenialKind, BankEstateElevationRequestOutcome};
+use bank_server::{BankEstateElevationRequestOutcome, WorthQueryApplicationCommitDenialKind};
 use worth_query_host::facade::admission::authenticated_principal::{
     WorthQueryCancellationSource, WorthQueryRequestScope,
 };
@@ -111,7 +111,7 @@ where
             return (request_denied(Some(request_id), deadline_exceeded())).into();
         }
         BankEstateElevationRequestOutcome::Denied {
-            kind: BankCommitDenialKind::OriginalEffectReleased,
+            kind: WorthQueryApplicationCommitDenialKind::OriginalEffectReleased,
             ..
         } => {
             return (request_denied(
@@ -124,7 +124,7 @@ where
             .into();
         }
         BankEstateElevationRequestOutcome::Denied {
-            kind: BankCommitDenialKind::IdempotencyIntentDrift,
+            kind: WorthQueryApplicationCommitDenialKind::IdempotencyIntentDrift,
             ..
         } => {
             return (request_denied(Some(request_id), idempotency_drift())).into();

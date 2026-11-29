@@ -1,8 +1,9 @@
 use super::super::fixture::emergency_request_world_at;
 use super::*;
 use crate::{
-    BankAuthorizationDenialKind, BankEstateElevationApprovalOutcome,
-    BankEstateElevationCloseOutcome, BankEstateMandatoryReviewOutcome, BankEstateProgressionDenial,
+    BankEstateElevationApprovalOutcome, BankEstateElevationCloseOutcome,
+    BankEstateMandatoryReviewOutcome, BankEstateProgressionDenial,
+    WorthQueryOperationAuthorizationDenialKind,
 };
 
 #[test]
@@ -281,7 +282,7 @@ fn lifecycle_replays_through_query_after_each_prior_transition() {
     let BankEstateProgressionDenial::ApprovalAuthorization(denial) = unapproved_denial else {
         panic!("the expired fresh approval must retain its authorization denial");
     };
-    assert_eq!(denial.kind(), BankAuthorizationDenialKind::ElevationExpired);
+    assert_eq!(denial.kind(), WorthQueryOperationAuthorizationDenialKind::Refused(worth_query_host::facade::primary_graph::WorthQueryOperationAuthorizationRefusalKind::ElevationExpired));
     // Full original data equality includes the Native artifact digest that seals
     // the original timestamp values. No later clock or head becomes receipt truth.
     assert_eq!(

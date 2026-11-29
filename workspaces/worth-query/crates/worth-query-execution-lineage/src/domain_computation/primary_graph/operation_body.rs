@@ -92,3 +92,13 @@ impl From<super::WorthQueryDomainRefusal> for WorthQueryOperationBodyDenial {
         Self::DomainRefused(refusal)
     }
 }
+
+worth_query_admission::query_denial_report!(
+    WorthQueryOperationBodyDenial, "query.operation.body", "The operation body refused the request.",
+    match {
+        Self::SourceMismatch { .. } => (Conflict, worth_execution::report::Disposition::Retry(worth_execution::report::RetryHint::AfterBasisAdvance)),
+        Self::InputMismatch { .. } => (InvalidInput),
+        Self::RequirementUnmet { .. } | Self::DeclaredRequirementUnmet { .. } => (Invariant),
+        Self::DomainRefused(cause) => (from cause),
+    }
+);

@@ -65,14 +65,6 @@ impl From<WorthQueryApplicationRequestMutationDenial>
     }
 }
 
-impl std::fmt::Display for WorthQueryApplicationRecoveryRequestDenial {
-    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(formatter, "application recovery request denied: {self:?}")
-    }
-}
-
-impl std::error::Error for WorthQueryApplicationRecoveryRequestDenial {}
-
 impl<'application, 'principal, 'scope, 'key, Schema, Intent, SourcePreparation>
     WorthQueryApplicationMutationRequestWithIdempotency<
         'application,
@@ -349,3 +341,16 @@ pub(crate) mod inline_type_budget;
 mod claims;
 
 pub(super) mod recorded_publication;
+
+worth_query_admission::query_denial_report!(
+    WorthQueryApplicationRecoveryRequestDenial, "query.request.recovery", "The application recovery request was refused.",
+    match {
+        Self::Request(cause) => (from cause),
+        Self::Idempotency(cause) => (from cause),
+        Self::ReleasedOriginal(_) | Self::RecoveredCommitted(_) => (Conflict),
+        Self::ProductUnpublished(_) | Self::ProductPreparationPending(_) => (Indeterminate),
+        Self::WorkflowUnsupported => (InvalidInput),
+        Self::Recovery(_) => (Unavailable),
+        Self::Action(_) => (Defect),
+    }
+);

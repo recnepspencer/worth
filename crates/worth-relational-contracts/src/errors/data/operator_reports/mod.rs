@@ -57,6 +57,9 @@ mod boundary;
 mod commit;
 mod domain;
 mod publication_admission;
+mod structural_walk;
 
 #[cfg(test)]
 mod tests;
+
+mod publication_control;

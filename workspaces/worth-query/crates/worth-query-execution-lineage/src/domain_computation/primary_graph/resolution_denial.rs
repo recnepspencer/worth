@@ -96,23 +96,6 @@ impl WorthQueryPrincipalResolutionDenial {
     }
 }
 
-impl std::fmt::Display for WorthQueryPrincipalResolutionDenial {
-    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(
-            formatter,
-            "application principal resolution denied: {:?} ({})",
-            self.kind, self.binding
-        )
-    }
-}
-
-impl std::error::Error for WorthQueryPrincipalResolutionDenial {
-    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
-        self.native_query_read_stop()
-            .map(|stop| stop as &(dyn std::error::Error + 'static))
-    }
-}
-
 pub fn principal_binding_resolution_denial(
     kind: WorthQueryPrincipalBindingInstallationDenialKind,
     binding: &str,
@@ -293,3 +276,32 @@ mod tests {
         );
     }
 }
+
+worth_query_admission::query_denial_report!(
+    WorthQueryPrincipalResolutionDenialKind, "query.principal_resolution", "The principal could not be resolved.",
+    match {
+        Self::Refused(cause) => (from cause),
+        Self::Stopped(Ok(cause)) => (from cause),
+        Self::Stopped(Err(cause)) => (from cause),
+    }
+);
+
+worth_query_admission::query_denial_report!(
+    WorthQueryPrincipalResolutionRefusalKind, "query.principal_resolution.refused", "Principal resolution refused the supplied identity.",
+    match {
+        Self::ForeignPhase | Self::ForeignRuntime | Self::DisabledPrincipal => (Authorization),
+        Self::ExpiredAuthentication => (Authorization, Retry(RetryHint::WithFreshAuthority)),
+        Self::StaleInstalledSchema | Self::StalePrincipalProof => (Conflict, Retry(RetryHint::AfterBasisAdvance)),
+        Self::PrimaryGraphNotInstalled | Self::BindingNotInstalled | Self::BranchMaterializationSuspended | Self::IdentityIndexUnavailable => (Unavailable),
+        Self::UnknownPrincipal | Self::MissingPrincipalTarget => (NotFound),
+        Self::CorruptIdentityIndex | Self::AmbiguousPrincipal | Self::AmbiguousPrincipalTarget | Self::WrongPrincipalTargetKind => (Defect),
+        Self::ActiveSnapshotCapacityExhausted{..} | Self::SnapshotIdentityExhausted | Self::RetentionCapacityExhausted | Self::RetentionIdentityExhausted => (Exhausted),
+    }
+);
+
+use worth_execution::report::{Disposition::Retry, RetryHint};
+
+worth_query_admission::query_denial_report!(WorthQueryPrincipalResolutionDenial, denial => {
+    worth_query_admission::integration::denial_report::DenialDescription::forward(&denial.kind)
+}; denial => denial.native_query_read_stop().map(|cause| cause as &dyn std::error::Error)
+    .or(Some(&denial.kind)));

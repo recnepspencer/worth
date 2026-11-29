@@ -13,24 +13,6 @@ pub enum WorthQueryApplicationReadObservationDenial {
     ProductSelection(WorthQueryProductBranchAdmissionDenial),
 }
 
-impl std::fmt::Display for WorthQueryApplicationReadObservationDenial {
-    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        match self {
-            Self::ExecutionRequest(cause) => write!(formatter, "read request refused: {cause}"),
-            Self::ProductSelection(cause) => write!(formatter, "read selection refused: {cause}"),
-        }
-    }
-}
-
-impl std::error::Error for WorthQueryApplicationReadObservationDenial {
-    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
-        match self {
-            Self::ExecutionRequest(cause) => Some(cause),
-            Self::ProductSelection(cause) => Some(cause),
-        }
-    }
-}
-
 impl<Schema: ApplicationSchema> WorthQueryApplicationRequest<'_, '_, '_, Schema> {
     /// Retains the selected branch's current basis under this request's native
     /// execution policy, deadline and cancellation. Data reads still resolve
@@ -49,3 +31,11 @@ impl<Schema: ApplicationSchema> WorthQueryApplicationRequest<'_, '_, '_, Schema>
             .map_err(WorthQueryApplicationReadObservationDenial::ProductSelection)
     }
 }
+
+worth_query_admission::query_denial_report!(
+    WorthQueryApplicationReadObservationDenial, "query.request.read_observation", "The read observation could not be admitted.",
+    match {
+        Self::ExecutionRequest(cause) => (from cause),
+        Self::ProductSelection(cause) => (from cause),
+    }
+);

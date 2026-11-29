@@ -121,3 +121,12 @@ impl<Schema: ApplicationSchema, Program> WorthQueryHostSession<'_, Schema, Progr
             .causal_timeline::<History, W, Subject, Audit>(record, vocabulary, workflow)
     }
 }
+
+worth_query_admission::query_denial_report!(
+    WorthQueryCausalTimelineDenial, "query.host.timeline", "The causal timeline could not be read.",
+    match {
+        Self::Snapshot(cause) => (from cause),
+        Self::Record(cause) => (from cause),
+        Self::Workflow(cause) => (from cause),
+    }
+);

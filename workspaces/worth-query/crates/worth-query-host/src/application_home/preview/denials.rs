@@ -167,3 +167,34 @@ impl<Schema: ApplicationSchema> fmt::Debug for WorthQueryPreviewDiscardFailure<'
             .finish()
     }
 }
+
+worth_query_admission::query_denial_report!(
+    WorthQueryPreviewAdoptDenial, "query.host.preview.adopt", "The preview could not be adopted.",
+    match {
+        Self::Advancement(cause) => (from cause),
+        Self::ReadOverlay => (Authorization),
+        Self::Adoption(_) => (Conflict),
+    }
+);
+
+worth_query_admission::query_denial_report!(
+    WorthQueryPreviewDiscardDenial, "query.host.preview.discard", "The preview could not be discarded.",
+    match {
+        Self::Advancement(cause) => (from cause),
+        Self::ForeignHome | Self::ActiveBranchProtected => (Authorization),
+        Self::Close(_) => (Unavailable),
+    }
+);
+
+worth_query_admission::query_denial_report!(
+    WorthQueryPreviewForkDenial, "query.host.preview.fork", "The preview could not fork.",
+    match {
+        Self::Advancement(cause) | Self::ContinuationAdvancement { denial: cause, .. } => (from cause),
+        Self::Selection(cause) => (from cause),
+        Self::ForeignHome => (Authorization),
+        Self::Create(_) | Self::NoEffect(_) => (Unavailable),
+        Self::DurableSignalRetirementRequired { .. } => (InvalidInput),
+        Self::RecoveryMode(_) | Self::Recovery { .. } => (Indeterminate),
+        Self::ReleasedOriginal(_) => (Conflict),
+    }
+);

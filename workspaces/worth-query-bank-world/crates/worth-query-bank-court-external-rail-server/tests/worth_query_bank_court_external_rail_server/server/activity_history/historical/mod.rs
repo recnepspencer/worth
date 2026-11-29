@@ -129,7 +129,7 @@ fn historical_read_rechecks_current_account_authorization() {
         Err(BankApplicationQueryDenial::Admission(denial))
             if matches!(
                 denial.kind(),
-                BankApplicationQueryAdmissionDenialKind::Authorization(_)
+                WorthQueryApplicationQueryAdmissionDenialKind::Authorization(_)
             )
     ));
 }

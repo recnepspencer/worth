@@ -118,3 +118,13 @@ where
 #[cfg(test)]
 #[path = "advance_inline_type_budget.rs"]
 pub(crate) mod inline_type_budget;
+
+worth_query_admission::query_denial_report!(
+    WorthQueryProgramOutputAdvanceDenial, "query.program.output.advance", "The program output could not advance.",
+    match {
+        Self::Execution(cause) => (from cause),
+        Self::Outputs(cause) => (from cause),
+        Self::FreshRequestMismatch => (Authorization),
+        Self::Program(_) => (Unavailable),
+    }
+);

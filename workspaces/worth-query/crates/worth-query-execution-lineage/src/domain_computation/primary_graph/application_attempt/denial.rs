@@ -217,17 +217,6 @@ impl WorthQueryApplicationAttemptDenial {
     }
 }
 
-impl std::fmt::Display for WorthQueryApplicationAttemptDenial {
-    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(
-            formatter,
-            "application attempt {:?}: {}",
-            self.kind(),
-            self.subject
-        )
-    }
-}
-
 pub mod unobserved_write;
 pub use unobserved_write::WorthQueryApplicationUnobservedWrite;
 pub mod keyed_entity;
@@ -238,8 +227,14 @@ pub mod source_disclosure;
 
 impl std::error::Error for WorthQueryApplicationAttemptDenial {
     fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match &self.meaning {
+            AttemptDenialMeaning::NativeExecution(cause) => return Some(cause),
+            AttemptDenialMeaning::NativeStorage(cause) => return Some(cause),
+            AttemptDenialMeaning::Authored { .. } => {}
+        }
         match self.cause() {
             Some(AttemptDenialCause::ManagedIndex(cause)) => Some(cause),
+            Some(AttemptDenialCause::SourceDisclosureParameters(cause)) => Some(cause.as_ref()),
             Some(AttemptDenialCause::IndexedLookup(denial)) => Some(denial.as_ref()),
             Some(AttemptDenialCause::OutputObservation(stop)) => Some(stop.as_ref()),
             Some(AttemptDenialCause::NativeQueryRead(stop)) => Some(stop.as_ref()),
@@ -263,3 +258,30 @@ pub mod managed_index;
 pub mod decision_read_set;
 
 mod court_doors_for_test;
+
+worth_query_admission::query_denial_report!(WorthQueryApplicationAttemptDenial, denial => {
+    use worth_query_admission::integration::denial_report::DenialDescription;
+    use worth_query_admission::query_denial_description as describe;
+    if let Some(cause) = denial.request_authority() {
+        return DenialDescription::forward(cause);
+    }
+    match &denial.meaning {
+        AttemptDenialMeaning::NativeExecution(cause) => return DenialDescription::forward(cause),
+        AttemptDenialMeaning::NativeStorage(_) => return describe!(
+            "query.attempt.storage", Unavailable, "The application attempt could not access storage."
+        ).with_disposition(worth_execution::report::Disposition::Escalate),
+        AttemptDenialMeaning::Authored { .. } => {}
+    }
+    match denial.cause() {
+        Some(AttemptDenialCause::ManagedIndex(cause)) => return DenialDescription::forward(cause),
+        Some(AttemptDenialCause::SourceDisclosureParameters(cause)) => return DenialDescription::forward(cause.as_ref()),
+        Some(AttemptDenialCause::Allocation(cause)) => {
+            if let worth_execution::ExecutionAllocationDenialClass::Request(cause) = cause.classify() {
+                return DenialDescription::forward(&cause);
+            }
+        }
+        _ => {}
+    }
+    let kind = denial.kind();
+    DenialDescription::forward(&kind)
+});

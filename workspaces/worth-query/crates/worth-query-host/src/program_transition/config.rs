@@ -24,21 +24,6 @@ pub enum WorthQueryProgramTransitionConfigDenial {
     InvalidEntityScanLimit,
 }
 
-impl std::fmt::Display for WorthQueryProgramTransitionConfigDenial {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        match self {
-            Self::FiniteResourcesRequired => f.write_str(
-                "program transition requires finite positive DerivedIndexMaintenanceBudget limits",
-            ),
-            Self::InvalidEntityScanLimit => {
-                f.write_str("program transition requires a positive finite max_entities_per_kind")
-            }
-        }
-    }
-}
-
-impl std::error::Error for WorthQueryProgramTransitionConfigDenial {}
-
 /// Explicit bounded execution configuration for [`super::open_directory_with_transition`].
 #[derive(Clone, Debug)]
 pub struct WorthQueryProgramTransitionOpenConfig {
@@ -128,3 +113,10 @@ impl WorthQueryProgramTransitionOpenConfig {
         Ok(())
     }
 }
+
+worth_query_admission::query_denial_report!(
+    WorthQueryProgramTransitionConfigDenial, "query.host.transition.config", "The program transition configuration is invalid.",
+    match {
+        Self::FiniteResourcesRequired | Self::InvalidEntityScanLimit => (InvalidInput),
+    }
+);

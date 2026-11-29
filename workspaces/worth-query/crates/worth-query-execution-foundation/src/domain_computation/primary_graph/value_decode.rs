@@ -48,3 +48,32 @@ pub fn decode_request_cause(
         | WorthQueryValueDecodeDenial::CodecRejected => None,
     }
 }
+
+worth_query_admission::query_denial_report!(WorthQueryValueDecodeDenial, denial => {
+    use worth_query_admission::query_denial_description as describe;
+    const CODE: worth_execution::report::ReportCode = describe!(@code "query.value_decode");
+    const SUMMARY: &str = "The query value could not be decoded.";
+    if let Self::Content(cause) = denial {
+        return worth_query_admission::integration::denial_report::DenialDescription::from_cause(
+            CODE, SUMMARY, cause,
+        );
+    }
+    if let Some(cause) = decode_request_cause(*denial) {
+        return worth_query_admission::integration::denial_report::DenialDescription::from_cause(
+            CODE, SUMMARY, &cause,
+        );
+    }
+    let class = match denial {
+        Self::ContentProjectionWorkExceeded => worth_execution::report::DenialClass::Exhausted,
+        Self::ContentBasisUnavailable => worth_execution::report::DenialClass::Unavailable,
+        _ => worth_execution::report::DenialClass::Defect,
+    };
+    worth_query_admission::integration::denial_report::DenialDescription::new(CODE, class, SUMMARY)
+}; denial => match denial {
+    Self::Checkpoint(cause) => Some(cause),
+    Self::Memory(cause) => Some(cause),
+    Self::Scope(cause) => Some(cause),
+    Self::Reservation(cause) => Some(cause),
+    Self::Content(cause) => Some(cause),
+    _ => None,
+});

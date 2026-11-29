@@ -146,8 +146,8 @@ pub(super) async fn describe<A: super::authentication::BankHttpApplicationAuthen
         Err(cause)
             if matches!(
                 cause.kind(),
-                bank_server::BankRecoveryDenialKind::RecoveryAlreadyMinted
-                    | bank_server::BankRecoveryDenialKind::AlreadyTerminal
+                bank_server::WorthQueryRecoveryHandleDenialKind::RecoveryAlreadyMinted
+                    | bank_server::WorthQueryRecoveryHandleDenialKind::AlreadyTerminal
             ) =>
         {
             match super::recovery_executor::outcome::omitted_recovery_status(runtime, receipt) {

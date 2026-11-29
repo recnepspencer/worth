@@ -13,7 +13,7 @@ use crate::estate_capability_admission::fixture::{
     delegation_world, delegation_world_with_parent_spec, request_scope, GrantSpec, ACCOUNT,
     APPROVER, BRANCH, ESTATE, GRANT, INSTITUTION, UNRELATED_GOVERNANCE_GRANT,
 };
-use crate::{BankCommitDenialKind, BankCommitDenialStage};
+use crate::{WorthQueryApplicationCommitDenialKind, WorthQueryApplicationCommitDenialStage};
 
 #[test]
 fn delegation_retry_rejects_each_changed_optional_scope_and_validity_field() {
@@ -91,8 +91,8 @@ fn assert_intent_drift(
         matches!(
             &outcome,
             Ok(CommandCourtOutcome::Denied {
-                kind: BankCommitDenialKind::IdempotencyIntentDrift,
-                stage: BankCommitDenialStage::Idempotency,
+                kind: WorthQueryApplicationCommitDenialKind::IdempotencyIntentDrift,
+                stage: WorthQueryApplicationCommitDenialStage::Idempotency,
             })
         ),
         "changing {axis} produced an unexpected retry result: {outcome:?}"

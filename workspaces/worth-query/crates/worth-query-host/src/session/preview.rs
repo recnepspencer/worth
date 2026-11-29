@@ -183,3 +183,22 @@ impl<'home, Schema: ApplicationSchema, Program> WorthQueryHostSession<'home, Sch
         })
     }
 }
+
+worth_query_admission::query_denial_report!(
+    WorthQueryPreviewComparisonDenial, "query.host.preview.compare", "Preview results could not be compared.",
+    match {
+        Self::MainSnapshot(cause) => (from cause),
+        Self::PreviewSnapshot(cause) => (from cause),
+        Self::MainQuery(cause) => (from cause),
+        Self::PreviewQuery(cause) => (from cause),
+        Self::ForeignHome => (Authorization),
+    }
+);
+
+worth_query_admission::query_denial_report!(
+    WorthQueryPreviewSubscriptionDenial, "query.host.preview.subscribe", "The preview subscription could not open.",
+    match {
+        Self::Preview(cause) => (from cause),
+        Self::Open(cause) => (from cause),
+    }
+);

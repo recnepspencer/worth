@@ -169,9 +169,9 @@ impl Observer<'_> {
                 let _runtime = operation.into_runtime_for_cleanup();
                 Ok(Outcome::Unauthorized)
             }
-            Advance::Refused { operation, denial } => {
+            Advance::Refused { operation, .. } => {
                 let _runtime = operation.into_runtime_for_cleanup();
-                Err(format!("native transfer refusal: {denial:?}"))
+                Err("The native transfer was refused.".to_owned())
             }
             Advance::Progress(operation) => {
                 let posture = format!("unexpected native progress: {:?}", operation.posture());

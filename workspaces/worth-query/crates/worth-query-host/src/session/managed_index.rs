@@ -363,3 +363,16 @@ where
         .map_err(WorthQueryApplicationRequestQueryDenial::ExecutionRequest)?
     }
 }
+
+worth_query_admission::query_denial_report!(
+    WorthQueryTypedManagedIndexRefreshDenial, "query.host.managed_index.refresh", "The managed index view could not refresh.",
+    match {
+        Self::Query(cause) => (from cause),
+        Self::Overflow{..} => (Conflict),
+        Self::SessionExpired => (Authorization, Retry(RetryHint::WithFreshAuthority)),
+        Self::Closed => (NotFound),
+        Self::Unavailable => (Unavailable, Retry(RetryHint::AfterBackoff)),
+    }
+);
+
+use worth_execution::report::{Disposition::Retry, RetryHint};

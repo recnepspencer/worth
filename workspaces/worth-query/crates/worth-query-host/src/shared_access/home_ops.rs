@@ -53,7 +53,9 @@ impl<Schema, Program> WorthQueryApplicationHome<Schema, Program> {
         let (namespace, incarnation) = match (self.home_identity(), self.home_incarnation()) {
             (Some(home), Some(incarnation)) => (home.bytes(), incarnation.get()),
             _ => {
-                let namespace = *sequence.memory_namespace.get_or_insert_with(memory_namespace);
+                let namespace = *sequence
+                    .memory_namespace
+                    .get_or_insert_with(memory_namespace);
                 (namespace, 0)
             }
         };
@@ -151,7 +153,7 @@ where
         let policy =
             crate::session::lease::default_session_policy(graph.installed_execution_policy());
         let lease = crate::session::lease::open_policy_lease(graph, policy, request_scope)
-            .map_err(|err| SharedAccessDenial::GrantMutationRefused(format!("{err:?}")))?;
+            .map_err(SharedAccessDenial::GrantMutationStopped)?;
         let outcome = self
             .runtime()
             .request(owner, request_scope)
@@ -160,7 +162,7 @@ where
             .without_source()
             .idempotency(key)
             .execute_in_program(self.runtime(), ExecutionAllocationPolicy::Execution(&lease))
-            .map_err(|err| SharedAccessDenial::GrantMutationRefused(format!("{err:?}")))?;
+            .map_err(|cause| SharedAccessDenial::GrantMutationAdmission(Box::new(cause)))?;
         require_committed_changes(outcome)
     }
 
@@ -202,7 +204,7 @@ where
         let policy =
             crate::session::lease::default_session_policy(graph.installed_execution_policy());
         let lease = crate::session::lease::open_policy_lease(graph, policy, &request_scope)
-            .map_err(|err| SharedAccessDenial::GrantMutationRefused(format!("{err:?}")))?;
+            .map_err(SharedAccessDenial::GrantMutationStopped)?;
         let outcome = self
             .runtime()
             .request(&owner, &request_scope)
@@ -211,7 +213,7 @@ where
             .without_source()
             .idempotency(&key)
             .execute_in_program(self.runtime(), ExecutionAllocationPolicy::Execution(&lease))
-            .map_err(|err| SharedAccessDenial::GrantMutationRefused(format!("{err:?}")))?;
+            .map_err(|cause| SharedAccessDenial::GrantMutationAdmission(Box::new(cause)))?;
         let _ = require_committed_changes(outcome)?;
         Ok(())
     }

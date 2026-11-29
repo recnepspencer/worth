@@ -242,6 +242,10 @@
 //!         .correlate()?.accept()?.execute(scope)
 //! }
 //! ```
+pub use worth_execution::report::{
+    DenialClass, DiagnosticDetail, Disposition, OperatorReport, ReportCode, ReportProjection,
+    Reportable, RetryHint,
+};
 pub use worth_query_admission::facade as admission;
 pub use worth_query_declaration::facade as declaration;
 pub use worth_query_declaration::{

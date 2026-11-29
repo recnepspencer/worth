@@ -1,13 +1,13 @@
 //! Diagnostic values prove transport projection, not execution of an owner fault.
 use super::*;
-use bank_server::{BankApplicationContinuationDenialKind, BankApplicationLiveOpenDenialKind};
-use worth_query_host::facade::{
-    primary_graph::{
-        BoundedEntityFieldLookupDenialKind as Lookup, CompanionPreflightStop,
-        IndexedSelectionReobserveDenial as Indexed, RebaseVerificationReason as Verification,
-        RelationalContentDenial as Content, RelationalContentRejection as Rejection,
-        RelationalExecutionDenialCause as Cause,
-    },
+use bank_server::{
+    WorthQueryApplicationContinuationDenialKind, WorthQueryApplicationLiveOpenDenialKind,
+};
+use worth_query_host::facade::primary_graph::{
+    BoundedEntityFieldLookupDenialKind as Lookup, CompanionPreflightStop,
+    IndexedSelectionReobserveDenial as Indexed, RebaseVerificationReason as Verification,
+    RelationalContentDenial as Content, RelationalContentRejection as Rejection,
+    RelationalExecutionDenialCause as Cause,
 };
 
 #[test]
@@ -23,19 +23,19 @@ fn content_wrappers_preserve_the_original_request_instruction() {
     ] {
         let expected = BankHttpDenial::new(kind, next);
         assert_eq!(
-            execution(BankApplicationOneShotDenialKind::Content(
+            execution(WorthQueryApplicationOneShotDenialKind::Content(
                 Content::Execution(cause)
             )),
             expected
         );
         assert_eq!(
-            retained_execution::continuation(BankApplicationContinuationDenialKind::Content(
+            retained_execution::continuation(WorthQueryApplicationContinuationDenialKind::Content(
                 Content::Execution(cause)
             )),
             expected
         );
         assert_eq!(
-            retained_execution::live(BankApplicationLiveOpenDenialKind::Content(
+            retained_execution::live(WorthQueryApplicationLiveOpenDenialKind::Content(
                 Content::Execution(cause)
             )),
             expected
@@ -48,8 +48,8 @@ fn content_wrappers_preserve_the_original_request_instruction() {
         ] {
             assert_eq!(
                 output_settlement::output_settlement(
-                    BankApplicationOutputSettlementDenialKind::RetainedVerificationFactUnavailable(
-                        Box::new(verification)
+                    WorthQueryOutputDemandDenialKind::RetainedVerificationFactUnavailable(
+                        verification
                     )
                 ),
                 expected
@@ -104,7 +104,7 @@ fn current_read_cutover_deadlines_keep_the_request_instruction() {
     );
     assert_eq!(
         output_settlement::output_settlement(
-            BankApplicationOutputSettlementDenialKind::RecoveryPublication(
+            WorthQueryOutputDemandDenialKind::RecoveryPublication(
                 NoEffectCause::CurrentReadDependency(Current::CutoverDeadlineElapsed)
             )
         ),

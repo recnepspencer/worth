@@ -159,3 +159,18 @@ where
     }
 
 }
+
+worth_query_admission::query_denial_report!(
+    WorthQueryOperationDeliveryDenial, "query.operation.delivery", "The operation result could not be delivered.",
+    match {
+        Self::Execution(cause) => (from cause),
+        Self::Observation(cause) => (from cause),
+        Self::Currentness(cause) => (from cause),
+        Self::Stale(cause) => (from cause),
+        Self::Query(cause) => (from cause),
+        Self::Batch(cause) => (from cause),
+        Self::FreshRequestMismatch => (Authorization),
+        Self::Program(_) => (Unavailable),
+        Self::Action(_) => (Defect),
+    }
+);

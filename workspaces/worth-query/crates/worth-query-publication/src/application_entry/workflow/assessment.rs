@@ -74,18 +74,6 @@ impl WorthQueryWorkflowAssessmentDemandPreparationDenial {
     }
 }
 
-impl std::fmt::Display for WorthQueryWorkflowAssessmentDemandPreparationDenial {
-    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(
-            formatter,
-            "workflow assessment demand denied: {:?}",
-            self.kind
-        )
-    }
-}
-
-impl std::error::Error for WorthQueryWorkflowAssessmentDemandPreparationDenial {}
-
 /// A demand for the assessment a workflow instance awaits. `start` admits it.
 pub struct WorthQueryWorkflowAssessmentDemandRequest<
     'application,
@@ -338,3 +326,13 @@ use advancement::advance_assessment_in_advancement;
 
 mod advanced;
 pub use advanced::{WorthQueryAdvancedAssessmentObservation, WorthQueryAdvancedAssessmentRequest};
+
+worth_query_admission::query_denial_report!(
+    WorthQueryWorkflowAssessmentDemandPreparationDenialKind, "query.workflow.assessment", "The workflow assessment demand could not be prepared.",
+    match {
+        Self::NotAwaitingAssessment | Self::RequirementMismatch => (Conflict),
+        Self::ContractMismatch => (InvalidInput),
+    }
+);
+
+worth_query_admission::query_denial_report!(WorthQueryWorkflowAssessmentDemandPreparationDenial, forwarding kind);

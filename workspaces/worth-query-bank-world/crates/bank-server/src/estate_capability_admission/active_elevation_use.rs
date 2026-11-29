@@ -14,9 +14,8 @@ use worth_query_host::facade::primary_graph::WorthQueryOperationAuthorizationDen
 use super::{
     fixture::{
         emergency_request_world, emergency_request_world_at,
-        emergency_request_world_with_alternate_bound, request_scope,
-        GrantSpec, ACCOUNT, ALTERNATE_EMERGENCY_BOUND_GRANT, APPROVER, ESTATE, GRANT,
-        OTHER_ACCOUNT,
+        emergency_request_world_with_alternate_bound, request_scope, GrantSpec, ACCOUNT,
+        ALTERNATE_EMERGENCY_BOUND_GRANT, APPROVER, ESTATE, GRANT, OTHER_ACCOUNT,
     },
     lifecycle_journey::{
         approve_elevation, request_elevation, ElevationApprovalSpec, ElevationRequestSpec,
@@ -68,7 +67,7 @@ fn real_approved_elevation_expires_at_the_installed_time_boundary() {
     };
     assert_eq!(
         denial.kind(),
-        crate::BankAuthorizationDenialKind::ElevationExpired
+        crate::WorthQueryOperationAuthorizationDenialKind::Refused(worth_query_host::facade::primary_graph::WorthQueryOperationAuthorizationRefusalKind::ElevationExpired)
     );
     assert!(denial.contributing_cause_count() > 0);
 }
@@ -173,7 +172,7 @@ fn approved_different_field_cannot_open_account_details() {
     };
     assert_eq!(
         denial.kind(),
-        crate::BankAuthorizationDenialKind::ElevationApprovalRejected
+        crate::WorthQueryOperationAuthorizationDenialKind::Refused(worth_query_host::facade::primary_graph::WorthQueryOperationAuthorizationRefusalKind::ElevationApprovalRejected)
     );
     assert!(denial.contributing_cause_count() > 0);
 }
