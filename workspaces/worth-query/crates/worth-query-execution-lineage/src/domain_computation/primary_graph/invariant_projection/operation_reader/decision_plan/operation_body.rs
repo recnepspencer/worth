@@ -13,10 +13,23 @@ use worth_query_declaration::facade::application_operation::ApplicationMutationB
 use worth_query_declaration::facade::application_schema::ApplicationFieldBindingLocus;
 use worth_query_installation::facade::WorthQueryInstalledApplicationMutationBinding;
 
-impl<Schema: ApplicationSchema, Operation>
-    WorthQueryApplicationOperationInvariantProjectionReader<'_, '_, Schema, Operation>
+impl<Schema: ApplicationSchema, Operation, const MUTABLE: bool>
+    WorthQueryApplicationOperationInvariantProjectionReader<'_, '_, Schema, Operation, MUTABLE>
 {
     /// The installed Entity-read contract admits this dynamic body selector.
+    ///
+    /// ```
+    /// use worth_query_declaration::facade::application_schema::ApplicationSchema;
+    /// use worth_query_execution_lineage::facade::primary_graph::{
+    ///     ordinary_read::projection::InspectProjectionReader, WorthQueryInvariantEntityIdentity,
+    /// };
+    /// fn inspect_scope<S: ApplicationSchema, O, E>(
+    ///     reader: &mut InspectProjectionReader<'_, '_, S, O>,
+    ///     root: &WorthQueryInvariantEntityIdentity<S, E>,
+    /// ) {
+    ///     let _ = reader.body_scope_entity(root);
+    /// }
+    /// ```
     /// Completed decision capture, not the target token, observes its liveness.
     pub fn body_scope_entity<Entity>(
         &mut self,

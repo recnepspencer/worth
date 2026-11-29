@@ -11,6 +11,7 @@ use std::sync::{Mutex, OnceLock};
 
 use worth_relational_contracts::internal_port::history::data::coordinates::CommitId;
 use worth_relational_contracts::internal_port::storage::data::storage_unavailable::RelationalStorageUnavailableCause as Cause;
+use worth_relational_contracts::internal_port::validation::data::custom_rule::access_denial::CustomInvariantAccessDenial;
 
 use crate::lineage::index::PersistentNameIndexDenial;
 
@@ -66,14 +67,18 @@ impl<T> ScopeArena<T> {
 }
 
 /// A boundary's faulted values, by type, and its first storage or pruning failure.
+type Admission<'a> = dyn Fn(u64, u64) -> Result<(), CustomInvariantAccessDenial> + 'a;
+
 #[derive(Default)]
-pub struct NamingReadScope {
+pub struct NamingReadScope<'payer> {
     failure: Mutex<Option<Cause>>,
     pruned: Mutex<Option<(CommitId, CommitId)>>,
     arena: ScopeArena<Box<dyn std::any::Any + Send + Sync>>,
+    admit: Option<&'payer Admission<'payer>>,
+    access_denial: Mutex<Option<CustomInvariantAccessDenial>>,
 }
 
-impl std::fmt::Debug for NamingReadScope {
+impl std::fmt::Debug for NamingReadScope<'_> {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         formatter
             .debug_struct("NamingReadScope")
@@ -83,9 +88,47 @@ impl std::fmt::Debug for NamingReadScope {
     }
 }
 
-impl NamingReadScope {
+impl<'payer> NamingReadScope<'payer> {
     pub fn new() -> Self {
         Self::default()
+    }
+
+    pub fn admitted(admit: &'payer Admission<'payer>) -> Self {
+        Self {
+            admit: Some(admit),
+            ..Self::default()
+        }
+    }
+
+    pub fn access_denial(&self) -> Option<CustomInvariantAccessDenial> {
+        self.access_denial
+            .lock()
+            .unwrap_or_else(|error| error.into_inner())
+            .clone()
+    }
+
+    pub(crate) fn admit_fault(&self, work: u64, bytes: u64) -> Result<(), Cause> {
+        self.checkpoint(work, bytes)
+            .map_err(|_| Cause::MemoryExhausted)
+    }
+
+    /// Admit owned preview work under the same payer used for its row faults.
+    pub fn checkpoint(&self, work: u64, bytes: u64) -> Result<(), CustomInvariantAccessDenial> {
+        let Some(admit) = self.admit else {
+            return Ok(());
+        };
+        let mut denied = self
+            .access_denial
+            .lock()
+            .unwrap_or_else(|error| error.into_inner());
+        if let Some(denial) = denied.as_ref() {
+            return Err(denial.clone());
+        }
+        if let Err(denial) = admit(work, bytes) {
+            *denied = Some(denial.clone());
+            return Err(denial);
+        }
+        Ok(())
     }
 
     /// Places one faulted value for the scope's lifetime.

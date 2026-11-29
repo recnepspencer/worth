@@ -51,13 +51,14 @@ where
         next_due_nanoseconds: u64,
     ) -> Result<(), WorthQueryTemporalInvocationFailure>;
 
-    fn observe_and_verify_due<Operation>(
+    fn observe_and_verify_due<Operation, const MUTABLE: bool>(
         &self,
         reader: &mut WorthQueryApplicationOperationInvariantProjectionReader<
             '_,
             '_,
             Schema,
             Operation,
+            MUTABLE,
         >,
         intent: &WorthQueryInvariantEntityIdentity<Schema, IntentEntity>,
         expected_due_nanoseconds: u64,
@@ -90,13 +91,14 @@ where
         ))
     }
 
-    fn observe_and_verify_due<Operation>(
+    fn observe_and_verify_due<Operation, const MUTABLE: bool>(
         &self,
         _reader: &mut WorthQueryApplicationOperationInvariantProjectionReader<
             '_,
             '_,
             Schema,
             Operation,
+            MUTABLE,
         >,
         _intent: &WorthQueryInvariantEntityIdentity<Schema, IntentEntity>,
         _expected_due_nanoseconds: u64,
@@ -178,13 +180,14 @@ where
         }
     }
 
-    fn observe_and_verify_due<Operation>(
+    fn observe_and_verify_due<Operation, const MUTABLE: bool>(
         &self,
         reader: &mut WorthQueryApplicationOperationInvariantProjectionReader<
             '_,
             '_,
             Schema,
             Operation,
+            MUTABLE,
         >,
         intent: &WorthQueryInvariantEntityIdentity<Schema, IntentEntity>,
         expected_due_nanoseconds: u64,

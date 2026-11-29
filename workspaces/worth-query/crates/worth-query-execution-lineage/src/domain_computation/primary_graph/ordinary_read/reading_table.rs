@@ -143,3 +143,18 @@ impl WorthQueryReadingTable {
         CanonicalDigestId::new(digest.finish())
     }
 }
+
+/// Revision-neutral installed contract evidence for an ordinary read.
+pub(crate) fn installed_contract_digest(
+    binding: &ApplicationSchemaBindingIdentity,
+    readings: Option<&WorthQueryReadingTable>,
+) -> CanonicalDigestId {
+    let mut digest = Sha256Digest::default();
+    digest.update(b"worth-query:installed-read-contract:v1");
+    digest.update(binding.package_identity().bytes());
+    digest.update(binding.schema_identity().bytes());
+    if let Some(readings) = readings {
+        digest.update(readings.installation_digest().bytes());
+    }
+    CanonicalDigestId::new(digest.finish())
+}

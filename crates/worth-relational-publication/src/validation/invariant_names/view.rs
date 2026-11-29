@@ -3,17 +3,25 @@ use super::{
     contracts, CustomInvariantNameView, Denial, PendingCommitNames, PendingRecordName,
     PersistentNameObservationView, RecordName,
 };
-use contracts::lineage::data::name_resolution::{PersistentNameKey, PersistentNameOfRecord};
+use contracts::history::data::coordinates::CommitId;
+use contracts::lineage::data::name_resolution::{
+    InvariantNameTarget, PersistentNameKey, PersistentNameOfRecord,
+    PersistentNameResolutionOutcome, PersistentNameSelection,
+};
 use contracts::lineage::data::{
     LineageRecordTarget, PersistentNameBirthParts, PersistentNameSubjectKind,
 };
+use worth_foundational::facade::AggregateIdentity;
+use worth_relational_lineage::internal_port::lineage::access::invariant_group_names::PendingGroupNames;
+use worth_relational_lineage::internal_port::lineage::access::invariant_name_resolution::resolve_invariant_name;
 
 /// Committed names at the basis, overlaid with the commit's own when
 /// proposed. An empty branch has no committed names.
 pub(super) struct ProposalNames<'v> {
     pub(super) committed: Option<PersistentNameObservationView<'v>>,
+    pub(super) commit: CommitId,
     pub(super) pending: Option<&'v PendingCommitNames>,
-    pub(super) groups_may_change: bool,
+    pub(super) group_preview: &'v dyn Fn() -> Result<Option<&'v PendingGroupNames>, Denial>,
 }
 
 impl CustomInvariantNameView for ProposalNames<'_> {
@@ -40,12 +48,31 @@ impl CustomInvariantNameView for ProposalNames<'_> {
         subject: PersistentNameSubjectKind,
         digest: &[u8; 32],
     ) -> Option<PersistentNameKey> {
+        if subject == PersistentNameSubjectKind::Group {
+            let group = AggregateIdentity::from_bytes(*digest);
+            if (self.group_preview)()
+                .ok()
+                .flatten()
+                .and_then(|names| names.scheme_of(group))
+                .is_some()
+            {
+                return Some(PersistentNameKey::Group(group));
+            }
+        }
         self.pending
             .and_then(|pending| pending.recorded_name(subject, digest))
             .or_else(|| self.committed?.recorded_name(subject, digest))
     }
 
     fn scheme_of(&self, name: PersistentNameKey) -> Option<&str> {
+        if let PersistentNameKey::Group(group) = name
+            && let Some(scheme) = (self.group_preview)()
+                .ok()
+                .flatten()
+                .and_then(|names| names.scheme_of(group))
+        {
+            return Some(scheme);
+        }
         match self.pending.and_then(|pending| pending.birth_of(name)) {
             Some(birth) => Some(birth.parts().scheme_id()),
             None => self.committed.as_ref()?.scheme_of(name),
@@ -66,46 +93,21 @@ impl CustomInvariantNameView for ProposalNames<'_> {
     fn resolve(
         &self,
         held: PersistentNameKey,
-        selection: &contracts::lineage::data::name_resolution::PersistentNameSelection,
+        selection: &PersistentNameSelection,
         admit: &mut dyn FnMut(u64, u64) -> Result<(), Denial>,
-    ) -> Result<contracts::lineage::data::name_resolution::PersistentNameResolutionOutcome, Denial>
-    {
-        use contracts::lineage::data::name_resolution::PersistentNameTarget;
-        if held.subject_kind() == PersistentNameSubjectKind::Group && self.groups_may_change {
-            return Err(Denial::Unavailable);
-        }
-        let answer = self
-            .committed
-            .as_ref()
-            .ok_or(Denial::Unavailable)?
-            .resolve_admitted(held, selection, admit)?;
-        if held.subject_kind() != PersistentNameSubjectKind::Group
-            && let Some(pending) = self
-                .pending
-                .filter(|pending| pending.changes_record_names())
-        {
-            // Live names resolve to themselves. A changed record or an older
-            // retired frontier needs the pending successor relation.
-            if answer.footprint.live.is_empty() || !answer.footprint.ended_lineages.is_empty() {
-                return Err(Denial::Unavailable);
-            }
-            for target in &answer.footprint.live {
-                admit(1, 0)?;
-                let record = match target {
-                    PersistentNameTarget::Entity { entity, .. } => {
-                        LineageRecordTarget::Entity(*entity)
-                    }
-                    PersistentNameTarget::Relation { relation, .. } => {
-                        LineageRecordTarget::Relation(*relation)
-                    }
-                    PersistentNameTarget::Group { .. } => return Err(Denial::Unavailable),
-                };
-                if pending.record_name(record).is_some() {
-                    return Err(Denial::Unavailable);
-                }
-            }
-        }
-        Ok(answer)
+    ) -> Result<PersistentNameResolutionOutcome<InvariantNameTarget>, Denial> {
+        let groups = if held.subject_kind() == PersistentNameSubjectKind::Group {
+            (self.group_preview)()?
+        } else {
+            None
+        };
+        resolve_invariant_name(
+            self.committed,
+            self.pending.map(|names| (self.commit, names, groups)),
+            held,
+            selection,
+            admit,
+        )
     }
 
     fn group_of_member(
@@ -113,12 +115,13 @@ impl CustomInvariantNameView for ProposalNames<'_> {
         scheme: &str,
         member: contracts::lineage::data::PersistentNameIdentity,
     ) -> Result<Option<PersistentNameKey>, Denial> {
-        if self.groups_may_change {
-            return Err(Denial::Unavailable);
-        }
-        Ok(self
+        let committed = self
             .committed
             .as_ref()
-            .and_then(|view| view.group_of_member(scheme, &member)))
+            .and_then(|view| view.group_of_member(scheme, &member));
+        match (self.group_preview)()?.filter(|names| names.touches_scheme(scheme)) {
+            Some(names) => Ok(names.group_of_member(scheme, member, committed)),
+            None => Ok(committed),
+        }
     }
 }

@@ -31,6 +31,13 @@ fn every_role_derives_its_documented_segment_under_the_root() {
             "completion",
             "projection",
             "live_cause",
+            "feature",
+            "contribution",
+            "program",
+            "producer",
+            "output_family",
+            "computation",
+            "reading",
         ]
         .map(|segment| format!("{ROOT}.{segment}"))
     );

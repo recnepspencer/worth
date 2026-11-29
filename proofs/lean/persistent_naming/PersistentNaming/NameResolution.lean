@@ -1,8 +1,8 @@
 import PersistentNaming.TimelineSearch
 
 -- Production Rust this model mirrors (`python3 specs/proof_mirror_check.py`):
--- proof-mirror: crates/worth-relational-lineage/src/lineage/access/name_resolution.rs:93-148 sha256:7619a706c43a818bb171fb8361b4f88711b2253ce60fcf87b136d8e0b0956fd9
--- proof-mirror: crates/worth-relational-lineage/src/lineage/access/name_resolution.rs:152-204 sha256:747e8154ca530fea3bbaba0a8613bbc758180fb15f99ec8b8340b0eb589c1433
+-- proof-mirror: crates/worth-relational-lineage/src/lineage/access/name_resolution.rs:141-202 sha256:7b2b3e76c17c955c1806bd9f6543196c53f158dc760d76fa78ab9bcec340fc36
+-- proof-mirror: crates/worth-relational-lineage/src/lineage/access/name_resolution.rs:208-256 sha256:4e5f8fb1b14103928fcc81bb03a0a06d579921b102787e7041265443900801f4
 -- proof-mirror: crates/worth-relational-lineage/src/lineage/index/entry.rs:229-235 sha256:d6ce72d8ffd051b70ec27689d2df303d803c9676074109a5ecc95f5224543183
 -- proof-mirror: crates/worth-relational-lineage/src/lineage/index/entry.rs:249-253 sha256:0b03fce4cf71b68c38d5e5e61e62cb04c652ccc5faea34a5cdf22b592666abb8
 

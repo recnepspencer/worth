@@ -72,7 +72,7 @@ computation!(
     ApplicationSingleComputationPartition,
     SerialExecution
 );
-computation!(KeyedSerialComputation, Partition, SerialComputation);
+computation!(KeyedSerialComputation, Partition, SerialExecution);
 computation!(
     SinglePartitionedComputation,
     ApplicationSingleComputationPartition,

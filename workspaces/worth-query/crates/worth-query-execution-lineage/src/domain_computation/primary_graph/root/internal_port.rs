@@ -103,6 +103,11 @@ impl PrimaryGraphInternalPort for WorthQueryPrimaryGraph {
     }
 
     fn install_readings(&mut self, readings: Option<WorthQueryReadingTable>) {
+        self.installation_contract_digest =
+            super::super::ordinary_read::reading_table::installed_contract_digest(
+                &self.binding_identity,
+                readings.as_ref(),
+            );
         self.readings = readings.map(Arc::new);
     }
 

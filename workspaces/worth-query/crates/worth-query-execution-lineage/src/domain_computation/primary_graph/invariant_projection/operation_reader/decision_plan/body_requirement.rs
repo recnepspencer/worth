@@ -16,8 +16,8 @@ use worth_query_declaration::facade::application_schema::{
 };
 pub mod collection_values;
 
-impl<Schema: ApplicationSchema, Operation>
-    WorthQueryApplicationOperationInvariantProjectionReader<'_, '_, Schema, Operation>
+impl<Schema: ApplicationSchema, Operation, const MUTABLE: bool>
+    WorthQueryApplicationOperationInvariantProjectionReader<'_, '_, Schema, Operation, MUTABLE>
 {
     pub(crate) fn body_query_context(
         &self,

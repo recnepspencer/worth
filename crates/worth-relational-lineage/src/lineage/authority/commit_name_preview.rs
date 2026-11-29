@@ -13,7 +13,7 @@
 
 use std::collections::BTreeMap;
 
-use crate::contracts::identity::data::primitives::VersionId;
+use crate::contracts::identity::data::primitives::{LineageId, VersionId};
 use crate::contracts::lineage::data::name_resolution::PersistentNameKey;
 use crate::contracts::lineage::data::{
     CommitNamingPlan, InstalledPersistentNameSchemeRegistry, LineageBasisView, LineageMergeKeeper,
@@ -27,7 +27,7 @@ use crate::contracts::transactions::data::primitives::RecordRef;
 use worth_relational_storage::internal_port::storage::overlay::working_state::WorkingState;
 
 use super::commit_finalization::resolve_commit_naming_plan;
-use super::posture_validation::{validate_commit_postures, ValidatedPosture};
+use super::posture_validation::{validate_commit_postures, ValidatedMergeTarget, ValidatedPosture};
 use super::selection_continuity::preview_selection;
 use super::staged_effects::is_retired_in_commit;
 use worth_relational_branch::internal_port::history::data::canonical_commit_envelope::owned_graph_selection::CanonicalOwnedGraphSelection;
@@ -65,6 +65,8 @@ pub enum PendingRecordName {
 #[derive(Debug, Default)]
 pub struct PendingCommitNames {
     records: BTreeMap<LineageRecordTarget, PendingRecordName>,
+    rebound: BTreeMap<PersistentNameKey, LineageRecordTarget>,
+    ended: BTreeMap<PersistentNameKey, PendingNameEnding>,
     /// Each birth the commit mints, with the record it names.
     births: BTreeMap<
         [u8; PersistentNameIdentity::BYTE_LEN],
@@ -72,7 +74,25 @@ pub struct PendingCommitNames {
     >,
 }
 
+#[derive(Debug)]
+pub(crate) struct PendingNameEnding {
+    pub(crate) lineage: LineageId,
+    pub(crate) successors: Vec<PersistentNameKey>,
+}
+
 impl PendingCommitNames {
+    pub fn rebound_records(
+        &self,
+    ) -> impl Iterator<Item = (PersistentNameKey, LineageRecordTarget)> + '_ {
+        self.rebound.iter().map(|(name, record)| (*name, *record))
+    }
+
+    pub fn ended_records(&self) -> impl Iterator<Item = (PersistentNameKey, LineageId)> + '_ {
+        self.ended
+            .iter()
+            .map(|(name, ending)| (*name, ending.lineage))
+    }
+
     pub fn changes_record_names(&self) -> bool {
         !self.records.is_empty()
     }
@@ -117,9 +137,18 @@ impl PendingCommitNames {
         (birth.subject_kind() == name.subject_kind()).then_some(*record)
     }
 
+    pub(crate) fn rebound_record(&self, name: PersistentNameKey) -> Option<LineageRecordTarget> {
+        self.rebound.get(&name).copied()
+    }
+
+    pub(crate) fn ending(&self, name: PersistentNameKey) -> Option<&PendingNameEnding> {
+        self.ended.get(&name)
+    }
+
     fn name(&mut self, target: LineageRecordTarget, name: PersistentNameIdentity) {
         if let Some(key) = name_key(target.subject_kind(), name) {
             self.records.insert(target, PendingRecordName::Named(key));
+            self.rebound.insert(key, target);
         }
     }
 
@@ -127,6 +156,88 @@ impl PendingCommitNames {
         self.records
             .entry(target)
             .or_insert(PendingRecordName::Ended);
+    }
+
+    fn index_endings(&mut self, basis: &dyn LineageBasisView, postures: &[ValidatedPosture]) {
+        let mut old_keys = BTreeMap::new();
+        for (&record, _) in self
+            .records
+            .iter()
+            .filter(|(_, state)| **state == PendingRecordName::Ended)
+        {
+            let holder = record.to_holder();
+            let Some(name) = basis.holder_name(&holder) else {
+                continue;
+            };
+            if basis.live_holder(&name).as_ref() != Some(&holder) {
+                continue;
+            }
+            let Some(lineage) = basis.live_lineage(&holder) else {
+                continue;
+            };
+            let Some(key) = name_key(record.subject_kind(), name) else {
+                continue;
+            };
+            if self.rebound.contains_key(&key) {
+                continue;
+            }
+            old_keys.insert(lineage, key);
+            self.ended.insert(
+                key,
+                PendingNameEnding {
+                    lineage,
+                    successors: Vec::new(),
+                },
+            );
+        }
+        let key_of = |record| match self.records.get(&record) {
+            Some(PendingRecordName::Named(name)) => Some(*name),
+            _ => None,
+        };
+        for posture in postures {
+            let (sources, mut successors): (&[LineageId], Vec<_>) = match posture {
+                ValidatedPosture::Split {
+                    parent_lineage,
+                    children,
+                    ..
+                } => (
+                    std::slice::from_ref(parent_lineage),
+                    children.iter().filter_map(|child| key_of(*child)).collect(),
+                ),
+                ValidatedPosture::Merge {
+                    subject,
+                    source_lineages,
+                    target,
+                } => {
+                    let successor = match target {
+                        ValidatedMergeTarget::InPlaceKeeper { kept_name, .. } => {
+                            Some(match subject {
+                                crate::contracts::lineage::data::LineageSubject::Entity => {
+                                    PersistentNameKey::Entity(*kept_name)
+                                }
+                                crate::contracts::lineage::data::LineageSubject::Relation => {
+                                    PersistentNameKey::Relation(*kept_name)
+                                }
+                            })
+                        }
+                        ValidatedMergeTarget::RecreatedKeeper { target, .. }
+                        | ValidatedMergeTarget::MintedNew { target } => key_of(*target),
+                    };
+                    (source_lineages, successor.into_iter().collect())
+                }
+                _ => continue,
+            };
+            successors.sort_unstable();
+            successors.dedup();
+            for source in sources {
+                if let Some(ending) = old_keys
+                    .get(source)
+                    .and_then(|name| self.ended.get_mut(name))
+                {
+                    ending.successors.clone_from(&successors);
+                }
+            }
+        }
     }
 }
 
@@ -215,6 +326,7 @@ pub fn preview_commit_names(
     selection_retired
         .into_iter()
         .for_each(|target| names.end(target));
+    names.index_endings(input.basis, &validated.postures);
     Ok(names)
 }
 

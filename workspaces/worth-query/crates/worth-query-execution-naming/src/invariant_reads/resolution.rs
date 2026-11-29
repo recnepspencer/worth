@@ -9,8 +9,8 @@ use worth_query_declaration::facade::application_naming::{
     ApplicationGroupKind, NameCandidate, NameResolutionDenial, NameSelection, ResolvedName,
 };
 use worth_relational::facade::lineage::{
-    PersistentNameKey, PersistentNameResolution, PersistentNameResolutionDenial,
-    PersistentNameSelection, PersistentNameTarget,
+    InvariantNameTarget, PersistentNameKey, PersistentNameResolution,
+    PersistentNameResolutionDenial, PersistentNameSelection,
 };
 use worth_relational::facade::runtime::{CustomInvariantAccessDenial, CustomInvariantReadBudget};
 
@@ -150,23 +150,6 @@ fn resolve<K, T>(
                 }
             };
         let name = |key| kind_verified_resolved_name(&recorded, key, requested);
-        if let Some(record) = view.born_record(key) {
-            let birth = view
-                .birth_of(key)
-                .ok_or(CustomInvariantNameReadDenial::Unavailable)?;
-            admit(1, 0)?;
-            let selected = !unmatched
-                && match &native {
-                    PersistentNameSelection::Exact | PersistentNameSelection::AllDescendants => {
-                        true
-                    }
-                    PersistentNameSelection::KeepSide { discriminator } => {
-                        birth.canonical_discriminator() == discriminator.as_slice()
-                    }
-                    PersistentNameSelection::BoundedByCarriers { .. } => false,
-                };
-            return Ok(lift_pending(key, record, selected, name, handle));
-        }
         let outcome = view.resolve(key, &native, &mut admit)?;
         let result = if unmatched && !outcome.footprint.live.is_empty() {
             Err(PersistentNameResolutionDenial::NoMatchingCandidate {
@@ -174,7 +157,7 @@ fn resolve<K, T>(
                     .footprint
                     .live
                     .iter()
-                    .map(PersistentNameTarget::key)
+                    .map(|target| target.key())
                     .collect(),
             })
         } else {
@@ -184,45 +167,19 @@ fn resolve<K, T>(
     })?
 }
 
-fn lift_pending<K, T>(
-    key: PersistentNameKey,
-    record: LineageRecordTarget,
-    selected: bool,
-    name: impl Fn(PersistentNameKey) -> Result<WorthQueryName<K>, ExecutionNameReadDenial>,
-    handle: impl Fn(Option<LineageRecordTarget>, WorthQueryName<K>) -> Option<T>,
-) -> Result<ResolvedName<T>, ExecutionNameResolveDenial<K>> {
-    let name = name(key)?;
-    if selected {
-        return handle(Some(record), name)
-            .map(ResolvedName::Exact)
-            .ok_or_else(|| ExecutionNameReadDenial::UnknownName.into());
-    }
-    Err(NameResolutionDenial::NoMatchingCandidate {
-        live_candidates: vec![name],
-    }
-    .into())
-}
-
 fn lift<K, T>(
-    result: Result<PersistentNameResolution, PersistentNameResolutionDenial>,
+    result: Result<PersistentNameResolution<InvariantNameTarget>, PersistentNameResolutionDenial>,
     requested: RequestedSubject<'_>,
     name: impl Fn(PersistentNameKey) -> Result<WorthQueryName<K>, ExecutionNameReadDenial>,
     handle: impl Fn(Option<LineageRecordTarget>, WorthQueryName<K>) -> Option<T>,
 ) -> Result<ResolvedName<T>, ExecutionNameResolveDenial<K>> {
-    let issue = |target: PersistentNameTarget| {
+    let issue = |target: InvariantNameTarget| {
         let key = target.key();
-        let record = match target {
-            PersistentNameTarget::Entity { entity, .. } => {
-                Some(LineageRecordTarget::Entity(entity))
+        handle(target.record(), name(key)?).ok_or_else(|| {
+            ExecutionNameReadDenial::SubjectKindMismatch {
+                expected: requested.kind,
+                actual: key.subject_kind(),
             }
-            PersistentNameTarget::Relation { relation, .. } => {
-                Some(LineageRecordTarget::Relation(relation))
-            }
-            PersistentNameTarget::Group { .. } => None,
-        };
-        handle(record, name(key)?).ok_or_else(|| ExecutionNameReadDenial::SubjectKindMismatch {
-            expected: requested.kind,
-            actual: key.subject_kind(),
         })
     };
     let refusal = match result {

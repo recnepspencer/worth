@@ -39,7 +39,9 @@ impl ApplicationSchema for Fixture {
             "Coupling", domain,
         );
         let reference =
-            ApplicationComponentSetRef::<Self, Cohorts, Uses>::projected("Cohorts", domain);
+            ApplicationComponentSetRef::<Self, Cohorts, Uses, Projected<Uses>>::projected(
+                "Cohorts", domain,
+            );
         ApplicationSchemaDeclarationBuilder::<Self>::from_fragment(FixtureRecords)?
             .projected_member_domain(
                 ApplicationProjectedMemberDomainDefinition::new(domain)

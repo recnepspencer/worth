@@ -80,7 +80,8 @@ pub fn assert_pair(world: &World<Logical>, root: u64, successor: u64, answer: &o
 
 mod component_authority {
     use super::*;
-    use std::error::Error;
+    use worth_query_host::facade::application_entry::WorthQueryApplicationRequestMutationDenial;
+    use worth_query_host::facade::primary_graph::MutationHandlerExecutionDenial;
 
     #[derive(Clone, Debug)]
     struct EdgesOnly;
@@ -117,17 +118,15 @@ mod component_authority {
             .idempotency(&1)
             .execute_in_program(&world.application, Allocation::SystemAllocation)
             .unwrap_err();
-        let mut source: &(dyn Error + 'static) = &error;
-        let refusal = loop {
-            if let Some(refusal) =
-                source.downcast_ref::<WorthQueryInvariantProjectionTraversalDenial>()
-            {
-                break refusal;
-            }
-            source = source
-                .source()
-                .expect("component refusal retains its traversal cause");
+        let WorthQueryApplicationRequestMutationDenial::Handler(
+            MutationHandlerExecutionDenial::Handler(refusal),
+        ) = error
+        else {
+            panic!("expected the component denial from the handler: {error}");
         };
+        let refusal = refusal
+            .downcast::<WorthQueryInvariantProjectionTraversalDenial>()
+            .unwrap();
         assert_eq!(
             refusal.kind(),
             WorthQueryInvariantProjectionTraversalDenialKind::UndeclaredDecisionTarget

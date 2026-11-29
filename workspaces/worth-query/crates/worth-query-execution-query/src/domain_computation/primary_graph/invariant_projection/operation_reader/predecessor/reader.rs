@@ -13,6 +13,7 @@ pub struct BeforeDecisionReader<'borrow, 'reader, 'runtime, S, O> {
         'runtime,
         S,
         O,
+        false,
     >,
 }
 impl<S: ApplicationSchema, O> BeforeDecisionReader<'_, '_, '_, S, O> {

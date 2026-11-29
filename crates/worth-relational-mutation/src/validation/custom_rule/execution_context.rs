@@ -172,7 +172,11 @@ impl<'runtime> CustomInvariantExecutionContext<'runtime> {
             counts,
             traversal,
             proposal_identity,
-            names: super::persistent_names::InvariantNames::new(runtime.names(), work.clone()),
+            names: super::persistent_names::InvariantNames::new(
+                runtime.names(),
+                execution,
+                work.clone(),
+            ),
             admission_time: runtime.admission_time(),
             work,
         }

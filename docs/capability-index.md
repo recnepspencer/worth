@@ -1993,11 +1993,10 @@ invariant's original work budget. Failed storage or codec reads refuse the
 commit with invariant access evidence, even if the authored rule returns its
 own domain refusal.
 
-Invariant name resolution uses the original read budget. It can resolve committed
-names, proposed births, and the retained names of unaffected proposed records.
-Group reads also work in proposed views when the proposal leaves group naming
-unchanged. Resolving changed proposed lineage or group transitions still requires
-a Native publication preview of those transitions.
+Invariant name resolution uses the original read budget, including for cold
+name rows. Use `resolve`, `resolve_relation`, and `resolve_group` to follow a
+held name in either view. The proposed view combines the retained name index
+with the commit's validated record postures and verified group transitions.
 
 ### Inspect native checkpoints and rejected-proposal reservations
 

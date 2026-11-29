@@ -13,13 +13,15 @@ use contracts::identity::data::record_ids::EntityId;
 use contracts::lineage::data::artifacts::finalization_artifact::PreparedLineageFinalization;
 use contracts::lineage::data::events::{LineageEventKind, LineageSubject};
 use contracts::lineage::data::naming::{PersistentNameHolder, PersistentNameIdentity};
+use contracts::lineage::data::{LineageRecordTarget, PersistentNameKey};
 use contracts::lineage::data::postures::LineageBasisView;
 use worth_relational_contracts::internal_port as contracts;
-use worth_relational_lineage::internal_port::runtime::state::subsystems::lineage::naming_basis_binding::BranchNamingBasisGuard;
+use worth_relational_lineage::internal_port::runtime::state::subsystems::lineage::naming_basis_binding::BranchNamingBasisRead;
+use worth_relational_lineage::internal_port::lineage::authority::PendingCommitNames;
 
 /// The commit's effect on name liveness, read against its basis.
 pub(super) struct CommitNameOutcome<'basis, 'guard> {
-    basis: &'basis BranchNamingBasisGuard<'guard>,
+    basis: BranchNamingBasisRead<'basis, 'guard>,
     /// Names this commit bound: to an entity, or to a relation (`None`).
     bound: BTreeMap<PersistentNameIdentity, Option<EntityId>>,
     ended: BTreeSet<LineageId>,
@@ -27,10 +29,36 @@ pub(super) struct CommitNameOutcome<'basis, 'guard> {
 }
 
 impl<'basis, 'guard> CommitNameOutcome<'basis, 'guard> {
+    pub(super) fn preview(
+        pending: &PendingCommitNames,
+        basis: BranchNamingBasisRead<'basis, 'guard>,
+    ) -> Self {
+        let bound = pending
+            .rebound_records()
+            .filter_map(|(name, record)| match (name, record) {
+                (PersistentNameKey::Entity(name), LineageRecordTarget::Entity(entity)) => {
+                    Some((name, Some(entity)))
+                }
+                (PersistentNameKey::Relation(name), LineageRecordTarget::Relation(_)) => {
+                    Some((name, None))
+                }
+                _ => None,
+            })
+            .collect();
+        Self::new(
+            basis,
+            bound,
+            pending
+                .ended_records()
+                .map(|(_, lineage)| lineage)
+                .collect(),
+        )
+    }
+
     /// Complexity: O(E log E) in the commit's lineage events and new nodes.
     pub(super) fn of(
         prepared: &PreparedLineageFinalization,
-        basis: &'basis BranchNamingBasisGuard<'guard>,
+        basis: BranchNamingBasisRead<'basis, 'guard>,
     ) -> Self {
         let nodes: BTreeMap<LineageId, EntityId> = prepared
             .new_nodes()
@@ -63,6 +91,14 @@ impl<'basis, 'guard> CommitNameOutcome<'basis, 'guard> {
                 ended.extend(leaving.copied());
             }
         }
+        Self::new(basis, bound, ended)
+    }
+
+    fn new(
+        basis: BranchNamingBasisRead<'basis, 'guard>,
+        bound: BTreeMap<PersistentNameIdentity, Option<EntityId>>,
+        ended: BTreeSet<LineageId>,
+    ) -> Self {
         let bound_entities = bound
             .iter()
             .filter_map(|(&name, entity)| entity.map(|entity| (entity, name)))

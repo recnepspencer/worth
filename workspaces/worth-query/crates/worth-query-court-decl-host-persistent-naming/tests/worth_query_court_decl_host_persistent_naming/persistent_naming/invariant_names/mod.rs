@@ -101,6 +101,7 @@ pub enum Seen {
     Gone {
         key: String,
         committed: Named,
+        proposed_descendants: Option<Vec<WorthQueryName<Member>>>,
         /// Whether the proposed view still observes the record.
         reobserved: bool,
         /// `proposed().name_of` handed the committed view's handle.
@@ -238,9 +239,27 @@ impl WorthQueryApplicationInvariantRule<Schema> for Rule {
             let key = committed
                 .field(&self.member_key, entity)?
                 .unwrap_or_default();
+            let name = committed.name_of(entity);
+            let proposed_descendants = name.as_ref().ok().and_then(|held| {
+                let resolved = proposed
+                    .resolve(&self.member, held, &NameSelection::AllDescendants)
+                    .ok()?
+                    .ok()?;
+                let descendants = match resolved {
+                    ResolvedName::Exact(entity) => vec![entity],
+                    ResolvedName::Plural(entities) => entities,
+                    ResolvedName::Retired { .. } => Vec::new(),
+                };
+                descendants
+                    .iter()
+                    .map(|descendant| proposed.name_of(descendant))
+                    .collect::<Result<Vec<_>, _>>()
+                    .ok()
+            });
             let seen = Seen::Gone {
                 key,
-                committed: committed.name_of(entity),
+                committed: name,
+                proposed_descendants,
                 reobserved: proposed.reobserve_entity(&self.member, entity)?.is_some(),
                 cross_view: debug(proposed.name_of(entity).unwrap_err()),
             };

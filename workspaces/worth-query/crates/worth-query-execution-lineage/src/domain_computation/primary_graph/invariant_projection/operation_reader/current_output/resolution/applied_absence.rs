@@ -1,8 +1,8 @@
 //! Installed coverage and the actual acquired READ jointly prove applied absence.
 use super::*;
 use crate::domain_computation::primary_graph::application_attempt::SourcePublicationRead;
-impl<Schema: ApplicationSchema, Operation>
-    WorthQueryApplicationOperationInvariantProjectionReader<'_, '_, Schema, Operation>
+impl<Schema: ApplicationSchema, Operation, const MUTABLE: bool>
+    WorthQueryApplicationOperationInvariantProjectionReader<'_, '_, Schema, Operation, MUTABLE>
 {
     pub(crate) fn read_applied_absence<Family: WorthQueryProducerOutputFamily<Schema>>(
         &mut self,

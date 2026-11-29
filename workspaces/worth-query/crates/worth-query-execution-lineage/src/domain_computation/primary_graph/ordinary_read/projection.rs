@@ -116,7 +116,13 @@ where
         let (output, result_count, truncated) = batch.into_parts();
         Ok(WorthQueryOrdinaryReadProjection::new(
             output,
-            metadata(version, work, result_count, truncated),
+            metadata(
+                version,
+                work,
+                result_count,
+                truncated,
+                self.graph.installation_contract_digest(),
+            ),
         ))
     }
 }

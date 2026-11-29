@@ -76,7 +76,7 @@ pub trait ApplicationInvariantProjectionAuthorityInternalPort<Schema: Applicatio
         contracts: Option<Arc<WorthQueryCompiledApplicationOperationContracts>>,
         product: Option<&crate::basis::WorthQueryProductBranchLease>,
         projection: impl FnOnce(
-            &mut WorthQueryApplicationOperationInvariantProjectionReader<'_, '_, Schema, O>,
+            &mut WorthQueryApplicationOperationInvariantProjectionReader<'_, '_, Schema, O, false>,
         ) -> T,
     ) -> (T, DecisionReads);
 }
@@ -146,7 +146,7 @@ impl<Schema: ApplicationSchema> ApplicationInvariantProjectionAuthorityInternalP
         contracts: Option<Arc<WorthQueryCompiledApplicationOperationContracts>>,
         product: Option<&crate::basis::WorthQueryProductBranchLease>,
         projection: impl FnOnce(
-            &mut WorthQueryApplicationOperationInvariantProjectionReader<'_, '_, Schema, O>,
+            &mut WorthQueryApplicationOperationInvariantProjectionReader<'_, '_, Schema, O, false>,
         ) -> T,
     ) -> (T, DecisionReads) {
         Self::inspect_reader(self, reader, contracts, product, projection)

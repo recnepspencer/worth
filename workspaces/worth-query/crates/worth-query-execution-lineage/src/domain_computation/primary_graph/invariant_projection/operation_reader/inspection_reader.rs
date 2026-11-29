@@ -7,7 +7,7 @@ impl<S: ApplicationSchema> WorthQueryApplicationProjectionAuthority<S> {
         contracts: Option<Arc<WorthQueryCompiledApplicationOperationContracts>>,
         product: Option<&crate::basis::WorthQueryProductBranchLease>,
         projection: impl FnOnce(
-            &mut WorthQueryApplicationOperationInvariantProjectionReader<'_, '_, S, O>,
+            &mut WorthQueryApplicationOperationInvariantProjectionReader<'_, '_, S, O, false>,
         ) -> T,
     ) -> (T, DecisionReads) {
         let mut decision_facts = DecisionReads::default();

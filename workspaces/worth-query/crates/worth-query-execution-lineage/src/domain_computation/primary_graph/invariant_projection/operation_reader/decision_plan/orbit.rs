@@ -6,8 +6,8 @@ use crate::domain_computation::primary_graph::aggregate_identity::WorthQueryAggr
 use crate::domain_computation::primary_graph::invariant_projection::{
     WorthQueryInvariantProjectionOrbit, WorthQueryInvariantProjectionTraversalDenialKind as Kind,
 };
-impl<Schema: ApplicationSchema, Operation>
-    WorthQueryApplicationOperationInvariantProjectionReader<'_, '_, Schema, Operation>
+impl<Schema: ApplicationSchema, Operation, const MUTABLE: bool>
+    WorthQueryApplicationOperationInvariantProjectionReader<'_, '_, Schema, Operation, MUTABLE>
 {
     /// Read persistent naming and successor topology as publication dependencies.
     pub fn decision_orbit<Relation: OperationReads<Operation>, Entity>(

@@ -310,7 +310,11 @@ impl<'runtime> CustomInvariantScopePlanner<'runtime> {
             committed_relations,
             counts,
             traversal,
-            names: super::persistent_names::InvariantNames::new(runtime.names(), work.clone()),
+            names: super::persistent_names::InvariantNames::new(
+                runtime.names(),
+                execution,
+                work.clone(),
+            ),
             work,
             proposal_identity: observation.proposal_identity().cloned(),
         }

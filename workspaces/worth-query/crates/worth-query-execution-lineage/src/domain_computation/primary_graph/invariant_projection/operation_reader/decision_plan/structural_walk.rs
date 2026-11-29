@@ -7,8 +7,8 @@ use crate::domain_computation::primary_graph::structural_walk::StructuralWalkObs
 use worth_query_declaration::facade::application_schema::RelationDirection;
 use worth_relational::facade::transactions::RelationalExecutionDenialCause as Cause;
 
-impl<Schema: ApplicationSchema, Operation>
-    WorthQueryApplicationOperationInvariantProjectionReader<'_, '_, Schema, Operation>
+impl<Schema: ApplicationSchema, Operation, const MUTABLE: bool>
+    WorthQueryApplicationOperationInvariantProjectionReader<'_, '_, Schema, Operation, MUTABLE>
 {
     /// Complete structural decision read, including its root.
     pub fn decision_walk<Relation: OperationReads<Operation>, Entity>(

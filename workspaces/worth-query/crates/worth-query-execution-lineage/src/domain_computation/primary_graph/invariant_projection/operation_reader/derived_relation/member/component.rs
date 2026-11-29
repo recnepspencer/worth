@@ -50,10 +50,29 @@ impl<S, Set, M> WorthQueryInvariantGraphComponent<S, Set, M> {
         false
     }
 }
-impl<S: ApplicationSchema, O: ApplicationOperationMarkerIdentity<S>>
-    WorthQueryApplicationOperationInvariantProjectionReader<'_, '_, S, O>
+impl<S: ApplicationSchema, O: ApplicationOperationMarkerIdentity<S>, const MUTABLE: bool>
+    WorthQueryApplicationOperationInvariantProjectionReader<'_, '_, S, O, MUTABLE>
 {
     /// Component selection and derived source reads require separate installed grants.
+    ///
+    /// ```
+    /// use worth_query_execution_lineage::facade::primary_graph::{
+    ///     ordinary_read::projection::InspectProjectionReader, WorthQueryInvariantGraphMember,
+    /// };
+    /// use worth_query_declaration::facade::application_schema::{
+    ///     ApplicationSchema, ApplicationOperationMarkerIdentity, ApplicationComponentSetRef,
+    ///     ApplicationDerivedRelationRef, OperationReads,
+    /// };
+    /// fn inspect<S: ApplicationSchema, O: ApplicationOperationMarkerIdentity<S>,
+    ///     Set: OperationReads<O>, R: OperationReads<O>, M, Space>(
+    ///     reader: &mut InspectProjectionReader<'_, '_, S, O>,
+    ///     set: ApplicationComponentSetRef<S, Set, M, Space>,
+    ///     edge: ApplicationDerivedRelationRef<S, R, M, M>,
+    ///     member: &WorthQueryInvariantGraphMember<S, M>,
+    /// ) {
+    ///     let _ = reader.decision_graph_component_of(set, edge, member);
+    /// }
+    /// ```
     ///
     /// ```compile_fail,E0277
     /// use worth_query_execution_lineage::facade::primary_graph::{

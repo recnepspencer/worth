@@ -41,8 +41,8 @@ pub struct WorthQueryPreparedEntitySelection<
     _operation: PhantomData<fn() -> (Schema, Operation)>,
 }
 
-impl<Schema: ApplicationSchema, Operation>
-    WorthQueryApplicationOperationInvariantProjectionReader<'_, '_, Schema, Operation>
+impl<Schema: ApplicationSchema, Operation, const MUTABLE: bool>
+    WorthQueryApplicationOperationInvariantProjectionReader<'_, '_, Schema, Operation, MUTABLE>
 {
     pub fn prepare_entity_selection<Entity, Aspect, Field, Value>(
         &mut self,

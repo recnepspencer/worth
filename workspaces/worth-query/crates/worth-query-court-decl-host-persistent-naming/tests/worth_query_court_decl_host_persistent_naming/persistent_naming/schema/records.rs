@@ -71,8 +71,7 @@ pub struct Principal;
 impl Entity for Principal {
     const NAME: &'static str = "Principal";
     type Aspects = (PrincipalFacts,);
-    type Relations = (
-    );
+    type Relations = ();
 }
 impl Principal {
     pub fn reference() -> ApplicationEntityRef<Schema, Self> {
@@ -84,7 +83,11 @@ pub struct Model;
 impl Entity for Model {
     const NAME: &'static str = "Model";
     type Aspects = (ModelFacts,);
-    type Relations = (ModelMember, Reference);
+    type Relations = (
+        ModelMember,
+        Reference,
+        super::super::authorization::ModelEditor,
+    );
 }
 impl Model {
     pub fn reference() -> ApplicationEntityRef<Schema, Self> {
@@ -96,7 +99,7 @@ pub struct Member;
 impl Entity for Member {
     const NAME: &'static str = "Member";
     type Aspects = (MemberFacts,);
-    type Relations = (Child, Seam);
+    type Relations = (Child, Seam, super::super::authorization::MemberEditor);
 }
 impl Member {
     pub fn reference() -> ApplicationEntityRef<Schema, Self> {

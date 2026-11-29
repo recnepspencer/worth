@@ -52,8 +52,8 @@ use crate::domain_computation::primary_graph::invariant_projection::read_basis::
 pub type WorthQueryDecisionGroupResolution<G> =
     Result<ResolvedName<WorthQueryName<G>>, ExecutionNameResolveDenial<G>>;
 
-impl<Schema: ApplicationSchema, Operation>
-    WorthQueryApplicationOperationInvariantProjectionReader<'_, '_, Schema, Operation>
+impl<Schema: ApplicationSchema, Operation, const MUTABLE: bool>
+    WorthQueryApplicationOperationInvariantProjectionReader<'_, '_, Schema, Operation, MUTABLE>
 {
     /// The group of kind `G` that holds `member`'s name, or `None`, as a
     /// tracked decision read.

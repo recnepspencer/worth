@@ -57,8 +57,8 @@ use crate::domain_computation::primary_graph::invariant_projection::read_basis::
 
 type Denial = WorthQueryDecisionNameDenial;
 
-impl<Schema: ApplicationSchema, Operation>
-    WorthQueryApplicationOperationInvariantProjectionReader<'_, '_, Schema, Operation>
+impl<Schema: ApplicationSchema, Operation, const MUTABLE: bool>
+    WorthQueryApplicationOperationInvariantProjectionReader<'_, '_, Schema, Operation, MUTABLE>
 {
     /// Runs `read` over the committed name index at this reader's basis; on
     /// an applied candidate only once the candidate is proven aligned with

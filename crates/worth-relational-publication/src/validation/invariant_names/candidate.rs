@@ -10,7 +10,9 @@
 //! allocated or written; an envelope that refuses or aborts leaves no trace.
 
 use worth_relational_branch::internal_port::branch::basis::AdmittedRelationalBranchBasis;
-use worth_relational_mutation::internal_port::mvcc::validation::proposal_identity::RelationalMutationProposalIdentity;
+use worth_relational_mutation::internal_port::mvcc::validation::proposal_identity::{
+    RelationalMutationProposalIdentity, RelationalMutationProposalIdentityOwnerPort as _,
+};
 
 use super::{contracts, ProposalNameCarry, ProposalNameInputs, ProposalNameSource};
 use crate::authority::commit::lineage_preparation::LineagePreparationAuthority;
@@ -36,11 +38,13 @@ impl<'a> ProposalNameSource<'a> {
     ) -> Self {
         let proposal = ProposalNameInputs {
             branch: before.identity().branch_id().clone(),
+            commit: identity.commit_id(),
             basis: before.observation().commit_id(),
             staged: mutation.state(),
             version_id: identity.proposed_version_id(),
             outcome: &mutation.outcome,
             naming_plan,
+            aggregate: None,
         };
         Self::new(lineage.naming, lineage.schema, proposal, carry)
     }

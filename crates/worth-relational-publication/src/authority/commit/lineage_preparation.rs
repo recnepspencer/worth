@@ -178,7 +178,7 @@ impl<'runtime> LineagePreparationAuthority<'runtime> {
     }
 }
 
-pub(super) fn naming_basis_commit_error(
+pub(crate) fn naming_basis_commit_error(
     commit: &RelationalCommitReceipt,
     denial: NamingBasisUnavailable,
 ) -> TransactionCommitError {

@@ -173,10 +173,7 @@ impl AggregateProposal {
 }
 
 impl<'a> AggregateProposalBorrow<'a> {
-    pub(crate) fn invocation<'read>(
-        self,
-        business: &'read MergedCommitPlan,
-    ) -> AggregateInvocation<'read>
+    pub fn invocation<'read>(self, business: &'read MergedCommitPlan) -> AggregateInvocation<'read>
     where
         'a: 'read,
     {
@@ -251,6 +248,8 @@ impl<'a> AggregateProposalBorrow<'a> {
         }
     }
 }
+
+mod name_preview;
 
 impl AggregateInvocation<'_> {
     pub(super) fn registry(

@@ -38,6 +38,7 @@ pub struct WorthQueryPrimaryGraph {
     managed_derived_views: Arc<dyn crate::ports::ManagedDerivedViewPort>,
     workflow_retention: Arc<dyn crate::ports::WorkflowRetentionPort>,
     readings: Option<Arc<WorthQueryReadingTable>>,
+    installation_contract_digest: worth_foundational::facade::CanonicalDigestId,
     truth_partition_role: Option<worth_foundational::facade::TruthPartitionRole>,
 }
 
@@ -84,6 +85,11 @@ impl WorthQueryPrimaryGraph {
             application_publication: None,
             runtime_authority,
             relational_runtime_instance_id,
+            installation_contract_digest:
+                super::ordinary_read::reading_table::installed_contract_digest(
+                    &binding_identity,
+                    None,
+                ),
             binding_identity,
             layout,
             source_owner: home_retirement::PrimaryGraphSourceCustody::new(source_owner),
@@ -155,6 +161,7 @@ impl WorthQueryPrimaryGraph {
             workflow_retention: Arc::clone(&self.workflow_retention),
             truth_partition_role: self.truth_partition_role.clone(),
             readings: self.readings.clone(),
+            installation_contract_digest: self.installation_contract_digest,
         }
     }
 
@@ -191,10 +198,17 @@ pub struct WorthQueryPrimaryGraphIntegrationHandle {
     pub(crate) managed_derived_views: Arc<dyn crate::ports::ManagedDerivedViewPort>,
     pub(crate) workflow_retention: Arc<dyn crate::ports::WorkflowRetentionPort>,
     readings: Option<Arc<WorthQueryReadingTable>>,
+    installation_contract_digest: worth_foundational::facade::CanonicalDigestId,
     pub(crate) truth_partition_role: Option<worth_foundational::facade::TruthPartitionRole>,
 }
 
 impl WorthQueryPrimaryGraphIntegrationHandle {
+    pub const fn installation_contract_digest(
+        &self,
+    ) -> worth_foundational::facade::CanonicalDigestId {
+        self.installation_contract_digest
+    }
+
     pub fn readings(&self) -> Option<&WorthQueryReadingTable> {
         self.readings.as_deref()
     }

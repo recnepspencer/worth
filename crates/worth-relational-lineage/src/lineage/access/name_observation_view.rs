@@ -24,15 +24,15 @@ use crate::lineage::tiered::NamingReadScope;
 /// boundary refuses the whole read when any fault failed.
 #[derive(Clone, Copy, Debug)]
 pub struct PersistentNameObservationView<'index> {
-    index: Option<&'index PersistentNameBranchIndex>,
-    scope: &'index NamingReadScope,
+    pub(super) index: Option<&'index PersistentNameBranchIndex>,
+    pub(super) scope: &'index NamingReadScope<'index>,
     basis: CommitId,
 }
 
 impl<'index> PersistentNameObservationView<'index> {
     pub(crate) const fn new(
         index: Option<&'index PersistentNameBranchIndex>,
-        scope: &'index NamingReadScope,
+        scope: &'index NamingReadScope<'index>,
         basis: CommitId,
     ) -> Self {
         Self {
@@ -221,7 +221,7 @@ impl<'index> PersistentNameObservationView<'index> {
 pub trait PersistentNameObservationViewOwnerPort<'index>: Sized {
     fn new(
         index: Option<&'index PersistentNameBranchIndex>,
-        scope: &'index NamingReadScope,
+        scope: &'index NamingReadScope<'index>,
         basis: CommitId,
     ) -> Self;
 }
@@ -231,7 +231,7 @@ impl<'index> PersistentNameObservationViewOwnerPort<'index>
 {
     fn new(
         index: Option<&'index PersistentNameBranchIndex>,
-        scope: &'index NamingReadScope,
+        scope: &'index NamingReadScope<'index>,
         basis: CommitId,
     ) -> Self {
         Self::new(index, scope, basis)

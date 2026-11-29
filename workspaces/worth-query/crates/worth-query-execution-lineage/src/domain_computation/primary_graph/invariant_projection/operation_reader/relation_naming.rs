@@ -55,8 +55,8 @@ pub(super) struct NamedRelation {
     to: (KindId, String),
 }
 
-impl<Schema: ApplicationSchema, Operation>
-    WorthQueryApplicationOperationInvariantProjectionReader<'_, '_, Schema, Operation>
+impl<Schema: ApplicationSchema, Operation, const MUTABLE: bool>
+    WorthQueryApplicationOperationInvariantProjectionReader<'_, '_, Schema, Operation, MUTABLE>
 {
     /// The admitted `WorthQueryName<Relation>` the live relation carries, as
     /// a tracked decision read keyed on the relation between its endpoints.
