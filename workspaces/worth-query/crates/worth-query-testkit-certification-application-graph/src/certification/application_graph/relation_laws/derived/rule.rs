@@ -164,24 +164,16 @@ impl<L: LawPolicy> WorthQueryApplicationInvariantRule<GraphSchema<L>> for Rule<L
     type Scope = Vec<Root<L>>;
     type Refusal = ();
     type RefusalBinding = WorthQueryEmptyInvariantRefusal;
-    fn supports_checked_preparation(&self) -> bool {
-        true
-    }
+    const USES_LEASE_BUDGET: bool = true;
     fn prepare_scope(
         &self,
         planner: &mut WorthQueryApplicationInvariantScopePlanner<'_, '_, GraphSchema<L>>,
     ) -> Result<Self::Scope, WorthQueryApplicationInvariantError> {
-        self.prepare(planner)
-    }
-    fn prepare_scope_checked(
-        &self,
-        planner: &mut WorthQueryApplicationInvariantScopePlanner<'_, '_, GraphSchema<L>>,
-        budget: &dyn CustomInvariantLeaseBudget,
-    ) -> Option<Result<Self::Scope, WorthQueryApplicationInvariantError>> {
+        let budget = planner.lease_budget();
         if !budget.checkpoint(1) {
-            return Some(Err(WorthQueryApplicationInvariantError::Stopped));
+            return Err(WorthQueryApplicationInvariantError::Stopped);
         }
-        Some(self.prepare(planner))
+        self.prepare(planner)
     }
     fn evaluate(
         &self,
@@ -189,20 +181,11 @@ impl<L: LawPolicy> WorthQueryApplicationInvariantRule<GraphSchema<L>> for Rule<L
         scope: &Self::Scope,
     ) -> Result<WorthQueryApplicationInvariantVerdict<()>, WorthQueryApplicationInvariantError>
     {
-        self.judge(context, scope)
-    }
-    fn evaluate_checked(
-        &self,
-        context: &WorthQueryApplicationInvariantContext<'_, '_, GraphSchema<L>>,
-        scope: &Self::Scope,
-        budget: &dyn CustomInvariantLeaseBudget,
-    ) -> Option<
-        Result<WorthQueryApplicationInvariantVerdict<()>, WorthQueryApplicationInvariantError>,
-    > {
+        let budget = context.lease_budget();
         if !budget.checkpoint(1) {
-            return Some(Err(WorthQueryApplicationInvariantError::Stopped));
+            return Err(WorthQueryApplicationInvariantError::Stopped);
         }
-        Some(self.judge(context, scope))
+        self.judge(context, scope)
     }
 }
 pub fn preparation(

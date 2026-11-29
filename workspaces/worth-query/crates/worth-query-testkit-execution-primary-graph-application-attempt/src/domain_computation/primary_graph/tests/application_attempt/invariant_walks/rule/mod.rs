@@ -1,9 +1,9 @@
 //! An active group's path must not reach a blocked member.
+use worth_query_execution::facade::application_invariants::CustomInvariantLeaseBudget;
 use worth_query_execution::facade::application_invariants::WorthQueryApplicationInvariantError;
 use crate::domain_computation::primary_graph::tests::application_attempt::invariant_walks::observation::Entity;
 use crate::domain_computation::primary_graph::tests::application_attempt::invariant_walks::observation::Observation;
 use crate::domain_computation::primary_graph::tests::application_attempt::invariant_walks::schema::*;
-use worth_relational::facade::runtime::CustomInvariantLeaseBudget;
 use worth_relational::facade::identity::EntityId;
 use worth_foundational::facade::RelationDirection;
 use worth_query_execution::facade::application_invariants::WorthQueryApplicationInvariantContext;
@@ -102,23 +102,14 @@ impl WorthQueryApplicationInvariantRule<WalkSchema> for Rule {
     type Refusal = Refusal;
     type RefusalBinding = RefusalBinding;
 
-    fn supports_checked_preparation(&self) -> bool {
-        true
-    }
+    const USES_LEASE_BUDGET: bool = true;
 
     fn prepare_scope(
         &self,
         planner: &mut WorthQueryApplicationInvariantScopePlanner<'_, '_, WalkSchema>,
     ) -> Result<Self::Scope, WorthQueryApplicationInvariantError<Refusal>> {
-        self.prepare(planner, None)
-    }
-
-    fn prepare_scope_checked(
-        &self,
-        planner: &mut WorthQueryApplicationInvariantScopePlanner<'_, '_, WalkSchema>,
-        budget: &dyn CustomInvariantLeaseBudget,
-    ) -> Option<Result<Self::Scope, WorthQueryApplicationInvariantError<Refusal>>> {
-        Some(self.prepare(planner, Some(budget)))
+        let budget = planner.lease_budget();
+        self.prepare(planner, Some(budget))
     }
 
     fn evaluate(
@@ -129,21 +120,8 @@ impl WorthQueryApplicationInvariantRule<WalkSchema> for Rule {
         WorthQueryApplicationInvariantVerdict<Refusal>,
         WorthQueryApplicationInvariantError<Refusal>,
     > {
-        self.evaluate_under(context, scope, None)
-    }
-
-    fn evaluate_checked(
-        &self,
-        context: &WorthQueryApplicationInvariantContext<'_, '_, WalkSchema>,
-        scope: &Self::Scope,
-        budget: &dyn CustomInvariantLeaseBudget,
-    ) -> Option<
-        Result<
-            WorthQueryApplicationInvariantVerdict<Refusal>,
-            WorthQueryApplicationInvariantError<Refusal>,
-        >,
-    > {
-        Some(self.evaluate_under(context, scope, Some(budget)))
+        let budget = context.lease_budget();
+        self.evaluate_under(context, scope, Some(budget))
     }
 }
 

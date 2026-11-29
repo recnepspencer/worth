@@ -4,8 +4,14 @@ use super::*;
 use crate::domain_computation::primary_graph::WorthQueryApplicationOutputProjectionDenial;
 use worth_query_declaration::facade::application_operation::WorthQueryApplicationOutputAction;
 
-impl<'reader, 'runtime, Schema, Operation>
-    WorthQueryApplicationOperationInvariantProjectionReader<'reader, 'runtime, Schema, Operation>
+impl<'reader, 'runtime, Schema, Operation, const MUTABLE: bool>
+    WorthQueryApplicationOperationInvariantProjectionReader<
+        'reader,
+        'runtime,
+        Schema,
+        Operation,
+        MUTABLE,
+    >
 where
     Schema: ApplicationSchema,
 {

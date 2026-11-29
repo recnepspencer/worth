@@ -108,73 +108,52 @@ impl WorthQueryApplicationInvariantRule<Catalog> for Rule {
     type Scope = Prepared;
     type Refusal = ();
     type RefusalBinding = WorthQueryEmptyInvariantRefusal;
-    fn supports_checked_preparation(&self) -> bool {
-        true
-    }
+    const USES_LEASE_BUDGET: bool = true;
     fn prepare_scope(
         &self,
         planner: &mut WorthQueryApplicationInvariantScopePlanner<'_, '_, Catalog>,
     ) -> Result<Self::Scope, WorthQueryApplicationInvariantError> {
-        let prepared = planner
-            .retain_managed_index(&self.index)
-            .map_err(WorthQueryApplicationInvariantError::from)?;
-        Ok((prepared, None))
-    }
-    fn prepare_scope_checked(
-        &self,
-        planner: &mut WorthQueryApplicationInvariantScopePlanner<'_, '_, Catalog>,
-        budget: &dyn CustomInvariantLeaseBudget,
-    ) -> Option<Result<Self::Scope, WorthQueryApplicationInvariantError>> {
-        Some(if budget.checkpoint(1) {
-            self.prepare_scope(planner).and_then(|(prepared, _)| {
-                use std::sync::atomic::Ordering::SeqCst;
-                // Every declared Source is retained whatever is lent, so a cost
-                // court varies only the number of loans.
-                let same = self
-                    .same_scope
-                    .as_ref()
-                    .map(|binding| planner.retain_managed_index(binding))
-                    .transpose()?;
-                let overlap = self
-                    .overlap
-                    .as_ref()
-                    .map(|binding| planner.retain_managed_index(binding))
-                    .transpose()?;
-                if !self.calls.skip_loan.load(SeqCst) {
-                    self.observe(planner, "ordered", &prepared, budget)?;
-                    if !self.calls.only_ordered.load(SeqCst) {
-                        if let Some(same) = &same {
-                            self.observe(planner, "same-scope", same, budget)?;
-                        }
-                        if let Some(overlap) = &overlap {
-                            self.observe(planner, "overlap", overlap, budget)?;
-                        }
+        let budget = planner.lease_budget();
+        if budget.checkpoint(1) {
+            let prepared = planner.retain_managed_index(&self.index)?;
+            use std::sync::atomic::Ordering::SeqCst;
+            // Every declared Source is retained whatever is lent, so a cost
+            // court varies only the number of loans.
+            let same = self
+                .same_scope
+                .as_ref()
+                .map(|binding| planner.retain_managed_index(binding))
+                .transpose()?;
+            let overlap = self
+                .overlap
+                .as_ref()
+                .map(|binding| planner.retain_managed_index(binding))
+                .transpose()?;
+            if !self.calls.skip_loan.load(SeqCst) {
+                self.observe(planner, "ordered", &prepared, budget)?;
+                if !self.calls.only_ordered.load(SeqCst) {
+                    if let Some(same) = &same {
+                        self.observe(planner, "same-scope", same, budget)?;
+                    }
+                    if let Some(overlap) = &overlap {
+                        self.observe(planner, "overlap", overlap, budget)?;
                     }
                 }
-                let scope = planner.observed_scope(&prepared, &self.directories)?;
-                Ok((prepared, Some(scope)))
-            })
+            }
+            let scope = planner.observed_scope(&prepared, &self.directories)?;
+            Ok((prepared, Some(scope)))
         } else {
             Err(WorthQueryApplicationInvariantError::Stopped)
-        })
+        }
     }
     fn evaluate(
         &self,
-        _: &WorthQueryApplicationInvariantContext<'_, '_, Catalog>,
-        _: &Self::Scope,
-    ) -> Result<WorthQueryApplicationInvariantVerdict<()>, WorthQueryApplicationInvariantError>
-    {
-        Err(WorthQueryApplicationInvariantError::CheckedHookRequired)
-    }
-    fn evaluate_checked(
-        &self,
         context: &WorthQueryApplicationInvariantContext<'_, '_, Catalog>,
         scope: &Self::Scope,
-        budget: &dyn CustomInvariantLeaseBudget,
-    ) -> Option<
-        Result<WorthQueryApplicationInvariantVerdict<()>, WorthQueryApplicationInvariantError>,
-    > {
-        Some(self.judge(context, scope, budget))
+    ) -> Result<WorthQueryApplicationInvariantVerdict<()>, WorthQueryApplicationInvariantError>
+    {
+        let budget = context.lease_budget();
+        self.judge(context, scope, budget)
     }
 }
 impl Rule {

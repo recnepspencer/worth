@@ -5,9 +5,9 @@
 
 use std::sync::atomic::AtomicUsize;
 use std::sync::atomic::Ordering;
+use worth_query_declaration::facade::application_program::PartitionedComputation;
 
 use serde::Serialize;
-use worth_query_declaration::facade::application_program::ApplicationComputationExecution;
 use worth_query_declaration::facade::application_program::ApplicationComputationPartition;
 
 use worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::application_contribution::partitioned_computation::attribution_tests::Artifact;
@@ -31,8 +31,7 @@ impl ApplicationManagedComputation<Schema, Feature> for Wide {
     type Reuse = Reuse;
     type Stopped = Stopped;
     const IDENTITY: &'static str = "worth.query.tests.wide-computation.v1";
-    const EXECUTION: ApplicationComputationExecution =
-        ApplicationComputationExecution::DeterministicPartitioned;
+    type Execution = PartitionedComputation;
 }
 
 /// Counts every owner call. Only the gather of slot 1 reads a fact.

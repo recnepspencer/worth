@@ -106,57 +106,36 @@ impl WorthQueryApplicationInvariantRule<Catalog> for Rule {
     type Scope = Observed;
     type Refusal = ();
     type RefusalBinding = WorthQueryEmptyInvariantRefusal;
-    fn supports_checked_preparation(&self) -> bool {
-        true
-    }
+    const USES_LEASE_BUDGET: bool = true;
     fn prepare_scope(
         &self,
         planner: &mut WorthQueryApplicationInvariantScopePlanner<'_, '_, Catalog>,
     ) -> Result<Self::Scope, WorthQueryApplicationInvariantError> {
-        let prepared = planner
-            .retain_managed_index(&self.index)
-            .map_err(WorthQueryApplicationInvariantError::from)?;
-        Ok((prepared, [Vec::new(), Vec::new()], None))
-    }
-    fn prepare_scope_checked(
-        &self,
-        planner: &mut WorthQueryApplicationInvariantScopePlanner<'_, '_, Catalog>,
-        budget: &dyn CustomInvariantLeaseBudget,
-    ) -> Option<Result<Self::Scope, WorthQueryApplicationInvariantError>> {
+        let budget = planner.lease_budget();
         if !budget.checkpoint(1) {
-            return Some(Err(WorthQueryApplicationInvariantError::Stopped));
+            return Err(WorthQueryApplicationInvariantError::Stopped);
         }
-        Some(self.prepare_scope(planner).and_then(|(prepared, ..)| {
-            self.probe_stale(planner)?;
-            let before = planner.reads();
-            let observed = self.observe(planner, &prepared, budget)?;
-            let scope = self.mint(planner, &prepared)?;
-            let after = planner.reads();
-            self.calls.loan_reads.lock().unwrap().push((
-                before.endpoint_records_read(),
-                after.endpoint_records_read(),
-                before == after,
-            ));
-            Ok((prepared, observed, Some(scope)))
-        }))
+        let prepared = planner.retain_managed_index(&self.index)?;
+        self.probe_stale(planner)?;
+        let before = planner.reads();
+        let observed = self.observe(planner, &prepared, budget)?;
+        let scope = self.mint(planner, &prepared)?;
+        let after = planner.reads();
+        self.calls.loan_reads.lock().unwrap().push((
+            before.endpoint_records_read(),
+            after.endpoint_records_read(),
+            before == after,
+        ));
+        Ok((prepared, observed, Some(scope)))
     }
     fn evaluate(
         &self,
-        _: &WorthQueryApplicationInvariantContext<'_, '_, Catalog>,
-        _: &Self::Scope,
-    ) -> Result<WorthQueryApplicationInvariantVerdict<()>, WorthQueryApplicationInvariantError>
-    {
-        Err(WorthQueryApplicationInvariantError::CheckedHookRequired)
-    }
-    fn evaluate_checked(
-        &self,
         context: &WorthQueryApplicationInvariantContext<'_, '_, Catalog>,
         scope: &Self::Scope,
-        budget: &dyn CustomInvariantLeaseBudget,
-    ) -> Option<
-        Result<WorthQueryApplicationInvariantVerdict<()>, WorthQueryApplicationInvariantError>,
-    > {
-        Some(self.judge(context, scope, budget))
+    ) -> Result<WorthQueryApplicationInvariantVerdict<()>, WorthQueryApplicationInvariantError>
+    {
+        let budget = context.lease_budget();
+        self.judge(context, scope, budget)
     }
 }
 impl Rule {

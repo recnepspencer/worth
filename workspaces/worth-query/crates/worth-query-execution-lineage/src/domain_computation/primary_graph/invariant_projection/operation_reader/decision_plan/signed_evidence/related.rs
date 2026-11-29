@@ -10,8 +10,8 @@ use crate::domain_computation::primary_graph::{
 };
 use worth_foundational::expression_api::ExpressionValue;
 
-impl<Schema: ApplicationSchema, Operation>
-    WorthQueryApplicationOperationInvariantProjectionReader<'_, '_, Schema, Operation>
+impl<Schema: ApplicationSchema, Operation, const MUTABLE: bool>
+    WorthQueryApplicationOperationInvariantProjectionReader<'_, '_, Schema, Operation, MUTABLE>
 {
     pub(crate) fn related_signed_evidence_operand<Entity>(
         &mut self,

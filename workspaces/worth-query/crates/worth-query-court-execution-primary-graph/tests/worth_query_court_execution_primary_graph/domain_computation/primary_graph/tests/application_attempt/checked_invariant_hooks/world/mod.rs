@@ -30,7 +30,7 @@ pub struct World {
     pub invariant: WorthQueryApplicationInvariantProjectionAuthority<HookSchema>,
 }
 
-pub fn install(rule: AccountingRule) -> World {
+pub fn install<const CHECKED: bool>(rule: AccountingRule<CHECKED>) -> World {
     with_advancement_for_test(|phase| {
         let declaration = HookSchema::declaration().unwrap();
         let package = WorthQueryPortableDomainPackage::new(WorthQueryPortableDomainIdentity::new(

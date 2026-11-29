@@ -29,8 +29,19 @@ impl Purpose<'_> {
         })
     }
 }
-pub fn evaluate<Schema: worth_query_installation::facade::ApplicationSchema, Operation, Entity>(
-    reader: &mut WorthQueryApplicationOperationInvariantProjectionReader<'_, '_, Schema, Operation>,
+pub fn evaluate<
+    Schema: worth_query_installation::facade::ApplicationSchema,
+    Operation,
+    Entity,
+    const MUTABLE: bool,
+>(
+    reader: &mut WorthQueryApplicationOperationInvariantProjectionReader<
+        '_,
+        '_,
+        Schema,
+        Operation,
+        MUTABLE,
+    >,
     identity: &WorthQueryInvariantEntityIdentity<Schema, Entity>,
     operands: &[worth_query_declaration::facade::application_schema::ApplicationOperationBodyRequirementOperand],
     expression: &Expression,

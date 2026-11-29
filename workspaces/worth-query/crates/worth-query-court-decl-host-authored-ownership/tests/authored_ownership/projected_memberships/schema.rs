@@ -23,10 +23,10 @@ impl Omega {
 }
 impl CaseRoots {
     pub fn reference<S: Scenario>() -> ApplicationDerivedRelationRef<S, Self, Node<S>, Uses> {
-        ApplicationDerivedRelationRef::from_member_identifiers(
+        ApplicationDerivedRelationRef::to_projected(
             "CaseRoots",
-            ApplicationGraphMemberSelector::Entity("Node"),
-            ApplicationGraphMemberSelector::Projected("NodeUses"),
+            schema::node::<S>(),
+            Uses::reference(),
         )
     }
 }
@@ -36,7 +36,7 @@ impl CaseAdjacency {
     }
 }
 impl CaseComponents {
-    pub fn reference<S: Scenario>() -> ApplicationComponentSetRef<S, Self, Uses> {
+    pub fn reference<S: Scenario>() -> ApplicationComponentSetRef<S, Self, Uses, Projected<Uses>> {
         ApplicationComponentSetRef::projected("CaseComponents", Uses::reference())
     }
 }

@@ -7,8 +7,8 @@ use crate::domain_computation::primary_graph::invariant_projection::{
 use worth_query_declaration::facade::application_schema::RelationDirection;
 use worth_query_installation::facade::{ApplicationRelationRef, ApplicationSchema, OperationReads};
 
-impl<Schema: ApplicationSchema, Operation>
-    WorthQueryApplicationOperationInvariantProjectionReader<'_, '_, Schema, Operation>
+impl<Schema: ApplicationSchema, Operation, const MUTABLE: bool>
+    WorthQueryApplicationOperationInvariantProjectionReader<'_, '_, Schema, Operation, MUTABLE>
 {
     /// Inspect complete reachability, including the root at distance zero.
     /// This raw read does not record a decision dependency for publication.

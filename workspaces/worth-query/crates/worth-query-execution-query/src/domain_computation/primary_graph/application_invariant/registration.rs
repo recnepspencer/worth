@@ -44,7 +44,7 @@ where
             content_fields,
             _schema: std::marker::PhantomData,
         })
-        .map_err(|denial| format!("{denial:?}"))
+        .map_err(|denial| denial.to_string())
     }
 }
 
@@ -78,34 +78,11 @@ where
         &self,
         planner: &mut CustomInvariantScopePlanner<'_>,
     ) -> Result<Self::Scope, CustomInvariantPreparationError> {
-        let mut planner = super::WorthQueryApplicationInvariantScopePlanner::new(
-            planner,
-            self.binding_identity.clone(),
-            &self.content_fields,
-        )
-        .map_err(preparation_denial)?;
-        let rule_scope = self
-            .rule
-            .prepare_scope(&mut planner)
-            .and_then(|scope| {
-                planner.check_content()?;
-                Ok(scope)
-            })
-            .map_err(|error| {
-                super::refusal::preparation_error::<Rule::RefusalBinding>(
-                    error,
-                    planner.refusal_budget(),
-                )
-            })?;
-        Ok(InstalledApplicationInvariantScope {
-            rule_scope,
-            admission: planner.freeze_admission().map_err(preparation_denial)?,
-            preparation_reads: planner.reads(),
-        })
+        planner.with_refusal_budget(|planner, budget| self.prepare_application(planner, budget))
     }
 
     fn supports_checked_preparation(&self) -> bool {
-        self.rule.supports_checked_preparation()
+        Rule::USES_LEASE_BUDGET
     }
 
     fn prepare_scope_checked(
@@ -113,33 +90,7 @@ where
         planner: &mut CustomInvariantScopePlanner<'_>,
         budget: &dyn CustomInvariantLeaseBudget,
     ) -> Option<Result<Self::Scope, CustomInvariantPreparationError>> {
-        let mut planner = match super::WorthQueryApplicationInvariantScopePlanner::new(
-            planner,
-            self.binding_identity.clone(),
-            &self.content_fields,
-        ) {
-            Ok(planner) => planner,
-            Err(denial) => return Some(Err(preparation_denial(denial))),
-        };
-        self.rule
-            .prepare_scope_checked(&mut planner, budget)
-            .map(|result| {
-                result
-                    .and_then(|scope| {
-                        planner.check_content()?;
-                        Ok(scope)
-                    })
-                    .map_err(|error| {
-                        super::refusal::preparation_error::<Rule::RefusalBinding>(error, budget)
-                    })
-                    .and_then(|rule_scope| {
-                        Ok(InstalledApplicationInvariantScope {
-                            rule_scope,
-                            admission: planner.freeze_admission().map_err(preparation_denial)?,
-                            preparation_reads: planner.reads(),
-                        })
-                    })
-            })
+        Rule::USES_LEASE_BUDGET.then(|| self.prepare_application(planner, budget))
     }
 
     fn evaluate_checked(
@@ -148,37 +99,7 @@ where
         scope: &Self::Scope,
         budget: &dyn CustomInvariantLeaseBudget,
     ) -> Option<Result<CustomInvariantVerdict, CustomInvariantExecutionError>> {
-        if let Some(selection) = &self.program_selection {
-            match selection.standing(context) {
-                Ok(WorthQueryProgramRuleStanding::Silent) => {
-                    return Some(Ok(CustomInvariantVerdict::Pass))
-                }
-                Ok(WorthQueryProgramRuleStanding::Governs) => {}
-                Err(error) => return Some(Err(error)),
-            }
-        }
-        let context = super::WorthQueryApplicationInvariantContext::new(
-            context,
-            self.binding_identity.clone(),
-            std::sync::Arc::clone(&scope.admission),
-            scope.preparation_reads,
-            &self.content_fields,
-        );
-        self.rule
-            .evaluate_checked(&context, &scope.rule_scope, budget)
-            .map(|result| {
-                result
-                    .and_then(|verdict| {
-                        context.check_content()?;
-                        Ok(verdict)
-                    })
-                    .map_err(|error| {
-                        super::refusal::execution_error::<Rule::RefusalBinding>(error, budget)
-                    })
-                    .and_then(|verdict| {
-                        super::refusal::encode::<Rule::RefusalBinding>(verdict, budget)
-                    })
-            })
+        Rule::USES_LEASE_BUDGET.then(|| self.evaluate_application(context, scope, budget))
     }
 
     fn evaluate(
@@ -186,31 +107,64 @@ where
         context: &CustomInvariantExecutionContext<'_>,
         scope: &Self::Scope,
     ) -> Result<CustomInvariantVerdict, CustomInvariantExecutionError> {
+        self.evaluate_application(context, scope, context.refusal_budget())
+    }
+}
+
+impl<Schema, Rule> InstalledApplicationInvariantRule<Schema, Rule>
+where
+    Schema: ApplicationSchema,
+    Rule: WorthQueryApplicationInvariantRule<Schema>,
+{
+    fn prepare_application(
+        &self,
+        planner: &mut CustomInvariantScopePlanner<'_>,
+        budget: &dyn CustomInvariantLeaseBudget,
+    ) -> Result<InstalledApplicationInvariantScope<Rule::Scope>, CustomInvariantPreparationError>
+    {
+        let mut planner = super::WorthQueryApplicationInvariantScopePlanner::new(
+            planner,
+            self.binding_identity.clone(),
+            &self.content_fields,
+            budget,
+        )
+        .map_err(preparation_denial)?;
+        let prepared = self.rule.prepare_scope(&mut planner);
+        let rule_scope = planner.check_content().and(prepared).map_err(|error| {
+            super::refusal::preparation_error::<Rule::RefusalBinding>(error, budget)
+        })?;
+        Ok(InstalledApplicationInvariantScope {
+            rule_scope,
+            admission: planner.freeze_admission().map_err(preparation_denial)?,
+            preparation_reads: planner.reads(),
+        })
+    }
+
+    fn evaluate_application(
+        &self,
+        context: &CustomInvariantExecutionContext<'_>,
+        scope: &InstalledApplicationInvariantScope<Rule::Scope>,
+        budget: &dyn CustomInvariantLeaseBudget,
+    ) -> Result<CustomInvariantVerdict, CustomInvariantExecutionError> {
         if let Some(selection) = &self.program_selection
             && selection.standing(context)? == WorthQueryProgramRuleStanding::Silent
         {
             return Ok(CustomInvariantVerdict::Pass);
         }
-        let refusal_budget = context.refusal_budget();
         let context = super::WorthQueryApplicationInvariantContext::new(
             context,
             self.binding_identity.clone(),
             std::sync::Arc::clone(&scope.admission),
             scope.preparation_reads,
             &self.content_fields,
+            budget,
         );
-        self.rule
-            .evaluate(&context, &scope.rule_scope)
-            .and_then(|verdict| {
-                context.check_content()?;
-                Ok(verdict)
-            })
-            .map_err(|error| {
-                super::refusal::execution_error::<Rule::RefusalBinding>(error, refusal_budget)
-            })
-            .and_then(|verdict| {
-                super::refusal::encode::<Rule::RefusalBinding>(verdict, refusal_budget)
-            })
+        let verdict = self.rule.evaluate(&context, &scope.rule_scope);
+        context
+            .check_content()
+            .and(verdict)
+            .map_err(|error| super::refusal::execution_error::<Rule::RefusalBinding>(error, budget))
+            .and_then(|verdict| super::refusal::encode::<Rule::RefusalBinding>(verdict, budget))
     }
 }
 

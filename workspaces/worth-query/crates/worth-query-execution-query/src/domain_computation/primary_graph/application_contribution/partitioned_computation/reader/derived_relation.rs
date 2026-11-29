@@ -84,12 +84,18 @@ impl<Schema: ApplicationSchema, Operation: ApplicationOperationMarkerIdentity<Sc
             .decision_derived_walk(relation, direction, root)
             .map_err(WorthQueryComputationReadDenial::Relations)
     }
-    pub fn graph_component_of<Set, Relation: OperationReads<Operation>, Member>(
+    pub fn graph_component_of<
+        Set: OperationReads<Operation>,
+        Relation: OperationReads<Operation>,
+        Member,
+        Space,
+    >(
         &mut self,
         set: worth_query_declaration::facade::application_schema::ApplicationComponentSetRef<
             Schema,
             Set,
             Member,
+            Space,
         >,
         relation: ApplicationDerivedRelationRef<Schema, Relation, Member, Member>,
         member: &crate::domain_computation::primary_graph::WorthQueryInvariantGraphMember<

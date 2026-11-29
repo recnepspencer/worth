@@ -63,8 +63,8 @@ pub struct ComputationRunStart {
     work_budget: WorthQueryInvariantProjectionWorkBudget,
 }
 
-impl<Schema, Operation>
-    WorthQueryApplicationOperationInvariantProjectionReader<'_, '_, Schema, Operation>
+impl<Schema, Operation, const MUTABLE: bool>
+    WorthQueryApplicationOperationInvariantProjectionReader<'_, '_, Schema, Operation, MUTABLE>
 {
     pub fn computation_has_accounting(&self, _: &Comparator) -> bool {
         self.reader.execution.has_accounting()

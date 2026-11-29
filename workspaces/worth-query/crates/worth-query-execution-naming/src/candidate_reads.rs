@@ -13,25 +13,18 @@ use worth_query_declaration::facade::application_schema::{
     fragment, ApplicationEntityMarkerIdentity,
 };
 use worth_relational::facade::identity::{EntityId, RelationId};
-use worth_relational::facade::lineage::{LineageRecordTarget, PersistentNameSubjectKind};
+use worth_relational::facade::lineage::LineageRecordTarget;
 use worth_relational::facade::runtime::{
     CustomInvariantNamePosture, CustomInvariantNameReadDenial, CustomInvariantNameSource,
 };
 
 use crate::admission::{admit_birth_of, InCandidate, RequestedSubject};
-use crate::invariant_reads::{entity, name_in, InvariantNameRead};
+use crate::invariant_reads::{entity, name_in, relation, InvariantNameRead};
 use crate::tracked_resolution::ExecutionNameReadDenial;
 
 /// A recorded birth, and the record the envelope mints it for: `None` for a
 /// birth committed at the basis.
 pub type CandidateBirth<K> = (RecordedNameBirth<K>, Option<LineageRecordTarget>);
-
-const fn relation<Relation: fragment::Relation>() -> RequestedSubject<'static> {
-    RequestedSubject {
-        kind: PersistentNameSubjectKind::Relation,
-        name: Relation::NAME,
-    }
-}
 
 /// The admitted `WorthQueryName<Entity>` the candidate gives `entity_id`.
 /// Refuses typed when the envelope gives it none, ended its name, or named

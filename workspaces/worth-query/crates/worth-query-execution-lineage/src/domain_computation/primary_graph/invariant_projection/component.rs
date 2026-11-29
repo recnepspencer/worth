@@ -5,7 +5,7 @@ use super::{
     WorthQueryInvariantProjectionTraversalDenialKind as Kind,
 };
 use crate::domain_computation::primary_graph::{
-    aggregate_observation::AggregateSelection, schema_layout::ComponentSetLayout,
+    aggregate_observation::AggregateSelection, schema_layout::ComponentSetBinding,
 };
 use worth_query_declaration::facade::application_schema::ApplicationComponentSetRef;
 use worth_query_installation::facade::ApplicationSchema;
@@ -55,9 +55,9 @@ impl<Schema: ApplicationSchema> WorthQueryApplicationInvariantProjectionReader<'
     /// Inspect stored lineage for an entity or logical component set under this
     /// privileged projection authority. Historical selection does not require
     /// the identity or any issuing member to remain live.
-    pub fn component_lineage<Set, Entity>(
+    pub fn component_lineage<Set, Entity, Space>(
         &mut self,
-        set: ApplicationComponentSetRef<Schema, Set, Entity>,
+        set: ApplicationComponentSetRef<Schema, Set, Entity, Space>,
         identity: &crate::domain_computation::primary_graph::WorthQueryAggregateIdentity<
             Schema,
             Set,
@@ -97,7 +97,7 @@ impl<Schema: ApplicationSchema> WorthQueryApplicationInvariantProjectionReader<'
     pub fn component_layout<Set, Entity>(
         &self,
         set: ApplicationComponentSetRef<Schema, Set, Entity>,
-    ) -> Result<ComponentSetLayout, Denial> {
+    ) -> Result<ComponentSetBinding, Denial> {
         let layout = self
             .layout
             .component_set(set.name())

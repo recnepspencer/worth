@@ -1,9 +1,9 @@
 //! Inspect complete disclosed component groups without any graph read or member cache.
 use super::{observed_source::DeclaredComponentSelection, WorthQueryObservedResultSet};
 use crate::domain_computation::primary_graph::{
-    aggregate_identity::WorthQueryAggregateIdentity, aggregate_observation::AggregateObservation,
+    aggregate_identity::WorthQueryAggregateIdentity, component_selection::ComponentAggregateBodies,
 };
-use std::{marker::PhantomData, sync::Arc};
+use std::marker::PhantomData;
 use worth_query_declaration::facade::application_query::ApplicationQueryComponentRef;
 use worth_query_installation::facade::ApplicationSchemaBindingIdentity;
 
@@ -30,12 +30,15 @@ impl<Schema, Set, Row> WorthQueryApplicationQueryComponent<'_, Schema, Set, Row>
 pub struct WorthQueryApplicationQueryComponents<'a, Schema, Set, Row> {
     selected: &'a DeclaredComponentSelection,
     rows: &'a [Row],
-    cohorts: &'a [Arc<AggregateObservation>],
+    cohorts: &'a ComponentAggregateBodies,
     _marker: PhantomData<fn() -> (Schema, Set)>,
 }
 impl<Schema, Set, Row> WorthQueryApplicationQueryComponents<'_, Schema, Set, Row> {
     pub fn len(&self) -> usize {
-        self.cohorts.len()
+        match self.cohorts {
+            ComponentAggregateBodies::Physical(bodies) => bodies.len(),
+            ComponentAggregateBodies::Derived(bodies) => bodies.len(),
+        }
     }
     pub fn is_empty(&self) -> bool {
         self.len() == 0
@@ -45,7 +48,8 @@ impl<Schema, Set, Row> WorthQueryApplicationQueryComponents<'_, Schema, Set, Row
     ) -> impl ExactSizeIterator<Item = WorthQueryApplicationQueryComponent<'_, Schema, Set, Row>>
     {
         ComponentIter {
-            cohorts: self.cohorts.iter(),
+            cohorts: self.cohorts,
+            next: 0,
             remaining: self.rows,
             binding: &self.selected.binding,
             _marker: PhantomData,
@@ -53,7 +57,8 @@ impl<Schema, Set, Row> WorthQueryApplicationQueryComponents<'_, Schema, Set, Row
     }
 }
 struct ComponentIter<'a, Schema, Set, Row> {
-    cohorts: std::slice::Iter<'a, Arc<AggregateObservation>>,
+    cohorts: &'a ComponentAggregateBodies,
+    next: usize,
     remaining: &'a [Row],
     binding: &'a ApplicationSchemaBindingIdentity,
     _marker: PhantomData<fn() -> (Schema, Set)>,
@@ -61,19 +66,34 @@ struct ComponentIter<'a, Schema, Set, Row> {
 impl<'a, Schema, Set, Row> Iterator for ComponentIter<'a, Schema, Set, Row> {
     type Item = WorthQueryApplicationQueryComponent<'a, Schema, Set, Row>;
     fn next(&mut self) -> Option<Self::Item> {
-        let body = self.cohorts.next()?;
-        let (members, remaining) = self.remaining.split_at(body.native().len());
+        let binding = self.binding.clone();
+        let (identity, count) = match self.cohorts {
+            ComponentAggregateBodies::Physical(bodies) => {
+                let read = bodies.get(self.next)?.native();
+                (
+                    WorthQueryAggregateIdentity::from_component_read(read, binding),
+                    read.len(),
+                )
+            }
+            ComponentAggregateBodies::Derived(bodies) => {
+                let read = bodies.get(self.next)?.native();
+                (
+                    WorthQueryAggregateIdentity::from_component_read(read, binding),
+                    read.len(),
+                )
+            }
+        };
+        let (members, remaining) = self.remaining.split_at(count);
         self.remaining = remaining;
-        Some(WorthQueryApplicationQueryComponent {
-            identity: WorthQueryAggregateIdentity::from_component_read(
-                body.native(),
-                self.binding.clone(),
-            ),
-            members,
-        })
+        self.next += 1;
+        Some(WorthQueryApplicationQueryComponent { identity, members })
     }
     fn size_hint(&self) -> (usize, Option<usize>) {
-        self.cohorts.size_hint()
+        let remaining = match self.cohorts {
+            ComponentAggregateBodies::Physical(bodies) => bodies.len(),
+            ComponentAggregateBodies::Derived(bodies) => bodies.len(),
+        } - self.next;
+        (remaining, Some(remaining))
     }
 }
 impl<Schema, Set, Row> ExactSizeIterator for ComponentIter<'_, Schema, Set, Row> {}
@@ -87,10 +107,15 @@ pub fn inspect<'a, Schema, Query, Slot, Set, Entity, Row>(
     if selected.meaning.as_ref() != reference.meaning() {
         return None;
     }
-    let cohorts = selected.body.physical_aggregates()?;
-    let count = cohorts
-        .iter()
-        .try_fold(0usize, |count, body| count.checked_add(body.native().len()))?;
+    let cohorts = selected.body.aggregate_bodies();
+    let count = match cohorts {
+        ComponentAggregateBodies::Physical(bodies) => bodies
+            .iter()
+            .try_fold(0usize, |count, body| count.checked_add(body.native().len())),
+        ComponentAggregateBodies::Derived(bodies) => bodies
+            .iter()
+            .try_fold(0usize, |count, body| count.checked_add(body.native().len())),
+    }?;
     if count != rows.len() {
         return None;
     }

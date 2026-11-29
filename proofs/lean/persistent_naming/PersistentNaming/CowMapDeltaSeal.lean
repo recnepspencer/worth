@@ -3,7 +3,7 @@ import PersistentNaming.CowMapForkCost
 -- Production Rust this model mirrors (`python3 specs/proof_mirror_check.py`):
 -- proof-mirror: crates/worth-relational-lineage/src/lineage/tiered/cow_map.rs:59-145 sha256:04b5f8a393f61c266156d421549d79bb09d4eeed782e7ee62cb9d57921f9a847
 -- proof-mirror: crates/worth-relational-lineage/src/lineage/tiered/cow_map_diff.rs:17-261 sha256:a179af6e947c0b313705c1222a65753aa7245273334d957097d7e5c2e91bd062
--- proof-mirror: crates/worth-relational-lineage/src/lineage/naming_pages/store_delta.rs:84-226 sha256:be6f70b2fe9cb33a801a41120253c8a1d11f769f1a089e892ae5d1e3dd444e7d
+-- proof-mirror: crates/worth-relational-lineage/src/lineage/naming_pages/store_delta.rs:92-249 sha256:8e2344569de4e17df4b9430a8977d88c7fb1a0c5c17f7279c2bfdd252d2f3a4f
 
 /-!
 # Structural-sharing cursor-stack `CowMap` diff & layered cold resolution (#480)

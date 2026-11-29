@@ -151,6 +151,7 @@ impl<const O: bool> Entity for Node<O> {
     type Relations = (
         Next<O>,
         super::super::decision::components::binding::Visible,
+        OrbitEditor,
     );
 }
 impl Node {

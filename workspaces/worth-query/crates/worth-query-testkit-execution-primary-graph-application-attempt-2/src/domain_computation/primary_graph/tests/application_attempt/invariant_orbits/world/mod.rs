@@ -161,6 +161,14 @@ pub fn install_with_visibility<const O: bool>(
                         .field(Marked::at("Marked"), false),
                 )
                 .unwrap();
+            bootstrap
+                .bind_relation(WorthQueryApplicationRelationSeed::new(
+                    OrbitEditor::reference(),
+                    format!("orbit-editor-{key}"),
+                    node_key::<O>(key),
+                    WorthQueryApplicationEntityKey::new("principal-0").unwrap(),
+                ))
+                .unwrap();
         }
         for (index, (from, to)) in graph.edges.into_iter().enumerate() {
             // Stable independent visibility is authored at bootstrap. Later Next

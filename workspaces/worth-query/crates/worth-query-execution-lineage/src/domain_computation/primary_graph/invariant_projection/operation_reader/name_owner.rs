@@ -28,8 +28,8 @@ use crate::domain_computation::primary_graph::WorthQueryInvariantEntityIdentity;
 
 type Erased = WorthQueryInvariantEntityIdentity<(), ()>;
 
-impl<Schema: ApplicationSchema, Operation>
-    WorthQueryApplicationOperationInvariantProjectionReader<'_, '_, Schema, Operation>
+impl<Schema: ApplicationSchema, Operation, const MUTABLE: bool>
+    WorthQueryApplicationOperationInvariantProjectionReader<'_, '_, Schema, Operation, MUTABLE>
 {
     /// Resolves a held entity name among the live records `owner` holds, as
     /// a tracked decision read.

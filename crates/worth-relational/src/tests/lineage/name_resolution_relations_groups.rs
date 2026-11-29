@@ -74,13 +74,81 @@ fn group_index(log: &[PersistentNameCommittedBatch]) -> PersistentNameBranchInde
 }
 
 #[test]
+fn proposed_group_names_resolve_the_verified_partition_before_publication() {
+    use crate::facade::lineage::InvariantNameTarget;
+    use worth_relational_lineage::internal_port::lineage::{
+        access::{
+            invariant_group_names::PendingGroupNames,
+            invariant_name_resolution::resolve_invariant_name,
+            name_observation_view::{
+                PersistentNameObservationView, PersistentNameObservationViewOwnerPort,
+            },
+        },
+        authority::PendingCommitNames,
+        tiered::NamingReadScope,
+    };
+
+    let mut world = GroupWorld::new();
+    let first = PersistentNameCommittedBatch::new(CommitId(1))
+        .with_published_group_transitions(world.step(&[&[1, 2], &[3, 4]]).unwrap());
+    let kept = PersistentNameKey::Group(world.group_of(1));
+    let absorbed = PersistentNameKey::Group(world.group_of(3));
+    let index = group_index(std::slice::from_ref(&first));
+    let scope = NamingReadScope::new();
+    let committed = <PersistentNameObservationView<'_> as PersistentNameObservationViewOwnerPort<
+        '_,
+    >>::new(Some(&index), &scope, CommitId(1));
+    let transitions = world.step(&[&[1, 2, 3, 4]]).unwrap();
+    let admit = |_, _| Ok::<_, std::convert::Infallible>(());
+    let groups =
+        PendingGroupNames::from_transitions(Some(committed), &transitions, &admit).unwrap();
+    let scheme = transitions[0].scheme_id();
+    assert_eq!(
+        committed.group_of_member(scheme, &member(3)),
+        Some(absorbed)
+    );
+    assert_eq!(
+        groups.group_of_member(scheme, member(3), Some(absorbed)),
+        Some(kept)
+    );
+    let preview = PendingCommitNames::default();
+    let selection = bounded(&[member(1), member(3)]);
+    let proposed = resolve_invariant_name(
+        Some(committed),
+        Some((CommitId(2), &preview, Some(&groups))),
+        absorbed,
+        &selection,
+        &mut |work, bytes| admit(work, bytes),
+    )
+    .unwrap()
+    .result;
+    let published = group_index(&[
+        first,
+        PersistentNameCommittedBatch::new(CommitId(2))
+            .with_published_group_transitions(transitions),
+    ]);
+    let Ok(PersistentNameResolution::Exact(target)) = resolve(&published, absorbed, 2, &selection)
+    else {
+        panic!("the committed partition resolves the absorbed group to its keeper");
+    };
+    assert_eq!(
+        proposed,
+        Ok(PersistentNameResolution::Exact(InvariantNameTarget::from(
+            target
+        )))
+    );
+}
+
+#[test]
 fn group_split_retire_revive_merge_lifecycle_resolves_by_ending_transitions() {
     let mut world = GroupWorld::new();
     let mut log = Vec::new();
     let mut commit = |world: &mut GroupWorld, groups: &[&[u8]]| {
         let transition = world.step(groups).expect("valid group transition");
         let next = CommitId(log.len() as u64 + 1);
-        log.push(PersistentNameCommittedBatch::new(next).with_published_group_transitions(transition));
+        log.push(
+            PersistentNameCommittedBatch::new(next).with_published_group_transitions(transition),
+        );
         log.clone()
     };
     commit(&mut world, &[&[1, 2, 3, 4]]); // 1: G born

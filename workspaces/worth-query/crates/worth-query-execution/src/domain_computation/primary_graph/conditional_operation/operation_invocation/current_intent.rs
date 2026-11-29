@@ -37,10 +37,10 @@ where
     LifecycleField: worth_query_declaration::facade::application_schema::fragment::RecordSelection<Entity = IntentEntity, Value = LifecycleValue>,
     LifecycleField::Binding: ApplicationScalarValueBinding<Value = LifecycleValue>,
 {
-    pub(in crate::domain_computation::primary_graph::conditional_operation) fn observe_current_intent(
+    pub(in crate::domain_computation::primary_graph::conditional_operation) fn observe_current_intent<const MUTABLE: bool>(
         &self,
 _execution: &worth_execution::ExecutionRequest<'_, '_>,
-        reader: &mut WorthQueryApplicationOperationInvariantProjectionReader<'_, '_, Schema, Operation>,
+        reader: &mut WorthQueryApplicationOperationInvariantProjectionReader<'_, '_, Schema, Operation, MUTABLE>,
         identity: IdentityValue,
         expected_revision: &RevisionValue,
         expected_due_nanoseconds: u64,
@@ -76,15 +76,15 @@ _execution: &worth_execution::ExecutionRequest<'_, '_>,
             .decision_field(&intent, self.lifecycle_field)
             .map_err(|denial| denial.to_string())?
             .ok_or_else(|| "temporal intent lifecycle is absent".to_string())?;
-        if RevisionField::Binding::encode(&revision).map_err(|denial| format!("{denial:?}"))?
+        if RevisionField::Binding::encode(&revision).map_err(|_| "temporal intent encoding was refused")?
             != RevisionField::Binding::encode(expected_revision)
-                .map_err(|denial| format!("{denial:?}"))?
+                .map_err(|_| "temporal intent encoding was refused")?
         {
             return Err("temporal intent revision is no longer current".into());
         }
-        if LifecycleField::Binding::encode(&lifecycle).map_err(|denial| format!("{denial:?}"))?
+        if LifecycleField::Binding::encode(&lifecycle).map_err(|_| "temporal intent encoding was refused")?
             != LifecycleField::Binding::encode(&self.active_lifecycle)
-                .map_err(|denial| format!("{denial:?}"))?
+                .map_err(|_| "temporal intent encoding was refused")?
         {
             return Err("temporal intent is no longer active".into());
         }

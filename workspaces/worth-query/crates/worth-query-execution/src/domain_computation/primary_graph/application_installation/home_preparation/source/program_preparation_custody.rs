@@ -127,6 +127,7 @@ impl<S: ApplicationSchemaComposition, P> HomeProgramInstallationCustody<S, P> {
             conditionals,
             resources,
             managed_indexes,
+            ..
         } = pending;
         // assembly::prepare already moved these exact registries into bootstrap.
         drop((handlers, resources, managed_indexes));

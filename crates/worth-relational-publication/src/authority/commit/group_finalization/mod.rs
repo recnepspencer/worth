@@ -34,7 +34,9 @@ use worth_relational_lineage::internal_port::durability::naming::encode_group_li
 use worth_relational_lineage::internal_port::lineage::groups::{
     BranchGroupState, CommittedGroupTransition, GroupStateDenial,
 };
+use worth_relational_lineage::internal_port::lineage::tiered::NamingReadScope;
 use worth_relational_lineage::internal_port::runtime::state::subsystems::lineage::naming_basis_binding::BranchNamingBasisGuard;
+use worth_relational_lineage::internal_port::lineage::authority::PendingCommitNames;
 
 /// A refused group transition, before it becomes a commit refusal.
 pub(super) enum GroupRefusal {
@@ -101,7 +103,52 @@ pub(crate) fn finalize_commit_groups(
     basis: &BranchNamingBasisGuard<'_>,
     prepared: &mut PreparedLineageFinalization,
 ) -> Result<Vec<CommittedGroupTransition>, TransactionCommitError> {
-    let state = match basis.group_state() {
+    let transitions = prepare_commit_groups(
+        commit,
+        claims,
+        facts,
+        selection,
+        basis,
+        basis.scope(),
+        |read| commit_names::CommitNameOutcome::of(prepared, read),
+    )?;
+    if !transitions.is_empty() {
+        let frame = encode_group_lineage_frame(&transitions).map_err(|refusal| {
+            TransactionCommitError::publication(PublicationError::new(
+                PublicationStage::BundleAssembly,
+                format!("group lineage frame refused: {refusal:?}"),
+            ))
+        })?;
+        prepared.attach_group_lineage(frame);
+    }
+    Ok(transitions)
+}
+
+pub(crate) fn preview_commit_groups(
+    commit: &RelationalCommitReceipt,
+    claims: &[GroupPartitionClaim],
+    facts: &TouchedAggregatePartitions,
+    selection: Option<&CanonicalOwnedGraphSelection>,
+    basis: &BranchNamingBasisGuard<'_>,
+    scope: &NamingReadScope<'_>,
+    pending: &PendingCommitNames,
+) -> Result<Vec<CommittedGroupTransition>, TransactionCommitError> {
+    prepare_commit_groups(commit, claims, facts, selection, basis, scope, |read| {
+        commit_names::CommitNameOutcome::preview(pending, read)
+    })
+}
+
+fn prepare_commit_groups<'basis, 'guard>(
+    commit: &RelationalCommitReceipt,
+    claims: &[GroupPartitionClaim],
+    facts: &TouchedAggregatePartitions,
+    selection: Option<&CanonicalOwnedGraphSelection>,
+    basis: &'basis BranchNamingBasisGuard<'guard>,
+    scope: &'basis NamingReadScope<'basis>,
+    outcome: impl FnOnce(worth_relational_lineage::internal_port::runtime::state::subsystems::lineage::naming_basis_binding::BranchNamingBasisRead<'basis, 'guard>) -> commit_names::CommitNameOutcome<'basis, 'guard>,
+) -> Result<Vec<CommittedGroupTransition>, TransactionCommitError> {
+    let naming_read = basis.read_in(scope);
+    let state = match naming_read.group_state() {
         Ok(state) => state,
         Err(denial @ GroupStateDenial::StorageUnavailable(_)) => {
             return Err(GroupRefusal::unavailable(denial.clone()).into_commit_error(commit));
@@ -114,7 +161,7 @@ pub(crate) fn finalize_commit_groups(
     if state.is_none() && claims.is_empty() && facts.facts().is_empty() {
         return Ok(Vec::new());
     }
-    let outcome = commit_names::CommitNameOutcome::of(prepared, basis);
+    let outcome = outcome(naming_read);
     let transitions = match selection {
         Some(_) if !claims.is_empty() => {
             let scheme_id = claims[0].scheme.id().as_str();
@@ -141,15 +188,8 @@ pub(crate) fn finalize_commit_groups(
     }
     match state {
         Some(state) => state.verify(&transitions),
-        None => BranchGroupState::default().verify(&transitions),
+        None => BranchGroupState::default().read(scope).verify(&transitions),
     }
     .map_err(|denial| GroupRefusal::unavailable(denial).into_commit_error(commit))?;
-    let frame = encode_group_lineage_frame(&transitions).map_err(|refusal| {
-        TransactionCommitError::publication(PublicationError::new(
-            PublicationStage::BundleAssembly,
-            format!("group lineage frame refused: {refusal:?}"),
-        ))
-    })?;
-    prepared.attach_group_lineage(frame);
     Ok(transitions)
 }

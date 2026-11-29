@@ -10,7 +10,7 @@ pub struct LogicalNode;
 impl Entity for LogicalNode {
     const NAME: &'static str = <Node as Entity>::NAME;
     type Aspects = <Node as Entity>::Aspects;
-    type Relations = (LogicalPrecedes, LogicalFeeds);
+    type Relations = (LogicalPrecedes, LogicalFeeds, GraphEditor);
 }
 pub struct LogicalPrecedes;
 impl Relation for LogicalPrecedes {

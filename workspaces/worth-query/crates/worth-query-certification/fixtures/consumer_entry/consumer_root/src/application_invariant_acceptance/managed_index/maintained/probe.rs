@@ -1,6 +1,7 @@
 //! A partitioned computation whose membership is the declared managed Parent,
 //! read through the computation reader's issued decision index read.
 use super::{host::Feature, mutation, query, schema::*};
+use worth_query_decl::facade::application_program::PartitionedComputation;
 use worth_query_decl::facade::application_program::*;
 use worth_query_host::facade::application_contribution::*;
 
@@ -93,8 +94,7 @@ impl ApplicationManagedComputation<Catalog, Feature> for Computation {
     type Reuse = Reuse;
     type Stopped = Stopped;
     const IDENTITY: &'static str = "managed-catalog.probe.computation.v1";
-    const EXECUTION: ApplicationComputationExecution =
-        ApplicationComputationExecution::DeterministicPartitioned;
+    type Execution = PartitionedComputation;
 }
 /// The owner never refuses on its own; every stop is a read denial.
 #[derive(Debug)]

@@ -20,7 +20,7 @@ use super::{
 };
 mod component_layout;
 mod definitions;
-pub use component_layout::ComponentSetLayout;
+pub use component_layout::{ComponentSetBinding, ComponentSetDescription};
 pub(super) use definitions::derived_orbit_identity;
 
 pub(super) fn lower(
@@ -35,7 +35,7 @@ pub(super) fn lower(
 ) -> Result<
     (
         RelationalSchemaRegistry,
-        BTreeMap<String, ComponentSetLayout>,
+        BTreeMap<String, ComponentSetBinding>,
     ),
     WorthQuerySchemaLayoutDenial,
 > {
@@ -116,6 +116,19 @@ pub(super) fn lower(
             .and_then(|index| index.checked_add(3))
             .ok_or_else(kind_space_exhausted)?;
         let membership_kind = roles.membership(definition.identity, || next_kind(offset))?;
+        registry = register_aggregate_membership(
+            registry,
+            schema_id,
+            version,
+            AggregateIdentityContractDeclaration {
+                definition: definition.identity,
+                source: definition.source.clone(),
+                member_kind,
+                membership_kind,
+                storage,
+            },
+        )
+        .map_err(relational_schema_denial)?;
         if let Some((name, layout)) = component_layout::retain(
             &definition,
             member_kind,
@@ -126,19 +139,6 @@ pub(super) fn lower(
         )? {
             components.insert(name, layout);
         }
-        registry = register_aggregate_membership(
-            registry,
-            schema_id,
-            version,
-            AggregateIdentityContractDeclaration {
-                definition: definition.identity,
-                source: definition.source,
-                member_kind,
-                membership_kind,
-                storage,
-            },
-        )
-        .map_err(relational_schema_denial)?;
     }
     Ok((registry, components))
 }

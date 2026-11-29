@@ -1,7 +1,7 @@
 //! Retaining installation-owned projection authority never creates mutation authority.
 use super::*;
 
-impl<Schema: ApplicationSchema> WorthQueryApplicationInvariantProjectionAuthority<Schema> {
+impl<Schema: ApplicationSchema> WorthQueryApplicationProjectionAuthority<Schema> {
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn from_installation_parts(
         installed_operations: Arc<worth_query_installation::facade::InstalledOperationCatalog>,

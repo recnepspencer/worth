@@ -103,8 +103,11 @@ impl Actor {
     }
 }
 
+#[path = "schema/authorization.rs"]
+pub(crate) mod authorization;
+
 fn declare(
     schema: ApplicationSchemaDeclarationBuilder<Schema>,
 ) -> ApplicationSchemaDeclarationBuilder<Schema> {
-    schema.principal_binding(Actor::reference())
+    authorization::declare(schema.principal_binding(Actor::reference()))
 }

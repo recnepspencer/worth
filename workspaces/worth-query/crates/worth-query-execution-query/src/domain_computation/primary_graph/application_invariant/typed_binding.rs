@@ -1,7 +1,9 @@
 use std::marker::PhantomData;
 
 use worth_foundational::facade::AspectFieldLocator;
-use worth_query_declaration::facade::application_schema::ApplicationSchemaBindingIdentity;
+use worth_query_declaration::facade::application_schema::{
+    ApplicationSchemaBindingIdentity, ApplicationValueDecodeDenial, Stored, ValueDecodeAdmission,
+};
 use worth_relational::facade::identity::KindId;
 
 /// Installed entity-kind access for one exact application schema binding.
@@ -28,15 +30,27 @@ pub struct WorthQueryApplicationInvariantProjectedCaseBinding<Schema, Domain, Ca
     pub(crate) _marker: PhantomData<fn() -> (Schema, Domain, Carrier, Case)>,
 }
 
+/// The finite roster and its carrier bound to this invariant's declaration.
+pub struct WorthQueryApplicationInvariantProjectedDomainBinding<Schema, Domain> {
+    pub(crate) binding_identity: ApplicationSchemaBindingIdentity,
+    pub(crate) domain: worth_relational::facade::schema::ProjectedMemberDomainHandle,
+    pub(crate) _marker: PhantomData<fn() -> (Schema, Domain)>,
+}
+
 /// Installed component definition with complete declared read and applicability coverage.
-pub struct WorthQueryApplicationInvariantComponentSetBinding<Schema, Set, Entity> {
+pub struct WorthQueryApplicationInvariantComponentSetBinding<
+    Schema,
+    Set,
+    Entity,
+    Space = Stored<Entity>,
+> {
     pub(crate) binding_identity: ApplicationSchemaBindingIdentity,
     pub(crate) definition: worth_foundational::facade::AggregateDefinitionIdentity,
     pub(crate) member_kind: KindId,
     pub(crate) member_domain: super::super::schema_layout::MemberDomainBinding,
     pub(crate) source: Option<worth_relational::facade::schema::DerivedRelationHandle>,
     pub(crate) sources: std::sync::Arc<[(std::sync::Arc<str>, KindId)]>,
-    pub(crate) _marker: PhantomData<fn() -> (Schema, Set, Entity)>,
+    pub(crate) _marker: PhantomData<fn() -> (Schema, Set, Entity, Space)>,
 }
 
 /// Installed field access for one exact application schema binding.
@@ -47,7 +61,10 @@ pub struct WorthQueryApplicationInvariantFieldBinding<Schema, Entity, Value> {
     pub(crate) aspect_absence: worth_foundational::facade::AbsenceLaw,
     pub(crate) presence:
         worth_query_declaration::facade::application_schema::ApplicationFieldPresence,
-    pub(crate) decode: fn(&worth_foundational::facade::AspectValue) -> Result<Value, String>,
+    pub(crate) decode: fn(
+        &worth_foundational::facade::AspectValue,
+        &mut ValueDecodeAdmission<'_>,
+    ) -> Result<Value, ApplicationValueDecodeDenial>,
     pub(crate) _marker: PhantomData<fn() -> (Schema, Entity)>,
 }
 

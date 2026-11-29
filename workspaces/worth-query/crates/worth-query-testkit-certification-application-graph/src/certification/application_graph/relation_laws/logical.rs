@@ -1,8 +1,11 @@
 //! One finite member domain serves rules, decisions, components and managed counts.
 pub use super::{derived, program::GraphFeature, schema::*};
+use worth_query_decl::facade::application_query::ApplicationQueryRootPath;
 pub use worth_query_host::facade::{
     application_contribution::*, declaration::application_program::*, primary_graph::*,
 };
+#[path = "logical/authorization.rs"]
+pub(crate) mod authorization;
 #[path = "logical/committed.rs"]
 pub mod committed;
 #[path = "logical/court.rs"]
@@ -15,9 +18,13 @@ pub mod locality;
 pub mod observation;
 #[path = "logical/operation.rs"]
 pub mod operation;
+#[path = "logical/reading.rs"]
+pub mod reading;
 #[path = "logical/rule.rs"]
 pub mod rule;
 pub use operation::CheckBinding;
+#[path = "logical/query.rs"]
+pub mod query;
 
 #[derive(Clone, Debug)]
 pub struct Logical;
@@ -32,8 +39,47 @@ impl LawPolicy for Logical {
     const INTEGRITY: ApplicationRelationIntegrity =
         ApplicationRelationIntegrity::same_context_unbounded_retain_dangling().orbit();
     const LOGICAL_RELATIONS: bool = true;
+
+    fn observation_members(
+        schema: ApplicationSchemaDeclarationBuilder<GraphSchema<Self>>,
+    ) -> ApplicationSchemaDeclarationBuilder<GraphSchema<Self>> {
+        query::declare(schema)
+    }
 }
 pub struct Uses;
+
+#[derive(Clone, Copy, Eq, PartialEq, Ord, PartialOrd, Debug)]
+pub enum UseCase {
+    Negative,
+    Positive,
+}
+
+impl FiniteCase for UseCase {
+    fn identifier(self) -> &'static str {
+        match self {
+            Self::Negative => "Negative",
+            Self::Positive => "Positive",
+        }
+    }
+
+    fn from_identifier(identifier: &str) -> Option<Self> {
+        match identifier {
+            "Negative" => Some(Self::Negative),
+            "Positive" => Some(Self::Positive),
+            _ => None,
+        }
+    }
+}
+
+impl<L: LawPolicy> ApplicationProjectedDomain<GraphSchema<L>> for Uses {
+    type Carrier = GraphNode<GraphSchema<L>>;
+    type Case = UseCase;
+
+    fn reference() -> ApplicationProjectedMemberDomainRef<GraphSchema<L>, Self, Self::Carrier> {
+        Uses::reference()
+    }
+}
+
 pub struct Negative;
 pub struct Positive;
 impl Uses {
@@ -61,20 +107,20 @@ pub struct UseComponents;
 impl RootUses {
     pub fn reference<L: LawPolicy>(
     ) -> ApplicationDerivedRelationRef<GraphSchema<L>, Self, GraphNode<GraphSchema<L>>, Uses> {
-        ApplicationDerivedRelationRef::from_member_identifiers(
+        ApplicationDerivedRelationRef::to_projected(
             "RootUses",
-            ApplicationGraphMemberSelector::Entity("Node"),
-            ApplicationGraphMemberSelector::Projected("Uses"),
+            node::<GraphSchema<L>>(),
+            Uses::reference(),
         )
     }
 }
 impl NextUses {
     pub fn reference<L: LawPolicy>(
     ) -> ApplicationDerivedRelationRef<GraphSchema<L>, Self, GraphNode<GraphSchema<L>>, Uses> {
-        ApplicationDerivedRelationRef::from_member_identifiers(
+        ApplicationDerivedRelationRef::to_projected(
             "NextUses",
-            ApplicationGraphMemberSelector::Entity("Node"),
-            ApplicationGraphMemberSelector::Projected("Uses"),
+            node::<GraphSchema<L>>(),
+            Uses::reference(),
         )
     }
 }
@@ -85,13 +131,15 @@ impl UseSuccessor {
     }
 }
 impl UseComponents {
-    pub fn reference<L: LawPolicy>() -> ApplicationComponentSetRef<GraphSchema<L>, Self, Uses> {
+    pub fn reference<L: LawPolicy>(
+    ) -> ApplicationComponentSetRef<GraphSchema<L>, Self, Uses, Projected<Uses>> {
         ApplicationComponentSetRef::projected("UseComponents", Uses::reference())
     }
 }
 impl OperationReads<derived::CountTwoSteps> for NextUses {}
 impl OperationReads<operation::CheckUses> for RootUses {}
 impl OperationReads<operation::CheckUses> for UseSuccessor {}
+impl OperationReads<operation::CheckUses> for UseComponents {}
 pub fn negative<L: LawPolicy>(
 ) -> ApplicationDerivedRelation<GraphSchema<L>, GraphNode<GraphSchema<L>>, Uses> {
     ApplicationDerivedRelation::carrier_case(Uses::reference(), Negative::reference()).unwrap()
@@ -109,7 +157,7 @@ pub fn successor<L: LawPolicy>() -> ApplicationDerivedRelation<GraphSchema<L>, U
 pub fn declare<L: LawPolicy>(
     schema: ApplicationSchemaDeclarationBuilder<GraphSchema<L>>,
 ) -> ApplicationSchemaDeclarationBuilder<GraphSchema<L>> {
-    schema
+    let schema = authorization::declare(schema)
         .projected_member_domain(
             ApplicationProjectedMemberDomainDefinition::new(Uses::reference())
                 .case(Negative::reference())
@@ -172,7 +220,19 @@ pub fn declare<L: LawPolicy>(
             UseSuccessor::reference(),
         )
         .application_mutation_binding::<CheckBinding<L>>()
-        .invariant(rule::definition::<L>())
+        .invariant(rule::definition::<L>());
+    if L::LOGICAL_COMPONENT_READ {
+        schema.operation_component_read(ApplicationOperationComponentReadDefinition::projected(
+            operation::CheckUses::reference(),
+            UseComponents::reference(),
+            Uses::reference(),
+            ApplicationQueryRootPath::from(node::<GraphSchema<L>>())
+                .forward_closure(precedes::<GraphSchema<L>>())
+                .reverse_closure(precedes::<GraphSchema<L>>()),
+        ))
+    } else {
+        schema
+    }
 }
 pub fn program_rules<L: LawPolicy>() -> Vec<ApplicationProgramRuleDeclaration> {
     vec![
@@ -187,6 +247,7 @@ pub fn configure<L: LawPolicy>(
         derived::CountTwoSteps, _, _, _>(NextUses::reference())?;
     setup.handler::<derived::CountBinding<L>, _>(derived::CountHandler(count))?;
     setup.handler::<CheckBinding<L>, _>(handler::Handler)?;
+    setup.simple_reading(operation::CheckUses::reference(), reading::ScopeReading)?;
     setup.invariant(
         rule::Safety::reference(),
         ApplicationInvariantExecutionPoint::CommitBoundary,

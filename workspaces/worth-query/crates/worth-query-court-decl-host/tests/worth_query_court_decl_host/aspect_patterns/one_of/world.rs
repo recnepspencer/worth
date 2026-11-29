@@ -108,6 +108,7 @@ fn seed_one_of(
         seed = seed.field(sparse::annotation::AnnotationValue::at("Value"), 21);
     }
     graph.bind_entity(seed)?;
+    bind_record_editor(graph, "record")?;
     if neighbour {
         let seed = WorthQueryApplicationEntitySeed::new(
             Record::reference(),
@@ -122,8 +123,21 @@ fn seed_one_of(
             seed.field(FirstValue::at("FirstValue"), 99)
         };
         graph.bind_entity(seed)?;
+        bind_record_editor(graph, "neighbour")?;
     }
     Ok(())
+}
+
+fn bind_record_editor(
+    graph: &mut WorthQueryPrimaryGraphBootstrap<Schema>,
+    record: &str,
+) -> Result<(), WorthQueryPrimaryGraphInstallationDenial> {
+    graph.bind_relation(WorthQueryApplicationRelationSeed::new(
+        schema::authorization::may_edit(),
+        format!("operator-edits-{record}"),
+        WorthQueryApplicationEntityKey::new("operator").unwrap(),
+        WorthQueryApplicationEntityKey::new(record).unwrap(),
+    ))
 }
 
 fn try_install_seed_with_neighbour(
@@ -142,7 +156,11 @@ fn try_install_seed_with_neighbour(
     )
 }
 
-pub type DirHost = worth_query_testkit_document_retention::facade::directory_home::DirectoryHomeGuard<Schema, Program>;
+pub type DirHost =
+    worth_query_testkit_document_retention::facade::directory_home::DirectoryHomeGuard<
+        Schema,
+        Program,
+    >;
 
 pub fn open_directory(directory: std::path::PathBuf) -> DirHost {
     open_directory_with(directory, Some(11), false, false)

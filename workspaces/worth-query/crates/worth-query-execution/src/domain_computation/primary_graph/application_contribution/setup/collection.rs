@@ -5,6 +5,7 @@ use super::super::{
 use super::*;
 use worth_query_declaration::facade::application_program::{
     ApplicationCollectionCompleteness, ApplicationDerivedCollection, ApplicationFeature,
+    ApplicationManagedComputation, PartitionedComputation,
 };
 
 impl<Schema: ApplicationSchema> WorthQueryApplicationContributionSetup<'_, Schema> {
@@ -21,6 +22,8 @@ impl<Schema: ApplicationSchema> WorthQueryApplicationContributionSetup<'_, Schem
     where
         Feature: ApplicationFeature<Schema>,
         Collection: ApplicationDerivedCollection<Schema, Feature>,
+        Collection::Computation:
+            ApplicationManagedComputation<Schema, Feature, Execution = PartitionedComputation>,
         Owner: WorthQueryPartitionedComputationOwner<
             Schema,
             Feature,

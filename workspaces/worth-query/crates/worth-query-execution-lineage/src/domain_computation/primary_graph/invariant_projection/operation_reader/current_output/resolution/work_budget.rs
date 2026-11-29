@@ -1,8 +1,14 @@
 //! Current-output selection charges and refuses against the reader's work budget.
 use super::*;
 
-impl<'reader, 'runtime, Schema, Operation>
-    WorthQueryApplicationOperationInvariantProjectionReader<'reader, 'runtime, Schema, Operation>
+impl<'reader, 'runtime, Schema, Operation, const MUTABLE: bool>
+    WorthQueryApplicationOperationInvariantProjectionReader<
+        'reader,
+        'runtime,
+        Schema,
+        Operation,
+        MUTABLE,
+    >
 where
     Schema: ApplicationSchema,
 {

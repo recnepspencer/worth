@@ -8,6 +8,18 @@ pub enum CustomInvariantRegistrationError {
     AggregateExecutionPoint,
 }
 
+impl std::fmt::Display for CustomInvariantRegistrationError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(match self {
+            Self::EmptyRuleId => "invariant rule identity is empty",
+            Self::EmptyDisplayName => "invariant display name is empty",
+            Self::AggregateExecutionPoint => {
+                "a custom rule cannot execute at the aggregate proposed-state point"
+            }
+        })
+    }
+}
+
 impl CustomInvariantRegistration {
     pub(super) fn validate_descriptor(
         descriptor: &CustomInvariantDescriptor,

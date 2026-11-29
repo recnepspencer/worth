@@ -62,36 +62,7 @@ impl WorthQueryApplicationInvariantRule<DocumentRetentionSchema> for DocumentRet
         worth_query_host::facade::application_invariants::WorthQueryEmptyInvariantRefusal;
     type Scope = TouchedDocuments;
 
-    fn supports_checked_preparation(&self) -> bool {
-        true
-    }
-    fn prepare_scope_checked(
-        &self,
-        planner: &mut WorthQueryApplicationInvariantScopePlanner<'_, '_, DocumentRetentionSchema>,
-        budget: &dyn CustomInvariantLeaseBudget,
-    ) -> Option<Result<Self::Scope, WorthQueryApplicationInvariantError>> {
-        Some(plan_touched_documents(
-            planner,
-            &self.retention_days,
-            Some(budget),
-        ))
-    }
-    fn evaluate_checked(
-        &self,
-        context: &WorthQueryApplicationInvariantContext<'_, '_, DocumentRetentionSchema>,
-        scope: &Self::Scope,
-        budget: &dyn CustomInvariantLeaseBudget,
-    ) -> Option<
-        Result<WorthQueryApplicationInvariantVerdict<()>, WorthQueryApplicationInvariantError>,
-    > {
-        Some(evaluate_retention(
-            context,
-            &self.retention_days,
-            scope,
-            budget,
-            |value| value <= V1_CEILING,
-        ))
-    }
+    const USES_LEASE_BUDGET: bool = true;
 
     fn prepare_scope(
         &self,
@@ -101,7 +72,8 @@ impl WorthQueryApplicationInvariantRule<DocumentRetentionSchema> for DocumentRet
             DocumentRetentionSchema,
         >,
     ) -> Result<Self::Scope, WorthQueryApplicationInvariantError> {
-        plan_touched_documents(planner, &self.retention_days, None)
+        let budget = planner.lease_budget();
+        plan_touched_documents(planner, &self.retention_days, Some(budget))
     }
 
     fn evaluate(
@@ -110,12 +82,10 @@ impl WorthQueryApplicationInvariantRule<DocumentRetentionSchema> for DocumentRet
         scope: &Self::Scope,
     ) -> Result<WorthQueryApplicationInvariantVerdict<()>, WorthQueryApplicationInvariantError>
     {
-        for retention_days in proposed_retentions(context, &self.retention_days, scope)? {
-            if !matches!(retention_days, Some(value) if value <= V1_CEILING) {
-                return Ok(WorthQueryApplicationInvariantVerdict::Violation(()));
-            }
-        }
-        Ok(WorthQueryApplicationInvariantVerdict::Pass)
+        let budget = context.lease_budget();
+        evaluate_retention(context, &self.retention_days, scope, budget, |value| {
+            value <= V1_CEILING
+        })
     }
 }
 
@@ -125,36 +95,7 @@ impl WorthQueryApplicationInvariantRule<DocumentRetentionSchema> for DocumentRet
         worth_query_host::facade::application_invariants::WorthQueryEmptyInvariantRefusal;
     type Scope = TouchedDocuments;
 
-    fn supports_checked_preparation(&self) -> bool {
-        true
-    }
-    fn prepare_scope_checked(
-        &self,
-        planner: &mut WorthQueryApplicationInvariantScopePlanner<'_, '_, DocumentRetentionSchema>,
-        budget: &dyn CustomInvariantLeaseBudget,
-    ) -> Option<Result<Self::Scope, WorthQueryApplicationInvariantError>> {
-        Some(plan_touched_documents(
-            planner,
-            &self.retention_days,
-            Some(budget),
-        ))
-    }
-    fn evaluate_checked(
-        &self,
-        context: &WorthQueryApplicationInvariantContext<'_, '_, DocumentRetentionSchema>,
-        scope: &Self::Scope,
-        budget: &dyn CustomInvariantLeaseBudget,
-    ) -> Option<
-        Result<WorthQueryApplicationInvariantVerdict<()>, WorthQueryApplicationInvariantError>,
-    > {
-        Some(evaluate_retention(
-            context,
-            &self.retention_days,
-            scope,
-            budget,
-            |value| (V2_FLOOR..=V2_CEILING).contains(&value),
-        ))
-    }
+    const USES_LEASE_BUDGET: bool = true;
 
     fn prepare_scope(
         &self,
@@ -164,7 +105,8 @@ impl WorthQueryApplicationInvariantRule<DocumentRetentionSchema> for DocumentRet
             DocumentRetentionSchema,
         >,
     ) -> Result<Self::Scope, WorthQueryApplicationInvariantError> {
-        plan_touched_documents(planner, &self.retention_days, None)
+        let budget = planner.lease_budget();
+        plan_touched_documents(planner, &self.retention_days, Some(budget))
     }
 
     fn evaluate(
@@ -173,12 +115,10 @@ impl WorthQueryApplicationInvariantRule<DocumentRetentionSchema> for DocumentRet
         scope: &Self::Scope,
     ) -> Result<WorthQueryApplicationInvariantVerdict<()>, WorthQueryApplicationInvariantError>
     {
-        for retention_days in proposed_retentions(context, &self.retention_days, scope)? {
-            if !matches!(retention_days, Some(value) if (V2_FLOOR..=V2_CEILING).contains(&value)) {
-                return Ok(WorthQueryApplicationInvariantVerdict::Violation(()));
-            }
-        }
-        Ok(WorthQueryApplicationInvariantVerdict::Pass)
+        let budget = context.lease_budget();
+        evaluate_retention(context, &self.retention_days, scope, budget, |value| {
+            (V2_FLOOR..=V2_CEILING).contains(&value)
+        })
     }
 }
 

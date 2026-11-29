@@ -62,8 +62,8 @@ impl<S, R, M> WorthQueryInvariantDerivedWalk<S, R, M> {
     }
 }
 
-impl<S: ApplicationSchema, O: ApplicationOperationMarkerIdentity<S>>
-    WorthQueryApplicationOperationInvariantProjectionReader<'_, '_, S, O>
+impl<S: ApplicationSchema, O: ApplicationOperationMarkerIdentity<S>, const MUTABLE: bool>
+    WorthQueryApplicationOperationInvariantProjectionReader<'_, '_, S, O, MUTABLE>
 {
     /// Retain an already local Entity selector under its real issued read contract.
     pub fn decision_entity_member<M>(

@@ -43,50 +43,33 @@ impl WorthQueryApplicationInvariantRule<Schema> for Rule {
     type Scope = WorthQueryPreparedInvariantManagedIndex<Schema, Index>;
     type Refusal = ();
     type RefusalBinding = WorthQueryEmptyInvariantRefusal;
-    fn supports_checked_preparation(&self) -> bool {
-        true
-    }
+    const USES_LEASE_BUDGET: bool = true;
     fn prepare_scope(
         &self,
         planner: &mut WorthQueryApplicationInvariantScopePlanner<'_, '_, Schema>,
     ) -> Result<Self::Scope, WorthQueryApplicationInvariantError> {
-        planner
-            .retain_managed_index(&self.index)
-            .map_err(Into::into)
-    }
-    fn prepare_scope_checked(
-        &self,
-        planner: &mut WorthQueryApplicationInvariantScopePlanner<'_, '_, Schema>,
-        budget: &dyn CustomInvariantLeaseBudget,
-    ) -> Option<Result<Self::Scope, WorthQueryApplicationInvariantError>> {
-        Some(if budget.checkpoint(1) {
-            self.prepare_scope(planner)
+        let budget = planner.lease_budget();
+        if budget.checkpoint(1) {
+            (|| {
+                planner
+                    .retain_managed_index(&self.index)
+                    .map_err(Into::into)
+            })()
         } else {
             Err(WorthQueryApplicationInvariantError::Stopped)
-        })
+        }
     }
     fn evaluate(
         &self,
-        _: &WorthQueryApplicationInvariantContext<'_, '_, Schema>,
-        _: &Self::Scope,
-    ) -> Result<WorthQueryApplicationInvariantVerdict<()>, WorthQueryApplicationInvariantError>
-    {
-        Err(WorthQueryApplicationInvariantError::CheckedHookRequired)
-    }
-    fn evaluate_checked(
-        &self,
         context: &WorthQueryApplicationInvariantContext<'_, '_, Schema>,
         scope: &Self::Scope,
-        budget: &dyn CustomInvariantLeaseBudget,
-    ) -> Option<
-        Result<WorthQueryApplicationInvariantVerdict<()>, WorthQueryApplicationInvariantError>,
-    > {
-        Some((|| {
-            if !budget.checkpoint(1) {
-                return Err(WorthQueryApplicationInvariantError::Stopped);
-            }
-            context.managed_index(scope)?.proposed().query(&0u64)?;
-            Ok(WorthQueryApplicationInvariantVerdict::Pass)
-        })())
+    ) -> Result<WorthQueryApplicationInvariantVerdict<()>, WorthQueryApplicationInvariantError>
+    {
+        let budget = context.lease_budget();
+        if !budget.checkpoint(1) {
+            return Err(WorthQueryApplicationInvariantError::Stopped);
+        }
+        context.managed_index(scope)?.proposed().query(&0u64)?;
+        Ok(WorthQueryApplicationInvariantVerdict::Pass)
     }
 }

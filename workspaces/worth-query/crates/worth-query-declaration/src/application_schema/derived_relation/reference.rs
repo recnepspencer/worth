@@ -1,6 +1,7 @@
 //! Typed names identify declared meaning, not physical relation records.
 use crate::application_schema::{
-    ApplicationGraphMemberSelector as Member, ApplicationProjectedMemberDomainRef,
+    ApplicationEntityRef, ApplicationGraphMemberSelector as Member,
+    ApplicationProjectedMemberDomainRef,
 };
 use std::marker::PhantomData;
 
@@ -57,8 +58,31 @@ impl<S, R, F, T> ApplicationDerivedRelationRef<S, R, F, T> {
         self.to
     }
 
-    /// Records explicit endpoint namespaces for fresh completed-schema validation.
-    pub const fn from_member_identifiers(
+    pub const fn to_projected<Carrier>(
+        name: &'static str,
+        from: ApplicationEntityRef<S, F>,
+        to: ApplicationProjectedMemberDomainRef<S, T, Carrier>,
+    ) -> Self {
+        Self::with_endpoints(
+            name,
+            Member::Entity(from.name()),
+            Member::Projected(to.name()),
+        )
+    }
+
+    pub const fn from_projected<Carrier>(
+        name: &'static str,
+        from: ApplicationProjectedMemberDomainRef<S, F, Carrier>,
+        to: ApplicationEntityRef<S, T>,
+    ) -> Self {
+        Self::with_endpoints(
+            name,
+            Member::Projected(from.name()),
+            Member::Entity(to.name()),
+        )
+    }
+
+    const fn with_endpoints(
         name: &'static str,
         from: Member<'static>,
         to: Member<'static>,
@@ -78,7 +102,7 @@ impl<S, R, D> ApplicationDerivedRelationRef<S, R, D, D> {
         name: &'static str,
         domain: ApplicationProjectedMemberDomainRef<S, D, C>,
     ) -> Self {
-        Self::from_member_identifiers(
+        Self::with_endpoints(
             name,
             Member::Projected(domain.name()),
             Member::Projected(domain.name()),

@@ -1,7 +1,6 @@
 //! Resolve only the exact selected registry's declared aggregate member domain.
 use super::super::funding::{AggregateWork, BuildResult, PlanDenial};
 use crate::contracts::graph_member::domain::NativeMemberDomain;
-use crate::contracts::graph_member::key::projected_storage::ProjectedMemberStorageOwnerPort as _;
 use crate::contracts::projected_member_domain::definition::{
     ProjectedMemberDomainHandle, ProjectedMemberDomainIdentityOwnerPort as _,
 };
@@ -64,7 +63,7 @@ pub(in crate::internal_port::aggregate_identity) fn member_key(
     case: &str,
     work: &mut AggregateWork<'_, '_, '_, '_>,
 ) -> BuildResult<crate::contracts::graph_member::key::NativeMemberKey> {
-    use crate::contracts::graph_member::{NativeMemberKey, ProjectedMemberCoordinate};
+    use crate::contracts::graph_member::NativeMemberKey;
     let levels = u64::from(usize::BITS - domain.parts().cases.len().max(1).leading_zeros());
     work.checkpoint(
         (case.len() as u64)
@@ -74,31 +73,10 @@ pub(in crate::internal_port::aggregate_identity) fn member_key(
     if domain.case(case).is_none() {
         return work.invalid(PlanDenial::InvalidStoredIdentity);
     }
-    let bytes = domain
-        .parts()
-        .identity
-        .owned_bytes()
-        .checked_add(case.len())
-        .and_then(|n| {
-            n.checked_add(
-                std::mem::size_of::<ProjectedMemberCoordinate>() + 2 * std::mem::size_of::<usize>(),
-            )
-        })
-        .and_then(|n| {
-            n.checked_add(
-                usize::try_from(crate::contracts::graph_member::key::projected_storage::ProjectedMemberStorage::control_bytes()?)
-                    .ok()?,
-            )
-        })
+    let identity = &domain.parts().identity;
+    let bytes = NativeMemberKey::projected_storage_bytes(identity, case)
         .ok_or(worth_execution::MapKernelFailure::ResultCapacityExceeded)?;
-    work.checkpoint(bytes as u64)?;
-    work.retain(bytes as u64)?;
-    Ok(NativeMemberKey::Projected(
-        std::sync::Arc::new(ProjectedMemberCoordinate {
-            domain: domain.parts().identity.clone(),
-            carrier,
-            case: case.into(),
-        })
-        .into(),
-    ))
+    work.checkpoint(bytes)?;
+    work.retain(bytes)?;
+    Ok(NativeMemberKey::projected_key(identity, carrier, case))
 }

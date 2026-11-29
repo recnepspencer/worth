@@ -21,12 +21,27 @@ pub(in crate::application_schema) fn validate_closure(
     meaning: &ApplicationOperationComponentReadMeaning,
     members: &[Member],
 ) -> Result<(), Denial> {
-    let set_matches = members.iter().any(|member| {
-        matches!(member,
+    let terminal = members.iter().find_map(|member| match member {
         Member::ComponentSet { definition }
-            if definition.name() == meaning.set() && definition.member() == meaning.member())
-        || matches!(member, Member::DerivedComponentSet { definition }
-            if definition.name == meaning.set() && definition.member.entity() == Some(meaning.member()))
+            if definition.name() == meaning.set() && definition.member() == meaning.member() =>
+        {
+            Some(definition.member())
+        }
+        Member::DerivedComponentSet { definition }
+            if definition.name == meaning.set() && definition.member.name() == meaning.member() =>
+        {
+            definition.member.entity().or_else(|| {
+                members.iter().find_map(|member| match member {
+                    Member::ProjectedMemberDomain { definition }
+                        if definition.parts().domain == meaning.member() =>
+                    {
+                        Some(definition.parts().carrier.as_str())
+                    }
+                    _ => None,
+                })
+            })
+        }
+        _ => None,
     });
     let operation_matches = members.iter().any(|member| {
         matches!(member,
@@ -35,13 +50,13 @@ pub(in crate::application_schema) fn validate_closure(
                 && description.scope().entity == meaning.root())
     });
     let paths = meaning.paths();
-    if !set_matches
+    if terminal.is_none()
         || !operation_matches
         || paths.is_empty()
         || !paths.windows(2).all(|pair| pair[0] < pair[1])
         || paths.iter().any(|path| {
             path.start_entity() != meaning.root()
-                || path.terminal_entity() != meaning.member()
+                || Some(path.terminal_entity()) != terminal
                 || path.steps().iter().any(|step| {
                     step.source_kind()
                         != crate::application_query::ApplicationQueryRootPathSourceKind::Stored

@@ -25,25 +25,26 @@ use super::CommittedGroupTransition;
 #[derive(Clone, Copy, Debug)]
 pub struct GroupStateRead<'s> {
     state: &'s BranchGroupState,
-    scope: &'s NamingReadScope,
+    scope: &'s NamingReadScope<'s>,
 }
 
 /// One installed scheme's groups as one read boundary sees them.
 #[derive(Clone, Copy, Debug)]
 pub struct SchemeGroupsRead<'s> {
     groups: &'s SchemeGroups,
-    scope: &'s NamingReadScope,
+    scope: &'s NamingReadScope<'s>,
 }
 
 impl BranchGroupState {
     /// This state read inside `scope`.
-    pub fn read<'s>(&'s self, scope: &'s NamingReadScope) -> GroupStateRead<'s> {
+    pub fn read<'s>(&'s self, scope: &'s NamingReadScope<'s>) -> GroupStateRead<'s> {
         GroupStateRead { state: self, scope }
     }
 }
 
 impl<'s> GroupStateRead<'s> {
     pub fn scheme(&self, scheme_id: &str) -> Option<SchemeGroupsRead<'s>> {
+        self.scope.admit_fault(1, 0).ok()?;
         let groups = self.state.schemes.get(scheme_id)?;
         Some(SchemeGroupsRead {
             groups,
@@ -56,6 +57,7 @@ impl<'s> GroupStateRead<'s> {
         self.state
             .schemes
             .iter()
+            .take_while(move |_| scope.admit_fault(1, 0).is_ok())
             .map(move |(id, groups)| (id.as_str(), SchemeGroupsRead { groups, scope }))
     }
 
@@ -66,7 +68,7 @@ impl<'s> GroupStateRead<'s> {
     }
 
     pub fn verify(&self, transitions: &[CommittedGroupTransition]) -> Result<(), GroupStateDenial> {
-        self.state.verify(transitions)
+        self.state.verify_funded(transitions, self.scope)
     }
 }
 
@@ -109,11 +111,11 @@ impl<'s> SchemeGroupsRead<'s> {
     ///
     /// Complexity: O(M log M): a walk of the group's member rows.
     pub fn group(&self, identity: &AggregateIdentity) -> Option<AggregatePriorGroup> {
-        let header = self.header(identity)?;
+        let header = self.cloned_header(identity)?;
         Some(AggregatePriorGroup {
             identity: header.identity,
-            anchor: header.anchor.clone(),
-            sources: header.sources.clone(),
+            anchor: header.anchor,
+            sources: header.sources,
             members: self.members(identity),
         })
     }
@@ -125,10 +127,15 @@ impl<'s> SchemeGroupsRead<'s> {
     pub fn live(&self) -> Vec<AggregatePriorGroup> {
         let mut headers = Vec::new();
         let prefix = scoped_prefix(self.groups.live.table(), &self.groups.id);
-        let scanned = self.groups.live.scan_merged(&prefix, |_, header| {
-            headers.push(header.into_owned());
-            Ok(true)
-        });
+        let lower = self.groups.key(AggregateIdentity::from_bytes([0; 32]));
+        let scanned =
+            self.groups
+                .live
+                .scan_prefix_funded(&lower, &prefix, self.scope, |_, header| {
+                    self.admit_header(&header)?;
+                    headers.push(header.into_owned());
+                    Ok(true)
+                });
         if let Err(cause) = scanned {
             self.scope.fail(cause);
         }
@@ -146,11 +153,23 @@ impl<'s> SchemeGroupsRead<'s> {
     fn latch<T>(&self, read: Result<T, Cause>) -> Option<T> {
         read.map_err(|cause| self.scope.fail(cause)).ok()
     }
+
+    fn cloned_header(&self, identity: &AggregateIdentity) -> Option<AggregateGroupHeader> {
+        let header = self.header(identity)?;
+        self.admit_header(header).ok()?;
+        Some(header.clone())
+    }
+
+    fn admit_header(&self, header: &AggregateGroupHeader) -> Result<(), Cause> {
+        let sources = header.sources.len() as u64;
+        self.scope
+            .admit_fault(1 + sources, 512 + sources.saturating_mul(32))
+    }
 }
 
 impl AggregateGroupStateView for SchemeGroupsRead<'_> {
     fn group(&self, identity: &AggregateIdentity) -> Option<AggregateGroupHeader> {
-        self.header(identity).cloned()
+        self.cloned_header(identity)
     }
 
     fn membership(&self, name: &CanonicalGroupMemberIdentity) -> Option<AggregateGroupMembership> {
@@ -195,13 +214,15 @@ impl AggregateGroupStateView for SchemeGroupsRead<'_> {
         let mut least: Option<CanonicalGroupMemberIdentity> = None;
         for role in roles.iter().filter(|role| counts.of(**role) > 0) {
             let mut found = None;
-            let scanned = self.groups.scan_members(*group, Some(*role), |key, _| {
-                if skip.contains(&key.name) {
-                    return Ok(true);
-                }
-                found = Some(key.name);
-                Ok(false)
-            });
+            let scanned =
+                self.groups
+                    .scan_members_funded(*group, Some(*role), self.scope, |key, _| {
+                        if skip.contains(&key.name) {
+                            return Ok(true);
+                        }
+                        found = Some(key.name);
+                        Ok(false)
+                    });
             self.latch(scanned)?;
             least = match (least, found) {
                 (Some(least), Some(found)) => Some(least.min(found)),
@@ -213,12 +234,15 @@ impl AggregateGroupStateView for SchemeGroupsRead<'_> {
 
     fn members(&self, group: &AggregateIdentity) -> AggregateGroupMembers {
         let mut members = AggregateGroupMembers::new();
-        let scanned = self.groups.scan_members(*group, None, |key, carrier| {
-            members
-                .insert(key.name, carrier.clone(), key.role)
-                .map_err(|_| Cause::Damaged)?;
-            Ok(true)
-        });
+        let scanned = self
+            .groups
+            .scan_members_funded(*group, None, self.scope, |key, carrier| {
+                self.scope.admit_fault(1, 512)?;
+                members
+                    .insert(key.name, carrier.clone(), key.role)
+                    .map_err(|_| Cause::Damaged)?;
+                Ok(true)
+            });
         self.latch(scanned);
         members
     }

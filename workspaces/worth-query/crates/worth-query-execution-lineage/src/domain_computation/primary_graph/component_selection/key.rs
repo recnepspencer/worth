@@ -32,7 +32,7 @@ impl ComponentSelectionKey {
         }
     }
     pub fn for_derived(
-        scope: &worth_query_installation::facade::WorthQueryOperationDerivedSourceReadScope,
+        scope: &WorthQueryOperationComponentReadScope,
         definition: AggregateDefinitionIdentity,
         root: EntityId,
         member: worth_relational::facade::schema::NativeMemberKey,
@@ -40,17 +40,11 @@ impl ComponentSelectionKey {
         Self {
             query: false,
             derived: true,
-            scope: scope.association_identity(),
+            scope: scope.meaning_identity(),
             definition,
             root,
             subject: ComponentSelectionSubject::DerivedOf(member),
         }
-    }
-    pub fn matches_derived_scope(
-        &self,
-        scope: &worth_query_installation::facade::WorthQueryOperationDerivedSourceReadScope,
-    ) -> bool {
-        !self.query && self.derived && self.scope == scope.association_identity()
     }
     pub fn for_query(
         graph: &worth_query_installation::facade::WorthQueryInstalledGraphReadContract,
@@ -85,7 +79,7 @@ impl ComponentSelectionKey {
         self.root
     }
     pub fn matches_scope(&self, scope: &WorthQueryOperationComponentReadScope) -> bool {
-        !self.query && !self.derived && self.scope == scope.meaning_identity()
+        !self.query && self.scope == scope.meaning_identity()
     }
     pub fn write_locator(&self, output: &mut dyn std::fmt::Write) -> std::fmt::Result {
         write!(

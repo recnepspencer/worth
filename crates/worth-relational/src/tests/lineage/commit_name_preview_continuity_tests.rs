@@ -3,14 +3,11 @@
 //! record the commit retires without a posture ends its name, in the preview
 //! exactly as finalization records it.
 
-use worth_relational_lineage::internal_port::lineage::authority::commit_name_preview::PendingRecordName;
 use super::commit_name_preview_tests::preview;
-use worth_relational_lineage::internal_port::lineage::authority::finalize_postures_in_working_state_for_test;
 use super::posture_fixtures::{
     cad_scheme_registry, empty_working_state, face_birth, push_entity, push_relation, receipt_at,
     retire_entity, retire_relation, staged_entity_lineage, FACE_SCHEME_ID,
 };
-use worth_relational_lineage::internal_port::lineage::authority::posture_fixture::LineageCommitPostureInput;
 use worth_relational_contracts::internal_port::identity::data::primitives::{LineageId, VersionId};
 use worth_relational_contracts::internal_port::identity::data::record_ids::EntityId;
 use worth_relational_contracts::internal_port::lineage::data::name_resolution::PersistentNameKey;
@@ -20,6 +17,9 @@ use worth_relational_contracts::internal_port::lineage::data::{
     PersistentNameIdentity,
 };
 use worth_relational_contracts::internal_port::transactions::data::primitives::RecordRef;
+use worth_relational_lineage::internal_port::lineage::authority::commit_name_preview::PendingRecordName;
+use worth_relational_lineage::internal_port::lineage::authority::finalize_postures_in_working_state_for_test;
+use worth_relational_lineage::internal_port::lineage::authority::posture_fixture::LineageCommitPostureInput;
 use worth_relational_lineage::internal_port::runtime::state::subsystems::lineage_identity::LineageIdentityAllocator;
 use worth_relational_storage::internal_port::storage::overlay::working_state::WorkingState;
 
@@ -208,6 +208,50 @@ fn a_split_child_and_a_minted_merge_of_a_retired_name_restore_it() {
         },
     ];
     let changed = [p, q1, q2, left, right, merged].map(RecordRef::Entity);
+    use crate::facade::history::CommitId;
+    use crate::facade::lineage::{PersistentNameResolution, PersistentNameSelection};
+    use worth_relational_lineage::internal_port::lineage::access::invariant_name_resolution::resolve_invariant_name;
+    let preview = preview(&staged, VersionId(2), &changed, &input).expect("the postures validate");
+    let resolve = |name, selection: PersistentNameSelection| {
+        resolve_invariant_name(
+            None,
+            Some((CommitId(2), &preview, None)),
+            PersistentNameKey::Entity(name),
+            &selection,
+            &mut |_, _| Ok::<_, std::convert::Infallible>(()),
+        )
+        .unwrap()
+        .result
+        .unwrap()
+    };
+    let PersistentNameResolution::Plural(pieces) =
+        resolve(p_name, PersistentNameSelection::AllDescendants)
+    else {
+        panic!("the pending split has two live pieces");
+    };
+    let mut records: Vec<_> = pieces
+        .into_iter()
+        .map(|piece| piece.record().unwrap())
+        .collect();
+    records.sort_unstable();
+    assert_eq!(records, [entity(left), entity(right)]);
+    for held in [
+        identity(&left_birth),
+        q1_name,
+        q2_name,
+        identity(&merged_birth),
+    ] {
+        let PersistentNameResolution::Exact(target) = resolve(held, PersistentNameSelection::Exact)
+        else {
+            panic!("restored names and merged parents resolve to live records");
+        };
+        let record = if held == identity(&left_birth) {
+            left
+        } else {
+            merged
+        };
+        assert_eq!(target.record(), Some(entity(record)));
+    }
     let targets = [left, right, merged, p, q1].map(entity);
     let (answers, mut restored) =
         restored_at_version_2(&mut staged, &allocator, &changed, &input, &targets);

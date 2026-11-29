@@ -2,6 +2,7 @@
 use serde::Serialize;
 use std::convert::Infallible;
 use std::marker::PhantomData;
+use worth_query_decl::facade::application_program::PartitionedComputation;
 use worth_query_host::facade::{
     application_contribution::*,
     declaration::{
@@ -56,8 +57,7 @@ where
     type Reuse = TelemetryReuse;
     type Stopped = TelemetryStopped;
     const IDENTITY: &'static str = "telemetry.peak.v1";
-    const EXECUTION: ApplicationComputationExecution =
-        ApplicationComputationExecution::DeterministicPartitioned;
+    type Execution = PartitionedComputation;
 }
 
 pub struct PeakOwner<Op>(PhantomData<fn() -> Op>);

@@ -217,6 +217,10 @@ fn projected_domain_shape_and_fresh_carrier_namespace_close_untrusted_meaning() 
             Cause::DuplicateCase,
         ),
         (
+            domain(1, "FaceUses", "Face", &["Positive", "Negative"]),
+            Cause::NonCanonicalCaseOrder,
+        ),
+        (
             domain(2, "FaceUses", "Face", &["Negative"]),
             Cause::UnsupportedVersion { observed: 2 },
         ),
@@ -284,6 +288,24 @@ fn projected_domain_shape_and_fresh_carrier_namespace_close_untrusted_meaning() 
         ApplicationProjectedMemberDomainDefinition::new(target).case(foreign_case),
         Err(Cause::ForeignCase)
     ));
+}
+
+#[test]
+fn archive_decode_refuses_out_of_order_and_duplicate_projected_cases() {
+    use crate::binary_output::BinaryOutput;
+    use crate::record::sequence::write_sequence;
+    for cases in [["Positive", "Negative"], ["Negative", "Negative"]] {
+        let mut wire = BinaryOutput::with_capacity(64);
+        wire.u16(44);
+        wire.u16(1);
+        wire.text("FaceUses");
+        wire.text("Face");
+        write_sequence(&mut wire, &cases, |output, name| output.text(name)).unwrap();
+        assert_eq!(
+            try_decode_member(&wire.into_bytes()).unwrap_err().kind(),
+            Kind::InvalidRecordShape
+        );
+    }
 }
 
 #[test]

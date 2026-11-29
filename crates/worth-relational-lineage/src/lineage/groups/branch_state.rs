@@ -312,9 +312,18 @@ impl BranchGroupState {
     ///
     /// Complexity: as [`Self::apply`].
     pub fn verify(&self, transitions: &[CommittedGroupTransition]) -> Result<(), GroupStateDenial> {
+        self.verify_funded(transitions, &crate::lineage::tiered::NamingReadScope::new())
+    }
+
+    pub(super) fn verify_funded(
+        &self,
+        transitions: &[CommittedGroupTransition],
+        scope: &crate::lineage::tiered::NamingReadScope<'_>,
+    ) -> Result<(), GroupStateDenial> {
         let mut seen = BTreeSet::new();
         for committed in transitions {
             let scheme_id = committed.scheme_id();
+            scope.admit_fault(1, 512 + scheme_id.len() as u64)?;
             if !seen.insert(scheme_id) {
                 return Err(GroupStateDenial::DuplicateScheme {
                     scheme_id: scheme_id.to_owned(),
@@ -328,7 +337,7 @@ impl BranchGroupState {
                     &empty
                 }
             };
-            super::group_verify::verify(groups, committed)?;
+            super::group_verify::verify(groups, committed, scope)?;
         }
         Ok(())
     }

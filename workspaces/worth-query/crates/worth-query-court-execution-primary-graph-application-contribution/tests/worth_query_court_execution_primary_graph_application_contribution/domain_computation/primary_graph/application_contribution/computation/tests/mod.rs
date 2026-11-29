@@ -17,6 +17,7 @@ pub use worth_query_declaration::facade::application_program::ApplicationLocalit
 pub use worth_query_declaration::facade::application_program::ApplicationManagedComputation;
 pub use worth_query_declaration::facade::application_program::ApplicationOutputPort;
 pub use worth_query_declaration::facade::application_program::ApplicationSingleComputationPartition;
+use worth_query_declaration::facade::application_program::SerialComputation;
 pub use worth_query_declaration::facade::application_schema::ApplicationSchema;
 pub use worth_query_declaration::facade::application_schema::ApplicationSchemaDeclaration;
 pub use worth_query_declaration::facade::application_schema::ApplicationSchemaDeclarationDenial;
@@ -111,8 +112,7 @@ impl ApplicationManagedComputation<Schema, Feature> for Computation {
     type Reuse = Reuse;
     type Stopped = Stopped;
     const IDENTITY: &'static str = "worth.query.tests.managed-computation.v1";
-    const EXECUTION: ApplicationComputationExecution =
-        ApplicationComputationExecution::Deterministic;
+    type Execution = SerialComputation;
 }
 
 #[path = "decision_plan_tests/mod.rs"]

@@ -2,6 +2,7 @@
 //! feature's artifact, which the region output's producer makes, and the
 //! connection whose demands select it.
 
+use worth_query_decl::facade::application_program::PartitionedComputation;
 use worth_query_decl::facade::application_program::{
     ApplicationArtifactDependency, ApplicationArtifactRetention, ApplicationArtifactSuccession,
     ApplicationConnectionIdentity, ApplicationDerivedArtifact, ApplicationFeature,
@@ -106,6 +107,5 @@ impl<const WORK: usize> ApplicationManagedComputation<CheckpointSchema, PlanarFi
     type Reuse = NoWarmStart;
     type Stopped = RegionStopped;
     const IDENTITY: &'static str = "checkpoint-unretained-oracle-totals";
-    const EXECUTION: ApplicationComputationExecution =
-        ApplicationComputationExecution::DeterministicPartitioned;
+    type Execution = PartitionedComputation;
 }

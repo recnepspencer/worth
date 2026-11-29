@@ -21,7 +21,7 @@ mod group_reads;
 mod reader;
 mod record_names;
 mod resolve;
-mod selection_lowering;
+pub(crate) mod selection_lowering;
 
 pub use candidates::NameResolutionCandidates;
 pub use denial::{ExecutionNameReadDenial, ExecutionNameResolveDenial};

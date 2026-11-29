@@ -72,6 +72,7 @@ where
     producers: super::producer::PendingProducerRegistry<Schema>,
     conditionals: PendingConditionalRegistry<Schema>,
     resources: super::super::application_resource::installation::PendingResourceRegistry<Schema>,
+    readings: super::super::ordinary_read::WorthQueryReadingTable,
     managed_indexes:
         super::super::application_query::managed_index::ManagedIndexProviderCatalog<Schema>,
 }
@@ -114,6 +115,7 @@ where
                 conditionals: self.conditionals,
                 resources: self.resources,
                 managed_indexes: self.managed_indexes,
+                readings: Some(self.readings),
             },
         ))
     }
@@ -125,6 +127,7 @@ pub struct PreparedApplicationRuntimeContributions<Schema: ApplicationSchema> {
     pub conditionals: PendingConditionalRegistry<Schema>,
     pub resources:
         super::super::application_resource::installation::PendingResourceRegistry<Schema>,
+    pub readings: Option<super::super::ordinary_read::WorthQueryReadingTable>,
     pub managed_indexes:
         super::super::application_query::managed_index::ManagedIndexProviderCatalog<Schema>,
 }
@@ -175,6 +178,7 @@ macro_rules! contribution_tuple {
                     conditionals,
                     resources: Default::default(),
                     managed_indexes: Default::default(),
+                    readings: super::super::ordinary_read::WorthQueryReadingTable::new(installed_schema),
                 };
                 let ($($configuration,)+) = configuration;
                 $(
@@ -186,6 +190,7 @@ macro_rules! contribution_tuple {
                         &mut configured.conditionals,
                         &mut configured.resources,
                         &mut configured.managed_indexes,
+                        &mut configured.readings,
                     );
                     $Contribution::configure($configuration, &mut setup)?;
                 )+

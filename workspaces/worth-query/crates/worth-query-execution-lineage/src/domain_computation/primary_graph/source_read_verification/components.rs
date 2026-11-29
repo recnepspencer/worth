@@ -15,15 +15,12 @@ impl SourceReadVerification<'_> {
             }
             Ok::<(), Cause>(())
         };
-        let matches = match &self.pin {
-            image::VerificationImage::Committed(pin) => {
-                body.layout().matches_native_definition(pin, &poll)
-            }
-            image::VerificationImage::Applied { pin, .. } => {
-                body.layout().matches_native_definition(pin, &poll)
-            }
-        }
-        .map_err(Failure::Execution)?;
+        poll().map_err(Failure::Execution)?;
+        let registry = match &self.pin {
+            image::VerificationImage::Committed(pin) => pin.schema(),
+            image::VerificationImage::Applied { pin, .. } => pin.schema(),
+        };
+        let matches = body.layout().admits_schema(registry);
         if !matches {
             return Ok(false);
         }

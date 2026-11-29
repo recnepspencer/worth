@@ -14,6 +14,7 @@ use crate::contracts::aggregate_identity::transition::group::state_view::{
 };
 use crate::contracts::graph_member::NativeMemberKey;
 use crate::contracts::storage::data::storage_unavailable::RelationalStorageUnavailableCause as Cause;
+use crate::lineage::tiered::NamingReadScope;
 
 use super::branch_state::SchemeGroups;
 use super::group_rows::{GroupMemberKey, GroupOwnerRow, ROLES};
@@ -43,6 +44,16 @@ impl SchemeGroups {
         &self,
         group: AggregateIdentity,
         role: Option<Role>,
+        visit: impl FnMut(GroupMemberKey, &NativeMemberKey) -> Result<bool, Cause>,
+    ) -> Result<(), Cause> {
+        self.scan_members_funded(group, role, &NamingReadScope::new(), visit)
+    }
+
+    pub(super) fn scan_members_funded(
+        &self,
+        group: AggregateIdentity,
+        role: Option<Role>,
+        scope: &NamingReadScope<'_>,
         mut visit: impl FnMut(GroupMemberKey, &NativeMemberKey) -> Result<bool, Cause>,
     ) -> Result<(), Cause> {
         let lower = self.key(GroupMemberKey::least(group, role.unwrap_or(ROLES[0])));
@@ -50,7 +61,9 @@ impl SchemeGroups {
         // Drop the name (and, for every role, the role byte) from the seek key.
         prefix.truncate(prefix.len() - 33 - usize::from(role.is_none()));
         self.members
-            .scan_prefix_from(&lower, &prefix, |(_, key), carrier| visit(key, &carrier))
+            .scan_prefix_funded(&lower, &prefix, scope, |(_, key), carrier| {
+                visit(key, &carrier)
+            })
     }
 
     /// Applies one transition the scheme verified.

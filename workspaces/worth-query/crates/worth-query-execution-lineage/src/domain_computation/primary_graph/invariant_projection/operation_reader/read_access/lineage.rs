@@ -6,8 +6,8 @@ use crate::domain_computation::primary_graph::{
 };
 use worth_query_installation::facade::{ApplicationRelationRef, ApplicationSchema, OperationReads};
 
-impl<Schema: ApplicationSchema, Operation>
-    WorthQueryApplicationOperationInvariantProjectionReader<'_, '_, Schema, Operation>
+impl<Schema: ApplicationSchema, Operation, const MUTABLE: bool>
+    WorthQueryApplicationOperationInvariantProjectionReader<'_, '_, Schema, Operation, MUTABLE>
 {
     /// Inspect stored history at the selected snapshot. Requires the retained
     /// privileged projection authority and the operation's relation read contract.

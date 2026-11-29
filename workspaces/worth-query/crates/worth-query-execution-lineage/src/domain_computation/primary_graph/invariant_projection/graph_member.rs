@@ -1,4 +1,17 @@
 //! Read-only selectors share one exact projection snapshot and installed domain.
+
+/// Issue a complete cohort in the Native iterator's canonical order.
+/// The caller opens the result allocation and supplies its own admission.
+pub fn materialize_cohort<Key, Member, Denial>(
+    mut members: Vec<Member>,
+    keys: impl IntoIterator<Item = Key>,
+    mut issue: impl FnMut(Key) -> Result<Member, Denial>,
+) -> Result<Vec<Member>, Denial> {
+    for key in keys {
+        members.push(issue(key)?);
+    }
+    Ok(members)
+}
 use super::{
     WorthQueryApplicationInvariantProjectionReader as Reader,
     WorthQueryInvariantEntityIdentity as Entity,
@@ -97,6 +110,22 @@ impl<S, M> WorthQueryInvariantGraphMember<S, M> {
             Key::Entity(_) => None,
             Key::Projected(member) => Some(&member.case),
         }
+    }
+}
+impl<
+        S: ApplicationSchema,
+        D: worth_query_declaration::facade::application_schema::ApplicationProjectedDomain<S>,
+    > WorthQueryInvariantGraphMember<S, D>
+{
+    pub fn case_of(&self) -> Option<D::Case> {
+        use worth_query_declaration::facade::application_schema::FiniteCase;
+        let Key::Projected(member) = &self.key else {
+            return None;
+        };
+        if member.domain.name != D::reference().name() {
+            return None;
+        }
+        D::Case::from_identifier(&member.case)
     }
 }
 impl<S: ApplicationSchema, M> WorthQueryInvariantGraphMember<S, M> {

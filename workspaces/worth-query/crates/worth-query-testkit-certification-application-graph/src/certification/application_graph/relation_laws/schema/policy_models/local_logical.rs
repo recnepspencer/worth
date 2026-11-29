@@ -10,7 +10,7 @@ pub struct LocalLogicalNode;
 impl Entity for LocalLogicalNode {
     const NAME: &'static str = <Node as Entity>::NAME;
     type Aspects = <Node as Entity>::Aspects;
-    type Relations = (LocalLogicalPrecedes, LocalLogicalFeeds);
+    type Relations = (LocalLogicalPrecedes, LocalLogicalFeeds, GraphEditor);
 }
 pub struct LocalLogicalPrecedes;
 impl Relation for LocalLogicalPrecedes {

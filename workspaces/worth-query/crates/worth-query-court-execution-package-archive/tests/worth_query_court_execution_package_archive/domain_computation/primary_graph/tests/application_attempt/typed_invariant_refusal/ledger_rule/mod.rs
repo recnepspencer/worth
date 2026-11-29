@@ -3,7 +3,6 @@ use worth_query_execution::facade::application_invariants::WorthQueryApplication
 use crate::domain_computation::primary_graph::tests::application_attempt::typed_invariant_refusal::rule::Refusal;
 use crate::domain_computation::primary_graph::tests::application_attempt::typed_invariant_refusal::rule::RefusalBinding;
 use crate::domain_computation::primary_graph::tests::application_attempt::typed_invariant_refusal::schema::RefusalSchema;
-use worth_relational::facade::runtime::CustomInvariantLeaseBudget;
 use worth_query_execution::facade::application_invariants::WorthQueryApplicationInvariantContext;
 use worth_query_execution::facade::application_invariants::WorthQueryApplicationInvariantRule;
 use worth_query_execution::facade::application_invariants::WorthQueryApplicationInvariantScopePlanner;
@@ -39,21 +38,12 @@ impl WorthQueryApplicationInvariantRule<RefusalSchema> for LedgerRule {
     type Scope = ();
     type Refusal = Refusal;
     type RefusalBinding = RefusalBinding;
-    fn supports_checked_preparation(&self) -> bool {
-        true
-    }
-    fn prepare_scope_checked(
-        &self,
-        planner: &mut WorthQueryApplicationInvariantScopePlanner<'_, '_, RefusalSchema>,
-        _: &dyn CustomInvariantLeaseBudget,
-    ) -> Option<Result<(), WorthQueryApplicationInvariantError<Refusal>>> {
-        Some(self.prepare_scope(planner))
-    }
+    const USES_LEASE_BUDGET: bool = true;
     fn prepare_scope(
         &self,
         _: &mut WorthQueryApplicationInvariantScopePlanner<'_, '_, RefusalSchema>,
     ) -> Result<(), WorthQueryApplicationInvariantError<Refusal>> {
-        Ok(())
+        (|| Ok(()))()
     }
     fn evaluate(
         &self,

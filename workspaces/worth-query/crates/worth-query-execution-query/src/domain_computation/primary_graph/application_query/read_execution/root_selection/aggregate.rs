@@ -24,6 +24,18 @@ pub fn read(
             ..query
         },
     );
+    accept(selected, work, subject, interruption)
+}
+
+pub(super) fn accept<Member>(
+    selected: Result<
+        Arc<AggregateObservation<Member>>,
+        worth_relational::facade::runtime::PinnedAggregateReadDenial,
+    >,
+    work: &mut RootSelectionWork<'_>,
+    subject: &str,
+    interruption: &NativeReadInterruption<'_, '_>,
+) -> Result<Arc<AggregateObservation<Member>>, WorthQueryApplicationReadExecutionDenial> {
     let (units, reads) = match &selected {
         Ok(body) => (body.native().work_units(), body.native().reads()),
         Err(stop) => (stop.work, stop.reads),

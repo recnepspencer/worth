@@ -1996,6 +1996,36 @@ installation. Each retained authority owns a distinct selector namespace and
 grants read-only invariant projection without replaying `initial_state`.
 Ordinary runtime holders cannot mint it from a bare `runtime()`.
 
+### Observe admitted operation snapshots and component cohorts
+
+`WorthQueryApplicationProjectionAuthority::read_admitted_operation` lends
+an `InspectProjectionReader`. It supports typed reads and fragment records
+while target issuance belongs to an admitted mutation projection.
+
+`graph_component_of` on an operation reader requires both a derived relation
+read grant and an installed component read grant. The returned identity and
+membership come from the same Native cohort. Projected component census queries
+return carrier rows in each cohort's native member order and retain complete
+cohort identity and visibility evidence.
+
+A reading can implement `WorthQuerySimpleReading` for a result produced during
+the loan or `WorthQueryReading` to compute on owned observations after the loan.
+The installed reading inventory has its own digest, independent of program
+revisions. Producer providers can refer to their bound source, query and value
+types through `WorthQueryProducerSpec`.
+
+An invariant can use `view.fragment(marker)` to read typed records and exclusive
+groups, `view.relation_field` to read a typed relation payload, and
+`view.cases_of` to observe a declared finite case roster. These reads use the
+invariant's original work budget. Failed storage or codec reads refuse the
+commit with invariant access evidence, even if the authored rule returns its
+own domain refusal.
+
+Invariant name resolution uses the original read budget, including for cold
+name rows. Use `resolve`, `resolve_relation`, and `resolve_group` to follow a
+held name in either view. The proposed view combines the retained name index
+with the commit's validated record postures and verified group transitions.
+
 ### Inspect native checkpoints and rejected-proposal reservations
 
 Query's interim application-checkpoint inspection surface has been retired with

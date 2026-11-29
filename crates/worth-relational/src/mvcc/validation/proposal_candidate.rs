@@ -149,6 +149,9 @@ pub(super) fn validate(
         &validation_input,
         validation_input.naming_plan(),
         &identity,
+        mutation
+            .aggregate_source(selected)
+            .map(|source| source.invocation(prepared.plan.view().commands())),
         Default::default(),
     );
     let authority = runtime
@@ -205,6 +208,7 @@ pub(super) fn validate(
         &validation_input,
         validation_input.naming_plan(),
         &identity,
+        None,
         carried.kept_while(aggregate_admission.is_none()),
     );
     let authority = runtime

@@ -10,9 +10,7 @@ use registration::HandlerOrigin;
 pub use retirement::HandlerRetirementCursor;
 
 use worth_query_declaration::facade::application_operation::ApplicationMutationBinding;
-use worth_query_declaration::facade::application_program::{
-    ApplicationComputationExecution, DeterminismContract,
-};
+use worth_query_declaration::facade::application_program::DeterminismContract;
 use worth_query_installation::facade::{
     ApplicationSchema, ApplicationSchemaBindingIdentity,
     WorthQueryInstalledApplicationMutationBinding, WorthQueryInstalledApplicationSchema,

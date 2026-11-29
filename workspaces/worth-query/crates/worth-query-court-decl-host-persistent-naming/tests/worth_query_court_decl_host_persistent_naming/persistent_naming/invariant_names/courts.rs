@@ -63,6 +63,7 @@ pub fn gone(seen: &[Seen], key: &str) -> (Named, bool, String) {
                 committed,
                 reobserved,
                 cross_view,
+                ..
             } if k == key => Some((committed.clone(), *reobserved, cross_view.clone())),
             _ => None,
         })
@@ -177,6 +178,16 @@ fn split_pieces_and_merge_results_read_their_pending_names_and_births() {
     );
     assert!(cross_view.contains("ForeignView"), "{cross_view}");
     let pieces = world.names("watch-split-oracle", &["s1", "s2"], 1);
+    let mut expected = pieces.clone();
+    expected.sort_by_key(|name| *name.as_bytes());
+    assert!(
+        seen.iter().any(|read| matches!(
+            read,
+            Seen::Gone { key, proposed_descendants: Some(names), .. }
+                if key == "s" && names == &expected
+        )),
+        "the held parent resolves to both pieces in proposed()"
+    );
     for ((key, side), piece_name) in [("s1", 1), ("s2", 2)].into_iter().zip(pieces) {
         let watched = evaluated(&seen, key);
         unseen_in_committed(&watched);
@@ -212,6 +223,14 @@ fn split_pieces_and_merge_results_read_their_pending_names_and_births() {
     );
     let (before, reobserved, _) = gone(&seen, "m2");
     assert_eq!((before, reobserved), (Ok(m2), false));
+    assert!(
+        seen.iter().any(|read| matches!(
+            read,
+            Seen::Gone { key, proposed_descendants: Some(names), .. }
+                if key == "m2" && names.as_slice() == [m1]
+        )),
+        "the held merged-away name resolves to the keeper in proposed()"
+    );
 
     let minted_birth = birth("merge-q", "merged").with_discriminator(&MemberCut::Side {
         side: 0,

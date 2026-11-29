@@ -61,80 +61,60 @@ impl WorthQueryApplicationInvariantRule<Catalog> for Rule {
     type Scope = WorthQueryPreparedInvariantManagedIndex<Catalog, prefix::PrefixIndex>;
     type Refusal = ExactNameRefusal;
     type RefusalBinding = ExactNameRefusalBinding;
-    fn supports_checked_preparation(&self) -> bool {
-        true
-    }
+    const USES_LEASE_BUDGET: bool = true;
     fn prepare_scope(
         &self,
         planner: &mut WorthQueryApplicationInvariantScopePlanner<'_, '_, Catalog>,
     ) -> Result<Self::Scope, WorthQueryApplicationInvariantError<ExactNameRefusal>> {
-        planner
-            .retain_managed_index(&self.index)
-            .map_err(WorthQueryApplicationInvariantError::from)
-    }
-    fn prepare_scope_checked(
-        &self,
-        planner: &mut WorthQueryApplicationInvariantScopePlanner<'_, '_, Catalog>,
-        budget: &dyn CustomInvariantLeaseBudget,
-    ) -> Option<Result<Self::Scope, WorthQueryApplicationInvariantError<ExactNameRefusal>>> {
-        Some(if budget.checkpoint(1) {
-            self.prepare_scope(planner)
+        let budget = planner.lease_budget();
+        if budget.checkpoint(1) {
+            (|| {
+                planner
+                    .retain_managed_index(&self.index)
+                    .map_err(WorthQueryApplicationInvariantError::from)
+            })()
         } else {
             Err(WorthQueryApplicationInvariantError::Stopped)
-        })
+        }
     }
     fn evaluate(
         &self,
-        _: &WorthQueryApplicationInvariantContext<'_, '_, Catalog>,
-        _: &Self::Scope,
+        context: &WorthQueryApplicationInvariantContext<'_, '_, Catalog>,
+        scope: &Self::Scope,
     ) -> Result<
         WorthQueryApplicationInvariantVerdict<Self::Refusal>,
         WorthQueryApplicationInvariantError<ExactNameRefusal>,
     > {
-        Err(WorthQueryApplicationInvariantError::CheckedHookRequired)
-    }
-    fn evaluate_checked(
-        &self,
-        context: &WorthQueryApplicationInvariantContext<'_, '_, Catalog>,
-        scope: &Self::Scope,
-        budget: &dyn CustomInvariantLeaseBudget,
-    ) -> Option<
-        Result<
-            WorthQueryApplicationInvariantVerdict<Self::Refusal>,
-            WorthQueryApplicationInvariantError<ExactNameRefusal>,
-        >,
-    > {
-        Some((|| {
-            if !budget.checkpoint(1) {
-                return Err(WorthQueryApplicationInvariantError::Stopped);
-            }
-            let pair = context.refined_managed_index(scope).map_err(execution)?;
-            let probe = super::super::query::Probe {
-                prefix: "sha".into(),
-            };
-            let after = pair.proposed().query(&probe).map_err(execution)?;
-            let committed = match pair.committed().query(&probe) {
-                Ok(rows) => Some(rows.len() as u64),
-                Err(cause) if cause.source_unavailable() => None,
-                Err(cause) => return Err(execution(cause)),
-            };
-            Ok(if after.len() > 1 {
-                WorthQueryApplicationInvariantVerdict::Violation(ExactNameRefusal {
-                    scope: {
-                        let id = scope.scope_identity();
-                        [
-                            u64::from(id.partition_value()),
-                            id.local_slot_value(),
-                            u64::from(id.generation_value()),
-                        ]
-                    },
-                    committed,
-                    proposed: after.len() as u64,
-                })
-            } else {
-                WorthQueryApplicationInvariantVerdict::Pass
+        let budget = context.lease_budget();
+        if !budget.checkpoint(1) {
+            return Err(WorthQueryApplicationInvariantError::Stopped);
+        }
+        let pair = context.refined_managed_index(scope).map_err(execution)?;
+        let probe = super::super::query::Probe {
+            prefix: "sha".into(),
+        };
+        let after = pair.proposed().query(&probe).map_err(execution)?;
+        let committed = match pair.committed().query(&probe) {
+            Ok(rows) => Some(rows.len() as u64),
+            Err(cause) if cause.source_unavailable() => None,
+            Err(cause) => return Err(execution(cause)),
+        };
+        Ok(if after.len() > 1 {
+            WorthQueryApplicationInvariantVerdict::Violation(ExactNameRefusal {
+                scope: {
+                    let id = scope.scope_identity();
+                    [
+                        u64::from(id.partition_value()),
+                        id.local_slot_value(),
+                        u64::from(id.generation_value()),
+                    ]
+                },
+                committed,
+                proposed: after.len() as u64,
             })
-        })())
+        } else {
+            WorthQueryApplicationInvariantVerdict::Pass
+        })
     }
 }
 fn execution(
