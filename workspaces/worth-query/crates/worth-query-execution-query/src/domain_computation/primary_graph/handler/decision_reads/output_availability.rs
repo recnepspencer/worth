@@ -35,19 +35,14 @@ where
         Producer: ApplicationEntityMarkerIdentity<Schema> + OperationReads<Binding::Operation> + 'static,
         <Demand::OutputFamily as WorthQueryProducerOutputFamily<Schema>>::Entity: OperationReads<Binding::Operation>,
 {
-        let _execution = self.execution().execution_request().map_err(|cause| {
-            HandlerExecutionDenial::new(
-                crate::domain_computation::primary_graph::WorthQueryAdvancementDenial::Resource(
-                    cause,
-                ),
-            )
-        })?;
-        crate::domain_computation::primary_graph::invariant_projection::operation_reader::output_availability::output_availability(
-            self.reader,
-            self.source_query,
+        self.with_execution_request(HandlerExecutionDenial::new, |reader| {
+            crate::domain_computation::primary_graph::invariant_projection::operation_reader::output_availability::output_availability(
+            reader.reader,
+            reader.source_query,
             producer,
             demand,
         )
         .map_err(HandlerExecutionDenial::new)
+        })
     }
 }

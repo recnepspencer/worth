@@ -1,3 +1,4 @@
+use crate::application_entry::query::governance::QueryGovernance;
 use worth_query_declaration::facade::{
     application_capability::{ApplicationCapabilityRef, ApplicationCapabilityRequest},
     application_query::{
@@ -47,7 +48,11 @@ where
         Input: ApplicationCapabilityRequest<Schema, Capability, Scope = Scope<Schema, Intent>>
             + 'static,
     {
-        self.execute_with_approval(None, capability, operation, input)
+        self.execute_with_approval(QueryGovernance::Capability {
+            capability,
+            operation,
+            input,
+        })
     }
 
     pub fn execute_approved<Capability, Operation, Input>(
@@ -66,7 +71,12 @@ where
         Input: ApplicationCapabilityRequest<Schema, Capability, Scope = Scope<Schema, Intent>>
             + 'static,
     {
-        self.execute_with_approval(Some(approved), capability, operation, input)
+        self.execute_with_approval(QueryGovernance::ApprovedElevation {
+            approved,
+            capability,
+            operation,
+            input,
+        })
     }
 
     pub fn execute_governed_in_advancement<Capability, Operation, Input>(
@@ -87,7 +97,14 @@ where
         Input: ApplicationCapabilityRequest<Schema, Capability, Scope = Scope<Schema, Intent>>
             + 'static,
     {
-        self.execute_with_approval_in_advancement(phase, None, capability, operation, input)
+        self.execute_with_approval_in_advancement(
+            phase,
+            QueryGovernance::Capability {
+                capability,
+                operation,
+                input,
+            },
+        )
     }
 
     pub fn execute_approved_in_advancement<Capability, Operation, Input>(
@@ -111,19 +128,18 @@ where
     {
         self.execute_with_approval_in_advancement(
             phase,
-            Some(approved),
-            capability,
-            operation,
-            input,
+            QueryGovernance::ApprovedElevation {
+                approved,
+                capability,
+                operation,
+                input,
+            },
         )
     }
 
     fn execute_with_approval<Capability, Operation, Input>(
         self,
-        approved: Option<&WorthQueryApprovedElevation>,
-        capability: ApplicationCapabilityRef<Schema, Capability>,
-        operation: ApplicationOperationRef<Schema, Operation, Input>,
-        input: Input,
+        governance: QueryGovernance<'_, Schema, Capability, Operation, Input>,
     ) -> Result<
         WorthQueryPublishedApplicationResult<Query<Schema, Intent>, QueryResult<Schema, Intent>>,
         WorthQueryApplicationRequestQueryDenial,
@@ -138,9 +154,7 @@ where
         let request_scope = self.scope;
         application
             .with_application_advancement(request_scope, |phase| {
-                self.execute_with_approval_in_advancement(
-                    &phase, approved, capability, operation, input,
-                )
+                self.execute_with_approval_in_advancement(&phase, governance)
             })
             .map_err(WorthQueryApplicationRequestQueryDenial::ExecutionRequest)?
     }
@@ -150,10 +164,7 @@ where
         phase: &worth_query_execution::facade::application_contribution::WorthQueryAdvancementPhase<
             '_,
         >,
-        approved: Option<&WorthQueryApprovedElevation>,
-        capability: ApplicationCapabilityRef<Schema, Capability>,
-        operation: ApplicationOperationRef<Schema, Operation, Input>,
-        input: Input,
+        governance: QueryGovernance<'_, Schema, Capability, Operation, Input>,
     ) -> Result<
         WorthQueryPublishedApplicationResult<Query<Schema, Intent>, QueryResult<Schema, Intent>>,
         WorthQueryApplicationRequestQueryDenial,
@@ -166,10 +177,7 @@ where
     {
         self.with_admitted_governed_query(
             phase,
-            approved,
-            capability,
-            operation,
-            input,
+            governance,
             |application, binding, external, plan| {
                 super::admitted::execute_admitted_query(phase, application, binding, external, plan)
             },

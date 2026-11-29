@@ -1,4 +1,5 @@
-use std::num::NonZeroUsize;
+use super::live_admission::LiveAdmission;
+use crate::application_entry::query::governance::QueryGovernance;
 
 use worth_query_declaration::facade::{
     application_capability::{ApplicationCapabilityRef, ApplicationCapabilityRequest},
@@ -13,7 +14,7 @@ use worth_query_declaration::facade::{
 };
 use worth_query_execution::facade::application_contribution::WorthQueryAdvancementPhase as AdvancementPhase;
 use worth_query_execution::facade::primary_graph::{
-    WorthQueryApplicationProjection, WorthQueryApprovedElevation, WorthQueryPrincipalResolutionMode,
+    WorthQueryApplicationProjection, WorthQueryApprovedElevation,
 };
 
 use super::WorthQueryApplicationQueryRequest;
@@ -69,57 +70,23 @@ where
         WorthQueryApplicationWholeResultLiveSubscription<'application, Schema, Intent>,
         WorthQueryApplicationLiveOpenRequestDenial,
     > {
-        if self.retained.is_some() {
-            return Err(WorthQueryApplicationLiveOpenRequestDenial::RetainedBasis);
-        }
-        let parameters = self.intent.parameters();
-        let scope_binding = self.intent.into_scope();
-        let binding = self
-            .application
-            .installed_schema()
-            .installed_query_binding::<Intent::Binding>()
-            .map_err(WorthQueryApplicationLiveOpenRequestDenial::BindingInstallation)?;
-        let controls = live_limits.controls(self.scope)?;
-        let maximum_results = NonZeroUsize::new(live_limits.maximum_results)
-            .expect("validated live controls reject zero result limits");
-        let binding_limits = match self.limits {
-            Some(results) => self
-                .application
-                .resolve_application_query_limits(binding.limits())
-                .narrow(results)
-                .map_err(WorthQueryApplicationLiveOpenRequestDenial::Limit)?,
-            None => self
-                .application
-                .resolve_application_query_limits(binding.limits()),
-        };
-        binding_limits
-            .narrow(maximum_results)
-            .map_err(WorthQueryApplicationLiveOpenRequestDenial::Limit)?;
-        let selected = self
-            .application
-            .on_branch(self.branch)
-            .select(phase)
-            .map_err(WorthQueryApplicationLiveOpenRequestDenial::ProductSelection)?;
-        let principal = selected
-            .resolve_authenticated_principal(
-                phase,
-                binding.principal_binding(),
-                self.principal,
-                self.scope,
-                WorthQueryPrincipalResolutionMode::Ordinary,
-            )
-            .map_err(WorthQueryApplicationLiveOpenRequestDenial::PrincipalResolution)?;
-        let (scope_field, scope_value) =
-            scope_binding.into_field_parts(principal.principal_identity());
-        let scope = selected
-            .resolve_entity(
-                phase,
-                scope_field,
-                scope_value,
-                self.scope,
-                WorthQueryPrincipalResolutionMode::Ordinary,
-            )
-            .map_err(WorthQueryApplicationLiveOpenRequestDenial::ScopeResolution)?;
+        let application = self.application;
+        let branch = self.branch;
+        let LiveAdmission {
+            selected,
+            binding,
+            principal,
+            scope,
+            parameters,
+            controls,
+            ..
+        } = self.admit_live(
+            phase,
+            live_limits,
+            |intent| Ok(intent.parameters()),
+            QueryGovernance::<Schema, (), (), ()>::Ordinary,
+            |_, _, _| Ok(()),
+        )?;
         let lease = selected
             .open_application_query_live_whole_result::<
                 Query<Schema, Intent>,
@@ -131,8 +98,8 @@ where
             >(phase, binding.into_query(), &principal, scope, parameters, controls)
             .map_err(WorthQueryApplicationLiveOpenRequestDenial::Open)?;
         Ok(WorthQueryApplicationWholeResultLiveSubscription::new(
-            self.application,
-            self.branch,
+            application,
+            branch,
             lease,
         ))
     }
@@ -159,10 +126,11 @@ where
             .with_application_advancement(request_scope, |phase| {
                 self.open_whole_result_governed_in_advancement(
                     &phase,
-                    None,
-                    capability,
-                    operation,
-                    input,
+                    QueryGovernance::Capability {
+                        capability,
+                        operation,
+                        input,
+                    },
                     live_limits,
                 )
             })
@@ -188,10 +156,11 @@ where
     {
         self.open_whole_result_governed_in_advancement(
             phase,
-            None,
-            capability,
-            operation,
-            input,
+            QueryGovernance::Capability {
+                capability,
+                operation,
+                input,
+            },
             live_limits,
         )
     }
@@ -217,10 +186,12 @@ where
     {
         self.open_whole_result_governed_in_advancement(
             phase,
-            Some(approved),
-            capability,
-            operation,
-            input,
+            QueryGovernance::ApprovedElevation {
+                approved,
+                capability,
+                operation,
+                input,
+            },
             live_limits,
         )
     }
@@ -229,10 +200,7 @@ where
     fn open_whole_result_governed_in_advancement<Capability, Operation, Input>(
         self,
         phase: &AdvancementPhase<'_>,
-        approved: Option<&WorthQueryApprovedElevation>,
-        capability: ApplicationCapabilityRef<Schema, Capability>,
-        operation: ApplicationOperationRef<Schema, Operation, Input>,
-        input: Input,
+        governance: QueryGovernance<'_, Schema, Capability, Operation, Input>,
         live_limits: WorthQueryApplicationLiveLimits,
     ) -> Result<
         WorthQueryApplicationWholeResultLiveSubscription<'application, Schema, Intent>,
@@ -244,80 +212,28 @@ where
         Input: ApplicationCapabilityRequest<Schema, Capability, Scope = Scope<Schema, Intent>>
             + 'static,
     {
-        if self.retained.is_some() {
-            return Err(WorthQueryApplicationLiveOpenRequestDenial::RetainedBasis);
-        }
-        let parameters = self.intent.parameters();
-        let scope_binding = self.intent.into_scope();
-        let binding = self
-            .application
-            .installed_schema()
-            .installed_query_binding::<Intent::Binding>()
-            .map_err(WorthQueryApplicationLiveOpenRequestDenial::BindingInstallation)?;
-        let controls = live_limits.controls(self.scope)?;
-        let maximum_results = NonZeroUsize::new(live_limits.maximum_results)
-            .expect("validated live controls reject zero result limits");
-        let binding_limits = match self.limits {
-            Some(results) => self
-                .application
-                .resolve_application_query_limits(binding.limits())
-                .narrow(results)
-                .map_err(WorthQueryApplicationLiveOpenRequestDenial::Limit)?,
-            None => self
-                .application
-                .resolve_application_query_limits(binding.limits()),
-        };
-        binding_limits
-            .narrow(maximum_results)
-            .map_err(WorthQueryApplicationLiveOpenRequestDenial::Limit)?;
-        let selected = self
-            .application
-            .on_branch(self.branch)
-            .select(phase)
-            .map_err(WorthQueryApplicationLiveOpenRequestDenial::ProductSelection)?;
-        let installed_capability = self
-            .application
-            .installed_schema()
-            .capability(capability, operation)
-            .map_err(WorthQueryApplicationLiveOpenRequestDenial::CapabilityInstallation)?;
-        let principal = selected
-            .resolve_authenticated_principal(
-                phase,
-                binding.principal_binding(),
-                self.principal,
-                self.scope,
-                WorthQueryPrincipalResolutionMode::Ordinary,
-            )
-            .map_err(WorthQueryApplicationLiveOpenRequestDenial::PrincipalResolution)?;
-        let capability_access = match approved {
-            Some(approved) => selected.admit_approved_elevation_access(
-                phase,
-                approved,
-                &principal,
-                &installed_capability,
-                input,
-                self.scope,
-            ),
-            None => selected.admit_capability_access(
-                phase,
-                &principal,
-                &installed_capability,
-                input,
-                self.scope,
-            ),
-        }
-        .map_err(WorthQueryApplicationLiveOpenRequestDenial::CapabilityAdmission)?;
-        let (scope_field, scope_value) =
-            scope_binding.into_field_parts(principal.principal_identity());
-        let scope = selected
-            .resolve_entity(
-                phase,
-                scope_field,
-                scope_value,
-                self.scope,
-                WorthQueryPrincipalResolutionMode::Ordinary,
-            )
-            .map_err(WorthQueryApplicationLiveOpenRequestDenial::ScopeResolution)?;
+        let application = self.application;
+        let branch = self.branch;
+        let request = self.scope;
+        let LiveAdmission {
+            selected,
+            binding,
+            principal,
+            scope,
+            parameters,
+            controls,
+            authority: capability_access,
+        } = self.admit_live(
+            phase,
+            live_limits,
+            |intent| Ok(intent.parameters()),
+            governance,
+            |installed, selected, principal| {
+                installed
+                    .expect("governed live query requires capability")
+                    .admit(selected, phase, principal, request)
+            },
+        )?;
         let lease = selected
             .open_governed_application_query_live_whole_result::<
                 Query<Schema, Intent>,
@@ -340,8 +256,8 @@ where
             )
             .map_err(WorthQueryApplicationLiveOpenRequestDenial::Open)?;
         Ok(WorthQueryApplicationWholeResultLiveSubscription::new(
-            self.application,
-            self.branch,
+            application,
+            branch,
             lease,
         ))
     }

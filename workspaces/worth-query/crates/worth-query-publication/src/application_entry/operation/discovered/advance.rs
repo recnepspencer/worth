@@ -28,36 +28,11 @@ where
         self,
         request: &WorthQueryApplicationRequest<'_, '_, '_, S>,
     ) -> DiscoveredAdvance<S, I, P, R, A> {
-        if let Some(original) = &self.description.original
-            && let Err(cause) = request.application.admit_original_operation_owner(
-                &original.owner,
-                &worth_query_execution::publication_boundary::program_publication_access(),
-            ) {
-                return Advance::Refused { operation: self, denial: Denial::Original(cause) };
-            }
-        if !std::ptr::eq(self.runtime.runtime(), request.application)
-            || self.description.branch != request.branch
-        {
-            return Advance::Refused {
-                operation: self,
-                denial: Denial::FreshRequestMismatch,
-            };
-        }
-        let runtime = request.application;
-        let mut retained = Some(self);
-        match runtime.with_application_advancement(request.scope, |phase| {
-            retained
-                .take()
-                .expect("one opened phase owns its operation")
-                .advance_in_phase(&phase, request)
-        }) {
-            Ok(outcome) => outcome,
-            Err(cause) => Advance::Refused {
-                operation: retained.expect("refused opening retains custody"),
-                denial: Denial::Execution(cause),
-            },
-        }
+        super::super::advance_replay::advance(
+            self, request, |operation| (&operation.runtime, &operation.description), Self::advance_in_phase,
+        )
     }
+
     fn advance_in_phase(
         self,
         phase: &WorthQueryAdvancementPhase<'_>,
@@ -67,22 +42,9 @@ where
             &*self.state,
             State::Initial | State::NotPerformed(_) | State::Blocked(_)
         ) {
-            let resolution = (|| {
-                let selected = request
-                    .application
-                    .on_branch(request.branch)
-                    .select(phase)
-                    .map_err(Denial::Observation)?;
-                let owner = self
-                    .runtime
-                    .selected_program_owner(&selected)
-                    .map_err(Denial::Program)?;
-                owner
-                    .resolve_declared_action::<I::Binding>(&self.installed_action)
-                    .map_err(Denial::Action)?;
-                Ok::<_, Denial>(())
-            })();
-            if let Err(denial) = resolution {
+            if let Err(denial) = super::super::advance_replay::admit_advance_action::<S, I, P>(
+                phase, request, &self.runtime, &self.installed_action,
+            ) {
                 return Advance::Refused {
                     operation: self,
                     denial,

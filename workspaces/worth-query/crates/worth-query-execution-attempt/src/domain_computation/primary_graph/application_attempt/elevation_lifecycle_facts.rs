@@ -39,6 +39,59 @@ pub(super) struct WorthQueryElevationLifecycleFactExpectation<'a> {
     pub(super) reviewer_relation: KindId,
 }
 
+/// The coordinates and facts that change between approval, close, and review.
+pub(super) struct LifecycleFactSelection<'a> {
+    pub(super) elevation: EntityId,
+    pub(super) review: EntityId,
+    pub(super) approver: WorthQueryExpectedLifecycleRelation,
+    pub(super) status: &'a AspectValue,
+    pub(super) absent_fields: &'a [(EntityId, &'a AspectFieldLocator)],
+    pub(super) approver_relation: KindId,
+    pub(super) reviewer_relation: KindId,
+}
+
+impl<'a> WorthQueryElevationLifecycleFactExpectation<'a> {
+    pub(super) fn for_request(
+        requested: &'a crate::domain_computation::authorization::WorthQueryElevationRequestBinding,
+        selection: LifecycleFactSelection<'a>,
+    ) -> Self {
+        Self {
+            elevation: selection.elevation,
+            review: selection.review,
+            resource: requested.resource(),
+            requester: requested.requester(),
+            approver: selection.approver,
+            grant: requested.grant(),
+            reviewer: WorthQueryExpectedLifecycleRelation::Absent,
+            elevation_identity: (
+                requested.elevation_identity_field(),
+                requested.elevation_identity(),
+            ),
+            reason: (requested.reason_field(), requested.reason()),
+            status: (requested.status_field(), selection.status),
+            not_before: (requested.not_before_field(), requested.issued_at()),
+            not_after: (requested.not_after_field(), requested.expires_at()),
+            review_identity: (
+                requested.review_identity_field(),
+                requested.review_identity(),
+            ),
+            review_type: (requested.review_type_field(), requested.review_type()),
+            review_status: (
+                requested.review_status_field(),
+                requested.review_required_status(),
+            ),
+            absent_fields: selection.absent_fields,
+            requester_relation: requested.requester_relation(),
+            approver_relation: selection.approver_relation,
+            grant_relation: requested.grant_relation(),
+            resource_relation: requested.resource_relation(),
+            review_relation: requested.review_relation(),
+            review_scope_relation: requested.review_scope_relation(),
+            reviewer_relation: selection.reviewer_relation,
+        }
+    }
+}
+
 pub(super) fn lifecycle_facts_are_exact(
     facts: &(impl FactSequence + ?Sized),
     expected: WorthQueryElevationLifecycleFactExpectation<'_>,

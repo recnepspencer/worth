@@ -22,6 +22,7 @@ use super::WorthQueryApplicationRequestQueryDenial;
 
 pub(in crate::application_entry) mod admitted;
 mod continuation;
+mod governance;
 mod governed;
 mod governed_connectivity;
 mod governed_continuation;
@@ -31,7 +32,7 @@ pub use governed_history::{
     WorthQueryGovernedHistoryLimits,
 };
 mod governed_retained;
-mod live_approved;
+mod live_admission;
 mod live_open;
 mod live_whole_result;
 mod retained_projection;

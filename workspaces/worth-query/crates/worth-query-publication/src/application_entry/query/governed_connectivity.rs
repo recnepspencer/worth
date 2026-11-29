@@ -1,3 +1,4 @@
+use super::governance::QueryGovernance;
 use super::super::WorthQueryGovernedReadAccess;
 use super::*;
 use worth_query_declaration::facade::{
@@ -47,10 +48,11 @@ where
     {
         self.with_admitted_governed_query(
             phase,
-            None,
-            read.capability(),
-            read.operation(),
-            read.input(),
+            QueryGovernance::Capability {
+                capability: read.capability(),
+                operation: read.operation(),
+                input: read.input(),
+            },
             |application, _, _, plan| {
                 application
                     .execute_application_connectivity(phase, plan, relation_slot, selection, budget)

@@ -1,6 +1,6 @@
 use super::effect_program::WorthQueryApplicationRealizedEffect;
 
-pub(super) fn lifecycle_effects_are_exact(
+pub(super) fn effects_are_exact(
     actual: &[WorthQueryApplicationRealizedEffect],
     expected: &[WorthQueryApplicationRealizedEffect],
 ) -> bool {
@@ -47,6 +47,40 @@ pub(super) fn lifecycle_effects_are_exact(
                         && to == expected_to
                         && fields == expected_fields
                 }
+                (
+                    WorthQueryApplicationRealizedEffect::CreateEntity {
+                        kind,
+                        key,
+                        fields,
+                        partition,
+                    },
+                    WorthQueryApplicationRealizedEffect::CreateEntity {
+                        kind: expected_kind,
+                        key: expected_key,
+                        fields: expected_fields,
+                        partition: expected_partition,
+                    },
+                ) => {
+                    kind == expected_kind
+                        && key == expected_key
+                        && fields == expected_fields
+                        && partition == expected_partition
+                }
                 _ => false,
             })
+}
+
+pub(super) fn lifecycle_effects_are_exact(
+    actual: &[WorthQueryApplicationRealizedEffect],
+    expected: &[WorthQueryApplicationRealizedEffect],
+    base_count: usize,
+    emission: Option<&worth_query_declaration::lifecycle_effect_derivation_authority::DerivedApplicationCapabilityLifecycleEffect>,
+) -> bool {
+    expected.len() == base_count
+        && actual
+            .get(..base_count)
+            .is_some_and(|actual| effects_are_exact(actual, expected))
+        && super::elevation_lifecycle_emission::lifecycle_emission_is_exact(
+            actual, base_count, emission,
+        )
 }

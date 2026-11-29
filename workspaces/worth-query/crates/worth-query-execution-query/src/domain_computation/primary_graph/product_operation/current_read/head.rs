@@ -159,8 +159,8 @@ fn confirm_in_native_with_effect<S: ApplicationSchema, Value>(
 
 fn stopped(stop: worth_execution::MapKernelStop) -> Denial {
     Denial::Stopped(
-        crate::domain_computation::primary_graph::application_contribution::advancement_denial(
-            worth_execution::WorkCeilingDenial::Stopped(stop),
+        crate::domain_computation::primary_graph::application_contribution::advancement_kernel_stop(
+            stop,
         ),
     )
 }

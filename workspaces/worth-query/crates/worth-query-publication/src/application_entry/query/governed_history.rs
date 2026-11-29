@@ -3,6 +3,7 @@
 //! advancement, every step admitting the read and metadata capabilities afresh
 //! for the request's principal. Nothing here widens disclosure: the SubjectRead
 //! keeps its own governance and the history metadata contract its own.
+use super::governance::QueryGovernance;
 use super::super::{WorthQueryApplicationRequest, WorthQueryGovernedReadAccess};
 use super::*;
 use worth_query_declaration::facade::{
@@ -207,7 +208,7 @@ where
     {
         use WorthQueryGovernedHistoryDenial as Denial;
         self.with_admitted_governed_query(
-            phase, None, read.capability(), read.operation(), read.input(),
+            phase, QueryGovernance::Capability { capability: read.capability(), operation: read.operation(), input: read.input() },
             |application, _, _, plan| {
                 Ok((|| {
                     let access = reader.admit::<Intent::Binding, _, _, _>(phase, metadata)?;

@@ -4,9 +4,9 @@ use std::collections::BTreeMap;
 use super::effect_program::WorthQueryApplicationRealizedEffect;
 use super::effect_validation::denial;
 use super::elevation_lifecycle_effects::lifecycle_effects_are_exact;
-use super::elevation_lifecycle_emission::{append_lifecycle_emission, lifecycle_emission_is_exact};
+use super::elevation_lifecycle_emission::append_lifecycle_emission;
 use super::elevation_lifecycle_facts::{
-    lifecycle_facts_are_exact, WorthQueryElevationLifecycleFactExpectation,
+    lifecycle_facts_are_exact, LifecycleFactSelection, WorthQueryElevationLifecycleFactExpectation,
     WorthQueryExpectedLifecycleRelation,
 };
 use super::{
@@ -19,15 +19,15 @@ use crate::domain_computation::application_contract_admission::{
 };
 use crate::domain_computation::authorization::WorthQueryElevationCloseBinding;
 
-/// The exact effect program that closes one approved elevation, ready to commit
-/// through the elevation close lane.
-///
-/// Built by a projected read set's `materialize_elevation_close_program`, which
-/// derives the close effects from the elevation binding and checks the read
-/// facts, rather than taking effects from the caller. Commit it with
-/// `compare_and_commit_elevation_close`.
-pub struct WorthQueryElevationCloseProgram<Schema, Operation, Input, Scope> {
-    program: WorthQueryApplicationEffectProgram<Schema, Operation, Input, Scope>,
+super::governance_materialization::governance_program! {
+    /// The exact effect program that closes one approved elevation, ready to commit
+    /// through the elevation close lane.
+    ///
+    /// Built by a projected read set's `materialize_elevation_close_program`, which
+    /// derives the close effects from the elevation binding and checks the read
+    /// facts, rather than taking effects from the caller. Commit it with
+    /// `compare_and_commit_elevation_close`.
+    WorthQueryElevationCloseProgram
 }
 
 impl<Schema, Operation, Input, Scope>
@@ -57,42 +57,9 @@ impl<Schema, Operation, Input, Scope>
             binding.lifecycle_effect(),
             self.admission.operation(),
         )?;
-        let program = WorthQueryApplicationEffectProgram {
-            savepoint_transaction: None,
-            synchronous_outputs: Vec::new(),
-            authored_stages: Vec::new(),
-            producer_round_limits: crate::domain_computation::primary_graph::application_contribution::producer::synchronous_outputs::default_producer_round_bounds(),
-            read_set: self,
-            effects,
-            conditional_definition: None,
-            effect_posture: crate::domain_computation::provider_session::WorthQueryApplicationEffectPosture::Application,
-            persistent_names: Default::default(),
-            output_correspondence: Default::default(),
-            retain_output_demand_observation: false,
-            retain_client_observation: false,
-            producer_required_invariants: &[],
-            output_currentness_facts: None,
-            content_attachments: Default::default(),
-        };
+        let program = self.materialize_governance_program(effects);
         validate_elevation_close_program(&program)?;
         Ok(WorthQueryElevationCloseProgram { program })
-    }
-}
-
-impl<Schema, Operation, Input, Scope>
-    WorthQueryElevationCloseProgram<Schema, Operation, Input, Scope>
-{
-    #[inline]
-    pub(crate) fn application_program(
-        &self,
-    ) -> &WorthQueryApplicationEffectProgram<Schema, Operation, Input, Scope> {
-        &self.program
-    }
-
-    pub(crate) fn into_inner(
-        self,
-    ) -> WorthQueryApplicationEffectProgram<Schema, Operation, Input, Scope> {
-        self.program
     }
 }
 
@@ -107,13 +74,7 @@ pub fn validate_elevation_close_program<Schema, Operation, Input, Scope>(
     validate_installed_contract(binding, &program.read_set)?;
     validate_lifecycle_facts(binding, &program.read_set.facts)?;
     let expected = close_effects(binding);
-    if expected.len() == 1
-        && program
-            .effects
-            .get(..1)
-            .is_some_and(|actual| lifecycle_effects_are_exact(actual, &expected))
-        && lifecycle_emission_is_exact(&program.effects, 1, binding.lifecycle_effect())
-    {
+    if lifecycle_effects_are_exact(&program.effects, &expected, 1, binding.lifecycle_effect()) {
         Ok(())
     } else {
         Err(program_mismatch(program.read_set.admission.operation()))
@@ -150,40 +111,20 @@ fn validate_lifecycle_facts(
     let requested = binding.approved().request_binding();
     if lifecycle_facts_are_exact(
         facts,
-        WorthQueryElevationLifecycleFactExpectation {
-            elevation: binding.elevation(),
-            review: binding.review(),
-            resource: requested.resource(),
-            requester: requested.requester(),
-            approver: WorthQueryExpectedLifecycleRelation::Present(binding.approved().approver()),
-            grant: requested.grant(),
-            reviewer: WorthQueryExpectedLifecycleRelation::Absent,
-            elevation_identity: (
-                requested.elevation_identity_field(),
-                requested.elevation_identity(),
-            ),
-            reason: (requested.reason_field(), requested.reason()),
-            status: (requested.status_field(), binding.approved_status()),
-            not_before: (requested.not_before_field(), requested.issued_at()),
-            not_after: (requested.not_after_field(), requested.expires_at()),
-            review_identity: (
-                requested.review_identity_field(),
-                requested.review_identity(),
-            ),
-            review_type: (requested.review_type_field(), requested.review_type()),
-            review_status: (
-                requested.review_status_field(),
-                requested.review_required_status(),
-            ),
-            absent_fields: &[(binding.elevation(), binding.closed_at_field())],
-            requester_relation: requested.requester_relation(),
-            approver_relation: binding.approver_relation(),
-            grant_relation: requested.grant_relation(),
-            resource_relation: requested.resource_relation(),
-            review_relation: requested.review_relation(),
-            review_scope_relation: requested.review_scope_relation(),
-            reviewer_relation: binding.reviewer_relation(),
-        },
+        WorthQueryElevationLifecycleFactExpectation::for_request(
+            requested,
+            LifecycleFactSelection {
+                elevation: binding.elevation(),
+                review: binding.review(),
+                approver: WorthQueryExpectedLifecycleRelation::Present(
+                    binding.approved().approver(),
+                ),
+                status: binding.approved_status(),
+                absent_fields: &[(binding.elevation(), binding.closed_at_field())],
+                approver_relation: binding.approver_relation(),
+                reviewer_relation: binding.reviewer_relation(),
+            },
+        ),
     ) {
         Ok(())
     } else {

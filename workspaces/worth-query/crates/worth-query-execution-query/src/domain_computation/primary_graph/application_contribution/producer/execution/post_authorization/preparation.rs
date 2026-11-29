@@ -225,15 +225,17 @@ where
     });
     let source_query =
         source_query.with_producer_reads::<Binding>(read_admission, predecessor_reads);
-    let prepared = runtime
-        .prepare_mutation_handler_plan_with_source_access::<Operation<Schema, Binding>>(
-            phase,
-            &identities,
-            principal.principal_identity(),
-            Some(&source_query),
-            admission,
-            || {
-                *producer_contacts += 1;
+    let prepared = runtime.prepare_mutation_handler_plan_on_basis::<Operation<Schema, Binding>>(
+        phase,
+        &identities,
+        principal.principal_identity(),
+        Some(&source_query),
+        admission,
+        None,
+        None,
+        None,
+        || {
+            *producer_contacts += 1;
 
                 super::super::contact_observation::record(
                     runtime.runtime.authority_identity().as_u64(),

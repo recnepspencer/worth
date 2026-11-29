@@ -3,7 +3,6 @@
 use super::*;
 use crate::domain_computation::primary_graph::application_contribution::producer::demand::MatchedRequiredPredecessors;
 use crate::domain_computation::primary_graph::application_contribution::producer::demand::ResolvedRequiredPredecessors;
-use crate::domain_computation::primary_graph::application_query::FreshQueryPermissionStop;
 use crate::domain_computation::primary_graph::application_query::PreparedApplicationQueryPermission;
 use crate::domain_computation::primary_graph::product_operation::SelectedQueryBasisRetentionStop;
 use crate::domain_computation::primary_graph::product_operation::SharedSelectedProductOperation;
@@ -266,11 +265,5 @@ where
                     }
                 }
             })
-        .map_err(|stop| match stop {
-            FreshQueryPermissionStop::Principal(error) => principal_rejected(Binding::IDENTITY, error),
-            FreshQueryPermissionStop::Scope(error) => scope_rejected(Binding::IDENTITY, error),
-            FreshQueryPermissionStop::Query(error) =>
-                query_admission_denied(Binding::IDENTITY, error),
-            FreshQueryPermissionStop::Inspect(error) => error,
-        })
+        .map_err(|stop| stop.into_denial(|error| principal_rejected(Binding::IDENTITY, error), |error| scope_rejected(Binding::IDENTITY, error), |error| query_admission_denied(Binding::IDENTITY, error)))
 }

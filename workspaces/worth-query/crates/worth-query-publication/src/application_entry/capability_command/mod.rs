@@ -23,7 +23,9 @@ use worth_query_installation::facade::ApplicationSchema;
 mod advancement;
 mod completion;
 mod delegation;
+mod principal;
 mod revocation;
+mod runner;
 pub use completion::{WorthQueryCompletedCapabilityCommand, WorthQueryTerminalCapabilityCommand};
 
 mod backend;

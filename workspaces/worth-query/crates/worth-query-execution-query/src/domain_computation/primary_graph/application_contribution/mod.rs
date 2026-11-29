@@ -101,6 +101,14 @@ pub use partitioned_computation::observe_published;
 
 pub use request_execution::advancement_denial;
 
+/// Translate an in-flight kernel checkpoint using the same request denial
+/// vocabulary as work-ceiling admission.
+pub fn advancement_kernel_stop(
+    stop: worth_execution::MapKernelStop,
+) -> WorthQueryAdvancementDenial {
+    advancement_denial(worth_execution::WorkCeilingDenial::Stopped(stop))
+}
+
 pub use request_execution::{
     advancement_observations_on_this_thread_for_test, advancement_requests_on_this_thread_for_test,
     caller_pass_reports_on_this_thread_for_test, WorthQueryAdvancementEventForTest,

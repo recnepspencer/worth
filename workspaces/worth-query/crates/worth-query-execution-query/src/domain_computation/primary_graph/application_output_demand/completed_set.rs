@@ -48,9 +48,7 @@ impl<S: ApplicationSchema> WorthQuerySelectedProductOperation<'_, S> {
         }
         execution.check_live().map_err(|cause| {
             refused(Kind::ExecutionRequest(
-                crate::domain_computation::primary_graph::application_contribution::advancement_denial(
-                    worth_execution::WorkCeilingDenial::Stopped(cause),
-                ),
+                crate::domain_computation::primary_graph::application_contribution::advancement_kernel_stop(cause),
             ))
         })?;
         Ok((self.retain_application_read(), memory))

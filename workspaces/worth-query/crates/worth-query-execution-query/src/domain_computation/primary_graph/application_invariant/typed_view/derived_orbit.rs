@@ -3,31 +3,22 @@ use super::super::{
     WorthQueryApplicationInvariantDerivedRelationBinding as Binding,
     WorthQueryInvariantAccessDenial as Denial, WorthQueryInvariantAccessDenialKind as Kind,
 };
-use super::component::aggregate_denial;
+use super::derived_aggregate::DerivedAggregate;
 use super::{
     WorthQueryApplicationInvariantGraphMember as Member,
     WorthQueryApplicationInvariantReadView as View,
 };
-use crate::domain_computation::primary_graph::{
-    aggregate_identity::WorthQueryAggregateIdentity as Identity,
-    schema_layout::MemberDomainBinding as Domain,
-};
+use crate::domain_computation::primary_graph::aggregate_identity::WorthQueryAggregateIdentity as Identity;
 use worth_relational::facade::{
-    runtime::{
-        AggregateRead, DerivedRelationReadShape as Shape, PreparedDerivedRelationRead as Prepared,
-    },
+    runtime::{DerivedRelationReadShape as Shape, PreparedDerivedRelationRead as Prepared},
     schema::NativeMemberKey as Key,
 };
 
-enum OrbitBacking {
-    Entity(AggregateRead),
-    Projected(AggregateRead<Key>),
-}
 /// One genuine derived permutation; members are in successor order from its least key.
 pub struct WorthQueryApplicationInvariantDerivedOrbit<S, R, M> {
     members: Vec<Member<S, M>>,
     identity: Identity<S, R>,
-    _aggregate: OrbitBacking,
+    _aggregate: DerivedAggregate,
     _component: Prepared,
     _successors: Prepared,
 }
@@ -36,10 +27,7 @@ impl<S, R, M> WorthQueryApplicationInvariantDerivedOrbit<S, R, M> {
         &self.identity
     }
     pub fn len(&self) -> usize {
-        match &self._aggregate {
-            OrbitBacking::Entity(native) => native.len(),
-            OrbitBacking::Projected(native) => native.len(),
-        }
+        self.members.len()
     }
     pub fn is_empty(&self) -> bool {
         false
@@ -80,48 +68,25 @@ impl<S> View<'_, S> {
             anchor.clone(),
             Shape::Reachable { reverse: false },
         )?;
-        let port = self.relations.aggregates();
-        let (aggregate, identity) = match &binding.from {
-            Domain::Entity(_) => {
-                let native = port
-                    .of_definition(definition, member.carrier_id())
-                    .map_err(aggregate_denial)?;
-                self.check_derived_cohort(native.members().map(Into::into), &component)?;
-                if anchor.entity() != Some(native.anchor()) || native.definition() != definition {
-                    return Err(invalid(
-                        Kind::InvalidOrbit,
-                        "derived orbit anchor/definition",
-                    ));
-                }
-                let identity = Identity::from_invariant_derived_orbit_read(
-                    &native,
-                    self.binding_identity.clone(),
-                );
-                (OrbitBacking::Entity(native), identity)
-            }
-            Domain::Projected(_) => {
-                let native = port
-                    .of_projected_definition(
-                        definition,
-                        member.projected_observation().ok_or_else(|| {
-                            invalid(Kind::WrongEntityKind, "logical orbit member")
-                        })?,
-                    )
-                    .map_err(aggregate_denial)?;
-                self.check_derived_cohort(native.members().cloned(), &component)?;
-                if native.anchor() != anchor || native.definition() != definition {
-                    return Err(invalid(
-                        Kind::InvalidOrbit,
-                        "derived orbit anchor/definition",
-                    ));
-                }
-                let identity = Identity::from_invariant_derived_orbit_read(
-                    &native,
-                    self.binding_identity.clone(),
-                );
-                (OrbitBacking::Projected(native), identity)
-            }
-        };
+        let aggregate = self.derived_aggregate(definition, member, &binding.from, || {
+            invalid(Kind::WrongEntityKind, "logical orbit member")
+        })?;
+        let identity = match &aggregate {
+            DerivedAggregate::Entity(native) => self.qualified_orbit(
+                definition,
+                native,
+                native.members().map(Into::into),
+                &component,
+                || anchor.entity() == Some(native.anchor()),
+            ),
+            DerivedAggregate::Projected(native) => self.qualified_orbit(
+                definition,
+                native,
+                native.members().cloned(),
+                &component,
+                || anchor == native.anchor(),
+            ),
+        }?;
         let reached = self
             .relations
             .read_prepared_derived_source(&successors, Shape::Reachable { reverse: false })
@@ -160,20 +125,32 @@ impl<S> View<'_, S> {
             _successors: successors,
         })
     }
-    fn orbit_member_comparison(&self, member: &Key) -> Result<(), Denial> {
-        let names = match member {
-            Key::Entity(_) => Some(0),
-            Key::Projected(member) => member
-                .domain
-                .schema
-                .0
-                .len()
-                .checked_add(member.domain.name.len())
-                .and_then(|n| n.checked_add(member.case.len())),
+    fn qualified_orbit<R, NativeMember>(
+        &self,
+        definition: worth_foundational::facade::AggregateDefinitionIdentity,
+        aggregate: &worth_relational::facade::runtime::AggregateRead<NativeMember>,
+        members: impl ExactSizeIterator<Item = Key>,
+        prepared: &Prepared,
+        matches_anchor: impl FnOnce() -> bool,
+    ) -> Result<Identity<S, R>, Denial> {
+        self.check_derived_cohort(members, prepared)?;
+        if !matches_anchor() || aggregate.definition() != definition {
+            return Err(invalid(
+                Kind::InvalidOrbit,
+                "derived orbit anchor/definition",
+            ));
         }
-        .and_then(|n| n.checked_add(1))
-        .and_then(|n| u64::try_from(n).ok())
-        .ok_or_else(|| invalid(Kind::WorkBudgetExceeded, "orbit member comparison"))?;
+        Ok(Identity::from_invariant_derived_orbit_read(
+            aggregate,
+            self.binding_identity.clone(),
+        ))
+    }
+
+    fn orbit_member_comparison(&self, member: &Key) -> Result<(), Denial> {
+        let names = super::super::member_name_bytes::member_name_bytes(member)
+            .and_then(|n| n.checked_add(1))
+            .and_then(|n| u64::try_from(n).ok())
+            .ok_or_else(|| invalid(Kind::WorkBudgetExceeded, "orbit member comparison"))?;
         self.relations
             .read_budget()
             .checkpoint(names)

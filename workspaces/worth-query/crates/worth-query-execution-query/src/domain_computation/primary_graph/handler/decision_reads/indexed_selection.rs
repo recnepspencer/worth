@@ -45,15 +45,11 @@ impl<Schema: ApplicationSchema, Binding: ApplicationMutationBinding<Schema>>
             Value = Value,
         >,
     {
-        let _execution = self.execution().execution_request().map_err(|cause| {
-            HandlerExecutionDenial::new(
-                crate::domain_computation::primary_graph::WorthQueryAdvancementDenial::Resource(
-                    cause,
-                ),
-            )
-        })?;
-        self.reader
-            .decision_select_entities(field, value, candidate_limit)
+        self.with_execution_request(HandlerExecutionDenial::new, |reader| {
+            reader
+                .reader
+                .decision_select_entities(field, value, candidate_limit)
+        })
     }
 
     /// Resolve one identity while retaining both its field and complete
@@ -103,14 +99,9 @@ impl<Schema: ApplicationSchema, Binding: ApplicationMutationBinding<Schema>>
         >,
         Field::Binding: ApplicationReadableScalarValueBinding,
     {
-        let _execution = self.execution().execution_request().map_err(|cause| {
-            HandlerExecutionDenial::new(
-                crate::domain_computation::primary_graph::WorthQueryAdvancementDenial::Resource(
-                    cause,
-                ),
-            )
-        })?;
-        self.reader.resolve_optional_decision_entity(field, value)
+        self.with_execution_request(HandlerExecutionDenial::new, |reader| {
+            reader.reader.resolve_optional_decision_entity(field, value)
+        })
     }
 }
 

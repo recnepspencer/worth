@@ -15,10 +15,10 @@ impl<Schema: ApplicationSchema, Binding: ApplicationMutationBinding<Schema>>
         WorthQueryInvariantProjectionWalk<Schema, Relation, Entity>,
         WorthQueryInvariantProjectionTraversalDenial,
     > {
-        let _execution = self.execution().execution_request().map_err(|cause|WorthQueryInvariantProjectionTraversalDenial::new(
-            crate::domain_computation::primary_graph::WorthQueryInvariantProjectionTraversalDenialKind::ExecutionRequest(
-            crate::domain_computation::primary_graph::WorthQueryAdvancementDenial::Resource(cause)),relation.name()))?;
-        self.reader.decision_walk(relation, direction, root)
+        self.with_execution_request(
+            |cause| traversal_execution_denial(cause, relation.name()),
+            |reader| reader.reader.decision_walk(relation, direction, root),
+        )
     }
     /// Read and record complete reachability within the supplied limits.
     /// Exhaustion refuses the decision with the limiting bound.
@@ -32,11 +32,14 @@ impl<Schema: ApplicationSchema, Binding: ApplicationMutationBinding<Schema>>
         WorthQueryInvariantProjectionWalk<Schema, Relation, Entity>,
         WorthQueryInvariantProjectionTraversalDenial,
     > {
-        let _execution = self.execution().execution_request().map_err(|cause| WorthQueryInvariantProjectionTraversalDenial::new(
-            crate::domain_computation::primary_graph::WorthQueryInvariantProjectionTraversalDenialKind::ExecutionRequest(
-            crate::domain_computation::primary_graph::WorthQueryAdvancementDenial::Resource(cause)),relation.name()))?;
-        self.reader
-            .decision_bounded_relation_walk(relation, direction, root, limits)
+        self.with_execution_request(
+            |cause| traversal_execution_denial(cause, relation.name()),
+            |reader| {
+                reader
+                    .reader
+                    .decision_bounded_relation_walk(relation, direction, root, limits)
+            },
+        )
     }
     /// Read one complete multi-root structural dependency.
     pub fn closure<Relation: OperationReads<Binding::Operation>, Entity>(
@@ -48,10 +51,10 @@ impl<Schema: ApplicationSchema, Binding: ApplicationMutationBinding<Schema>>
         WorthQueryInvariantProjectionWalk<Schema, Relation, Entity>,
         WorthQueryInvariantProjectionTraversalDenial,
     > {
-        let _execution = self.execution().execution_request().map_err(|cause|WorthQueryInvariantProjectionTraversalDenial::new(
-            crate::domain_computation::primary_graph::WorthQueryInvariantProjectionTraversalDenialKind::ExecutionRequest(
-            crate::domain_computation::primary_graph::WorthQueryAdvancementDenial::Resource(cause)),relation.name()))?;
-        self.reader.decision_closure(relation, direction, roots)
+        self.with_execution_request(
+            |cause| traversal_execution_denial(cause, relation.name()),
+            |reader| reader.reader.decision_closure(relation, direction, roots),
+        )
     }
     /// Read forward reachability, retaining the complete walk that answers it.
     pub fn reaches<Relation: OperationReads<Binding::Operation>, Entity>(
@@ -60,9 +63,9 @@ impl<Schema: ApplicationSchema, Binding: ApplicationMutationBinding<Schema>>
         from: &WorthQueryInvariantEntityIdentity<Schema, Entity>,
         to: &WorthQueryInvariantEntityIdentity<Schema, Entity>,
     ) -> Result<bool, WorthQueryInvariantProjectionTraversalDenial> {
-        let _execution = self.execution().execution_request().map_err(|cause|WorthQueryInvariantProjectionTraversalDenial::new(
-            crate::domain_computation::primary_graph::WorthQueryInvariantProjectionTraversalDenialKind::ExecutionRequest(
-            crate::domain_computation::primary_graph::WorthQueryAdvancementDenial::Resource(cause)),relation.name()))?;
-        self.reader.decision_reaches(relation, from, to)
+        self.with_execution_request(
+            |cause| traversal_execution_denial(cause, relation.name()),
+            |reader| reader.reader.decision_reaches(relation, from, to),
+        )
     }
 }

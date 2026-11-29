@@ -135,8 +135,8 @@ fn resource(
         .into_commit_outcome()
 }
 fn stopped(cause: worth_execution::MapKernelStop) -> Outcome {
-    crate::domain_computation::primary_graph::application_contribution::advancement_denial(
-        worth_execution::WorkCeilingDenial::Stopped(cause),
+    crate::domain_computation::primary_graph::application_contribution::advancement_kernel_stop(
+        cause,
     )
     .into_commit_outcome()
 }

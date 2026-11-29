@@ -1,3 +1,4 @@
+use crate::application_entry::query::governance::QueryGovernance;
 use worth_query_declaration::facade::{
     application_capability::{ApplicationCapabilityRef, ApplicationCapabilityRequest},
     application_query::{
@@ -73,10 +74,12 @@ where
         }
         self.with_admitted_governed_query(
             phase,
-            Some(approved),
-            capability,
-            operation,
-            input,
+            QueryGovernance::ApprovedElevation {
+                approved,
+                capability,
+                operation,
+                input,
+            },
             |application, _, _, plan| Ok(after_admission(phase, application, plan)),
         )
     }

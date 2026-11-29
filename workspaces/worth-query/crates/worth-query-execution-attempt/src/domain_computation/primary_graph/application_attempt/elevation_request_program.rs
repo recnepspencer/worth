@@ -1,3 +1,4 @@
+use super::elevation_lifecycle_effects::lifecycle_effects_are_exact;
 use std::collections::BTreeMap;
 
 use worth_relational::facade::identity::PartitionId;
@@ -6,7 +7,7 @@ use worth_relational::facade::transactions::{CreatedEntityRef, EntityReference};
 
 use super::effect_program::WorthQueryApplicationRealizedEffect;
 use super::effect_validation::{canonical_key, denial};
-use super::elevation_lifecycle_emission::{append_lifecycle_emission, lifecycle_emission_is_exact};
+use super::elevation_lifecycle_emission::append_lifecycle_emission;
 use super::{
     WorthQueryApplicationAttemptDenial, WorthQueryApplicationAttemptDenialKind,
     WorthQueryApplicationEffectProgram, WorthQueryCompleteApplicationReadSet,
@@ -15,13 +16,13 @@ use super::{
 use crate::domain_computation::application_contract_admission::application_contract_exactly_matches_program_targets;
 use crate::domain_computation::authorization::WorthQueryElevationRequestBinding;
 
-/// Exact request mutation produced from Query-owned lifecycle authority.
-///
-/// Callers cannot construct this wrapper or supply requester, status, or time
-/// facts. They may only obtain it after the ordinary invariant read phase has
-/// completed for an admitted elevation request.
-pub struct WorthQueryElevationRequestProgram<Schema, Operation, Input, Scope> {
-    program: WorthQueryApplicationEffectProgram<Schema, Operation, Input, Scope>,
+super::governance_materialization::governance_program! {
+    /// Exact request mutation produced from Query-owned lifecycle authority.
+    ///
+    /// Callers cannot construct this wrapper or supply requester, status, or time
+    /// facts. They may only obtain it after the ordinary invariant read phase has
+    /// completed for an admitted elevation request.
+    WorthQueryElevationRequestProgram
 }
 
 impl<Schema, Operation, Input, Scope>
@@ -50,23 +51,7 @@ impl<Schema, Operation, Input, Scope>
             binding.lifecycle_effect(),
             self.admission.operation(),
         )?;
-        let program = WorthQueryApplicationEffectProgram {
-            savepoint_transaction: None,
-            synchronous_outputs: Vec::new(),
-            authored_stages: Vec::new(),
-            producer_round_limits: crate::domain_computation::primary_graph::application_contribution::producer::synchronous_outputs::default_producer_round_bounds(),
-            read_set: self,
-            effects,
-            conditional_definition: None,
-            effect_posture: crate::domain_computation::provider_session::WorthQueryApplicationEffectPosture::Application,
-            persistent_names: Default::default(),
-            output_correspondence: Default::default(),
-            retain_output_demand_observation: false,
-            retain_client_observation: false,
-            producer_required_invariants: &[],
-            output_currentness_facts: None,
-            content_attachments: Default::default(),
-        };
+        let program = self.materialize_governance_program(effects);
         validate_elevation_request_program(&program)?;
         Ok(WorthQueryElevationRequestProgram { program })
     }
@@ -81,19 +66,6 @@ impl<Schema, Operation, Input, Scope>
     ) {
         self.program.forge_installed_seal_for_test(donor);
     }
-
-    #[inline]
-    pub(crate) fn application_program(
-        &self,
-    ) -> &WorthQueryApplicationEffectProgram<Schema, Operation, Input, Scope> {
-        &self.program
-    }
-
-    pub(crate) fn into_inner(
-        self,
-    ) -> WorthQueryApplicationEffectProgram<Schema, Operation, Input, Scope> {
-        self.program
-    }
 }
 
 pub fn validate_elevation_request_program<Schema, Operation, Input, Scope>(
@@ -106,13 +78,12 @@ pub fn validate_elevation_request_program<Schema, Operation, Input, Scope>(
         .ok_or_else(|| transition_required(program.read_set.admission.operation()))?;
     let expected = request_effects(binding)?;
     let base_count = 6 + usize::from(binding.resource_relation().is_some());
-    if expected.len() == base_count
-        && program
-            .effects
-            .get(..base_count)
-            .is_some_and(|actual| same_effects(actual, &expected))
-        && lifecycle_emission_is_exact(&program.effects, base_count, binding.lifecycle_effect())
-    {
+    if lifecycle_effects_are_exact(
+        &program.effects,
+        &expected,
+        base_count,
+        binding.lifecycle_effect(),
+    ) {
         Ok(())
     } else {
         Err(program_mismatch(program.read_set.admission.operation()))
@@ -275,67 +246,6 @@ fn created(kind_id: worth_relational::facade::identity::KindId, key: &str) -> En
         kind_id,
         client_key: ClientKey::raw(key.to_string()),
     })
-}
-
-fn same_effects(
-    actual: &[WorthQueryApplicationRealizedEffect],
-    expected: &[WorthQueryApplicationRealizedEffect],
-) -> bool {
-    actual.len() == expected.len()
-        && actual
-            .iter()
-            .zip(expected)
-            .all(|(actual, expected)| same_effect(actual, expected))
-}
-
-fn same_effect(
-    actual: &WorthQueryApplicationRealizedEffect,
-    expected: &WorthQueryApplicationRealizedEffect,
-) -> bool {
-    match (actual, expected) {
-        (
-            WorthQueryApplicationRealizedEffect::CreateEntity {
-                kind,
-                key,
-                fields,
-                partition,
-            },
-            WorthQueryApplicationRealizedEffect::CreateEntity {
-                kind: expected_kind,
-                key: expected_key,
-                fields: expected_fields,
-                partition: expected_partition,
-            },
-        ) => {
-            kind == expected_kind
-                && key == expected_key
-                && fields == expected_fields
-                && partition == expected_partition
-        }
-        (
-            WorthQueryApplicationRealizedEffect::CreateRelation {
-                fields,
-                kind,
-                key,
-                from,
-                to,
-            },
-            WorthQueryApplicationRealizedEffect::CreateRelation {
-                fields: expected_fields,
-                kind: expected_kind,
-                key: expected_key,
-                from: expected_from,
-                to: expected_to,
-            },
-        ) => {
-            kind == expected_kind
-                && key == expected_key
-                && from == expected_from
-                && to == expected_to
-                && fields == expected_fields
-        }
-        _ => false,
-    }
 }
 
 fn transition_required(subject: impl Into<String>) -> WorthQueryApplicationAttemptDenial {

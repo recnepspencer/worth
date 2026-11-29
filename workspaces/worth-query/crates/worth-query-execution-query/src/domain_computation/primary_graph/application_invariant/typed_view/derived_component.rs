@@ -1,4 +1,5 @@
 //! Derived cohorts retain actual Native identity and complete prepared support.
+use super::derived_aggregate::DerivedAggregate as Cohort;
 use super::super::{
     prepared_scope::PreparedComponentCensus as Census,
     WorthQueryApplicationInvariantComponentSetBinding as Binding,
@@ -17,16 +18,10 @@ use crate::domain_computation::primary_graph::{
     schema_layout::MemberDomainBinding as Domain,
 };
 use worth_relational::facade::{
-    runtime::{
-        AggregateRead, DerivedRelationReadShape as Shape, PreparedDerivedRelationRead as Prepared,
-    },
+    runtime::{DerivedRelationReadShape as Shape, PreparedDerivedRelationRead as Prepared},
     schema::NativeMemberKey as Key,
 };
 
-enum Cohort {
-    Entity(AggregateRead),
-    Projected(AggregateRead<Key>),
-}
 /// Complete read-only logical cohort. Identity and membership come from Native.
 pub struct WorthQueryApplicationInvariantGraphComponent<S, Set, M> {
     members: Vec<Member<S, M>>,
@@ -83,22 +78,10 @@ impl<S> View<'_, S> {
             .ok_or_else(|| invalid("derived component source"))?;
         // Frozen source membership is checked before aggregate acquisition.
         let prepared = self.prepared_derived_source(source, root, Shape::Component)?;
-        let port = self.relations.aggregates();
-        let native = match &binding.member_domain {
-            Domain::Entity(_) => Cohort::Entity(
-                port.of_definition(binding.definition, member.carrier_id())
-                    .map_err(aggregate_denial)?,
-            ),
-            Domain::Projected(_) => Cohort::Projected(
-                port.of_projected_definition(
-                    binding.definition,
-                    member
-                        .projected_observation()
-                        .ok_or_else(|| invalid("projected component member"))?,
-                )
-                .map_err(aggregate_denial)?,
-            ),
-        };
+        let native =
+            self.derived_aggregate(binding.definition, member, &binding.member_domain, || {
+                invalid("projected component member")
+            })?;
         self.graph_component(binding, native, prepared)
     }
 
@@ -113,51 +96,46 @@ impl<S> View<'_, S> {
             .as_ref()
             .ok_or_else(|| invalid("derived component source"))?;
         let census = self.prepared_component_census(binding)?;
-        let mut groups = Vec::new();
         let port = self.relations.aggregates();
-        match &census {
+        let groups = match &census {
             Census::Entity(proof) => {
                 let native = port.read_prepared_census(proof).map_err(aggregate_denial)?;
-                self.retain_derived_result::<WorthQueryApplicationInvariantGraphComponent<S, Set, M>>(native.len())?;
-                groups.reserve_exact(native.len());
-                for group in native.iter() {
-                    self.derived_result_checkpoint()?;
-                    let prepared = self.prepared_derived_source(
-                        source,
-                        group.anchor().into(),
-                        Shape::Component,
-                    )?;
-                    groups.push(self.graph_component(
-                        binding,
-                        Cohort::Entity(group.clone()),
-                        prepared,
-                    )?);
-                }
+                self.collect_graph_components(binding, source, native.iter(), |group| {
+                    (group.anchor().into(), Cohort::Entity(group.clone()))
+                })?
             }
             Census::Projected(proof) => {
                 let native = port.read_prepared_census(proof).map_err(aggregate_denial)?;
-                self.retain_derived_result::<WorthQueryApplicationInvariantGraphComponent<S, Set, M>>(native.len())?;
-                groups.reserve_exact(native.len());
-                for group in native.iter() {
-                    self.derived_result_checkpoint()?;
-                    let prepared = self.prepared_derived_source(
-                        source,
-                        group.anchor().clone(),
-                        Shape::Component,
-                    )?;
-                    groups.push(self.graph_component(
-                        binding,
-                        Cohort::Projected(group.clone()),
-                        prepared,
-                    )?);
-                }
+                self.collect_graph_components(binding, source, native.iter(), |group| {
+                    (group.anchor().clone(), Cohort::Projected(group.clone()))
+                })?
             }
-        }
+        };
         self.derived_result_checkpoint()?;
         Ok(WorthQueryApplicationInvariantGraphComponents {
             groups,
             _census: census,
         })
+    }
+
+    fn collect_graph_components<Set, M, G>(
+        &self,
+        binding: &Binding<S, Set, M>,
+        source: &worth_relational::facade::schema::DerivedRelationHandle,
+        groups: impl ExactSizeIterator<Item = G>,
+        group: impl Fn(G) -> (Key, Cohort),
+    ) -> Result<Vec<WorthQueryApplicationInvariantGraphComponent<S, Set, M>>, Denial> {
+        self.retain_derived_result::<WorthQueryApplicationInvariantGraphComponent<S, Set, M>>(
+            groups.len(),
+        )?;
+        let mut result = Vec::with_capacity(groups.len());
+        for native in groups {
+            self.derived_result_checkpoint()?;
+            let (anchor, native) = group(native);
+            let prepared = self.prepared_derived_source(source, anchor, Shape::Component)?;
+            result.push(self.graph_component(binding, native, prepared)?);
+        }
+        Ok(result)
     }
 
     pub(super) fn derived_entity_components<Set, E>(
@@ -209,36 +187,42 @@ impl<S> View<'_, S> {
         prepared: Prepared,
     ) -> Result<WorthQueryApplicationInvariantGraphComponent<S, Set, M>, Denial> {
         let (identity, members) = match &native {
-            Cohort::Entity(group) => {
-                if group.definition() != binding.definition {
-                    return Err(invalid("component definition"));
-                }
-                self.check_derived_cohort(group.members().map(Into::into), &prepared)?;
-                (
-                    Identity::from_invariant_component_read(group, self.binding_identity.clone()),
-                    self.issue_component_members(
-                        group.members().map(Into::into),
-                        &binding.member_domain,
-                    )?,
-                )
-            }
+            Cohort::Entity(group) => self.qualified_component(
+                binding,
+                group,
+                || group.members().map(Into::into),
+                &prepared,
+            ),
             Cohort::Projected(group) => {
-                if group.definition() != binding.definition {
-                    return Err(invalid("component definition"));
-                }
-                self.check_derived_cohort(group.members().cloned(), &prepared)?;
-                (
-                    Identity::from_invariant_component_read(group, self.binding_identity.clone()),
-                    self.issue_component_members(group.members().cloned(), &binding.member_domain)?,
-                )
+                self.qualified_component(binding, group, || group.members().cloned(), &prepared)
             }
-        };
+        }?;
         Ok(WorthQueryApplicationInvariantGraphComponent {
             identity,
             members,
             _native: native,
             _source: prepared,
         })
+    }
+
+    fn qualified_component<Set, M, NativeMember, Members>(
+        &self,
+        binding: &Binding<S, Set, M>,
+        group: &worth_relational::facade::runtime::AggregateRead<NativeMember>,
+        members: impl Fn() -> Members,
+        prepared: &Prepared,
+    ) -> Result<(Identity<S, Set>, Vec<Member<S, M>>), Denial>
+    where
+        Members: ExactSizeIterator<Item = Key>,
+    {
+        if group.definition() != binding.definition {
+            return Err(invalid("component definition"));
+        }
+        self.check_derived_cohort(members(), prepared)?;
+        let identity =
+            Identity::from_invariant_component_read(group, self.binding_identity.clone());
+        let members = self.issue_component_members(members(), &binding.member_domain)?;
+        Ok((identity, members))
     }
 
     fn issue_component_members<M>(
@@ -269,17 +253,8 @@ impl<S> View<'_, S> {
             return Err(invalid("complete component cardinality"));
         }
         for (actual, expected) in members.zip(data.endpoints()) {
-            let names = match &actual {
-                Key::Entity(_) => Some(0),
-                Key::Projected(member) => member
-                    .domain
-                    .schema
-                    .0
-                    .len()
-                    .checked_add(member.domain.name.len())
-                    .and_then(|n| n.checked_add(member.case.len())),
-            }
-            .ok_or_else(|| invalid("component member size"))?;
+            let names = super::super::member_name_bytes::member_name_bytes(&actual)
+                .ok_or_else(|| invalid("component member size"))?;
             self.relations
                 .read_budget()
                 .checkpoint((names as u64).saturating_add(1))

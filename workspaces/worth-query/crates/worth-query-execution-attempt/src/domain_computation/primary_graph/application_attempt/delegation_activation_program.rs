@@ -1,3 +1,4 @@
+use super::elevation_lifecycle_effects::effects_are_exact;
 use super::effect_program::WorthQueryApplicationRealizedEffect;
 use super::effect_validation::denial;
 use super::{
@@ -9,9 +10,9 @@ use crate::domain_computation::authorization::delegation_progression::binding::p
 use crate::domain_computation::authorization::WorthQueryDelegationActivationBinding;
 use worth_query_execution_runtime::facade::ports::AdvancementPhaseInternalPort as _;
 
-/// Exact child activation produced from Query-owned delegation authority.
-pub struct WorthQueryDelegationActivationProgram<Schema, Operation, Input, Scope> {
-    program: WorthQueryApplicationEffectProgram<Schema, Operation, Input, Scope>,
+super::governance_materialization::governance_program! {
+    /// Exact child activation produced from Query-owned delegation authority.
+    WorthQueryDelegationActivationProgram
 }
 
 impl<Schema, Operation, Input, Scope>
@@ -44,42 +45,9 @@ impl<Schema, Operation, Input, Scope>
             .delegation_activation_binding()
             .ok_or_else(|| transition_required(self.admission.operation()))?;
         let effects = activation_effects(binding, self.admission.allowed_graph_contract())?;
-        let program = WorthQueryApplicationEffectProgram {
-            savepoint_transaction: None,
-            synchronous_outputs: Vec::new(),
-            authored_stages: Vec::new(),
-            producer_round_limits: crate::domain_computation::primary_graph::application_contribution::producer::synchronous_outputs::rounds::default_producer_round_bounds(),
-            read_set: self,
-            effects,
-            conditional_definition: None,
-            effect_posture: crate::domain_computation::provider_session::WorthQueryApplicationEffectPosture::Application,
-            persistent_names: Default::default(),
-            output_correspondence: Default::default(),
-            retain_output_demand_observation: false,
-            retain_client_observation: false,
-            producer_required_invariants: &[],
-            output_currentness_facts: None,
-            content_attachments: Default::default(),
-        };
+        let program = self.materialize_governance_program(effects);
         validate_delegation_activation_program(&program)?;
         Ok(WorthQueryDelegationActivationProgram { program })
-    }
-}
-
-impl<Schema, Operation, Input, Scope>
-    WorthQueryDelegationActivationProgram<Schema, Operation, Input, Scope>
-{
-    #[inline]
-    pub(crate) fn application_program(
-        &self,
-    ) -> &WorthQueryApplicationEffectProgram<Schema, Operation, Input, Scope> {
-        &self.program
-    }
-
-    pub(crate) fn into_inner(
-        self,
-    ) -> WorthQueryApplicationEffectProgram<Schema, Operation, Input, Scope> {
-        self.program
     }
 }
 
@@ -134,67 +102,6 @@ fn lower_effect(
             from,
             to,
         },
-    }
-}
-
-fn effects_are_exact(
-    actual: &[WorthQueryApplicationRealizedEffect],
-    expected: &[WorthQueryApplicationRealizedEffect],
-) -> bool {
-    actual.len() == expected.len()
-        && actual
-            .iter()
-            .zip(expected)
-            .all(|(actual, expected)| effect_is_exact(actual, expected))
-}
-
-fn effect_is_exact(
-    actual: &WorthQueryApplicationRealizedEffect,
-    expected: &WorthQueryApplicationRealizedEffect,
-) -> bool {
-    match (actual, expected) {
-        (
-            WorthQueryApplicationRealizedEffect::CreateEntity {
-                kind,
-                key,
-                fields,
-                partition,
-            },
-            WorthQueryApplicationRealizedEffect::CreateEntity {
-                kind: expected_kind,
-                key: expected_key,
-                fields: expected_fields,
-                partition: expected_partition,
-            },
-        ) => {
-            kind == expected_kind
-                && key == expected_key
-                && fields == expected_fields
-                && partition == expected_partition
-        }
-        (
-            WorthQueryApplicationRealizedEffect::CreateRelation {
-                fields,
-                kind,
-                key,
-                from,
-                to,
-            },
-            WorthQueryApplicationRealizedEffect::CreateRelation {
-                fields: expected_fields,
-                kind: expected_kind,
-                key: expected_key,
-                from: expected_from,
-                to: expected_to,
-            },
-        ) => {
-            kind == expected_kind
-                && key == expected_key
-                && from == expected_from
-                && to == expected_to
-                && fields == expected_fields
-        }
-        _ => false,
     }
 }
 

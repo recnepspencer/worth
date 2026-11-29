@@ -206,13 +206,12 @@ impl<Schema: ApplicationSchema, Disclosure: ApplicationSourceDisclosureBinding<S
                             Ok((report, terminal))
                         },
                     )
-                    .map_err(|cause| match cause {
-                        FreshQueryPermissionStop::Principal(cause) => {
-                            InspectionCause::Principal(cause)
-                        }
-                        FreshQueryPermissionStop::Scope(cause) => InspectionCause::Scope(cause),
-                        FreshQueryPermissionStop::Query(cause) => InspectionCause::Query(cause),
-                        FreshQueryPermissionStop::Inspect(cause) => cause,
+                    .map_err(|cause| {
+                        cause.into_denial(
+                            InspectionCause::Principal,
+                            InspectionCause::Scope,
+                            InspectionCause::Query,
+                        )
                     })?;
                 let (_, product, basis) = selected.into_parts();
                 drop(product);

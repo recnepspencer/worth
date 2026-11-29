@@ -45,21 +45,11 @@ where
         Input: ApplicationCapabilityRequest<Schema, Capability, Scope = QueryScope<Schema, Intent>>
             + 'static,
 {
-        let scope = self.fresh_scope();
-        let principal = self.call_principal();
-        let request = self.request_as(&principal, &scope);
-        let query_req = request.query(intent);
-        let query_req = match self.settings.query_result_limit {
-            Some(limit) => query_req.limit_results(limit),
-            None => query_req,
-        };
-        let limits = self.resolved_live_limits::<Intent>();
-        self.with_funded_advancement(&scope, |phase| {
-            query_req.subscribe_whole_result_governed_in_advancement(
-                &phase, capability, operation, input, limits,
+        self.open_live_query(intent, |query, phase, limits| {
+            query.subscribe_whole_result_governed_in_advancement(
+                phase, capability, operation, input, limits,
             )
         })
-        .map_err(WorthQueryApplicationLiveOpenRequestDenial::ExecutionRequest)?
         .map(WorthQueryTypedLiveSubscription::from_opened)
     }
 
@@ -88,21 +78,11 @@ where
         Input: ApplicationCapabilityRequest<Schema, Capability, Scope = QueryScope<Schema, Intent>>
             + 'static,
 {
-        let scope = self.fresh_scope();
-        let principal = self.call_principal();
-        let request = self.request_as(&principal, &scope);
-        let query_req = request.query(intent);
-        let query_req = match self.settings.query_result_limit {
-            Some(limit) => query_req.limit_results(limit),
-            None => query_req,
-        };
-        let limits = self.resolved_live_limits::<Intent>();
-        self.with_funded_advancement(&scope, |phase| {
-            query_req.subscribe_whole_result_approved_in_advancement(
-                &phase, approved, capability, operation, input, limits,
+        self.open_live_query(intent, |query, phase, limits| {
+            query.subscribe_whole_result_approved_in_advancement(
+                phase, approved, capability, operation, input, limits,
             )
         })
-        .map_err(WorthQueryApplicationLiveOpenRequestDenial::ExecutionRequest)?
         .map(WorthQueryTypedLiveSubscription::from_opened)
     }
 }

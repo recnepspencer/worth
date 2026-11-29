@@ -249,8 +249,8 @@ pub fn seal<Schema: ApplicationSchema, Binding: ApplicationMutationBinding<Schem
 
 fn stopped(cause: worth_execution::MapKernelStop) -> Denial {
     Denial::Execution(
-        crate::domain_computation::primary_graph::application_contribution::advancement_denial(
-            worth_execution::WorkCeilingDenial::Stopped(cause),
+        crate::domain_computation::primary_graph::application_contribution::advancement_kernel_stop(
+            cause,
         ),
     )
 }

@@ -27,14 +27,9 @@ impl<Schema: ApplicationSchema, Binding: ApplicationMutationBinding<Schema>>
             Value = Value,
         >,
     {
-        let _execution = self.execution().execution_request().map_err(|cause| {
-            HandlerExecutionDenial::new(
-                crate::domain_computation::primary_graph::WorthQueryAdvancementDenial::Resource(
-                    cause,
-                ),
-            )
-        })?;
-        self.reader.prepare_entity_selection(field)
+        self.with_execution_request(HandlerExecutionDenial::new, |reader| {
+            reader.reader.prepare_entity_selection(field)
+        })
     }
 
     pub fn select_entities_prepared<Entity, Aspect, Field, Value>(
@@ -50,15 +45,11 @@ impl<Schema: ApplicationSchema, Binding: ApplicationMutationBinding<Schema>>
             Value = Value,
         >,
     {
-        let _execution = self.execution().execution_request().map_err(|cause| {
-            HandlerExecutionDenial::new(
-                crate::domain_computation::primary_graph::WorthQueryAdvancementDenial::Resource(
-                    cause,
-                ),
-            )
-        })?;
-        self.reader
-            .decision_select_entities_prepared(prepared, value, candidate_limit)
+        self.with_execution_request(HandlerExecutionDenial::new, |reader| {
+            reader
+                .reader
+                .decision_select_entities_prepared(prepared, value, candidate_limit)
+        })
     }
 
     /// The same zero-or-one contract as ordinary resolution, including the

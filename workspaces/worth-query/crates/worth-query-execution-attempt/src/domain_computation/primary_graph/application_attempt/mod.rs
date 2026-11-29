@@ -28,6 +28,7 @@ pub mod elevation_lifecycle_emission;
 pub mod elevation_lifecycle_facts;
 pub mod elevation_request_outcome;
 pub mod elevation_request_program;
+mod governance_materialization;
 pub mod fact {
     pub use worth_query_execution_lineage::facade::primary_graph::application_attempt::fact::*;
     pub mod source_read_authorization;

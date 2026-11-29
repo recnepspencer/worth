@@ -16,6 +16,7 @@ use super::super::invariant_projection::WorthQueryInvariantProjectionWork;
 use super::read_observation::InvariantReadObservation;
 
 pub mod component;
+mod derived_aggregate;
 mod derived_changes;
 mod derived_component;
 pub use derived_changes::{

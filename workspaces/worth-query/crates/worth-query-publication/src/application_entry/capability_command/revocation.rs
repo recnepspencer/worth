@@ -13,19 +13,19 @@ use worth_query_declaration::facade::{
 use worth_query_execution::facade::{
     application_installation::WorthQueryProgramApplicationRuntime,
     primary_graph::{
-        WorthQueryAdmittedApplicationOperation, WorthQueryApplicationCommitOutcome,
-        WorthQueryApplicationIdempotencyResolution, WorthQueryCapabilityRevocationProgram,
-        WorthQueryPrincipalResolutionMode,
+        WorthQueryAdmittedApplicationOperation, WorthQueryCapabilityRevocationProgram,
     },
 };
 use worth_query_installation::facade::ApplicationSchema;
 
 use super::super::capability_revocation::WorthQueryApplicationCapabilityRevocationDenial;
 use super::super::WorthQueryApplicationRequest;
-use super::{NativeCommandAction, NativeCommandResult};
 use worth_query_execution::publication_boundary::{
     capability_workflow::WorthQueryCapabilityWorkflowIdempotency, program_publication_access,
 };
+
+use super::principal::{command_principal_denial, CommandPrincipalDenial};
+command_principal_denial!(WorthQueryApplicationCapabilityRevocationDenial);
 
 impl<Schema: ApplicationSchema> WorthQueryApplicationRequest<'_, '_, '_, Schema> {
     /// Retains original funded command meaning and principal association.
@@ -129,43 +129,12 @@ impl<Schema: ApplicationSchema> WorthQueryApplicationRequest<'_, '_, '_, Schema>
         use WorthQueryApplicationCapabilityRevocationDenial as Denial;
         let publication = program_publication_access();
         let capture = self
-            .application
-            .with_application_advancement(self.scope, |phase| {
-                if !std::ptr::eq(program.runtime(), self.application) {
-                    return Err(Denial::ProgramMismatch);
-                }
-                let binding = self
-                    .application
-                    .installed_schema()
-                    .principal_binding(principal_binding.clone())
-                    .map_err(Denial::PrincipalBindingInstallation)?;
-                let selected = self
-                    .application
-                    .on_branch(self.branch)
-                    .select(&phase)
-                    .map_err(Denial::ProductSelection)?;
-                let principal = selected
-                    .resolve_authenticated_principal(
-                        &phase,
-                        &binding,
-                        self.principal,
-                        self.scope,
-                        WorthQueryPrincipalResolutionMode::Ordinary,
-                    )
-                    .map_err(Denial::PrincipalResolution)?;
-                let encoded = self
-                    .application
-                    .capture_operation_input_in_advancement::<Operation::InputBinding>(
-                        &phase,
-                        &publication,
-                        self.scope,
-                        &input,
-                    )
-                    .map_err(Denial::InputCapture)?;
-                Ok((encoded, principal.command_principal_pin(&publication)))
-            })
-            .map_err(Denial::ExecutionRequest)
-            .and_then(|result| result);
+            .capture_capability_command_input::<_, _, _, _, _, _, Operation::InputBinding>(
+                program,
+                principal_binding.clone(),
+                &input,
+            )
+            .map_err(Denial::from);
         let (input, original_principal) = match capture {
             Ok(captured) => captured,
             Err(cause) => return Err((input, key, prepare, cause)),
@@ -173,7 +142,6 @@ impl<Schema: ApplicationSchema> WorthQueryApplicationRequest<'_, '_, '_, Schema>
         let runtime = program.clone();
         let program = program.clone();
         let authentication_program = program.clone();
-        let authentication_publication = program_publication_access();
         let backend = super::backend::authenticated_backend(
             move |phase, request| {
                 if !std::ptr::eq(authentication_program.runtime(), request.application) {
@@ -184,30 +152,11 @@ impl<Schema: ApplicationSchema> WorthQueryApplicationRequest<'_, '_, '_, Schema>
                     .installed_schema()
                     .capability(capability, operation)
                     .map_err(Denial::CapabilityInstallation)?;
-                let principal_binding = request
-                    .application
-                    .installed_schema()
-                    .principal_binding(principal_binding.clone())
-                    .map_err(Denial::PrincipalBindingInstallation)?;
-                let selected = request
-                    .application
-                    .on_branch(request.branch)
-                    .select(phase)
-                    .map_err(Denial::ProductSelection)?;
-                let principal = selected
-                    .resolve_authenticated_principal(
-                        phase,
-                        &principal_binding,
-                        request.principal,
-                        request.scope,
-                        WorthQueryPrincipalResolutionMode::Ordinary,
-                    )
-                    .map_err(Denial::PrincipalResolution)?;
-                if !principal
-                    .matches_command_principal(&authentication_publication, &original_principal)
-                {
-                    return Err(Denial::PrincipalMismatch);
-                }
+                let (selected, principal) = request.resolve_capability_command_principal(
+                    phase,
+                    principal_binding.clone(),
+                    Some(&original_principal),
+                )?;
                 Ok((selected, (capability, principal)))
             },
             move |phase, request, selected, (capability, principal), action| {
@@ -253,58 +202,34 @@ impl<Schema: ApplicationSchema> WorthQueryApplicationRequest<'_, '_, '_, Schema>
                         preconditions.clone(),
                     )
                     .map_err(Denial::Authorization)?;
-                if let NativeCommandAction::Recover(recovery) = action {
-                    return request
-                        .application
-                        .recover_admitted_unpublished_source_operation(
-                            phase,
-                            &publication,
-                            recovery,
-                            &admission,
-                            idempotency,
+                super::runner::run_capability_command(
+                    phase,
+                    request,
+                    admission,
+                    idempotency,
+                    action,
+                    |stop| match stop {
+                        super::runner::CapabilityCommandStop::Recovery(cause) => {
+                            Denial::Recovery(cause)
+                        }
+                        super::runner::CapabilityCommandStop::Idempotency(cause) => {
+                            Denial::Idempotency(cause)
+                        }
+                        super::runner::CapabilityCommandStop::IntentDrift => {
+                            Denial::IdempotencyIntentDrift
+                        }
+                    },
+                    |admission| {
+                        let prepared = prepare(phase, admission).map_err(Denial::Preparation)?;
+                        Ok(
+                            program_action.compare_and_commit_capability_revocation_in_advancement(
+                                phase,
+                                prepared,
+                                idempotency,
+                            ),
                         )
-                        .map(NativeCommandResult::Recovered)
-                        .map_err(Denial::Recovery);
-                }
-                let read = request
-                    .application
-                    .resolve_admitted_application_idempotency(phase, &admission, idempotency)
-                    .map_err(Denial::Idempotency)?;
-                if !matches!(action, NativeCommandAction::Execute) {
-                    return Ok(NativeCommandResult::Resolved(read));
-                }
-                match read.into_resolution() {
-                    WorthQueryApplicationIdempotencyResolution::ProductUnpublished(effects) => {
-                        return Ok(NativeCommandResult::Commit(
-                            WorthQueryApplicationCommitOutcome::ProductUnpublished(effects),
-                        ));
-                    }
-                    WorthQueryApplicationIdempotencyResolution::ProductPreparationPending(
-                        pending,
-                    ) => {
-                        return Ok(NativeCommandResult::Commit(
-                            WorthQueryApplicationCommitOutcome::ProductPreparationPending(pending),
-                        ));
-                    }
-                    WorthQueryApplicationIdempotencyResolution::RecoveredCommitted(receipt) => {
-                        return Ok(NativeCommandResult::Commit(
-                            WorthQueryApplicationCommitOutcome::RecoveredCommitted(receipt),
-                        ))
-                    }
-                    WorthQueryApplicationIdempotencyResolution::IntentDrift => {
-                        return Err(Denial::IdempotencyIntentDrift)
-                    }
-                    WorthQueryApplicationIdempotencyResolution::ReleasedOriginal(_) => return Err(Denial::Idempotency(worth_query_execution::facade::primary_graph::WorthQueryApplicationIdempotencyResolutionDenial::original_effect_released())),
-                    WorthQueryApplicationIdempotencyResolution::Unseen => {}
-                }
-                let prepared = prepare(phase, admission).map_err(Denial::Preparation)?;
-                Ok(NativeCommandResult::Commit(
-                    program_action.compare_and_commit_capability_revocation_in_advancement(
-                        phase,
-                        prepared,
-                        idempotency,
-                    ),
-                ))
+                    },
+                )
             },
         );
         Ok(super::WorthQueryCapabilityCommand::new(

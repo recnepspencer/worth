@@ -119,11 +119,15 @@ where
     where
         Binding: ApplicationMutationBinding<Schema>,
     {
-        match self.prepare_mutation_handler_plan::<Binding>(
+        match self.prepare_mutation_handler_plan_on_basis::<Binding>(
             phase,
             identities,
             principal_identity,
+            None,
             admission,
+            None,
+            None,
+            None,
             on_contact,
             allocation_policy,
         ) {
