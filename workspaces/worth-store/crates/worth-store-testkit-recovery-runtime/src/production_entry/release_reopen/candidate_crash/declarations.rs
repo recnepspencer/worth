@@ -37,7 +37,7 @@ pub fn run_inner(require_successor_checkpoint: bool) {
         .stderr(std::process::Stdio::piped())
         .spawn()
         .expect("launch release-certificate writer process");
-    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(90);
+    let deadline = worth_execution::MonotonicClock::system().now() + std::time::Duration::from_secs(90);
     while !reached_marker.exists() {
         if let Some(status) = child.try_wait().expect("poll release writer") {
             let output = child.wait_with_output().expect("release writer output");
@@ -46,7 +46,7 @@ pub fn run_inner(require_successor_checkpoint: bool) {
                 String::from_utf8_lossy(&output.stderr)
             );
         }
-        if std::time::Instant::now() >= deadline {
+        if worth_execution::MonotonicClock::system().now() >= deadline {
             child.kill().expect("kill timed-out release writer process");
             child.wait().expect("reap timed-out release writer process");
             panic!("candidate certificate pause timed out");

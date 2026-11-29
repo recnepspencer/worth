@@ -14,7 +14,9 @@ use super::super::recovery_handle::{
     RelinquishOnDenial, WorthQueryRecoveryHandle, WorthQueryRecoveryHandleDenial,
     WorthQueryRecoveryHandleDenialKind,
 };
-use super::authority::{require_fresh_effect_authority, WorthQueryRecoveryEffectAuthority};
+use super::authority::{
+    admit_funded_effect, relinquish_effect_refusal, WorthQueryRecoveryEffectAuthority,
+};
 use crate::domain_computation::managed_run::RecoveryClaimDisposition;
 
 /// Proof that an admitted graph idempotency read produced this resolution for
@@ -65,8 +67,8 @@ pub fn resolve_recovery_handle(
     WorthQueryApplicationIdempotencyResolution,
     super::super::recovery_handle::WorthQueryRecoveryTransitionDenial,
 > {
+    let handle = admit_funded_effect(phase, handle, authority, relinquish_effect_refusal)?;
     let handle = handle.admit(|handle| {
-        require_fresh_effect_authority(handle, authority)?;
         if admitted_read.binding() != handle.binding().idempotency() {
             // Handle is right; the read is foreign. Nothing was resolved, so
             // this relinquishes rather than terminates — the caller can pair

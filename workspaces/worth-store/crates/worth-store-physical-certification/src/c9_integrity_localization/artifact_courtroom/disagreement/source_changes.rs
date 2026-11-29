@@ -36,10 +36,10 @@ impl SourceChanges {
         let worker_stop = Arc::clone(&stop);
         let (ready, arrived) = mpsc::sync_channel(1);
         let worker = std::thread::spawn(move || {
-            let deadline = Instant::now() + Duration::from_secs(90);
+            let deadline = worth_execution::MonotonicClock::system().now() + Duration::from_secs(90);
             let mut writes = 0_u64;
             let result = (|| {
-                while !worker_stop.load(Ordering::Acquire) && Instant::now() < deadline {
+                while !worker_stop.load(Ordering::Acquire) && worth_execution::MonotonicClock::system().now() < deadline {
                     writes += 1;
                     file.set_times(
                         FileTimes::new()

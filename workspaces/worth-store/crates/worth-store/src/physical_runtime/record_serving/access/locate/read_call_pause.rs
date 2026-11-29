@@ -1,6 +1,6 @@
 //! Certification scheduling at the actual admitted read-call boundary.
 use std::sync::{mpsc, Mutex};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use super::RecordReadSession;
 use crate::physical_runtime::PhysicalWorkExecution;
@@ -52,8 +52,8 @@ impl CertificationPhysicalReadCallPauseGate {
 
     /// Observes the real shutdown drain blocked by the admitted read call.
     pub fn await_shutdown_drain(&self) -> bool {
-        let deadline = Instant::now() + Duration::from_secs(5);
-        while Instant::now() < deadline {
+        let deadline = worth_execution::MonotonicClock::system().now() + Duration::from_secs(5);
+        while worth_execution::MonotonicClock::system().now() < deadline {
             if self.execution.read_call_drain_is_waiting() {
                 return true;
             }

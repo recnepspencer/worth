@@ -17,6 +17,7 @@ certification-test-authority = [
 ]
 
 [dependencies]
+getrandom = "0.4"
 sha2 = "0.10"
 tempfile = "3"
 worth-foundational = { path = "../../../../crates/worth-foundational" }

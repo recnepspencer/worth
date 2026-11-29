@@ -6,7 +6,7 @@ use crate::physical_runtime::certification::{
 };
 use std::{
     ffi::OsStr,
-    time::{Duration, Instant},
+    time::Duration,
 };
 use worth_store_physical_backend::{
     ArtifactTreeDirectoryEntry, BoundedRecoveryFilesystemDiscovery,
@@ -219,9 +219,9 @@ fn read_at_saturated_boundary(
             let window = coordination.begin_source_read_allocation().unwrap();
             selected_read(&window, discovery)
         });
-        let deadline = Instant::now() + Duration::from_secs(10);
+        let deadline = worth_execution::MonotonicClock::system().now() + Duration::from_secs(10);
         while gate.reached_context().is_none() {
-            if worker.is_finished() || Instant::now() >= deadline {
+            if worker.is_finished() || worth_execution::MonotonicClock::system().now() >= deadline {
                 gate.release();
                 panic!(
                     "actual selected-read pause not reached: {:?}",

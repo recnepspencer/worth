@@ -3,13 +3,17 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 static NEXT_TEMPORARY_ROOT: AtomicU64 = AtomicU64::new(1);
 
+pub(super) fn next_scratch_id() -> u64 {
+    NEXT_TEMPORARY_ROOT.fetch_add(1, Ordering::Relaxed)
+}
+
 pub(crate) struct TemporaryRoot {
     path: PathBuf,
 }
 
 impl TemporaryRoot {
     pub(crate) fn new(label: &str) -> Self {
-        let unique = NEXT_TEMPORARY_ROOT.fetch_add(1, Ordering::Relaxed);
+        let unique = next_scratch_id();
         let path = std::env::temp_dir().join(format!(
             "worth-c9-offline-{label}-{}-{unique}",
             std::process::id()

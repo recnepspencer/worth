@@ -102,28 +102,6 @@ pub fn demanded_mutation_work(
     };
     receipt.mutation_work().unwrap().clone()
 }
-pub fn assert_retained_status(
-    receipt: &worth_query_execution::facade::domain_computation::WorthQueryApplicationCommitReceipt,
-    expected: &str,
-) {
-    let retained = receipt
-        .retained_preimage_for_test()
-        .expect("recorded inverse retains prior truth");
-    assert!(receipt.has_retained_preimage());
-    assert!(
-        !format!("{retained:?}").contains(expected),
-        "receipt debugging must not disclose the historical value"
-    );
-    assert_eq!(
-        retained
-            .field_for(AccountStatus::at("AccountStatus"))
-            .unwrap()
-            .value(),
-        &worth_foundational::facade::AspectValue::String(
-            worth_foundational::facade::InternedString::from(expected)
-        )
-    );
-}
 #[derive(Clone, Copy)]
 pub enum RetentionMutationBreadth {
     Narrow,

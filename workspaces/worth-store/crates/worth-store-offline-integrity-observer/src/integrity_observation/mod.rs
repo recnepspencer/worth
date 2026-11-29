@@ -13,6 +13,7 @@ mod limits;
 mod localization;
 mod namespace_identity_walk;
 mod namespace_inventory;
+mod observation_clock;
 mod outcome;
 mod record_walk;
 mod report;
@@ -73,3 +74,5 @@ pub(crate) use untrusted_media::BoundedMediaWalk;
 
 #[cfg(test)]
 mod checkpoint_literal_vectors;
+#[cfg(test)]
+mod temporary_root;

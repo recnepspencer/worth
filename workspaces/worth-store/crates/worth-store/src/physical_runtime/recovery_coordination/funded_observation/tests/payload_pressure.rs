@@ -5,7 +5,7 @@ use super::*;
 use crate::physical_runtime::certification::{
     MediaFaultDirective, MediaOperationRole, MediaPauseGate,
 };
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 #[test]
 fn native_file_open_pressure_denies_after_address_before_payload_and_retries() {
@@ -152,9 +152,9 @@ fn metadata_boundary_pressure_denies_payload_then_same_owner_retries() {
 }
 
 fn wait_for_metadata<T>(gate: &MediaPauseGate, worker: &std::thread::ScopedJoinHandle<'_, T>) {
-    let deadline = Instant::now() + Duration::from_secs(10);
+    let deadline = worth_execution::MonotonicClock::system().now() + Duration::from_secs(10);
     while gate.reached_context().is_none() {
-        if worker.is_finished() || Instant::now() >= deadline {
+        if worker.is_finished() || worth_execution::MonotonicClock::system().now() >= deadline {
             gate.release();
             panic!("the actual metadata pause was not reached");
         }

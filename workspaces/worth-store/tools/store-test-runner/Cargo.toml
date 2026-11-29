@@ -9,5 +9,6 @@
 "autotests" = false
 
 [dependencies]
+worth-execution = { path = "../../../../crates/worth-execution" }
 serde_json = "1"
 

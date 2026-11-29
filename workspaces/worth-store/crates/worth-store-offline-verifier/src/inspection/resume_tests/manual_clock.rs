@@ -15,7 +15,7 @@ impl ManualClock {
 }
 
 impl crate::OfflineInspectionClock for ManualClock {
-    fn now(&self) -> std::time::SystemTime {
-        *self.now.lock().unwrap()
+    fn now(&self) -> Result<std::time::SystemTime, worth_foundational::time::TimeUnavailable> {
+        Ok(*self.now.lock().unwrap())
     }
 }

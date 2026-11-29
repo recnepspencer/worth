@@ -35,7 +35,7 @@ impl ProcessChildGuard {
         let child = self.child.as_mut().expect("guarded child is present");
         let stdout = crate::child_lifecycle::output_capture::start(child.stdout.take(), "stdout");
         let stderr = crate::child_lifecycle::output_capture::start(child.stderr.take(), "stderr");
-        let deadline = std::time::Instant::now() + timeout;
+        let deadline = worth_execution::MonotonicClock::system().now() + timeout;
         let status = loop {
             let poll = self
                 .child
@@ -47,7 +47,7 @@ impl ProcessChildGuard {
                     self.terminated = true;
                     break Ok(status);
                 }
-                Ok(None) if std::time::Instant::now() < deadline => {
+                Ok(None) if worth_execution::MonotonicClock::system().now() < deadline => {
                     std::thread::sleep(std::time::Duration::from_millis(20));
                 }
                 Ok(None) => {

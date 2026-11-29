@@ -1,4 +1,4 @@
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use serde_json::json;
 use worth_proof::TransitionOutcome;
@@ -55,10 +55,10 @@ pub(super) fn run(request: &Request) {
         _ => panic!("ordinary PW producer mutation did not prepare"),
     };
     let handle = prepared.start();
-    let deadline = Instant::now() + Duration::from_secs(10);
+    let deadline = worth_execution::MonotonicClock::system().now() + Duration::from_secs(10);
     while gate.reached_context().is_none() {
         assert!(
-            Instant::now() < deadline,
+            worth_execution::MonotonicClock::system().now() < deadline,
             "target effect did not reach admitted backend gate"
         );
         std::thread::sleep(Duration::from_millis(5));

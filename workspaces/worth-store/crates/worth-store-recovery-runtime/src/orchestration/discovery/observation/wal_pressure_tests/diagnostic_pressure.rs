@@ -1,7 +1,7 @@
 //! Native read denial and escaped diagnostic ownership on genuine WAL input.
 
 use super::*;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 use worth_store::physical_runtime::{
     certification::{MediaFaultDirective, MediaFaultSchedule, MediaOperationRole, MediaPauseGate},
     BoundedRecoveryFilesystemDiscovery, FilesystemAccessPosture, FilesystemMediaAdmission,
@@ -136,9 +136,9 @@ pub(super) fn deny_payload_and_retain_context(
                 observe_wal(discovery, coordination, limits, counters)
             })
             .unwrap();
-        let deadline = Instant::now() + Duration::from_secs(10);
+        let deadline = worth_execution::MonotonicClock::system().now() + Duration::from_secs(10);
         while gate.reached_context().is_none() {
-            if worker.is_finished() || Instant::now() >= deadline {
+            if worker.is_finished() || worth_execution::MonotonicClock::system().now() >= deadline {
                 gate.release();
                 match worker.join().unwrap() {
                     Err(failure) => panic!("metadata setup failed: {:?}", failure.source_denials),

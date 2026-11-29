@@ -1,16 +1,14 @@
 use super::super::blob_record::BlobEdge;
 use super::*;
+use crate::integrity_observation::observation_clock::monotonic_now;
+use crate::integrity_observation::temporary_root::next_scratch_id;
 use crate::integrity_observation::OfflineIntegrityObservationLimits;
 use crate::integrity_observation::{BoundedMediaWalk, OfflineUnknownPhysicalReason};
-use std::time::{Instant, SystemTime, UNIX_EPOCH};
 use worth_foundational::PhysicalArtifactFamily as Family;
 
 #[test]
 fn bounded_second_extent_frame_keeps_blob_indeterminate_at_finish() {
-    let nonce = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .unwrap()
-        .as_nanos();
+    let nonce = next_scratch_id();
     let root = std::env::temp_dir().join(format!(
         "worth-blob-second-frame-bound-{}-{nonce}",
         std::process::id()
@@ -37,7 +35,7 @@ fn bounded_second_extent_frame_keeps_blob_indeterminate_at_finish() {
         4096,
     )
     .unwrap();
-    let mut walk = BoundedMediaWalk::new(limits, root.clone(), Instant::now());
+    let mut walk = BoundedMediaWalk::new(limits, root.clone(), monotonic_now());
     let expected = |offset, length, logical_offset, ordinal| ChildExpectation {
         path: "arena".into(),
         family: Family::ExtentChunkFrame,

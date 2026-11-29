@@ -2,7 +2,7 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::thread;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 const WAIT_DEADLINE: Duration = Duration::from_secs(60);
 static MARKER_TEMP_SEQUENCE: AtomicU64 = AtomicU64::new(0);
@@ -182,14 +182,14 @@ impl PhysicalRecoveryProcessYieldpoint {
             return PhysicalRecoveryYieldpointWaitResult::NotArmed;
         }
         publish_marker_atomically(&self.reached, stage.label());
-        let deadline = Instant::now() + wait_deadline;
+        let deadline = worth_execution::MonotonicClock::system().now() + wait_deadline;
         while !self.release.exists() {
             if self.cancel.exists() {
                 return PhysicalRecoveryYieldpointWaitResult::Cancelled {
                     partial_effect_possible: true,
                 };
             }
-            if Instant::now() >= deadline {
+            if worth_execution::MonotonicClock::system().now() >= deadline {
                 return PhysicalRecoveryYieldpointWaitResult::DeadlineExceeded {
                     partial_effect_possible: true,
                 };
@@ -208,10 +208,7 @@ mod tests {
         let root = std::env::temp_dir().join(format!(
             "worth-store-yieldpoint-{label}-{}-{}",
             std::process::id(),
-            std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .expect("system clock is after the unix epoch")
-                .as_nanos()
+            getrandom::u64().expect("test scratch identity requires OS entropy")
         ));
         std::fs::create_dir_all(&root).expect("create yieldpoint test directory");
         (

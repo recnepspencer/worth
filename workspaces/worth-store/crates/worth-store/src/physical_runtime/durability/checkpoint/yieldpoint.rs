@@ -1,5 +1,5 @@
 use std::sync::{Arc, Condvar, Mutex, Weak};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use crate::physical_runtime::work::PhysicalCheckpointWorkAction;
 
@@ -121,14 +121,14 @@ impl PhysicalCheckpointPauseGate {
     }
 
     pub fn await_arrival(&self) -> bool {
-        let deadline = Instant::now() + Duration::from_secs(5);
+        let deadline = worth_execution::MonotonicClock::system().now() + Duration::from_secs(5);
         let mut progress = self
             .shared
             .progress
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
         while !progress.arrived {
-            let Some(remaining) = deadline.checked_duration_since(Instant::now()) else {
+            let Some(remaining) = deadline.checked_duration_since(worth_execution::MonotonicClock::system().now()) else {
                 return false;
             };
             let (next, wait) = self

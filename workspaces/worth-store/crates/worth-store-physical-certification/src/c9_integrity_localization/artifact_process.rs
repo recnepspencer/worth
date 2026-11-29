@@ -183,10 +183,10 @@ pub(super) fn create_marker(path: &std::path::Path) {
 }
 pub(super) fn wait_for_marker(path: &std::path::Path) {
     // Parent observation has a 120s budget before releasing this barrier.
-    let deadline = Instant::now() + Duration::from_secs(180);
+    let deadline = worth_execution::MonotonicClock::system().now() + Duration::from_secs(180);
     while !path.is_file() {
         assert!(
-            Instant::now() < deadline,
+            worth_execution::MonotonicClock::system().now() < deadline,
             "process marker did not arrive: {}",
             path.display()
         );

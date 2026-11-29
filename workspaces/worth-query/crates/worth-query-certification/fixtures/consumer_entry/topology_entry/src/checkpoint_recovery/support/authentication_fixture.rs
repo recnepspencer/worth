@@ -3,7 +3,7 @@ use super::*;
 use std::future::Future;
 use std::pin::pin;
 use std::task::{Context, Poll, Waker};
-use std::time::{Duration, SystemTime};
+use std::time::Duration;
 use worth_query_host::facade::declaration::authentication::WorthQueryExternalPrincipalIdentity;
 
 worth_query_decl::facade::worth_query_authentication_method!(LocalMethod);
@@ -55,6 +55,10 @@ impl FixtureAuthenticationRealm {
 struct LocalIdentityAdapter(FixtureAuthenticationRealm);
 struct LocalCredential;
 
+// Count proofs can run slowly. A year still fits the admission clock's
+// monotone deadline on every supported platform.
+const PRINCIPAL_VALIDITY: Duration = Duration::from_secs(365 * 24 * 60 * 60);
+
 impl authentication::WorthQueryAuthenticationAdapter for LocalIdentityAdapter {
     type Credential = LocalCredential;
 
@@ -65,16 +69,17 @@ impl authentication::WorthQueryAuthenticationAdapter for LocalIdentityAdapter {
     fn validate<'a>(
         &'a self,
         _: Self::Credential,
-        _: &'a authentication::WorthQueryRequestScope,
+        scope: &'a authentication::WorthQueryRequestScope,
     ) -> authentication::WorthQueryAuthenticationFuture<'a> {
         Box::pin(async move {
-            let now = SystemTime::now();
+            let now = scope.clock().sampler().system_time()
+                .expect("the fixture admission clock supplies wall time");
             authentication::WorthQueryValidatedExternalPrincipal::new(
                 self.0.external_identity(),
                 self.0.audience(),
                 authentication::WorthQueryAuthenticationMethod::of(LocalMethod),
                 now,
-                furthest_principal_expiry(now),
+                now + PRINCIPAL_VALIDITY,
                 Vec::new(),
             )
             .map_err(|_| {
@@ -84,37 +89,6 @@ impl authentication::WorthQueryAuthenticationAdapter for LocalIdentityAdapter {
             })
         })
     }
-}
-
-// Fixture law: expiry is not a fact here. Use the far end of SystemTime,
-// rather than a timeout that a loaded count proof could outlive.
-fn furthest_principal_expiry(now: SystemTime) -> SystemTime {
-    let mut minimum = 0_u64;
-    let mut maximum = u64::MAX;
-    while minimum < maximum {
-        let middle = minimum + (maximum - minimum).div_ceil(2);
-        if now.checked_add(Duration::from_secs(middle)).is_some() {
-            minimum = middle;
-        } else {
-            maximum = middle - 1;
-        }
-    }
-    let end = now.checked_add(Duration::from_secs(minimum)).unwrap();
-    let mut minimum = 0_u32;
-    let mut maximum = 999_999_999;
-    while minimum < maximum {
-        let middle = minimum + (maximum - minimum).div_ceil(2);
-        if end
-            .checked_add(Duration::from_nanos(u64::from(middle)))
-            .is_some()
-        {
-            minimum = middle;
-        } else {
-            maximum = middle - 1;
-        }
-    }
-    end.checked_add(Duration::from_nanos(u64::from(minimum)))
-        .unwrap()
 }
 
 pub(in super::super) fn external_identity() -> WorthQueryExternalPrincipalIdentity {
@@ -173,7 +147,7 @@ fn block_on<Output>(future: impl Future<Output = Output>) -> Output {
 mod serial {
     use super::*;
     #[test]
-    fn fixture_principal_expiry_cannot_be_a_wall_clock_timeout() {
+    fn fixture_principal_expiry_fits_the_admission_clock() {
         let cancellation = authentication::WorthQueryCancellationSource::new();
         let scope = authentication::WorthQueryRequestScope::new(None, cancellation.token(), worth_query_host::facade::admission::authenticated_principal::WorthQueryAdmissionClock::system());
         let principal = block_on(authentication::WorthQueryAuthenticationAdapter::validate(
@@ -182,12 +156,11 @@ mod serial {
             &scope,
         ))
         .unwrap();
-        assert!(
-            principal
-                .expires_at()
-                .checked_add(Duration::from_secs(1))
-                .is_none(),
-            "a count-proof principal must expire at the far end of SystemTime"
-        );
+        let remaining = principal
+            .expires_at()
+            .duration_since(scope.clock().sampler().system_time().unwrap())
+            .unwrap();
+        let monotonic_deadline = scope.clock().now().checked_add(remaining).unwrap();
+        assert!(!scope.clock().deadline_at(monotonic_deadline).is_elapsed());
     }
 }

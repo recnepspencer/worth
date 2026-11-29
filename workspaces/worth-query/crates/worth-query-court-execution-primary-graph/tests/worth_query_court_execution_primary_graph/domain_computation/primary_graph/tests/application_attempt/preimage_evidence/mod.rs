@@ -1,7 +1,6 @@
-//! Exact reusable commit evidence and demanded-work breadth proofs.
+//! Exact commit evidence and recovery without recorded-inverse material.
 
 pub use worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::application_attempt::preimage_evidence::RetentionMutationBreadth;
-pub use worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::application_attempt::preimage_evidence::assert_retained_status;
 pub use worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::application_attempt::preimage_evidence::demanded_mutation_work;
 pub use worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::application_attempt::preimage_evidence::retained_status_program;
 
@@ -144,7 +143,7 @@ fn later_commit_recovery_selects_exact_evidence_and_rejects_foreign_reference_ax
         &recovered,
         &later_receipt,
     );
-    assert_retained_status(&later_receipt, "unrelated");
+    assert!(!later_receipt.has_retained_preimage());
 
     let mut foreign_version = later_receipt.commit_reference().clone();
     foreign_version.version_id =
@@ -166,36 +165,19 @@ fn later_commit_recovery_selects_exact_evidence_and_rejects_foreign_reference_ax
     }
 }
 #[test]
-fn demanded_work_tracks_real_multi_intent_and_target_breadth() {
-    {
-        let narrow = demanded_mutation_work(RetentionMutationBreadth::Narrow, 91);
-        let wide = demanded_mutation_work(RetentionMutationBreadth::CrossRecordLabel, 92);
-
-        assert_eq!(narrow.preimage_demanded_loci_examined(), 1);
-        assert_eq!(wide.preimage_demanded_loci_examined(), 1);
-        assert_eq!(narrow.preimage_mutation_targets_materialized(), 1);
-        assert_eq!(wide.preimage_mutation_targets_materialized(), 2);
-        assert_eq!(
-            narrow.preimage_candidates_materialized(),
-            narrow.preimage_demanded_loci_examined()
-        );
-        assert_eq!(
-            wide.preimage_candidates_materialized(),
-            narrow.preimage_candidates_materialized(),
-            "an unrelated record/field mutation supplies no demanded preimage"
-        );
-        assert_eq!(
-            narrow.preimage_decision_facts_examined(),
-            narrow.preimage_candidates_materialized()
-        );
-        assert_eq!(
-            wide.preimage_decision_facts_examined(),
-            wide.preimage_candidates_materialized()
-        );
-        assert_eq!(narrow.preimage_validated_intents_examined(), 3);
-        assert_eq!(wide.preimage_validated_intents_examined(), 4);
+fn external_reconciliation_does_no_inverse_preimage_work() {
+    for (breadth, key) in [
+        (RetentionMutationBreadth::Narrow, 91),
+        (RetentionMutationBreadth::CrossRecordLabel, 92),
+    ] {
+        let work = demanded_mutation_work(breadth, key);
+        assert_eq!(work.preimage_demanded_loci_examined(), 0);
+        assert_eq!(work.preimage_mutation_targets_materialized(), 0);
+        assert_eq!(work.preimage_candidates_materialized(), 0);
+        assert_eq!(work.preimage_decision_facts_examined(), 0);
+        assert_eq!(work.preimage_validated_intents_examined(), 0);
     }
 }
 
 #[path = "response_loss_and_interleaving_preserve_one_preimage_and_outbox/mod.rs"]
-pub mod response_loss_and_interleaving_preserve_one_preimage_and_outbox;
+mod response_loss_and_interleaving;

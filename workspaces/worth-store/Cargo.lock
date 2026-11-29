@@ -965,6 +965,7 @@ name = "store-test-runner"
 version = "0.1.0"
 dependencies = [
  "serde_json",
+ "worth-execution",
 ]
 
 [[package]]
@@ -2114,6 +2115,7 @@ dependencies = [
 name = "worth-store-application"
 version = "0.1.0"
 dependencies = [
+ "getrandom",
  "sha2",
  "tempfile",
  "worth-execution",
@@ -2765,6 +2767,7 @@ version = "0.1.0"
 dependencies = [
  "sha2",
  "tempfile",
+ "worth-execution",
  "worth-foundational",
  "worth-store-contracts",
  "worth-store-layout-indexes",
@@ -2874,6 +2877,7 @@ dependencies = [
  "filetime",
  "sha2",
  "tempfile",
+ "worth-execution",
  "worth-foundational",
  "worth-proof",
  "worth-store-aspect-native",
@@ -2894,6 +2898,7 @@ dependencies = [
 name = "worth-store-operations"
 version = "0.1.0"
 dependencies = [
+ "getrandom",
  "sha2",
  "tempfile",
  "worth-foundational",
@@ -2936,6 +2941,7 @@ dependencies = [
  "tempfile",
  "winapi-util",
  "winx",
+ "worth-execution",
  "worth-foundational",
  "worth-proof",
  "worth-store-aspect-native",
@@ -2951,10 +2957,12 @@ name = "worth-store-physical-certification"
 version = "0.1.0"
 dependencies = [
  "bincode",
+ "getrandom",
  "serde",
  "serde_json",
  "sha2",
  "tempfile",
+ "worth-execution",
  "worth-foundational",
  "worth-proof",
  "worth-store",
@@ -3066,6 +3074,7 @@ version = "0.1.0"
 dependencies = [
  "sha2",
  "tempfile",
+ "worth-execution",
  "worth-foundational",
  "worth-proof",
  "worth-store",
@@ -3242,6 +3251,7 @@ dependencies = [
  "stats_alloc",
  "tempfile",
  "tracking-allocator",
+ "worth-execution",
  "worth-foundational",
  "worth-proof",
  "worth-signal",

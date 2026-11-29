@@ -1,6 +1,6 @@
 use std::path::Path;
 use std::process::{Child, Command};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use super::*;
 use crate::certification_child_process::{
@@ -298,7 +298,7 @@ fn wait_for_cut_readiness(
     child: &mut Child,
     required_paths: &[&Path],
 ) -> Result<(), OperationalRecoveryProcessCrashDenial> {
-    let deadline = Instant::now() + Duration::from_secs(30);
+    let deadline = worth_execution::MonotonicClock::system().now() + Duration::from_secs(30);
     loop {
         if required_paths.iter().all(|path| path.is_file()) {
             return Ok(());
@@ -313,7 +313,7 @@ fn wait_for_cut_readiness(
                 ),
             );
         }
-        if Instant::now() >= deadline {
+        if worth_execution::MonotonicClock::system().now() >= deadline {
             let _ = child.kill();
             let _ = child.wait();
             return Err(OperationalRecoveryProcessCrashDenial::CutProcessReadinessTimedOut);

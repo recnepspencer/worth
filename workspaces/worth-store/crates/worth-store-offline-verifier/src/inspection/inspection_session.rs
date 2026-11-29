@@ -28,6 +28,7 @@ pub enum OfflineInspectionDenial {
     },
     CounterOverflow,
     Cancelled,
+    TimeUnavailable(worth_foundational::time::TimeUnavailable),
     DeadlineExceeded {
         elapsed: std::time::Duration,
         limit: std::time::Duration,

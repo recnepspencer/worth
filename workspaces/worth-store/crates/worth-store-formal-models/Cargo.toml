@@ -10,6 +10,7 @@
 
 
 [dependencies]
+worth-execution = { path = "../../../../crates/worth-execution" }
 sha2 = "0.10"
 worth-foundational = { path = "../../../../crates/worth-foundational" }
 worth-store-layout-indexes.workspace = true

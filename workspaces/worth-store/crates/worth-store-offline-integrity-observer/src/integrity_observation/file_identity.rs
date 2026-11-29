@@ -1,3 +1,5 @@
+#[cfg(windows)]
+use super::observation_clock::monotonic_now;
 use std::fs::{File, Metadata, OpenOptions};
 use std::io;
 use std::path::Path;
@@ -125,8 +127,6 @@ pub(crate) fn identity_from_file(
     maximum_output_bytes: u64,
     maximum_elapsed: Duration,
 ) -> io::Result<PhysicalFileIdentity> {
-    use std::time::Instant;
-
     if maximum_output_bytes < WINDOWS_HIGH_RES_IDENTITY_BYTES || maximum_elapsed.is_zero() {
         return Err(io::Error::new(
             io::ErrorKind::TimedOut,
@@ -134,7 +134,7 @@ pub(crate) fn identity_from_file(
         ));
     }
     file.metadata()?;
-    let started = Instant::now();
+    let started = monotonic_now();
     // The media walk keeps its read handle and all directory guards open with
     // sharing modes that deny deletion. The pathname therefore cannot be
     // replaced while this independent, high-resolution path query is made.

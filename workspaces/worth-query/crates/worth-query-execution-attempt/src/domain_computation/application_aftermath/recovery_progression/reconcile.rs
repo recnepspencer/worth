@@ -8,7 +8,9 @@ use super::super::recovery_handle::{
     RelinquishOnDenial, WorthQueryRecoveryHandle, WorthQueryRecoveryHandleBinding,
     WorthQueryRecoveryHandleDenial, WorthQueryRecoveryHandleDenialKind,
 };
-use super::authority::{require_fresh_effect_authority, WorthQueryRecoveryEffectAuthority};
+use super::authority::{
+    admit_funded_effect, relinquish_effect_refusal, WorthQueryRecoveryEffectAuthority,
+};
 
 /// Proof that reconcile was admitted against the installed authority axis.
 #[derive(Debug)]
@@ -27,7 +29,8 @@ impl WorthQueryRecoveryReconcileAdmission {
 /// `authority` must be fresh effect authority minted for this exact handle, and
 /// the installed aftermath must name an external owner as a correction
 /// authority. The returned admission is proof to proceed; this call changes
-/// nothing itself. On denial the handle is relinquished, not consumed.
+/// nothing itself. Other admission refusals relinquish a live claim. A
+/// witnessed expiry records a terminal claim.
 pub fn reconcile_recovery_handle(
     phase: &crate::domain_computation::primary_graph::WorthQueryAdvancementPhase<'_>,
     handle: WorthQueryRecoveryHandle,
@@ -36,8 +39,8 @@ pub fn reconcile_recovery_handle(
     WorthQueryRecoveryReconcileAdmission,
     super::super::recovery_handle::WorthQueryRecoveryTransitionDenial,
 > {
+    let handle = admit_funded_effect(phase, handle, authority, relinquish_effect_refusal)?;
     let handle = handle.admit(|handle| {
-        require_fresh_effect_authority(handle, authority)?;
         match handle.binding().installed_aftermath().authority() {
             InstalledCorrectionAuthority::RuntimeWithExternalOwner => Ok(()),
             InstalledCorrectionAuthority::RuntimeAlone

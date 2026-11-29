@@ -236,7 +236,7 @@ impl AcquisitionInterruption<'_> {
             self.budget,
             self.cancellation,
             self.started_at,
-            self.clock.now(),
+            self.clock,
         )
         .map_err(OfflineMediaAcquisitionDenial::Interrupted)
     }
