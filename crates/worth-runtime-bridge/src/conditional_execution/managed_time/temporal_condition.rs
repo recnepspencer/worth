@@ -9,7 +9,6 @@ use super::{BridgeManagedTemporalDenial, BridgeManagedTemporalDenialKind};
 pub struct BridgeTemporalCondition {
     condition: TemporalCondition,
     resumed_due: Option<ClockTick>,
-    leading_throttle: bool,
 }
 
 impl BridgeTemporalCondition {
@@ -17,7 +16,6 @@ impl BridgeTemporalCondition {
         Self {
             condition,
             resumed_due: None,
-            leading_throttle: false,
         }
     }
 
@@ -38,23 +36,36 @@ impl BridgeTemporalCondition {
         self
     }
 
-    /// Select a leading edge for a managed throttle. Ordinary throttle uses
-    /// the trailing edge at the end of the fixed window.
-    pub fn throttle_leading(window: u64) -> Result<Self, BridgeManagedTemporalDenial> {
-        let mut schedule = Self::from_spec(TemporalConditionSpec::throttle(window))?;
-        schedule.leading_throttle = true;
-        Ok(schedule)
-    }
-
-    pub(super) fn throttle_on_leading_edge(&self) -> bool {
-        self.leading_throttle
-    }
-
     pub fn first_due(&self, current: u64) -> u64 {
         let current = ClockTick::new(current);
         self.resumed_due
             .unwrap_or_else(|| self.condition.first_due_tick(current))
             .get()
+    }
+
+    pub(super) fn registration_due(
+        &self,
+        observed: Option<u64>,
+    ) -> Result<ClockTick, BridgeManagedTemporalDenial> {
+        if let Some(due) = self.resumed_due {
+            return Ok(due);
+        }
+        if let Some(observed) = observed {
+            return Ok(self.condition.first_due_tick(ClockTick::new(observed)));
+        }
+        match &self.condition {
+            TemporalCondition::AtOrAfter(absolute) => return Ok(absolute.tick()),
+            TemporalCondition::Interval(interval) => {
+                if let worth_signal::facade::IntervalAnchor::ExplicitTick(tick) = interval.anchor() {
+                    return Ok(*tick);
+                }
+            }
+            _ => {}
+        }
+        Err(BridgeManagedTemporalDenial::new(
+            BridgeManagedTemporalDenialKind::InvalidContract,
+            "relative temporal intent requires an observed clock or a resolved due coordinate",
+        ))
     }
 
     pub fn interval_successor(

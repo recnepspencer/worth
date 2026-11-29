@@ -20,6 +20,48 @@ pub use worth_query_execution_lineage::facade::primary_graph::application_query:
     ManagedSourceValue, ReadPosture, WorthQueryManagedIndexInvariantDenial,
 };
 
+/// Independently admitted summary of the actual committed or proposed Source.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct AdmittedOrderedIndexFold<Summary> {
+    summary: Summary,
+}
+
+impl<Summary> AdmittedOrderedIndexFold<Summary> {
+    pub const fn summary(&self) -> &Summary {
+        &self.summary
+    }
+
+    pub fn into_summary(self) -> Summary {
+        self.summary
+    }
+}
+
+pub fn fold<S, I, Summary>(
+    execution: &worth_execution::ExecutionRequest<'_, '_>,
+    source: &ManagedIndexSourceRead<'_>,
+    posture: ReadPosture,
+) -> Result<AdmittedOrderedIndexFold<Summary>, WorthQueryManagedIndexInvariantDenial>
+where
+    S: ApplicationSchema,
+    I: ApplicationManagedIndexBinding<S>,
+    Summary: Copy + Eq + Send + Sync + 'static,
+{
+    use super::{WorthQueryManagedIndexStop as Stop, WorthQueryManagedIndexWorkDenial};
+    use WorthQueryManagedIndexInvariantDenial as Denial;
+    let payload = match posture {
+        ReadPosture::Committed => source.committed_root()?,
+        ReadPosture::Proposed => source.proposed_root()?,
+    };
+    let root = payload.downcast_ref::<ManagedSourceRoot<S, I>>().ok_or(NativeDenial::ForeignSource)?;
+    let mut summary = None::<Summary>;
+    root.adapter.fold(execution, root.nodes.as_ref(), Some(&source.read_budget()), &mut summary)
+        .map_err(Denial::Provider)?;
+    let summary = summary.ok_or(Denial::Provider(WorthQueryManagedIndexWorkDenial::Controlled(
+        Stop::SummaryUnavailable,
+    )))?;
+    Ok(AdmittedOrderedIndexFold { summary })
+}
+
 pub fn query<S, I>(
     execution: &worth_execution::ExecutionRequest<'_, '_>,
     source: &ManagedIndexSourceRead<'_>,

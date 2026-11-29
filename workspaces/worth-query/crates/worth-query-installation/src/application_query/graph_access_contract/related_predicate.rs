@@ -89,6 +89,7 @@ pub struct WorthQueryInstalledRelatedPredicate {
     to: String,
     direction: RelationDirection,
     polarity: ApplicationQueryRelatedPolarity,
+    max_related: Option<std::num::NonZeroU32>,
     target_predicates: Vec<WorthQueryInstalledRelatedTargetPredicate>,
     target_where_filter: Option<WorthQueryInstalledWhereFilter>,
 }
@@ -101,6 +102,7 @@ impl WorthQueryInstalledRelatedPredicate {
             to: meaning.to().to_owned(),
             direction: meaning.direction(),
             polarity: meaning.polarity(),
+            max_related: meaning.max_related(),
             target_predicates: meaning
                 .target_predicates()
                 .iter()
@@ -130,6 +132,10 @@ impl WorthQueryInstalledRelatedPredicate {
 
     pub const fn polarity(&self) -> ApplicationQueryRelatedPolarity {
         self.polarity
+    }
+
+    pub const fn max_related(&self) -> Option<std::num::NonZeroU32> {
+        self.max_related
     }
 
     pub fn target_entity(&self) -> &str {
@@ -171,6 +177,9 @@ impl WorthQueryInstalledRelatedPredicate {
                     predicate.polarity().canonical_name(),
                 ),
             ]);
+            if let Some(cap) = predicate.max_related() {
+                entries.push(text(format!("{path}.max-related"), &cap.to_string()));
+            }
             for (target_index, target) in predicate.target_predicates.iter().enumerate() {
                 let tpath = format!("{path}.target-predicate[{target_index}]");
                 let (entity, aspect, field) = target.field();

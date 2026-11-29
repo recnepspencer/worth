@@ -114,6 +114,9 @@ pub use live_cause::{
     ApplicationQueryLiveInvalidationMode, ApplicationQueryLiveTargetMode,
     WorthQueryPortableApplicationQueryLiveCauseParts,
 };
+pub use crate::application_schema::application_query_authoring::{
+    ApplicationQueryRegistration, RegisteredQueryDefinition,
+};
 pub use marker_identity::ApplicationQueryMarkerIdentity;
 pub use ordering::{
     ApplicationQueryOrderingDirection, ApplicationQueryOrderingTerm,
@@ -121,6 +124,7 @@ pub use ordering::{
 };
 pub use parameters::{
     ApplicationQueryParameterDefinition, ApplicationQueryParameterRef, ApplicationQueryParameterSet,
+    ApplicationQueryParameters, ApplicationQueryParameterValue,
 };
 pub use reference::ApplicationQueryReference;
 pub use related_predicate::{
@@ -163,7 +167,7 @@ pub use where_filter::{
     ApplicationQueryComparisonOp, ApplicationQueryWhereFilter, ApplicationQueryWhereFilterClauses,
     ApplicationQueryWhereFilterDenial, ApplicationQueryWhereFilterOperand,
     ApplicationQueryWhereFilterOperands, ApplicationQueryWhereFilterProgram,
-    ApplicationQueryWhereFilterSource,
+    ApplicationQueryWhereFilterSource, FilterExpr,
 };
 
 #[cfg(test)]

@@ -1,4 +1,5 @@
 //! Reset the event-driven wakes of the installed clock lane.
+use worth_execution::{ExecutionRequest, MapKernelContext};
 use worth_relational::facade::publication::PatchStreamPosition;
 use worth_signal::facade::{ClockTick, TemporalCondition};
 
@@ -26,9 +27,11 @@ impl BridgeConditionalExecutionView<'_> {
     /// A retained publication position makes retries of the same event idempotent.
     pub fn notify_managed_input_change(
         &self,
+        execution: ExecutionRequest<'_, '_>,
         observation: &BridgeManagedClockObservationParts<'_>,
         position: Option<PatchStreamPosition>,
-        touches: impl FnMut(RelationalBridgeRecordIdentityParts) -> bool,
+        mut touches: impl FnMut(RelationalBridgeRecordIdentityParts) -> bool,
+        mut may_rearm: impl FnMut(RelationalBridgeRecordIdentityParts) -> bool,
     ) -> Result<BridgeTemporalEventResetReport, BridgeManagedTemporalDenial> {
         if observation.binding.lease.sampler.is_some() {
             return Err(sampling_mode_mismatch());
@@ -47,7 +50,22 @@ impl BridgeConditionalExecutionView<'_> {
         ) {
             return Ok(BridgeTemporalEventResetReport::default());
         }
-        lane.notify_input_change(observation.observed_coordinate, position, touches)
+        let (result, _) = execution
+            .run_native_with_checkpoint(|control| {
+                let mut fixed_input_changed = false;
+                for record in lane.lowering.fixed_input_records() {
+                    checkpoint(control)?;
+                    if touches(record) {
+                        fixed_input_changed = true;
+                        break;
+                    }
+                }
+                lane.notify_input_change(control, observation.observed_coordinate, position, |record| {
+                    (fixed_input_changed || touches(record)) && may_rearm(record)
+                })
+            })
+            .map_err(BridgeManagedTemporalDenial::execution_denied)?;
+        result
     }
 
     pub fn managed_due_wake_was_rearmed(
@@ -77,6 +95,7 @@ impl BridgeConditionalExecutionView<'_> {
     /// snapshot. Only the same durable intent revision can inherit its event.
     pub fn inherit_managed_input_changes(
         &self,
+        execution: ExecutionRequest<'_, '_>,
         predecessor: &super::BridgeManagedClockBinding,
         successor: &super::BridgeManagedClockBinding,
     ) -> Result<(), BridgeManagedTemporalDenial> {
@@ -104,27 +123,10 @@ impl BridgeConditionalExecutionView<'_> {
                 "temporal input events require the same definition and a fresh successor clock",
             ));
         }
-        for (identity, previous) in &from.intents {
-            if !previous.event_observed
-                || !to.intents.get(identity).is_some_and(|current| {
-                    current.revision == previous.revision
-                        && current.authored_due_coordinate == previous.authored_due_coordinate
-                        && current.schedule == previous.schedule
-                        && current.idempotency_identity == previous.idempotency_identity
-                        && current.source_record_identity == previous.source_record_identity
-                })
-            {
-                continue;
-            }
-            to.rearm_event_wake(identity, ClockTick::new(previous.due_coordinate))?;
-            let current = to
-                .intents
-                .get_mut(identity)
-                .expect("admitted successor intent");
-            current.event_observed = true;
-            current.event_position = previous.event_position;
-        }
-        Ok(())
+        let (result, _) = execution
+            .run_native_with_checkpoint(|control| to.inherit_input_changes(&from, control))
+            .map_err(BridgeManagedTemporalDenial::execution_denied)?;
+        result
     }
 
     pub fn managed_clock_has_event_driven_wakes(
@@ -150,10 +152,37 @@ impl BridgeManagedClockLane {
         })
     }
 
+    fn inherit_input_changes(
+        &mut self,
+        from: &Self,
+        control: &mut MapKernelContext<'_, '_>,
+    ) -> Result<(), BridgeManagedTemporalDenial> {
+        for (identity, previous) in &from.intents {
+            checkpoint(control)?;
+            if !previous.event_observed
+                || !self.intents.get(identity).is_some_and(|current| {
+                    current.revision == previous.revision
+                        && current.schedule == previous.schedule
+                        && current.idempotency_identity == previous.idempotency_identity
+                        && current.source_record_identity == previous.source_record_identity
+                })
+            {
+                continue;
+            }
+            self.rearm_event_wake(identity, ClockTick::new(previous.due_coordinate))?;
+            let current = self.intents.get_mut(identity).ok_or_else(missing_intent)?;
+            current.event_observed = true;
+            current.event_position = previous.event_position;
+            current.wake_promoted = previous.wake_promoted;
+        }
+        Ok(())
+    }
+
     // O(active intents + affected intents × log(active intents)); each intent owns its
     // publication watermark and the edge for its current throttle window.
     pub(super) fn notify_input_change(
         &mut self,
+        control: &mut MapKernelContext<'_, '_>,
         observed_at: u64,
         position: Option<PatchStreamPosition>,
         mut touches: impl FnMut(RelationalBridgeRecordIdentityParts) -> bool,
@@ -165,18 +194,20 @@ impl BridgeManagedClockLane {
         let mut previous = None;
         loop {
             use std::ops::Bound::{Excluded, Unbounded};
-            let next = self
+            let mut next = None;
+            for (identity, intent) in self
                 .intents
                 .range((previous.as_ref().map_or(Unbounded, Excluded), Unbounded))
-                .find_map(|(identity, intent)| {
-                    let change = event_deadline(intent, observed)?;
-                    if position.is_some_and(|position| Some(position) <= intent.event_position)
-                        || !touches(intent.source_record_identity)
-                    {
-                        return None;
-                    }
-                    Some((identity.clone(), change))
-                });
+            {
+                checkpoint(control)?;
+                if let Some(change) = event_deadline(intent, observed)
+                    && position.is_none_or(|position| Some(position) > intent.event_position)
+                    && touches(intent.source_record_identity)
+                {
+                    next = Some((identity.clone(), change));
+                    break;
+                }
+            }
             let Some((identity, change)) = next else {
                 break;
             };
@@ -188,10 +219,7 @@ impl BridgeManagedClockLane {
                 EventDeadline::ThrottleSuppressed => report.suppressed_throttle_events += 1,
                 EventDeadline::ThrottleDue => {}
             }
-            let intent = self
-                .intents
-                .get_mut(&identity)
-                .expect("admitted event intent");
+            let intent = self.intents.get_mut(&identity).ok_or_else(missing_intent)?;
             intent.event_observed = true;
             if position.is_some() {
                 intent.event_position = position;
@@ -206,7 +234,7 @@ impl BridgeManagedClockLane {
         identity: &super::BridgeManagedTemporalIntentIdentity,
         due: ClockTick,
     ) -> Result<bool, BridgeManagedTemporalDenial> {
-        let intent = &self.intents[identity];
+        let intent = self.intents.get(identity).ok_or_else(missing_intent)?;
         if due.get() == intent.due_coordinate {
             return Ok(false);
         }
@@ -221,16 +249,29 @@ impl BridgeManagedClockLane {
         let wake = replacement.scheduled().id();
         self.wake_to_intent.remove(&old_wake);
         self.wake_to_intent.insert(wake, identity.clone());
-        let intent = self
-            .intents
-            .get_mut(identity)
-            .expect("admitted event intent");
+        let intent = self.intents.get_mut(identity).ok_or_else(missing_intent)?;
         intent.wake_id = wake;
         intent.due_coordinate = due.get();
         intent.wake_promoted = false;
         self.finish_effect();
         Ok(true)
     }
+}
+
+fn checkpoint(control: &mut MapKernelContext<'_, '_>) -> Result<(), BridgeManagedTemporalDenial> {
+    let result = if control.has_accounting() {
+        control.checkpoint(1)
+    } else {
+        control.poll()
+    };
+    result.map_err(BridgeManagedTemporalDenial::execution_denied)
+}
+
+fn missing_intent() -> BridgeManagedTemporalDenial {
+    BridgeManagedTemporalDenial::new(
+        super::BridgeManagedTemporalDenialKind::InvalidContract,
+        "event wake has no active temporal intent",
+    )
 }
 
 enum EventDeadline {
@@ -256,9 +297,9 @@ fn event_deadline(
             due <= observed.get(),
         )),
         TemporalCondition::Throttle(throttle) => {
-            let leading = schedule.throttle_on_leading_edge();
+            let leading = throttle.is_leading_edge();
             let end = if leading {
-                due.saturating_add(throttle.window_ms())
+                due.saturating_add(throttle.window().get())
             } else {
                 due
             };

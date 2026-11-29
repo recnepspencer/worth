@@ -241,7 +241,6 @@ where
             ),
             None => None,
         };
-        let ordinary = matches!(governance, QueryGovernance::Ordinary);
         let governance = governance
             .install(self.application)
             .map_err(WorthQueryApplicationRequestQueryDenial::CapabilityInstallation)?;
@@ -285,7 +284,7 @@ where
             authority,
         )
         .map_err(WorthQueryApplicationRequestQueryDenial::Admission)?;
-        let plan = if ordinary && self.retain_expression_context {
+        let plan = if self.retain_expression_context {
             plan.retain_expression_context()
         } else {
             plan

@@ -23,6 +23,7 @@ impl ApplicationQueryResultSlotKey {
                 scalar_family,
                 value_type,
                 presence,
+                relation_field,
             } => {
                 entity == requested.entity
                     && aspect == requested.aspect
@@ -31,6 +32,7 @@ impl ApplicationQueryResultSlotKey {
                     && *scalar_family == requested.scalar_family
                     && *value_type == requested.value_type
                     && *presence == requested.presence
+                    && *relation_field == requested.relation_field
             }
             _ => false,
         }

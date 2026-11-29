@@ -262,7 +262,7 @@ execution: &worth_execution::ExecutionRequest<'_, '_>,
                         .get(position).map(|binding| &binding.managed_clock),
                 };
                 if let Some(previous) = previous_clock {
-                    bridge.inherit_managed_input_changes(previous, &managed_clock)
+                    bridge.inherit_managed_input_changes(*execution, previous, &managed_clock)
                         .map_err(|denial| super::super::temporal_reconstruction::bridge_reconstruction_denial(denial.detail()))?;
                 }
             }

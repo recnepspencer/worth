@@ -2688,3 +2688,18 @@ boundary, or select `Standard` for the owner's static summary. Read
 `denial_class()` and `disposition()` from the resulting `OperatorReport`.
 A retry disposition carries its `RetryHint`. See
 [Boundary denial reports](coding-guidelines/diagnostic_reports.md).
+
+
+### Query registration, shaping, and ordered reads
+
+| Need | API | Contract |
+| --- | --- | --- |
+| Register one typed query and its request binding | Implement `ApplicationQueryRegistration<Schema>` and use `schema.query::<Q>()` | Standalone query definitions have their own installed identities. They can change independently of the schema revision. |
+| Build an optional typed filter | `FilterExpr::<Query, Entity>::when_some(parameter, column, comparison)` | The comparison reads the selected column only when the optional query parameter is present. |
+| Shape disclosed query rows | `request.query(intent).query_summary(...)`, `query_rollup(...)`, and `query_derived(...)` | One admitted execution funds row traversal and retained result storage. Rollup folds each group in query order and returns groups in key order. |
+| Read a correlated expression on one result | `request.query_with_context(intent)` | Exactly-one reads retain the context from the Native projection before the application result projector runs. |
+| Key a stock ordered index on a nested field | `WorthQueryOrderedChildKey::new(relation, field)` | The selector follows a declared to-one result relation. An absent optional relation contributes no key. |
+| Read a checked ordered fold in an invariant | `context.managed_index(&prepared)?.proposed().fold::<Summary>()` | The checked Source tree supplies the fold on the same observation. An empty tree supplies the provider's declared identity. |
+| Require a verified managed-index footprint | `setup.managed_index_provider::<I, _>(provider).require_verified_footprint().install()` | Installation checks the compiled Parent contracts for that index. |
+| Choose a managed-index watch queue and wake | `request.query(intent).with_watch_delivery(options, wake)` | Ordinary and governed watch openings carry the policy and wake into Bridge. |
+| Fire a managed throttle at the start of its window | `TemporalConditionSpec::throttle_leading(window_nanoseconds)` | The first input is due immediately and inputs inside that window are suppressed. |

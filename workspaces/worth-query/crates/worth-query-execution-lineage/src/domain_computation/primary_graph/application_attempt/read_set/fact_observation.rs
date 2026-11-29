@@ -36,7 +36,8 @@ pub fn observation_work_bound(key: &WorthQueryApplicationFactKey) -> Option<u64>
         WorthQueryApplicationFactKey::Entity { .. }
         | WorthQueryApplicationFactKey::Field { .. }
         | WorthQueryApplicationFactKey::AspectPresence { .. } => Some(1),
-        WorthQueryApplicationFactKey::Relation { .. }
+        WorthQueryApplicationFactKey::RelationField(_)
+        | WorthQueryApplicationFactKey::Relation { .. }
         | WorthQueryApplicationFactKey::PersistentGroup(_)
         | WorthQueryApplicationFactKey::PersistentNameHistory(_) => None,
         WorthQueryApplicationFactKey::Adjacency {
@@ -306,6 +307,18 @@ fn observe_fact_inner(
                 }
             };
             Ok(fact)
+        }
+        WorthQueryApplicationFactKey::RelationField(read) => {
+            use super::super::fact::relation_field::RelationFieldRevision;
+            let kind = layout.relation(&read.relation).ok_or_else(|| denial(
+                WorthQueryApplicationAttemptDenialKind::UndeclaredDecisionRead, &read.relation,
+            ))?.kind;
+            let absent = || denial(WorthQueryApplicationAttemptDenialKind::MissingAuthoritativeFact, &read.relation);
+            let view = basis.projection().ok_or_else(absent)?;
+            let observed = RelationFieldRevision::observe(execution, &view, kind, read.edge, &read.locator)
+                .map_err(|cause| WorthQueryApplicationAttemptDenial::relational_read_stopped(cause, &read.relation))?
+                .ok_or_else(absent)?;
+            Ok(WorthQueryApplicationObservedFact::RelationFieldRevision(observed))
         }
         WorthQueryApplicationFactKey::Relation { relation, from, to } => {
             let layout = layout.relation(relation).ok_or_else(|| {

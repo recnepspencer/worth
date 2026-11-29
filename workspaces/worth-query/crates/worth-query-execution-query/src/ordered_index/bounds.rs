@@ -13,7 +13,7 @@ use worth_query_declaration::facade::{
     application_schema::{fragment::RecordSelection, ApplicationSchema},
     portable_identity::WorthQueryPortableType,
 };
-use worth_query_execution::facade::primary_graph::{
+use crate::facade::primary_graph::{
     WorthQueryApplicationProjectionDenial, WorthQueryApplicationProjectionDenialKind,
     WorthQueryManagedIndexControl, WorthQueryManagedIndexProviderStop,
     WorthQueryManagedIndexSourceRow, WorthQueryManagedIndexSourceSlot, WorthQueryManagedIndexStop,
@@ -74,7 +74,8 @@ impl WorthQueryOrderedSlotBounds {
         } else {
             let a = sources.get(self.lower)?;
             let b = sources.get(other.lower)?;
-            if compare(a, b, control)?.then_with(|| self.lower.cmp(&other.lower))
+            let tie = a.entity_id().cmp(&b.entity_id());
+            if compare(a, b, control)?.then(tie)
                 == Ordering::Greater
             {
                 other.lower
@@ -87,7 +88,8 @@ impl WorthQueryOrderedSlotBounds {
         } else {
             let a = sources.get(self.upper)?;
             let b = sources.get(other.upper)?;
-            if compare(a, b, control)?.then_with(|| self.upper.cmp(&other.upper)) == Ordering::Less
+            let tie = a.entity_id().cmp(&b.entity_id());
+            if compare(a, b, control)?.then(tie) == Ordering::Less
             {
                 other.upper
             } else {

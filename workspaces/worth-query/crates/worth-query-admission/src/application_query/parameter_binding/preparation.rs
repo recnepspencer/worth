@@ -36,7 +36,9 @@ pub fn admit_application_query_parameters_admitted<
         .checked_mul(std::mem::size_of::<(Cow<'static, str>, AspectValue)>())
         .ok_or(AccountingOverflow)?;
     admit(values.len(), slots).map_err(Admission)?;
-    for (name, value) in values {
+    for binding in values {
+        let name = binding.name();
+        let value = binding.value();
         admit(2, 0).map_err(Admission)?;
         let work = name
             .len()
@@ -50,7 +52,7 @@ pub fn admit_application_query_parameters_admitted<
     admit(query.parameters().len(), 0).map_err(Admission)?;
     let width = values
         .iter()
-        .map(|(name, _)| name.len())
+        .map(|binding| binding.name().len())
         .chain(
             query
                 .parameters()
@@ -82,7 +84,7 @@ pub fn admit_application_query_parameters_admitted<
     .map_err(Admission)?;
     let mut bindings: Vec<_> = values
         .iter()
-        .map(|(name, value)| (Cow::Borrowed(*name), value.clone()))
+        .map(|binding| (Cow::Borrowed(binding.name()), binding.value().clone()))
         .collect();
     bindings.sort_unstable_by(|(left, _), (right, _)| left.cmp(right));
     validate_parameter_layout(query, &bindings).map_err(Parameters)?;

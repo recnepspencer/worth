@@ -54,6 +54,9 @@ pub fn execute<ResultRows>(
     result.map_err(|denial| {
         query_denial.unwrap_or_else(|| match denial {
             QueryPlanDenial::Execution(cause) => relational_read_denial(cause, subject),
+            QueryPlanDenial::RelatedCandidateLimit => {
+                read_execution_denial(Kind::WorkLimitExceeded, subject)
+            }
             QueryPlanDenial::InvalidCursor => {
                 read_execution_denial(Kind::ContinuationBoundaryRejected, subject)
             }

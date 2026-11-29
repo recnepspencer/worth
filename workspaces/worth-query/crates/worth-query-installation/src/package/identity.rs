@@ -79,7 +79,7 @@ pub(super) fn canonical_identity_with_maximum_bytes(
     let schemas = schema_commitments::admit(&package.application_schemas, budget)?;
     let mut basis = InstallationCanonicalIdentityBasis::new(
         "worth-query.portable-domain-package",
-        "worth-query-portable-domain-package-v4",
+        "worth-query-portable-domain-package-v5",
         schemas.remaining_budget()?,
     );
     append_domain_identity(&mut basis, package)?;
@@ -144,6 +144,13 @@ pub(super) fn preflight_canonical_entries(
                 .entries()
                 .len(),
         );
+    }
+    for schema in &package.application_schemas {
+        for (_, query) in schema.query_table() {
+            entries = entries.saturating_add(1).saturating_add(
+                query.canonical_basis().basis().payload().entries().len(),
+            );
+        }
     }
     let actual = u32::try_from(entries).unwrap_or(u32::MAX);
     if actual > budget.maximum_entry_count() {
@@ -255,6 +262,16 @@ fn append_contracts_and_schemas(
         basis.text(format!("{prefix}.owner"), schema.owner())?;
         basis.text(format!("{prefix}.name"), schema.name())?;
         basis.digest(format!("{prefix}.meaning"), *digest)?;
+        for (query_index, (member_ordinal, query)) in schema.query_table().enumerate() {
+            let locus = format!("{prefix}.query[{query_index}]");
+            if let Ok(ordinal) = u32::try_from(member_ordinal)
+                && let Some(owner) = schema.contributions().iter()
+                    .find(|owner| owner.member_ordinals().binary_search(&ordinal).is_ok())
+            {
+                basis.text(format!("{locus}.contribution"), owner.identity().as_str())?;
+            }
+            basis.embedded_basis(&locus, query.canonical_basis().basis())?;
+        }
     }
     Ok(())
 }

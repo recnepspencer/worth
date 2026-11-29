@@ -20,6 +20,7 @@ pub struct ApplicationQueryResultField {
     scalar_family: ScalarAspectType,
     value_type: WorthQueryPortableTypeIdentity,
     presence: ApplicationQueryResultFieldPresence,
+    relation_field: bool,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -33,6 +34,7 @@ pub struct WorthQueryPortableApplicationQueryResultFieldParts {
     pub scalar_family: ScalarAspectType,
     pub value_type: WorthQueryPortableTypeIdentity,
     pub presence: ApplicationQueryResultFieldPresence,
+    pub relation_field: bool,
 }
 
 impl ApplicationQueryResultField {
@@ -51,6 +53,7 @@ impl ApplicationQueryResultField {
                 scalar_family: parts.scalar_family,
                 value_type: parts.value_type.clone(),
                 presence: parts.presence,
+                relation_field: parts.relation_field,
             },
         );
         Self {
@@ -64,6 +67,7 @@ impl ApplicationQueryResultField {
             scalar_family: parts.scalar_family,
             value_type: parts.value_type,
             presence: parts.presence,
+            relation_field: parts.relation_field,
         }
     }
 
@@ -114,6 +118,8 @@ impl ApplicationQueryResultField {
     pub fn value_identity(&self) -> WorthQueryPortableTypeIdentity {
         self.value_type.clone()
     }
+
+    pub const fn is_relation_field(&self) -> bool { self.relation_field }
 
     pub const fn presence(&self) -> ApplicationQueryResultFieldPresence {
         self.presence

@@ -182,6 +182,7 @@ pub fn is_output_currentness_fact(fact: &WorthQueryApplicationObservedFact) -> b
             | WorthQueryApplicationObservedFact::SourceEntity { .. }
             | WorthQueryApplicationObservedFact::SourceAspectRevision { .. }
             | WorthQueryApplicationObservedFact::SourceFieldRevision { .. }
+            | WorthQueryApplicationObservedFact::RelationFieldRevision(_)
             | WorthQueryApplicationObservedFact::SourceAdjacencyRevision { .. }
             | WorthQueryApplicationObservedFact::Entity { .. }
             | WorthQueryApplicationObservedFact::Field { .. }

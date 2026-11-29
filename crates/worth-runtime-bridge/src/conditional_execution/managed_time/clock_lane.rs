@@ -1,6 +1,6 @@
 use std::{collections::BTreeMap, num::NonZeroUsize, sync::Arc};
 
-use worth_signal::facade::{ClockTick, TemporalWakeId, TemporalWakeRetirementReason};
+use worth_signal::facade::{TemporalWakeId, TemporalWakeRetirementReason};
 
 use super::contract::{
     BridgeManagedClockLease, BridgeManagedDueWake, BridgeManagedTemporalDenial,
@@ -148,7 +148,7 @@ impl BridgeManagedClockLane {
                 )
             })?;
         let old_wake = existing.wake_id;
-        let due = self.first_due(&schedule);
+        let due = schedule.registration_due(self.last_observation.map(|(_, coordinate)| coordinate))?;
         self.begin_effect()?;
         let replacement =
             self.signal
@@ -200,7 +200,7 @@ impl BridgeManagedClockLane {
                     denial.detail(),
                 )
             })?;
-        let due = self.first_due(&schedule);
+        let due = schedule.registration_due(self.last_observation.map(|(_, coordinate)| coordinate))?;
         self.begin_effect()?;
         let wake = self
             .signal
@@ -226,13 +226,6 @@ impl BridgeManagedClockLane {
         );
         self.finish_effect();
         Ok(BridgeManagedTemporalIntentReconciliation::Installed)
-    }
-
-    fn first_due(&self, schedule: &BridgeTemporalCondition) -> ClockTick {
-        let observed = self
-            .last_observation
-            .map_or(0, |(_, coordinate)| coordinate);
-        ClockTick::new(schedule.first_due(observed))
     }
 
     pub(super) fn reconcile_terminal_intent(
@@ -299,7 +292,7 @@ pub(super) fn signal_denial(
 ) -> BridgeManagedTemporalDenial {
     let denial = BridgeManagedTemporalDenial::new(
         BridgeManagedTemporalDenialKind::SignalTemporalFailure,
-        format!("Signal temporal authority denied managed time: {error:?}"),
+        "Signal temporal authority denied managed time",
     );
     match error {
         worth_signal::facade::branch::SignalConditionalTemporalPartitionDenial::TemporalOperation(cause) => {

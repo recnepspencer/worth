@@ -43,6 +43,7 @@ enum ApplicationQueryResultSlotContract {
         scalar_family: ScalarAspectType,
         value_type: WorthQueryPortableTypeIdentity,
         presence: ApplicationQueryResultFieldPresence,
+        relation_field: bool,
     },
     Relation {
         relation: String,
@@ -66,6 +67,7 @@ pub(super) struct ApplicationQueryResultFieldSlotContract<'contract> {
     pub scalar_family: ScalarAspectType,
     pub value_type: WorthQueryPortableTypeIdentity,
     pub presence: ApplicationQueryResultFieldPresence,
+    pub relation_field: bool,
 }
 
 pub(super) struct ApplicationQueryResultRelationSlotContract<'contract> {
@@ -176,6 +178,7 @@ impl ApplicationQueryResultSlotKey {
                 scalar_family: contract.scalar_family,
                 value_type: contract.value_type,
                 presence: contract.presence,
+                relation_field: contract.relation_field,
             },
         }
     }

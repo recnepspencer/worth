@@ -42,6 +42,12 @@ where
     const IDENTITY: &'static str;
     const VERSION: u32;
 
+    /// Opt in to reading the verified root as a monoidal fold. The declared
+    /// merge must be associative and this identity must be neutral on both sides.
+    fn fold_identity(&self) -> Option<Self::Summary> {
+        None
+    }
+
     fn source_summary(
         &self,
         _slot: super::WorthQueryManagedIndexSourceSlot,

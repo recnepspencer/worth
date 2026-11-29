@@ -13,6 +13,10 @@ impl NativeRead<'_, '_> {
         endpoints: (&str, &str),
         decode: &mut dyn FieldDecoder,
     ) -> Option<()> {
+        if field.installed(self.bindings.fragments()).is_err() {
+            self.decoder.refuse_content(WorthQueryValueDecodeDenial::BindingContractMismatch);
+            return None;
+        }
         if self.stopped.is_some() || self.decoder.stopped() {
             return None;
         }
@@ -53,12 +57,14 @@ impl NativeRead<'_, '_> {
                     {
                         return None;
                     }
-                    let value = state?.get(locator.aspect().aspect_key())?;
-                    let ContractValidatedAspectValueView::Struct(value) = value.view() else {
-                        return None;
-                    };
-                    let raw = value.get(key)?;
-                    decode.decode_relation(decoder, field.entity(), field.aspect(), field.field(), raw);
+                    if let Some(value) = state.and_then(|state| state.get(locator.aspect().aspect_key())) {
+                        let ContractValidatedAspectValueView::Struct(value) = value.view() else {
+                            return None;
+                        };
+                        if let Some(raw) = value.get(key) {
+                            decode.decode_relation(decoder, field.entity(), field.aspect(), field.field(), raw);
+                        }
+                    }
                     Some(())
                 })
                 .map_err(|cause| match cause {

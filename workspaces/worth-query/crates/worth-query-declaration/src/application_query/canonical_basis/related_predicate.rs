@@ -30,6 +30,9 @@ pub(super) fn append_related_predicates(
                 predicate.polarity().canonical_name(),
             ),
         ]);
+        if let Some(cap) = predicate.max_related() {
+            entries.push(text(format!("{path}.max-related"), &cap.to_string()));
+        }
         for (target_index, target) in predicate.target_predicates().iter().enumerate() {
             let tpath = format!("{path}.target-predicate[{target_index}]");
             let (entity, aspect, field) = target.field();

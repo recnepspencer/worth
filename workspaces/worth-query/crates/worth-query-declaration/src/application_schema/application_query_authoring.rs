@@ -6,7 +6,34 @@ use super::{
     ApplicationSchemaDeclarationBuilder, ApplicationSchemaMember, ApplicationStructuredValueBinding,
 };
 
+/// A query and its request binding that can be registered together.
+pub trait ApplicationQueryRegistration<Schema>: Sized + 'static
+where
+    Schema: super::ApplicationSchema,
+{
+    type Binding: ApplicationQueryBinding<Schema, Query = Self>;
+
+    fn definition() -> RegisteredQueryDefinition<Schema, Self::Binding>;
+
+}
+
+pub type RegisteredQueryDefinition<Schema, Binding> = ApplicationQueryDefinitionBuilder<
+    Schema,
+    <Binding as ApplicationQueryBinding<Schema>>::Query,
+    <<Binding as ApplicationQueryBinding<Schema>>::ParameterBinding as ApplicationStructuredValueBinding>::Value,
+    <<Binding as ApplicationQueryBinding<Schema>>::ResultBinding as ApplicationStructuredValueBinding>::Value,
+    <<Binding as ApplicationQueryBinding<Schema>>::ScopeBinding as ApplicationQueryScopeBinding<Schema>>::Scope,
+>;
+
 impl<Schema> ApplicationSchemaDeclarationBuilder<Schema> {
+    pub fn query<Query>(self) -> Self
+    where
+        Schema: super::ApplicationSchema,
+        Query: ApplicationQueryRegistration<Schema>,
+    {
+        self.bound_application_query::<Query::Binding>(Query::definition())
+    }
+
     #[doc(hidden)]
     pub fn in_feature(mut self, owner: &str, members: impl FnOnce(Self) -> Self) -> Self {
         let previous = self.feature_owner.replace(owner.to_owned());
@@ -147,4 +174,18 @@ impl<Schema> ApplicationSchemaDeclarationBuilder<Schema> {
             definition: definition.into_erased(),
         })
     }
+}
+
+impl super::ErasedApplicationSchemaDeclaration {
+    /// Standalone query meaning belongs to the installed query table, outside the
+    /// schema revision. The ordinal associates each entry with its contribution.
+    pub fn query_table(
+        &self,
+    ) -> impl Iterator<Item = (usize, &crate::application_query::ErasedApplicationQueryDefinition)> {
+        self.members().iter().enumerate().filter_map(|(ordinal, member)| match member {
+            ApplicationSchemaMember::ApplicationQuery { definition } => Some((ordinal, definition)),
+            _ => None,
+        })
+    }
+
 }

@@ -3,16 +3,17 @@ use super::{Denial, Read, Write};
 use crate::data::temporal::*;
 
 pub(super) fn write(out: &mut Write<'_>, value: &TemporalCondition) -> Result<(), Denial> {
-    let (tag, milliseconds) = match value {
+    let (tag, coordinate) = match value {
         TemporalCondition::After(v) => (0, v.delay_ms()),
         TemporalCondition::AtOrAfter(v) => (1, v.tick().get()),
-        TemporalCondition::Debounce(v) => (2, v.quiet_period_ms()),
-        TemporalCondition::Throttle(v) => (3, v.window_ms()),
+        TemporalCondition::Debounce(v) => (2, v.quiet_period().get()),
+        TemporalCondition::Throttle(v) if v.is_leading_edge() => (6, v.window().get()),
+        TemporalCondition::Throttle(v) => (3, v.window().get()),
         TemporalCondition::StaleAfter(v) => (4, v.stale_after_ms()),
         TemporalCondition::Interval(v) => (5, v.period_ms()),
     };
     out.byte(tag)?;
-    out.number(milliseconds)?;
+    out.number(coordinate)?;
     out.byte(match value.clock_domain() {
         ClockDomain::MonotonicExecution => 0,
         ClockDomain::WallClock => 1,
@@ -37,7 +38,7 @@ pub(super) fn write(out: &mut Write<'_>, value: &TemporalCondition) -> Result<()
 }
 pub(super) fn read(read: &mut Read<'_>) -> Result<TemporalCondition, Denial> {
     let tag = read.byte()?;
-    let milliseconds = read.number()?;
+    let coordinate = read.number()?;
     let domain = match read.byte()? {
         0 => ClockDomain::MonotonicExecution,
         1 => ClockDomain::WallClock,
@@ -47,30 +48,37 @@ pub(super) fn read(read: &mut Read<'_>) -> Result<TemporalCondition, Denial> {
     let invalid = |_| Denial::Malformed;
     Ok(match tag {
         0 => TemporalCondition::After(
-            AfterCondition::try_new(milliseconds)
+            AfterCondition::try_new(coordinate)
                 .map_err(invalid)?
                 .with_clock_domain(domain)
                 .map_err(invalid)?,
         ),
         1 => TemporalCondition::AtOrAfter(
-            AtOrAfterCondition::new(ClockTick::new(milliseconds))
+            AtOrAfterCondition::new(ClockTick::new(coordinate))
                 .with_clock_domain(domain)
                 .map_err(invalid)?,
         ),
         2 => TemporalCondition::Debounce(
-            DebounceCondition::try_new(milliseconds)
+            DebounceCondition::try_new(coordinate)
                 .map_err(invalid)?
                 .with_clock_domain(domain)
                 .map_err(invalid)?,
         ),
         3 => TemporalCondition::Throttle(
-            ThrottleCondition::try_new(milliseconds)
+            ThrottleCondition::try_new(coordinate)
                 .map_err(invalid)?
                 .with_clock_domain(domain)
                 .map_err(invalid)?,
         ),
+        6 => TemporalCondition::Throttle(
+            ThrottleCondition::try_new(coordinate)
+                .map_err(invalid)?
+                .with_leading_edge()
+                .with_clock_domain(domain)
+                .map_err(invalid)?,
+        ),
         4 => TemporalCondition::StaleAfter(
-            StaleAfterCondition::try_new(milliseconds)
+            StaleAfterCondition::try_new(coordinate)
                 .map_err(invalid)?
                 .with_clock_domain(domain)
                 .map_err(invalid)?,
@@ -89,7 +97,7 @@ pub(super) fn read(read: &mut Read<'_>) -> Result<TemporalCondition, Denial> {
                 _ => return Err(Denial::Malformed),
             };
             TemporalCondition::Interval(
-                IntervalCondition::try_new(milliseconds)
+                IntervalCondition::try_new(coordinate)
                     .map_err(invalid)?
                     .with_anchor(anchor)
                     .with_missed_tick_policy(missed)

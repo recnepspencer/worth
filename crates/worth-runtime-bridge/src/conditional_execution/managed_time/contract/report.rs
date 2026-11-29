@@ -39,6 +39,9 @@ impl Reportable for BridgeManagedTemporalDenial {
 }
 
 fn report(denial: &BridgeManagedTemporalDenial) -> (DenialClass, Disposition, &'static str) {
+    if let Some(cause) = denial.execution_cause() {
+        return (cause.denial_class(), cause.disposition(), "bridge.managed_time.execution_denied");
+    }
     match denial.kind() {
         BridgeManagedTemporalDenialKind::InvalidContract => (
             InvalidInput,

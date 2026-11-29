@@ -264,6 +264,7 @@ fn edge_field_collection_filters_before_the_window_and_carries_the_bucket() {
     let value = string_aspect_value("first");
     let plan = |polarity| {
         let edge = QueryRelationFieldPredicate {
+            max_related: None,
             index,
             relation_kind: KindId(2),
             locator: &locator,
@@ -271,6 +272,7 @@ fn edge_field_collection_filters_before_the_window_and_carries_the_bucket() {
             direction: RelationDirection::Forward,
             polarity,
             target_kind: KindId(1),
+            target: Default::default(),
         };
         pin.execute_query_plan(
             RelationalQueryPlan {

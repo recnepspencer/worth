@@ -21,6 +21,7 @@ impl WorthQueryTemporalWake {
             Condition::AfterNanoseconds(_)
             | Condition::DebounceNanoseconds(_)
             | Condition::ThrottleNanoseconds(_)
+            | Condition::ThrottleLeadingNanoseconds(_)
             | Condition::StaleAfterNanoseconds(_)
             | Condition::IntervalNanoseconds(_)
             | Condition::Interval { .. } => Self::MonotonicClock,
@@ -39,6 +40,7 @@ impl WorthQueryTemporalWake {
             Condition::AfterNanoseconds(_)
             | Condition::DebounceNanoseconds(_)
             | Condition::ThrottleNanoseconds(_)
+            | Condition::ThrottleLeadingNanoseconds(_)
             | Condition::StaleAfterNanoseconds(_)
             | Condition::IntervalNanoseconds(_) => matches!(self, Self::MonotonicClock),
         }
@@ -53,6 +55,9 @@ pub(crate) fn temporal_condition_token(condition: WorthQueryTemporalCondition) -
         }
         WorthQueryTemporalCondition::DebounceNanoseconds(value) => format!("debounce-ns:{value}"),
         WorthQueryTemporalCondition::ThrottleNanoseconds(value) => format!("throttle-ns:{value}"),
+        WorthQueryTemporalCondition::ThrottleLeadingNanoseconds(value) => {
+            format!("throttle-leading-ns:{value}")
+        }
         WorthQueryTemporalCondition::StaleAfterNanoseconds(value) => {
             format!("stale-after-ns:{value}")
         }

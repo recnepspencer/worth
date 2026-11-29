@@ -165,6 +165,7 @@ fn write_temporal(
         WorthQueryTemporalCondition::AtOrAfterUnixNanoseconds(value) => (2, Some(value)),
         WorthQueryTemporalCondition::DebounceNanoseconds(value) => (3, Some(value)),
         WorthQueryTemporalCondition::ThrottleNanoseconds(value) => (4, Some(value)),
+        WorthQueryTemporalCondition::ThrottleLeadingNanoseconds(value) => (10, Some(value)),
         WorthQueryTemporalCondition::StaleAfterNanoseconds(value) => (5, Some(value)),
         WorthQueryTemporalCondition::IntervalNanoseconds(value) => (6, Some(value)),
         WorthQueryTemporalCondition::SnapshotAdvance => (7, None),
@@ -218,6 +219,7 @@ fn decode_temporal(input: &mut BinaryInput<'_>) -> Result<WorthQueryTemporalCond
         )),
         7 => Ok(WorthQueryTemporalCondition::SnapshotAdvance),
         8 => Ok(WorthQueryTemporalCondition::at_or_after(input.u64()?)),
+        10 => Ok(WorthQueryTemporalCondition::throttle_leading(input.u64()?)),
         9 => {
             let period = input.u64()?;
             let anchor = match input.u16()? {

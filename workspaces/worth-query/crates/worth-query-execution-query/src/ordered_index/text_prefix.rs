@@ -20,7 +20,7 @@ use worth_query_declaration::facade::{
     application_query::ApplicationManagedIndexBinding,
     application_schema::{ApplicationReadableScalarValueBinding, ApplicationSchema},
 };
-use worth_query_execution::facade::primary_graph::{
+use crate::facade::primary_graph::{
     WorthQueryManagedIndexControl, WorthQueryManagedIndexProviderStop,
     WorthQueryManagedIndexSourceRow, WorthQueryManagedIndexSourceSlot,
 };

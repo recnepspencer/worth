@@ -79,6 +79,7 @@ pub use operation::{
 };
 mod programs;
 mod query;
+pub use query::WorthQueryCollectionShapingDenial;
 mod query_batch;
 mod request;
 mod retained_read;

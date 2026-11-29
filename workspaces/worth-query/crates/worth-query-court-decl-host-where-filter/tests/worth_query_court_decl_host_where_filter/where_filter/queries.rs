@@ -329,18 +329,24 @@ pub fn status(
 ) -> ApplicationQueryDefinitionBuilder<Schema, StatusQuery, Parameters, TaskRow, Project> {
     let status = parameter::<StatusQuery, StatusValue, StringApplicationValueBinding>("status");
     let min_rank = parameter::<StatusQuery, MinRank, I64ApplicationValueBinding>("min_rank");
-    let filter = ApplicationQueryWhereFilterOperands::new()
-        .field("rank", Rank::at("Rank"))
-        .and_then(|operands| operands.parameter("min_rank", min_rank))
-        .and_then(|operands| operands.parse("rank >= min_rank"))
-        .expect("the rank floor admits statically");
+    let filter = FilterExpr::new()
+        .and_compare_parameter(ApplicationQueryComparisonOp::GreaterThanOrEqual, Rank::at("Rank"), min_rank)
+        .finish();
     tasks(StatusQuery::reference())
         .parameter(status)
         .parameter(min_rank)
         .where_equal(Status::at("Status"), status)
-        .where_filter(filter)
+        .try_where_filter(filter)
         .order_by(rank(), ApplicationQueryOrderingDirection::Descending)
         .order_by(key(), ApplicationQueryOrderingDirection::Ascending)
+}
+
+impl ApplicationQueryRegistration<Schema> for StatusQuery {
+    type Binding = StatusBinding;
+
+    fn definition() -> RegisteredQueryDefinition<Schema, Self::Binding> {
+        status()
+    }
 }
 
 pub struct Registered;
@@ -360,8 +366,7 @@ impl worth_query_decl::facade::application_schema::fragment::Registration<Schema
             .application_query_binding::<DueBinding>()
             .application_query(fit())
             .application_query_binding::<FitBinding>()
-            .application_query(status())
-            .application_query_binding::<StatusBinding>()
+            .query::<StatusQuery>()
             .application_query(open_inbox())
             .application_query_binding::<OpenInboxBinding>()
             .application_query(literal_filter())

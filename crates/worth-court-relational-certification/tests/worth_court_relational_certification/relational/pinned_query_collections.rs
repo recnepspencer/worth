@@ -23,9 +23,8 @@ use worth_testkit_relational::{
     durable_publication::{field_patch, memory_runtime},
     shared_relational_certification_test_execution_policy::serial_request,
 };
-
+mod bounded_absence;
 mod managed_text;
-
 const ENTITY: KindId = KindId(1);
 const LINK: KindId = KindId(2);
 
@@ -85,6 +84,7 @@ fn semi_and_anti_join_retain_exact_revisions_for_rejected_rows() {
         .compile();
     let query = |pin: &RelationalPinnedRead, polarity, with_expression| {
         let terms = [QueryRelatedPredicate {
+            max_related: None,
             relation_kind: LINK,
             direction: RelationalAdjacencyDirection::Outgoing,
             polarity,

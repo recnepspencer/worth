@@ -41,6 +41,10 @@ impl<Query, Slot, Schema, Field: RecordSelection>
     pub const fn output_name(&self) -> &'static str {
         self.output_name
     }
+    pub fn source_owner(&self) -> crate::application_schema::ApplicationFieldBindingOwnerKind {
+        self.source.identity().owner()
+    }
+
     pub fn entity(&self) -> &'static str {
         self.source.entity()
     }
@@ -105,6 +109,7 @@ impl<Query, Slot, Schema, Field: RecordSelection>
             scalar_family: Field::Binding::SCALAR_FAMILY,
             value_type: Field::Binding::IDENTITY,
             presence: self.presence(),
+            relation_field: self.source.identity().owner() == crate::application_schema::ApplicationFieldBindingOwnerKind::Relation,
         }
     }
 }
@@ -139,6 +144,10 @@ impl<Query, Slot, Schema, Field: RecordSelection>
     pub const fn output_name(&self) -> &'static str {
         self.output_name
     }
+    pub fn source_owner(&self) -> crate::application_schema::ApplicationFieldBindingOwnerKind {
+        self.source.identity().owner()
+    }
+
     pub fn entity(&self) -> &'static str {
         self.source.entity()
     }
@@ -203,6 +212,7 @@ impl<Query, Slot, Schema, Field: RecordSelection>
             scalar_family: Field::Binding::SCALAR_FAMILY,
             value_type: Field::Binding::IDENTITY,
             presence: self.presence(),
+            relation_field: self.source.identity().owner() == crate::application_schema::ApplicationFieldBindingOwnerKind::Relation,
         }
     }
 }

@@ -1,7 +1,7 @@
 use worth_foundational::time::{IntervalAnchor as PortableAnchor, TemporalConditionSpec};
 
 use super::{
-    ClockTick, IntervalAnchor, IntervalCondition, MissedTickPolicy, SignalError, TemporalCondition,
+    ClockTick, IntervalAnchor, IntervalCondition, MissedTickPolicy, SignalError, TemporalCondition, ThrottleCondition,
 };
 
 impl TryFrom<TemporalConditionSpec> for TemporalCondition {
@@ -16,6 +16,9 @@ impl TryFrom<TemporalConditionSpec> for TemporalCondition {
             }
             Spec::DebounceNanoseconds(quiet_period) => Self::debounce(quiet_period),
             Spec::ThrottleNanoseconds(window) => Self::throttle(window),
+            Spec::ThrottleLeadingNanoseconds(window) => {
+                Ok(Self::Throttle(ThrottleCondition::try_new(window)?.with_leading_edge()))
+            }
             Spec::StaleAfterNanoseconds(age) => Self::stale_after(age),
             Spec::IntervalNanoseconds(period) => Self::try_from(Spec::interval(
                 period,

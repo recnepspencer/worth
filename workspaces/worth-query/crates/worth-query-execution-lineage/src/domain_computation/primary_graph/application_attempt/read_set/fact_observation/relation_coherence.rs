@@ -29,6 +29,10 @@ pub(super) fn require(
         )),
     };
     match &fact {
+        Fact::RelationFieldRevision(observed) => {
+            endpoint(observed.edge.from)?;
+            endpoint(observed.edge.to)?;
+        }
         Fact::Relation {
             from,
             to,

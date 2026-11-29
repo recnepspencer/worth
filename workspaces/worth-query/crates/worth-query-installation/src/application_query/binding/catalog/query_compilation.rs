@@ -1,6 +1,5 @@
 //! Validate and compile every declared query before binding installation.
 use super::*;
-use worth_query_declaration::facade::application_schema::ApplicationSchemaMember;
 
 pub(super) type QueryMaps = (
     BTreeMap<ApplicationQueryBindingKey, Arc<WorthQueryCompiledApplicationQuery>>,
@@ -15,14 +14,7 @@ where
 {
     let mut queries = BTreeMap::new();
     let mut names = BTreeMap::new();
-    for definition in schema
-        .installed_declaration()
-        .members()
-        .iter()
-        .filter_map(|member| match member {
-            ApplicationSchemaMember::ApplicationQuery { definition } => Some(definition),
-            _ => None,
-        })
+    for (_, definition) in schema.installed_declaration().query_table()
     {
         let key = ApplicationQueryBindingKey::from_definition(definition);
         let compiled = Arc::new(WorthQueryCompiledApplicationQuery::compile(

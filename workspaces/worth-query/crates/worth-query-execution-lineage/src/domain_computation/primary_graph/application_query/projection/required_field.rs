@@ -22,15 +22,16 @@ impl<'row, Schema, Query> WorthQueryApplicationProjectionRow<'row, Schema, Query
                 return Ok(WorthQueryApplicationDisclosed::Omitted(omission))
             }
         };
-        let value = self
-            .decode
-            .decode::<Field::Binding>(
-                selector.entity(),
-                selector.aspect(),
-                selector.field(),
-                projected.value(),
-            )
-            .ok_or_else(|| {
+        use worth_query_declaration::facade::application_schema::ApplicationFieldBindingOwnerKind;
+        let decode = match selector.source_owner() {
+            ApplicationFieldBindingOwnerKind::Entity => self.decode.decode::<Field::Binding>(
+                selector.entity(), selector.aspect(), selector.field(), projected.value(),
+            ),
+            ApplicationFieldBindingOwnerKind::Relation => self.decode.decode_relation::<Field::Binding>(
+                selector.entity(), selector.aspect(), selector.field(), projected.value(),
+            ),
+        };
+        let value = decode.ok_or_else(|| {
                 projection_denial(
                     WorthQueryApplicationProjectionDenialKind::FieldTypeMismatch,
                     projected.result_path(),

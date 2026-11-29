@@ -106,7 +106,7 @@ fn validate_result_shape(
     if definition.result_shape().result_type() != definition.result_type()
         || definition.result_shape().query_type() != definition.query_type()
         || definition.result_shape().root_entity() != definition.root_entity()
-        || !shape_is_closed(members, definition.query_type(), definition.result_shape())
+        || !shape_is_closed(members, definition.query_type(), definition.result_shape(), None)
     {
         return Err(ApplicationSchemaDeclarationDenial::InvalidApplicationQuery);
     }
@@ -218,13 +218,17 @@ fn shape_is_closed(
     members: &[ApplicationSchemaMember],
     query_type: &str,
     shape: &ApplicationQueryResultShape,
+    incoming: Option<&crate::application_query::ApplicationQueryResultRelation>,
 ) -> bool {
     shape.query_type() == query_type
         && entity_exists(members, shape.root_entity())
         && shape.fields().iter().all(|field| {
             field.query_type() == query_type
-                && field.entity() == shape.root_entity()
-                && result_field_matches(members, field)
+                && if field.is_relation_field() {
+                    incoming.is_some_and(|incoming| payload_projection_matches(members, incoming, field))
+                } else {
+                    field.entity() == shape.root_entity() && result_field_matches(members, field)
+                }
         })
         && shape.relations().iter().all(|relation| {
             relation.query_type() == query_type
@@ -244,7 +248,27 @@ fn shape_is_closed(
                             )
                         })
                 })
-                && shape_is_closed(members, query_type, relation.nested_shape())
+                && shape_is_closed(members, query_type, relation.nested_shape(), Some(relation))
+        })
+}
+
+fn payload_projection_matches(
+    members: &[ApplicationSchemaMember],
+    incoming: &crate::application_query::ApplicationQueryResultRelation,
+    projected: &crate::application_query::ApplicationQueryResultField,
+) -> bool {
+    projected.presence() == crate::application_query::ApplicationQueryResultFieldPresence::Required
+        && projected.entity() == incoming.relation()
+        && members.iter().any(|member| {
+            let ApplicationSchemaMember::RelationAspect { definition } = member else { return false };
+            let parts = definition.parts();
+            parts.relation == projected.entity() && parts.from == incoming.from()
+                && parts.to == incoming.to() && parts.aspect == projected.aspect()
+                && parts.fields.iter().any(|field| {
+                    field.field == projected.field() && field.scalar_family == projected.scalar_family()
+                        && field.value_type == projected.value_type()
+                        && field.presence == projected.presence().schema_presence()
+                })
         })
 }
 

@@ -95,6 +95,9 @@ impl WorthQueryApplicationObservedFact {
     /// Matches same-variant dependency identity without formatting locator strings.
     pub fn same_source_merge_key(&self, other: &Self) -> bool {
         match (self, other) {
+            (Self::RelationFieldRevision(a), Self::RelationFieldRevision(b)) => {
+                a.edge.relation_id == b.edge.relation_id && a.locator == b.locator
+            }
             (
                 Self::SourceReadAuthorization { observation: a },
                 Self::SourceReadAuthorization { observation: b },

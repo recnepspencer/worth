@@ -69,7 +69,7 @@ fn portable_combinators_reach_the_signal_clock_with_their_own_due_coordinates() 
 fn throttle_fires_on_its_configured_edge_in_two_successive_windows() {
     for (condition, first_due, second_due) in [
         (
-            BridgeTemporalCondition::throttle_leading(100).unwrap(),
+            BridgeTemporalCondition::from_spec(Spec::throttle_leading(100)).unwrap(),
             7,
             120,
         ),
@@ -81,7 +81,7 @@ fn throttle_fires_on_its_configured_edge_in_two_successive_windows() {
     ] {
         let (owner, binding, _) = installed_clock(1, 1);
         let mut row = active(&binding, "intent:throttle", 1, 0);
-        row.condition = condition;
+        row.condition = condition.resuming_at(first_due - 7);
         owner.reconcile_managed_temporal_intent(row).unwrap();
         let parts = |sequence, observed_coordinate| BridgeManagedClockObservationParts {
             binding: &binding,
@@ -91,8 +91,11 @@ fn throttle_fires_on_its_configured_edge_in_two_successive_windows() {
             observed_coordinate,
         };
         let view = owner.conditional_execution_view();
+    let serial = crate::policy::BridgeExecutionPolicyBaseline::operational()
+            .serial_request(worth_execution::CancellationToken::new(), None);
+    let execution = worth_execution::ExecutionRequest::serial(&serial);
         let notify = |sequence, now| {
-            view.notify_managed_input_change(&parts(sequence, now), None, |_| true)
+            view.notify_managed_input_change(execution, &parts(sequence, now), None, |_| true, |_| true)
                 .unwrap()
         };
         let observe = |sequence, now| {
@@ -139,7 +142,7 @@ fn throttle_keeps_an_overdue_wake_until_the_bounded_clock_promotes_it() {
         .reconcile_managed_temporal_intent(active(&binding, "intent:earlier", 1, 50))
         .unwrap();
     let mut row = active(&binding, "intent:trailing", 1, 0);
-    row.condition = BridgeTemporalCondition::from_spec(Spec::throttle(100)).unwrap();
+    row.condition = BridgeTemporalCondition::from_spec(Spec::throttle(100)).unwrap().resuming_at(100);
     owner.reconcile_managed_temporal_intent(row).unwrap();
     let parts = |sequence, observed_coordinate| BridgeManagedClockObservationParts {
         binding: &binding,
@@ -149,7 +152,10 @@ fn throttle_keeps_an_overdue_wake_until_the_bounded_clock_promotes_it() {
         observed_coordinate,
     };
     let view = owner.conditional_execution_view();
-    view.notify_managed_input_change(&parts(1, 7), None, |_| true)
+    let serial = crate::policy::BridgeExecutionPolicyBaseline::operational()
+            .serial_request(worth_execution::CancellationToken::new(), None);
+    let execution = worth_execution::ExecutionRequest::serial(&serial);
+    view.notify_managed_input_change(execution, &parts(1, 7), None, |_| true, |_| true)
         .unwrap();
     let BridgeManagedClockObservationOutcome::Accepted(first) =
         view.observe_managed_clock(parts(2, 110)).unwrap()
@@ -161,7 +167,7 @@ fn throttle_keeps_an_overdue_wake_until_the_bounded_clock_promotes_it() {
 
     let next = parts(3, 120);
     let reset = view
-        .notify_managed_input_change(&next, None, |_| true)
+        .notify_managed_input_change(execution, &next, None, |_| true, |_| true)
         .unwrap();
     assert_eq!(reset.rearmed_wakes, 0);
     let BridgeManagedClockObservationOutcome::Accepted(second) =
@@ -170,4 +176,65 @@ fn throttle_keeps_an_overdue_wake_until_the_bounded_clock_promotes_it() {
         panic!("expected a clock advance");
     };
     assert_eq!(second.due().wakes()[0].due_coordinate(), 107);
+}
+
+#[test]
+fn a_separate_gate_touch_rearms_debounce_across_a_fresh_lane() {
+    use crate::facade::{BridgeManagedClockInstallationParts, RelationalBridgeRecordIdentityParts};
+    use std::sync::Arc;
+    use worth_relational::facade::publication::PatchStreamPosition;
+
+    let serial = crate::policy::BridgeExecutionPolicyBaseline::operational()
+        .serial_request(worth_execution::CancellationToken::new(), None);
+    let execution = worth_execution::ExecutionRequest::serial(&serial);
+    let (owner, first, lowering) = installed_clock(1, 1);
+    let view = owner.conditional_execution_view();
+    let second = view.install_managed_clock(BridgeManagedClockInstallationParts {
+        lowering: &lowering,
+        binding_identity: Arc::from("query:clock:billing:successor"),
+        source_identity: Arc::from(first.source_identity()),
+        timeline_identity: Arc::from(first.timeline_identity()),
+        maximum_active_intents: 1,
+        maximum_due_wakes_per_observation: 1,
+    }).unwrap();
+    let gate = lowering.fixed_input_records().next().unwrap();
+    let reminder = RelationalBridgeRecordIdentityParts::entity(0, 2, 1);
+    assert_ne!(gate, reminder);
+    for binding in [&first, &second] {
+        let mut row = active(binding, "intent:debounce", 1, 10);
+        row.condition = BridgeTemporalCondition::from_spec(Spec::debounce(10))
+            .unwrap()
+            .resuming_at(10);
+        row.source_record_identity = reminder;
+        view.reconcile_managed_temporal_intent(row).unwrap();
+    }
+    let parts = |binding, sequence, observed_coordinate| BridgeManagedClockObservationParts {
+        binding,
+        source_identity: "host:clock:billing",
+        timeline_identity: "timeline:billing:v1",
+        sequence,
+        observed_coordinate,
+    };
+    let change = view.notify_managed_input_change(
+        execution, &parts(&first, 1, 6), Some(PatchStreamPosition(1)),
+        |changed| changed == gate, |_| true,
+    ).unwrap();
+    assert_eq!(change.rearmed_wakes, 1);
+    view.inherit_managed_input_changes(execution, &first, &second).unwrap();
+    let duplicate = view.notify_managed_input_change(
+        execution, &parts(&second, 2, 10), Some(PatchStreamPosition(1)),
+        |changed| changed == gate, |_| true,
+    ).unwrap();
+    assert_eq!(duplicate.rearmed_wakes, 0);
+    let BridgeManagedClockObservationOutcome::Accepted(at_original_due) =
+        view.observe_managed_clock(parts(&second, 2, 10)).unwrap()
+    else { panic!("first successor observation must advance"); };
+    assert!(at_original_due.due().wakes().is_empty());
+    let BridgeManagedClockObservationOutcome::Accepted(at_quiet_window) =
+        view.observe_managed_clock(parts(&second, 3, 16)).unwrap()
+    else { panic!("quiet-window observation must advance"); };
+    let wake = &at_quiet_window.due().wakes()[0];
+    assert_eq!(wake.source_record_identity(), reminder);
+    assert_eq!(wake.authored_due_coordinate(), 10);
+    assert_eq!(wake.due_coordinate(), 16);
 }

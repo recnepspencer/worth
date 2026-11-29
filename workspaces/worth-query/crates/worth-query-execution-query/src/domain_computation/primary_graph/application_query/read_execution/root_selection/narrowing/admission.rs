@@ -93,9 +93,31 @@ impl<'a> PredicateAdmission<'a, '_> {
             .graph
             .entity_kind(related.target_entity())
             .ok_or_else(|| unavailable(related.target_entity()))?;
+        let target = self.related_target(related)?;
+        Ok(QueryRelatedPredicate {
+            relation_kind: layout.kind,
+            direction: match related.direction() {
+                RelationDirection::Forward => RelationalAdjacencyDirection::Outgoing,
+                RelationDirection::Reverse => RelationalAdjacencyDirection::Incoming,
+            },
+            polarity: match related.polarity() {
+                ApplicationQueryRelatedPolarity::Exists => QueryRelatedPolarity::Exists,
+                ApplicationQueryRelatedPolarity::Absent => QueryRelatedPolarity::NotExists,
+            },
+            target_kind,
+            target,
+            max_related: related.max_related(),
+        })
+    }
+
+    pub(super) fn related_target(
+        &self,
+        related: &'a WorthQueryInstalledRelatedPredicate,
+    ) -> Result<QueryRowPredicate<'a>, Denial> {
         let equalities = related
             .target_predicates()
             .iter()
+            .filter(|predicate| !predicate.is_relation_field())
             .map(|predicate| {
                 Ok(QueryFieldEquals {
                     field: self.admit_field(
@@ -109,22 +131,10 @@ impl<'a> PredicateAdmission<'a, '_> {
                 })
             })
             .collect::<Result<_, Denial>>()?;
-        Ok(QueryRelatedPredicate {
-            relation_kind: layout.kind,
-            direction: match related.direction() {
-                RelationDirection::Forward => RelationalAdjacencyDirection::Outgoing,
-                RelationDirection::Reverse => RelationalAdjacencyDirection::Incoming,
-            },
-            polarity: match related.polarity() {
-                ApplicationQueryRelatedPolarity::Exists => QueryRelatedPolarity::Exists,
-                ApplicationQueryRelatedPolarity::Absent => QueryRelatedPolarity::NotExists,
-            },
-            target_kind,
-            target: QueryRowPredicate {
-                equalities,
-                where_filter: self.filter(related.target_where_filter())?,
-                ..Default::default()
-            },
+        Ok(QueryRowPredicate {
+            equalities,
+            where_filter: self.filter(related.target_where_filter())?,
+            ..Default::default()
         })
     }
 

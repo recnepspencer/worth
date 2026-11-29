@@ -1,7 +1,8 @@
 -- proof-mirror: crates/worth-relational-publication/src/authority/commit/pipeline/artifact_execution/descriptive_touches/index.rs:62-75 sha256:d313c8847ea77a9fe6ef624c316693c0587ebb48995bc930155b99890ec46e7b
 -- proof-mirror: workspaces/worth-query/crates/worth-query-execution-lineage/src/domain_computation/primary_graph/output_lineage/invalidation/fact_keys.rs:232-263 sha256:795af43ab000545c96a00aa5181009bc66877172c795ce7147628fa860a28b8f
 -- proof-mirror: crates/worth-relational-publication/src/visibility/materialization/read_records/reader/pinned_read/relation_field_lookup.rs:143-170 sha256:b55f362bef010c1422ab2d3e77fca596968c6e624826fc0b798ef949aba88012
--- proof-mirror: crates/worth-relational-publication/src/visibility/materialization/read_records/reader/query_plan_execution/collection/edge_fields.rs:92-104 sha256:e9e866870ed2d8efe7384692b445d212e0fc5e089fd897cc5e90cacc2d3b6a2d
+-- proof-mirror: crates/worth-relational-publication/src/visibility/materialization/read_records/reader/query_plan_execution/collection/edge_fields.rs:94-106 sha256:49f0572bc6baef9244eb2b5fced5b220c6974aa378aabad5ead8afd3546c35c7
+-- proof-mirror: crates/worth-relational-publication/src/visibility/materialization/read_records/reader/query_plan_execution/collection/edge_fields.rs:128-159 sha256:a773e53270eeeedcf6778a672be825007e0e79dc17ceddd77d55cfad893b3cad
 import Std
 
 namespace RelationFieldWitness
@@ -43,5 +44,13 @@ theorem narrowedFrontierPreservesConjunction
   | nil => rfl
   | cons row rest ih =>
     cases h : prior row <;> simp [List.filter_cons, h, ih]
+
+/-- Both constraints select the same edge. A witness for the key and a
+different witness for the target do not establish this conjunction. -/
+theorem indexedTargetMatchesOneEdge
+    (live : List α) (hasKey targetMatches : α → Bool) :
+    (live.filter hasKey).filter targetMatches =
+      live.filter (fun edge => hasKey edge && targetMatches edge) := by
+  simp [List.filter_filter, Bool.and_comm]
 
 end RelationFieldWitness

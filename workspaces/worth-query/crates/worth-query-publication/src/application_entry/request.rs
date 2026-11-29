@@ -117,6 +117,16 @@ where
         WorthQueryApplicationQueryRequest::new(self, None, intent)
     }
 
+    pub fn query_with_context<Intent>(
+        &self,
+        intent: Intent,
+    ) -> WorthQueryApplicationQueryRequest<'application, 'principal, 'scope, Schema, Intent>
+    where
+        Intent: ApplicationQueryIntent<Schema>,
+    {
+        self.query(intent).retain_expression_context()
+    }
+
     pub fn mutate<Intent>(
         &self,
         intent: Intent,

@@ -4,7 +4,7 @@ mod application_capability_authoring;
 mod application_managed_index_authoring;
 mod application_mutation_authoring;
 mod application_naming_authoring;
-mod application_query_authoring;
+pub(crate) mod application_query_authoring;
 mod application_resource_authoring;
 mod authoring_context;
 #[cfg(test)]

@@ -7,6 +7,7 @@ mod schema;
 mod world;
 
 mod admission;
+mod collection_shaping;
 mod combined;
 mod interruption;
 mod invalidation;

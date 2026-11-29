@@ -63,16 +63,18 @@ where
     } = input;
     // Only the installed complete full-projection contract can close all tracked
     // fields, root predicates, nested endpoints and ordering within this Source.
-    if association
-        .access_contract()
-        .meaning()
-        .predicate_profile()
-        .is_err()
-    {
-        return Ok(None);
+    let omitted = || {
+        if root.adapter.requires_verified_footprint() {
+            Err(Denial::ForeignSelection)
+        } else {
+            Ok(None)
+        }
+    };
+    if association.access_contract().meaning().predicate_profile().is_err() {
+        return omitted();
     }
     let Some(coverage) = selected.coverage() else {
-        return Ok(None);
+        return omitted();
     };
     proof.consult().map_err(Denial::Session)?;
     if !proof.admits(parent, request, association, source)
