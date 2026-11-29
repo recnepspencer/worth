@@ -22,19 +22,26 @@ pub(super) fn successor<Clock, Input>(
     lowering: &BridgeInstalledConditionalLowering,
     maximum_records: Option<usize>,
 ) -> Result<BridgeRetainedTouchScope, Denial> {
-    let whole_graph = (0..lowering.contract().dependency_count()).any(|ordinal| {
-        matches!(
-            lowering.dependency_locality(ordinal),
-            Some(BridgeSemanticLocality::WholeLogicalGraph)
-        )
+    let unscoped_dependencies = lowering.semantic_dependencies().any(|dependency| {
+        match dependency.locality() {
+            BridgeSemanticLocality::WholeLogicalGraph => true,
+            BridgeSemanticLocality::SourcePartition(_) => {
+                dependency.source_record_identity().is_none()
+                    && dependency.observation_record_identity().is_none()
+            }
+            BridgeSemanticLocality::SourceRecord | BridgeSemanticLocality::ManagedSourceRecord => false,
+        }
     });
+    // Each semantic dependency names at most one source and one observation record.
+    let fixed_record_bound = lowering.semantic_dependencies().len().saturating_mul(2);
     BridgeRetainedTouchScope::extend(
         execution,
         predecessor,
         intents
             .values()
-            .map(|intent| source_entity(intent.source_record())),
-        whole_graph,
+            .map(|intent| source_entity(intent.source_record()))
+            .chain(lowering.fixed_input_records().take(fixed_record_bound).map(source_entity)),
+        unscoped_dependencies,
         maximum_records,
     )
     .map_err(|cause| match cause {

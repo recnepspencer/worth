@@ -166,6 +166,9 @@ pub fn select(
                 }
                 (2, 0)
             }
+            Fact::RelationFieldRevision(_) => {
+                return Err(unsupported("RelationFieldRevision", fact))
+            }
             Fact::Relation { .. } => return Err(unsupported("Relation", fact)),
             Fact::Adjacency { .. } => return Err(unsupported("Adjacency", fact)),
             Fact::DerivedSource { .. } => return Err(unsupported("DerivedSource", fact)),

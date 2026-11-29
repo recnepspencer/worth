@@ -18,6 +18,7 @@ impl WorthQueryObservedSourceFootprint {
             aspects,
             root_selection,
             adjacencies,
+            relation_fields: Vec::new(),
             member_groups: Vec::new(),
         }
     }

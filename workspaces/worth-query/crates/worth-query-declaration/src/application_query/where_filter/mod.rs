@@ -14,7 +14,7 @@ mod program;
 pub(super) mod validation;
 
 pub use authoring::{ApplicationQueryWhereFilter, ApplicationQueryWhereFilterOperands};
-pub use clauses::{ApplicationQueryComparisonOp, ApplicationQueryWhereFilterClauses};
+pub use clauses::{ApplicationQueryComparisonOp, ApplicationQueryWhereFilterClauses, FilterExpr};
 pub use denial::ApplicationQueryWhereFilterDenial;
 pub use operand::{ApplicationQueryWhereFilterOperand, ApplicationQueryWhereFilterSource};
 pub use program::ApplicationQueryWhereFilterProgram;

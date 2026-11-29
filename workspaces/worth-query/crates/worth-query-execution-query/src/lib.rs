@@ -29,6 +29,7 @@ pub(crate) use worth_query_execution_foundation::facade::{
 pub(crate) use worth_query_execution_runtime::facade::basis;
 
 pub mod facade;
+mod ordered_index;
 
 #[cfg(test)]
 pub(crate) mod inline_type_sizes;

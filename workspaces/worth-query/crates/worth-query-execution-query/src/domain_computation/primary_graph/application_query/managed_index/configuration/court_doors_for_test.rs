@@ -14,6 +14,6 @@ impl<S: ApplicationSchema + 'static> ManagedIndexProviderCatalog<S> {
         I: ApplicationManagedIndexBinding<S>,
         P: WorthQueryManagedIndexProvider<S, I>,
     {
-        Self::register::<I, P>(self, schema, owner, provider, refinement)
+        Self::register::<I, P>(self, schema, owner, provider, refinement, false)
     }
 }

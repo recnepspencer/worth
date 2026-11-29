@@ -110,18 +110,14 @@ impl DebounceCondition {
         }
     }
 
-    pub fn try_new(quiet_period_ms: u64) -> Result<Self, SignalError> {
+    pub fn try_new(quiet_period_ticks: u64) -> Result<Self, SignalError> {
         Ok(Self::new(TemporalDuration::temporal_duration(
-            quiet_period_ms,
+            quiet_period_ticks,
         )?))
     }
 
     pub fn quiet_period(self) -> TemporalDuration {
         self.quiet_period
-    }
-
-    pub fn quiet_period_ms(self) -> u64 {
-        self.quiet_period.get()
     }
 
     pub fn clock_domain(self) -> ClockDomain {
@@ -138,6 +134,8 @@ impl DebounceCondition {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ThrottleCondition {
     window: TemporalDuration,
+    #[serde(default)]
+    leading_edge: bool,
     clock_domain: ClockDomain,
 }
 
@@ -145,20 +143,26 @@ impl ThrottleCondition {
     pub fn new(window: TemporalDuration) -> Self {
         Self {
             window,
+            leading_edge: false,
             clock_domain: ClockDomain::MonotonicExecution,
         }
     }
 
-    pub fn try_new(window_ms: u64) -> Result<Self, SignalError> {
-        Ok(Self::new(TemporalDuration::temporal_duration(window_ms)?))
+    pub fn try_new(window_ticks: u64) -> Result<Self, SignalError> {
+        Ok(Self::new(TemporalDuration::temporal_duration(window_ticks)?))
     }
 
     pub fn window(self) -> TemporalDuration {
         self.window
     }
 
-    pub fn window_ms(self) -> u64 {
-        self.window.get()
+    pub fn with_leading_edge(mut self) -> Self {
+        self.leading_edge = true;
+        self
+    }
+
+    pub fn is_leading_edge(self) -> bool {
+        self.leading_edge
     }
 
     pub fn clock_domain(self) -> ClockDomain {
@@ -289,12 +293,12 @@ impl TemporalCondition {
         Self::AtOrAfter(AtOrAfterCondition::new(tick))
     }
 
-    pub fn debounce(quiet_period_ms: u64) -> Result<Self, SignalError> {
-        Ok(Self::Debounce(DebounceCondition::try_new(quiet_period_ms)?))
+    pub fn debounce(quiet_period_ticks: u64) -> Result<Self, SignalError> {
+        Ok(Self::Debounce(DebounceCondition::try_new(quiet_period_ticks)?))
     }
 
-    pub fn throttle(window_ms: u64) -> Result<Self, SignalError> {
-        Ok(Self::Throttle(ThrottleCondition::try_new(window_ms)?))
+    pub fn throttle(window_ticks: u64) -> Result<Self, SignalError> {
+        Ok(Self::Throttle(ThrottleCondition::try_new(window_ticks)?))
     }
 
     pub fn stale_after(stale_after_ms: u64) -> Result<Self, SignalError> {
@@ -312,8 +316,9 @@ impl TemporalCondition {
         let delay = match self {
             Self::AtOrAfter(condition) => return condition.tick(),
             Self::After(condition) => condition.delay_ms(),
-            Self::Debounce(condition) => condition.quiet_period_ms(),
-            Self::Throttle(condition) => condition.window_ms(),
+            Self::Debounce(condition) => condition.quiet_period().get(),
+            Self::Throttle(condition) if condition.is_leading_edge() => return current,
+            Self::Throttle(condition) => condition.window().get(),
             Self::StaleAfter(condition) => condition.stale_after_ms(),
             Self::Interval(interval) => match interval.anchor() {
                 IntervalAnchor::ExplicitTick(tick) if *tick > current => return *tick,

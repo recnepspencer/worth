@@ -54,6 +54,10 @@ pub fn seed_graph(
                 )
                 .field(IntentGateField::at("IntentGateField"), gate.to_string())
                 .field(
+                    IntentSharedGateField::at("IntentSharedGateField"),
+                    "ready".to_string(),
+                )
+                .field(
                     IntentEffectField::at("IntentEffectField"),
                     "pending".to_string(),
                 ),

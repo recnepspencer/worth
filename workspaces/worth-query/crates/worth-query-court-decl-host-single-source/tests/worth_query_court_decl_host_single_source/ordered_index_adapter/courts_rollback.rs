@@ -1,4 +1,4 @@
-//! Same-host mid-edit warm AVL budget rollback court (Blocker 4).
+//! Same-host rollback when a warm treap edit exhausts its work lease.
 use super::queries::{task_title, FindFocusOverlap, FindTitlePrefix, ReadTasks};
 use super::schema::{DaymarkSchema, FocusIntervalIndex, FocusWindow, TitlePrefixIndex};
 use super::title_prefix::TitlePrefixDomain;
@@ -32,6 +32,7 @@ use worth_query_testkit_document_retention::facade::document_retention_model::op
 
 #[derive(Clone)]
 pub struct TitlePassObserver {
+    armed: Arc<AtomicBool>,
     pub observed_pass2_long_title: Arc<AtomicBool>,
     pub pass2_compare_count: Arc<AtomicUsize>,
     pub pass2_stopped_on_work_ceiling: Arc<AtomicBool>,
@@ -42,6 +43,8 @@ pub struct TitlePassObserver {
 pub(super) struct ObservedTitlePrefixDomain {
     observer: TitlePassObserver,
 }
+
+const RENAME_WORK_CEILING: u64 = 20_000_000;
 
 type ProviderStop = WorthQueryManagedIndexProviderStop<super::title_prefix::TitlePrefixDenial>;
 
@@ -90,16 +93,24 @@ impl WorthQueryOrderedIndexDomain<DaymarkSchema, TitlePrefixIndex> for ObservedT
         right: WorthQueryManagedIndexSourceRow<'_, DaymarkSchema, TitlePrefixIndex>,
         control: &WorthQueryManagedIndexControl<'_>,
     ) -> Result<Ordering, WorthQueryManagedIndexProviderStop<Self::Denial>> {
-        if self
-            .observer
-            .observed_pass2_long_title
-            .load(AtomicOrdering::SeqCst)
+        if self.observer.armed.load(AtomicOrdering::SeqCst)
+            && self
+                .observer
+                .observed_pass2_long_title
+                .load(AtomicOrdering::SeqCst)
         {
             self.observer
                 .pass2_compare_count
                 .fetch_add(1, AtomicOrdering::SeqCst);
+            // Exhaust the real work lease at the insertion comparison.
+            let paid = control
+                .checkpoint(RENAME_WORK_CEILING + 1)
+                .map_err(Into::into);
+            return self.record_if_pass2_work_ceiling(
+                paid.and_then(|()| TitlePrefixDomain.compare_rows(left, right, control)),
+            );
         }
-        self.record_if_pass2_work_ceiling(TitlePrefixDomain.compare_rows(left, right, control))
+        TitlePrefixDomain.compare_rows(left, right, control)
     }
 
     fn source_summary(
@@ -199,7 +210,8 @@ fn focus_q(start: i64, end: i64) -> FindFocusOverlap {
 }
 
 #[test]
-fn mid_edit_warm_avl_work_exhaustion_rolls_back_atomically_on_same_host() {
+fn mid_edit_warm_treap_work_exhaustion_rolls_back_atomically_on_same_host() {
+    let armed = Arc::new(AtomicBool::new(false));
     let observed_pass2 = Arc::new(AtomicBool::new(false));
     let pass2_compares = Arc::new(AtomicUsize::new(0));
     let pass2_stopped_on_work_ceiling = Arc::new(AtomicBool::new(false));
@@ -211,11 +223,15 @@ fn mid_edit_warm_avl_work_exhaustion_rolls_back_atomically_on_same_host() {
     let host = in_memory_program(
         program,
         declaration,
-        (Some(TitlePassObserver {
-            observed_pass2_long_title: Arc::clone(&observed_pass2),
-            pass2_compare_count: Arc::clone(&pass2_compares),
-            pass2_stopped_on_work_ceiling: Arc::clone(&pass2_stopped_on_work_ceiling),
-        }),),
+        (super::Configuration {
+            title_observer: Some(TitlePassObserver {
+                armed: Arc::clone(&armed),
+                observed_pass2_long_title: Arc::clone(&observed_pass2),
+                pass2_compare_count: Arc::clone(&pass2_compares),
+                pass2_stopped_on_work_ceiling: Arc::clone(&pass2_stopped_on_work_ceiling),
+            }),
+            ..Default::default()
+        },),
         ApplicationBuildIdentity::parse("7b7b7b7b-7b7b-7b7b-7b7b-7b7b7b7b7b7b").unwrap(),
         limits(None, None),
         |_, graph, installed| seed_workspace(graph, installed, &[]),
@@ -242,9 +258,6 @@ fn mid_edit_warm_avl_work_exhaustion_rolls_back_atomically_on_same_host() {
         .rebuild_index(&focus_idx)
         .unwrap();
 
-    // Seed 6 short tasks first (well below 900_000 work per commit), then promote peers
-    // 2..=6 to shared 45 KiB prefixes one rename at a time until a 45 KiB rename of task 1
-    // ("Alpha") passes Pass 1 cheaply and exhausts WorkCeiling strictly inside Pass 2.
     for (idem, key, title, start, end) in [
         (1_u64, 1_u64, "Alpha", 10_i64, 30_i64),
         (2, 2, "Beta", 40, 60),
@@ -290,8 +303,7 @@ fn mid_edit_warm_avl_work_exhaustion_rolls_back_atomically_on_same_host() {
     };
     let pre_rows = read_all();
 
-    // Pass 1 removes "Alpha" cheaply (~1 byte/node mismatch); Pass 2 inserts 45 KiB shared-prefix
-    // title under a tighter per-operation work ceiling so WorkCeiling fires strictly inside Pass 2.
+    // The warm edit stages removal before the funded comparison refuses the new title.
     observed_pass2.store(false, AtomicOrdering::SeqCst);
     pass2_compares.store(0, AtomicOrdering::SeqCst);
     pass2_stopped_on_work_ceiling.store(false, AtomicOrdering::SeqCst);
@@ -299,7 +311,7 @@ fn mid_edit_warm_avl_work_exhaustion_rolls_back_atomically_on_same_host() {
         policy: ExecutionRequestPolicy::new(
             ExecutionPosture::Serial,
             DeterminismContract::CanonicalBitwise,
-            ExecutionBudget::new(NonZeroUsize::MIN, None, Some(785_000)),
+            ExecutionBudget::new(NonZeroUsize::MIN, None, Some(RENAME_WORK_CEILING)),
         ),
         cancellation: CancellationToken::new(),
         deadline: None,
@@ -307,6 +319,7 @@ fn mid_edit_warm_avl_work_exhaustion_rolls_back_atomically_on_same_host() {
     .unwrap();
     let mut colliding_title = shared;
     colliding_title.push('z');
+    armed.store(true, AtomicOrdering::SeqCst);
     let refused = try_rename_task_with_policy(
         &host,
         1,
@@ -314,6 +327,7 @@ fn mid_edit_warm_avl_work_exhaustion_rolls_back_atomically_on_same_host() {
         99,
         ExecutionAllocationPolicy::Execution(&pass2_lease),
     );
+    armed.store(false, AtomicOrdering::SeqCst);
     assert!(
         match &refused {
             Err(WorthQueryApplicationRequestMutationDenial::ExecutionRequest(
@@ -344,7 +358,6 @@ fn mid_edit_warm_avl_work_exhaustion_rolls_back_atomically_on_same_host() {
         pass2_stopped_on_work_ceiling.load(AtomicOrdering::SeqCst),
     );
 
-    // Same host retains exact pre-state rows, BOTH indexes, and unwoken watches.
     assert_eq!(read_all(), pre_rows, "authoritative rows must be unchanged");
     assert_eq!(
         keys(request.query(prefix_q("al")).execute().unwrap().rows()),

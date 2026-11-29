@@ -44,6 +44,7 @@ fn unfiltered_collection_refuses_links_to_unavailable_chain_pin_targets() {
                 QueryRelatedPolarity::NotExists,
             ] {
                 let terms = [QueryRelatedPredicate {
+                    max_related: None,
                     relation_kind: USES,
                     direction: RelationalAdjacencyDirection::Outgoing,
                     polarity,

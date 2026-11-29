@@ -78,6 +78,7 @@ fn blocked_by(
             polarity,
             target_predicates,
             target_where_filter,
+            max_related: None,
         },
     )
 }
@@ -173,6 +174,7 @@ fn invalid_related_predicates_refuse_with_exact_typed_denials() {
                 direction: RelationDirection::Forward,
                 polarity: ApplicationQueryRelatedPolarity::Absent,
                 target_predicates: vec![],
+                max_related: None,
                 target_where_filter: None,
             },
         ),

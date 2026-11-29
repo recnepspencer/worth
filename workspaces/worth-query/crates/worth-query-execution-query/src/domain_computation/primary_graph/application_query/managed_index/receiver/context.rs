@@ -56,7 +56,6 @@ pub fn prepare<'a, S: ApplicationSchema, B: ApplicationQueryBinding<S>>(
     }
     if plan.controls.lane()
         != worth_query_admission::facade::application_query::WorthQueryApplicationQueryLane::OneShot
-        || plan.retain_expression_context
     {
         return Err(ReceiverCause::Refused(Refusal::UnsupportedMode));
     }

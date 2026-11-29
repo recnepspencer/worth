@@ -18,6 +18,7 @@ mod field;
 mod optional_aspect;
 mod relation_absence;
 mod relation_identity;
+mod payload_projection;
 pub use expression_context::ApplicationQueryExpressionContextDenial;
 mod relation;
 
@@ -157,6 +158,7 @@ where
                     scalar_family: Field::Binding::SCALAR_FAMILY,
                     value_type: Field::Binding::IDENTITY,
                     presence: ApplicationQueryResultFieldPresence::Required,
+                    relation_field: false,
                 },
             ));
         self
@@ -189,6 +191,7 @@ where
                     scalar_family: Field::Binding::SCALAR_FAMILY,
                     value_type: Field::Binding::IDENTITY,
                     presence: ApplicationQueryResultFieldPresence::Optional,
+                    relation_field: false,
                 },
             ));
         self

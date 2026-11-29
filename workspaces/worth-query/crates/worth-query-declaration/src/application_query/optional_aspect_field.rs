@@ -105,6 +105,7 @@ impl<Query, Slot, Schema, Field: RecordSelection>
             scalar_family: Field::Binding::SCALAR_FAMILY,
             value_type: Field::Binding::IDENTITY,
             presence: self.presence(),
+            relation_field: false,
         }
     }
 }

@@ -63,15 +63,16 @@ where
     } = input;
     // Only the installed complete full-projection contract can close all tracked
     // fields, root predicates, nested endpoints and ordering within this Source.
-    if association
-        .access_contract()
-        .meaning()
-        .predicate_profile()
-        .is_err()
-    {
-        return Ok(None);
-    }
-    let Some(coverage) = selected.coverage() else {
+    let coverage = selected.coverage().filter(|_| {
+        association
+            .access_contract()
+            .meaning()
+            .predicate_profile()
+            .is_ok()
+    });
+    let Some(coverage) =
+        admit_footprint_coverage(coverage, root.adapter.requires_verified_footprint())?
+    else {
         return Ok(None);
     };
     proof.consult().map_err(Denial::Session)?;
@@ -131,4 +132,32 @@ where
     )
     .map_err(|_| Denial::ForeignSelection)?;
     Ok(Some(Arc::new(retained)))
+}
+
+fn admit_footprint_coverage(
+    coverage: Option<
+        &Arc<crate::domain_computation::primary_graph::access_strategy::coverage::RetainedCoverage>,
+    >,
+    required: bool,
+) -> Result<
+    Option<
+        &Arc<crate::domain_computation::primary_graph::access_strategy::coverage::RetainedCoverage>,
+    >,
+    Denial,
+> {
+    if coverage.is_none() && required {
+        Err(Denial::ForeignSelection)
+    } else {
+        Ok(coverage)
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn required_footprint_refuses_missing_runtime_coverage() {
+    assert!(matches!(
+        admit_footprint_coverage(None, true),
+        Err(Denial::ForeignSelection)
+    ));
+    assert!(matches!(admit_footprint_coverage(None, false), Ok(None)));
 }

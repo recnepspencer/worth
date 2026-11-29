@@ -146,25 +146,6 @@ impl From<ApplicationValueValidationDenial> for ApplicationValueDecodeDenial {
     }
 }
 
-impl std::fmt::Display for ApplicationValueEncodeDenial {
-    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        formatter.write_str(match self {
-            Self::Canonical { .. } => "The canonical value encoder refused the value.",
-            Self::Validation(_) => "The value failed validation.",
-            Self::CodecRejected { .. } => "The declared value codec refused the value.",
-        })
-    }
-}
-
-impl std::error::Error for ApplicationValueEncodeDenial {
-    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
-        match self {
-            Self::Canonical { cause, .. } => Some(cause),
-            _ => None,
-        }
-    }
-}
-
 impl std::fmt::Display for ApplicationValueDecodeDenial {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         formatter.write_str("The application value could not be decoded.")

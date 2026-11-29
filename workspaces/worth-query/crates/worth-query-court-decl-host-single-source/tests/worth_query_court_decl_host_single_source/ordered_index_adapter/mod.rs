@@ -1,9 +1,12 @@
 //! Public Decl+Host courts & 64-seed DST for `WorthQueryOrderedIndexAdapter`.
+mod authorization;
 mod courts;
 mod courts_edges;
 mod courts_rollback;
 mod dst;
 mod focus_interval;
+mod fold_court;
+mod footprint_court;
 mod harness;
 mod operations;
 mod queries;
@@ -61,6 +64,9 @@ impl Registration<DaymarkSchema> for Contracts {
             .application_query_binding::<FindTitlePrefixBinding>()
             .application_query(find_focus_overlap_query())
             .application_query_binding::<FindFocusOverlapBinding>()
+            .application_query(footprint_court::untracked_parent())
+            .application_query_binding::<footprint_court::UntrackedTitleBinding>()
+            .invariant(fold_court::definition())
             .managed_index(ApplicationManagedIndexDefinition::<
                 DaymarkSchema,
                 TitlePrefixIndex,
@@ -99,18 +105,25 @@ impl Registration<DaymarkSchema> for Contracts {
 }
 
 pub struct Contribution;
+#[derive(Default)]
+pub struct Configuration {
+    title_observer: Option<courts_rollback::TitlePassObserver>,
+    fold_records: Option<std::sync::Arc<fold_court::FoldRecords>>,
+    require_title_footprint: bool,
+}
+
 impl ApplicationSchemaContribution<DaymarkSchema> for Contribution {
     const IDENTITY: ApplicationSchemaContributionIdentity =
         ApplicationSchemaContributionIdentity::new("ordered-index-adapter.contribution.v1");
-    type Members = (Daymark, Contracts);
+    type Members = (Daymark, Contracts, authorization::EditorAuthorization);
 }
 impl WorthQueryApplicationContribution<DaymarkSchema> for Contribution {
-    type Configuration = Option<courts_rollback::TitlePassObserver>;
+    type Configuration = Configuration;
     fn configure(
-        observer: Option<courts_rollback::TitlePassObserver>,
+        configuration: Configuration,
         setup: &mut WorthQueryApplicationContributionSetup<'_, DaymarkSchema>,
     ) -> Result<(), WorthQueryPrimaryGraphInstallationDenial> {
-        if let Some(observer) = observer {
+        if let Some(observer) = configuration.title_observer {
             setup
                 .managed_index_provider::<TitlePrefixIndex, _>(WorthQueryOrderedIndexAdapter::new(
                     courts_rollback::ObservedTitlePrefixDomain::new(observer),
@@ -118,12 +131,16 @@ impl WorthQueryApplicationContribution<DaymarkSchema> for Contribution {
                 .with_predicate_routing()
                 .install()?;
         } else {
-            setup
+            let provider = setup
                 .managed_index_provider::<TitlePrefixIndex, _>(WorthQueryOrderedIndexAdapter::new(
                     TitlePrefixDomain,
                 ))
-                .with_predicate_routing()
-                .install()?;
+                .with_predicate_routing();
+            if configuration.require_title_footprint {
+                provider.require_verified_footprint().install()?;
+            } else {
+                provider.install()?;
+            }
         }
         setup
             .managed_index_provider::<FocusIntervalIndex, _>(WorthQueryOrderedIndexAdapter::new(
@@ -131,6 +148,7 @@ impl WorthQueryApplicationContribution<DaymarkSchema> for Contribution {
             ))
             .with_predicate_routing()
             .install()?;
+        fold_court::install_rule(setup, configuration.fold_records)?;
         setup.handler::<CreateTaskBinding, _>(CreateTaskHandler)?;
         setup.operation_body::<RenameTaskBinding>()?;
         setup.handler::<RescheduleTaskBinding, _>(RescheduleTaskHandler)?;
@@ -142,7 +160,7 @@ pub struct Program;
 impl ApplicationProgramDefinition<DaymarkSchema> for Program {
     type Contributions = (Contribution,);
     type Outputs = ApplicationProgramOutputs<ApplicationNoOutputGraph>;
-    type Rules = ApplicationRuleLeaf;
+    type Rules = fold_court::Rules;
     const IDENTITY: ApplicationProgramIdentity =
         ApplicationProgramIdentity::new("ordered-index-adapter.program.v1");
     fn feature_specs() -> Vec<ApplicationFeatureSpec> {
@@ -236,6 +254,12 @@ pub(super) fn seed_workspace(
         )
         .field(WorkspaceKeyField::at("WorkspaceKey"), "main".to_owned()),
     )?;
+    graph.bind_relation(WorthQueryApplicationRelationSeed::new(
+        authorization::WorkspaceEditor::reference(),
+        "operator-edits-main",
+        WorthQueryApplicationEntityKey::new("operator").unwrap(),
+        WorthQueryApplicationEntityKey::new("main").unwrap(),
+    ))?;
     for &(key, title, start_min, end_min) in initial_tasks {
         let id = format!("task-{key}");
         graph.bind_entity(
@@ -263,6 +287,19 @@ pub(super) fn install(
     memory_bytes: Option<u64>,
     work_ceiling: Option<u64>,
 ) -> Host {
+    install_configured(
+        initial_tasks,
+        limits(memory_bytes, work_ceiling),
+        Configuration::default(),
+    )
+    .unwrap()
+}
+
+fn install_configured(
+    initial_tasks: &[(u64, &str, i64, i64)],
+    app_limits: WorthQueryApplicationLimits,
+    configuration: Configuration,
+) -> Result<Host, WorthQueryApplicationPreparationDenial> {
     let declaration = DaymarkSchema::declaration().unwrap();
     let tasks: Vec<(u64, String, i64, i64)> = initial_tasks
         .iter()
@@ -274,9 +311,9 @@ pub(super) fn install(
             .validated_program()
             .unwrap(),
         declaration,
-        (None,),
+        (configuration,),
         ApplicationBuildIdentity::parse("7b7b7b7b-7b7b-7b7b-7b7b-7b7b7b7b7b7b").unwrap(),
-        limits(memory_bytes, work_ceiling),
+        app_limits,
         move |_, graph, installed| {
             let borrowed: Vec<(u64, &str, i64, i64)> = tasks
                 .iter()
@@ -285,5 +322,4 @@ pub(super) fn install(
             seed_workspace(graph, installed, &borrowed)
         },
     )
-    .unwrap()
 }

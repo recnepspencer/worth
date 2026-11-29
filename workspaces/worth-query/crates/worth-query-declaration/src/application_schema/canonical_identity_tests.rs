@@ -44,7 +44,6 @@ fn every_application_schema_member_family_changes_identity() {
             integrity: crate::facade::application_schema::ApplicationRelationIntegrity::same_context_unbounded_retain_dangling().into(),
         },
         principal_binding("PrincipalBinding"),
-        application_query("value"),
         ApplicationSchemaMember::ApplicationCapabilityContext {
             context: "Context".to_string(),
             context_type: portable("ContextType"),
@@ -157,8 +156,9 @@ fn mutation_precondition_family_and_target_change_schema_identity() {
 }
 
 #[test]
-fn application_query_meaning_changes_schema_identity() {
-    assert_ne!(
+fn standalone_application_query_meaning_is_revision_neutral() {
+    assert_eq!(identity(&[]), identity(&[application_query("value")]));
+    assert_eq!(
         identity(&[application_query("value")]),
         identity(&[application_query("renamed_value")])
     );

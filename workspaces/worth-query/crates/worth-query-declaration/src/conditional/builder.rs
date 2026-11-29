@@ -47,6 +47,27 @@ impl WorthQueryPortableConditionalNodeBuilder {
         }
     }
 
+    /// Select request-time evaluation with exact comparison and ephemeral,
+    /// uncached artifacts. Explicit setters may specialize these defaults.
+    pub fn dependency_driven(self) -> Self {
+        let relationship = match self.role {
+            WorthQueryConditionalNodeRole::Computed => WorthQueryOutputRelationship::IntermediateOnly,
+            WorthQueryConditionalNodeRole::WorkflowStage => WorthQueryOutputRelationship::IsWorkflowStageOutput,
+            WorthQueryConditionalNodeRole::OperationGate => WorthQueryOutputRelationship::IsOperationOutput,
+        };
+        self.required_context([])
+            .comparison(
+                WorthQueryComparatorRequirement::FoundationalContractEquivalence,
+                WorthQueryOutputEquivalenceRequirement::ExactCanonicalValue,
+            )
+            .artifact_policy(
+                WorthQueryArtifactReuseEquivalence::NotReusable,
+                WorthQueryMaintenancePosture::LazyUntilObserved,
+                WorthQueryArtifactPosture::Ephemeral,
+            )
+            .output_relationship(relationship)
+    }
+
     pub fn dependencies(
         mut self,
         dependencies: impl IntoIterator<Item = WorthQuerySemanticTruthDependency>,

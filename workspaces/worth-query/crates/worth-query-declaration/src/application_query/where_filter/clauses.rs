@@ -70,6 +70,9 @@ pub struct ApplicationQueryWhereFilterClauses<Query, Entity> {
     _entity: PhantomData<fn() -> Entity>,
 }
 
+/// Typed Boolean conjunction over one root or related entity.
+pub type FilterExpr<Query, Entity> = ApplicationQueryWhereFilterClauses<Query, Entity>;
+
 impl<Query, Entity> Default for ApplicationQueryWhereFilterClauses<Query, Entity> {
     fn default() -> Self {
         Self::new()
@@ -128,6 +131,20 @@ impl<Query, Entity> ApplicationQueryWhereFilterClauses<Query, Entity> {
             OPTIONAL,
         ));
         Ok(self)
+    }
+
+    /// Adds a comparison that participates only when the optional parameter is present.
+    pub fn when_some<Field, Parameter>(
+        self,
+        parameter: ApplicationQueryParameterRef<Query, Parameter, Field::Binding, true>,
+        field: Field,
+        op: ApplicationQueryComparisonOp,
+    ) -> Self
+    where
+        Field: RecordSelection<Entity = Entity>,
+        Field::Binding: ApplicationReadableScalarValueBinding,
+    {
+        self.and_compare_parameter(op, field, parameter)
     }
 
     /// Adds one typed comparison against an authored scalar constant.

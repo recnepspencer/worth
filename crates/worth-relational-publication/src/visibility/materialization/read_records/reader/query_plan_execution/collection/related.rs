@@ -58,6 +58,7 @@ impl CollectionRead<'_> {
             funding,
         )?;
         let mut scratch = funding.reserve(0)?;
+        let mut remaining = predicate.max_related.map(|cap| cap.get());
         let visited = projection.try_visit_adjacency_ids(
             funding.request,
             anchor,
@@ -78,6 +79,11 @@ impl CollectionRead<'_> {
                     }
                     RelationalAdjacencyVisit::Acquired => {}
                     RelationalAdjacencyVisit::Relation(id) => {
+                        if let Some(remaining) = &mut remaining {
+                            *remaining = remaining
+                                .checked_sub(1)
+                                .ok_or(QueryPlanDenial::RelatedCandidateLimit)?;
+                        }
                         funding.work(
                             projection
                                 .exact_relation_metadata_read_work_bound()

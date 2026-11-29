@@ -172,7 +172,16 @@ impl super::WorthQueryPrimaryGraphLayout {
 
     pub fn indexed_relation_field_contract_with_admission<E>(
         &self,
+        field: (&str, &str, &str),
+        admit: &mut impl FnMut(usize, &str) -> Result<(), E>,
+    ) -> Result<Option<&AspectContract>, E> {
+        self.relation_field_contract_with_admission(field, true, admit)
+    }
+
+    pub fn relation_field_contract_with_admission<E>(
+        &self,
         (relation, aspect, field): (&str, &str, &str),
+        indexed_only: bool,
         admit: &mut impl FnMut(usize, &str) -> Result<(), E>,
     ) -> Result<Option<&AspectContract>, E> {
         let relations = &self.relation_payload.relations;
@@ -186,7 +195,8 @@ impl super::WorthQueryPrimaryGraphLayout {
         };
         admit(aspect.fields.len(), field)?;
         Ok(aspect.fields.get(field).and_then(|field| {
-            (!matches!(field.equality, EqualityIndex::Unindexed)).then_some(&aspect.contract)
+            (!indexed_only || !matches!(field.equality, EqualityIndex::Unindexed))
+                .then_some(&aspect.contract)
         }))
     }
 }

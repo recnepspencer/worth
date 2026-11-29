@@ -85,8 +85,7 @@ fn touch_denial(cause: BridgeLiveTouchDenial) -> RelationalExecutionDenialCause 
 /// are owed on `pending`, so they survive a later failure in this batch.
 #[allow(clippy::too_many_arguments)]
 pub(super) fn deliver_authoritative_commits(
-    phase: &WorthQueryAdvancementPhase<'_>,
-
+    execution: worth_execution::ExecutionRequest<'_, '_>,
     bridge: &BridgeConditionalExecutionView<'_>,
     signal_basis: &BridgeConditionalSignalBasisBinding,
     clock: &worth_runtime_bridge::facade::BridgeManagedClockObservationParts<'_>,
@@ -106,9 +105,7 @@ pub(super) fn deliver_authoritative_commits(
         // Bridge deliveries only feed Signal-hosted nodes. Which wakes are
         // reconsidered is decided by the owner's retained touches.
         let mut delivered = match deliver_commit_dependencies(
-            phase
-                .request_for_owner(truth.owner_identity())
-                .expect("private conditional progression uses its admitted runtime"),
+            execution,
             bridge,
             signal_basis,
             touched.commit,
@@ -128,12 +125,33 @@ pub(super) fn deliver_authoritative_commits(
         delivered.append(&mut direct_for_commit);
         let routes =
             worth_runtime_bridge::facade::BridgeScopedDeliveryTouches::from_deliveries(&delivered);
-        let reset = bridge.notify_managed_input_change(clock, Some(touched.position), |record| {
-            !wakes.iter().any(|wake| {
-                wake.continuation_identity.is_some() && wake.due.source_record_identity() == record
-            }) && (touched.touches(&super::lifecycle::source_entity(record))
-                || routes.first_touch(record).is_some())
+        let touched_record = |record| {
+            touched.touches(&super::lifecycle::source_entity(record))
+                || routes.first_touch(record).is_some()
+        };
+        let lowering = signal_basis.installed_lowering_ref();
+        let watches_managed_source = lowering.semantic_dependencies().any(|dependency| {
+            matches!(
+                dependency.locality(),
+                worth_runtime_bridge::facade::BridgeSemanticLocality::ManagedSourceRecord
+            )
         });
+        let shared_input_changed =
+            routes.shared_input().is_some() || lowering.fixed_input_records().any(touched_record);
+        let input_changed =
+            |record| shared_input_changed || (watches_managed_source && touched_record(record));
+        let reset = bridge.notify_managed_input_change(
+            execution,
+            clock,
+            Some(touched.position),
+            input_changed,
+            |record| {
+                !wakes.iter().any(|wake| {
+                    wake.continuation_identity.is_some()
+                        && wake.due.source_record_identity() == record
+                })
+            },
+        );
         if let Err(cause) = reset {
             for delivery in &delivered {
                 pending.retain_direct(delivery.correspondence_receipt());
@@ -144,16 +162,13 @@ pub(super) fn deliver_authoritative_commits(
         }
         for wake in wakes.iter_mut().filter(|wake| {
             !bridge.managed_due_wake_was_rearmed(clock.binding, &wake.due)
-                && touched.touches(&super::lifecycle::source_entity(
-                    wake.due.source_record_identity(),
-                ))
+                && input_changed(wake.due.source_record_identity())
         }) {
+            // A shared change can invalidate the wake without touching its source record.
             let record = wake.due.source_record_identity();
             let triggering_correspondence = routes.first_touch(record);
             reconsider_retained_wake(
-                phase
-                    .request_for_owner(truth.owner_identity())
-                    .expect("private conditional progression uses its admitted runtime"),
+                execution,
                 bridge,
                 wake,
                 signal_basis,

@@ -87,6 +87,19 @@ impl<'a, S: ApplicationSchema, I: ApplicationManagedIndexBinding<S>>
         }
     }
 
+    pub(crate) const fn entity_id(&self) -> worth_relational::facade::identity::EntityId {
+        self.row.entity_id()
+    }
+
+    pub(crate) fn child_row<'child>(
+        &'child self,
+        row: WorthQueryApplicationProjectionRow<'child, S, Query<S, I>>,
+    ) -> WorthQueryManagedIndexSourceRow<'child, S, I> {
+        WorthQueryManagedIndexSourceRow::new(
+            row, self.slot, self.text, self.decode, self.control, self.execution,
+        )
+    }
+
     /// Lend admitted decoded text without copying or allowing its storage
     /// to escape the original invocation's parse reservation.
     pub fn with_text<FieldSlot, Entity, Aspect, Field, Output>(
@@ -203,7 +216,7 @@ impl<'a, S: ApplicationSchema, I: ApplicationManagedIndexBinding<S>>
             return Err(self.decode_stop().into());
         }
         let text = self.text.text(
-            self.slot,
+            (self.slot, self.entity_id()),
             slot_key,
             key_work,
             &self.execution,
@@ -221,11 +234,8 @@ impl<'a, S: ApplicationSchema, I: ApplicationManagedIndexBinding<S>>
         Ok(output)
     }
     fn decode_stop(&self) -> Stop {
-        self.control.refuse(Stop::ValueDecode(
-            self.decode
-                .denial()
-                .expect("failed installed decode latches refusal"),
-        ))
+        let stop = self.decode.denial().map(Stop::ValueDecode).unwrap_or(Stop::SourceSlotUnavailable);
+        self.control.refuse(stop)
     }
     fn check(&self) -> Result<(), Stop> {
         if self.decode.denial().is_some() {
@@ -245,7 +255,7 @@ impl<'a, S: ApplicationSchema, I: ApplicationManagedIndexBinding<S>> std::ops::D
 
 impl std::fmt::Display for WorthQueryManagedIndexTextReadDenial {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "managed Source text read denied: {self:?}")
+        f.write_str("managed Source text read denied")
     }
 }
 impl std::error::Error for WorthQueryManagedIndexTextReadDenial {

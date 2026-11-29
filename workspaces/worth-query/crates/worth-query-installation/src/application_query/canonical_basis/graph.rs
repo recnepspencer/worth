@@ -115,6 +115,9 @@ fn append_projections(
 ) {
     for (index, projection) in projections.iter().enumerate() {
         let path = format!("projection[{index}]");
+        if projection.is_relation_field() {
+            entries.push(text(format!("{path}.owner"), "relation"));
+        }
         entries.extend([
             text(format!("{path}.result-path"), projection.result_path()),
             text(format!("{path}.query-type"), projection.query_type()),

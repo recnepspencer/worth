@@ -159,10 +159,11 @@ fn write_selector(
             scalar_family,
             value_type,
             presence,
+            relation_field,
             projection_mask,
             diagnostic_mask,
         } => {
-            output.u16(2)?;
+            output.u16(if *relation_field { 10 } else { 2 })?;
             write_type_identity(output, query_type)?;
             write_type_identity(output, slot_type)?;
             output.text(entity)?;
@@ -244,7 +245,7 @@ fn decode_selector(
             projection_mask: decode_mask(input, budget)?,
             diagnostic_mask: decode_mask(input, budget)?,
         },
-        2 => ApplicationQueryDisclosureSelector::Field {
+        tag @ (2 | 10) => ApplicationQueryDisclosureSelector::Field {
             query_type: decode_type_identity(input)?,
             slot_type: decode_type_identity(input)?,
             entity: input.text()?.to_owned(),
@@ -254,6 +255,7 @@ fn decode_selector(
             scalar_family: foundational_aspect::decode_scalar_type(input)?,
             value_type: decode_type_identity(input)?,
             presence: super::field_presence::decode(input)?,
+            relation_field: tag == 10,
             projection_mask: decode_mask(input, budget)?,
             diagnostic_mask: decode_mask(input, budget)?,
         },

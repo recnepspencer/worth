@@ -38,9 +38,12 @@ pub struct WorthQueryInstalledGraphProjection {
     scalar_family: ScalarAspectType,
     value_type: WorthQueryPortableTypeIdentity,
     presence: ApplicationQueryResultFieldPresence,
+    relation_field: bool,
 }
 
 impl WorthQueryInstalledGraphProjection {
+    pub const fn is_relation_field(&self) -> bool { self.relation_field }
+
     pub fn slot_key_identity(&self) -> Arc<ApplicationQueryResultSlotKey> {
         Arc::clone(&self.slot_key)
     }

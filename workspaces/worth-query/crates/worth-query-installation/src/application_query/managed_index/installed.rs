@@ -65,6 +65,18 @@ impl<S: ApplicationSchema, I: ApplicationManagedIndexBinding<S>>
             .is_some_and(|actual| Arc::ptr_eq(&self.compiled, &actual))
     }
 
+    /// Installation-time assertion over every actual Parent of this index.
+    pub fn first_unverifiable_footprint(&self) -> Option<&str> {
+        let mut parents = self.compiled.parents.values();
+        let first = parents.next()?;
+        if !self.definition().maintenance().native_cold().is_some() {
+            return Some(first.access.meaning().parent_binding());
+        }
+        std::iter::once(first).chain(parents)
+            .find(|parent| parent.access.meaning().predicate_profile().is_err())
+            .map(|parent| parent.access.meaning().parent_binding())
+    }
+
     pub fn admits_parent<Q: ApplicationQueryBinding<S>>(
         &self,
         parent: &WorthQueryInstalledApplicationQueryBinding<S, Q>,

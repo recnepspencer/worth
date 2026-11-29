@@ -201,8 +201,8 @@
 //! assert_registered::<TitleIdx>();
 //! ```
 
-pub use crate::ordered_index::{
-    compare_text_fields, compare_text_metered, map_projection_denial, map_text_read_denial,
+pub use worth_query_execution::facade::ordered_index::{
+    AdmittedOrderedIndexFold, compare_text_fields, compare_text_metered, map_projection_denial, map_text_read_denial,
     prefix_bounds_may_match_field, prefix_bounds_may_match_metered, prefix_matches_text_field,
     prefix_order_metered, prefix_watch_bounds_may_match_field,
     prefix_watch_bounds_may_match_metered, read_ordered_field, root_summary, WorthQueryAxisEnvelope,
@@ -212,7 +212,7 @@ pub use crate::ordered_index::{
     WorthQueryBox3DF64, WorthQueryBox3DF64Binding, WorthQueryBox3DIndex, WorthQueryBox3DProbe,
     WorthQueryInterval1D, WorthQueryInterval1DBinding, WorthQueryInterval1DDomain,
     WorthQueryInterval1DEnvelope, WorthQueryInterval1DIndex, WorthQueryInterval1DProbe,
-    WorthQueryOrderedCoord, WorthQueryOrderedIndexAdapter, WorthQueryOrderedIndexDomain,
+    WorthQueryOrderedChildKey, WorthQueryOrderedCoord, WorthQueryOrderedIndexAdapter, WorthQueryOrderedIndexDomain,
     WorthQueryOrderedIndexNode, WorthQueryOrderedIndexPredicateDomain,
     WorthQueryOrderedIndexSources, WorthQueryOrderedKeyField, WorthQueryOrderedPrefixOrder,
     WorthQueryOrderedSlotBounds, WorthQueryOrderedTextKeyField, WorthQueryOrderedTextOrder,

@@ -7,9 +7,9 @@ use super::{AccountEntity, BoundedProjectionState, ProjectionReader};
 use crate::bank_projection::{missing_field, BankProjectionDenial};
 
 impl BoundedProjectionState {
-    pub(in crate::bank_projection) fn project_account<Operation>(
+    pub(in crate::bank_projection) fn project_account<Operation, const MUTABLE: bool>(
         &mut self,
-        reader: &mut ProjectionReader<'_, '_, Operation>,
+        reader: &mut ProjectionReader<'_, '_, Operation, MUTABLE>,
         entity: &AccountEntity,
     ) -> Result<AccountJournalRevision, BankProjectionDenial>
     where
@@ -21,9 +21,9 @@ impl BoundedProjectionState {
         self.project_account_with_identity(reader, entity, None)
     }
 
-    pub(in crate::bank_projection) fn project_admitted_account<Operation>(
+    pub(in crate::bank_projection) fn project_admitted_account<Operation, const MUTABLE: bool>(
         &mut self,
-        reader: &mut ProjectionReader<'_, '_, Operation>,
+        reader: &mut ProjectionReader<'_, '_, Operation, MUTABLE>,
         entity: &AccountEntity,
         expected: bank_domain::model::AccountId,
     ) -> Result<AccountJournalRevision, BankProjectionDenial>
@@ -36,9 +36,9 @@ impl BoundedProjectionState {
         self.project_account_with_identity(reader, entity, Some(expected))
     }
 
-    fn project_account_with_identity<Operation>(
+    fn project_account_with_identity<Operation, const MUTABLE: bool>(
         &mut self,
-        reader: &mut ProjectionReader<'_, '_, Operation>,
+        reader: &mut ProjectionReader<'_, '_, Operation, MUTABLE>,
         entity: &AccountEntity,
         admitted_identity: Option<bank_domain::model::AccountId>,
     ) -> Result<AccountJournalRevision, BankProjectionDenial>
@@ -104,9 +104,9 @@ impl BoundedProjectionState {
         Ok(revision)
     }
 
-    fn project_account_institution<Operation>(
+    fn project_account_institution<Operation, const MUTABLE: bool>(
         &mut self,
-        reader: &mut ProjectionReader<'_, '_, Operation>,
+        reader: &mut ProjectionReader<'_, '_, Operation, MUTABLE>,
         entity: &AccountEntity,
     ) -> Result<bank_domain::model::InstitutionId, BankProjectionDenial>
     where
@@ -133,9 +133,9 @@ impl BoundedProjectionState {
         Ok(id)
     }
 
-    fn project_account_ownership<Operation>(
+    fn project_account_ownership<Operation, const MUTABLE: bool>(
         &mut self,
-        reader: &mut ProjectionReader<'_, '_, Operation>,
+        reader: &mut ProjectionReader<'_, '_, Operation, MUTABLE>,
         entity: &AccountEntity,
         kind: AccountKind,
     ) -> Result<

@@ -33,6 +33,7 @@ pub enum QueryPlanDenial {
     Execution(Cause),
     Unavailable,
     InvalidCursor,
+    RelatedCandidateLimit,
     Expression(ExpressionDenial),
 }
 
@@ -159,7 +160,7 @@ fn execute<Snapshot>(
         .try_reserve_exact(count)
         .map_err(|_| Cause::AllocationFailed)?;
     memos.resize_with(count, TargetMemo::default);
-    let edge_fields = EdgeFieldSelection::prepare(pin, &plan.scope, funding)?;
+    let edge_fields = EdgeFieldSelection::prepare(pin, &plan.scope, &mut read, funding)?;
     let mut predicates = PredicateState {
         root_constants: None,
         memos,

@@ -88,6 +88,8 @@ pub(super) fn admit<'a>(
         expected: admission.expected(predicate.expected())?,
         direction: related.direction(),
         target_kind,
+        max_related: related.max_related(),
+        target: admission.related_target(related)?,
         polarity: match related.polarity() {
             ApplicationQueryRelatedPolarity::Exists => QueryRelatedPolarity::Exists,
             ApplicationQueryRelatedPolarity::Absent => QueryRelatedPolarity::NotExists,

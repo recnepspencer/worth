@@ -24,7 +24,7 @@ crate::worth_query_structured_value_binding!(
 );
 
 #[test]
-fn nested_relation_cardinality_changes_schema_identity() {
+fn query_relation_cardinality_is_revision_neutral() {
     let optional = identity(&[application_query_with_relation(
         ApplicationQueryCardinality::OptionalOne,
     )]);
@@ -35,9 +35,9 @@ fn nested_relation_cardinality_changes_schema_identity() {
         ApplicationQueryCardinality::Many,
     )]);
 
-    assert_ne!(optional, one);
-    assert_ne!(one, many);
-    assert_ne!(optional, many);
+    assert_eq!(optional, one);
+    assert_eq!(one, many);
+    assert_eq!(optional, many);
 }
 
 fn application_query_with_relation(

@@ -69,22 +69,38 @@ fn write_field(
     output.text(field.output_name())?;
     foundational_aspect::write_scalar_type(output, field.scalar_family())?;
     output.text(field.value_type())?;
-    super::field_presence::write(output, field.presence())
+    if field.is_relation_field() {
+        if field.presence() != worth_query_declaration::facade::application_query::ApplicationQueryResultFieldPresence::Required {
+            return Err(Denial::new(Kind::InvalidRecordShape));
+        }
+        output.u16(4)
+    } else {
+        super::field_presence::write(output, field.presence())
+    }
 }
 
 fn decode_field(input: &mut BinaryInput<'_>) -> Result<ApplicationQueryResultField, Denial> {
+    use worth_query_declaration::facade::application_query::ApplicationQueryResultFieldPresence as Presence;
+    let query_type = decode_type_identity(input)?;
+    let slot_type = decode_type_identity(input)?;
+    let entity = input.text()?.to_owned();
+    let aspect = input.text()?.to_owned();
+    let field = input.text()?.to_owned();
+    let output_name = input.text()?.to_owned();
+    let scalar_family = foundational_aspect::decode_scalar_type(input)?;
+    let value_type = decode_type_identity(input)?;
+    let (presence, relation_field) = match input.u16()? {
+        1 => (Presence::Required, false),
+        2 => (Presence::Optional, false),
+        3 => (Presence::OptionalAspect, false),
+        4 => (Presence::Required, true),
+        _ => return Err(Denial::new(Kind::UnsupportedRecordVariant)),
+    };
     Ok(ApplicationQueryResultField::from_untrusted_parts(
         ARCHIVE_DECODE,
         WorthQueryPortableApplicationQueryResultFieldParts {
-            query_type: decode_type_identity(input)?,
-            slot_type: decode_type_identity(input)?,
-            entity: input.text()?.to_owned(),
-            aspect: input.text()?.to_owned(),
-            field: input.text()?.to_owned(),
-            output_name: input.text()?.to_owned(),
-            scalar_family: foundational_aspect::decode_scalar_type(input)?,
-            value_type: decode_type_identity(input)?,
-            presence: super::field_presence::decode(input)?,
+            query_type, slot_type, entity, aspect, field, output_name, scalar_family,
+            value_type, presence, relation_field,
         },
     ))
 }

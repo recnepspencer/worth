@@ -16,6 +16,7 @@ fn contract(
         value_type: WorthQueryPortableTypeIdentity::from_untrusted(ARCHIVE_DECODE, names[4].into()),
         scalar_family: family,
         presence,
+        relation_field: false,
     }
 }
 #[test]

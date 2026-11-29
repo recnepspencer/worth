@@ -145,3 +145,37 @@ fn filtered_shape(absent: bool) -> ApplicationQueryResultShape {
         },
     )
 }
+
+#[test]
+fn relation_payload_field_keeps_its_owner_across_the_archive() {
+    use worth_query_declaration::facade::application_query::{
+        ApplicationQueryResultField, ApplicationQueryResultFieldPresence,
+        WorthQueryPortableApplicationQueryResultFieldParts,
+    };
+    let identity = |value: &str| {
+        WorthQueryPortableTypeIdentity::from_untrusted(ARCHIVE_DECODE, value.to_owned())
+    };
+    let source = ApplicationQueryResultField::from_untrusted_parts(
+        ARCHIVE_DECODE,
+        WorthQueryPortableApplicationQueryResultFieldParts {
+            query_type: identity("package.payload.query"),
+            slot_type: identity("package.payload.slot"),
+            entity: "RootAllChild".to_owned(),
+            aspect: "EdgeFacts".to_owned(),
+            field: "weight".to_owned(),
+            output_name: "weight".to_owned(),
+            scalar_family: ScalarAspectType::String,
+            value_type: identity("package.payload.value"),
+            presence: ApplicationQueryResultFieldPresence::Required,
+            relation_field: true,
+        },
+    );
+    let mut output = BinaryOutput::with_capacity(256);
+    super::write_field(&mut output, &source).unwrap();
+    let bytes = output.into_bytes();
+    let mut input = BinaryInput::new(&bytes);
+    let decoded = super::decode_field(&mut input).unwrap();
+    assert!(input.is_finished());
+    assert!(decoded.is_relation_field());
+    assert_eq!(decoded, source);
+}

@@ -94,8 +94,8 @@ pub(super) fn append_member(
         | ApplicationSchemaMember::PrincipalBinding { .. } => {
             schema::append_schema_member(basis, &prefix, member)
         }
-        ApplicationSchemaMember::ApplicationQuery { .. }
-        | ApplicationSchemaMember::ApplicationHistoryQuery { .. }
+        ApplicationSchemaMember::ApplicationQuery { .. } => {}
+        ApplicationSchemaMember::ApplicationHistoryQuery { .. }
         | ApplicationSchemaMember::ApplicationQueryInspection { .. }
         | ApplicationSchemaMember::ApplicationCapability { .. }
         | ApplicationSchemaMember::ApplicationCapabilityContext { .. }

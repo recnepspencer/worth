@@ -13,6 +13,7 @@ use worth_query_declaration::facade::{
     application_schema::{ApplicationSchema, ApplicationStructuredValueBinding},
 };
 use worth_query_execution::facade::primary_graph::{
+    BridgeLiveSubscriptionOptions, BridgeLiveSubscriptionWake,
     WorthQueryApplicationProjection, WorthQueryApplicationQueryAccessContext,
     WorthQueryApplicationReadObservation, WorthQueryPrimaryGraphApplicationRuntime,
     WorthQueryPrincipalResolutionMode, WorthQueryProductQueryControls,
@@ -22,6 +23,8 @@ use super::{WorthQueryApplicationRequest, WorthQueryApplicationRequestQueryDenia
 
 pub(in crate::application_entry) mod admitted;
 mod continuation;
+mod collection;
+pub use collection::WorthQueryCollectionShapingDenial;
 mod governance;
 mod governed;
 mod governed_history;
@@ -56,6 +59,8 @@ pub struct WorthQueryApplicationQueryRequest<'application, 'principal, 'scope, S
     limits: Option<NonZeroUsize>,
     retain_expression_context: bool,
     retain_projection_for_inspection: bool,
+    watch_options: Option<BridgeLiveSubscriptionOptions>,
+    watch_wake: Option<Arc<BridgeLiveSubscriptionWake>>,
     root_window:
         Option<worth_query_execution::facade::primary_graph::WorthQueryApplicationRootWindow>,
 }
@@ -81,6 +86,8 @@ where
             limits: None,
             retain_expression_context: false,
             retain_projection_for_inspection: false,
+            watch_options: None,
+            watch_wake: None,
             root_window: None,
         }
     }
@@ -125,12 +132,18 @@ where
         WorthQueryApplicationProjectionRetentionRequest::new(self)
     }
 
+    /// Retain an admitted expression context with the next query result.
+    pub fn retain_expression_context(mut self) -> Self {
+        self.retain_expression_context = true;
+        self
+    }
+
     /// Executes an exactly-one query and retains its native expression record
     /// on the observed source, before the application result projector runs.
     /// Incomplete disclosure or unsupported scalar/unit meaning refuses the
     /// request. The context grants no read or mutation permission.
     pub fn execute_with_expression_context(
-        mut self,
+        self,
     ) -> Result<
         WorthQueryPublishedApplicationResult<
             <Intent::Binding as ApplicationQueryBinding<Schema>>::Query,
@@ -144,8 +157,7 @@ where
         <<Intent::Binding as ApplicationQueryBinding<Schema>>::ResultBinding as ApplicationStructuredValueBinding>::Value:
             WorthQueryApplicationProjection<Schema, <Intent::Binding as ApplicationQueryBinding<Schema>>::Query>,
 {
-        self.retain_expression_context = true;
-        self.execute()
+        self.retain_expression_context().execute()
     }
 
     pub fn execute(

@@ -147,7 +147,7 @@ pub struct ApplicationQueryDefinition<Schema, Query, Parameters, QueryResult, Sc
     pub(super) authorization: ApplicationQueryAuthorizationRequirement,
     pub(super) basis_support: ApplicationQueryBasisSupport,
     pub(super) lanes: ApplicationQueryLaneEligibility,
-    _marker: PhantomData<fn(Parameters) -> (Schema, Query, QueryResult, Scope)>,
+    _marker: PhantomData<fn() -> (Schema, Query, Parameters, QueryResult, Scope)>,
 }
 
 impl<Schema, Query, Parameters, QueryResult, Scope>

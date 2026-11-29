@@ -9,9 +9,9 @@ use super::{
 use crate::bank_projection::BankProjectionDenial;
 
 impl BoundedProjectionState {
-    pub(in crate::bank_projection) fn project_account_by_id<Operation>(
+    pub(in crate::bank_projection) fn project_account_by_id<Operation, const MUTABLE: bool>(
         &mut self,
-        reader: &mut ProjectionReader<'_, '_, Operation>,
+        reader: &mut ProjectionReader<'_, '_, Operation, MUTABLE>,
         id: AccountId,
     ) -> Result<AccountEntity, BankProjectionDenial>
     where
@@ -25,9 +25,9 @@ impl BoundedProjectionState {
         Ok(account)
     }
 
-    pub(in crate::bank_projection) fn project_principal<Operation>(
+    pub(in crate::bank_projection) fn project_principal<Operation, const MUTABLE: bool>(
         &mut self,
-        reader: &mut ProjectionReader<'_, '_, Operation>,
+        reader: &mut ProjectionReader<'_, '_, Operation, MUTABLE>,
         id: BankPrincipalId,
     ) -> Result<PrincipalEntity, BankProjectionDenial>
 where {
@@ -45,9 +45,9 @@ where {
         Ok(principal)
     }
 
-    pub(in crate::bank_projection) fn project_business<Operation>(
+    pub(in crate::bank_projection) fn project_business<Operation, const MUTABLE: bool>(
         &mut self,
-        reader: &mut ProjectionReader<'_, '_, Operation>,
+        reader: &mut ProjectionReader<'_, '_, Operation, MUTABLE>,
         id: BusinessId,
     ) -> Result<BusinessEntity, BankProjectionDenial>
 where {
@@ -65,9 +65,9 @@ where {
         Ok(business)
     }
 
-    pub(in crate::bank_projection) fn project_admitted_business<Operation>(
+    pub(in crate::bank_projection) fn project_admitted_business<Operation, const MUTABLE: bool>(
         &mut self,
-        reader: &mut ProjectionReader<'_, '_, Operation>,
+        reader: &mut ProjectionReader<'_, '_, Operation, MUTABLE>,
         business: &BusinessEntity,
         expected: BusinessId,
     ) -> Result<(), BankProjectionDenial>
@@ -81,9 +81,12 @@ where {
         Ok(())
     }
 
-    pub(in crate::bank_projection) fn project_admitted_institution<Operation>(
+    pub(in crate::bank_projection) fn project_admitted_institution<
+        Operation,
+        const MUTABLE: bool,
+    >(
         &mut self,
-        reader: &mut ProjectionReader<'_, '_, Operation>,
+        reader: &mut ProjectionReader<'_, '_, Operation, MUTABLE>,
         institution: &InstitutionEntity,
         expected: InstitutionId,
     ) -> Result<(), BankProjectionDenial>
@@ -100,9 +103,9 @@ where {
         Ok(())
     }
 
-    pub(in crate::bank_projection) fn project_primary_account<Operation>(
+    pub(in crate::bank_projection) fn project_primary_account<Operation, const MUTABLE: bool>(
         &mut self,
-        reader: &mut ProjectionReader<'_, '_, Operation>,
+        reader: &mut ProjectionReader<'_, '_, Operation, MUTABLE>,
         principal: &PrincipalEntity,
     ) -> Result<Option<AccountEntity>, BankProjectionDenial>
     where
@@ -116,9 +119,9 @@ where {
         self.project_optional_related_account(reader, relations, "PersonalOwner")
     }
 
-    pub(in crate::bank_projection) fn project_business_account<Operation>(
+    pub(in crate::bank_projection) fn project_business_account<Operation, const MUTABLE: bool>(
         &mut self,
-        reader: &mut ProjectionReader<'_, '_, Operation>,
+        reader: &mut ProjectionReader<'_, '_, Operation, MUTABLE>,
         business: &BusinessEntity,
     ) -> Result<Option<AccountEntity>, BankProjectionDenial>
     where
@@ -132,9 +135,12 @@ where {
         self.project_optional_related_account(reader, relations, "BusinessAccount")
     }
 
-    pub(in crate::bank_projection) fn project_institution_cash_account<Operation>(
+    pub(in crate::bank_projection) fn project_institution_cash_account<
+        Operation,
+        const MUTABLE: bool,
+    >(
         &mut self,
-        reader: &mut ProjectionReader<'_, '_, Operation>,
+        reader: &mut ProjectionReader<'_, '_, Operation, MUTABLE>,
         institution: &InstitutionEntity,
     ) -> Result<AccountEntity, BankProjectionDenial>
     where
@@ -159,9 +165,9 @@ where {
         Ok(account)
     }
 
-    fn project_optional_related_account<Operation, Relation>(
+    fn project_optional_related_account<Operation, Relation, const MUTABLE: bool>(
         &mut self,
-        reader: &mut ProjectionReader<'_, '_, Operation>,
+        reader: &mut ProjectionReader<'_, '_, Operation, MUTABLE>,
         relations: Vec<
             worth_query_host::facade::primary_graph::WorthQueryInvariantRelation<
                 BankSchema,

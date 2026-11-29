@@ -154,6 +154,7 @@ pub fn same_footprint_membership(
     };
     if !same_entities(&left.entities, &right.entities)
         || left.member_groups != right.member_groups
+        || left.relation_fields != right.relation_fields
         || !same_fields(&left.aspects, &right.aspects)
         || !same_adjacencies(&left.adjacencies, &right.adjacencies)
     {

@@ -52,6 +52,7 @@ pub struct QueryRelatedPredicate<'a> {
     pub relation_kind: KindId,
     pub direction: RelationalAdjacencyDirection,
     pub polarity: QueryRelatedPolarity,
+    pub max_related: Option<std::num::NonZeroU32>,
     pub target_kind: KindId,
     pub target: QueryRowPredicate<'a>,
 }
@@ -64,7 +65,9 @@ pub struct QueryRelationFieldPredicate<'a> {
     pub expected: &'a AspectValue,
     pub direction: worth_foundational::facade::RelationDirection,
     pub polarity: QueryRelatedPolarity,
+    pub max_related: Option<std::num::NonZeroU32>,
     pub target_kind: KindId,
+    pub target: QueryRowPredicate<'a>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

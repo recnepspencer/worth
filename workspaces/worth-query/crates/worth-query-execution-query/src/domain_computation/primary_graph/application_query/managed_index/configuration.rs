@@ -150,12 +150,13 @@ impl<S: ApplicationSchema + 'static> ManagedIndexProviderCatalog<S> {
         owner: &str,
         provider: P,
         refinement: Option<super::refinement::RefinementCallbacks<S, I, P>>,
+        require_verified_footprint: bool,
     ) -> Result<(), Denial>
     where
         I: ApplicationManagedIndexBinding<S>,
         P: WorthQueryManagedIndexProvider<S, I>,
     {
-        self.register_shared::<I, P>(schema, owner, Arc::new(provider), None, refinement)
+        self.register_shared::<I, P>(schema, owner, Arc::new(provider), None, refinement, require_verified_footprint)
     }
 
     pub fn register_predicate<I, P>(
@@ -164,6 +165,7 @@ impl<S: ApplicationSchema + 'static> ManagedIndexProviderCatalog<S> {
         owner: &str,
         provider: P,
         refinement: Option<super::refinement::RefinementCallbacks<S, I, P>>,
+        require_verified_footprint: bool,
     ) -> Result<(), Denial>
     where
         I: ApplicationManagedIndexBinding<S>,
@@ -179,7 +181,7 @@ impl<S: ApplicationSchema + 'static> ManagedIndexProviderCatalog<S> {
             bindings: schema.value_bindings().clone(),
             refinement,
         });
-        self.register_shared::<I, P>(schema, owner, provider, Some(predicate), refinement)
+        self.register_shared::<I, P>(schema, owner, provider, Some(predicate), refinement, require_verified_footprint)
     }
 
     fn register_shared<I, P>(
@@ -189,6 +191,7 @@ impl<S: ApplicationSchema + 'static> ManagedIndexProviderCatalog<S> {
         provider: Arc<P>,
         predicate: Option<Arc<dyn super::predicate::PredicateFactory>>,
         refinement: Option<super::refinement::RefinementCallbacks<S, I, P>>,
+        require_verified_footprint: bool,
     ) -> Result<(), Denial>
     where
         I: ApplicationManagedIndexBinding<S>,
@@ -203,6 +206,11 @@ impl<S: ApplicationSchema + 'static> ManagedIndexProviderCatalog<S> {
         let installed = schema
             .installed_managed_index::<I>()
             .map_err(|_| Denial::new(Kind::ManagedIndexProviderMeaningMismatch, I::NAME))?;
+        if require_verified_footprint
+            && let Some(parent) = installed.first_unverifiable_footprint()
+        {
+            return Err(Denial::new(Kind::ManagedIndexProviderMeaningMismatch, parent));
+        }
         if refinement.is_some_and(|actual| {
             installed.definition().refinement() != Some(&actual.meaning.meaning())
         }) {
@@ -232,6 +240,7 @@ impl<S: ApplicationSchema + 'static> ManagedIndexProviderCatalog<S> {
             provider,
             predicate,
             refinement,
+            require_verified_footprint,
             coverage: crate::domain_computation::primary_graph::access_strategy::coverage::CoverageVerifier::new(),
             bindings: schema.value_bindings().clone(),
         });

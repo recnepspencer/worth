@@ -12,10 +12,12 @@ use worth_execution::{
 use worth_query_declaration::facade::application_query::ApplicationQueryResultSlotKey as Key;
 use worth_query_installation::facade::WorthQueryInstalledApplicationValueBinding as Binding;
 
+type SourceOccurrence = (Slot, worth_relational::facade::identity::EntityId);
+
 #[derive(Default)]
 pub struct SourceText {
     bindings: RefCell<ExecutionOrderedMap<Arc<Key>, Arc<Binding>>>,
-    values: RefCell<ExecutionOrderedMap<(Slot, Arc<Key>), Arc<TextBacking>>>,
+    values: RefCell<ExecutionOrderedMap<(SourceOccurrence, Arc<Key>), Arc<TextBacking>>>,
 }
 
 pub struct TextBacking {
@@ -56,14 +58,14 @@ impl SourceText {
 
     pub fn text(
         &self,
-        slot: Slot,
+        occurrence: SourceOccurrence,
         key: &Arc<Key>,
         key_work: usize,
         execution: &ExecutionRequest<'_, '_>,
         control: &Control<'_>,
         read: impl FnOnce() -> Result<String, Stop>,
     ) -> Result<Arc<TextBacking>, Stop> {
-        let key = (slot, Arc::clone(key));
+        let key = (occurrence, Arc::clone(key));
         let found = {
             let values = self.values.borrow();
             ordered_storage::lookup(control, values.len(), key_work)?;

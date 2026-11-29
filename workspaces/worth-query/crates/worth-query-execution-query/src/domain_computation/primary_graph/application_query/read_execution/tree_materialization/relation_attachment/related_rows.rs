@@ -143,6 +143,8 @@ pub(super) fn attach_related_rows(
         collection_selection,
     )?;
     attach_occurrences(&mut children, &selected_targets, subject, work)?;
+    super::payload::attach(execution, &read.projection, graph, contract, governance,
+        relation, relation_kind, &mut children, &selected_targets, (parents, &counts), work)?;
     distribute_relation_rows(
         parents,
         relation,

@@ -30,6 +30,7 @@ mod output_availability;
 pub use indexed_selection::resolution_denial;
 mod derived_relation;
 mod prepared_selection;
+mod relation_field;
 mod prior_member;
 mod structural_walk;
 

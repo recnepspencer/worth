@@ -78,7 +78,7 @@ fn admitted_schema_budget_covers_every_declaration_family() {
     assert_eq!(
         index.assert_admitted_declaration_budgets(),
         crate::declaration_budget_tests::required_families(),
-        "every compiler-enumerated declaration family must reach this real schema"
+        "every retained declaration family must reach this installed schema"
     );
 }
 

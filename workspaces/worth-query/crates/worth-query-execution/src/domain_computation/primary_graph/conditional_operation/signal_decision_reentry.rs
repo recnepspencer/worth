@@ -4,9 +4,13 @@ use worth_runtime_bridge::facade::{
     BridgeManagedConditionalExecutionRequest, BridgeManagedDueWake,
 };
 
+use super::application_operation_reentry::WorthQueryTemporalControlStop;
+
 pub use worth_query_execution_query::facade::domain_computation::primary_graph::conditional_operation::WorthQueryConditionalTruthBasis;
 
 mod retained_decision;
+#[cfg(test)]
+mod tests;
 pub(super) use retained_decision::{
     ConditionalWakeProgress, WorthQueryOperationBackpressureCause,
     WorthQueryRetainedConditionalDecision,
@@ -35,6 +39,54 @@ pub(super) struct WorthQueryRetainedConditionalWake {
     pub(super) original_retry_finish_confirmed: Option<bool>,
     pub(super) application_admission_canonical_work:
         worth_query_installation::facade::WorthQueryCanonicalWorkEvidence,
+}
+
+impl WorthQueryRetainedConditionalWake {
+    pub(super) fn awaiting_reentry(&self) -> Option<&BridgeManagedDueWake> {
+        // Retryable wakes must survive snapshot changes even after acquiring a continuation.
+        // Settled and terminal wakes stay closed, and custody follows its own recovery path.
+        match &self.decision {
+            WorthQueryRetainedConditionalDecision::Evaluated(
+                _,
+                Progress::Eligible
+                | Progress::Suppressed
+                | Progress::Deferred
+                | Progress::ProductStale(_)
+                | Progress::Retryable(_)
+                | Progress::CommitRetryable(_)
+                | Progress::ExecutionControlRetryable(_)
+                | Progress::Backpressured(_)
+                | Progress::NoEffect(_)
+                | Progress::ControlStopped(
+                    WorthQueryTemporalControlStop::Cancelled
+                    | WorthQueryTemporalControlStop::TimedOut,
+                ),
+            ) => Some(&self.due),
+            WorthQueryRetainedConditionalDecision::Failed(denial)
+                if matches!(
+                    denial.kind(),
+                    worth_runtime_bridge::facade::BridgeConditionalDenialKind::ExecutionDenied(_)
+                ) =>
+            {
+                Some(&self.due)
+            }
+            WorthQueryRetainedConditionalDecision::Evaluated(
+                _,
+                Progress::Committed(_)
+                | Progress::AlreadyCommitted(_)
+                | Progress::RetiredNoEffect
+                | Progress::Indeterminate(_)
+                | Progress::CleanupRequired(_)
+                | Progress::TerminalFailure(_)
+                | Progress::ControlStopped(WorthQueryTemporalControlStop::Authorization(_))
+                | Progress::PreparationPending(_)
+                | Progress::PreparationRefused(_)
+                | Progress::ProductUnpublished(_, _),
+            )
+            | WorthQueryRetainedConditionalDecision::InterruptedDuringReentry
+            | WorthQueryRetainedConditionalDecision::Failed(_) => None,
+        }
+    }
 }
 
 #[derive(Clone, Copy, Default)]

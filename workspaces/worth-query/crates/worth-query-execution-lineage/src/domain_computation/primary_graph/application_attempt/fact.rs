@@ -16,6 +16,7 @@ pub mod managed_source_read;
 pub mod movement;
 pub mod persistent_group;
 pub mod persistent_name_history;
+pub mod relation_field;
 pub mod retirement_equality;
 pub mod source_currentness;
 pub mod source_read_authorization;
@@ -56,6 +57,7 @@ pub struct WorthQueryApplicationObservedRelation {
 
 #[derive(Clone, Debug, Eq, Ord, PartialEq, PartialOrd)]
 pub enum WorthQueryApplicationFactKey {
+    RelationField(relation_field::RelationFieldRead),
     StructuralWalk(super::super::structural_walk::StructuralWalkKey),
     Aggregate(super::super::aggregate_observation::AggregateKey),
     ComponentSelection(super::super::component_selection::ComponentSelectionKey),
@@ -96,6 +98,7 @@ pub enum WorthQueryApplicationFactKey {
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum WorthQueryApplicationObservedFact {
+    RelationFieldRevision(relation_field::RelationFieldRevision),
     /// Actual conventional Source permission, independently retained and checked.
     SourceReadAuthorization {
         observation: std::sync::Arc<SourceReadAuthorization>,

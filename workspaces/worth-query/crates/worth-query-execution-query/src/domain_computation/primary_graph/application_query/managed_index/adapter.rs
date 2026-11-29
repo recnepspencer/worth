@@ -14,6 +14,7 @@ use worth_query_declaration::facade::{
 use worth_query_installation::facade::WorthQueryInstalledManagedIndex;
 
 mod execution;
+mod fold;
 mod history;
 pub use execution::ErasedIndexExecutor;
 
@@ -29,6 +30,7 @@ where
     ) -> Result<(), WorthQueryManagedIndexStop>;
     fn installed(&self) -> &WorthQueryInstalledManagedIndex<S, I>;
     fn coverage_authority(&self) -> &worth_proof::ManagedIndexCoverageAuthority;
+    fn requires_verified_footprint(&self) -> bool;
     fn realized_authority(&self) -> worth_proof::RealizedFootprintAuthority;
     fn verify_realized(
         &self,
@@ -45,6 +47,13 @@ where
         execution: &ExecutionRequest<'_, '_>,
         frame: CoverageFrame<'frame, 'loan>,
     ) -> Result<CandidateSelection<'frame, 'loan>, WorthQueryManagedIndexWorkDenial>;
+    fn fold(
+        &self,
+        execution: &ExecutionRequest<'_, '_>,
+        payload: &(dyn Any + Send + Sync),
+        budget: Option<&worth_relational::facade::runtime::CustomInvariantReadBudget<'_>>,
+        output: &mut dyn Any,
+    ) -> Result<(), WorthQueryManagedIndexWorkDenial>;
     fn historical_candidate_relevant(
         &self,
         execution: &ExecutionRequest<'_, '_>,
@@ -73,6 +82,7 @@ pub struct TypedIndexProvider<
     pub predicate: Option<Arc<dyn super::predicate::PredicateFactory>>,
     pub refinement: Option<refinement::RefinementCallbacks<S, I, P>>,
     pub coverage: CoverageVerifier,
+    pub require_verified_footprint: bool,
     pub bindings:
         worth_query_installation::facade::WorthQueryInstalledApplicationValueBindingCatalog,
 }
@@ -100,6 +110,10 @@ where
     fn coverage_authority(&self) -> &worth_proof::ManagedIndexCoverageAuthority {
         self.coverage.authority()
     }
+    fn requires_verified_footprint(&self) -> bool {
+        self.require_verified_footprint
+    }
+
     fn realized_authority(&self) -> worth_proof::RealizedFootprintAuthority {
         self.coverage.realized_authority()
     }
@@ -273,6 +287,16 @@ where
             }
         })
     }
+    fn fold(
+        &self,
+        execution: &ExecutionRequest<'_, '_>,
+        payload: &(dyn Any + Send + Sync),
+        budget: Option<&worth_relational::facade::runtime::CustomInvariantReadBudget<'_>>,
+        output: &mut dyn Any,
+    ) -> Result<(), WorthQueryManagedIndexWorkDenial> {
+        fold::read(self, execution, payload, budget, output)
+    }
+
     fn historical_candidate_relevant(
         &self,
         execution: &ExecutionRequest<'_, '_>,

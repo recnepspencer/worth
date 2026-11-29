@@ -119,27 +119,38 @@ impl<Schema, Query, Parameters, QueryResult, Scope>
     /// Narrows candidate rows to those having ZERO related live target records
     /// matching `predicate` (`NOT EXISTS`).
     pub fn where_no_related<Root, Target>(
-        mut self,
+        self,
         predicate: ApplicationQueryRelatedPredicate<Schema, Query, Root, Target>,
     ) -> Self {
-        let (meaning, fields, invalid) =
-            predicate.into_parts(ApplicationQueryRelatedPolarity::Absent);
-        if invalid {
-            self.unit_bearing_literal_predicate = true;
-        }
-        self.definition.field_expectations.extend(fields);
-        self.definition.related_predicates.push(meaning);
-        self
+        self.with_related(predicate, ApplicationQueryRelatedPolarity::Absent, None)
+    }
+
+    /// Establishes absence within a per-root cap on related candidates.
+    /// If absence needs another candidate, execution refuses the read.
+    pub fn where_none<Root, Target>(
+        self,
+        predicate: ApplicationQueryRelatedPredicate<Schema, Query, Root, Target>,
+        max_related: std::num::NonZeroU32,
+    ) -> Self {
+        self.with_related(predicate, ApplicationQueryRelatedPolarity::Absent, Some(max_related))
     }
 
     /// Narrows candidate rows to those having AT LEAST ONE related live target
     /// record matching `predicate` (`EXISTS`).
     pub fn where_related_exists<Root, Target>(
-        mut self,
+        self,
         predicate: ApplicationQueryRelatedPredicate<Schema, Query, Root, Target>,
     ) -> Self {
-        let (meaning, fields, invalid) =
-            predicate.into_parts(ApplicationQueryRelatedPolarity::Exists);
+        self.with_related(predicate, ApplicationQueryRelatedPolarity::Exists, None)
+    }
+
+    fn with_related<Root, Target>(
+        mut self,
+        predicate: ApplicationQueryRelatedPredicate<Schema, Query, Root, Target>,
+        polarity: ApplicationQueryRelatedPolarity,
+        max_related: Option<std::num::NonZeroU32>,
+    ) -> Self {
+        let (meaning, fields, invalid) = predicate.into_parts(polarity, max_related);
         if invalid {
             self.unit_bearing_literal_predicate = true;
         }

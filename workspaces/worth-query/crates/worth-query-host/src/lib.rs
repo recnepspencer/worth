@@ -369,7 +369,6 @@ mod funded_input_contract;
 mod local_calendar;
 mod logical_member_contract;
 mod no_source_tree_contract;
-mod ordered_index;
 mod ordinary_contract;
 mod principal_registry;
 mod producer_stop_contract;

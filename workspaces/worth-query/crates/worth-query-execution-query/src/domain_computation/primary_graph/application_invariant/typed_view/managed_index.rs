@@ -165,3 +165,24 @@ where
             .map_err(WorthQueryManagedIndexInvariantDenial::Native)?
     }
 }
+
+impl<S, I> WorthQueryInvariantManagedIndexRead<'_, '_, S, I>
+where
+    S: ApplicationSchema,
+    I: ApplicationManagedIndexBinding<S>,
+{
+    /// Read the complete Source fold on this observation without scanning its rows.
+    pub fn fold<Summary>(
+        &self,
+    ) -> Result<invariant_read::AdmittedOrderedIndexFold<Summary>, WorthQueryManagedIndexInvariantDenial>
+    where
+        Summary: Copy + Eq + Send + Sync + 'static,
+    {
+        self.pair
+            .context
+            .consume_managed_index_source(&self.pair.prepared.native, |source, execution| {
+                invariant_read::fold::<S, I, Summary>(&execution, &source, self.posture)
+            })
+            .map_err(WorthQueryManagedIndexInvariantDenial::Native)?
+    }
+}

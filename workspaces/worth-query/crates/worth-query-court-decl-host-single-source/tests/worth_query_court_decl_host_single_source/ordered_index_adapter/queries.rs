@@ -83,7 +83,9 @@ fn focus_probe(
     ApplicationQueryParameterRef::from_query_identifier("window")
 }
 
-fn base_query<Q: ApplicationQueryMarkerIdentity<DaymarkSchema, ResultBinding = TaskRowBinding>>(
+pub(super) fn base_query<
+    Q: ApplicationQueryMarkerIdentity<DaymarkSchema, ResultBinding = TaskRowBinding>,
+>(
     reference: ApplicationQueryReference<DaymarkSchema, Q, Params, TaskRow, Workspace>,
     lanes: ApplicationQueryLaneEligibility,
 ) -> ApplicationQueryDefinitionBuilder<DaymarkSchema, Q, Params, TaskRow, Workspace> {
