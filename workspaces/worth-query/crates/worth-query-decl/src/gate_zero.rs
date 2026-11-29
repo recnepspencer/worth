@@ -14,7 +14,8 @@ mod cad_feature {}
 /// use worth_query_decl::facade::{WorthQueryInvariant, application_schema::ApplicationInvariantCostPosture};
 /// #[derive(WorthQueryInvariant)]
 /// #[worth_query(schema = (), id = "limit", point = CommitBoundary, enforce = BlockCommit,
-///     cost = ApplicationInvariantCostPosture::Touched, provider = "reference.limit", reads())]
+///     cost = ApplicationInvariantCostPosture::Touched, provider = "LimitProvider", groups(SchemaCompliance),
+///     reads(worth_query_decl::facade::application_schema::ApplicationInvariantScopeTarget::Entity("Item".into())))]
 /// struct Limit;
 /// ```
 mod invariant_applicability {}

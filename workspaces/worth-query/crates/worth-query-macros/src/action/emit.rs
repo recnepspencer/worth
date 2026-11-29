@@ -77,8 +77,8 @@ pub(super) fn identity(action: &ActionDeclaration, role: &str) -> TokenStream {
             let namespace = match namespace.with_override(
                 #decl::application_identity::ApplicationIdentityRole::#variant, #identity,
             ) {
-                Ok(namespace) => namespace,
-                Err(denial) => ::core::panic!("{}", denial.message()),
+                ::core::result::Result::Ok(namespace) => namespace,
+                ::core::result::Result::Err(denial) => ::core::panic!("{}", denial.message()),
             };
         }
     });
@@ -136,23 +136,18 @@ fn authorization_mode(header: &Header<'_>, action: &ActionDeclaration) -> TokenS
         schema,
         operation,
         abilities,
-        principal_only,
         ..
     } = action;
     let decl = declaration();
     let model = quote!(#decl::application_schema);
-    let mode = if *principal_only {
-        quote!(#model::PrincipalOnly)
-    } else if abilities.is_empty() {
+    if abilities.is_empty() {
         return TokenStream::new();
-    } else {
-        quote!(#model::RequiresAbilities<(#(#abilities,)*)>)
-    };
+    }
     quote! {
         impl #parameters #model::ApplicationOperationAuthorization<#schema>
             for #operation #arguments #constraints
         {
-            type Mode = #mode;
+            type Mode = #model::RequiresAbilities<(#(#abilities,)*)>;
         }
     }
 }

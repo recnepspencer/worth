@@ -12,13 +12,9 @@ pub trait ApplicationOperationAuthorization<Schema: ApplicationSchema>:
 
 pub trait AuthorizationMode<Schema: ApplicationSchema>: sealed::Sealed {}
 
-/// The operation explicitly uses the principal lane alone.
-pub struct PrincipalOnly;
-
 /// The operation uses its declared ability requirements.
 pub struct RequiresAbilities<Abilities>(PhantomData<fn() -> Abilities>);
 
-impl<Schema: ApplicationSchema> AuthorizationMode<Schema> for PrincipalOnly {}
 impl<Schema: ApplicationSchema, Abilities> AuthorizationMode<Schema>
     for RequiresAbilities<Abilities>
 {
@@ -26,6 +22,5 @@ impl<Schema: ApplicationSchema, Abilities> AuthorizationMode<Schema>
 
 mod sealed {
     pub trait Sealed {}
-    impl Sealed for super::PrincipalOnly {}
     impl<Abilities> Sealed for super::RequiresAbilities<Abilities> {}
 }

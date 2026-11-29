@@ -169,7 +169,7 @@ pub fn derive_worth_query_vocabulary(input: TokenStream) -> TokenStream {
 /// Declares a scalar backed by explicit durable vocabulary codes.
 #[proc_macro_derive(WorthQueryScalar, attributes(worth_query))]
 pub fn derive_worth_query_scalar(input: TokenStream) -> TokenStream {
-    expand(input, vocabulary::expand)
+    expand(input, vocabulary::expand_scalar)
 }
 
 /// Declares one ability marker per unit variant, all scoped to one entity, and

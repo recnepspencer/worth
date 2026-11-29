@@ -252,7 +252,7 @@ pub use mutation_precondition::{
     TypedMutationPrecondition, TypedMutationPreconditions,
 };
 pub use operation_authorization::{
-    ApplicationOperationAuthorization, AuthorizationMode, PrincipalOnly, RequiresAbilities,
+    ApplicationOperationAuthorization, AuthorizationMode, RequiresAbilities,
 };
 pub use operation_component_read::{
     ApplicationOperationComponentReadDefinition, ApplicationOperationComponentReadMeaning,

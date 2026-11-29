@@ -15,6 +15,8 @@ pub enum ApplicationIdentityRole {
     Binding,
     /// Application query type.
     Query,
+    /// Application history query type.
+    History,
     /// Mutation handler.
     Handler,
     /// Idempotency key.
@@ -43,12 +45,13 @@ pub enum ApplicationIdentityRole {
 pub(super) const ROLE_COUNT: usize = ApplicationIdentityRole::ALL.len();
 
 impl ApplicationIdentityRole {
-    pub const ALL: [Self; 20] = [
+    pub const ALL: [Self; 21] = [
         Self::Input,
         Self::Request,
         Self::Parameters,
         Self::Binding,
         Self::Query,
+        Self::History,
         Self::Handler,
         Self::Idempotency,
         Self::Denial,
@@ -74,6 +77,7 @@ impl ApplicationIdentityRole {
             Self::Parameters => "parameters",
             Self::Binding => "binding",
             Self::Query => "query",
+            Self::History => "history",
             Self::Handler => "handler",
             Self::Idempotency => "idempotency",
             Self::Denial => "denial",

@@ -85,6 +85,13 @@ where
 /// A zero-sized selector for one optional nested record.
 pub struct OptionalRecordColumn<Key>(PhantomData<fn() -> Key>);
 
+impl<K> Copy for OptionalRecordColumn<K> {}
+impl<K> Clone for OptionalRecordColumn<K> {
+    fn clone(&self) -> Self {
+        *self
+    }
+}
+
 impl<K: ColumnKey> OptionalRecordColumn<K>
 where
     Bindings<K>: Record<K::Value> + Record<<K::Aspect as Aspect>::Row>,

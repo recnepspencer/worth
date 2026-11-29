@@ -1,4 +1,4 @@
-//! An audit definition shares the exact ordinary query binding and identity.
+//! An audit definition uses the exact ordinary query binding and a distinct history identity.
 use super::emit::identity;
 use super::grammar::QueryDeclaration;
 use crate::{facade_paths::declaration, grammar::Header};
@@ -17,7 +17,7 @@ pub(super) fn marker(input: &DeriveInput, spec: &QueryDeclaration) -> Option<Tok
     let marker = header.companion(&history);
     let decl = declaration();
     let portable = quote!(#decl::portable_identity::WorthQueryPortableType);
-    let audit = identity(spec, "query");
+    let audit = identity(spec, "history");
     Some(quote! {
         #marker
 

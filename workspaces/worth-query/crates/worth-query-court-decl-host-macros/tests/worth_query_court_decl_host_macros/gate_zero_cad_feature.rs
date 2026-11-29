@@ -70,7 +70,7 @@ pub struct Groups<T: 'static>(PhantomData<T>);
 #[derive(WorthQueryInvariant)]
 #[worth_query(
     schema = Scene<T>, id = "body_limits", point = CommitBoundary, enforce = BlockCommit,
-    provider = "reference.cad.body_limits", cost = ApplicationInvariantCostPosture::Touched,
+    provider = "BodyLimitsProvider", groups(SchemaCompliance), cost = ApplicationInvariantCostPosture::Touched,
     reads(ApplicationInvariantScopeTarget::Entity("Body".into())), applies = reads,
 )]
 pub struct BodyLimits<T: 'static>(PhantomData<T>);
@@ -108,7 +108,11 @@ pub struct Mesh<T: 'static>(PhantomData<T>);
 pub struct SceneProgram<T: 'static>(PhantomData<T>);
 
 fn main() {
-    let _ = Scene::<()>::declaration().unwrap();
+    declaration_builder(Scene::<()>(PhantomData))
+        .unwrap()
+        .invariant(BodyLimits::<()>::definition())
+        .build()
+        .expect("the derived invariant belongs to the CAD schema");
     assert_eq!(Bounds::<()>::COL.width.field(), "Width");
     assert_eq!(Bounds::<()>::COL.height.field(), "Height");
     assert_eq!(FaceUses::<()>::reference().carrier(), "Body");

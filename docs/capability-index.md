@@ -2813,8 +2813,8 @@ A retry disposition carries its `RetryHint`. See
   `optional_record` so a patch can replace or clear that occurrence together.
   [Task board reference](../workspaces/worth-query/crates/worth-query-decl/src/gate_zero/todo_app.rs)
 - Declare finite case names, projected domains, derived relations and component
-  sets using the corresponding derives. `WorthQueryInvariant` requires an
-  explicit applicability selection. `WorthQueryFeature`, `WorthQueryProgram`
+  sets using the corresponding derives. `WorthQueryInvariant` requires
+  `groups(...)`, a nonempty `reads(...)` closure, and explicit applicability. `WorthQueryFeature`, `WorthQueryProgram`
   and `WorthQueryDerived` use the existing declaration contracts.
   [Generic CAD reference](../workspaces/worth-query/crates/worth-query-court-decl-host-macros/tests/worth_query_court_decl_host_macros/gate_zero_cad_feature.rs)
 - Import typed expression authoring through `worth_query_decl::facade::expressions`.
@@ -2823,12 +2823,15 @@ A retry disposition carries its `RetryHint`. See
   [Declaration facade](../workspaces/worth-query/crates/worth-query-decl/src/facade.rs)
 
 - Project a required field of the incoming edge with a row's
-  `#[worth_query(relation_field = EdgeColumn)]`. Declare
-  `observed_rows(index = Index, entity = Entity)` to read both sides of an
-  admitted managed-index source delta in invariant preparation.
+  `#[worth_query(relation_field = EdgeColumn)]`. The Gate 0 court builds the
+  query, its managed index, and the invariant together and checks the typed
+  `observed_rows(index = Index, entity = Entity)` method signature. Runtime
+  coverage of edge payload projection and admitted source deltas is deferred
+  to P2-2B-2.
   [Edge and observed rows reference](../workspaces/worth-query/crates/worth-query-court-decl-host-macros/tests/worth_query_court_decl_host_macros/gate_zero_edge_payload.rs)
 - Add `audit_history` to derive a history binding for the query's exact subject
-  read. Supply the history target, aspects and metadata disclosure when
+  read, with its own `history` identity in the query namespace. Supply the
+  history target, aspects and metadata disclosure when
   defining the audit query. Use `authorize(Ability)` on an action to declare
   and register the same ability requirements from that derive.
   [Query derive examples](../workspaces/worth-query/crates/worth-query-decl/src/unified_query_derive_contract.rs)

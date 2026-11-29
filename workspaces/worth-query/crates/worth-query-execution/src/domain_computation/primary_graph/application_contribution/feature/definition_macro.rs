@@ -43,6 +43,28 @@ mod runtime;
 /// `Runtime::new(..)` remains, and `Default` exists when every handler is
 /// `Default`. Action fields must therefore not be named `new`, `builder`,
 /// `build` or `default`.
+/// A complete contribution can also declare the feature's derived outputs:
+/// ```
+/// use worth_query_execution::facade::declaration::{application_program::*, application_schema::*};
+/// trait Bound: ApplicationSchema {}
+/// struct Feature;
+/// impl<S: Bound> ApplicationFeature<S> for Feature {
+///     type Inputs = ApplicationFeatureInputLeaf;
+///     const IDENTITY: &'static str = "complete.feature";
+/// }
+/// worth_query_execution::facade::worth_query_application_contribution! {
+///     pub feature Definition<S: Bound, Artifact, Collection, Computation> for Feature => Runtime
+///     where
+///         Artifact: ApplicationDerivedArtifact<S, Feature>,
+///         Collection: ApplicationDerivedCollection<S, Feature>,
+///         Computation: ApplicationManagedComputation<S, Feature>,
+///     {
+///         derived_artifact(Artifact);
+///         derived_collection(Collection);
+///         managed_computation(Computation);
+///     }
+/// }
+/// ```
 /// A complete definition cannot substitute an operation-only roster for typed members.
 /// ```compile_fail
 /// use worth_query_execution::facade::declaration::{application_program::*, application_schema::*};

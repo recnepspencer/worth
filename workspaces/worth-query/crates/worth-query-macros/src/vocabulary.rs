@@ -26,11 +26,19 @@ struct Vocabulary {
 }
 
 pub(crate) fn expand(input: &DeriveInput) -> syn::Result<TokenStream> {
-    let vocabulary = parse(input)?;
+    expand_named(input, DERIVE)
+}
+
+pub(crate) fn expand_scalar(input: &DeriveInput) -> syn::Result<TokenStream> {
+    expand_named(input, "WorthQueryScalar")
+}
+
+fn expand_named(input: &DeriveInput, derive: &str) -> syn::Result<TokenStream> {
+    let vocabulary = parse(input, derive)?;
     Ok(emit(input, &vocabulary))
 }
 
-fn parse(input: &DeriveInput) -> syn::Result<Vocabulary> {
+fn parse(input: &DeriveInput, derive: &str) -> syn::Result<Vocabulary> {
     let mut identity = Once::<LitStr>::new("identity");
     let mut binding = Once::<Ident>::new("binding");
     let mut bindings = Once::<Path>::new("bindings");
@@ -38,11 +46,11 @@ fn parse(input: &DeriveInput) -> syn::Result<Vocabulary> {
         "identity" => identity.set(meta, value(meta)?),
         "binding" => binding.set(meta, value(meta)?),
         "bindings" => bindings.set(meta, value(meta)?),
-        _ => Err(unknown_key(meta, DERIVE, KEYS)),
+        _ => Err(unknown_key(meta, derive, KEYS)),
     })?;
     let mut codes = BTreeSet::new();
     let mut variants = Vec::new();
-    for variant in enum_variants(input, DERIVE, "a vocabulary value")? {
+    for variant in enum_variants(input, derive, "a vocabulary value")? {
         if !matches!(variant.fields, Fields::Unit) {
             return Err(syn::Error::new(
                 variant.fields.span(),
@@ -73,7 +81,7 @@ fn parse(input: &DeriveInput) -> syn::Result<Vocabulary> {
         variants.push((variant.ident.clone(), code));
     }
     Ok(Vocabulary {
-        identity: identity.required(input.ident.span(), DERIVE)?,
+        identity: identity.required(input.ident.span(), derive)?,
         binding: binding
             .optional()
             .unwrap_or_else(|| format_ident!("{}Binding", input.ident)),

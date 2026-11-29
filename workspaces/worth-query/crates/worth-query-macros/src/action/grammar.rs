@@ -51,7 +51,6 @@ const STRUCT_KEYS: &[&str] = &[
     "program",
     "access",
     "authorize",
-    "principal_only",
     "principal_scope",
     "scope",
     "scope_value",
@@ -86,7 +85,6 @@ pub(super) struct ActionDeclaration {
     pub(super) program: bool,
     pub(super) access: Option<TokenStream>,
     pub(super) abilities: Vec<Type>,
-    pub(super) principal_only: bool,
     pub(super) capabilities: Vec<(Ident, Vec<Type>)>,
     pub(super) scope: Scope,
     /// Named fields of the input struct, each receiving a typed `<field>_input()`.
@@ -123,7 +121,6 @@ struct Keys {
     inspection_disclosure: Once<Type>,
     access: Once<TokenStream>,
     abilities: Once<Vec<Type>>,
-    principal_only: Once<bool>,
     scope: StructScopeKeys,
     validate: Once<Path>,
     body: bool,
@@ -135,8 +132,6 @@ impl ActionDeclaration {
     pub(super) fn parse(input: &DeriveInput, fields: Option<&FieldsNamed>) -> syn::Result<Self> {
         let mut keys = Keys::new();
         visit_keys(&input.attrs, |key, meta| keys.read(key, meta))?;
-        keys.abilities
-            .refuse_unless(!keys.principal_only.is_set(), "a principal-only action")?;
         keys.delivery_mode.refuse_unless(
             keys.delivery.is_set(),
             "an action without a delivery marker",
@@ -146,12 +141,10 @@ impl ActionDeclaration {
             "an action without a delivery marker",
         )?;
         let access = keys.access.optional();
-        if (keys.principal_only.is_set() || keys.abilities.is_set())
-            && access.as_ref().is_some_and(has_ability_clause)
-        {
+        if keys.abilities.is_set() && access.as_ref().is_some_and(has_ability_clause) {
             return Err(syn::Error::new(
                 input.ident.span(),
-                "declare authorization once with principal_only or authorize(...)",
+                "declare authorization once with authorize(...) or requires_abilities",
             ));
         }
         let missing = input.ident.span();
@@ -239,7 +232,6 @@ impl ActionDeclaration {
             program: keys.program,
             access,
             abilities: keys.abilities.optional().unwrap_or_default(),
-            principal_only: keys.principal_only.is_set(),
             capabilities: keys.capabilities,
             input_fields,
         })
@@ -268,7 +260,6 @@ impl Keys {
             inspection_disclosure: Once::new("inspection_disclosure"),
             access: Once::new("access"),
             abilities: Once::new("authorize"),
-            principal_only: Once::new("principal_only"),
             scope: StructScopeKeys::new(),
             validate: Once::new("validate"),
             body: false,
@@ -305,7 +296,6 @@ impl Keys {
                 }
                 self.abilities.set(meta, abilities)
             }
-            "principal_only" => self.principal_only.set(meta, flag(meta)?),
             "principal_scope" => self.scope.principal.set(meta, value(meta)?),
             "scope" => self.scope.selection.set(meta, value(meta)?),
             "scope_value" => self.scope.function.set(meta, value(meta)?),

@@ -11,6 +11,7 @@ const KEYS: &[&str] = &[
     "id",
     "point",
     "enforce",
+    "groups",
     "cost",
     "provider",
     "reads",
@@ -30,6 +31,7 @@ pub(crate) fn expand(input: &DeriveInput) -> syn::Result<TokenStream> {
     let mut id = Once::<LitStr>::new("id");
     let mut point = Once::<Ident>::new("point");
     let mut enforce = Once::<Ident>::new("enforce");
+    let mut groups = Once::<Vec<Ident>>::new("groups");
     let mut cost = Once::<Expr>::new("cost");
     let mut provider = Once::<LitStr>::new("provider");
     let mut reads = Once::<Vec<Expr>>::new("reads");
@@ -42,6 +44,15 @@ pub(crate) fn expand(input: &DeriveInput) -> syn::Result<TokenStream> {
         "id" => id.set(meta, value(meta)?),
         "point" => point.set(meta, value(meta)?),
         "enforce" => enforce.set(meta, value(meta)?),
+        "groups" => {
+            let content;
+            syn::parenthesized!(content in meta.input);
+            let list = content.parse_terminated(|input| input.parse(), Token![,])?;
+            if list.is_empty() {
+                return Err(meta.error("declare at least one invariant group"));
+            }
+            groups.set(meta, list.into_iter().collect())
+        }
         "cost" => cost.set(meta, value(meta)?),
         "provider" => provider.set(meta, value(meta)?),
         "reads" => reads.set(meta, scopes(meta)?),
@@ -67,7 +78,18 @@ pub(crate) fn expand(input: &DeriveInput) -> syn::Result<TokenStream> {
     let enforce = enforce.required(span, DERIVE)?;
     let cost = cost.required(span, DERIVE)?;
     let provider = provider.required(span, DERIVE)?;
-    let reads = reads.optional().unwrap_or_default();
+    let groups = groups
+        .optional()
+        .ok_or_else(|| syn::Error::new(span, "declare invariant groups with groups(...)"))?;
+    let reads = reads
+        .optional()
+        .filter(|reads| !reads.is_empty())
+        .ok_or_else(|| {
+            syn::Error::new(
+                span,
+                "declare a nonempty invariant read closure with reads(...)",
+            )
+        })?;
     let applies = match applies {
         Applicability::Reads => quote!(read_closure.clone()),
         Applicability::Explicit(scopes) => quote!(::std::vec![#(#scopes),*]),
@@ -98,7 +120,7 @@ pub(crate) fn expand(input: &DeriveInput) -> syn::Result<TokenStream> {
                     #model::RelationalInvariantWorkBudget::new(::core::option::Option::None),
                     #model::ApplicationInvariantOperationalContract::new(
                         #model::ApplicationInvariantEnforcement::#enforce,
-                        [],
+                        [#(#model::ApplicationInvariantGroup::#groups),*],
                         read_closure,
                         applies,
                         #provider,
@@ -184,6 +206,33 @@ fn observed_method(rows: ObservedRows, header: &Header<'_>, schema: &Type) -> To
             #invariant::WorthQueryApplicationInvariantError<#cause>,
         > {
             planner.observed_source_delta(source, entity)
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::expand;
+
+    #[test]
+    fn empty_groups_and_empty_read_closures_fail_at_expansion() {
+        for (groups, reads, expected) in [
+            ("groups()", "reads(Item)", "at least one invariant group"),
+            (
+                "groups(SchemaCompliance)",
+                "reads()",
+                "nonempty invariant read closure",
+            ),
+        ] {
+            let input = syn::parse_str(&format!(
+                r#"#[worth_query(schema = Schema, id = "rule", point = CommitBoundary,
+                    enforce = BlockCommit, provider = "RuleProvider", cost = Touched,
+                    {groups}, {reads}, applies = reads)]
+                    struct Rule;"#
+            ))
+            .unwrap();
+            let error = expand(&input).unwrap_err();
+            assert!(error.to_string().contains(expected), "{error}");
         }
     }
 }
