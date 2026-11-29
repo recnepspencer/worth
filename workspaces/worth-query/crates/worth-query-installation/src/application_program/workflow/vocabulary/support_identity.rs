@@ -1,4 +1,4 @@
-use sha2::{Digest, Sha256};
+use worth_foundational::Sha256Digest;
 use worth_query_declaration::facade::application_program::ApplicationProgramRevision;
 
 use super::{
@@ -189,12 +189,12 @@ pub(super) fn derive(
             .collect::<Vec<_>>(),
     ));
     entries.sort_unstable();
-    let mut digest = Sha256::new();
+    let mut digest = Sha256Digest::default();
     digest.update(b"worth.query.workflow.installed-support.v2");
     for entry in entries {
         frame(&mut digest, &entry);
     }
-    digest.finalize().into()
+    digest.finish()
 }
 
 fn capability(label: &str, binding: &InstalledWorkflowCapabilityBinding) -> Vec<u8> {
@@ -230,7 +230,7 @@ fn append_frame(target: &mut Vec<u8>, value: &[u8]) {
     target.extend_from_slice(value);
 }
 
-fn frame(digest: &mut Sha256, value: &[u8]) {
-    digest.update((value.len() as u64).to_be_bytes());
+fn frame(digest: &mut Sha256Digest, value: &[u8]) {
+    digest.update(&(value.len() as u64).to_be_bytes());
     digest.update(value);
 }

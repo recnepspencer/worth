@@ -2,12 +2,12 @@
 //! operands. True selects `ConditionSatisfied`, false `ConditionUnsatisfied`;
 //! a denied evaluation selects neither.
 
-use crate::archive_decode_authority::ArchiveDecodeAuthority;
+use crate::{archive_decode_authority::ArchiveDecodeAuthority, expression_admission};
 use std::sync::Arc;
 
 use worth_foundational::expression_api::{
-    expressions, AdmittedExpression, ExpressionDenial, ExpressionDraft, ExpressionFunctionCatalog,
-    ExpressionProfile, ExpressionProgramIdentity, ExpressionSchema, ExpressionType,
+    AdmittedExpression, ExpressionDenial, ExpressionDraft, ExpressionProfile,
+    ExpressionProgramIdentity, ExpressionSchema, ExpressionType,
 };
 
 use super::operands::ApplicationWorkflowConditionOperand;
@@ -71,24 +71,24 @@ impl Eq for ApplicationWorkflowCondition {}
 
 impl ApplicationWorkflowCondition {
     /// The ceilings every condition is read, admitted, and evaluated under.
-    pub const PROFILE: ExpressionProfile = ExpressionProfile::interactive();
+    pub const PROFILE: ExpressionProfile = expression_admission::PROFILE;
 
     /// Admits `source` as a Bool expression over `operands`.
     pub fn parse(
         source: &str,
         operands: Vec<ApplicationWorkflowConditionOperand>,
     ) -> Result<Self, ApplicationWorkflowConditionDenial> {
-        let draft = expressions().reading_within(Self::PROFILE).parse(source)?;
+        let draft = expression_admission::parse(source)?;
         Self::admit(&draft, operands)
     }
 
     /// Readmits an encoded draft over `operands`, as an untrusted artifact.
     pub fn decode(
-        _: ArchiveDecodeAuthority,
+        authority: ArchiveDecodeAuthority,
         draft: &[u8],
         operands: Vec<ApplicationWorkflowConditionOperand>,
     ) -> Result<Self, ApplicationWorkflowConditionDenial> {
-        let draft = expressions().reading_within(Self::PROFILE).decode(draft)?;
+        let draft = expression_admission::decode_draft(authority, draft)?;
         Self::admit(&draft, operands)
     }
 
@@ -106,14 +106,14 @@ impl ApplicationWorkflowCondition {
                 schema.operand(operand.name(), operand.query().expression_type().clone())
             })?
             .build();
-        let catalog = ExpressionFunctionCatalog::builder(&schema, Self::PROFILE).build();
-        let admitted = draft.admit_as(&schema, &catalog, Self::PROFILE, &ExpressionType::Bool)?;
-        if operands
-            .iter()
-            .any(|operand| !admitted.slots().any(|(slot, _)| slot == operand.name()))
-        {
-            return Err(ApplicationWorkflowConditionDenial::UnusedOperand);
-        }
+        let admitted = expression_admission::admit_draft(draft, &schema, &ExpressionType::Bool)?;
+        expression_admission::require_used_operands(
+            operands
+                .iter()
+                .map(ApplicationWorkflowConditionOperand::name),
+            |name| expression_admission::reads(&admitted, name),
+            ApplicationWorkflowConditionDenial::UnusedOperand,
+        )?;
         Ok(Self {
             operands: operands.into(),
             draft: draft.encode().into(),

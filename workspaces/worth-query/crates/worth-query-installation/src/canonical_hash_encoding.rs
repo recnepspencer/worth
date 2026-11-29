@@ -1,4 +1,4 @@
-use sha2::{Digest, Sha256};
+use worth_foundational::Sha256Digest;
 
 pub(crate) trait CanonicalHashSink {
     fn write(&mut self, value: &[u8]);
@@ -6,9 +6,9 @@ pub(crate) trait CanonicalHashSink {
     fn observe_text_field(&mut self) {}
 }
 
-impl CanonicalHashSink for Sha256 {
+impl CanonicalHashSink for Sha256Digest {
     fn write(&mut self, value: &[u8]) {
-        Digest::update(self, value);
+        self.update(value);
     }
 }
 

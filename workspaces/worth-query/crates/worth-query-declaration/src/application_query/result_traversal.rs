@@ -1,8 +1,4 @@
-#[derive(Clone, Copy, Debug, Eq, PartialEq, Ord, PartialOrd)]
-pub enum ApplicationQueryResultTraversalDirection {
-    Forward,
-    Reverse,
-}
+pub use worth_foundational::facade::RelationDirection as ApplicationQueryResultTraversalDirection;
 
 mod traversal_seal {
     pub trait Sealed {}

@@ -74,6 +74,7 @@ pub(super) fn declare<S: ModelSchema>(
     schema: ApplicationSchemaDeclarationBuilder<S>,
 ) -> ApplicationSchemaDeclarationBuilder<S> {
     let operation = ApplicationOperationRef::<S, DecisionOperation, ()>::from_declaration();
+    let schema = schema.operation_requires_ability(operation, ability::<S>());
     if S::MODE >= 10 {
         return super::shared_owner_read::declare(schema, operation);
     }

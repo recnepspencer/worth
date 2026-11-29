@@ -1,3 +1,4 @@
+use crate::record::application_schema::wire_vocabulary::{decode_bool, write_bool};
 use worth_foundational::facade::{AspectIdentity, AspectKey};
 use worth_query_installation::facade::{
     WorthQueryOperationCapabilityRequirement as Capability,
@@ -22,7 +23,6 @@ use crate::record::foundational_aspect::{
     decode_aspect_contract, decode_field_path, decode_projection_mask, write_aspect_contract,
     write_field_path, write_projection_mask,
 };
-use crate::record::foundational_value::decode_bool;
 use crate::record::sequence::{decode_sequence, write_sequence};
 
 pub(super) fn write_parameters(
@@ -36,7 +36,7 @@ pub(super) fn write_parameters(
             write_sequence(output, fields, |output, field| {
                 output.text(&field.name)?;
                 write_value_family(output, &field.value_family)?;
-                write_bool_dyn(output, field.required)
+                write_bool(output, field.required)
             })
         }
     }
@@ -242,10 +242,6 @@ fn decode_collection_field(
         .ok_or_else(|| Denial::new(Kind::InvalidRecordShape))?;
     let field_path = decode_field_path(input, budget)?;
     Ok(CollectionField::new(aspect_key, field_path))
-}
-
-fn write_bool_dyn(output: &mut dyn BinaryEncodingSink, value: bool) -> Result<(), Denial> {
-    output.u16(if value { 1 } else { 0 })
 }
 
 const fn capability_tag(value: Capability) -> u16 {

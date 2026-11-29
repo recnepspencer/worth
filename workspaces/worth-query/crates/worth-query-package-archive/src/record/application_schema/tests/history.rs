@@ -176,25 +176,21 @@ fn history_metadata_cannot_borrow_subject_slots_or_omit_a_facet() {
     );
 }
 #[test]
-fn relation_payload_canonical_contract_refuses_before_any_member_bytes() {
+fn relation_payload_canonical_contract_round_trips() {
     let mut parts = relation_aspect().parts().clone();
-    parts.fields[0].canonical = Some(ApplicationCanonicalValueContract::of::<u64>(
-        worth_foundational::facade::ValueDecodeBounds::new(16, 16, 1, 1),
-    ));
+    parts.fields[0].scalar_family = ScalarAspectType::String;
+    parts.fields[0].canonical = Some(
+        ApplicationCanonicalValueContract::of::<Option<Vec<String>>>(
+            worth_foundational::facade::ValueDecodeBounds::new(16, 16, 1, 1),
+        ),
+    );
     let member = ApplicationSchemaMember::RelationAspect {
         definition: ErasedApplicationRelationAspectDefinition::from_untrusted_parts(
             ARCHIVE_DECODE,
             parts,
         ),
     };
-    let mut output = BinaryOutput::with_capacity(0);
-    assert_eq!(
-        super::super::member::write(&mut output, &member)
-            .unwrap_err()
-            .kind(),
-        WorthQueryPackageArchiveDenialKind::UnsupportedCanonicalValueContract
-    );
-    assert!(output.into_bytes().is_empty());
+    assert_eq!(super::decode_member(&super::encode_member(&member)), member);
 }
 #[test]
 fn legacy_entity_body_refuses_a_relation_locus_hidden_in_a_child_of_a_peer() {

@@ -1,6 +1,7 @@
 //! Fresh def-site (`mixed_site`) identifiers for `#[derive(WorthManagedIndex)]`.
 use super::grammar::{ManagedIndexDeclaration, ProbeSpec};
-use proc_macro2::{Span, TokenStream, TokenTree};
+use crate::hygiene::{collect_stream_idents, fresh_ident};
+use proc_macro2::Span;
 use quote::ToTokens;
 use std::collections::BTreeSet;
 use syn::{DeriveInput, Ident};
@@ -70,32 +71,4 @@ fn collect_used_idents(input: &DeriveInput, spec: &ManagedIndexDeclaration) -> B
         }
     }
     used
-}
-
-fn collect_stream_idents(stream: TokenStream, out: &mut BTreeSet<String>) {
-    for tree in stream {
-        match tree {
-            TokenTree::Ident(ident) => {
-                let text = ident.to_string();
-                let normalized = text.strip_prefix("r#").unwrap_or(&text);
-                out.insert(normalized.to_owned());
-            }
-            TokenTree::Group(group) => collect_stream_idents(group.stream(), out),
-            TokenTree::Punct(_) | TokenTree::Literal(_) => {}
-        }
-    }
-}
-
-fn fresh_ident(base: &str, span: Span, used: &mut BTreeSet<String>) -> Ident {
-    if used.insert(base.to_owned()) {
-        return Ident::new(base, span);
-    }
-    let mut suffix = 1usize;
-    loop {
-        let candidate = format!("{base}_{suffix}");
-        if used.insert(candidate.clone()) {
-            return Ident::new(&candidate, span);
-        }
-        suffix += 1;
-    }
 }

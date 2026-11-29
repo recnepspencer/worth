@@ -113,7 +113,7 @@ impl<Schema: ApplicationSchema, Operation>
             to: to.clone(),
         };
         use crate::domain_computation::primary_graph::application_attempt::WorthQueryApplicationAdjacencyDirection as Adjacency;
-        let adjacency = match direction {
+        let adjacency = match *direction {
             Direction::Outgoing => Adjacency::Outgoing,
             Direction::Incoming => Adjacency::Incoming,
         };
@@ -128,7 +128,7 @@ impl<Schema: ApplicationSchema, Operation>
             },
             DecisionReadOutcome::Observed,
         );
-        let endpoint = match direction {
+        let endpoint = match *direction {
             Direction::Outgoing => to,
             Direction::Incoming => from,
         };

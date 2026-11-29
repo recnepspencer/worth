@@ -12,8 +12,8 @@ use super::{
 use crate::application_schema::{ApplicationStructuredValueBinding, ApplicationValueEncodeDenial};
 use reader::{CanonicalInputDecodeError, Reader};
 use serde::{de::DeserializeOwned, Serialize};
-use sha2::{Digest, Sha256};
 use worth_foundational::facade::{CanonicalDigestId, ValueCodecDenial, ValueDecodeBounds};
+use worth_foundational::Sha256Digest;
 
 /// Typed refusal to retain or reconstruct a canonical input value.
 /// The returned input is fresh value data; it carries no original authorization.
@@ -142,7 +142,11 @@ fn admit_frame<'a>(
     if frame_text(&mut cursor)? != binding {
         return Err(ApplicationRetainedInputDenial::BindingMismatch);
     }
-    let digest: [u8; 32] = Sha256::digest(bytes).into();
+    let digest: [u8; 32] = {
+        let mut digest = Sha256Digest::default();
+        digest.update(bytes);
+        digest.finish()
+    };
     if &digest != expected.bytes() {
         return Err(ApplicationRetainedInputDenial::IdentityMismatch);
     }

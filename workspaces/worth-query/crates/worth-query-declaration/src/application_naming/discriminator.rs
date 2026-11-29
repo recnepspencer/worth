@@ -151,24 +151,24 @@ impl ApplicationNameDiscriminatorEncoder {
     }
 }
 
-const TAG_VARIANT: u8 = 0x01;
-const TAG_FIELD: u8 = 0x02;
-const TAG_BOOL: u8 = 0x10;
-const TAG_I8: u8 = 0x11;
-const TAG_I16: u8 = 0x12;
-const TAG_I32: u8 = 0x13;
-const TAG_I64: u8 = 0x14;
-const TAG_U8: u8 = 0x15;
-const TAG_U16: u8 = 0x16;
-const TAG_U32: u8 = 0x17;
-const TAG_U64: u8 = 0x18;
-const TAG_TEXT: u8 = 0x19;
-const TAG_UUID: u8 = 0x1a;
-const TAG_NAME_REF: u8 = 0x20;
-const TAG_OPTION_NONE: u8 = 0x30;
-const TAG_OPTION_SOME: u8 = 0x31;
-const TAG_PAIR: u8 = 0x32;
-const TAG_NESTED_DISCRIMINATOR: u8 = 0x33;
+use worth_foundational::facade::TAG_BOOL;
+use worth_foundational::facade::TAG_FIELD;
+use worth_foundational::facade::TAG_I16;
+use worth_foundational::facade::TAG_I32;
+use worth_foundational::facade::TAG_I64;
+use worth_foundational::facade::TAG_I8;
+use worth_foundational::facade::TAG_NAME_REF;
+use worth_foundational::facade::TAG_NESTED_DISCRIMINATOR;
+use worth_foundational::facade::TAG_OPTION_NONE;
+use worth_foundational::facade::TAG_OPTION_SOME;
+use worth_foundational::facade::TAG_PAIR;
+use worth_foundational::facade::TAG_TEXT;
+use worth_foundational::facade::TAG_U16;
+use worth_foundational::facade::TAG_U32;
+use worth_foundational::facade::TAG_U64;
+use worth_foundational::facade::TAG_U8;
+use worth_foundational::facade::TAG_UUID;
+use worth_foundational::facade::TAG_VARIANT;
 
 /// Closed value algebra permitted inside an [`ApplicationNameDiscriminator`].
 ///

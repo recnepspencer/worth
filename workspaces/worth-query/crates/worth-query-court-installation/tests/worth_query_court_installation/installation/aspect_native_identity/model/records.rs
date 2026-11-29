@@ -59,21 +59,68 @@ mod count_18;
 mod count_40;
 mod count_8;
 mod count_small;
+struct AuthorizedRecords<F>(std::marker::PhantomData<F>);
+impl<F: Fragment> Fragment for AuthorizedRecords<F> {
+    const NAME: &'static str = "authorized_records";
+    type Bindings = fragment::NoBindings;
+    type Members = (F, super::authorization::Principals);
+}
+
 pub fn builder<S: ApplicationSchema, const F: usize>(
     n: usize,
     reverse: bool,
 ) -> Result<ApplicationSchemaDeclarationBuilder<S>, ApplicationSchemaDeclarationDenial> {
     match (n, reverse) {
-        (2, false) => ApplicationSchemaDeclarationBuilder::from_fragment(Records::<2, F, false>),
-        (2, true) => ApplicationSchemaDeclarationBuilder::from_fragment(Records::<2, F, true>),
-        (4, false) => ApplicationSchemaDeclarationBuilder::from_fragment(Records::<4, F, false>),
-        (4, true) => ApplicationSchemaDeclarationBuilder::from_fragment(Records::<4, F, true>),
-        (8, false) => ApplicationSchemaDeclarationBuilder::from_fragment(Records::<8, F, false>),
-        (8, true) => ApplicationSchemaDeclarationBuilder::from_fragment(Records::<8, F, true>),
-        (18, false) => ApplicationSchemaDeclarationBuilder::from_fragment(Records::<18, F, false>),
-        (18, true) => ApplicationSchemaDeclarationBuilder::from_fragment(Records::<18, F, true>),
-        (40, false) => ApplicationSchemaDeclarationBuilder::from_fragment(Records::<40, F, false>),
-        (40, true) => ApplicationSchemaDeclarationBuilder::from_fragment(Records::<40, F, true>),
+        (2, false) => ApplicationSchemaDeclarationBuilder::from_fragment(AuthorizedRecords::<
+            Records<2, F, false>,
+        >(
+            std::marker::PhantomData,
+        )),
+        (2, true) => ApplicationSchemaDeclarationBuilder::from_fragment(AuthorizedRecords::<
+            Records<2, F, true>,
+        >(
+            std::marker::PhantomData
+        )),
+        (4, false) => ApplicationSchemaDeclarationBuilder::from_fragment(AuthorizedRecords::<
+            Records<4, F, false>,
+        >(
+            std::marker::PhantomData,
+        )),
+        (4, true) => ApplicationSchemaDeclarationBuilder::from_fragment(AuthorizedRecords::<
+            Records<4, F, true>,
+        >(
+            std::marker::PhantomData
+        )),
+        (8, false) => ApplicationSchemaDeclarationBuilder::from_fragment(AuthorizedRecords::<
+            Records<8, F, false>,
+        >(
+            std::marker::PhantomData,
+        )),
+        (8, true) => ApplicationSchemaDeclarationBuilder::from_fragment(AuthorizedRecords::<
+            Records<8, F, true>,
+        >(
+            std::marker::PhantomData
+        )),
+        (18, false) => ApplicationSchemaDeclarationBuilder::from_fragment(AuthorizedRecords::<
+            Records<18, F, false>,
+        >(
+            std::marker::PhantomData,
+        )),
+        (18, true) => ApplicationSchemaDeclarationBuilder::from_fragment(AuthorizedRecords::<
+            Records<18, F, true>,
+        >(
+            std::marker::PhantomData,
+        )),
+        (40, false) => ApplicationSchemaDeclarationBuilder::from_fragment(AuthorizedRecords::<
+            Records<40, F, false>,
+        >(
+            std::marker::PhantomData,
+        )),
+        (40, true) => ApplicationSchemaDeclarationBuilder::from_fragment(AuthorizedRecords::<
+            Records<40, F, true>,
+        >(
+            std::marker::PhantomData,
+        )),
         _ => unreachable!("fixture range checked by caller"),
     }
 }

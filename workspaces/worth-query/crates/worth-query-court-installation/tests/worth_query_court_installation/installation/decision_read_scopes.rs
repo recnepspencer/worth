@@ -1,4 +1,5 @@
 //! Shared and inline authoring install the same exact entity authority.
+use super::aspect_native_identity::model::authorization::{declare_self_policy, Principals};
 use worth_query_declaration::facade::application_schema::{fragment, *};
 use worth_query_installation::facade::*;
 
@@ -10,6 +11,9 @@ struct Outside;
 struct Common;
 struct Read;
 struct Inspect;
+struct InspectRecords;
+impl OperationRequiresAbility<Read> for InspectRecords {}
+impl OperationRequiresAbility<Inspect> for InspectRecords {}
 worth_query_declaration::worth_query_structured_value_binding!(Input for () { identity: "worth.tests.shared-input" });
 impl<const SHARED: bool> ApplicationOperationMarkerIdentity<Schema<SHARED>> for Read {
     type InputBinding = Input;
@@ -32,7 +36,7 @@ entities!(Allowed, Inline, Outside);
 impl fragment::Fragment for Records {
     const NAME: &'static str = "Records";
     type Bindings = fragment::NoBindings;
-    type Members = (Allowed, Inline, Outside);
+    type Members = (Allowed, Inline, Outside, Principals);
 }
 impl<const SHARED: bool> ApplicationSchema for Schema<SHARED> {
     const OWNER: &'static str = "worth.tests.shared";
@@ -40,7 +44,8 @@ impl<const SHARED: bool> ApplicationSchema for Schema<SHARED> {
     fn declaration(
     ) -> Result<ApplicationSchemaDeclaration<Self>, ApplicationSchemaDeclarationDenial> {
         let operation = ApplicationOperationRef::<Self, Read, ()>::from_declaration();
-        let mut builder = ApplicationSchemaDeclarationBuilder::from_fragment(Records)?;
+        let builder = ApplicationSchemaDeclarationBuilder::from_fragment(Records)?;
+        let (mut builder, ability) = declare_self_policy::<Self, InspectRecords>(builder);
         if SHARED {
             let definition = ApplicationDecisionReadScopeDefinition::<Self, Common>::new()
                 .entity(fragment::entity(Records, Allowed));
@@ -51,6 +56,7 @@ impl<const SHARED: bool> ApplicationSchema for Schema<SHARED> {
             let inspect = ApplicationOperationRef::<Self, Inspect, ()>::from_declaration();
             builder = builder
                 .operation_decision_read_scope(inspect, reference)
+                .operation_requires_ability(inspect, ability)
                 .operation(
                     inspect
                         .definition()
@@ -62,6 +68,7 @@ impl<const SHARED: bool> ApplicationSchema for Schema<SHARED> {
             builder = builder.operation_read_entity(operation, fragment::entity(Records, Allowed));
         }
         builder
+            .operation_requires_ability(operation, ability)
             .operation_read_entity(operation, fragment::entity(Records, Inline))
             .operation(
                 operation

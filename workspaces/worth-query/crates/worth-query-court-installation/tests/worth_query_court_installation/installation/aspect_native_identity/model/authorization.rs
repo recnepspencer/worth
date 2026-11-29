@@ -3,9 +3,10 @@ use super::*;
 use worth_query_declaration::archive_decode_authority::ARCHIVE_DECODE;
 use worth_query_declaration::facade::authentication::*;
 mod records;
-use records::{Authorization, External, Mapping, MappingTarget, Principal, PrincipalFacts};
+use records::{Authorization, External, Mapping, MappingTarget, PrincipalFacts};
+pub(in crate::installation) use records::{Principal, Principals};
 struct PrincipalBinding;
-struct ApplyAbility;
+pub(super) struct ApplyAbility;
 struct ApplyPolicy;
 impl OperationRequiresAbility<ApplyPreserve> for ApplyAbility {}
 
@@ -13,7 +14,29 @@ pub(super) fn declare<S: ApplicationSchema>(
     schema: ApplicationSchemaDeclarationBuilder<S>,
     paths: Vec<ApplicationAuthorizationPath>,
 ) -> ApplicationSchemaDeclarationBuilder<S> {
-    let target = fragment::relation(Authorization, Mapping, MappingTarget);
+    let (schema, ability) = declare_policy::<S, ApplyAbility>(schema, paths);
+    schema.operation_requires_ability(operation(), ability)
+}
+
+pub(in crate::installation) fn declare_self_policy<S: ApplicationSchema, Ability>(
+    schema: ApplicationSchemaDeclarationBuilder<S>,
+) -> (
+    ApplicationSchemaDeclarationBuilder<S>,
+    ApplicationAbilityRef<S, Ability, Principal>,
+) {
+    let principal: ApplicationEntityRef<S, Principal> = fragment::entity(Principals, Principal);
+    let path = ApplicationAuthorizationPathBuilder::from_principal(principal).allow(principal);
+    declare_policy(schema, vec![path])
+}
+
+fn declare_policy<S: ApplicationSchema, Ability>(
+    schema: ApplicationSchemaDeclarationBuilder<S>,
+    paths: Vec<ApplicationAuthorizationPath>,
+) -> (
+    ApplicationSchemaDeclarationBuilder<S>,
+    ApplicationAbilityRef<S, Ability, Principal>,
+) {
+    let target = fragment::relation(Principals, Mapping, MappingTarget);
     let principal_binding = ApplicationPrincipalBindingRef::<
         S,
         PrincipalBinding,
@@ -25,29 +48,29 @@ pub(super) fn declare<S: ApplicationSchema>(
         "PrincipalBinding",
         ApplicationPrincipalBindingRequirements {
             mapping_identity: ApplicationPrincipalMappingIdentityRequirement::from_record(
-                fragment::record_field(Authorization, Mapping, External, "ExternalId"),
+                fragment::record_field(Principals, Mapping, External, "ExternalId"),
             ),
             mapping_status: ApplicationPrincipalMappingStatusRequirement::from_record(
-                fragment::record_field(Authorization, Mapping, External, "Status"),
+                fragment::record_field(Principals, Mapping, External, "Status"),
             ),
             target: ApplicationPrincipalTargetRequirement::from_relation(target),
             principal_identity: ApplicationPrincipalIdentityRequirement::from_record(
-                Authorization,
-                fragment::record_field(Authorization, Principal, PrincipalFacts, "Identity"),
+                Principals,
+                fragment::record_field(Principals, Principal, PrincipalFacts, "Identity"),
             ),
         },
     );
-    let ability = ApplicationAbilityRef::<S, ApplyAbility, Principal>::from_schema_identifiers(
+    let ability = ApplicationAbilityRef::<S, Ability, Principal>::from_schema_identifiers(
         "Apply",
         "Principal",
     );
     let policy = ApplicationPolicyRef::<S, ApplyPolicy>::from_schema_identifier("ApplyPolicy");
-    schema
+    let schema = schema
         .principal_binding(principal_binding)
         .policy(policy)
         .ability(ability)
-        .ability_policy(ability, policy, paths)
-        .operation_requires_ability(operation(), ability)
+        .ability_policy(ability, policy, paths);
+    (schema, ability)
 }
 
 pub struct Authorized<const MANY: bool>;
@@ -91,7 +114,7 @@ fn path(values: impl IntoIterator<Item = u64>) -> ApplicationAuthorizationPath {
                             traversal_ordinal: 0,
                             entity: "Principal".into(),
                             aspect: fragment::record_field::<_, _, _, u64, _, _>(
-                                Authorization,
+                                Principals,
                                 Principal,
                                 PrincipalFacts,
                                 "Identity",

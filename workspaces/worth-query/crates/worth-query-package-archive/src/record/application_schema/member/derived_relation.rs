@@ -4,8 +4,8 @@ use crate::binary_input::BinaryInput;
 use crate::denial::{
     WorthQueryPackageArchiveDenial as Denial, WorthQueryPackageArchiveDenialKind as Kind,
 };
+use crate::record::application_schema::wire_vocabulary::{decode_bool, write_bool};
 use crate::record::decode_budget::RecordDecodeAttempt;
-use crate::record::foundational_value::{decode_bool, write_bool};
 use worth_query_declaration::facade::application_schema::{
     ApplicationRelationGraphLaws, ApplicationRuleReadableCollectionAssociation,
     ApplicationSchemaMember as Member,

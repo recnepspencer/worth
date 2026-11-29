@@ -253,3 +253,17 @@ binding = "QueryBox2DBinding"
 posture = "domain"
 reason = "Reference-free derived 2D i64 bounding-box binary probe for macro Hard DX courts."
 forbidden_types = []
+
+[[binding]]
+source = "workspaces/worth-query/crates/worth-query-court-decl-package-archive/tests/binary_values.rs"
+binding = "PositionBinding"
+posture = "domain"
+reason = "Reference-free coordinate with a versioned codec nested in the archive fixture."
+forbidden_types = []
+
+[[binding]]
+source = "workspaces/worth-query/crates/worth-query-court-decl-package-archive/tests/binary_values.rs"
+binding = "MeasurementBinding"
+posture = "domain"
+reason = "Reference-free nested binary value archived under entity and relation-aspect owners."
+forbidden_types = []

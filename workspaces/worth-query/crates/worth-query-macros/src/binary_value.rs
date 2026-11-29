@@ -7,6 +7,7 @@ mod grammar;
 mod hygiene;
 #[cfg(test)]
 mod tests;
+mod wire_field;
 
 use proc_macro2::TokenStream;
 use syn::DeriveInput;

@@ -1,3 +1,4 @@
+use crate::record::application_schema::wire_vocabulary;
 use worth_query_declaration::archive_decode_authority::ARCHIVE_DECODE;
 use worth_query_installation::facade::WorthQueryPortableInstalledReconciliationProcedureRecord;
 
@@ -9,7 +10,7 @@ pub(super) fn write(
     output: &mut dyn BinaryEncodingSink,
     reconciliation: Option<&WorthQueryPortableInstalledReconciliationProcedureRecord>,
 ) -> Result<(), Denial> {
-    super::super::foundational_value::write_bool(output, reconciliation.is_some())?;
+    wire_vocabulary::write_bool(output, reconciliation.is_some())?;
     if let Some(reconciliation) = reconciliation {
         output.text(reconciliation.procedure_slot())?;
     }
@@ -19,7 +20,7 @@ pub(super) fn write(
 pub(super) fn decode(
     input: &mut BinaryInput<'_>,
 ) -> Result<Option<WorthQueryPortableInstalledReconciliationProcedureRecord>, Denial> {
-    if !super::super::foundational_value::decode_bool(input)? {
+    if !wire_vocabulary::decode_bool(input)? {
         return Ok(None);
     }
     Ok(Some(

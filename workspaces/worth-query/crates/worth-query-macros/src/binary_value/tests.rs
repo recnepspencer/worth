@@ -87,7 +87,6 @@ fn valid_binary_value_expands_with_version_hygiene_and_default_binding() {
         "{expanded}"
     );
     assert!(expanded.contains("BinaryValueDelegate"), "{expanded}");
-    assert!(expanded.contains("WorthBinaryWireField"), "{expanded}");
     assert!(
         expanded.contains("WorthQueryDefaultValueBinding"),
         "{expanded}"

@@ -6,11 +6,7 @@ use crate::application_schema::ApplicationScalarValueBinding;
 use super::{ApplicationQueryMarkerIdentity, ApplicationQueryResultFieldRef};
 use crate::portable_identity::{WorthQueryPortableType, WorthQueryPortableTypeIdentity};
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq, Ord, PartialOrd)]
-pub enum ApplicationQueryOrderingDirection {
-    Ascending,
-    Descending,
-}
+pub use crate::authoring::OrderingDirection as ApplicationQueryOrderingDirection;
 
 #[derive(Clone, Debug, Eq, PartialEq, Ord, PartialOrd)]
 pub struct ApplicationQueryOrderingTerm {

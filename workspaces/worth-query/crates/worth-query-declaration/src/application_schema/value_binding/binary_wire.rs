@@ -35,14 +35,18 @@ pub const fn worth_binary_checked_wire_bytes(base: usize, add: usize) -> usize {
 
 mod sealed {
     pub trait Sealed {}
+    impl<T: super::DerivedBinaryWireField> Sealed for T {}
 }
+
+/// Implementation hook for the fixed-width codec emitted by `WorthBinaryValue`.
+#[doc(hidden)]
+pub trait DerivedBinaryWireField: WorthQueryDefaultValueBinding {}
 
 /// Sealed canonical fixed-width little-endian wire encoding for one field of a
 /// `#[derive(WorthBinaryValue)]` struct.
 ///
-/// Sealed inside `worth-query-declaration` to fixed-width, reference-free
-/// primitive and canonical scalar carriers so downstream wrappers around
-/// unbounded or reference-bearing types cannot forge wire widths.
+/// Implemented for fixed-width scalar carriers and structs derived from them
+/// with `WorthBinaryValue`.
 pub trait WorthBinaryWireField: sealed::Sealed + Sized + 'static {
     const WIRE_BYTES: usize;
 

@@ -6,6 +6,7 @@ use worth_query_declaration::facade::application_program::{
 };
 use worth_query_declaration::facade::application_schema::ApplicationSchema;
 
+use crate::binary_encoding::{BinaryEncodingMeasure, BinaryEncodingSink};
 use crate::binary_input::BinaryInput;
 use crate::binary_output::BinaryOutput;
 use crate::compatibility::{
@@ -17,7 +18,6 @@ use crate::denial::{
 use crate::limits::WorthQueryPackageArchiveLimits;
 
 const MAGIC: &[u8; 4] = b"WQPG";
-const HEADER_BYTES: u64 = 4 + 2 + 4;
 const MINIMUM_SEMANTIC_FACT_BYTES: usize = 1 + 4 + 4;
 
 #[cfg(test)]
@@ -232,51 +232,34 @@ fn encode_description(
     if u64::from(fact_count) > limits.maximum_nested_entries() {
         return Err(Denial::new(Kind::NestedEntryBudgetExceeded));
     }
-    let bytes = encoded_length(identity, revision, facts)?;
-    require_byte_budget(
-        usize::try_from(bytes).map_err(|_| Denial::new(Kind::LogicalByteBudgetExceeded))?,
-        limits,
-    )?;
-    let mut output = BinaryOutput::with_capacity(
-        usize::try_from(bytes).map_err(|_| Denial::new(Kind::LogicalByteBudgetExceeded))?,
-    );
-    output.raw_bytes(MAGIC);
-    output.u16(WORTH_QUERY_APPLICATION_PROGRAM_ARCHIVE_PROTOCOL_VERSION);
-    output.text(identity);
-    output.text(revision);
-    output.u32(fact_count);
-    for fact in facts {
-        output.raw_bytes(&[encode_family(fact.family())]);
-        output.text(fact.subject());
-        output.text(fact.canonical_meaning());
-    }
+    let mut measure = BinaryEncodingMeasure::default();
+    write_description(&mut measure, identity, revision, fact_count, facts)?;
+    let bytes = usize::try_from(measure.bytes())
+        .map_err(|_| Denial::new(Kind::LogicalByteBudgetExceeded))?;
+    require_byte_budget(bytes, limits)?;
+    let mut output = BinaryOutput::with_capacity(bytes);
+    write_description(&mut output, identity, revision, fact_count, facts)?;
     Ok(output.into_bytes())
 }
 
-fn encoded_length(
+fn write_description(
+    output: &mut dyn BinaryEncodingSink,
     identity: &str,
     revision: &str,
+    fact_count: u32,
     facts: &[ApplicationSemanticFact],
-) -> Result<u64, Denial> {
-    let mut bytes = checked_add_length(HEADER_BYTES, text_length(identity)?)?;
-    bytes = checked_add_length(bytes, text_length(revision)?)?;
+) -> Result<(), Denial> {
+    output.raw_bytes(MAGIC)?;
+    output.u16(WORTH_QUERY_APPLICATION_PROGRAM_ARCHIVE_PROTOCOL_VERSION)?;
+    output.text(identity)?;
+    output.text(revision)?;
+    output.u32(fact_count)?;
     for fact in facts {
-        bytes = checked_add_length(bytes, 1)?;
-        bytes = checked_add_length(bytes, text_length(fact.subject())?)?;
-        bytes = checked_add_length(bytes, text_length(fact.canonical_meaning())?)?;
+        output.u8(encode_family(fact.family()))?;
+        output.text(fact.subject())?;
+        output.text(fact.canonical_meaning())?;
     }
-    Ok(bytes)
-}
-
-fn checked_add_length(bytes: u64, addition: u64) -> Result<u64, Denial> {
-    bytes
-        .checked_add(addition)
-        .ok_or_else(|| Denial::new(Kind::LogicalByteBudgetExceeded))
-}
-
-fn text_length(value: &str) -> Result<u64, Denial> {
-    let length = u32::try_from(value.len()).map_err(|_| Denial::new(Kind::NumericWidthExceeded))?;
-    Ok(4 + u64::from(length))
+    Ok(())
 }
 
 pub(crate) fn require_byte_budget(

@@ -46,6 +46,8 @@ mod binary_value;
 mod case;
 mod facade_paths;
 mod grammar;
+mod hygiene;
+mod identifier_token;
 mod identity_member;
 mod managed_index;
 mod name_discriminator;

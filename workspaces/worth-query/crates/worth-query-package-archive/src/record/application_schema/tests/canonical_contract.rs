@@ -5,12 +5,10 @@ use worth_query_declaration::facade::application_schema::{
     WorthQueryPortableApplicationSchemaParts, WorthQueryPortableApplicationSchemaRecord,
 };
 
-use crate::binary_output::BinaryOutput;
-use crate::denial::WorthQueryPackageArchiveDenialKind as Kind;
 use crate::limits::WorthQueryPackageArchiveLimits;
 
 #[test]
-fn unsupported_canonical_metadata_is_refused_before_payload_or_member_bytes() {
+fn structured_canonical_metadata_survives_the_schema_frame() {
     let source = super::fixture::complete_untrusted_schema_record();
     let mut field = source.members()[2].clone();
     let ApplicationSchemaMember::Field {
@@ -37,20 +35,13 @@ fn unsupported_canonical_metadata_is_refused_before_payload_or_member_bytes() {
         },
     );
     let limits = WorthQueryPackageArchiveLimits::DEFAULT;
+    let frame = super::frame_payload(&super::encode_payload(&record, limits));
+    let mut decoder = crate::facade::WorthQueryPackageArchiveRecordDecoder::new(limits);
+    let decoded = decoder.decode_frame(&frame).unwrap();
     assert_eq!(
-        super::super::payload_byte_length(&record, limits)
-            .unwrap_err()
-            .kind(),
-        Kind::UnsupportedCanonicalValueContract
+        decoded.record(),
+        &worth_query_installation::facade::WorthQueryPortablePackageRecord::ApplicationSchema(
+            record
+        ),
     );
-
-    let mut output = BinaryOutput::with_capacity(0);
-    let denial = super::super::write_payload(&record, &mut output, limits).unwrap_err();
-    assert_eq!(denial.kind(), Kind::UnsupportedCanonicalValueContract);
-    assert!(output.into_bytes().is_empty());
-
-    let mut output = BinaryOutput::with_capacity(0);
-    let denial = super::super::member::write(&mut output, &field).unwrap_err();
-    assert_eq!(denial.kind(), Kind::UnsupportedCanonicalValueContract);
-    assert!(output.into_bytes().is_empty());
 }

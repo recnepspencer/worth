@@ -10,8 +10,8 @@ pub(super) fn admitted_plan_identity(
     strategy_name: &str,
     envelope_identity: &str,
 ) -> String {
-    use sha2::{Digest, Sha256};
-    let mut hasher = Sha256::new();
+    use worth_foundational::Sha256Digest;
+    let mut hasher = Sha256Digest::default();
     for (prefix, value) in [
         ("", "worth_query_admitted_execution_resource_plan_v1"),
         ("binding:", binding_identity),
@@ -21,11 +21,11 @@ pub(super) fn admitted_plan_identity(
         ("strategy:", strategy_name),
         ("envelope:", envelope_identity),
     ] {
-        hasher.update(((prefix.len() + value.len()) as u64).to_le_bytes());
+        hasher.update(&((prefix.len() + value.len()) as u64).to_le_bytes());
         hasher.update(prefix.as_bytes());
         hasher.update(value.as_bytes());
     }
-    worth_foundational::facade::CanonicalDigestId::new(hasher.finalize().into()).render_hex()
+    worth_foundational::facade::CanonicalDigestId::new(hasher.finish()).render_hex()
 }
 
 pub(super) fn admitted_envelope_identity(envelope: &WorthQueryExecutionResourceEnvelope) -> String {

@@ -273,7 +273,7 @@ fn installation_refuses_cyclic_role_order_before_runtime_starts() {
     assert!(matches!(
         self_denial,
         ApplicationNameSchemeDenial::CyclicRoleOrder { ref scheme_id, ref cycle }
-            if scheme_id == "worth.cad.self_loop.v1" && !cycle.is_empty()
+            if scheme_id == "worth.cad.self_loop.v1" && cycle == &["a", "a"]
     ));
 }
 

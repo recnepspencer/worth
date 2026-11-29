@@ -1,5 +1,5 @@
-use sha2::{Digest, Sha256};
 use worth_foundational::facade::CanonicalDigestId;
+use worth_foundational::Sha256Digest;
 use worth_query_declaration::facade::application_capability::ErasedApplicationCapabilityContract;
 
 use crate::application_schema::WorthQueryInstalledApplicationSchema;
@@ -53,10 +53,10 @@ impl<'a> WorthQueryInstalledApplicationCapabilityPlanSource<'a> {
     }
 
     pub fn elevation_upper_bound_identity(&self) -> CanonicalDigestId {
-        let mut hasher = Sha256::new();
+        let mut hasher = Sha256Digest::default();
         hasher.update(b"worth-query:elevation-upper-bound:v1");
         hasher.update(self.identity.bytes());
-        CanonicalDigestId::new(hasher.finalize().into())
+        CanonicalDigestId::new(hasher.finish())
     }
 }
 

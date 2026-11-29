@@ -1,3 +1,4 @@
+use crate::record::application_schema::wire_vocabulary;
 use worth_query_declaration::facade::application_query::{
     ApplicationQueryAuthorizationRequirement, ApplicationQueryBasisSupport,
     ApplicationQueryCardinality, ApplicationQueryLaneEligibility,
@@ -8,8 +9,6 @@ use crate::binary_input::BinaryInput;
 use crate::denial::{
     WorthQueryPackageArchiveDenial as Denial, WorthQueryPackageArchiveDenialKind as Kind,
 };
-
-use crate::record::foundational_value;
 
 pub(in crate::record) fn write_cardinality(
     output: &mut dyn BinaryEncodingSink,
@@ -67,17 +66,17 @@ pub(super) fn write_basis_support(
     output: &mut dyn BinaryEncodingSink,
     value: ApplicationQueryBasisSupport,
 ) -> Result<(), Denial> {
-    foundational_value::write_bool(output, value.current())?;
-    foundational_value::write_bool(output, value.pinned())?;
-    foundational_value::write_bool(output, value.preview())
+    wire_vocabulary::write_bool(output, value.current())?;
+    wire_vocabulary::write_bool(output, value.pinned())?;
+    wire_vocabulary::write_bool(output, value.preview())
 }
 
 pub(super) fn decode_basis_support(
     input: &mut BinaryInput<'_>,
 ) -> Result<ApplicationQueryBasisSupport, Denial> {
-    let current = foundational_value::decode_bool(input)?;
-    let pinned = foundational_value::decode_bool(input)?;
-    let preview = foundational_value::decode_bool(input)?;
+    let current = wire_vocabulary::decode_bool(input)?;
+    let pinned = wire_vocabulary::decode_bool(input)?;
+    let preview = wire_vocabulary::decode_bool(input)?;
     if !current {
         return Err(Denial::new(Kind::InvalidRecordShape));
     }
@@ -93,19 +92,19 @@ pub(super) fn write_lanes(
     output: &mut dyn BinaryEncodingSink,
     value: ApplicationQueryLaneEligibility,
 ) -> Result<(), Denial> {
-    foundational_value::write_bool(output, value.one_shot_enabled())?;
-    foundational_value::write_bool(output, value.historical_enabled())?;
-    foundational_value::write_bool(output, value.live_enabled())?;
-    foundational_value::write_bool(output, value.preview_enabled())
+    wire_vocabulary::write_bool(output, value.one_shot_enabled())?;
+    wire_vocabulary::write_bool(output, value.historical_enabled())?;
+    wire_vocabulary::write_bool(output, value.live_enabled())?;
+    wire_vocabulary::write_bool(output, value.preview_enabled())
 }
 
 pub(super) fn decode_lanes(
     input: &mut BinaryInput<'_>,
 ) -> Result<ApplicationQueryLaneEligibility, Denial> {
-    let one_shot = foundational_value::decode_bool(input)?;
-    let historical = foundational_value::decode_bool(input)?;
-    let live = foundational_value::decode_bool(input)?;
-    let preview = foundational_value::decode_bool(input)?;
+    let one_shot = wire_vocabulary::decode_bool(input)?;
+    let historical = wire_vocabulary::decode_bool(input)?;
+    let live = wire_vocabulary::decode_bool(input)?;
+    let preview = wire_vocabulary::decode_bool(input)?;
     if !one_shot {
         return Err(Denial::new(Kind::InvalidRecordShape));
     }

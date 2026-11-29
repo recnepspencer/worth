@@ -1,3 +1,4 @@
+use crate::record::application_schema::wire_vocabulary::decode_bool;
 use worth_query_installation::facade::*;
 
 use crate::binary_encoding::BinaryEncodingSink;
@@ -303,13 +304,6 @@ fn support_requirement(tag: u16) -> Result<WorthQuerySupportRequirement, Denial>
         1 => Ok(WorthQuerySupportRequirement::NotRequired),
         2 => Ok(WorthQuerySupportRequirement::Required),
         _ => unsupported(),
-    }
-}
-fn decode_bool(input: &mut BinaryInput<'_>) -> Result<bool, Denial> {
-    match input.u16()? {
-        0 => Ok(false),
-        1 => Ok(true),
-        _ => Err(Denial::new(Kind::InvalidBooleanEncoding)),
     }
 }
 fn unsupported<T>() -> Result<T, Denial> {

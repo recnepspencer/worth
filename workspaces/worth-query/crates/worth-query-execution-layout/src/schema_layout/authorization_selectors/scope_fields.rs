@@ -1,7 +1,7 @@
 //! Scope selectors retain one compiled field set and references from capability operations.
 use super::{
-    insert, ApplicationOperationDecisionReadTarget as Target, ApplicationSchemaMember as Member,
-    EntityFields,
+    include_entity_fields, insert, ApplicationOperationDecisionReadTarget as Target,
+    ApplicationSchemaMember as Member, EntityFields,
 };
 use std::collections::BTreeMap;
 use std::sync::Arc;
@@ -9,30 +9,31 @@ use std::sync::Arc;
 pub(super) type SharedSelectorFields = BTreeMap<String, Vec<Arc<EntityFields>>>;
 
 pub(super) fn lower(
-    members: &[Member],
+    scopes: Vec<&Member>,
+    scope_references: Vec<(&str, &str)>,
+    equality_fields: &EntityFields,
     capabilities: &BTreeMap<String, EntityFields>,
 ) -> SharedSelectorFields {
-    let definitions = members
-        .iter()
+    let definitions = scopes
+        .into_iter()
         .filter_map(|member| {
             let Member::DecisionReadScope { definition } = member else {
                 return None;
             };
             let mut fields = EntityFields::new();
             for target in definition.targets() {
-                insert_target(members, &mut fields, target);
+                insert_target(equality_fields, &mut fields, target);
             }
             Some((definition.identity(), Arc::new(fields)))
         })
         .collect::<BTreeMap<_, _>>();
     let mut references = SharedSelectorFields::new();
-    for member in members {
-        if let Member::OperationDecisionReadScope { operation, scope } = member
-            && capabilities.contains_key(operation)
-            && let Some(fields) = definitions.get(scope.as_str())
+    for (operation, scope) in scope_references {
+        if capabilities.contains_key(operation)
+            && let Some(fields) = definitions.get(scope)
         {
             references
-                .entry(operation.clone())
+                .entry(operation.to_owned())
                 .or_default()
                 .push(Arc::clone(fields));
         }
@@ -40,28 +41,18 @@ pub(super) fn lower(
     references
 }
 
-pub(super) fn insert_target(members: &[Member], selected: &mut EntityFields, target: &Target) {
+pub(super) fn insert_target(
+    equality_fields: &EntityFields,
+    selected: &mut EntityFields,
+    target: &Target,
+) {
     match target {
         Target::Field {
             entity,
             aspect,
             field,
         } => insert(selected, entity, aspect, field),
-        Target::Entity { entity } => {
-            for member in members {
-                if let Member::Field {
-                    entity: field_entity,
-                    aspect,
-                    field,
-                    equality_queryable: true,
-                    ..
-                } = member
-                    && field_entity == entity
-                {
-                    insert(selected, entity, aspect, field);
-                }
-            }
-        }
+        Target::Entity { entity } => include_entity_fields(equality_fields, selected, entity),
         _ => {}
     }
 }
@@ -84,19 +75,24 @@ mod tests {
             Vec::new(),
         )
         .unwrap();
-        let mut members = ["Read", "Inspect", "NotACapability"]
+        let scope = Member::DecisionReadScope { definition };
+        let Member::DecisionReadScope { definition } = &scope else {
+            unreachable!()
+        };
+        let scope_references = ["Read", "Inspect", "NotACapability"]
             .into_iter()
-            .map(|operation| Member::OperationDecisionReadScope {
-                operation: operation.into(),
-                scope: definition.identity().into(),
-            })
-            .collect::<Vec<_>>();
-        members.push(Member::DecisionReadScope { definition });
+            .map(|operation| (operation, definition.identity()))
+            .collect();
         let capabilities = ["Read", "Inspect", "Other"]
             .into_iter()
             .map(|name| (name.into(), EntityFields::new()))
             .collect();
-        let references = lower(&members, &capabilities);
+        let references = lower(
+            vec![&scope],
+            scope_references,
+            &EntityFields::new(),
+            &capabilities,
+        );
         assert!(Arc::ptr_eq(
             &references["Read"][0],
             &references["Inspect"][0]

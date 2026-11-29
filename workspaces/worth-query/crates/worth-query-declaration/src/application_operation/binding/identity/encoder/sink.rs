@@ -3,7 +3,7 @@
 use std::{convert::Infallible, fmt::Debug, mem::size_of};
 
 use serde::ser;
-use sha2::{Digest, Sha256};
+use worth_foundational::Sha256Digest;
 
 mod admission;
 mod buffer;
@@ -132,7 +132,7 @@ impl Sink for Vec<u8> {
 
 /// Feeds SHA-256 while preserving the established canonical work counters.
 pub struct HashingSink<A: EncodingAdmission = NoAdmission> {
-    digest: Sha256,
+    digest: Sha256Digest,
     hashed_bytes: usize,
     buffered_bytes: usize,
     admission: A,
@@ -164,7 +164,7 @@ impl HashingSink<NoAdmission> {
 impl<A: EncodingAdmission> HashingSink<A> {
     pub fn with_admission(admission: A) -> Self {
         Self {
-            digest: Sha256::new(),
+            digest: Sha256Digest::default(),
             hashed_bytes: 0,
             buffered_bytes: 0,
             admission,
@@ -217,7 +217,7 @@ impl<A: EncodingAdmission> HashingSink<A> {
             return Err(error);
         }
         padding?;
-        Ok(self.digest.finalize().into())
+        Ok(self.digest.finish())
     }
 }
 
@@ -288,7 +288,7 @@ impl<A: EncodingAdmission> Sink for HashingSink<A> {
             self.buffered(bytes.len())?;
             self.captured = Some(captured);
         }
-        Digest::update(&mut self.digest, bytes);
+        self.digest.update(bytes);
         self.hashed_bytes = next;
         Ok(())
     }

@@ -27,8 +27,11 @@ pub(super) fn write(
     identity: &DeclaredAuthoredCorrection,
 ) -> Result<(), Denial> {
     let parts = identity.parts();
-    schema::require_supported_field_codec(&parts.logical_key)?;
-    let ApplicationSchemaMember::Field { frame, .. } = parts.logical_key.as_ref() else {
+    let ApplicationSchemaMember::Field {
+        content_format: None,
+        ..
+    } = parts.logical_key.as_ref()
+    else {
         return Err(Denial::new(Kind::UnsupportedRecordVariant));
     };
     write_type_identity(output, &parts.family)?;
@@ -50,7 +53,7 @@ pub(super) fn write(
     write_optional(output, parts.binding_unit.as_ref(), |output, value| {
         output.text(value)
     })?;
-    output.u16(if frame.is_some() { 25 } else { 3 })?;
+    output.u16(schema::field_tag(&parts.logical_key))?;
     schema::write(output, &parts.logical_key)?;
     if !identity.co_anchors().is_empty()
         || identity.member_owner().is_some()
@@ -102,11 +105,19 @@ fn decode_at_depth(
     };
     let binding_unit = decode_optional(input, |input| Ok(input.text()?.to_owned()))?;
     let tag = input.u16()?;
-    if !matches!(tag, 3 | 25) {
+    if !matches!(tag, 3 | 25 | schema::CANONICAL_FIELD_TAG) {
         return Err(Denial::new(Kind::UnsupportedRecordVariant));
     }
     let logical_key = schema::decode(tag, input, budget)?;
-    if posture > 8 {
+    if posture > 8
+        || matches!(
+            logical_key,
+            ApplicationSchemaMember::Field {
+                content_format: Some(_),
+                ..
+            }
+        )
+    {
         return Err(Denial::new(Kind::UnsupportedRecordVariant));
     }
     let mut identity = DeclaredAuthoredCorrection::from_untrusted_parts(

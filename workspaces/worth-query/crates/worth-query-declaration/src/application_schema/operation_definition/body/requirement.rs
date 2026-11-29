@@ -98,7 +98,7 @@ impl<Schema, Operation> ApplicationOperationBodyRequirement<Schema, Operation> {
 impl ApplicationOperationBodyRequirementProgram {
     /// Decodes pure expressions, granting no read or execution authority.
     pub fn from_untrusted(
-        _: ArchiveDecodeAuthority,
+        authority: ArchiveDecodeAuthority,
         identity: String,
         mut operands: Vec<ApplicationOperationBodyRequirementOperand>,
         applicability: Option<Vec<u8>>,
@@ -133,18 +133,27 @@ impl ApplicationOperationBodyRequirementProgram {
             return Err(Denial::MissingTarget);
         }
         let applicability = applicability
-            .map(|bytes| ApplicationOperationBodyRequirementExpression::decode(&bytes, &operands))
+            .map(|bytes| {
+                ApplicationOperationBodyRequirementExpression::decode(authority, &bytes, &operands)
+            })
             .transpose()?;
-        let satisfaction =
-            ApplicationOperationBodyRequirementExpression::decode(&satisfaction, &operands)?;
-        if operands.iter().any(|operand| {
-            !satisfaction.reads(operand.name())
-                && !applicability
-                    .as_ref()
-                    .is_some_and(|expression| expression.reads(operand.name()))
-        }) {
-            return Err(Denial::UnusedOperand);
-        }
+        let satisfaction = ApplicationOperationBodyRequirementExpression::decode(
+            authority,
+            &satisfaction,
+            &operands,
+        )?;
+        crate::expression_admission::require_used_operands(
+            operands
+                .iter()
+                .map(ApplicationOperationBodyRequirementOperand::name),
+            |name| {
+                satisfaction.reads(name)
+                    || applicability
+                        .as_ref()
+                        .is_some_and(|expression| expression.reads(name))
+            },
+            Denial::UnusedOperand,
+        )?;
         let scope = operands
             .first()
             .map(|operand| operand.source().scope_entity());

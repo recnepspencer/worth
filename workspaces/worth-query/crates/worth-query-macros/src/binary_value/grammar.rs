@@ -1,6 +1,7 @@
 //! Attribute and struct-shape validation for `#[derive(WorthBinaryValue)]`.
 use super::DERIVE;
 use crate::grammar::{no_generics, peeled, unknown_key, value, visit_keys_for, Once};
+use crate::identifier_token::validate_identifier_token;
 use quote::format_ident;
 use syn::meta::ParseNestedMeta;
 use syn::spanned::Spanned;
@@ -76,12 +77,12 @@ impl BinaryValueDeclaration {
             }
             (Some(_), None) => {
                 let id = keys.identity.required(missing, DERIVE)?;
-                validate_non_empty_token(&id, "identity")?;
+                validate_identifier_token(&id, "identity")?;
                 id
             }
             (None, Some(_)) => {
                 let ns = keys.namespace.required(missing, DERIVE)?;
-                validate_non_empty_token(&ns, "namespace")?;
+                validate_identifier_token(&ns, "namespace")?;
                 LitStr::new(&format!("{}.v{version}", ns.value()), ns.span())
             }
             (None, None) => {
@@ -93,11 +94,11 @@ impl BinaryValueDeclaration {
         };
         let unit = keys.unit.optional();
         if let Some(ref u) = unit {
-            validate_non_empty_token(u, "unit")?;
+            validate_identifier_token(u, "unit")?;
         }
         let frame = keys.frame.optional();
         if let Some(ref f) = frame {
-            validate_non_empty_token(f, "frame")?;
+            validate_identifier_token(f, "frame")?;
         }
         let binding = keys
             .binding
@@ -230,17 +231,6 @@ fn reject_raw_float(ty: &Type) -> syn::Result<()> {
                 "#[derive(WorthBinaryValue)] refuses raw `{}` because raw IEEE floats are non-canonical; use `{canonical}`",
                 last.ident
             ),
-        ));
-    }
-    Ok(())
-}
-
-fn validate_non_empty_token(lit: &LitStr, key: &str) -> syn::Result<()> {
-    let text = lit.value();
-    if !worth_foundational::facade::is_valid_identifier_text(&text) {
-        return Err(syn::Error::new(
-            lit.span(),
-            format!("`{key}` must be non-empty and contain no whitespace"),
         ));
     }
     Ok(())

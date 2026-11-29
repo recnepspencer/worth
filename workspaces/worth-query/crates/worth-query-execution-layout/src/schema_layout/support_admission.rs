@@ -5,13 +5,14 @@ impl WorthQueryPrimaryGraphLayout {
         self.relation(relation).is_some()
     }
     pub fn supports_equality_field(&self, aspect: &AspectKey, field: &FieldKey) -> bool {
-        self.equality_field_keys
+        self.field_capabilities
             .get(aspect)
-            .is_some_and(|fields| fields.contains(field))
+            .and_then(|fields| fields.get(field))
+            .is_some_and(|&equality_queryable| equality_queryable)
     }
     pub fn supports_projection_field(&self, aspect: &AspectKey, field: &FieldKey) -> bool {
-        self.projection_field_keys
+        self.field_capabilities
             .get(aspect)
-            .is_some_and(|fields| fields.contains(field))
+            .is_some_and(|fields| fields.contains_key(field))
     }
 }

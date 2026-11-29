@@ -1,5 +1,8 @@
 //! Current record protocol carries whole contract laws without Required reconstruction.
 use super::*;
+
+const STRUCT: u16 = 2;
+const STRUCT_WITH_CODECS: u16 = 5;
 use worth_foundational::facade::{
     aspects, AspectEquivalenceBasis as Equivalence, AspectMaskContract, OpaqueAspectType,
     ReferenceAspectType,
@@ -35,8 +38,23 @@ pub(in super::super) fn write_aspect_contract(
             write_scalar_type(output, *value)
         }
         AspectShape::Struct(shape) => {
-            output.u16(2)?;
-            write_sequence(output, shape.fields(), write_field_declaration)
+            let carries_codecs = shape.fields().iter().any(|field| field.codec().is_some());
+            output.u16(if carries_codecs {
+                STRUCT_WITH_CODECS
+            } else {
+                STRUCT
+            })?;
+            write_sequence(output, shape.fields(), |output, field| {
+                write_field_declaration(output, field)?;
+                if carries_codecs {
+                    wire_vocabulary::write_optional(
+                        output,
+                        field.codec().as_ref(),
+                        |output, codec| output.raw_bytes(codec.bytes()),
+                    )?;
+                }
+                Ok(())
+            })
         }
         AspectShape::Opaque(OpaqueAspectType::Token) => output.u16(3),
         AspectShape::Reference(ReferenceAspectType::Entity) => output.u16(4),
@@ -80,10 +98,14 @@ pub(in super::super) fn decode_aspect_contract(
             equivalence,
             evolution,
         ),
-        2 => {
+        STRUCT | STRUCT_WITH_CODECS => {
+            let carries_codecs = tag == STRUCT_WITH_CODECS;
             let fields = decode_sequence(input, budget, 12, |input, _| {
-                decode_field_declaration(input)
+                decode_field_declaration(input, carries_codecs)
             })?;
+            if carries_codecs && fields.iter().all(|field| field.codec().is_none()) {
+                return Err(Denial::new(Kind::InvalidRecordShape));
+            }
             require_canonical_sequence_by(&fields, |field| field.key())?;
             let shape = StructAspectShape::new(fields)
                 .ok_or_else(|| Denial::new(Kind::InvalidRecordShape))?;

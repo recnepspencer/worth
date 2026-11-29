@@ -1,5 +1,8 @@
 //! A small task board declared through the Query derives and run end to end.
 #![recursion_limit = "256"]
+#[macro_use]
+#[path = "worth_query_court_decl_host_macros/fixture_owner_authorization.rs"]
+mod fixture_owner_authorization;
 #[path = "worth_query_court_decl_host_macros/access_fragment_dx/mod.rs"]
 mod access_fragment_dx;
 #[path = "worth_query_court_decl_host_macros/admission_time_dx/mod.rs"]

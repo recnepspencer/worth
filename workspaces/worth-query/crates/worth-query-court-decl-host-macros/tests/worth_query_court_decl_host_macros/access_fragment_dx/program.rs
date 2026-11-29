@@ -36,13 +36,17 @@ worth_query_application_contribution! {
     }
 }
 
+fixture_owner_authorization!(FixtureOwnerAuthorization for StockSchema in Records, Owner;
+    super::moves::AdjustOp, super::receipts::ReceiveOp, super::transfers::ShipOp,
+);
+
 worth_query_application_program! {
     pub program StockProgram for StockSchema {
         identity: "access-fragment.dx.program.v1",
         rules: ApplicationRuleLeaf,
         contribution: StockContribution {
             identity: "access-fragment.dx.contribution.v1",
-            members: [Records, OwnerBinding],
+            members: [Records, OwnerBinding, FixtureOwnerAuthorization],
         },
         feature_definition: PostingActions,
     }

@@ -2,7 +2,7 @@ use std::any::Any;
 use std::sync::Arc;
 use worth_foundational::facade::is_valid_identifier_text;
 
-use sha2::{Digest, Sha256};
+use worth_foundational::Sha256Digest;
 use worth_proof::{
     Admitted, AssumptionBasis, AuthorityMarker, AuthorityWitness, CapabilityMarker,
     CapabilityWitness, CurrentValidity, FreshnessScopedBasis, Recipe, Unresolved,
@@ -140,23 +140,23 @@ impl WorthQueryInstalledGraphParticipationAuthority {
         {
             return Err("invalid-installed-graph-commit-group-identity");
         }
-        let mut hash = Sha256::new();
+        let mut hash = Sha256Digest::default();
         hash.update(b"worth-query-installed-graph-participation-v1");
-        hash.update(runtime.ordinal().to_le_bytes());
-        hash.update(role.len().to_le_bytes());
+        hash.update(&runtime.ordinal().to_le_bytes());
+        hash.update(&role.len().to_le_bytes());
         hash.update(role.as_bytes());
-        hash.update(provider_identity.len().to_le_bytes());
+        hash.update(&provider_identity.len().to_le_bytes());
         hash.update(provider_identity.as_bytes());
-        hash.update([u8::from(commit_authority_required)]);
+        hash.update(&[u8::from(commit_authority_required)]);
         if let Some(identity) = &commit_group_identity {
-            hash.update(identity.len().to_le_bytes());
+            hash.update(&identity.len().to_le_bytes());
             hash.update(identity.as_bytes());
         }
         if let Some(partition) = &truth_partition_role {
-            hash.update(partition.as_str().len().to_le_bytes());
+            hash.update(&partition.as_str().len().to_le_bytes());
             hash.update(partition.as_str().as_bytes());
         }
-        hash.update(pointer.to_le_bytes());
+        hash.update(&pointer.to_le_bytes());
         let candidate = InstalledGraphParticipationCandidate {
             runtime_ordinal: runtime.ordinal(),
             role,
@@ -164,7 +164,8 @@ impl WorthQueryInstalledGraphParticipationAuthority {
             commit_authority_required,
             commit_group_identity,
             truth_partition_role,
-            authority_identity: format!("{:x}", hash.finalize()),
+            authority_identity: worth_foundational::facade::CanonicalDigestId::new(hash.finish())
+                .render_hex(),
         };
         let resolved = Recipe::<Unresolved, _>::new(candidate).resolve_with_authority(
             InstalledGraphParticipationBasis {

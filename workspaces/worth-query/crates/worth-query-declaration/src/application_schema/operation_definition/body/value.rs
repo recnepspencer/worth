@@ -55,7 +55,7 @@ impl<S, O, B: ApplicationScalarValueBinding> ApplicationOperationBodyValue<S, O,
 impl ApplicationOperationBodyValueProgram {
     /// Pure transported meaning; this grants neither source nor mutation authority.
     pub fn from_untrusted(
-        _: ArchiveDecodeAuthority,
+        authority: ArchiveDecodeAuthority,
         identity: String,
         binding: WorthQueryPortableTypeIdentity,
         mut operands: Vec<Operand>,
@@ -89,13 +89,16 @@ impl ApplicationOperationBodyValueProgram {
             return Err(Denial::MultipleQueryContexts);
         }
         let expression = Expression::decode(
+            authority,
             &draft,
             &operands,
             &ExpressionType::Integer(IntegerType::UInt64),
         )?;
-        if operands.iter().any(|o| !expression.reads(o.name())) {
-            return Err(Denial::UnusedOperand);
-        }
+        crate::expression_admission::require_used_operands(
+            operands.iter().map(Operand::name),
+            |name| expression.reads(name),
+            Denial::UnusedOperand,
+        )?;
         Ok(Self {
             identity,
             binding,

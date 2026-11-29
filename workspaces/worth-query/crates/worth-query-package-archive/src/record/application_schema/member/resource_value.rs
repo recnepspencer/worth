@@ -3,7 +3,8 @@ use super::super::{
     wire_vocabulary::{decode_optional, decode_type_identity, write_optional, write_type_identity},
 };
 use crate::denial::WorthQueryPackageArchiveDenial as Denial;
-use crate::record::{foundational_aspect, foundational_value};
+use crate::record::application_schema::wire_vocabulary;
+use crate::record::foundational_aspect;
 use crate::{binary_encoding::BinaryEncodingSink, binary_input::BinaryInput};
 use worth_query_declaration::archive_decode_authority::ARCHIVE_DECODE;
 use worth_query_declaration::facade::{
@@ -31,7 +32,7 @@ pub(super) fn write(
         parts.canonical.as_ref(),
         canonical_value_reference::write,
     )?;
-    foundational_value::write_bool(output, parts.supports_admitted_decode)?;
+    wire_vocabulary::write_bool(output, parts.supports_admitted_decode)?;
     write_optional(
         output,
         parts.native_input_admission.as_ref(),
@@ -56,7 +57,7 @@ pub(super) fn decode(
                 unit: decode_optional(input, |input| Ok(input.text()?.to_owned()))?,
                 frame: decode_optional(input, |input| Ok(input.text()?.to_owned()))?,
                 canonical: decode_optional(input, canonical_value_reference::decode)?,
-                supports_admitted_decode: foundational_value::decode_bool(input)?,
+                supports_admitted_decode: wire_vocabulary::decode_bool(input)?,
                 native_input_admission: decode_optional(input, |input| {
                     Ok(ApplicationNativeInputDecodeProfile::new(
                         input.u64()?,

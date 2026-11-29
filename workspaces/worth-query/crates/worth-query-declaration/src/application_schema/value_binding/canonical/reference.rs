@@ -1,5 +1,5 @@
 //! Complete descriptive codec identity; typed installation remains the authority.
-use super::ApplicationCanonicalValueContract;
+use super::{ApplicationCanonicalValueContract, ValueDecodeBounds, ValueShape, WireProtocol};
 use crate::archive_decode_authority::ArchiveDecodeAuthority;
 
 #[derive(Clone, Debug, Eq, Ord, PartialEq, PartialOrd)]
@@ -13,8 +13,8 @@ pub struct ApplicationCanonicalValueReferenceParts {
     pub supports_admission: bool,
 }
 
-/// Shape text is the existing ValueShape serializer's complete projection. It
-/// is never decoded into a shape or used to construct a value decoder.
+/// Shape text is the existing ValueShape serializer's complete projection.
+/// It describes a codec without supplying a value decoder.
 #[derive(Clone, Debug, Eq, Ord, PartialEq, PartialOrd)]
 pub struct ApplicationCanonicalValueReference {
     parts: ApplicationCanonicalValueReferenceParts,
@@ -38,6 +38,48 @@ impl ApplicationCanonicalValueReference {
 }
 
 impl ApplicationCanonicalValueContract {
+    /// Readmits field metadata from a portable record. The resulting
+    /// description still has to match a typed codec at installation.
+    pub fn from_archive_reference(
+        _: ArchiveDecodeAuthority,
+        reference: &ApplicationCanonicalValueReference,
+    ) -> Option<Self> {
+        let parts = reference.parts();
+        let protocol = match parts.protocol.as_str() {
+            "worth.canonical-json.v1" => WireProtocol::StructuredCanonical,
+            "worth.domain-canonical-json.v1" => WireProtocol::DomainCanonical,
+            "worth.domain-binary.v1" => WireProtocol::DomainBinary,
+            _ => return None,
+        };
+        let width = portable_bound(parts.maximum_wire_bytes)?;
+        let bounds = ValueDecodeBounds::from_description(
+            width,
+            portable_bound(parts.maximum_string_bytes)?,
+            portable_bound(parts.maximum_sequence_length)?,
+            portable_bound(parts.maximum_depth)?,
+        )?;
+        let shape: ValueShape = serde_json::from_str(&parts.shape).ok()?;
+        if protocol == WireProtocol::DomainBinary
+            && (!width.is_some_and(|width| {
+                width <= worth_foundational::facade::InlineBytes::MAXIMUM_LENGTH
+            }) || parts.maximum_string_bytes.is_some()
+                || parts.maximum_sequence_length.is_some()
+                || parts.maximum_depth.is_some()
+                || !parts.supports_admission
+                || !matches!(&shape, ValueShape::Sequence(child)
+                    if **child == ValueShape::Primitive(worth_foundational::facade::ValuePrimitive::U8)))
+        {
+            return None;
+        }
+        let contract = Self {
+            protocol,
+            shape,
+            bounds,
+            supports_admission: parts.supports_admission,
+        };
+        reference.matches_contract(&contract).then_some(contract)
+    }
+
     pub fn portable_reference(&self) -> ApplicationCanonicalValueReference {
         let bounds = self.bounds();
         ApplicationCanonicalValueReference {
@@ -53,4 +95,8 @@ impl ApplicationCanonicalValueContract {
             },
         }
     }
+}
+
+fn portable_bound(bound: Option<u64>) -> Option<Option<usize>> {
+    bound.map(usize::try_from).transpose().ok()
 }

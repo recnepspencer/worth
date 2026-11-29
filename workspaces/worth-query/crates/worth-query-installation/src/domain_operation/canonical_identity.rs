@@ -3,7 +3,7 @@ mod input_and_graph_contracts;
 mod lifecycle_and_support_contracts;
 mod workflow_contract;
 
-use sha2::{Digest, Sha256};
+use worth_foundational::Sha256Digest;
 
 use crate::canonical_hash_encoding::{
     hash_text_field, CanonicalHashSink, CanonicalHashWorkCounter,
@@ -136,9 +136,9 @@ pub(super) fn canonical_operation_identity(
     identity: &WorthQueryDomainOperationIdentity,
     semantics: &WorthQueryDomainOperationSemanticClosure,
 ) -> String {
-    let mut hasher = Sha256::new();
+    let mut hasher = Sha256Digest::default();
     append_operation_identity(&mut hasher, identity, semantics);
-    format!("{:x}", hasher.finalize())
+    worth_foundational::facade::CanonicalDigestId::new(hasher.finish()).render_hex()
 }
 
 pub(crate) fn canonical_operation_encoded_bytes(

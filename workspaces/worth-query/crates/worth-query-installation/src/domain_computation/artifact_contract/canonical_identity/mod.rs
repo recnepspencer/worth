@@ -2,7 +2,7 @@ mod carriage_and_governance;
 mod semantic_postures;
 mod vocabulary;
 
-use sha2::{Digest, Sha256};
+use worth_foundational::Sha256Digest;
 
 use crate::canonical_hash_encoding::{
     hash_text_field, CanonicalHashSink, CanonicalHashWorkCounter,
@@ -100,9 +100,11 @@ impl WorthQueryArtifactContractCanonicalSemantics for WorthQueryPortableArtifact
 pub(crate) fn canonical_artifact_contract_identity(
     contract: &WorthQueryPortableArtifactContract,
 ) -> WorthQueryArtifactContractIdentity {
-    let mut hash = Sha256::new();
+    let mut hash = Sha256Digest::default();
     append_artifact_contract(&mut hash, contract);
-    WorthQueryArtifactContractIdentity::minted(format!("{:x}", hash.finalize()))
+    WorthQueryArtifactContractIdentity::minted(
+        worth_foundational::facade::CanonicalDigestId::new(hash.finish()).render_hex(),
+    )
 }
 
 pub(crate) fn canonical_artifact_contract_encoded_bytes(

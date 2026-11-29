@@ -1,3 +1,4 @@
+use crate::record::application_schema::wire_vocabulary::{decode_bool, write_bool};
 use worth_query_installation::facade::*;
 
 use crate::binary_encoding::BinaryEncodingSink;
@@ -234,16 +235,6 @@ fn result_state(tag: u16) -> Result<WorthQueryOperationResultState, Denial> {
         4 => Ok(WorthQueryOperationResultState::Partial),
         5 => Ok(WorthQueryOperationResultState::Violation),
         _ => unsupported(),
-    }
-}
-fn write_bool(output: &mut dyn BinaryEncodingSink, value: bool) -> Result<(), Denial> {
-    output.u16(u16::from(value))
-}
-fn decode_bool(input: &mut BinaryInput<'_>) -> Result<bool, Denial> {
-    match input.u16()? {
-        0 => Ok(false),
-        1 => Ok(true),
-        _ => Err(Denial::new(Kind::InvalidBooleanEncoding)),
     }
 }
 fn unsupported<T>() -> Result<T, Denial> {

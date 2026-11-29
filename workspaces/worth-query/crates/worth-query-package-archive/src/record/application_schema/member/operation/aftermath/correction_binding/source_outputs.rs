@@ -26,20 +26,12 @@ pub(super) fn write(
     write_sequence(output, fields, |output, field| {
         let parts = field.parts();
         let member = field.projected_value_member();
-        schema::require_supported_field_codec(&member)?;
         write_type_identity(output, &parts.source_binding)?;
         output.text(&parts.role)?;
         write_optional(output, parts.binding_unit.as_ref(), |output, unit| {
             output.text(unit)
         })?;
-        output.u16(
-            match (parts.content_format.is_some(), parts.frame.is_some()) {
-                (true, false) => 53,
-                (true, true) => 54,
-                (false, true) => 25,
-                (false, false) => 3,
-            },
-        )?;
+        output.u16(schema::field_tag(&member))?;
         schema::write(output, &member)
     })
 }
@@ -53,7 +45,7 @@ pub(super) fn decode(
         let role = input.text()?.to_owned();
         let binding_unit = decode_optional(input, |input| Ok(input.text()?.to_owned()))?;
         let tag = input.u16()?;
-        if !matches!(tag, 3 | 25 | 53 | 54) {
+        if !schema::is_field_tag(tag) {
             return Err(Denial::new(Kind::UnsupportedRecordVariant));
         }
         let ApplicationSchemaMember::Field {

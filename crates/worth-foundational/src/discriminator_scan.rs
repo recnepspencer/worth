@@ -5,24 +5,24 @@ use std::fmt;
 /// Domain prefix of a top-level canonical name discriminator.
 pub const NAME_DISCRIMINATOR_DOMAIN_TAG: &[u8] = b"worth.query.name-discriminator.v1\0";
 
-const TAG_VARIANT: u8 = 0x01;
-const TAG_FIELD: u8 = 0x02;
-const TAG_BOOL: u8 = 0x10;
-const TAG_I8: u8 = 0x11;
-const TAG_I16: u8 = 0x12;
-const TAG_I32: u8 = 0x13;
-const TAG_I64: u8 = 0x14;
-const TAG_U8: u8 = 0x15;
-const TAG_U16: u8 = 0x16;
-const TAG_U32: u8 = 0x17;
-const TAG_U64: u8 = 0x18;
-const TAG_TEXT: u8 = 0x19;
-const TAG_UUID: u8 = 0x1a;
-const TAG_NAME_REF: u8 = 0x20;
-const TAG_OPTION_NONE: u8 = 0x30;
-const TAG_OPTION_SOME: u8 = 0x31;
-const TAG_PAIR: u8 = 0x32;
-const TAG_NESTED_DISCRIMINATOR: u8 = 0x33;
+pub const TAG_VARIANT: u8 = 0x01;
+pub const TAG_FIELD: u8 = 0x02;
+pub const TAG_BOOL: u8 = 0x10;
+pub const TAG_I8: u8 = 0x11;
+pub const TAG_I16: u8 = 0x12;
+pub const TAG_I32: u8 = 0x13;
+pub const TAG_I64: u8 = 0x14;
+pub const TAG_U8: u8 = 0x15;
+pub const TAG_U16: u8 = 0x16;
+pub const TAG_U32: u8 = 0x17;
+pub const TAG_U64: u8 = 0x18;
+pub const TAG_TEXT: u8 = 0x19;
+pub const TAG_UUID: u8 = 0x1a;
+pub const TAG_NAME_REF: u8 = 0x20;
+pub const TAG_OPTION_NONE: u8 = 0x30;
+pub const TAG_OPTION_SOME: u8 = 0x31;
+pub const TAG_PAIR: u8 = 0x32;
+pub const TAG_NESTED_DISCRIMINATOR: u8 = 0x33;
 
 /// Structural failure in a canonical discriminator.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

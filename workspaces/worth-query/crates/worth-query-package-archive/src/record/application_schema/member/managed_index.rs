@@ -1,4 +1,5 @@
 //! Member48: legacy v1-v4 meaning; v5 explicit public maintenance/refinement presence.
+use crate::record::application_schema::wire_vocabulary;
 use worth_query_declaration::archive_decode_authority::ARCHIVE_DECODE;
 mod maintenance;
 use super::*;
@@ -75,7 +76,7 @@ pub(super) fn write(
         probe.canonical.as_ref(),
         canonical_value_reference::write,
     )?;
-    crate::record::foundational_value::write_bool(output, probe.supports_admitted_decode)?;
+    wire_vocabulary::write_bool(output, probe.supports_admitted_decode)?;
     if parts.semantic_version == 4 {
         crate::record::managed_index_refinement::write(
             output,
@@ -148,7 +149,7 @@ pub(super) fn decode(
             unit: decode_optional(input, |input| Ok(input.text()?.to_owned()))?,
             frame: decode_optional(input, |input| Ok(input.text()?.to_owned()))?,
             canonical: decode_optional(input, canonical_value_reference::decode)?,
-            supports_admitted_decode: crate::record::foundational_value::decode_bool(input)?,
+            supports_admitted_decode: wire_vocabulary::decode_bool(input)?,
         },
     );
     let parts = Parts {

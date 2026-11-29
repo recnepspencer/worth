@@ -30,11 +30,7 @@ pub struct WorthQueryReadGraphProjectionView<'a> {
     pub output_name: &'a str,
 }
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum WorthQueryReadGraphRelationDirection {
-    Forward,
-    Reverse,
-}
+pub use worth_foundational::facade::RelationDirection as WorthQueryReadGraphRelationDirection;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct WorthQueryReadGraphRelationView<'a> {

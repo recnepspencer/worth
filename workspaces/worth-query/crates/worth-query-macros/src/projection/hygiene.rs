@@ -1,6 +1,7 @@
 //! Fresh def-site (`mixed_site`) identifiers for `#[derive(WorthQueryProjection)]` / `WorthQueryRow`.
 use super::grammar::{ProjectionDeclaration, SlotKind};
-use proc_macro2::{Span, TokenStream, TokenTree};
+use crate::hygiene::{collect_stream_idents, fresh_ident};
+use proc_macro2::Span;
 use quote::ToTokens;
 use std::collections::BTreeSet;
 use syn::{DeriveInput, Ident};
@@ -34,59 +35,34 @@ fn collect_used_idents(
     projection: &ProjectionDeclaration,
 ) -> BTreeSet<String> {
     let mut used = BTreeSet::new();
-    collect_stream(input.ident.to_token_stream(), &mut used);
-    collect_stream(projection.schema.to_token_stream(), &mut used);
-    collect_stream(projection.root.to_token_stream(), &mut used);
+    collect_stream_idents(input.ident.to_token_stream(), &mut used);
+    collect_stream_idents(projection.schema.to_token_stream(), &mut used);
+    collect_stream_idents(projection.root.to_token_stream(), &mut used);
     if let Some(ns) = &projection.namespace {
-        collect_stream(ns.to_token_stream(), &mut used);
+        collect_stream_idents(ns.to_token_stream(), &mut used);
     }
     for slot in &projection.slots {
-        collect_stream(slot.member.to_token_stream(), &mut used);
-        collect_stream(slot.selector.to_token_stream(), &mut used);
-        collect_stream(slot.marker.to_token_stream(), &mut used);
-        collect_stream(slot.value.to_token_stream(), &mut used);
+        collect_stream_idents(slot.member.to_token_stream(), &mut used);
+        collect_stream_idents(slot.selector.to_token_stream(), &mut used);
+        collect_stream_idents(slot.marker.to_token_stream(), &mut used);
+        collect_stream_idents(slot.value.to_token_stream(), &mut used);
         match &slot.kind {
             SlotKind::Field { selection, .. } => {
-                collect_stream(selection.to_token_stream(), &mut used);
+                collect_stream_idents(selection.to_token_stream(), &mut used);
             }
             SlotKind::Relation(tr) => {
-                collect_stream(tr.relation.to_token_stream(), &mut used);
-                collect_stream(tr.child.to_token_stream(), &mut used);
-                collect_stream(tr.nested.to_token_stream(), &mut used);
+                collect_stream_idents(tr.relation.to_token_stream(), &mut used);
+                collect_stream_idents(tr.child.to_token_stream(), &mut used);
+                collect_stream_idents(tr.nested.to_token_stream(), &mut used);
                 if let Some(rev) = &tr.reverse_from {
-                    collect_stream(rev.to_token_stream(), &mut used);
+                    collect_stream_idents(rev.to_token_stream(), &mut used);
                 }
             }
         }
     }
     for name in &projection.names {
-        collect_stream(name.member.to_token_stream(), &mut used);
-        collect_stream(name.value.to_token_stream(), &mut used);
+        collect_stream_idents(name.member.to_token_stream(), &mut used);
+        collect_stream_idents(name.value.to_token_stream(), &mut used);
     }
     used
-}
-
-fn collect_stream(stream: TokenStream, used: &mut BTreeSet<String>) {
-    for tt in stream {
-        match tt {
-            TokenTree::Ident(ident) => {
-                let raw = ident.to_string();
-                let normalized = raw.strip_prefix("r#").unwrap_or(&raw).to_owned();
-                used.insert(normalized);
-            }
-            TokenTree::Group(group) => collect_stream(group.stream(), used),
-            TokenTree::Punct(_) | TokenTree::Literal(_) => {}
-        }
-    }
-}
-
-fn fresh_ident(base: &str, span: Span, used: &mut BTreeSet<String>) -> Ident {
-    let mut candidate = base.to_owned();
-    let mut suffix = 0usize;
-    while used.contains(&candidate) {
-        suffix += 1;
-        candidate = format!("{base}_{suffix}");
-    }
-    used.insert(candidate.clone());
-    Ident::new(&candidate, span)
 }

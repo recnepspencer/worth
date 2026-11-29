@@ -87,6 +87,10 @@ impl WorthQueryFeatureDefinition<StockSchema> for StockDefinition {
     }
 }
 
+fixture_owner_authorization!(FixtureOwnerAuthorization for StockSchema in Records, Owner;
+    ReceiveLotOp, ShipLotOp,
+);
+
 worth_query_application_program! {
     pub program StockProgram for StockSchema {
         identity: "domain-refusal.dx.program.v1",
@@ -99,7 +103,7 @@ worth_query_application_program! {
         >,
         contribution: StockContribution {
             identity: "domain-refusal.dx.contribution.v1",
-            members: [Records, OwnerBinding],
+            members: [Records, OwnerBinding, FixtureOwnerAuthorization],
         },
         feature_definition: StockDefinition,
     }

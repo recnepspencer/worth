@@ -32,6 +32,15 @@ worth_query_effect!(pub ProjectRenamedEffect for BoardSchema, payload ProjectRen
 pub struct SharedParams;
 worth_query_remote_codec!(SharedParams);
 
+// The live cause expansion must resolve these caller names unchanged.
+type WorthLiveSchema = BoardSchema;
+fn key(renamed: &ProjectRenamed) -> String {
+    let () = payload;
+    renamed.project.clone()
+}
+#[allow(non_upper_case_globals)]
+const payload: () = ();
+
 /// One shared project as a remote collaborator reads or watches it.
 #[derive(Clone, Debug, Eq, PartialEq, WorthQueryRow)]
 #[worth_query(schema = BoardSchema, root = Project, namespace = SHARED, member = "row")]
@@ -45,14 +54,14 @@ worth_query_remote_codec!(SharedProject { id, name });
 
 #[derive(Clone, Debug, Eq, PartialEq, WorthQuery)]
 #[worth_query(
-    schema = BoardSchema, context = Desktop, namespace = SHARED, member,
+    schema = WorthLiveSchema, context = Desktop, namespace = SHARED, member,
     result = SharedProject, root = Project, scope = ProjectId,
     cardinality = ExactlyOne, limits = 1,
     disclosure = project_access::disclosure(), disclose_by = project_access::scope_view(),
     live = effect(
         ProjectRenamedEffect,
         row_key = SharedProject::id(),
-        payload_key = |renamed| renamed.project.clone(),
+        payload_key = key,
     ),
 )]
 pub struct SharedProjectRead {

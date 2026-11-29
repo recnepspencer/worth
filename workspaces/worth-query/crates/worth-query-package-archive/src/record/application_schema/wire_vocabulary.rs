@@ -82,3 +82,53 @@ pub(in crate::record) fn decode_presence(
         _ => Err(Denial::new(Kind::UnsupportedRecordVariant)),
     }
 }
+
+pub(in crate::record) fn write_bool(
+    output: &mut dyn BinaryEncodingSink,
+    value: bool,
+) -> Result<(), Denial> {
+    output.u16(u16::from(value))
+}
+
+pub(in crate::record) fn decode_bool(input: &mut BinaryInput<'_>) -> Result<bool, Denial> {
+    admit_bool(input.u16()?)
+}
+
+/// Naming records use a single byte for these flags.
+pub(in crate::record) fn write_byte_bool(
+    output: &mut dyn BinaryEncodingSink,
+    value: bool,
+) -> Result<(), Denial> {
+    output.u8(u8::from(value))
+}
+
+pub(in crate::record) fn decode_byte_bool(input: &mut BinaryInput<'_>) -> Result<bool, Denial> {
+    admit_bool(u16::from(input.u8()?))
+}
+
+fn admit_bool(tag: u16) -> Result<bool, Denial> {
+    match tag {
+        0 => Ok(false),
+        1 => Ok(true),
+        _ => Err(Denial::new(Kind::InvalidBooleanEncoding)),
+    }
+}
+
+pub(in crate::record) fn write_optional_text(
+    output: &mut dyn BinaryEncodingSink,
+    value: Option<&str>,
+) -> Result<(), Denial> {
+    write_byte_bool(output, value.is_some())?;
+    if let Some(text) = value {
+        output.text(text)?;
+    }
+    Ok(())
+}
+
+pub(in crate::record) fn decode_optional_text(
+    input: &mut BinaryInput<'_>,
+) -> Result<Option<String>, Denial> {
+    decode_byte_bool(input)?
+        .then(|| input.text().map(str::to_owned))
+        .transpose()
+}

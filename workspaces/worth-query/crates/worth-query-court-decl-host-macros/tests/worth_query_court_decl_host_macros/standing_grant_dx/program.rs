@@ -96,13 +96,18 @@ impl WorthQueryFeatureDefinition<QmsSchema> for QmsDefinition {
     }
 }
 
+fixture_owner_authorization!(
+    FixtureOwnerAuthorization for QmsSchema in Records, Member where MemberFacts::member_id => 1;
+    SetSiteStatusOp, SetAssignmentStatusOp, SetGrantStatusOp, AssignRoleOp,
+);
+
 worth_query_application_program! {
     pub program QmsProgram for QmsSchema {
         identity: "standing-grant.dx.program.v1",
         rules: ApplicationRuleLeaf,
         contribution: QmsContribution {
             identity: "standing-grant.dx.contribution.v1",
-            members: [Records, MemberBinding],
+            members: [Records, MemberBinding, FixtureOwnerAuthorization],
         },
         feature_definition: QmsDefinition,
     }

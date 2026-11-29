@@ -84,20 +84,20 @@ fn orbit_identity(
     schema: &ErasedApplicationSchemaDeclaration,
     relation: &str,
 ) -> AggregateDefinitionIdentity {
-    let mut hash = Sha256::new();
+    let mut hash = Sha256Digest::default();
     hash.update(b"WORTH_QUERY_ORBIT_DEFINITION_V1\0");
     for name in [schema.owner(), schema.name(), relation] {
         text(&mut hash, name);
     }
-    hash.update(schema.major().to_be_bytes());
-    AggregateDefinitionIdentity::from_bytes(hash.finalize().into())
+    hash.update(&schema.major().to_be_bytes());
+    AggregateDefinitionIdentity::from_bytes(hash.finish())
 }
 
 fn component_identity(
     schema: &ErasedApplicationSchemaDeclaration,
     meaning: &ApplicationComponentSetMeaning,
 ) -> AggregateDefinitionIdentity {
-    let mut hash = Sha256::new();
+    let mut hash = Sha256Digest::default();
     hash.update(b"WORTH_QUERY_COMPONENT_DEFINITION_V1\0");
     for name in [
         schema.owner(),
@@ -107,15 +107,15 @@ fn component_identity(
     ] {
         text(&mut hash, name);
     }
-    hash.update(schema.major().to_be_bytes());
-    hash.update((meaning.relations().len() as u64).to_be_bytes());
+    hash.update(&schema.major().to_be_bytes());
+    hash.update(&(meaning.relations().len() as u64).to_be_bytes());
     for relation in meaning.relations() {
         text(&mut hash, relation);
     }
-    AggregateDefinitionIdentity::from_bytes(hash.finalize().into())
+    AggregateDefinitionIdentity::from_bytes(hash.finish())
 }
 
-fn text(hash: &mut Sha256, value: &str) {
-    hash.update((value.len() as u64).to_be_bytes());
+fn text(hash: &mut Sha256Digest, value: &str) {
+    hash.update(&(value.len() as u64).to_be_bytes());
     hash.update(value.as_bytes());
 }
