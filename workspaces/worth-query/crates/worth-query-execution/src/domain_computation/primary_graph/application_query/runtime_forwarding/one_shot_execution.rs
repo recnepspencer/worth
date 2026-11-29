@@ -117,58 +117,6 @@ mod domain_computation_primary_graph_application_query_admission {
 }
 
 #[allow(unused_imports, dead_code)]
-mod domain_computation_primary_graph_application_query_admission_preparation {
-    use crate::domain_computation::primary_graph::application_runtime::WorthQueryPrimaryGraphApplicationRuntime;
-    use crate::domain_computation::primary_graph::product_operation::context::WorthQuerySelectedProductOperation;
-    use worth_query_admission::facade::application_query::WorthQueryAdmittedApplicationQueryParameters;
-    use worth_query_declaration::facade::application_schema::ApplicationSchema;
-    use worth_query_execution_query::facade::domain_computation::primary_graph::application_query::WorthQueryApplicationQueryAccessContext;
-    use worth_query_execution_query::facade::domain_computation::primary_graph::application_query::WorthQueryApplicationQueryAdmissionDenial;
-    use worth_query_execution_query::facade::domain_computation::primary_graph::application_query::WorthQueryApplicationQueryControls;
-    use worth_query_installation::facade::WorthQueryInstalledApplicationQuery;
-    impl<Schema> WorthQueryPrimaryGraphApplicationRuntime<Schema>
-    where
-        Schema: ApplicationSchema,
-    {
-        pub(crate) fn prepare_application_query_source_readmission<
-            'a,
-            Query,
-            Parameters,
-            QueryResult,
-            Principal,
-            PrincipalIdentity,
-            Scope,
-        >(
-            &'a self,
-            query: &'a WorthQueryInstalledApplicationQuery<
-                Schema,
-                Query,
-                Parameters,
-                QueryResult,
-                Scope,
-            >,
-            access: &WorthQueryApplicationQueryAccessContext<
-                'a,
-                Schema,
-                Principal,
-                PrincipalIdentity,
-                Scope,
-            >,
-            retained: &WorthQueryAdmittedApplicationQueryParameters,
-            controls: WorthQueryApplicationQueryControls<'a, Schema>,
-        ) -> Result<
-            (
-                WorthQueryAdmittedApplicationQueryParameters,
-                WorthQueryApplicationQueryControls<'a, Schema>,
-            ),
-            WorthQueryApplicationQueryAdmissionDenial,
-        > {
-            self.inner.prepare_application_query_source_readmission::<Query, Parameters, QueryResult, Principal, PrincipalIdentity, Scope>(query, access, retained, controls)
-        }
-    }
-}
-
-#[allow(unused_imports, dead_code)]
 mod domain_computation_primary_graph_application_query_one_shot {
     use worth_query_declaration::facade::application_schema::ApplicationSchema;
     use worth_query_execution_query::facade::domain_computation::primary_graph::application_query::one_shot::denial::WorthQueryApplicationOneShotDenial;
@@ -209,35 +157,6 @@ mod domain_computation_primary_graph_application_query_one_shot {
             QueryResult: WorthQueryApplicationProjection<Schema, Query>,
         {
             self.inner.execute_application_query_one_shot::<Query, Parameters, QueryResult, Principal, PrincipalIdentity, Scope>(phase, plan)
-        }
-        pub(crate) fn execute_application_query_one_shot_with_request<
-            Query,
-            Parameters,
-            QueryResult,
-            Principal,
-            PrincipalIdentity,
-            Scope,
-        >(
-            &self,
-            execution: &worth_execution::ExecutionRequest<'_, '_>,
-            plan: WorthQueryAdmittedApplicationQueryPlan<
-                '_,
-                Schema,
-                Query,
-                Parameters,
-                QueryResult,
-                Principal,
-                PrincipalIdentity,
-                Scope,
-            >,
-        ) -> Result<
-            WorthQueryApplicationOneShotResult<Query, QueryResult>,
-            WorthQueryApplicationOneShotDenial,
-        >
-        where
-            QueryResult: WorthQueryApplicationProjection<Schema, Query>,
-        {
-            self.inner.execute_application_query_one_shot_with_request::<Query, Parameters, QueryResult, Principal, PrincipalIdentity, Scope>(execution, plan)
         }
     }
 }

@@ -218,7 +218,7 @@ pub(super) struct TypedStage<S: ApplicationSchema, B: ApplicationMutationBinding
     pub(super) result: Arc<std::sync::Mutex<Option<Box<dyn Any + Send>>>>,
 }
 impl<S: ApplicationSchema> CapturedAuthoredEditStage<S> {
-    pub fn capture<B>(
+    pub fn capture_with<B>(
         _access: &worth_query_execution_contracts::facade::WorthQueryProgramPublicationAccess,
         phase: &WorthQueryAdvancementPhase<'_>,
         application: &dyn crate::ports::ApplicationRuntimeRef<S>,
@@ -249,7 +249,7 @@ impl<S: ApplicationSchema> CapturedAuthoredEditStage<S> {
             application: application_inner,
             outer_application,
         })?;
-        Self::capture_admitted(
+        Self::capture_admitted_with(
             _access,
             application,
             key,
@@ -262,7 +262,7 @@ impl<S: ApplicationSchema> CapturedAuthoredEditStage<S> {
         )
     }
 
-    pub fn capture_admitted<B>(
+    pub fn capture_admitted_with<B>(
         _access: &worth_query_execution_contracts::facade::WorthQueryProgramPublicationAccess,
         application: &dyn crate::ports::ApplicationRuntimeRef<S>,
         key: Arc<ApplicationEditEnvelopeKey<B::IdempotencyKey>>,

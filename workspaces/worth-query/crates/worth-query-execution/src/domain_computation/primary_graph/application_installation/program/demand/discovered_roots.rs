@@ -178,6 +178,7 @@ where
         self.require_discovered_root::<Root>()?;
         self.backing
             .runtime()
+            .inner
             .validate_recovered_output_source_currentness(prepared, retained, current)
     }
 
@@ -199,6 +200,7 @@ where
         self.require_discovered_root::<Root>()?;
         self.backing
             .runtime()
+            .inner
             .bind_prepared_output_sources(phase, prepared, sources)
     }
 
@@ -304,12 +306,12 @@ where
             .runtime()
             .output_demand_resource_profile()
             .constrain(limits);
-        self.backing.runtime().validate_recovered_output_root_kind(
+        self.backing.runtime().inner.validate_recovered_output_root_kind(
             source_receipt,
             crate::domain_computation::primary_graph::application_output_demand::PreparedOutputRootKind::Discovered(TypeId::of::<Root>()),
         )?;
         self.backing.runtime()
-            .admit_recovered_output_demand::<Family<Schema, Root>>(execution,
+            .inner.admit_recovered_output_demand::<Family<Schema, Root>>(execution,
                 source,
                 current,
                 limits,

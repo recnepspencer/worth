@@ -122,7 +122,7 @@ execution: &worth_execution::ExecutionRequest<'_, '_>,
         let identity_value = IdentityField::Binding::decode(record_identity)
             .map_err(super::super::WorthQueryConditionalReentryFailure::IntentIdentityDecode)?;
         let entity = product
-            .resolve_entity_with_request(execution,
+            .inner.resolve_entity_with_request(execution,
                 self.identity_field,
                 identity_value.clone(),
                 request,

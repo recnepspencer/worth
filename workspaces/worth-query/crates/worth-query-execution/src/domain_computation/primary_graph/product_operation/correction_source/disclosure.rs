@@ -167,6 +167,7 @@ where
         return Err(Denial::UnsupportedSourceMeaning);
     }
     let principal = target
+        .inner
         .resolve_authenticated_principal_admitted(
             &execution,
             installed.principal_binding(),
@@ -187,6 +188,7 @@ where
         if &identity != selector.value() { return Err(Denial::OriginalSubjectChanged); }
     }
     let scope = target
+        .inner
         .resolve_retained_query_scope(
             &execution,
             Disclosure::<Schema, C>::scope_field(),
@@ -209,6 +211,7 @@ where
         request,
     );
     let plan = application
+        .inner
         .admit_correction_disclosure(
             &execution,
             installed.query(),
@@ -218,6 +221,7 @@ where
         )
         .map_err(Denial::Admission)?;
     if !application
+        .inner
         .execute_correction_disclosure(&execution, plan, selector.subject())
         .map_err(Denial::Read)?
     {

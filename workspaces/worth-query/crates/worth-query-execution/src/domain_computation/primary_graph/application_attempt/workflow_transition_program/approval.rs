@@ -68,6 +68,7 @@ impl<Schema: ApplicationSchema> WorthQuerySelectedProductOperation<'_, Schema> {
         let admitted_time = WorkflowPreparationTime::from_admitted_at(admission.admitted_at());
         let read_set = self
             .application()
+            .inner
             .begin_projected_application_read_attempt_with_request(
                 execution,
                 admission,

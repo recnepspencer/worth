@@ -50,16 +50,19 @@ impl<Schema: ApplicationSchema + 'static, Program: ApplicationProgramDefinition<
         let execution = &phase_request;
         self.backing.runtime().inner.runtime.output_demands_ref().validate_owned_root_kind(prepared,
             crate::domain_computation::primary_graph::application_output_demand::PreparedOutputRootKind::Required(TypeId::of::<Root>()))?;
-        self.backing.runtime().finish_unavailable_output_demand(
-            execution,
-            phase,
-            &mut demand.admitted,
-            prepared,
-            principal,
-            scope,
-            branch,
-            disclosure,
-        )
+        self.backing
+            .runtime()
+            .inner
+            .finish_unavailable_output_demand(
+                execution,
+                phase,
+                &mut demand.admitted,
+                prepared,
+                principal,
+                scope,
+                branch,
+                disclosure,
+            )
     }
 }
 

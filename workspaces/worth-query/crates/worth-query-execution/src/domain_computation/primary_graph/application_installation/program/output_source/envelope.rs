@@ -188,7 +188,9 @@ where
         B: ApplicationMutationBinding<S>,
         B::Input: Clone + Send + Sync,
     {
-        self.runtime()
+        let application = self.runtime();
+        application
+            .inner
             .compare_and_commit_application_in_edit_envelope(
                 execution,
                 phase,
@@ -198,6 +200,7 @@ where
                 unseen,
                 causality,
                 allocation,
+                application,
             )
     }
 }

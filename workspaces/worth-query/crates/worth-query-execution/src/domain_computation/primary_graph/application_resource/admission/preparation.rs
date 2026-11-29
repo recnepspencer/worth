@@ -110,7 +110,7 @@ where
     .map_err(ResourceAdmissionDenial::Session)?;
     let (observed, proof) = session
         .execute_resource_read(execution, &basis, |relational, _| {
-            runtime.observe_resource_authorization(
+            runtime.inner.observe_resource_authorization(
                 execution,
                 session.identity(),
                 relational,
@@ -129,6 +129,7 @@ where
         .map_err(ResourceAdmissionDenial::Contract)?;
     if let Some(pending) = pending.as_mut() {
         runtime
+            .inner
             .refresh_capability_authorization_for_graph_work(
                 execution,
                 pending.authorization_mut(),

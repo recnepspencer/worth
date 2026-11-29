@@ -53,44 +53,6 @@ mod domain_computation_authorization_operation_admission_capability_admission_pr
                     preconditions,
                 )
         }
-        pub(crate) fn authorize_capability_operation_with_request<Capability, Operation, Input>(
-            &self,
-            execution: &worth_execution::ExecutionRequest<'_, '_>,
-            access: WorthQueryAdmittedApplicationCapabilityAccess<
-                Schema,
-                Capability,
-                Operation,
-                Input,
-            >,
-            operation: &WorthQueryInstalledApplicationOperation<Schema, Operation, Input>,
-            preconditions: impl std::borrow::Borrow<
-                TypedMutationPreconditions<
-                    Schema,
-                    Operation,
-                    <Input as ApplicationCapabilityRequest<Schema, Capability>>::Scope,
-                >,
-            >,
-        ) -> Result<
-            WorthQueryAdmittedApplicationOperation<
-                Schema,
-                Operation,
-                Input,
-                <Input as ApplicationCapabilityRequest<Schema, Capability>>::Scope,
-            >,
-            WorthQueryOperationAuthorizationDenial,
-        >
-        where
-            Operation: ApplicationOperationMarkerIdentity<Schema>,
-            Input: ApplicationCapabilityRequest<Schema, Capability>,
-        {
-            self.inner
-                .authorize_capability_operation_with_request::<Capability, Operation, Input>(
-                    execution,
-                    access,
-                    operation,
-                    preconditions,
-                )
-        }
     }
 }
 

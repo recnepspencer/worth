@@ -239,6 +239,7 @@ impl<Schema: worth_query_installation::facade::ApplicationSchema + 'static, Prog
         if let Err(cause) = self
             .runtime
             .runtime()
+            .inner
             .readmit_dispatch_completion_custody(execution)
         {
             return Err(QueryHomeCustodyReadmissionRefused {
@@ -273,8 +274,14 @@ impl<Schema: worth_query_installation::facade::ApplicationSchema + 'static, Prog
         if let Err(cause) = self
             .runtime
             .runtime()
+            .inner
             .admit_recovery_claim_sources(&originals, execution)
-            .and_then(|()| self.runtime.runtime().settle_recovery_custody(execution))
+            .and_then(|()| {
+                self.runtime
+                    .runtime()
+                    .inner
+                    .settle_recovery_custody(execution)
+            })
         {
             return Err(QueryHomeCustodyReadmissionRefused {
                 query: self,

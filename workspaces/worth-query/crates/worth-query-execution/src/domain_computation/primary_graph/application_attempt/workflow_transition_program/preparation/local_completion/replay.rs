@@ -22,6 +22,7 @@ where
     I: Clone + Send + Sync + 'static,
 {
     let [resolution] = runtime
+        .inner
         .resolve_admitted_application_idempotencies(execution, admission, [binding])
         .map_err(WorkflowTransitionPreparationDenial::IdempotencyInspection)?
         .try_into()

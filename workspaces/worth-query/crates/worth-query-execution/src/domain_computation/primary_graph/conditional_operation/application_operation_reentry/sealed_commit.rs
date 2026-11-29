@@ -105,7 +105,7 @@ where
                 .map_err(super::super::WorthQueryConditionalReentryFailure::Invocation)?;
         }
         let reads = runtime
-            .begin_projected_application_read_attempt_with_request(execution, projected.admission, projected.projection, execution.allocation_policy())
+            .inner.begin_projected_application_read_attempt_with_request(execution, projected.admission, projected.projection, execution.allocation_policy())
             .map_err(|denial| super::super::WorthQueryConditionalReentryFailure::ApplicationAttempt(denial.kind()))?;
         let mut effects = reads
             .complete_projected_dependencies_with_request(execution, execution.allocation_policy())
@@ -153,7 +153,7 @@ where
             return Ok((outcome, None));
         }
         let outcome = classify_commit(
-            runtime.compare_and_commit_conditional_operation(execution, phase, program, idempotency.binding()),
+            runtime.inner.compare_and_commit_conditional_operation(execution, phase, program, idempotency.binding()),
         );
         let rescheduled = matches!(outcome, WorthQueryTemporalReentryOutcome::Committed(_))
             .then_some(occurrence)

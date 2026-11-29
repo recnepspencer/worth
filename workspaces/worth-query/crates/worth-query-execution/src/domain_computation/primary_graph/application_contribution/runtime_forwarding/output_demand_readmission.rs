@@ -80,49 +80,6 @@ mod domain_computation_primary_graph_application_output_demand_completed_read {
 }
 
 #[allow(unused_imports, dead_code)]
-mod domain_computation_primary_graph_application_output_demand_completed_set {
-    use worth_query_execution_query::facade::domain_computation::primary_graph::application_output_demand::WorthQueryOutputDemandSettlement;
-    use crate::domain_computation::primary_graph::WorthQueryAdvancementPhase;
-    use crate::domain_computation::primary_graph::WorthQueryApplicationReadObservation;
-    use crate::publication_boundary::discovery_currentness::WorthQueryRequiredSetCurrentnessDenial;
-    use crate::publication_boundary::discovery_currentness::WorthQueryRetainedQueryDependencies;
-    use std::sync::Arc;
-    use worth_query_admission::facade::authenticated_principal::WorthQueryRequestScope;
-    use worth_query_installation::facade::ApplicationSchema;
-    use crate::domain_computation::primary_graph::application_runtime::WorthQueryPrimaryGraphApplicationRuntime;
-    use crate::domain_computation::primary_graph::product_operation::context::WorthQuerySelectedProductOperation;
-    impl<S: ApplicationSchema> WorthQuerySelectedProductOperation<'_, S> {
-        #[allow(clippy::too_many_arguments)]
-        pub(crate) fn qualify_completed_output_set<'s>(
-            self,
-            phase: &WorthQueryAdvancementPhase<'_>,
-            access: &crate::publication_boundary::WorthQueryProgramPublicationAccess,
-            scope: &WorthQueryRequestScope,
-            root: &'s WorthQueryOutputDemandSettlement,
-            dependents: impl IntoIterator<Item = &'s WorthQueryOutputDemandSettlement>,
-            dependencies: Option<&WorthQueryRetainedQueryDependencies>,
-            retained_bytes: u64,
-        ) -> Result<
-            (
-                Arc<WorthQueryApplicationReadObservation>,
-                Option<worth_execution::ExecutionMemoryReservation>,
-            ),
-            WorthQueryRequiredSetCurrentnessDenial,
-        > {
-            self.inner.qualify_completed_output_set(
-                phase,
-                access,
-                scope,
-                root,
-                dependents,
-                dependencies,
-                retained_bytes,
-            )
-        }
-    }
-}
-
-#[allow(unused_imports, dead_code)]
 mod domain_computation_primary_graph_application_output_demand_currentness {
     use crate::domain_computation::primary_graph::application_output_demand::WorthQueryOutputDemandSettlement;
     use crate::domain_computation::primary_graph::application_runtime::WorthQueryPrimaryGraphApplicationRuntime;

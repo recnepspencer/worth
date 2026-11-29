@@ -47,6 +47,7 @@ impl<Schema: worth_query_installation::facade::ApplicationSchema + 'static, Prog
             .map_err(Denial::DispatchOutbox)?
         {
             application
+                .inner
                 .readmit_inbound_terminal_sources(execution, unpublished_native)
                 .map_err(Denial::Inbound)?;
         }

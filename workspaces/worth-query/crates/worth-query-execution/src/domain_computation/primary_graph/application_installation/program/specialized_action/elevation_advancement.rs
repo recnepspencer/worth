@@ -32,6 +32,7 @@ where
                     .runtime
                     .backing
                     .runtime()
+                    .inner
                     .refuse_elevation_request(program, cause.into())
             }
         };
@@ -59,6 +60,7 @@ where
         self.runtime
             .backing
             .runtime()
+            .inner
             .compare_and_commit_elevation_request_for_program(
                 execution,
                 phase,
@@ -90,6 +92,7 @@ where
                     .runtime
                     .backing
                     .runtime()
+                    .inner
                     .refuse_elevation_approval(program, cause.into())
             }
         };
@@ -117,6 +120,7 @@ where
         self.runtime
             .backing
             .runtime()
+            .inner
             .compare_and_commit_elevation_approval_for_program(
                 execution,
                 phase,
@@ -149,6 +153,7 @@ where
                     .runtime
                     .backing
                     .runtime()
+                    .inner
                     .refuse_elevation_close(program, cause.into())
             }
         };
@@ -176,6 +181,7 @@ where
         self.runtime
             .backing
             .runtime()
+            .inner
             .compare_and_commit_elevation_close_for_program(
                 execution,
                 phase,
