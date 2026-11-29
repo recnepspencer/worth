@@ -13,7 +13,7 @@ use worth_query_decl::facade::{
     worth_query_structured_value_binding,
 };
 use worth_query_host::facade::primary_graph::{
-    CandidateWriter, DecisionReader, HandlerExecutionDenial, HandlerResult, OperationHandler,
+    CandidateWriter, DecisionReader, HandlerExecutionDenial, HandlerFailure, OperationHandler,
     WorthQueryApplicationEntityKey, WorthQueryInvariantMutationTarget,
     WorthQueryOperationDurableCapability,
 };
@@ -105,14 +105,14 @@ impl OperationHandler<DaymarkV3Schema, CreateTaskV3Binding> for CreateTaskV3Hand
         &self,
         _: &TaskV3Input,
         reader: &mut DecisionReader<'_, '_, '_, DaymarkV3Schema, CreateTaskV3Binding>,
-    ) -> HandlerResult<WorthQueryInvariantMutationTarget<DaymarkV3Schema, Project>, ()> {
+    ) -> Result<WorthQueryInvariantMutationTarget<DaymarkV3Schema, Project>, HandlerFailure<()>> {
         let project = match reader.resolve_entity(project_key_field(), "p-main".to_owned()) {
             Ok(p) => p,
-            Err(cause) => return HandlerResult::ExecutionDenied(cause),
+            Err(cause) => return Err(HandlerFailure::Execution(cause)),
         };
         match reader.mutation_target(&project) {
-            Ok(t) => HandlerResult::Completed(t),
-            Err(cause) => HandlerResult::ExecutionDenied(cause),
+            Ok(t) => Ok(t),
+            Err(cause) => Err(HandlerFailure::Execution(cause)),
         }
     }
     fn build_candidate(
@@ -120,10 +120,10 @@ impl OperationHandler<DaymarkV3Schema, CreateTaskV3Binding> for CreateTaskV3Hand
         input: &TaskV3Input,
         project_target: WorthQueryInvariantMutationTarget<DaymarkV3Schema, Project>,
         writer: &mut CandidateWriter<'_, DaymarkV3Schema, CreateTaskV3Binding>,
-    ) -> HandlerResult<(), ()> {
+    ) -> Result<(), HandlerFailure<()>> {
         let project = match writer.projected_entity(&project_target) {
             Ok(p) => p,
-            Err(c) => return HandlerResult::ExecutionDenied(HandlerExecutionDenial::new(c)),
+            Err(c) => return Err(HandlerFailure::Execution(HandlerExecutionDenial::new(c))),
         };
         let key = WorthQueryApplicationEntityKey::new(format!("task:{}", input.task_key)).unwrap();
         let task = match writer.create_entity_in_context(
@@ -132,20 +132,20 @@ impl OperationHandler<DaymarkV3Schema, CreateTaskV3Binding> for CreateTaskV3Hand
             key,
         ) {
             Ok(t) => t,
-            Err(c) => return HandlerResult::ExecutionDenied(HandlerExecutionDenial::new(c)),
+            Err(c) => return Err(HandlerFailure::Execution(HandlerExecutionDenial::new(c))),
         };
         if let Err(c) = writer.initialize_field(&task, task_key_field(), input.task_key.clone()) {
-            return HandlerResult::ExecutionDenied(HandlerExecutionDenial::new(c));
+            return Err(HandlerFailure::Execution(HandlerExecutionDenial::new(c)));
         }
         if let Err(c) =
             writer.initialize_field(&task, task_v2_value_field(), input.v2_value.clone())
         {
-            return HandlerResult::ExecutionDenied(HandlerExecutionDenial::new(c));
+            return Err(HandlerFailure::Execution(HandlerExecutionDenial::new(c)));
         }
         if let Err(c) =
             writer.initialize_field(&task, task_priority_field(), input.priority.clone())
         {
-            return HandlerResult::ExecutionDenied(HandlerExecutionDenial::new(c));
+            return Err(HandlerFailure::Execution(HandlerExecutionDenial::new(c)));
         }
         if let Err(c) = writer.link(
             fragment::relation(DaymarkCore, Project, ProjectTasks),
@@ -153,9 +153,9 @@ impl OperationHandler<DaymarkV3Schema, CreateTaskV3Binding> for CreateTaskV3Hand
             &project,
             &task,
         ) {
-            return HandlerResult::ExecutionDenied(HandlerExecutionDenial::new(c));
+            return Err(HandlerFailure::Execution(HandlerExecutionDenial::new(c)));
         }
-        HandlerResult::Completed(())
+        Ok(())
     }
 }
 
@@ -223,20 +223,20 @@ impl OperationHandler<DaymarkV3Schema, UpdateTaskV3Binding> for UpdateTaskV3Hand
         &self,
         input: &TaskV3Input,
         reader: &mut DecisionReader<'_, '_, '_, DaymarkV3Schema, UpdateTaskV3Binding>,
-    ) -> HandlerResult<WorthQueryInvariantMutationTarget<DaymarkV3Schema, Task>, ()> {
+    ) -> Result<WorthQueryInvariantMutationTarget<DaymarkV3Schema, Task>, HandlerFailure<()>> {
         let task = match reader.resolve_entity(task_key_field(), input.task_key.clone()) {
             Ok(t) => t,
-            Err(cause) => return HandlerResult::ExecutionDenied(cause),
+            Err(cause) => return Err(HandlerFailure::Execution(cause)),
         };
         if let Err(cause) = reader.field(&task, task_v2_value_field()) {
-            return HandlerResult::ExecutionDenied(cause);
+            return Err(HandlerFailure::Execution(cause));
         }
         if let Err(cause) = reader.field(&task, task_priority_field()) {
-            return HandlerResult::ExecutionDenied(cause);
+            return Err(HandlerFailure::Execution(cause));
         }
         match reader.mutation_target(&task) {
-            Ok(t) => HandlerResult::Completed(t),
-            Err(cause) => HandlerResult::ExecutionDenied(cause),
+            Ok(t) => Ok(t),
+            Err(cause) => Err(HandlerFailure::Execution(cause)),
         }
     }
     fn build_candidate(
@@ -244,18 +244,18 @@ impl OperationHandler<DaymarkV3Schema, UpdateTaskV3Binding> for UpdateTaskV3Hand
         input: &TaskV3Input,
         target: WorthQueryInvariantMutationTarget<DaymarkV3Schema, Task>,
         writer: &mut CandidateWriter<'_, DaymarkV3Schema, UpdateTaskV3Binding>,
-    ) -> HandlerResult<(), ()> {
+    ) -> Result<(), HandlerFailure<()>> {
         let task = match writer.projected_entity(&target) {
             Ok(t) => t,
-            Err(c) => return HandlerResult::ExecutionDenied(HandlerExecutionDenial::new(c)),
+            Err(c) => return Err(HandlerFailure::Execution(HandlerExecutionDenial::new(c))),
         };
         if let Err(c) = writer.write_field(&task, task_v2_value_field(), input.v2_value.clone()) {
-            return HandlerResult::ExecutionDenied(HandlerExecutionDenial::new(c));
+            return Err(HandlerFailure::Execution(HandlerExecutionDenial::new(c)));
         }
         if let Err(c) = writer.write_field(&task, task_priority_field(), input.priority.clone()) {
-            return HandlerResult::ExecutionDenied(HandlerExecutionDenial::new(c));
+            return Err(HandlerFailure::Execution(HandlerExecutionDenial::new(c)));
         }
-        HandlerResult::Completed(())
+        Ok(())
     }
 }
 

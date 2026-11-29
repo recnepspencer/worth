@@ -4,7 +4,7 @@ use crate::domain_computation::primary_graph::tests::application_attempt::invari
 use worth_query_execution::facade::domain_computation::CandidateWriter;
 use worth_query_execution::facade::domain_computation::DecisionReader;
 use worth_query_execution::facade::domain_computation::HandlerExecutionDenial;
-use worth_query_execution::facade::domain_computation::HandlerResult;
+use worth_query_execution::facade::domain_computation::HandlerFailure;
 use worth_query_execution::facade::domain_computation::OperationHandler;
 use worth_query_declaration::facade::application_schema::RelationDirection::Forward;
 pub struct CheckWalkHandler;
@@ -13,7 +13,7 @@ impl OperationHandler<WalkSchema, CheckWalkBinding> for CheckWalkHandler {
         &self,
         input: &CheckWalkInput,
         reader: &mut DecisionReader<'_, '_, '_, WalkSchema, CheckWalkBinding>,
-    ) -> HandlerResult<CheckWalkDecision, CheckWalkOutcome> {
+    ) -> Result<CheckWalkDecision, HandlerFailure<CheckWalkOutcome>> {
         let result = (|| {
             let root = reader.scope().clone();
             reader.field(&root, NodeKey::at("NodeKey"))?;
@@ -40,8 +40,8 @@ impl OperationHandler<WalkSchema, CheckWalkBinding> for CheckWalkHandler {
             })
         })();
         match result {
-            Ok(decision) => HandlerResult::Completed(decision),
-            Err(stop) => HandlerResult::ExecutionDenied(stop),
+            Ok(decision) => Ok(decision),
+            Err(stop) => Err(HandlerFailure::Execution(stop)),
         }
     }
     fn build_candidate(
@@ -49,7 +49,7 @@ impl OperationHandler<WalkSchema, CheckWalkBinding> for CheckWalkHandler {
         _: &CheckWalkInput,
         decision: CheckWalkDecision,
         candidate: &mut CandidateWriter<'_, WalkSchema, CheckWalkBinding>,
-    ) -> HandlerResult<CheckWalkOutcome, CheckWalkOutcome> {
+    ) -> Result<CheckWalkOutcome, HandlerFailure<CheckWalkOutcome>> {
         let result = (|| {
             let root = candidate
                 .resolve_entity(NodeKey::at("NodeKey"), decision.root)
@@ -60,8 +60,8 @@ impl OperationHandler<WalkSchema, CheckWalkBinding> for CheckWalkHandler {
             Ok::<_, HandlerExecutionDenial>(CheckWalkOutcome(decision.visited))
         })();
         match result {
-            Ok(outcome) => HandlerResult::Completed(outcome),
-            Err(stop) => HandlerResult::ExecutionDenied(stop),
+            Ok(outcome) => Ok(outcome),
+            Err(stop) => Err(HandlerFailure::Execution(stop)),
         }
     }
 }

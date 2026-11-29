@@ -15,6 +15,9 @@ impl ApplicationStructuredValueBinding for BumpInput {
     type Value = BumpRow;
     const IDENTITY_NAME: &'static str = "worth.query.path-value.input.v1";
     const RETAIN_CANONICAL_INPUT: bool = true;
+    const DECLARED_INPUT_FIELDS: &'static [ApplicationDeclaredInputMember] = &[
+        ApplicationDeclaredInputMember::required_from_binding_macro("value", |input: &BumpRow| &raw const input.value),
+    ];
     fn validate(_: &BumpRow) -> Result<(), ApplicationValueValidationDenial> {
         Ok(())
     }
@@ -46,7 +49,7 @@ pub fn body() -> ApplicationOperationBody<Schema, Bump, BumpRow> {
             &next,
         )
         .unwrap()
-        .assign_input(RowValue::at("RowValue"), "value")
+        .assign_input(RowValue::at("RowValue"), worth_query_host::facade::declaration::application_schema::InputMember::required("value", |input: &BumpRow| &input.value))
         .unwrap()
         .create_in_scope(Audit::reference(), "revision-audit")
         .unwrap()

@@ -9,8 +9,8 @@ use bank_domain::schema::{
 };
 
 use worth_query_host::facade::primary_graph::{
-    CandidateWriter, DecisionReader, HandlerExecutionDenial, HandlerInterruption, HandlerResult,
-    OperationHandler, WorthQueryApplicationEntityKey,
+    CandidateWriter, DecisionReader, HandlerExecutionDenial, HandlerFailure, OperationHandler,
+    WorthQueryApplicationEntityKey,
 };
 
 use crate::bank_projection::project_personal_account_creation;
@@ -32,25 +32,27 @@ impl OperationHandler<BankSchema, CreatePersonalAccountMutationBinding>
         &self,
         input: &CreatePersonalAccount,
         reader: &mut DecisionReader<'_, '_, '_, BankSchema, CreatePersonalAccountMutationBinding>,
-    ) -> HandlerResult<CreatePersonalAccountDecision, BankProposalDenial> {
-        if let Err(interruption) = reader.checkpoint() {
-            return interrupted(interruption);
-        }
+    ) -> Result<CreatePersonalAccountDecision, HandlerFailure<BankProposalDenial>> {
+        reader.checkpoint()?;
         let scope = reader.scope().clone();
         let snapshot = match project_personal_account_creation(reader.reader(), &scope, input) {
             Ok(snapshot) => snapshot,
             Err(error) => return execution_denied(error),
         };
         if !snapshot.is_known_institution(input.institution) {
-            return HandlerResult::DomainDenied(BankProposalDenial::UnknownInstitution);
+            return Err(HandlerFailure::Domain(
+                BankProposalDenial::UnknownInstitution,
+            ));
         }
         if !snapshot.is_known_principal(input.owner) {
-            return HandlerResult::DomainDenied(BankProposalDenial::UnknownPrincipal);
+            return Err(HandlerFailure::Domain(BankProposalDenial::UnknownPrincipal));
         }
         if snapshot.primary_account(input.owner).is_some() {
-            return HandlerResult::DomainDenied(BankProposalDenial::DuplicatePersonalAccount);
+            return Err(HandlerFailure::Domain(
+                BankProposalDenial::DuplicatePersonalAccount,
+            ));
         }
-        HandlerResult::Completed(CreatePersonalAccountDecision::from_admitted_identities(
+        Ok(CreatePersonalAccountDecision::from_admitted_identities(
             reader.key_identity(),
             reader.input_identity(),
             input,
@@ -62,13 +64,11 @@ impl OperationHandler<BankSchema, CreatePersonalAccountMutationBinding>
         _input: &CreatePersonalAccount,
         decision: CreatePersonalAccountDecision,
         candidate: &mut CandidateWriter<'_, BankSchema, CreatePersonalAccountMutationBinding>,
-    ) -> HandlerResult<CreatePersonalAccountResult, BankProposalDenial> {
-        if let Err(interruption) = candidate.checkpoint() {
-            return interrupted(interruption);
-        }
+    ) -> Result<CreatePersonalAccountResult, HandlerFailure<BankProposalDenial>> {
+        candidate.checkpoint()?;
         match author_candidate(decision, candidate) {
-            Ok(result) => HandlerResult::Completed(result),
-            Err(error) => HandlerResult::ExecutionDenied(error),
+            Ok(result) => Ok(result),
+            Err(error) => Err(HandlerFailure::Execution(error)),
         }
     }
 }
@@ -150,13 +150,8 @@ fn author_candidate(
 
 fn execution_denied<Value, Denial>(
     error: impl std::error::Error + Send + Sync + 'static,
-) -> HandlerResult<Value, Denial> {
-    HandlerResult::ExecutionDenied(HandlerExecutionDenial::new(error))
-}
-
-fn interrupted<Value, Denial>(interruption: HandlerInterruption) -> HandlerResult<Value, Denial> {
-    match interruption {
-        HandlerInterruption::Cancelled => HandlerResult::Cancelled,
-        HandlerInterruption::DeadlineExceeded => HandlerResult::DeadlineExceeded,
-    }
+) -> Result<Value, HandlerFailure<Denial>> {
+    Err(HandlerFailure::Execution(HandlerExecutionDenial::new(
+        error,
+    )))
 }

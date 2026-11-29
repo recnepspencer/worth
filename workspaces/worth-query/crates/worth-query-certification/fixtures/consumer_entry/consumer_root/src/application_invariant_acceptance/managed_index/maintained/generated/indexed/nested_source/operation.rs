@@ -107,7 +107,7 @@ impl OperationHandler<Catalog, Binding> for Handler {
         &self,
         input: &Generate,
         reader: &mut DecisionReader<'_, '_, '_, Catalog, Binding>,
-    ) -> HandlerResult<Decision, Denial> {
+    ) -> Result<Decision, HandlerFailure<Denial>> {
         let selection = (|| {
             let directory = reader.resolve_entity(
                 DirectoryIdentity::at("DirectoryIdentity"),
@@ -121,7 +121,7 @@ impl OperationHandler<Catalog, Binding> for Handler {
                     records.push(selection);
                 }
             }),
-            Err(cause) => return HandlerResult::ExecutionDenied(cause),
+            Err(cause) => return Err(HandlerFailure::Execution(cause)),
         }
         <catalog::generated::operation::Handler as OperationHandler<Catalog, Binding>>::decide(
             &catalog::generated::operation::Handler,
@@ -134,7 +134,7 @@ impl OperationHandler<Catalog, Binding> for Handler {
         input: &Generate,
         decision: Decision,
         writer: &mut CandidateWriter<'_, Catalog, Binding>,
-    ) -> HandlerResult<Generated, Denial> {
+    ) -> Result<Generated, HandlerFailure<Denial>> {
         <catalog::generated::operation::Handler as OperationHandler<Catalog, Binding>>::build_candidate(
             &catalog::generated::operation::Handler, input, decision, writer,
         )

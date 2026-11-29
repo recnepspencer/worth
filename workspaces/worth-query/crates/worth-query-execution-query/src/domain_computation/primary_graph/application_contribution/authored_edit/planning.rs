@@ -40,23 +40,23 @@ where
         context: &AuthoredEditStageContext<'_, '_, '_, S>,
         unseen: &UnseenAuthoredEnvelope<'_>,
     ) -> Result<(), WorthQueryOutputDemandDenial> {
-        if !context
-            .application
-            .mutation_handlers
-            .supports_candidate_planning::<B>()
-        {
+        if !context.application.supports_candidate_planning::<B>() {
             return Ok(());
         }
         let execution = context
             .phase
             .checked_execution_request_for(context.application.product_runtime())
-            .map_err(|cause| self.planning_denial(format!("stage execution: {cause:?}")))?;
+            .map_err(|cause| {
+                self.planning_denial("stage execution")
+                    .with_authored_stage_cause(cause)
+            })?;
         let (outcome, work) = self.run_on_c(context, unseen)?;
         match outcome {
             HandlerResult::Completed(candidate) => {
                 if let Some(support) =
                     candidate.candidate_footprint(&execution).map_err(|cause| {
-                        self.planning_denial(format!("candidate footprint: {cause:?}"))
+                        self.planning_denial("candidate footprint")
+                            .with_authored_stage_cause(cause)
                     })?
                 {
                     let mut planned = self
@@ -75,7 +75,9 @@ where
                 return Err(self.planning_denial("candidate planning deadline exceeded"))
             }
             HandlerResult::ExecutionDenied(cause) => {
-                return Err(self.planning_denial(format!("candidate planning: {cause:?}")))
+                return Err(self
+                    .planning_denial("candidate planning")
+                    .with_authored_stage_cause(AuthoredStageExecutionCause::Handler(cause)))
             }
         }
         Ok(())
@@ -89,7 +91,12 @@ where
         let identities = self
             .key
             .stage_with_encoded_input::<S, B>(&self.input, self.ordinal)
-            .map_err(|cause| self.planning_denial(format!("stage identity: {cause:?}")))?;
+            .map_err(|cause| {
+                self.planning_denial("stage identity")
+                    .with_authored_stage_cause(
+                        super::stage_encoding_denial::StageEncodingDenial::Identity(cause),
+                    )
+            })?;
         let binding = WorthQueryApplicationIdempotencyBinding::for_mutation_identities(&identities)
             .bind_edit_envelope(&unseen.intent)
             .bind_admission(&admission.operation);
@@ -109,7 +116,10 @@ where
         let execution = context
             .phase
             .checked_execution_request_for(context.application.product_runtime())
-            .map_err(|cause| self.planning_denial(format!("stage execution: {cause:?}")))?;
+            .map_err(|cause| {
+                self.planning_denial("stage execution")
+                    .with_authored_stage_cause(cause)
+            })?;
         admission.consume_source(context)?;
         let (outcome, work) = context
             .application
@@ -126,8 +136,10 @@ where
             )
             .into_parts();
         Ok((
-            outcome
-                .map_err(|cause| self.planning_denial(format!("candidate planning: {cause:?}")))?,
+            outcome.map_err(|cause| {
+                self.planning_denial("candidate planning")
+                    .with_authored_stage_cause(cause)
+            })?,
             work,
         ))
     }
@@ -163,12 +175,16 @@ where
         let execution = context
             .phase
             .checked_execution_request_for(context.application.product_runtime())
-            .map_err(|cause| self.planning_denial(format!("stage execution: {cause:?}")))?;
+            .map_err(|cause| {
+                self.planning_denial("stage execution")
+                    .with_authored_stage_cause(cause)
+            })?;
         if was_planned && let HandlerResult::Completed(completed) = &mut candidate.0 {
             completed
                 .require_planned_support(context.application, &execution, None)
                 .map_err(|cause| {
-                    self.planning_denial(format!("planned prefix support: {cause:?}"))
+                    self.planning_denial("planned prefix support")
+                        .with_authored_stage_cause(cause)
                 })?;
         }
         Ok(candidate)

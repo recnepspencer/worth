@@ -7,7 +7,7 @@ use bank_domain::{
     },
 };
 use worth_query_host::facade::primary_graph::{
-    CandidateWriter, DecisionReader, HandlerExecutionDenial, HandlerResult, OperationHandler,
+    CandidateWriter, DecisionReader, HandlerExecutionDenial, HandlerFailure, OperationHandler,
 };
 
 pub(crate) struct ReleaseEstateHandler;
@@ -24,10 +24,10 @@ impl OperationHandler<BankSchema, ReleaseEstateMutationBinding> for ReleaseEstat
         &self,
         input: &EstateAction,
         reader: &mut DecisionReader<'_, '_, '_, BankSchema, ReleaseEstateMutationBinding>,
-    ) -> HandlerResult<EstateAction, EstateMutationDenial> {
+    ) -> Result<EstateAction, HandlerFailure<EstateMutationDenial>> {
         let command = match crate::estate_progression::release_estate::release_command(*input) {
             Ok(command) => command,
-            Err(_) => return HandlerResult::DomainDenied(EstateMutationDenial::InputVariant),
+            Err(_) => return Err(HandlerFailure::Domain(EstateMutationDenial::InputVariant)),
         };
         let estate = reader.scope().clone();
         match crate::estate_progression::release_estate::project_release_readiness(
@@ -37,7 +37,7 @@ impl OperationHandler<BankSchema, ReleaseEstateMutationBinding> for ReleaseEstat
         ) {
             Ok(()) => {}
             Err(denial) => {
-                return HandlerResult::ExecutionDenied(HandlerExecutionDenial::new(denial))
+                return Err(HandlerFailure::Execution(HandlerExecutionDenial::new(denial)))
             }
         };
         let executor = match reader.resolve_entity(
@@ -45,12 +45,12 @@ impl OperationHandler<BankSchema, ReleaseEstateMutationBinding> for ReleaseEstat
             command.executor,
         ) {
             Ok(executor) => executor,
-            Err(denial) => return HandlerResult::ExecutionDenied(denial),
+            Err(denial) => return Err(HandlerFailure::Execution(denial)),
         };
         let relations = match reader.relations_from(EstateExecutor::reference(), &executor) {
             Ok(relations) => relations,
             Err(denial) => {
-                return HandlerResult::ExecutionDenied(HandlerExecutionDenial::new(denial))
+                return Err(HandlerFailure::Execution(HandlerExecutionDenial::new(denial)))
             }
         };
         let observed = relations
@@ -58,11 +58,11 @@ impl OperationHandler<BankSchema, ReleaseEstateMutationBinding> for ReleaseEstat
             .filter(|relation| relation.to() == &estate)
             .count();
         if observed != 1 {
-            return HandlerResult::ExecutionDenied(HandlerExecutionDenial::new(
+            return Err(HandlerFailure::Execution(HandlerExecutionDenial::new(
                 crate::BankEstateReleaseProjectionDenial::ExecutorRelationCardinality { observed },
-            ));
+            )));
         }
-        HandlerResult::Completed(*input)
+        Ok(*input)
     }
 
     fn build_candidate(
@@ -70,9 +70,9 @@ impl OperationHandler<BankSchema, ReleaseEstateMutationBinding> for ReleaseEstat
         _: &EstateAction,
         decision: EstateAction,
         candidate: &mut CandidateWriter<'_, BankSchema, ReleaseEstateMutationBinding>,
-    ) -> HandlerResult<EstateMutationResult, EstateMutationDenial> {
+    ) -> Result<EstateMutationResult, HandlerFailure<EstateMutationDenial>> {
         let EstateAction::ReleaseEstate { estate, .. } = decision else {
-            return HandlerResult::DomainDenied(EstateMutationDenial::InputVariant);
+            return Err(HandlerFailure::Domain(EstateMutationDenial::InputVariant));
         };
         let estate_entity = match candidate.resolve_entity(
             EstateCaseIdentityField::at("EstateCaseIdentityField"),
@@ -80,7 +80,7 @@ impl OperationHandler<BankSchema, ReleaseEstateMutationBinding> for ReleaseEstat
         ) {
             Ok(entity) => entity,
             Err(denial) => {
-                return HandlerResult::ExecutionDenied(HandlerExecutionDenial::new(denial))
+                return Err(HandlerFailure::Execution(HandlerExecutionDenial::new(denial)))
             }
         };
         if let Err(denial) = candidate.write_field(
@@ -88,8 +88,8 @@ impl OperationHandler<BankSchema, ReleaseEstateMutationBinding> for ReleaseEstat
             EstateCaseStatusField::at("EstateCaseStatusField"),
             EstateCaseStatus::Released,
         ) {
-            return HandlerResult::ExecutionDenied(HandlerExecutionDenial::new(denial));
+            return Err(HandlerFailure::Execution(HandlerExecutionDenial::new(denial)));
         }
-        HandlerResult::Completed(EstateMutationResult { estate })
+        Ok(EstateMutationResult { estate })
     }
 }

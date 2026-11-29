@@ -10,7 +10,7 @@ mod registration;
 
 pub(crate) use body::validate_operation_bodies;
 pub use body::{
-    ApplicationInputField, ApplicationOperationBody, ApplicationOperationBodyAuthoringDenial,
+    ApplicationBodyRelationKey, InputMember, ApplicationOperationBody, ApplicationOperationBodyAuthoringDenial,
     ApplicationOperationBodyBuilder, ApplicationOperationBodyCaptureRole,
     ApplicationOperationBodyChildCreation, ApplicationOperationBodyChildCreationBuilder,
     ApplicationOperationBodyCreatedField, ApplicationOperationBodyCreation,
@@ -34,7 +34,7 @@ pub use body::{
     ApplicationOperationBodySigningLifecycleSpec, ApplicationOperationBodySigningSpec,
     ApplicationOperationBodySuccession, ApplicationOperationBodySuccessionOutputMatch,
     ApplicationOperationBodyValue, ApplicationOperationBodyValueProgram,
-    ApplicationOperationBodyValueSnapshot, ApplicationOptionalInputField,
+    ApplicationOperationBodyValueSnapshot,
     ApplicationSigningEvidenceRef, ApplicationSigningEvidenceSource,
     TypedApplicationOperationBodyBuilder, TypedApplicationOperationBodyCreationBuilder,
 };

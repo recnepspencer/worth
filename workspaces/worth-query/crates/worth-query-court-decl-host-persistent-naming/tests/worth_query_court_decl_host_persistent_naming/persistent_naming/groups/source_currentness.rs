@@ -85,16 +85,16 @@ impl OperationHandler<Schema, Binding> for Handler {
         &self,
         _: &ObserveGrouped,
         _: &mut DecisionReader<'_, '_, '_, Schema, Binding>,
-    ) -> HandlerResult<(), edit::Denial> {
-        HandlerResult::Completed(())
+    ) -> Result<(), HandlerFailure<edit::Denial>> {
+        Ok(())
     }
     fn build_candidate(
         &self,
         _: &ObserveGrouped,
         _: (),
         _: &mut CandidateWriter<'_, Schema, Binding>,
-    ) -> HandlerResult<edit::Edited, edit::Denial> {
-        HandlerResult::Completed(edit::Edited)
+    ) -> Result<edit::Edited, HandlerFailure<edit::Denial>> {
+        Ok(edit::Edited)
     }
 }
 
@@ -198,13 +198,17 @@ fn envelope_after_regroup(
     decl: GroupDecl,
     source: &WorthQueryObservedSource<grouped_member::Query>,
 ) -> String {
+    let funding = worth_query_host::facade::historical_cursor::SerialRequest::from_memory(
+        worth_query_host::facade::historical_cursor::SerialMemoryBudget::new(Some(256 * 1024 * 1024)),
+        worth_query_host::facade::historical_cursor::CancellationSource::new().token(),
+        None,
+    );
     let mut envelope = world
         .request()
         .edit_envelope()
+        .ordered()
         .idempotency(token.to_owned())
-        .runtime_stages(&world.host)
-        .ordered_authored()
-        .unwrap();
+        .runtime_stages(&world.host);
     super::super::outputs::sculpt::author(
         &format!("{token}-regroup"),
         Plan {
@@ -216,17 +220,15 @@ fn envelope_after_regroup(
         token: format!("{token}-regroup"),
     };
     envelope
-        .push_stage::<ApplicationNoOutputGraph, _>(regroup)
-        .unwrap();
+        .push_stage::<ApplicationNoOutputGraph, _>(regroup);
     envelope
         .push_stage_with_source::<ApplicationNoOutputGraph, _, _>(
             ObserveGrouped { key: "x".into() },
             source.clone(),
-        )
-        .unwrap();
+        );
     format!(
         "{:?}",
-        envelope.execute_performed(ExecutionAllocationPolicy::SystemAllocation)
+        envelope.execute_performed(worth_query_host::facade::historical_cursor::ExecutionRequest::serial(&funding))
     )
 }
 

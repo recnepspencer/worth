@@ -21,7 +21,7 @@ where
             <Intent::Binding as ApplicationMutationBinding<Schema>>::PrincipalIdentity,
         >,
 {
-    pub(in crate::application_entry) fn resolve_idempotency(
+    pub(in crate::application_entry) fn resolve_existing_mutation(
         &self,
         phase: &AdvancementPhase<'_>,
         admission: &WorthQueryAdmittedApplicationOperation<

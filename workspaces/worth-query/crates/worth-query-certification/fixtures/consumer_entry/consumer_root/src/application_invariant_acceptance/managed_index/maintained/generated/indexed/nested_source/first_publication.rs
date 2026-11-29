@@ -126,18 +126,17 @@ fn journey() {
     let observation = Observation::open();
     let mut envelope = current
         .edit_envelope()
+        .ordered()
         .idempotency(0x919d_0210u64)
-        .runtime_stages(&world)
-        .ordered_authored()
-        .unwrap();
+        .runtime_stages(&world);
     let stage = envelope
         .push_stage::<program::Root, _>(request::Request(source::operation::RequestItem {
             directory: "A".into(),
             name: "nested-base".into(),
-        }))
-        .unwrap();
-    let outcome = envelope
-        .execute_performed(ExecutionAllocationPolicy::SystemAllocation)
+        }));
+    let outcome = world.runtime().with_application_completion(&scope, |phase| {
+            envelope.execute_performed_in_advancement(&phase)
+        }).expect("the caller opens the envelope advancement")
         .unwrap();
     let receipt = match outcome {
         WorthQueryEditEnvelopeOutcome::Committed(receipt) => receipt,

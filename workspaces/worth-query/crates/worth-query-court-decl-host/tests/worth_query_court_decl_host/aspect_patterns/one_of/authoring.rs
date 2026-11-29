@@ -90,7 +90,7 @@ impl OperationHandler<Schema, Binding> for Handler {
         &self,
         input: &Edit,
         reader: &mut DecisionReader<'_, '_, '_, Schema, Binding>,
-    ) -> HandlerResult<Decision, Denial> {
+    ) -> Result<Decision, HandlerFailure<Denial>> {
         let decision = (|| {
             let root = reader.resolve_entity(Key::at("Key"), input.key.clone())?;
             let (class, selected) = {
@@ -128,9 +128,9 @@ impl OperationHandler<Schema, Binding> for Handler {
             ))
         })();
         match decision {
-            Ok((Some(1), value)) if value.first => HandlerResult::Completed(value),
-            Ok(_) => HandlerResult::DomainDenied(Denial::WrongSourceClass),
-            Err(error) => HandlerResult::ExecutionDenied(error),
+            Ok((Some(1), value)) if value.first => Ok(value),
+            Ok(_) => Err(HandlerFailure::Domain(Denial::WrongSourceClass)),
+            Err(error) => Err(HandlerFailure::Execution(error)),
         }
     }
     fn build_candidate(
@@ -138,7 +138,7 @@ impl OperationHandler<Schema, Binding> for Handler {
         input: &Edit,
         decision: Decision,
         writer: &mut CandidateWriter<'_, Schema, Binding>,
-    ) -> HandlerResult<Edited, Denial> {
+    ) -> Result<Edited, HandlerFailure<Denial>> {
         if matches!(input.change, Change::Second) {
             let effect = (|| {
                 let mut view = writer.fragment(PatternModel)?;
@@ -159,9 +159,9 @@ impl OperationHandler<Schema, Binding> for Handler {
                     if let Some(cancellation) = &self.cancel_after_candidate {
                         cancellation.cancel();
                     }
-                    HandlerResult::Completed(Edited)
+                    Ok(Edited)
                 }
-                Err(error) => HandlerResult::ExecutionDenied(HandlerExecutionDenial::new(error)),
+                Err(error) => Err(HandlerFailure::Execution(HandlerExecutionDenial::new(error))),
             };
         }
         // Exercise the raw authoring surfaces as well as the atomic case write.
@@ -194,9 +194,9 @@ impl OperationHandler<Schema, Binding> for Handler {
                 if let Some(cancellation) = &self.cancel_after_candidate {
                     cancellation.cancel();
                 }
-                HandlerResult::Completed(Edited)
+                Ok(Edited)
             }
-            Err(error) => HandlerResult::ExecutionDenied(HandlerExecutionDenial::new(error)),
+            Err(error) => Err(HandlerFailure::Execution(HandlerExecutionDenial::new(error))),
         }
     }
 }

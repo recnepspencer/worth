@@ -66,10 +66,9 @@ fn journey(live: usize) -> (u64, u64, Vec<(u64, u64)>) {
         let source = request.query(source::Read { key: 1 }).execute().unwrap();
         let mut envelope = request
             .edit_envelope()
+            .ordered()
             .idempotency(0x6c00_u64)
-            .runtime_stages(&app)
-            .ordered_authored()
-            .unwrap();
+            .runtime_stages(&app);
         let token = envelope
             .push_stage_with_source::<Root, _, _>(
                 edit::Input {
@@ -77,13 +76,14 @@ fn journey(live: usize) -> (u64, u64, Vec<(u64, u64)>) {
                     revision: 1,
                 },
                 source.observed_sources()[0].clone(),
-            )
-            .unwrap();
+            );
         let _observation = WorthQueryExecutionObservation::install_on_this_thread();
         advancement_observations_on_this_thread_for_test();
         let (result, writes) =
             worth_relational::facade::inspection::observe_maintenance_work(1, || {
-                envelope.execute_performed(ExecutionAllocationPolicy::SystemAllocation)
+                app.runtime().with_application_completion(&scope, |phase| {
+            envelope.execute_performed_in_advancement(&phase)
+        }).expect("the caller opens the envelope advancement")
             });
         let reports = advancement_observations_on_this_thread_for_test();
         assert!(!reports.is_empty());

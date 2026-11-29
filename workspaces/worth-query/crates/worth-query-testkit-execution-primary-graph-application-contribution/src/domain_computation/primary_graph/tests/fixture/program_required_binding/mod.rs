@@ -89,11 +89,11 @@ impl
             IdentityExecutionSchema,
             ProgramRequiredMutationBinding,
         >,
-    ) -> worth_query_execution::facade::domain_computation::HandlerResult<
+    ) -> Result<
         ProgramRequiredInput,
-        ProgramRequiredOutcome,
+        worth_query_execution::facade::domain_computation::HandlerFailure<ProgramRequiredOutcome>,
     > {
-        worth_query_execution::facade::domain_computation::HandlerResult::Completed(input.clone())
+        Ok(input.clone())
     }
 
     fn build_candidate(
@@ -105,16 +105,16 @@ impl
             IdentityExecutionSchema,
             ProgramRequiredMutationBinding,
         >,
-    ) -> worth_query_execution::facade::domain_computation::HandlerResult<
+    ) -> Result<
         ProgramRequiredOutcome,
-        ProgramRequiredOutcome,
+        worth_query_execution::facade::domain_computation::HandlerFailure<ProgramRequiredOutcome>,
     > {
         let account = match candidate.resolve_entity(AccountStatus::at("AccountStatus"), decision.status) {
             Ok(account) => account,
             Err(denial) => {
-                return worth_query_execution::facade::domain_computation::HandlerResult::ExecutionDenied(
+                return Err(worth_query_execution::facade::domain_computation::HandlerFailure::Execution(
                     worth_query_execution::facade::domain_computation::HandlerExecutionDenial::new(denial),
-                )
+                ))
             }
         };
         if let Err(denial) = candidate.write_field(
@@ -122,11 +122,11 @@ impl
             AccountStatus::at("AccountStatus"),
             "program-owned".to_owned(),
         ) {
-            return worth_query_execution::facade::domain_computation::HandlerResult::ExecutionDenied(
+            return Err(worth_query_execution::facade::domain_computation::HandlerFailure::Execution(
                 worth_query_execution::facade::domain_computation::HandlerExecutionDenial::new(denial),
-            );
+            ));
         }
-        worth_query_execution::facade::domain_computation::HandlerResult::Completed(
+        Ok(
             ProgramRequiredOutcome("program-owned".to_owned()),
         )
     }

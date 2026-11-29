@@ -16,14 +16,14 @@ impl OperationHandler<Schema, Binding> for Handler {
         &self,
         input: &RetentionEdit,
         reader: &mut DecisionReader<'_, '_, '_, Schema, Binding>,
-    ) -> HandlerResult<WorthQueryInvariantMutationTarget<Schema, Target>, Denial> {
+    ) -> Result<WorthQueryInvariantMutationTarget<Schema, Target>, HandlerFailure<Denial>> {
         // This ordinary opaque read preserves the owner's decision-reuse restriction.
         if reader.reader().runtime_instance_id() != input.model.runtime {
-            return HandlerResult::DomainDenied(Denial::ForeignRuntime);
+            return Err(HandlerFailure::Domain(Denial::ForeignRuntime));
         }
         let model = reader.scope().clone();
         if coordinates(&model) != input.model.occurrence {
-            return HandlerResult::DomainDenied(Denial::ModelOccurrence);
+            return Err(HandlerFailure::Domain(Denial::ModelOccurrence));
         }
         let observed = (|| -> Result<_, HandlerExecutionDenial> {
             reader.field(&model, ModelName::at("ModelName"))?;
@@ -45,9 +45,9 @@ impl OperationHandler<Schema, Binding> for Handler {
             Ok(None)
         })();
         match observed {
-            Ok(Some(target)) => HandlerResult::Completed(target),
-            Ok(None) => HandlerResult::DomainDenied(Denial::TargetMembership),
-            Err(cause) => HandlerResult::ExecutionDenied(cause),
+            Ok(Some(target)) => Ok(target),
+            Ok(None) => Err(HandlerFailure::Domain(Denial::TargetMembership)),
+            Err(cause) => Err(HandlerFailure::Execution(cause)),
         }
     }
     fn build_candidate(
@@ -55,7 +55,7 @@ impl OperationHandler<Schema, Binding> for Handler {
         input: &RetentionEdit,
         decision: WorthQueryInvariantMutationTarget<Schema, Target>,
         writer: &mut CandidateWriter<'_, Schema, Binding>,
-    ) -> HandlerResult<Changed, Denial> {
+    ) -> Result<Changed, HandlerFailure<Denial>> {
         let effect = writer
             .projected_entity(&decision)
             .map_err(HandlerExecutionDenial::new)
@@ -65,8 +65,8 @@ impl OperationHandler<Schema, Binding> for Handler {
                     .map_err(HandlerExecutionDenial::new)
             });
         match effect {
-            Ok(()) => HandlerResult::Completed(Changed { days: input.days }),
-            Err(cause) => HandlerResult::ExecutionDenied(cause),
+            Ok(()) => Ok(Changed { days: input.days }),
+            Err(cause) => Err(HandlerFailure::Execution(cause)),
         }
     }
 }

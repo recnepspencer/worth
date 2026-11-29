@@ -7,7 +7,7 @@ use worth_query_decl::facade::{
     worth_query_operation_reads, worth_query_structured_value_binding,
 };
 use worth_query_host::facade::primary_graph::{
-    CandidateWriter, DecisionReader, HandlerExecutionDenial, HandlerResult, OperationHandler,
+    CandidateWriter, DecisionReader, HandlerExecutionDenial, HandlerFailure, OperationHandler,
     WorthQueryInvariantMutationTarget,
 };
 
@@ -98,7 +98,7 @@ impl<S: TopologySchemaBinding> OperationHandler<S, ProduceBinding<S>> for Handle
         &self,
         input: &Input,
         reader: &mut DecisionReader<'_, '_, '_, S, ProduceBinding<S>>,
-    ) -> HandlerResult<WorthQueryInvariantMutationTarget<S, Body>, PlanarMutationDenial> {
+    ) -> Result<WorthQueryInvariantMutationTarget<S, Body>, HandlerFailure<PlanarMutationDenial>> {
         OPERATIONS.fetch_add(1, Ordering::SeqCst);
         let result = (|| {
             let entity = reader.resolve_entity(BodyKey::at("BodyKey"), input.scope_key.clone())?;
@@ -107,8 +107,8 @@ impl<S: TopologySchemaBinding> OperationHandler<S, ProduceBinding<S>> for Handle
             reader.mutation_target(&entity)
         })();
         match result {
-            Ok(target) => HandlerResult::Completed(target),
-            Err(e) => HandlerResult::ExecutionDenied(e),
+            Ok(target) => Ok(target),
+            Err(e) => Err(HandlerFailure::Execution(e)),
         }
     }
 
@@ -117,7 +117,7 @@ impl<S: TopologySchemaBinding> OperationHandler<S, ProduceBinding<S>> for Handle
         input: &Input,
         target: WorthQueryInvariantMutationTarget<S, Body>,
         writer: &mut CandidateWriter<'_, S, ProduceBinding<S>>,
-    ) -> HandlerResult<PlanarAdjustmentResult, PlanarMutationDenial> {
+    ) -> Result<PlanarAdjustmentResult, HandlerFailure<PlanarMutationDenial>> {
         let result = (|| {
             let entity = writer
                 .projected_entity(&target)
@@ -134,8 +134,8 @@ impl<S: TopologySchemaBinding> OperationHandler<S, ProduceBinding<S>> for Handle
             })
         })();
         match result {
-            Ok(v) => HandlerResult::Completed(v),
-            Err(e) => HandlerResult::ExecutionDenied(e),
+            Ok(v) => Ok(v),
+            Err(e) => Err(HandlerFailure::Execution(e)),
         }
     }
 }
@@ -149,15 +149,15 @@ impl<S: TopologySchemaBinding> OperationHandler<S, EditBinding<S>> for Handler {
         &self,
         input: &Edit,
         reader: &mut DecisionReader<'_, '_, '_, S, EditBinding<S>>,
-    ) -> HandlerResult<WorthQueryInvariantMutationTarget<S, Body>, PlanarMutationDenial> {
+    ) -> Result<WorthQueryInvariantMutationTarget<S, Body>, HandlerFailure<PlanarMutationDenial>> {
         let result = (|| {
             let entity = reader.resolve_entity(BodyKey::at("BodyKey"), input.scope_key.clone())?;
             reader.field(&entity, RequestedRows::at("RequestedRows"))?;
             reader.mutation_target(&entity)
         })();
         match result {
-            Ok(v) => HandlerResult::Completed(v),
-            Err(e) => HandlerResult::ExecutionDenied(e),
+            Ok(v) => Ok(v),
+            Err(e) => Err(HandlerFailure::Execution(e)),
         }
     }
 
@@ -166,7 +166,7 @@ impl<S: TopologySchemaBinding> OperationHandler<S, EditBinding<S>> for Handler {
         input: &Edit,
         target: WorthQueryInvariantMutationTarget<S, Body>,
         writer: &mut CandidateWriter<'_, S, EditBinding<S>>,
-    ) -> HandlerResult<PlanarAdjustmentResult, PlanarMutationDenial> {
+    ) -> Result<PlanarAdjustmentResult, HandlerFailure<PlanarMutationDenial>> {
         let result = (|| {
             let entity = writer
                 .projected_entity(&target)
@@ -183,8 +183,8 @@ impl<S: TopologySchemaBinding> OperationHandler<S, EditBinding<S>> for Handler {
             })
         })();
         match result {
-            Ok(v) => HandlerResult::Completed(v),
-            Err(e) => HandlerResult::ExecutionDenied(e),
+            Ok(v) => Ok(v),
+            Err(e) => Err(HandlerFailure::Execution(e)),
         }
     }
 }

@@ -31,11 +31,11 @@ impl primary_graph::OperationHandler<DocumentRetentionSchema, WorkflowAdvanceBin
             DocumentRetentionSchema,
             WorkflowAdvanceBinding,
         >,
-    ) -> primary_graph::HandlerResult<
+    ) -> Result<
         primary_graph::WorthQueryInvariantMutationTarget<DocumentRetentionSchema, Document>,
-        WorkflowAdvanceDenial,
+        primary_graph::HandlerFailure<WorkflowAdvanceDenial>,
     > {
-        primary_graph::HandlerResult::Cancelled
+        Err(primary_graph::HandlerFailure::cancelled())
     }
 
     fn build_candidate(
@@ -43,7 +43,7 @@ impl primary_graph::OperationHandler<DocumentRetentionSchema, WorkflowAdvanceBin
         _: &WorkflowAdvanceInput,
         _: primary_graph::WorthQueryInvariantMutationTarget<DocumentRetentionSchema, Document>,
         _: &mut primary_graph::CandidateWriter<'_, DocumentRetentionSchema, WorkflowAdvanceBinding>,
-    ) -> primary_graph::HandlerResult<WorkflowAdvanceAccepted, WorkflowAdvanceDenial> {
-        primary_graph::HandlerResult::Cancelled
+    ) -> Result<WorkflowAdvanceAccepted, primary_graph::HandlerFailure<WorkflowAdvanceDenial>> {
+        Err(primary_graph::HandlerFailure::cancelled())
     }
 }

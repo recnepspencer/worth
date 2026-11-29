@@ -5,10 +5,10 @@ impl<S: Scenario> OperationHandler<S, RestoreBinding<S>> for Handler {
         &self,
         input: &Restore,
         reader: &mut DecisionReader<'_, '_, '_, S, RestoreBinding<S>>,
-    ) -> HandlerResult<relation_splice::Restoration<S>, ()> {
+    ) -> Result<relation_splice::Restoration<S>, HandlerFailure<()>> {
         match relation_splice::read_restoration(input, reader) {
-            Ok(target) => HandlerResult::Completed(target),
-            Err(cause) => HandlerResult::ExecutionDenied(cause),
+            Ok(target) => Ok(target),
+            Err(cause) => Err(HandlerFailure::Execution(cause)),
         }
     }
     fn build_candidate(
@@ -16,7 +16,7 @@ impl<S: Scenario> OperationHandler<S, RestoreBinding<S>> for Handler {
         input: &Restore,
         target: relation_splice::Restoration<S>,
         writer: &mut CandidateWriter<'_, S, RestoreBinding<S>>,
-    ) -> HandlerResult<(), ()> {
+    ) -> Result<(), HandlerFailure<()>> {
         let result: Result<(), WorthQueryApplicationAttemptDenial> = (|| {
             let scope = writer.projected_entity(&target.scope)?;
             let created = writer.create_entity_in_context(
@@ -60,8 +60,8 @@ impl<S: Scenario> OperationHandler<S, RestoreBinding<S>> for Handler {
             Ok(())
         })();
         match result {
-            Ok(()) => HandlerResult::Completed(()),
-            Err(cause) => HandlerResult::ExecutionDenied(HandlerExecutionDenial::new(cause)),
+            Ok(()) => Ok(()),
+            Err(cause) => Err(HandlerFailure::Execution(HandlerExecutionDenial::new(cause))),
         }
     }
 }

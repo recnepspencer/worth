@@ -54,6 +54,23 @@ pub enum ApplicationMutationIdentityDenial {
     Input(ApplicationValueEncodeDenial),
 }
 
+impl std::fmt::Display for ApplicationMutationIdentityDenial {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str(match self {
+            Self::Key(_) => "The idempotency key could not be encoded.",
+            Self::Input(_) => "The mutation input could not be encoded.",
+        })
+    }
+}
+
+impl std::error::Error for ApplicationMutationIdentityDenial {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            Self::Key(cause) | Self::Input(cause) => Some(cause),
+        }
+    }
+}
+
 /// A refusal from the admitted encoder, distinct from a value's serde refusal.
 #[derive(Debug)]
 pub enum ApplicationMutationIdentityAdmittedDenial<E: Debug> {

@@ -61,11 +61,6 @@ pub(in crate::http::server) fn request_mutation_denial(
             BankHttpDenialKind::InternalDenied,
             BankHttpNextAction::ContactOperator,
         ),
-        // The server prepared this request object once already. Every HTTP
-        // request builds a fresh one, so sending it again can pass.
-        Denial::PreparationSpent => {
-            BankHttpDenial::new(BankHttpDenialKind::Unavailable, BankHttpNextAction::Retry)
-        }
         // No identity remains for resolving the key until reconfiguration.
         Denial::IdempotencyIdentityExhausted => BankHttpDenial::new(
             BankHttpDenialKind::Unavailable,

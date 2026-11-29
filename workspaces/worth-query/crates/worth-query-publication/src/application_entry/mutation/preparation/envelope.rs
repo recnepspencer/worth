@@ -12,7 +12,7 @@ where
     >,
 {
     pub(in crate::application_entry) fn prepare_resolved_envelope_candidate<'request>(
-        &'request self,
+        &self,
         phase: &AdvancementPhase<'_>,
         identities: ApplicationMutationIdentities<'request, S, I::Binding>,
         extension: WorthQueryCommitExtension,
@@ -28,7 +28,10 @@ where
     ) -> Result<
         CandidatePreparation<'request, S, I::Binding>,
         WorthQueryApplicationRequestMutationDenial,
-    > {
+    >
+    where
+        'p: 'request,
+    {
         let completed = match outcome {
             HandlerResult::Completed(completed) => completed,
             HandlerResult::DomainDenied(denial) => {

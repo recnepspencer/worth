@@ -83,6 +83,18 @@ impl UnpublishedCorrectionCommand {
     }
 }
 
+/// The fresh admission identity after binding this exact retained source.
+pub struct WorthQueryBoundProgramRecoverySource<'source> {
+    pub(super) source: &'source WorthQueryUnpublishedProgramOutputSource,
+    pub(super) binding: WorthQueryApplicationIdempotencyBinding,
+}
+
+impl WorthQueryBoundProgramRecoverySource<'_> {
+    pub fn idempotency(&self) -> WorthQueryApplicationIdempotencyBinding {
+        self.binding
+    }
+}
+
 impl WorthQueryUnpublishedProgramOutputSource {
     /// Extends a freshly admitted binding with this original correction command.
     /// Principal, input and scope continue to come from fresh ordinary admission.
@@ -90,11 +102,9 @@ impl WorthQueryUnpublishedProgramOutputSource {
         &self,
         _: &crate::publication_boundary::WorthQueryProgramPublicationAccess,
         binding: WorthQueryApplicationIdempotencyBinding,
-    ) -> WorthQueryApplicationIdempotencyBinding {
-        match &self.correction {
-            Some(correction) => correction.bind(binding),
-            None => binding,
-        }
+    ) -> WorthQueryBoundProgramRecoverySource<'_> {
+        let binding = self.correction.as_ref().map_or(binding, |correction| correction.bind(binding));
+        WorthQueryBoundProgramRecoverySource { source: self, binding }
     }
 }
 

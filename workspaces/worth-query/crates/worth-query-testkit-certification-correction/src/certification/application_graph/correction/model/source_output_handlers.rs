@@ -16,22 +16,22 @@ impl OperationHandler<NumericSchema, IssueBinding> for IssueHandler {
         &self,
         input: &Issue,
         reader: &mut DecisionReader<'_, '_, '_, NumericSchema, IssueBinding>,
-    ) -> HandlerResult<IssueDecision, MissingValue> {
+    ) -> Result<IssueDecision, HandlerFailure<MissingValue>> {
         let root = match reader.resolve_entity(Key::at("Key"), input.key.clone()) {
             Ok(root) => root,
-            Err(cause) => return HandlerResult::ExecutionDenied(cause),
+            Err(cause) => return Err(HandlerFailure::Execution(cause)),
         };
         let serial = match reader.field(&root, Secondary::at("Secondary")) {
             Ok(Some(value)) => value,
-            Ok(None) => return HandlerResult::DomainDenied(MissingValue),
-            Err(cause) => return HandlerResult::ExecutionDenied(cause),
+            Ok(None) => return Err(HandlerFailure::Domain(MissingValue)),
+            Err(cause) => return Err(HandlerFailure::Execution(cause)),
         };
         if serial.checked_add(1).is_none() {
-            return HandlerResult::DomainDenied(MissingValue);
+            return Err(HandlerFailure::Domain(MissingValue));
         }
         match reader.mutation_target(&root) {
-            Ok(target) => HandlerResult::Completed(IssueDecision { target, serial }),
-            Err(cause) => HandlerResult::ExecutionDenied(cause),
+            Ok(target) => Ok(IssueDecision { target, serial }),
+            Err(cause) => Err(HandlerFailure::Execution(cause)),
         }
     }
     fn build_candidate(
@@ -39,10 +39,10 @@ impl OperationHandler<NumericSchema, IssueBinding> for IssueHandler {
         _: &Issue,
         decision: IssueDecision,
         writer: &mut CandidateWriter<'_, NumericSchema, IssueBinding>,
-    ) -> HandlerResult<Issued, MissingValue> {
+    ) -> Result<Issued, HandlerFailure<MissingValue>> {
         match issue(decision, writer) {
-            Ok(result) => HandlerResult::Completed(result),
-            Err(cause) => HandlerResult::ExecutionDenied(cause),
+            Ok(result) => Ok(result),
+            Err(cause) => Err(HandlerFailure::Execution(cause)),
         }
     }
 }
@@ -117,20 +117,20 @@ impl OperationHandler<NumericSchema, RecordBinding> for RecordHandler {
         &self,
         input: &Record,
         reader: &mut DecisionReader<'_, '_, '_, NumericSchema, RecordBinding>,
-    ) -> HandlerResult<WorthQueryInvariantMutationTarget<NumericSchema, Number>, MissingValue> {
+    ) -> Result<WorthQueryInvariantMutationTarget<NumericSchema, Number>, HandlerFailure<MissingValue>> {
         RECORDS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         let entity = match reader.resolve_entity(Key::at("Key"), input.key.clone()) {
             Ok(e) => e,
-            Err(e) => return HandlerResult::ExecutionDenied(e),
+            Err(e) => return Err(HandlerFailure::Execution(e)),
         };
         match reader.field(&entity, Primary::at("Primary")) {
             Ok(Some(_)) => {}
-            Ok(None) => return HandlerResult::DomainDenied(MissingValue),
-            Err(e) => return HandlerResult::ExecutionDenied(e),
+            Ok(None) => return Err(HandlerFailure::Domain(MissingValue)),
+            Err(e) => return Err(HandlerFailure::Execution(e)),
         }
         match reader.mutation_target(&entity) {
-            Ok(t) => HandlerResult::Completed(t),
-            Err(e) => HandlerResult::ExecutionDenied(e),
+            Ok(t) => Ok(t),
+            Err(e) => Err(HandlerFailure::Execution(e)),
         }
     }
     fn build_candidate(
@@ -138,17 +138,17 @@ impl OperationHandler<NumericSchema, RecordBinding> for RecordHandler {
         input: &Record,
         target: WorthQueryInvariantMutationTarget<NumericSchema, Number>,
         writer: &mut CandidateWriter<'_, NumericSchema, RecordBinding>,
-    ) -> HandlerResult<Recorded, MissingValue> {
+    ) -> Result<Recorded, HandlerFailure<MissingValue>> {
         let entity = match writer.projected_entity(&target) {
             Ok(e) => e,
-            Err(e) => return HandlerResult::ExecutionDenied(HandlerExecutionDenial::new(e)),
+            Err(e) => return Err(HandlerFailure::Execution(HandlerExecutionDenial::new(e))),
         };
         match writer.write_field(&entity, Primary::at("Primary"), Counter(input.payload)) {
-            Ok(()) => HandlerResult::Completed(Recorded {
+            Ok(()) => Ok(Recorded {
                 original_key: input.original_key.clone(),
                 payload: input.payload,
             }),
-            Err(e) => HandlerResult::ExecutionDenied(HandlerExecutionDenial::new(e)),
+            Err(e) => Err(HandlerFailure::Execution(HandlerExecutionDenial::new(e))),
         }
     }
 }
@@ -163,17 +163,17 @@ impl OperationHandler<NumericSchema, RetireBinding> for RetireHandler {
         &self,
         input: &Retire,
         reader: &mut DecisionReader<'_, '_, '_, NumericSchema, RetireBinding>,
-    ) -> HandlerResult<WorthQueryInvariantMutationTarget<NumericSchema, Number>, MissingValue> {
+    ) -> Result<WorthQueryInvariantMutationTarget<NumericSchema, Number>, HandlerFailure<MissingValue>> {
         let entity = match reader.resolve_entity(Key::at("Key"), input.output_key.clone()) {
             Ok(e) => e,
-            Err(e) => return HandlerResult::ExecutionDenied(e),
+            Err(e) => return Err(HandlerFailure::Execution(e)),
         };
         macro_rules! read {
             ($Field:ty) => {
                 match reader.field(&entity, <$Field>::at(stringify!($Field))) {
                     Ok(Some(_)) => {}
-                    Ok(None) => return HandlerResult::DomainDenied(MissingValue),
-                    Err(e) => return HandlerResult::ExecutionDenied(e),
+                    Ok(None) => return Err(HandlerFailure::Domain(MissingValue)),
+                    Err(e) => return Err(HandlerFailure::Execution(e)),
                 }
             };
         }
@@ -183,11 +183,11 @@ impl OperationHandler<NumericSchema, RetireBinding> for RetireHandler {
         read!(Ceiling);
         read!(Calculated);
         if let Err(cause) = reader.entity(&entity, Number::reference()) {
-            return HandlerResult::ExecutionDenied(cause);
+            return Err(HandlerFailure::Execution(cause));
         }
         match reader.mutation_target(&entity) {
-            Ok(t) => HandlerResult::Completed(t),
-            Err(e) => HandlerResult::ExecutionDenied(e),
+            Ok(t) => Ok(t),
+            Err(e) => Err(HandlerFailure::Execution(e)),
         }
     }
     fn build_candidate(
@@ -195,17 +195,17 @@ impl OperationHandler<NumericSchema, RetireBinding> for RetireHandler {
         _: &Retire,
         target: WorthQueryInvariantMutationTarget<NumericSchema, Number>,
         writer: &mut CandidateWriter<'_, NumericSchema, RetireBinding>,
-    ) -> HandlerResult<Edited, MissingValue> {
+    ) -> Result<Edited, HandlerFailure<MissingValue>> {
         let entity = match writer.projected_entity(&target) {
             Ok(e) => e,
-            Err(e) => return HandlerResult::ExecutionDenied(HandlerExecutionDenial::new(e)),
+            Err(e) => return Err(HandlerFailure::Execution(HandlerExecutionDenial::new(e))),
         };
         match writer
             .delete_entity(Number::reference(), &entity)
             .and_then(|()| writer.retire_output::<Retired>(&entity))
         {
-            Ok(()) => HandlerResult::Completed(Edited),
-            Err(e) => HandlerResult::ExecutionDenied(HandlerExecutionDenial::new(e)),
+            Ok(()) => Ok(Edited),
+            Err(e) => Err(HandlerFailure::Execution(HandlerExecutionDenial::new(e))),
         }
     }
 }

@@ -14,7 +14,7 @@ use worth_query_decl::facade::{
     worth_query_operation, worth_query_operation_emits,
 };
 use worth_query_host::facade::primary_graph::{
-    CandidateWriter, DecisionReader, HandlerExecutionDenial, HandlerResult, OperationHandler,
+    CandidateWriter, DecisionReader, HandlerExecutionDenial, HandlerFailure, OperationHandler,
     WorthQueryOperationDurableCapability,
 };
 type Number = worth_query_decl::facade::application_schema::fragment::FieldSelection<
@@ -148,19 +148,19 @@ impl OperationHandler<DispatchHomeSchema, RecoverableNoticeBinding> for Recovera
         &self,
         _: &u64,
         _: &mut DecisionReader<'_, '_, '_, DispatchHomeSchema, RecoverableNoticeBinding>,
-    ) -> HandlerResult<(), ()> {
+    ) -> Result<(), HandlerFailure<()>> {
         self.0.fetch_add(1, Ordering::SeqCst);
-        HandlerResult::Completed(())
+        Ok(())
     }
     fn build_candidate(
         &self,
         value: &u64,
         _: (),
         writer: &mut CandidateWriter<'_, DispatchHomeSchema, RecoverableNoticeBinding>,
-    ) -> HandlerResult<u64, ()> {
+    ) -> Result<u64, HandlerFailure<()>> {
         match writer.emit_external(BalanceNoticeEffect::reference(), *value) {
-            Ok(()) => HandlerResult::Completed(*value),
-            Err(cause) => HandlerResult::ExecutionDenied(HandlerExecutionDenial::new(cause)),
+            Ok(()) => Ok(*value),
+            Err(cause) => Err(HandlerFailure::Execution(HandlerExecutionDenial::new(cause))),
         }
     }
 }

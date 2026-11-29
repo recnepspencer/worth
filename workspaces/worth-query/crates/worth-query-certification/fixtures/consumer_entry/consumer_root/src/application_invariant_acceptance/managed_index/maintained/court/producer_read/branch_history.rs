@@ -43,24 +43,23 @@ fn close_after(envelope: Envelope, computation: bool, key: u64) -> Closed {
         .on_branch(branch);
     let mut edit = request
         .edit_envelope()
+        .ordered()
         .idempotency(key + 3)
-        .runtime_stages(&world)
-        .ordered_authored()
-        .unwrap();
+        .runtime_stages(&world);
     for stage in envelope.stages {
-        edit.push_stage::<ApplicationNoOutputGraph, _>(stage)
-            .unwrap();
+        edit.push_stage::<ApplicationNoOutputGraph, _>(stage);
     }
     edit.push_stage::<program::Root, _>(source::operation::RequestItem {
         directory: "catalog".into(),
         name: "producer-output".into(),
-    })
-    .unwrap();
+    });
     OBSERVED.with(|all| all.borrow_mut().clear());
     PRODUCER_PROBE.set(Some(envelope.probe));
     SOURCE_CREATES.set(envelope.creates);
     THROUGH_COMPUTATION.set(computation);
-    let outcome = edit.execute_performed(ExecutionAllocationPolicy::SystemAllocation);
+    let outcome = world.runtime().with_application_completion(&scope, |phase| {
+            edit.execute_performed_in_advancement(&phase)
+        }).expect("the caller opens the envelope advancement");
     PRODUCER_PROBE.set(None);
     SOURCE_CREATES.set(None);
     THROUGH_COMPUTATION.set(false);

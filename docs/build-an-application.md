@@ -1802,8 +1802,7 @@ also names `::worth_query_host`.
   `OneShot` lanes, and `Public` authorization (overridable via `cardinality`,
   `disclosure`, `basis_support`, `lanes`, and `ability`).
 - `WorthQueryAction` on an input declares its input binding, compile-time-typed
-  `<field>_input()` accessors (`ApplicationInputField` /
-  `ApplicationOptionalInputField`) for `OperationRef::typed_body()`, operation
+  `<field>_input()` accessors (`InputMember`) for `OperationRef::typed_body()`, operation
   (with forwarded `access(..)` and inline capabilities such as `reads(Task)`),
   contextual mutation binding and optional source-completion `delivery`, with
   identities from `namespace`. Exactly one scope is declared: a field marked
@@ -2965,7 +2964,7 @@ impl<Schema: TopologySchemaBinding> OperationHandler<Schema, RegionTotalsDemandB
         &self,
         input: &RegionTotalsDemand,
         reader: &mut Decision<'_, '_, '_, Schema>,
-    ) -> HandlerResult<WorthQueryInvariantMutationTarget<Schema, Body>, PlanarMutationDenial> {
+    ) -> Result<WorthQueryInvariantMutationTarget<Schema, Body>, HandlerFailure<PlanarMutationDenial>> {
         let decided = (|| {
             let scope = reader.resolve_entity(BodyKey::at("BodyKey"), input.scope_key.clone())?;
             if reader.field(&scope, PositionY::at("PositionY"))?.is_none() {
@@ -2974,9 +2973,9 @@ impl<Schema: TopologySchemaBinding> OperationHandler<Schema, RegionTotalsDemandB
             reader.mutation_target(&scope).map(Some)
         })();
         match decided {
-            Ok(Some(target)) => HandlerResult::Completed(target),
-            Ok(None) => HandlerResult::DomainDenied(PlanarMutationDenial::MissingCoordinate),
-            Err(error) => HandlerResult::ExecutionDenied(error),
+            Ok(Some(target)) => Ok(target),
+            Ok(None) => Err(HandlerFailure::Domain(PlanarMutationDenial::MissingCoordinate)),
+            Err(error) => Err(HandlerFailure::Execution(error)),
         }
     }
 
@@ -2999,7 +2998,7 @@ impl<Schema: TopologySchemaBinding> OperationHandler<Schema, RegionTotalsDemandB
         } else {
             WorthQueryDecisionPlan::immediate(HandlerResult::Completed(()))
         };
-        let decided = self.decide(input, reader);
+        let decided = HandlerResult::from_result(self.decide(input, reader));
         plan.and_then(move |()| decided)
     }
 
@@ -3012,15 +3011,15 @@ impl<Schema: TopologySchemaBinding> OperationHandler<Schema, RegionTotalsDemandB
         input: &RegionTotalsDemand,
         target: WorthQueryInvariantMutationTarget<Schema, Body>,
         writer: &mut CandidateWriter<'_, Schema, RegionTotalsDemandBinding<Schema>>,
-    ) -> HandlerResult<PlanarAdjustmentResult, PlanarMutationDenial> {
+    ) -> Result<PlanarAdjustmentResult, HandlerFailure<PlanarMutationDenial>> {
         let written = writer.projected_entity(&target).and_then(|entity| {
             writer.write_field(&entity, PositionY::at("PositionY"), input.replacement_y)
         });
         match written {
-            Ok(()) => HandlerResult::Completed(PlanarAdjustmentResult {
+            Ok(()) => Ok(PlanarAdjustmentResult {
                 changed_vertices: 1,
             }),
-            Err(error) => HandlerResult::ExecutionDenied(HandlerExecutionDenial::new(error)),
+            Err(error) => Err(HandlerFailure::Execution(HandlerExecutionDenial::new(error))),
         }
     }
 }
@@ -5325,7 +5324,7 @@ source witness does not add undeclared producer prerequisites.
 
 The default mode retains declared dependency ordering and the bounded pure
 candidate-planning contract below. An application that promises an authored
-sequence explicitly selects `ordered_authored()` **before appending**. This
+sequence explicitly selects `ordered()` **before appending**. This
 binds that mode and the complete original sequence into the whole intent under
 the same key. Mode changes and reordered requests therefore drift before
 handlers. Each position consumes its original nominal C admission once and

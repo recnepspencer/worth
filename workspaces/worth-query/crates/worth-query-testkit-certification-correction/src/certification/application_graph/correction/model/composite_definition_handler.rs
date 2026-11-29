@@ -17,7 +17,7 @@ impl OperationHandler<NumericSchema, Binding> for Handler {
         &self,
         input: &Change,
         reader: &mut DecisionReader<'_, '_, '_, NumericSchema, Binding>,
-    ) -> HandlerResult<Decision, Missing> {
+    ) -> Result<Decision, HandlerFailure<Missing>> {
         let result = (|| {
             let root = reader.resolve_entity(Key::at("Key"), input.key.clone())?;
             reader.field(&root, Primary::at("Primary"))?;
@@ -33,8 +33,8 @@ impl OperationHandler<NumericSchema, Binding> for Handler {
             Ok::<_, HandlerExecutionDenial>(Decision { target, definition })
         })();
         match result {
-            Ok(decision) => HandlerResult::Completed(decision),
-            Err(cause) => HandlerResult::ExecutionDenied(cause),
+            Ok(decision) => Ok(decision),
+            Err(cause) => Err(HandlerFailure::Execution(cause)),
         }
     }
     fn build_candidate(
@@ -42,7 +42,7 @@ impl OperationHandler<NumericSchema, Binding> for Handler {
         input: &Change,
         decision: Decision,
         writer: &mut CandidateWriter<'_, NumericSchema, Binding>,
-    ) -> HandlerResult<Changed, Missing> {
+    ) -> Result<Changed, HandlerFailure<Missing>> {
         let result = (|| {
             let target = writer.projected_entity(&decision.target)?;
             writer.write_field(&target, Primary::at("Primary"), Counter(input.value))?;
@@ -54,8 +54,8 @@ impl OperationHandler<NumericSchema, Binding> for Handler {
             writer.advance_conditional_definition(decision.definition)
         })();
         match result {
-            Ok(()) => HandlerResult::Completed(Changed),
-            Err(cause) => HandlerResult::ExecutionDenied(HandlerExecutionDenial::new(cause)),
+            Ok(()) => Ok(Changed),
+            Err(cause) => Err(HandlerFailure::Execution(HandlerExecutionDenial::new(cause))),
         }
     }
 }

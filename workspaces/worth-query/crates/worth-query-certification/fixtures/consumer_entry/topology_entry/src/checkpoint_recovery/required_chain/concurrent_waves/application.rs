@@ -5,7 +5,7 @@ use worth_query_consumer_values::{PlanarAdjustmentResult, PlanarMutationDenial};
 use worth_query_decl::facade::application_schema::*;
 use worth_query_host::facade::application_contribution::*;
 use worth_query_host::facade::primary_graph::{
-    CandidateWriter, DecisionReader, HandlerResult, OperationHandler, WorthQueryDecisionPlan,
+    CandidateWriter, DecisionReader, HandlerFailure, HandlerResult, OperationHandler, WorthQueryDecisionPlan,
 };
 type Installed = WorthQueryInstalledManagedComputation<
     CheckpointSchema,
@@ -26,7 +26,7 @@ impl OperationHandler<CheckpointSchema, PlanarMutationBinding<CheckpointSchema>>
             CheckpointSchema,
             PlanarMutationBinding<CheckpointSchema>,
         >,
-    ) -> HandlerResult<(), PlanarMutationDenial> {
+    ) -> Result<(), HandlerFailure<PlanarMutationDenial>> {
         <PlanarHandler as OperationHandler<
             CheckpointSchema,
             PlanarMutationBinding<CheckpointSchema>,
@@ -48,8 +48,8 @@ impl OperationHandler<CheckpointSchema, PlanarMutationBinding<CheckpointSchema>>
             PlanarMutationBinding<CheckpointSchema>,
         >>::decide(&PlanarHandler, input, reader)
         {
-            HandlerResult::Completed(()) => {}
-            result => return WorthQueryDecisionPlan::immediate(result),
+            Ok(()) => {}
+            result => return WorthQueryDecisionPlan::immediate(HandlerResult::from_result(result)),
         }
         match self.0.prepare(&input.scope_key) {
             Ok(prepared) => prepared.into_decision_plan(|computed| {
@@ -73,7 +73,7 @@ impl OperationHandler<CheckpointSchema, PlanarMutationBinding<CheckpointSchema>>
         input: &PlanarMutation,
         decision: (),
         writer: &mut CandidateWriter<'_, CheckpointSchema, PlanarMutationBinding<CheckpointSchema>>,
-    ) -> HandlerResult<PlanarAdjustmentResult, PlanarMutationDenial> {
+    ) -> Result<PlanarAdjustmentResult, HandlerFailure<PlanarMutationDenial>> {
         <PlanarHandler as OperationHandler<
             CheckpointSchema,
             PlanarMutationBinding<CheckpointSchema>,

@@ -74,19 +74,19 @@ impl OperationHandler<NumericSchema, Binding> for Handler {
         &self,
         input: &Link,
         reader: &mut DecisionReader<'_, '_, '_, NumericSchema, Binding>,
-    ) -> HandlerResult<Decision, MissingValue> {
+    ) -> Result<Decision, HandlerFailure<MissingValue>> {
         let from = match reader.resolve_entity(Key::at("Key"), input.key.clone()) {
             Ok(value) => value,
-            Err(cause) => return HandlerResult::ExecutionDenied(cause),
+            Err(cause) => return Err(HandlerFailure::Execution(cause)),
         };
         let to = match reader.resolve_entity(Key::at("Key"), input.other.clone()) {
             Ok(value) => value,
-            Err(cause) => return HandlerResult::ExecutionDenied(cause),
+            Err(cause) => return Err(HandlerFailure::Execution(cause)),
         };
         match reader.field(&from, Primary::at("Primary")) {
             Ok(Some(_)) => {}
-            Ok(None) => return HandlerResult::DomainDenied(MissingValue),
-            Err(cause) => return HandlerResult::ExecutionDenied(cause),
+            Ok(None) => return Err(HandlerFailure::Domain(MissingValue)),
+            Err(cause) => return Err(HandlerFailure::Execution(cause)),
         }
         let relations = match reader
             .reader()
@@ -94,7 +94,7 @@ impl OperationHandler<NumericSchema, Binding> for Handler {
         {
             Ok(value) => value,
             Err(cause) => {
-                return HandlerResult::ExecutionDenied(HandlerExecutionDenial::new(cause))
+                return Err(HandlerFailure::Execution(HandlerExecutionDenial::new(cause)))
             }
         };
         let matching = relations
@@ -104,15 +104,15 @@ impl OperationHandler<NumericSchema, Binding> for Handler {
         // The inverse toggles a zero-or-one domain relationship. Parallel
         // membership must not be erased and recreated as one edge.
         if matching != usize::from(!input.present) {
-            return HandlerResult::DomainDenied(MissingValue);
+            return Err(HandlerFailure::Domain(MissingValue));
         }
         let from = match reader.mutation_target(&from) {
             Ok(value) => value,
-            Err(cause) => return HandlerResult::ExecutionDenied(cause),
+            Err(cause) => return Err(HandlerFailure::Execution(cause)),
         };
         match reader.mutation_target(&to) {
-            Ok(to) => HandlerResult::Completed(Decision { from, to }),
-            Err(cause) => HandlerResult::ExecutionDenied(cause),
+            Ok(to) => Ok(Decision { from, to }),
+            Err(cause) => Err(HandlerFailure::Execution(cause)),
         }
     }
     fn build_candidate(
@@ -120,23 +120,23 @@ impl OperationHandler<NumericSchema, Binding> for Handler {
         input: &Link,
         decision: Decision,
         writer: &mut CandidateWriter<'_, NumericSchema, Binding>,
-    ) -> HandlerResult<Edited, MissingValue> {
+    ) -> Result<Edited, HandlerFailure<MissingValue>> {
         let from = match writer.projected_entity(&decision.from) {
             Ok(value) => value,
             Err(cause) => {
-                return HandlerResult::ExecutionDenied(HandlerExecutionDenial::new(cause))
+                return Err(HandlerFailure::Execution(HandlerExecutionDenial::new(cause)))
             }
         };
         let to = match writer.projected_entity(&decision.to) {
             Ok(value) => value,
             Err(cause) => {
-                return HandlerResult::ExecutionDenied(HandlerExecutionDenial::new(cause))
+                return Err(HandlerFailure::Execution(HandlerExecutionDenial::new(cause)))
             }
         };
         if let Err(cause) =
             writer.write_field(&from, Primary::at("Primary"), Counter(input.primary))
         {
-            return HandlerResult::ExecutionDenied(HandlerExecutionDenial::new(cause));
+            return Err(HandlerFailure::Execution(HandlerExecutionDenial::new(cause)));
         }
         let result = if input.present {
             writer.link(
@@ -149,8 +149,8 @@ impl OperationHandler<NumericSchema, Binding> for Handler {
             writer.unlink(AuthoredReference::reference(), &from, &to)
         };
         match result {
-            Ok(()) => HandlerResult::Completed(Edited),
-            Err(cause) => HandlerResult::ExecutionDenied(HandlerExecutionDenial::new(cause)),
+            Ok(()) => Ok(Edited),
+            Err(cause) => Err(HandlerFailure::Execution(HandlerExecutionDenial::new(cause))),
         }
     }
 }

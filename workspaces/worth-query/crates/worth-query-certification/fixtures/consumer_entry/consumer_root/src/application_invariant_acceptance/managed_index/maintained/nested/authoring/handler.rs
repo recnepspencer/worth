@@ -18,7 +18,7 @@ where
         &self,
         input: &Edit,
         reader: &mut Reader<'_, '_, '_, B>,
-    ) -> HandlerResult<Decision, Denial> {
+    ) -> Result<Decision, HandlerFailure<Denial>> {
         let result = (|| {
             Ok(match input {
                 Edit::Directory { .. } => Decision::Directory(directory(reader, "catalog")?),
@@ -58,8 +58,8 @@ where
             })
         })();
         match result {
-            Ok(value) => HandlerResult::Completed(value),
-            Err(cause) => HandlerResult::ExecutionDenied(cause),
+            Ok(value) => Ok(value),
+            Err(cause) => Err(HandlerFailure::Execution(cause)),
         }
     }
     fn build_candidate(
@@ -67,10 +67,10 @@ where
         input: &Edit,
         decision: Decision,
         writer: &mut CandidateWriter<'_, Catalog, B>,
-    ) -> HandlerResult<Changed, Denial> {
+    ) -> Result<Changed, HandlerFailure<Denial>> {
         match apply(input, decision, writer) {
-            Ok(()) => HandlerResult::Completed(Changed),
-            Err(cause) => HandlerResult::ExecutionDenied(cause),
+            Ok(()) => Ok(Changed),
+            Err(cause) => Err(HandlerFailure::Execution(cause)),
         }
     }
 }

@@ -31,11 +31,12 @@ where
         request: &WorthQueryApplicationRequest<'_, '_, '_, S>,
     ) -> DiscoveredAdvance<S, I, P, R, A> {
         let result = (|| {
-            let mut native = self
+            let (native, staged) = self
                 .description
-                .request_view(request, &self.installed_action);
+                .request_view(request, &self.installed_action)
+                .stage();
             let prepared = native
-                .authorize_discovered_source::<P, R>(phase, &self.runtime, None)
+                .authorize_discovered_source::<P, R>(staged, phase, &self.runtime, None)
                 .map_err(Denial::Recovery)?;
             super::super::advance_replay::readmit_original(
                 &mut self.readmitted_recovery,
@@ -97,11 +98,12 @@ where
             _ => unreachable!("dispatch owns original replay evidence"),
         };
         let admitted = (|| {
-            let mut native = self
+            let (native, staged) = self
                 .description
-                .request_view(request, &self.installed_action);
+                .request_view(request, &self.installed_action)
+                .stage();
             let prepared =
-                native.authorize_discovered_source::<P, R>(phase, &self.runtime, None)?;
+                native.authorize_discovered_source::<P, R>(staged, phase, &self.runtime, None)?;
             let read = native.read_recovery_idempotency(phase, &prepared)?;
             super::super::advance_replay::require_replay_receipt(read, &original)?;
             Ok((prepared, original))

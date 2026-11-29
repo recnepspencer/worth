@@ -1,8 +1,6 @@
 //! Fresh keyed publication read followed by one-use discovered-source promotion.
 
-use crate::application_entry::mutation::recovery::recorded_publication::{
-    confirm, mismatch as binding_mismatch,
-};
+use crate::application_entry::mutation::recovery::recorded_publication::mismatch as binding_mismatch;
 
 use worth_query_declaration::facade::application_operation::{
     ApplicationMutationBinding, ApplicationMutationIntent, ApplicationMutationScopeResolution,
@@ -66,54 +64,8 @@ where
     /// The raw performed recovery and all earlier cleanup failures accompany
     /// the handle. Promotion does not discharge those independent obligations.
     /// Every refusal returns the complete move-only recovery owner.
-    pub fn promote_recovered_discovered_outputs<Program, Root>(
+    pub fn promote_recovered_discovered_outputs_in_advancement<Program, Root>(
         self,
-        recovery: WorthQueryUnpublishedDiscoveredApplicationMutation<Schema, Intent, Program, Root>,
-        application: &'application WorthQueryProgramApplicationRuntime<Schema, Program>,
-        controls: WorthQueryOutputDemandControls,
-    ) -> Result<
-        WorthQueryRecoveredDiscoveredOutputs<Schema, Program, Root>,
-        (WorthQueryApplicationRecoveryRequestDenial, WorthQueryUnpublishedDiscoveredApplicationMutation<Schema, Intent, Program, Root>),
-    >
-    where
-        Program: ApplicationProgramDefinition<Schema>,
-        Program::Outputs: ApplicationProgramOutputsShape<Schema>,
-        Root: ApplicationOutputGraphShape<Schema> + ApplicationDiscoveredOutputRoot,
-        RootConnection<Schema, Root>: WorthQueryApplicationDiscoveredOutputConnection<Schema, Source=Intent::Binding>,
-        Root::Dependents: ProgramOutputContinuationFactory<Schema, Program, RootDemand<Schema, Root>>,
-        RootDemand<Schema, Root>: Clone,
-        DiscoveryValue<Schema, Root>: WorthQueryApplicationProjection<Schema, DiscoveryQuery<Schema, Root>> + Clone,
-        <DiscoveryBinding<Schema, Root> as ApplicationQueryBinding<Schema>>::ScopeBinding:
-            ApplicationQueryScopeResolution<Schema, <DiscoveryBinding<Schema, Root> as ApplicationQueryBinding<Schema>>::PrincipalIdentity>,
-        RootSourceValue<Schema, Root>: WorthQueryApplicationProjection<Schema, RootSourceQuery<Schema, Root>> + Clone,
-        <RootSource<Schema, Root> as ApplicationQueryBinding<Schema>>::Input:
-            ApplicationQueryIntent<Schema, Binding=RootSource<Schema, Root>>,
-        <RootSource<Schema, Root> as ApplicationQueryBinding<Schema>>::ScopeBinding:
-            ApplicationQueryScopeResolution<Schema, <RootSource<Schema, Root> as ApplicationQueryBinding<Schema>>::PrincipalIdentity>,
-    {
-        let runtime = self.request.application;
-        let scope = self.request.scope.clone();
-        let mut retained = Some(recovery);
-        match runtime.with_application_advancement(&scope, |phase| {
-            self.promote_recovered_discovered_outputs_in_advancement(
-                &phase,
-                retained
-                    .take()
-                    .expect("opened request owns recovery custody"),
-                application,
-                controls,
-            )
-        }) {
-            Ok(outcome) => outcome,
-            Err(cause) => Err((
-                WorthQueryApplicationRecoveryRequestDenial::advancement(cause),
-                retained.take().expect("refused request retains custody"),
-            )),
-        }
-    }
-
-    pub(in crate::application_entry) fn promote_recovered_discovered_outputs_in_advancement<Program, Root>(
-        mut self,
         phase: &worth_query_execution::facade::application_contribution::WorthQueryAdvancementPhase<'_>,
         recovery: WorthQueryUnpublishedDiscoveredApplicationMutation<Schema, Intent, Program, Root>,
         application: &'application WorthQueryProgramApplicationRuntime<Schema, Program>,
@@ -138,7 +90,8 @@ where
         <RootSource<Schema, Root> as ApplicationQueryBinding<Schema>>::ScopeBinding:
             ApplicationQueryScopeResolution<Schema, <RootSource<Schema, Root> as ApplicationQueryBinding<Schema>>::PrincipalIdentity>,
     {
-        let receipt = match self.published_discovered_receipt(phase, application, &recovery) {
+        let (request, staged) = self.stage();
+        let receipt = match request.published_discovered_receipt(staged, phase, application, &recovery) {
             Ok(receipt) => receipt,
             Err(denial) => return Err((denial, recovery)),
         };
@@ -215,7 +168,8 @@ where
     }
 
     fn published_discovered_receipt<Program, Root>(
-        &mut self,
+        &self,
+        staged: crate::application_entry::mutation::staged::WorthQueryStagedMutation<Schema, Intent>,
         phase: &worth_query_execution::facade::application_contribution::WorthQueryAdvancementPhase<
             '_,
         >,
@@ -243,21 +197,10 @@ where
         } = &recovery.phase else {
             return Err(binding_mismatch());
         };
-        let prepared = self.authorize_discovered_source::<Program, Root>(
-            phase,
+        let prepared = self.authorize_discovered_source::<Program, Root>(staged, phase,
             application,
             Some(&recovery.source),
         )?;
-        let read = self.read_recovery_idempotency(phase, &prepared)?;
-        self.check_recovery_liveness()?;
-        confirm(read.into_resolution(), |recorded| {
-            application.confirm_performed_program_source(
-                &worth_query_execution::publication_boundary::program_publication_access(),
-                carrier,
-                outcome,
-                recorded,
-                prepared.admission.operation_scope_binding().scope(),
-            )
-        })
+        self.confirm_output_recovery(phase, application, &prepared, carrier, outcome)
     }
 }

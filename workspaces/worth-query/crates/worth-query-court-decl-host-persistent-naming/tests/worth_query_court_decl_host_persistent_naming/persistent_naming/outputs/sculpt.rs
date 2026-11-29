@@ -262,7 +262,7 @@ impl OperationHandler<Schema, Binding> for Handler {
         &self,
         input: &Intent,
         reader: &mut DecisionReader<'_, '_, '_, Schema, Binding>,
-    ) -> HandlerResult<WorthQueryInvariantMutationTarget<Schema, Model>, edit::Denial> {
+    ) -> Result<WorthQueryInvariantMutationTarget<Schema, Model>, HandlerFailure<edit::Denial>> {
         let plan = runs().get(&input.token).map(|run| run.plan.clone());
         let plan = plan.unwrap_or_default();
         let result = (|| {
@@ -325,8 +325,8 @@ impl OperationHandler<Schema, Binding> for Handler {
             reader.mutation_target(&model)
         })();
         match result {
-            Ok(model) => HandlerResult::Completed(model),
-            Err(cause) => HandlerResult::ExecutionDenied(cause),
+            Ok(model) => Ok(model),
+            Err(cause) => Err(HandlerFailure::Execution(cause)),
         }
     }
 
@@ -335,19 +335,19 @@ impl OperationHandler<Schema, Binding> for Handler {
         input: &Intent,
         model: WorthQueryInvariantMutationTarget<Schema, Model>,
         writer: &mut CandidateWriter<'_, Schema, Binding>,
-    ) -> HandlerResult<edit::Edited, edit::Denial> {
+    ) -> Result<edit::Edited, HandlerFailure<edit::Denial>> {
         let (plan, names, seam_names) = {
             let runs = runs();
             let run = runs.get(&input.token).expect("authored plan");
             (run.plan.clone(), run.names.clone(), run.seam_names.clone())
         };
         match execute::execute(&plan, &names, &seam_names, &model, writer) {
-            Ok(()) => HandlerResult::Completed(edit::Edited),
+            Ok(()) => Ok(edit::Edited),
             Err(cause) => {
                 if let Some(run) = runs().get_mut(&input.token) {
                     run.refused = cause.persistent_name_denial().map(Refusal::of);
                 }
-                HandlerResult::ExecutionDenied(HandlerExecutionDenial::new(cause))
+                Err(HandlerFailure::Execution(HandlerExecutionDenial::new(cause)))
             }
         }
     }

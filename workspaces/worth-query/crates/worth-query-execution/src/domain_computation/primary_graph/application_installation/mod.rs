@@ -29,7 +29,7 @@ pub use program::{
     WorthQueryProgramApplicationRuntime, WorthQueryProgramOutputAdvance, WorthQueryProgramOwner,
     WorthQueryProgramRootDemand, WorthQueryProgramSupportRetirementFailure,
     WorthQueryProgramSupportRetirementReceipt, WorthQueryReadmittedApplicationPreview,
-    WorthQueryRecoveredProgramOutputSource, WorthQueryRetiredHomeQuery,
+    WorthQueryBoundProgramRecoverySource, WorthQueryRecoveredProgramOutputSource, WorthQueryRetiredHomeQuery,
     WorthQueryRetiringHomeQuery, WorthQuerySelectedProgramOwner,
     WorthQuerySelectedProgramOwnerDenial, WorthQuerySettledProgramOutput,
     WorthQuerySigningOwnerInstallationDenial, WorthQuerySupportedProgramHandle,

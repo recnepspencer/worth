@@ -95,7 +95,7 @@ where
             .encode_input()
             .map_err(WorthQueryWorkflowOperationBindingDenial::Identity)?;
         self.validate_workflow_operation_binding(workflow, required, input.identity())?;
-        self.workflow_actor_context = self
+        let actor = self
             .application_runtime()
             .with_application_advancement(self.request_scope(), |phase| {
                 let installed = workflow
@@ -119,16 +119,19 @@ where
         if !required.authority_slot().was_issued() {
             return Err(WorthQueryWorkflowOperationBindingDenial::AuthorityUnavailable);
         }
-        self.workflow_captured_input = required
+        let captured = required
             .captured_input_contract(
                 &worth_query_execution::publication_boundary::program_publication_access(),
             )
             .cloned();
-        Ok(self.bind_workflow_transition(
+        self.bind_workflow_transition(
             *required.transition_identity_bytes(),
-            input,
-            required.authority_slot(),
-        ))
+            Some(input),
+            Some(required.authority_slot()),
+            actor,
+            captured,
+        );
+        Ok(self)
     }
 
     /// Binds only the exact performed operation for outbox recovery. This does
@@ -148,7 +151,7 @@ where
             .encode_input()
             .map_err(WorthQueryWorkflowOperationBindingDenial::Identity)?;
         self.validate_workflow_operation_binding(workflow, required, input.identity())?;
-        self.workflow_actor_context = self
+        let actor = self
             .application_runtime()
             .with_application_advancement(self.request_scope(), |phase| {
                 let installed = workflow
@@ -169,12 +172,19 @@ where
             })
             .map_err(WorthQueryWorkflowOperationBindingDenial::ExecutionRequest)??;
 
-        self.workflow_captured_input = required
+        let captured = required
             .captured_input_contract(
                 &worth_query_execution::publication_boundary::program_publication_access(),
             )
             .cloned();
-        Ok(self.bind_workflow_recovery_transition(*required.transition_identity_bytes(), input))
+        self.bind_workflow_transition(
+            *required.transition_identity_bytes(),
+            Some(input),
+            None,
+            actor,
+            captured,
+        );
+        Ok(self)
     }
 
     pub(in crate::application_entry) fn validate_workflow_operation_binding<Spec>(

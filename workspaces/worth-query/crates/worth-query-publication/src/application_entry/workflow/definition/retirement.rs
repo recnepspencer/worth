@@ -90,7 +90,7 @@ where
     /// Retires one exact current definition so its lineage admits no new
     /// starts. History, custody, and instances pinned to it are untouched.
     pub fn prepare_workflow_definition_retirement<'workflow, Spec>(
-        mut self,
+        self,
         workflow: impl Into<WorthQueryWorkflowVocabulary<'workflow, Schema, Spec>>,
         definition: PublishedWorkflowDefinitionRef,
     ) -> Result<
@@ -120,11 +120,11 @@ where
             .select(&phase, )
             .map_err(WorthQueryApplicationRequestMutationDenial::ProductSelection)
             .map_err(PreparationDenial::RequestAdmission)?;
-        let staged = self.stage().map_err(PreparationDenial::RequestAdmission)?;
-        let identities = self
+        let (admitted_request, staged) = self.stage();
+        let identities = admitted_request
             .identities()
             .map_err(PreparationDenial::RequestAdmission)?;
-        let mutation = authorization::prepare_capability_selected(&phase, &self, &identities, staged, &selected)
+        let mutation = authorization::prepare_capability_selected(&phase, &admitted_request, &identities, staged, &selected)
             .map_err(PreparationDenial::RequestAdmission)?;
         let prepared = WorthQueryWorkflowDefinitionRetirementAdapter::prepare::<
             Schema,

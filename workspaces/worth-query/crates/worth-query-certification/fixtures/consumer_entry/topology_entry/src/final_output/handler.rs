@@ -1,6 +1,6 @@
 use super::*;
 use worth_query_host::facade::primary_graph::{
-    CandidateWriter, DecisionReader, HandlerExecutionDenial, HandlerResult, OperationHandler,
+    CandidateWriter, DecisionReader, HandlerExecutionDenial, HandlerFailure, OperationHandler,
     WorthQueryInvariantMutationTarget, WorthQueryOperationDurableCapability,
 };
 
@@ -22,11 +22,11 @@ impl<Schema: TopologySchemaBinding> OperationHandler<Schema, FinalPlanarMutation
         &self,
         input: &FinalPlanarMutation,
         reader: &mut DecisionReader<'_, '_, '_, Schema, FinalPlanarMutationBinding<Schema>>,
-    ) -> HandlerResult<
+    ) -> Result<
         FinalPublicationTargets<Schema>,
-        worth_query_consumer_values::PlanarMutationDenial,
+        HandlerFailure<worth_query_consumer_values::PlanarMutationDenial>,
     > {
-        HandlerResult::from_result((|| {
+        (|| {
             let source = reader.resolve_entity(BodyKey::at("BodyKey"), input.scope_key.clone())?;
             let editor = reader.resolve_entity(
                 crate::PrincipalIdentity::at("PrincipalIdentity"),
@@ -36,7 +36,7 @@ impl<Schema: TopologySchemaBinding> OperationHandler<Schema, FinalPlanarMutation
                 source: reader.mutation_target(&source)?,
                 editor: reader.mutation_target(&editor)?,
             })
-        })())
+        })()
     }
 
     fn build_candidate(
@@ -44,14 +44,14 @@ impl<Schema: TopologySchemaBinding> OperationHandler<Schema, FinalPlanarMutation
         input: &FinalPlanarMutation,
         targets: FinalPublicationTargets<Schema>,
         writer: &mut CandidateWriter<'_, Schema, FinalPlanarMutationBinding<Schema>>,
-    ) -> HandlerResult<
+    ) -> Result<
         worth_query_consumer_values::PlanarAdjustmentResult,
-        worth_query_consumer_values::PlanarMutationDenial,
+        HandlerFailure<worth_query_consumer_values::PlanarMutationDenial>,
     > {
         let retained = match writer.projected_entity(&targets.source) {
             Ok(entity) => entity,
             Err(error) => {
-                return HandlerResult::ExecutionDenied(HandlerExecutionDenial::new(error))
+                return Err(HandlerFailure::Execution(HandlerExecutionDenial::new(error)))
             }
         };
         for bound in [
@@ -59,13 +59,13 @@ impl<Schema: TopologySchemaBinding> OperationHandler<Schema, FinalPlanarMutation
             writer.preserve_member::<FinalRetainedSources<Schema>>(&input.scope_key, &retained),
         ] {
             if let Err(error) = bound {
-                return HandlerResult::ExecutionDenied(HandlerExecutionDenial::new(error));
+                return Err(HandlerFailure::Execution(HandlerExecutionDenial::new(error)));
             }
         }
         let editor = match writer.projected_entity(&targets.editor) {
             Ok(entity) => entity,
             Err(error) => {
-                return HandlerResult::ExecutionDenied(HandlerExecutionDenial::new(error));
+                return Err(HandlerFailure::Execution(HandlerExecutionDenial::new(error)));
             }
         };
         let keys = [
@@ -75,9 +75,9 @@ impl<Schema: TopologySchemaBinding> OperationHandler<Schema, FinalPlanarMutation
         ];
         let base_y = worth_query_consumer_values::PositiveLength::get(&input.value);
         let Some(next_y) = base_y.checked_add(1) else {
-            return HandlerResult::ExecutionDenied(HandlerExecutionDenial::new(
+            return Err(HandlerFailure::Execution(HandlerExecutionDenial::new(
                 std::io::Error::other("final output ordinate exceeds its value binding"),
-            ));
+            )));
         };
         let coordinates = [(1, base_y), (2, base_y), (1, next_y)];
         let mut entities = Vec::with_capacity(3);
@@ -88,13 +88,13 @@ impl<Schema: TopologySchemaBinding> OperationHandler<Schema, FinalPlanarMutation
                 ) {
                     Ok(key) => key,
                     Err(error) => {
-                        return HandlerResult::ExecutionDenied(HandlerExecutionDenial::new(error))
+                        return Err(HandlerFailure::Execution(HandlerExecutionDenial::new(error)))
                     }
                 };
             let entity = match writer.create_entity(Body::reference(), entity_key) {
                 Ok(entity) => entity,
                 Err(error) => {
-                    return HandlerResult::ExecutionDenied(HandlerExecutionDenial::new(error))
+                    return Err(HandlerFailure::Execution(HandlerExecutionDenial::new(error)))
                 }
             };
             for result in [
@@ -112,7 +112,7 @@ impl<Schema: TopologySchemaBinding> OperationHandler<Schema, FinalPlanarMutation
                 writer.initialize_field(&entity, Length::at("Length"), input.value),
             ] {
                 if let Err(error) = result {
-                    return HandlerResult::ExecutionDenied(HandlerExecutionDenial::new(error));
+                    return Err(HandlerFailure::Execution(HandlerExecutionDenial::new(error)));
                 }
             }
             if let Err(error) = writer.link(
@@ -121,7 +121,7 @@ impl<Schema: TopologySchemaBinding> OperationHandler<Schema, FinalPlanarMutation
                 &entity,
                 &editor,
             ) {
-                return HandlerResult::ExecutionDenied(HandlerExecutionDenial::new(error));
+                return Err(HandlerFailure::Execution(HandlerExecutionDenial::new(error)));
             }
             entities.push(entity);
         }
@@ -132,7 +132,7 @@ impl<Schema: TopologySchemaBinding> OperationHandler<Schema, FinalPlanarMutation
                 &entities[index],
                 &entities[(index + 1) % entities.len()],
             ) {
-                return HandlerResult::ExecutionDenied(HandlerExecutionDenial::new(error));
+                return Err(HandlerFailure::Execution(HandlerExecutionDenial::new(error)));
             }
         }
         let entity = &entities[0];
@@ -142,10 +142,10 @@ impl<Schema: TopologySchemaBinding> OperationHandler<Schema, FinalPlanarMutation
             writer.create_output::<FinalClosingOutput<Schema>>(&entities[2]),
         ] {
             if let Err(error) = bound {
-                return HandlerResult::ExecutionDenied(HandlerExecutionDenial::new(error));
+                return Err(HandlerFailure::Execution(HandlerExecutionDenial::new(error)));
             }
         }
-        HandlerResult::Completed(worth_query_consumer_values::PlanarAdjustmentResult {
+        Ok(worth_query_consumer_values::PlanarAdjustmentResult {
             changed_vertices: 1,
         })
     }

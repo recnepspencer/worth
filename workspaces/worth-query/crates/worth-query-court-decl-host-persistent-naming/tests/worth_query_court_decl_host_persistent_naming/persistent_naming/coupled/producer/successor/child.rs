@@ -1,6 +1,7 @@
 //! `stir-child`, discovered from the root's output: it creates (then keeps)
 //! output `stir-child:<model>` and writes member `reference` to the edit's
 //! value plus one, the value the root's Preserve read.
+use worth_query_host::facade::primary_graph::HandlerFailure;
 use super::super::readiness;
 use super::*;
 
@@ -100,7 +101,7 @@ macro_rules! child_phase {
                     &self,
                     input: &Input,
                     reader: &mut DecisionReader<'_, '_, '_, Schema, Binding>,
-                ) -> HandlerResult<Decision, edit::Denial> {
+                ) -> Result<Decision, HandlerFailure<edit::Denial>> {
                     let result = (|| {
                         let source = reader.resolve_entity(model_key(), input.key.clone())?;
                         reader.field(&source, ModelValue::at("ModelValue"))?;
@@ -118,8 +119,8 @@ macro_rules! child_phase {
                         ))
                     })();
                     match result {
-                        Ok(decision) => HandlerResult::Completed(decision),
-                        Err(cause) => HandlerResult::ExecutionDenied(cause),
+                        Ok(decision) => Ok(decision),
+                        Err(cause) => Err(HandlerFailure::Execution(cause)),
                     }
                 }
 
@@ -128,7 +129,7 @@ macro_rules! child_phase {
                     input: &Input,
                     (targets, prior): Decision,
                     writer: &mut CandidateWriter<'_, Schema, Binding>,
-                ) -> HandlerResult<edit::Edited, edit::Denial> {
+                ) -> Result<edit::Edited, HandlerFailure<edit::Denial>> {
                     let result = (|| {
                         let reference = writer.projected_entity(&targets.reference)?;
                         writer.write_field(&reference, MemberValue::at("MemberValue"), input.value + 1)?;
@@ -136,8 +137,8 @@ macro_rules! child_phase {
                         Ok::<_, WorthQueryApplicationAttemptDenial>(())
                     })();
                     match result {
-                        Ok(()) => HandlerResult::Completed(edit::Edited),
-                        Err(cause) => HandlerResult::ExecutionDenied(HandlerExecutionDenial::new(cause)),
+                        Ok(()) => Ok(edit::Edited),
+                        Err(cause) => Err(HandlerFailure::Execution(HandlerExecutionDenial::new(cause))),
                     }
                 }
             }

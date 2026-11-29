@@ -30,6 +30,9 @@ impl ApplicationStructuredValueBinding for KeepInput {
     type Value = KeepSnapshot;
     const IDENTITY_NAME: &'static str = "worth.query.retiring.keep-input.v1";
     const RETAIN_CANONICAL_INPUT: bool = true;
+    const DECLARED_INPUT_FIELDS: &'static [ApplicationDeclaredInputMember] = &[
+        ApplicationDeclaredInputMember::required_from_binding_macro("value", |input: &KeepSnapshot| &raw const input.value),
+    ];
     fn validate(_: &KeepSnapshot) -> Result<(), ApplicationValueValidationDenial> {
         Ok(())
     }
@@ -38,6 +41,9 @@ impl ApplicationStructuredValueBinding for RetireInput {
     type Value = RetireSnapshot;
     const IDENTITY_NAME: &'static str = "worth.query.retiring.retire-input.v1";
     const RETAIN_CANONICAL_INPUT: bool = true;
+    const DECLARED_INPUT_FIELDS: &'static [ApplicationDeclaredInputMember] = &[
+        ApplicationDeclaredInputMember::required_from_binding_macro("value", |input: &RetireSnapshot| &raw const input.value),
+    ];
     fn validate(_: &RetireSnapshot) -> Result<(), ApplicationValueValidationDenial> {
         Ok(())
     }
@@ -79,7 +85,7 @@ pub fn keep_body() -> ApplicationOperationBody<Schema, Keep, KeepSnapshot> {
         .body()
         .in_scope(Row::reference())
         .unwrap()
-        .assign_input(RowValue::at("RowValue"), "value")
+        .assign_input(RowValue::at("RowValue"), worth_query_host::facade::declaration::application_schema::InputMember::required("value", |input: &KeepSnapshot| &input.value))
         .unwrap()
         .create_in_scope(Snapshot::reference(), "snapshot")
         .unwrap()
@@ -97,7 +103,7 @@ pub fn retire_body() -> ApplicationOperationBody<Schema, Retire, RetireSnapshot>
         .body()
         .in_scope(Row::reference())
         .unwrap()
-        .assign_input(RowValue::at("RowValue"), "value")
+        .assign_input(RowValue::at("RowValue"), worth_query_host::facade::declaration::application_schema::InputMember::required("value", |input: &RetireSnapshot| &input.value))
         .unwrap()
         .create_in_scope(Snapshot::reference(), "snapshot")
         .unwrap()

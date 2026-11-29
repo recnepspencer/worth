@@ -1,5 +1,6 @@
 //! Native decision and candidate authoring for the declared retention mutation.
 pub use super::*;
+use worth_query_host::facade::primary_graph::HandlerFailure;
 
 #[path = "set_retention_handler/observation.rs"]
 mod observation;
@@ -38,9 +39,9 @@ impl OperationHandler<DocumentRetentionSchema, SetRetentionBinding> for SetReten
         &self,
         input: &SetRetentionInput,
         reader: &mut DecisionReader<'_, '_, '_, DocumentRetentionSchema, SetRetentionBinding>,
-    ) -> HandlerResult<
+    ) -> Result<
         WorthQueryInvariantMutationTarget<DocumentRetentionSchema, Document>,
-        SetRetentionDenial,
+        HandlerFailure<SetRetentionDenial>,
     > {
         candidate_tracking::record_decision(input.retention_days);
         if let Some(contacts) = &self.contacts {
@@ -51,21 +52,21 @@ impl OperationHandler<DocumentRetentionSchema, SetRetentionBinding> for SetReten
             input.identity.clone(),
         ) {
             Ok(document) => document,
-            Err(error) => return HandlerResult::ExecutionDenied(error),
+            Err(error) => return Err(HandlerFailure::Execution(error)),
         };
         match reader.field(
             &document,
             DocumentRetentionField::at("DocumentRetentionField"),
         ) {
             Ok(Some(current)) if current == input.retention_days => {
-                return HandlerResult::DomainDenied(SetRetentionDenial::RetentionUnchanged)
+                return Err(HandlerFailure::Domain(SetRetentionDenial::RetentionUnchanged))
             }
             Ok(_) => {}
-            Err(error) => return HandlerResult::ExecutionDenied(error),
+            Err(error) => return Err(HandlerFailure::Execution(error)),
         }
         match reader.mutation_target(&document) {
-            Ok(target) => HandlerResult::Completed(target),
-            Err(error) => HandlerResult::ExecutionDenied(error),
+            Ok(target) => Ok(target),
+            Err(error) => Err(HandlerFailure::Execution(error)),
         }
     }
 
@@ -74,7 +75,7 @@ impl OperationHandler<DocumentRetentionSchema, SetRetentionBinding> for SetReten
         input: &SetRetentionInput,
         target: WorthQueryInvariantMutationTarget<DocumentRetentionSchema, Document>,
         writer: &mut CandidateWriter<'_, DocumentRetentionSchema, SetRetentionBinding>,
-    ) -> HandlerResult<DocumentRetentionWritten, SetRetentionDenial> {
+    ) -> Result<DocumentRetentionWritten, HandlerFailure<SetRetentionDenial>> {
         candidate_tracking::record_candidate(input.retention_days);
         if let Some(contacts) = &self.contacts {
             contacts.candidate();
@@ -82,7 +83,7 @@ impl OperationHandler<DocumentRetentionSchema, SetRetentionBinding> for SetReten
         let document = match writer.projected_entity(&target) {
             Ok(document) => document,
             Err(error) => {
-                return HandlerResult::ExecutionDenied(HandlerExecutionDenial::new(error))
+                return Err(HandlerFailure::Execution(HandlerExecutionDenial::new(error)))
             }
         };
         if let Err(error) = writer.write_field(
@@ -90,9 +91,9 @@ impl OperationHandler<DocumentRetentionSchema, SetRetentionBinding> for SetReten
             DocumentRetentionField::at("DocumentRetentionField"),
             input.retention_days,
         ) {
-            return HandlerResult::ExecutionDenied(HandlerExecutionDenial::new(error));
+            return Err(HandlerFailure::Execution(HandlerExecutionDenial::new(error)));
         }
-        HandlerResult::Completed(DocumentRetentionWritten {
+        Ok(DocumentRetentionWritten {
             retention_days: input.retention_days,
         })
     }

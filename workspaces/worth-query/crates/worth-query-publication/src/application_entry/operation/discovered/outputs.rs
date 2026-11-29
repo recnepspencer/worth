@@ -30,10 +30,12 @@ where
         phase: &WorthQueryAdvancementPhase<'_>,
         request: &WorthQueryApplicationRequest<'_, '_, '_, S>,
     ) -> DiscoveredAdvance<S, I, P, R, A> {
-        let admission = self
+        let (native, staged) = self
             .description
             .request_view(request, &self.installed_action)
-            .authorize_discovered_source::<P, R>(phase, &self.runtime, None);
+            .stage();
+        let admission =
+            native.authorize_discovered_source::<P, R>(staged, phase, &self.runtime, None);
         let _admission = match admission {
             Ok(admission) => admission,
             Err(denial) => {
@@ -83,10 +85,12 @@ where
         phase: &WorthQueryAdvancementPhase<'_>,
         request: &WorthQueryApplicationRequest<'_, '_, '_, S>,
     ) -> DiscoveredAdvance<S, I, P, R, A> {
-        let admission = self
+        let (native, staged) = self
             .description
             .request_view(request, &self.installed_action)
-            .authorize_discovered_source::<P, R>(phase, &self.runtime, None);
+            .stage();
+        let admission =
+            native.authorize_discovered_source::<P, R>(staged, phase, &self.runtime, None);
         let _admission = match admission {
             Ok(admission) => admission,
             Err(denial) => {

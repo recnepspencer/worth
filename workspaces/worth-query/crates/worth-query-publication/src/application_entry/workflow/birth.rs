@@ -43,7 +43,7 @@ where Schema: ApplicationSchema, Intent: ApplicationMutationIntent<Schema> + Clo
     /// Freshly authorizes the exact creator input and the current definition.
     /// Nothing is written until the same request executes its installed body.
     pub fn prepare_workflow_birth<Spec, Role>(
-        mut self,
+        self,
         workflow: impl Into<WorthQueryWorkflowVocabulary<'application, Schema, Spec>>,
         definition: PublishedWorkflowDefinitionRef,
     ) -> Result<RequiredWorkflowBirth, PreparationDenial>
@@ -56,9 +56,9 @@ where Schema: ApplicationSchema, Intent: ApplicationMutationIntent<Schema> + Clo
         let scope = self.request_scope().clone();
         application.with_application_advancement(&scope, |phase| {
             let selected = application.on_branch(self.product_branch()).select(&phase).map_err(WorthQueryApplicationRequestMutationDenial::ProductSelection).map_err(PreparationDenial::RequestAdmission)?;
-            let staged = self.stage().map_err(PreparationDenial::RequestAdmission)?;
-            let identities = self.identities().map_err(PreparationDenial::RequestAdmission)?;
-            let prepared = authorization::prepare_capability_selected(&phase, &self, &identities, staged, &selected).map_err(PreparationDenial::RequestAdmission)?;
+            let (admitted_request, staged) = self.stage();
+            let identities = admitted_request.identities().map_err(PreparationDenial::RequestAdmission)?;
+            let prepared = authorization::prepare_capability_selected(&phase, &admitted_request, &identities, staged, &selected).map_err(PreparationDenial::RequestAdmission)?;
             WorthQueryWorkflowBirthAdapter::prepare::<Schema, IntentBinding<Schema, Intent>, Role, Spec>(
                 &phase, &selected, workflow.workflow_spec_for(&selected), definition, &identities, prepared.admission,
             ).map_err(PreparationDenial::InstancePreparation)

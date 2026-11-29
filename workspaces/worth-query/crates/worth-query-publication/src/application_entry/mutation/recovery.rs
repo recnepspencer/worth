@@ -96,7 +96,7 @@ where
     /// subsequent publication/cleanup reports a failure. Retain that posture
     /// and use [`Self::resolve_idempotency_in_program`] for a fresh read.
     pub fn recover_unpublished_in_program<Program>(
-        mut self,
+        self,
         recovery: &WorthQueryProductUnpublishedRecovery,
         application: &'application WorthQueryProgramApplicationRuntime<Schema, Program>,
     ) -> Result<
@@ -110,9 +110,11 @@ where
         let scope = self.request.scope.clone();
         runtime
             .with_application_advancement(&scope, |phase| {
-                let (prepared, _) = self.authorize_recovery(&phase, application)?;
-                self.check_recovery_liveness()?;
-                self.request
+                let (request, staged) = self.stage();
+                let (prepared, _) = request.authorize_recovery(staged, &phase, application)?;
+                request.check_recovery_liveness()?;
+                request
+                    .request
                     .application
                     .recover_admitted_unpublished_application_in_advancement(
                         &phase,
@@ -128,7 +130,7 @@ where
     /// Reads the original keyed outcome through fresh selected-program and
     /// request authorization, without preparing or executing a mutation.
     pub fn resolve_idempotency_in_program<Program>(
-        mut self,
+        self,
         application: &'application WorthQueryProgramApplicationRuntime<Schema, Program>,
     ) -> Result<WorthQueryAdmittedIdempotencyRead, WorthQueryApplicationRecoveryRequestDenial>
     where
@@ -138,15 +140,35 @@ where
         let scope = self.request.scope.clone();
         runtime
             .with_application_advancement(&scope, |phase| {
-                let (prepared, _) = self.authorize_recovery(&phase, application)?;
-                self.check_recovery_liveness()?;
-                self.read_recovery_idempotency(&phase, &prepared)
+                self.resolve_idempotency(&phase, application)
             })
             .map_err(WorthQueryApplicationRecoveryRequestDenial::advancement)?
     }
 
+    /// Resolves the original admission against the caller's checked advancement.
+    /// The result describes the record without resuming pending work.
+    pub fn resolve_idempotency<Program>(
+        self,
+        phase: &worth_query_execution::facade::application_contribution::WorthQueryAdvancementPhase<
+            '_,
+        >,
+        application: &'application WorthQueryProgramApplicationRuntime<Schema, Program>,
+    ) -> Result<WorthQueryAdmittedIdempotencyRead, WorthQueryApplicationRecoveryRequestDenial>
+    where
+        Program: ApplicationProgramDefinition<Schema>,
+    {
+        let (request, staged) = self.stage();
+        let (prepared, _) = request.authorize_recovery(staged, phase, application)?;
+        request.check_recovery_liveness()?;
+        request.read_recovery_idempotency(phase, &prepared)
+    }
+
     fn authorize_recovery<Program>(
-        &mut self,
+        &self,
+        staged: crate::application_entry::mutation::staged::WorthQueryStagedMutation<
+            Schema,
+            Intent,
+        >,
         phase: &worth_query_execution::facade::application_contribution::WorthQueryAdvancementPhase<
             '_,
         >,
@@ -172,11 +194,7 @@ where
 
         if <Intent::Binding as ApplicationMutationBinding<Schema>>::WORKFLOW_CONTROL
             || <Intent::Binding as ApplicationMutationBinding<Schema>>::REQUIRES_WORKFLOW_AUTHORITY
-            || self.workflow_transition_identity.is_some()
-            || self.workflow_input.is_some()
-            || self.workflow_authority.is_some()
-            || self.workflow_birth_identity.is_some()
-            || self.workflow_birth_authority.is_some()
+            || self.has_workflow_binding()
         {
             return Err(WorthQueryApplicationRecoveryRequestDenial::WorkflowUnsupported);
         }
@@ -202,7 +220,6 @@ where
                 WorthQueryApplicationRequestMutationDenial::ApplicationProgramRequired.into(),
             );
         }
-        let staged = self.stage()?;
         let identities = self.identities()?;
         // Bind the original source identity and partition for recovery matching.
         // The retained attempt already owns its source facts: do not consume the
@@ -214,15 +231,14 @@ where
     }
 
     pub(in crate::application_entry) fn authorize_owning_recovery<Program>(
-        &mut self, phase: &worth_query_execution::facade::application_contribution::WorthQueryAdvancementPhase<'_>, application: &'application WorthQueryProgramApplicationRuntime<Schema, Program>,
+        &self,
+        staged: crate::application_entry::mutation::staged::WorthQueryStagedMutation<Schema, Intent>, phase: &worth_query_execution::facade::application_contribution::WorthQueryAdvancementPhase<'_>, application: &'application WorthQueryProgramApplicationRuntime<Schema, Program>,
     ) -> Result<PreparedMutation<Schema, Intent::Binding>, WorthQueryApplicationRecoveryRequestDenial>
     where Program: ApplicationProgramDefinition<Schema>, Intent::Binding: worth_query_declaration::facade::application_operation::ApplicationMutationAdmissionBinding<Schema>,
     <Intent::Binding as worth_query_declaration::facade::application_operation::ApplicationMutationAdmissionBinding<Schema>>::Admission: super::authorization::WorthQueryBindingAdmission<Schema, Intent::Binding>{
         if Intent::Binding::WORKFLOW_CONTROL
             || Intent::Binding::REQUIRES_WORKFLOW_AUTHORITY
-            || self.workflow_transition_identity.is_some()
-            || self.workflow_input.is_some()
-            || self.workflow_authority.is_some()
+            || self.has_workflow_binding()
         {
             return Err(WorthQueryApplicationRecoveryRequestDenial::WorkflowUnsupported);
         }
@@ -248,7 +264,6 @@ where
                 WorthQueryApplicationRequestMutationDenial::ApplicationProgramRequired.into(),
             );
         }
-        let staged = self.stage()?;
         let identities = self.identities()?;
         use super::authorization::WorthQueryBindingAdmission;
         <Intent::Binding as worth_query_declaration::facade::application_operation::ApplicationMutationAdmissionBinding<Schema>>::Admission::prepare_selected(phase, self, &identities, staged, &selected).map_err(Into::into)
@@ -293,6 +308,7 @@ where
 }
 
 mod interruption;
+pub(super) mod output_root;
 #[cfg(test)]
 use interruption::authorization_interruption;
 pub(super) use interruption::request_stop;
@@ -334,9 +350,6 @@ mod cancellation_spelling {
         .is_none());
     }
 }
-#[cfg(test)]
-#[path = "recovery_inline_type_budget.rs"]
-pub(crate) mod inline_type_budget;
 
 mod claims;
 

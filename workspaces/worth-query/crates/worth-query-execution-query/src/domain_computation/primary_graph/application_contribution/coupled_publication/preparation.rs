@@ -261,7 +261,7 @@ impl<'a, 'run, 'phase, S: ApplicationSchema> CoupledApplicationAssembly<'a, 'run
         };
         let lifecycle = source.lifecycle;
         let producer = registry.declared_coupled_producer(demand, source.profile, lifecycle)?;
-        self.rounds.borrow_mut().start(
+        self.start_producer_round(
             execution,
             source.scope,
             demand.family,
@@ -271,9 +271,16 @@ impl<'a, 'run, 'phase, S: ApplicationSchema> CoupledApplicationAssembly<'a, 'run
         // A reopened route that already has a part continues its chain (§1.5).
         let (captured, chain) = match captured {
             Some((inputs, component, chain)) => (Some((inputs, component)), chain),
-            None => (None, self.continued_chain(
-                execution, candidate, demand.family, source.scope, &source.partition,
-            )?),
+            None => (
+                None,
+                self.continued_chain(
+                    execution,
+                    candidate,
+                    demand.family,
+                    source.scope,
+                    &source.partition,
+                )?,
+            ),
         };
         let pin = candidate.pin_source(execution)?;
         let (prepared, reads) = self.deciding(|| {

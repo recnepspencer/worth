@@ -244,7 +244,7 @@ where
             ));
         }
         if <Intent::Binding as ApplicationMutationBinding<Schema>>::REQUIRES_WORKFLOW_AUTHORITY
-            && (self.workflow_transition_identity.is_none() || self.workflow_authority.is_none())
+            && self.workflow_authority().is_none()
         {
             return Err(WorthQueryApplicationRequestMutationDenial::RequiresWorkflowTransition);
         }

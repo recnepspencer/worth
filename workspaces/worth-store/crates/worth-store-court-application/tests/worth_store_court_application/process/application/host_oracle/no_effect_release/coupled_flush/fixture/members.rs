@@ -1,4 +1,5 @@
 //! Two coupled output producers + their readiness conditionals.
+use worth_query_host::facade::primary_graph::HandlerFailure;
 use super::*;
 use worth_query_decl::facade::application_operation::*;
 use worth_query_decl::facade::application_schema::*;
@@ -120,15 +121,15 @@ macro_rules! coupled_member {
                     &self,
                     _: &GenInput,
                     reader: &mut DecisionReader<'_, '_, '_, Catalog, Binding>,
-                ) -> HandlerResult<GenDecision, GenDenial> {
+                ) -> Result<GenDecision, HandlerFailure<GenDenial>> {
                     match (|| {
                         let root = reader.resolve_entity(ModelKey::at("Key"), 1u64)?;
                         Ok(GenDecision {
                             root: reader.mutation_target(&root)?,
                         })
                     })() {
-                        Ok(d) => HandlerResult::Completed(d),
-                        Err(c) => HandlerResult::ExecutionDenied(c),
+                        Ok(d) => Ok(d),
+                        Err(c) => Err(HandlerFailure::Execution(c)),
                     }
                 }
                 fn build_candidate(
@@ -136,7 +137,7 @@ macro_rules! coupled_member {
                     input: &GenInput,
                     decision: GenDecision,
                     writer: &mut CandidateWriter<'_, Catalog, Binding>,
-                ) -> HandlerResult<GenResult, GenDenial> {
+                ) -> Result<GenResult, HandlerFailure<GenDenial>> {
                     let result = (|| {
                         let root = writer
                             .projected_entity(&decision.root)
@@ -157,8 +158,8 @@ macro_rules! coupled_member {
                         Ok(GenResult)
                     })();
                     match result {
-                        Ok(r) => HandlerResult::Completed(r),
-                        Err(c) => HandlerResult::ExecutionDenied(c),
+                        Ok(r) => Ok(r),
+                        Err(c) => Err(HandlerFailure::Execution(c)),
                     }
                 }
             }

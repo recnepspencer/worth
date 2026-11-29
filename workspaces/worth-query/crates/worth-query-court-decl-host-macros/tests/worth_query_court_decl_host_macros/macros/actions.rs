@@ -92,7 +92,8 @@ pub struct Complete {
 }
 worth_query_structured_value_binding!(pub CompleteInput for Complete {
     identity: worth_query_identity!(COMPLETE, input),
-    capture_input: true
+    capture_input: true,
+    fields: [required("done", done: bool)]
 });
 worth_query_operation!(pub CompleteTask for Schema, input CompleteInput;
     access { read_fields: [TaskKey::at("TaskKey")]; };
@@ -136,7 +137,7 @@ pub fn complete_definition() -> ApplicationOperationDefinition<Schema, CompleteT
     let operation = CompleteTask::reference();
     let body = operation
         .body()
-        .assign_input(Done::at("Done"), "done")
+        .assign_input(Done::at("Done"), worth_query_host::facade::declaration::application_schema::InputMember::required("done", |input: &Complete| &input.done))
         .expect("the column is writable")
         .finish()
         .expect("the complete body is complete");

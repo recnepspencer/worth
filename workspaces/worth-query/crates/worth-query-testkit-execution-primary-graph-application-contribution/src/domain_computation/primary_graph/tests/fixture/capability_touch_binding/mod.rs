@@ -10,7 +10,7 @@ use worth_query_declaration::facade::application_operation::NoApplicationMutatio
 use worth_query_declaration::facade::application_schema::U64ApplicationValueBinding;
 use worth_query_execution::facade::domain_computation::CandidateWriter;
 use worth_query_execution::facade::domain_computation::DecisionReader;
-use worth_query_execution::facade::domain_computation::HandlerResult;
+use worth_query_execution::facade::domain_computation::HandlerFailure;
 use worth_query_execution::facade::domain_computation::OperationHandler;
 
 worth_query_declaration::worth_query_mutation_binding!(
@@ -55,8 +55,8 @@ impl OperationHandler<IdentityExecutionSchema, CapabilityTouchMutationBinding>
         &self,
         input: &CapabilityTouchInput,
         _: &mut DecisionReader<'_, '_, '_, IdentityExecutionSchema, CapabilityTouchMutationBinding>,
-    ) -> HandlerResult<CapabilityTouchInput, CapabilityTouchInput> {
-        HandlerResult::Completed(input.clone())
+    ) -> Result<CapabilityTouchInput, HandlerFailure<CapabilityTouchInput>> {
+        Ok(input.clone())
     }
 
     fn build_candidate(
@@ -64,7 +64,7 @@ impl OperationHandler<IdentityExecutionSchema, CapabilityTouchMutationBinding>
         _: &CapabilityTouchInput,
         decision: CapabilityTouchInput,
         _: &mut CandidateWriter<'_, IdentityExecutionSchema, CapabilityTouchMutationBinding>,
-    ) -> HandlerResult<CapabilityTouchInput, CapabilityTouchInput> {
-        HandlerResult::Completed(decision)
+    ) -> Result<CapabilityTouchInput, HandlerFailure<CapabilityTouchInput>> {
+        Ok(decision)
     }
 }

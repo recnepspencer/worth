@@ -85,18 +85,18 @@ impl OperationHandler<CanonicalSchema, ProduceBinding> for Handler {
         &self,
         input: &Input,
         reader: &mut DecisionReader<'_, '_, '_, CanonicalSchema, ProduceBinding>,
-    ) -> HandlerResult<NestedValue, Denied> {
+    ) -> Result<NestedValue, HandlerFailure<Denied>> {
         let source = match reader.resolve_entity(
             DocumentIdentityField::at("DocumentIdentityField"),
             input.identity.clone(),
         ) {
             Ok(source) => source,
-            Err(error) => return HandlerResult::ExecutionDenied(error),
+            Err(error) => return Err(HandlerFailure::Execution(error)),
         };
         match reader.field(&source, DocumentValueField::at("DocumentValueField")) {
-            Ok(Some(source)) => HandlerResult::Completed(source),
-            Ok(None) => HandlerResult::DomainDenied(Denied),
-            Err(error) => HandlerResult::ExecutionDenied(error),
+            Ok(Some(source)) => Ok(source),
+            Ok(None) => Err(HandlerFailure::Domain(Denied)),
+            Err(error) => Err(HandlerFailure::Execution(error)),
         }
     }
     fn build_candidate(
@@ -104,7 +104,7 @@ impl OperationHandler<CanonicalSchema, ProduceBinding> for Handler {
         _: &Input,
         source: NestedValue,
         writer: &mut CandidateWriter<'_, CanonicalSchema, ProduceBinding>,
-    ) -> HandlerResult<Published, Denied> {
+    ) -> Result<Published, HandlerFailure<Denied>> {
         let build = |writer: &mut CandidateWriter<'_, CanonicalSchema, ProduceBinding>| {
             let target = writer.create_entity(
                 Derived::reference(),
@@ -123,8 +123,8 @@ impl OperationHandler<CanonicalSchema, ProduceBinding> for Handler {
             writer.create_output::<CreatedOutput>(&target)
         };
         match build(writer) {
-            Ok(()) => HandlerResult::Completed(Published),
-            Err(error) => HandlerResult::ExecutionDenied(HandlerExecutionDenial::new(error)),
+            Ok(()) => Ok(Published),
+            Err(error) => Err(HandlerFailure::Execution(HandlerExecutionDenial::new(error))),
         }
     }
 }

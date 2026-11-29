@@ -21,7 +21,8 @@ pub struct Rename {
 }
 worth_query_structured_value_binding!(pub RenameInputBinding for Rename {
     identity: worth_query_identity!(RENAME, input),
-    capture_input: true
+    capture_input: true,
+    fields: [required("title", title: String)]
 });
 worth_query_operation!(pub RenameTask for Schema, input RenameInputBinding;
     access { read_fields: [TaskKey::at("TaskKey")]; };
@@ -60,7 +61,10 @@ pub fn rename_definition() -> ApplicationOperationDefinition<Schema, RenameTask,
     }
     let body = RenameTask::reference()
         .body()
-        .assign_input(Title::at("Title"), "title")
+        .assign_input(
+            Title::at("Title"),
+            InputMember::required("title", |input: &Rename| &input.title),
+        )
         .expect("the title is writable")
         .finish()
         .expect("the rename body is complete");

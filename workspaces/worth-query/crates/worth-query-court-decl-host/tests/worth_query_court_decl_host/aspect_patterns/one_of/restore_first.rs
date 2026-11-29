@@ -65,7 +65,7 @@ impl OperationHandler<Schema, Binding> for Handler {
         &self,
         input: &Restore,
         reader: &mut DecisionReader<'_, '_, '_, Schema, Binding>,
-    ) -> HandlerResult<ObservedTarget<Record>, authoring::Denial> {
+    ) -> Result<ObservedTarget<Record>, HandlerFailure<authoring::Denial>> {
         // This input promises one complete First image. Missing a required
         // sibling must never inherit that sibling from a different live image.
         if !matches!(
@@ -78,7 +78,7 @@ impl OperationHandler<Schema, Binding> for Handler {
                 third: None
             }
         ) {
-            return HandlerResult::DomainDenied(authoring::Denial::InvalidRestore);
+            return Err(HandlerFailure::Domain(authoring::Denial::InvalidRestore));
         }
         let decision = (|| {
             let mut view = reader
@@ -102,9 +102,9 @@ impl OperationHandler<Schema, Binding> for Handler {
             ))
         })();
         match decision {
-            Ok((Some(2), target)) => HandlerResult::Completed(target),
-            Ok(_) => HandlerResult::DomainDenied(authoring::Denial::WrongSourceClass),
-            Err(error) => HandlerResult::ExecutionDenied(error),
+            Ok((Some(2), target)) => Ok(target),
+            Ok(_) => Err(HandlerFailure::Domain(authoring::Denial::WrongSourceClass)),
+            Err(error) => Err(HandlerFailure::Execution(error)),
         }
     }
     fn build_candidate(
@@ -112,9 +112,9 @@ impl OperationHandler<Schema, Binding> for Handler {
         input: &Restore,
         target: ObservedTarget<Record>,
         writer: &mut CandidateWriter<'_, Schema, Binding>,
-    ) -> HandlerResult<authoring::Edited, authoring::Denial> {
+    ) -> Result<authoring::Edited, HandlerFailure<authoring::Denial>> {
         let Some(first) = input.row.first else {
-            return HandlerResult::DomainDenied(authoring::Denial::InvalidRestore);
+            return Err(HandlerFailure::Domain(authoring::Denial::InvalidRestore));
         };
         let effect = (|| {
             let mut view = writer.fragment(PatternModel)?;
@@ -123,8 +123,8 @@ impl OperationHandler<Schema, Binding> for Handler {
             view.write(&root, First, &FirstRow { first_value: first }, &mut work)
         })();
         match effect {
-            Ok(()) => HandlerResult::Completed(authoring::Edited),
-            Err(error) => HandlerResult::ExecutionDenied(HandlerExecutionDenial::new(error)),
+            Ok(()) => Ok(authoring::Edited),
+            Err(error) => Err(HandlerFailure::Execution(HandlerExecutionDenial::new(error))),
         }
     }
 }

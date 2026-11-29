@@ -14,6 +14,10 @@ use worth_query_host::facade::primary_graph::{
     WorthQueryInvariantMutationTarget, WorthQueryOperationBodyDenial,
 };
 
+mod edit_key;
+pub use edit_key::{NoteKey, TicketKey};
+use edit_key::EditContext;
+
 pub const DESK: ApplicationIdentityNamespace =
     worth_query_identity_namespace!("body-admission-time.dx.v1");
 
@@ -211,7 +215,7 @@ pub struct ReadDesk {
 /// ticket; the body stamps both rows' birth instant.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, WorthQueryAction)]
 #[worth_query(
-    schema = DeskSchema, context = Desktop, namespace = DESK, member,
+    schema = DeskSchema, context = EditContext<TicketKey>, namespace = DESK, member,
     input = OpenTicketInput, operation = OpenTicketOp, binding = OpenTicketBinding,
     delivery = TicketOpened, body, program, reads(Desk), creates(Ticket, Entry),
     links(TicketEntries),
@@ -250,9 +254,9 @@ pub fn open_ticket_operation(
 /// Notes a desk at the handler's trusted admission instant.
 #[derive(Clone, Debug, Serialize, Deserialize, WorthQueryAction)]
 #[worth_query(
-    schema = DeskSchema, context = Desktop, namespace = DESK, member,
+    schema = DeskSchema, context = EditContext<NoteKey>, namespace = DESK, member,
     input = NoteDeskInput, operation = NoteDeskOp, binding = NoteDeskBinding,
-    delivery = DeskNoted, result = UnitApplicationValueBinding, decision = NoteDecision,
+    delivery = DeskNoted, result = NotedAtResult, decision = NoteDecision,
     program,
     access(
         read_entities: [Desk];
@@ -272,3 +276,7 @@ pub struct NoteDecision {
 }
 
 impl worth_query_decl::facade::application_schema::OperationWrites<NoteDeskOp> for NotedAt {}
+
+worth_query_structured_value_binding!(pub NotedAtResult for CanonicalTimestamp {
+    identity: "body-admission-time.dx.v1.note-desk.result"
+});

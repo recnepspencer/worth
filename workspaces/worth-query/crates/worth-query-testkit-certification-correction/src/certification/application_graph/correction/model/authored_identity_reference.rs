@@ -60,10 +60,10 @@ impl OperationHandler<NumericSchema, Binding> for Handler {
         &self,
         input: &Inspect,
         reader: &mut DecisionReader<'_, '_, '_, NumericSchema, Binding>,
-    ) -> HandlerResult<Decision, MissingValue> {
+    ) -> Result<Decision, HandlerFailure<MissingValue>> {
         let parent = match reader.resolve_entity(Key::at("Key"), input.key.clone()) {
             Ok(entity) => entity,
-            Err(cause) => return HandlerResult::ExecutionDenied(cause),
+            Err(cause) => return Err(HandlerFailure::Execution(cause)),
         };
         let references = match reader
             .reader()
@@ -71,12 +71,12 @@ impl OperationHandler<NumericSchema, Binding> for Handler {
         {
             Ok(references) => references,
             Err(cause) => {
-                return HandlerResult::ExecutionDenied(HandlerExecutionDenial::new(cause))
+                return Err(HandlerFailure::Execution(HandlerExecutionDenial::new(cause)))
             }
         };
         if references.is_empty() {
             STALE.fetch_add(1, Ordering::SeqCst);
-            return HandlerResult::DomainDenied(MissingValue);
+            return Err(HandlerFailure::Domain(MissingValue));
         }
         let [original] = references.as_slice() else {
             panic!("the original authored reference is unique");
@@ -88,20 +88,20 @@ impl OperationHandler<NumericSchema, Binding> for Handler {
         );
         let value = match reader.field(original.to(), Primary::at("Primary")) {
             Ok(Some(value)) => value,
-            Ok(None) => return HandlerResult::DomainDenied(MissingValue),
-            Err(cause) => return HandlerResult::ExecutionDenied(cause),
+            Ok(None) => return Err(HandlerFailure::Domain(MissingValue)),
+            Err(cause) => return Err(HandlerFailure::Execution(cause)),
         };
         match reader.field(&parent, Primary::at("Primary")) {
             Ok(Some(_)) => (),
-            Ok(None) => return HandlerResult::DomainDenied(MissingValue),
-            Err(cause) => return HandlerResult::ExecutionDenied(cause),
+            Ok(None) => return Err(HandlerFailure::Domain(MissingValue)),
+            Err(cause) => return Err(HandlerFailure::Execution(cause)),
         }
         match reader.mutation_target(&parent) {
-            Ok(target) => HandlerResult::Completed(Decision {
+            Ok(target) => Ok(Decision {
                 target,
                 value: value.0,
             }),
-            Err(cause) => HandlerResult::ExecutionDenied(cause),
+            Err(cause) => Err(HandlerFailure::Execution(cause)),
         }
     }
     fn build_candidate(
@@ -109,16 +109,16 @@ impl OperationHandler<NumericSchema, Binding> for Handler {
         _: &Inspect,
         decision: Decision,
         writer: &mut CandidateWriter<'_, NumericSchema, Binding>,
-    ) -> HandlerResult<Edited, MissingValue> {
+    ) -> Result<Edited, HandlerFailure<MissingValue>> {
         let parent = match writer.projected_entity(&decision.target) {
             Ok(entity) => entity,
             Err(cause) => {
-                return HandlerResult::ExecutionDenied(HandlerExecutionDenial::new(cause))
+                return Err(HandlerFailure::Execution(HandlerExecutionDenial::new(cause)))
             }
         };
         match writer.write_field(&parent, Primary::at("Primary"), Counter(decision.value)) {
-            Ok(()) => HandlerResult::Completed(Edited),
-            Err(cause) => HandlerResult::ExecutionDenied(HandlerExecutionDenial::new(cause)),
+            Ok(()) => Ok(Edited),
+            Err(cause) => Err(HandlerFailure::Execution(HandlerExecutionDenial::new(cause))),
         }
     }
 }

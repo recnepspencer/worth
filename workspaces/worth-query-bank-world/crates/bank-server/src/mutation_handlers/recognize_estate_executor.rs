@@ -6,7 +6,7 @@ use bank_domain::{
     },
 };
 use worth_query_host::facade::primary_graph::{
-    CandidateWriter, DecisionReader, HandlerExecutionDenial, HandlerResult, OperationHandler,
+    CandidateWriter, DecisionReader, HandlerExecutionDenial, HandlerFailure, OperationHandler,
 };
 
 pub(crate) struct RecognizeEstateExecutorHandler;
@@ -25,11 +25,11 @@ impl OperationHandler<BankSchema, RecognizeEstateExecutorMutationBinding>
         &self,
         input: &EstateAction,
         reader: &mut DecisionReader<'_, '_, '_, BankSchema, RecognizeEstateExecutorMutationBinding>,
-    ) -> HandlerResult<EstateAction, EstateMutationDenial> {
+    ) -> Result<EstateAction, HandlerFailure<EstateMutationDenial>> {
         let command =
             match crate::estate_progression::recognize_executor::recognition_command(*input) {
                 Ok(command) => command,
-                Err(_) => return HandlerResult::DomainDenied(EstateMutationDenial::InputVariant),
+                Err(_) => return Err(HandlerFailure::Domain(EstateMutationDenial::InputVariant)),
             };
         let estate = reader.scope().clone();
         match crate::estate_progression::recognize_executor::project_recognition(
@@ -37,8 +37,8 @@ impl OperationHandler<BankSchema, RecognizeEstateExecutorMutationBinding>
             &estate,
             command,
         ) {
-            Ok(()) => HandlerResult::Completed(*input),
-            Err(denial) => HandlerResult::ExecutionDenied(HandlerExecutionDenial::new(denial)),
+            Ok(()) => Ok(*input),
+            Err(denial) => Err(HandlerFailure::Execution(HandlerExecutionDenial::new(denial))),
         }
     }
 
@@ -47,12 +47,12 @@ impl OperationHandler<BankSchema, RecognizeEstateExecutorMutationBinding>
         _: &EstateAction,
         decision: EstateAction,
         candidate: &mut CandidateWriter<'_, BankSchema, RecognizeEstateExecutorMutationBinding>,
-    ) -> HandlerResult<EstateMutationResult, EstateMutationDenial> {
+    ) -> Result<EstateMutationResult, HandlerFailure<EstateMutationDenial>> {
         let EstateAction::RecognizeExecutor {
             estate, executor, ..
         } = decision
         else {
-            return HandlerResult::DomainDenied(EstateMutationDenial::InputVariant);
+            return Err(HandlerFailure::Domain(EstateMutationDenial::InputVariant));
         };
         let estate_entity = match candidate.resolve_entity(
             EstateCaseIdentityField::at("EstateCaseIdentityField"),
@@ -60,7 +60,7 @@ impl OperationHandler<BankSchema, RecognizeEstateExecutorMutationBinding>
         ) {
             Ok(entity) => entity,
             Err(denial) => {
-                return HandlerResult::ExecutionDenied(HandlerExecutionDenial::new(denial))
+                return Err(HandlerFailure::Execution(HandlerExecutionDenial::new(denial)))
             }
         };
         let executor_entity = match candidate.resolve_entity(
@@ -69,7 +69,7 @@ impl OperationHandler<BankSchema, RecognizeEstateExecutorMutationBinding>
         ) {
             Ok(entity) => entity,
             Err(denial) => {
-                return HandlerResult::ExecutionDenied(HandlerExecutionDenial::new(denial))
+                return Err(HandlerFailure::Execution(HandlerExecutionDenial::new(denial)))
             }
         };
         if let Err(denial) = candidate.link(
@@ -78,8 +78,8 @@ impl OperationHandler<BankSchema, RecognizeEstateExecutorMutationBinding>
             &executor_entity,
             &estate_entity,
         ) {
-            return HandlerResult::ExecutionDenied(HandlerExecutionDenial::new(denial));
+            return Err(HandlerFailure::Execution(HandlerExecutionDenial::new(denial)));
         }
-        HandlerResult::Completed(EstateMutationResult { estate })
+        Ok(EstateMutationResult { estate })
     }
 }

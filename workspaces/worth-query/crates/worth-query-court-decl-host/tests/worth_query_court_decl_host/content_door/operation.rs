@@ -86,7 +86,7 @@ impl OperationHandler<Schema, Binding> for Handler {
         &self,
         input: &Edit,
         reader: &mut DecisionReader<'_, '_, '_, Schema, Binding>,
-    ) -> HandlerResult<Decision, Denial> {
+    ) -> Result<Decision, HandlerFailure<Denial>> {
         let result = (|| {
             let root = reader.resolve_entity(
                 Key::at("Key"),
@@ -147,8 +147,8 @@ impl OperationHandler<Schema, Binding> for Handler {
             })
         })();
         match result {
-            Ok(value) => HandlerResult::Completed(value),
-            Err(cause) => HandlerResult::ExecutionDenied(cause),
+            Ok(value) => Ok(value),
+            Err(cause) => Err(HandlerFailure::Execution(cause)),
         }
     }
     fn prepare_decision(
@@ -157,7 +157,7 @@ impl OperationHandler<Schema, Binding> for Handler {
         reader: &mut DecisionReader<'_, '_, '_, Schema, Binding>,
     ) -> WorthQueryDecisionPlan<Decision, Denial> {
         if !matches!(input.mode, 30 | 31) {
-            return WorthQueryDecisionPlan::immediate(self.decide(input, reader));
+            return WorthQueryDecisionPlan::immediate(HandlerResult::from_result(self.decide(input, reader)));
         }
         let root = match reader.resolve_entity(Key::at("Key"), "record".to_owned()) {
             Ok(root) => root,
@@ -172,7 +172,7 @@ impl OperationHandler<Schema, Binding> for Handler {
                 impostor: input.mode == 31,
             },
         );
-        let decided = self.decide(input, reader);
+        let decided = HandlerResult::from_result(self.decide(input, reader));
         match prepared {
             Ok(prepared) => {
                 prepared.into_decision_plan(move |completed| match (completed, decided) {
@@ -196,7 +196,7 @@ impl OperationHandler<Schema, Binding> for Handler {
         input: &Edit,
         decision: Decision,
         writer: &mut CandidateWriter<'_, Schema, Binding>,
-    ) -> HandlerResult<Edited, Denial> {
+    ) -> Result<Edited, HandlerFailure<Denial>> {
         let result = (|| {
             let target = writer
                 .projected_entity(&decision.target)
@@ -333,13 +333,13 @@ impl OperationHandler<Schema, Binding> for Handler {
             Ok(())
         })();
         match result {
-            Ok(()) => HandlerResult::Completed(Edited {
+            Ok(()) => Ok(Edited {
                 before: decision.before,
                 other: decision.other,
                 version: decision.version,
                 optional: decision.optional,
             }),
-            Err(cause) => HandlerResult::ExecutionDenied(cause),
+            Err(cause) => Err(HandlerFailure::Execution(cause)),
         }
     }
 }

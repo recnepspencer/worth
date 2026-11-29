@@ -37,7 +37,7 @@ impl OperationHandler<HomeIdentitySchema, SetBalanceBinding> for RefusingBalance
         &self,
         value: &u64,
         reader: &mut DecisionReader<'_, '_, '_, HomeIdentitySchema, SetBalanceBinding>,
-    ) -> HandlerResult<WorthQueryInvariantMutationTarget<HomeIdentitySchema, Account>, ()> {
+    ) -> Result<WorthQueryInvariantMutationTarget<HomeIdentitySchema, Account>, HandlerFailure<()>> {
         self.original.decide(value, reader)
     }
     fn build_candidate(
@@ -45,7 +45,7 @@ impl OperationHandler<HomeIdentitySchema, SetBalanceBinding> for RefusingBalance
         value: &u64,
         target: WorthQueryInvariantMutationTarget<HomeIdentitySchema, Account>,
         writer: &mut CandidateWriter<'_, HomeIdentitySchema, SetBalanceBinding>,
-    ) -> HandlerResult<u64, ()> {
+    ) -> Result<u64, HandlerFailure<()>> {
         self.original.build_candidate(value, target, writer)
     }
 }

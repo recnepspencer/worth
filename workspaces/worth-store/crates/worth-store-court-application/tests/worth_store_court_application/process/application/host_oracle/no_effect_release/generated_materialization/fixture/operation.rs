@@ -107,20 +107,20 @@ impl OperationHandler<Catalog, GenerateBinding> for GenerateHandler {
         &self,
         _input: &Generate,
         reader: &mut DecisionReader<'_, '_, '_, Catalog, GenerateBinding>,
-    ) -> HandlerResult<Decision, Denial> {
-        HandlerResult::from_result((|| {
+    ) -> Result<Decision, HandlerFailure<Denial>> {
+        (|| {
             let root = reader.resolve_entity(PrincipalValue::at("Value"), 1u64)?;
             Ok(Decision {
                 root: reader.mutation_target(&root)?,
             })
-        })())
+        })()
     }
     fn build_candidate(
         &self,
         input: &Generate,
         decision: Decision,
         writer: &mut CandidateWriter<'_, Catalog, GenerateBinding>,
-    ) -> HandlerResult<Generated, Denial> {
+    ) -> Result<Generated, HandlerFailure<Denial>> {
         let result = (|| {
             let root = writer
                 .projected_entity(&decision.root)
@@ -141,8 +141,8 @@ impl OperationHandler<Catalog, GenerateBinding> for GenerateHandler {
             Ok(Generated)
         })();
         match result {
-            Ok(result) => HandlerResult::Completed(result),
-            Err(cause) => HandlerResult::ExecutionDenied(cause),
+            Ok(result) => Ok(result),
+            Err(cause) => Err(HandlerFailure::Execution(cause)),
         }
     }
 }

@@ -31,7 +31,7 @@ impl OperationHandler<Schema, Binding> for SavepointHandler {
         &self,
         input: &EditNotes,
         reader: &mut DecisionReader<'_, '_, '_, Schema, Binding>,
-    ) -> HandlerResult<WorthQueryInvariantMutationTarget<Schema, Task>, Denied> {
+    ) -> Result<WorthQueryInvariantMutationTarget<Schema, Task>, HandlerFailure<Denied>> {
         edit::Handler.decide(input, reader)
     }
 
@@ -40,7 +40,7 @@ impl OperationHandler<Schema, Binding> for SavepointHandler {
         input: &EditNotes,
         target: WorthQueryInvariantMutationTarget<Schema, Task>,
         writer: &mut CandidateWriter<'_, Schema, Binding>,
-    ) -> HandlerResult<Edited, Denied> {
+    ) -> Result<Edited, HandlerFailure<Denied>> {
         let target = writer
             .projected_entity(&target)
             .expect("decision target was admitted");
@@ -150,7 +150,7 @@ impl OperationHandler<Schema, Binding> for SavepointHandler {
             Ok::<(), StepRefusal>(())
         });
         match outcome {
-            Ok(()) => HandlerResult::Completed(Edited),
+            Ok(()) => Ok(Edited),
             Err(StepRefusal::Savepoint(cause)) => panic!("live savepoint declined: {cause:?}"),
             Err(StepRefusal::LocalPolicy) => panic!("outer step was authorized"),
         }

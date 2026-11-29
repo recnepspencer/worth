@@ -6,7 +6,7 @@ use worth_query_declaration::facade::application_operation::*;
 use worth_query_declaration::facade::application_schema::*;
 use worth_query_execution::facade::domain_computation::CandidateWriter;
 use worth_query_execution::facade::domain_computation::DecisionReader;
-use worth_query_execution::facade::domain_computation::HandlerResult;
+use worth_query_execution::facade::domain_computation::HandlerFailure;
 use worth_query_execution::facade::domain_computation::OperationHandler;
 
 worth_query_declaration::worth_query_operation!(pub DecisionReadOperation for DecisionReadSchema, input UnitBinding);
@@ -78,15 +78,15 @@ impl OperationHandler<DecisionReadSchema, DecisionReadBinding> for DecisionReadH
         &self,
         _: &(),
         _: &mut DecisionReader<'_, '_, '_, DecisionReadSchema, DecisionReadBinding>,
-    ) -> HandlerResult<(), ()> {
-        HandlerResult::Completed(())
+    ) -> Result<(), HandlerFailure<()>> {
+        Ok(())
     }
     fn build_candidate(
         &self,
         _: &(),
         _: (),
         _: &mut CandidateWriter<'_, DecisionReadSchema, DecisionReadBinding>,
-    ) -> HandlerResult<(), ()> {
-        HandlerResult::Completed(())
+    ) -> Result<(), HandlerFailure<()>> {
+        Ok(())
     }
 }

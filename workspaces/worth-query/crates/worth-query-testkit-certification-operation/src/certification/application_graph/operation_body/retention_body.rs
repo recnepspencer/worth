@@ -44,11 +44,10 @@ pub fn body<const DESTINATION: u64>(
     let body = if DESTINATION >= 100 {
         body.assign_input(
             DocumentRetentionField::at("DocumentRetentionField"),
-            match DESTINATION {
-                101 => "identity",
-                102 => "missing",
-                _ => "retention_days",
-            },
+            worth_query_host::facade::declaration::application_schema::InputMember::required(
+                match DESTINATION { 101 => "identity", 102 => "missing", _ => "retention_days" },
+                |input: &SetRetentionInput| &input.retention_days,
+            ),
         )
         .unwrap()
     } else {

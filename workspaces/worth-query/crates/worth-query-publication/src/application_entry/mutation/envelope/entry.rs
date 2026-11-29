@@ -1,13 +1,14 @@
 //! The heterogeneous stage list keeps each installed binding and root nominal.
 use super::*;
+mod admission;
 pub mod outputs;
 mod stage_capture;
 pub(in crate::application_entry) mod typed;
 use outputs::EditStageOutputs;
 mod sealed {
     pub trait Stages {}
-    impl Stages for super::NoEditStages {}
-    impl<P: Stages, R, I, E> Stages for super::WithEditStage<P, R, I, E> {}
+    impl<Order> Stages for super::NoEditStages<Order> {}
+    impl<P: Stages, Stage> Stages for super::WithEditStage<P, Stage> {}
     impl<S, P, K> Stages for super::super::runtime::RuntimeEditStages<S, P, K>
     where
         S: super::ApplicationSchema,
@@ -16,33 +17,23 @@ mod sealed {
     }
 }
 pub trait EditStageList<S: ApplicationSchema>: sealed::Stages {
-    fn binding(&self, ordinal: usize) -> Option<std::any::TypeId>;
     fn len(&self) -> usize;
     fn is_empty(&self) -> bool {
         self.len() == 0
     }
 }
-impl<S: ApplicationSchema> EditStageList<S> for NoEditStages {
-    fn binding(&self, _: usize) -> Option<std::any::TypeId> {
-        None
-    }
+impl<S: ApplicationSchema, Order> EditStageList<S> for NoEditStages<Order> {
     fn len(&self) -> usize {
         0
     }
 }
-impl<S, Prev, Root, I, E> EditStageList<S> for WithEditStage<Prev, Root, I, E>
+impl<S, Prev, Root, I, E, KeyMode> EditStageList<S>
+    for WithEditStage<Prev, TypedEntry<S, I, Root, E, KeyMode>>
 where
     S: ApplicationSchema,
     Prev: EditStageList<S>,
     I: ApplicationMutationIntent<S>,
 {
-    fn binding(&self, ordinal: usize) -> Option<std::any::TypeId> {
-        if ordinal == self.previous.len() {
-            Some(std::any::TypeId::of::<I::Binding>())
-        } else {
-            self.previous.binding(ordinal)
-        }
-    }
     fn len(&self) -> usize {
         self.previous.len() + 1
     }
@@ -51,37 +42,36 @@ where
 pub trait CaptureEditStages<S: ApplicationSchema, P: ApplicationProgramDefinition<S>, K>:
     EditStageList<S>
 {
-    fn capture(
-        self,
-        entries: &mut Vec<Box<dyn EditEntry<S, P, K>>>,
-    ) -> Result<(), WorthQueryEditEnvelopeExecutionDenial>
-    where
-        Self: Sized;
-    fn capture_boxed(
-        self: Box<Self>,
-        entries: &mut Vec<Box<dyn EditEntry<S, P, K>>>,
-    ) -> Result<(), WorthQueryEditEnvelopeExecutionDenial>;
+    fn entries<'list>(&'list self, entries: &mut Vec<&'list dyn EditEntry<S, P, K>>);
 }
-impl<S: ApplicationSchema, P: ApplicationProgramDefinition<S>, K> CaptureEditStages<S, P, K>
-    for NoEditStages
+impl<S: ApplicationSchema, P: ApplicationProgramDefinition<S>, K, Order> CaptureEditStages<S, P, K>
+    for NoEditStages<Order>
 {
-    fn capture(
-        self,
-        _: &mut Vec<Box<dyn EditEntry<S, P, K>>>,
-    ) -> Result<(), WorthQueryEditEnvelopeExecutionDenial> {
-        Ok(())
-    }
-    fn capture_boxed(
-        self: Box<Self>,
-        entries: &mut Vec<Box<dyn EditEntry<S, P, K>>>,
-    ) -> Result<(), WorthQueryEditEnvelopeExecutionDenial> {
-        (*self).capture(entries)
-    }
+    fn entries<'list>(&'list self, _: &mut Vec<&'list dyn EditEntry<S, P, K>>) {}
 }
 #[doc(hidden)]
 pub trait EditEntry<S: ApplicationSchema, P: ApplicationProgramDefinition<S>, K> {
     fn binding(&self) -> &'static str;
-    fn intent(&self) -> ApplicationEditStageIntent;
+    fn take_admission_denial(
+        &self,
+    ) -> Option<crate::application_entry::WorthQueryPerformedMutationExecutionDenial>;
+    fn intent(
+        &self,
+        context: &EnvelopeContext<'_, S>,
+        phase: &WorthQueryAdvancementPhase<'_>,
+        key: &Arc<ApplicationEditEnvelopeKey<K>>,
+        ordinal: usize,
+    ) -> Result<
+        ApplicationEditStageIntent,
+        crate::application_entry::WorthQueryPerformedMutationExecutionDenial,
+    >;
+    fn retain_commit(&self) -> stage_values::StageCustody;
+    fn take_failure(
+        &self,
+        brand: &Arc<()>,
+        ordinal: usize,
+        outcome: WorthQueryApplicationUncommitted,
+    ) -> Result<WorthQueryEditEnvelopeOutcome, WorthQueryApplicationUncommitted>;
     fn descriptor(
         &self,
     ) -> worth_query_declaration::facade::application_operation::ApplicationMutationBindingDescriptor;
@@ -92,11 +82,7 @@ pub trait EditEntry<S: ApplicationSchema, P: ApplicationProgramDefinition<S>, K>
         phase: &WorthQueryAdvancementPhase<'_>,
         key: &Arc<ApplicationEditEnvelopeKey<K>>,
         ordinal: usize,
-        value: StageValue,
-    ) -> Result<
-        CapturedAuthoredEditStage<S>,
-        crate::application_entry::WorthQueryPerformedMutationExecutionDenial,
-    >;
+    ) -> Result<CapturedAuthoredEditStage<S>, WorthQueryEditEnvelopeExecutionDenial>;
     fn execute_prefix(
         &self,
         context: &EnvelopeContext<'_, S>,
@@ -107,19 +93,70 @@ pub trait EditEntry<S: ApplicationSchema, P: ApplicationProgramDefinition<S>, K>
         unseen: &UnseenAuthoredEnvelope<'_>,
         intent: ApplicationEditIntentIdentity,
         stages: Vec<CapturedAuthoredEditStage<S>>,
-        values: Vec<StageValue>,
         brand: Arc<()>,
-    ) -> Result<
-        WorthQueryEditEnvelopeOutcome,
-        crate::application_entry::WorthQueryPerformedMutationExecutionDenial,
-    >;
+    ) -> Result<WorthQueryEditEnvelopeOutcome, WorthQueryEditEnvelopeExecutionDenial>;
 }
-pub(in crate::application_entry) struct TypedEntry<S, I, R>
-where S: ApplicationSchema, I: ApplicationMutationIntent<S> {
-    pub(in crate::application_entry) intent: I,
-    pub(in crate::application_entry) expected_source: Option<crate::application_entry::mutation::request::WorthQueryMutationExpectedSource<<<I::Binding as ApplicationMutationBinding<S>>::SourceExpectation as worth_query_declaration::facade::application_operation::ApplicationMutationSourceExpectation<S>>::Query>>,
-    pub(in crate::application_entry) input: ApplicationEncodedInput<<I::Binding as ApplicationMutationBinding<S>>::InputBinding>,
-    pub(in crate::application_entry) marker: PhantomData<fn() -> R>,
-    pub(in crate::application_entry) original: Mutex<Option<AuthoredEditStageAdmission<S, I::Binding>>>,
-    pub(in crate::application_entry) commit_extension: Arc<Mutex<Option<crate::application_entry::mutation::commit_binding::WorthQueryCommitExtension>>>,
+#[doc(hidden)]
+pub struct TypedEntry<S, I, R, E = (), KeyMode = WorthQuerySharedEditStageKey>
+where
+    S: ApplicationSchema,
+    I: ApplicationMutationIntent<S>,
+{
+    intent: I,
+    source: E,
+    controls: WorthQueryEditStageControls<S, I>,
+    key_mode: KeyMode,
+    key: std::sync::OnceLock<
+        Result<
+            Arc<
+                ApplicationEditEnvelopeKey<
+                    <I::Binding as ApplicationMutationBinding<S>>::IdempotencyKey,
+                >,
+            >,
+            ApplicationMutationIdentityDenial,
+        >,
+    >,
+    pub(super) values: stage_values::StageValues<
+        <I::Binding as ApplicationMutationBinding<S>>::Result,
+        <I::Binding as ApplicationMutationBinding<S>>::Denial,
+    >,
+    input: std::sync::OnceLock<
+        ApplicationEncodedInput<<I::Binding as ApplicationMutationBinding<S>>::InputBinding>,
+    >,
+    marker: PhantomData<fn() -> R>,
+    admission_denial:
+        Arc<Mutex<Option<crate::application_entry::WorthQueryPerformedMutationExecutionDenial>>>,
+    original: Mutex<Option<AuthoredEditStageAdmission<S, I::Binding>>>,
+    commit_extension: Arc<
+        Mutex<
+            Option<crate::application_entry::mutation::commit_binding::WorthQueryCommitExtension>,
+        >,
+    >,
+}
+
+impl<S, I, R, E, KeyMode> TypedEntry<S, I, R, E, KeyMode>
+where
+    S: ApplicationSchema,
+    I: ApplicationMutationIntent<S>,
+{
+    pub(super) fn new(
+        intent: I,
+        source: E,
+        controls: WorthQueryEditStageControls<S, I>,
+        key_mode: KeyMode,
+    ) -> Self {
+        Self {
+            intent,
+            source,
+            controls,
+            key_mode,
+            key: std::sync::OnceLock::new(),
+            values: Default::default(),
+            input: std::sync::OnceLock::new(),
+            marker: PhantomData,
+            admission_denial: Arc::default(),
+            original: Mutex::new(None),
+            commit_extension: Arc::new(Mutex::new(None)),
+        }
+    }
 }

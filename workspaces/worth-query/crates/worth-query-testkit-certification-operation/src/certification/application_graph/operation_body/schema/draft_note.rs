@@ -2,7 +2,7 @@
 use worth_foundational::facade::{AspectValue, ScalarAspectType};
 use worth_query_decl::facade::application_schema::*;
 #[repr(transparent)]
-#[derive(Clone, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, Default, Eq, PartialEq)]
 pub struct DraftNote(String);
 impl DraftNote {
     pub fn as_str(&self) -> &str {

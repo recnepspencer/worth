@@ -123,10 +123,10 @@ impl<L: LawPolicy> OperationHandler<GraphSchema<L>, FeedsBinding<L>> for FeedsHa
         &self,
         input: &FeedsEditInput,
         reader: &mut DecisionReader<'_, '_, '_, GraphSchema<L>, FeedsBinding<L>>,
-    ) -> HandlerResult<FeedDecision<L>, GraphDenial> {
+    ) -> Result<FeedDecision<L>, HandlerFailure<GraphDenial>> {
         match decide_feeds(input, reader) {
-            Ok(decision) => HandlerResult::Completed(decision),
-            Err(error) => HandlerResult::ExecutionDenied(error),
+            Ok(decision) => Ok(decision),
+            Err(error) => Err(HandlerFailure::Execution(error)),
         }
     }
     fn build_candidate(
@@ -134,10 +134,10 @@ impl<L: LawPolicy> OperationHandler<GraphSchema<L>, FeedsBinding<L>> for FeedsHa
         _: &FeedsEditInput,
         decision: FeedDecision<L>,
         writer: &mut CandidateWriter<'_, GraphSchema<L>, FeedsBinding<L>>,
-    ) -> HandlerResult<Edited, GraphDenial> {
+    ) -> Result<Edited, HandlerFailure<GraphDenial>> {
         match write_feeds(decision, writer) {
-            Ok(()) => HandlerResult::Completed(Edited),
-            Err(error) => HandlerResult::ExecutionDenied(HandlerExecutionDenial::new(error)),
+            Ok(()) => Ok(Edited),
+            Err(error) => Err(HandlerFailure::Execution(HandlerExecutionDenial::new(error))),
         }
     }
 }

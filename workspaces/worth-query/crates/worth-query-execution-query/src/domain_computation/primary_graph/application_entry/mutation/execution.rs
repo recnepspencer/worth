@@ -39,6 +39,12 @@ where
     /// the idempotency binding. A capability admission also fixes the identity of
     /// the input it governed, and a request whose input encodes to another
     /// identity is refused with `InputNotAdmitted` before any read.
+    /// Whether the installed handler for this binding can plan without applied-candidate reads.
+    pub fn supports_candidate_planning<Binding: ApplicationMutationBinding<Schema>>(&self) -> bool {
+        self.mutation_handlers
+            .supports_candidate_planning::<Binding>()
+    }
+
     pub fn execute_mutation_handler<Binding>(
         &self,
         phase: &WorthQueryAdvancementPhase<'_>,

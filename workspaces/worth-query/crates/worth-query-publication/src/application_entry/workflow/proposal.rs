@@ -122,7 +122,7 @@ where
     }
 
     fn prepare_workflow_proposal_inputs<'workflow, Spec>(
-        mut self,
+        self,
         workflow: impl Into<WorthQueryWorkflowVocabulary<'workflow, Schema, Spec>>,
         instance: PublishedWorkflowInstanceRef,
         capture: impl FnOnce(
@@ -147,14 +147,14 @@ where
         let selected = application.on_branch(self.product_branch()).select(&phase, )
             .map_err(WorthQueryApplicationRequestMutationDenial::ProductSelection)
             .map_err(WorthQueryWorkflowProposalPreparationDenial::RequestAdmission)?;
-        let staged = self.stage().map_err(WorthQueryWorkflowProposalPreparationDenial::RequestAdmission)?;
-        let identities = self
+        let (admitted_request, staged) = self.stage();
+        let identities = admitted_request
             .identities()
             .map_err(WorthQueryWorkflowProposalPreparationDenial::RequestAdmission)?;
-        let mut mutation = authorization::prepare_capability_selected(&phase, &self, &identities, staged, &selected)
+        let mut mutation = authorization::prepare_capability_selected(&phase, &admitted_request, &identities, staged, &selected)
             .map_err(WorthQueryWorkflowProposalPreparationDenial::RequestAdmission)?;
         let fresh = crate::application_entry::WorthQueryApplicationRequest {
-            application, principal: self.authenticated_principal(), scope: self.request_scope(), branch: request_branch,
+            application, principal: admitted_request.authenticated_principal(), scope: admitted_request.request_scope(), branch: request_branch,
         };
         let captured = capture(&fresh, &phase, &selected)
             .map_err(WorthQueryWorkflowProposalPreparationDenial::Inputs)?;

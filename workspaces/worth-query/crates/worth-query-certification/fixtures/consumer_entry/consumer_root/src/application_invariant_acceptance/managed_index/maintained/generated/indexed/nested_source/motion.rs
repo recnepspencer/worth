@@ -46,7 +46,7 @@ impl OperationHandler<Catalog, Binding> for Handler {
         &self,
         input: &Input,
         reader: &mut DecisionReader<'_, '_, '_, Catalog, Binding>,
-    ) -> HandlerResult<WorthQueryInvariantMutationTarget<Catalog, Vertex>, Denial> {
+    ) -> Result<WorthQueryInvariantMutationTarget<Catalog, Vertex>, HandlerFailure<Denial>> {
         let result = (|| {
             let output =
                 reader.resolve_entity(ItemIdentity::at("ItemIdentity"), input.output.clone())?;
@@ -60,9 +60,9 @@ impl OperationHandler<Catalog, Binding> for Handler {
             reader.mutation_target(&vertex).map(Some)
         })();
         match result {
-            Ok(Some(target)) => HandlerResult::Completed(target),
-            Ok(None) => HandlerResult::DomainDenied(Denial::MissingOutputOrRegion),
-            Err(cause) => HandlerResult::ExecutionDenied(cause),
+            Ok(Some(target)) => Ok(target),
+            Ok(None) => Err(HandlerFailure::Domain(Denial::MissingOutputOrRegion)),
+            Err(cause) => Err(HandlerFailure::Execution(cause)),
         }
     }
     fn build_candidate(
@@ -70,8 +70,8 @@ impl OperationHandler<Catalog, Binding> for Handler {
         input: &Input,
         target: WorthQueryInvariantMutationTarget<Catalog, Vertex>,
         writer: &mut CandidateWriter<'_, Catalog, Binding>,
-    ) -> HandlerResult<Changed, Denial> {
-        HandlerResult::from_result((|| {
+    ) -> Result<Changed, HandlerFailure<Denial>> {
+        (|| {
             let vertex = writer
                 .projected_entity(&target)
                 .map_err(HandlerExecutionDenial::new)?;
@@ -79,7 +79,7 @@ impl OperationHandler<Catalog, Binding> for Handler {
                 .write_field(&vertex, VertexRegion::at("VertexRegion"), input.replacement)
                 .map_err(HandlerExecutionDenial::new)?;
             Ok(Changed)
-        })())
+        })()
     }
 }
 pub(super) fn declare(

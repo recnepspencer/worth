@@ -96,7 +96,7 @@ impl OperationHandler<Schema, MutateBinding> for MutateHandler {
         &self,
         input: &MutateLiveBoard,
         reader: &mut DecisionReader<'_, '_, '_, Schema, MutateBinding>,
-    ) -> HandlerResult<Plan, Denied> {
+    ) -> Result<Plan, HandlerFailure<Denied>> {
         let project = reader.scope().clone();
         let plan = (|| -> Result<Option<Plan>, HandlerExecutionDenial> {
             reader.field(&project, ProjectKey::at("ProjectKey"))?;
@@ -232,9 +232,9 @@ impl OperationHandler<Schema, MutateBinding> for MutateHandler {
             }
         })();
         match plan {
-            Ok(Some(plan)) => HandlerResult::Completed(plan),
-            Ok(None) => HandlerResult::DomainDenied(Denied::MissingEntity),
-            Err(cause) => HandlerResult::ExecutionDenied(cause),
+            Ok(Some(plan)) => Ok(plan),
+            Ok(None) => Err(HandlerFailure::Domain(Denied::MissingEntity)),
+            Err(cause) => Err(HandlerFailure::Execution(cause)),
         }
     }
 
@@ -243,7 +243,7 @@ impl OperationHandler<Schema, MutateBinding> for MutateHandler {
         input: &MutateLiveBoard,
         plan: Plan,
         writer: &mut CandidateWriter<'_, Schema, MutateBinding>,
-    ) -> HandlerResult<Mutated, Denied> {
+    ) -> Result<Mutated, HandlerFailure<Denied>> {
         let effect = match plan {
             Plan::SetStatus(target, status) => writer
                 .projected_entity(&target)
@@ -338,8 +338,8 @@ impl OperationHandler<Schema, MutateBinding> for MutateHandler {
             Plan::Noop => Ok(()),
         };
         match effect {
-            Ok(()) => HandlerResult::Completed(Mutated),
-            Err(cause) => HandlerResult::ExecutionDenied(cause),
+            Ok(()) => Ok(Mutated),
+            Err(cause) => Err(HandlerFailure::Execution(cause)),
         }
     }
 }

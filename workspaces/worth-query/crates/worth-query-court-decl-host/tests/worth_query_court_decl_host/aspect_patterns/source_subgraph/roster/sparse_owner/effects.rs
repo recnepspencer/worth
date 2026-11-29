@@ -6,7 +6,7 @@ impl OperationHandler<Schema, ReviseBinding> for Handler {
         &self,
         input: &Revise,
         reader: &mut DecisionReader<'_, '_, '_, Schema, ReviseBinding>,
-    ) -> HandlerResult<Revised, edit::Denial> {
+    ) -> Result<Revised, HandlerFailure<edit::Denial>> {
         let result = (|| {
             let owner = reader.resolve_entity(SourceKey::at("SourceKey"), input.owner.clone())?;
             if input.value.is_some() {
@@ -33,8 +33,8 @@ impl OperationHandler<Schema, ReviseBinding> for Handler {
             })
         })();
         match result {
-            Ok(value) => HandlerResult::Completed(value),
-            Err(cause) => HandlerResult::ExecutionDenied(cause),
+            Ok(value) => Ok(value),
+            Err(cause) => Err(HandlerFailure::Execution(cause)),
         }
     }
     fn build_candidate(
@@ -42,7 +42,7 @@ impl OperationHandler<Schema, ReviseBinding> for Handler {
         input: &Revise,
         target: Revised,
         writer: &mut CandidateWriter<'_, Schema, ReviseBinding>,
-    ) -> HandlerResult<edit::Edited, edit::Denial> {
+    ) -> Result<edit::Edited, HandlerFailure<edit::Denial>> {
         let result = (|| {
             let owner = writer.projected_entity(&target.owner)?;
             if let Some(value) = input.value {
@@ -82,8 +82,8 @@ impl OperationHandler<Schema, ReviseBinding> for Handler {
             Ok::<_, WorthQueryApplicationAttemptDenial>(())
         })();
         match result {
-            Ok(()) => HandlerResult::Completed(edit::Edited),
-            Err(cause) => HandlerResult::ExecutionDenied(HandlerExecutionDenial::new(cause)),
+            Ok(()) => Ok(edit::Edited),
+            Err(cause) => Err(HandlerFailure::Execution(HandlerExecutionDenial::new(cause))),
         }
     }
 }

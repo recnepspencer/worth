@@ -5,7 +5,7 @@ use worth_query_decl::facade::application_schema::{
     OperationCreates, OperationLinks, OperationReads, OperationUnlinks, OperationWrites,
 };
 use worth_query_host::facade::primary_graph::{
-    CandidateWriter, DecisionReader, HandlerExecutionDenial, HandlerResult, OperationHandler,
+    CandidateWriter, DecisionReader, HandlerExecutionDenial, HandlerFailure, OperationHandler,
     WorthQueryApplicationEntityKey, WorthQueryCurrentOutputSelection,
     WorthQueryOperationDurableCapability,
 };
@@ -91,7 +91,7 @@ where
         &self,
         input: &Binding::Input,
         reader: &mut DecisionReader<'_, '_, '_, Schema, Binding>,
-    ) -> HandlerResult<(), PlanarMutationDenial> {
+    ) -> Result<(), HandlerFailure<PlanarMutationDenial>> {
         let input = Binding::planar_input(input);
         // This consumer deliberately leaves interruption enforcement to the owner.
         let _ = reader.checkpoint();
@@ -100,12 +100,12 @@ where
         #[cfg(test)]
         DECISION_ENTRIES.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
         if let Err(error) = reader.resolve_entity(BodyKey::at("BodyKey"), input.scope_key.clone()) {
-            return HandlerResult::ExecutionDenied(error);
+            return Err(HandlerFailure::Execution(error));
         }
         match &input.operation {
             PlanarOperation::CreateCycle(vertices) => {
                 if vertices.is_empty() {
-                    return HandlerResult::DomainDenied(PlanarMutationDenial::EmptyCycle);
+                    return Err(HandlerFailure::Domain(PlanarMutationDenial::EmptyCycle));
                 }
             }
             PlanarOperation::Adjust(adjustments) => {
@@ -114,16 +114,16 @@ where
                         .resolve_entity(BodyKey::at("BodyKey"), adjustment.body_key.clone())
                     {
                         Ok(entity) => entity,
-                        Err(error) => return HandlerResult::ExecutionDenied(error),
+                        Err(error) => return Err(HandlerFailure::Execution(error)),
                     };
                     match reader.field(&entity, PositionY::at("PositionY")) {
                         Ok(Some(_)) => {}
                         Ok(None) => {
-                            return HandlerResult::DomainDenied(
+                            return Err(HandlerFailure::Domain(
                                 PlanarMutationDenial::MissingCoordinate,
-                            )
+                            ))
                         }
-                        Err(error) => return HandlerResult::ExecutionDenied(error),
+                        Err(error) => return Err(HandlerFailure::Execution(error)),
                     }
                 }
             }
@@ -138,19 +138,19 @@ where
                 } else if output.body_key.starts_with(SURVEYED_BODY_KEY_PREFIX)
                     && let Err(error) = survey_standing_length(reader, output.value)
                 {
-                    return HandlerResult::ExecutionDenied(error);
+                    return Err(HandlerFailure::Execution(error));
                 }
                 let entity =
                     match reader.resolve_entity(BodyKey::at("BodyKey"), output.body_key.clone()) {
                         Ok(entity) => entity,
-                        Err(error) => return HandlerResult::ExecutionDenied(error),
+                        Err(error) => return Err(HandlerFailure::Execution(error)),
                     };
                 match reader.field(&entity, Length::at("Length")) {
                     Ok(Some(_)) => {}
                     Ok(None) => {
-                        return HandlerResult::DomainDenied(PlanarMutationDenial::MissingCoordinate)
+                        return Err(HandlerFailure::Domain(PlanarMutationDenial::MissingCoordinate))
                     }
-                    Err(error) => return HandlerResult::ExecutionDenied(error),
+                    Err(error) => return Err(HandlerFailure::Execution(error)),
                 }
             }
             PlanarOperation::RetargetSuccessor {
@@ -161,39 +161,39 @@ where
                 let source = match reader.resolve_entity(BodyKey::at("BodyKey"), source_key.clone())
                 {
                     Ok(entity) => entity,
-                    Err(error) => return HandlerResult::ExecutionDenied(error),
+                    Err(error) => return Err(HandlerFailure::Execution(error)),
                 };
                 let previous = match reader
                     .resolve_entity(BodyKey::at("BodyKey"), previous_target_key.clone())
                 {
                     Ok(entity) => entity,
-                    Err(error) => return HandlerResult::ExecutionDenied(error),
+                    Err(error) => return Err(HandlerFailure::Execution(error)),
                 };
                 if let Err(error) =
                     reader.resolve_entity(BodyKey::at("BodyKey"), replacement_target_key.clone())
                 {
-                    return HandlerResult::ExecutionDenied(error);
+                    return Err(HandlerFailure::Execution(error));
                 }
                 match reader.related_one(PlanarSuccessor::reference(), &source) {
                     Ok(target) if target == previous => {}
                     Ok(_) => {
-                        return HandlerResult::DomainDenied(
+                        return Err(HandlerFailure::Domain(
                             PlanarMutationDenial::UnexpectedSuccessor,
-                        )
+                        ))
                     }
                     Err(error) => {
-                        return HandlerResult::ExecutionDenied(HandlerExecutionDenial::new(error))
+                        return Err(HandlerFailure::Execution(HandlerExecutionDenial::new(error)))
                     }
                 }
                 match reader.related_one_incoming(PlanarSuccessor::reference(), &previous) {
                     Ok(incoming) if incoming == source => {}
                     Ok(_) => {
-                        return HandlerResult::DomainDenied(
+                        return Err(HandlerFailure::Domain(
                             PlanarMutationDenial::UnexpectedSuccessor,
-                        )
+                        ))
                     }
                     Err(error) => {
-                        return HandlerResult::ExecutionDenied(HandlerExecutionDenial::new(error))
+                        return Err(HandlerFailure::Execution(HandlerExecutionDenial::new(error)))
                     }
                 }
             }
@@ -204,7 +204,7 @@ where
                         .resolve_entity(BodyKey::at("BodyKey"), expectation.producer_key.clone())
                     {
                         Ok(entity) => entity,
-                        Err(error) => return HandlerResult::ExecutionDenied(error),
+                        Err(error) => return Err(HandlerFailure::Execution(error)),
                     };
                     let selected = match &input.operation {
                         PlanarOperation::VerifyFinalCurrentOutputs(_) => {
@@ -215,36 +215,36 @@ where
                     let output = match selected {
                         Ok(WorthQueryCurrentOutputSelection::Unique(output)) => output,
                         Ok(WorthQueryCurrentOutputSelection::Missing) => {
-                            return HandlerResult::DomainDenied(
+                            return Err(HandlerFailure::Domain(
                                 PlanarMutationDenial::CurrentOutputMissing,
-                            )
+                            ))
                         }
                         Ok(WorthQueryCurrentOutputSelection::Ambiguous(_)) => {
-                            return HandlerResult::DomainDenied(
+                            return Err(HandlerFailure::Domain(
                                 PlanarMutationDenial::CurrentOutputAmbiguous,
-                            )
+                            ))
                         }
                         Ok(WorthQueryCurrentOutputSelection::ObsoleteSource) => {
-                            return HandlerResult::DomainDenied(
+                            return Err(HandlerFailure::Domain(
                                 PlanarMutationDenial::CurrentOutputObsolete,
-                            )
+                            ))
                         }
-                        Err(error) => return HandlerResult::ExecutionDenied(error),
+                        Err(error) => return Err(HandlerFailure::Execution(error)),
                     };
                     match reader.field(&output, BodyKey::at("BodyKey")) {
                         Ok(Some(key)) if key == expectation.output_key => {}
                         Ok(_) => {
-                            return HandlerResult::DomainDenied(
+                            return Err(HandlerFailure::Domain(
                                 PlanarMutationDenial::UnexpectedCurrentOutput,
-                            )
+                            ))
                         }
-                        Err(error) => return HandlerResult::ExecutionDenied(error),
+                        Err(error) => return Err(HandlerFailure::Execution(error)),
                     }
                 }
             }
         }
         checkpoint_polling::poll(reader);
-        HandlerResult::Completed(())
+        Ok(())
     }
 
     fn build_candidate(
@@ -252,14 +252,14 @@ where
         input: &Binding::Input,
         _: (),
         writer: &mut CandidateWriter<'_, Schema, Binding>,
-    ) -> HandlerResult<PlanarAdjustmentResult, PlanarMutationDenial> {
+    ) -> Result<PlanarAdjustmentResult, HandlerFailure<PlanarMutationDenial>> {
         #[cfg(test)]
         checkpoint_polling::candidate_started();
         match author(Binding::planar_input(input), writer) {
             Ok(changed_vertices) => {
-                HandlerResult::Completed(PlanarAdjustmentResult { changed_vertices })
+                Ok(PlanarAdjustmentResult { changed_vertices })
             }
-            Err(error) => HandlerResult::ExecutionDenied(error),
+            Err(error) => Err(HandlerFailure::Execution(error)),
         }
     }
 }

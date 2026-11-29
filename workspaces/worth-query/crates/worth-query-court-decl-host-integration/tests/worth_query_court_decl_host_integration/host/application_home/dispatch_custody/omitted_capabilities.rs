@@ -21,7 +21,7 @@ use worth_query_host::facade::{
         ApplicationBuildIdentity, WorthQueryApplicationLimits, WorthQueryApplicationProgramRoster,
     },
     primary_graph::{
-        CandidateWriter, DecisionReader, HandlerExecutionDenial, HandlerResult, OperationHandler,
+        CandidateWriter, DecisionReader, HandlerExecutionDenial, HandlerFailure, OperationHandler,
         SignalConditionalEvaluationBudget, WorthQueryExternalDispatchRequest,
         WorthQueryExternalEffectTransport, WorthQueryExternalTransportOutcome,
         WorthQueryInvariantMutationTarget, WorthQueryOperationDurableCapability,
@@ -43,7 +43,7 @@ impl OperationHandler<OmittedSchema, OmittedNotifyBinding> for OmittedNotifyHand
         &self,
         _: &u64,
         reader: &mut DecisionReader<'_, '_, '_, OmittedSchema, OmittedNotifyBinding>,
-    ) -> HandlerResult<WorthQueryInvariantMutationTarget<OmittedSchema, Account>, ()> {
+    ) -> Result<WorthQueryInvariantMutationTarget<OmittedSchema, Account>, HandlerFailure<()>> {
         self.0.fetch_add(1, Ordering::SeqCst);
         let result: Result<_, HandlerExecutionDenial> = (|| {
             let entity =
@@ -51,21 +51,21 @@ impl OperationHandler<OmittedSchema, OmittedNotifyBinding> for OmittedNotifyHand
             let _ = reader.field(&entity, Balance::at("Balance"))?;
             Ok(reader.mutation_target(&entity)?)
         })();
-        result.into()
+        result.map_err(|cause| HandlerFailure::Execution(cause.into()))
     }
     fn build_candidate(
         &self,
         value: &u64,
         target: WorthQueryInvariantMutationTarget<OmittedSchema, Account>,
         writer: &mut CandidateWriter<'_, OmittedSchema, OmittedNotifyBinding>,
-    ) -> HandlerResult<u64, ()> {
+    ) -> Result<u64, HandlerFailure<()>> {
         let result: Result<u64, HandlerExecutionDenial> = (|| {
             let entity = writer.projected_entity(&target)?;
             writer.write_field(&entity, Balance::at("Balance"), *value)?;
             writer.emit_external(OmittedNoticeEffect::reference(), *value)?;
             Ok(*value)
         })();
-        result.into()
+        result.map_err(|cause| HandlerFailure::Execution(cause.into()))
     }
 }
 
@@ -82,20 +82,19 @@ impl OperationHandler<OmittedSchema, PartialInboundBinding> for PartialInboundHa
         &self,
         _: &u64,
         _: &mut DecisionReader<'_, '_, '_, OmittedSchema, PartialInboundBinding>,
-    ) -> HandlerResult<(), ()> {
+    ) -> Result<(), HandlerFailure<()>> {
         self.0.fetch_add(1, Ordering::SeqCst);
-        HandlerResult::Completed(())
+        Ok(())
     }
     fn build_candidate(
         &self,
         value: &u64,
         _: (),
         writer: &mut CandidateWriter<'_, OmittedSchema, PartialInboundBinding>,
-    ) -> HandlerResult<u64, ()> {
+    ) -> Result<u64, HandlerFailure<()>> {
         writer
             .emit_external(OmittedNoticeEffect::reference(), *value)
-            .map(|()| *value)
-            .into()
+            .map(|()| *value).map_err(|cause| HandlerFailure::Execution(cause.into()))
     }
 }
 

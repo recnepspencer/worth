@@ -21,7 +21,7 @@ where
         &self,
         input: &B::Input,
         reader: &mut DecisionReader<'_, '_, '_, NumericSchema, B>,
-    ) -> HandlerResult<B::Decision, B::Denial> {
+    ) -> Result<B::Decision, HandlerFailure<B::Denial>> {
         self.0.decide(input, reader)
     }
     fn prepare_decision(
@@ -36,7 +36,7 @@ where
         input: &B::Input,
         decision: B::Decision,
         candidate: &mut CandidateWriter<'_, NumericSchema, B>,
-    ) -> HandlerResult<B::Result, B::Denial> {
+    ) -> Result<B::Result, HandlerFailure<B::Denial>> {
         self.0.build_candidate(input, decision, candidate)
     }
 }

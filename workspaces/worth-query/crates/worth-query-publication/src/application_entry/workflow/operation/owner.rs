@@ -99,13 +99,13 @@ where
                 <Intent::Binding as ApplicationMutationBinding<Schema>>::PrincipalIdentity,
             >,
     {
-        let mut operation = operation.native;
+        let operation = operation.native;
         let application = self.application;
         let scope = self.scope.clone();
         application
             .with_application_advancement(&scope, |phase| {
                 let (prepared, custody) =
-                    resolve_owner(&phase, &self, required, original, &mut operation)?;
+                    resolve_owner(&phase, &self, required, original, operation)?;
                 match custody {
                     WorthQueryGuardedWorkflowOperationCustody::Committed(receipt)
                     | WorthQueryGuardedWorkflowOperationCustody::ExternallySettled(receipt) => self
@@ -162,13 +162,13 @@ where
                 <Intent::Binding as ApplicationMutationBinding<Schema>>::PrincipalIdentity,
             >,
     {
-        let mut operation = operation.native;
+        let operation = operation.native;
         let application = self.application;
         let scope = self.scope.clone();
         application
             .with_application_advancement(&scope, |phase| {
                 let (prepared, custody) =
-                    resolve_owner(&phase, &self, required, original, &mut operation)?;
+                    resolve_owner(&phase, &self, required, original, operation)?;
                 match custody {
                     WorthQueryGuardedWorkflowOperationCustody::DispatchPending(receipt)
                     | WorthQueryGuardedWorkflowOperationCustody::ExternallySettled(receipt) => self
@@ -202,7 +202,7 @@ fn resolve_owner<Schema, Spec, Operation, Input, Scope, Intent, SourcePreparatio
     advance: &WorthQueryWorkflowAdvanceRequest<'_, '_, '_, Schema, Spec, Operation, Input, Scope>,
     required: &RequiredWorkflowOperation,
     original: &worth_query_execution::facade::primary_graph::WorthQueryApplicationCommitReceipt,
-    operation: &mut WorthQueryApplicationMutationRequestWithIdempotency<
+    operation: WorthQueryApplicationMutationRequestWithIdempotency<
         '_,
         '_,
         '_,
@@ -229,25 +229,25 @@ where
             <Intent::Binding as ApplicationMutationBinding<Schema>>::PrincipalIdentity,
         >,
 {
-    let staged = operation
-        .stage()
-        .map_err(WorthQueryWorkflowOperationOwnerAcceptanceDenial::Request)?;
-    let identities = operation
+    let (admitted_request, staged) = operation.stage();
+    let identities = admitted_request
         .identities()
         .map_err(WorthQueryWorkflowOperationOwnerAcceptanceDenial::Request)?;
-    operation
+    admitted_request
         .validate_workflow_operation_binding(
             advance.workflow,
             required,
             identities.input_identity(),
         )
         .map_err(WorthQueryWorkflowOperationOwnerAcceptanceDenial::Binding)?;
-    if operation.workflow_transition_identity() != Some(*required.transition_identity_bytes()) {
+    if admitted_request.workflow_transition_identity()
+        != Some(*required.transition_identity_bytes())
+    {
         return Err(WorthQueryWorkflowOperationOwnerAcceptanceDenial::Binding(
             WorthQueryWorkflowOperationBindingDenial::RequirementMismatch,
         ));
     }
-    let prepared = authorization::prepare(phase, operation, &identities, staged)
+    let prepared = authorization::prepare(phase, &admitted_request, &identities, staged)
         .map_err(WorthQueryWorkflowOperationOwnerAcceptanceDenial::Request)?;
     let custody = WorthQueryWorkflowAdvanceAdapter::resolve_guarded_operation_custody(
         phase,

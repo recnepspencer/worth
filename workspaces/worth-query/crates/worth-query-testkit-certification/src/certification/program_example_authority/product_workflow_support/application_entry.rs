@@ -14,7 +14,7 @@ use worth_query_host::facade::{
         },
     },
     primary_graph::{
-        CandidateWriter, DecisionReader, HandlerExecutionDenial, HandlerResult, OperationHandler,
+        CandidateWriter, DecisionReader, HandlerExecutionDenial, HandlerFailure, OperationHandler,
         WorthQueryInvariantMutationTarget, WorthQueryOperationDurableCapability,
     },
     worth_query_structured_value_binding,
@@ -198,21 +198,21 @@ impl OperationHandler<TemporalHostSchema, AmendTemporalBinding> for AmendTempora
         &self,
         input: &AmendTemporalInput,
         reader: &mut DecisionReader<'_, '_, '_, TemporalHostSchema, AmendTemporalBinding>,
-    ) -> HandlerResult<
+    ) -> Result<
         WorthQueryInvariantMutationTarget<TemporalHostSchema, TemporalIntent>,
-        AmendTemporalDenial,
+        HandlerFailure<AmendTemporalDenial>,
     > {
         let entity = match reader.resolve_entity(
             IntentIdentityField::at("IntentIdentityField"),
             input.identity.clone(),
         ) {
             Ok(entity) => entity,
-            Err(error) => return HandlerResult::ExecutionDenied(error),
+            Err(error) => return Err(HandlerFailure::Execution(error)),
         };
         match reader.field(&entity, IntentRevisionField::at("IntentRevisionField")) {
             Ok(Some(revision)) if input.revision > revision => {}
-            Ok(_) => return HandlerResult::DomainDenied(AmendTemporalDenial::RevisionMustAdvance),
-            Err(error) => return HandlerResult::ExecutionDenied(error),
+            Ok(_) => return Err(HandlerFailure::Domain(AmendTemporalDenial::RevisionMustAdvance)),
+            Err(error) => return Err(HandlerFailure::Execution(error)),
         }
         for read in [
             reader
@@ -229,12 +229,12 @@ impl OperationHandler<TemporalHostSchema, AmendTemporalBinding> for AmendTempora
                 .map(|_| ()),
         ] {
             if let Err(error) = read {
-                return HandlerResult::ExecutionDenied(error);
+                return Err(HandlerFailure::Execution(error));
             }
         }
         match reader.mutation_target(&entity) {
-            Ok(target) => HandlerResult::Completed(target),
-            Err(error) => HandlerResult::ExecutionDenied(error),
+            Ok(target) => Ok(target),
+            Err(error) => Err(HandlerFailure::Execution(error)),
         }
     }
 
@@ -243,11 +243,11 @@ impl OperationHandler<TemporalHostSchema, AmendTemporalBinding> for AmendTempora
         input: &AmendTemporalInput,
         target: WorthQueryInvariantMutationTarget<TemporalHostSchema, TemporalIntent>,
         writer: &mut CandidateWriter<'_, TemporalHostSchema, AmendTemporalBinding>,
-    ) -> HandlerResult<AmendTemporalResult, AmendTemporalDenial> {
+    ) -> Result<AmendTemporalResult, HandlerFailure<AmendTemporalDenial>> {
         let entity = match writer.projected_entity(&target) {
             Ok(entity) => entity,
             Err(error) => {
-                return HandlerResult::ExecutionDenied(HandlerExecutionDenial::new(error));
+                return Err(HandlerFailure::Execution(HandlerExecutionDenial::new(error)));
             }
         };
         for result in [
@@ -274,10 +274,10 @@ impl OperationHandler<TemporalHostSchema, AmendTemporalBinding> for AmendTempora
             ),
         ] {
             if let Err(error) = result {
-                return HandlerResult::ExecutionDenied(HandlerExecutionDenial::new(error));
+                return Err(HandlerFailure::Execution(HandlerExecutionDenial::new(error)));
             }
         }
-        HandlerResult::Completed(AmendTemporalResult {
+        Ok(AmendTemporalResult {
             revision: input.revision,
         })
     }

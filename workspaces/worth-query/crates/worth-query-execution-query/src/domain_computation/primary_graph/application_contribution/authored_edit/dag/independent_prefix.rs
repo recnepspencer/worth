@@ -43,13 +43,12 @@ pub(super) fn refine<S: worth_query_installation::facade::ApplicationSchema>(
                     continue;
                 }
                 let intersects = if writer < stages.len() && eligible[writer] {
-                    footprints[reader]
+                    let (reader_footprint, writer_footprint) = footprints[reader]
                         .as_ref()
-                        .expect("eligible read")
-                        .intersects(
-                            footprints[writer].as_ref().expect("eligible write"),
-                            execution,
-                        )
+                        .zip(footprints[writer].as_ref())
+                        .ok_or_else(inconsistent_schedule)?;
+                    reader_footprint
+                        .intersects(writer_footprint, execution)
                         .map_err(DeclaredEditOrderRefusal::Execution)?
                 } else {
                     overlap(&nodes[reader], &nodes[writer], &stages[0].schema).is_some()

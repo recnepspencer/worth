@@ -33,7 +33,21 @@ where
     >,
 }
 
-pub(super) struct UnstagedMutation;
+/// The original execution context after its one-shot inputs move into preparation.
+pub(in crate::application_entry) struct StagedMutationRequest<Request>(Request);
+
+impl<Request> std::ops::Deref for StagedMutationRequest<Request> {
+    type Target = Request;
+    fn deref(&self) -> &Request {
+        &self.0
+    }
+}
+
+impl<Request> std::ops::DerefMut for StagedMutationRequest<Request> {
+    fn deref_mut(&mut self) -> &mut Request {
+        &mut self.0
+    }
+}
 
 impl<Schema, Intent, SourcePreparation>
     WorthQueryApplicationMutationRequestWithIdempotency<
@@ -49,19 +63,17 @@ where
     Schema: ApplicationSchema,
     Intent: ApplicationMutationIntent<Schema>,
 {
-    /// Moves the one-shot preconditions and source expectation out of the request.
+    /// Consumes the request's authoring phase and moves its one-shot inputs.
     pub(in crate::application_entry) fn stage(
-        &mut self,
-    ) -> Result<
+        mut self,
+    ) -> (
+        StagedMutationRequest<Self>,
         WorthQueryStagedMutation<Schema, Intent>,
-        crate::application_entry::WorthQueryApplicationRequestMutationDenial,
-    > {
-        self.unstaged.take().ok_or(
-            crate::application_entry::WorthQueryApplicationRequestMutationDenial::PreparationSpent,
-        )?;
-        Ok(WorthQueryStagedMutation {
+    ) {
+        let staged = WorthQueryStagedMutation {
             preconditions: std::mem::take(&mut self.request.preconditions),
             source: self.request.source.take(),
-        })
+        };
+        (StagedMutationRequest(self), staged)
     }
 }

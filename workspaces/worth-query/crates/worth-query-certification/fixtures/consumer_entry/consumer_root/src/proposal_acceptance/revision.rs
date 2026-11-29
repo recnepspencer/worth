@@ -49,7 +49,7 @@ impl OperationHandler<Schema, Binding> for Handler {
         &self,
         input: &ReviseProposal,
         reader: &mut DecisionReader<'_, '_, '_, Schema, Binding>,
-    ) -> HandlerResult<Decision, Denial> {
+    ) -> Result<Decision, HandlerFailure<Denial>> {
         let model = reader.scope().clone();
         let id = model.entity_id();
         let occurrence = Coordinates {
@@ -60,7 +60,7 @@ impl OperationHandler<Schema, Binding> for Handler {
         if reader.reader().runtime_instance_id() != input.reference.model.runtime
             || occurrence != input.reference.model.occurrence
         {
-            return HandlerResult::DomainDenied(Denial::ModelMismatch);
+            return Err(HandlerFailure::Domain(Denial::ModelMismatch));
         }
         let observed = (|| -> Result<_, HandlerExecutionDenial> {
             if reader.field(&model, ModelName::at("ModelName"))?
@@ -113,9 +113,9 @@ impl OperationHandler<Schema, Binding> for Handler {
             Ok(selected.ok_or(Denial::ProposalChanged))
         })();
         match observed {
-            Ok(Ok(decision)) => HandlerResult::Completed(decision),
-            Ok(Err(cause)) => HandlerResult::DomainDenied(cause),
-            Err(cause) => HandlerResult::ExecutionDenied(cause),
+            Ok(Ok(decision)) => Ok(decision),
+            Ok(Err(cause)) => Err(HandlerFailure::Domain(cause)),
+            Err(cause) => Err(HandlerFailure::Execution(cause)),
         }
     }
     fn build_candidate(
@@ -123,7 +123,7 @@ impl OperationHandler<Schema, Binding> for Handler {
         _: &ReviseProposal,
         decision: Decision,
         writer: &mut CandidateWriter<'_, Schema, Binding>,
-    ) -> HandlerResult<Revised, Denial> {
+    ) -> Result<Revised, HandlerFailure<Denial>> {
         let apply = (|| -> Result<_, HandlerExecutionDenial> {
             let target = writer
                 .projected_entity(&decision.target)
@@ -135,8 +135,8 @@ impl OperationHandler<Schema, Binding> for Handler {
             Ok(Revised { revision })
         })();
         match apply {
-            Ok(result) => HandlerResult::Completed(result),
-            Err(cause) => HandlerResult::ExecutionDenied(cause),
+            Ok(result) => Ok(result),
+            Err(cause) => Err(HandlerFailure::Execution(cause)),
         }
     }
 }

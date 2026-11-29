@@ -47,7 +47,7 @@ impl<S: Scenario> OperationHandler<S, Binding<S>> for Handler {
         &self,
         input: &Input,
         reader: &mut DecisionReader<'_, '_, '_, S, Binding<S>>,
-    ) -> HandlerResult<Vec<String>, ()> {
+    ) -> Result<Vec<String>, HandlerFailure<()>> {
         let result = (|| {
             let carrier = reader.resolve_entity(schema::id::<S>(), input.id)?;
             let root = reader
@@ -96,8 +96,8 @@ impl<S: Scenario> OperationHandler<S, Binding<S>> for Handler {
             Ok(names)
         })();
         match result {
-            Ok(value) => HandlerResult::Completed(value),
-            Err(cause) => HandlerResult::ExecutionDenied(cause),
+            Ok(value) => Ok(value),
+            Err(cause) => Err(HandlerFailure::Execution(cause)),
         }
     }
     fn build_candidate(
@@ -105,8 +105,8 @@ impl<S: Scenario> OperationHandler<S, Binding<S>> for Handler {
         _: &Input,
         decision: Vec<String>,
         _: &mut CandidateWriter<'_, S, Binding<S>>,
-    ) -> HandlerResult<Vec<String>, ()> {
-        HandlerResult::Completed(decision)
+    ) -> Result<Vec<String>, HandlerFailure<()>> {
+        Ok(decision)
     }
 }
 pub fn inspect<S: Scenario>(

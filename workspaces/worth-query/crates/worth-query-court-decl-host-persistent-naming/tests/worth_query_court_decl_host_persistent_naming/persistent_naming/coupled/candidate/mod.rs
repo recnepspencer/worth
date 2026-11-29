@@ -43,26 +43,28 @@ pub fn probed(token: &str, members: &[&str]) -> Part {
 impl World {
     /// Runs `parts` in order as one edit envelope under `key`.
     pub fn parts(&self, key: &str, parts: Vec<Part>) -> Envelope {
+        let funding = worth_query_host::facade::historical_cursor::SerialRequest::from_memory(
+            worth_query_host::facade::historical_cursor::SerialMemoryBudget::new(Some(256 * 1024 * 1024)),
+            worth_query_host::facade::historical_cursor::CancellationSource::new().token(),
+            None,
+        );
         let mut envelope = self
             .request()
             .edit_envelope()
+            .ordered()
             .idempotency(key.to_owned())
-            .runtime_stages(&self.host)
-            .ordered_authored()
-            .unwrap();
+            .runtime_stages(&self.host);
         for part in parts {
             match part {
                 Part::Sculpt(token, plan) => {
                     sculpt::author(&token, plan);
                     envelope
-                        .push_stage::<ApplicationNoOutputGraph, _>(sculpt::Intent { token })
-                        .unwrap();
+                        .push_stage::<ApplicationNoOutputGraph, _>(sculpt::Intent { token });
                 }
                 Part::Edit(key, value) => {
                     let intent = edit::member::Intent(edit::Edit { key, value });
                     envelope
-                        .push_stage::<ApplicationNoOutputGraph, _>(intent)
-                        .unwrap();
+                        .push_stage::<ApplicationNoOutputGraph, _>(intent);
                 }
                 Part::Probe(token, keys) => {
                     let intent = probe::Intent {
@@ -71,14 +73,13 @@ impl World {
                         value: 700,
                     };
                     envelope
-                        .push_stage::<ApplicationNoOutputGraph, _>(intent)
-                        .unwrap();
+                        .push_stage::<ApplicationNoOutputGraph, _>(intent);
                 }
             }
         }
         envelope
             .execute_performed(
-                worth_query_host::facade::runtime::ExecutionAllocationPolicy::SystemAllocation,
+                worth_query_host::facade::historical_cursor::ExecutionRequest::serial(&funding),
             )
             .unwrap()
     }

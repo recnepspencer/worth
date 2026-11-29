@@ -44,32 +44,8 @@ where
     /// Advances only the original discovered source under fresh authorization.
     /// Refusal and no effect leave its exact partial unchanged. A performed
     /// result retains every read/publication/cleanup result for promotion.
-    pub fn recover_unpublished_discovered_in_program<Program, Root>(
+    pub fn recover_unpublished_discovered_in_program_in_advancement<Program, Root>(
         self,
-        recovery: &mut WorthQueryUnpublishedDiscoveredApplicationMutation<
-            Schema,
-            Intent,
-            Program,
-            Root,
-        >,
-        application: &'application WorthQueryProgramApplicationRuntime<Schema, Program>,
-    ) -> Result<WorthQueryDiscoveredRecoveryProgress, WorthQueryApplicationRecoveryRequestDenial>
-    where
-        Program: ApplicationProgramDefinition<Schema>,
-        Program::Outputs: ApplicationProgramOutputsShape<Schema>,
-        Root: ApplicationOutputGraphShape<Schema> + ApplicationDiscoveredOutputRoot,
-        RootConnection<Schema, Root>:
-            WorthQueryApplicationDiscoveredOutputConnection<Schema, Source = Intent::Binding>,
-    {
-        let runtime = self.request.application;
-        let scope = self.request.scope.clone();
-        runtime.with_application_advancement(&scope, |phase| {
-            self.recover_unpublished_discovered_in_program_in_advancement(&phase, recovery, application)
-        }).map_err(WorthQueryApplicationRecoveryRequestDenial::advancement)?
-    }
-
-    pub(in crate::application_entry) fn recover_unpublished_discovered_in_program_in_advancement<Program, Root>(
-        mut self,
         phase: &worth_query_execution::facade::application_contribution::WorthQueryAdvancementPhase<'_>,
         recovery: &mut WorthQueryUnpublishedDiscoveredApplicationMutation<
             Schema,
@@ -86,20 +62,18 @@ where
         RootConnection<Schema, Root>:
             WorthQueryApplicationDiscoveredOutputConnection<Schema, Source = Intent::Binding>,
     {
-                let prepared = self.authorize_discovered_source::<Program, Root>(
-                    phase,
+                let (request, staged) = self.stage();
+        let prepared = request.authorize_discovered_source::<Program, Root>(staged, phase,
                     application,
                     Some(&recovery.source),
                 )?;
-                recovery
-                    .phase
-                    .advance(
-                        phase,
-                        self.request.application,
-                        &prepared.admission,
-                        prepared.idempotency,
-                        &mut recovery.prior_cleanup,
-                    )
-                    .map_err(WorthQueryApplicationRecoveryRequestDenial::Recovery)
+                request.advance_output_recovery(
+            phase,
+            crate::application_entry::mutation::recovery::output_root::MutationRecoveryRoot {
+                phase: &mut recovery.phase,
+                prior_cleanup: &mut recovery.prior_cleanup,
+            },
+            prepared,
+        )
     }
 }

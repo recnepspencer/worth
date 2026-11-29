@@ -9,7 +9,7 @@ use worth_query_testkit_execution_primary_graph_application_contribution::domain
 use worth_query_testkit_execution_primary_graph_application_contribution::domain_computation::primary_graph::tests::fixture::ProgramRequiredMutationBinding;
 use worth_query_execution::facade::domain_computation::CandidateWriter;
 use worth_query_execution::facade::domain_computation::DecisionReader;
-use worth_query_execution::facade::domain_computation::HandlerResult;
+use worth_query_execution::facade::domain_computation::HandlerFailure;
 use worth_query_execution::facade::domain_computation::WorthQueryDecisionPlan;
 use std::sync::Mutex;
 
@@ -35,7 +35,7 @@ impl<S: ApplicationSchema + 'static, B: ApplicationMutationBinding<S>> Operation
         &self,
         input: &B::Input,
         reader: &mut DecisionReader<'_, '_, '_, S, B>,
-    ) -> HandlerResult<B::Decision, B::Denial> {
+    ) -> Result<B::Decision, HandlerFailure<B::Denial>> {
         self.inner.decide(input, reader)
     }
     fn prepare_decision(
@@ -50,7 +50,7 @@ impl<S: ApplicationSchema + 'static, B: ApplicationMutationBinding<S>> Operation
         input: &B::Input,
         decision: B::Decision,
         candidate: &mut CandidateWriter<'_, S, B>,
-    ) -> HandlerResult<B::Result, B::Denial> {
+    ) -> Result<B::Result, HandlerFailure<B::Denial>> {
         self.inner.build_candidate(input, decision, candidate)
     }
 }

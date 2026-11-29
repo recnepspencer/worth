@@ -97,33 +97,33 @@ impl OperationHandler<NumericSchema, Binding> for Handler {
         &self,
         input: &Calculate,
         reader: &mut DecisionReader<'_, '_, '_, NumericSchema, Binding>,
-    ) -> HandlerResult<WorthQueryInvariantMutationTarget<NumericSchema, Number>, SourceChanged>
+    ) -> Result<WorthQueryInvariantMutationTarget<NumericSchema, Number>, HandlerFailure<SourceChanged>>
     {
         let target = match reader.resolve_entity(Key::at("Key"), input.key.clone()) {
             Ok(target) => target,
-            Err(cause) => return HandlerResult::ExecutionDenied(cause),
+            Err(cause) => return Err(HandlerFailure::Execution(cause)),
         };
         match reader.field(&target, Primary::at("Primary")) {
             Ok(Some(value)) if value.0 == input.primary => {}
-            Ok(_) => return HandlerResult::DomainDenied(SourceChanged),
-            Err(cause) => return HandlerResult::ExecutionDenied(cause),
+            Ok(_) => return Err(HandlerFailure::Domain(SourceChanged)),
+            Err(cause) => return Err(HandlerFailure::Execution(cause)),
         }
         match reader.field(&target, Value::at("Value")) {
             Ok(value) if value == input.scalar => {}
-            Ok(_) => return HandlerResult::DomainDenied(SourceChanged),
-            Err(cause) => return HandlerResult::ExecutionDenied(cause),
+            Ok(_) => return Err(HandlerFailure::Domain(SourceChanged)),
+            Err(cause) => return Err(HandlerFailure::Execution(cause)),
         }
         match reader.field(&target, Calculated::at("Calculated")) {
             Ok(Some(_)) => {}
-            Ok(None) => return HandlerResult::DomainDenied(SourceChanged),
-            Err(cause) => return HandlerResult::ExecutionDenied(cause),
+            Ok(None) => return Err(HandlerFailure::Domain(SourceChanged)),
+            Err(cause) => return Err(HandlerFailure::Execution(cause)),
         }
         if let Err(cause) = reader.field(&target, Total::at("Total")) {
-            return HandlerResult::ExecutionDenied(cause);
+            return Err(HandlerFailure::Execution(cause));
         }
         match reader.mutation_target(&target) {
-            Ok(target) => HandlerResult::Completed(target),
-            Err(cause) => HandlerResult::ExecutionDenied(cause),
+            Ok(target) => Ok(target),
+            Err(cause) => Err(HandlerFailure::Execution(cause)),
         }
     }
     fn build_candidate(
@@ -131,7 +131,7 @@ impl OperationHandler<NumericSchema, Binding> for Handler {
         input: &Calculate,
         target: WorthQueryInvariantMutationTarget<NumericSchema, Number>,
         writer: &mut CandidateWriter<'_, NumericSchema, Binding>,
-    ) -> HandlerResult<Published, SourceChanged> {
+    ) -> Result<Published, HandlerFailure<SourceChanged>> {
         let result = writer.projected_entity(&target).and_then(|target| {
             writer.write_field(
                 &target,
@@ -146,8 +146,8 @@ impl OperationHandler<NumericSchema, Binding> for Handler {
             writer.preserve_output::<NumberOutput>(&target)
         });
         match result {
-            Ok(()) => HandlerResult::Completed(Published),
-            Err(cause) => HandlerResult::ExecutionDenied(HandlerExecutionDenial::new(cause)),
+            Ok(()) => Ok(Published),
+            Err(cause) => Err(HandlerFailure::Execution(HandlerExecutionDenial::new(cause))),
         }
     }
 }

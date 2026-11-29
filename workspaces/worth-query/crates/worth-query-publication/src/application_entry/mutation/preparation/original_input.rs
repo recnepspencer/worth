@@ -36,7 +36,7 @@ where
         >,
         Denial,
     > {
-        if self.operation_input.is_some() || self.workflow_input.is_some() {
+        if self.operation_input.is_some() || self.workflow_input().is_some() {
             return Ok(None);
         }
         let binding = self

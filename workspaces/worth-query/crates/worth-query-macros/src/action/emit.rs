@@ -177,10 +177,9 @@ fn scope_value(input: &DeriveInput, action: &ActionDeclaration) -> Option<TokenS
     })
 }
 
-/// Compile-time-typed `<field>_input()` accessors verified against this
-/// action's authoritative `InputBinding` declared field inventory. Each
-/// accessor inherits its field's own visibility so private member types on
-/// `pub` action structs never trigger `E0446`.
+/// Emits nominal `<field>_input()` selectors with the declared wire name.
+/// Body authoring checks them against the binding's field inventory. Each
+/// accessor inherits its field's visibility, including private field types.
 fn input_fields(input: &DeriveInput, action: &ActionDeclaration) -> Option<TokenStream> {
     if action.input_fields.is_empty() {
         return None;
@@ -192,16 +191,16 @@ fn input_fields(input: &DeriveInput, action: &ActionDeclaration) -> Option<Token
         let accessor = format_ident!("{}_input", field.member.unraw());
         let wire = &field.wire_name;
         let value_ty = &field.value_ty;
-        let carrier = if field.optional {
-            quote!(#aschema::ApplicationOptionalInputField)
+        let member = &field.member;
+        let (presence, constructor) = if field.optional {
+            (quote!(true), quote!(optional))
         } else {
-            quote!(#aschema::ApplicationInputField)
+            (quote!(false), quote!(required))
         };
         quote_spanned! {value_ty.span()=>
             #[allow(dead_code, non_snake_case)]
-            #field_vis fn #accessor() -> #carrier<Self, #value_ty> {
-                #carrier::for_binding::<#input_binding>(#wire)
-                    .expect("derived WorthQueryAction field matches its declared input binding")
+            #field_vis fn #accessor() -> #aschema::InputMember<#input_binding, #value_ty, #presence> {
+                #aschema::InputMember::#constructor(#wire, |input: &Self| &input.#member)
             }
         }
     });

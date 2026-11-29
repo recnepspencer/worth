@@ -94,16 +94,16 @@ impl OperationHandler<Schema, ObserveStrengthBinding> for ObserveStrengthHandler
         &self,
         _: &ObserveStrength,
         _: &mut DecisionReader<'_, '_, '_, Schema, ObserveStrengthBinding>,
-    ) -> HandlerResult<(), StrengthObservationDenied> {
-        HandlerResult::Completed(())
+    ) -> Result<(), HandlerFailure<StrengthObservationDenied>> {
+        Ok(())
     }
     fn build_candidate(
         &self,
         _: &ObserveStrength,
         _: (),
         _: &mut CandidateWriter<'_, Schema, ObserveStrengthBinding>,
-    ) -> HandlerResult<StrengthObserved, StrengthObservationDenied> {
-        HandlerResult::Completed(StrengthObserved)
+    ) -> Result<StrengthObserved, HandlerFailure<StrengthObservationDenied>> {
+        Ok(StrengthObserved)
     }
 }
 

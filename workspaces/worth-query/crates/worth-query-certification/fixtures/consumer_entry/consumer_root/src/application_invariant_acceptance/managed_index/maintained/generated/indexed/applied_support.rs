@@ -120,16 +120,14 @@ fn later_refinement_entrant_invalidates_applied_managed_source_before_atomic_pub
             .unwrap();
         let mut envelope = current
             .edit_envelope()
+            .ordered()
             .idempotency(0x919a_8600_u64)
-            .runtime_stages(&world)
-            .ordered_authored()
-            .unwrap();
+            .runtime_stages(&world);
         envelope
             .push_stage::<program::Root, _>(request::Request(source::operation::RequestItem {
                 directory: "A".into(),
                 name: "ordinary-base".into(),
-            }))
-            .unwrap();
+            }));
         // Only the Item is authored here; the earlier stage owns Directory A.
         // This real SetEnabled operation makes an existing nonmatch enter the
         // earlier managed Parent on the same candidate.
@@ -138,12 +136,13 @@ fn later_refinement_entrant_invalidates_applied_managed_source_before_atomic_pub
                 directory: "A".into(),
                 item: "future".into(),
                 enabled: true,
-            })
-            .unwrap();
+            });
         let matches_before = calls
             .successful_matches
             .load(std::sync::atomic::Ordering::SeqCst);
-        let outcome = envelope.execute_performed(ExecutionAllocationPolicy::SystemAllocation);
+        let outcome = world.runtime().with_application_completion(&scope, |phase| {
+            envelope.execute_performed_in_advancement(&phase)
+        }).expect("the caller opens the envelope advancement");
         let WorthQueryEditEnvelopeOutcome::Uncommitted(WorthQueryApplicationUncommitted::Denied(
             denial,
         )) = outcome.unwrap()

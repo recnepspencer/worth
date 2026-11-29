@@ -47,7 +47,7 @@ where
             .borrowed_preconditions
             .unwrap_or(&staged.preconditions),
         selected,
-        request.workflow_actor_context.as_ref(),
+        request.workflow_actor_context(),
     )?;
     prepare_authorized(phase, request, identities, staged.source, authorized)
 }

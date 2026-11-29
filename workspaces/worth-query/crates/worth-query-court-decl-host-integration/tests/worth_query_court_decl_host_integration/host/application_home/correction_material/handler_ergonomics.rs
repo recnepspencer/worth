@@ -75,11 +75,11 @@ impl OperationHandler<model::schema::NumericSchema, model::edit::EditBinding>
             model::schema::NumericSchema,
             model::edit::EditBinding,
         >,
-    ) -> HandlerResult<
+    ) -> Result<
         WorthQueryInvariantMutationTarget<model::schema::NumericSchema, model::schema::Number>,
-        model::edit::MissingValue,
+        HandlerFailure<model::edit::MissingValue>,
     > {
-        self.decide_target(input, reader).into()
+        self.decide_target(input, reader).map_err(|cause| HandlerFailure::Execution(cause.into()))
     }
 
     fn build_candidate(
@@ -90,8 +90,8 @@ impl OperationHandler<model::schema::NumericSchema, model::edit::EditBinding>
             model::schema::Number,
         >,
         writer: &mut CandidateWriter<'_, model::schema::NumericSchema, model::edit::EditBinding>,
-    ) -> HandlerResult<model::edit::Edited, model::edit::MissingValue> {
-        self.apply_write(input, decision, writer).into()
+    ) -> Result<model::edit::Edited, HandlerFailure<model::edit::MissingValue>> {
+        self.apply_write(input, decision, writer).map_err(|cause| HandlerFailure::Execution(cause.into()))
     }
 }
 

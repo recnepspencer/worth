@@ -35,7 +35,7 @@ worth_query_admission::query_denial_report!(
         Self::SourceExpectation(cause) => (from cause),
         Self::WorkflowTransitionCurrentness(cause) => (from cause),
         Self::RequiresWorkflowTransition | Self::WorkflowAuthoritySpent => (Authorization),
-        Self::ApplicationProgramMismatch | Self::PreparationSpent => (Conflict),
+        Self::ApplicationProgramMismatch => (Conflict),
         Self::ApplicationProgramRequired | Self::ProgramSelection(_) => (Unavailable),
         Self::SignedCreation(_) => (Defect),
         Self::WorkflowCapturedInput(_) => (InvalidInput),

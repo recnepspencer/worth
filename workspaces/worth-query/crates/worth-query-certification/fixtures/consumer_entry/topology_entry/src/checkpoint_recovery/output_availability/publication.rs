@@ -1,4 +1,5 @@
 //! Candidate publication consumes the original checked owner's decision.
+use worth_query_host::facade::primary_graph::HandlerFailure;
 use super::*;
 use members::{Quantity, QuantityKey, QuantitySnapshot};
 type Run<B> = Box<
@@ -18,8 +19,8 @@ macro_rules! handler {
                 &self,
                 _: &binding::Input,
                 _: &mut DecisionReader<'_, '_, '_, Schema, binding::$binding>,
-            ) -> HandlerResult<Snapshot, PlanarMutationDenial> {
-                HandlerResult::DomainDenied(PlanarMutationDenial::MissingCoordinate)
+            ) -> Result<Snapshot, HandlerFailure<PlanarMutationDenial>> {
+                Err(HandlerFailure::Domain(PlanarMutationDenial::MissingCoordinate))
             }
             fn prepare_decision(
                 &self,
@@ -54,12 +55,12 @@ macro_rules! handler {
                 input: &binding::Input,
                 value: Snapshot,
                 writer: &mut CandidateWriter<'_, Schema, binding::$binding>,
-            ) -> HandlerResult<PlanarAdjustmentResult, PlanarMutationDenial> {
+            ) -> Result<PlanarAdjustmentResult, HandlerFailure<PlanarMutationDenial>> {
                 match $publish(writer, &output_key(&input.scope_key), value) {
-                    Ok(()) => HandlerResult::Completed(PlanarAdjustmentResult {
+                    Ok(()) => Ok(PlanarAdjustmentResult {
                         changed_vertices: 1,
                     }),
-                    Err(error) => HandlerResult::ExecutionDenied(error),
+                    Err(error) => Err(HandlerFailure::Execution(error)),
                 }
             }
         }

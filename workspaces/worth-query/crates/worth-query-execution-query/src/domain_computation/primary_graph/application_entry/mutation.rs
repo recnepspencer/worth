@@ -67,14 +67,14 @@ where
         &self,
         input: &Binding::Input,
         reader: &mut DecisionReader<'_, '_, '_, Schema, Binding>,
-    ) -> HandlerResult<Binding::Decision, Binding::Denial>;
+    ) -> Result<Binding::Decision, HandlerFailure<Binding::Denial>>;
 
     fn prepare_decision(
         &self,
         input: &Binding::Input,
         reader: &mut DecisionReader<'_, '_, '_, Schema, Binding>,
     ) -> WorthQueryDecisionPlan<Binding::Decision, Binding::Denial> {
-        WorthQueryDecisionPlan::immediate(self.decide(input, reader))
+        WorthQueryDecisionPlan::immediate(HandlerResult::from_result(self.decide(input, reader)))
     }
 
     #[doc(hidden)]
@@ -91,5 +91,5 @@ where
         input: &Binding::Input,
         decision: Binding::Decision,
         candidate: &mut CandidateWriter<'_, Schema, Binding>,
-    ) -> HandlerResult<Binding::Result, Binding::Denial>;
+    ) -> Result<Binding::Result, HandlerFailure<Binding::Denial>>;
 }

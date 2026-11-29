@@ -24,7 +24,9 @@ fn typed_finish_rejects_a_structurally_valid_selection_that_would_delete_the_roo
         .body()
         .assign_input(
             DocumentRetentionField::at("DocumentRetentionField"),
-            "retention_days",
+            InputMember::required("retention_days", |input: &SetRetentionInput| {
+                &input.retention_days
+            }),
         )
         .unwrap()
         .retire_owned_selections_on_input_change(

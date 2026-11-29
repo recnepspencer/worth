@@ -149,11 +149,12 @@ pub trait ProductRuntimeInternalPort: Sized {
         body: impl for<'scope> FnOnce(WorthQueryAdvancementPhase<'scope>) -> R,
     ) -> Result<R, WorthQueryAdvancementDenial>;
 
-    fn with_scoped_execution_request_advancement<R>(
+    fn with_application_execution_request<R>(
         &self,
         caller: worth_execution::ExecutionRequest<'_, '_>,
-        policy: worth_foundational::ExecutionRequestPolicy,
+        policy: Option<worth_foundational::ExecutionRequestPolicy>,
         request: &WorthQueryRequestScope,
+        retain_returned_outcome: bool,
         body: impl for<'scope> FnOnce(WorthQueryAdvancementPhase<'scope>) -> R,
     ) -> Result<R, WorthQueryAdvancementDenial>;
 
@@ -370,14 +371,22 @@ impl ProductRuntimeInternalPort for WorthQueryProductRuntime {
         Self::with_execution_request_advancement(self, caller, body)
     }
 
-    fn with_scoped_execution_request_advancement<R>(
+    fn with_application_execution_request<R>(
         &self,
         caller: worth_execution::ExecutionRequest<'_, '_>,
-        policy: worth_foundational::ExecutionRequestPolicy,
+        policy: Option<worth_foundational::ExecutionRequestPolicy>,
         request: &WorthQueryRequestScope,
+        retain_returned_outcome: bool,
         body: impl for<'scope> FnOnce(WorthQueryAdvancementPhase<'scope>) -> R,
     ) -> Result<R, WorthQueryAdvancementDenial> {
-        Self::with_scoped_execution_request_advancement(self, caller, policy, request, body)
+        Self::with_application_execution_request(
+            self,
+            caller,
+            policy,
+            request,
+            retain_returned_outcome,
+            body,
+        )
     }
 
     fn with_bootstrap_handed_off_advancement<R>(

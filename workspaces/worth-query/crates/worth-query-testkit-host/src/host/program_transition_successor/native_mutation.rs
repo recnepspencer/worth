@@ -14,7 +14,7 @@ use worth_query_decl::facade::{
     worth_query_structured_value_binding,
 };
 use worth_query_host::facade::primary_graph::{
-    CandidateWriter, DecisionReader, HandlerExecutionDenial, HandlerResult, OperationHandler,
+    CandidateWriter, DecisionReader, HandlerExecutionDenial, HandlerFailure, OperationHandler,
     WorthQueryInvariantMutationTarget, WorthQueryOperationDurableCapability,
 };
 
@@ -94,24 +94,24 @@ impl OperationHandler<SuccessorSchema, SetBalanceBinding> for BalanceHandler {
         &self,
         _: &u64,
         reader: &mut DecisionReader<'_, '_, '_, SuccessorSchema, SetBalanceBinding>,
-    ) -> HandlerResult<WorthQueryInvariantMutationTarget<SuccessorSchema, Account>, ()> {
+    ) -> Result<WorthQueryInvariantMutationTarget<SuccessorSchema, Account>, HandlerFailure<()>> {
         self.0.fetch_add(1, Ordering::SeqCst);
         let entity = match reader.resolve_entity(
             FieldSelection::<HomeRecords, Account, AccountIdentity, String>::at("AccountNumber"),
             "account-001".to_owned(),
         ) {
             Ok(entity) => entity,
-            Err(cause) => return HandlerResult::ExecutionDenied(cause),
+            Err(cause) => return Err(HandlerFailure::Execution(cause)),
         };
         if let Err(cause) = reader.field(
             &entity,
             FieldSelection::<HomeRecords, Account, AccountIdentity, u64>::at("Balance"),
         ) {
-            return HandlerResult::ExecutionDenied(cause);
+            return Err(HandlerFailure::Execution(cause));
         }
         match reader.mutation_target(&entity) {
-            Ok(target) => HandlerResult::Completed(target),
-            Err(cause) => HandlerResult::ExecutionDenied(cause),
+            Ok(target) => Ok(target),
+            Err(cause) => Err(HandlerFailure::Execution(cause)),
         }
     }
     fn build_candidate(
@@ -119,11 +119,11 @@ impl OperationHandler<SuccessorSchema, SetBalanceBinding> for BalanceHandler {
         value: &u64,
         target: WorthQueryInvariantMutationTarget<SuccessorSchema, Account>,
         writer: &mut CandidateWriter<'_, SuccessorSchema, SetBalanceBinding>,
-    ) -> HandlerResult<u64, ()> {
+    ) -> Result<u64, HandlerFailure<()>> {
         let entity = match writer.projected_entity(&target) {
             Ok(entity) => entity,
             Err(cause) => {
-                return HandlerResult::ExecutionDenied(HandlerExecutionDenial::new(cause))
+                return Err(HandlerFailure::Execution(HandlerExecutionDenial::new(cause)))
             }
         };
         match writer.write_field(
@@ -131,8 +131,8 @@ impl OperationHandler<SuccessorSchema, SetBalanceBinding> for BalanceHandler {
             FieldSelection::<HomeRecords, Account, AccountIdentity, u64>::at("Balance"),
             *value,
         ) {
-            Ok(()) => HandlerResult::Completed(*value),
-            Err(cause) => HandlerResult::ExecutionDenied(HandlerExecutionDenial::new(cause)),
+            Ok(()) => Ok(*value),
+            Err(cause) => Err(HandlerFailure::Execution(HandlerExecutionDenial::new(cause))),
         }
     }
 }

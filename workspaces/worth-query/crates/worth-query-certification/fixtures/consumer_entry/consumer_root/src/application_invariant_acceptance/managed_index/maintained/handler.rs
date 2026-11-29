@@ -24,7 +24,7 @@ impl OperationHandler<Catalog, mutation::Binding> for Handler {
     ) -> WorthQueryDecisionPlan<WorthQueryInvariantMutationTarget<Catalog, Item>, mutation::Denial>
     {
         let DecisionRead::Partitioned(probe) = self.0 else {
-            return WorthQueryDecisionPlan::immediate(self.decide(input, reader));
+            return WorthQueryDecisionPlan::immediate(HandlerResult::from_result(self.decide(input, reader)));
         };
         let request = probe::ProbeRequest {
             directory: input.directory.clone(),
@@ -45,7 +45,7 @@ impl OperationHandler<Catalog, mutation::Binding> for Handler {
                 ));
             }
         };
-        let decided = mutation::Handler.decide(input, reader);
+        let decided = HandlerResult::from_result(mutation::Handler.decide(input, reader));
         let item = input.item.clone();
         prepared.into_decision_plan(move |completed| match (completed, decided) {
             (Ok(completed), HandlerResult::Completed(target)) => match completed.complete() {
@@ -66,7 +66,7 @@ impl OperationHandler<Catalog, mutation::Binding> for Handler {
         &self,
         input: &mutation::Rename,
         reader: &mut DecisionReader<'_, '_, '_, Catalog, mutation::Binding>,
-    ) -> HandlerResult<WorthQueryInvariantMutationTarget<Catalog, Item>, mutation::Denial> {
+    ) -> Result<WorthQueryInvariantMutationTarget<Catalog, Item>, HandlerFailure<mutation::Denial>> {
         let peer = match self.0 {
             DecisionRead::Peer(peer) => Some(reader.index_query::<query::PrefixBinding>(
                 query::FindPrefix {
@@ -87,7 +87,7 @@ impl OperationHandler<Catalog, mutation::Binding> for Handler {
         if let Some(rows) = peer {
             return match super::peer_scope::observe(rows) {
                 Ok(_) => mutation::Handler.decide(input, reader),
-                Err(cause) => HandlerResult::ExecutionDenied(cause),
+                Err(cause) => Err(HandlerFailure::Execution(cause)),
             };
         }
         let rows = match self.0 {
@@ -142,12 +142,12 @@ impl OperationHandler<Catalog, mutation::Binding> for Handler {
                     });
                     match second {
                         Ok(rows) => assert!(rows.iter().any(|row| row.identity == input.item)),
-                        Err(cause) => return HandlerResult::ExecutionDenied(cause),
+                        Err(cause) => return Err(HandlerFailure::Execution(cause)),
                     }
                 }
                 mutation::Handler.decide(input, reader)
             }
-            Err(cause) => HandlerResult::ExecutionDenied(cause),
+            Err(cause) => Err(HandlerFailure::Execution(cause)),
         }
     }
     fn build_candidate(
@@ -155,7 +155,7 @@ impl OperationHandler<Catalog, mutation::Binding> for Handler {
         input: &mutation::Rename,
         target: WorthQueryInvariantMutationTarget<Catalog, Item>,
         writer: &mut CandidateWriter<'_, Catalog, mutation::Binding>,
-    ) -> HandlerResult<mutation::Renamed, mutation::Denial> {
+    ) -> Result<mutation::Renamed, HandlerFailure<mutation::Denial>> {
         mutation::Handler.build_candidate(input, target, writer)
     }
 }

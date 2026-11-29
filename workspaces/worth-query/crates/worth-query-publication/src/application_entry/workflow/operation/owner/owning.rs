@@ -68,7 +68,7 @@ where
                 )
                 .map_err(WorthQueryWorkflowOperationOwnerAcceptanceDenial::Binding)?;
                 let prepared = source
-                    .authorize_recovery_view(&phase, &request, &mut view)
+                    .authorize_recovery_view(&phase, &request, view)
                     .map_err(WorthQueryWorkflowOperationOwnerAcceptanceDenial::Opening)?;
                 let original_receipt = operation.evidence().live_receipt();
                 let custody = WorthQueryWorkflowAdvanceAdapter::resolve_guarded_operation_custody(

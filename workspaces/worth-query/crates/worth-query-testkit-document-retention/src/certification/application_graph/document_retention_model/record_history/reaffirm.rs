@@ -80,9 +80,9 @@ impl OperationHandler<DocumentRetentionSchema, Binding> for Handler {
         &self,
         input: &SetRetentionInput,
         reader: &mut DecisionReader<'_, '_, '_, DocumentRetentionSchema, Binding>,
-    ) -> HandlerResult<
+    ) -> Result<
         <Binding as ApplicationMutationBinding<DocumentRetentionSchema>>::Decision,
-        <Binding as ApplicationMutationBinding<DocumentRetentionSchema>>::Denial,
+        HandlerFailure<<Binding as ApplicationMutationBinding<DocumentRetentionSchema>>::Denial>,
     > {
         let result = reader
             .resolve_entity(
@@ -98,8 +98,8 @@ impl OperationHandler<DocumentRetentionSchema, Binding> for Handler {
                 reader.mutation_target(&document)
             });
         match result {
-            Ok(target) => HandlerResult::Completed(target),
-            Err(error) => HandlerResult::ExecutionDenied(error),
+            Ok(target) => Ok(target),
+            Err(error) => Err(HandlerFailure::Execution(error)),
         }
     }
     fn build_candidate(
@@ -107,9 +107,9 @@ impl OperationHandler<DocumentRetentionSchema, Binding> for Handler {
         input: &SetRetentionInput,
         target: <Binding as ApplicationMutationBinding<DocumentRetentionSchema>>::Decision,
         writer: &mut CandidateWriter<'_, DocumentRetentionSchema, Binding>,
-    ) -> HandlerResult<
+    ) -> Result<
         DocumentRetentionWritten,
-        <Binding as ApplicationMutationBinding<DocumentRetentionSchema>>::Denial,
+        HandlerFailure<<Binding as ApplicationMutationBinding<DocumentRetentionSchema>>::Denial>,
     > {
         let result = writer.projected_entity(&target).and_then(|document| {
             writer.write_field(
@@ -119,10 +119,10 @@ impl OperationHandler<DocumentRetentionSchema, Binding> for Handler {
             )
         });
         match result {
-            Ok(()) => HandlerResult::Completed(DocumentRetentionWritten {
+            Ok(()) => Ok(DocumentRetentionWritten {
                 retention_days: input.retention_days,
             }),
-            Err(error) => HandlerResult::ExecutionDenied(HandlerExecutionDenial::new(error)),
+            Err(error) => Err(HandlerFailure::Execution(HandlerExecutionDenial::new(error))),
         }
     }
 }

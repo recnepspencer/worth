@@ -137,8 +137,7 @@ where
             Err(_) => return Err((description, WorthQueryOperationConstructionDenial::DurableStateAdmission(
                 worth_query_execution::facade::product::WorthQueryDurableStateAdmissionDenial::UnsupportedCorrectionCompensation))),
         };
-        if let Err(cause) = description.admit_original_retention(runtime)
-        {
+        if let Err(cause) = description.admit_original_retention(runtime) {
             return Err((description, cause));
         }
         let product = runtime.runtime().product_runtime();
@@ -289,7 +288,7 @@ where
         let mut native = self
             .description
             .request_view(request, &self.installed_action);
-        let prepared = self.authorize_recovery_view(phase, request, &mut native)?;
+        let prepared = self.authorize_recovery_view(phase, request, native)?;
         self.runtime
             .runtime()
             .recover_admitted_unpublished_source_operation(
@@ -314,14 +313,21 @@ where
         let mut native = self
             .description
             .request_view(request, &self.installed_action);
-        let mut prepared = self.authorize_recovery_view(phase, request, &mut native)?;
+        let mut prepared = self.authorize_recovery_view(phase, request, native)?;
         if let Some(performed) = performed {
             prepared.idempotency = performed.bind_performed_definition(
                 &worth_query_execution::publication_boundary::program_publication_access(),
                 prepared.idempotency,
             );
         }
-        native.read_recovery_idempotency(phase, &prepared)
+        self.runtime
+            .runtime()
+            .resolve_admitted_application_idempotency(
+                phase,
+                &prepared.admission,
+                prepared.idempotency,
+            )
+            .map_err(WorthQueryApplicationRecoveryRequestDenial::Idempotency)
     }
 }
 

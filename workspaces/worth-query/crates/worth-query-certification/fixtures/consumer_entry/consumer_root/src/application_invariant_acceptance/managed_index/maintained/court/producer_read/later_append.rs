@@ -44,28 +44,26 @@ pub(super) fn staged(
         .on_branch(world.current_world());
     let mut envelope = request
         .edit_envelope()
+        .ordered()
         .idempotency(key + 2)
-        .runtime_stages(&world)
-        .ordered_authored()
-        .unwrap();
+        .runtime_stages(&world);
     if let Some(earlier) = earlier {
         envelope
-            .push_stage::<ApplicationNoOutputGraph, _>(earlier)
-            .unwrap();
+            .push_stage::<ApplicationNoOutputGraph, _>(earlier);
     }
     envelope
         .push_stage::<program::Root, _>(source::operation::RequestItem {
             directory: "catalog".into(),
             name: "producer-output".into(),
-        })
-        .unwrap();
+        });
     envelope
-        .push_stage::<ApplicationNoOutputGraph, _>(later)
-        .unwrap();
+        .push_stage::<ApplicationNoOutputGraph, _>(later);
     OBSERVED.with(|all| all.borrow_mut().clear());
     PRODUCER_PROBE.set(Some(probe));
     THROUGH_COMPUTATION.set(computation);
-    let outcome = envelope.execute_performed(ExecutionAllocationPolicy::SystemAllocation);
+    let outcome = world.runtime().with_application_completion(&scope, |phase| {
+            envelope.execute_performed_in_advancement(&phase)
+        }).expect("the caller opens the envelope advancement");
     PRODUCER_PROBE.set(None);
     THROUGH_COMPUTATION.set(false);
     let (committed, detail) = match outcome {

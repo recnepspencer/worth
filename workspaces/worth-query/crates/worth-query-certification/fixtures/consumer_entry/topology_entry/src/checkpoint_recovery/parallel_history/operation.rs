@@ -107,7 +107,7 @@ impl OperationHandler<Schema, Binding<Schema>> for Handler {
         &self,
         input: &Input,
         reader: &mut DecisionReader<'_, '_, '_, Schema, Binding<Schema>>,
-    ) -> HandlerResult<Decision<Schema>, Denied> {
+    ) -> Result<Decision<Schema>, HandlerFailure<Denied>> {
         let decided = (|| {
             let node = reader.resolve_entity(NodeKey::at("NodeKey"), input.key)?;
             let value = reader.field(&node, Value::at("Value"))?.unwrap();
@@ -120,8 +120,8 @@ impl OperationHandler<Schema, Binding<Schema>> for Handler {
             })
         })();
         match decided {
-            Ok(value) => HandlerResult::Completed(value),
-            Err(error) => HandlerResult::ExecutionDenied(error),
+            Ok(value) => Ok(value),
+            Err(error) => Err(HandlerFailure::Execution(error)),
         }
     }
     fn prepare_decision(
@@ -145,7 +145,7 @@ impl OperationHandler<Schema, Binding<Schema>> for Handler {
             partitions: input.partitions.clone(),
         };
         let prepared = self.0.prepare(reader, &facts);
-        let decided = self.decide(input, reader);
+        let decided = HandlerResult::from_result(self.decide(input, reader));
         let finish = move |computed: Result<
             WorthQueryCompletedPartitionedComputation<
                 Schema,
@@ -192,17 +192,17 @@ impl OperationHandler<Schema, Binding<Schema>> for Handler {
         _: &Input,
         decision: Decision<Schema>,
         writer: &mut CandidateWriter<'_, Schema, Binding<Schema>>,
-    ) -> HandlerResult<Outcome, Denied> {
+    ) -> Result<Outcome, HandlerFailure<Denied>> {
         let written = writer.projected_entity(&decision.target).and_then(|node| {
             writer.write_field(&node, Value::at("Value"), decision.value)?;
             writer.write_field(&node, Applied::at("Applied"), decision.applied)
         });
         match written {
-            Ok(()) => HandlerResult::Completed(Outcome {
+            Ok(()) => Ok(Outcome {
                 value: decision.value,
                 computation_work: decision.computation_work,
             }),
-            Err(error) => HandlerResult::ExecutionDenied(HandlerExecutionDenial::new(error)),
+            Err(error) => Err(HandlerFailure::Execution(HandlerExecutionDenial::new(error))),
         }
     }
 }

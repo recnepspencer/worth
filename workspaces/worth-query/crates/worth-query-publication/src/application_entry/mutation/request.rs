@@ -2,6 +2,7 @@ mod birth;
 mod input_identity;
 mod source;
 mod transport_intent;
+mod workflow;
 use worth_query_admission::facade::authenticated_principal::{
     WorthQueryAuthenticatedExternalPrincipal, WorthQueryRequestScope,
 };
@@ -98,26 +99,12 @@ pub struct WorthQueryApplicationMutationRequestWithIdempotency<
         <<Intent::Binding as ApplicationMutationBinding<Schema>>::ScopeBinding as ApplicationMutationScopeBinding<Schema>>::Scope,
     >>,
     pub(in crate::application_entry) operation_input: Option<&'scope Result<ApplicationEncodedInput<<Intent::Binding as ApplicationMutationBinding<Schema>>::InputBinding>, worth_query_declaration::facade::application_schema::ApplicationValueEncodeDenial>>,
-    pub(super) unstaged: Option<super::staged::UnstagedMutation>,
     pub(in crate::application_entry) transport_intent: Option<[u8; 32]>,
     pub(in crate::application_entry) transport_key: Option<[u8; 32]>,
     pub(in crate::application_entry) key: &'key <Intent::Binding as ApplicationMutationBinding<Schema>>::IdempotencyKey,
-    pub(in crate::application_entry) workflow_actor_context: Option<worth_query_execution::publication_boundary::workflow_advance::WorthQueryWorkflowActorContext>,
-    pub(in crate::application_entry) workflow_transition_identity: Option<[u8; 32]>,
-    pub(in crate::application_entry) workflow_captured_input:
-        Option<worth_query_execution::publication_boundary::workflow_proposal::WorkflowCapturedInputContract>,
-    pub(super) workflow_birth_identity: Option<[u8; 32]>,
-    pub(super) workflow_birth_authority: Option<std::sync::Arc<worth_query_execution::publication_boundary::workflow_birth::WorkflowBirthAuthoritySlot>>,
-    /// The input, encoded once when the request bound its workflow
-    /// requirement, so the entry point encodes only the key beside it.
-    pub(in crate::application_entry) workflow_input: Option<
-        ApplicationEncodedInput<<Intent::Binding as ApplicationMutationBinding<Schema>>::InputBinding>,
-    >,
-    pub(in crate::application_entry) workflow_authority: Option<
-        std::sync::Arc<
-            worth_query_execution::publication_boundary::workflow_advance::WorkflowOperationAuthoritySlot,
-        >,
-    >,
+    workflow: Option<workflow::WorkflowBinding<
+        <Intent::Binding as ApplicationMutationBinding<Schema>>::InputBinding,
+    >>,
 }
 
 impl<'application, 'principal, 'scope, Schema, Intent, SourcePreparation>
@@ -187,16 +174,9 @@ where
             compiled_action: None,
             borrowed_preconditions: None,
             operation_input: None,
-            unstaged: Some(super::staged::UnstagedMutation),
             transport_intent: None,
             transport_key: None,
-            workflow_transition_identity: None,
-            workflow_captured_input: None,
-            workflow_birth_identity: None,
-            workflow_birth_authority: None,
-            workflow_input: None,
-            workflow_authority: None,
-            workflow_actor_context: None,
+            workflow: None,
         }
     }
 }
@@ -215,40 +195,6 @@ where
     Schema: ApplicationSchema,
     Intent: ApplicationMutationIntent<Schema>,
 {
-    pub(in crate::application_entry) fn bind_workflow_transition(
-        mut self,
-        identity: [u8; 32],
-        input: ApplicationEncodedInput<
-            <Intent::Binding as ApplicationMutationBinding<Schema>>::InputBinding,
-        >,
-        authority: std::sync::Arc<
-            worth_query_execution::publication_boundary::workflow_advance::WorkflowOperationAuthoritySlot,
-        >,
-    ) -> Self {
-        self.workflow_transition_identity = Some(identity);
-        self.workflow_input = Some(input);
-        self.workflow_authority = Some(authority);
-        self
-    }
-
-    pub(in crate::application_entry) fn bind_workflow_recovery_transition(
-        mut self,
-        identity: [u8; 32],
-        input: ApplicationEncodedInput<
-            <Intent::Binding as ApplicationMutationBinding<Schema>>::InputBinding,
-        >,
-    ) -> Self {
-        self.workflow_transition_identity = Some(identity);
-        self.workflow_input = Some(input);
-        self
-    }
-
-    pub(in crate::application_entry) const fn workflow_transition_identity(
-        &self,
-    ) -> Option<[u8; 32]> {
-        self.workflow_transition_identity
-    }
-
     pub(in crate::application_entry) const fn application_runtime(
         &self,
     ) -> &'application WorthQueryPrimaryGraphApplicationRuntime<Schema> {

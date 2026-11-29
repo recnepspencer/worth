@@ -14,7 +14,7 @@ use worth_query_decl::facade::{
     },
 };
 use worth_query_host::facade::primary_graph::{
-    CandidateWriter, DecisionReader, HandlerExecutionDenial, HandlerResult, OperationHandler,
+    CandidateWriter, DecisionReader, HandlerExecutionDenial, HandlerFailure, OperationHandler,
     WorthQueryOperationDurableCapability,
 };
 
@@ -104,19 +104,19 @@ impl OperationHandler<DispatchHomeSchema, InboundNoticeBinding> for InboundNotic
         &self,
         _: &u64,
         _: &mut DecisionReader<'_, '_, '_, DispatchHomeSchema, InboundNoticeBinding>,
-    ) -> HandlerResult<(), ()> {
+    ) -> Result<(), HandlerFailure<()>> {
         self.0.fetch_add(1, Ordering::SeqCst);
-        HandlerResult::Completed(())
+        Ok(())
     }
     fn build_candidate(
         &self,
         value: &u64,
         _: (),
         writer: &mut CandidateWriter<'_, DispatchHomeSchema, InboundNoticeBinding>,
-    ) -> HandlerResult<u64, ()> {
+    ) -> Result<u64, HandlerFailure<()>> {
         match writer.emit_external(BalanceNoticeEffect::reference(), *value) {
-            Ok(()) => HandlerResult::Completed(*value),
-            Err(cause) => HandlerResult::ExecutionDenied(HandlerExecutionDenial::new(cause)),
+            Ok(()) => Ok(*value),
+            Err(cause) => Err(HandlerFailure::Execution(HandlerExecutionDenial::new(cause))),
         }
     }
 }

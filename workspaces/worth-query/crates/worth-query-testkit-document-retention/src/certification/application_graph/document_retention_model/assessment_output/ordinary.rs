@@ -96,28 +96,28 @@ impl OperationHandler<DocumentRetentionSchema, OrdinaryRetentionAssessmentBindin
             DocumentRetentionSchema,
             OrdinaryRetentionAssessmentBinding,
         >,
-    ) -> HandlerResult<
+    ) -> Result<
         WorthQueryInvariantMutationTarget<DocumentRetentionSchema, Document>,
-        RetentionAssessmentDenial,
+        HandlerFailure<RetentionAssessmentDenial>,
     > {
         let document = match reader.resolve_entity(
             DocumentIdentityField::at("DocumentIdentityField"),
             input.identity.clone(),
         ) {
             Ok(document) => document,
-            Err(error) => return HandlerResult::ExecutionDenied(error),
+            Err(error) => return Err(HandlerFailure::Execution(error)),
         };
         match reader.field(
             &document,
             DocumentRetentionField::at("DocumentRetentionField"),
         ) {
             Ok(Some(retention_days)) if retention_days == input.retention_days => {}
-            Ok(_) => return HandlerResult::DomainDenied(RetentionAssessmentDenial::SourceChanged),
-            Err(error) => return HandlerResult::ExecutionDenied(error),
+            Ok(_) => return Err(HandlerFailure::Domain(RetentionAssessmentDenial::SourceChanged)),
+            Err(error) => return Err(HandlerFailure::Execution(error)),
         }
         match reader.mutation_target(&document) {
-            Ok(target) => HandlerResult::Completed(target),
-            Err(error) => HandlerResult::ExecutionDenied(error),
+            Ok(target) => Ok(target),
+            Err(error) => Err(HandlerFailure::Execution(error)),
         }
     }
 
@@ -130,17 +130,17 @@ impl OperationHandler<DocumentRetentionSchema, OrdinaryRetentionAssessmentBindin
             DocumentRetentionSchema,
             OrdinaryRetentionAssessmentBinding,
         >,
-    ) -> HandlerResult<RetentionAssessmentPublished, RetentionAssessmentDenial> {
+    ) -> Result<RetentionAssessmentPublished, HandlerFailure<RetentionAssessmentDenial>> {
         let document = match writer.projected_entity(&target) {
             Ok(document) => document,
             Err(error) => {
-                return HandlerResult::ExecutionDenied(HandlerExecutionDenial::new(error))
+                return Err(HandlerFailure::Execution(HandlerExecutionDenial::new(error)))
             }
         };
         if let Err(error) = writer.preserve_output::<AssessmentOutput>(&document) {
-            return HandlerResult::ExecutionDenied(HandlerExecutionDenial::new(error));
+            return Err(HandlerFailure::Execution(HandlerExecutionDenial::new(error)));
         }
-        HandlerResult::Completed(RetentionAssessmentPublished {
+        Ok(RetentionAssessmentPublished {
             retention_days: input.retention_days,
         })
     }

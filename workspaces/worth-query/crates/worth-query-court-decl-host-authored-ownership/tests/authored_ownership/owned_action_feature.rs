@@ -23,7 +23,7 @@ impl<S: Scenario> OperationHandler<S, CreateBinding<S>> for Handler {
         &self,
         input: &Create,
         reader: &mut DecisionReader<'_, '_, '_, S, CreateBinding<S>>,
-    ) -> HandlerResult<CreationTargets<S>, ()> {
+    ) -> Result<CreationTargets<S>, HandlerFailure<()>> {
         lifecycle_handlers::Handler.decide(input, reader)
     }
     fn build_candidate(
@@ -31,7 +31,7 @@ impl<S: Scenario> OperationHandler<S, CreateBinding<S>> for Handler {
         input: &Create,
         decision: CreationTargets<S>,
         writer: &mut CandidateWriter<'_, S, CreateBinding<S>>,
-    ) -> HandlerResult<(), ()> {
+    ) -> Result<(), HandlerFailure<()>> {
         if let Some(observed) = &self.observed {
             observed.fetch_add(1, Ordering::SeqCst);
         }

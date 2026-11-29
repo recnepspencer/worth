@@ -26,18 +26,16 @@ fn probe_protected(
         .on_branch(world.current_world());
     let mut envelope = request
         .edit_envelope()
+        .ordered()
         .idempotency(key + 1)
-        .runtime_stages(&world)
-        .ordered_authored()
-        .unwrap();
+        .runtime_stages(&world);
     if revoke {
         envelope
             .push_stage::<ApplicationNoOutputGraph, _>(status::SetStatus {
                 identity: "watch-access".into(),
                 active: true,
                 readable: false,
-            })
-            .unwrap();
+            });
     }
     // The stage writes under another Directory: `catalog` keeps its rows.
     envelope
@@ -45,16 +43,14 @@ fn probe_protected(
             directory: "A".into(),
             identity: "elsewhere".into(),
             name: "elsewhere".into(),
-        })
-        .unwrap();
+        });
     if later_stage {
         // An unrelated trailing authored stage; `AFTER_READ` disarms the probe
         // after Stage 1 so only Stage 1 carries the aligned protected read.
         envelope
             .push_stage::<ApplicationNoOutputGraph, _>(Edit::Directory {
                 identity: "trailing".into(),
-            })
-            .unwrap();
+            });
         AFTER_READ.with(|hold| {
             *hold.borrow_mut() = Some(Box::new(|| {
                 STAGE_PROBE.set(None);
@@ -65,7 +61,9 @@ fn probe_protected(
     OBSERVED.with(|all| all.borrow_mut().clear());
     STAGE_PROBE.set(Some("catalog"));
     STAGE_PROBE_PROTECTED.set(true);
-    let outcome = envelope.execute_performed(ExecutionAllocationPolicy::SystemAllocation);
+    let outcome = world.runtime().with_application_completion(&scope, |phase| {
+            envelope.execute_performed_in_advancement(&phase)
+        }).expect("the caller opens the envelope advancement");
     STAGE_PROBE.set(None);
     STAGE_PROBE_PROTECTED.set(false);
     AFTER_READ.with(|hold| hold.borrow_mut().take());

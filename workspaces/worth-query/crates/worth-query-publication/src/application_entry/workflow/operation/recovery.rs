@@ -186,7 +186,7 @@ where
     }
 
     fn prepare_workflow_operation_recovery_in_advancement(
-        mut self,
+        self,
         phase: &worth_query_execution::facade::application_contribution::WorthQueryAdvancementPhase<'_>,
         required: &RequiredWorkflowOperation,
         original: &worth_query_execution::facade::primary_graph::WorthQueryApplicationCommitReceipt,
@@ -201,8 +201,8 @@ where
         if self.workflow_transition_identity() != Some(*required.transition_identity_bytes()) {
             return Err(WorthQueryWorkflowOperationRecoveryPreparationDenial::NotWorkflowBound);
         }
-        let staged = self.stage().map_err(WorthQueryWorkflowOperationRecoveryPreparationDenial::Request)?;
-        let identities = self
+        let (admitted_request, staged) = self.stage();
+        let identities = admitted_request
             .identities()
             .map_err(WorthQueryWorkflowOperationRecoveryPreparationDenial::Request)?;
         if required.operation()
@@ -211,12 +211,12 @@ where
             || required.input_type()
                 != <<IntentBinding<Schema, Intent> as ApplicationMutationBinding<Schema>>::InputBinding as ApplicationStructuredValueBinding>::IDENTITY.as_str()
             || identities.input_identity() != required.input_identity()
-            || required.branch() != self.product_branch()
+            || required.branch() != admitted_request.product_branch()
         {
             return Err(WorthQueryWorkflowOperationRecoveryPreparationDenial::RequirementMismatch);
         }
-        let application = self.application_runtime();
-        let prepared = authorization::prepare(phase, &self, &identities, staged)
+        let application = admitted_request.application_runtime();
+        let prepared = authorization::prepare(phase, &admitted_request, &identities, staged)
             .map_err(WorthQueryWorkflowOperationRecoveryPreparationDenial::Request)?;
         let custody = WorthQueryWorkflowAdvanceAdapter::resolve_guarded_operation_custody(
             phase, application,

@@ -32,8 +32,45 @@ where
 {
     /// Runs the installed decision and candidate phases, retaining the unpublished
     /// result outside the commit lane. Call `commit` once ready to publish.
+    ///
+    /// The builder is consumed when preparation starts.
+    ///
+    /// ```compile_fail,E0382
+    /// use worth_query_declaration::facade::{
+    ///     application_operation::{
+    ///         ApplicationMutationBinding, ApplicationMutationIntent,
+    ///         ApplicationMutationScopeResolution,
+    ///     },
+    ///     application_program::ApplicationProgramDefinition,
+    ///     application_schema::ApplicationSchema,
+    /// };
+    /// use worth_query_execution::facade::{
+    ///     application_installation::WorthQueryProgramApplicationRuntime,
+    ///     runtime::ExecutionAllocationPolicy,
+    /// };
+    /// use worth_query_publication::facade::application_entry::
+    ///     WorthQueryApplicationMutationRequestWithIdempotency;
+    ///
+    /// fn prepare_twice<S, I, P>(
+    ///     request: WorthQueryApplicationMutationRequestWithIdempotency<'_, '_, '_, '_, S, I>,
+    ///     program: &WorthQueryProgramApplicationRuntime<S, P>,
+    ///     funding: ExecutionAllocationPolicy<'_, '_>,
+    /// ) where
+    ///     S: ApplicationSchema,
+    ///     I: ApplicationMutationIntent<S>,
+    ///     P: ApplicationProgramDefinition<S>,
+    ///     <I::Binding as ApplicationMutationBinding<S>>::Input: Clone + Send + Sync,
+    ///     <I::Binding as ApplicationMutationBinding<S>>::ScopeBinding:
+    ///         ApplicationMutationScopeResolution<
+    ///             S, <I::Binding as ApplicationMutationBinding<S>>::PrincipalIdentity,
+    ///         >,
+    /// {
+    ///     let _ = request.prepare_in_program(program, funding);
+    ///     let _ = request.prepare_in_program(program, funding);
+    /// }
+    /// ```
     pub fn prepare_in_program<'request, Program>(
-        &'request mut self,
+        self,
         application: &'application WorthQueryProgramApplicationRuntime<Schema, Program>,
         allocation_policy: ExecutionAllocationPolicy<'_, '_>,
     ) -> Result<
@@ -48,6 +85,8 @@ where
     >
     where
         Program: ApplicationProgramDefinition<Schema>,
+        'principal: 'request,
+        'key: 'request,
     {
         self.prepare_in_program_report(application, allocation_policy)
             .into_outcome()
@@ -55,7 +94,7 @@ where
 
     /// Reports decision work without releasing the candidate's unpublished result.
     pub fn prepare_in_program_report<'request, Program>(
-        &'request mut self,
+        self,
         application: &'application WorthQueryProgramApplicationRuntime<Schema, Program>,
         allocation_policy: ExecutionAllocationPolicy<'_, '_>,
     ) -> WorthQueryApplicationMutationAttemptReport<
@@ -72,6 +111,8 @@ where
     >
     where
         Program: ApplicationProgramDefinition<Schema>,
+        'principal: 'request,
+        'key: 'request,
     {
         match self.recorded_replay(allocation_policy, |phase, request, identities, staged| {
             let selected = request.select_program_owner(phase, application)?.selected;
@@ -112,7 +153,7 @@ where
     /// Prepare within the application's admitted phase. Allocation may narrow
     /// that request through a descendant lease; unrelated phases refuse before reads.
     pub fn prepare_in_program_report_in_advancement<'request, Program>(
-        &'request mut self,
+        self,
         phase: &AdvancementPhase<'_>,
         application: &'application WorthQueryProgramApplicationRuntime<Schema, Program>,
         allocation_policy: ExecutionAllocationPolicy<'_, '_>,
@@ -130,6 +171,8 @@ where
     >
     where
         Program: ApplicationProgramDefinition<Schema>,
+        'principal: 'request,
+        'key: 'request,
     {
         let mut work =
             worth_query_execution::facade::primary_graph::WorthQueryMutationHandlerWork::NotStarted;
@@ -145,7 +188,7 @@ where
     }
 
     pub(in crate::application_entry::mutation) fn prepare_in_program_with_work<'request, Program>(
-        &'request mut self,
+        self,
         phase: &AdvancementPhase<'_>,
         application: &'application WorthQueryProgramApplicationRuntime<Schema, Program>,
         decision_work: &mut worth_query_execution::facade::primary_graph::WorthQueryMutationHandlerWork,
@@ -162,6 +205,8 @@ where
     >
     where
         Program: ApplicationProgramDefinition<Schema>,
+        'principal: 'request,
+        'key: 'request,
     {
         self.prepare_in_program_using(
             phase,
@@ -177,7 +222,7 @@ where
     }
 
     pub(super) fn prepare_in_program_using<'request, Program>(
-        &'request mut self,
+        self,
         phase: &AdvancementPhase<'_>,
         application: &'application WorthQueryProgramApplicationRuntime<Schema, Program>,
         decision_work: &mut worth_query_execution::facade::primary_graph::WorthQueryMutationHandlerWork,
@@ -210,6 +255,8 @@ where
     >
     where
         Program: ApplicationProgramDefinition<Schema>,
+        'principal: 'request,
+        'key: 'request,
     {
         let super::super::selected_program::SelectedProgram {
             selected,

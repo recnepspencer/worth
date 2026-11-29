@@ -162,7 +162,7 @@ impl<S: Scenario> OperationHandler<S, Binding<S>> for Provider {
         &self,
         input: &Input,
         reader: &mut DecisionReader<'_, '_, '_, S, Binding<S>>,
-    ) -> HandlerResult<InitialTargets<S>, ()> {
+    ) -> Result<InitialTargets<S>, HandlerFailure<()>> {
         let result = (|| {
             let source = reader.resolve_entity(schema::id::<S>(), input.id)?;
             let source = reader.mutation_target(&source)?;
@@ -202,8 +202,8 @@ impl<S: Scenario> OperationHandler<S, Binding<S>> for Provider {
             })
         })();
         match result {
-            Ok(target) => HandlerResult::Completed(target),
-            Err(cause) => HandlerResult::ExecutionDenied(cause),
+            Ok(target) => Ok(target),
+            Err(cause) => Err(HandlerFailure::Execution(cause)),
         }
     }
     fn build_candidate(
@@ -211,9 +211,9 @@ impl<S: Scenario> OperationHandler<S, Binding<S>> for Provider {
         input: &Input,
         target: InitialTargets<S>,
         writer: &mut CandidateWriter<'_, S, Binding<S>>,
-    ) -> HandlerResult<(), ()> {
+    ) -> Result<(), HandlerFailure<()>> {
         let Some(id) = input.id.checked_mul(10).and_then(|id| id.checked_add(1)) else {
-            return HandlerResult::DomainDenied(());
+            return Err(HandlerFailure::Domain(()));
         };
         let build = (|| {
             let source = writer.projected_entity(&target.source)?;
@@ -303,8 +303,8 @@ impl<S: Scenario> OperationHandler<S, Binding<S>> for Provider {
             writer.create_output::<Cell<S>>(&cell)
         })();
         match build {
-            Ok(()) => HandlerResult::Completed(()),
-            Err(cause) => HandlerResult::ExecutionDenied(HandlerExecutionDenial::new(cause)),
+            Ok(()) => Ok(()),
+            Err(cause) => Err(HandlerFailure::Execution(HandlerExecutionDenial::new(cause))),
         }
     }
 }

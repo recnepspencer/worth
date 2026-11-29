@@ -44,8 +44,8 @@ where
         request: &WorthQueryApplicationRequest<'_, '_, '_, Schema>,
     ) -> FixedAdvance<Schema, Intent, Program, Root, Action> {
         let result = (|| {
-            let mut native = self.description.request_view(request, &self.installed_action);
-            let prepared = native.authorize_fixed_source::<Program, Root>(phase, &self.runtime, None)
+            let (native, staged) = self.description.request_view(request, &self.installed_action).stage();
+            let prepared = native.authorize_fixed_source::<Program, Root>(staged, phase, &self.runtime, None)
                 .map_err(Denial::Recovery)?;
             super::advance_replay::readmit_original(
                 &mut self.readmitted_recovery, &mut self.recovered, &mut self.cleanup,
@@ -83,8 +83,8 @@ where
             _ => unreachable!("dispatch owns original replay evidence"),
         };
         let admission = (|| {
-            let mut native = self.description.request_view(request, &self.installed_action);
-            let prepared = native.authorize_fixed_source::<Program, Root>(phase, &self.runtime, None)?;
+            let (native, staged) = self.description.request_view(request, &self.installed_action).stage();
+            let prepared = native.authorize_fixed_source::<Program, Root>(staged, phase, &self.runtime, None)?;
             let read = native.read_recovery_idempotency(phase, &prepared)?;
             super::advance_replay::require_replay_receipt(read, &original)?;
             Ok((prepared, original))

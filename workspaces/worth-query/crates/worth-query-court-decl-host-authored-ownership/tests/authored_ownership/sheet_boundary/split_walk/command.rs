@@ -46,7 +46,7 @@ impl<S: Scenario> OperationHandler<S, ExtendBinding<S>> for Handler {
         &self,
         input: &Extend,
         reader: &mut DecisionReader<'_, '_, '_, S, ExtendBinding<S>>,
-    ) -> HandlerResult<Targets<S>, ()> {
+    ) -> Result<Targets<S>, HandlerFailure<()>> {
         let result = (|| {
             let source = reader.resolve_entity(schema::id::<S>(), input.id)?;
             let second = reader.resolve_entity(ForkNumber::at("ForkNumber"), 2)?;
@@ -59,8 +59,8 @@ impl<S: Scenario> OperationHandler<S, ExtendBinding<S>> for Handler {
             ))
         })();
         match result {
-            Ok(targets) => HandlerResult::Completed(targets),
-            Err(cause) => HandlerResult::ExecutionDenied(cause),
+            Ok(targets) => Ok(targets),
+            Err(cause) => Err(HandlerFailure::Execution(cause)),
         }
     }
     fn build_candidate(
@@ -68,7 +68,7 @@ impl<S: Scenario> OperationHandler<S, ExtendBinding<S>> for Handler {
         _: &Extend,
         (source, second): Targets<S>,
         writer: &mut CandidateWriter<'_, S, ExtendBinding<S>>,
-    ) -> HandlerResult<(), ()> {
+    ) -> Result<(), HandlerFailure<()>> {
         let result = (|| {
             let source = writer.projected_entity(&source)?;
             let second = writer.projected_entity(&second)?;
@@ -82,8 +82,8 @@ impl<S: Scenario> OperationHandler<S, ExtendBinding<S>> for Handler {
             writer.create_output::<Created<S>>(&added)
         })();
         match result {
-            Ok(()) => HandlerResult::Completed(()),
-            Err(cause) => HandlerResult::ExecutionDenied(HandlerExecutionDenial::new(cause)),
+            Ok(()) => Ok(()),
+            Err(cause) => Err(HandlerFailure::Execution(HandlerExecutionDenial::new(cause))),
         }
     }
 }

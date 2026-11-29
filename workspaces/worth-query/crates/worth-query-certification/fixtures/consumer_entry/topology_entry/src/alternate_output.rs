@@ -15,7 +15,7 @@ use worth_query_host::facade::{
     },
     domain,
     primary_graph::{
-        CandidateWriter, DecisionReader, HandlerExecutionDenial, HandlerResult, OperationHandler,
+        CandidateWriter, DecisionReader, HandlerExecutionDenial, HandlerFailure, OperationHandler,
     },
 };
 
@@ -146,17 +146,17 @@ impl<Schema: TopologySchemaBinding> OperationHandler<Schema, AlternatePlanarOutp
         &self,
         input: &AlternatePlanarOutput,
         reader: &mut DecisionReader<'_, '_, '_, Schema, AlternatePlanarOutputBinding<Schema>>,
-    ) -> HandlerResult<worth_query_consumer_values::PositiveLength, PlanarMutationDenial> {
+    ) -> Result<worth_query_consumer_values::PositiveLength, HandlerFailure<PlanarMutationDenial>> {
         let anchor = match reader.resolve_entity(BodyKey::at("BodyKey"), input.output_key.clone()) {
             Ok(anchor) => anchor,
-            Err(error) => return HandlerResult::ExecutionDenied(error),
+            Err(error) => return Err(HandlerFailure::Execution(error)),
         };
         let y = match reader.field(&anchor, PositionY::at("PositionY")) {
             Ok(Some(y)) => y,
             Ok(None) => {
-                return HandlerResult::DomainDenied(PlanarMutationDenial::MissingCoordinate)
+                return Err(HandlerFailure::Domain(PlanarMutationDenial::MissingCoordinate))
             }
-            Err(error) => return HandlerResult::ExecutionDenied(error),
+            Err(error) => return Err(HandlerFailure::Execution(error)),
         };
         if input.output_key.starts_with(SURVEYED_OUTPUT_KEY_PREFIX) {
             // The length the commit replaces is the basis of that write.
@@ -164,10 +164,10 @@ impl<Schema: TopologySchemaBinding> OperationHandler<Schema, AlternatePlanarOutp
                 .field(&anchor, Length::at("Length"))
                 .and_then(|_| super::handler::survey_standing_length(reader, above(y)));
             if let Err(error) = surveyed {
-                return HandlerResult::ExecutionDenied(error);
+                return Err(HandlerFailure::Execution(error));
             }
         }
-        HandlerResult::Completed(y)
+        Ok(y)
     }
 
     fn build_candidate(
@@ -175,17 +175,17 @@ impl<Schema: TopologySchemaBinding> OperationHandler<Schema, AlternatePlanarOutp
         input: &AlternatePlanarOutput,
         y: worth_query_consumer_values::PositiveLength,
         writer: &mut CandidateWriter<'_, Schema, AlternatePlanarOutputBinding<Schema>>,
-    ) -> HandlerResult<PlanarAdjustmentResult, PlanarMutationDenial> {
+    ) -> Result<PlanarAdjustmentResult, HandlerFailure<PlanarMutationDenial>> {
         let anchor = match writer.resolve_entity(BodyKey::at("BodyKey"), input.output_key.clone()) {
             Ok(anchor) => anchor,
             Err(error) => {
-                return HandlerResult::ExecutionDenied(HandlerExecutionDenial::new(error))
+                return Err(HandlerFailure::Execution(HandlerExecutionDenial::new(error)))
             }
         };
         if input.output_key.starts_with(SURVEYED_OUTPUT_KEY_PREFIX)
             && let Err(error) = writer.write_field(&anchor, Length::at("Length"), above(y))
         {
-            return HandlerResult::ExecutionDenied(HandlerExecutionDenial::new(error));
+            return Err(HandlerFailure::Execution(HandlerExecutionDenial::new(error)));
         }
         let y = if input.output_key.contains(RAISED_OUTPUT_KEY_MARKER) {
             above(y)
@@ -193,13 +193,13 @@ impl<Schema: TopologySchemaBinding> OperationHandler<Schema, AlternatePlanarOutp
             y
         };
         if let Err(error) = writer.write_field(&anchor, PositionY::at("PositionY"), y) {
-            return HandlerResult::ExecutionDenied(HandlerExecutionDenial::new(error));
+            return Err(HandlerFailure::Execution(HandlerExecutionDenial::new(error)));
         }
         match writer.preserve_output::<PlanarAnchorOutput<Schema>>(&anchor) {
-            Ok(()) => HandlerResult::Completed(PlanarAdjustmentResult {
+            Ok(()) => Ok(PlanarAdjustmentResult {
                 changed_vertices: 0,
             }),
-            Err(error) => HandlerResult::ExecutionDenied(HandlerExecutionDenial::new(error)),
+            Err(error) => Err(HandlerFailure::Execution(HandlerExecutionDenial::new(error))),
         }
     }
 }
