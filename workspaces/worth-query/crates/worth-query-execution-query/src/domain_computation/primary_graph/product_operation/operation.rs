@@ -30,29 +30,7 @@ impl<'runtime, Schema: ApplicationSchema> WorthQuerySelectedProductOperation<'ru
         principal: &WorthQueryAuthenticatedPrincipal<Schema, Principal, PrincipalIdentity>,
         scope: &WorthQueryApplicationEntityIdentity<Schema, Scope>,
         operation: &WorthQueryInstalledApplicationOperation<Schema, Operation, Input>,
-        preconditions: TypedMutationPreconditions<Schema, Operation, Scope>,
-        request: &WorthQueryRequestScope,
-    ) -> Result<
-        WorthQueryAdmittedApplicationOperation<Schema, Operation, Input, Scope>,
-        WorthQueryOperationAuthorizationDenial,
-    > {
-        self.authorize_borrowed_operation(
-            phase,
-            principal,
-            scope,
-            operation,
-            &preconditions,
-            request,
-        )
-    }
-
-    pub fn authorize_borrowed_operation<Principal, PrincipalIdentity, Operation, Input, Scope>(
-        &self,
-        phase: &crate::domain_computation::primary_graph::WorthQueryAdvancementPhase<'_>,
-        principal: &WorthQueryAuthenticatedPrincipal<Schema, Principal, PrincipalIdentity>,
-        scope: &WorthQueryApplicationEntityIdentity<Schema, Scope>,
-        operation: &WorthQueryInstalledApplicationOperation<Schema, Operation, Input>,
-        preconditions: &TypedMutationPreconditions<Schema, Operation, Scope>,
+        preconditions: impl std::borrow::Borrow<TypedMutationPreconditions<Schema, Operation, Scope>>,
         request: &WorthQueryRequestScope,
     ) -> Result<
         WorthQueryAdmittedApplicationOperation<Schema, Operation, Input, Scope>,

@@ -13,7 +13,6 @@ use super::FamilySourceValue;
 use super::WorthQueryOutputDemandDenial;
 use super::WorthQueryOutputDemandDenialKind;
 use super::WorthQueryProducerOutputFamily;
-use crate::domain_computation::primary_graph::application_query::FreshQueryPermissionStop;
 use crate::domain_computation::primary_graph::product_operation::SelectedQueryBasisRetentionStop;
 use crate::domain_computation::primary_graph::WorthQueryApplicationOutputDemandSource;
 use crate::domain_computation::primary_graph::WorthQueryApplicationProjection;
@@ -161,13 +160,7 @@ where
             controls,
             |permission| inspect(permission, &read_commit, &source_reader),
         )
-        .map_err(|stop| match stop {
-                FreshQueryPermissionStop::Principal(stop) => principal_denial(stop),
-                FreshQueryPermissionStop::Scope(stop) => scope_denial(stop),
-                FreshQueryPermissionStop::Query(stop) => query_admission_denial(stop),
-                // The callback owns D execution/projection, with its original posture.
-                FreshQueryPermissionStop::Inspect(stop) => return stop,
-        })
+        .map_err(|stop| stop.into_denial(principal_denial, scope_denial, query_admission_denial))
 }
 
 fn principal_denial(stop: WorthQueryPrincipalResolutionDenial) -> WorthQueryOutputDemandDenial {

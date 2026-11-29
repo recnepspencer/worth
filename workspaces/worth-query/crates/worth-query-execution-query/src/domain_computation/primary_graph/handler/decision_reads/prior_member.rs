@@ -19,16 +19,12 @@ where
         Family::Entity: OperationReads<Binding::Operation>,
         Action: WorthQueryApplicationOutputAction,
     {
-        let _execution = self.execution().execution_request().map_err(|cause| {
-            HandlerExecutionDenial::new(
-                crate::domain_computation::primary_graph::WorthQueryAdvancementDenial::Resource(
-                    cause,
-                ),
-            )
-        })?;
-        self.reader
-            .prior_output_member::<PriorBinding, Family, Action>(suffix)
-            .map_err(HandlerExecutionDenial::new)
+        self.with_execution_request(HandlerExecutionDenial::new, |reader| {
+            reader
+                .reader
+                .prior_output_member::<PriorBinding, Family, Action>(suffix)
+                .map_err(HandlerExecutionDenial::new)
+        })
     }
 
     /// A missing prior binding yields `None`; missing or invalid members in a
@@ -47,15 +43,11 @@ where
         Family::Entity: OperationReads<Binding::Operation>,
         Action: WorthQueryApplicationOutputAction,
     {
-        let _execution = self.execution().execution_request().map_err(|cause| {
-            HandlerExecutionDenial::new(
-                crate::domain_computation::primary_graph::WorthQueryAdvancementDenial::Resource(
-                    cause,
-                ),
-            )
-        })?;
-        self.reader
-            .prior_output_member_if_present::<PriorBinding, Family, Action>(suffix)
-            .map_err(HandlerExecutionDenial::new)
+        self.with_execution_request(HandlerExecutionDenial::new, |reader| {
+            reader
+                .reader
+                .prior_output_member_if_present::<PriorBinding, Family, Action>(suffix)
+                .map_err(HandlerExecutionDenial::new)
+        })
     }
 }

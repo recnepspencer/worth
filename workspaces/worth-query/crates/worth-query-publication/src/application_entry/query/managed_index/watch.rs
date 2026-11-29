@@ -1,7 +1,11 @@
 //! Bound requests authorize every whole-Parent opening and refresh independently.
+use super::governed::Scope;
 use super::*;
-mod governed_next;
-mod governed_open;
+use crate::application_entry::query::governance::QueryGovernance;
+use worth_query_declaration::facade::{
+    application_capability::{ApplicationCapabilityRef, ApplicationCapabilityRequest},
+    application_schema::{ApplicationOperationMarkerIdentity, ApplicationOperationRef},
+};
 mod revocation;
 use std::sync::Arc;
 use worth_query_execution::facade::primary_graph::{
@@ -83,17 +87,15 @@ where
             WorthQueryApplicationProjection<Schema, Query<Schema, Intent::Binding>>,
     {
         self.with_admitted_query(phase, |application, binding, external, plan| {
-            application
-                .open_application_managed_index_watch::<Intent::Binding, I>(
-                    phase, binding, external, plan, options, wake,
-                )
-                .map(|(read, watch)| {
-                    (
-                        publish_application_result(read.into_admitted_disclosed()),
-                        watch,
-                    )
-                })
-                .map_err(WorthQueryApplicationRequestQueryDenial::ManagedIndex)
+            open_admitted_watch::<Schema, Intent::Binding, I>(
+                phase,
+                application,
+                binding,
+                external,
+                plan,
+                options,
+                wake,
+            )
         })
     }
 
@@ -195,6 +197,118 @@ where
         });
         revocation::cancel_if_revoked(watch, outcome)
     }
+
+    /// Opens a complete maintained Parent watch after fresh current capability admission.
+    pub fn watch_index_governed<I, Capability, Operation, Input>(
+        self,
+        capability: ApplicationCapabilityRef<Schema, Capability>,
+        operation: ApplicationOperationRef<Schema, Operation, Input>,
+        input: Input,
+    ) -> Result<OpenedWatch<Schema, Intent::Binding, I>, WorthQueryApplicationRequestQueryDenial>
+    where
+        <Intent::Binding as ApplicationQueryBinding<Schema>>::ScopeBinding:
+            ApplicationQueryScopeResolution<
+                Schema,
+                <Intent::Binding as ApplicationQueryBinding<Schema>>::PrincipalIdentity,
+            >,
+        Row<Schema, Intent::Binding>:
+            WorthQueryApplicationProjection<Schema, Query<Schema, Intent::Binding>>,
+        I: ApplicationManagedIndexBinding<Schema>,
+        Operation: ApplicationOperationMarkerIdentity<Schema> + 'static,
+        Operation::InputBinding: ApplicationStructuredValueBinding<Value = Input>,
+        Input: ApplicationCapabilityRequest<Schema, Capability, Scope = Scope<Schema, Intent>>
+            + 'static,
+    {
+        let governance = QueryGovernance::Capability {
+            capability,
+            operation,
+            input,
+        };
+        let application = self.application;
+        let request = self.scope;
+        let mut completed = None;
+        let advancement = application
+            .with_application_advancement(request, |phase| {
+                if self.retained.is_some() {
+                    completed = Some(Err(WorthQueryApplicationRequestQueryDenial::RequestMode));
+                    return;
+                }
+                completed = Some(self.with_admitted_governed_query(
+                    &phase,
+                    governance,
+                    |application, binding, external, plan| {
+                        open_admitted_watch::<Schema, Intent::Binding, I>(
+                            &phase,
+                            application,
+                            binding,
+                            external,
+                            plan,
+                            None,
+                            None,
+                        )
+                    },
+                ));
+            })
+            .map_err(WorthQueryApplicationRequestQueryDenial::ExecutionRequest);
+        completion::completed_effect(advancement, completed)
+    }
+
+    /// Freshly admits capability and Parent READ before inspecting or acknowledging notifications.
+    pub fn next_watch_governed<I, Capability, Operation, Input>(
+        self,
+        watch: &mut WorthQueryManagedIndexWatch<Schema, I>,
+        capability: ApplicationCapabilityRef<Schema, Capability>,
+        operation: ApplicationOperationRef<Schema, Operation, Input>,
+        input: Input,
+    ) -> Result<
+        WorthQueryManagedIndexWatchOutcome<
+            Query<Schema, Intent::Binding>,
+            Row<Schema, Intent::Binding>,
+        >,
+        WorthQueryApplicationRequestQueryDenial,
+    >
+    where
+        <Intent::Binding as ApplicationQueryBinding<Schema>>::ScopeBinding:
+            ApplicationQueryScopeResolution<
+                Schema,
+                <Intent::Binding as ApplicationQueryBinding<Schema>>::PrincipalIdentity,
+            >,
+        Row<Schema, Intent::Binding>:
+            WorthQueryApplicationProjection<Schema, Query<Schema, Intent::Binding>>,
+        I: ApplicationManagedIndexBinding<Schema>,
+        Operation: ApplicationOperationMarkerIdentity<Schema> + 'static,
+        Operation::InputBinding: ApplicationStructuredValueBinding<Value = Input>,
+        Input: ApplicationCapabilityRequest<Schema, Capability, Scope = Scope<Schema, Intent>>
+            + 'static,
+    {
+        let application = self.application;
+        let request = self.scope;
+        let mut completed = None;
+        let advancement = application
+            .with_application_advancement(request, |phase| {
+                if self.retained.is_some() {
+                    completed = Some(Err(WorthQueryApplicationRequestQueryDenial::RequestMode));
+                    return;
+                }
+                completed = Some(self.with_admitted_governed_query(
+                    &phase,
+                    QueryGovernance::Capability {
+                        capability,
+                        operation,
+                        input,
+                    },
+                    |application, binding, external, plan| {
+                        application
+                            .next_application_managed_index_watch::<Intent::Binding, I>(
+                                &phase, binding, external, plan, watch,
+                            )
+                            .map_err(WorthQueryApplicationRequestQueryDenial::ManagedIndex)
+                    },
+                ));
+            })
+            .map_err(WorthQueryApplicationRequestQueryDenial::ExecutionRequest);
+        revocation::cancel_if_revoked(watch, finish_next(advancement, completed))
+    }
 }
 
 fn finish_next<Q, R>(
@@ -213,4 +327,30 @@ fn finish_next<Q, R>(
         (Ok(()), Some(outcome)) => outcome,
         (Ok(()), None) => unreachable!("completed advancement ran the managed watch body"),
     }
+}
+
+fn open_admitted_watch<S, B, I>(
+    phase: &AdvancementPhase<'_>,
+    application: &WorthQueryPrimaryGraphApplicationRuntime<S>,
+    binding: &worth_query_installation::facade::WorthQueryInstalledApplicationQueryBinding<S, B>,
+    external: &WorthQueryAuthenticatedExternalPrincipal<S>,
+    plan: crate::application_entry::query::admitted::RequestPlan<'_, S, B>,
+    options: Option<BridgeLiveSubscriptionOptions>,
+    wake: Option<Arc<BridgeLiveSubscriptionWake>>,
+) -> Result<OpenedWatch<S, B, I>, WorthQueryApplicationRequestQueryDenial>
+where
+    S: ApplicationSchema,
+    B: ApplicationQueryBinding<S>,
+    I: ApplicationManagedIndexBinding<S>,
+    Row<S, B>: WorthQueryApplicationProjection<S, Query<S, B>>,
+{
+    application
+        .open_application_managed_index_watch::<B, I>(phase, binding, external, plan, options, wake)
+        .map(|(read, watch)| {
+            (
+                publish_application_result(read.into_admitted_disclosed()),
+                watch,
+            )
+        })
+        .map_err(WorthQueryApplicationRequestQueryDenial::ManagedIndex)
 }

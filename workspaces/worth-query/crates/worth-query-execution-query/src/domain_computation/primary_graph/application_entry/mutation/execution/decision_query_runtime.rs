@@ -78,12 +78,15 @@ impl<S: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<S> {
         };
         let request = admission.publication_request().clone();
         let access = SourceQueryReaderAccess::ordinary(self, &shared, principal, &request);
-        match self.prepare_mutation_handler_plan_with_source_access::<B>(
+        match self.prepare_mutation_handler_plan_on_basis::<B>(
             phase,
             identities,
             principal_identity,
             Some(&access),
             admission,
+            None,
+            None,
+            None,
             || {},
             allocation,
         ) {

@@ -32,6 +32,7 @@ pub use worth_query_execution::facade::primary_graph::WorthQueryCompletedOrigina
 pub use worth_query_execution::facade::primary_graph::WorthQueryCompletedReadOutputs;
 mod denial;
 mod elevation_approval;
+mod governance_command;
 mod elevation_close;
 mod elevation_request;
 mod lifecycle_idempotency;

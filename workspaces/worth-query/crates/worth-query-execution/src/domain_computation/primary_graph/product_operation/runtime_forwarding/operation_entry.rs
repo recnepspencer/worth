@@ -60,7 +60,15 @@ mod domain_computation_primary_graph_product_operation_operation {
             WorthQueryAdmittedApplicationOperation<Schema, Operation, Input, Scope>,
             WorthQueryOperationAuthorizationDenial,
         > {
-            self.inner.authorize_borrowed_operation::<Principal, PrincipalIdentity, Operation, Input, Scope>(phase, principal, scope, operation, preconditions, request)
+            self.inner
+                .authorize_operation::<Principal, PrincipalIdentity, Operation, Input, Scope>(
+                    phase,
+                    principal,
+                    scope,
+                    operation,
+                    preconditions,
+                    request,
+                )
         }
         pub fn admit_capability_access<Principal, PrincipalIdentity, Capability, Operation, Input>(&self, phase: &crate::domain_computation::primary_graph::WorthQueryAdvancementPhase<'_>, principal: &WorthQueryAuthenticatedPrincipal<Schema, Principal, PrincipalIdentity>, capability: &WorthQueryInstalledApplicationCapability<Schema, Capability, Operation, Input>, input: Input, request: &WorthQueryRequestScope) -> Result<
             WorthQueryAdmittedApplicationCapabilityAccess<Schema, Capability, Operation, Input>,

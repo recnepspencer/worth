@@ -4,7 +4,43 @@ use worth_query_declaration::facade::application_query::ApplicationQueryScopeBin
 use worth_query_execution::facade::primary_graph::WorthQueryAdmittedApplicationQueryPlan;
 use worth_query_installation::facade::WorthQueryInstalledApplicationQueryBinding;
 
-mod governed;
+use super::governance::{InstalledQueryGovernance, QueryGovernance};
+use worth_query_declaration::facade::{
+    application_capability::ApplicationCapabilityRequest,
+    application_query::ApplicationQueryParameterSet,
+    application_schema::ApplicationOperationMarkerIdentity,
+};
+use worth_query_execution::facade::primary_graph::{
+    WorthQueryApplicationQueryAdmissionDenial, WorthQueryAuthenticatedPrincipal,
+    WorthQueryOperationAuthorizationDenial, WorthQuerySelectedProductOperation,
+};
+
+type Scope<S, B> =
+    <<B as ApplicationQueryBinding<S>>::ScopeBinding as ApplicationQueryScopeBinding<S>>::Scope;
+type Principal<S, B> = WorthQueryAuthenticatedPrincipal<
+    S,
+    <B as ApplicationQueryBinding<S>>::Principal,
+    <B as ApplicationQueryBinding<S>>::PrincipalIdentity,
+>;
+
+struct QueryPlanInputs<'a, S, B>
+where
+    S: ApplicationSchema,
+    B: ApplicationQueryBinding<S>,
+{
+    selected: WorthQuerySelectedProductOperation<'a, S>,
+    retained: Option<WorthQuerySelectedProductOperation<'a, S>>,
+    binding: &'a WorthQueryInstalledApplicationQueryBinding<S, B>,
+    access: WorthQueryApplicationQueryAccessContext<
+        'a,
+        S,
+        B::Principal,
+        B::PrincipalIdentity,
+        Scope<S, B>,
+    >,
+    parameters: ApplicationQueryParameterSet<B::Query>,
+    controls: WorthQueryProductQueryControls<'a>,
+}
 
 pub(in crate::application_entry) type RequestPlan<'a, S, B> = WorthQueryAdmittedApplicationQueryPlan<
     'a, S, <B as ApplicationQueryBinding<S>>::Query,
@@ -24,6 +60,140 @@ where
     pub(in crate::application_entry) fn with_admitted_query<T>(
         self,
         phase: &AdvancementPhase<'_>,
+        perform: impl FnOnce(
+            &WorthQueryPrimaryGraphApplicationRuntime<Schema>,
+            &WorthQueryInstalledApplicationQueryBinding<Schema, Intent::Binding>,
+            &WorthQueryAuthenticatedExternalPrincipal<Schema>,
+            RequestPlan<'_, Schema, Intent::Binding>,
+        ) -> Result<T, WorthQueryApplicationRequestQueryDenial>,
+    ) -> Result<T, WorthQueryApplicationRequestQueryDenial>
+    where
+        <Intent::Binding as ApplicationQueryBinding<Schema>>::ScopeBinding:
+            ApplicationQueryScopeResolution<
+                Schema,
+                <Intent::Binding as ApplicationQueryBinding<Schema>>::PrincipalIdentity,
+            >,
+    {
+        self.with_query_plan(
+            phase,
+            QueryGovernance::<Schema, (), (), ()>::Ordinary,
+            |_, _, _| Ok(()),
+            |QueryPlanInputs {
+                 selected,
+                 retained,
+                 binding,
+                 access,
+                 parameters,
+                 controls,
+             },
+             ()| {
+                match retained {
+                    Some(retained) => selected.admit_retained_application_query(
+                        phase,
+                        retained,
+                        binding.query(),
+                        &access,
+                        parameters,
+                        controls,
+                    ),
+                    None => selected.admit_application_query(
+                        phase,
+                        binding.query(),
+                        &access,
+                        parameters,
+                        controls,
+                    ),
+                }
+            },
+            perform,
+        )
+    }
+
+    pub(super) fn with_admitted_governed_query<
+        Capability,
+        Operation,
+        Input,
+        T,
+    >(
+        self,
+        phase: &AdvancementPhase<'_>,
+        governance: QueryGovernance<'_, Schema, Capability, Operation, Input>,
+        perform: impl FnOnce(
+            &WorthQueryPrimaryGraphApplicationRuntime<Schema>,
+            &WorthQueryInstalledApplicationQueryBinding<Schema, Intent::Binding>,
+            &WorthQueryAuthenticatedExternalPrincipal<Schema>,
+            RequestPlan<'_, Schema, Intent::Binding>,
+        ) -> Result<T, WorthQueryApplicationRequestQueryDenial>,
+    ) -> Result<T, WorthQueryApplicationRequestQueryDenial>
+    where
+        <Intent::Binding as ApplicationQueryBinding<Schema>>::ScopeBinding:
+            ApplicationQueryScopeResolution<
+                Schema,
+                <Intent::Binding as ApplicationQueryBinding<Schema>>::PrincipalIdentity,
+            >,
+        Operation: ApplicationOperationMarkerIdentity<Schema> + 'static,
+        Operation::InputBinding: ApplicationStructuredValueBinding<Value = Input>,
+        Input: ApplicationCapabilityRequest<Schema, Capability, Scope = Scope<Schema, Intent::Binding>>
+            + 'static,
+    {
+        let request = self.scope;
+        self.with_query_plan(
+            phase,
+            governance,
+            |installed, selected, principal| {
+                installed
+                    .expect("governed query requires capability")
+                    .admit(selected, phase, principal, request)
+            },
+            |QueryPlanInputs {
+                 selected,
+                 retained,
+                 binding,
+                 access,
+                 parameters,
+                 controls,
+             },
+             capability| {
+                match retained {
+                    Some(retained) => selected.admit_retained_governed_application_query(
+                        phase,
+                        retained,
+                        binding.query(),
+                        &access,
+                        capability,
+                        parameters,
+                        controls,
+                    ),
+                    None => selected.admit_governed_application_query(
+                        phase,
+                        binding.query(),
+                        &access,
+                        capability,
+                        parameters,
+                        controls,
+                    ),
+                }
+            },
+            perform,
+        )
+    }
+
+    fn with_query_plan<T, C, O, I, A>(
+        self,
+        phase: &AdvancementPhase<'_>,
+        governance: QueryGovernance<'_, Schema, C, O, I>,
+        admit_capability: impl FnOnce(
+            Option<InstalledQueryGovernance<'_, Schema, C, O, I>>,
+            &WorthQuerySelectedProductOperation<'_, Schema>,
+            &Principal<Schema, Intent::Binding>,
+        ) -> Result<A, WorthQueryOperationAuthorizationDenial>,
+        admit_plan: impl for<'plan> FnOnce(
+            QueryPlanInputs<'plan, Schema, Intent::Binding>,
+            A,
+        ) -> Result<
+            RequestPlan<'plan, Schema, Intent::Binding>,
+            WorthQueryApplicationQueryAdmissionDenial,
+        >,
         perform: impl FnOnce(
             &WorthQueryPrimaryGraphApplicationRuntime<Schema>,
             &WorthQueryInstalledApplicationQueryBinding<Schema, Intent::Binding>,
@@ -71,6 +241,10 @@ where
             ),
             None => None,
         };
+        let ordinary = matches!(governance, QueryGovernance::Ordinary);
+        let governance = governance
+            .install(self.application)
+            .map_err(WorthQueryApplicationRequestQueryDenial::CapabilityInstallation)?;
         let principal = selected
             .resolve_authenticated_principal(
                 phase,
@@ -80,6 +254,8 @@ where
                 WorthQueryPrincipalResolutionMode::Ordinary,
             )
             .map_err(WorthQueryApplicationRequestQueryDenial::PrincipalResolution)?;
+        let authority = admit_capability(governance, &selected, &principal)
+            .map_err(WorthQueryApplicationRequestQueryDenial::CapabilityAdmission)?;
         let (scope_field, scope_value) =
             scope_binding.into_field_parts(principal.principal_identity());
         let scope = selected
@@ -97,25 +273,19 @@ where
         let maximum_results = limits.maximum_results().min(query_maximum);
 
         let controls = WorthQueryProductQueryControls::new(maximum_results, self.scope);
-        let plan = match retained {
-            Some(retained) => selected.admit_retained_application_query(
-                phase,
+        let plan = admit_plan(
+            QueryPlanInputs {
+                selected,
                 retained,
-                binding.query(),
-                &access,
+                binding: &binding,
+                access,
                 parameters,
                 controls,
-            ),
-            None => selected.admit_application_query(
-                phase,
-                binding.query(),
-                &access,
-                parameters,
-                controls,
-            ),
-        }
+            },
+            authority,
+        )
         .map_err(WorthQueryApplicationRequestQueryDenial::Admission)?;
-        let plan = if self.retain_expression_context {
+        let plan = if ordinary && self.retain_expression_context {
             plan.retain_expression_context()
         } else {
             plan

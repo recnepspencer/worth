@@ -84,7 +84,7 @@ fn reject_overlap<S>(
     let _memory = execution.reserve(bytes).map_err(resource)?;
     execution.decision_stage(|context|{
         let work=u64::try_from(count).ok().and_then(|n|n.checked_mul(u64::from(usize::BITS-count.leading_zeros())+1)).ok_or_else(overflow)?;
-        context.checkpoint(work).map_err(|cause|HandlerExecutionDenial::new(crate::domain_computation::primary_graph::application_contribution::advancement_denial(worth_execution::WorkCeilingDenial::Stopped(cause))))?;
+        context.checkpoint(work).map_err(|cause|HandlerExecutionDenial::new(crate::domain_computation::primary_graph::application_contribution::advancement_kernel_stop(cause)))?;
         let mut selected=Vec::with_capacity(count);
         selected.extend(batches.iter().flat_map(|batch|batch.targets.iter().map(|(_,target)|target.entity_id())));
         selected.sort_unstable();

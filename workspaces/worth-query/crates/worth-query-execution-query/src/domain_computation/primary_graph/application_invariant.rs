@@ -19,6 +19,7 @@ pub use worth_relational::facade::runtime::CustomInvariantInterruption;
 pub use worth_relational::facade::runtime::CustomInvariantNameReadDenial;
 
 pub mod content_fields;
+mod member_name_bytes;
 mod prepared_scope;
 mod program_selection;
 mod read_observation;

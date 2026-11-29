@@ -103,12 +103,7 @@ where
                 operation(plan, metadata).map_err(FreshQueryPermissionStop::Inspect)
             },
         )
-        .map_err(|cause| match cause {
-            FreshQueryPermissionStop::Principal(cause) => Denial::Principal(cause),
-            FreshQueryPermissionStop::Scope(cause) => Denial::Scope(cause),
-            FreshQueryPermissionStop::Query(cause) => Denial::Query(cause),
-            FreshQueryPermissionStop::Inspect(cause) => cause,
-        })
+        .map_err(|cause| cause.into_denial(Denial::Principal, Denial::Scope, Denial::Query))
 }
 
 fn request_for<'scope, Schema: ApplicationSchema>(

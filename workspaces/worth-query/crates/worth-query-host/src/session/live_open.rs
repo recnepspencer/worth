@@ -7,13 +7,14 @@ use worth_query_declaration::facade::{
     },
     application_schema::ApplicationSchema,
 };
+use worth_query_execution::facade::application_contribution::WorthQueryAdvancementPhase;
 use worth_query_execution::facade::primary_graph::{
     BackpressurePosture, BridgeLiveSubscriptionOptions, BridgeLiveSubscriptionWake,
     DeliveryCoalescing, WorthQueryApplicationProjection,
 };
 use worth_query_publication::facade::application_entry::{
     WorthQueryApplicationLiveLimits, WorthQueryApplicationLiveOpenRequestDenial,
-    WorthQueryApplicationWholeResultLiveSubscription,
+    WorthQueryApplicationQueryRequest, WorthQueryApplicationWholeResultLiveSubscription,
 };
 
 use super::{QueryBinding, QueryMarker, QueryRow, WorthQueryHostSession};
@@ -96,6 +97,23 @@ where
             >,
         QueryRow<Schema, Intent>: WorthQueryApplicationProjection<Schema, QueryMarker<Schema, Intent>>,
 {
+        self.open_live_query(intent, |query, phase, limits| {
+            query.subscribe_whole_result_in_advancement(phase, limits)
+        })
+    }
+
+    pub(super) fn open_live_query<Intent, Output>(
+        &self,
+        intent: Intent,
+        open: impl FnOnce(
+            WorthQueryApplicationQueryRequest<'home, '_, '_, Schema, Intent>,
+            &WorthQueryAdvancementPhase<'_>,
+            WorthQueryApplicationLiveLimits,
+        ) -> Result<Output, WorthQueryApplicationLiveOpenRequestDenial>,
+    ) -> Result<Output, WorthQueryApplicationLiveOpenRequestDenial>
+    where
+        Intent: ApplicationQueryIntent<Schema>,
+    {
         let scope = self.fresh_scope();
         let principal = self.call_principal();
         let request = self.request_as(&principal, &scope);
@@ -105,9 +123,7 @@ where
             None => query_req,
         };
         let limits = self.resolved_live_limits::<Intent>();
-        self.with_funded_advancement(&scope, |phase| {
-            query_req.subscribe_whole_result_in_advancement(&phase, limits)
-        })
-        .map_err(WorthQueryApplicationLiveOpenRequestDenial::ExecutionRequest)?
+        self.with_funded_advancement(&scope, |phase| open(query_req, &phase, limits))
+            .map_err(WorthQueryApplicationLiveOpenRequestDenial::ExecutionRequest)?
     }
 }

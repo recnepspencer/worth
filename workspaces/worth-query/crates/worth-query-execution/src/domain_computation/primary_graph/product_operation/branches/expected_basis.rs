@@ -101,9 +101,7 @@ fn check_live(
 ) -> Result<(), WorthQueryExpectedProductBasisSelectionDenial> {
     execution.check_live().map_err(|stop| {
         WorthQueryExpectedProductBasisSelectionDenial::Stopped(
-            crate::domain_computation::primary_graph::application_contribution::advancement_denial(
-                worth_execution::WorkCeilingDenial::Stopped(stop),
-            ),
+            worth_query_execution_query::facade::domain_computation::primary_graph::application_contribution::advancement_kernel_stop(stop),
         )
     })
 }

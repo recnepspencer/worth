@@ -35,22 +35,12 @@ impl ApplicationInvariantAdmissionAccess {
         budget.check_live().map_err(retention_denial)?;
         // Hash and full equality examine semantic projected names. The original
         // source meter pays for that real key work at every membership lookup.
-        let bytes = match &root {
-            NativeMemberKey::Entity(_) => 0,
-            NativeMemberKey::Projected(member) => member
-                .domain
-                .schema
-                .0
-                .len()
-                .checked_add(member.domain.name.len())
-                .and_then(|n| n.checked_add(member.case.len()))
-                .ok_or_else(|| {
-                    WorthQueryInvariantAccessDenial::new(
-                        WorthQueryInvariantAccessDenialKind::WorkBudgetExceeded,
-                        "derived member key size",
-                    )
-                })?,
-        };
+        let bytes = super::super::member_name_bytes::member_name_bytes(&root).ok_or_else(|| {
+            WorthQueryInvariantAccessDenial::new(
+                WorthQueryInvariantAccessDenialKind::WorkBudgetExceeded,
+                "derived member key size",
+            )
+        })?;
         match self {
             Self::Planning(admission) => {
                 let mut admission = admission

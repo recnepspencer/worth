@@ -277,9 +277,7 @@ impl<'runtime, Schema: ApplicationSchema> WorthQueryExpectedProductBranch<'runti
         stop: worth_execution::MapKernelStop,
     ) -> WorthQueryExpectedProductBranchAdoptionFailure<'runtime, Schema> {
         let denial =
-            crate::domain_computation::primary_graph::application_contribution::advancement_denial(
-                worth_execution::WorkCeilingDenial::Stopped(stop),
-            );
+            worth_query_execution_query::facade::domain_computation::primary_graph::application_contribution::advancement_kernel_stop(stop);
         self.adoption_failed(WorthQueryExpectedProductBranchAdoptionDenial::Stopped(
             denial,
         ))

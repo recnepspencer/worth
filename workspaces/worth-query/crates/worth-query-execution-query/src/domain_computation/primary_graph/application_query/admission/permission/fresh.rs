@@ -35,6 +35,23 @@ pub enum FreshQueryPermissionStop<E> {
     Inspect(E),
 }
 
+impl<E> FreshQueryPermissionStop<E> {
+    /// Project each original owner denial into the caller's terminal contract.
+    pub fn into_denial(
+        self,
+        principal: impl FnOnce(WorthQueryPrincipalResolutionDenial) -> E,
+        scope: impl FnOnce(WorthQueryEntityResolutionDenial) -> E,
+        query: impl FnOnce(WorthQueryApplicationQueryAdmissionDenial) -> E,
+    ) -> E {
+        match self {
+            Self::Principal(cause) => principal(cause),
+            Self::Scope(cause) => scope(cause),
+            Self::Query(cause) => query(cause),
+            Self::Inspect(cause) => cause,
+        }
+    }
+}
+
 impl<Schema: ApplicationSchema> WorthQueryPrimaryGraphApplicationRuntime<Schema> {
     /// Resolve the installed principal and original descriptive scope on this
     /// selected root, prepare the retained source, and consume permission in

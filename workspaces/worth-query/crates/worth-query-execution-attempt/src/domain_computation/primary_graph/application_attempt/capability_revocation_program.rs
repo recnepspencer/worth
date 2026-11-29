@@ -14,9 +14,9 @@ use super::{
 };
 use crate::domain_computation::primary_graph::WorthQueryApplicationEntityIdentity;
 
-/// Exact `Active -> Revoked` effect minted only from Query-owned transition authority.
-pub struct WorthQueryCapabilityRevocationProgram<Schema, Operation, Input, Scope> {
-    program: WorthQueryApplicationEffectProgram<Schema, Operation, Input, Scope>,
+super::governance_materialization::governance_program! {
+    /// Exact `Active -> Revoked` effect minted only from Query-owned transition authority.
+    WorthQueryCapabilityRevocationProgram
 }
 
 impl<Schema, Operation, Input, Scope>
@@ -50,41 +50,8 @@ impl<Schema, Operation, Input, Scope>
             fields: BTreeMap::from([(binding.status().clone(), binding.revoked().clone())]),
         };
         Ok(WorthQueryCapabilityRevocationProgram {
-            program: WorthQueryApplicationEffectProgram {
-                savepoint_transaction: None,
-                synchronous_outputs: Vec::new(),
-            authored_stages: Vec::new(),
-            producer_round_limits: crate::domain_computation::primary_graph::application_contribution::producer::synchronous_outputs::default_producer_round_bounds(),
-                read_set: self,
-                effects: vec![effect],
-                conditional_definition: None,
-            effect_posture: crate::domain_computation::provider_session::WorthQueryApplicationEffectPosture::Application,
-            persistent_names: Default::default(),
-            output_correspondence: Default::default(),
-            retain_output_demand_observation: false,
-            retain_client_observation: false,
-            producer_required_invariants: &[],
-            output_currentness_facts: None,
-            content_attachments: Default::default(),
-            },
+            program: self.materialize_governance_program(vec![effect]),
         })
-    }
-}
-
-impl<Schema, Operation, Input, Scope>
-    WorthQueryCapabilityRevocationProgram<Schema, Operation, Input, Scope>
-{
-    #[inline]
-    pub(crate) fn application_program(
-        &self,
-    ) -> &WorthQueryApplicationEffectProgram<Schema, Operation, Input, Scope> {
-        &self.program
-    }
-
-    pub(crate) fn into_inner(
-        self,
-    ) -> WorthQueryApplicationEffectProgram<Schema, Operation, Input, Scope> {
-        self.program
     }
 }
 

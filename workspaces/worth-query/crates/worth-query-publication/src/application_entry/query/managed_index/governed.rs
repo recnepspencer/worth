@@ -1,5 +1,6 @@
 //! Governed registration and reconstruction use the ordinary capability owner.
 use super::*;
+use crate::application_entry::query::governance::QueryGovernance;
 use worth_query_declaration::facade::{
     application_capability::{ApplicationCapabilityRef, ApplicationCapabilityRequest},
     application_schema::{ApplicationOperationMarkerIdentity, ApplicationOperationRef},
@@ -31,7 +32,11 @@ where
         Input: ApplicationCapabilityRequest<Schema, Capability, Scope = Scope<Schema, Intent>>
             + 'static,
     {
-        self.open_index_with_approval(None, capability, operation, input)
+        self.open_index_with_approval(QueryGovernance::Capability {
+            capability,
+            operation,
+            input,
+        })
     }
 
     /// Opens the shared registration after a genuine approval and current capability admission.
@@ -49,15 +54,17 @@ where
         Input: ApplicationCapabilityRequest<Schema, Capability, Scope = Scope<Schema, Intent>>
             + 'static,
     {
-        self.open_index_with_approval(Some(approved), capability, operation, input)
+        self.open_index_with_approval(QueryGovernance::ApprovedElevation {
+            approved,
+            capability,
+            operation,
+            input,
+        })
     }
 
     fn open_index_with_approval<I, Capability, Operation, Input>(
         self,
-        approved: Option<&WorthQueryApprovedElevation>,
-        capability: ApplicationCapabilityRef<Schema, Capability>,
-        operation: ApplicationOperationRef<Schema, Operation, Input>,
-        input: Input,
+        governance: QueryGovernance<'_, Schema, Capability, Operation, Input>,
     ) -> Result<WorthQueryManagedIndex<Schema, I>, WorthQueryApplicationRequestQueryDenial>
     where
         I: ApplicationManagedIndexBinding<Schema>,
@@ -75,10 +82,7 @@ where
                 }
                 self.with_admitted_governed_query(
                     &phase,
-                    approved,
-                    capability,
-                    operation,
-                    input,
+                    governance,
                     |application, binding, _, plan| {
                         application
                             .open_application_managed_index(&phase, binding, plan)
@@ -104,24 +108,11 @@ where
         Input: ApplicationCapabilityRequest<Schema, Capability, Scope = Scope<Schema, Intent>>
             + 'static,
     {
-        self.rebuild_index_with_approval(index, None, capability, operation, input)
-    }
-
-    fn rebuild_index_with_approval<I, Capability, Operation, Input>(
-        self,
-        index: &WorthQueryManagedIndex<Schema, I>,
-        approved: Option<&WorthQueryApprovedElevation>,
-        capability: ApplicationCapabilityRef<Schema, Capability>,
-        operation: ApplicationOperationRef<Schema, Operation, Input>,
-        input: Input,
-    ) -> Result<(), WorthQueryApplicationRequestQueryDenial>
-    where
-        I: ApplicationManagedIndexBinding<Schema>,
-        Operation: ApplicationOperationMarkerIdentity<Schema> + 'static,
-        Operation::InputBinding: ApplicationStructuredValueBinding<Value = Input>,
-        Input: ApplicationCapabilityRequest<Schema, Capability, Scope = Scope<Schema, Intent>>
-            + 'static,
-    {
+        let governance = QueryGovernance::Capability {
+            capability,
+            operation,
+            input,
+        };
         let application = self.application;
         let request = self.scope;
         let mut completed = None;
@@ -133,10 +124,7 @@ where
                 }
                 completed = Some(self.with_admitted_governed_query(
                     &phase,
-                    approved,
-                    capability,
-                    operation,
-                    input,
+                    governance,
                     |application, binding, external, plan| {
                         application
                             .rebuild_application_managed_index(
@@ -165,7 +153,11 @@ where
         Input: ApplicationCapabilityRequest<Schema, Capability, Scope = Scope<Schema, Intent>>
             + 'static,
     {
-        self.ensure_index_ready_with_approval(None, capability, operation, input)
+        self.ensure_index_ready_with_approval(QueryGovernance::Capability {
+            capability,
+            operation,
+            input,
+        })
     }
 
     /// Opens the shared registration and rebuilds ONLY when status is `Created`,
@@ -184,7 +176,12 @@ where
         Input: ApplicationCapabilityRequest<Schema, Capability, Scope = Scope<Schema, Intent>>
             + 'static,
     {
-        self.ensure_index_ready_with_approval(Some(approved), capability, operation, input)
+        self.ensure_index_ready_with_approval(QueryGovernance::ApprovedElevation {
+            approved,
+            capability,
+            operation,
+            input,
+        })
     }
 
     /// Borrowed-phase counterpart to [`Self::ensure_index_ready_governed`].
@@ -203,7 +200,12 @@ where
             + 'static,
     {
         self.ensure_index_ready_with_approval_in_advancement(
-            phase, None, capability, operation, input,
+            phase,
+            QueryGovernance::Capability {
+                capability,
+                operation,
+                input,
+            },
         )
     }
 
@@ -225,19 +227,18 @@ where
     {
         self.ensure_index_ready_with_approval_in_advancement(
             phase,
-            Some(approved),
-            capability,
-            operation,
-            input,
+            QueryGovernance::ApprovedElevation {
+                approved,
+                capability,
+                operation,
+                input,
+            },
         )
     }
 
     fn ensure_index_ready_with_approval<I, Capability, Operation, Input>(
         self,
-        approved: Option<&WorthQueryApprovedElevation>,
-        capability: ApplicationCapabilityRef<Schema, Capability>,
-        operation: ApplicationOperationRef<Schema, Operation, Input>,
-        input: Input,
+        governance: QueryGovernance<'_, Schema, Capability, Operation, Input>,
     ) -> Result<WorthQueryManagedIndex<Schema, I>, WorthQueryApplicationRequestQueryDenial>
     where
         I: ApplicationManagedIndexBinding<Schema>,
@@ -251,9 +252,8 @@ where
         let mut completed = None;
         let advancement = application
             .with_application_advancement(request, |phase| {
-                completed = Some(self.ensure_index_ready_with_approval_in_advancement(
-                    &phase, approved, capability, operation, input,
-                ));
+                completed =
+                    Some(self.ensure_index_ready_with_approval_in_advancement(&phase, governance));
             })
             .map_err(WorthQueryApplicationRequestQueryDenial::ExecutionRequest);
         super::completion::completed_effect(advancement, completed)
@@ -262,10 +262,7 @@ where
     fn ensure_index_ready_with_approval_in_advancement<I, Capability, Operation, Input>(
         self,
         phase: &AdvancementPhase<'_>,
-        approved: Option<&WorthQueryApprovedElevation>,
-        capability: ApplicationCapabilityRef<Schema, Capability>,
-        operation: ApplicationOperationRef<Schema, Operation, Input>,
-        input: Input,
+        governance: QueryGovernance<'_, Schema, Capability, Operation, Input>,
     ) -> Result<WorthQueryManagedIndex<Schema, I>, WorthQueryApplicationRequestQueryDenial>
     where
         I: ApplicationManagedIndexBinding<Schema>,
@@ -279,10 +276,7 @@ where
         }
         self.with_admitted_governed_query(
             phase,
-            approved,
-            capability,
-            operation,
-            input,
+            governance,
             |application, binding, external, plan| {
                 application
                     .ensure_application_managed_index_ready(phase, binding, external, plan)
