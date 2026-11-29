@@ -57,7 +57,7 @@ pub(crate) use association::{
 pub(crate) use binding::{
     ActualWorldNoEffectPublication, ActualWorldPublication, HomeProgramBindingReservation,
     PreparedOccurrenceLocation, WorldCommittedPublication, WorldDurableMediumBinding,
-    WorldDurablePublicationStop, WorldPublicationRefusal,
+    WorldDurablePublicationStop, WorldDurableSettlementStop, WorldPublicationRefusal,
 };
 pub(crate) use frontiers::WorldIdentityFrontiers;
 pub use medium::{

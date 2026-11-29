@@ -1,7 +1,7 @@
 //! Owner-frame readmission and cross-journal consistency. These are recovered
 //! descriptions, never Native performed capabilities or live product heads.
 use super::{DecodedWorldRecord, WorldCheckpointImage, WorldDurableMediumDenial, WorldRecord};
-use sha2::{Digest, Sha256};
+use worth_foundational::Sha256Digest;
 use worth_foundational::facade::{
     CompositeAttemptAssociation, DurableProductUnpublishedOwnerEffectsIdentity, WorldDurableJournal,
 };

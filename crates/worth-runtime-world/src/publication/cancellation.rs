@@ -20,14 +20,6 @@ pub struct RuntimeWorldCancellationToken {
     signal: SignalOwnerCancellationToken,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum RuntimeWorldCancellationBoundary {
-    BeforeReservation,
-    BeforeFirstOwnerEffect,
-    BetweenOwnerEffects,
-    BeforeProductMovement,
-}
-
 impl RuntimeWorldCancellationSource {
     pub fn new() -> Self {
         Self::default()
@@ -58,7 +50,7 @@ impl RuntimeWorldCancellationToken {
         &self.signal
     }
 
-    pub(crate) fn check(&self, _boundary: RuntimeWorldCancellationBoundary) -> Result<(), ()> {
+    pub(crate) fn check(&self) -> Result<(), ()> {
         if self.is_cancelled() {
             Err(())
         } else {

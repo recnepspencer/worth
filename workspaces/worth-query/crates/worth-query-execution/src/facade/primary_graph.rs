@@ -54,7 +54,7 @@ pub use worth_relational::facade::{
     lineage::{LineageEventKind, LineageEventRecord},
     mvcc::{
         CompanionPreflightStop, RelationalOperationInterruption, RelationalPublicationDeferred,
-        RelationalPublicationReadDependencyDenial,
+        RelationalPublicationDenial, RelationalPublicationReadDependencyDenial,
     },
     publication::{AuthoredRetirementRefusal, RecordStructuralChange},
     runtime::{

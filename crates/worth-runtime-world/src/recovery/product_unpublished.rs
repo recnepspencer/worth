@@ -232,7 +232,7 @@ impl ProductUnpublishedOwnerEffects {
     /// The actual owner refusal that preceded retaining an already durable open.
     /// It does not mean that the durable World open itself was rolled back.
     pub fn before_effect_refusal(&self) -> Option<crate::publication::NoEffectCause> {
-        self.record.before_effect_refusal
+        self.record.before_effect_refusal.clone()
     }
 
     pub fn cause(&self) -> ProductUnpublishedCause {

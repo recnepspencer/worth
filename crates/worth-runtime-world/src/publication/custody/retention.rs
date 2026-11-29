@@ -15,6 +15,21 @@ pub(crate) enum RetainedCommitDisposition {
 }
 
 impl ActiveAttemptCustody {
+    /// A journal-backed creation keeps its same original pending selection.
+    /// A memory creation with owner effects installs its prepared successor.
+    pub(crate) fn retain_creation(
+        self,
+        cause: ProductUnpublishedCause,
+        observed: Option<ProductBranchReferenceSnapshot>,
+    ) -> ProductUnpublishedOwnerEffects {
+        let disposition = if self.retains_durable_creation() {
+            RetainedCommitDisposition::KeepOriginal
+        } else {
+            RetainedCommitDisposition::InstallSuccessor
+        };
+        self.retain(cause, observed, disposition)
+    }
+
     /// Complete an explicit retained terminal while the owner record keeps
     /// custody across every history operation, pin acquisition, and retag.
     pub(crate) fn retain(

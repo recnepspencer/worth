@@ -35,10 +35,10 @@ struct AdmittedCompositeRuntimeWorldBasisInner {
     _memory: Option<worth_execution::ExecutionMemoryReservation>,
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug)]
 struct CompositeBasisAdmissionBinding {
     identity: CompositeBasisKey,
-    _authority: Arc<AuthorityWitness<CompositeBasisAdmissionAuthorityMarker>>,
+    _authority: AuthorityWitness<CompositeBasisAdmissionAuthorityMarker>,
 }
 
 impl PartialEq for AdmittedCompositeRuntimeWorldBasis {
@@ -66,7 +66,7 @@ impl AdmittedCompositeRuntimeWorldBasis {
                 basis,
                 admission: CompositeBasisAdmissionBinding {
                     identity,
-                    _authority: Arc::new(authority),
+                    _authority: authority,
                 },
                 _memory: memory,
             }),

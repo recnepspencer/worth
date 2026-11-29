@@ -1,7 +1,7 @@
 //! Actual physical location travels with the sole original publication witness.
 use super::*;
-use sha2::{Digest, Sha256};
 use worth_foundational::facade::CanonicalDigestId;
+use worth_foundational::Sha256Digest;
 use worth_proof::DurablyCommitted;
 
 #[derive(Debug)]
@@ -56,7 +56,11 @@ pub(super) fn matches_digest(
                     .poll()
                     .map_err(worth_execution::WorkCeilingDenial::Stopped)?;
             }
-            Ok(<[u8; 32]>::from(Sha256::digest(subject.as_bytes())) == *digest.bytes())
+            Ok({
+                let mut digest = Sha256Digest::default();
+                digest.update(subject.as_bytes());
+                digest.finish()
+            } == *digest.bytes())
         })());
     })?;
     result.expect("request ran digest validation")

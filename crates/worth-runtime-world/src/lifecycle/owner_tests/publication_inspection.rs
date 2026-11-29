@@ -124,8 +124,12 @@ fn performed_publication_lease_blocks_explicit_reclamation_after_branch_retireme
         expected.branch_identity(),
     )
     .unwrap();
-    let _retirement =
-        RuntimeWorldBranchService::retire_product_branch(owner.as_ref(), &current).unwrap();
+    let _retirement = RuntimeWorldBranchService::retire_product_branch_with_request(
+        owner.as_ref(),
+        &current,
+        &worth_execution::ExecutionRequest::serial(&crate::test_execution_policy::serial_request()),
+    )
+    .unwrap();
     drop(current);
     let request = || {
         CompositeHistoryReclamationRequest::new(owner.owner_identity(), vec![identity.clone()], 1)

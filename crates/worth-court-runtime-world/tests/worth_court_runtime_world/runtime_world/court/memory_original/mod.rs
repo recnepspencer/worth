@@ -92,8 +92,13 @@ fn memory_original_remains_readable_after_its_live_history_is_retired() {
     drop((first, later, first_head));
     let retired = court
         .world
-        .lifecycle_port()
-        .retire_unprotected_history(head.selected_commit())
+        .recovery_port()
+        .retire_unprotected_history_with_request(
+            head.selected_commit(),
+            &worth_execution::ExecutionRequest::serial(
+                &crate::test_execution_policy::serial_request(),
+            ),
+        )
         .unwrap();
     assert!(
         retired.contains(&original),

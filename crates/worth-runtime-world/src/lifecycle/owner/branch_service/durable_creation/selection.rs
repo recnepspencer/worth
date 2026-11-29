@@ -38,17 +38,18 @@ where
             } else {
                 let basis = match custody.durable_creation_commit() {
                     Some(original) => original.basis().clone(),
-                    None => self
-                        .issue_successor_basis_from_progress(&body.progress, body.source.basis()),
+                    None => self.issue_successor_basis_from_progress(
+                        &custody.progress(),
+                        body.source.basis(),
+                    ),
                 };
                 if !self.successor_correspondence_is_valid(&basis) {
                     return Err(Denial::OwnerUnavailable);
                 }
-                let (_, results) = body
-                    .progress
-                    .retained_image()
-                    .into_ready_results()
-                    .map_err(|_| Denial::OwnerUnavailable)?;
+                let (_, results) = custody
+                    .progress()
+                    .ready_results()
+                    .ok_or(Denial::OwnerUnavailable)?;
                 assert!(results.matches_creation_plan(&body.plan));
                 let commit = custody.prepare_commit(basis, &results);
                 custody

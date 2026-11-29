@@ -26,9 +26,9 @@ fn sealed_manifest_round_trips_and_binds_the_product_map_root() {
 }
 
 #[test]
-fn any_tampered_byte_breaks_the_seal() {
+fn damaged_manifest_header_checksum_and_payload_are_refused() {
     let bytes = sealed().encode();
-    for index in [10, 66, 74, 90, 130] {
+    for index in [0, 8, 12, 20, 51, 52, 66, 74, 90, 130] {
         let mut tampered = bytes.clone();
         tampered[index] ^= 1;
         assert_eq!(HomeRootManifest::decode(&tampered), None, "byte {index}");

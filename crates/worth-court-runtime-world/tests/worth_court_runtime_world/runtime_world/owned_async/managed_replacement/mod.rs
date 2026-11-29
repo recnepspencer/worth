@@ -136,12 +136,15 @@ fn managed_revalidation_preserves_source_and_queue_when_native_coalesces() {
         .enqueue_managed_owned_async_queue(&owner, 1)
         .unwrap();
     assert!(matches!(
-        court.world.revalidate_managed_owned_async_request(
-            &court.bridge,
-            &mut owner,
-            &newer,
-            &court.lease(&newer)
-        ),
+        court
+            .world
+            .publication_port()
+            .revalidate_managed_owned_async_request(
+                &court.bridge.conditional_execution_view(),
+                &mut owner,
+                &newer,
+                &court.lease(&newer)
+            ),
         Err(
             worth_runtime_world::facade::RuntimeWorldOwnedAsyncManagedRevalidationDenial::Bridge(
                 worth_runtime_bridge::facade::BridgeOwnedAsyncManagedDenial::Signal(
@@ -161,8 +164,9 @@ fn managed_revalidation_preserves_source_and_queue_when_native_coalesces() {
     assert!(matches!(
         court
             .world
+            .publication_port()
             .revalidate_managed_owned_async_request(
-                &court.bridge,
+                &court.bridge.conditional_execution_view(),
                 &mut owner,
                 &newer,
                 &court.lease(&newer)
@@ -185,8 +189,9 @@ fn managed_revalidation_preserves_source_and_queue_when_native_coalesces() {
     assert!(matches!(
         court
             .world
+            .publication_port()
             .revalidate_managed_owned_async_request(
-                &court.bridge,
+                &court.bridge.conditional_execution_view(),
                 &mut owner,
                 &newest,
                 &court.lease(&newest)

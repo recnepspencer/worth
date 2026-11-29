@@ -65,7 +65,14 @@ fn retained_creation_rejects_foreign_cancelled_reused_and_retired_sources_before
         panic!("healthy source twin")
     };
     let retained = branch.admit_retained_branch_source(&child).unwrap();
-    let retired = branch.retire_product_branch(&child).unwrap();
+    let retired = branch
+        .retire_product_branch_with_request(
+            &child,
+            &worth_execution::ExecutionRequest::serial(
+                &crate::test_execution_policy::serial_request(),
+            ),
+        )
+        .unwrap();
     assert!(matches!(
         branch.create_product_branch_from_retained_source(
             execution,

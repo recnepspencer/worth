@@ -1,10 +1,10 @@
 //! Home carries durable-owner journal evidence, never a projected memory registry.
 use super::{PreparedWorldCheckpoint, WorldCheckpointSubject};
-use sha2::{Digest, Sha256};
 use worth_execution::{
     decode_framed_envelope, encode_framed_bytes, ExecutionImmutableBytes, ExecutionRequest,
     FramedEnvelopeError, FramedEnvelopeSpec,
 };
+use worth_foundational::Sha256Digest;
 use worth_foundational::facade::*;
 use worth_relational::facade::durability::{
     CheckpointAdmissionAuthenticationMismatch as Authentication,
@@ -179,12 +179,12 @@ impl From<FramedEnvelopeError> for CompanionEmission {
 }
 
 fn digest(bytes: &[u8], request: &ExecutionRequest<'_, '_>) -> Result<[u8; 32], Refusal> {
-    let mut hash = Sha256::new();
+    let mut hash = Sha256Digest::default();
     update(&mut hash, bytes, request)?;
-    Ok(hash.finalize().into())
+    Ok(hash.finish())
 }
 fn update(
-    hash: &mut Sha256,
+    hash: &mut Sha256Digest,
     bytes: &[u8],
     request: &ExecutionRequest<'_, '_>,
 ) -> Result<(), Refusal> {

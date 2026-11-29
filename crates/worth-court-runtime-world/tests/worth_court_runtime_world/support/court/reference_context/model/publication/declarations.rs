@@ -219,8 +219,13 @@ impl ModelRun {
         let released = self
             .court
             .world
-            .lifecycle_port()
-            .release_retired_branch_history(&identity)
+            .recovery_port()
+            .release_retired_branch_history_with_request(
+                &identity,
+                &worth_execution::ExecutionRequest::serial(
+                    &crate::test_execution_policy::serial_request(),
+                ),
+            )
             .unwrap();
         assert_eq!(released.reclaimed_commits(), &[identity]);
         assert_eq!(released.held_commit(), None);

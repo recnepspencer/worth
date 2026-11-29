@@ -315,7 +315,14 @@ pub(crate) fn admit_managed(
     let lease = court.lease(selected);
     let owner = court
         .world
-        .admit_managed_owned_async_request(&court.bridge, &court.declaration, selected, &lease)
+        .publication_port()
+        .admit_managed_owned_async_request(
+            &court.bridge.conditional_execution_view(),
+            &court.declaration,
+            selected,
+            &lease,
+            &[],
+        )
         .expect("actual selected source admits a managed native request");
     assert!(!owner.cleanup_required());
     assert!(owner.request().is_some());

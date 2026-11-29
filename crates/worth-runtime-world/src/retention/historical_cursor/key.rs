@@ -5,7 +5,7 @@
 //! physical index offset or tree slot — so discarding auxiliary physical indexes
 //! never skips or duplicates rows on resume.
 
-use sha2::{Digest, Sha256};
+use worth_foundational::Sha256Digest;
 use worth_relational::facade::branch::RelationalBranchBasisDescriptor;
 use worth_relational::facade::history::BranchId;
 use worth_relational::facade::identity::{KindId, PartitionId};
@@ -135,16 +135,16 @@ impl BranchOriginIdentity {
         if branch_bytes.is_empty() || branch_bytes.len() > MAX_BRANCH_ID_BYTES {
             return None;
         }
-        let mut hasher = Sha256::new();
+        let mut hasher = Sha256Digest::default();
         hasher.update(BRANCH_ORIGIN_DOMAIN);
-        hasher.update((branch_bytes.len() as u16).to_le_bytes());
+        hasher.update(&(branch_bytes.len() as u16).to_le_bytes());
         hasher.update(branch_bytes);
-        hasher.update(descriptor.truth_version().as_u64().to_le_bytes());
-        hasher.update(descriptor.root_identity().to_le_bytes());
-        hasher.update(descriptor.visibility_commitment());
+        hasher.update(&descriptor.truth_version().as_u64().to_le_bytes());
+        hasher.update(&descriptor.root_identity().to_le_bytes());
+        hasher.update(&descriptor.visibility_commitment());
         Some(Self {
             branch_id: descriptor.branch_id().clone(),
-            origin_digest: hasher.finalize().into(),
+            origin_digest: hasher.finish(),
         })
     }
 
@@ -291,27 +291,27 @@ impl HistoricalQueryContract {
 
     /// Canonical SHA-256 digest of the query projection, filter, schema, and ordering contract.
     pub fn query_digest(&self) -> [u8; 32] {
-        let mut hasher = Sha256::new();
+        let mut hasher = Sha256Digest::default();
         hasher.update(QUERY_CONTRACT_DOMAIN);
         let schema_bytes = self.schema_version.schema_id().0.as_bytes();
-        hasher.update((schema_bytes.len() as u32).to_le_bytes());
-        hasher.update(schema_bytes);
-        hasher.update(self.schema_version.schema_version_id().0.to_le_bytes());
-        hasher.update(self.schema_version.schema_commitment());
-        hasher.update([self.domain.tag()]);
+        hasher.update(&(schema_bytes.len() as u32).to_le_bytes());
+        hasher.update(&schema_bytes);
+        hasher.update(&self.schema_version.schema_version_id().0.to_le_bytes());
+        hasher.update(&self.schema_version.schema_commitment());
+        hasher.update(&[self.domain.tag()]);
         match self.kind_filter {
             Some(kind) => {
-                hasher.update([1]);
-                hasher.update(kind.0.to_le_bytes());
+                hasher.update(&[1]);
+                hasher.update(&kind.0.to_le_bytes());
             }
-            None => hasher.update([0]),
+            None => hasher.update(&[0]),
         }
         let proj = self.projection_name.as_bytes();
-        hasher.update((proj.len() as u32).to_le_bytes());
+        hasher.update(&(proj.len() as u32).to_le_bytes());
         hasher.update(proj);
         let ord = self.ordering_name.as_bytes();
-        hasher.update((ord.len() as u32).to_le_bytes());
+        hasher.update(&(ord.len() as u32).to_le_bytes());
         hasher.update(ord);
-        hasher.finalize().into()
+        hasher.finish()
     }
 }

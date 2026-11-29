@@ -1,5 +1,6 @@
 use super::super::ports::RuntimeWorldRecoveryService;
 use super::super::RuntimeWorldOwnerUnavailable;
+use crate::history::HistoryReclamationDenial;
 use crate::lifecycle::RuntimeWorldServiceDenial;
 use std::sync::{Arc, Weak};
 
@@ -14,22 +15,22 @@ impl RuntimeWorldRecoveryPort {
     ) -> Result<crate::identity::RuntimeWorldOwnerIdentity, RuntimeWorldOwnerUnavailable> {
         Ok(self.service()?.owner_identity())
     }
+    /// The retained subset of the supplied commits, in their given order.
     pub fn retained_commits(
         &self,
         candidates: &[crate::identity::CompositeCommitIdentity],
-    ) -> Result<Vec<crate::identity::CompositeCommitIdentity>, RuntimeWorldOwnerUnavailable> {
-        Ok(self.service()?.retained_commits(candidates))
+    ) -> Result<Vec<crate::identity::CompositeCommitIdentity>, HistoryReclamationDenial> {
+        Ok(self
+            .service()
+            .map_err(HistoryReclamationDenial::OwnerUnavailable)?
+            .retained_commits(candidates))
     }
-    pub fn retire_changed_history(
-        &self,
-    ) -> Result<
-        Vec<crate::identity::CompositeCommitIdentity>,
-        crate::history::HistoryReclamationDenial,
-    > {
-        self.service()
-            .map_err(crate::history::HistoryReclamationDenial::OwnerUnavailable)?
-            .retire_changed_history()
-    }
+    /// Automatically retires changed, unprotected history interiors throughout
+    /// this owner. Unchanged protected history is not traversed. The owner
+    /// returns only identities actually retired; their order is unspecified.
+    /// A live head, held observation/receipt, forming child or unconsumed
+    /// publication delivery remains protected. Component pins release outside
+    /// the catalog lock. This is distinct from scoped ancestry traversal below.
     pub fn retire_changed_history_with_request(
         &self,
         execution: &worth_execution::ExecutionRequest<'_, '_>,
@@ -41,6 +42,22 @@ impl RuntimeWorldRecoveryPort {
             .map_err(crate::history::HistoryReclamationDenial::OwnerUnavailable)?
             .retire_changed_history_with_request(execution)
     }
+    /// Retires every commit behind `keep` that nothing protects: no product
+    /// head, second child, observation, traversal, receipt or unconsumed
+    /// delivery. The oldest kept commit becomes the history base, and a
+    /// retired commit between kept ones is spliced out of the ancestry, so
+    /// a traversal skips it and reports that it crossed retired history.
+    /// Inspecting or continuing ancestry past the base fails closed. Returns
+    /// the retired commits, oldest first.
+    pub fn retire_unprotected_history_with_request(
+        &self,
+        keep: &crate::identity::CompositeCommitIdentity,
+        execution: &worth_execution::ExecutionRequest<'_, '_>,
+    ) -> Result<Vec<crate::identity::CompositeCommitIdentity>, HistoryReclamationDenial> {
+        self.service()
+            .map_err(HistoryReclamationDenial::OwnerUnavailable)?
+            .retire_unprotected_history_with_request(keep, execution)
+    }
     pub fn retain_external_history_ordinals(&self, ordinals: &[u64]) {
         if let Ok(service) = self.service() {
             service.retain_external_history_ordinals(ordinals);
@@ -51,15 +68,12 @@ impl RuntimeWorldRecoveryPort {
             service.release_external_history_ordinals(ordinals);
         }
     }
-    pub fn release_retired_branch_history(
-        &self,
-        from: &crate::identity::CompositeCommitIdentity,
-    ) -> Result<crate::history::RetiredBranchHistoryRelease, crate::history::HistoryReclamationDenial>
-    {
-        self.service()
-            .map_err(crate::history::HistoryReclamationDenial::OwnerUnavailable)?
-            .release_retired_branch_history(from)
-    }
+    /// Releases the history a closed branch alone needed, from `from` (its
+    /// retired head) toward the root, past its fork point into inherited
+    /// history nothing live reaches. A commit a live product head or a live
+    /// descendant reaches ends the release: that owner keeps the rest. A
+    /// commit only a held read, receipt, forming child or unconsumed delivery
+    /// needs is reported as the commit to resume from once it is let go.
     pub fn release_retired_branch_history_with_request(
         &self,
         from: &crate::identity::CompositeCommitIdentity,

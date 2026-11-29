@@ -228,7 +228,6 @@ where
             signal_prepared,
             signal_backing,
             signal_task: None,
-            progress: crate::publication::CompositeAttemptProgress::untouched(),
             selected: None,
             release_subject: None,
             unsubmitted: None,

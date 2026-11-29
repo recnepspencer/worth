@@ -2,7 +2,8 @@
 //! effect, so a kill between the two owner effects can still finish the leg.
 use super::{
     WorldArtifactInput, WorldDurableArtifact, WorldDurableMediumDenial as Denial,
-    WorldDurableOpenCustody, WorldDurablePublicationStop as Stop, WorldOpenComponentIntent,
+    WorldDurableOpenCustody, WorldDurablePublicationStop as Stop, WorldDurableSettlementStop,
+    WorldOpenComponentIntent,
 };
 use worth_execution::ExecutionRequest;
 use worth_runtime_bridge::facade::BridgePlannedDefinitionLeg;
@@ -39,25 +40,17 @@ impl WorldDurableOpenCustody {
             },
             execution,
         )?;
-        loop {
-            match self.binding.publish(&subject, execution) {
-                Ok(_committed) => return Ok(()),
-                Err(Stop::Pending | Stop::Busy) => {
-                    execution.consult().map_err(Denial::Request)?;
-                    if stopped() {
-                        return Err(Denial::PublicationBusy);
-                    }
-                    std::thread::yield_now();
-                }
-                Err(
-                    Stop::Unresolved
-                    | Stop::EvidenceRequired
-                    | Stop::BlockedByPriorBarrier { .. },
-                ) => {
-                    return Err(Denial::PublicationUnresolved)
-                }
-                Err(Stop::Refused(cause)) => return Err(cause.into_cause()),
-            }
+        match self
+            .binding
+            .publish_until_settled(&subject, execution, Some(stopped))
+        {
+            Ok(_) => Ok(()),
+            Err(WorldDurableSettlementStop::PendingRequest(stop)) => Err(Denial::Request(stop)),
+            Err(WorldDurableSettlementStop::Publication(stop)) => match stop {
+                Stop::Busy => Err(Denial::PublicationBusy),
+                Stop::Refused(cause) => Err(cause.into_cause()),
+                _ => Err(Denial::PublicationUnresolved),
+            },
         }
     }
 }

@@ -3,6 +3,8 @@ use super::artifact_source::Fixture;
 use worth_execution::ExecutionRequest;
 use worth_relational::facade::history::BranchId;
 use worth_runtime_world::facade::*;
+mod retirement_request;
+
 fn create(
     f: &Fixture,
     request: &ExecutionRequest<'_, '_>,

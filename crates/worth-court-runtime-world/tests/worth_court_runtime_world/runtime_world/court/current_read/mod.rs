@@ -117,12 +117,14 @@ fn direct_control_native_movement_refuses_even_when_the_world_image_is_unchanged
     else {
         panic!("World equality cannot replace Native currentness");
     };
-    assert_eq!(
+    use worth_relational::facade::mvcc::{
+        RelationalPublicationDenial as Native, RelationalPublicationReadDependencyDenial as Read,
+    };
+    assert!(matches!(
         no.cause(),
-        NoEffectCause::CurrentReadDependency(CurrentProductReadDependencyDenial::Native(
-            worth_relational::facade::mvcc::RelationalPublicationReadDependencyDenial::NotCurrent,
-        ))
-    );
+        NoEffectCause::RelationalDenied(denial)
+            if *denial == Native::CurrentReadDependency(Read::NotCurrent)
+    ));
     assert_eq!(direct_basis(&court, &target), before);
     assert_eq!(court.observe(&target), target);
     drop(settled);

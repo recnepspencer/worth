@@ -1,14 +1,13 @@
 //! Durable sibling creation retains the original before either owner runs.
 mod driving;
+mod owner_forks;
 mod preparation;
 mod release;
 mod selection;
 mod state;
 use super::*;
 use crate::lifecycle::{RuntimeWorldHomeBranchCreationRequest, RuntimeWorldPreparationService};
-use crate::publication::{
-    ActiveAttemptCustody, RetainedCommitDisposition, RuntimeWorldCancellationToken,
-};
+use crate::publication::{ActiveAttemptCustody, RuntimeWorldCancellationToken};
 use crate::recovery::ProductUnpublishedCause;
 use state::CreationPhase;
 pub(crate) use state::WorldDurableCreationCustody;
@@ -54,10 +53,9 @@ where
                 ))
             }
             (CreationPhase::ReopenRequired, _) => Ok(
-                RuntimeWorldBranchCreationOutcome::ProductUnpublished(custody.retain(
+                RuntimeWorldBranchCreationOutcome::ProductUnpublished(custody.retain_creation(
                     ProductUnpublishedCause::WorldOccurrenceReadmissionRequired,
                     None,
-                    RetainedCommitDisposition::KeepOriginal,
                 )),
             ),
             (
@@ -68,11 +66,7 @@ where
                 | CreationPhase::Selected,
                 Ok(()) | Err(_),
             ) => Ok(RuntimeWorldBranchCreationOutcome::ProductUnpublished(
-                custody.retain(
-                    ProductUnpublishedCause::OpenAttemptRetained,
-                    None,
-                    RetainedCommitDisposition::KeepOriginal,
-                ),
+                custody.retain_creation(ProductUnpublishedCause::OpenAttemptRetained, None),
             )),
             (CreationPhase::Performed | CreationPhase::Released, Err(_))
             | (CreationPhase::NoEffect, Ok(())) => {

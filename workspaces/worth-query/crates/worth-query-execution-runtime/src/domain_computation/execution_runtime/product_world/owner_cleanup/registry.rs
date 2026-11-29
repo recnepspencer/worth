@@ -182,7 +182,7 @@ impl WorthQueryProductBranchOwnerCleanupRegistry {
         identity: u64,
         runtime: &WorthQueryProductRuntime,
         retirements: &mut OwnerCleanupRetirements,
-        execution: Option<&worth_execution::ExecutionRequest<'_, '_>>,
+        execution: &worth_execution::ExecutionRequest<'_, '_>,
     ) -> Result<(), WorthQueryProductBranchOwnerCleanupDenial> {
         retirements.bind(self)?;
         let entry = lock(&self.state)
@@ -237,15 +237,15 @@ impl WorthQueryProductBranchOwnerCleanupRegistry {
         retirements: &mut OwnerCleanupRetirements,
     ) -> Result<WorthQueryProductBranchOwnerCleanupReceipt, WorthQueryProductBranchOwnerCleanupDenial>
     {
-        // The unbounded door: its checkpoints admit any work, so its owner
-        // transitions run on an unbounded serial request of their own.
-        let host = worth_execution::SerialRequest::from_memory(
-            worth_execution::SerialMemoryBudget::new(None),
-            worth_execution::CancellationToken::new(),
-            None,
-        );
-        let execution = worth_execution::ExecutionRequest::serial(&host);
-        self.retry_admitted(&execution, identity, runtime, retirements, |_| Ok(()))
+        use WorthQueryProductBranchOwnerCleanupDenial::Execution;
+        runtime
+            .with_advancement(|phase| {
+                let execution = phase
+                    .checked_execution_request_for(runtime)
+                    .map_err(Execution)?;
+                self.retry_admitted(&execution, identity, runtime, retirements, |_| Ok(()))
+            })
+            .map_err(Execution)?
     }
 
     pub(super) fn retry_admitted(

@@ -1,6 +1,7 @@
 //! Home retires a consumed delivery through World, never through copied facts.
 use super::ConsumedCompositePublication;
 use crate::history::PublicationFactsRetirement;
+use worth_execution::{CooperativeRetirementState, CooperativeStep};
 use worth_execution::{ExecutionMemoryReservation, ExecutionRequest, WorkCeilingDenial};
 use worth_relational::facade::{
     branch::RelationalBranchBasisRetirementDenial, runtime::RelationalRuntime,
@@ -19,10 +20,11 @@ pub enum ConsumedPublicationRetirementProgress {
     Complete,
 }
 
-struct Backing {
-    original: Option<ConsumedCompositePublication>,
+type Backing = CooperativeRetirementState<ConsumedDelivery, ConsumedDelivery>;
+
+struct ConsumedDelivery {
+    original: ConsumedCompositePublication,
     facts: Option<PublicationFactsRetirement>,
-    complete: bool,
 }
 /// Vacant storage funded before Home seals World; it carries no publication.
 #[must_use]
@@ -67,11 +69,7 @@ impl ConsumedCompositePublication {
             .reserve_retained_memory(std::mem::size_of::<Backing>() as u64)
             .map_err(Denial::Execution)?;
         Ok(PreparedConsumedPublicationRetirement {
-            backing: Box::new(Backing {
-                original: None,
-                facts: None,
-                complete: false,
-            }),
+            backing: Box::new(Backing::Retiring(None)),
             _funding: funding,
         })
     }
@@ -93,8 +91,10 @@ impl PreparedConsumedPublicationRetirement {
         if let Err(cause) = publication.preflight_home_retirement() {
             return Err((self, publication, cause));
         }
-        assert!(self.backing.original.is_none());
-        self.backing.original = Some(publication);
+        *self.backing = Backing::Retiring(Some(ConsumedDelivery {
+            original: publication,
+            facts: None,
+        }));
         Ok(ConsumedPublicationRetirement { allocation: self })
     }
 }
@@ -106,42 +106,52 @@ impl ConsumedPublicationRetirement {
     ) -> Result<ConsumedPublicationRetirementProgress, ConsumedPublicationRetirementDenial> {
         use ConsumedPublicationRetirementDenial as Denial;
         use ConsumedPublicationRetirementProgress as Progress;
-        let state = &mut self.allocation.backing;
-        if state.complete {
-            return Ok(Progress::Complete);
-        }
-        request.consult().map_err(Denial::Execution)?;
-        if state.facts.is_none() {
-            let original = state.original.as_mut().expect("actual consumed delivery");
-            original
-                .delivery
-                .preflight_home_retirement()
-                .map_err(|()| Denial::UndeliveredCustody)?;
-            state.facts = Some(PublicationFactsRetirement::new(
-                original.delivery.take_envelope_for_retirement(),
-            ));
-            return Ok(Progress::Advanced);
-        }
-        state.complete = state
-            .facts
-            .as_mut()
-            .expect("same original facts")
-            .advance(request, native)
-            .map_err(Denial::Native)?;
-        Ok(if state.complete {
-            Progress::Complete
-        } else {
-            Progress::Advanced
-        })
+        let step = self.allocation.backing.advance_with(
+            request,
+            |delivery, request| delivery.advance(request, native),
+            Ok,
+        )?;
+        Ok(
+            match step.into_progress(Denial::UndeliveredCustody, Denial::Execution)? {
+                Some(()) => Progress::Complete,
+                None => Progress::Advanced,
+            },
+        )
     }
     pub fn into_retired(self) -> Result<RetiredConsumedPublication, Self> {
-        if self.allocation.backing.complete {
+        if matches!(*self.allocation.backing, Backing::Retired { .. }) {
             Ok(RetiredConsumedPublication {
                 _allocation: self.allocation,
             })
         } else {
             Err(self)
         }
+    }
+}
+
+impl ConsumedDelivery {
+    fn advance(
+        &mut self,
+        request: &ExecutionRequest<'_, '_>,
+        native: &RelationalRuntime,
+    ) -> Result<CooperativeStep<()>, ConsumedPublicationRetirementDenial> {
+        use ConsumedPublicationRetirementDenial as Denial;
+        request.consult().map_err(Denial::Execution)?;
+        let Some(facts) = &mut self.facts else {
+            self.original
+                .delivery
+                .preflight_home_retirement()
+                .map_err(|()| Denial::UndeliveredCustody)?;
+            self.facts = Some(PublicationFactsRetirement::new(
+                self.original.delivery.take_envelope_for_retirement(),
+            ));
+            return Ok(CooperativeStep::Continue);
+        };
+        Ok(if facts.advance(request, native).map_err(Denial::Native)? {
+            CooperativeStep::Complete(())
+        } else {
+            CooperativeStep::Continue
+        })
     }
 }
 

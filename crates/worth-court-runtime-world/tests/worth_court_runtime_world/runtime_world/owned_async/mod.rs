@@ -38,7 +38,13 @@ fn populated_zero_version_fork_keeps_native_commit_through_completion_and_revali
     let lease = court.lease(&fork);
     let owner = court
         .world
-        .admit_unqueued_owned_async_request(&court.bridge, &court.declaration, &fork, &lease)
+        .publication_port()
+        .admit_unqueued_owned_async_request(
+            &court.bridge.conditional_execution_view(),
+            &court.declaration,
+            &fork,
+            &lease,
+        )
         .expect("populated fork reaches the real Signal admission");
     let request = owner.retained_request().unwrap();
     let expected =
@@ -76,13 +82,25 @@ fn populated_zero_version_fork_keeps_native_commit_through_completion_and_revali
 
     let mut owner = court
         .world
-        .admit_unqueued_owned_async_request(&court.bridge, &court.declaration, &fork, &lease)
+        .publication_port()
+        .admit_unqueued_owned_async_request(
+            &court.bridge.conditional_execution_view(),
+            &court.declaration,
+            &fork,
+            &lease,
+        )
         .unwrap();
     let request = owner.retained_request().unwrap();
     let sibling_lease = court.lease(&sibling);
     court
         .world
-        .revalidate_managed_owned_async_request(&court.bridge, &mut owner, &sibling, &sibling_lease)
+        .publication_port()
+        .revalidate_managed_owned_async_request(
+            &court.bridge.conditional_execution_view(),
+            &mut owner,
+            &sibling,
+            &sibling_lease,
+        )
         .unwrap();
     let replacement = owner.request().unwrap();
     assert_eq!(
@@ -128,12 +146,15 @@ fn empty_source_refuses_before_signal_and_preserves_original_request_custody() {
     let execution = worth_execution::ExecutionRequest::serial(&host);
     let court = crate::owned_async::ordinary_context::fixture::AsyncSourceCourt::new();
     let empty_lease = court.lease(&court.empty);
-    let denial = court.world.admit_unqueued_owned_async_request(
-        &court.bridge,
-        &court.declaration,
-        &court.empty,
-        &empty_lease,
-    );
+    let denial = court
+        .world
+        .publication_port()
+        .admit_unqueued_owned_async_request(
+            &court.bridge.conditional_execution_view(),
+            &court.declaration,
+            &court.empty,
+            &empty_lease,
+        );
     assert!(matches!(
         denial,
         Err(worth_runtime_world::facade::RuntimeWorldOwnedAsyncRequestAdmissionDenial::NoCommittedSource)
@@ -143,8 +164,9 @@ fn empty_source_refuses_before_signal_and_preserves_original_request_custody() {
     let committed_lease = court.lease(&committed);
     let mut owner = court
         .world
+        .publication_port()
         .admit_unqueued_owned_async_request(
-            &court.bridge,
+            &court.bridge.conditional_execution_view(),
             &court.declaration,
             &committed,
             &committed_lease,
@@ -159,12 +181,15 @@ fn empty_source_refuses_before_signal_and_preserves_original_request_custody() {
         1,
         "empty refusal created no hidden request"
     );
-    let denied = court.world.revalidate_managed_owned_async_request(
-        &court.bridge,
-        &mut owner,
-        &court.empty,
-        &empty_lease,
-    );
+    let denied = court
+        .world
+        .publication_port()
+        .revalidate_managed_owned_async_request(
+            &court.bridge.conditional_execution_view(),
+            &mut owner,
+            &court.empty,
+            &empty_lease,
+        );
     assert!(matches!(
         denied,
         Err(worth_runtime_world::facade::RuntimeWorldOwnedAsyncManagedRevalidationDenial::NoCommittedSource)
@@ -178,23 +203,29 @@ fn empty_source_refuses_before_signal_and_preserves_original_request_custody() {
         "refused revalidation preserves original custody"
     );
 
-    let mismatch = court.world.admit_unqueued_owned_async_request(
-        &court.bridge,
-        &court.declaration,
-        &committed,
-        &empty_lease,
-    );
+    let mismatch = court
+        .world
+        .publication_port()
+        .admit_unqueued_owned_async_request(
+            &court.bridge.conditional_execution_view(),
+            &court.declaration,
+            &committed,
+            &empty_lease,
+        );
     assert!(matches!(
         mismatch,
         Err(worth_runtime_world::facade::RuntimeWorldOwnedAsyncRequestAdmissionDenial::RelationalSourceMismatch)
     ));
     let foreign = crate::owned_async::ordinary_context::fixture::AsyncSourceCourt::new();
-    let foreign_denial = foreign.world.admit_unqueued_owned_async_request(
-        &court.bridge,
-        &court.declaration,
-        &committed,
-        &committed_lease,
-    );
+    let foreign_denial = foreign
+        .world
+        .publication_port()
+        .admit_unqueued_owned_async_request(
+            &court.bridge.conditional_execution_view(),
+            &court.declaration,
+            &committed,
+            &committed_lease,
+        );
     assert!(matches!(
         foreign_denial,
         Err(

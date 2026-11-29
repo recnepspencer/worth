@@ -154,7 +154,12 @@ pub(crate) fn run(
             court
                 .world
                 .branch_port()
-                .retire_product_branch(&updated)
+                .retire_product_branch_with_request(
+                    &updated,
+                    &worth_execution::ExecutionRequest::serial(
+                        &crate::test_execution_policy::serial_request(),
+                    ),
+                )
                 .unwrap(),
         );
     }

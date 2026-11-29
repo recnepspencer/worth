@@ -173,8 +173,10 @@ fn performed_capability_loss_reopens_one_claim_and_consumption_closes_it() {
     assert!(
         !court
             .world
-            .lifecycle_port()
-            .retire_changed_history()
+            .recovery_port()
+            .retire_changed_history_with_request(&worth_execution::ExecutionRequest::serial(
+                &crate::test_execution_policy::serial_request()
+            ))
             .unwrap()
             .contains(&identity),
         "available unconsumed delivery survives after a later actual head movement"
@@ -187,8 +189,10 @@ fn performed_capability_loss_reopens_one_claim_and_consumption_closes_it() {
     assert!(
         !court
             .world
-            .lifecycle_port()
-            .retire_changed_history()
+            .recovery_port()
+            .retire_changed_history_with_request(&worth_execution::ExecutionRequest::serial(
+                &crate::test_execution_policy::serial_request()
+            ))
             .unwrap()
             .contains(&identity),
         "a claimed original delivery remains live"
@@ -197,8 +201,10 @@ fn performed_capability_loss_reopens_one_claim_and_consumption_closes_it() {
     assert!(
         !court
             .world
-            .lifecycle_port()
-            .retire_changed_history()
+            .recovery_port()
+            .retire_changed_history_with_request(&worth_execution::ExecutionRequest::serial(
+                &crate::test_execution_policy::serial_request()
+            ))
             .unwrap()
             .contains(&identity),
         "consumption transfers rather than discards the delivery's actual protection"
@@ -213,8 +219,10 @@ fn performed_capability_loss_reopens_one_claim_and_consumption_closes_it() {
     assert!(
         court
             .world
-            .lifecycle_port()
-            .retire_changed_history()
+            .recovery_port()
+            .retire_changed_history_with_request(&worth_execution::ExecutionRequest::serial(
+                &crate::test_execution_policy::serial_request()
+            ))
             .unwrap()
             .contains(&identity),
         "dropping the consumed owner wakes the actual retired interior"

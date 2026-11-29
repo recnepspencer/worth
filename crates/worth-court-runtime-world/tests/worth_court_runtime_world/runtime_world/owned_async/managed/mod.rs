@@ -28,11 +28,13 @@ fn managed_queue_saturates_and_cancellation_leaves_exact_drain_custody() {
     assert!(
         court
             .world
+            .publication_port()
             .admit_managed_owned_async_request(
-                &court.bridge,
+                &court.bridge.conditional_execution_view(),
                 &court.declaration,
                 &selected,
                 &court.lease(&selected),
+                &[],
             )
             .is_err(),
         "a busy native node cannot coalesce another managed occurrence"
@@ -40,8 +42,9 @@ fn managed_queue_saturates_and_cancellation_leaves_exact_drain_custody() {
     assert!(
         court
             .world
+            .publication_port()
             .admit_unqueued_owned_async_request(
-                &court.bridge,
+                &court.bridge.conditional_execution_view(),
                 &court.declaration,
                 &selected,
                 &court.lease(&selected),
@@ -216,8 +219,9 @@ fn queued_replacement_refusal_retains_the_exact_current_custodian() {
     let newer_source = court.publish(execution, &selected);
     assert!(court
         .world
+        .publication_port()
         .revalidate_managed_owned_async_request(
-            &court.bridge,
+            &court.bridge.conditional_execution_view(),
             &mut owner,
             &newer_source,
             &court.lease(&newer_source),

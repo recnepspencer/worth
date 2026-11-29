@@ -15,8 +15,8 @@ fn source_clock_rejects_foreign_lease_and_retains_accepted_clock_when_request_ad
     );
     let foreign_selected = selected_fork(&foreign);
     assert!(matches!(
-        court.world.advance_owned_async_source_clock(
-            &court.bridge,
+        court.world.publication_port().advance_owned_async_source_clock(
+            &court.bridge.conditional_execution_view(),
             &court.declaration,
             &selected,
             &foreign.lease(&foreign_selected),
@@ -27,8 +27,9 @@ fn source_clock_rejects_foreign_lease_and_retains_accepted_clock_when_request_ad
 
     let admitted_clock = court
         .world
+        .publication_port()
         .advance_owned_async_source_clock(
-            &court.bridge,
+            &court.bridge.conditional_execution_view(),
             &court.declaration,
             &selected,
             &court.lease(&selected),
@@ -52,8 +53,9 @@ fn source_clock_rejects_foreign_lease_and_retains_accepted_clock_when_request_ad
     );
     let progressed = court
         .world
+        .publication_port()
         .advance_owned_async_source_clock(
-            &court.bridge,
+            &court.bridge.conditional_execution_view(),
             &court.declaration,
             &selected,
             &court.lease(&selected),
@@ -66,11 +68,13 @@ fn source_clock_rejects_foreign_lease_and_retains_accepted_clock_when_request_ad
     assert!(
         court
             .world
+            .publication_port()
             .admit_managed_owned_async_request(
-                &court.bridge,
+                &court.bridge.conditional_execution_view(),
                 &court.declaration,
                 &selected,
-                &court.lease(&selected)
+                &court.lease(&selected),
+                &[],
             )
             .is_err(),
         "clock admission is not a free request slot"

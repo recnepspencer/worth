@@ -30,7 +30,7 @@ fn durable_history_disposal_releases_retired_and_inherited_occurrences_once_with
         .home
         .world()
         .branch_port()
-        .retire_product_branch(&sibling1)
+        .retire_product_branch_with_request(&sibling1, &execution)
         .unwrap();
     drop((sibling1, root2));
 
@@ -55,7 +55,7 @@ fn durable_history_disposal_releases_retired_and_inherited_occurrences_once_with
         .home
         .world()
         .recovery_port()
-        .release_retired_branch_history(report.retired_head())
+        .release_retired_branch_history_with_request(report.retired_head(), &execution)
         .unwrap();
     assert_eq!(branch_release.reclaimed_commits().len(), 2);
     assert!(branch_release.held_commit().is_none());
@@ -64,7 +64,7 @@ fn durable_history_disposal_releases_retired_and_inherited_occurrences_once_with
         .home
         .world()
         .recovery_port()
-        .release_retired_branch_history(report.retired_head())
+        .release_retired_branch_history_with_request(report.retired_head(), &execution)
         .unwrap()
         .reclaimed_commits()
         .is_empty());
@@ -74,7 +74,7 @@ fn durable_history_disposal_releases_retired_and_inherited_occurrences_once_with
         .home
         .world()
         .recovery_port()
-        .retire_changed_history()
+        .retire_changed_history_with_request(&execution)
         .unwrap();
     assert_eq!(interior_retired.len(), 2);
     assert!(interior_retired.iter().any(|c| c.ordinal() == root0_commit));
@@ -84,7 +84,7 @@ fn durable_history_disposal_releases_retired_and_inherited_occurrences_once_with
         .home
         .world()
         .recovery_port()
-        .retire_changed_history()
+        .retire_changed_history_with_request(&execution)
         .unwrap()
         .is_empty());
 

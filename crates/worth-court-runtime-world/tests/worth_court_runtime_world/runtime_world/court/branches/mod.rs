@@ -136,7 +136,14 @@ fn sibling_fork_denial_retains_only_real_relational_custody_until_cleanup() {
         1,
         "one real Relational fork is reported for component owner close"
     );
-    let retired = branch.retire_product_branch(&existing).unwrap();
+    let retired = branch
+        .retire_product_branch_with_request(
+            &existing,
+            &worth_execution::ExecutionRequest::serial(
+                &crate::test_execution_policy::serial_request(),
+            ),
+        )
+        .unwrap();
     assert_eq!(retired.owner_retirement_work().len(), 1);
     drop((root, existing, retired, cleanup));
     court.finish();

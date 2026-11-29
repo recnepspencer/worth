@@ -115,7 +115,12 @@ impl Population {
                             .court
                             .world
                             .branch_port()
-                            .retire_product_branch(&head)
+                            .retire_product_branch_with_request(
+                                &head,
+                                &worth_execution::ExecutionRequest::serial(
+                                    &crate::test_execution_policy::serial_request(),
+                                ),
+                            )
                             .unwrap(),
                     );
                     drop(head);
@@ -209,7 +214,12 @@ impl Population {
                 court
                     .world
                     .branch_port()
-                    .retire_product_branch(&head)
+                    .retire_product_branch_with_request(
+                        &head,
+                        &worth_execution::ExecutionRequest::serial(
+                            &crate::test_execution_policy::serial_request(),
+                        ),
+                    )
                     .unwrap(),
             );
         }

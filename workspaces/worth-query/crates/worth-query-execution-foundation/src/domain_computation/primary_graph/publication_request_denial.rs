@@ -11,6 +11,7 @@ pub fn publication(
         ordinary @ (NoEffectCause::DurableOpenRequired
         | NoEffectCause::StaleExpectedProductHead
         | NoEffectCause::OwnerDeniedBeforeEffect
+        | NoEffectCause::RelationalDenied(_)
         | NoEffectCause::CurrentReadDependency(_)
         | NoEffectCause::StaleIncarnation
         | NoEffectCause::CorrespondenceRebindRequired

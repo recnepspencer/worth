@@ -6,39 +6,24 @@ use crate::lifecycle::owner::RuntimeWorldOwnerRoot;
 /// Keep each `HistoryRetired` frame well under the 64 KiB artifact ceiling.
 const HISTORY_RETIRED_CHUNK_SIZE: usize = 1000;
 
+pub(in crate::lifecycle) enum HistoryRetirementSelection<'a> {
+    Changed,
+    UnprotectedBehind(&'a CompositeCommitIdentity),
+    RetiredBranch(&'a CompositeCommitIdentity),
+}
+
 impl<D, I, E, Ctx, T> RuntimeWorldOwnerRoot<D, I, E, Ctx, T>
 where
     D: Copy + Ord + std::fmt::Debug + Send + Sync + 'static,
     I: Copy + Ord + Send + Sync + 'static,
     T: Copy + Ord + Send + Sync + 'static,
 {
-    pub(super) fn retire_changed_history_inner(
+    pub(in crate::lifecycle) fn reclaim_history(
         &self,
-        caller_execution: Option<&worth_execution::ExecutionRequest<'_, '_>>,
-    ) -> Result<Vec<CompositeCommitIdentity>, HistoryReclamationDenial> {
-        let _operation = self
-            .reserve_recovery_operation_if_open_and_bootstrapped()
-            .map_err(|_| {
-                HistoryReclamationDenial::OwnerUnavailable(
-                    crate::lifecycle::RuntimeWorldOwnerUnavailable::new(),
-                )
-            })?;
-        if let Some(binding) = self.state.durable.as_ref() {
-            let pending = self.state.history.begin_durable_retire_changed_history();
-            let (reclaimed, _) =
-                self.drive_durable_history_retirement(binding, pending, caller_execution)?;
-            Ok(reclaimed)
-        } else {
-            let retired = self.state.history.retire_changed_history();
-            Ok(self.reclaim_retired_entries(retired))
-        }
-    }
-
-    pub(super) fn release_retired_branch_history_inner(
-        &self,
-        from: &CompositeCommitIdentity,
-        caller_execution: Option<&worth_execution::ExecutionRequest<'_, '_>>,
+        selection: HistoryRetirementSelection<'_>,
+        execution: &worth_execution::ExecutionRequest<'_, '_>,
     ) -> Result<crate::history::RetiredBranchHistoryRelease, HistoryReclamationDenial> {
+        use HistoryRetirementSelection as Selection;
         let _operation = self
             .reserve_recovery_operation_if_open_and_bootstrapped()
             .map_err(|_| {
@@ -46,71 +31,54 @@ where
                     crate::lifecycle::RuntimeWorldOwnerUnavailable::new(),
                 )
             })?;
-        if let Some(binding) = self.state.durable.as_ref() {
-            let pending = self
-                .state
-                .history
-                .begin_durable_release_retired_branch_history(from)
-                .map_err(HistoryReclamationDenial::Catalog)?;
-            let (reclaimed, held) =
-                self.drive_durable_history_retirement(binding, pending, caller_execution)?;
-            Ok(crate::history::RetiredBranchHistoryRelease::new(
-                reclaimed, held,
-            ))
+        execution
+            .consult()
+            .map_err(HistoryReclamationDenial::Request)?;
+        let history = &self.state.history;
+        let (reclaimed, held) = if let Some(binding) = &self.state.durable {
+            let pending = match selection {
+                Selection::Changed => Ok(history.begin_durable_retire_changed_history()),
+                Selection::UnprotectedBehind(keep) => {
+                    history.begin_durable_retire_unprotected_history(keep)
+                }
+                Selection::RetiredBranch(from) => {
+                    history.begin_durable_release_retired_branch_history(from)
+                }
+            }
+            .map_err(HistoryReclamationDenial::Catalog)?;
+            self.drive_durable_history_retirement_with_chunk_size(
+                binding,
+                pending,
+                HISTORY_RETIRED_CHUNK_SIZE,
+                execution,
+            )?
         } else {
-            let (released, held) = self
-                .state
-                .history
-                .release_retired_branch_history(from)
-                .map_err(HistoryReclamationDenial::Catalog)?;
-            Ok(crate::history::RetiredBranchHistoryRelease::new(
-                self.reclaim_retired_entries(released),
-                held,
-            ))
-        }
+            let (retired, held) = match selection {
+                Selection::Changed => Ok((history.retire_changed_history(), None)),
+                Selection::UnprotectedBehind(keep) => history
+                    .retire_unprotected_history(keep)
+                    .map(|entries| (entries, None)),
+                Selection::RetiredBranch(from) => history.release_retired_branch_history(from),
+            }
+            .map_err(HistoryReclamationDenial::Catalog)?;
+            (self.reclaim_retired_entries(retired), held)
+        };
+        Ok(crate::history::RetiredBranchHistoryRelease::new(
+            reclaimed, held,
+        ))
     }
 
-    pub(super) fn drive_durable_history_retirement(
-        &self,
-        binding: &std::sync::Arc<crate::durability::WorldDurableMediumBinding>,
-        pending: PendingDurableHistoryRetirement,
-        caller_execution: Option<&worth_execution::ExecutionRequest<'_, '_>>,
-    ) -> Result<(Vec<CompositeCommitIdentity>, Option<CompositeCommitIdentity>), HistoryReclamationDenial>
-    {
-        self.drive_durable_history_retirement_with_chunk_size_and_request(
-            binding,
-            pending,
-            HISTORY_RETIRED_CHUNK_SIZE,
-            caller_execution,
-        )
-    }
-
-    #[cfg(test)]
-    pub(crate) fn drive_durable_history_retirement_with_chunk_size(
-        &self,
-        binding: &std::sync::Arc<crate::durability::WorldDurableMediumBinding>,
-        pending: PendingDurableHistoryRetirement,
-        chunk_size: usize,
-    ) -> Result<(Vec<CompositeCommitIdentity>, Option<CompositeCommitIdentity>), HistoryReclamationDenial>
-    {
-        self.drive_durable_history_retirement_with_chunk_size_and_request(
-            binding,
-            pending,
-            chunk_size,
-            None,
-        )
-    }
-
-    fn drive_durable_history_retirement_with_chunk_size_and_request(
+    pub(in crate::lifecycle) fn drive_durable_history_retirement_with_chunk_size(
         &self,
         binding: &std::sync::Arc<crate::durability::WorldDurableMediumBinding>,
         mut pending: PendingDurableHistoryRetirement,
         chunk_size: usize,
-        caller_execution: Option<&worth_execution::ExecutionRequest<'_, '_>>,
+        execution: &worth_execution::ExecutionRequest<'_, '_>,
     ) -> Result<(Vec<CompositeCommitIdentity>, Option<CompositeCommitIdentity>), HistoryReclamationDenial>
     {
         use crate::durability::{
             WorldArtifactInput, WorldDurableArtifact, WorldDurablePublicationStop as Stop,
+            WorldDurableSettlementStop as Settlement,
         };
         use worth_foundational::facade::DurableCompositeCommitIdentity;
         let chunk_size = chunk_size.max(1);
@@ -120,17 +88,18 @@ where
         }
         let owner = binding.binding().owner();
         let retiring_incarnation = binding.binding().incarnation();
-        let policy = self.state.execution.request_policy();
-        let fallback_serial = worth_execution::SerialRequest::from_policy(
-            &policy,
-            worth_execution::CancellationSource::new().token(),
-            None,
-        );
-        let execution = caller_execution
-            .copied()
-            .unwrap_or_else(|| worth_execution::ExecutionRequest::serial(&fallback_serial));
         let mut reclaimed = Vec::with_capacity(pending.remaining().len());
         while !pending.remaining().is_empty() {
+            if let Err(stop) = execution.consult() {
+                let resume_from = pending.next_resume_commit();
+                pending.release_remaining_proven_no_effect();
+                return Err(frame_failure_denial(
+                    reclaimed,
+                    resume_from,
+                    false,
+                    Some(stop),
+                ));
+            }
             let chunk_len = pending.remaining().len().min(chunk_size);
             let durable_commits: Vec<DurableCompositeCommitIdentity> = pending.remaining()
                 [..chunk_len]
@@ -139,41 +108,44 @@ where
                     DurableCompositeCommitIdentity::from_recorded(owner, commit.ordinal())
                 })
                 .collect();
-            let subject = match WorldDurableArtifact::from_input(
+            let frame = WorldDurableArtifact::from_input(
                 WorldArtifactInput::HistoryRetired {
                     owner,
                     commits: &durable_commits,
                     retiring_incarnation,
                 },
-                &execution,
-            ) {
-                Ok(subject) => subject,
-                Err(_) => {
-                    let resume_from = pending.next_resume_commit();
-                    pending.release_remaining_proven_no_effect();
-                    return Err(frame_failure_denial(reclaimed, resume_from, false));
-                }
-            };
-            loop {
-                match binding.publish(&subject, &execution) {
-                    Ok(_committed) => {
+                execution,
+            );
+            let (indeterminate, request_stop) = match frame {
+                Ok(subject) => match binding.publish_until_settled(&subject, execution, None) {
+                    Ok(_) => {
                         let entries = pending.commit_next(chunk_len);
                         reclaimed.extend(self.reclaim_retired_entries(entries));
-                        break;
+                        continue;
                     }
-                    Err(Stop::Pending) => std::thread::yield_now(),
-                    Err(Stop::Refused(_) | Stop::Busy | Stop::BlockedByPriorBarrier { .. }) => {
-                        let resume_from = pending.next_resume_commit();
-                        pending.release_remaining_proven_no_effect();
-                        return Err(frame_failure_denial(reclaimed, resume_from, false));
+                    Err(Settlement::PendingRequest(stop)) => (true, Some(stop)),
+                    Err(Settlement::Publication(Stop::Refused(refusal))) => {
+                        (false, request_stop(refusal.into_cause()))
                     }
-                    Err(Stop::Unresolved | Stop::EvidenceRequired) => {
-                        let resume_from = pending.next_resume_commit();
-                        pending.fence_indeterminate_and_release_suffix(chunk_len);
-                        return Err(frame_failure_denial(reclaimed, resume_from, true));
-                    }
-                }
+                    Err(Settlement::Publication(
+                        Stop::Busy | Stop::BlockedByPriorBarrier { .. },
+                    )) => (false, None),
+                    Err(Settlement::Publication(_)) => (true, None),
+                },
+                Err(denial) => (false, request_stop(denial)),
+            };
+            let resume_from = pending.next_resume_commit();
+            if indeterminate {
+                pending.fence_indeterminate_and_release_suffix(chunk_len);
+            } else {
+                pending.release_remaining_proven_no_effect();
             }
+            return Err(frame_failure_denial(
+                reclaimed,
+                resume_from,
+                indeterminate,
+                request_stop,
+            ));
         }
         let held = pending.finish_all();
         Ok((reclaimed, held))
@@ -218,8 +190,12 @@ fn frame_failure_denial(
     reclaimed: Vec<CompositeCommitIdentity>,
     resume_from: Option<CompositeCommitIdentity>,
     indeterminate: bool,
+    request_stop: Option<worth_execution::ExecutionStop>,
 ) -> HistoryReclamationDenial {
-    if reclaimed.is_empty() {
+    if reclaimed.is_empty() && (!indeterminate || request_stop.is_none()) {
+        if let Some(stop) = request_stop {
+            return HistoryReclamationDenial::Request(stop);
+        }
         HistoryReclamationDenial::OwnerUnavailable(
             crate::lifecycle::RuntimeWorldOwnerUnavailable::new(),
         )
@@ -228,6 +204,16 @@ fn frame_failure_denial(
             reclaimed,
             resume_from,
             indeterminate,
+            request_stop,
         }
+    }
+}
+
+fn request_stop(
+    denial: crate::durability::WorldDurableMediumDenial,
+) -> Option<worth_execution::ExecutionStop> {
+    match denial {
+        crate::durability::WorldDurableMediumDenial::Request(stop) => Some(stop),
+        _ => None,
     }
 }

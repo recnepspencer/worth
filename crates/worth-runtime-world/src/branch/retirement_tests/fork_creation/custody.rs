@@ -10,8 +10,12 @@ const RELATIONAL_TARGET: &str = "relational-branch-custody";
 const SIGNAL_TARGET: &str = "signal-branch-custody";
 
 fn retire(owner: &TestOwner, child: &ProductBranchObservation) -> ProductBranchRetirementReport {
-    RuntimeWorldBranchService::retire_product_branch(owner, child)
-        .expect("a live product branch retires")
+    RuntimeWorldBranchService::retire_product_branch_with_request(
+        owner,
+        child,
+        &worth_execution::ExecutionRequest::serial(&crate::test_execution_policy::serial_request()),
+    )
+    .expect("a live product branch retires")
 }
 
 #[test]

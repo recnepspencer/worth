@@ -46,8 +46,13 @@ fn history_and_observation_dependencies_hold_exact_pins_without_clone_amplificat
     // The live branch owns its head and everything behind it.
     let released = court
         .world
-        .lifecycle_port()
-        .release_retired_branch_history(head.selected_commit())
+        .recovery_port()
+        .release_retired_branch_history_with_request(
+            head.selected_commit(),
+            &worth_execution::ExecutionRequest::serial(
+                &crate::test_execution_policy::serial_request(),
+            ),
+        )
         .unwrap();
     assert!(released.reclaimed_commits().is_empty());
     assert_eq!(released.held_commit(), None);
@@ -121,14 +126,24 @@ fn a_retired_root_walk_releases_its_history_and_the_pins_only_it_held() {
     let retired = court
         .world
         .branch_port()
-        .retire_product_branch(&root)
+        .retire_product_branch_with_request(
+            &root,
+            &worth_execution::ExecutionRequest::serial(
+                &crate::test_execution_policy::serial_request(),
+            ),
+        )
         .unwrap();
     assert!(retired.owner_retirement_work().is_empty());
     drop((root, retired));
     let result = court
         .world
-        .lifecycle_port()
-        .release_retired_branch_history(&identity)
+        .recovery_port()
+        .release_retired_branch_history_with_request(
+            &identity,
+            &worth_execution::ExecutionRequest::serial(
+                &crate::test_execution_policy::serial_request(),
+            ),
+        )
         .unwrap();
     assert_eq!(result.reclaimed_commits(), &[identity]);
     assert_eq!(result.held_commit(), None);

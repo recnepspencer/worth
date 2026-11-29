@@ -166,8 +166,22 @@ fn moved_native_source_forks_exact_old_truth_without_replacing_current_or_siblin
         .release_snapshot(&committed.snapshot)
         .unwrap();
     let changed_child = court.observe(&child);
-    let retired_child = branch.retire_product_branch(&changed_child).unwrap();
-    let retired_untouched = branch.retire_product_branch(&untouched).unwrap();
+    let retired_child = branch
+        .retire_product_branch_with_request(
+            &changed_child,
+            &worth_execution::ExecutionRequest::serial(
+                &crate::test_execution_policy::serial_request(),
+            ),
+        )
+        .unwrap();
+    let retired_untouched = branch
+        .retire_product_branch_with_request(
+            &untouched,
+            &worth_execution::ExecutionRequest::serial(
+                &crate::test_execution_policy::serial_request(),
+            ),
+        )
+        .unwrap();
     assert_eq!(retired_child.owner_retirement_work().len(), 2);
     assert_eq!(retired_untouched.owner_retirement_work().len(), 2);
     drop((
@@ -345,7 +359,14 @@ fn old_world_source_keeps_original_cleanup_when_signal_moves_after_admission() {
     );
     assert_eq!(selected.basis(), signal_moved.new_product_head().basis());
     drop(selected);
-    let retired_child = branch.retire_product_branch(&old_child).unwrap();
+    let retired_child = branch
+        .retire_product_branch_with_request(
+            &old_child,
+            &worth_execution::ExecutionRequest::serial(
+                &crate::test_execution_policy::serial_request(),
+            ),
+        )
+        .unwrap();
     assert_eq!(retired_child.owner_retirement_work().len(), 2);
     drop((
         retired_child,

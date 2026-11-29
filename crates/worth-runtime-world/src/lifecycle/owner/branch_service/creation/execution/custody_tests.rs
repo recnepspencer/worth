@@ -8,8 +8,7 @@ use crate::lifecycle::owner::branch_service::tests::fork_creation::{
 };
 use crate::lifecycle::RuntimeWorldPreparationService;
 use crate::publication::{
-    CompositeAttemptProgress, RuntimeWorldCancellationSource, SignalAttemptProgress,
-    SignalAttemptProgressPosture,
+    RuntimeWorldCancellationSource, SignalAttemptProgressPosture,
 };
 use crate::recovery::{ProductUnpublishedCause, ProductUnpublishedRetentionPosture};
 
@@ -49,11 +48,16 @@ fn unwind_after_first_actual_creation_fork_retains_exact_effect_without_signal_c
         .unwrap();
     attempt.bind_destination(Arc::clone(&destination.witness));
     attempt.begin_owner_execution();
-    let returned = super::fork_relational(&owner, execution, &mut attempt, &destination)
+    owner
+        .fork_creation_relational(
+            execution,
+            &mut super::CreationOwnerForks::Memory {
+                attempt: &mut attempt,
+                destination: &destination,
+            },
+        )
         .unwrap_or_else(|_| panic!("actual Relational fork succeeds"));
-    let (_, results) = CompositeAttemptProgress::new(returned, SignalAttemptProgress::untouched())
-        .ready_results()
-        .unwrap();
+    let (_, results) = attempt.custody_mut().progress().ready_results().unwrap();
     let fork_target = results.relational_fork_target_identity().unwrap().clone();
     assert_eq!(attempt.counters().relational_owner_contacts(), 1);
     assert_eq!(attempt.counters().signal_owner_contacts(), 0);

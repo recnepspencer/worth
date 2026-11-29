@@ -166,7 +166,11 @@ pub(super) fn wire(
     let bytes = crate::durability::codec::encode(record, request)
         .unwrap()
         .into_immutable_bytes();
-    let digest = <[u8; 32]>::from(sha2::Sha256::digest(bytes.as_ref()));
+    let digest = {
+        let mut digest = worth_foundational::Sha256Digest::default();
+        digest.update(bytes.as_ref());
+        digest.finish()
+    };
     (bytes, digest)
 }
 pub(super) fn admit(

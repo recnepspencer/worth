@@ -139,7 +139,7 @@ fn live_original_publication_reads_exact_native_source_after_a_later_publication
         .home
         .world()
         .recovery_port()
-        .retire_changed_history()
+        .retire_changed_history_with_request(&execution)
         .unwrap();
     assert_eq!(retired, vec![root_commit]);
     let (receipt, position, commit, attempt, semantic) = reference.unwrap();
@@ -202,14 +202,14 @@ fn live_original_publication_reads_exact_native_source_after_a_later_publication
         .home
         .world()
         .recovery_port()
-        .retire_changed_history()
+        .retire_changed_history_with_request(&execution)
         .unwrap();
     assert_eq!(retired_round0, vec![commit]);
     assert!(fixture
         .home
         .world()
         .recovery_port()
-        .retire_changed_history()
+        .retire_changed_history_with_request(&execution)
         .unwrap()
         .is_empty());
     assert_eq!(

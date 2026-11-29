@@ -43,7 +43,9 @@ fn retirement_releases_in_branch_then_incarnation_order() {
         let observed = runtime
             .admit_product_occurrence_for_test(child.lifecycle_incarnation())
             .unwrap();
-        let report = runtime.retire_product_branch_for_test(&observed).unwrap();
+        let report = runtime
+            .retire_product_branch_for_test(&observed, execution)
+            .unwrap();
         (occurrence, report)
     };
     let (zulu, zulu_report) = child("zulu");

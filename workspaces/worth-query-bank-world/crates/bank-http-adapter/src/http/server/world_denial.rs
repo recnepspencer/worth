@@ -4,7 +4,7 @@ use super::super::protocol::{
 };
 use worth_query_host::facade::primary_graph::{
     CompanionPreflightStop, CurrentProductReadDependencyDenial, NoEffectCause,
-    RelationalOperationInterruption, RelationalPublicationDeferred,
+    RelationalOperationInterruption, RelationalPublicationDeferred, RelationalPublicationDenial,
     RelationalPublicationReadDependencyDenial, RuntimeWorldBranchAdmissionDenial,
     RuntimeWorldCorrespondenceAdmissionDenial, RuntimeWorldRecoveryDenial,
     RuntimeWorldServiceDenial,
@@ -61,6 +61,13 @@ pub(super) fn publication(cause: NoEffectCause) -> BankHttpDenial {
         NoEffectCause::StaleExpectedProductHead | NoEffectCause::StaleIncarnation => stale(),
         NoEffectCause::CapacityExhausted => unavailable(),
         NoEffectCause::CurrentReadDependency(cause) => current_read(cause),
+        NoEffectCause::RelationalDenied(cause) => match cause.as_ref() {
+            RelationalPublicationDenial::CurrentReadDependency(denial) => {
+                current_read(CurrentProductReadDependencyDenial::Native(*denial))
+            }
+            RelationalPublicationDenial::CutoverDeadlineElapsed => deadline(),
+            _ => operator(),
+        },
         NoEffectCause::CorrespondenceAdmissionDenied(cause) => correspondence(cause),
         NoEffectCause::RelationalDeferred(cause) => match cause {
             RelationalPublicationDeferred::CompanionPreflight(cause) => native_admission(cause),

@@ -30,8 +30,9 @@ fn installed_process_local_retry_coalescence_and_commit_preserve_exact_release_c
     let newer = court.publish(execution, &selected);
     court
         .world
+        .publication_port()
         .revalidate_managed_owned_async_request(
-            &court.bridge,
+            &court.bridge.conditional_execution_view(),
             &mut owner,
             &newer,
             &court.lease(&newer),
@@ -42,8 +43,9 @@ fn installed_process_local_retry_coalescence_and_commit_preserve_exact_release_c
     let newest = court.publish(execution, &newer);
     court
         .world
+        .publication_port()
         .revalidate_managed_owned_async_request(
-            &court.bridge,
+            &court.bridge.conditional_execution_view(),
             &mut owner,
             &newest,
             &court.lease(&newest),
@@ -87,11 +89,13 @@ fn installed_process_local_retry_coalescence_and_commit_preserve_exact_release_c
     let latest_source = court.lease(&newest);
     let mut owner = court
         .world
+        .publication_port()
         .admit_managed_owned_async_request(
-            &court.bridge,
+            &court.bridge.conditional_execution_view(),
             &court.declaration,
             &newest,
             &latest_source,
+            &[],
         )
         .unwrap();
     let witness = owner.retained_request().unwrap();
@@ -153,9 +157,9 @@ fn installed_process_local_retry_coalescence_and_commit_preserve_exact_release_c
         .unwrap();
     assert!(matches!(
         court
-            .world
+            .world.publication_port()
             .revalidate_managed_owned_async_request(
-                &court.bridge,
+                &court.bridge.conditional_execution_view(),
                 &mut owner,
                 &newer,
                 &court.lease(&newer),

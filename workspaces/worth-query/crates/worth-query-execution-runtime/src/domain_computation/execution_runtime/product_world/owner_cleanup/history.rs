@@ -10,7 +10,7 @@ impl WorthQueryProductBranchOwnerCleanupRecord {
     pub(super) fn release_retired_history(
         &mut self,
         runtime: &WorthQueryProductRuntime,
-        execution: Option<&worth_execution::ExecutionRequest<'_, '_>>,
+        execution: &worth_execution::ExecutionRequest<'_, '_>,
     ) -> Result<(), WorthQueryProductBranchOwnerCleanupDenial> {
         let Some(WorthQueryProductBranchHistoryCleanup { resume }) = self.history.as_mut() else {
             return Ok(());
@@ -34,18 +34,17 @@ impl WorthQueryProductBranchOwnerCleanupRecord {
 fn walk(
     runtime: &WorthQueryProductRuntime,
     resume: &mut Vec<CompositeCommitIdentity>,
-    execution: Option<&worth_execution::ExecutionRequest<'_, '_>>,
+    execution: &worth_execution::ExecutionRequest<'_, '_>,
 ) -> Result<(), WorthQueryProductBranchOwnerCleanupDenial> {
+    use WorthQueryProductBranchOwnerCleanupDenial as Denial;
     let mut index = 0;
     while let Some(from) = resume.get(index) {
         let port = runtime.fields().owner.recovery_port();
-        let release = match match execution {
-            Some(execution) => port.release_retired_branch_history_with_request(from, execution),
-            None => port.release_retired_branch_history(from),
-        } {
+        let release = match port.release_retired_branch_history_with_request(from, execution) {
             Ok(release) => release,
             Err(worth_runtime_world::facade::HistoryReclamationDenial::PartialPublication {
                 resume_from,
+                request_stop,
                 ..
             }) => {
                 match resume_from {
@@ -54,7 +53,10 @@ fn walk(
                         resume.remove(index);
                     }
                 }
-                return Err(WorthQueryProductBranchOwnerCleanupDenial::WorldHistoryUnavailable);
+                return Err(request_stop.map_or(Denial::WorldHistoryUnavailable, request_denial));
+            }
+            Err(worth_runtime_world::facade::HistoryReclamationDenial::Request(stop)) => {
+                return Err(request_denial(stop));
             }
             Err(_) => {
                 return Err(WorthQueryProductBranchOwnerCleanupDenial::WorldHistoryUnavailable);
@@ -71,4 +73,12 @@ fn walk(
         }
     }
     Ok(())
+}
+
+fn request_denial(
+    stop: worth_execution::ExecutionStop,
+) -> WorthQueryProductBranchOwnerCleanupDenial {
+    WorthQueryProductBranchOwnerCleanupDenial::Execution(
+        crate::domain_computation::primary_graph::application_contribution::request_execution::advancement::advancement_denial(stop),
+    )
 }

@@ -6,6 +6,7 @@ use super::{
 use crate::lifecycle::{owner::RuntimeWorldOwnerState, RuntimeWorldOwner};
 use std::sync::Arc;
 use worth_execution::ExecutionRequest;
+use worth_execution::{CooperativeRetirementState, CooperativeStep};
 use worth_relational::facade::runtime::RelationalRuntime;
 
 #[derive(Debug)]
@@ -30,9 +31,8 @@ trait HomeRetirementOwner: Send + Sync {
 /// Owns the SAME closed World state allocation. No live accessor or Clone is exposed.
 #[must_use]
 pub struct RuntimeWorldHomeRetirement {
-    owner: Arc<dyn HomeRetirementOwner>,
+    owner: CooperativeRetirementState<Arc<dyn HomeRetirementOwner>, Arc<dyn HomeRetirementOwner>>,
     _cleanup: RuntimeWorldResultSnapshotCleanup,
-    complete: bool,
 }
 #[derive(Debug)]
 #[must_use]
@@ -45,20 +45,33 @@ impl RuntimeWorldHomeRetirement {
         request: &ExecutionRequest<'_, '_>,
         native: &RelationalRuntime,
     ) -> Result<RuntimeWorldHomeRetirementProgress, RuntimeWorldHomeRetirementDenial> {
-        if self.complete {
-            return Ok(RuntimeWorldHomeRetirementProgress::Complete);
-        }
-        self.complete = Arc::get_mut(&mut self.owner)
-            .ok_or(RuntimeWorldHomeRetirementDenial::Close(CloseDenial::Busy))?
-            .advance_original_home(request, native)?;
-        Ok(if self.complete {
-            RuntimeWorldHomeRetirementProgress::Complete
-        } else {
-            RuntimeWorldHomeRetirementProgress::Advanced
-        })
+        use RuntimeWorldHomeRetirementProgress as Progress;
+        let step = self.owner.advance_with(
+            request,
+            |owner, request| {
+                let Some(owner) = Arc::get_mut(owner) else {
+                    return Ok(CooperativeStep::Busy);
+                };
+                Ok(if owner.advance_original_home(request, native)? {
+                    CooperativeStep::Complete(())
+                } else {
+                    CooperativeStep::Continue
+                })
+            },
+            Ok,
+        )?;
+        Ok(
+            match step.into_progress(
+                RuntimeWorldHomeRetirementDenial::Close(CloseDenial::Busy),
+                |stop| RuntimeWorldHomeRetirementDenial::Close(CloseDenial::Execution(stop)),
+            )? {
+                Some(()) => Progress::Complete,
+                None => Progress::Advanced,
+            },
+        )
     }
     pub fn into_retired(self) -> Result<RetiredRuntimeWorldHome, Self> {
-        if self.complete {
+        if matches!(self.owner, CooperativeRetirementState::Retired { .. }) {
             Ok(RetiredRuntimeWorldHome { _original: self })
         } else {
             Err(self)
@@ -139,9 +152,8 @@ where
         // Move the actual payload allocation; outer Root contains only this Arc.
         // Dormant weak public ports cannot issue service after this handoff.
         Ok(RuntimeWorldHomeRetirement {
-            owner: root.state,
+            owner: CooperativeRetirementState::Retiring(Some(root.state)),
             _cleanup: cleanup,
-            complete: false,
         })
     }
 }
@@ -165,7 +177,10 @@ where
 impl std::fmt::Debug for RuntimeWorldHomeRetirement {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("RuntimeWorldHomeRetirement")
-            .field("complete", &self.complete)
+            .field(
+                "complete",
+                &matches!(self.owner, CooperativeRetirementState::Retired { .. }),
+            )
             .finish_non_exhaustive()
     }
 }

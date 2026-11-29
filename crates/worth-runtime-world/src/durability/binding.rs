@@ -9,6 +9,8 @@ use worth_foundational::facade::WorldDurableJournal;
 use worth_proof::AuthorityMarker;
 mod capture_reservation;
 mod committed;
+mod settlement;
+pub(crate) use settlement::WorldDurableSettlementStop;
 mod refused;
 pub(crate) use refused::{ActualWorldNoEffectPublication, WorldPublicationRefusal};
 mod home_program;

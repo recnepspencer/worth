@@ -37,7 +37,7 @@ impl StoreDurabilityDst {
                     .home
                     .world()
                     .recovery_port()
-                    .retire_changed_history()
+                    .retire_changed_history_with_request(exec)
                     .unwrap_or_else(|e| {
                         panic!("{ctx}: nested-lease retire_changed_history failed: {e:?}")
                     });
@@ -138,7 +138,7 @@ impl StoreDurabilityDst {
             .home
             .world()
             .recovery_port()
-            .retire_changed_history()
+            .retire_changed_history_with_request(exec)
             .unwrap_or_else(|e| panic!("{ctx}: retire_changed_history failed: {e:?}"));
         let retained_now = observe_root_retained_ordinals(fx, &ctx);
         self.observe_and_record_retirement(reclaimed, retained_now, &ctx);
@@ -371,14 +371,14 @@ impl StoreDurabilityDst {
             .home
             .world()
             .branch_port()
-            .retire_product_branch(&target)
+            .retire_product_branch_with_request(&target, exec)
             .unwrap_or_else(|e| panic!("{ctx}: retire_product_branch failed: {e:?}"));
         drop(target);
         let release = fx
             .home
             .world()
             .recovery_port()
-            .release_retired_branch_history(report.retired_head())
+            .release_retired_branch_history_with_request(report.retired_head(), exec)
             .unwrap_or_else(|e| panic!("{ctx}: release_retired_branch_history failed: {e:?}"));
         assert!(
             release.held_commit().is_none(),

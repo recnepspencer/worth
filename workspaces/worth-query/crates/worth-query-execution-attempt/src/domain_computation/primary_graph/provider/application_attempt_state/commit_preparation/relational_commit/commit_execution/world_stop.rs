@@ -42,6 +42,7 @@ pub(super) fn world_no_effect(
         | NoEffectCause::CorrespondenceAdmissionDenied(_)
         | NoEffectCause::ExecutionRequest(_)
         | NoEffectCause::OwnerDeniedBeforeEffect
+        | NoEffectCause::RelationalDenied(_)
         | NoEffectCause::CurrentReadDependency(_)
         | NoEffectCause::CorrespondenceRebindRequired
         | NoEffectCause::ReferenceGenerationExhausted

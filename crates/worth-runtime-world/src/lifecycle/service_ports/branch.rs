@@ -173,18 +173,6 @@ impl RuntimeWorldBranchPort {
             .map_err(super::super::RuntimeWorldServiceDenial::Denied)
     }
 
-    pub fn retire_product_branch(
-        &self,
-        observed: &crate::branch::ProductBranchObservation,
-    ) -> Result<
-        crate::branch::ProductBranchRetirementReport,
-        super::super::RuntimeWorldServiceDenial<crate::branch::RuntimeWorldBranchRetirementDenial>,
-    > {
-        self.service()?
-            .retire_product_branch(observed)
-            .map_err(super::super::RuntimeWorldServiceDenial::Denied)
-    }
-
     pub fn retire_product_branch_with_request(
         &self,
         observed: &crate::branch::ProductBranchObservation,

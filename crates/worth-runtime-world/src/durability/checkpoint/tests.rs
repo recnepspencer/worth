@@ -1,7 +1,6 @@
 //! Pure World image/graph admission; no physical authenticity or Native authority.
 use super::*;
 use crate::durability::{WorldReadmissionDenial as Denial, WorldRecord};
-use sha2::Digest;
 use worth_execution::{CancellationSource, ExecutionRequest, SerialMemoryBudget, SerialRequest};
 use worth_foundational::facade::WorldDurableJournal;
 mod records;

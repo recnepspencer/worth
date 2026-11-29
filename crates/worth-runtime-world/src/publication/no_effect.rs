@@ -1,8 +1,10 @@
 use crate::branch::{ProductBranchObservation, ProductBranchReferenceSnapshot};
+use std::sync::Arc;
+use worth_relational::facade::mvcc::RelationalPublicationDenial;
 
 /// Typed causes for a no-effect terminal. All of these mean no owner and no
 /// product reference moved.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum NoEffectCause {
     DurableOpenRequired,
     ExecutionRequest(worth_execution::WorkCeilingDenial),
@@ -10,6 +12,7 @@ pub enum NoEffectCause {
     CancelledBeforeEffect,
     DeadlineBeforeEffect,
     OwnerDeniedBeforeEffect,
+    RelationalDenied(Arc<RelationalPublicationDenial>),
     CurrentReadDependency(super::CurrentProductReadDependencyDenial),
     StaleIncarnation,
     CorrespondenceRebindRequired,
@@ -29,7 +32,6 @@ pub struct NoEffectCompositePublication {
     cause: NoEffectCause,
     expected_head: Option<ProductBranchObservation>,
     observed_head: Option<ProductBranchReferenceSnapshot>,
-    native_unique_field_denial: Option<std::sync::Arc<worth_relational::facade::mvcc::RelationalPublicationDenial>>,
 }
 
 impl NoEffectCompositePublication {
@@ -41,7 +43,6 @@ impl NoEffectCompositePublication {
             cause,
             expected_head,
             observed_head: None,
-            native_unique_field_denial: None,
         }
     }
 
@@ -53,19 +54,8 @@ impl NoEffectCompositePublication {
         self
     }
 
-    pub(crate) fn retain_native_unique_field_denial(
-        &mut self,
-        denial: Option<std::sync::Arc<worth_relational::facade::mvcc::RelationalPublicationDenial>>,
-    ) {
-        self.native_unique_field_denial = denial;
-    }
-
-    pub fn native_unique_field_denial(&self) -> Option<&worth_relational::facade::mvcc::RelationalPublicationDenial> {
-        self.native_unique_field_denial.as_deref()
-    }
-
-    pub const fn cause(&self) -> NoEffectCause {
-        self.cause
+    pub fn cause(&self) -> NoEffectCause {
+        self.cause.clone()
     }
 
     pub fn expected_head(&self) -> Option<&ProductBranchObservation> {

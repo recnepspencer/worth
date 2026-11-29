@@ -91,7 +91,11 @@ fn public_performed_recovery_is_exclusive_and_history_has_real_pin_counts() {
         Err(PerformedPublicationRecoveryDenial::OwnerUnavailable(_))
     ));
     assert!(matches!(
-        RuntimeWorldRecoveryService::release_retired_branch_history(upgraded.as_ref(), &commit),
+        RuntimeWorldRecoveryService::release_retired_branch_history_with_request(
+            upgraded.as_ref(),
+            &commit,
+            &execution
+        ),
         Err(crate::history::HistoryReclamationDenial::OwnerUnavailable(
             _
         ))

@@ -58,7 +58,6 @@ mod progression;
 mod reservation;
 mod settled_adoption;
 
-pub(crate) use cancellation::RuntimeWorldCancellationBoundary;
 pub use cancellation::{RuntimeWorldCancellationSource, RuntimeWorldCancellationToken};
 pub(crate) use component_plan::lower_component_plans;
 pub use component_plan::{

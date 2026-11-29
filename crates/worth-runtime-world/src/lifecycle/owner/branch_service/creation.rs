@@ -2,7 +2,7 @@
 mod finalization;
 
 #[path = "creation/execution.rs"]
-mod execution;
+pub(super) mod execution;
 
 use crate::branch::{
     ProductBranchCreationIntent, ProductBranchObservation, RuntimeWorldBranchAdmissionDenial,

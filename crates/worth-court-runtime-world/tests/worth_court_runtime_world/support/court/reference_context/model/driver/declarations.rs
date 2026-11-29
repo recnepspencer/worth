@@ -179,7 +179,12 @@ impl ModelRun {
             self.court
                 .world
                 .branch_port()
-                .retire_product_branch(&head)
+                .retire_product_branch_with_request(
+                    &head,
+                    &worth_execution::ExecutionRequest::serial(
+                        &crate::test_execution_policy::serial_request(),
+                    ),
+                )
                 .unwrap(),
         );
         drop(head);
@@ -195,8 +200,13 @@ impl ModelRun {
         let released = self
             .court
             .world
-            .lifecycle_port()
-            .release_retired_branch_history(&self.observer.commit(chain[0]))
+            .recovery_port()
+            .release_retired_branch_history_with_request(
+                &self.observer.commit(chain[0]),
+                &worth_execution::ExecutionRequest::serial(
+                    &crate::test_execution_policy::serial_request(),
+                ),
+            )
             .unwrap();
         assert_eq!(released.reclaimed_commits(), expected.as_slice());
         self.check(request_execution);

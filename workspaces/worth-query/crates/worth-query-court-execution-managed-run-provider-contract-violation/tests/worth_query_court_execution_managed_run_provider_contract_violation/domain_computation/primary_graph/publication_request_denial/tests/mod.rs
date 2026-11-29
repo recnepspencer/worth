@@ -45,6 +45,6 @@ fn publication_stop_classification_preserves_control_and_ordinary_causes() {
             NoEffectCause::PreEffectFailure,
             NoEffectCause::RelationalDeferred(worth_relational::facade::mvcc::RelationalPublicationDeferred::PatchPositionReservationContended),
         ] {
-            assert_eq!(publication(cause), Ok(cause));
+            assert_eq!(publication(cause.clone()), Ok(cause));
         }
 }

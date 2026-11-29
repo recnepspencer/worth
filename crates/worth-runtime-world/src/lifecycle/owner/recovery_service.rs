@@ -1,13 +1,13 @@
 use crate::branch::OwnerRetirementWork;
 use crate::history::{HistoryReclamationDenial, RetiredBranchHistoryRelease};
 use crate::identity::CompositeCommitIdentity;
+use crate::lifecycle::close::history_reclamation::HistoryRetirementSelection;
 use crate::recovery::{
     PerformedPublicationRecoveryDenial, ProductUnpublishedOwnerEffects,
     ProductUnpublishedRecoveryHandle, RecoveryCleanupOutcome, RecoveryContinuationContract,
     RuntimeWorldRecoveryDenial, WorldRecoveredUnpublishedEffects,
 };
 
-use super::super::ports::RuntimeWorldLifecycleService;
 use super::RuntimeWorldOwnerRoot;
 mod memory_release;
 mod recovered_continuation;
@@ -156,18 +156,25 @@ where
         &self,
         candidates: &[CompositeCommitIdentity],
     ) -> Vec<CompositeCommitIdentity> {
-        RuntimeWorldLifecycleService::retained_commits(self, candidates)
-    }
-    fn retire_changed_history(
-        &self,
-    ) -> Result<Vec<CompositeCommitIdentity>, HistoryReclamationDenial> {
-        RuntimeWorldLifecycleService::retire_changed_history(self)
+        self.state.history.retained_commits(candidates)
     }
     fn retire_changed_history_with_request(
         &self,
         execution: &worth_execution::ExecutionRequest<'_, '_>,
     ) -> Result<Vec<CompositeCommitIdentity>, HistoryReclamationDenial> {
-        RuntimeWorldLifecycleService::retire_changed_history_with_request(self, execution)
+        self.reclaim_history(HistoryRetirementSelection::Changed, execution)
+            .map(RetiredBranchHistoryRelease::into_reclaimed)
+    }
+    fn retire_unprotected_history_with_request(
+        &self,
+        keep: &CompositeCommitIdentity,
+        execution: &worth_execution::ExecutionRequest<'_, '_>,
+    ) -> Result<Vec<CompositeCommitIdentity>, HistoryReclamationDenial> {
+        self.reclaim_history(
+            HistoryRetirementSelection::UnprotectedBehind(keep),
+            execution,
+        )
+        .map(RetiredBranchHistoryRelease::into_reclaimed)
     }
     fn retain_external_history_ordinals(&self, ordinals: &[u64]) {
         self.state
@@ -179,20 +186,12 @@ where
             .history
             .release_external_history_ordinals(ordinals);
     }
-    fn release_retired_branch_history(
-        &self,
-        from: &CompositeCommitIdentity,
-    ) -> Result<RetiredBranchHistoryRelease, HistoryReclamationDenial> {
-        RuntimeWorldLifecycleService::release_retired_branch_history(self, from)
-    }
     fn release_retired_branch_history_with_request(
         &self,
         from: &CompositeCommitIdentity,
         execution: &worth_execution::ExecutionRequest<'_, '_>,
     ) -> Result<RetiredBranchHistoryRelease, HistoryReclamationDenial> {
-        RuntimeWorldLifecycleService::release_retired_branch_history_with_request(
-            self, from, execution,
-        )
+        self.reclaim_history(HistoryRetirementSelection::RetiredBranch(from), execution)
     }
 
     fn inspect_recovered_effects(

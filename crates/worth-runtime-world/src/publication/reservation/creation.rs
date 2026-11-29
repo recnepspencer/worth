@@ -2,8 +2,8 @@ use crate::branch::{LoweredBranchCreationPlan, ProductBranchObservation, Reserve
 use crate::identity::CompositePublicationAttemptIdentity;
 use crate::lifecycle::RuntimeWorldInstant;
 use crate::publication::{
-    ActiveAttemptCustody, CompositeAttemptCancellationPosture, CompositeAttemptProgress,
-    CompositePublicationCostCounters, CompositePublicationOrder, ReservedAttemptCapacities,
+    ActiveAttemptCustody, CompositeAttemptCancellationPosture, CompositePublicationCostCounters,
+    CompositePublicationOrder, ReservedAttemptCapacities,
 };
 #[cfg(test)]
 use crate::publication::{NoEffectCause, NoEffectCompositePublication};
@@ -22,7 +22,6 @@ pub(crate) struct ReservedBranchCreationAttempt {
     cancellation: CompositeAttemptCancellationPosture,
     deadline: Option<RuntimeWorldInstant>,
     order: CompositePublicationOrder,
-    progress: std::sync::Arc<CompositeAttemptProgress>,
     counters: CompositePublicationCostCounters,
 }
 
@@ -36,7 +35,7 @@ impl std::fmt::Debug for ReservedBranchCreationAttempt {
             .field("cancellation", &self.cancellation)
             .field("deadline", &self.deadline)
             .field("order", &self.order)
-            .field("progress", &self.progress)
+            .field("progress", &self.custody.progress())
             .field("counters", &self.counters)
             .finish_non_exhaustive()
     }
@@ -68,7 +67,6 @@ impl ReservedBranchCreationAttempt {
         let mut custody =
             ActiveAttemptCustody::register(identity.clone(), source.clone(), deadline, capacities);
         custody.configure_creation(observation_capacity, plan.source_kind());
-        let progress = custody.progress();
         Self {
             identity,
             source,
@@ -79,7 +77,6 @@ impl ReservedBranchCreationAttempt {
             cancellation: CompositeAttemptCancellationPosture::Open,
             deadline,
             order: CompositePublicationOrder::RelationalThenSignal,
-            progress,
             counters: {
                 let mut costs = CompositePublicationCostCounters::zero();
                 costs.record_history_slot_reserved();
@@ -159,7 +156,7 @@ impl ReservedBranchCreationAttempt {
 
     #[cfg(test)]
     pub(crate) fn cancel(self) -> NoEffectCompositePublication {
-        assert_eq!(self.progress.owner_effect_count(), 0);
+        assert_eq!(self.custody.progress().owner_effect_count(), 0);
         NoEffectCompositePublication::new(NoEffectCause::CancelledBeforeEffect, Some(self.source))
     }
 
@@ -184,12 +181,8 @@ impl ReservedBranchCreationAttempt {
         self.custody.bind_creation_destination(witness);
     }
 
-    pub(crate) fn progress(&self) -> &CompositeAttemptProgress {
-        &self.progress
-    }
-
-    pub(crate) fn record_progress(&mut self, progress: &CompositeAttemptProgress) {
-        self.progress = self.custody.record_progress(progress.retained_image());
+    pub(crate) fn custody_mut(&mut self) -> &mut ActiveAttemptCustody {
+        &mut self.custody
     }
 
     pub(crate) fn record_successor(

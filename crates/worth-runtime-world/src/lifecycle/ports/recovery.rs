@@ -1,4 +1,5 @@
 use super::*;
+use crate::history::HistoryReclamationDenial;
 
 /// Shared internal seam for retained owner effects. Recovery never fabricates
 /// a product commit or promotes a partial record to performed publication.
@@ -10,19 +11,17 @@ pub(crate) trait RuntimeWorldRecoveryService:
         &self,
         candidates: &[crate::identity::CompositeCommitIdentity],
     ) -> Vec<crate::identity::CompositeCommitIdentity>;
-    fn retire_changed_history(
-        &self,
-    ) -> Result<Vec<crate::identity::CompositeCommitIdentity>, HistoryReclamationDenial>;
     fn retire_changed_history_with_request(
         &self,
         execution: &worth_execution::ExecutionRequest<'_, '_>,
     ) -> Result<Vec<crate::identity::CompositeCommitIdentity>, HistoryReclamationDenial>;
+    fn retire_unprotected_history_with_request(
+        &self,
+        keep: &crate::identity::CompositeCommitIdentity,
+        execution: &worth_execution::ExecutionRequest<'_, '_>,
+    ) -> Result<Vec<crate::identity::CompositeCommitIdentity>, HistoryReclamationDenial>;
     fn retain_external_history_ordinals(&self, ordinals: &[u64]);
     fn release_external_history_ordinals(&self, ordinals: &[u64]);
-    fn release_retired_branch_history(
-        &self,
-        from: &crate::identity::CompositeCommitIdentity,
-    ) -> Result<crate::history::RetiredBranchHistoryRelease, HistoryReclamationDenial>;
     fn release_retired_branch_history_with_request(
         &self,
         from: &crate::identity::CompositeCommitIdentity,

@@ -102,7 +102,12 @@ fn unrelated_signal_branch_progresses_at_each_owner_park() {
         let report = court
             .world
             .branch_port()
-            .retire_product_branch(&other)
+            .retire_product_branch_with_request(
+                &other,
+                &worth_execution::ExecutionRequest::serial(
+                    &crate::test_execution_policy::serial_request(),
+                ),
+            )
             .unwrap();
         assert_eq!(report.owner_retirement_work().len(), 1);
         drop((root, other, report));
