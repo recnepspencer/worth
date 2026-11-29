@@ -93,10 +93,12 @@ where
             ),
         };
         super::super::WorthQueryWorkflowAssessmentDemandRequest::new(
-            self.application,
-            self.principal,
-            self.scope,
-            self.branch,
+            &crate::application_entry::WorthQueryApplicationRequest {
+                application: self.application,
+                principal: self.principal,
+                scope: self.scope,
+                branch: self.branch,
+            },
             self.workflow,
             required,
             demand,

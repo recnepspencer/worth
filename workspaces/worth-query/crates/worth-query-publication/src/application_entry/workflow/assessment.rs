@@ -109,10 +109,12 @@ where
     Demand: WorthQueryApplicationOutputDemand<Schema>,
 {
     pub(super) fn new(
-        application: &'application worth_query_execution::facade::primary_graph::WorthQueryPrimaryGraphApplicationRuntime<Schema>,
-        principal: &'principal worth_query_admission::facade::authenticated_principal::WorthQueryAuthenticatedExternalPrincipal<Schema>,
-        scope: &'scope worth_query_admission::facade::authenticated_principal::WorthQueryRequestScope,
-        branch: worth_query_execution::facade::product::WorthQueryProductBranch,
+        request: &crate::application_entry::WorthQueryApplicationRequest<
+            'application,
+            'principal,
+            'scope,
+            Schema,
+        >,
         workflow: WorthQueryWorkflowVocabulary<'application, Schema, Spec>,
         required: RequiredWorkflowAssessment,
         demand: Demand,
@@ -121,16 +123,10 @@ where
             return Err(WorthQueryWorkflowAssessmentDemandPreparationDenial::contract_mismatch());
         }
         Ok(Self {
-            branch,
+            branch: request.branch,
             required,
             workflow,
-            demand: WorthQueryApplicationOutputDemandRequest::new(
-                application,
-                principal,
-                scope,
-                branch,
-                demand,
-            ),
+            demand: request.demand(demand),
         })
     }
 
