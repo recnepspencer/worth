@@ -177,3 +177,117 @@ fn cancelled_leased_retirement_stops_before_contacting_the_pending_medium() {
     );
     fixture.finish(&setup);
 }
+
+#[test]
+fn an_archive_reopens_as_an_exact_retained_fork_source() {
+    let funding = crate::test_execution_policy::serial_request();
+    let request = ExecutionRequest::serial(&funding);
+    let mut fixture = Fixture::journal(&request);
+    let root = root(&mut fixture, &request);
+    let RuntimeWorldBranchCreationOutcome::Performed(child) =
+        create(&fixture, &request, &root, "retained-archive", false, false)
+    else {
+        panic!("the exact child must be installed");
+    };
+    let port = fixture.world.branch_port();
+    let occurrence = child.lifecycle_incarnation();
+    let original = child.durable_product_reference().unwrap().unwrap();
+    assert!(port.observe_archived_branch(&request, occurrence).is_err());
+    assert!(port
+        .archive_branch(&request, occurrence)
+        .unwrap()
+        .matches_observation(&child));
+    drop((root, child));
+
+    let fixture = fixture.reopen(&request);
+    {
+        use worth_runtime_world::facade::WorldCheckpointBranchStatus;
+        let history = fixture
+            .world
+            .inspection_port()
+            .observe_program_activation_history(&request)
+            .unwrap();
+        assert_eq!(
+            history
+                .branch_status_for_commit(
+                    original.selected_commit(),
+                    original.branch().name(),
+                    &request,
+                )
+                .unwrap(),
+            Some((
+                original.incarnation(),
+                WorldCheckpointBranchStatus::Archived
+            ))
+        );
+        assert!(!history.is_branch_retired(original.incarnation()));
+    }
+    let observation = fixture.world.observation_port();
+    let inventory = observation.installed_product_branches(&request).unwrap();
+    let archived = inventory
+        .branches()
+        .iter()
+        .find(|entry| entry.branch_identity().name().as_str() == "retained-archive")
+        .unwrap();
+    assert!(archived.is_archived());
+    let occurrence = archived.lifecycle_incarnation();
+    assert!(observation
+        .observe_product_branch_occurrence(occurrence)
+        .is_err());
+    let port = fixture.world.branch_port();
+    let retained = port.observe_archived_branch(&request, occurrence).unwrap();
+    assert_eq!(
+        retained.durable_product_reference().unwrap().unwrap(),
+        original
+    );
+    let source = port
+        .admit_retained_branch_source_with_request(&request, &retained)
+        .expect("archival preserves the exact historical fork basis");
+    let intent = ProductBranchCreationIntent::from_source(
+        "from-archive",
+        ProductBranchCreationPlans::new(
+            RelationalBranchCreationPlan::ForkExact {
+                target: BranchId("from-archive-native".into()),
+            },
+            SignalBranchCreationPlan::ForkExact {
+                target: worth_signal::facade::branch::validate_signal_branch_name(
+                    "from-archive-signal",
+                )
+                .unwrap(),
+            },
+        ),
+    )
+    .unwrap();
+    let outcome = port
+        .create_home_product_branch(
+            &request,
+            RuntimeWorldHomeBranchCreationRequest::from_retained_source(
+                source,
+                fixture.recorder.program_source(&retained),
+                intent,
+            ),
+            &RuntimeWorldCancellationSource::new().token(),
+        )
+        .expect("the archive can seed a new durable branch");
+    let RuntimeWorldBranchCreationOutcome::Performed(fork) = outcome else {
+        panic!("the exact archived source must fork both components");
+    };
+    assert_ne!(fork.lifecycle_incarnation(), occurrence);
+    assert_eq!(fork.branch_identity().name().as_str(), "from-archive");
+    drop((inventory, retained, fork));
+
+    let fixture = fixture.reopen(&request);
+    let inventory = fixture
+        .world
+        .observation_port()
+        .installed_product_branches(&request)
+        .unwrap();
+    assert!(inventory.branches().iter().any(|branch| {
+        branch.branch_identity().name().as_str() == "retained-archive" && branch.is_archived()
+    }));
+    assert!(inventory.branches().iter().any(|branch| {
+        branch.branch_identity().name().as_str() == "from-archive" && !branch.is_archived()
+    }));
+    drop(inventory);
+    fixture.finish(&request);
+}

@@ -34,9 +34,27 @@ impl RuntimeWorldRetentionPort for PhysicalRetention {
         self.pinned_manifest(pin).ok().map(|_| LeaseState::Active)
     }
 
+    fn read_pinned_manifest(&self, pin: PinId) -> Result<HomeRootManifest, RetentionPortDenial> {
+        self.pinned_manifest(pin)
+    }
+
+    fn live_pins_after(
+        &self,
+        after: Option<PinId>,
+        maximum: std::num::NonZeroUsize,
+    ) -> Result<FrontierPinPage, RetentionPortDenial> {
+        let pin = (after.is_none_or(|after| after < PIN) && self.lease_state(PIN).is_some())
+            .then_some(PIN);
+        let next_after = if maximum.get() == 1 { pin } else { None };
+        Ok(FrontierPinPage::from_owner(
+            pin.into_iter().collect(),
+            next_after,
+        ))
+    }
+
     fn pinned_manifest(&self, pin: PinId) -> Result<HomeRootManifest, RetentionPortDenial> {
         assert_eq!(pin, PIN);
-        self.read_pinned_manifest()
+        FrontierPinCustody::read_pinned_manifest(self)
     }
 
     fn settle_drained(&self) -> Result<usize, RetentionPortDenial> {

@@ -11,10 +11,16 @@ type Row<S, I> =
 
 #[derive(Debug)]
 pub enum WorthQueryCollectionShapingDenial {
-    Query(WorthQueryApplicationRequestQueryDenial),
+    Query(Box<WorthQueryApplicationRequestQueryDenial>),
     Execution(WorkCeilingDenial),
     Storage(ExecutionRequestArrayDenial),
     OrderedStorage(worth_execution::ExecutionOrderedMapDenial),
+}
+
+impl From<WorthQueryApplicationRequestQueryDenial> for WorthQueryCollectionShapingDenial {
+    fn from(cause: WorthQueryApplicationRequestQueryDenial) -> Self {
+        Self::Query(Box::new(cause))
+    }
 }
 
 impl std::fmt::Display for WorthQueryCollectionShapingDenial {
@@ -30,7 +36,7 @@ impl std::fmt::Display for WorthQueryCollectionShapingDenial {
 impl std::error::Error for WorthQueryCollectionShapingDenial {
     fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
         match self {
-            Self::Query(cause) => Some(cause),
+            Self::Query(cause) => Some(cause.as_ref()),
             Self::Execution(cause) => Some(cause),
             Self::Storage(_) | Self::OrderedStorage(_) => None,
         }
@@ -165,8 +171,8 @@ where
         let scope = self.scope;
         let execute = |phase: &AdvancementPhase<'_>| {
             let execution = phase.checked_execution_request_for(application.product_runtime())
-                .map_err(|cause| Denial::Query(WorthQueryApplicationRequestQueryDenial::ExecutionRequest(cause)))?;
-            let result = self.execute_in_advancement(phase).map_err(Denial::Query)?;
+                .map_err(WorthQueryApplicationRequestQueryDenial::ExecutionRequest)?;
+            let result = self.execute_in_advancement(phase)?;
             let (output, _) = execution.run_native_with_checkpoint(|control| {
                 checkpoint(control)?;
                 shape(execution, result.rows(), control)
@@ -176,7 +182,7 @@ where
         match phase {
             Some(phase) => execute(phase),
             None => application.with_application_advancement(scope, |phase| execute(&phase))
-                .map_err(|cause| Denial::Query(WorthQueryApplicationRequestQueryDenial::ExecutionRequest(cause)))?,
+                .map_err(WorthQueryApplicationRequestQueryDenial::ExecutionRequest)?,
         }
     }
 }

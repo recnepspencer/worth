@@ -24,9 +24,12 @@ macro_rules! phase {
             worth_query_structured_value_binding!(pub InputBinding for Input { identity: $identity });
             worth_query_operation!(pub $operation for Schema, input InputBinding;
                 access { read_entities: [Node]; read_fields: [Key::at("Key"), ParentName::at("ParentName"), Value::at("Value"), Width::at("Width"), Produced::at("Produced")];
-                    writes: [Key::at("Key"), ParentName::at("ParentName"), Value::at("Value"), Width::at("Width"), Produced::at("Produced")]; creates: [Node]; read_relations: [GeneratedBy]; links: [GeneratedBy]; }
+                    writes: [Key::at("Key"), ParentName::at("ParentName"), Value::at("Value"), Width::at("Width"), Produced::at("Produced")]; creates: [Node]; read_relations: [GeneratedBy]; links: [GeneratedBy]; principal_only: []; }
             );
             pub type Operation = $operation;
+            impl ApplicationOperationAuthorization<Schema> for Operation {
+                type Mode = PrincipalOnly;
+            }
             impl OperationWrites<Operation> for Produced {}
             pub struct Binding;
             impl ApplicationMutationBinding<Schema> for Binding {

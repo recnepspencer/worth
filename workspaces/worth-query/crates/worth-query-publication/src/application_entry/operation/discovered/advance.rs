@@ -41,15 +41,13 @@ where
         if !matches!(
             &*self.state,
             State::Initial | State::NotPerformed(_) | State::Blocked(_)
+        ) && let Err(denial) = super::super::advance_replay::admit_advance_action::<S, I, P>(
+            phase, request, &self.runtime, &self.installed_action,
         ) {
-            if let Err(denial) = super::super::advance_replay::admit_advance_action::<S, I, P>(
-                phase, request, &self.runtime, &self.installed_action,
-            ) {
-                return Advance::Refused {
-                    operation: self,
-                    denial,
-                };
-            }
+            return Advance::Refused {
+                operation: self,
+                denial,
+            };
         }
         match &*self.state {
             State::Initial => self.advance_source(phase, request),

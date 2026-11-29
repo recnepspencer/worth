@@ -59,15 +59,16 @@ through `HomeOpenPhase` and keeps its retry or close custody with the owner.
 |---|---|
 | Inspect and maintain physical storage | `home.storage()` for blobs, scrub, reclaim, frontier retention, residency and Native MVCC counters |
 | Inspect installed branches and fork retained history | `home.branches()` for exact ancestry, retained forks, previews and program adoption |
-| Receive or maintain signed callbacks | `home.inbound()` for installed completion, receive, bounded maintenance and the next cleanup wake |
+| Receive or maintain signed callbacks | `home.inbound()` for installed completion, receive, bounded maintenance and the next cleanup wake. Use `.authenticate(..)?.correlate()?.accept()?.execute(..)` for staged receipt and `.cleanup_completed(..)` for bounded expiry of settled message custody. |
 | Read the canonical publication journal | `home.streams().performed_publication_page(..)` |
 | Compose mutations sharing an advancement | `session.batch().edit_envelope(..)` or `session.batch().runtime_stages(..)` |
 | Group edits on an isolated preview | `session.workspace().begin_gesture(..)` lends a Session on the gesture branch. Cancel it or hand the exact preview to the Home operator for adoption. |
 | Traverse a disclosed self-relation | `session.graph().walk(..)`, `.closure(..)` and `.reaches(..)` |
 | Open or poll live reads | `session.live()` for effect deltas, whole-result subscriptions and managed-index watches |
 | Run an installed workflow or resource request | `session.workflows().with_request(..)` or `session.resources().with_request(..)` |
-| Inspect a clock or execute computation | `session.schedule().next_wake(..)`, `session.compute().dry_run(..)` or `.demand(..)` |
+| Inspect a clock or execute computation | `session.schedule().next_wake(..)`, `session.compute().dry_run(..)` or `.demand(..)`. Turn an admitted demand into an owned continuation with `.into_continuation()` and advance it through `session.compute().advance_demand(..)` under a fresh request after cancellation. |
 | Inspect governing facts or progress retained recovery | `session.authority()`, `session.audit()` and `session.recovery()` |
+| Fund a command with the Session's installed program and principal binding | `session.authority().with_command::<Model, _>(..)` lends a request and its live advancement to the command. |
 | Open portable program archives | `worth_query_host::packages` |
 
 ### Unified Application DX Quick Reference (Target DX #1–#8)
@@ -2008,6 +2009,17 @@ selected roots across restart. Store certifies these paths in the `store_m4_dst`
 scenarios S4 (lifecycle with crash cuts and reopen) and S9 (concurrent
 preparation and the archive race) in `worth-store-court-application`.
 
+### Reclaim space through ordinary Home checkpoints
+
+There is no reclaim call to make: every completed Home checkpoint runs bounded
+reclaim passes that retire superseded segment generations (each inline append
+leaves one) and rewrite-displaced artifacts no live reader, pin or lease still
+reaches. Certified by `consumer_acceptance` (Daymark, Bank World, Semantic Git,
+`space_return`) in `worth-store-court-application`, including a crash and
+reopen. Known gap: records only a retired branch or pruned basis reached are
+not released yet, so their bytes stay on disk
+([Release history and reclaim space](application-home.md#release-history-and-reclaim-space)).
+
 ### Resume a retained-basis historical cursor
 
 Applications use the Host calls in the
@@ -2666,6 +2678,27 @@ package surface, separate from the native query facades indexed above.
   pins from the same physical Store. `capture_and_pin_frontier_in` and
   `expire_lease_in` use the caller's request for each durable pin transition.
 
+- Query Host exposes the installed owner through `home.storage().frontier_pins()`.
+  Use `pin` and `expire` for request-funded transitions, `read` for a
+  fresh reader loan, and `list` for a bounded examination of the current
+  pin table. Pass the page's `next_after()` to continue, including on a
+  page with zero frontier pins. Directory pins survive reopen.
+- Close a replaced branch with `home.branches().close_branch(branch)`.
+  `archive` keeps the exact World head of an inactive branch, and
+  `observe_archived` retains that head for inspection or an independent
+  `fork_retained_branch`. A workspace gesture's `product_ref()` is
+  issued by World from its original retained source.
+- Use `home.inbound().observe_terminal(source, correlation)` to inspect
+  a performed inbound completion under its installed verifier. Use
+  `session.audit().explain_reuse::<Binding>(original)` for the supplier
+  evidence on a freshly disclosed query observation. Directory history
+  occurrence references use the same persisted Home key after reopen.
+  An audit reader can retain bounded, live history positions in a
+  `session.audit().history_continuations::<History>(capacity)` registry.
+  `start_record_history` opens an exact basis. `continue_record_history`
+  consumes the page's continuation after freshly admitting both grants.
+  Drop the registry or discard a continuation to release its pinned basis.
+
 - Call `home.inspect_retained_storage()` or `home.inspect_retained_storage_with_scope(scope)` to census resident authoritative
   storage. It reports current, held, reclaimable and catalog bytes. The same
   settled publication snapshot reports logical bytes summed per live branch
@@ -2680,6 +2713,9 @@ package surface, separate from the native query facades indexed above.
   and components describe the undirected graph induced by the query's
   disclosed roots. Keep the result-set observation for vertex membership and
   the vertex observations for adjacency revisions, including empty lists.
+  `session.graph().closure(..)` returns the reflexive transitive set of
+  the disclosed directed relation and refuses when the walk bounds prevent
+  a complete result.
   [Host connectivity](../workspaces/worth-query/crates/worth-query-host/src/session/connectivity.rs)
 - Use `audit::WorthQueryEntityLineageRequest` with a typed entity history
   declaration and the subject and metadata grants. `resolve_at` selects

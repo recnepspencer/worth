@@ -14,9 +14,13 @@ pub struct Control {
 }
 worth_query_structured_value_binding!(pub Input for Control { identity: "dispatch.control.input" });
 worth_query_operation!(pub ControlSource for Schema, input Input; access {
+    principal_only: [];
     read_entities: [Node, Realization]; read_fields: [Key::at("Key"), Value::at("Value"), Width::at("Width"), ParentName::at("ParentName"), RealizationKey::at("RealizationKey"), RealizedValue::at("RealizedValue")];
     read_relations: [GeneratedBy, Realizes]; writes: [Value::at("Value"), Width::at("Width")]; deletes: [Node, Realization]; unlinks: [GeneratedBy, Realizes]; links: [Realizes];
 });
+impl ApplicationOperationAuthorization<Schema> for ControlSource {
+    type Mode = PrincipalOnly;
+}
 pub enum Decision {
     Edit(Target),
     Retire {

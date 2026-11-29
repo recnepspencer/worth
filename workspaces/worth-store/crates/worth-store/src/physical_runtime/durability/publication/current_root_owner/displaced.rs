@@ -121,15 +121,23 @@ impl PhysicalCurrentRootOwner {
     pub(in crate::physical_runtime) fn claim_retirement_within_budget(
         &self,
         admits: impl Fn(u64) -> bool,
+        deferred: &[RetiredArtifact],
     ) -> RetirementClaim {
         let state = self.lock_publication_state();
-        let Some(displaced) = self
-            .publication
-            .next_displaced_where(|displaced| !protected(self, displaced))
-        else {
-            return match self.publication.next_displaced() {
-                Some(_) => RetirementClaim::Denied(PhysicalRetirementDenial::Protected),
-                None => RetirementClaim::Absent,
+        let Some(displaced) = self.publication.next_displaced_where(|displaced| {
+            !deferred.contains(&displaced.artifact) && !protected(self, displaced)
+        }) else {
+            return if self
+                .publication
+                .next_displaced_where(|displaced| !protected(self, displaced))
+                .is_some()
+            {
+                // Everything unprotected was deferred for arena index headroom.
+                RetirementClaim::Denied(PhysicalRetirementDenial::ArenaIndexCapacity)
+            } else if self.publication.next_displaced().is_some() {
+                RetirementClaim::Denied(PhysicalRetirementDenial::Protected)
+            } else {
+                RetirementClaim::Absent
             };
         };
         if let Some(denial) = retirement_blocked(self, &state, &displaced, None) {

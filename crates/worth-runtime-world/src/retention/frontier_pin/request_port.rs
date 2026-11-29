@@ -1,6 +1,6 @@
 use super::{
-    HomeRootManifest, LeaseState, LeaseTransition, PinId, PinSpec, PinnedFrontierLease,
-    RetentionPortDenial, RuntimeWorldRetentionPort,
+    FrontierPinPage, HomeRootManifest, LeaseState, LeaseTransition, PinId, PinSpec,
+    PinnedFrontierLease, RetentionPortDenial, RuntimeWorldRetentionPort,
 };
 use worth_execution::{ExecutionRequest, WorkCeilingDenial};
 
@@ -11,7 +11,8 @@ pub struct RuntimeWorldFrontierRetention<'home> {
 }
 
 impl<'home> RuntimeWorldFrontierRetention<'home> {
-    pub(crate) fn new(physical: &'home dyn RuntimeWorldRetentionPort) -> Self {
+    /// Lend the request-checking door over the composing Home's physical owner.
+    pub fn new(physical: &'home dyn RuntimeWorldRetentionPort) -> Self {
         Self { physical }
     }
 
@@ -20,7 +21,7 @@ impl<'home> RuntimeWorldFrontierRetention<'home> {
         request: &ExecutionRequest<'_, '_>,
         spec: PinSpec,
     ) -> Result<PinnedFrontierLease, RetentionPortDenial> {
-        admit(request)?;
+        admit(request, 1)?;
         self.physical.capture_and_pin_frontier(spec)
     }
 
@@ -29,7 +30,7 @@ impl<'home> RuntimeWorldFrontierRetention<'home> {
         request: &ExecutionRequest<'_, '_>,
         pin: PinId,
     ) -> Result<LeaseTransition, RetentionPortDenial> {
-        admit(request)?;
+        admit(request, 1)?;
         self.physical.expire_lease(pin)
     }
 
@@ -38,7 +39,7 @@ impl<'home> RuntimeWorldFrontierRetention<'home> {
         request: &ExecutionRequest<'_, '_>,
         pin: PinId,
     ) -> Result<Option<LeaseState>, RetentionPortDenial> {
-        admit(request)?;
+        admit(request, 1)?;
         Ok(self.physical.lease_state(pin))
     }
 
@@ -47,25 +48,44 @@ impl<'home> RuntimeWorldFrontierRetention<'home> {
         request: &ExecutionRequest<'_, '_>,
         pin: PinId,
     ) -> Result<HomeRootManifest, RetentionPortDenial> {
-        admit(request)?;
+        admit(request, 1)?;
         self.physical.pinned_manifest(pin)
+    }
+
+    pub fn read_pinned_manifest(
+        &self,
+        request: &ExecutionRequest<'_, '_>,
+        pin: PinId,
+    ) -> Result<HomeRootManifest, RetentionPortDenial> {
+        admit(request, 1)?;
+        self.physical.read_pinned_manifest(pin)
+    }
+
+    pub fn live_pins_after(
+        &self,
+        request: &ExecutionRequest<'_, '_>,
+        after: Option<PinId>,
+        maximum: std::num::NonZeroUsize,
+    ) -> Result<FrontierPinPage, RetentionPortDenial> {
+        admit(request, maximum.get() as u64)?;
+        self.physical.live_pins_after(after, maximum)
     }
 
     pub fn settle_drained(
         &self,
         request: &ExecutionRequest<'_, '_>,
     ) -> Result<usize, RetentionPortDenial> {
-        admit(request)?;
+        admit(request, 1)?;
         self.physical.settle_drained()
     }
 }
 
 /// Fund the World-side dispatch before handing off to the physical policy.
-fn admit(request: &ExecutionRequest<'_, '_>) -> Result<(), RetentionPortDenial> {
+fn admit(request: &ExecutionRequest<'_, '_>, units: u64) -> Result<(), RetentionPortDenial> {
     let (checked, _) = request
         .run_native_with_checkpoint(|context| {
             if context.has_accounting() {
-                context.checkpoint(1)
+                context.checkpoint(units)
             } else {
                 context.poll()
             }

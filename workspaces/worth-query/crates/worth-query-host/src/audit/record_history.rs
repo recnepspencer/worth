@@ -36,6 +36,9 @@ use worth_runtime_world::facade::CompositeCommitIdentity;
 
 use crate::session::{WorthQueryHostSession, WorthQuerySessionSnapshot};
 
+mod continuation_registry;
+pub use continuation_registry::{WorthQueryHistoryContinuationRegistry, WorthQueryHistoryPaginationDenial};
+
 type SubjectBinding<S, I> = <I as ApplicationQueryIntent<S>>::Binding;
 type SubjectQuery<S, I> = <SubjectBinding<S, I> as ApplicationQueryBinding<S>>::Query;
 type SubjectPrincipal<S, I> =

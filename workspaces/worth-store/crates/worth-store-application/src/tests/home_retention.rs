@@ -134,7 +134,9 @@ fn funded_frontier_pin_refuses_exhaustion_and_cancelled_release() {
     let stopped = ExecutionRequest::serial(&stopped);
     assert!(matches!(
         retention.expire_lease_in(&stopped, pin),
-        Err(Denial::Pin(PhysicalRootPinRequestDenial::Request(WorkCeilingDenial::Stopped(MapKernelStop::Cancelled))))
+        Err(Denial::Unavailable(RetentionPortDenial::RequestStopped(
+            WorkCeilingDenial::Stopped(MapKernelStop::Cancelled)
+        )))
     ));
     let interrupted = storage.reclaim_within_budget(
         &stopped, worth_store::physical_runtime::PhysicalReclaimBudget::new(1, 4096),

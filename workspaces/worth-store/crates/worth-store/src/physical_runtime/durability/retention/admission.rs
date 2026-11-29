@@ -206,7 +206,7 @@ impl PhysicalPublicationAdmission {
         bytes: u64,
     ) -> Result<DisplacedCapacityLease, PhysicalRetentionGrowthDenial> {
         let mut state = self.lock();
-        let occupied = (state.garbage.len() as u32)
+        let occupied = (state.outstanding_garbage_len() as u32)
             .saturating_add(state.pending.len() as u32)
             .saturating_add(state.reserved_displaced_entries);
         let remaining = state.profile.growth_entries().saturating_sub(occupied);
@@ -290,6 +290,13 @@ impl AdmissionState {
         self.profile
             .growth_entries()
             .saturating_sub(self.pending.len() as u32)
+    }
+
+    fn outstanding_garbage_len(&self) -> usize {
+        self.garbage
+            .values()
+            .filter(|garbage| !garbage.completed)
+            .count()
     }
 }
 

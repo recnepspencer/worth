@@ -148,6 +148,16 @@ impl<'runtime, Schema: ApplicationSchema> WorthQueryExpectedProductBranch<'runti
         WorthQueryProductBranchReadIdentity::from_observation(self.source.observation())
     }
 
+    /// Portable description issued from the exact original World observation.
+    pub fn source_product_reference(
+        &self,
+    ) -> Result<
+        Option<worth_foundational::facade::DurableProductBranchReference>,
+        worth_runtime_world::facade::WorldDurableMediumDenial,
+    > {
+        self.source.observation().durable_product_reference()
+    }
+
     pub(in crate::domain_computation::primary_graph) fn application(
         &self,
     ) -> &WorthQueryPrimaryGraphApplicationRuntime<Schema> {

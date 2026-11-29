@@ -75,9 +75,9 @@ impl WorldProgramActivationHistory {
         &self,
         incarnation: worth_foundational::facade::DurableProductBranchIncarnation,
     ) -> bool {
-        self.image.retired_branches.contains_key(&incarnation)
+        self.branch_status(incarnation) == Some(WorldCheckpointBranchStatus::Retired)
     }
-    /// Resolve `(incarnation, is_retired)` for a branch reference at `commit`,
+    /// Resolve the incarnation and lifecycle status for a branch reference at `commit`,
     /// handling both direct commit creators and `reuse_exact` forks sharing `commit`
     /// through the indexed `(commit, incarnation)` map while charging lookup work.
     /// Prefers a live incarnation when the same branch name was later recreated.
@@ -89,7 +89,7 @@ impl WorldProgramActivationHistory {
     ) -> Result<
         Option<(
             worth_foundational::facade::DurableProductBranchIncarnation,
-            bool,
+            WorldCheckpointBranchStatus,
         )>,
         worth_execution::WorkCeilingDenial,
     > {
@@ -97,14 +97,16 @@ impl WorldProgramActivationHistory {
         if commit.owner() != self.binding.binding().owner() {
             return Ok(None);
         }
-        let mut retired_match = None;
+        let mut closed_match = None;
         if let Some(head) = self.image.history.get(&commit) {
             let (head_branch, incarnation, _, _) = head.fields();
-            if head_branch.name() == branch {
-                if !self.image.retired_branches.contains_key(&incarnation) {
-                    return Ok(Some((incarnation, false)));
+            if head_branch.name() == branch
+                && let Some(status) = self.branch_status(incarnation)
+            {
+                if status == WorldCheckpointBranchStatus::Live {
+                    return Ok(Some((incarnation, status)));
                 }
-                retired_match = Some(incarnation);
+                closed_match = Some((incarnation, status));
             }
         }
         let mut cursor = (
@@ -122,11 +124,13 @@ impl WorldProgramActivationHistory {
                 break;
             }
             let (head_branch, incarnation, _, _) = head.fields();
-            if head_branch.name() == branch {
-                if !self.image.retired_branches.contains_key(&incarnation) {
-                    return Ok(Some((incarnation, false)));
+            if head_branch.name() == branch
+                && let Some(status) = self.branch_status(incarnation)
+            {
+                if status == WorldCheckpointBranchStatus::Live {
+                    return Ok(Some((incarnation, status)));
                 }
-                retired_match = Some(incarnation);
+                closed_match = Some((incarnation, status));
             }
             let Some(next_ordinal) = found_incarnation.ordinal().checked_add(1) else {
                 break;
@@ -139,9 +143,9 @@ impl WorldProgramActivationHistory {
                 ),
             );
         }
-        Ok(retired_match.map(|incarnation| (incarnation, true)))
+        Ok(closed_match)
     }
-    /// Resolve `is_retired` for an exact `(commit, branch, lifecycle_ordinal)` reference
+    /// Resolve the lifecycle status for an exact `(commit, branch, lifecycle_ordinal)` reference
     /// through the indexed `(commit, incarnation)` map while charging lookup work.
     pub fn branch_status_for_commit_incarnation(
         &self,
@@ -149,7 +153,7 @@ impl WorldProgramActivationHistory {
         branch: &str,
         lifecycle_ordinal: u64,
         request: &worth_execution::ExecutionRequest<'_, '_>,
-    ) -> Result<Option<bool>, worth_execution::WorkCeilingDenial> {
+    ) -> Result<Option<WorldCheckpointBranchStatus>, worth_execution::WorkCeilingDenial> {
         request.consult()?;
         if commit.owner() != self.binding.binding().owner() {
             return Ok(None);
@@ -162,7 +166,7 @@ impl WorldProgramActivationHistory {
         if let Some(head) = self.image.commit_references.get(&(commit, incarnation)) {
             let (head_branch, found_incarnation, _, _) = head.fields();
             if head_branch.name() == branch && found_incarnation == incarnation {
-                return Ok(Some(self.image.retired_branches.contains_key(&incarnation)));
+                return Ok(self.branch_status(incarnation));
             }
         }
         Ok(None)

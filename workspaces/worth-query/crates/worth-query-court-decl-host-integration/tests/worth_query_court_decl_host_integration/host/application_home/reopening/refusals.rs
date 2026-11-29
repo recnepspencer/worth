@@ -48,6 +48,12 @@ fn assert_initializer_panic_refuses_and_closes(
         Some(worth_query_execution::facade::application_home_integration::QueryHomeInitialStateDenial::Panicked)
     ));
     assert_eq!(refused.phase().detail(), "The Home initializer panicked.");
+    let worth_query_host::facade::HomeCustodyRetry::NotApplicable(refused) =
+        refused.retry_custody(&execution)
+    else {
+        panic!("an initializer refusal has not entered custody readmission");
+    };
+    assert_eq!(refused.phase().detail(), "The Home initializer panicked.");
     refused
         .close(worth_foundational::facade::ExecutionRequestPolicy::new(
             worth_foundational::facade::ExecutionPosture::Serial,

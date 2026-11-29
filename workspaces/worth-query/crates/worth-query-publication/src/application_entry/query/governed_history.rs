@@ -21,6 +21,8 @@ use worth_query_installation::facade::{
     WorthQueryApplicationHistoryInstallationDenial, WorthQueryInstalledApplicationHistoryQuery,
 };
 mod entity_lineage;
+mod retained;
+pub use retained::WorthQueryRetainedGovernedHistory;
 
 type ScopeEntity<S, I> = <<<I as ApplicationQueryIntent<S>>::Binding as ApplicationQueryBinding<
     S,
@@ -121,61 +123,20 @@ where
             + Clone
             + 'static,
     {
-        use WorthQueryApplicationRequestQueryDenial as Refused;
-        use WorthQueryGovernedHistoryDenial as Denial;
-        let reader = HistoryReader {
-            request: WorthQueryApplicationRequest {
-                application: self.application,
-                principal: self.principal,
-                scope: self.scope,
-                branch: self.branch,
-            },
-        };
-        let history = self.history_binding::<History>()?;
-        let retained = self.retained.clone();
-        let subjects = self.with_admitted_history_capture(
-            phase, &reader, &history, &read, &metadata, limits.capture,
-            |application, capture| application.execute_application_history_capture(phase, capture)
-                .map(|result| result.into_parts().1),
-        )?;
-        let application = reader.request.application;
-        let truth = match retained.as_deref() {
-            Some(observation) => application.select_application_read_observation(phase, observation),
-            None => application.on_branch(reader.request.branch).select(phase),
-        }
-        .map_err(|cause| Denial::Request(Refused::ProductSelection(cause)))?;
-        let mut cursor = application
-            .open_governed_application_history(
-                phase,
-                &history,
-                reader.request.principal,
-                &subjects,
-                reader.security(phase)?,
-                &truth,
-                reader.admit::<Intent::Binding, _, _, _>(phase, &read)?,
-                reader.admit::<Intent::Binding, _, _, _>(phase, &metadata)?,
-                reader.request.scope,
-                limits.page,
-            )
-            .map_err(Denial::History)?;
+        let mut opened =
+            self.open_history::<History, _, _, _, _, _, _>(phase, &read, &metadata, limits)?;
         let mut continuation = None;
         for _ in 0..limits.maximum_pages.get() {
-            let page = application
-                .read_governed_application_history(
-                    phase,
-                    &history,
-                    reader.request.principal,
-                    &subjects,
-                    &mut cursor,
-                    reader.security(phase)?,
-                    &truth,
-                    reader.admit::<Intent::Binding, _, _, _>(phase, &read)?,
-                    reader.admit::<Intent::Binding, _, _, _>(phase, &metadata)?,
-                    reader.request.scope,
-                    limits.page,
-                    continuation,
-                )
-                .map_err(Denial::History)?;
+            let page = opened.pages.read(
+                &opened.reader,
+                phase,
+                &opened.binding,
+                &opened.truth,
+                &read,
+                &metadata,
+                limits.page,
+                continuation,
+            )?;
             continuation = page.continuation();
             on_page(&page);
             if page.is_complete() {

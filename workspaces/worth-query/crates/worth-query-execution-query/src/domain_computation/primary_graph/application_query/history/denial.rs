@@ -14,6 +14,13 @@ pub enum WorthQueryApplicationHistoryDenial {
     SizeOverflow,
     Native(worth_relational::facade::history::RelationalRecordHistoryDenial),
     World(worth_runtime_world::facade::ProductExactHistoryDenial),
+    OccurrenceReference(
+        Box<
+            worth_runtime_world::facade::RuntimeWorldServiceDenial<
+                worth_runtime_world::facade::WorldDurableMediumDenial,
+            >,
+        >,
+    ),
     Principal(crate::domain_computation::primary_graph::WorthQueryPrincipalResolutionDenial),
     Scope(crate::domain_computation::primary_graph::WorthQueryEntityResolutionDenial),
     Selection(crate::basis::WorthQueryProductBranchAdmissionDenial),
@@ -77,6 +84,7 @@ worth_query_admission::query_denial_report!(
         Self::Read(cause) => (from cause),
         Self::Authorization(cause) => (from cause),
         Self::World(cause) => (from cause),
+        Self::OccurrenceReference(cause) => (from cause.as_ref()),
         Self::Principal(cause) => (from cause),
         Self::Scope(cause) => (from cause),
         Self::Selection(cause) => (from cause),

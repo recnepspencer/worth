@@ -616,15 +616,21 @@ is a Store composition surface (`worth_store::physical_runtime`); it reports a
 `PhysicalReclaimPass` whose `end` is `Drained`, `BudgetExhausted` or
 `Denied(PhysicalRetirementDenial)` for an artifact that is still protected.
 
-Current limits. Nothing in the Home schedules reclaim passes yet; the bounded
-pass is driven by its Store composition caller. A pass retires only *displaced*
-artifacts: segments superseded by a segment rewrite and extents superseded by a
-copy. Retiring a branch or pruning history makes its data unreachable to
-Relational, but Store's record family has no inline record drop, so the
-physical records that held it stay in the selected record manifest. A segment
-rewrite copies them forward with every other live record and retires only its
-own predecessor generation, so neither branch deletion nor maintenance shrinks
-the Home directory yet.
+The Home schedules it: every completed Home checkpoint, explicit or automatic,
+runs a few bounded passes after it commits, stopping early when the request is
+cancelled or past its deadline. You do not call reclaim, and a foreground
+commit never runs it. A pass retires displaced artifacts: segments and extents
+superseded by a rewrite or copy, and superseded segment generations. Every
+inline append copies the tail page into the segment's next generation; once
+the current root reads no frame of the previous generation, its file is
+displaced and leaves the Home. An extent whose release would crowd the arena
+allocator's range index stays charged for a later pass.
+
+Current limits (the roadmap keeps this gap open). Retiring a branch or pruning
+history makes its data unreachable to Relational, but no record it alone
+reached leaves the Home yet: those records stay routed in Store's record
+manifest, so their bytes stay on disk. Each checkpoint still seals new segment
+pages and writes new extents, so a steady-state Home keeps growing slowly.
 
 ## Shared Scope Access
 

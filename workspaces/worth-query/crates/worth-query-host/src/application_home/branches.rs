@@ -13,8 +13,8 @@ use worth_query_execution::facade::{
 use worth_runtime_world::facade::{
     InstalledProductBranches, ObservedProductBranches, ProductBranchCreationIntent,
     ProductBranchHistoryTraversal, ProductBranchIncarnation, ProductBranchInventoryDenial,
-    ProductBranchObservation, RuntimeWorldBranchAdmissionDenial, RuntimeWorldCancellationToken,
-    RuntimeWorldServiceDenial,
+    ProductBranchObservation, ProductBranchReferenceSnapshot, RuntimeWorldBranchAdmissionDenial,
+    RuntimeWorldBranchArchiveDenial, RuntimeWorldCancellationToken, RuntimeWorldServiceDenial,
 };
 
 use super::WorthQueryApplicationHome;
@@ -34,6 +34,29 @@ impl<Schema, Program> WorthQueryApplicationHome<Schema, Program> {
 }
 
 impl<Schema: ApplicationSchema, Program> HomeBranches<'_, Schema, Program> {
+    /// Archive an inactive product reference and preserve its exact World basis.
+    pub fn archive(
+        &self,
+        request: &ExecutionRequest<'_, '_>,
+        occurrence: ProductBranchIncarnation,
+    ) -> Result<ProductBranchReferenceSnapshot, RuntimeWorldBranchArchiveDenial> {
+        home_world_ports(self.home.graph_runtime())
+            .branch_port()
+            .archive_branch(request, occurrence)
+    }
+
+    /// Retain the archived basis for read-only inspection or an independent
+    /// `fork_retained_branch` under its owning World.
+    pub fn observe_archived(
+        &self,
+        request: &ExecutionRequest<'_, '_>,
+        occurrence: ProductBranchIncarnation,
+    ) -> Result<ProductBranchObservation, RuntimeWorldBranchArchiveDenial> {
+        home_world_ports(self.home.graph_runtime())
+            .branch_port()
+            .observe_archived_branch(request, occurrence)
+    }
+
     pub fn installed_product_branches(
         &self,
         request: &ExecutionRequest<'_, '_>,

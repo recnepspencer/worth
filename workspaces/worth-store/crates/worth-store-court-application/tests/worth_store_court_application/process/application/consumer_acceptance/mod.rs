@@ -5,24 +5,16 @@ mod bank_world_server;
 mod cad_brep_kernel;
 mod daymark_desktop;
 mod semantic_git_seam;
+mod space_return;
 
 use std::path::Path;
-use std::sync::atomic::{AtomicU8, Ordering};
 use worth_execution::ExecutionRequest;
-use worth_proof::TransitionOutcome;
 use worth_relational::facade::config::{RelationalRuntimeProfile, ResidencyBudget};
 use worth_relational::facade::history::BranchId;
 use worth_relational::facade::identity::{EntityId, PartitionId};
 use worth_relational::facade::runtime::RelationalRuntime;
 use worth_relational::facade::transactions::{
     CreateIntent, MutationIntent, RecordRef, WorkerIntentBatch,
-};
-use worth_store::physical_runtime::{
-    AdmittedPhysicalRecordFormat, ManifestEntryCapacity, PhysicalMutationDeadline,
-    PhysicalMutationIdempotencyMaterial, PhysicalMutationOutcome,
-    PhysicalMutationPreparationSuccess, PhysicalMutationRequest, PhysicalReclaimBudget,
-    PhysicalReclaimPassEnd, PhysicalRecordFormatDeclaration, PhysicalRecordPlacementPolicy,
-    PhysicalRetirementDenial, ServingPhysicalRuntime,
 };
 use worth_store_testkit_application_oracle::facade::{home_opening, world_home};
 
@@ -160,110 +152,80 @@ pub(super) fn member_reads(home: &WorldHome) -> u64 {
     home.home.relational().cold_storage_reads().member_reads
 }
 
-/// Bytes and file count of the Home's physical record segments.
-pub(super) fn segment_footprint(root: &Path) -> (u64, usize) {
+/// Bytes of the Home's physical record segment files.
+pub(super) fn segment_bytes(root: &Path) -> u64 {
     let Ok(entries) = std::fs::read_dir(root.join("families/records/segments")) else {
-        return (0, 0);
+        return 0;
     };
     entries
         .flatten()
         .filter_map(|entry| entry.metadata().ok().filter(|meta| meta.is_file()))
-        .fold((0, 0), |(bytes, count), meta| {
-            (bytes + meta.len(), count + 1)
-        })
+        .map(|meta| meta.len())
+        .sum()
 }
 
-/// Store maintenance: rewrite the selected inline segment so its superseded
-/// predecessor becomes displaced and reclaimable.
-fn compact_selected_segment(serving: &ServingPhysicalRuntime) {
-    static MATERIAL: AtomicU8 = AtomicU8::new(0);
-    let key = serving
-        .record_submission()
-        .issue_idempotency_key(PhysicalMutationIdempotencyMaterial::new(
-            [MATERIAL.fetch_add(1, Ordering::Relaxed); 32],
-        ))
-        .unwrap();
-    let request = PhysicalMutationRequest::platform_durable(
-        key,
-        PhysicalMutationDeadline::after_milliseconds(30_000).unwrap(),
-    );
-    let format = AdmittedPhysicalRecordFormat::admit(
-        PhysicalRecordFormatDeclaration::builder().admit().unwrap(),
-    );
-    let placement = PhysicalRecordPlacementPolicy::builder()
-        .manifest_capacity(ManifestEntryCapacity::new(64).unwrap())
-        .admit(format)
-        .unwrap();
-    let TransitionOutcome::Success(PhysicalMutationPreparationSuccess::Prepared(prepared)) =
-        serving
-            .record_submission()
-            .rewrite_selected_inline_segment(placement, request)
-            .into_raw()
-    else {
-        panic!("selected inline segment rewrite must prepare");
-    };
-    assert!(matches!(
-        prepared.execute(),
-        PhysicalMutationOutcome::Completed(_)
-    ));
+/// Segment bytes before and after one measured step.
+#[derive(Debug, Clone, Copy)]
+pub(super) struct SpaceReturn {
+    pub before: u64,
+    pub after: u64,
 }
 
-/// Store maintenance: compact the selected segment twice (the second rewrite
-/// displaces bytes no older root can read), let a successor checkpoint move the
-/// root past them, then reclaim. Returns `(retired bytes, segment bytes before
-/// reclaim, segment bytes after reclaim)`. "Before" is measured after the
-/// rewrites, so this proves displaced generations retire under live pins; it
-/// does not prove retired branch records leave the Home (Store has no inline
-/// record drop yet; see the Database Foundation roadmap's open gaps).
-pub(super) fn compact_and_reclaim(
-    home: &WorldHome,
-    location: &Path,
-    execution: &ExecutionRequest<'_, '_>,
-) -> (u64, u64, u64) {
-    for _ in 0..2 {
-        crate::media_case::with_world_serving(home, compact_selected_segment);
-        home.home
-            .checkpoint(execution)
-            .expect("successor checkpoint");
+impl SpaceReturn {
+    pub(super) fn assert_returned(self, what: &str) {
+        assert!(
+            self.after < self.before,
+            "{what} returns segment space to the Home directory: {self:?}"
+        );
     }
-    let (before, _) = segment_footprint(location);
-    let retired = crate::media_case::with_world_serving(home, reclaim_displaced);
-    let (after, _) = segment_footprint(location);
-    (retired, before, after)
 }
 
-/// Bounded reclaim passes until nothing displaced remains or what remains is
-/// protected by a live reader or pin. Returns retired bytes.
-fn reclaim_displaced(serving: &ServingPhysicalRuntime) -> u64 {
-    let mut retired_bytes = 0;
-    for _ in 0..256 {
-        let pass = serving.reclaim_within_budget(PhysicalReclaimBudget::new(4, u64::MAX));
-        retired_bytes += pass.retired_bytes;
-        match pass.end {
-            PhysicalReclaimPassEnd::Drained
-            | PhysicalReclaimPassEnd::Denied(PhysicalRetirementDenial::Protected) => {
-                return retired_bytes
-            }
-            PhysicalReclaimPassEnd::BudgetExhausted => {}
-            PhysicalReclaimPassEnd::Denied(denial) => panic!("reclaim refused: {denial:?}"),
-        }
-    }
-    panic!("bounded reclaim passes must converge");
+/// An ordinary Home checkpoint: its scheduled maintenance reclaims superseded
+/// segment generations and displaced extents that no live reader, pin, lease
+/// or branch still reaches.
+pub(super) fn checkpoint(home: &WorldHome, execution: &ExecutionRequest<'_, '_>) {
+    home.home.checkpoint(execution).expect("Home checkpoint");
 }
 
-/// Retire `branches`, then run Store maintenance; returns what reclaim returned.
-pub(super) fn retire_and_reclaim(
+/// Measure segment bytes, retire `branches`, then run ordinary Home
+/// checkpoints. "Before" is taken before retirement and before any maintenance.
+pub(super) fn retire_and_checkpoint(
     home: &WorldHome,
     location: &Path,
     branches: &[BranchId],
     execution: &ExecutionRequest<'_, '_>,
-) -> (u64, u64, u64) {
+) -> SpaceReturn {
+    let before = segment_bytes(location);
     let runtime = home.home.relational().runtime();
     for branch in branches {
         retire_branch(runtime, execution, branch);
     }
-    home.home
-        .checkpoint(execution)
-        .expect("checkpoint after retirement");
-    compact_and_reclaim(home, location, execution)
+    checkpoint(home, execution);
+    SpaceReturn {
+        before,
+        after: segment_bytes(location),
+    }
+}
+
+/// The effective value of `entity` at the head of `branch`.
+pub(super) fn read_entity(
+    runtime: &RelationalRuntime,
+    execution: &ExecutionRequest<'_, '_>,
+    branch: &BranchId,
+    entity: EntityId,
+) -> Option<String> {
+    let (_, basis) = runtime
+        .observe_branch(&runtime.branch_identity(branch).unwrap())
+        .unwrap();
+    let mut transaction = runtime
+        .begin_branch_transaction(
+            &basis,
+            worth_relational::facade::mvcc::RelationalTransactionIntent::ordinary(),
+        )
+        .unwrap();
+    transaction
+        .read_entity(execution, entity)
+        .unwrap()
+        .effective()
+        .map(|value| format!("{value:?}"))
 }

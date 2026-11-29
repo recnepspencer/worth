@@ -50,6 +50,12 @@ impl DurableHomeRetention {
         spec: PinSpec,
     ) -> Result<(PinId, HomeRootManifest), Denial> {
         let pins = self.pins().map_err(Denial::Unavailable)?;
+        if spec
+            .parent_pin
+            .is_some_and(|parent| !super::owns_pin(&pins, root_pin(parent)))
+        {
+            return Err(Denial::Unavailable(RetentionPortDenial::ParentPinNotActive));
+        }
         let recorded = payload::encode(
             self.inner.incarnation,
             self.inner.program_digest,
@@ -76,14 +82,22 @@ impl DurableHomeRetention {
         request: &ExecutionRequest<'_, '_>,
         pin: PinId,
     ) -> Result<LeaseTransition, Denial> {
-        let state = self
-            .pins()
-            .map_err(Denial::Unavailable)?
-            .expire_in(
-                request,
-                root_pin(pin),
-                Self::write().map_err(Denial::Unavailable)?,
-            )
+        request
+            .consult()
+            .map_err(|cause| Denial::Unavailable(RetentionPortDenial::RequestStopped(cause)))?;
+        let pins = self.pins().map_err(Denial::Unavailable)?;
+        let root = root_pin(pin);
+        if !super::owns_pin(&pins, root) {
+            return match pins.state(root) {
+                Some(worth_store::pin_table::RootPinState::Expired) => Ok(LeaseTransition::new(
+                    pin,
+                    worth_runtime_world::facade::LeaseState::Expired,
+                )),
+                _ => Err(Denial::Unavailable(RetentionPortDenial::PinNotFound)),
+            };
+        }
+        let state = pins
+            .expire_in(request, root, Self::write().map_err(Denial::Unavailable)?)
             .map_err(Denial::Pin)?;
         Ok(LeaseTransition::new(pin, lease_state(state)))
     }

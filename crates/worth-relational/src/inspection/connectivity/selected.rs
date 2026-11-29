@@ -13,6 +13,11 @@ pub enum SelectedConnectivityRequest {
         root: EntityId,
         limits: PinnedStructuralWalkBudget,
     },
+    /// Return the reflexive transitive closure of the root as a set.
+    DirectedClosure {
+        root: EntityId,
+        limits: PinnedStructuralWalkBudget,
+    },
     Components,
 }
 
@@ -20,6 +25,7 @@ pub enum SelectedConnectivityRequest {
 pub enum SelectedConnectivity {
     Neighbors(Vec<EntityId>),
     BreadthFirst(Vec<EntityId>),
+    DirectedClosure(BTreeSet<EntityId>),
     Components(Vec<Vec<EntityId>>),
 }
 
@@ -53,6 +59,7 @@ impl crate::runtime::RelationalRuntime {
                     matches!(
                         selection,
                         SelectedConnectivityRequest::BoundedRelationWalk { .. }
+                            | SelectedConnectivityRequest::DirectedClosure { .. }
                     ),
                 )?;
                 match selection {
@@ -79,9 +86,11 @@ impl crate::runtime::RelationalRuntime {
                         })
                         .ok_or(Denial::RootUnavailable),
                     SelectedConnectivityRequest::BreadthFirst(root)
-                    | SelectedConnectivityRequest::BoundedRelationWalk { root, .. } => {
+                    | SelectedConnectivityRequest::BoundedRelationWalk { root, .. }
+                    | SelectedConnectivityRequest::DirectedClosure { root, .. } => {
                         let limits = match selection {
-                            SelectedConnectivityRequest::BoundedRelationWalk { limits, .. } => {
+                            SelectedConnectivityRequest::BoundedRelationWalk { limits, .. }
+                            | SelectedConnectivityRequest::DirectedClosure { limits, .. } => {
                                 Some(limits)
                             }
                             _ => None,
@@ -89,18 +98,18 @@ impl crate::runtime::RelationalRuntime {
                         if !adjacency.contains_key(&root) {
                             return Err(Denial::RootUnavailable);
                         }
+                        let mut seen = BTreeSet::from([root]);
                         let members = components::breadth_first(
-                            root,
-                            &adjacency,
-                            &mut BTreeSet::from([root]),
-                            &mut work,
-                            &budget,
-                            context,
-                            limits,
+                            root, &adjacency, &mut seen, &mut work, &budget, context, limits,
                         )
                         .map_err(Denial::Execution)?
                         .map_err(Denial::Budget)?;
-                        Ok(SelectedConnectivity::BreadthFirst(members))
+                        Ok(match selection {
+                            SelectedConnectivityRequest::DirectedClosure { .. } => {
+                                SelectedConnectivity::DirectedClosure(seen)
+                            }
+                            _ => SelectedConnectivity::BreadthFirst(members),
+                        })
                     }
                 }
             },

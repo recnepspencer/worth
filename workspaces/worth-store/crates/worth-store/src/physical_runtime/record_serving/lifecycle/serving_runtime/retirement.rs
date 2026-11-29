@@ -63,32 +63,18 @@ impl ServingPhysicalRuntime {
         pass: &mut crate::physical_runtime::PhysicalReclaimPass,
         mut admit: impl FnMut() -> Result<(), Stop>,
     ) -> Result<(), Stop> {
-        use crate::physical_runtime::record_serving::publication::BoundedRetirementStep;
-        use crate::physical_runtime::PhysicalReclaimPassEnd as End;
-        let checkpoints = self.checkpoints();
-        loop {
-            admit()?;
-            match self
-                .parts
-                .publication
-                .retire_displaced_artifact_step(&checkpoints, |next| budget.admits(pass, next))
-            {
-                BoundedRetirementStep::Retired(displaced) => {
-                    pass.retired_artifacts += 1;
-                    pass.retired_bytes = pass.retired_bytes.saturating_add(displaced.bytes);
-                }
-                BoundedRetirementStep::SkippedCompleted => continue,
-                BoundedRetirementStep::Drained => return Ok(()),
-                BoundedRetirementStep::BudgetExhausted => {
-                    pass.end = End::BudgetExhausted;
-                    return Ok(());
-                }
-                BoundedRetirementStep::Denied(denial) => {
-                    pass.end = End::Denied(denial);
-                    return Ok(());
-                }
-            }
+        admit()?;
+        if budget.max_bytes() > 0 {
+            // Superseded tail generations are charged here, off the commit path,
+            // within the same artifact budget and execution funding the pass uses.
+            self.parts.publication.charge_superseded_inline_generations(
+                usize::try_from(budget.max_artifacts()).unwrap_or(usize::MAX),
+                &mut admit,
+            )?;
         }
+        self.parts
+            .publication
+            .reclaim_pass_checked(&self.checkpoints(), budget, pass, admit)
     }
 
     pub(in crate::physical_runtime) fn completed_displaced_exact(

@@ -26,8 +26,7 @@ impl WorldCheckpointImage {
         request: &ExecutionRequest<'_, '_>,
     ) -> Result<(), Denial> {
         let step_key = (coordinate.0, coordinate.1, 0);
-        if self.references.contains_key(&coordinate)
-            || self.collected_steps.contains_key(&step_key)
+        if self.references.contains_key(&coordinate) || self.collected_steps.contains_key(&step_key)
         {
             return Err(Denial::DuplicateIdentity);
         }
@@ -129,7 +128,13 @@ impl WorldCheckpointImage {
         if self
             .retired_branches
             .get(&created.intent.source.incarnation)
-            .is_some_and(|closed| closed.is_archived() && closed.position() < recorded.position())
+            .is_some_and(|closed| {
+                closed.is_archived()
+                    && closed.position() < recorded.position()
+                    && (closed.head() != &created.intent.source
+                        || matches!(created.intent.relational, Native::ReuseExact)
+                        || created.intent.signal.is_reuse_exact())
+            })
         {
             return Err(Denial::BranchLineage);
         }

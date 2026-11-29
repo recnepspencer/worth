@@ -21,6 +21,7 @@ pub struct WorthQueryApplicationHistoryPage {
     pub(crate) world: Option<Arc<RetainedWorldPage>>,
     pub(crate) native: Option<RelationalRecordHistoryPage>,
     pub(crate) complete: bool,
+    pub(crate) producer: Option<HistoryRefValue>,
     pub(crate) continuation: Option<HistoryRefValue>,
     pub(crate) source_visits: usize,
     pub(crate) newly_owned_bytes: usize,
@@ -86,10 +87,16 @@ impl WorthQueryApplicationHistoryPage {
     }
     /// The already paired World publication underlying these history entries.
     pub fn producer_reference(&self) -> Option<HistoryRefValue> {
+        self.producer
+    }
+
+    pub(crate) fn producer_occurrence(
+        &self,
+    ) -> Option<&worth_runtime_world::facade::CompositeCommitIdentity> {
         if self.is_root_import() || self.native.as_ref()?.entries().next().is_none() {
             return None;
         }
-        self.product_commit().map(super::reference::occurrence_reference)
+        self.product_commit()
     }
 
     /// Resume this page's retained position through a fresh governed request.

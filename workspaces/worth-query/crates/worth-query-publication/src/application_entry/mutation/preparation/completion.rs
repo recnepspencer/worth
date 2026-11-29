@@ -1,5 +1,16 @@
 //! Bind the completed handler program to its original input and workflow authority.
 use super::*;
+
+type CandidateProgram<S, B> =
+    worth_query_execution::facade::primary_graph::WorthQueryApplicationEffectProgram<
+        S,
+        <B as ApplicationMutationBinding<S>>::Operation,
+        <B as ApplicationMutationBinding<S>>::Input,
+        <<B as ApplicationMutationBinding<S>>::ScopeBinding as ApplicationMutationScopeBinding<
+            S,
+        >>::Scope,
+    >;
+
 impl<'application, 'principal, 'scope, 'key, Schema, Intent, SourcePreparation>
     WorthQueryApplicationMutationRequestWithIdempotency<
         'application,
@@ -68,26 +79,14 @@ where
     fn bind_executed_candidate_program(
         &self,
         phase: &AdvancementPhase<'_>,
-        mut program: worth_query_execution::facade::primary_graph::WorthQueryApplicationEffectProgram<
-            Schema,
-            <Intent::Binding as ApplicationMutationBinding<Schema>>::Operation,
-            <Intent::Binding as ApplicationMutationBinding<Schema>>::Input,
-            <<Intent::Binding as ApplicationMutationBinding<Schema>>::ScopeBinding as ApplicationMutationScopeBinding<Schema>>::Scope,
-        >,
+        mut program: CandidateProgram<Schema, Intent::Binding>,
         identities: &ApplicationMutationIdentities<'_, Schema, Intent::Binding>,
         workflow_authority: Option<
             &worth_query_execution::publication_boundary::workflow_advance::WorkflowOperationAuthority,
         >,
         allocation_policy: ExecutionAllocationPolicy<'_, '_>,
-    ) -> Result<
-        worth_query_execution::facade::primary_graph::WorthQueryApplicationEffectProgram<
-            Schema,
-            <Intent::Binding as ApplicationMutationBinding<Schema>>::Operation,
-            <Intent::Binding as ApplicationMutationBinding<Schema>>::Input,
-            <<Intent::Binding as ApplicationMutationBinding<Schema>>::ScopeBinding as ApplicationMutationScopeBinding<Schema>>::Scope,
-        >,
-        WorthQueryApplicationRequestMutationDenial,
-    >{
+    ) -> Result<CandidateProgram<Schema, Intent::Binding>, WorthQueryApplicationRequestMutationDenial>
+    {
         let publication_access =
             worth_query_execution::publication_boundary::program_publication_access();
         program = program.with_producer_round_limits(
@@ -134,22 +133,10 @@ where
     fn prepare_candidate_signed_creation(
         phase: &AdvancementPhase<'_>,
         application: &worth_query_execution::facade::primary_graph::WorthQueryPrimaryGraphApplicationRuntime<Schema>,
-        program: worth_query_execution::facade::primary_graph::WorthQueryApplicationEffectProgram<
-            Schema,
-            <Intent::Binding as ApplicationMutationBinding<Schema>>::Operation,
-            <Intent::Binding as ApplicationMutationBinding<Schema>>::Input,
-            <<Intent::Binding as ApplicationMutationBinding<Schema>>::ScopeBinding as ApplicationMutationScopeBinding<Schema>>::Scope,
-        >,
+        program: CandidateProgram<Schema, Intent::Binding>,
         identities: &ApplicationMutationIdentities<'_, Schema, Intent::Binding>,
-    ) -> Result<
-        worth_query_execution::facade::primary_graph::WorthQueryApplicationEffectProgram<
-            Schema,
-            <Intent::Binding as ApplicationMutationBinding<Schema>>::Operation,
-            <Intent::Binding as ApplicationMutationBinding<Schema>>::Input,
-            <<Intent::Binding as ApplicationMutationBinding<Schema>>::ScopeBinding as ApplicationMutationScopeBinding<Schema>>::Scope,
-        >,
-        WorthQueryApplicationRequestMutationDenial,
-    >{
+    ) -> Result<CandidateProgram<Schema, Intent::Binding>, WorthQueryApplicationRequestMutationDenial>
+    {
         worth_query_execution::publication_boundary::signed_creation::WorthQuerySignedCreationAdapter::prepare::<Schema, Intent::Binding>(
             &worth_query_execution::publication_boundary::program_publication_access(),
             phase,

@@ -13,9 +13,8 @@ fn a_no_effect_terminal_ack_remains_maintainable_after_the_callback_caller_leave
     let effect = emit(&home, 0x8421, &scope);
     let body = route.message(&owners, &effect, 51);
     let admitted = home
-        .runtime()
-        .runtime()
-        .authenticate_inbound_occurrence(&route.handle, &body)
+        .inbound()
+        .authenticate(&route.handle, &body)
         .unwrap()
         .correlate()
         .unwrap()
@@ -38,19 +37,34 @@ fn a_no_effect_terminal_ack_remains_maintainable_after_the_callback_caller_leave
     );
     assert_eq!(report.performed(), 1);
     assert_eq!(report.remaining(), 0);
-    let wake = home.runtime().runtime().next_inbound_wake(&route.handle)
+    let wake = home
+        .inbound()
+        .next_wake(&route.handle)
         .expect("settled inbound custody schedules expiry");
     assert!(!wake.is_elapsed());
+    assert_eq!(
+        home.inbound()
+            .cleanup_completed(&route.handle, NonZeroUsize::MIN)
+            .unwrap()
+            .reclaimed(),
+        0
+    );
     owners.now.step_wall_back(std::time::Duration::from_secs(30));
     owners.expire_messages();
     assert!(wake.is_elapsed());
     assert_eq!(
-        home.runtime()
-            .runtime()
-            .cleanup_completed_inbound_occurrences(&route.handle, NonZeroUsize::new(1).unwrap())
+        home.inbound()
+            .cleanup_completed(&route.handle, NonZeroUsize::new(1).unwrap())
             .unwrap()
             .reclaimed(),
         1
+    );
+    assert_eq!(
+        home.inbound()
+            .cleanup_completed(&route.handle, NonZeroUsize::MIN)
+            .unwrap()
+            .reclaimed(),
+        0
     );
     assert_eq!(terminal(&home, &route, &effect), original);
     assert_eq!(rail.contacts().len(), 1);
@@ -72,9 +86,8 @@ fn a_transport_winning_an_accepted_callback_retries_its_no_effect_ack_before_exp
     let effect = emit(&home, 0x8422, &scope);
     let body = route.message(&owners, &effect, 52);
     let admitted = home
-        .runtime()
-        .runtime()
-        .authenticate_inbound_occurrence(&route.handle, &body)
+        .inbound()
+        .authenticate(&route.handle, &body)
         .unwrap()
         .correlate()
         .unwrap()
@@ -118,9 +131,8 @@ fn a_transport_winning_an_accepted_callback_retries_its_no_effect_ack_before_exp
     assert_eq!(report.remaining(), 0);
     owners.expire_messages();
     assert_eq!(
-        home.runtime()
-            .runtime()
-            .cleanup_completed_inbound_occurrences(&route.handle, NonZeroUsize::new(1).unwrap())
+        home.inbound()
+            .cleanup_completed(&route.handle, NonZeroUsize::new(1).unwrap())
             .unwrap()
             .reclaimed(),
         1

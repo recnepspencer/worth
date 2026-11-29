@@ -39,10 +39,21 @@ impl ProductMovementPhase {
     }
 
     pub(super) fn blocks_live_observation(&self) -> bool {
-        matches!(
-            self,
-            Self::RetirementInFlight | Self::RetirementRecoveryRequired | Self::Archived
-        )
+        self.is_archived()
+            || matches!(
+                self,
+                Self::RetirementInFlight | Self::RetirementRecoveryRequired
+            )
+    }
+
+    pub(super) fn is_archived(&self) -> bool {
+        match self {
+            Self::Archived => true,
+            Self::CreationInFlight(original) | Self::CreationRecoveryRequired(original) => {
+                original.from_archive
+            }
+            _ => false,
+        }
     }
 }
 

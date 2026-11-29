@@ -70,7 +70,8 @@ where
             .map_err(WorthQueryApplicationOutputDemandDenial::advancement)?
     }
 
-    pub(in crate::application_entry) fn advance_in_advancement(
+    /// Continue the original demand under a caller-funded advancement and fresh request.
+    pub fn advance_in_advancement(
         &mut self,
         phase: &AdvancementPhase<'_>,
         application: &WorthQueryPrimaryGraphApplicationRuntime<Schema>,

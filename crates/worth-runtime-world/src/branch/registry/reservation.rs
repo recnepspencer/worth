@@ -255,11 +255,8 @@ impl ProductBranchRegistryReservation {
         if source_kind == crate::branch::BranchCreationSourceKind::Retained {
             // Registry custody excludes retirement across insertion. The two
             // independently forked destination components no longer depend on
-            // the source's mutable head, but its exact occurrence must live.
-            if source_cell.atomic_snapshot().lifecycle_incarnation()
-                != source.lifecycle_incarnation()
-                || source_cell.is_retired_or_retiring()
-            {
+            // the source's mutable head. An archived source must still match exactly.
+            if !source_cell.admits_retained_source(source) {
                 return Err(ProductBranchSourceInstallDenial::SourceRetired);
             }
             if cancellation.is_cancelled() {
